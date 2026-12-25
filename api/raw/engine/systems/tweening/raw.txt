@@ -1,0 +1,111 @@
+package tweening // import "kaijuengine.com/engine/systems/tweening"
+
+A transform clip maps seconds to local entity transforms. Authoring and runtime
+playback use the same sampler, independent of the renderer.
+
+CONSTANTS
+
+const (
+	EasingLinear = Easing(iota)
+	EasingIn
+	EasingOut
+	EasingInAndOut
+	EasingInSine
+	EasingOutSine
+	EasingInAndOutSine
+	EasingInQuad
+	EasingOutQuad
+	EasingInAndOutQuad
+	EasingInCubic
+	EasingOutCubic
+	EasingInAndOutCubic
+	EasingInQuart
+	EasingOutQuart
+	EasingInAndOutQuart
+	EasingInQuint
+	EasingOutQuint
+	EasingInAndOutQuint
+	EasingInExpo
+	EasingOutExpo
+	EasingInAndOutExpo
+	EasingInCirc
+	EasingOutCirc
+	EasingInAndOutCirc
+	EasingInBack
+	EasingOutBack
+	EasingInAndOutBack
+	EasingInElastic
+	EasingOutElastic
+	EasingInAndOutElastic
+	EasingInBounce
+	EasingOutBounce
+	EasingInAndOutBounce
+)
+const MaxTransformKeys = 4096
+
+FUNCTIONS
+
+func Clear()
+func DoTween(val *float32, target float32, time float64, easing Easing)
+func DoTweenExt(val *float32, target float32, time float64, easing Easing,
+	onChange func(val float32), onDone func())
+func Stop(val *float32, jumpToEnd, skipCallback bool)
+func Update(deltaTime float64)
+
+TYPES
+
+type Easing int
+
+func (e Easing) Apply(t float32) float32
+    Apply samples this easing curve at normalized time t (typically in [0,
+    1]) and returns the eased progress. Use it to shape a progress value you
+    compute yourself (e.g. a server-timestamp-derived fraction) without driving
+    a stateful Tween/Tweener.
+
+type TransformClip struct {
+	Name      string         `json:"name"`
+	Mode      string         `json:"mode"`
+	Speed     float64        `json:"speed"`
+	Autoplay  bool           `json:"autoplay"`
+	Keyframes []TransformKey `json:"keyframes"`
+}
+
+func (c TransformClip) Compile() (TransformSampler, error)
+    Compile builds immutable per-channel indices for allocation-free sampling.
+
+func (c TransformClip) Duration() float64
+
+func (c TransformClip) PlaybackTime(t float64) float64
+    PlaybackTime maps speed-adjusted elapsed seconds to clip time. A single key
+    is a constant pose, including when it is configured to loop.
+
+func (c TransformClip) Validate() error
+
+type TransformKey struct {
+	Time          float64      `json:"time"`
+	Position      *matrix.Vec3 `json:"position,omitempty"`
+	Rotation      *matrix.Vec3 `json:"rotation,omitempty"`
+	Scale         *matrix.Vec3 `json:"scale,omitempty"`
+	Interpolation string       `json:"interpolation"`
+}
+    TransformKey stores independent position, Euler rotation (degrees),
+    and scale channels. Interpolation applies from this key to the next key on
+    each specified channel. A nil channel leaves its curve alone.
+
+type TransformPose struct {
+	Position matrix.Vec3 `json:"position"`
+	Rotation matrix.Vec3 `json:"rotation"`
+	Scale    matrix.Vec3 `json:"scale"`
+}
+
+type TransformSampler struct {
+	// Has unexported fields.
+}
+
+func (s TransformSampler) Sample(t float64) TransformPose
+    Sample clamps to the ends of the clip. Use PlaybackTime to apply looping.
+
+type Tween struct {
+	// Has unexported fields.
+}
+

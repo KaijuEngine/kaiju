@@ -1,0 +1,221 @@
+package project_file_system // import "kaijuengine.com/editor/project/project_file_system"
+
+
+CONSTANTS
+
+const (
+	DatabaseFolder = "database"
+	ContentFolder  = "Content"
+
+	SrcFolder         = "database/src"
+	StockFolder       = "database/stock"
+	DebugFolder       = ".kaiju/debug"
+	ProjectConfigFile = "database/project.json"
+	EditorCache       = ".kaiju"
+)
+const (
+	SrcFontFolder    = SrcFolder + "/font"
+	SrcCharsetFolder = SrcFolder + "/font/charset"
+	SrcPluginFolder  = SrcFolder + "/plugin"
+	SrcRenderFolder  = SrcFolder + "/render"
+	SrcShaderFolder  = SrcFolder + "/render/shader"
+)
+const (
+	KaijuSrcFolder            = "kaiju"
+	ProjectCodeFolder         = "src"
+	ProjectFileTemplates      = "file_templates"
+	ProjectCodeGameHostFolder = ProjectCodeFolder + "/game_host"
+	ProjectBuildFolder        = "build"
+	ProjectBuildAndroidFolder = ProjectBuildFolder + "/android"
+	ProjectVSCodeFolder       = ".vscode"
+	ProjectLaunchJsonFile     = ".vscode/launch.json"
+	ProjectCodeMain           = ProjectCodeFolder + "/main.go"
+	ProjectCodeGame           = ProjectCodeFolder + "/game.go"
+	ProjectModFile            = ProjectCodeFolder + "/go.mod"
+	ProjectCodeGameHost       = ProjectCodeGameHostFolder + "/game_host.go"
+	ProjectWorkFile           = "go.work"
+	ProjectGitignoreFile      = ".gitignore"
+	ProjectCodeGameTitle      = KaijuSrcFolder + "/build/title.go"
+	EntityDataBindingInit     = ProjectCodeFolder + "/entity_data_binding_init.go"
+)
+const (
+	EditorCacheContentPreviews = EditorCache + "/previews"
+)
+const EngineConfigFile = "engine.json"
+const InputActionsPath = ProjectCodeGameHostFolder + "/input_actions.json"
+    InputActionsPath is embedded by the game host template at compile time.
+
+
+FUNCTIONS
+
+func EditorModuleRoot() (string, error)
+    EditorModuleRoot supplies the editor packages that are deliberately absent
+    from game SDKs. A rawsrc editor already has a checkout. Packaged editors
+    share a content-addressed snapshot independent of the editor_build scratch
+    directory, which is deleted on each plugin rebuild.
+
+func EmbedSDK(projectRoot, sdkRoot string) error
+    EmbedSDK creates an independent, editable copy. An existing kaiju directory
+    may contain user changes and is never replaced, merged or removed.
+
+func ManagedSDK(version string) (root string, resolvedVersion string, err error)
+    ManagedSDK resolves a content pin without consulting the current editor
+    when the SDK is installed. An empty pin selects the editor's own runtime.
+    A missing pin can only be restored by an editor with identical sources.
+
+func ReadInputActions(fs *FileSystem) (hid.ActionConfig, string, error)
+    ReadInputActions also supports older projects without an input map. Opening
+    Settings must never modify their game source.
+
+func SaveInputActions(fs *FileSystem, cfg hid.ActionConfig, expectedRevision string) (string, error)
+    SaveInputActions serializes Settings and automation writes and rejects stale
+    edits. Replace the entire file so builds never see partial JSON.
+
+
+TYPES
+
+type ContentPath string
+
+func AsContentPath(path string) ContentPath
+
+func (p ContentPath) String() string
+
+type EngineConfig struct {
+	Mode    string `json:"mode"`
+	Version string `json:"version,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
+type EngineFileSystem struct{ EngineFileSystemInterface }
+
+var EngineFS EngineFileSystem
+func (efs EngineFileSystem) CopyFolder(pfs *FileSystem, from, to string, skipExt []string) error
+
+type EngineFileSystemInterface interface {
+	fs.FS
+	ReadDir(name string) ([]fs.DirEntry, error)
+	ReadFile(name string) ([]byte, error)
+}
+
+type FileSystem struct {
+	*os.Root
+
+	// Has unexported fields.
+}
+    FileSystem is the rooted project folder that is responsible for accessing
+    any files or folders within the project. The type is a composition of
+    os.Root, so all functions availabe to that structure are available to this
+    one. Helper functions specific to projects are extended to it's behavior.
+
+    The FileSystem has no awareness of actual content/assets and simply
+    understands the structure for the project and allows raw read/write access
+    to the files within the project.
+
+func New(rootPath string) (FileSystem, error)
+    New creates a new FileSystem that is rooted to the given project path. This
+    function does not care about the status of the given path and only expects
+    that the path supplied is to a folder on the filesystem. If the supplied
+    path does not exist, an attempt will be made to create the folder.
+
+func (fs *FileSystem) ActiveEngineRoot(config EngineConfig) (string, bool)
+    ActiveEngineRoot only returns an already validated SDK. A cache lookup must
+    not install a new SDK if engine.json changed outside the editor.
+
+func (fs *FileSystem) EngineConfig() (EngineConfig, error)
+
+func (fs *FileSystem) EngineRoot() (string, error)
+
+func (fs *FileSystem) EnsureDatabaseExists() error
+    Used to review the loaded FileSystem to ensure that the primary folders
+    required for this rooted FileSystem are present to be considered a project.
+    This will return an error if the core files are missing. Please review the
+    source code file for this function to review the required core files and
+    folders used, they are set as local package variables.
+
+func (fs *FileSystem) Exists(name string) bool
+    Exists will return true if the target file or folder exists in the rooted
+    file system
+
+func (fs *FileSystem) FileExists(name string) bool
+    FileExists will return true if the file exists in the rooted file system
+
+func (fs *FileSystem) FolderExists(name string) bool
+    FolderExists will return true if the folder exists in the rooted file system
+
+func (fs *FileSystem) FullPath(name string) string
+    FullPath will return the a cleaned version of the rooted file system path
+    with the supplied name joined onto it.
+
+func (fs *FileSystem) HasEngineCode() bool
+
+func (fs *FileSystem) IsValid() bool
+    IsValid will return true if this project file system has been setup already.
+
+func (fs *FileSystem) Lock(path string)
+
+func (fs *FileSystem) NormalizePath(path string) string
+    NormalizePath will attempt to determine if the input path is a location held
+    within the project file system. If it is a path within this file systme,
+    then it will return the path as a relative path to the system, otherwise it
+    will return the path supplied.
+
+func (fs *FileSystem) ReadDir(name string) ([]os.DirEntry, error)
+    ReadDir is a wrapper around os.ReadDir since os.Root doesn't provide an
+    interface to this function directly. This simply grabs the rooted directory
+    path and joins the name argument to it before forwarding to os.ReadDir.
+
+func (fs *FileSystem) ReadEngineFile(path string) ([]byte, error)
+
+func (pfs *FileSystem) ReadModName() string
+
+func (fs *FileSystem) RefreshStock() error
+    RefreshStock updates editor-owned assets without regenerating project code.
+
+func (fs *FileSystem) ResolveEngine(c EngineConfig, install bool) (EngineConfig, string, error)
+    ResolveEngine accepts a custom repository or module directory. Only an
+    explicit install may create an embedded copy or select an unpinned SDK.
+
+func (fs *FileSystem) SetActiveEngineRoot(config EngineConfig, root string)
+    SetActiveEngineRoot publishes the validated root after a successful switch.
+    Template lookups and reference searches need not hash the whole SDK again.
+
+func (fs *FileSystem) SetupStructure(engineRoot string) error
+    SetupStructure goes through and ensure all the base folders are
+    created for the project. This will only create the folders if
+    they do not yet exist. Folders are often missing if pulling the
+    project from version control, as empty folders are not typically
+    submitted. For more information on folder structure layout,
+    please review the high level editor design documentation in the
+    [README](https://github.com/KaijuEngine/kaiju/blob/master/src/editor/README.md).
+
+func (fs *FileSystem) Unlock(path string)
+
+func (fs *FileSystem) Workspace(engineRoot string) ([]byte, error)
+    Workspace preserves extra modules, replacements and toolchain directives.
+    The marker identifies our use line even after a checkout moves machines.
+
+func (pfs *FileSystem) WriteDataBindingRegistryInit(bindings []codegen.GeneratedType) error
+    Emit the generated lifecycle and any missing POD registrations. Existing
+    explicit registrations still require the registering package's init.
+
+type PathError struct {
+	Path string
+	Msg  string
+	Err  error
+}
+
+func (e PathError) Error() string
+
+type ZipEngineFS struct {
+	// Has unexported fields.
+}
+    ZipEngineFS adapts an in-memory zip archive to EngineFileSystemInterface.
+
+func NewZipEngineFS(data []byte) (ZipEngineFS, error)
+
+func (z ZipEngineFS) Open(name string) (fs.File, error)
+
+func (z ZipEngineFS) ReadDir(name string) ([]fs.DirEntry, error)
+
+func (z ZipEngineFS) ReadFile(name string) ([]byte, error)
+

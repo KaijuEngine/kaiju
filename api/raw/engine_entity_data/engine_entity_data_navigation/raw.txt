@@ -1,0 +1,120 @@
+package navdata // import "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
+
+Package navdata defines the Stage bindings used by the navigation baker and the
+fixed-step navigation service. Static inputs are consumed at bake time.
+
+FUNCTIONS
+
+func Bindings() []any
+
+TYPES
+
+type NavigationAgent struct {
+	Profile    string          `tip:"Profile name, or blank to inherit the Stage default."`
+	FeetOffset matrix.Vec3     `tip:"World-space offset from the entity origin to the agent's feet."`
+	Collision  bool            `tip:"Use Box3D collision queries in addition to the navigation mesh."`
+	Route      engine.EntityId `tip:"Optional NavigationRoute to follow on load."`
+}
+
+func (NavigationAgent) EntityDataInitPhase() engine.EntityDataPhase
+
+func (p NavigationAgent) Init(e *engine.Entity, h *engine.Host)
+
+func (NavigationAgent) StageNavigationBinding()
+
+type NavigationCut struct {
+	Layer uint32 `default:"1" tip:"Permanently exclude the transformed unit box on these navigation layers."`
+}
+
+func (p NavigationCut) Init(e *engine.Entity, h *engine.Host)
+
+type NavigationLink struct {
+	Target        engine.EntityId `tip:"Entity marking the other end of the connection."`
+	Radius        float32         `default:"0.5" tip:"Endpoint search radius in metres."`
+	Bidirectional bool            `default:"true" tip:"Allow reverse traversal."`
+	Layer         uint32          `default:"1" tip:"Navigation layer bits."`
+}
+
+func (p NavigationLink) Init(e *engine.Entity, h *engine.Host)
+
+type NavigationProfile struct {
+	Name      string  `default:"walker" tip:"Unique name referenced by agents and routes."`
+	Radius    float32 `default:"0.2" tip:"Horizontal clearance in metres."`
+	Height    float32 `default:"1" tip:"Total clearance in metres."`
+	Grade     float32 `default:"1.1" tip:"Maximum rise divided by run."`
+	Step      float32 `default:"0.11" tip:"Maximum step height in metres."`
+	Speed     float32 `default:"2" tip:"Walking speed in metres per second."`
+	SwimSpeed float32 `tip:"Swimming speed in metres per second. Zero disables swimming."`
+}
+
+func DefaultProfile() NavigationProfile
+
+func (NavigationProfile) Init(*engine.Entity, *engine.Host)
+
+func (p NavigationProfile) Profile() nav.Profile
+
+type NavigationRoute struct {
+	Loop    bool   `tip:"Return to the first child after reaching the last child."`
+	Profile string `tip:"Use this profile while following the immediate children in order."`
+}
+
+func (NavigationRoute) EntityDataInitPhase() engine.EntityDataPhase
+
+func (p NavigationRoute) Init(e *engine.Entity, h *engine.Host)
+
+func (NavigationRoute) StageNavigationBinding()
+
+type NavigationSettings struct {
+	DefaultProfile string `default:"walker" tip:"Default profile for agents without a profile override."`
+	SectorSize     int    `tip:"Sector width in metres, a multiple of 16. Zero disables streaming."`
+	LayerMask      uint32 `default:"4294967295" tip:"Include navigation geometry sharing at least one of these bits."`
+	Budget         int    `default:"128" tip:"Polygon expansions per fixed simulation tick."`
+}
+
+func DefaultSettings() NavigationSettings
+
+func (NavigationSettings) EntityDataInitPhase() engine.EntityDataPhase
+    Load the baked asset and dynamic bindings before gameplay initialization.
+
+func (p NavigationSettings) Init(e *engine.Entity, h *engine.Host)
+
+func (NavigationSettings) StageNavigationBinding()
+    These Init-only bindings construct the service returned by Stage.Load.
+
+type NavigationSilhouette struct {
+	Owner    engine.EntityId `tip:"Optional moving owner. Bind the volume relative to its initial pose."`
+	Disabled bool            `tip:"Start with the passage open."`
+	Layer    uint32          `default:"1" tip:"Navigation layer bits. Zero uses the default layer 1."`
+}
+
+func (NavigationSilhouette) EntityDataInitPhase() engine.EntityDataPhase
+
+func (p NavigationSilhouette) Included(mask uint32) bool
+    Included preserves the default layer for previously authored and zero-value
+    Go bindings.
+
+func (p NavigationSilhouette) Init(e *engine.Entity, h *engine.Host)
+
+func (NavigationSilhouette) StageNavigationBinding()
+
+type NavigationSurface struct {
+	Role     string `default:"walkable" tip:"walkable, obstacle or ignore"`
+	Source   string `default:"mesh" tip:"mesh, collision or provider"`
+	Provider string `tip:"Registered geometry provider name for a provider source."`
+	Layer    uint32 `default:"1" tip:"Navigation layer bits."`
+}
+
+func (NavigationSurface) Init(*engine.Entity, *engine.Host)
+
+type NavigationWater struct {
+	Layer   uint32      `default:"1" tip:"Navigation layer bits for the transformed unit XZ plane."`
+	Depth   float32     `default:"2" tip:"Distance from surface to bed in metres."`
+	Current matrix.Vec2 `tip:"World XZ current in metres per second."`
+}
+
+func (NavigationWater) EntityDataInitPhase() engine.EntityDataPhase
+
+func (p NavigationWater) Init(e *engine.Entity, h *engine.Host)
+
+func (NavigationWater) StageNavigationBinding()
+

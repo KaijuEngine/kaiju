@@ -1,0 +1,60 @@
+package renderdiag // import "kaijuengine.com/automation/renderdiag"
+
+Package renderdiag shares on-demand lighting controls and measurements between
+authoring sessions and the development game driver.
+
+CONSTANTS
+
+const RegressionHelp = "kaiju.render.regression{frames=60,settle=8,baseline={gpuP95MS=8},maxIncreasePercent=10,noise={gpuP95MS=.25},budgets={gpuP95MS=16.67},requirePass=true} profiles this view using render.profile options. Limits allow the larger of percentage or absolute noise above each baseline, capped by optional budgets. Defaults to zero allowance and requirePass=false. Returns passed, checks, violations, metrics and frames. Use matching hardware, scene and dimensions."
+
+FUNCTIONS
+
+func CheckBudgets(budgets Args) error
+    CheckBudgets rejects misspellings before starting a potentially expensive
+    run.
+
+func Decode(a Args, v any) error
+func LiveFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rendering.GPUFrameTiming, []rendering.RayTracingStats, error)
+    LiveFrames samples successful presentations even when simulation is paused.
+    The callbacks run on the render thread. Only publish completed slices;
+    on cancellation, any outstanding slots retain their private storage until
+    recycled. No timer or callback is installed until a request arrives.
+
+func Patch(p lighting.Profile, fields Args) (lighting.Profile, error)
+func PatchGroup(group string, patch Args, dst any) error
+    Decode each touched slot separately. Decoding a partial list directly into a
+    Go array would erase the remaining probes and silently drop extra slots.
+
+func Settings(p lighting.Profile) any
+
+TYPES
+
+type Args = map[string]any
+
+func RayFrame(s rendering.RayTracingStats) Args
+
+func Rays(device *rendering.GPUDevice) Args
+
+func Regression(args Args, profile func(string, Args) (any, error)) (Args, error)
+    Regression delegates sampling and budget validation to the same renderer as
+    render.profile. Supplying every watched metric to Report is important: e.g.
+    dropped GPU timestamps invalidate ray-specific measurements.
+
+func Report(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats, budgets Args) (Args, error)
+    Report is computed after capture. The RT counters correspond to the same
+    submission as the timer, even when timestamps arrive several frames later.
+
+type Options struct {
+	Preset      string `json:"preset"`
+	Shadows     Args   `json:"shadows"`
+	Skylight    Args   `json:"skylight"`
+	Atmosphere  Args   `json:"atmosphere"`
+	Reflections Args   `json:"reflections"`
+	Post        Args   `json:"post"`
+	RayTracing  Args   `json:"rayTracing"`
+}
+    Options excludes authoring scope and persistence. Runtime overrides and
+    private comparisons use exactly the same profile edits as the editor.
+
+func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error)
+

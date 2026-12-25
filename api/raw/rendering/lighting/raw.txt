@@ -1,0 +1,439 @@
+package lighting // import "kaijuengine.com/rendering/lighting"
+
+Package lighting defines the portable game, editor and automation settings.
+Profiles are values so a render frame never borrows mutable authoring data.
+
+CONSTANTS
+
+const AssetKey = "lighting.json"
+const BackdropWords = backdropSide * backdropSide
+const CameraGraph = "cameraEffect"
+const CubeBytes = CubeEdge * CubeEdge * CubeEdge * 4
+const CubeEdge = 6
+    Keep the combined global block below Vulkan's 16 KiB portable limit.
+
+const MaxCameraPasses = 8
+    Camera passes run in list order on display RGB after grading, before
+    overlays. Keep the snapshot comparable and independent of both UI and JSON
+    storage.
+
+const ProjectPath = "database/" + AssetKey
+const ReflectionWords = 192
+    Three octahedral GGX maps per environment (10², 8², 5²) plus padding to a
+    16-byte boundary. The roughest lobe also supplies diffuse irradiance.
+
+
+FUNCTIONS
+
+func BakeCube(r io.Reader) (string, error)
+    BakeCube accepts conventional red-fastest 3D .cube data. Resampling bounds
+    both storage and shader cost independently of the source size.
+
+func BakeHDR(src io.Reader) (string, error)
+    BakeHDR imports a linear Radiance RGBE latitude-longitude panorama. Stream
+    into a bounded angular grid so even a 16K environment needs only one row of
+    RGBE scratch. Integrating the entire grid retains small bright sources that
+    random importance sampling can miss.
+
+func BakeWorldHDR(src io.Reader) (string, error)
+    BakeWorldHDR also keeps a small latitude-longitude backdrop. Sampling the
+    GGX lobes directly would blur the horizon differently at each longitude.
+
+func DecodeBackdrop(encoded string, raw *[BackdropWords * 4]byte) bool
+    DecodeBackdrop returns false for legacy maps and probe-only imports.
+
+func DecodeCube(encoded string, raw *[CubeBytes]byte) error
+func DecodeReflection(encoded string, raw *[ReflectionWords * 4]byte) error
+    DecodeReflection checks the byte count before decoding into a caller-owned
+    buffer so malformed or oversized maps cannot overflow the destination.
+
+func Opacity(s Skylight, thin bool) uint32
+func ValidPlatform(platform string) bool
+
+TYPES
+
+type Atmosphere struct {
+	Enabled    bool         `json:"enabled"`
+	StageSun   bool         `json:"stageSun"`
+	WorldSky   bool         `json:"worldSky"`
+	FogSquared bool         `json:"fogSquared"`
+	Clock      bool         `json:"clock"`
+	Hour       matrix.Float `json:"hour"`
+	DaySeconds matrix.Float `json:"daySeconds"`
+	Air        matrix.Float `json:"air"`
+	Haze       matrix.Float `json:"haze"`
+	Strength   matrix.Float `json:"strength"`
+	FogDensity matrix.Float `json:"fogDensity"`
+	FogHeight  matrix.Float `json:"fogHeight"`
+	FogFalloff matrix.Float `json:"fogFalloff"`
+	FogStart   matrix.Float `json:"fogStart"`
+	FogColor   matrix.Vec3  `json:"fogColor"`
+	Shafts     matrix.Float `json:"shafts"`
+	Samples    int          `json:"samples"`
+	Volumes    [4]FogVolume `json:"volumes"`
+}
+    Atmosphere is a value so edits never race the previous frame. FogColor and
+    volume colors tint the ambient in-scattering in linear space.
+
+func AtmospherePreset(name string) Atmosphere
+
+func (a Atmosphere) ShaftsActive() bool
+
+func (a Atmosphere) Sun(azimuth, elevation, seconds matrix.Float) matrix.Vec3
+    Sun returns the incident beam direction. At noon it matches Profile.Sun.
+    The two orthogonal axes keep motion continuous across sunrise, zenith and
+    sunset. A zero day length holds the authored hour for repeatable shots.
+
+func (a Atmosphere) Validate() error
+
+type Bake struct {
+	Center                 matrix.Vec3
+	Resolution             int
+	Distance, Transmission float32
+	Probes                 []byte
+}
+    Bake is immutable and shared by project snapshots. Each probe holds a packed
+    first moment of unblocked skylight and a sky visibility fraction.
+
+func BakeVisibility(s Skylight, center matrix.Vec3, raster func(*Volume)) *Bake
+
+func (b *Bake) Matches(s Skylight) bool
+
+type CameraControl struct {
+	Key     string       `json:"key"`
+	Label   string       `json:"label"`
+	Min     matrix.Float `json:"min"`
+	Max     matrix.Float `json:"max"`
+	Default matrix.Float `json:"default"`
+	Help    string       `json:"help"`
+}
+
+type CameraEffect struct {
+	Key      string          `json:"key"`
+	Label    string          `json:"label"`
+	Help     string          `json:"help"`
+	Controls []CameraControl `json:"controls"`
+	// Kernel and control order match camera.comp. Only names are persisted.
+	Kernel uint32 `json:"-"`
+}
+
+func CameraEffects() []CameraEffect
+    CameraEffects returns the read-only authoring catalog.
+
+type CameraPass struct {
+	Asset      string
+	Preview    *CameraProgram
+	ID, Effect string
+	Disabled   bool
+	Values     matrix.Vec4
+}
+
+func NewCameraPass(id, effect string) (CameraPass, error)
+
+func (p CameraPass) Definition() (CameraEffect, bool)
+
+type CameraProgram struct {
+	Version int
+	Code    []byte
+	SHA256  string
+	History bool
+}
+    CameraProgram lives in a cooked Studio asset. Only the project asset ID
+    travels in lighting profiles. Studio previews supply an immutable program.
+
+func (program *CameraProgram) PreviewProfile(p Profile) Profile
+    PreviewProfile isolates one draft on a copy of the preview rig. A nil
+    program leaves the ordinary material preview untouched.
+
+type CameraStack [MaxCameraPasses]CameraPass
+
+func (s CameraStack) Len() int
+
+func (s CameraStack) MarshalJSON() ([]byte, error)
+
+func (s *CameraStack) UnmarshalJSON(raw []byte) error
+
+func (s CameraStack) Validate() error
+
+type Config struct {
+	Bakes     map[string]*Bake   `json:"bakes,omitempty"`
+	Default   Profile            `json:"default"`
+	Overrides map[string]Profile `json:"overrides,omitempty"`
+}
+    Config holds full profile snapshots. Stage wins over platform, with an
+    optional combined override for an individual stage on one platform.
+
+func Decode(data []byte) (Config, error)
+
+func Default() Config
+
+func ReadProject(files interface{ ReadFile(string) ([]byte, error) }) (Config, error)
+
+func (c Config) BakeFor(stage, platform string) *Bake
+
+func (c Config) Capacity() int
+    Reserve the largest depth set the packaged game may switch to.
+
+func (c Config) CapacityFor(platform string) int
+    CapacityFor excludes other platforms' overrides from startup allocation.
+
+func (c Config) Resolve(stage, platform string) Profile
+
+func (c Config) Scope(stage, platform string) (string, string)
+    Scope returns the stage and platform of the active override for editing.
+
+func (c Config) With(stage, platform string, p Profile, remove bool) Config
+
+func (c Config) WithBake(stage, platform string, b *Bake) Config
+
+type FogVolume struct {
+	Center  matrix.Vec3  `json:"center"`
+	Radius  matrix.Float `json:"radius"`
+	Color   matrix.Vec3  `json:"color"`
+	Density matrix.Float `json:"density"`
+}
+    FogVolume is a soft sphere. Density is extinction per metre at the centre,
+    falling quadratically to zero at Radius. Zero radius disables the slot.
+
+type Grid struct {
+	Origin matrix.Vec3
+	Cell   float32
+	N      int
+}
+
+func (g Grid) End() matrix.Vec3
+
+type Post struct {
+	BypassPasses bool          `json:"bypassPasses,omitempty"`
+	Passes       CameraStack   `json:"passes,omitzero"`
+	Enabled      bool          `json:"enabled"`
+	AutoExposure bool          `json:"autoExposure"`
+	ToneMap      string        `json:"toneMap"`
+	Exposure     matrix.Float  `json:"exposure"`
+	Bloom        matrix.Float  `json:"bloom"`
+	Threshold    matrix.Float  `json:"threshold"`
+	Saturation   matrix.Float  `json:"saturation"`
+	Contrast     matrix.Float  `json:"contrast"`
+	Vignette     matrix.Float  `json:"vignette"`
+	Tint         matrix.Vec3   `json:"tint"`
+	LUTStrength  matrix.Float  `json:"lutStrength"`
+	LUT          string        `json:"lut,omitempty"`
+	Volumes      [2]PostVolume `json:"volumes"`
+}
+    Post applies to the linear scene before editor overlays or UI. The LUT is an
+    immutable baked display-space cube, shared by profile snapshots.
+
+func PostPreset(name string) Post
+
+func (p Post) Validate() error
+
+type PostVolume struct {
+	Center     matrix.Vec3  `json:"center"`
+	Radius     matrix.Float `json:"radius"`
+	Exposure   matrix.Float `json:"exposure"`
+	Saturation matrix.Float `json:"saturation"`
+	Tint       matrix.Vec3  `json:"tint"`
+}
+    Camera-local overrides blend in array order. A zero radius disables a
+    volume.
+
+type Profile struct {
+	Clustered   bool         `json:"clustered,omitempty"`
+	Atmosphere  Atmosphere   `json:"atmosphere"`
+	Reflections Reflections  `json:"reflections"`
+	Post        Post         `json:"post"`
+	Skylight    Skylight     `json:"skylight"`
+	RayTracing  RayTracing   `json:"rayTracing"`
+	Enabled     bool         `json:"enabled"`
+	Near        matrix.Float `json:"near"`
+	Distance    matrix.Float `json:"distance"`
+	MemoryMiB   int          `json:"memoryMiB"`
+	Stable      bool         `json:"stable"`
+	MinRadius   matrix.Float `json:"minRadius"`
+	Cache       bool         `json:"cache"`
+	Blend       matrix.Float `json:"blend"`
+	Contact     matrix.Float `json:"contact"`
+	Detail      matrix.Float `json:"detail"`
+	Pages       int          `json:"pages"`
+	OverrideSun bool         `json:"overrideSun"`
+	Azimuth     matrix.Float `json:"azimuth"`
+	Elevation   matrix.Float `json:"elevation"`
+	Debug       string       `json:"debug"`
+}
+
+func Preset(name string) (Profile, error)
+
+func (p Profile) Cascades() int
+
+func (p Profile) CasterDistance() matrix.Float
+    Allow room outside the receiver frustum for upstream occluders.
+
+func (p Profile) DetailScale() matrix.Float
+
+func (p Profile) Sun() matrix.Vec3
+
+func (p Profile) Validate() error
+
+type RayBackend uint8
+    RayBackend selects the implementation of reflections and GI. Shadows and AO
+    always use ray queries. Both auto and pipeline fall back to queries if the
+    dedicated pipeline is unavailable for the current view. The enum fits in the
+    profile's padding even on the raster-only path.
+
+const (
+	RayBackendAuto RayBackend = iota
+	RayBackendQuery
+	RayBackendPipeline
+)
+func (b RayBackend) MarshalText() ([]byte, error)
+
+func (b RayBackend) String() string
+
+func (b *RayBackend) UnmarshalText(text []byte) error
+
+type RayDebug uint8
+    RayDebug fits in the existing lighting snapshot's alignment padding.
+    Projects and automation use names so numeric values stay private.
+
+const (
+	RayDebugOff RayDebug = iota
+	RayDebugShadows
+	RayDebugAO
+	RayDebugReflections
+	RayDebugGI
+	RayDebugRaw
+	RayDebugFiltered
+)
+func (d RayDebug) MarshalText() ([]byte, error)
+
+func (d RayDebug) String() string
+
+func (d *RayDebug) UnmarshalText(text []byte) error
+
+type RayTracing struct {
+	Quality            string       `json:"quality"`
+	Enabled            bool         `json:"enabled"`
+	DirectionalShadows bool         `json:"directionalShadows"`
+	LocalShadows       bool         `json:"localShadows"`
+	Denoise            bool         `json:"denoise"`
+	Animated           bool         `json:"animated"`
+	Foliage            bool         `json:"foliage"`
+	ContactShadows     bool         `json:"contactShadows"`
+	AmbientOcclusion   bool         `json:"ambientOcclusion"`
+	ShadowDistance     matrix.Float `json:"shadowDistance"`
+	SunRadius          matrix.Float `json:"sunRadius"`
+	LocalRadius        matrix.Float `json:"localRadius"`
+	HistoryWeight      matrix.Float `json:"historyWeight"`
+	ContactDistance    matrix.Float `json:"contactDistance"`
+	AORadius           matrix.Float `json:"aoRadius"`
+	AOStrength         matrix.Float `json:"aoStrength"`
+	MaxDistance        matrix.Float `json:"maxDistance"`
+	Samples            int          `json:"samples"`
+	MaxLights          int          `json:"maxLights"`
+	Reflections        bool         `json:"reflections"`
+	GlobalIllumination bool         `json:"globalIllumination"`
+	Backend            RayBackend   `json:"backend"`
+	Debug              RayDebug     `json:"debug"`
+	ReflectionDistance matrix.Float `json:"reflectionDistance"`
+	ReflectionStrength matrix.Float `json:"reflectionStrength"`
+	MaxRoughness       matrix.Float `json:"maxRoughness"`
+	GIDistance         matrix.Float `json:"giDistance"`
+	GIStrength         matrix.Float `json:"giStrength"`
+	IndirectSamples    int          `json:"indirectSamples"`
+}
+    RayTracing is a complete quality snapshot. The zero value leaves the
+    device request to the game. An explicitly disabled snapshot overrides game
+    defaults. Distances and local light radii are in meters, sun radius is in
+    radians.
+
+func RayTracingPreset(quality string) (RayTracing, error)
+    RayTracingPreset supplies an editable starting point. Changing an individual
+    field does not reset the other settings or change the base quality name.
+
+func (r RayTracing) Validate() error
+
+func (r RayTracing) WithIndirectDefaults() RayTracing
+    WithIndirectDefaults fills the controls absent from older profiles without
+    enabling either effect. Partially specified controls still need validation.
+
+type ReflectionProbe struct {
+	Center    matrix.Vec3  `json:"center"`
+	Radius    matrix.Float `json:"radius"`
+	Intensity matrix.Float `json:"intensity"`
+	Rotation  matrix.Float `json:"rotation"`
+	Map       string       `json:"map,omitempty"`
+}
+    ReflectionProbe is a spherical local override. Its intensity is relative to
+    the global multiplier. A radius of zero disables a probe.
+
+type Reflections struct {
+	Enabled      bool               `json:"enabled"`
+	Intensity    matrix.Float       `json:"intensity"`
+	Rotation     matrix.Float       `json:"rotation"`
+	NormalFilter matrix.Float       `json:"normalFilter"`
+	Foliage      matrix.Float       `json:"foliage"`
+	Map          string             `json:"map,omitempty"`
+	Probes       [8]ReflectionProbe `json:"probes"`
+}
+    Reflections stores authoring data and immutable baked maps together.
+    A profile can travel from the editor to a game without a file system lookup.
+    An empty global map uses the procedural sky. The rotation is in degrees.
+
+func ReflectionPreset(name string) Reflections
+
+func (r Reflections) Validate() error
+
+type Skylight struct {
+	Mode           string      `json:"mode"`
+	Color          matrix.Vec3 `json:"color"`
+	Intensity      float32     `json:"intensity"`
+	Strength       float32     `json:"strength"`
+	Distance       float32     `json:"distance"`
+	Resolution     int         `json:"resolution"`
+	Indoor         float32     `json:"indoor"`
+	Outdoor        float32     `json:"outdoor"`
+	Transmission   float32     `json:"transmission"`
+	Interval       int         `json:"interval"`
+	ScreenRadius   float32     `json:"screenRadius"`
+	ScreenStrength float32     `json:"screenStrength"`
+	Debug          string      `json:"debug"`
+}
+    Skylight describes the two world-space visibility cascades. Distances are
+    metres.
+
+func SkyPreset(name string) Skylight
+
+func (s Skylight) Active() bool
+
+func (s Skylight) Cells() int
+
+func (s Skylight) Grid(center matrix.Vec3, level int) Grid
+
+func (s Skylight) SlotBytes() int
+
+func (s Skylight) Validate() error
+
+type Volume struct {
+	Grid
+	Density []uint32
+}
+    Volume is a reusable world-space opacity field. X changes fastest.
+    Independent of the camera frustum and depth buffer, so a roof behind the eye
+    still counts.
+
+func (v *Volume) Box(lo, hi matrix.Vec3, opacity uint32)
+
+func (v *Volume) Inside(lo, hi matrix.Vec3) bool
+
+func (v *Volume) Reset(g Grid)
+
+func (v *Volume) Trace(x, y, z, steps int) uint32
+    Trace follows the nine upward lattice directions used by
+    sky_visibility.comp. The first moment points towards open sky. A covered
+    cell attenuates a ray once on entry, independent of how many voxels the same
+    crown spans.
+
+func (v *Volume) Triangle(a, b, c matrix.Vec3, opacity uint32)
+    Project to the dominant plane. Interpolate depth along the third axis so
+    open meshes and doorways don't become solid bounding boxes.
+

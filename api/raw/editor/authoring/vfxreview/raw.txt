@@ -1,0 +1,46 @@
+package vfxreview // import "kaijuengine.com/editor/authoring/vfxreview"
+
+Package vfxreview measures changes in equal-sized VFX preview images. Inputs are
+displayed premultiplied RGBA values, including the background.
+
+TYPES
+
+type Comparison struct {
+	MaxError        float64 `json:"maxError"`
+	MaxMotionError  float64 `json:"maxMotionError"`
+	WorstFrame      int     `json:"worstFrame"`
+	WorstTransition int     `json:"worstTransition"`
+}
+
+func Compare(ctx context.Context, base, candidate []*image.RGBA, loop bool) (Comparison, error)
+    Compare measures both the aligned RGBA error and the difference of
+    signed temporal deltas. Use half the delta error to normalize opposite
+    black-to-white and white-to-black transitions to one. Indices are 1-based.
+
+type Report struct {
+	Loop        bool     `json:"loop"`
+	Samples     []Sample `json:"samples"`
+	MeanChange  float64  `json:"meanChange"`
+	MaxChange   float64  `json:"maxChange"`
+	WorstTime   float64  `json:"worstTime"`
+	MaxFlicker  float64  `json:"maxFlicker"`
+	FlickerTime float64  `json:"flickerTime"`
+	SeamChange  float64  `json:"seamChange"`
+}
+
+func Analyze(ctx context.Context, frames []*image.RGBA, times []float64, loop bool) (Report, error)
+    Analyze compares adjacent images. Change is RMS RGBA. Flicker is the RMS
+    local excursion outside the interval between the two neighboring values of
+    each channel. A monotonic fade scores zero. A fast spark can score highly,
+    so use this to find frames to inspect, not to reject art.
+
+type Sample struct {
+	Time            float64 `json:"time"`
+	Brightness      float64 `json:"brightness"`
+	BrightnessDelta float64 `json:"brightnessDelta"`
+	Change          float64 `json:"change"`
+	Flicker         float64 `json:"flicker"`
+}
+    Sample describes the transition into Time. For a non-looping sequence the
+    first sample has no incoming change and only interior samples have flicker.
+

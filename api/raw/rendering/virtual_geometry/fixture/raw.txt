@@ -1,0 +1,11 @@
+package fixture // import "kaijuengine.com/rendering/virtual_geometry/fixture"
+
+Package fixture generates geometry shared by renderer and cooker tests.
+
+FUNCTIONS
+
+func Arch(cells, section int) ([]vg.Vertex, []uint32)
+    Arch is one material section (0 or 1) of Adventure's geometrycook
+    verification arch. At 1024 cells the two sections total 2,097,152 triangles.
+    Both have a split UV seam and localized surface relief.
+

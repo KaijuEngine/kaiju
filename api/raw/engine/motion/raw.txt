@@ -1,0 +1,536 @@
+package motion // import "kaijuengine.com/engine/motion"
+
+Package motion draws layered 2D graphics in logical pixels. A canvas owns one
+ordered display list. Build it once or Reset and rebuild each frame. Draw and
+Close on the host thread. A canvas is not safe for concurrent use.
+
+CONSTANTS
+
+const (
+	LinearEase = "linear"
+	InCubic    = "inCubic"
+	OutCubic   = "outCubic"
+	InOutCubic = "inOutCubic"
+	OutExpo    = "outExpo"
+	OutBack    = "outBack"
+)
+
+FUNCTIONS
+
+func EaseAt(name string, t float32) float32
+    EaseAt uses the playback easing for a normalized segment in the editor.
+
+func Stagger(shapes []*Shape, delay float64, tracks ...Track)
+    Stagger shifts a set of parallel tracks for each shape in order.
+
+func ValidateOutputSize(width, height int) error
+    ValidateOutputSize limits each color attachment to 16 megapixels.
+
+
+TYPES
+
+type Blend int
+    Blend describes how a source pixel combines with the accumulated canvas.
+
+const (
+	Normal Blend = iota
+	Additive
+	Multiply
+)
+type Canvas struct {
+	// Has unexported fields.
+}
+
+func New(width, height matrix.Float) *Canvas
+    New fits a logical canvas uniformly inside the target, centering it.
+
+func (c *Canvas) AnimationKinds() (animated, procedural bool)
+    AnimationKinds includes tracks in expanded linked compositions.
+
+func (c *Canvas) Arc(x, y, r, start, sweep matrix.Float) *Shape
+
+func (c *Canvas) AtTime(t float64) (*Canvas, error)
+    AtTime returns a static canvas at an absolute timestamp. Use Player.Time for
+    looping, reverse or ping-pong playback. Call DrawAt for repeated GPU draws.
+
+func (c *Canvas) AtTimeContext(ctx context.Context, t float64) (*Canvas, error)
+
+func (c *Canvas) Circle(x, y, r matrix.Float) *Shape
+
+func (c *Canvas) Close()
+    Close removes the canvas from the UI pass and releases its dynamic meshes.
+
+func (c *Canvas) Draw(h *engine.Host) error
+    Draw updates this canvas in the UI pass. Call again after changes or a
+    window resize. The last successful drawing stays visible until replaced.
+
+func (c *Canvas) DrawAt(h *engine.Host, t float64) error
+    DrawAt reuses the source canvas's GPU batches and compiler buffers.
+
+func (c *Canvas) Duration() float64
+    Duration includes delays and stagger but excludes repeats and the return
+    leg.
+
+func (c *Canvas) Ellipse(x, y, rx, ry matrix.Float) *Shape
+    Ellipse is centered at (x,y) with the specified radii.
+
+func (c *Canvas) Find(id string) *Shape
+    Find returns the first shape with the given nonempty ID, or nil.
+
+func (c *Canvas) GeometryAt(host *engine.Host, t float64) (*Geometry, error)
+    GeometryAt samples absolute time and runs the normal painter with the same
+    transforms, clipping and draw order. Pass nil for CPU layout with SetAssets.
+
+func (c *Canvas) Group(build func()) *Shape
+    Group scopes a Save/Restore pair.
+
+func (c *Canvas) Hide()
+    Hide removes the last drawing from the UI pass. Draw or DrawAt shows it
+    again, reusing the canvas and its GPU buffers. Call on the host thread.
+
+func (c *Canvas) Image(key string, x, y, w, h matrix.Float) *Shape
+    Image draws an asset into a top-left anchored rectangle. For generated
+    images insert a premultiplied RGBA texture with linear filtering into the
+    host texture cache first and use its key. Fill controls the tint.
+
+func (c *Canvas) LastFrameStats() (triangles, batches int)
+    LastFrameStats reports clipped triangles and estimates GPU submissions from
+    the last compiled frame, including CPU preview texture boundaries.
+
+func (c *Canvas) Line(x, y, x2, y2 matrix.Float) *Shape
+
+func (c *Canvas) MeasureText(h *engine.Host, s *Shape) (matrix.Vec2, error)
+    MeasureText returns the untransformed line box of a Text shape, including
+    tracking. Pass a nil host to use SetAssets without a renderer.
+
+func (c *Canvas) OnFrame(fn func(*Canvas, float64) error) *Canvas
+    OnFrame installs a procedural pass after the tracks. Edit the supplied
+    frame, never the source. Derive every value from t and fixed inputs so
+    seeking is independent of previous frames. Pass nil to remove the pass.
+
+func (c *Canvas) OnFrameContext(fn func(context.Context, *Canvas, float64) error) *Canvas
+    OnFrameContext is OnFrame with cancellation for script evaluators.
+
+func (c *Canvas) Path(p *Path) *Shape
+
+func (c *Canvas) Player() Player
+    Player starts paused at zero. Recreate it after editing the timeline.
+
+func (c *Canvas) Preview(ctx context.Context, w, h int) (*image.RGBA, error)
+    Preview rasterizes without a GPU. Use SetAssets for text and images.
+
+func (c *Canvas) PreviewAt(ctx context.Context, w, h int, t float64) (*image.RGBA, error)
+    PreviewAt renders the same frame on the CPU, reusing decoded media.
+
+func (c *Canvas) PreviewInto(ctx context.Context, dst *image.RGBA, t float64) error
+    PreviewInto renders at absolute seconds into an existing RGBA image,
+    replacing all pixels in its bounds. Reuse the destination for sequences
+    after the encoder has consumed the previous frame. On error discard the
+    partial frame. The canvas does not retain the destination.
+
+func (c *Canvas) Rect(x, y, w, h matrix.Float) *Shape
+
+func (c *Canvas) Reset()
+    Reset drops all shapes and groups but retains renderer buffers.
+
+func (c *Canvas) Restore()
+
+func (c *Canvas) ReuseRenderer(previous *Canvas)
+    ReuseRenderer takes ownership of the previous canvas's screen drawing and
+    scratch buffers when replacing a composition. The last submitted frame stays
+    visible until the next draw. Call on the host thread.
+
+func (c *Canvas) Save() *Shape
+    Save pushes a group. Its transforms, clip and opacity apply to all children.
+
+func (c *Canvas) SetAssets(db assets.Database)
+    SetAssets provides the database for CPU drawing and measurement, dropping
+    previously decoded images and faces. GPU drawing always uses the host.
+
+func (c *Canvas) SetHiddenIDs(hidden map[string]bool)
+    SetHiddenIDs replaces the preview visibility filter. Hiding a group hides
+    its entire subtree independently of animated opacity. Pass nil to reset.
+
+func (c *Canvas) Size() (matrix.Float, matrix.Float)
+    Size returns the logical width and height before fitting to a target.
+
+func (c *Canvas) Snapshot() map[string]any
+    Snapshot returns local properties keyed by ID. Sample with AtTime first to
+    inspect animation. Glyph transforms run later during font layout.
+
+func (c *Canvas) SnapshotWithGlyphs() (map[string]any, error)
+    SnapshotWithGlyphs includes each named text shape's glyph quads as
+    axis-aligned logical canvas bounds before clipping. Call on a sampled canvas
+    with CPU assets. Opacity includes parent and per-glyph animation.
+
+func (c *Canvas) Text(text string, size matrix.Float) *Shape
+    Text anchors the center of a block at (0,0). Use At to position it.
+    A newline starts a new line at the font's native line height.
+
+func (c *Canvas) Timing(duration float64, loop, pingPong bool) *Canvas
+    Timing sets playback defaults. Zero duration uses the last track end.
+    An explicit duration can crop a clip or hold its last pose.
+
+func (c *Canvas) ValidateAnimation() error
+
+type Geometry struct {
+	// Has unexported fields.
+}
+    Geometry is an independent, logical-pixel picking snapshot. Text and images
+    use their visible quads (including glyph offsets), paths use their fill and
+    stroke meshes, and soft shadows and glows are excluded.
+
+func (g *Geometry) Bounds(id string) (lo, hi matrix.Vec2, ok bool)
+    Bounds returns the clipped axis-aligned extent of the named shape or group.
+
+func (g *Geometry) Hit(p matrix.Vec2) string
+    Hit returns the frontmost visible leaf at p, or an empty string.
+
+func (g *Geometry) HitWhere(p matrix.Vec2, accept func(string) bool) string
+    HitWhere skips leaves rejected by accept, for example locked selections.
+
+func (g *Geometry) Isolate(ids []string, opacity matrix.Float) *Canvas
+    Isolate returns a static overlay of the named objects at this sample.
+    Preserve the ancestors so clipping, painter order and transforms match.
+
+func (g *Geometry) Origin(id string) (position, pivot matrix.Vec2)
+    Origin returns the sampled position in parent space and pivot in canvas
+    space.
+
+func (g *Geometry) ParentDelta(id string, delta matrix.Vec2) (matrix.Vec2, bool)
+    ParentDelta converts canvas displacement through all animated ancestors.
+
+func (g *Geometry) PathDelta(id string, delta matrix.Vec2, follow bool) (matrix.Vec2, bool)
+    PathDelta is the displacement inverse of PathPoint for a nonsingular basis.
+
+func (g *Geometry) PathPoint(id string, p matrix.Vec2, follow bool) (matrix.Vec2, bool)
+    PathPoint maps an authored point into canvas space. Follow tracks are
+    specified in parent space, while shape commands are in local space.
+
+type Glyph struct {
+	Index, Word           int
+	Rune                  rune
+	Center, Offset, Scale matrix.Vec2
+	Rotation, Opacity     matrix.Float
+}
+    Glyph describes one visible glyph in draw order. Index starts at zero and
+    excludes spaces, tabs and line breaks. Word indexes whitespace-separated
+    words starting at zero. Offset moves the glyph after scale and clockwise
+    rotation in degrees about its original Center.
+
+type Keyframe struct {
+	Time  float64
+	Value any
+	Ease  string
+}
+    Keyframe.Time is relative to Track.Start. Ease overrides the track's easing
+    on the segment from this key to the next.
+
+type Output struct {
+	// Has unexported fields.
+}
+    Output renders a canvas into its own transparent GPU texture. It owns the
+    view, target and batches, so a canvas can also draw to the screen or another
+    output in the same frame. Use on the host thread and Close before shutdown.
+
+func NewOutput(h *engine.Host, width, height int) (*Output, error)
+    NewOutput creates an isolated UI view before world and ordinary UI views.
+    The renderer realizes the texture asynchronously. Call Refresh on each
+    update, including while paused, to receive the initial and resized textures.
+
+func (o *Output) Close()
+    Close detaches consumers before the renderer retires the attachment.
+
+func (o *Output) DrawAt(c *Canvas, t float64) error
+    DrawAt samples absolute time without modifying the canvas's screen drawing.
+
+func (o *Output) Hide()
+    Hide clears the output on the next render, retaining its texture and
+    buffers.
+
+func (o *Output) OnTextureChanged(fn func(*rendering.Texture))
+    OnTextureChanged registers a binding for the lifetime of this output.
+    An existing texture is delivered immediately. Nil detaches the binding.
+
+func (o *Output) Refresh() (bool, error)
+    Refresh publishes attachment replacements. True requests a DrawAt even if
+    the clock hasn't moved since the previous frame.
+
+func (o *Output) Resize(width, height int) error
+    Resize changes the physical dimensions without changing the logical canvas.
+
+func (o *Output) Texture() *rendering.Texture
+    Texture returns the last published color attachment, nil before realization,
+    during resize and after Close. Never retain a retired texture.
+
+type Paint struct {
+	// Has unexported fields.
+}
+    Paint uses normalized object bounds. Linear runs left to right and Radial
+    runs from center to edge. Solid takes an existing Kaiju color.
+
+func Linear(a, b string) Paint
+
+func Radial(a, b string) Paint
+
+func Solid(color matrix.Color) Paint
+
+type Path struct {
+	// Has unexported fields.
+}
+    Path stores flattened contours. Drawing, trimming and sampling share the
+    same segments, so a marker and a stroke reveal agree even on tight curves.
+    The zero value is ready for use. Finish construction before sharing a path.
+
+func ArcPath(cx, cy, r, start, sweep matrix.Float) *Path
+    ArcPath sweeps clockwise on screen in degrees from positive X. Negative
+    sweeps reverse direction. A full turn creates a closed circle.
+
+func EllipsePath(cx, cy, rx, ry matrix.Float) *Path
+    EllipsePath creates a closed ellipse given its center and radii.
+
+func NewPath(capacity int) *Path
+    NewPath reserves room for the expected number of flattened vertices.
+    The capacity hint never changes the path's vertex limit.
+
+func RectPath(x, y, w, h, r matrix.Float) *Path
+    RectPath creates a closed rectangle with an optional corner radius.
+
+func (p *Path) Bounds() (lo, hi matrix.Vec2)
+    Bounds returns the componentwise extrema of the flattened path.
+
+func (p *Path) Close() *Path
+    Close connects the current contour back to its first point.
+
+func (p *Path) CubicTo(x1, y1, x2, y2, x, y matrix.Float) *Path
+    CubicTo adds a cubic Bézier with two control points.
+
+func (p *Path) FillMesh(fringe matrix.Float, emit func(a, b, c PathVertex)) error
+    FillMesh closes and fills simple, non-intersecting contours using even-odd
+    parity (either winding can form a hole). Fringe is the local width of the
+    coverage transition, typically one display pixel. Use zero for hard edges.
+    Discard the emitted triangles if the path exceeds the tessellation budget.
+
+func (p *Path) Len() int
+    Len counts flattened vertices, including moves and closing endpoints.
+
+func (p *Path) Length() matrix.Float
+    Length excludes jumps between contours.
+
+func (p *Path) LineTo(x, y matrix.Float) *Path
+    LineTo draws from the current point, or starts the path if empty.
+
+func (p *Path) MoveTo(x, y matrix.Float) *Path
+    MoveTo starts a disconnected contour.
+
+func (p *Path) PointAt(t matrix.Float) matrix.Vec2
+    PointAt samples a fraction of total arc length, clamped to [0,1].
+
+func (p *Path) QuadTo(cx, cy, x, y matrix.Float) *Path
+    QuadTo adds a quadratic Bézier with one control point.
+
+func (p *Path) StrokeMesh(width, fringe matrix.Float, roundCaps, roundJoins bool, emit func(a, b, c PathVertex))
+    StrokeMesh strokes each contour, centered on the path. Defaults are flat
+    caps and bevel joins. Fringe is the width of either edge's AA transition.
+
+func (p *Path) TangentAt(t matrix.Float) matrix.Vec2
+    TangentAt returns the unit direction at a length fraction, or zero for a
+    path without segments. At corners it returns the incoming direction.
+
+func (p *Path) Trim(from, to matrix.Float) *Path
+    Trim returns an independent path between two length fractions. An empty or
+    backwards interval draws nothing. Whole contours retain their closure.
+
+func (p *Path) Truncated() bool
+    Truncated reports whether construction exceeded the 65,536 vertex limit.
+
+type PathVertex struct {
+	Position matrix.Vec2
+	Coverage matrix.Float
+}
+    PathVertex carries the edge coverage to multiply into the paint's opacity.
+
+type Player struct {
+	Duration, Speed         float64
+	Loop, PingPong, Playing bool
+	// Has unexported fields.
+}
+    Player is a copyable playhead. Advance it on the host thread or drive it
+    with a fixed step for offline playback. Durations and times are seconds.
+    Speed may be negative. PingPong plays the return leg even without Loop.
+
+func (p *Player) Advance(dt float64)
+
+func (p *Player) AdvanceRange(dt float64) (from, to float64)
+    AdvanceRange also returns the interval traversed by this step, before
+    wrapping or folding a ping-pong return leg. The interval starts at the
+    previous phase and can cross zero backwards or span many whole periods.
+
+func (p *Player) Pause()
+
+func (p *Player) Play()
+
+func (p *Player) Seek(t float64)
+    Seek selects a frame on the forward leg, including the last frame of a loop.
+
+func (p Player) Time() float64
+
+type Shape struct {
+	// Has unexported fields.
+}
+
+func (s *Shape) Align(align string) *Shape
+    Align sets horizontal alignment around the anchor to left, center, or right.
+
+func (s *Shape) Animate(tracks ...Track) *Shape
+    Animate adds parallel tracks. Start is absolute. For the same property,
+    the most recently started track wins. Before all starts the earliest track
+    holds its first key. Distinct channels apply in insertion order.
+
+func (s *Shape) At(x, y matrix.Float) *Shape
+    At positions the local origin in parent coordinates. Rotation is clockwise
+    in degrees about Pivot, which defaults to the local origin.
+
+func (s *Shape) BindKey(property, unit string, clip, key int) (ValueBinding, bool)
+    BindKey addresses a zero-based clip and key in one property/unit channel.
+    A from/to pair has key indices 0 and 1.
+
+func (s *Shape) BindProperty(property string) (ValueBinding, bool)
+    BindProperty accepts channels which can change without rebuilding geometry
+    or timing. BindKey also supports channels such as path trim and follow.
+
+func (s *Shape) Blend(b Blend) *Shape
+
+func (s *Shape) Bold() *Shape
+    Bold selects the bold variant of the current family.
+
+func (s *Shape) Clip(x, y, w, h matrix.Float) *Shape
+
+func (s *Shape) Count(from, to matrix.Float, start, duration float64, ease string) *Shape
+    Count replaces text with the nearest integer at each sample.
+
+func (s *Shape) EachGlyph(fn func(*Glyph)) *Shape
+    EachGlyph adjusts individual glyphs at draw time without changing the
+    layout. Modify Offset, Scale, Rotation and Opacity in the callback.
+
+func (s *Shape) FadeIn(start, duration float64) *Shape
+    FadeIn animates from transparent to the authored opacity.
+
+func (s *Shape) Fill(color string) *Shape
+
+func (s *Shape) FillPaint(p Paint) *Shape
+
+func (s *Shape) Follow(path *Path, start, duration float64, ease string, orient bool) *Shape
+    Follow moves the local origin along path, optionally facing the tangent.
+
+func (s *Shape) Font(name string) *Shape
+    Font selects a Kaiju font face, for example "JetBrainsMono-Regular".
+
+func (s *Shape) Glow(color string, blur matrix.Float) *Shape
+
+func (s *Shape) ID(name string) *Shape
+    ID names a shape or group for procedural edits and inspection. Empty names
+    are ignored. Other names must be unique in the composition.
+
+func (s *Shape) Letters(stagger float64) TextUnits
+    Letters delays each visible glyph by stagger seconds.
+
+func (s *Shape) MoveFrom(dx, dy matrix.Float, start, duration float64, ease string) *Shape
+    MoveFrom animates from an offset to the authored position.
+
+func (s *Shape) NoFill() *Shape
+
+func (s *Shape) Opacity(a matrix.Float) *Shape
+
+func (s *Shape) Order(n int) *Shape
+    Order sorts among siblings, with insertion order breaking ties.
+
+func (s *Shape) Pivot(x, y matrix.Float) *Shape
+
+func (s *Shape) Radius(r matrix.Float) *Shape
+
+func (s *Shape) Reveal(start, duration float64, ease string) *Shape
+    Reveal draws a path, line or arc by arc length.
+
+func (s *Shape) Rotate(degrees matrix.Float) *Shape
+
+func (s *Shape) RoundCaps() *Shape
+
+func (s *Shape) RoundJoins() *Shape
+
+func (s *Shape) SampleChannel(property, unit string, t float64) (any, bool)
+    SampleChannel returns the interpolated document value before glyph/word
+    staggering. It shares clip selection and easing with sampleTracks.
+
+func (s *Shape) Scale(x, y matrix.Float) *Shape
+
+func (s *Shape) ScaleFrom(factor matrix.Float, start, duration float64, ease string) *Shape
+    ScaleFrom multiplies the authored scale by factor at the start.
+
+func (s *Shape) Sequence(tracks ...Track) *Shape
+    Sequence treats Start as a delay from the previous track's end. A new call
+    starts a fresh sequence at time zero, parallel to existing tracks.
+
+func (s *Shape) Shadow(color string, x, y, blur matrix.Float) *Shape
+    Shadow draws a soft silhouette behind a rectangle, ellipse or path.
+
+func (s *Shape) Stroke(color string, width matrix.Float) *Shape
+
+func (s *Shape) StrokePaint(p Paint, width matrix.Float) *Shape
+
+func (s *Shape) Tracking(spacing matrix.Float) *Shape
+    Tracking adds spacing in logical canvas units between adjacent characters.
+
+func (s *Shape) UV(u0, v0, u1, v1 matrix.Float) *Shape
+    UV selects the top-left and bottom-right normalized image coordinates.
+    Reversing the endpoints mirrors the image along that axis.
+
+func (s *Shape) ValidateTracks() error
+    ValidateTracks reports the first invalid animation on this shape.
+
+func (s *Shape) Words(stagger float64) TextUnits
+    Words gives all glyphs in each whitespace-separated word the same timing.
+
+type TextUnits struct {
+	// Has unexported fields.
+}
+    TextUnits applies parallel animation to visible glyphs after layout.
+
+func (u TextUnits) Animate(tracks ...Track) TextUnits
+
+func (u TextUnits) FadeIn(start, duration float64) TextUnits
+
+func (u TextUnits) MoveFrom(dx, dy matrix.Float, start, duration float64, ease string) TextUnits
+
+func (u TextUnits) ScaleFrom(factor matrix.Float, start, duration float64, ease string) TextUnits
+
+type Track struct {
+	Property        string
+	From, To        any
+	Start, Duration float64
+	Ease            string
+	Keyframes       []Keyframe
+	Unit            string
+	Stagger         float64
+	Path            *Path // follow: in the animated shape's parent coordinates
+	Orient          bool  // follow: rotate the local X axis along the tangent
+	Reverse         bool  // glyph or word: start with the last unit
+}
+    Track animates one property in seconds. Specify either From, To and
+    Duration, or one or more Keyframes starting at zero. A lone key holds its
+    value across the clip. Ease defaults to linear. Units "glyph" and "word"
+    apply transforms after text layout.
+
+func (t Track) Validate() error
+    Validate checks timing, interpolation and endpoints without a target.
+
+type ValueBinding struct {
+	// Has unexported fields.
+}
+    ValueBinding addresses one authored property or compiled key. Prepare all
+    affected values before committing a batch. Discard bindings with the shape.
+
+func (b *ValueBinding) Commit()
+
+func (b *ValueBinding) Prepare(raw any) error
+

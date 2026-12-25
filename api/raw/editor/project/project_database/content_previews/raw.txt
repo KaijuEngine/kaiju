@@ -1,0 +1,39 @@
+package content_previews // import "kaijuengine.com/editor/project/project_database/content_previews"
+
+
+FUNCTIONS
+
+func HasSourcePreview(cc content_database.CachedContent) bool
+    HasSourcePreview reports whether a saved asset has a thumbnail that should
+    be regenerated when the source changes.
+
+
+TYPES
+
+type ContentPreviewer struct {
+	// Has unexported fields.
+}
+
+func (p *ContentPreviewer) DeletePreviewImage(id string) error
+
+func (p *ContentPreviewer) GeneratePreviews(ids []string)
+
+func (p *ContentPreviewer) Initialize(ed EditorInterface) error
+
+func (p *ContentPreviewer) LightingSaved()
+    Keep the effective profile and bake in the cache key. A lighting save can
+    affect a single Stage, all stages, or only another target platform.
+
+func (p *ContentPreviewer) LoadPreviewImage(id string) (*rendering.Texture, error)
+
+func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string)
+    RefreshGuid invalidates previews for the asset, its submeshes and changed
+    owners. Remap pending work so a queued job never needs the old cache entry.
+
+type EditorInterface interface {
+	Host() *engine.Host
+	Events() *editor_events.EditorEvents
+	ProjectFileSystem() *project_file_system.FileSystem
+	Cache() *content_database.Cache
+}
+

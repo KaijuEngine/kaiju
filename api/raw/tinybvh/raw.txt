@@ -1,0 +1,262 @@
+package tinybvh // import "kaijuengine.com/tinybvh"
+
+Derived from TinyBVH, Jacco Bikker / Breda University of Applied Sciences (MIT).
+
+Derived from TinyBVH, Jacco Bikker / Breda University of Applied Sciences (MIT).
+
+Derived from TinyBVH, Jacco Bikker / Breda University of Applied Sciences (MIT).
+
+Derived from TinyBVH, Jacco Bikker / Breda University of Applied Sciences (MIT).
+
+Derived from TinyBVH, Jacco Bikker / Breda University of Applied Sciences (MIT).
+
+Derived from TinyBVH, Jacco Bikker / Breda University of Applied Sciences (MIT).
+
+Derived from TinyBVH, Jacco Bikker / Breda University of Applied Sciences (MIT).
+
+Package tinybvh builds and traverses CPU bounding volume hierarchies. See
+PORTING.md for source attribution and implementation details.
+
+Trees may be queried concurrently. Building, refitting, changing layout and
+modifying borrowed geometry require exclusive access.
+
+CONSTANTS
+
+const (
+	NoInstance  uint32 = ^uint32(0) // direct bottom-level query
+	NoPrimitive uint32 = ^uint32(0) // miss in a bundle
+)
+
+FUNCTIONS
+
+func Backend() string
+    Backend reports the selected floating point query kernels.
+
+
+TYPES
+
+type BVH struct {
+	// Has unexported fields.
+}
+    BVH's zero value is an empty tree. Use pointers to share a tree.
+
+func Decode(data []byte, resolve func(uint32) Custom) (*BVH, error)
+    Decode loads a snapshot. For each custom tree, resolve receives its
+    zero-based index in order of first use by instances (zero for a single
+    tree). Application data and callbacks are supplied by the caller.
+
+func New(verts []matrix.Vec3, indices []uint32, opts Options) (*BVH, error)
+    New borrows vertices and indices. An empty index slice means triangle soup.
+
+func NewAABB(boxes []Bounds, opts Options) (*BVH, error)
+    NewAABB builds a tree of solid boxes. Starting inside a box is a hit at t=0.
+
+func NewCustom(boxes []Bounds, custom Custom, opts Options) (*BVH, error)
+    NewCustom copies primitive bounds and stores the application's callbacks.
+
+func NewTLAS(inst []Instance, opts Options) (*BVH, error)
+    NewTLAS snapshots placements but shares the referenced trees. Update the
+    placements after changing any BLAS bounds. Nested TLASes are unsupported.
+
+func (b *BVH) Bounds() (Bounds, bool)
+
+func (b *BVH) Build(verts []matrix.Vec3, indices []uint32, opts Options) error
+    Build replaces the tree on success. The caller retains the geometry.
+
+func (b *BVH) Compact()
+    Compact repacks sibling pairs and leaf references in depth-first order and
+    releases excess node and index capacity.
+
+func (b *BVH) Depth() int
+    Depth is the longest path from the root to a leaf in edges.
+
+func (b *BVH) EPOCost() matrix.Float
+    EPOCost blends SAH with TinyBVH's end-point overlap metric. This is intended
+    for offline comparisons. Non-triangle and zero-area inputs return SAHCost
+    alone.
+
+func (b *BVH) InstanceAt(i uint32) Instance
+
+func (b *BVH) Intersect(ray Ray) (Hit, bool)
+    Intersect finds the closest hit. A miss returns the zero Hit and false.
+
+func (b *BVH) IntersectBundle(rays []Ray, hits []Hit) int
+    IntersectBundle traces rays in groups of eight, including a partial final
+    group. Misses have Prim == NoPrimitive and T == ray.Limit. Returns the
+    number of hits, or -1 without writing anything if the output is too short.
+
+func (b *BVH) IntersectFront(ray Ray, mirrored bool) (Hit, bool)
+    IntersectFront finds the nearest front face of a triangle BLAS. Set mirrored
+    when a world-to-local transform reverses the winding. Cull before shortening
+    the ray so a back face cannot hide a farther hit.
+
+func (b *BVH) IntersectSphere(center matrix.Vec3, radius matrix.Float) bool
+    IntersectSphere tests a closed sphere against triangles or solid AABBs in
+    tree-local space. Custom shapes and TLASes are unsupported.
+
+func (b *BVH) IsOccluded(ray Ray) bool
+    IsOccluded stops at the first accepted hit.
+
+func (b *BVH) IsOccludedBundle(rays []Ray, blocked []bool) int
+    IsOccludedBundle is the any-hit counterpart of IntersectBundle.
+
+func (b *BVH) IsRefittable() bool
+
+func (b *BVH) MarshalBinary() ([]byte, error)
+    MarshalBinary saves all geometry and the exact binary tree. A TLAS includes
+    each distinct referenced BLAS once. To restore custom geometry supply the
+    callbacks to Decode. This is not TinyBVH's native file format.
+
+func (b *BVH) MergeLeafs(maxPrims int) error
+    MergeLeafs collapses sibling leaves if their combined SAH cost would not
+    increase and their combined reference count fits maxPrims.
+
+func (b *BVH) NodeAt(i uint32) Node
+    NodeAt returns a copy of a binary node. Index zero is the root.
+
+func (b *BVH) NodeCount() int
+
+func (b *BVH) Optimize(iterations int)
+    Optimize applies deterministic rounds of subtree reinsertion. Sample every
+    eighth node per round as in TinyBVH; commit each move serially against
+    current bounds so ancestry changes never invalidate a later move. Only a
+    cheaper tree within the traversal depth budget is published.
+
+func (b *BVH) Options() Options
+
+func (b *BVH) PrimitiveAt(i uint32) uint32
+    PrimitiveAt maps a leaf reference to the original primitive index.
+
+func (b *BVH) PrimitiveCount() int
+
+func (b *BVH) ReferenceCount() int
+    ReferenceCount includes additional references created by triangle splitting.
+
+func (b *BVH) Refit() error
+    Refit updates triangle bounds after edits to borrowed positions or indices.
+    A spatial split clips a reference to only part of its primitive, so these
+    trees require rebuilding after geometry edits.
+
+func (b *BVH) RefitBounds(boxes []Bounds) error
+    RefitBounds updates AABB or custom primitives in original input order.
+
+func (b *BVH) SAHCost() matrix.Float
+    SAHCost gives the expected traversal and intersection cost, normalized by
+    the root's area. The empty and zero-area trees return zero.
+
+func (b *BVH) SetLayout(layout Layout) error
+    SetLayout regenerates the traversal layout without rebuilding the hierarchy.
+
+func (b *BVH) SplitLeafs(maxPrims int) error
+    SplitLeafs subdivides oversized leaves into balanced groups of at most
+    maxPrims references. The original primitive order and IDs are preserved.
+
+func (b *BVH) UnmarshalBinary(data []byte) error
+    UnmarshalBinary loads a self-contained tree, replacing the receiver on
+    success. A custom geometry tree needs Decode with a callback resolver.
+
+func (b *BVH) UpdateInstances(inst []Instance) error
+    UpdateInstances updates transforms, masks and BLAS references in input
+    order. Rebuild with NewTLAS if the instance count changes.
+
+type Bounds struct{ Min, Max matrix.Vec3 }
+    Bounds is an inclusive axis-aligned box in tree-local coordinates.
+
+type BuildScratch struct {
+	// Has unexported fields.
+}
+    BuildScratch retains reusable, pointer-free working arrays for repeat
+    builds. The zero value is ready. Do not use one scratch concurrently or copy
+    it after first use. Built trees never borrow its storage.
+
+func (scratch *BuildScratch) Build(b *BVH, verts []matrix.Vec3, indices []uint32, opts Options) error
+    Build reuses the scratch buffers and destination tree's storage across
+    builds. Do not share scratch between concurrent builds. A nil scratch has
+    the same behavior as BVH.Build.
+
+type Builder uint8
+    Builder selects a tree construction algorithm, independently of traversal.
+
+const (
+	SAH       Builder = iota // binned surface area heuristic
+	FullSweep                // evaluate every centroid cut
+	Spatial                  // SAH with clipped triangle references
+	Bonsai                   // parallel mini trees and pruned top tree
+	BonsaiHQ                 // Bonsai with spatial partitions
+	HPLOC                    // hierarchical parallel locally ordered clustering
+	Presplit                 // pre-split triangles on a dyadic grid before binning
+	Quick                    // partition at the midpoint without evaluating SAH
+
+)
+type Custom struct {
+	Intersect  func(uint32, Ray) (t, u, v matrix.Float, ok bool)
+	IsOccluded func(uint32, Ray) bool
+}
+    Custom supplies exact tests for primitives in a candidate leaf. Callbacks
+    receive the original primitive index and a local ray with the current
+    instance, mask and closest distance limit. Test the primitive even when the
+    leaf holds just one item. Return hits only in [0, ray.Limit). IsOccluded is
+    optional. Callbacks must be safe for concurrent queries.
+
+type Hit struct {
+	T, U, V        matrix.Float
+	Prim, Instance uint32
+}
+    Hit identifies the original primitive and, for a TLAS, the placement.
+    For triangles the hit point is A + U*(B-A) + V*(C-A).
+
+type Instance struct {
+	BLAS      *BVH
+	Transform matrix.Mat4
+	Mask      uint64
+}
+    Instance places a shared bottom-level tree in world space. A zero mask
+    matches all rays. Transform must be affine and invertible.
+
+type Layout uint8
+    Layout selects the single-ray representation. Wide layouts additionally
+    retain the binary hierarchy for refit, editing and ray packets.
+
+const (
+	Binary Layout = iota
+	Wide4
+	Wide8
+)
+type Node struct {
+	Min       matrix.Vec3
+	LeftFirst uint32
+	Max       matrix.Vec3
+	Count     uint32
+}
+    Node holds either two adjacent child nodes (Count == 0) or a contiguous
+    range of primitive references. LeftFirst indexes the corresponding slice.
+
+func (n Node) Bounds() Bounds
+
+type Options struct {
+	Builder                         Builder
+	Layout                          Layout
+	LeafSize, Bins, Workers         int
+	TraversalCost, IntersectionCost matrix.Float
+}
+    Options selects construction and traversal independently. Zero values select
+    binned SAH, binary traversal, 4 primitives, 8 bins, GOMAXPROCS workers and
+    unit costs. LeafSize is a target, not a hard limit.
+
+type Ray struct {
+	Origin, Direction matrix.Vec3
+	Limit             matrix.Float
+	Mask              uint64
+	// Instance is set by traversal for custom callbacks. Input is ignored.
+	// Direct bottom-level queries pass NoInstance.
+	Instance uint32
+}
+    Ray covers Origin+t*Direction for 0 <= t < Limit. Direction need not be
+    normalized. A zero Mask accepts every instance.
+
+func (r Ray) BoundsPair(a, b Bounds) (matrix.Float, bool, matrix.Float, bool)
+    BoundsPair tests two inclusive boxes together for incremental object trees
+    whose children aren't contiguous. Unlike triangle traversal the broad phase
+    includes contact at Limit. Inputs must be finite, with ordered bounds and a
+    nonnegative limit (or positive infinity).
+

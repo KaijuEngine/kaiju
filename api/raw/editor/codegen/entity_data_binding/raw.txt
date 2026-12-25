@@ -1,0 +1,136 @@
+package entity_data_binding // import "kaijuengine.com/editor/codegen/entity_data_binding"
+
+
+VARIABLES
+
+var ErrUnknownField = errors.New("unknown entity data field")
+
+TYPES
+
+type EntityDataEntry struct {
+	Gen       codegen.GeneratedType
+	BoundData any
+	Name      string
+	Version   int // Original version on unresolved bindings. Zero denotes v1.
+	Fields    []EntityDataField
+	// Saved values the current script cannot represent. Keep them for a
+	// subsequent save even if the developer edits other fields.
+	UnresolvedFields map[string]any
+	// UnresolvedKey preserves the serialized identity when BoundData is nil
+	// and Gen is empty to suppress renderer dispatch.
+	UnresolvedKey string
+}
+
+func ToDataBinding(name string, target any) EntityDataEntry
+
+func (g *EntityDataEntry) FieldBool(fieldIdx int) bool
+    FieldBool returns the boolean value of the field at the given index.
+    It reflects into the bound data struct, retrieves the field, and returns its
+    bool representation. No side‑effects; the bound data is only read.
+
+func (g *EntityDataEntry) FieldInteger(fieldIdx int) int64
+
+func (g *EntityDataEntry) FieldNumber(fieldIdx int) float64
+
+func (g *EntityDataEntry) FieldNumberAsString(fieldIdx int) string
+    FieldNumberAsString returns the numeric value of the field at the given
+    index as a string. If the field is not a numeric type, "0" is returned.
+    The function reflects into the bound data struct, extracts the value,
+    and formats it according to its concrete type (int, uint, float, etc.).
+    For floating‑point numbers the string is trimmed of trailing zeros. No side
+    effects; the bound data is only read.
+
+func (g *EntityDataEntry) FieldString(fieldIdx int) string
+    FieldString returns the string representation of the field at the given
+    index. It reflects into the bound data struct, retrieves the field value,
+    and calls its String method (or the underlying reflect.String conversion).
+    Parameters:
+
+        fieldIdx - zero‑based index of the field within the EntityDataEntry.
+
+    Returns:
+
+        The field's value as a string. If the field's type does not implement
+        String, the zero‑value string is returned.
+
+    Side effects:
+
+        The function only reads data; it does not modify the bound struct.
+
+func (g *EntityDataEntry) FieldUnsignedInteger(fieldIdx int) uint64
+
+func (g *EntityDataEntry) FieldValue(fieldIdx int) any
+    FieldValue returns the underlying value of the field at the given index. It
+    reflects into the bound data struct and returns the field as an interface{}.
+    No modifications are made to the struct.
+
+func (g *EntityDataEntry) FieldValueByName(name string) any
+    FieldValueByName returns the value of the struct field identified by name.
+    It reflects into the bound data instance, looks up the field by its name,
+    and returns the field's value as an interface{}. The bound data is
+    read‑only; no modifications are performed.
+
+func (g *EntityDataEntry) FieldVectorComponent(fieldIdx, componentIdx int) float32
+
+func (g *EntityDataEntry) FieldVectorComponentAsString(fieldIdx, componentIdx int) string
+
+func (de *EntityDataEntry) LoadSaved(g codegen.GeneratedType, version int, saved map[string]any, preserveUnknown bool) error
+    LoadSaved applies the same migrations and checked Go assignments for
+    editable stages, templates and packaged games. On failure the destination is
+    untouched so the editor can preserve the original binding verbatim.
+
+func (de *EntityDataEntry) ReadEntityDataBindingType(g codegen.GeneratedType) *EntityDataEntry
+    ReadEntityDataBindingType binds schema fields to the actual Go layout.
+    A malformed tag must not hide the remaining fields or drop saved data.
+
+func (de *EntityDataEntry) Refresh(lookup func(string) (codegen.GeneratedType, bool)) bool
+    Refresh preserves the entry held by inspectors and undo records. LoadSaved
+    only replaces its contents once migrations and all assignments succeed.
+
+func (de *EntityDataEntry) RunTagParserOnField(fieldIndex int) bool
+    RunTagParserOnField applies a shader field's declared default on demand.
+    ToDataBinding also wraps live data for inspection, so it must not reset it.
+
+func (de *EntityDataEntry) SavedFields() map[string]any
+    SavedFields returns the same live values for Stage saves and schema refresh.
+    A copy of the last disk description would discard unsaved inspector edits.
+
+func (de *EntityDataEntry) SetField(idx int, value any)
+
+func (de *EntityDataEntry) SetFieldByName(name string, value any)
+    SetFieldByName assigns an already validated editor value.
+
+func (de *EntityDataEntry) TrySetFieldByName(name string, value any) error
+    TrySetFieldByName is the checked path for fields from a saved stage.
+    A removed field can coexist with editable fields. An incompatible value for
+    a known field requires preserving the whole binding instead.
+
+type EntityDataField struct {
+	Schema component_schema.Field
+	Idx    int // Original Go struct slot, including any preceding private fields.
+	Name   string
+	Type   string
+	Pkg    string
+	Value  any
+	Min    any
+	Max    any
+}
+
+func (f *EntityDataField) IsCheckbox() bool
+
+func (f *EntityDataField) IsColor() bool
+
+func (f *EntityDataField) IsContentId() bool
+
+func (f *EntityDataField) IsEntityId() bool
+
+func (f *EntityDataField) IsInput() bool
+
+func (f *EntityDataField) IsNumber() bool
+
+func (f *EntityDataField) IsVec2() bool
+
+func (f *EntityDataField) IsVec3() bool
+
+func (f *EntityDataField) IsVec4() bool
+

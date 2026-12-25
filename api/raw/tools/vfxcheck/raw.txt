@@ -1,0 +1,1 @@
+Command vfxcheck compiles .vfx sources without a project or graphics device.

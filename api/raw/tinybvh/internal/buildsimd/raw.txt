@@ -1,0 +1,45 @@
+package buildsimd // import "kaijuengine.com/tinybvh/internal/buildsimd"
+
+Package buildsimd contains the bulk operations on TinyBVH builder fragments.
+Coordinates are finite. The builder may use all bit patterns in ID and Spare.
+
+FUNCTIONS
+
+func Classify(boxes []Fragment, base, scale matrix.Vec3, bins int, dst [][3]uint32)
+    Classify writes the three bin IDs of each box center. A zero scale
+    collapses a degenerate axis to bin zero. Builder bin counts must be exactly
+    representable.
+
+func Histogram(boxes []Fragment, base, scale matrix.Vec3, count int, ids [][3]uint32, bins *[3][64]Fragment)
+    Histogram classifies the fragments and accumulates bounds for each bin along
+    each axis. ID is the number of fragments in a bin. Only the first count bins
+    of each axis are initialized. Empty bins have inverted bounds.
+
+func Partition(boxes []Fragment, ids [][3]uint32, axis int, split uint32, scratch []Fragment) int
+    Partition places fragments whose bin on axis is <= split at the front in
+    input order. Higher bins follow in reverse order. The bin IDs are consumed,
+    not rearranged. Scratch must be disjoint from boxes.
+
+func Union(dst, left, right *[8]float32)
+    Union merges two float32 nodes without changing either metadata word in dst.
+    The inputs and output may alias. Nodes are packed min.xyz, id, max.xyz,
+    count. The caller handles float64 nodes separately.
+
+func Union64(dst, left, right *[8]float64)
+    Union64 is Union for F64 nodes, where the metadata lanes contain uint32
+    fields plus four bytes of alignment padding.
+
+
+TYPES
+
+type Fragment struct {
+	Min   matrix.Vec3
+	ID    uint32
+	Max   matrix.Vec3
+	Spare uint32
+}
+    Fragment has the same packing as a float32 binary tree node in !F64 builds.
+
+func Bounds(boxes []Fragment) (out Fragment)
+    Bounds returns the union with metadata cleared, or zero for the empty set.
+

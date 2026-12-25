@@ -1,0 +1,41 @@
+package content_id // import "kaijuengine.com/engine_entity_data/content_id"
+
+
+TYPES
+
+type Animation string
+
+type Css string
+
+type Effect string
+
+type Font string
+
+type Html string
+
+type Kui string
+
+type Material string
+
+type Mesh string
+
+type Motion string
+
+type Music string
+
+type RenderPass string
+
+type Shader string
+
+type ShaderPipeline string
+
+type Sound string
+
+type Stage string
+
+type TableOfContents string
+
+type Template string
+
+type Texture string
+

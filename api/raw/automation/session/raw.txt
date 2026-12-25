@@ -1,0 +1,217 @@
+package session // import "kaijuengine.com/automation/session"
+
+Package session binds a capability-limited set of Go operations to Lua and MCP.
+It has no dependency on the engine, editor or graphics device.
+
+FUNCTIONS
+
+func Listen(ctx context.Context, port int, token string, h mcp.Handler) (*http.Server, error)
+    Listen only exposes a server on the IPv4 loopback interface.
+
+func ToolFieldValue(kind any, text string) (any, error)
+    ToolFieldValue converts a text control using the tool parameter's type.
+
+func ValidExtensionID(id string) bool
+func ValidateExtensionPanel(source, css string) error
+func ValidateExtensionPreferences(value any) error
+    Preferences are small, flat, JSON-compatible values. Validate before a
+    callback commits edits and again when loading a user-edited file.
+
+
+TYPES
+
+type Args = map[string]any
+
+type Batch interface {
+	Call(string, Args) (any, error)
+	Commit() error
+}
+
+type Effect string
+    Effect is used for inspection and registered-tool isolation. An operation
+    without an effect is documentation only and gains no privileges.
+
+const (
+	Read    Effect = "read"    // also callable from inspect
+	Edit    Effect = "edit"    // reversible document edit
+	Draft   Effect = "draft"   // script-local scratch state
+	Save    Effect = "save"    // requires save capability and an adapter recheck
+	Command Effect = "command" // explicit host or session behavior
+)
+type ExtensionCommand struct {
+	ExtensionSummary
+	Example     string      `json:"example"`
+	InputSchema Args        `json:"inputSchema"`
+	UI          ExtensionUI `json:"ui,omitzero"`
+}
+    ExtensionCommand describes a single installed tool. No source or mutable
+    parameter map escapes the registry. Every argument has a validated default.
+
+type ExtensionPanel struct {
+	HTML, CSS string
+	Actions   []string
+}
+    ExtensionPanel contains only the markup consumed by the editor panel host.
+    Never feed an extension's raw source to the editor's Go template parser.
+
+func ParseExtensionPanel(source, css string) (ExtensionPanel, error)
+
+type ExtensionSummary struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"` // qualified key for kaiju.editor.run_tool
+	Label string `json:"label"`
+}
+
+type ExtensionUI struct {
+	Menu        string   `json:"menu,omitempty"`
+	ContextMenu bool     `json:"contextMenu,omitempty"`
+	Inspector   bool     `json:"inspector,omitempty"`
+	Workspace   string   `json:"workspace,omitempty"`
+	HTML        string   `json:"-"`
+	CSS         string   `json:"-"`
+	Viewport    bool     `json:"viewport,omitempty"`
+	Events      []string `json:"events,omitempty"`
+}
+    ExtensionUI is declarative. Only the live editor may initiate callbacks.
+    Inline markup travels with the approved and pinned Lua source.
+
+type Field struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Optional bool   `json:"optional,omitempty"`
+}
+    Field uses LuaLS types, shared with the generated extension API. Omitted
+    optional means required. Classes carry the definitions of named types.
+
+func (f Field) Label() string
+
+type Operation struct {
+	Name   string `json:"name"`
+	Usage  string `json:"usage"`
+	Effect Effect `json:"effect,omitempty"`
+	// These fields are populated only by Help. Topics describe accepted
+	// values of an operation, never additional dispatchable names.
+	Mode         string   `json:"mode,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Requires     []string `json:"requires,omitempty"`
+	Topics       []Args   `json:"topics,omitempty"`
+	Schema       *Schema  `json:"schema,omitempty"`
+	// Extension describes the command behind a tools.<qualified name>
+	// help entry. This metadata never participates in operation dispatch.
+	Extension *ExtensionCommand `json:"extension,omitempty"`
+	// Bind exposes kaiju.<namespace>.<method>(options). Methods with
+	// positional arguments and entity handles use the wrappers in api.lua.
+	Bind bool `json:"-"`
+}
+
+type PreparedExtension struct {
+	// Has unexported fields.
+}
+    PreparedExtension holds an immutable definition ready for an atomic swap.
+
+func PrepareExtension(ctx context.Context, id, source string) (*PreparedExtension, error)
+    PrepareExtension runs the definition without a session, transaction, or
+    editor adapter. A failed update leaves the previous installation untouched.
+
+func (p *PreparedExtension) Command() ExtensionCommand
+
+func (p *PreparedExtension) Info() ToolInfo
+
+type Schema struct {
+	Parameters []Field `json:"parameters"`
+	// OpenOptions indicates a generic table or operation-specific extra
+	// fields, for example capture parameters that depend on the target.
+	OpenOptions       bool               `json:"openOptions,omitempty"`
+	Defaults          Args               `json:"defaults,omitempty"`
+	Returns           string             `json:"returns"`
+	ResultFields      []Field            `json:"resultFields,omitempty"`
+	Signatures        []Signature        `json:"signatures,omitempty"`
+	Classes           map[string][]Field `json:"classes,omitempty"`
+	Example           string             `json:"example,omitempty"`
+	RequiredWorkspace string             `json:"requiredWorkspace,omitempty"`
+	Undoable          bool               `json:"undoable"`
+	Async             bool               `json:"async"`
+}
+    Schema describes a single operation. Parameters are named arguments to
+    dispatch (inspect.params for reads). Signatures describe Lua wrappers,
+    which may use positional arguments or supply fields from a receiver.
+
+type Session struct {
+	// Shutdown cancels pending background work and waits for cleanup, if supplied.
+	Shutdown func()
+	// Metadata snapshots project identity on demand, inside the request gate.
+	// Only direct session inspection can request host filesystem paths.
+	Metadata     func(ctx context.Context, includePaths bool) (Args, error)
+	Tools        *Toolbox
+	Mode         string
+	Capabilities []string
+	Operations   []Operation
+	// HelpTopics may only read immutable or synchronized registry metadata.
+	// Help can run concurrently with execution and never opens a transaction.
+	HelpTopics func(operation, query string) []Args
+	// Describe follows the same concurrency contract as HelpTopics.
+	Describe func(Operation) Schema
+	Begin    func(context.Context) Batch
+	Capture  func(context.Context, Args) (mcp.Result, error)
+}
+
+func (s Session) ExtensionOperations() []Operation
+    ExtensionOperations describes exactly the catalog calls available inside
+    execute(p). The editor and headless catalogs have different capabilities.
+
+func (s Session) Handler() mcp.Handler
+    Handler serializes whole scripts, including their commit, while allowing
+    discovery during execution. No session state is retained in a Lua VM.
+
+func (s Session) Help(q string) []Operation
+
+func (s Session) RunExtensionEvent(ctx context.Context, p *PreparedExtension, event Args) (Args, error)
+    RunExtensionEvent is host-only. No MCP operation or Lua API can synthesize a
+    user gesture. Passive callbacks never commit an editor transaction.
+
+type Signature struct {
+	Name       string  `json:"name"`
+	Parameters []Field `json:"parameters,omitempty"`
+	Returns    string  `json:"returns"`
+}
+
+type ToolInfo struct {
+	ID                   string // Owner, empty for a temporary session tool.
+	UI                   ExtensionUI
+	Name, Label, Example string
+	Parameters           map[string]Args
+}
+    ToolInfo is a detached description suitable for building a parameter form.
+    Name is the qualified invocation key. Label is the author-provided name.
+
+func (i ToolInfo) Invocation(args Args) (string, error)
+    Invocation validates form inputs and includes defaults for omitted fields.
+
+func (i ToolInfo) PanelValues(inputs Args) (Args, error)
+    PanelValues converts and checks fields shared with the generated form.
+    Panel-only inputs keep their native strings and booleans.
+
+type Toolbox struct {
+	OnRegister func(name, example string)
+	// Has unexported fields.
+}
+    Toolbox stores immutable script definitions, never closures or VM pointers.
+    Invocations always use the caller's current permissions and transaction.
+
+func (r *Toolbox) InstallExtension(p *PreparedExtension)
+    InstallExtension replaces the tool with the same owner, even on rename.
+    The editor manages the extension UI separately from OnRegister.
+
+func (r *Toolbox) Lookup(name string) (ToolInfo, bool)
+
+func (r *Toolbox) RemoveExtension(id string)
+
+type ViewportSegment struct {
+	Points [2]matrix.Vec3
+	Color  matrix.Color
+}
+
+func ParseViewportOverlay(raw any) ([]ViewportSegment, error)
+    ParseViewportOverlay checks the result before an interactive callback can
+    commit edits. The renderer only needs a bounded list of world-space lines.
+

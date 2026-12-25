@@ -1,0 +1,131 @@
+package material_workspace // import "kaijuengine.com/editor/editor_workspace/material_workspace"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Package material_workspace presents the editable source of runtime materials.
+
+CONSTANTS
+
+const ID = "material"
+
+TYPES
+
+type PreviewOptions struct {
+	Playing                *bool
+	Speed                  *float64
+	Pose                   *authoring.StudioPose
+	Ground, Shadows        *bool
+	DisplayRevision        string
+	Input                  string
+	Fraction               matrix.Float
+	Mesh, Rig, Scope, Node string
+	Exposure               *matrix.Float
+	Compare                *bool
+	Origin                 ms.State
+	Audition               *ms.State
+}
+    All Studio automation runs on the editor thread. Source crossing that
+    boundary is detached so a subsequent Lua edit cannot mutate Studio history.
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *Workspace) AutomationPreviewStatus() (ready, dirty bool)
+    AutomationPreviewStatus reports readiness without cloning the graph.
+
+func (w *Workspace) AutomationState() (map[string]any, error)
+
+func (w *Workspace) Blur()
+
+func (w *Workspace) CaptureState() (map[string]any, error)
+    CaptureState rejects the stale fallback image shown while editing a broken
+    graph. The caller checks again after GPU readback to detect intervening
+    edits.
+
+func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error
+
+func (w *Workspace) CheckSave(id, revision string) error
+    CheckSave is called under the project write lock, immediately before the
+    disk write. A separate asset may be saved without switching documents.
+
+func (w *Workspace) Close()
+
+func (w *Workspace) DiagnosticSnapshot() (automation.StudioFrame, error)
+
+func (*Workspace) DisplayName() string
+
+func (*Workspace) Hotkeys() []common_workspace.HotKey
+
+func (*Workspace) ID() string
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (*Workspace) IsRequired() bool
+
+func (w *Workspace) Open()
+
+func (w *Workspace) OpenCameraEffect(id string, back func()) bool
+    OpenCameraEffect remembers which use of a shared graph the artist was
+    editing.
+
+func (w *Workspace) OpenMaterial(id string) bool
+    OpenMaterial returns false for native materials so Content can open their
+    source in the code editor. Studio handles errors in embedded graphs itself.
+
+func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o PreviewOptions) error
+    Publish validates all requested inputs before changing the active workspace.
+    Opening a different asset establishes its own saved baseline, just like
+    Open. The differences between that baseline and the proposal form one undo
+    step.
+
+func (w *Workspace) Redo()
+
+func (w *Workspace) RequestOverdraw(done func(*image.RGBA, error))
+
+func (w *Workspace) RequestProbe(x, y int, origin string, done func(ms.ProbeResult, error))
+
+func (w *Workspace) RequestProfile(frames int, done func(ms.GPUProfile, error))
+
+func (w *Workspace) RequestSurfaceStroke(points []image.Point, done func([]ms.ProbeResult, error))
+
+func (w *Workspace) Save(asCopy bool) error
+    Save publishes a single atomic source + runtime package. The immutable
+    snapshot can be compiled without blocking the inspector or holding a lock.
+
+func (w *Workspace) Saved(s ms.State, id, revision string) error
+    Saved updates a matching open document, preserving its undo history. A
+    failure here is a post-commit warning, never grounds to repeat a disk write.
+
+func (w *Workspace) Shutdown()
+
+func (w *Workspace) Undo()
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange
+
+func (w *Workspace) Update(dt float64)
+

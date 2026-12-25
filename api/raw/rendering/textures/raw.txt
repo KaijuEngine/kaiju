@@ -1,0 +1,436 @@
+package textures // import "kaijuengine.com/rendering/textures"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+CONSTANTS
+
+const (
+	Portable byte = iota
+	BC7
+	ASTC
+)
+const (
+	DefaultPixelsPerUnit float32 = 100
+	ProjectPPUKey                = ".pixels-per-unit"
+	DefaultAnimationFPS  float32 = 12
+)
+const (
+	FileFormatAstc = astcExtension
+	FileFormatPng  = pngExtension
+	FileFormatSVG  = ".svg"
+	FileFormatJpeg = jpegExtension
+	FileFormatRaw  = rawFileFormat
+	FileFormatKTX  = ".ktx"
+)
+const (
+	BytesInPixel             = 4
+	CubeMapSides             = 6
+	GenerateUniqueTextureKey = ""
+)
+const BakedData = "baked-data:"
+const BakedKTX = "baked-ktx:"
+const BakedPNG = "baked-png:"
+    Baked images use unassociated channels. Alpha may be an unrelated data
+    channel, so a conversion through image.RGBA would lose RGB at zero alpha.
+    Distinct cache keys allow the same asset to be used by legacy UI.
+
+const BaseRaster = "KJRM\x01"
+    BaseRaster marks a cooked PNG, WebP or JPEG with mip generation disabled.
+
+const BlockMagic = "KJTX\x01"
+
+FUNCTIONS
+
+func BakedChannels(format string) int
+    BakedChannels returns the number of stored channels, or zero for an unknown
+    format.
+
+func BakedHeader(r io.Reader) (width, height int, format string, err error)
+    BakedHeader reads dimensions and storage format without decoding texels.
+    The source may be a streaming base64 decoder or an open project file.
+
+func BakedInfo(raw []byte) (width, height int, format string, err error)
+func BakedPixel(format string, data []byte) [4]float32
+    BakedPixel decodes a GPU readback texel. Missing channels match Vulkan
+    sampling defaults, including an opaque alpha for R and RG.
+
+func BakedPixelBytes(format string) int
+func BakedThumbnail(raw []byte) (*image.NRGBA, error)
+    BakedThumbnail clamps HDR channels only for display. A single scalar channel
+    is shown as grayscale, preserving the original image size.
+
+func BlockBytes(w, h int) int
+func DecodeBaked(raw []byte) (rgba []float32, width, height int, err error)
+func DecodeConfig(raw []byte) (image.Config, string, error)
+    DecodeConfig and DecodeImage keep CPU tools (sprite editors, UI and
+    previews) on the same raster size as a normal texture upload.
+
+func DecodeImage(raw []byte) (image.Image, string, error)
+func EmbedBaked(raw []byte) string
+func EmbeddedBaked(key string) ([]byte, error)
+func EmbeddedPNG(key string) ([]byte, error)
+func EncodeBaked(format string, width, height int, rgba []float32) ([]byte, error)
+    EncodeBaked preserves independent linear channels. R and RG encode just the
+    leading channels. Keep the RGBA8 path compatible with PNG materials.
+
+func InferFileFormat(nameOrKey string, imgBuff []byte) string
+func IsEmbeddedBaked(key string) bool
+func IsKTX(raw []byte) bool
+func IsSVG(raw []byte) bool
+    IsSVG recognizes XML sources even when the database key is an opaque ID.
+    Parsing, including the static resource policy, always happens before use.
+
+func RasterizeSVG(raw []byte, width, height int) (*image.NRGBA, error)
+    RasterizeSVG returns an independently editable image. Use zero dimensions
+    for the document's natural size or one zero to preserve its aspect ratio.
+
+func SpriteSize(w, h float32, px, py int, ppu float32) (float32, float32)
+    SpriteSize resolves each authored axis independently.
+
+func ValidPPU(v float32) bool
+
+TYPES
+
+type BlockChain struct {
+	Width, Height int
+	Encoding      byte
+	Levels        [][]byte
+}
+    BlockChain is an immutable chain of opaque RGB blocks, largest mip first.
+    Each portable block stores two RGB8 endpoints and sixteen 4-bit weights.
+    Device-specific packs use the same header and native 16-byte blocks. Only
+    the editor writes these payloads. Never infer them from file extensions.
+
+func ParseBlocks(raw []byte) (*BlockChain, error)
+
+func (c *BlockChain) Encode(target byte) []byte
+
+func (c *BlockChain) ForGPU(target byte) [][]byte
+    Native streams deliberately cover one mode each so CPU consumers and devices
+    lacking compression always have a deterministic fallback.
+
+func (c *BlockChain) Pixels(mip int) []byte
+
+type ColorFormat int
+
+const (
+	TextureColorFormatRgbaUnorm ColorFormat = iota
+	TextureColorFormatRgbUnorm
+	TextureColorFormatRgbaSrgb
+	TextureColorFormatRgbSrgb
+	TextureColorFormatLuminance
+	TextureColorFormatRUnorm
+	TextureColorFormatRgUnorm
+	TextureColorFormatRFloat
+	TextureColorFormatRgFloat
+	TextureColorFormatRgbaFloat
+)
+type DetectMode string
+
+const (
+	DetectAlpha           DetectMode = "alpha"
+	DetectBackgroundColor DetectMode = "color"
+)
+type DetectOptions struct {
+	Mode             DetectMode
+	AlphaThreshold   uint8
+	BackgroundColor  color.NRGBA
+	AutoSampleCorner bool
+	ColorTolerance   uint8
+	MinWidth         int
+	MinHeight        int
+	MergeDistance    int
+	Padding          int
+	EightConnected   bool
+	NamePrefix       string
+}
+
+func DefaultDetectOptions() DetectOptions
+
+type Dimensions = int
+
+const (
+	TextureDimensions2 Dimensions = iota
+	TextureDimensions1
+	TextureDimensions3
+	TextureDimensionsCube
+)
+type Filter = int
+
+const (
+	TextureFilterLinear Filter = iota
+	TextureFilterNearest
+	TextureFilterMax
+)
+type GridSliceOptions struct {
+	CellWidth  int
+	CellHeight int
+	Cols       int
+	Rows       int
+	OffsetX    int
+	OffsetY    int
+	PaddingX   int
+	PaddingY   int
+	SkipEmpty  bool
+	Mode       DetectMode
+	AlphaMin   uint8
+	BgColor    color.NRGBA
+	Tolerance  uint8
+	NamePrefix string
+}
+
+type ImageAstc struct{}
+
+func (r ImageAstc) CanRead(path string) bool
+
+func (r ImageAstc) FileFormat() string
+
+func (r ImageAstc) IsMyType(pathOrKey string, mem []byte) bool
+
+func (r ImageAstc) Read(mem []byte) TextureData
+
+type ImageJpeg struct{}
+
+func (r ImageJpeg) CanRead(path string) bool
+
+func (r ImageJpeg) FileFormat() string
+
+func (r ImageJpeg) IsMyType(pathOrKey string, mem []byte) bool
+
+func (r ImageJpeg) Read(mem []byte) TextureData
+
+type ImagePng struct{}
+
+func (r ImagePng) CanRead(path string) bool
+
+func (r ImagePng) FileFormat() string
+
+func (r ImagePng) IsMyType(pathOrKey string, mem []byte) bool
+
+func (r ImagePng) Read(mem []byte) TextureData
+
+type ImageRaw struct{}
+
+func (r ImageRaw) CanRead(path string) bool
+
+func (r ImageRaw) FileFormat() string
+
+func (r ImageRaw) IsMyType(pathOrKey string, mem []byte) bool
+
+func (r ImageRaw) Read(mem []byte) TextureData
+
+type ImageReader interface {
+	CanRead(path string) bool
+	Read(mem []byte) TextureData
+	FileFormat() string
+	IsMyType(pathOrKey string, mem []byte) bool
+}
+
+type InputType int
+
+const (
+	TextureInputTypeCompressedRgbaAstc4x4 InputType = iota
+	TextureInputTypeCompressedRgbaAstc5x4
+	TextureInputTypeCompressedRgbaAstc5x5
+	TextureInputTypeCompressedRgbaAstc6x5
+	TextureInputTypeCompressedRgbaAstc6x6
+	TextureInputTypeCompressedRgbaAstc8x5
+	TextureInputTypeCompressedRgbaAstc8x6
+	TextureInputTypeCompressedRgbaAstc8x8
+	TextureInputTypeCompressedRgbaAstc10x5
+	TextureInputTypeCompressedRgbaAstc10x6
+	TextureInputTypeCompressedRgbaAstc10x8
+	TextureInputTypeCompressedRgbaAstc10x10
+	TextureInputTypeCompressedRgbaAstc12x10
+	TextureInputTypeCompressedRgbaAstc12x12
+	TextureInputTypeRgba8
+	TextureInputTypeRgb8
+	TextureInputTypeLuminance
+	TextureInputTypeR8
+	TextureInputTypeRg8
+	TextureInputTypeR16F
+	TextureInputTypeRg16F
+	TextureInputTypeRgba16F
+	TextureInputTypeRgba32F
+)
+type Kind uint8
+
+const (
+	Texture1D Kind = iota
+	Texture1DArray
+	Texture2D
+	Texture2DArray
+	Texture3D
+	TextureCube
+	TextureCubeArray
+)
+type MemType = int
+
+const (
+	TextureMemTypeUnsignedByte MemType = iota
+	TextureMemTypeHalfFloat
+	TextureMemTypeFloat
+)
+type NineSlice struct {
+	Left       int    `json:"left,omitempty"`
+	Top        int    `json:"top,omitempty"`
+	Right      int    `json:"right,omitempty"`
+	Bottom     int    `json:"bottom,omitempty"`
+	OmitCenter bool   `json:"omitCenter,omitempty"`
+	Repeat     string `json:"repeat,omitempty"` // "", "stretch", "repeat", "round", "space"
+}
+    NineSlice defines 9-slice border insets in source image pixels. Center fill
+    is enabled by default unless OmitCenter is true.
+
+func (n *NineSlice) BorderImageSliceCSS() string
+    BorderImageSliceCSS formats the nine-slice inset values for CSS
+    border-image-slice in top/right/bottom/left order.
+
+func (n *NineSlice) Clone() *NineSlice
+
+func (n *NineSlice) HasBorders() bool
+
+func (n *NineSlice) Validate() error
+
+type SpriteAnimation struct {
+	Name   string                 `json:"name"`
+	FPS    float32                `json:"fps,omitempty"`
+	Loop   string                 `json:"loop,omitempty"` // "", "loop", "once", "pingpong"
+	Frames []SpriteAnimationFrame `json:"frames,omitempty"`
+}
+    SpriteAnimation defines a named frame sequence built from sprites in the
+    texture.
+
+func (a SpriteAnimation) Clone() SpriteAnimation
+
+func (a SpriteAnimation) EffectiveFPS() float32
+
+func (a SpriteAnimation) EffectiveLoop() string
+
+func (a SpriteAnimation) FrameIndexAt(elapsed float64) int
+    FrameIndexAt evaluates which frame index should be displayed at elapsed time
+    t (seconds).
+
+type SpriteAnimationFrame struct {
+	SpriteKey string `json:"spriteKey"`
+	Hold      int    `json:"hold,omitempty"`
+}
+    SpriteAnimationFrame references a sprite key within the same texture and an
+    optional hold multiplier (defaults to 1).
+
+func (f SpriteAnimationFrame) EffectiveHold() int
+
+type SpriteRect struct {
+	Key       string      `json:"key"`
+	Name      string      `json:"name"`
+	X         int         `json:"x"`
+	Y         int         `json:"y"`
+	Width     int         `json:"width"`
+	Height    int         `json:"height"`
+	Pivot     *[2]float32 `json:"pivot,omitempty"`
+	NineSlice *NineSlice  `json:"nineSlice,omitempty"`
+}
+    SpriteRect defines a single sprite sub-rectangle inside a texture atlas in
+    top-left image pixel coordinates.
+
+func CombineSprites(sprites []SpriteRect, indices []int) ([]SpriteRect, int, []string)
+    CombineSprites merges the sprites at the given indices into a single sprite
+    whose bounding box encompasses all of them, preserving the earliest selected
+    sprite's key, name, pivot, and nine-slice. Returns the updated slice,
+    the kept sprite index, and the removed sprite keys.
+
+func DetectSprites(img image.Image, opts DetectOptions) []SpriteRect
+    DetectSprites scans an image and extracts tight bounding boxes for distinct
+    sprites based on either alpha transparency or a background color.
+
+func MergeWithExisting(existing, detected []SpriteRect) []SpriteRect
+    MergeWithExisting preserves existing keys, names, pivots, and per-sprite
+    nine-slices when re-detecting sprites on the same sheet.
+
+func SliceGrid(img image.Image, imgW, imgH int, opts GridSliceOptions) []SpriteRect
+    SliceGrid divides an image into uniform cells by cell size or column/row
+    counts.
+
+func (s SpriteRect) Clone() SpriteRect
+
+func (s SpriteRect) EffectivePivot() [2]float32
+
+func (s SpriteRect) ShaderUVs(texW, texH int) [4]float32
+    ShaderUVs returns the Kaiju shader instance UV vector (u, v, uw, vh)
+    expected by writeTexCoords() in kaiju.glsl and ui.vert.
+
+func (s SpriteRect) UVBounds(texW, texH int) (u0, v0, u1, v1 float32)
+    UVBounds returns direct top-left UV0 bounds (u0, v0, u1, v1) where (0,0) is
+    top-left and (1,1) is bottom-right of the texture.
+
+type TextureData struct {
+	BaseOnly       bool
+	Blocks         *BlockChain
+	Mem            []byte
+	InternalFormat InputType
+	Format         ColorFormat
+	Type           MemType
+	Width          int
+	Height         int
+	InputType      TextureFileFormat
+	Dimensions     Dimensions
+}
+
+func ReadBaked(raw []byte) (TextureData, error)
+
+func ReadDataPNG(raw []byte) (TextureData, error)
+
+func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error)
+
+func ReadSVG(raw []byte, width, height int) (TextureData, error)
+    ReadSVG keeps straight alpha for translucent shaders that multiply RGB by
+    coverage themselves. The GPU upload owns its copy of the pixels.
+
+func (t *TextureData) IsValid() bool
+
+type TextureFileFormat = string
+
+type TextureMeta struct {
+	IsSprite      bool              `json:"isSprite,omitempty"`
+	PixelsPerUnit float32           `json:"pixelsPerUnit,omitempty"`
+	NineSlice     *NineSlice        `json:"nineSlice,omitempty"`
+	Sprites       []SpriteRect      `json:"sprites,omitempty"`
+	Animations    []SpriteAnimation `json:"animations,omitempty"`
+}
+    TextureMeta holds sprite slicing, animation clips, and nine-slice metadata
+    stored in ContentConfig.Texture (.kaiju.json) and bridged to runtime builds.
+
+func ParseTextureMeta(raw string) (*TextureMeta, error)
+
+func (m *TextureMeta) AnimationByName(name string) (SpriteAnimation, bool)
+
+func (m *TextureMeta) Clone() *TextureMeta
+
+func (m *TextureMeta) EffectiveNineSlice(spriteKey string) *NineSlice
+    EffectiveNineSlice returns the sprite-level nine-slice if present, otherwise
+    the root texture nine-slice if configured.
+
+func (m *TextureMeta) EffectivePPU() float32
+
+func (m *TextureMeta) IsEmpty() bool
+
+func (m *TextureMeta) MarshalCompact() (string, error)
+
+func (m *TextureMeta) ResolvePPU(project float32) float32
+    ResolvePPU preserves explicit overrides even when equal to the current
+    default.
+
+func (m *TextureMeta) SpriteByKey(key string) (SpriteRect, bool)
+
+func (m *TextureMeta) Validate() error
+
+type Usage uint32
+
+const (
+	TextureSampled Usage = (1 << iota)
+	TextureStorage
+	TextureColorTarget
+	TextureDepthStencilTarget
+	TextureCopySource
+	TextureCopyDestination
+)

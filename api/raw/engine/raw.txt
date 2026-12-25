@@ -1,0 +1,1150 @@
+package engine // import "kaijuengine.com/engine"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+CONSTANTS
+
+const (
+	DefaultWindowWidth  = 1280
+	DefaultWindowHeight = 720
+)
+const EntityDataPhasePhysicsBody = EntityDataPhaseDefault
+const InvalidFrameId = math.MaxUint64
+    InvalidFrameId can be used to indicate that a frame id is invalid
+
+const PhysicsJointNamedData = "PhysicsJoint"
+
+VARIABLES
+
+var DebugEntityDataRegistry = map[string]any{}
+    DebugEntityDataRegistry includes persistent components without an Init
+    method.
+
+var LaunchParams = LaunchParameters{}
+
+FUNCTIONS
+
+func AddComponent[T any](e *Entity, initial ...T) *T
+    AddComponent attaches a zero value or a supplied initial value. The returned
+    pointer can be configured immediately. Initialization and scheduling wait
+    until the next simulation frame. Call structural APIs on the host thread.
+
+func AttachLuaComponent(e *Entity, vm *plugins.LuaVM, hooks LuaCallbacks) (*LuaComponent, error)
+    AttachLuaComponent validates every requested global before attaching any
+    hooks. Each phase uses its own component type, so omitted phases never
+    register an update and a fixed hook alone can drive the simulation clock.
+
+func BindAnimationCue(ctx Context, component, event string, args []json.RawMessage) (func() bool, error)
+    BindAnimationCue resolves and validates the call without invoking game code.
+
+func BindAnimationProperty(e *Entity, component, property, axis string) (AnimationProperty, error)
+func ClipMotion(clip tweening.TransformClip) (Motion, error)
+    ClipMotion plays one forward pass of an authored clip at its configured
+    speed. Use MotionPlayer.Loop to repeat the entire sequence.
+
+func EntityDataRegistrationErrors() error
+    EntityDataRegistrationErrors reports failed registrations even when a
+    package's init function ignored the return value of RegisterEntityData.
+
+func GetComponent[T any](e *Entity) (*T, bool)
+    GetComponent returns the most recently attached live T. Use RefComponent
+    instead of holding a pointer across removals.
+
+func GetComponents[T any](e *Entity, buffer ...[]*T) []*T
+    GetComponents returns a snapshot, newest first. The optional buffer permits
+    allocation-free queries when the caller reuses its storage.
+
+func HasComponent[T any](e *Entity) bool
+func LoadLaunchParams()
+func MustGetComponent[T any](e *Entity) *T
+func PhysicsRotation(degrees matrix.Vec3) box3d.Quat
+func PhysicsVector(v matrix.Vec3) box3d.Vec3
+    PhysicsVector and PhysicsRotation convert engine-space values at the Box3D
+    boundary.
+
+func ReflectValueFromJson(v any, f reflect.Value)
+func RegisterAnimationCue[T any](component, descriptor string, decode func([]json.RawMessage) (func(*T, Context), error))
+    RegisterAnimationCue exposes only methods explicitly marked //kaiju:cue.
+    Decode runs once per binding. Invocations never use reflection or JSON.
+
+func RegisterAnimationProperty[T any](component, descriptor string, read func(*T, int) float64, write func(*T, int, float64))
+    RegisterAnimationProperty is called by the generated component registry.
+    The descriptor includes source-only enum constants and numeric bounds.
+
+func RegisterComponent[T any](hooks ComponentHooks[T]) error
+    RegisterComponent binds the generated lifecycle to a persistent Go type.
+    AlreadyRegistered means an existing init function owns the POD registration.
+
+func RegisterEntityData(value EntityData) (err error)
+func RemoveComponent[T any](e *Entity, instance ...*T) bool
+    RemoveComponent requests removal of the newest T or the specified instance.
+    It disappears from lookups immediately. Storage is released at frame end.
+
+func SetAnimationNumber[V ~float32 | ~float64 | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr](ptr *V, value float64)
+    SetAnimationNumber allows generated code to assign a previously checked
+    scalar to named numeric types without importing their defining packages.
+
+func TrySetEntityDataValue(field reflect.Value, value any) error
+    TrySetEntityDataValue checks a saved field against the current script type.
+    Decode into a temporary so a malformed vector cannot partially update it.
+
+
+TYPES
+
+type AnimationProperty struct {
+	Field component_schema.Field
+	Read  func() (float64, bool)
+	Write func(float64) bool
+}
+    AnimationProperty binds one scalar channel to one live attachment. Read and
+    Write return false after removal, including when a pool slot is reused.
+    Bind and sample on the host thread.
+
+type Canvas struct {
+	// Has unexported fields.
+}
+    Canvas batches unlit colored geometry on a horizontal world plane or in
+    window pixels. Obtain one from Host.WorldDraw or Host.ScreenDraw. The value
+    can be copied. Submissions from concurrent updates are serialized per list.
+
+func (c Canvas) Arc(center matrix.Vec2, radius, width, start, sweep matrix.Float, color matrix.Color)
+    Arc strokes inward from radius. Angles are in degrees, from the positive
+    first axis toward the positive second axis. Negative sweeps reverse
+    direction.
+
+func (c Canvas) Billboard(p, size matrix.Vec2, color matrix.Color)
+    Billboard centers a camera-facing rectangle at p. World billboards face the
+    host's primary camera. Size uses the canvas units.
+
+func (c Canvas) Clear()
+    Clear removes every submission to this list, including other world heights.
+
+func (c Canvas) DashedLine(a, b matrix.Vec2, width, dash, gap matrix.Float, color matrix.Color)
+    DashedLine clips the final dash to b. The gap may be zero.
+
+func (c Canvas) Disc(center matrix.Vec2, radius matrix.Float, color matrix.Color)
+    Disc draws a filled circle.
+
+func (c Canvas) Fan(center matrix.Vec2, perimeter []matrix.Vec2, inner, outer matrix.Color)
+    Fan fills adjacent pairs in perimeter, including the last-to-first pair only
+    when the first point is repeated.
+
+func (c Canvas) Line(a, b matrix.Vec2, width matrix.Float, color matrix.Color)
+    Line draws a straight stroke with flat ends.
+
+func (c Canvas) Persistent() Canvas
+    Persistent appends to the host's retained list for this space. Call Clear on
+    that list before replacing it. By default shapes last one Host.Update.
+
+func (c Canvas) Polyline(points []matrix.Vec2, width matrix.Float, color matrix.Color)
+    Polyline draws consecutive flat-ended strokes, ignoring repeated points.
+
+func (c Canvas) Quad(points [4]matrix.Vec2, colors [4]matrix.Color)
+    Quad accepts a convex perimeter in either direction, with one color per
+    corner.
+
+func (c Canvas) Ring(center matrix.Vec2, radius, width matrix.Float, color matrix.Color)
+    Ring strokes inward from radius.
+
+func (c Canvas) Sector(center matrix.Vec2, radius, start, sweep matrix.Float, inner, outer matrix.Color)
+    Sector fills a pie slice using the same angles as Arc. A full sweep with
+    transparent edge color makes a soft radial shadow.
+
+func (c Canvas) Text(p matrix.Vec2, text string, pixels matrix.Float, color matrix.Color)
+    Text centers a single line of UI text at p. World positions are projected
+    from the primary camera. Labels always use pixel sizes and ignore scene
+    depth.
+
+func (c Canvas) Triangle(a, b, d matrix.Vec2, ca, cb, cd matrix.Color)
+    Triangle draws a filled triangle with one color per corner.
+
+type ComponentBatch[T any] struct {
+	Host     *Host
+	Values   []T
+	Entities []*Entity
+	Active   []int
+
+	// Has unexported fields.
+}
+    ComponentBatch is the read-only scheduling view used by generated code. Only
+    Values[i] may be mutated. Active contains the dense set of enabled slots.
+
+type ComponentHooks[T any] struct {
+	// ID overrides the authored stage key. Release POD layouts still use the
+	// concrete type of the current build.
+	ID                              string
+	Start, Destroy                  func(*T, Context)
+	Update, FixedUpdate, LateUpdate func([]*ComponentBatch[T], matrix.Float)
+	AlreadyRegistered               bool
+}
+    ComponentHooks provides one specialized loop per implemented phase per type.
+    Init uses the original EntityData contract and is independent of these
+    hooks.
+
+type ComponentIDRef struct {
+	// Has unexported fields.
+}
+    ComponentIDRef resolves a field binding selected by schema ID. The lifetime
+    check guards against both removal and recycling of the pooled component.
+
+func RefComponentID(e *Entity, id string) ComponentIDRef
+    RefComponentID requires a unique attachment. Resolve once when binding,
+    then use the typed field and check Get before dereferencing it each frame.
+
+func (r ComponentIDRef) Get() (any, bool)
+
+type ComponentLoad struct {
+	// Has unexported fields.
+}
+    ComponentLoad collects the bindings of a stage. All persistent instances are
+    addressable before any Init runs, including across entities.
+
+func (l *ComponentLoad) Bind(h *Host, e *Entity, raw any) bool
+    Bind accepts both debug prototypes and POD-decoded values.
+
+func (l *ComponentLoad) Finish(h *Host)
+    Finish preserves synchronous stage initialization outside simulation. Nested
+    gameplay components join the next admission cycle. The game bootstrap itself
+    runs in Updater, so the Stage's navigation service must be bound before Load
+    returns to MainLoaded, even during simulation.
+
+type ComponentRef[T any] struct {
+	// Has unexported fields.
+}
+    ComponentRef is a non-owning reference to one attachment. It becomes invalid
+    on removal, including when its storage is later reused by another entity.
+
+func RefComponent[T any](e *Entity, instance ...*T) ComponentRef[T]
+    RefComponent refers to the newest matching component, or a specific
+    instance.
+
+func (r ComponentRef[T]) Get() (*T, bool)
+
+func (r ComponentRef[T]) Remove() bool
+    Remove requests removal only if the original attachment still exists.
+
+type Context struct {
+	Host   *Host
+	Entity *Entity
+}
+    Context is passed by value. Lifecycle methods run on the simulation thread.
+
+type Entity struct {
+	Transform matrix.Transform
+	Parent    *Entity
+	Children  []*Entity
+
+	OnDestroy          events.Event
+	OnDestroyRequested events.Event
+	OnActivate         events.Event
+	OnDeactivate       events.Event
+
+	// Has unexported fields.
+}
+    Entity is a struct that represents an arbitrary object in the host system.
+    It contains a 3D transformation and can be a parent of, or a child to,
+    other entities. Entities can also contain arbitrary named data to make it
+    easier to access data that is specific to the entity.
+
+    Child entities are unordered by default, you'll need to call
+    Entity.SetChildrenOrdered to make them ordered. It is recommended to leave
+    children unordered unless you have a specific reason to order them.
+
+func NewEntity(workGroup *concurrent.WorkGroup) *Entity
+    NewEntity creates a new Entity struct and returns it
+
+func (e *Entity) Activate()
+    Activate will set an active flag on the entity that can be queried with
+    Entity.IsActive. It will also set the active flag on all children of the
+    entity. If the entity is already active, this function will do nothing.
+
+func (e *Entity) AddNamedData(key string, data any)
+    AddNamedData allows you to add arbitrary data to the entity that can be
+    accessed by a string key. This is useful for storing data that is specific
+    to the entity.
+
+    Named data is stored in a map of slices, so you can add multiple pieces of
+    data to the same key. It is recommended to compile the data into a single
+    structure so the slice length is 1, but sometimes that's not reasonable.
+
+func (e *Entity) ChildAt(idx int) *Entity
+    ChildAt returns the child entity at the specified index
+
+func (e *Entity) ChildCount() int
+    ChildCount returns the number of children the entity has
+
+func (e *Entity) Copy(other *Entity)
+
+func (e *Entity) Deactivate()
+    Deactivate will set an active flag on the entity that can be queried with
+    Entity.IsActive. It will also set the active flag on all children of the
+    entity. If the entity is already inactive, this function will do nothing.
+
+func (e *Entity) DestroyShaderData()
+
+func (e *Entity) Duplicate(workGroup *concurrent.WorkGroup) *Entity
+
+func (e *Entity) FindByName(name string) *Entity
+    FindByName will search the entity and the tree of children for the first
+    entity with the specified name. If no entity is found, nil will be returned.
+
+func (e *Entity) ForceCleanup()
+    ForceCleanup will force the full cleanup of the entity, typically this is to
+    be called in very specific scenarios and not directly in game code. Unless
+    there is a good reason (like this entity no longer bein gin the host).
+
+func (e *Entity) HasChildRecursive(child *Entity) bool
+
+func (e *Entity) HasChildren() bool
+    HasChildren returns true if the entity has any children
+
+func (e *Entity) HasParent(parent *Entity) bool
+    HasParent will loop through each parent and determine if any of them is the
+    parent Entity supplied. If so, then it will return true, false otherwise.
+
+func (e *Entity) Id() EntityId
+    ID returns the unique identifier of the entity. The Id is only valid for
+    entities that are not generated through template instantiation. The Id may
+    also be stripped during game runtime if the entity is never externally
+    referenced by any other part of the system.
+
+func (e *Entity) IndexOfChild(child *Entity) int
+
+func (e *Entity) Init(workGroup *concurrent.WorkGroup)
+
+func (e *Entity) IsActive() bool
+    IsActive will return true if the entity is active, false otherwise
+
+func (e *Entity) IsDestroyed() bool
+    IsDestroyed will return true if the entity is destroyed, false otherwise
+
+func (e *Entity) IsRoot() bool
+    IsRoot returns true if the entity is the root entity in the hierarchy
+
+func (e *Entity) Name() string
+    Name returns the name of the entity
+
+func (e *Entity) NamedData(key string) []any
+    NamedData will return the data associated with the specified key. If the key
+    does not exist, nil will be returned.
+
+func (e *Entity) Owner() any
+    Owner returns the object this entity is embedded in or driven by, such as a
+    UI element, or nil. Systems that own their entities use it to map an entity
+    back to their own type with one type assertion, which is much cheaper than a
+    named data lookup on hot paths.
+
+func (e *Entity) RemoveNamedData(key string, data any)
+    RemoveNamedData will remove the specified data from the entity's named data
+    map. If the key does not exist, this function will do nothing.
+
+    *This will remove the entire slice and all of it's data*
+
+func (e *Entity) RemoveNamedDataByName(key string)
+    RemoveNamedDataByName will remove all of the stored named data that matches
+    the given key on the entity
+
+func (e *Entity) Root() *Entity
+    Root will return the root entity of the entity's hierarchy
+
+func (e *Entity) SetActive(isActive bool)
+    SetActive will set the active flag on the entity that can be queried with
+    Entity.IsActive. It will also set the active flag on all children of the
+    entity. If the entity is already active, this function will do nothing.
+
+func (e *Entity) SetChildrenOrdered()
+    SetChildrenOrdered sets the children of the entity to be ordered
+
+func (e *Entity) SetChildrenUnordered()
+    SetChildrenUnordered sets the children of the entity to be unordered
+
+func (e *Entity) SetName(name string)
+    SetName sets the name of the entity
+
+func (e *Entity) SetOwner(owner any)
+    SetOwner records the object this entity is embedded in or driven by.
+    See Entity.Owner.
+
+func (e *Entity) SetParent(newParent *Entity)
+    SetParent will set the parent of the entity. If the entity already has
+    a parent, it will be removed from the parent's children list. If the new
+    parent is nil, the entity will be removed from the hierarchy and will become
+    the root entity. If the new parent is not nil, the entity will be added to
+    the new parent's children list. If the new parent is not active, the entity
+    will be deactivated as well.
+
+    This will also handle the transformation parenting internally
+
+func (e *Entity) ShaderData() rendering.DrawInstance
+
+func (e *Entity) StoreShaderData(sd rendering.DrawInstance)
+    StoreShaderData associates a drawing with this entity. All stored draws
+    follow entity activity, including activation inherited from a parent.
+    A draw hidden independently with DrawInstance.Deactivate stays hidden when
+    the entity is reactivated. Its creator still owns destruction.
+
+type EntityData interface {
+	Init(entity *Entity, host *Host)
+}
+
+type EntityDataInitPhaser interface {
+	EntityDataInitPhase() EntityDataPhase
+}
+
+type EntityDataPhase int
+
+const (
+	EntityDataPhaseDefault EntityDataPhase = iota * 100
+	EntityDataPhasePhysicsConstraint
+)
+const EntityDataPhaseNavigationAgent EntityDataPhase = -100
+    Stage obstacles must be committed before agents or gameplay request paths.
+
+func EntityDataInitPhase(data EntityData) EntityDataPhase
+
+type EntityId string
+    EntityId is a string that represents a unique identifier for an entity.
+    The identifier is only valid for entities that are not generated through
+    template instantiation. The identifier may also be stripped during game
+    runtime if the entity is never externally referenced by any other part of
+    the system.
+
+type FixedClock struct {
+	// Has unexported fields.
+}
+    FixedClock controls the shared fixed timestep for gameplay and physics.
+    Its zero value uses a 60 Hz tick with up to five ticks per simulation frame.
+    Configure it on the host thread, before the simulation runs.
+
+func (c *FixedClock) FixedTimeStep() float64
+    FixedTimeStep returns the simulation time in seconds for one fixed tick.
+
+func (c *FixedClock) MaxAccumulatedTime() float64
+    MaxAccumulatedTime returns the upper limit on simulation backlog in seconds.
+
+func (c *FixedClock) MaxSubSteps() int
+    MaxSubSteps limits the number of catch-up ticks in a simulation frame.
+
+func (c *FixedClock) SetFixedTimeStep(step float64)
+    SetFixedTimeStep sets the duration in seconds shared by FixedUpdate and
+    Box3D.
+
+func (c *FixedClock) SetMaxAccumulatedTime(maxAccumulatedTime float64)
+    SetMaxAccumulatedTime overrides the default of MaxSubSteps * FixedTimeStep.
+
+func (c *FixedClock) SetMaxSubSteps(maxSubSteps int)
+    SetMaxSubSteps also adjusts the default accumulated time limit.
+
+type FrameId = uint64
+    FrameId is a unique identifier for a frame
+
+type FramePreparationTiming struct {
+	Wait, Capture time.Duration
+}
+    FramePreparationTiming measures the main-thread barrier and capture.
+    Wait overlaps the previous render and must not be added to render time.
+
+type Host struct {
+	GameDisplay       *windowing.GameDisplay
+	LightingProfiles  profiles.Config
+	RayTracingPreview bool
+	HiddenWindow      bool
+	// Input is optional. Install it on the host thread during launch.
+	// Gameplay callbacks share a read-only snapshot for each simulation tick.
+	Input *hid.ActionMap
+	// AutomaticWindowScaling must be set before Initialize.
+	AutomaticWindowScaling bool
+
+	Window    *windowing.Window
+	LogStream *logging.LogStream
+
+	Cameras hostCameras
+
+	Drawings rendering.Drawings
+
+	RenderTargets rendering.RenderTargetManager
+	RenderViews   rendering.RenderViewManager
+	Localization  localization.Localization
+
+	Closing       bool
+	UIUpdater     Updater
+	UILateUpdater Updater
+	Updater       Updater
+	LateUpdater   Updater
+
+	NavigationWindow NavigationWindow
+	// OnFrameEnd runs on the main thread after simulation and before drawing,
+	// including on paused frames. Observers must not advance the simulation.
+	OnFrameEnd  events.Event
+	OnClose     events.Event
+	CloseSignal chan struct{}
+
+	// Has unexported fields.
+}
+    Host is the mediator to the entire runtime for the game/editor. It is the
+    main entry point for the game loop and is responsible for managing all
+    entities, the window, and the rendering context. The host can be used to
+    create and manage entities, call update functions on the main thread,
+    and access various caches and resources.
+
+    The host is expected to be passed around quite often throughout the program.
+    It is designed to remove things like service locators, singletons, and other
+    global state. You can have multiple hosts in a program to isolate things
+    like windows and game state.
+
+func NewHost(name string, logStream *logging.LogStream, assetDb assets.Database) *Host
+    NewHost creates a new host with the given name and log stream. The log
+    stream is the log handler that is used by the slog package functions.
+    A Host that is created through NewHost has no function until Host.Initialize
+    is called.
+
+    This is primarily called from #host_container/New
+
+func (host *Host) AddAnimationUpdate(tick func(float64)) func()
+    AddAnimationUpdate schedules a simulation-time callback before the
+    concurrent gameplay updater. Stage initialization registers parents before
+    children, so sampling animated hierarchies in registration order avoids
+    transform races. Call this and the returned cancellation function on the
+    host thread.
+
+func (host *Host) AddPoseFollower(tick func(float64)) func()
+    AddPoseFollower samples final transforms on the host thread after animation,
+    gameplay and physics have finished for the simulation step. Cancel on that
+    same thread. Pausing and single-stepping follow the simulation clock.
+
+func (host *Host) AdvanceSimulation(deltaTime float64)
+    AdvanceSimulation runs one simulation frame on a windowless host for
+    gameplay tests. It honors pause and single-step. It does not poll input,
+    advance wall time, run UI/frame callbacks, or render. Use Update instead
+    when the host is already running its normal frame loop.
+
+func (h *Host) Animate(e *Entity, steps ...Motion) *MotionPlayer
+    Animate plays steps in order during the host animation phase. An inactive
+    entity pauses the clock. Destroying it cancels without calling OnComplete.
+
+func (host *Host) ApplyStageLighting(id string)
+
+func (host *Host) AssetDatabase() assets.Database
+    AssetDatabase returns the asset database for the host
+
+func (host *Host) Audio() *audio.Audio
+    Audio returns the audio system for the host
+
+func (h *Host) BeginNavigationStage(id string)
+
+func (host *Host) CaptureRenderFrame() RenderFrame
+    CaptureRenderFrame gives callers an independent snapshot they can retain.
+    The automatic frame loop reuses private storage instead.
+
+func (host *Host) Close()
+    Close will set the closing flag to true and signal the host to clean up
+    resources and close the window.
+
+func (host *Host) CollisionManager() *collision_system.Manager
+    CollisionManager returns the collision manager for this host
+
+func (h *Host) Deadline() (time.Time, bool)
+    Deadline is here to fulfil context.Context and will return zero and false
+
+func (host *Host) DestroyEntity(entity *Entity)
+    DestroyEntity marks the given entity for destruction. The entity will be
+    cleaned up at the beginning of the next frame.
+
+func (h *Host) Done() <-chan struct{}
+    Done is here to fulfil context.Context and will cose the CloseSignal channel
+
+func (host *Host) EntityById(id EntityId) *Entity
+    EntityById returns the entity currently registered with the given
+    identifier.
+
+func (host *Host) EntityIDs() []EntityId
+    EntityIDs returns a stable snapshot of registered IDs on the main thread.
+
+func (h *Host) Err() error
+    Err is here to fulfil context.Context and will return nil or
+    context.Canceled
+
+func (host *Host) FixedClock() *FixedClock
+    FixedClock is available even without a physics world. StagePhysics embeds
+    this same clock for compatibility with existing physics configuration.
+
+func (host *Host) FollowAudioCamera()
+    FollowAudioCamera uses the primary camera as the listener for Stage sources.
+    Call on the host thread before playing or moving a spatial voice. The mixer
+    recalculates all voices together after the final transforms are sampled.
+
+func (host *Host) FontCache() *rendering.FontCache
+    FontCache returns the font cache for the host
+
+func (host *Host) Frame() FrameId
+    Frame will return the current frame id
+
+func (host *Host) Game() any
+    Game will return the primary game mediator for the running application.
+    In the editor, this would be *[editor.Editor], in the running game, this
+    will be the *game_host.GameHost structure that is generated by the editor
+    and filled out by the developer.
+
+func (host *Host) HasRenderer() bool
+    HasRenderer reports whether the host has initialized its GPU resources.
+
+func (host *Host) ImportPlugins(path string) error
+    ImportPlugins will read all of the plugins that are in the specified folder
+    and prepare them for execution.
+
+func (host *Host) Initialize(width, height, x, y int, platformState any) error
+    Initializes the various systems and caches that are mediated through the
+    host. This includes the window, the shader cache, the texture cache,
+    the mesh cache, and the font cache, and the camera systems.
+
+func (host *Host) InitializeAudio() error
+
+func (host *Host) InitializeRenderer() error
+
+func (host *Host) Lighting() *lighting.LightingInformation
+    Lighting returns a pointer to the internal lighting information
+
+func (host *Host) MaterialCache() *rendering.MaterialCache
+    MaterialCache returns the font cache for the host
+
+func (host *Host) MeshCache() *rendering.MeshCache
+    MeshCache returns the mesh cache for the host
+
+func (host *Host) Name() string
+    Name returns the name of the host
+
+func (h *Host) Navigation() *StageNavigation
+    Navigation is nil in a Stage without NavigationSettings. Check Error before
+    using World or Runtime, which are unavailable when the bake failed to load.
+
+func (h *Host) NewEntity() *Entity
+    NewEntity creates an entity associated with h, including before it has an
+    ID.
+
+func (host *Host) Physics() *StagePhysics
+    Physics returns the stage physics system
+
+func (h *Host) PixelsPerUnit() float32
+    PixelsPerUnit is the project art scale, independent of display resolution.
+
+func (h *Host) PixelsToWorld(px matrix.Vec2) matrix.Vec2
+    PixelsToWorld converts source art dimensions, independent of the camera.
+
+func (host *Host) Plugins() []*plugins.LuaVM
+    Plugins returns all of the loaded plugins for the host
+
+func (host *Host) PrimaryCamera() cameras.Camera
+
+func (host *Host) ProcessPendingRenderResources()
+
+func (host *Host) Render()
+    Render will render the scene. This starts by preparing any drawings that
+    are pending. It also creates any pending shaders, textures, and meshes
+    before the start of the render. The frame is then readied, buffers swapped,
+    and any transformations that are dirty on entities are then cleaned.
+
+func (host *Host) RenderThreadActive() bool
+
+func (host *Host) RenderThreadNextFrame() error
+    RenderThreadNextFrame captures and queues one frame from the main loop.
+    The preparation barrier also protects the per-view draw data, which must not
+    be recaptured while the prior submission still reads it.
+
+func (host *Host) RenderThreadProcessPending() error
+
+func (host *Host) RunAfterFrames(wait int, call func())
+    RunAfterFrames will call the given function after the given number of frames
+    have passed from the current frame
+
+func (host *Host) RunAfterNextUIClean(call func())
+    RunAfterNextUIClean will run the given function on the next frame.
+
+func (host *Host) RunAfterRender(call func(*rendering.GPUDevice, RenderFrame))
+    RunAfterRender runs call once after the next successfully swapped render
+    frame. When render-thread mode is active, call runs on the render thread.
+
+func (host *Host) RunAfterTime(wait time.Duration, call func())
+    RunAfterTime will call the given function after the given number of time has
+    passed from the current frame
+
+func (host *Host) RunAfterUI(call func())
+
+func (host *Host) RunBeforeRender(call func())
+
+func (host *Host) RunNextFrame(call func())
+    RunNextFrame will run the given function on the next frame. This is the same
+    as calling RunAfterFrames(0, func(){})
+
+func (host *Host) RunOnMainThread(call func())
+
+func (host *Host) RunOnRenderThread(call func(*rendering.GPUDevice))
+
+func (host *Host) Runtime() float64
+    Runtime will return how long the host has been running in seconds
+
+func (h *Host) ScreenDraw() Canvas
+    ScreenDraw draws in window pixels from the top left, positive Y down.
+
+func (host *Host) SetEntityId(entity *Entity, id EntityId) bool
+    SetEntityId assigns the given identifier to an entity and registers it for
+    host-wide lookup. Duplicate non-empty identifiers are rejected and leave the
+    entity's current identifier unchanged.
+
+func (h *Host) SetFrameRateLimit(fps int64)
+    SetFrameRateLimit will set the frame rate limit for the host. If the frame
+    rate is set to 0, then the frame rate limit will be removed.
+
+    If a frame rate is set, then the host will block until the desired frame
+    rate is reached before continuing the update loop.
+
+func (host *Host) SetGame(game any)
+    SetGame is to be called by the engine in most cases. It is called by the
+    editor when it first starts up to setup the editor game binding. For a game
+    generated by the editor, it will be called when the game is bootstrapped and
+    provide the *game_host.GameHost structure. You can call this function at any
+    time you want, but you really only should need to for special cases.
+
+func (h *Host) SetPixelsPerUnit(ppu float32)
+    SetPixelsPerUnit sets the project default before creating sprite
+    controllers.
+
+func (host *Host) SetSimulationPaused(paused bool)
+    SetSimulationPaused controls gameplay on the main thread. Host callbacks,
+    Runtime, UI, input and rendering run independently of the simulation clock.
+
+func (host *Host) SetSwapChainClearColor(color matrix.Color)
+    SetSwapChainClearColor sets the background clear color used by the final
+    swap-chain presentation path. Games can call this from Launch.
+
+func (host *Host) ShaderCache() *rendering.ShaderCache
+    ShaderCache returns the shader cache for the host
+
+func (host *Host) SimulationState() (paused bool, frame FrameId, seconds float64)
+    SimulationState returns completed gameplay updates and simulated seconds.
+    Like the simulation controls it must be called on the main thread.
+
+func (h *Host) StartNavigation(e *Entity, profile string, mask uint32, budget int)
+    StartNavigation is called by NavigationSettings before gameplay components.
+
+func (host *Host) StartPhysics()
+
+func (host *Host) StartRenderThread() error
+
+func (host *Host) StepSimulation()
+    StepSimulation requests one fixed timestep in this update, then keeps
+    gameplay paused. Call on the main thread before the gameplay updater runs.
+
+func (host *Host) SubmitRenderFrame(frame RenderFrame) error
+
+func (host *Host) SubmitRenderFrameAndWait(frame RenderFrame) error
+
+func (host *Host) SwapChainClearColor() matrix.Color
+    SwapChainClearColor returns the configured swap-chain clear color or the
+    engine default when no override has been set.
+
+func (host *Host) Teardown()
+    Teardown will destroy the host and all of its resources. This will also
+    execute the OnClose event. This will also signal the CloseSignal channel.
+
+func (host *Host) TeardownRenderer()
+
+func (host *Host) TextureCache() *rendering.TextureCache
+    TextureCache returns the texture cache for the host
+
+func (host *Host) Threads() *concurrent.Threads
+    Threads returns the long-running threads for this instance of host
+
+func (host *Host) TrackFramePreparation(dst *FramePreparationTiming)
+    TrackFramePreparation writes each automatic frame's timings into dst.
+    Register and read on the main thread only. Pass nil to stop sampling.
+
+func (host *Host) UICamera() cameras.Camera
+
+func (host *Host) UIScale() float32
+    UIScale provides window-specific font metrics to the renderer.
+
+func (host *Host) UIThreads() *concurrent.Threads
+    UIThreads returns the long-running threads for the UI
+
+func (host *Host) Update(deltaTime float64)
+    Update is the main update loop for the host. This will poll the window for
+    events, update the entities, and render the scene. This will also check if
+    the window has been closed or crashed and set the closing flag accordingly.
+
+    Frame callbacks and UI run first. Simulation admits components, runs
+    gameplay Update, the manual Updater, fixed ticks and physics, gameplay
+    LateUpdate, the manual LateUpdater, collisions and deferred removals.
+
+    Any destroyed entities will also be ticked for their cleanup. This will also
+    tick the editor entities for cleanup.
+
+func (h *Host) Value(key any) any
+    Value is here to fulfil context.Context and will always return nil
+
+func (h *Host) WaitForFrameRate()
+    WaitForFrameRate will block until the desired frame rate limit is reached
+
+func (host *Host) WaitForRenderThread() error
+    WaitForRenderThread waits on the host thread for all previously queued work,
+    including presentation and callbacks. GPU execution may still be in flight.
+    Never call it from a render-thread callback.
+
+func (host *Host) WorkGroup() *concurrent.WorkGroup
+    WorkGroup returns the work group for this instance of host
+
+func (h *Host) WorldDraw(y matrix.Float) Canvas
+    WorldDraw places primitives on the XZ plane at height y. The transparent
+    world pass depth tests against opaque geometry. Lift overlays off the floor.
+
+func (h *Host) WorldToPixels(size matrix.Vec2) matrix.Vec2
+
+type LaunchParameters struct {
+	Generate        string
+	SchemaOutput    string
+	OpenProject     string
+	NewProject      string
+	UpgradeProject  string
+	EngineProject   string
+	EngineMode      string
+	EnginePath      string
+	EngineVersion   string
+	ProjectName     string
+	ProjectTemplate string
+	IntegrationTest string
+	Win32Test       bool
+	StartStage      string
+	Trace           bool
+	RecordPGO       bool
+	AutoTest        bool
+	RenderThread    bool
+}
+
+type LuaBehaviour struct {
+	// Has unexported fields.
+}
+    LuaBehaviour is the private runtime state of a generated Lua component.
+    Register Start and Destroy even when the script omits those callbacks.
+
+func (b *LuaBehaviour) Destroy(ctx Context)
+
+func (b *LuaBehaviour) FixedUpdate(ctx Context, dt matrix.Float)
+
+func (b *LuaBehaviour) LateUpdate(ctx Context, dt matrix.Float)
+
+func (b *LuaBehaviour) Start(ctx Context, source, filename string, fields map[string]any)
+
+func (b *LuaBehaviour) Update(ctx Context, dt matrix.Float)
+
+type LuaCallbacks struct {
+	Start, Update, FixedUpdate, LateUpdate, Destroy string
+	// SuspendAfter defaults to 60 consecutive errors in the same phase.
+	SuspendAfter int
+}
+    LuaCallbacks maps optional lifecycle phases to globals in a loaded LuaVM.
+    Each function receives (entityID, dt). Start and Destroy receive dt = 0.
+
+type LuaComponent struct {
+	// Has unexported fields.
+}
+    LuaComponent controls one attachment. Its VM can be shared by several
+    entities and remains owned by the caller. Use it on the host thread only.
+
+func (c *LuaComponent) Detach()
+    Detach requests end-of-frame removal of all phases of this attachment.
+
+func (c *LuaComponent) Failure(phase string) (LuaFailure, bool)
+    Failure returns the most recent error for a phase, e.g. "FixedUpdate".
+
+func (c *LuaComponent) Reset()
+    Reset resumes suspended callbacks after a reload or manual retry. It does
+    not repeat one-shot Start or Destroy events.
+
+type LuaFailure struct {
+	Message   string
+	Count     int
+	Suspended bool
+}
+    LuaFailure describes the current run of consecutive failures in one phase.
+
+type Motion struct {
+	// Has unexported fields.
+}
+    Motion is a reusable step in an animation. Durations are simulation seconds.
+    A nonpositive duration applies the endpoint on the next animation update.
+
+func Bob(height matrix.Float, seconds float64) Motion
+    Bob moves up and down once around the starting local height.
+
+func Delay(seconds float64) Motion
+    Delay leaves the transform untouched for the requested time.
+
+func LookAt(point matrix.Vec3, seconds float64) Motion
+    LookAt turns the local +Z axis toward a point in parent space.
+
+func MoveTo(target matrix.Vec3, seconds float64) Motion
+    MoveTo interpolates to a local position.
+
+func Pulse(factor matrix.Float, seconds float64) Motion
+    Pulse scales to a multiple of the original size and back in one cycle.
+
+func RotateTo(target matrix.Vec3, seconds float64) Motion
+    RotateTo interpolates local Euler degrees, allowing explicit full turns.
+
+func ScaleTo(target matrix.Vec3, seconds float64) Motion
+    ScaleTo interpolates the local scale.
+
+func Shake(amplitude matrix.Float, seconds float64) Motion
+    Shake adds a deterministic, decaying local XY displacement.
+
+func (m Motion) Ease(curve tweening.Easing) Motion
+    Ease returns a copy with the supplied time curve.
+
+type MotionPlayer struct {
+	// Has unexported fields.
+}
+    MotionPlayer belongs to one host. Use on the simulation thread. Independent
+    sequences may animate different channels on the same entity concurrently.
+
+func (p *MotionPlayer) Cancel()
+    Cancel freezes the current pose and releases the sequence without firing
+    callbacks.
+
+func (p *MotionPlayer) Loop() *MotionPlayer
+    Loop restarts the sequence from the initial values of its animated channels.
+    A sequence consisting only of instantaneous steps always finishes once.
+
+func (p *MotionPlayer) OnComplete(fn func()) *MotionPlayer
+
+func (p *MotionPlayer) Pause()
+
+func (p *MotionPlayer) Playing() bool
+
+func (p *MotionPlayer) Resume()
+
+type NavigationWaterField []NavigationWaterPlane
+    NavigationWaterField samples the highest horizontal water plane containing
+    XZ.
+
+func (f NavigationWaterField) Flow(x, z float32) nav.Vec2
+
+func (f NavigationWaterField) Sample(x, z float32) (agents.Water, bool)
+
+type NavigationWaterPlane struct {
+	Center, Scale matrix.Vec3
+	Yaw, Depth    float32
+	Current       matrix.Vec2
+}
+
+type NavigationWindow func(*nav.RegionGraph) []worldstream.Coord
+    NavigationWindow selects initially resident sectors before reading any
+    detail products. The default (nil) loads the entire Stage.
+
+type RenderFrame struct {
+	ID            FrameId
+	Window        rendering.RenderingContainer
+	PrimaryCamera cameras.Camera
+	UICamera      cameras.Camera
+	Views         []rendering.RenderViewFrame
+	Lights        rendering.LightsForRender
+	Runtime       matrix.Float
+	Width         int32
+	Height        int32
+}
+
+type RenderThread struct {
+	// Has unexported fields.
+}
+
+func NewRenderThread(host *Host) *RenderThread
+
+func (r *RenderThread) IsRenderThread() bool
+
+func (r *RenderThread) ProcessPending() error
+
+func (r *RenderThread) Run(call func(*rendering.GPUDevice))
+
+func (r *RenderThread) Start() error
+
+func (r *RenderThread) Stop() error
+
+func (r *RenderThread) Submit(frame RenderFrame) error
+
+func (r *RenderThread) SubmitAndWait(frame RenderFrame) error
+
+type StageNavigation struct {
+	// Has unexported fields.
+}
+    StageNavigation owns the current Stage's runtime. Like StagePhysics, all
+    calls belong on the simulation thread. A template joins the current Stage.
+
+func (n *StageNavigation) AddAgent(e *Entity, profile string, offset matrix.Vec3, collision bool, route EntityId)
+
+func (n *StageNavigation) AddRoute(e *Entity, profile string, loop bool)
+
+func (n *StageNavigation) AddSilhouette(e *Entity, ownerID EntityId, enabled bool)
+
+func (n *StageNavigation) AddWater(e *Entity, layer uint32, depth float32, current matrix.Vec2)
+
+func (n *StageNavigation) AgentIDs() []EntityId
+
+func (n *StageNavigation) Budget() int
+
+func (n *StageNavigation) CancelMove(id EntityId)
+
+func (n *StageNavigation) Capture() ([]byte, error)
+    Capture snapshots Stage navigation at a simulation tick boundary. The game
+    saves physics, entity lifetimes, active flags and external transforms
+    separately.
+
+func (n *StageNavigation) DecodeCheckpoint(data []byte) (func(), error)
+    DecodeCheckpoint validates against the same loaded Stage, entity bindings,
+    bake and resident sectors. Call the commit function once, before the next
+    simulation step, only after all related game state has validated.
+
+func (n *StageNavigation) DefaultProfile() string
+
+func (n *StageNavigation) Error() error
+
+func (n *StageNavigation) FollowRoute(id, route EntityId) error
+
+func (n *StageNavigation) InspectAgent(id EntityId) (agents.Agent, bool)
+    InspectAgent includes idle agents, which have no active planner request.
+
+func (n *StageNavigation) LayerMask() uint32
+
+func (n *StageNavigation) MoveTo(id EntityId, goal matrix.Vec3, profile string) error
+
+func (n *StageNavigation) NavStatus(id EntityId) nav.PathStatus
+
+func (n *StageNavigation) Profiles() []nav.Profile
+
+func (n *StageNavigation) RecordStaticCut(layer uint32, e *Entity)
+    Retain the original authored volumes in instrumented games. Static inputs
+    stay fixed even when their source entities are moved or removed at runtime.
+
+func (n *StageNavigation) RecordStaticLink(layer uint32, e *Entity, target EntityId, radius float32, both bool)
+
+func (n *StageNavigation) RouteIDs() []EntityId
+
+func (n *StageNavigation) Runtime() nav.Runtime
+
+func (n *StageNavigation) SectorSize() int
+
+func (n *StageNavigation) Sectors() []worldstream.Coord
+
+func (n *StageNavigation) SetDetail(sectors []worldstream.Coord) error
+    SetDetail replaces streamed sectors, retaining logical requests, motor state
+    and dynamic obstacles. On failure the old window remains active.
+
+func (n *StageNavigation) SetSilhouette(id EntityId, enabled bool) bool
+    SetSilhouette changes one volume or every volume bound to the given owner.
+
+func (n *StageNavigation) Silhouettes() map[EntityId]bool
+
+func (n *StageNavigation) StaticNavigationInputs() (cuts []nav.Box, links []nav.Link)
+    StaticNavigationInputs returns copies of the Stage debug shapes recorded
+    during load.
+
+func (n *StageNavigation) World() *agents.World
+
+type StagePhysics struct {
+	FixedClock
+	// Has unexported fields.
+}
+
+func (p *StagePhysics) AddEntity(e *Entity, def box3d.BodyDef) *StagePhysicsEntry
+    AddEntity creates a native body at the entity's world transform.
+
+func (p *StagePhysics) Destroy()
+
+func (p *StagePhysics) FindBody(id box3d.BodyId) (*StagePhysicsEntry, bool)
+
+func (p *StagePhysics) FindEntity(e *Entity) (*StagePhysicsEntry, bool)
+
+func (p *StagePhysics) FindHit(hit box3d.RayResult) (*StagePhysicsEntry, bool)
+
+func (p *StagePhysics) IsActive() bool
+
+func (p *StagePhysics) QueryVisibility3D(scratch *box3d.RayCastScratch, view visibility.View3D, columns, rows int, dst []matrix.Vec3) int
+    QueryVisibility3D clips a sampled grid directly against the live Stage.
+    The grid layout and return value match visibility.Query3D. Use the same
+    scratch and threading rules as TestVisibility3D. For parallel queries or
+    many observers, use a read-only visibility.Scene3D snapshot instead.
+
+func (p *StagePhysics) RemoveEntity(e *Entity)
+
+func (p *StagePhysics) RigidBody(e *Entity) (box3d.BodyId, bool)
+
+func (p *StagePhysics) Start()
+
+func (p *StagePhysics) TestVisibility3D(scratch *box3d.RayCastScratch, view visibility.View3D, target matrix.Vec3) bool
+    TestVisibility3D tests a point against the view and the live Stage
+    colliders. Mask selects occluder categories (0 selects all). Exclude the
+    observer and target with collision categories. Box3D's usual ray rules
+    apply, including backface and initial-overlap rules. A hit exactly at the
+    target is visible.
+
+    Call outside physics updates on the simulation thread. Reuse one scratch per
+    caller. Inactive physics or a nil scratch fails closed.
+
+func (p *StagePhysics) TrackJoint(owner *Entity, id box3d.JointId)
+    TrackJoint associates an authored native joint with its owner for game code.
+
+func (p *StagePhysics) Update(deltaTime float64)
+
+func (p *StagePhysics) World() box3d.WorldId
+
+func (p *StagePhysics) WorldAnchor() box3d.BodyId
+    WorldAnchor returns the fixed body used for joints attached to the world.
+
+type StagePhysicsEntry struct {
+	Entity *Entity
+	Body   box3d.BodyId
+
+	// Has unexported fields.
+}
+
+type UpdateId int
+
+func (u *UpdateId) IsValid() bool
+
+type Updater struct {
+	// Has unexported fields.
+}
+    Updater runs registered callbacks in unspecified order. The owner calls
+    Update and Destroy serially. Callbacks may queue additions and removals,
+    including from worker threads, which take effect on the next Update.
+
+func NewConcurrentUpdater(threads *concurrent.Threads) Updater
+    NewConcurrentUpdater creates a new concurrent #Updater struct and returns it
+
+func NewUpdater() Updater
+    NewUpdater creates a new Updater struct and returns it
+
+func (u *Updater) AddUpdate(update func(float64)) UpdateId
+    AddUpdate adds an update function to the list of updates to be called when
+    the Updater.Update function is called. It returns the id of the update
+    function that was added so that it can be removed later.
+
+    The update function is added to a back-buffer so it will not begin updating
+    until the next call to Updater.Update.
+
+func (u *Updater) Destroy()
+    Destroy releases all callbacks and cached dispatch storage.
+
+func (u *Updater) IsConcurrent() bool
+    IsConcurrent will return if this updater is a concurrent updater
+
+func (u *Updater) RemoveUpdate(id *UpdateId)
+    RemoveUpdate removes an update function from the list of updates to be
+    called when the Updater.Update function is called. It takes the id of the
+    update function that was returned when the update function was added.
+
+    The update function is removed from a back-buffer so it will not be removed
+    until the next call to Updater.Update.
+
+func (u *Updater) Update(deltaTime float64)
+    Update calls all of the update functions that have been added to the
+    updater. It takes a deltaTime parameter that is the approximate amount of
+    time since the last call to Updater.Update.
+

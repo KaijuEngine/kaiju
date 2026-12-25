@@ -1,0 +1,3846 @@
+{
+  "CastsShadows": false,
+  "ContentID": "01a27c23-1004-707e-863c-f27d1df98f2d",
+  "IsLit": false,
+  "PrepassMaterial": "",
+  "Program": {
+    "Version": 1,
+    "Surface": {
+      "Shader": {
+        "Name": "material/01a27c23-1004-707e-863c-f27d1df98f2d/static/opaque",
+        "DrawInstanceData": "",
+        "EnableDebug": false,
+        "Vertex": "",
+        "VertexFlags": "",
+        "Fragment": "",
+        "FragmentFlags": "",
+        "Geometry": "",
+        "GeometryFlags": "",
+        "TessellationControl": "",
+        "TessellationControlFlags": "",
+        "TessellationEvaluation": "",
+        "TessellationEvaluationFlags": "",
+        "Compute": "",
+        "ComputeFlags": "",
+        "LayoutVersion": 1,
+        "InstanceLayout": {
+          "Stride": 124,
+          "Attributes": [
+            {
+              "Location": 8,
+              "Offset": 0,
+              "Type": "vec4"
+            },
+            {
+              "Location": 9,
+              "Offset": 16,
+              "Type": "vec4"
+            },
+            {
+              "Location": 10,
+              "Offset": 32,
+              "Type": "vec4"
+            },
+            {
+              "Location": 11,
+              "Offset": 48,
+              "Type": "vec4"
+            },
+            {
+              "Location": 12,
+              "Offset": 64,
+              "Type": "float"
+            },
+            {
+              "Location": 13,
+              "Offset": 68,
+              "Type": "vec3"
+            },
+            {
+              "Location": 14,
+              "Offset": 80,
+              "Type": "float"
+            },
+            {
+              "Location": 15,
+              "Offset": 84,
+              "Type": "vec3"
+            },
+            {
+              "Location": 16,
+              "Offset": 96,
+              "Type": "float"
+            },
+            {
+              "Location": 17,
+              "Offset": 100,
+              "Type": "float"
+            },
+            {
+              "Location": 18,
+              "Offset": 104,
+              "Type": "float"
+            },
+            {
+              "Location": 19,
+              "Offset": 108,
+              "Type": "vec3"
+            },
+            {
+              "Location": 20,
+              "Offset": 120,
+              "Type": "float"
+            }
+          ]
+        },
+        "PropertyVersion": 1,
+        "Properties": [
+          {
+            "ID": "center",
+            "Location": 12,
+            "Type": "float",
+            "Label": "Horizon",
+            "Visible": true,
+            "Color": false,
+            "Default": [
+              1.9600000381469727
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "dusk",
+            "Location": 13,
+            "Type": "vec3",
+            "Label": "Dusk",
+            "Visible": true,
+            "Color": true,
+            "Default": [
+              0.17000000178813934,
+              0.1899999976158142,
+              0.33000001311302185
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "frame",
+            "Location": 14,
+            "Type": "float",
+            "Label": "Frame width",
+            "Visible": true,
+            "Color": false,
+            "Default": [
+              11.279999732971191
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "gold",
+            "Location": 15,
+            "Type": "vec3",
+            "Label": "Brass",
+            "Visible": true,
+            "Color": true,
+            "Default": [
+              0.6899999976158142,
+              0.5099999904632568,
+              0.3100000023841858
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "halfHeight",
+            "Location": 16,
+            "Type": "float",
+            "Label": "Shadow height",
+            "Visible": true,
+            "Color": false,
+            "Default": [
+              5.53000020980835
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "halfWidth",
+            "Location": 17,
+            "Type": "float",
+            "Label": "Shadow width",
+            "Visible": true,
+            "Color": false,
+            "Default": [
+              10.4399995803833
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "scale",
+            "Location": 18,
+            "Type": "float",
+            "Label": "Backdrop scale",
+            "Visible": true,
+            "Color": false,
+            "Default": [
+              100
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "sky",
+            "Location": 19,
+            "Type": "vec3",
+            "Label": "Midnight",
+            "Visible": true,
+            "Color": true,
+            "Default": [
+              0.07599999755620956,
+              0.0820000022649765,
+              0.17000000178813934
+            ],
+            "Active": true,
+            "Parameter": true
+          },
+          {
+            "ID": "stroke",
+            "Location": 20,
+            "Type": "float",
+            "Label": "Line weight",
+            "Visible": true,
+            "Color": false,
+            "Default": [
+              0.026000000536441803
+            ],
+            "Active": true,
+            "Parameter": true
+          }
+        ],
+        "LayoutGroups": [
+          {
+            "Type": "Vertex",
+            "WorkGroups": [
+              0,
+              0,
+              0
+            ],
+            "Layouts": [
+              {
+                "Location": 0,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 1,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 8,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "mat4",
+                "Name": "",
+                "Source": "in",
+                "Locations": 4
+              },
+              {
+                "Location": 12,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 13,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 14,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 15,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 16,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 17,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 18,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 19,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 20,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 0,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1
+              },
+              {
+                "Location": 1,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1
+              },
+              {
+                "Location": 3,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1
+              },
+              {
+                "Location": 4,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 5,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 6,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 7,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 8,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 9,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 10,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 11,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 12,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": -1,
+                "Binding": 0,
+                "Count": 1,
+                "Set": 0,
+                "InputAttachment": -1,
+                "Type": "UniformBufferObject",
+                "Name": "",
+                "Source": "uniform",
+                "Kind": "uniform buffer",
+                "Block": {
+                  "Type": {
+                    "ID": 120,
+                    "Kind": "struct",
+                    "Members": [
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 0,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 64,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 128,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 192,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 256,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 14,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 3,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 272,
+                        "Extent": 12
+                      },
+                      {
+                        "Type": {
+                          "ID": 6,
+                          "Kind": "float",
+                          "Width": 32
+                        },
+                        "Offset": 284,
+                        "Extent": 4
+                      },
+                      {
+                        "Type": {
+                          "ID": 20,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 288,
+                        "Extent": 8
+                      },
+                      {
+                        "Type": {
+                          "ID": 93,
+                          "Kind": "int",
+                          "Width": 32
+                        },
+                        "Offset": 296,
+                        "Extent": 4
+                      },
+                      {
+                        "Type": {
+                          "ID": 87,
+                          "Kind": "uint",
+                          "Width": 32
+                        },
+                        "Offset": 300,
+                        "Extent": 4
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 304,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 99,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 97,
+                            "Kind": "struct",
+                            "Members": [
+                              {
+                                "Type": {
+                                  "ID": 96,
+                                  "Kind": "array",
+                                  "Element": {
+                                    "ID": 8,
+                                    "Kind": "matrix",
+                                    "Element": {
+                                      "ID": 7,
+                                      "Kind": "vector",
+                                      "Element": {
+                                        "ID": 6,
+                                        "Kind": "float",
+                                        "Width": 32
+                                      },
+                                      "Length": {
+                                        "Value": 4,
+                                        "ID": 0
+                                      }
+                                    },
+                                    "Length": {
+                                      "Value": 4,
+                                      "ID": 0
+                                    }
+                                  },
+                                  "Length": {
+                                    "Value": 6,
+                                    "ID": 95
+                                  },
+                                  "ArrayStride": 64
+                                },
+                                "Offset": 0,
+                                "Extent": 384,
+                                "MatrixStride": 16
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 384,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 400,
+                                "Extent": 12
+                              }
+                            ]
+                          },
+                          "Length": {
+                            "Value": 20,
+                            "ID": 98
+                          },
+                          "ArrayStride": 416
+                        },
+                        "Offset": 320,
+                        "Extent": 8316
+                      },
+                      {
+                        "Type": {
+                          "ID": 101,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 100,
+                            "Kind": "struct",
+                            "Members": [
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 0,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 12,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 16,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 28,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 32,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 44,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 48,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 60,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 64,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 76,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 80,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 84,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 88,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 93,
+                                  "Kind": "int",
+                                  "Width": 32
+                                },
+                                "Offset": 92,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 93,
+                                  "Kind": "int",
+                                  "Width": 32
+                                },
+                                "Offset": 96,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 100,
+                                "Extent": 4
+                              }
+                            ]
+                          },
+                          "Length": {
+                            "Value": 20,
+                            "ID": 98
+                          },
+                          "ArrayStride": 112
+                        },
+                        "Offset": 8640,
+                        "Extent": 2232
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10880,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10896,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10912,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10928,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10944,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10960,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10976,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 104,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 102,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 87,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 8,
+                            "ID": 103
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 10992,
+                        "Extent": 128
+                      },
+                      {
+                        "Type": {
+                          "ID": 106,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 105
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11120,
+                        "Extent": 32
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11152,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11168,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11184,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11200,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 107,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 105
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11216,
+                        "Extent": 32
+                      },
+                      {
+                        "Type": {
+                          "ID": 108,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 105
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11248,
+                        "Extent": 32
+                      },
+                      {
+                        "Type": {
+                          "ID": 110,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 102,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 87,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 144,
+                            "ID": 109
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11280,
+                        "Extent": 2304
+                      },
+                      {
+                        "Type": {
+                          "ID": 112,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 102,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 87,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 32,
+                            "ID": 111
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 13584,
+                        "Extent": 512
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 14096,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 14112,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 14128,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 114,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 113
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14144,
+                        "Extent": 64
+                      },
+                      {
+                        "Type": {
+                          "ID": 115,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 113
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14208,
+                        "Extent": 64
+                      },
+                      {
+                        "Type": {
+                          "ID": 116,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 32,
+                            "ID": 111
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14272,
+                        "Extent": 512
+                      },
+                      {
+                        "Type": {
+                          "ID": 117,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 32,
+                            "ID": 111
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14784,
+                        "Extent": 512
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15296,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15312,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15328,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15344,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 119,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 102,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 87,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 54,
+                            "ID": 118
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 15360,
+                        "Extent": 864
+                      }
+                    ]
+                  },
+                  "Start": 0,
+                  "End": 16224
+                },
+                "NonWritable": true
+              }
+            ],
+            "SHA256": "babb1669d57aec8a6a33df6da77df0d92017ec3ad37f24f0d4806abf15f6228d"
+          },
+          {
+            "Type": "Fragment",
+            "WorkGroups": [
+              0,
+              0,
+              0
+            ],
+            "Layouts": [
+              {
+                "Location": 0,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 1,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 3,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 4,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 5,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 6,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 7,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 8,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 9,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 10,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 11,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 12,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "float",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 0,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec4",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1
+              },
+              {
+                "Location": 1,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec4",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1
+              },
+              {
+                "Location": 2,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec4",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1
+              }
+            ],
+            "SHA256": "3350be18324bb13beed819c747a21764dc6312160ce71807c54405387ada7705"
+          }
+        ],
+        "SamplerLabels": null,
+        "VertexSpv": "material/01a27c23-1004-707e-863c-f27d1df98f2d/static/opaque.vert.spv",
+        "FragmentSpv": "material/01a27c23-1004-707e-863c-f27d1df98f2d/static/opaque.frag.spv",
+        "GeometrySpv": "",
+        "TessellationControlSpv": "",
+        "TessellationEvaluationSpv": "",
+        "ComputeSpv": ""
+      },
+      "Vertex": "AwIjBwAAAQALAA0AhgAAAAAAAAARAAIAAQAAAAsABgABAAAAR0xTTC5zdGQuNDUwAAAAAA4AAwAAAAAAAQAAAA8AHgAAAAAABAAAAG1haW4AAAAADAAAABIAAAAbAAAAJwAAACwAAAAuAAAAMAAAADEAAAAzAAAANAAAADYAAAA3AAAAOQAAADoAAAA8AAAAPQAAAD8AAABAAAAAQgAAAEMAAABFAAAARgAAAEgAAABUAAAAXAAAAEcABAAMAAAAHgAAAAgAAABHAAQAEgAAAB4AAAAAAAAARwAEABsAAAAeAAAAAQAAAEcABAAnAAAAHgAAAAEAAABHAAMALAAAAA4AAABHAAQALAAAAB4AAAAEAAAARwAEAC4AAAAeAAAADAAAAEcAAwAwAAAADgAAAEcABAAwAAAAHgAAAAUAAABHAAQAMQAAAB4AAAANAAAARwADADMAAAAOAAAARwAEADMAAAAeAAAABgAAAEcABAA0AAAAHgAAAA4AAABHAAMANgAAAA4AAABHAAQANgAAAB4AAAAHAAAARwAEADcAAAAeAAAADwAAAEcAAwA5AAAADgAAAEcABAA5AAAAHgAAAAgAAABHAAQAOgAAAB4AAAAQAAAARwADADwAAAAOAAAARwAEADwAAAAeAAAACQAAAEcABAA9AAAAHgAAABEAAABHAAMAPwAAAA4AAABHAAQAPwAAAB4AAAAKAAAARwAEAEAAAAAeAAAAEgAAAEcAAwBCAAAADgAAAEcABABCAAAAHgAAAAsAAABHAAQAQwAAAB4AAAATAAAARwADAEUAAAAOAAAARwAEAEUAAAAeAAAADAAAAEcABABGAAAAHgAAABQAAABHAAQASAAAAB4AAAAAAAAARwAEAFQAAAAeAAAAAwAAAEcAAwBaAAAAAgAAAEgABQBaAAAAAAAAAAsAAAAAAAAASAAFAFoAAAABAAAACwAAAAEAAABIAAUAWgAAAAIAAAALAAAAAwAAAEgABQBaAAAAAwAAAAsAAAAEAAAARwAEAGAAAAAGAAAAQAAAAEgABABhAAAAAAAAAAUAAABIAAUAYQAAAAAAAAAHAAAAEAAAAEgABQBhAAAAAAAAACMAAAAAAAAASAAFAGEAAAABAAAAIwAAAIABAABIAAUAYQAAAAIAAAAjAAAAkAEAAEcABABjAAAABgAAAKABAABIAAUAZAAAAAAAAAAjAAAAAAAAAEgABQBkAAAAAQAAACMAAAAMAAAASAAFAGQAAAACAAAAIwAAABAAAABIAAUAZAAAAAMAAAAjAAAAHAAAAEgABQBkAAAABAAAACMAAAAgAAAASAAFAGQAAAAFAAAAIwAAACwAAABIAAUAZAAAAAYAAAAjAAAAMAAAAEgABQBkAAAABwAAACMAAAA8AAAASAAFAGQAAAAIAAAAIwAAAEAAAABIAAUAZAAAAAkAAAAjAAAATAAAAEgABQBkAAAACgAAACMAAABQAAAASAAFAGQAAAALAAAAIwAAAFQAAABIAAUAZAAAAAwAAAAjAAAAWAAAAEgABQBkAAAADQAAACMAAABcAAAASAAFAGQAAAAOAAAAIwAAAGAAAABIAAUAZAAAAA8AAAAjAAAAZAAAAEcABABlAAAABgAAAHAAAABHAAQAaAAAAAYAAAAQAAAARwAEAGoAAAAGAAAAEAAAAEcABABrAAAABgAAABAAAABHAAQAbAAAAAYAAAAQAAAARwAEAG4AAAAGAAAAEAAAAEcABABwAAAABgAAABAAAABHAAQAcgAAAAYAAAAQAAAARwAEAHMAAAAGAAAAEAAAAEcABAB0AAAABgAAABAAAABHAAQAdQAAAAYAAAAQAAAARwAEAHcAAAAGAAAAEAAAAEcAAwB4AAAAAgAAAEgABAB4AAAAAAAAAAUAAABIAAUAeAAAAAAAAAAHAAAAEAAAAEgABQB4AAAAAAAAACMAAAAAAAAASAAEAHgAAAABAAAABQAAAEgABQB4AAAAAQAAAAcAAAAQAAAASAAFAHgAAAABAAAAIwAAAEAAAABIAAQAeAAAAAIAAAAFAAAASAAFAHgAAAACAAAABwAAABAAAABIAAUAeAAAAAIAAAAjAAAAgAAAAEgABAB4AAAAAwAAAAUAAABIAAUAeAAAAAMAAAAHAAAAEAAAAEgABQB4AAAAAwAAACMAAADAAAAASAAFAHgAAAAEAAAAIwAAAAABAABIAAUAeAAAAAUAAAAjAAAAEAEAAEgABQB4AAAABgAAACMAAAAcAQAASAAFAHgAAAAHAAAAIwAAACABAABIAAUAeAAAAAgAAAAjAAAAKAEAAEgABQB4AAAACQAAACMAAAAsAQAASAAFAHgAAAAKAAAAIwAAADABAABIAAUAeAAAAAsAAAAjAAAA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",
+      "Fragment": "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"
+    },
+    "Picking": {
+      "Shader": {
+        "Name": "material/01a27c23-1004-707e-863c-f27d1df98f2d/static/opaque/pick",
+        "DrawInstanceData": "material_pick",
+        "EnableDebug": false,
+        "Vertex": "",
+        "VertexFlags": "",
+        "Fragment": "",
+        "FragmentFlags": "",
+        "Geometry": "",
+        "GeometryFlags": "",
+        "TessellationControl": "",
+        "TessellationControlFlags": "",
+        "TessellationEvaluation": "",
+        "TessellationEvaluationFlags": "",
+        "Compute": "",
+        "ComputeFlags": "",
+        "LayoutVersion": 1,
+        "InstanceLayout": {
+          "Stride": 128,
+          "Attributes": [
+            {
+              "Location": 8,
+              "Offset": 0,
+              "Type": "vec4"
+            },
+            {
+              "Location": 9,
+              "Offset": 16,
+              "Type": "vec4"
+            },
+            {
+              "Location": 10,
+              "Offset": 32,
+              "Type": "vec4"
+            },
+            {
+              "Location": 11,
+              "Offset": 48,
+              "Type": "vec4"
+            },
+            {
+              "Location": 12,
+              "Offset": 64,
+              "Type": "float"
+            },
+            {
+              "Location": 13,
+              "Offset": 68,
+              "Type": "vec3"
+            },
+            {
+              "Location": 14,
+              "Offset": 80,
+              "Type": "float"
+            },
+            {
+              "Location": 15,
+              "Offset": 84,
+              "Type": "vec3"
+            },
+            {
+              "Location": 16,
+              "Offset": 96,
+              "Type": "float"
+            },
+            {
+              "Location": 17,
+              "Offset": 100,
+              "Type": "float"
+            },
+            {
+              "Location": 18,
+              "Offset": 104,
+              "Type": "float"
+            },
+            {
+              "Location": 19,
+              "Offset": 108,
+              "Type": "vec3"
+            },
+            {
+              "Location": 20,
+              "Offset": 120,
+              "Type": "float"
+            },
+            {
+              "Location": 21,
+              "Offset": 124,
+              "Type": "uint"
+            }
+          ]
+        },
+        "LayoutGroups": [
+          {
+            "Type": "Vertex",
+            "WorkGroups": [
+              0,
+              0,
+              0
+            ],
+            "Layouts": [
+              {
+                "Location": 0,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "vec3",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 8,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "mat4",
+                "Name": "",
+                "Source": "in",
+                "Locations": 4
+              },
+              {
+                "Location": 21,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "uint",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1
+              },
+              {
+                "Location": 3,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "uint",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": -1,
+                "Binding": 0,
+                "Count": 1,
+                "Set": 0,
+                "InputAttachment": -1,
+                "Type": "UniformBufferObject",
+                "Name": "",
+                "Source": "uniform",
+                "Kind": "uniform buffer",
+                "Block": {
+                  "Type": {
+                    "ID": 69,
+                    "Kind": "struct",
+                    "Members": [
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 0,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 64,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 128,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 8,
+                          "Kind": "matrix",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 192,
+                        "Extent": 64,
+                        "MatrixStride": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 256,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 14,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 3,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 272,
+                        "Extent": 12
+                      },
+                      {
+                        "Type": {
+                          "ID": 6,
+                          "Kind": "float",
+                          "Width": 32
+                        },
+                        "Offset": 284,
+                        "Extent": 4
+                      },
+                      {
+                        "Type": {
+                          "ID": 20,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 288,
+                        "Extent": 8
+                      },
+                      {
+                        "Type": {
+                          "ID": 42,
+                          "Kind": "int",
+                          "Width": 32
+                        },
+                        "Offset": 296,
+                        "Extent": 4
+                      },
+                      {
+                        "Type": {
+                          "ID": 36,
+                          "Kind": "uint",
+                          "Width": 32
+                        },
+                        "Offset": 300,
+                        "Extent": 4
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 304,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 48,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 46,
+                            "Kind": "struct",
+                            "Members": [
+                              {
+                                "Type": {
+                                  "ID": 45,
+                                  "Kind": "array",
+                                  "Element": {
+                                    "ID": 8,
+                                    "Kind": "matrix",
+                                    "Element": {
+                                      "ID": 7,
+                                      "Kind": "vector",
+                                      "Element": {
+                                        "ID": 6,
+                                        "Kind": "float",
+                                        "Width": 32
+                                      },
+                                      "Length": {
+                                        "Value": 4,
+                                        "ID": 0
+                                      }
+                                    },
+                                    "Length": {
+                                      "Value": 4,
+                                      "ID": 0
+                                    }
+                                  },
+                                  "Length": {
+                                    "Value": 6,
+                                    "ID": 44
+                                  },
+                                  "ArrayStride": 64
+                                },
+                                "Offset": 0,
+                                "Extent": 384,
+                                "MatrixStride": 16
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 384,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 400,
+                                "Extent": 12
+                              }
+                            ]
+                          },
+                          "Length": {
+                            "Value": 20,
+                            "ID": 47
+                          },
+                          "ArrayStride": 416
+                        },
+                        "Offset": 320,
+                        "Extent": 8316
+                      },
+                      {
+                        "Type": {
+                          "ID": 50,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 49,
+                            "Kind": "struct",
+                            "Members": [
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 0,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 12,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 16,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 28,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 32,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 44,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 48,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 60,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 14,
+                                  "Kind": "vector",
+                                  "Element": {
+                                    "ID": 6,
+                                    "Kind": "float",
+                                    "Width": 32
+                                  },
+                                  "Length": {
+                                    "Value": 3,
+                                    "ID": 0
+                                  }
+                                },
+                                "Offset": 64,
+                                "Extent": 12
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 76,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 80,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 84,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 88,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 42,
+                                  "Kind": "int",
+                                  "Width": 32
+                                },
+                                "Offset": 92,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 42,
+                                  "Kind": "int",
+                                  "Width": 32
+                                },
+                                "Offset": 96,
+                                "Extent": 4
+                              },
+                              {
+                                "Type": {
+                                  "ID": 6,
+                                  "Kind": "float",
+                                  "Width": 32
+                                },
+                                "Offset": 100,
+                                "Extent": 4
+                              }
+                            ]
+                          },
+                          "Length": {
+                            "Value": 20,
+                            "ID": 47
+                          },
+                          "ArrayStride": 112
+                        },
+                        "Offset": 8640,
+                        "Extent": 2232
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10880,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10896,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10912,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10928,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10944,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10960,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 10976,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 53,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 51,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 36,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 8,
+                            "ID": 52
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 10992,
+                        "Extent": 128
+                      },
+                      {
+                        "Type": {
+                          "ID": 55,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 54
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11120,
+                        "Extent": 32
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11152,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11168,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11184,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 11200,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 56,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 54
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11216,
+                        "Extent": 32
+                      },
+                      {
+                        "Type": {
+                          "ID": 57,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 2,
+                            "ID": 54
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11248,
+                        "Extent": 32
+                      },
+                      {
+                        "Type": {
+                          "ID": 59,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 51,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 36,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 144,
+                            "ID": 58
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 11280,
+                        "Extent": 2304
+                      },
+                      {
+                        "Type": {
+                          "ID": 61,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 51,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 36,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 32,
+                            "ID": 60
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 13584,
+                        "Extent": 512
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 14096,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 14112,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 14128,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 63,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 62
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14144,
+                        "Extent": 64
+                      },
+                      {
+                        "Type": {
+                          "ID": 64,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 62
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14208,
+                        "Extent": 64
+                      },
+                      {
+                        "Type": {
+                          "ID": 65,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 32,
+                            "ID": 60
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14272,
+                        "Extent": 512
+                      },
+                      {
+                        "Type": {
+                          "ID": 66,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 7,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 6,
+                              "Kind": "float",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 32,
+                            "ID": 60
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 14784,
+                        "Extent": 512
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15296,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15312,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15328,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 7,
+                          "Kind": "vector",
+                          "Element": {
+                            "ID": 6,
+                            "Kind": "float",
+                            "Width": 32
+                          },
+                          "Length": {
+                            "Value": 4,
+                            "ID": 0
+                          }
+                        },
+                        "Offset": 15344,
+                        "Extent": 16
+                      },
+                      {
+                        "Type": {
+                          "ID": 68,
+                          "Kind": "array",
+                          "Element": {
+                            "ID": 51,
+                            "Kind": "vector",
+                            "Element": {
+                              "ID": 36,
+                              "Kind": "uint",
+                              "Width": 32
+                            },
+                            "Length": {
+                              "Value": 4,
+                              "ID": 0
+                            }
+                          },
+                          "Length": {
+                            "Value": 54,
+                            "ID": 67
+                          },
+                          "ArrayStride": 16
+                        },
+                        "Offset": 15360,
+                        "Extent": 864
+                      }
+                    ]
+                  },
+                  "Start": 0,
+                  "End": 16224
+                },
+                "NonWritable": true
+              }
+            ],
+            "SHA256": "89bde5ac91717466caf6c6d26f6fc20a683dbd3c3b06a3f84e5e974fed750229"
+          },
+          {
+            "Type": "Fragment",
+            "WorkGroups": [
+              0,
+              0,
+              0
+            ],
+            "Layouts": [
+              {
+                "Location": 3,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "uint",
+                "Name": "",
+                "Source": "in",
+                "Locations": 1,
+                "Flat": true
+              },
+              {
+                "Location": 0,
+                "Binding": -1,
+                "Count": 1,
+                "Set": -1,
+                "InputAttachment": -1,
+                "Type": "uint",
+                "Name": "",
+                "Source": "out",
+                "Locations": 1
+              }
+            ],
+            "SHA256": "166e8adacd505151142aa7a6dfa801d620b9781aa455b8acff25bdc4f9f8ffd9"
+          }
+        ],
+        "SamplerLabels": null,
+        "VertexSpv": "material/01a27c23-1004-707e-863c-f27d1df98f2d/static/opaque/pick.vert.spv",
+        "FragmentSpv": "material/01a27c23-1004-707e-863c-f27d1df98f2d/static/opaque/pick.frag.spv",
+        "GeometrySpv": "",
+        "TessellationControlSpv": "",
+        "TessellationEvaluationSpv": "",
+        "ComputeSpv": ""
+      },
+      "Vertex": "AwIjBwAAAQALAA0AWAAAAAAAAAARAAIAAQAAAAsABgABAAAAR0xTTC5zdGQuNDUwAAAAAA4AAwAAAAAAAQAAAA8ACgAAAAAABAAAAG1haW4AAAAADAAAABIAAAApAAAAVAAAAFYAAABHAAQADAAAAB4AAAAIAAAARwAEABIAAAAeAAAAAAAAAEcAAwAnAAAAAgAAAEgABQAnAAAAAAAAAAsAAAAAAAAASAAFACcAAAABAAAACwAAAAEAAABIAAUAJwAAAAIAAAALAAAAAwAAAEgABQAnAAAAAwAAAAsAAAAEAAAARwAEAC0AAAAGAAAAQAAAAEgABAAuAAAAAAAAAAUAAABIAAUALgAAAAAAAAAHAAAAEAAAAEgABQAuAAAAAAAAACMAAAAAAAAASAAFAC4AAAABAAAAIwAAAIABAABIAAUALgAAAAIAAAAjAAAAkAEAAEcABAAwAAAABgAAAKABAABIAAUAMQAAAAAAAAAjAAAAAAAAAEgABQAxAAAAAQAAACMAAAAMAAAASAAFADEAAAACAAAAIwAAABAAAABIAAUAMQAAAAMAAAAjAAAAHAAAAEgABQAxAAAABAAAACMAAAAgAAAASAAFADEAAAAFAAAAIwAAACwAAABIAAUAMQAAAAYAAAAjAAAAMAAAAEgABQAxAAAABwAAACMAAAA8AAAASAAFADEAAAAIAAAAIwAAAEAAAABIAAUAMQAAAAkAAAAjAAAATAAAAEgABQAxAAAACgAAACMAAABQAAAASAAFADEAAAALAAAAIwAAAFQAAABIAAUAMQAAAAwAAAAjAAAAWAAAAEgABQAxAAAADQAAACMAAABcAAAASAAFADEAAAAOAAAAIwAAAGAAAABIAAUAMQAAAA8AAAAjAAAAZAAAAEcABAAyAAAABgAAAHAAAABHAAQANQAAAAYAAAAQAAAARwAEADcAAAAGAAAAEAAAAEcABAA4AAAABgAAABAAAABHAAQAOQAAAAYAAAAQAAAARwAEADsAAAAGAAAAEAAAAEcABAA9AAAABgAAABAAAABHAAQAPwAAAAYAAAAQAAAARwAEAEAAAAAGAAAAEAAAAEcABABBAAAABgAAABAAAABHAAQAQgAAAAYAAAAQAAAARwAEAEQAAAAGAAAAEAAAAEcAAwBFAAAAAgAAAEgABABFAAAAAAAAAAUAAABIAAUARQAAAAAAAAAHAAAAEAAAAEgABQBFAAAAAAAAACMAAAAAAAAASAAEAEUAAAABAAAABQAAAEgABQBFAAAAAQAAAAcAAAAQAAAASAAFAEUAAAABAAAAIwAAAEAAAABIAAQARQAAAAIAAAAFAAAASAAFAEUAAAACAAAABwAAABAAAABIAAUARQAAAAIAAAAjAAAAgAAAAEgABABFAAAAAwAAAAUAAABIAAUARQAAAAMAAAAHAAAAEAAAAEgABQBFAAAAAwAAACMAAADAAAAASAAFAEUAAAAEAAAAIwAAAAABAABIAAUARQAAAAUAAAAjAAAAEAEAAEgABQBFAAAABgAAACMAAAAcAQAASAAFAEUAAAAHAAAAIwAAACABAABIAAUARQAAAAgAAAAjAAAAKAEAAEgABQBFAAAACQAAACMAAAAsAQAASAAFAEUAAAAKAAAAIwAAADABAABIAAUARQAAAAsAAAAjAAAAQAEAAEgABQBFAAAADAAAACMAAADAIQAASAAFAEUAAAANAAAAIwAAAIAqAABIAAUARQAAAA4AAAAjAAAAkCoAAEgABQBFAAAADwAAACMAAACgKgAASAAFAEUAAAAQAAAAIwAAALAqAABIAAUARQAAABEAAAAjAAAAwCoAAEgABQBFAAAAEgAAACMAAADQKgAASAAFAEUAAAATAAAAIwAAAOAqAABIAAUARQAAABQAAAAjAAAA8CoAAEgABQBFAAAAFQAAACMAAABwKwAASAAFAEUAAAAWAAAAIwAAAJArAABIAAUARQAAABcAAAAjAAAAoCsAAEgABQBFAAAAGAAAACMAAACwKwAASAAFAEUAAAAZAAAAIwAAAMArAABIAAUARQAAABoAAAAjAAAA0CsAAEgABQBFAAAAGwAAACMAAADwKwAASAAFAEUAAAAcAAAAIwAAABAsAABIAAUARQAAAB0AAAAjAAAAEDUAAEgABQBFAAAAHgAAACMAAAAQNwAASAAFAEUAAAAfAAAAIwAAACA3AABIAAUARQAAACAAAAAjAAAAMDcAAEgABQBFAAAAIQAAACMAAABANwAASAAFAEUAAAAiAAAAIwAAAIA3AABIAAUARQAAACMAAAAjAAAAwDcAAEgABQBFAAAAJAAAACMAAADAOQAASAAFAEUAAAAlAAAAIwAAAMA7AABIAAUARQAAACYAAAAjAAAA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",
+      "Fragment": "AwIjBwAAAQALAA0ADAAAAAAAAAARAAIAAQAAAAsABgABAAAAR0xTTC5zdGQuNDUwAAAAAA4AAwAAAAAAAQAAAA8ABwAEAAAABAAAAG1haW4AAAAACAAAAAoAAAAQAAMABAAAAAcAAABHAAQACAAAAB4AAAAAAAAARwADAAoAAAAOAAAARwAEAAoAAAAeAAAAAwAAABMAAgACAAAAIQADAAMAAAACAAAAFQAEAAYAAAAgAAAAAAAAACAABAAHAAAAAwAAAAYAAAA7AAQABwAAAAgAAAADAAAAIAAEAAkAAAABAAAABgAAADsABAAJAAAACgAAAAEAAAA2AAUAAgAAAAQAAAAAAAAAAwAAAPgAAgAFAAAAPQAEAAYAAAALAAAACgAAAD4AAwAIAAAACwAAAP0AAQA4AAEA"
+    }
+  },
+  "ReceivesShadows": false,
+  "RenderPass": "opaque.renderpass",
+  "Shader": "",
+  "ShaderPipeline": "basic.shaderpipeline",
+  "Studio": {
+    "document": {
+      "version": 1,
+      "name": "Night",
+      "domain": "unlit",
+      "parameters": [
+        {
+          "id": "scale",
+          "type": "float",
+          "default": [
+            100
+          ],
+          "label": "Backdrop scale",
+          "group": "Night",
+          "range": [
+            1,
+            200
+          ]
+        },
+        {
+          "id": "center",
+          "type": "float",
+          "default": [
+            1.96
+          ],
+          "label": "Horizon",
+          "group": "Night",
+          "range": [
+            -5,
+            5
+          ]
+        },
+        {
+          "id": "halfWidth",
+          "type": "float",
+          "default": [
+            10.44
+          ],
+          "label": "Shadow width",
+          "group": "Night",
+          "range": [
+            0,
+            16
+          ]
+        },
+        {
+          "id": "halfHeight",
+          "type": "float",
+          "default": [
+            5.53
+          ],
+          "label": "Shadow height",
+          "group": "Night",
+          "range": [
+            0,
+            10
+          ]
+        },
+        {
+          "id": "dusk",
+          "type": "color",
+          "default": [
+            0.17,
+            0.19,
+            0.33
+          ],
+          "label": "Dusk",
+          "group": "Night"
+        },
+        {
+          "id": "sky",
+          "type": "color",
+          "default": [
+            0.076,
+            0.082,
+            0.17
+          ],
+          "label": "Midnight",
+          "group": "Night"
+        },
+        {
+          "id": "frame",
+          "type": "float",
+          "default": [
+            11.28
+          ],
+          "label": "Frame width",
+          "group": "Night",
+          "range": [
+            9,
+            18
+          ]
+        },
+        {
+          "id": "stroke",
+          "type": "float",
+          "default": [
+            0.026
+          ],
+          "label": "Line weight",
+          "group": "Night",
+          "range": [
+            0.006,
+            0.08
+          ]
+        },
+        {
+          "id": "gold",
+          "type": "color",
+          "default": [
+            0.69,
+            0.51,
+            0.31
+          ],
+          "label": "Brass",
+          "group": "Night"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "local",
+          "op": "position",
+          "position": [
+            0,
+            -39.5
+          ]
+        },
+        {
+          "id": "px",
+          "op": "x",
+          "args": [
+            "local"
+          ],
+          "position": [
+            472,
+            -162
+          ]
+        },
+        {
+          "id": "pz",
+          "op": "z",
+          "args": [
+            "local"
+          ],
+          "position": [
+            236,
+            16
+          ]
+        },
+        {
+          "id": "scale",
+          "op": "param",
+          "ref": "scale",
+          "position": [
+            236,
+            -95
+          ]
+        },
+        {
+          "id": "x",
+          "op": "mul",
+          "args": [
+            "px",
+            "scale"
+          ],
+          "position": [
+            708,
+            -173.5
+          ]
+        },
+        {
+          "id": "z",
+          "op": "mul",
+          "args": [
+            "pz",
+            "scale"
+          ],
+          "position": [
+            472,
+            -51
+          ]
+        },
+        {
+          "id": "band",
+          "op": "abs",
+          "args": [
+            "x"
+          ],
+          "position": [
+            944,
+            -162
+          ]
+        },
+        {
+          "id": "center",
+          "op": "param",
+          "ref": "center",
+          "position": [
+            472,
+            83
+          ]
+        },
+        {
+          "id": "offset",
+          "op": "add",
+          "args": [
+            "z",
+            "center"
+          ],
+          "position": [
+            708,
+            -39.5
+          ]
+        },
+        {
+          "id": "aspect",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.69
+          ],
+          "position": [
+            708,
+            94.5
+          ]
+        },
+        {
+          "id": "y",
+          "op": "mul",
+          "args": [
+            "offset",
+            "aspect"
+          ],
+          "position": [
+            944,
+            -51
+          ]
+        },
+        {
+          "id": "height",
+          "op": "abs",
+          "args": [
+            "y"
+          ],
+          "position": [
+            1180,
+            -51
+          ]
+        },
+        {
+          "id": "halfWidth",
+          "op": "param",
+          "ref": "halfWidth",
+          "position": [
+            2124,
+            -261.5
+          ]
+        },
+        {
+          "id": "dx",
+          "op": "sub",
+          "args": [
+            "band",
+            "halfWidth"
+          ],
+          "position": [
+            2360,
+            -252
+          ]
+        },
+        {
+          "id": "halfHeight",
+          "op": "param",
+          "ref": "halfHeight",
+          "position": [
+            2124,
+            -150.5
+          ]
+        },
+        {
+          "id": "dy",
+          "op": "sub",
+          "args": [
+            "height",
+            "halfHeight"
+          ],
+          "position": [
+            2360,
+            -118
+          ]
+        },
+        {
+          "id": "edge",
+          "op": "max",
+          "args": [
+            "dx",
+            "dy"
+          ],
+          "position": [
+            2596,
+            -173.5
+          ]
+        },
+        {
+          "id": "zero",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0
+          ],
+          "position": [
+            2596,
+            -284.5
+          ]
+        },
+        {
+          "id": "ten",
+          "op": "const",
+          "type": "float",
+          "value": [
+            10
+          ],
+          "position": [
+            2596,
+            -395.5
+          ]
+        },
+        {
+          "id": "fade",
+          "op": "smoothstep",
+          "args": [
+            "zero",
+            "ten",
+            "edge"
+          ],
+          "position": [
+            2832,
+            -275
+          ]
+        },
+        {
+          "id": "dusk",
+          "op": "param",
+          "ref": "dusk",
+          "position": [
+            2832,
+            -497
+          ]
+        },
+        {
+          "id": "sky",
+          "op": "param",
+          "ref": "sky",
+          "position": [
+            2832,
+            -386
+          ]
+        },
+        {
+          "id": "velour",
+          "op": "mix",
+          "args": [
+            "dusk",
+            "sky",
+            "fade"
+          ],
+          "position": [
+            3068,
+            -319
+          ]
+        },
+        {
+          "id": "spread",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.7
+          ],
+          "position": [
+            2596,
+            -39.5
+          ]
+        },
+        {
+          "id": "shadow",
+          "op": "smoothstep",
+          "args": [
+            "zero",
+            "spread",
+            "edge"
+          ],
+          "position": [
+            2832,
+            104
+          ]
+        },
+        {
+          "id": "dim",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.44
+          ],
+          "position": [
+            2832,
+            -118
+          ]
+        },
+        {
+          "id": "one",
+          "op": "const",
+          "type": "float",
+          "value": [
+            1
+          ],
+          "position": [
+            2832,
+            -7
+          ]
+        },
+        {
+          "id": "light",
+          "op": "mix",
+          "args": [
+            "dim",
+            "one",
+            "shadow"
+          ],
+          "position": [
+            3068,
+            -162
+          ]
+        },
+        {
+          "id": "shade",
+          "op": "mul",
+          "args": [
+            "velour",
+            "light"
+          ],
+          "position": [
+            3304,
+            -74
+          ]
+        },
+        {
+          "id": "frame",
+          "op": "param",
+          "ref": "frame",
+          "position": [
+            944,
+            83
+          ]
+        },
+        {
+          "id": "offsetX",
+          "op": "sub",
+          "args": [
+            "band",
+            "frame"
+          ],
+          "position": [
+            1180,
+            60
+          ]
+        },
+        {
+          "id": "line",
+          "op": "abs",
+          "args": [
+            "offsetX"
+          ],
+          "position": [
+            1416,
+            27.5
+          ]
+        },
+        {
+          "id": "angle",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.43
+          ],
+          "position": [
+            1180,
+            -162
+          ]
+        },
+        {
+          "id": "slope",
+          "op": "mul",
+          "args": [
+            "height",
+            "angle"
+          ],
+          "position": [
+            1416,
+            -106.5
+          ]
+        },
+        {
+          "id": "diamond",
+          "op": "add",
+          "args": [
+            "line",
+            "slope"
+          ],
+          "position": [
+            1652,
+            4.5
+          ]
+        },
+        {
+          "id": "radius",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.35
+          ],
+          "position": [
+            1652,
+            -106.5
+          ]
+        },
+        {
+          "id": "delta",
+          "op": "sub",
+          "args": [
+            "diamond",
+            "radius"
+          ],
+          "position": [
+            1888,
+            -51
+          ]
+        },
+        {
+          "id": "radiusDelta",
+          "op": "abs",
+          "args": [
+            "delta"
+          ],
+          "position": [
+            2124,
+            71.5
+          ]
+        },
+        {
+          "id": "gap",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.04
+          ],
+          "position": [
+            2124,
+            182.5
+          ]
+        },
+        {
+          "id": "border",
+          "op": "sub",
+          "args": [
+            "radiusDelta",
+            "gap"
+          ],
+          "position": [
+            2360,
+            150
+          ]
+        },
+        {
+          "id": "contour",
+          "op": "abs",
+          "args": [
+            "border"
+          ],
+          "position": [
+            2596,
+            205.5
+          ]
+        },
+        {
+          "id": "break",
+          "op": "const",
+          "type": "float",
+          "value": [
+            1.05
+          ],
+          "position": [
+            2124,
+            -39.5
+          ]
+        },
+        {
+          "id": "bottom",
+          "op": "sub",
+          "args": [
+            "break",
+            "height"
+          ],
+          "position": [
+            2360,
+            16
+          ]
+        },
+        {
+          "id": "rail",
+          "op": "max",
+          "args": [
+            "line",
+            "bottom"
+          ],
+          "position": [
+            2596,
+            71.5
+          ]
+        },
+        {
+          "id": "edgeDist",
+          "op": "min",
+          "args": [
+            "rail",
+            "contour"
+          ],
+          "position": [
+            2832,
+            261
+          ]
+        },
+        {
+          "id": "stone",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.135
+          ],
+          "position": [
+            2596,
+            316.5
+          ]
+        },
+        {
+          "id": "jewel",
+          "op": "sub",
+          "args": [
+            "diamond",
+            "stone"
+          ],
+          "position": [
+            2832,
+            395
+          ]
+        },
+        {
+          "id": "nearest",
+          "op": "min",
+          "args": [
+            "edgeDist",
+            "jewel"
+          ],
+          "position": [
+            3068,
+            217
+          ]
+        },
+        {
+          "id": "narrow",
+          "op": "const",
+          "type": "float",
+          "value": [
+            0.005
+          ],
+          "position": [
+            3068,
+            -5
+          ]
+        },
+        {
+          "id": "stroke",
+          "op": "param",
+          "ref": "stroke",
+          "position": [
+            3068,
+            106
+          ]
+        },
+        {
+          "id": "mask",
+          "op": "smoothstep",
+          "args": [
+            "narrow",
+            "stroke",
+            "nearest"
+          ],
+          "position": [
+            3304,
+            60
+          ]
+        },
+        {
+          "id": "gold",
+          "op": "param",
+          "ref": "gold",
+          "position": [
+            3304,
+            -185
+          ]
+        },
+        {
+          "id": "gilt",
+          "op": "mix",
+          "args": [
+            "gold",
+            "shade",
+            "mask"
+          ],
+          "position": [
+            3540,
+            -62.5
+          ]
+        }
+      ],
+      "outputs": {
+        "color": "gilt"
+      }
+    },
+    "blend": "opaque",
+    "cutoff": 0.5
+  },
+  "Textures": null,
+  "ViewModeOverrides": null
+}

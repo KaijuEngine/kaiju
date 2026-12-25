@@ -1,0 +1,50 @@
+package simlod // import "kaijuengine.com/engine/systems/navigation/agents/simlod"
+
+Package simlod schedules periodic work on a game's authoritative fixed clock.
+
+FUNCTIONS
+
+func NearestXZSquared(position nav.Position, observers []nav.Position) float32
+    NearestXZSquared measures horizontal distance to the observers in one world.
+    Games with vertical or nonspatial priorities can supply their own metric to
+    Step.
+
+func Offset(id string) uint32
+    Offset hashes an actor's stable ID once at registration, identically on all
+    peers.
+
+
+TYPES
+
+type Boundary struct{ Enter, Leave float32 }
+    Each boundary uses separate inward and outward radii to prevent oscillation.
+
+type Policy struct {
+	Near, Medium                Boundary
+	MediumInterval, FarInterval uint8
+}
+    Policy defines horizontal or game-selected distance bands in world units.
+    Set increasing enter radii, leave radii at least as large as their enter
+    radii, and fixed-tick intervals increasing from near (one) to far.
+
+func (p Policy) Interval(t Tier) uint8
+
+func (p Policy) Step(s *State, tick uint64, offset uint32, distanceSquared float32, eligible, fullRate bool) uint8
+    Step returns elapsed eligible ticks on a due tick, or zero between updates.
+    The caller owns the area clock and chooses its distance metric and
+    observers.
+
+type State struct {
+	Tier    Tier
+	Pending uint8
+}
+    State is all the per-actor history needed to reproduce the schedule.
+
+type Tier uint8
+
+const (
+	Sleeping Tier = iota
+	Near
+	Medium
+	Far
+)

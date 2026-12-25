@@ -1,0 +1,147 @@
+package stages // import "kaijuengine.com/engine/stages"
+
+
+CONSTANTS
+
+const EntryPointAssetKey = "entryPointStage"
+
+FUNCTIONS
+
+func ApplyShaderData(sd rendering.DrawInstance, fields []EntityDescriptionShaderDataField) error
+    ApplyShaderData accepts both JSON stage values and typed archive values.
+    A property snapshot replaces all prior overrides, including during undo.
+
+func Bind[T any](loaded LoadResult) (T, error)
+    Bind resolves a struct of required roles once after Stage.Load. Fields must
+    be exported *engine.Entity, stages.Component[C], or slices of either for
+    Many roles. Use a stage tag to override a field's role or "-" to skip it.
+    On any failure the returned value is zero. No name-based fallback is used.
+
+func BindTextureSlot(e *engine.Entity, host *engine.Host, slot int) (func(*rendering.Texture), error)
+    BindTextureSlot connects a component opting into UsesDynamicTextures to a
+    sampler on its own Stage surface. Pass nil to restore the original texture.
+
+func RegenerateEntityIds(desc *EntityDescription) map[engine.EntityId]engine.EntityId
+    RegenerateEntityIds replaces every non-empty entity id in desc and its
+    children, returning the old-to-new id map for the duplicated subtree.
+
+func RegenerateEntityIdsAndRewriteReferences(desc *EntityDescription) map[engine.EntityId]engine.EntityId
+    RegenerateEntityIdsAndRewriteReferences regenerates subtree ids and rewrites
+    EntityId fields that point at entities inside the same duplicated subtree.
+
+func ResolveTextures(mat *rendering.Material, overrides []*rendering.Texture) []*rendering.Texture
+    ResolveTextures fills trailing material slots after positional Stage
+    overrides. A diffuse-only override, for example, inherits the other PBR
+    maps.
+
+func RewriteEntityIdReferences(desc *EntityDescription, idMap map[engine.EntityId]engine.EntityId)
+    RewriteEntityIdReferences rewrites EntityId values in entity data bindings
+    when their target appears in idMap. References outside idMap are left
+    intact.
+
+func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription) (*engine.Entity, error)
+
+TYPES
+
+type Component[T any] struct {
+	Entity *engine.Entity
+	engine.ComponentRef[T]
+}
+    Component binds an entity and a lifetime-checked reference to one specific
+    component. Call Get before use if gameplay can remove the component.
+
+type EntityDataBinding struct {
+	RegistraionKey string
+	Version        int            `json:",omitempty"` // omitted in legacy v1 stages
+	Fields         map[string]any `json:",omitempty"`
+}
+
+func (b *EntityDataBinding) UnmarshalJSON(data []byte) error
+    UnmarshalJSON keeps numbers that would lose precision in a float64 intact
+    until the binding's field types are known. Missing scripts may leave them
+    untyped across many editor saves.
+
+type EntityDescription struct {
+	Id             string
+	TemplateId     string
+	Name           string
+	Locked         bool
+	Mesh           string
+	Material       string
+	Textures       []string
+	Position       matrix.Vec3
+	Rotation       matrix.Vec3
+	Scale          matrix.Vec3
+	DataBinding    []EntityDataBinding
+	Children       []EntityDescription
+	ShaderData     []EntityDescriptionShaderDataField
+	RawDataBinding []any
+}
+
+func EntityDescriptionArchiveDeserializer(rawData []byte) (EntityDescription, error)
+
+type EntityDescriptionJson struct {
+	Id          string
+	TemplateId  string
+	Name        string
+	Locked      bool `json:"omitempty"`
+	Mesh        int
+	Material    int                     `json:"Mat"`
+	Textures    []int                   `json:"Tex,omitempty"`
+	Position    matrix.Vec3             `json:"P"`
+	Rotation    matrix.Vec3             `json:"R"`
+	Scale       matrix.Vec3             `json:"S"`
+	DataBinding []EntityDataBinding     `json:"Data,omitempty"`
+	Children    []EntityDescriptionJson `json:"Kids,omitempty"`
+	ShaderData  map[string]EntityDescriptionShaderDataField
+}
+
+type EntityDescriptionShaderDataField struct {
+	Name  string
+	Index int32
+	Value any `pod:"dynamic"`
+}
+
+func DescribeShaderData(sd rendering.DrawInstance) []EntityDescriptionShaderDataField
+    DescribeShaderData snapshots the values used for stage saves, duplication
+    and history. Hidden and optimized-out properties still occupy their slots.
+    Their stable IDs survive changes to display names and inspector order.
+
+type LoadResult struct {
+	Navigation   *engine.StageNavigation
+	Roots        []*engine.Entity
+	Entities     []*engine.Entity
+	EntitiesById map[engine.EntityId]*engine.Entity
+}
+
+type Stage struct {
+	Id       string
+	Entities []EntityDescription
+}
+
+func ArchiveDeserializer(rawData []byte) (Stage, error)
+
+func DecodeJSON(data []byte) (Stage, error)
+    DecodeJSON applies the same checks to live and offline editor loads.
+    FromMinimized assumes valid indices and edits require unambiguous IDs.
+
+func Deserialize(rawData []byte) (Stage, error)
+
+func (s *Stage) FromMinimized(ss StageJson)
+
+func (s *Stage) Load(host *engine.Host) LoadResult
+
+func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResult
+    LoadUnder sets template parenting before any component captures world poses.
+    Templates have no stage ID and share the current stage navigation service.
+
+func (s *Stage) ToMinimized() StageJson
+
+type StageJson struct {
+	Id        string
+	Meshes    []string                `json:",omitempty"`
+	Materials []string                `json:",omitempty"`
+	Textures  []string                `json:",omitempty"`
+	Entities  []EntityDescriptionJson `json:",omitempty"`
+}
+

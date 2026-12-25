@@ -1,0 +1,271 @@
+package editor_stage_view // import "kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+
+
+CONSTANTS
+
+const (
+	ToolStateNone    = transform_tools.ToolStateNone
+	ToolStateMove    = transform_tools.ToolStateMove
+	ToolStateRotate  = transform_tools.ToolStateRotate
+	ToolStateScale   = transform_tools.ToolStateScale
+	ToolStateUnified = transform_tools.ToolStateUnified
+)
+
+TYPES
+
+type CameraPreviewStatus struct {
+	Pinned    bool   `json:"pinned"`
+	Source    string `json:"source"`
+	Entity    string `json:"entity,omitempty"`
+	Name      string `json:"name,omitempty"`
+	MainCount int    `json:"mainCount"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+}
+    CameraPreviewStatus describes a resolved editor view, never a runtime
+    override from game code. Width and height are render target pixels.
+
+type EditorStageViewWorkspaceInterface interface {
+	History() *memento.History
+	Project() *project.Project
+	ProjectFileSystem() *project_file_system.FileSystem
+	Cache() *content_database.Cache
+	FocusInterface()
+	BlurInterface()
+	Settings() *editor_settings.Settings
+	StageView() *StageView
+}
+
+type InteractiveViewportTool interface {
+	ViewportToolOwner
+	ViewportToolLabel() string
+	StopViewportTool()
+}
+    InteractiveViewportTool temporarily captures selection input inside Stage.
+    Other workspaces can own the viewport without entering this mode.
+
+type StagePicking struct {
+	// Has unexported fields.
+}
+
+func (p *StagePicking) Close()
+
+func (p *StagePicking) Initialize(view *StageView)
+
+func (p *StagePicking) RequestBox(area matrix.Vec4, mode editor_stage_manager.SelectionMode) bool
+
+func (p *StagePicking) RequestClick(point matrix.Vec2, mode editor_stage_manager.SelectionMode, ray geometry.Ray) bool
+
+func (p *StagePicking) SamplePoint(point matrix.Vec2) (uint32, bool)
+
+func (p *StagePicking) Update()
+
+type StageView struct {
+	SavedLighting     lighting.Config
+	OnLightingChange  func(lighting.Config, bool)
+	OnOpenDisplay     func()
+	Navigation        navpreview.Controller
+	OnNavigationPanel navpreview.PanelControl
+	OnPickAudio       func([]*editor_stage_manager.StageEntity, editor_stage_manager.SelectionMode) bool
+	AudioMarkerLabel  func(*editor_stage_manager.StageEntity, bool) string
+	AudioRadius       audioRadiusTool
+
+	// Has unexported fields.
+}
+
+func (v *StageView) ActiveViewportKind() (StageViewportKind, bool)
+
+func (v *StageView) BeginInteractiveTool(tool InteractiveViewportTool) bool
+
+func (v *StageView) Camera() *editor_controls.EditorCamera
+
+func (v *StageView) CameraPreviewAspect() float32
+
+func (v *StageView) CameraPreviewInsetSize() (float32, float32)
+    CameraPreviewInsetSize returns the compact image size in logical UI pixels.
+
+func (v *StageView) CameraPreviewRenderView() *rendering.RenderView
+    CameraPreviewRenderView is available only while Stage renders the inset.
+
+func (v *StageView) CameraPreviewSize() (int, int)
+
+func (v *StageView) CameraPreviewStatus() CameraPreviewStatus
+
+func (v *StageView) CanUseTransformToolKeybinding() bool
+
+func (v *StageView) ClearViewportToolOwner(owner ViewportToolOwner)
+
+func (v *StageView) Close()
+
+func (v *StageView) DuplicateSelected(proj *project.Project)
+
+func (v *StageView) EffectiveViewportDisplay() rendering.ViewportDisplay
+
+func (v *StageView) EnableTransformTool(state ToolState) bool
+
+func (v *StageView) EnableWireframeTransformTool(state transform_tools.ToolState) bool
+
+func (v *StageView) FocusSelection() bool
+
+func (v *StageView) FocusViewportKind(kind StageViewportKind)
+
+func (v *StageView) HoveredViewportKind() (StageViewportKind, bool)
+
+func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInterface)
+
+func (v *StageView) InteractiveToolLabel() string
+
+func (v *StageView) IsCameraDragStarting() bool
+    IsCameraDragStarting reports a pan or fly press that must reach the camera
+    this frame, even if a text field still has focus.
+
+func (v *StageView) IsFlyCameraInputActive() bool
+
+func (v *StageView) IsGridVisible() bool
+
+func (v *StageView) IsLighting() bool
+
+func (v *StageView) IsManipulatingGizmo() bool
+
+func (v *StageView) IsView3D() bool
+
+func (v *StageView) LookAtPoint() matrix.Vec3
+
+func (v *StageView) Manager() *editor_stage_manager.StageManager
+
+func (v *StageView) Open()
+
+func (v *StageView) OpenLighting()
+
+func (v *StageView) OpenStage()
+    Only Stage owns environment overrides. Other tools share the camera and grid
+    without inheriting a muted sky or disabled post-processing.
+
+func (v *StageView) PasteSelection(text string, proj *project.Project) ([]*editor_stage_manager.StageEntity, error)
+    PasteSelection imports clipboard text as new stage entities and re-attaches
+    their data bindings, like DuplicateSelected.
+
+func (v *StageView) PickIDAtViewportPoint(point matrix.Vec2) (uint32, bool)
+
+func (v *StageView) PinCameraPreview(w, h int) bool
+    PinCameraPreview follows the main camera, falling back to the engine camera.
+    Passing zeroes restores the small selection preview.
+
+func (v *StageView) PinProjectPreview(w, h int) bool
+    PinProjectPreview tracks changes to the shared or Stage preview until
+    explicitly unpinned.
+
+func (v *StageView) PreviewLighting(p lighting.Profile, bake *lighting.Bake)
+
+func (v *StageView) ProjectPreviewPinned() bool
+
+func (v *StageView) RefreshTransformGizmoVisibility()
+
+func (v *StageView) SavedViewportDisplay() rendering.ViewportDisplay
+
+func (v *StageView) SetCameraMode(mode editor_controls.EditorCameraMode)
+
+func (v *StageView) SetCameraPreviewUI(preview *ui.UI)
+
+func (v *StageView) SetGridVisible(visible bool)
+
+func (v *StageView) SetLightingProfiles(cfg lighting.Config, saved bool)
+    SetLightingProfiles updates all visible panes, including a Lighting
+    workspace preview.
+
+func (v *StageView) SetViewportDisplay(d rendering.ViewportDisplay) error
+    SetViewportDisplay is a session edit. Only explicit user preference actions
+    write settings, and no viewport changes enter a stage or lighting profile.
+
+func (v *StageView) SetViewportToolOwner(owner ViewportToolOwner)
+
+func (v *StageView) SetViewportUI(viewport *ui.UI)
+
+func (v *StageView) SetViewportUIForKind(kind StageViewportKind, viewport *ui.UI)
+
+func (v *StageView) StopInteractiveTool()
+
+func (v *StageView) SyncStageViewport()
+
+func (v *StageView) TransformToolState() ToolState
+
+func (v *StageView) TryBoxSelect(screenBox matrix.Vec4)
+
+func (v *StageView) Update(deltaTime float64, proj *project.Project) bool
+    Update will update the stage view and return `true` if the view is taking
+    control of the keyboard interactions. It'll return false otherwise. If this
+    returns true, then the caller shouldn't process any hotkeys or other types
+    of keyboard actions.
+
+func (v *StageView) ViewportCursorPosition(mode editor_controls.EditorCameraMode, cursor *hid.Cursor) matrix.Vec2
+
+func (v *StageView) ViewportCursorScreenPosition(cursor *hid.Cursor) matrix.Vec2
+
+func (v *StageView) ViewportDisplay() rendering.ViewportDisplay
+
+func (v *StageView) ViewportGridPlane() rendering.GridPlane
+
+func (v *StageView) ViewportMousePosition(mouse *hid.Mouse) matrix.Vec2
+
+func (v *StageView) ViewportRect() (left, top, width, height float32)
+    ViewportRect returns logical window coordinates with a top-left origin.
+
+func (v *StageView) ViewportReferenceSize() matrix.Vec2
+
+func (v *StageView) ViewportRenderView(kind StageViewportKind) *rendering.RenderView
+    ViewportRenderView returns the live view for one pane. Hidden panes release
+    their render views, so callers should resolve the view again after a split.
+
+func (v *StageView) ViewportSize() matrix.Vec2
+
+func (v *StageView) ViewportSnap() float32
+
+func (v *StageView) WorkspaceHost() *engine.Host
+
+type StageViewportKind int
+
+const (
+	StageViewportPerspective StageViewportKind = iota
+	StageViewportTop
+	StageViewportSide
+	StageViewportFront
+
+	StageViewportLeft  = StageViewportSide
+	StageViewportRight = StageViewportFront
+)
+func StageViewportKinds() []StageViewportKind
+
+func (k StageViewportKind) Label() string
+
+type ToolState = transform_tools.ToolState
+
+type TransformationManager struct {
+	// Has unexported fields.
+}
+
+func (t *TransformationManager) EnableToolState(state ToolState) bool
+
+func (t *TransformationManager) Initialize(view *StageView, history *memento.History, settings *editor_settings.Settings)
+
+func (t *TransformationManager) IsBusy() bool
+
+func (t *TransformationManager) RefreshToolVisibility()
+
+func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
+
+type VertexSnapTool struct {
+	// Has unexported fields.
+}
+
+func (t *VertexSnapTool) Hide()
+
+func (t *VertexSnapTool) Initialize(host *engine.Host, view *StageView, transformManager *TransformationManager)
+
+func (t *VertexSnapTool) IsBusy() bool
+
+func (t *VertexSnapTool) Update(host *engine.Host) bool
+
+type ViewportToolOwner interface {
+	UpdateViewportTool(view *StageView) bool
+}
+

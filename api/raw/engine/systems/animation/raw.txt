@@ -1,0 +1,180 @@
+package animation // import "kaijuengine.com/engine/systems/animation"
+
+Package animation compiles .kanim assets into immutable, random-access curves
+and cue schedules shared by authoring tools and game playback. Binding a channel
+to a particular entity is the player's responsibility.
+
+CONSTANTS
+
+const (
+	Version     = 1
+	MaxDuration = 86400
+	MaxKeys     = 65536 // across the whole clip
+	MaxCues     = 4096
+)
+const MaxCrossings = 65536
+    A very short looping clip must not be able to lock up a simulation update.
+    Crossing a larger batch fails atomically, before any callbacks.
+
+
+FUNCTIONS
+
+func NormalizeTarget(name string) string
+    NormalizeTarget reserves self for the entity that owns the player.
+
+func ValidateComponentTrack(plan *Plan, index int, track Track, field component_schema.Field) error
+    ValidateComponentTrack checks the bound property before playback, using the
+    same constraints as Stage and release packaging. A cubic can overshoot even
+    when its authored keys all lie inside the inspector limits.
+
+
+TYPES
+
+type Check struct {
+	Name      string      `json:"name"`
+	Kind      string      `json:"kind"`
+	Target    string      `json:"target,omitempty"`
+	Component string      `json:"component,omitempty"`
+	Property  string      `json:"property,omitempty"`
+	Axis      string      `json:"axis,omitempty"`
+	Marker    string      `json:"marker,omitempty"`
+	Event     string      `json:"event,omitempty"`
+	After     string      `json:"after,omitempty"`
+	Obstacle  string      `json:"obstacle,omitempty"`
+	Point     matrix.Vec3 `json:"point,omitempty,omitzero"`
+	Time      float64     `json:"time,omitempty,omitzero"`
+	Value     float64     `json:"value,omitempty,omitzero"`
+	Tolerance float64     `json:"tolerance,omitempty,omitzero"`
+}
+    Check is authored quality metadata, evaluated by the editor. It references
+    channels by name so reordering tracks never silently changes a check.
+
+type Clip struct {
+	Version  int      `json:"version"`
+	Name     string   `json:"name"`
+	Duration float64  `json:"duration"`
+	FPS      float64  `json:"fps"`
+	Tracks   []Track  `json:"tracks,omitempty"`
+	Cues     []Cue    `json:"cues,omitempty"`
+	Markers  []Marker `json:"markers,omitempty"`
+	Checks   []Check  `json:"checks,omitempty"`
+}
+    Clip uses seconds throughout. FPS is the author's frame grid and never
+    quantizes sampling. Duration may extend beyond the final key.
+
+type Crossing struct {
+	Target    string  `json:"target,omitempty"`
+	Component string  `json:"component,omitempty"`
+	Property  string  `json:"property"`
+	Axis      string  `json:"axis,omitempty"`
+	Value     float64 `json:"value"`
+	Direction string  `json:"direction,omitempty"`
+}
+    Crossing selects the first time the authored scalar reaches a threshold in
+    forward clip order. The destination cue may belong to another target.
+
+type Cue struct {
+	Time      float64           `json:"time"`
+	Target    string            `json:"target,omitempty"`
+	Component string            `json:"component"`
+	Event     string            `json:"event"`
+	Args      []json.RawMessage `json:"args,omitempty"`
+	Reverse   bool              `json:"reverse,omitempty,omitzero"`
+	Marker    string            `json:"marker,omitempty"`
+	Crossing  *Crossing         `json:"crossing,omitempty"`
+	Offset    float64           `json:"offset,omitempty,omitzero"`
+}
+    Cue invokes an explicitly exposed component event on forward crossings.
+    Reverse opts into reverse crossings as well. Args retain their JSON types
+    until the component binding validates them against the method signature.
+
+type EventSchedule struct {
+	// Has unexported fields.
+}
+    EventSchedule uses the clip cue clock for other time-based content without
+    requiring component bindings, transform channels or a particular frame rate.
+
+func NewEventSchedule(duration float64, times []float64) (*EventSchedule, error)
+    NewEventSchedule registers bidirectional events. Simultaneous occurrences
+    retain input order, including during reverse playback.
+
+func (s *EventSchedule) Crossings(from, to float64, mode string, visit func(int)) error
+    Crossings visits (departure, arrival] in travel order. Loop and pingpong
+    accept signed intervals so a player may wrap backwards from zero.
+
+type Key struct {
+	Time          float64 `json:"time"`
+	Value         float64 `json:"value"`
+	Interpolation string  `json:"interpolation,omitempty"`
+	In            float64 `json:"in,omitempty,omitzero"`
+	Out           float64 `json:"out,omitempty,omitzero"`
+	Protected     bool    `json:"protected,omitempty,omitzero"`
+}
+    Interpolation controls the outgoing segment. In and Out are derivatives in
+    units per second on either side of a cubic key.
+
+type Marker struct {
+	Name      string  `json:"name"`
+	Time      float64 `json:"time"`
+	Protected bool    `json:"protected,omitempty,omitzero"`
+}
+
+type Plan struct {
+	// Has unexported fields.
+}
+
+func Compile(c Clip) (*Plan, error)
+    Compile validates and snapshots an editable clip. It never modifies source.
+
+func Decode(data []byte) (*Plan, error)
+
+func (p *Plan) Clip() Clip
+    Clip returns an editable copy. Track and cue indices are stable relative to
+    the submitted document even when cues are authored out of time order.
+
+func (p *Plan) Crossings(from, to float64, mode string, visit func(index int)) error
+    Crossings visits cues in travel order over unwrapped, speed-adjusted elapsed
+    seconds. Departure is excluded, arrival included. Decreasing elapsed time
+    traverses the same path in reverse. At loop boundaries the last frame
+    precedes the first frame. Ping-pong turns fire only on arrival.
+
+func (p *Plan) PlaybackTime(elapsed float64, mode string) float64
+    PlaybackTime maps unwrapped, speed-adjusted simulation seconds to the clip.
+    For an exact seek, call Sample directly, including at duration.
+
+func (p *Plan) Range(track int) (low, high float64)
+    Range includes exact key values and any interior cubic extrema. Unlike frame
+    sampling it also catches overshoot between adjacent frames.
+
+func (p *Plan) Sample(track int, time float64) float64
+    Sample evaluates an authored channel in clip seconds. Before the first and
+    after the last key, the channel holds the nearest value. Playback speed and
+    looping apply to the clock, never to an individual channel.
+
+func (p *Plan) StartCues(visit func(index int))
+    StartCues dispatches zero-time cues on a fresh start. Do not call it after a
+    pause, seek or loop. The index refers to the original cue list.
+
+func (p *Plan) Velocity(track int, time float64) float64
+    Velocity returns the analytic derivative in channel units per second. At an
+    interior key use the outgoing segment. At the clip's end use the incoming
+    segment. Steps have zero slope and may have a value discontinuity.
+
+func (p *Plan) VisitCrossings(from, to float64, mode string, visit func(index int, elapsed float64)) error
+    VisitCrossings also reports the unwrapped time of each occurrence. A player
+    pausing inside a cue must retain the elapsed time, not just the clip time,
+    to resume on the same leg of a ping-pong cycle.
+
+type Track struct {
+	Target    string `json:"target,omitempty"`
+	Component string `json:"component,omitempty"`
+	Property  string `json:"property"`
+	Axis      string `json:"axis,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Keys      []Key  `json:"keys"`
+	Protected bool   `json:"protected,omitempty,omitzero"`
+}
+    Track owns one scalar channel. An empty target is the player entity.
+    An empty component selects a transform property. Relative position and Euler
+    rotation are offsets from the reference pose, scale is a ratio.
+

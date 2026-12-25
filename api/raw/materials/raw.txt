@@ -1,0 +1,482 @@
+package materials // import "kaijuengine.com/materials"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Package materials defines Kaiju's portable shading language and compiler.
+It has no editor, renderer or device dependency.
+
+CONSTANTS
+
+const BakeThreads = 128
+const Version = 1
+
+FUNCTIONS
+
+func AllowedInDomain(domain Domain, op string) bool
+    AllowedInDomain is shared by the graph palette and the type checker.
+
+func Encode(d Document) ([]byte, error)
+    Encode permits incomplete graphs so an editor can save a draft.
+
+func IsBlended(blend string) bool
+    IsBlended reports whether a surface uses a depth-tested, non-depth-writing
+    pass.
+
+func ValidateResponses(rs []Response, target func(string) Type) error
+    ValidateResponses rejects multiple drivers for a property. This keeps
+    simultaneous inputs order independent during simulation and preview.
+
+
+TYPES
+
+type Backend interface {
+	Name() string
+	Supports(Capability) bool
+	Emit(Program) ([]Source, error)
+}
+    Backend receives a checked, optimized program. Implementations should treat
+    it as read-only. Use Program.Emit to check capabilities before dispatch.
+
+type BakeGLSL struct {
+	AnimatedMesh              bool
+	Width, Height, AtlasWidth int // frame dimensions and row stride
+	Images                    map[string]BakeImage
+	Nearest                   map[[2]string]bool // texture + sampler
+}
+    BakeGLSL specializes a checked compute graph for the offscreen storage-
+    buffer runner. The caller supplies float buffers in this order: output, one
+    mesh channel per reflected field, then one pyramid per texture in reflected
+    order. Posed mesh sequences have one set of channels per atlas texel. Static
+    mesh channels are shared by every frame. Texture levels are tightly packed,
+    largest first. Only integers enter generated code.
+
+func (b BakeGLSL) Emit(p Program) ([]Source, error)
+
+func (BakeGLSL) Name() string
+
+func (BakeGLSL) Supports(c Capability) bool
+
+type BakeImage struct {
+	Width, Height, Levels int
+	Gray                  bool // Single float per texel, sampled as (r, r, r, 1).
+}
+
+type CameraGLSL struct{}
+    CameraGLSL targets the same push range and descriptor layout as camera.comp.
+    The ABI only reads the stable prefix of the global uniform block. Numeric
+    controls specialize the published program. Pass mix is adjustable per use.
+
+func (CameraGLSL) Emit(p Program) ([]Source, error)
+
+func (CameraGLSL) Name() string
+
+func (CameraGLSL) Supports(Capability) bool
+
+type Capability string
+
+const (
+	Derivatives     Capability = "derivatives"
+	SceneColor      Capability = "scene_color"
+	SceneDepth      Capability = "scene_depth"
+	Storage         Capability = "storage"
+	SurfaceLighting Capability = "surface_lighting"
+)
+type Diagnostic struct {
+	Path    string
+	Stage   Stage
+	Message string
+}
+    Diagnostic.Path uses slash-separated stable IDs. During lowering, nested
+    call sites are included so tools can select the offending instance.
+
+func (d *Diagnostic) Error() string
+
+type DiagnosticOutput struct {
+	Origin   string
+	Coverage bool
+}
+    DiagnosticOutput selects a private, uncombined replay of a Studio surface.
+    Origin identifies an invocation, e.g. nodes/paint/highlight/threshold.
+
+type Document struct {
+	Version    int               `json:"version"`
+	Name       string            `json:"name"`
+	Domain     Domain            `json:"domain"`
+	Parameters []Parameter       `json:"parameters,omitempty"`
+	Functions  []Function        `json:"functions,omitempty"`
+	Nodes      []Node            `json:"nodes"`
+	Outputs    map[string]string `json:"outputs"`
+}
+    Document is the durable source asset. IDs are stable references, independent
+    of labels, slice order and editor coordinates. Functions are embedded so the
+    compiled result never depends on a file search path or a mutable registry.
+
+func Decode(data []byte) (Document, error)
+
+func Link(d Document, library map[string]Function) (Document, error)
+    Link snapshots referenced shared functions into an independently editable
+    document. Local definitions take precedence. A project can resolve IDs from
+    its asset database before calling Link, keeping the compiler free of I/O.
+    Unused library entries are never included. Compile checks signatures and
+    cycles after all forward references have been resolved.
+
+func New(name string, domain Domain) Document
+
+func StockPBR() Document
+    StockPBR returns the standard metallic/roughness mesh material. ORM packs
+    occlusion, perceptual roughness and metallic in RGB. The alpha of the base
+    texture controls coverage, including in generated masked shadow passes.
+
+func StockUnlit() Document
+    StockUnlit returns a fresh editable mesh material with the engine's white
+    texture, vertex colors, tint and opacity. All mesh and blend permutations
+    use the same graph. Select them when building the material.
+
+type Domain string
+
+const (
+	DomainSurface  Domain = "surface"
+	DomainUnlit    Domain = "unlit"
+	DomainLighting Domain = "lighting"
+	DomainParticle Domain = "particle"
+	DomainUI       Domain = "ui"
+	DomainPost     Domain = "post"
+	DomainDecal    Domain = "decal"
+	DomainCompute  Domain = "compute"
+	DomainCamera   Domain = "camera"
+)
+type Field struct {
+	Name         string
+	Type         Type
+	Offset, Size int // byte layout in uniform block
+	Default      []matrix.Float
+}
+
+type Function struct {
+	ID     string `json:"id"`
+	Label  string `json:"label,omitempty"`
+	Inputs []Port `json:"inputs,omitempty"`
+	Nodes  []Node `json:"nodes"`
+	Result string `json:"result"`
+	Output Type   `json:"output"`
+}
+    Function declares the argument order and the type and node of its result.
+
+type GLSL struct{}
+    GLSL emits independent Vulkan GLSL 4.50 shader stages.
+
+func (GLSL) Emit(p Program) ([]Source, error)
+
+func (GLSL) Name() string
+
+func (GLSL) Supports(c Capability) bool
+
+type Instruction struct {
+	Op      string
+	Type    Type
+	Args    []int
+	Value   []matrix.Float
+	Name    string   // parameter or varying name
+	Origins []string // qualified document paths
+}
+    Instruction is a single typed result. Args are indices into the same module,
+    and arguments precede their uses.
+
+type MeshCode struct {
+	Helpers, Varyings, Vertex, Fragment string
+	Scene                               bool
+}
+    MeshCode holds the graph-dependent parts of a WebGPU pipeline. The renderer
+    supplies mesh transforms, texture bindings, lighting and the two entry
+    points.
+
+type MeshWGSL struct {
+	Skinned, PBR, TwoSided bool
+	Blend                  string
+	AlphaCutoff            matrix.Float
+}
+    MeshWGSL selects the same surface variant as the GLSL material compiler.
+    The host retains the original packed model and parameter record. Reading it
+    through a storage buffer avoids exhausting browser vertex attributes.
+
+type Module struct {
+	Stage        Stage
+	Instructions []Instruction
+	Outputs      map[string]int
+}
+
+func (m Module) RendererInputs() RendererInputs
+
+func (m Module) Trace(origin string) (int, []string, error)
+    Trace finds a value by its exact inlined source path. Multiple paths may
+    refer to the same instruction after common subexpression elimination.
+
+type Node struct {
+	ID       string          `json:"id"`
+	Op       string          `json:"op"`
+	Args     []string        `json:"args,omitempty"`
+	Ref      string          `json:"ref,omitempty"`
+	Type     Type            `json:"type,omitempty"`
+	Value    []matrix.Float  `json:"value,omitempty"`
+	Label    string          `json:"label,omitempty"`
+	Role     string          `json:"role,omitempty"`
+	Position [2]matrix.Float `json:"position,omitzero"`
+}
+    Args reference nodes in this scope in pin order. Ref selects the declaration
+    for param, input, or call. Only const has an explicit Type and Value.
+
+func Apply(id, op string, args ...string) Node
+
+func Constant(id string, typ Type, values ...matrix.Float) Node
+
+type Operation struct {
+	Domain      Domain       `json:"domain,omitempty"`
+	Name        string       `json:"name"`
+	Category    string       `json:"category"`
+	Description string       `json:"description"`
+	Aliases     []string     `json:"aliases,omitempty"`
+	Inputs      []Pin        `json:"inputs,omitempty"`
+	Signatures  []Signature  `json:"signatures"`
+	Stages      []Stage      `json:"stages"`
+	Requires    []Capability `json:"requires,omitempty"`
+}
+    Operation describes a portable primitive. Name is the stable document key.
+    Aliases are search terms, never alternative spellings in saved graphs.
+
+func Lookup(name string) (Operation, bool)
+    Lookup returns an independent copy of the operation's metadata.
+
+func Operations() []Operation
+    Operations returns the portable library sorted by stable name. Callers can
+    edit the returned metadata without affecting compilation.
+
+type Parameter struct {
+	// KeepBinding reserves a numeric field across quality variants even
+	// when a static optimization eliminates its last shader reference.
+	KeepBinding bool             `json:"keepBinding,omitempty"`
+	ID          string           `json:"id"`
+	Type        Type             `json:"type"`
+	Default     []matrix.Float   `json:"default,omitempty"`
+	Asset       string           `json:"asset,omitempty"`
+	Label       string           `json:"label,omitempty"`
+	Group       string           `json:"group,omitempty"`
+	Description string           `json:"description,omitempty"`
+	Range       *[2]matrix.Float `json:"range,omitempty"`
+}
+
+type Pin struct {
+	Name    string        `json:"name"`
+	Default *matrix.Float `json:"default,omitempty"`
+}
+    Pin defaults are suggestions for authoring a new literal. All inputs must be
+    connected in a compiled document.
+
+type Port struct {
+	ID   string `json:"id"`
+	Type Type   `json:"type"`
+}
+
+type Program struct {
+	Domain     Domain
+	Modules    []Module
+	Reflection Reflection
+}
+
+func Compile(d Document) (Program, error)
+    Compile validates the entire document and lowers only reachable expressions.
+    Neither the document nor global state is modified.
+
+func (p Program) CameraHistory() bool
+
+func (p Program) Emit(target Backend) ([]Source, error)
+    Emit can be called repeatedly with different targets on the same program.
+
+func (p Program) RendererLayout() (RendererLayout, error)
+    RendererLayout returns the complete host record, even for variants where
+    optimization eliminates some inputs. IDs cannot contain square brackets,
+    so matrix column IDs remain distinct from ordinary parameter IDs.
+
+func (p Program) UsesVertexColor() bool
+    UsesVertexColor reports whether the graph requires the optional per-vertex
+    color stream. Standalone backends reserve mesh location 3 when needed.
+
+func (p Program) VertexMotion() (supported, usesTime, usesView bool)
+    VertexMotion retains the original query for callers tracking time and view.
+
+func (p Program) VertexMotionInputs() (supported, usesTime, usesView, usesLight bool)
+    VertexMotionInputs reports dependencies of the mesh position alone. Time or
+    lighting used only for varyings does not trigger a motion draw.
+
+func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode, error)
+    WebMesh emits optimized graph expressions into the renderer's WGSL template.
+    offsets gives the original byte offset of each attribute after the model.
+
+type Reflection struct {
+	Fields         []Field // group 0, if nonempty
+	UniformBinding int     // compute reserves binding 0 for storage
+	UniformSize    int
+	Resources      []Resource // group 0
+	Varyings       []Varying
+	Requirements   []Capability
+}
+
+func (r Reflection) Pack(overrides map[string][]matrix.Float) ([]byte, error)
+    Pack creates the group 0 uniform block at r.UniformBinding. Overrides are
+    keyed by reflected parameter ID. Missing defaults and padding are zero.
+    Matrices use contiguous column-major input with no caller-provided padding.
+    Resources and parameters eliminated by the compiler cannot be overridden.
+
+type RendererAttribute struct {
+	Name, Type     string
+	Location       uint32
+	Default        []matrix.Float
+	Color, Boolean bool
+}
+
+type RendererGLSL struct {
+	Skinned          bool
+	Blend            string // opaque (default), masked, transparent (weighted OIT) or additive (One, One)
+	TwoSided         bool
+	PBR              bool         // apply stock lighting to a surface document's linear base color
+	ReceiverPlane    bool         // opaque PBR with native per-tap shadow correction
+	AlphaCutoff      matrix.Float // zero selects the stock masked threshold (0.5)
+	DepthOnly        bool         // camera depth prepass
+	Shadow           bool         // depth only, directional cascade selected by push constant
+	Picking          bool         // camera coverage with uint editor object ID appended to the host record
+	Motion           bool         // camera coverage with current and previous displaced positions
+	DiagnosticOutput *DiagnosticOutput
+}
+    RendererGLSL emits mesh stages for Kaiju's Vulkan renderer. The shader
+    builder resolves the same includes as the native shaders. A zero value
+    produces an opaque, rigid mesh with author-supplied final color.
+
+func (b RendererGLSL) Emit(p Program) ([]Source, error)
+
+func (RendererGLSL) Name() string
+
+func (b RendererGLSL) Supports(c Capability) bool
+
+type RendererInputs struct {
+	Frame, SceneColor, SceneDepth bool
+}
+    RendererInputs describes the group 1 bindings used by a single stage.
+    Color and depth reads share a sampler. The renderer supplies these resources
+    separately from group 0 material parameters.
+
+type RendererLayout struct {
+	Attributes []RendererAttribute
+	Samplers   []RendererSampler
+}
+    RendererLayout is the mesh ABI, distinct from the portable uniform block.
+    Attributes follow the instance model at locations 8–11. Samplers index the
+    combined texture/sampler array at set 0, binding 1, shared by both stages.
+
+type RendererSampler struct {
+	Texture, Sampler Resource
+}
+
+type Resource struct {
+	Name    string
+	Type    Type
+	Binding int
+	Asset   string
+}
+
+type Response struct {
+	ID          string           `json:"id"`
+	Type        string           `json:"type,omitempty"`
+	Description string           `json:"description,omitempty"`
+	Default     matrix.Float     `json:"default"`
+	Range       *[2]matrix.Float `json:"range,omitempty"`
+	Tracks      []ResponseTrack  `json:"tracks"`
+}
+    Response maps a normalized gameplay input to one or more material
+    parameters. Key.Mode describes the segment leading into the key. The first
+    value is held before the first key and the last value is held after the last
+    key.
+
+func (r Response) Bounds() (matrix.Float, matrix.Float)
+
+func (r Response) Clone() Response
+
+func (r Response) Normalize(x matrix.Float) (matrix.Float, error)
+
+type ResponseKey struct {
+	Position matrix.Float   `json:"position"`
+	Mode     string         `json:"mode"`
+	Value    []matrix.Float `json:"value"`
+}
+
+type ResponseTrack struct {
+	Parameter string        `json:"parameter"`
+	Keys      []ResponseKey `json:"keys"`
+}
+
+func (t ResponseTrack) Sample(input matrix.Float) (out matrix.Vec4)
+    Sample evaluates a validated track without allocating or mutating the
+    source.
+
+type Signature struct {
+	Inputs []Type `json:"inputs,omitempty"`
+	Output Type   `json:"output"`
+}
+    Signature describes one exact overload. For example, the result of sampling
+    depends on whether the texture contains color or raw data.
+
+type Source struct {
+	Stage Stage
+	Code  string
+	Lines map[int][]string // 1-based line -> instruction origins
+}
+
+type Stage string
+
+const (
+	Vertex   Stage = "vertex"
+	Fragment Stage = "fragment"
+	Compute  Stage = "compute"
+)
+type Type string
+
+const (
+	Float          Type = "float"
+	Bool           Type = "bool"
+	Int            Type = "int"
+	Vec2           Type = "vec2"
+	Vec3           Type = "vec3"
+	Vec4           Type = "vec4"
+	Mat3           Type = "mat3"
+	Mat4           Type = "mat4"
+	Color          Type = "color" // linear RGB
+	UV             Type = "uv"
+	WorldNormal    Type = "normal.world"
+	ObjectNormal   Type = "normal.object"
+	TangentNormal  Type = "normal.tangent"
+	WorldPosition  Type = "position.world"
+	ObjectPosition Type = "position.object"
+	WorldDirection Type = "direction.world"
+	Texture2D      Type = "texture2d" // data
+	ColorTexture   Type = "texture2d.srgb"
+	Sampler        Type = "sampler"
+	Surface        Type = "surface" // shaded RGB + opacity
+	Light          Type = "light"   // direction towards light and RGB intensity
+)
+func Infer(name string, stage Stage, args []Type) (Type, error)
+    Infer checks an operation using the same signatures exposed to authoring
+    tools. Matching physical layouts do not imply matching semantic types.
+
+type Varying struct {
+	Name     string
+	Type     Type
+	Location int
+}
+
+type WGSL struct{}
+    WGSL emits independent WebGPU shader modules.
+
+func (WGSL) Emit(p Program) ([]Source, error)
+
+func (WGSL) Name() string
+
+func (WGSL) Supports(c Capability) bool
+

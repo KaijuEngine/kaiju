@@ -1,0 +1,595 @@
+package recast // import "kaijuengine.com/recastnavigation/recast"
+
+Package recast implements navigation mesh generation.
+
+Package recast implements navigation mesh generation.
+
+Package recast implements navigation mesh generation.
+
+Package recast implements navigation mesh generation.
+
+Package recast implements navigation mesh generation.
+
+CONSTANTS
+
+const AreaBorder = 0x20000
+    AreaBorder is the area border flag.
+
+const BorderReg = 0x8000
+    BorderReg is the heightfield border flag. If a heightfield region ID
+    has this bit set, then the region is a border region and its spans are
+    considered un-walkable.
+
+const BorderVertex = 0x10000
+    BorderVertex is the border vertex flag.
+
+const ContourRegMask = 0xffff
+    ContourRegMask is applied to the region id field of contour vertices to
+    extract the region id.
+
+const Epsilon = 1e-6
+    Epsilon is used for floating point comparisons.
+
+const MaxHeightfieldHeight = 0xffff
+    MaxHeightfieldHeight is the maximum height value used internally.
+
+const MeshNullIdx = 0xffff
+    MeshNullIdx is a value which indicates an invalid index within a mesh.
+
+const MiterLimit = 1.20
+    MiterLimit defines the limit at which a miter becomes a bevel.
+
+const MultipleRegs = 0
+    MultipleRegs indicates polygon touches multiple regions.
+
+const NotConnected = 0x3f
+    NotConnected is the value returned by Con if the specified direction is not
+    connected.
+
+const NullArea = 0
+    NullArea represents the null area.
+
+const Pi = 3.14159265
+    Pi is the value of PI used by Recast.
+
+const SpanHeightBits = 13
+    SpanHeightBits defines the number of bits allocated to span smin and smax.
+
+const SpanMaxHeight = (1 << SpanHeightBits) - 1
+    SpanMaxHeight defines the maximum value for span smin and smax.
+
+const SpansPerPool = 2048
+    SpansPerPool is the number of spans allocated per span pool.
+
+const WalkableArea = 63
+    WalkableArea is the default area id used to indicate a walkable polygon.
+
+
+VARIABLES
+
+var (
+	// ErrOutOfMemory is returned when rasterization runs out of memory.
+	ErrOutOfMemory = errors.New("recast: out of memory")
+
+	// ErrRegionIDOverflow is returned when region ID exceeds limit.
+	ErrRegionIDOverflow = errors.New("recast: region id overflow")
+
+	// ErrLayerOverflow is returned when too many overlapping walkable platforms exist.
+	ErrLayerOverflow = errors.New("recast: layer overflow")
+)
+    Errors returned by recast processing.
+
+
+FUNCTIONS
+
+func Abs(a int) int
+    Abs returns the absolute value.
+
+func AbsF(a float32) float32
+    AbsF returns the absolute value for float32.
+
+func AddSpan(ctx context.Context, hf *Heightfield, x, z int, spanMin, spanMax uint16, areaID uint8, flagMergeThreshold int) error
+    AddSpan adds a new span to the heightfield.
+
+func BuildDistanceField(ctx context.Context, chf *CompactHeightfield)
+    BuildDistanceField builds a distance field from the compact heightfield.
+    This is usually the second to the last step before building regions.
+
+func BuildHeightfieldLayers(ctx context.Context, chf *CompactHeightfield, borderSize, walkableHeight int, lset *HeightfieldLayerSet) error
+    BuildHeightfieldLayers builds layer regions from a compact heightfield.
+
+func BuildLayerRegions(ctx context.Context, chf *CompactHeightfield, borderSize, minRegionArea int) bool
+    BuildLayerRegions builds regions using layer-based approach (for layered
+    navigation mesh).
+
+func BuildPolyMesh(cset *ContourSet, nvp int, mesh *PolyMesh)
+    BuildPolyMesh builds a polygon mesh from the contour set.
+
+func BuildPolyMeshDetail(ctx context.Context, mesh *PolyMesh, chf *CompactHeightfield, sampleDist, sampleMaxError float32, dmesh *PolyMeshDetail) bool
+    BuildPolyMeshDetail builds the detail mesh for a polygon mesh.
+
+func BuildRegions(ctx context.Context, chf *CompactHeightfield, borderSize, minRegionArea, mergeRegionArea int) bool
+    BuildRegions partitions the compact heightfield into regions using the
+    watershed algorithm.
+
+func BuildRegionsMonotone(ctx context.Context, chf *CompactHeightfield, borderSize, minRegionArea, mergeRegionArea int)
+    BuildRegionsMonotone partitions the heightfield into monotone regions.
+
+func CalcBounds(verts []float32, numVerts int) (minBounds, maxBounds [3]float32)
+    CalcBounds calculates the bounding box of an array of vertices.
+
+func CalcGridSize(minBounds, maxBounds [3]float32, cellSize float32) (int, int)
+    CalcGridSize calculates the grid size based on the bounding box and grid
+    cell size.
+
+func CalcTriNormal(v0, v1, v2 [3]float32) [3]float32
+    CalcTriNormal calculates the normal of a triangle.
+
+func Clamp(value, minInclusive, maxInclusive int) int
+    Clamp clamps the value to the specified range.
+
+func ClampF32(value, minInclusive, maxInclusive float32) float32
+    ClampF32 clamps the float32 value to the specified range.
+
+func ClearUnwalkableTriangles(ctx context.Context, walkableSlopeAngle float32, verts []float32, numVerts int, tris []int, numTris int, triAreaIDs []uint8)
+    ClearUnwalkableTriangles sets the area id of all triangles with a slope
+    greater than or equal to the specified value to NullArea.
+
+func Con(span *CompactSpan, direction int) int
+    Con gets neighbor connection data for the specified direction.
+
+func CopyPolyMesh(src *PolyMesh, dst *PolyMesh)
+    CopyPolyMesh creates a deep copy of a polygon mesh.
+
+func DirForOffset(offsetX, offsetZ int) int
+    DirForOffset gets the direction for the specified offset. One of x and z
+    should be 0.
+
+func DirOffsetX(direction int) int
+    DirOffsetX gets the standard width (x-axis) offset for the specified
+    direction.
+
+func DirOffsetZ(direction int) int
+    DirOffsetZ gets the standard height (z-axis) offset for the specified
+    direction.
+
+func ErodeWalkableArea(ctx context.Context, erosionRadius int, chf *CompactHeightfield) error
+    ErodeWalkableArea erodes the walkable area of a compact heightfield.
+
+func FilterLedgeSpans(ctx context.Context, walkableHeight, walkableClimb int, hf *Heightfield) error
+    FilterLedgeSpans marks spans that are ledges as not-walkable.
+
+func FilterLowHangingWalkableObstacles(ctx context.Context, walkableClimb int, hf *Heightfield) error
+    FilterLowHangingWalkableObstacles marks non-walkable spans as walkable if
+    their maximum is within walkableClimb of the span below them.
+
+func FilterWalkableLowHeightSpans(ctx context.Context, walkableHeight int, hf *Heightfield) error
+    FilterWalkableLowHeightSpans marks walkable spans as not walkable if the
+    clearance above the span is less than the specified walkableHeight.
+
+func GetAccumulatedTime(ctx context.Context, label TimerLabel) (time.Duration, bool)
+func HeightFieldSpanCount(ctx context.Context, hf *Heightfield) int
+    HeightFieldSpanCount returns the number of non-null spans contained in the
+    specified heightfield.
+
+func MarkBoxArea(ctx context.Context, boxMinBounds, boxMaxBounds [3]float32, areaID uint8, chf *CompactHeightfield) error
+    MarkBoxArea applies an area id to all spans within the specified bounding
+    box (AABB).
+
+func MarkConvexPolyArea(ctx context.Context, verts []float32, numVerts int, minY, maxY float32, areaID uint8, chf *CompactHeightfield) error
+    MarkConvexPolyArea applies the area id to all spans within the specified
+    convex polygon.
+
+func MarkCylinderArea(ctx context.Context, position [3]float32, radius, height float32, areaID uint8, chf *CompactHeightfield) error
+    MarkCylinderArea applies the area id to all spans within the specified
+    y-axis-aligned cylinder.
+
+func MarkWalkableTriangles(ctx context.Context, walkableSlopeAngle float32, verts []float32, numVerts int, tris []int, numTris int, triAreaIDs []uint8)
+    MarkWalkableTriangles sets the area id of all triangles with a slope below
+    the specified value to WalkableArea.
+
+func Max(a, b int) int
+    Max returns the maximum of two values.
+
+func MaxF(a, b float32) float32
+    MaxF returns the maximum of two float32 values.
+
+func MedianFilterWalkableArea(ctx context.Context, chf *CompactHeightfield) error
+    MedianFilterWalkableArea applies a median filter to the walkable area of a
+    compact heightfield.
+
+func MergePolyMeshDetails(ctx context.Context, meshes []*PolyMeshDetail, mesh *PolyMeshDetail) bool
+    MergePolyMeshDetails merges multiple detail meshes into one.
+
+func MergePolyMeshes(meshes []*PolyMesh, mesh *PolyMesh)
+    MergePolyMeshes merges multiple polygon meshes into one.
+
+func Min(a, b int) int
+    Min returns the minimum of two values.
+
+func MinF(a, b float32) float32
+    MinF returns the minimum of two float32 values.
+
+func OffsetPoly(verts []float32, numVerts int, offset float32, outVerts []float32, maxOutVerts int) int
+    OffsetPoly expands a convex polygon along its vertex normals by the given
+    offset amount.
+
+func OverlapBounds(aMin, aMax, bMin, bMax [3]float32) bool
+    OverlapBounds checks whether two bounding boxes overlap.
+
+func PointInPoly(numVerts int, verts []float32, point [3]float32) bool
+    PointInPoly checks if a point is contained within a polygon.
+
+func RasterizeTriangle(ctx context.Context, v0, v1, v2 [3]float32, areaID uint8, hf *Heightfield, flagMergeThreshold int) error
+    RasterizeTriangle rasterizes a single triangle into the specified
+    heightfield.
+
+func RasterizeTriangles(ctx context.Context, verts []float32, numVerts int, tris []int, triAreaIDs []uint8, numTris int, hf *Heightfield, flagMergeThreshold int) error
+    RasterizeTriangles rasterizes an indexed triangle mesh (int indices) into
+    the specified heightfield.
+
+func RasterizeTrianglesUShort(ctx context.Context, verts []float32, numVerts int, tris []uint16, triAreaIDs []uint8, numTris int, hf *Heightfield, flagMergeThreshold int) error
+    RasterizeTrianglesUShort rasterizes an indexed triangle mesh (uint16
+    indices) into the specified heightfield.
+
+func RasterizeTrianglesVerts(ctx context.Context, verts []float32, triAreaIDs []uint8, numTris int, hf *Heightfield, flagMergeThreshold int) error
+    RasterizeTrianglesVerts rasterizes a triangle list (sequential vertices)
+    into the specified heightfield.
+
+func ScopedTimer(ctx context.Context, label TimerLabel) func()
+func SetCon(span *CompactSpan, direction int, neighborIndex int)
+    SetCon sets the neighbor connection data for the specified direction.
+
+func Sqr(a float32) float32
+    Sqr returns the square of the value.
+
+func Sqrt(x float32) float32
+    Sqrt returns the square root of the value.
+
+func StartTimer(ctx context.Context, label TimerLabel)
+func StopTimer(ctx context.Context, label TimerLabel)
+func Swap[T any](a, b *T)
+    Swap swaps the values of two variables.
+
+func Vadd(v1, v2 [3]float32) [3]float32
+    Vadd performs a vector addition.
+
+func Vcopy(s []float32) [3]float32
+    Vcopy copies a vector.
+
+func Vcross(v1, v2 [3]float32) [3]float32
+    Vcross derives the cross product of two vectors.
+
+func Vdist(v1, v2 [3]float32) float32
+    Vdist returns the distance between two points.
+
+func VdistSqr(v1, v2 [3]float32) float32
+    VdistSqr returns the square of the distance between two points.
+
+func Vdot(v1, v2 [3]float32) float32
+    Vdot derives the dot product of two vectors.
+
+func Vmad(v1, v2 [3]float32, s float32) [3]float32
+    Vmad performs a scaled vector addition.
+
+func Vmax(mx, v [3]float32) [3]float32
+    Vmax selects the maximum value of each element from the specified vectors.
+
+func Vmin(mn, v [3]float32) [3]float32
+    Vmin selects the minimum value of each element from the specified vectors.
+
+func Vnormalize(v [3]float32) [3]float32
+    Vnormalize normalizes the vector.
+
+func VsafeNormalize(v [3]float32) [3]float32
+    VsafeNormalize normalizes the vector if the length is greater than zero.
+
+func Vsub(v1, v2 [3]float32) [3]float32
+    Vsub performs a vector subtraction.
+
+func WithMetrics(ctx context.Context, metrics *PerfMetrics) context.Context
+
+TYPES
+
+type Axis int
+    Axis used for polygon clipping.
+
+const (
+	AxisX Axis = 0
+	AxisY Axis = 1
+	AxisZ Axis = 2
+)
+type BuildContoursFlags int
+    BuildContoursFlags represents contour build flags.
+
+const (
+	ContourTessWallEdges BuildContoursFlags = 1 << iota // Tessellate solid (impassable) edges during contour simplification.
+	ContourTessAreaEdges                                // Tessellate edges between areas during contour simplification.
+)
+type CompactCell struct {
+	Index uint32 // Index to the first span in the column. (24 bits)
+	Count uint32 // Number of spans in the column. (8 bits)
+}
+    CompactCell provides information on the content of a cell column in a
+    compact heightfield.
+
+type CompactHeightfield struct {
+	Width          int
+	Height         int
+	SpanCount      int
+	WalkableHeight int
+	WalkableClimb  int
+	BorderSize     int
+	MaxDistance    uint16
+	MaxRegions     uint16
+	Bmin           [3]float32
+	Bmax           [3]float32
+	Cs             float32
+	Ch             float32
+	Cells          []CompactCell
+	Spans          []CompactSpan
+	Dist           []uint16
+	Areas          []uint8
+}
+    CompactHeightfield is a compact, static heightfield representing
+    unobstructed space.
+
+func BuildCompactHeightfield(ctx context.Context, walkableHeight, walkableClimb int, hf *Heightfield) (*CompactHeightfield, error)
+    BuildCompactHeightfield builds and returns a compact heightfield
+    representing open space, from a heightfield representing solid space.
+
+type CompactSpan struct {
+	Y   uint16 // The lower extent of the span. (Measured from the heightfield's base.)
+	Reg uint16 // The id of the region the span belongs to. (Or zero if not in a region.)
+	Con uint32 // Packed neighbor connection data. (24 bits)
+	H   uint8  // The height of the span. (Measured from Y.) (8 bits)
+}
+    CompactSpan represents a span of unobstructed space within a compact
+    heightfield.
+
+type Config struct {
+	Width      int        // The width of the field along the x-axis. [Limit: >= 0] [Units: vx]
+	Height     int        // The height of the field along the z-axis. [Limit: >= 0] [Units: vx]
+	TileSize   int        // The width/height size of tile's on the xz-plane. [Limit: >= 0] [Units: vx]
+	BorderSize int        // The size of the non-navigable border around the heightfield. [Limit: >=0] [Units: vx]
+	Cs         float32    // The xz-plane cell size to use for fields. [Limit: > 0] [Units: wu]
+	Ch         float32    // The y-axis cell size to use for fields. [Limit: > 0] [Units: wu]
+	Bmin       [3]float32 // The minimum bounds of the field's AABB. [(x, y, z)] [Units: wu]
+	Bmax       [3]float32 // The maximum bounds of the field's AABB. [(x, y, z)] [Units: wu]
+
+	WalkableSlopeAngle     float32 // The maximum slope that is considered walkable. [Limits: 0 <= value < 90] [Units: Degrees]
+	WalkableHeight         int     // Minimum floor to 'ceiling' height that will still allow the floor area to be considered walkable. [Limit: >= 3] [Units: vx]
+	WalkableClimb          int     // Maximum ledge height that is considered to still be traversable. [Limit: >=0] [Units: vx]
+	WalkableRadius         int     // The distance to erode/shrink the walkable area of the heightfield away from obstructions. [Limit: >=0] [Units: vx]
+	MaxEdgeLen             int     // The maximum allowed length for contour edges along the border of the mesh. [Limit: >=0] [Units: vx]
+	MaxSimplificationError float32 // The maximum distance a simplified contour's border edges should deviate the original raw contour. [Limit: >=0] [Units: vx]
+	MinRegionArea          int     // The minimum number of cells allowed to form isolated island areas. [Limit: >=0] [Units: vx]
+	MergeRegionArea        int     // Any regions with a span count smaller than this value will, if possible, be merged with larger regions. [Limit: >=0] [Units: vx]
+	MaxVertsPerPoly        int     // The maximum number of vertices allowed for polygons generated during the contour to polygon conversion process. [Limit: >= 3]
+	DetailSampleDist       float32 // Sets the sampling distance to use when generating the detail mesh. (For height detail only.) [Limits: 0 or >= 0.9] [Units: wu]
+	DetailSampleMaxError   float32 // The maximum distance the detail mesh surface should deviate from heightfield data. (For height detail only.) [Limit: >=0] [Units: wu]
+}
+    Config specifies a configuration to use when performing Recast builds.
+
+type Contour struct {
+	Verts  []int  // Simplified contour vertex and connection data. [Size: 4 * nverts]
+	Nverts int    // The number of vertices in the simplified contour.
+	RVerts []int  // Raw contour vertex and connection data. [Size: 4 * nrverts]
+	Nrvets int    // The number of vertices in the raw contour.
+	Reg    uint16 // The region id of the contour.
+	Area   uint8  // The area id of the contour.
+}
+    Contour represents a simple, non-overlapping contour in field space.
+
+type ContourHole struct {
+	// Has unexported fields.
+}
+    ContourHole represents a hole in a contour.
+
+type ContourRegion struct {
+	// Has unexported fields.
+}
+    ContourRegion groups an outline contour with its holes.
+
+type ContourSet struct {
+	Conts      []Contour
+	Nconts     int
+	Bmin       [3]float32
+	Bmax       [3]float32
+	Cs         float32
+	Ch         float32
+	Width      int
+	Height     int
+	BorderSize int
+	MaxError   float32
+}
+    ContourSet represents a group of related contours.
+
+func BuildContours(ctx context.Context, chf *CompactHeightfield, maxError float32, maxEdgeLen int, buildFlags int) *ContourSet
+    BuildContours builds and returns a contour set from a compact heightfield.
+
+type DirtyEntry struct {
+	// Has unexported fields.
+}
+    DirtyEntry tracks changes in the region table during expansion.
+
+type Edge struct {
+	// Has unexported fields.
+}
+    Edge represents an edge in the polygon mesh building.
+
+type HeightPatch struct {
+	// Has unexported fields.
+}
+    HeightPatch represents a rectangular region of height data extracted from
+    the compact heightfield.
+
+type Heightfield struct {
+	Width    int        // The width of the heightfield. (Along the x-axis in cell units.)
+	Height   int        // The height of the heightfield. (Along the z-axis in cell units.)
+	Bmin     [3]float32 // The minimum bounds in world space. [(x, y, z)]
+	Bmax     [3]float32 // The maximum bounds in world space. [(x, y, z)]
+	Cs       float32    // The size of each cell. (On the xz-plane.)
+	Ch       float32    // The height of each cell. (The minimum increment along the y-axis.)
+	Spans    []*Span    // Heightfield of spans (width*height).
+	Pools    *SpanPool  // Linked list of span pools.
+	FreeList *Span      // The next free span.
+}
+    Heightfield is a dynamic heightfield representing obstructed space.
+
+func CreateHeightfield(ctx context.Context, sizeX, sizeZ int, minBounds, maxBounds [3]float32, cellSize, cellHeight float32) *Heightfield
+    CreateHeightfield initializes and returns a new heightfield.
+
+type HeightfieldLayer struct {
+	Bmin    [3]float32
+	Bmax    [3]float32
+	Cs      float32
+	Ch      float32
+	Width   int
+	Height  int
+	MinX    int
+	MaxX    int
+	MinY    int
+	MaxY    int
+	HMin    int
+	HMax    int
+	Heights []uint8
+	Areas   []uint8
+	Cons    []uint8
+}
+    HeightfieldLayer represents a heightfield layer within a layer set.
+
+type HeightfieldLayerSet struct {
+	Layers  []HeightfieldLayer
+	NLayers int
+}
+    HeightfieldLayerSet represents a set of heightfield layers.
+
+type LayerRegion struct {
+	// Has unexported fields.
+}
+    LayerRegion stores region data for layer building.
+
+type LayerSweepSpan struct {
+	// Has unexported fields.
+}
+    LayerSweepSpan represents a sweep span used in monotone region building for
+    layers.
+
+type LevelStackEntry struct {
+	// Has unexported fields.
+}
+    LevelStackEntry is an entry in the level stack for watershed partitioning.
+
+type LogCategory int
+    LogCategory represents a Recast log category.
+
+const (
+	LogProgress LogCategory = 1 + iota // A progress log entry.
+	LogWarning                         // A warning log entry.
+	LogError                           // An error log entry.
+)
+type PerfMetrics struct {
+	Timers map[TimerLabel]time.Duration
+	// Has unexported fields.
+}
+
+func GetMetrics(ctx context.Context) (*PerfMetrics, bool)
+
+func NewPerfMetrics() *PerfMetrics
+
+type PolyMesh struct {
+	Verts        []uint16 // The mesh vertices. [Form: (x, y, z) * nverts]
+	Polys        []uint16 // Polygon and neighbor data. [Length: maxpolys * 2 * nvp]
+	Regs         []uint16 // The region id assigned to each polygon. [Length: maxpolys]
+	Flags        []uint16 // The user defined flags for each polygon. [Length: maxpolys]
+	Areas        []uint8  // The area id assigned to each polygon. [Length: maxpolys]
+	Nverts       int      // The number of vertices.
+	Npolys       int      // The number of polygons.
+	MaxPolys     int      // The number of allocated polygons.
+	Nvp          int      // The maximum number of vertices per polygon.
+	Bmin         [3]float32
+	Bmax         [3]float32
+	Cs           float32
+	Ch           float32
+	BorderSize   int
+	MaxEdgeError float32
+}
+    PolyMesh represents a polygon mesh suitable for use in building a navigation
+    mesh.
+
+type PolyMeshDetail struct {
+	Meshes  []uint32  // The sub-mesh data. [Size: 4 * nmeshes]
+	Verts   []float32 // The mesh vertices. [Size: 3 * nverts]
+	Tris    []uint8   // The mesh triangles. [Size: 4 * ntris]
+	Nmeshes int       // The number of sub-meshes defined by meshes.
+	Nverts  int       // The number of vertices in verts.
+	Ntris   int       // The number of triangles in tris.
+}
+    PolyMeshDetail contains triangle meshes that represent detailed height data
+    associated with the polygons in its associated polygon mesh object.
+
+type PotentialDiagonal struct {
+	// Has unexported fields.
+}
+    PotentialDiagonal represents a candidate diagonal for hole merging.
+
+type Region struct {
+	// Has unexported fields.
+}
+    Region represents a connected region in the compact heightfield.
+
+type Span struct {
+	Smin uint32 // The lower limit of the span. (Inclusive) [Limit: < Smax]
+	Smax uint32 // The upper limit of the span. (Exclusive) [Limit: <= SpanMaxHeight]
+	Area uint32 // The area id assigned to the span.
+	Next *Span  // The next span higher up in column.
+}
+    Span represents a span in a heightfield.
+
+type SpanPool struct {
+	Next  *SpanPool
+	Items [SpansPerPool]Span
+}
+    SpanPool is a memory pool used for quick allocation of spans within a
+    heightfield.
+
+type SweepSpan struct {
+	// Has unexported fields.
+}
+    SweepSpan is used for monotone region building.
+
+type TimerLabel int
+    TimerLabel represents a Recast performance timer category.
+
+const (
+	TimerTotal TimerLabel = iota
+	TimerTemp
+	TimerRasterizeTriangles
+	TimerBuildCompactHeightfield
+	TimerBuildContours
+	TimerBuildContoursTrace
+	TimerBuildContoursSimplify
+	TimerFilterBorder
+	TimerFilterWalkable
+	TimerMedianArea
+	TimerFilterLowObstacles
+	TimerBuildPolyMesh
+	TimerMergePolyMesh
+	TimerErodeArea
+	TimerMarkBoxArea
+	TimerMarkCylinderArea
+	TimerMarkConvexPolyArea
+	TimerBuildDistanceField
+	TimerBuildDistanceFieldDist
+	TimerBuildDistanceFieldBlur
+	TimerBuildRegions
+	TimerBuildRegionsWatershed
+	TimerBuildRegionsExpand
+	TimerBuildRegionsFlood
+	TimerBuildRegionsFilter
+	TimerBuildLayers
+	TimerBuildPolyMeshDetail
+	TimerMergePolyMeshDetail
+	MaxTimers
+)

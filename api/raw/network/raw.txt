@@ -1,0 +1,103 @@
+package network // import "kaijuengine.com/network"
+
+
+CONSTANTS
+
+const MaxMessageSize = maxPacketSize - packetOverhead
+    MaxMessageSize is the largest UDP message payload in bytes.
+
+
+TYPES
+
+type ClientMessage struct {
+	Client *ServerClient
+	// Has unexported fields.
+}
+
+func NewClientMessageFromBytes(data []byte) ClientMessage
+    NewClientMessageFromBytes creates a ClientMessage from raw bytes for
+    testing.
+
+func (c *ClientMessage) IsFromServer() bool
+
+func (c *ClientMessage) Message() []byte
+
+func (c *ClientMessage) Reliable() bool
+    Reliable reports whether this message came through the ordered channel.
+
+type NetworkClient struct {
+	NetworkUDP
+	ServerClient
+	ServerMessageQueue concurrent.MessageQueue[ClientMessage]
+	// Has unexported fields.
+}
+
+func NewClientUDP() NetworkClient
+
+func (c *NetworkClient) Connect(updater *engine.Updater, address string, port uint16) error
+
+func (c *NetworkClient) ReadMessages()
+    ReadMessages waits for the reader started by Connect to finish.
+
+func (c *NetworkClient) SendMessageReliable(message []byte) error
+
+func (c *NetworkClient) SendMessageUnreliable(message []byte) error
+
+type NetworkPacketUDP struct {
+	// Has unexported fields.
+}
+
+type NetworkServer struct {
+	NetworkUDP
+	ClientMessageQueue concurrent.MessageQueue[ClientMessage]
+
+	// Has unexported fields.
+}
+
+func NewServerUDP() NetworkServer
+
+func (s *NetworkServer) HolePunchClient(address string, port uint16) (*ServerClient, error)
+
+func (s *NetworkServer) LocalAddr() *net.UDPAddr
+    LocalAddr returns a copy of the listening address, or nil when closed.
+    When Serve requests port zero, this reports the port assigned by the OS.
+
+func (s *NetworkServer) PendingReliable(client *ServerClient) int
+    PendingReliable counts the outstanding ordered packets for this receiver.
+
+func (s *NetworkServer) RemoveClient(client *ServerClient)
+
+func (s *NetworkServer) SendMessageReliable(message []byte, client *ServerClient) error
+
+func (s *NetworkServer) SendMessageUnreliable(message []byte, client *ServerClient) error
+
+func (s *NetworkServer) Serve(updater *engine.Updater, port uint16) error
+
+type NetworkUDP struct {
+	// Has unexported fields.
+}
+
+func (n *NetworkUDP) Close(_ *engine.Updater)
+    Close stops the reader and unregisters retries from the original updater.
+    The argument is retained for compatibility with existing callers.
+
+func (n *NetworkUDP) DroppedPackets() uint64
+    DroppedPackets counts packets discarded by simulated loss since Connect or
+    Serve.
+
+func (n *NetworkUDP) IsLive() bool
+
+type PendingNetworkPacketUDP struct {
+	// Has unexported fields.
+}
+
+type ServerClient struct {
+	// Has unexported fields.
+}
+
+func (c *ServerClient) Address() string
+
+func (c *ServerClient) Id() int
+
+func (c *ServerClient) PortlessAddress() string
+

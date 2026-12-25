@@ -1,0 +1,56 @@
+package svg // import "kaijuengine.com/engine/assets/svg"
+
+Package svg reads self-contained, static SVG assets. It preserves the authored
+XML, including drawing features that Kaiju does not interpret.
+
+CONSTANTS
+
+const MaxSourceBytes = 16 << 20
+    MaxSourceBytes is also the read limit for importers before parsing.
+
+
+TYPES
+
+type Document struct {
+	// Has unexported fields.
+}
+    Document owns a validated snapshot. A renderer can interpret the drawing
+    commands later without requiring importers to rewrite the source.
+
+func Parse(source []byte) (*Document, error)
+    Parse validates the input with Inspect and keeps a private copy of the
+    source.
+
+func (d *Document) Metadata() Metadata
+
+func (d *Document) RasterSize(width, height int) (int, int, error)
+    RasterSize calculates the output dimensions. With both dimensions zero it
+    fits the intrinsic size within 8192 pixels per edge and 16 megapixels. Pass
+    one explicit dimension to derive the other from the intrinsic aspect ratio.
+
+func (d *Document) Rasterize(width, height int) (*image.NRGBA, error)
+    Rasterize renders static artwork to straight-alpha sRGB pixels. A zero
+    dimension follows RasterSize. No image or paint state is retained by d.
+
+func (d *Document) Source() []byte
+    Source returns a copy of the original bytes, including any UTF-8 BOM.
+
+type Metadata struct {
+	Width, Height         matrix.Float
+	WidthUnit, HeightUnit string
+	HasWidth, HasHeight   bool
+	ViewBox               matrix.Vec4
+	HasViewBox            bool
+}
+    Metadata describes the root attributes as authored, before applying CSS or
+    a viewport. Absent and auto lengths have no value. A unitless length has an
+    empty unit. ViewBox contains min-x, min-y, width and height.
+
+func Inspect(source []byte) (Metadata, error)
+    Inspect validates the entire XML document and returns its root metadata
+    without retaining the source. It enforces the static resource policy but
+    does not resolve references, evaluate styles or validate path geometry.
+
+func (m Metadata) RasterSize(width, height int) (int, int, error)
+    RasterSize lets thumbnail loaders plan a render using imported metadata.
+

@@ -1,0 +1,25 @@
+package dxil // import "kaijuengine.com/rendering/dxil"
+
+Package dxil cooks Direct3D shaders from the same SPIR-V modules that drive
+Vulkan and Kaiju's reflection. Packaged games load compiled bytecode.
+
+FUNCTIONS
+
+func Compile(spv []byte, stage string) ([]byte, error)
+    Compile invokes spirv-cross and dxc at build time. Stage is one of the
+    engine's shader stage names. For linked graphics use CompileFragment so
+    optimized-out fragment varyings don't change the signature packing.
+
+func CompileFragment(spv, vertex []byte) ([]byte, error)
+    CompileFragment preserves the producer's output layout when only a subset is
+    consumed. vertex and spv must be the final SPIR-V modules.
+
+func Lookup([]byte) []byte
+    Other targets don't ship Direct3D bytecode.
+
+func LookupName(string) []byte
+func Register(binding uint32) uint32
+    Register maps a SPIR-V texture, sampler or storage binding to the start of
+    its D3D register range. Each set retains its own register space. Constant
+    buffers keep their original b register.
+

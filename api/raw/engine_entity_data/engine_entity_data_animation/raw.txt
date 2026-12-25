@@ -1,0 +1,103 @@
+package engine_entity_data_animation // import "kaijuengine.com/engine_entity_data/engine_entity_data_animation"
+
+Package engine_entity_data_animation binds reusable .kanim assets to Stage
+hierarchies. A player owns a local namespace of named clips and targets.
+
+FUNCTIONS
+
+func ClipBindingKey() string
+func PlayerBindingKey() string
+func TargetBindingKey() string
+
+TYPES
+
+type AnimationClip struct {
+	Name string               `tip:"Unique playback name within this player."`
+	Clip content_id.Animation `tip:"Choose an imported .kanim animation."`
+}
+
+func (AnimationClip) Init(*engine.Entity, *engine.Host)
+
+type AnimationPlayer struct {
+	Default         string  `tip:"Named clip to select initially. Leave blank for the first clip in hierarchy order."`
+	Autoplay        bool    `default:"true" tip:"Play the selected animation when the Stage starts."`
+	Speed           float64 `default:"1" tip:"Positive playback rate. 1 is normal speed."`
+	Mode            string  `default:"once" options:"once,loop,pingpong" tip:"Choose how to continue at the end of the clip."`
+	StartTime       float64 `tip:"Initial offset in seconds in the default clip."`
+	RestoreOnStop   bool    `tip:"Restore the owned channels when interrupted or stopped."`
+	RestoreOnFinish bool    `tip:"Restore the owned channels on normal completion instead of holding the last sample."`
+}
+    AnimationPlayer is the editable Stage configuration. Runtime state is kept
+    separately so the release Stage layout contains only authored values.
+
+func (c AnimationPlayer) Attach(e *engine.Entity, h *engine.Host) (*Player, error)
+    Attach resolves the nearest player's assignments after a hierarchy loads.
+    Dynamic callers can use NewPlayer directly with precompiled plans.
+
+func (AnimationPlayer) EntityDataInitPhase() engine.EntityDataPhase
+    Resolve after normal component Init has established initial property values.
+
+func (c AnimationPlayer) Init(e *engine.Entity, h *engine.Host)
+
+func (c AnimationPlayer) Validate() error
+
+type AnimationTarget struct {
+	Slot      string          `tip:"Target slot in this player's clips. Self is reserved for the player entity."`
+	Target    engine.EntityId `tip:"Pick the entity controlled by this slot."`
+	Component string          `tip:"Optional component ID required on this entity during Stage validation."`
+}
+
+func (AnimationTarget) Init(*engine.Entity, *engine.Host)
+
+type Player struct {
+	// Has unexported fields.
+}
+    Player belongs to the host thread. Pausing retains channel ownership.
+    Stopping or completing releases it. A stopped player's pose can be held
+    without blocking subsequent playback by another player.
+
+func NewPlayer(h *engine.Host, owner *engine.Entity, config AnimationPlayer, plans map[string]*animation.Plan, targets map[string]*engine.Entity) (*Player, error)
+    NewPlayer binds all clips before exposing the player. Plans are immutable
+    and may be shared by multiple instances. Self is implicit. If Default is
+    empty here the lexically first alias wins (Stage uses hierarchy order).
+
+func PlayerFor(e *engine.Entity) *Player
+
+func (p *Player) Close()
+
+func (p *Player) Duration() float64
+
+func (p *Player) Err() error
+
+func (p *Player) Mode() string
+
+func (p *Player) Name() string
+
+func (p *Player) Names() []string
+
+func (p *Player) Pause()
+
+func (p *Player) Play(name string) error
+    Play starts a named clip from zero. An empty name selects Default. Gameplay
+    callbacks, including time-zero cues, wait for a simulation tick.
+
+func (p *Player) Playing() bool
+
+func (p *Player) Progress() float64
+
+func (p *Player) Resume() error
+
+func (p *Player) Seek(time float64) error
+    Seek samples an exact time without firing cues. The player is paused at the
+    requested pose. Seeking onto a cue does not arm it on resume.
+
+func (p *Player) SetProgress(u float64) error
+
+func (p *Player) SetSpeed(rate float64) error
+
+func (p *Player) Speed() float64
+
+func (p *Player) Stop()
+
+func (p *Player) Time() float64
+

@@ -1,0 +1,4652 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official documentation for the Kaiju game engine">
+      
+      
+        <meta name="author" content="Brent Farris">
+      
+      
+      
+        <link rel="prev" href="../render_targets/">
+      
+      
+        <link rel="next" href="../ray_tracing/">
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.5.3, mkdocs-material-9.5.17">
+    
+    
+      
+        <title>Lighting, atmosphere and camera - Kaiju Engine</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.bcfcd587.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10m-12 6 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6L10 18Z"/></svg>');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/style.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#lighting-atmosphere-and-camera" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Kaiju Engine" class="md-header__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Kaiju Engine
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Lighting, atmosphere and camera
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5M7 15a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Kaiju Engine" class="md-nav__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    Kaiju Engine
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../blog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_with_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    With editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_without_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Without editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Editor
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Editor
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Stage workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            Stage workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/stage/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Lighting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            Lighting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/profiles/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiles and overrides
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/sky_and_ao/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sky & AO
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/shadows/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shadows and sun
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/air_and_fog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Air & fog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and reflections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/camera/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Camera and effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/rays/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Rays (ray tracing)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            Content workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/workspace/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/reference_viewer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Reference viewer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/table_of_contents/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Table of contents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation_paths/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion paths and onion skins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/motion_fx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion FX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles) workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles) workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/vfx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI Studio workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            UI Studio workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui_scenarios/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Scenarios and review
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Material workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            Material workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_studio/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_exploration/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual authoring and exploration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_sculpting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sculpting and masks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/shading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shading
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Scripting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            Scripting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run Lua scripts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview and review changes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/recording/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Record Stage actions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/tools/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use and create tools
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_9" id="__nav_4_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Settings workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_9">
+            <span class="md-nav__icon md-icon"></span>
+            Settings workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/settings/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Settings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_10" id="__nav_4_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Programming
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_10">
+            <span class="md-nav__icon md-icon"></span>
+            Programming
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/programming/data_binding/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Data Binding
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/plugins/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plugins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Engine
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Engine
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_1" id="__nav_5_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Setup and builds
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            Setup and builds
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design_goals/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Design goals
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project_engines/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choosing a project engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_from_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build from source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Android input and storage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Gameplay
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Gameplay
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gameplay_components/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stage_references/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage references
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../struct_ui_reflect_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Inspector field tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../physics_constraints/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Physics constraints
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Navigation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test navigation with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visibility/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visibility queries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../world_markers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    World markers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Asset imports
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Asset imports
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_assets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Import assets with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../blender_reimport/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blender reimport
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fbx_importer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    FBX importer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../procedural_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Procedural animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animate and test transforms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_recipes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion recipes and cue timing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_analysis/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation checks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Rendering
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            Rendering
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_drawing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Runtime drawing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion graphics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_export/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export Motion from Go
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_performance/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion performance
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../render_targets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Render targets and views
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Lighting, atmosphere and camera
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Lighting, atmosphere and camera
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#viewport-anti-aliasing" class="md-nav__link">
+    <span class="md-ellipsis">
+      Viewport anti-aliasing
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Viewport anti-aliasing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#temporal-upscaling" class="md-nav__link">
+    <span class="md-ellipsis">
+      Temporal upscaling
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rays" class="md-nav__link">
+    <span class="md-ellipsis">
+      Rays
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#air-fog" class="md-nav__link">
+    <span class="md-ellipsis">
+      Air &amp; fog
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#materials" class="md-nav__link">
+    <span class="md-ellipsis">
+      Materials
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#camera" class="md-nav__link">
+    <span class="md-ellipsis">
+      Camera
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Camera">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#color-accurate-2d-sprites" class="md-nav__link">
+    <span class="md-ellipsis">
+      Color-accurate 2D sprites
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#color-grading" class="md-nav__link">
+    <span class="md-ellipsis">
+      Color grading
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#full-screen-camera-passes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Full-screen camera passes
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Full-screen camera passes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#extending-the-camera-stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      Extending the camera stack
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#preview-and-automate" class="md-nav__link">
+    <span class="md-ellipsis">
+      Preview and automate
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sky-ao" class="md-nav__link">
+    <span class="md-ellipsis">
+      Sky &amp; AO
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Sky & AO">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#bake-a-fixed-area" class="md-nav__link">
+    <span class="md-ellipsis">
+      Bake a fixed area
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#headless-and-mcp" class="md-nav__link">
+    <span class="md-ellipsis">
+      Headless and MCP
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shadow-tuning" class="md-nav__link">
+    <span class="md-ellipsis">
+      Shadow tuning
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#automation-and-runtime" class="md-nav__link">
+    <span class="md-ellipsis">
+      Automation and runtime
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Automation and runtime">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lighting-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      Lighting diagnostics
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runtime-overrides" class="md-nav__link">
+    <span class="md-ellipsis">
+      Runtime overrides
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#viewport-grid-measurements" class="md-nav__link">
+    <span class="md-ellipsis">
+      Viewport grid measurements
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#milestone-3-measurements" class="md-nav__link">
+    <span class="md-ellipsis">
+      Milestone 3 measurements
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#milestone-2-measurements" class="md-nav__link">
+    <span class="md-ellipsis">
+      Milestone 2 measurements
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#milestone-1-measurements" class="md-nav__link">
+    <span class="md-ellipsis">
+      Milestone 1 measurements
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ray_tracing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Ray tracing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../virtualized_geometry/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Virtualized geometry
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Materials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            Materials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_language/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material language and compiler
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_edits/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material graph edits
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_runtime/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material runtime
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_responses/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay responses
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_quality/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quality profiles and baking
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_pbr_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiling generated PBR
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles)
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles)
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gallery/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Effect gallery
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_production/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a layered effect
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_direction/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Direct and compare effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and textures
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_collision/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU collisions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_events/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU event graphs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_adaptive_lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Adaptive lighting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_resolution/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Resolution and upsampling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
+            <span class="md-nav__icon md-icon"></span>
+            UI
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/kui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Native documents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/foundation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio architecture
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Author layouts with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_checks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Verify UI scenarios
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_variations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI proposals and protections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fonts/building_fonts/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Building new fonts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8_7" id="__nav_5_8_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    HTML and CSS
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_8_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8_7">
+            <span class="md-nav__icon md-icon"></span>
+            HTML and CSS
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/writing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Writing layouts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/go_access/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Go access
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/html_attributes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTML attributes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_9" id="__nav_5_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Automation and testing
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_9">
+            <span class="md-nav__icon md-icon"></span>
+            Automation and testing
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_mcp/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visual_regression/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual and performance regression tests
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Debugging
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_10">
+            <span class="md-nav__icon md-icon"></span>
+            Debugging
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../live_game_preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Live game preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../entity_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Entity diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../audio_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audio diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vulkan_validation_layers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Vulkan validation layers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crash_reporting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Desktop crash reporting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_11" id="__nav_5_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Performance
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_11">
+            <span class="md-nav__icon md-icon"></span>
+            Performance
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance_profiling/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance profiling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jungle_ruins_benchmark/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins benchmark
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jungle_ruins_gpu_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins GPU profile
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Community
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Community
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/KaijuEngine/kaiju" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GitHub
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://twitter.com/ShieldCrush" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Creator X
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://discord.gg/8rFPEu8U52" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Discord
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="lighting-atmosphere-and-camera">Lighting, atmosphere and camera</h1>
+<p>For a walkthrough of the editor controls, start with the
+<a href="../../editor/lighting/">Lighting workspace</a>. For scripting and profiling,
+see <a href="#preview-and-automate">Preview and automate</a> and
+<a href="#lighting-diagnostics">Lighting diagnostics</a>.</p>
+<p>Games can opt into <a href="../ray_tracing/">hardware ray tracing</a> for shadows, ambient occlusion, reflections and one bounce of diffuse light at startup.</p>
+<p>Open <strong>Lighting</strong> in the editor with a stage loaded. The workspace shares the stage camera. Select <strong>Shadows</strong> to adjust the sun. Use a PBR surface and a directional light with <strong>Casts Shadows</strong> enabled. The first eligible light owns the maps. Changing the sun angles requires <strong>Override stage sun</strong>. It changes the light direction for the view without rewriting the stage entity.</p>
+<p>Choose the game default, one platform, the current saved stage, or a stage on one platform. The viewport previews that scope immediately. <strong>Save</strong> writes <code>database/lighting.json</code>. <strong>Undo</strong> and <strong>Redo</strong> step through the current workspace session. Save again to persist an undo. <strong>Profile → Reset</strong> removes the selected override or restores the Balanced game default. <strong>Reload</strong> discards previews and reads the file. Switching back to Stage shows the effective profile for the current machine.</p>
+<table>
+<thead>
+<tr>
+<th>Preset</th>
+<th style="text-align: right;">Near coverage</th>
+<th style="text-align: right;">Total range</th>
+<th style="text-align: right;">Active D16 depth</th>
+<th style="text-align: right;">Contact reach</th>
+<th style="text-align: right;">Shadow detail</th>
+<th style="text-align: right;">Far cutoff</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2D (<code>2d</code>)</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>Fast (<code>performance</code>)</td>
+<td style="text-align: right;">32 m</td>
+<td style="text-align: right;">128 m</td>
+<td style="text-align: right;">64 MiB</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0.50</td>
+<td style="text-align: right;">10 texels</td>
+</tr>
+<tr>
+<td>Balanced (<code>balanced</code>, default)</td>
+<td style="text-align: right;">44 m</td>
+<td style="text-align: right;">320 m</td>
+<td style="text-align: right;">96 MiB</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0.65</td>
+<td style="text-align: right;">18 texels</td>
+</tr>
+<tr>
+<td>Ultra (<code>ultra</code>)</td>
+<td style="text-align: right;">128 m</td>
+<td style="text-align: right;">1,024 m</td>
+<td style="text-align: right;">96 MiB</td>
+<td style="text-align: right;">0.35 m</td>
+<td style="text-align: right;">1.00</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Disabled (<code>off</code> or clear Enabled)</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+</tbody>
+</table>
+<p>Balanced uses three shadow maps. In a typical perspective view the first covers roughly 10 m, the second extends to 44 m and the last reaches 320 m. On the closest map, opaque surfaces use a weighted 4 × 4 filter to smooth shadow edges. The other maps retain the cheaper 2 × 2 filter.</p>
+<p>The third map costs an extra 32 MiB of depth memory and adds rendering work. Existing profiles saved with a 64 MiB budget keep their two maps and original split. To add close coverage to one of those profiles, choose <strong>Shadows → Depth budget → 96 MiB</strong>.</p>
+<p>Presets replace the complete selected profile, including debug mode and the sun override. Each override is a snapshot. Precedence runs from stage and platform together, to stage, to platform, to game default. Keys use <code>stageID@platform</code>, <code>stageID@</code> and <code>@platform</code>. Supported platforms are <code>windows</code>, <code>linux</code>, <code>darwin</code> and <code>android</code>. The debug build and release archive both package the resolved configuration as the asset <code>lighting.json</code>. The last stage loaded on the host determines default-view lighting.</p>
+<h2 id="viewport-anti-aliasing">Viewport anti-aliasing</h2>
+<p>Stage and Lighting automatically use temporal anti-aliasing (TAA) in shaded perspective HDR panes and the Stage camera preview. Keep the camera still for at least eight frames after a change to capture a full sample cycle. Orthographic panes, wireframes, geometry diagnostics and picking stay unjittered. Gizmos and markers use the original camera projection.</p>
+<p>The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras, moving or deforming meshes and views without the stationary resolve use the current frame's outline.</p>
+<p>During a Stage transform or vertex snap, the panes and camera preview temporarily use the current frame without projection jitter. This keeps the object and selection outline aligned with the gizmo. Releasing or cancelling the tool starts a fresh sample cycle. Inspector edits, alignment, undo and redo also discard the old pose.</p>
+<p>Each eligible view keeps its own color and depth history at the shared opaque attachment resolution, before scaling to the pane. The two buffers together use 24 bytes per pixel (about 47 MiB at 1920 × 1080). In game code, opt in with <code>view.SetTemporalAA(true)</code> and call <code>view.ResetTemporalHistory()</code> on camera cuts.</p>
+<p>With TAA enabled, opaque Basic and PBR meshes automatically track each instance's last submitted world transform. Their skinned variants track the world-space joint matrices submitted to each view. The renderer applies each vertex's joint weights to both poses, so history follows a swinging arm even when the character stands still. This works with live bones and palettes supplied through <code>SetSkinPalette</code>.</p>
+<p>For wind-bent leaves, cloth or procedural animation, create a mesh once with <code>cache.DynamicMesh(key, vertices, indices)</code> and send updated local positions through <code>cache.UpdateMeshVertices(key, vertices)</code>. The same motion tracking works with <code>cache.Mesh</code>. Keep the vertex count, vertex order, indices, joint IDs and weights stable. Each view matches vertices to its own last submitted image, combining deformation with the instance transform or bone pose. Instances of a mesh share the deformation. Use separate meshes for independent shapes.</p>
+<p>Newly visible instances, replacement meshes, the first tracked vertex edit and skeletons whose joint count changes start with fresh samples. The resolve rejects incompatible depths and old moving samples on newly exposed background. Call <code>view.ResetTemporalHistory()</code> for discontinuities such as teleports or a stage replacement.</p>
+<p>For GPU displacement, Material Studio builds a motion shader for opaque and masked graphs with a vertex <code>position</code> output. Each view evaluates displacement at the current and last submitted shader times with the corresponding camera position, lights, parameter values and bone poses. Rebuild older graphs to add the shader. Handwritten shaders can supply a <a href="../material_runtime/#gpu-vertex-displacement">motion companion</a>.</p>
+<p>Masked surfaces use the opaque depth buffer to exclude cutout holes. Exactly coplanar surfaces can be ambiguous. Static placement fields, virtual geometry and shaders without motion support still rely on camera reprojection. Replacing or writing a tracked texture starts fresh samples on affected instances. There is no copy of the old texels to reconstruct their movement.</p>
+<p>Weighted transparency can mix several moving surfaces at one pixel. The HDR resolve uses the current sample where a transparent layer covers the pixel or has just left it. This prevents trails but can leave some aliasing on translucent edges. Stationary editor panes can still average display samples for unchanged Basic, PBR and unlit glass. Cinematic particles with explicit velocities keep their separate reprojection path.</p>
+<p>Only changed or newly visible instances need a second, depth-tested draw. The shared motion image costs 8 bytes per pixel (about 16 MiB at 1920 × 1080) once allocated. Each view uploads 128 bytes per rigid motion draw instance or 80 bytes per skinned instance plus 64 bytes per joint for each supplied pose. Deformation adds 16 bytes per changed mesh vertex per view, shared across instances. An unskinned deforming draw uses two model matrices and the 80-byte header and camera data. The CPU retains local positions after a tracked mesh is edited, with two reusable pose buffers per view.</p>
+<h3 id="temporal-upscaling">Temporal upscaling</h3>
+<p>On a perspective HDR view with a sky, enable temporal AA and choose a per-axis raster scale. For example, a 1920 × 1080 output at 0.75 renders the scene at 1440 × 810.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nx">view</span><span class="p">.</span><span class="nx">SetTemporalAA</span><span class="p">(</span><span class="kc">true</span><span class="p">)</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="k">if</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">view</span><span class="p">.</span><span class="nx">SetTemporalScale</span><span class="p">(</span><span class="mf">.75</span><span class="p">);</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">nil</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">err</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="p">}</span>
+</span></code></pre></div>
+<p><code>RenderViewOptions.TemporalScale</code> accepts 0.5 through 1. Zero uses the native default. Changing scale resets history. Pausing TAA temporarily restores native rendering. Each output pixel combines a jittered neighborhood with motion-compensated, depth-tested history. The ray passes also trace and denoise at the reduced size. Camera effects, composition and UI retain the output grid.</p>
+<p>This saves scene shading work while retaining full-size attachments and history allocations. The full-resolution depth pyramid and extra stationary editor sample window are bypassed during upscaling. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.</p>
+<h2 id="rays">Rays</h2>
+<p>Choose the platform and stage first. Open <strong>Rays</strong>, check <strong>Enabled</strong>, and select <strong>Base quality</strong>. Changing quality resets the ray controls below it. Clearing <strong>Enabled</strong> preserves custom values. Preview in Lighting, then save and relaunch the game to request hardware support. Unsupported devices keep the raster path. Existing lighting profiles leave ray tracing unconfigured.</p>
+<p>The <strong>Rays</strong> footer shows the latest instance counts and local lights. When GPU timestamps are available, it also shows separate times for building geometry, direct effects and indirect lighting. The backend label identifies the indirect pass. In Lua, <code>kaiju.render.profile{frames=30}.rayTracing</code> reports whether the device enabled ray queries (<code>deviceEnabled</code>) and the latest primary view ran the effects (<code>dispatched</code>). <code>reflections</code>, <code>globalIllumination</code> and <code>dedicatedPipeline</code> show which features ran. Its counts and buffer sizes describe that recording. Use the timing report for measurements across frames.</p>
+<table>
+<thead>
+<tr>
+<th>Base quality</th>
+<th style="text-align: right;">Samples</th>
+<th style="text-align: right;">View range</th>
+<th style="text-align: right;">Shadow reach</th>
+<th>Local lights</th>
+<th>Animated meshes and foliage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Low</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">16 m</td>
+<td style="text-align: right;">6 m</td>
+<td>Off</td>
+<td>Off</td>
+</tr>
+<tr>
+<td>Medium</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">24 m</td>
+<td style="text-align: right;">10 m</td>
+<td>Up to 4</td>
+<td>On</td>
+</tr>
+<tr>
+<td>High</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">48 m</td>
+<td style="text-align: right;">20 m</td>
+<td>Up to 8</td>
+<td>On</td>
+</tr>
+<tr>
+<td>Advanced</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">24 m</td>
+<td style="text-align: right;">10 m</td>
+<td>Up to 4</td>
+<td>On</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Advanced</strong> adds reflections and global illumination to Medium. The other presets keep both off. Set each effect's reach and strength independently. Strength must be above zero and at most 4. Clear its checkbox to disable it. <strong>Max roughness</strong> skips reflections on rougher surfaces. The separate indirect sample count sets 1–4 samples per enabled effect per pixel. Start with 1 and denoising on. See <a href="../ray_tracing/#reflections-and-global-illumination">how secondary hits are shaded</a> for material limits.</p>
+<p><strong>View range</strong> limits which surfaces receive the effects. <strong>Shadow reach</strong> controls directional ray length. Adjust <strong>Sun radius</strong> in radians and <strong>Light radius</strong> in metres to vary softness. Contact shadows and ambient occlusion have separate reach controls. Samples and maximum lights each accept 1 through 8. When denoising, higher <strong>History</strong> weights give previous frames more influence.</p>
+<p>With temporal AA enabled, both ray denoisers follow the motion of supported opaque and masked surfaces. A moving shadow or reflection can still change on a stationary surface. Reduce <strong>History</strong> if changes in lighting take too long to settle. Temporal upscaling reduces the number of traced pixels before the view returns to display resolution. See <a href="../ray_tracing/">ray tracing</a> for rejection rules and memory costs.</p>
+<p>In automation, setting <code>quality</code> loads a full preset before other fields are applied. Use <code>"off"</code> to disable tracing or <code>"low"</code>, <code>"medium"</code>, <code>"high"</code> or <code>"advanced"</code> to enable it. Omit <code>quality</code> to preserve previous edits. The following draft affects only Windows.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">platform</span><span class="o">=</span><span class="s2">&quot;windows&quot;</span><span class="p">,</span> <span class="n">rayTracing</span><span class="o">=</span><span class="p">{</span><span class="n">quality</span><span class="o">=</span><span class="s2">&quot;advanced&quot;</span><span class="p">,</span> <span class="n">maxLights</span><span class="o">=</span><span class="mi">2</span><span class="p">}}</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">platform</span><span class="o">=</span><span class="s2">&quot;windows&quot;</span><span class="p">,</span> <span class="n">rayTracing</span><span class="o">=</span><span class="p">{</span><span class="n">historyWeight</span><span class="o">=</span><span class="mf">.8</span><span class="p">,</span> <span class="n">aoRadius</span><span class="o">=</span><span class="mf">.75</span><span class="p">,</span> <span class="n">giDistance</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">reflectionStrength</span><span class="o">=</span><span class="mf">.7</span><span class="p">}}</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kd">local</span> <span class="n">settings</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">settings</span><span class="p">{</span><span class="n">platform</span><span class="o">=</span><span class="s2">&quot;windows&quot;</span><span class="p">}</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nb">assert</span><span class="p">(</span><span class="n">settings</span><span class="p">.</span><span class="n">config</span><span class="p">.</span><span class="n">overrides</span><span class="p">[</span><span class="s2">&quot;@windows&quot;</span><span class="p">].</span><span class="n">rayTracing</span><span class="p">.</span><span class="n">maxLights</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="c1">-- With save permission, call kaiju.render.save{} to persist the draft.</span>
+</span></code></pre></div>
+<h2 id="air-fog">Air &amp; fog</h2>
+<p>Start with <strong>Profile → Balanced</strong>, then open <strong>Air &amp; fog</strong>. Increase <strong>Aerosol haze</strong> for a hazier sky. <strong>Air density</strong> and <strong>Sky strength</strong> control atmospheric scattering and sun brightness. Enable <strong>Animate sun</strong> to use the profile's noon angles from <strong>Shadows</strong>. Set <strong>Day length</strong> to zero to freeze the selected hour for repeatable shots, or enter the number of real seconds per day. An animated sun changes the direction of shadows and can increase redraws.</p>
+<p>With atmosphere enabled, the sky determines the color and intensity of the sun. Its direction follows the first shadow-casting directional light, falling back to the first directional light, unless the clock or sun override supplies the direction. A horizontal beam gives sunset lighting. Turn on <strong>Stage sun</strong> (<code>stageSun</code>) to keep the light's own color and intensity while using fog and sky effects.</p>
+<p>To make a low mist, place the fog base near ground level, start with density 0.002 per metre and falloff 0.03 per metre, then adjust the color in linear RGB. Increase falloff to thin the mist more quickly with altitude. <strong>Start</strong> gives a clear band in front of the camera. <strong>Exponential squared</strong> (<code>fogSquared</code>) squares the integrated optical depth of height fog before adding local fog. With zero falloff and start distance, transmittance is <code>exp(-(density * distance)^2)</code>. Use a shadow-casting directional light for shafts. Try strength 0.5 and eight steps. Set strength or steps to zero to skip shaft tracing. Valid nonzero step counts span 4 to 64.</p>
+<p>Choose one of four local fog slots. <strong>Place at camera</strong> sets its world center and gives a new fog sphere an 8 m radius. Change its center, density and color independently. Set radius to zero to disable a slot. The same placement controls work for local reflection probes and camera grades.</p>
+<h2 id="materials">Materials</h2>
+<p>Enable <strong>Clustered lighting</strong> for scenes with several overlapping point or spot lights. By default, graph materials use the first four active lights in the camera's sorted list. A light can drop out as the camera moves even when its illuminated surfaces remain visible. Clustered lighting selects lights per screen region and depth from up to 20 lights per view. Point and spot lights fade through the last 10% of their cluster range. The setting works independently of reflections and shadows.</p>
+<p>Use <code>kaiju.render.configure{stage=true, shadows={clustered=true}}</code> to preview it for the current Stage. Save the lighting profile to use it in Play. A view that explicitly requests clustering with <code>SetClusteredLighting(true)</code> keeps it when switching profiles.</p>
+<p>Enable reflections and start with the procedural sky. Use <strong>Normal filter</strong> to reduce sparkling from fine normal maps and <strong>Leaf scattering</strong> for foliage. Both controls range from 0 to 1. To light materials with a panorama, put a linear Radiance RGBE latitude-longitude image under the project’s <code>Content/</code> folder, enter its path such as <code>Content/Sky.hdr</code> in <strong>World HDR</strong> and choose <strong>Import</strong>. Use <strong>Clear</strong> to restore the sky. Adjust intensity and rotation in degrees. The panorama supplies image-based lighting. To display its filtered 16 × 16 latitude-longitude map as the backdrop, enable <strong>Air &amp; fog → Show World HDR</strong> (<code>worldSky</code>). The sky follows the world intensity and rotation. This works best for soft gradients. Reimport older World HDR maps to replace the fallback reflection lobe with the dedicated backdrop. With a mapped sky, fog colors are absolute linear RGB and height fog applies to surfaces only. Local fog can still cover the backdrop. Disabling reflections or removing the map restores the procedural sky.</p>
+<p>For an indoor area, select one of the eight local probes, place it, then import a separate panorama into <strong>Probe HDR</strong>. Use the radius to set the influence on shaded surfaces. The probe fades into its surroundings across the outer half of the sphere. Probe intensity is relative to the world intensity. Each view uses the two spheres closest to the camera ray, accounting for radius and distance along the ray. Keep strong overlaps to two probes to avoid visible switches as the camera moves. These probes use prefiltered imports, so rebake by reimporting a changed source image. They do not capture moving objects.</p>
+<h2 id="camera">Camera</h2>
+<p>Tune <strong>Exposure</strong> manually or enable <strong>Auto exposure</strong> and use the exposure multiplier to bias it. Available tone maps are ACES (default), Neutral, Reinhard and None. Raise <strong>Bloom</strong> above zero for glow and set the threshold to isolate bright areas. Use <strong>Vignette</strong> to darken the corners. <strong>Tint RGB</strong> multiplies linear light. Contrast and saturation apply after display conversion.</p>
+<h3 id="color-accurate-2d-sprites">Color-accurate 2D sprites</h3>
+<p>To keep the rest of a profile, use <code>kaiju.render.configure{post={enabled=true,toneMap="none"}}</code>.
+None preserves linear RGB in the display range, clips values outside it and applies the usual sRGB conversion.
+The setting affects the whole view. Exposure, bloom, color grading and camera passes still run as configured.</p>
+<p>For a fresh profile, use <code>lighting.Preset("2d")</code> in Go or preview <code>kaiju.render.configure{preset="2d"}</code> in Lua.
+This replaces the selected profile, including map references, volumes and passes.
+It disables directional shadows, skylight, reflections, rays, atmosphere and fog.
+It enables the camera with None, white tint, unit exposure, saturation and contrast, and no automatic exposure, bloom or vignette.
+The game can still supply a sky and its own exposure. Use sky exposure 1 when comparing source colors.
+Sample opaque interiors on a white-tinted unlit sprite to avoid filtering and alpha blending at edges.</p>
+<p>Inspect <code>kaiju.render.settings().effective</code> and save the chosen profile with <code>kaiju.render.save{}</code> in an authoring session. Game driver changes last only for the preview.</p>
+<p>Run <code>kaijuengine.com.exe -integrationtest=sprite-colors</code> from the checkout root with a debug editor build.
+It checks the game and editor composites with and without a camera pass. Each sampled channel must match the expected 8-bit value within one level.</p>
+<h3 id="color-grading">Color grading</h3>
+<p>For a custom look, import a red-fastest 3D <code>.cube</code> file from <code>Content/</code>. Use <strong>LUT strength</strong> from 0 to 1 to mix the result. The importer resamples tables with 2 to 128 entries per axis onto a 6 × 6 × 6 display-space lattice. Use smooth grades and verify the result in the viewport. Two local camera grades blend exposure, saturation and tint as the camera enters a sphere. Overlapping grades apply in slot order.</p>
+<p>Both HDR and LUT imports live in the preview until <strong>Save</strong>. The game reads the baked data directly from the lighting profile. The source files stay untouched. Applying a preset replaces the entire selected profile, including imports and local settings.</p>
+<h3 id="full-screen-camera-passes">Full-screen camera passes</h3>
+<p>Use <strong>Lighting → Camera</strong> to work on the finished image. Build reusable <a href="../../editor/material_studio/#camera-effects">Camera Effect graphs</a> in Material Studio. Camera passes see the entire graded frame, including the sky and transparent surfaces. They leave the HUD, grid, selection outlines and editor controls outside the effect.</p>
+<ol>
+<li>Choose the project, current stage or platform scope. Select an effect and click <strong>Add</strong>. Adding a pass enables camera processing.</li>
+<li>Select its numbered row to edit the settings. Use <strong>Up</strong> and <strong>Down</strong> to change the order. Each pass receives the previous image. For example, grain after pixelation keeps a fine texture. Grain before pixelation produces coarse blocks.</li>
+<li>Uncheck one row to bypass that pass or use <strong>Bypass all passes</strong> to compare while keeping exposure and grading active. <strong>Reset</strong> on a selected pass restores its parameter defaults. Use <strong>Undo</strong> and <strong>Redo</strong> to review edits.</li>
+<li>Review GPU time in the Camera footer. <strong>Save</strong> writes the lighting profile. Stage skips camera passes by default to keep picking aligned. To preview the stack in Stage, choose <strong>Viewport Display → Production</strong> or turn on both <strong>Camera effects</strong> and <strong>Camera passes</strong> in <strong>Environment</strong>.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Effect</th>
+<th>Controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lensDistortion</code></td>
+<td>Signed <code>amount</code> bends the image. Negative bends lines outward. <code>zoom</code> crops around the center.</td>
+</tr>
+<tr>
+<td><code>filmGrain</code></td>
+<td><code>amount</code>, pixel <code>size</code>, <code>rate</code> in frames per second and <code>seed</code>. Set rate to zero to freeze grain.</td>
+</tr>
+<tr>
+<td><code>pixelate</code></td>
+<td>Square block <code>size</code> in pixels.</td>
+</tr>
+<tr>
+<td><code>blur</code></td>
+<td>Sampling <code>radius</code> in pixels and blend <code>amount</code>.</td>
+</tr>
+<tr>
+<td><code>sharpen</code></td>
+<td>Edge enhancement <code>amount</code>.</td>
+</tr>
+<tr>
+<td><code>chromaticAberration</code></td>
+<td>Signed red and blue <code>offset</code> in pixels at the corners.</td>
+</tr>
+<tr>
+<td><code>cameraEffect</code></td>
+<td>Set <code>asset</code> to a saved Camera Effect material ID. <code>params.mix</code> blends between the incoming image (0) and the graph output (1).</td>
+</tr>
+</tbody>
+</table>
+<p>Inspect <code>render.camera_passes</code> through MCP or run <code>kaiju.render.camera_passes{}</code> in Lua for the limit, keys, ranges and defaults. Read <code>render.settings</code> first. <code>effective</code> is the current view, while <code>config.default</code> and <code>config.overrides</code> describe the saved or previewed scopes. <a href="../../examples/automation/camera_passes.lua">Try the Lua example</a> to append lens distortion and static grain without replacing existing passes or changing ray tracing. The example previews the project default.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">local</span> <span class="n">r</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kd">local</span> <span class="n">passes</span> <span class="o">=</span> <span class="n">r</span><span class="p">.</span><span class="n">settings</span><span class="p">().</span><span class="n">config</span><span class="p">.</span><span class="n">default</span><span class="p">.</span><span class="n">post</span><span class="p">.</span><span class="n">passes</span> <span class="ow">or</span> <span class="p">{}</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kr">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">pass</span> <span class="kr">in</span> <span class="nb">ipairs</span><span class="p">(</span><span class="n">passes</span><span class="p">)</span> <span class="kr">do</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="kr">if</span> <span class="n">pass</span><span class="p">.</span><span class="n">id</span> <span class="o">==</span> <span class="s2">&quot;preview-grain&quot;</span> <span class="kr">then</span> <span class="n">pass</span><span class="p">.</span><span class="n">params</span><span class="p">.</span><span class="n">amount</span> <span class="o">=</span> <span class="mf">0.1</span> <span class="kr">end</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="kr">end</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="kr">return</span> <span class="n">r</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">post</span><span class="o">=</span><span class="p">{</span><span class="n">passes</span><span class="o">=</span><span class="n">passes</span><span class="p">}}</span>
+</span></code></pre></div>
+<p><code>post.passes</code> replaces the whole ordered list in the selected scope. Use unique string IDs. Omitted parameters take their effect defaults. Use <code>disabled=true</code> to keep a pass in place while skipping it. Omit <code>passes</code> to preserve the list or supply <code>passes={}</code> to clear it. Use <code>stage=true</code> and/or <code>platform</code> on <code>render.configure</code> for overrides. Capture <code>production</code> headlessly or <code>viewport</code> in Lighting. Check <code>render.profile</code> for <code>metrics.cameraPassesP95MS</code>, which includes the camera resolve. Persist with <code>render.save{}</code> when authorized, then reopen to verify.</p>
+<p>The renderer runs at most eight passes per view. The input is display RGB after atmospheric scattering, bloom, exposure, tone mapping and grading. Each pass reads a complete image and writes to the alternate FP16 image. The two images cost 16 bytes per pixel together, about 32 MiB at 1080p. They are allocated only for active stacks. A view without compute support, sufficient storage buffer range or scratch memory uses the ordinary composite. An empty or bypassed stack requires no camera dispatch. A graph reading history adds a third image for 24 bytes per pixel total, about 47 MiB at 1080p. Changing the active stack resets its feedback and preserves independent shadow and temporal AA histories. Games can use <code>view.Lighting()</code>, <code>lighting.NewCameraPass</code> and <code>view.SetLighting(profile)</code> for view-specific effects.</p>
+<h4 id="extending-the-camera-stack">Extending the camera stack</h4>
+<p>For a built-in display filter, define the effect key, controls, defaults, ranges and a new kernel number in <code>rendering/lighting/camera_pass.go</code>. Implement the corresponding branch in <code>camera.comp</code>. Use <code>readPixel</code> for integer coordinates and <code>sampleImage</code> for bilinear taps. Each pass reads only its source image. The dispatcher owns synchronization, image reuse and the final composite. Preserve existing keys in saved profiles. Regenerate the embedded shaders with <code>go run ./generators/spirv</code> from <code>src</code>. Test a stack in both orders, then bypass it and compare against the baseline.</p>
+<p>For project effects use a Camera Effect graph. Each graph compiles to one compute dispatch. The engine validates the module, owns the input bindings and manages history separately for each view. A missing or incompatible asset is logged and passes its input through. Rebuild it by reopening and saving the source in Material Studio. The camera stack operates on graded color. Scene-linear inputs and motion reprojection are outside this graph type.</p>
+<h3 id="preview-and-automate">Preview and automate</h3>
+<p>The editor, headless CLI and MCP use the same profiles. Use <a href="../../examples/automation/environment.lua">the sample script</a> with a saved stage and a directional light. It previews the current stage without saving. For example, in PowerShell run</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">run</span> <span class="n">docs</span><span class="p">/</span><span class="n">examples</span><span class="p">/</span><span class="n">automation</span><span class="p">/</span><span class="n">environment</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-stage</span> <span class="n">Courtyard</span> <span class="p">-</span><span class="n">-target</span> <span class="n">production</span> <span class="p">-</span><span class="n">-out</span> <span class="n">afternoon</span><span class="p">.</span><span class="n">png</span>
+</span></code></pre></div>
+<p>Use <code>render.settings</code> to inspect the effective profile. Configure just the fields you want to change. Arrays patch consecutive slots starting at one. Pass an empty table to skip a slot. Later, omitted slots retain their previous values.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">atmosphere</span><span class="o">=</span><span class="p">{</span><span class="n">volumes</span><span class="o">=</span><span class="p">{{},</span> <span class="p">{</span><span class="n">center</span><span class="o">=</span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">},</span> <span class="n">radius</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">density</span><span class="o">=</span><span class="mf">.03</span><span class="p">}}},</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="n">reflections</span><span class="o">=</span><span class="p">{</span><span class="n">enabled</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">probes</span><span class="o">=</span><span class="p">{{</span><span class="n">center</span><span class="o">=</span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">},</span> <span class="n">radius</span><span class="o">=</span><span class="mi">6</span><span class="p">}}},</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="n">post</span><span class="o">=</span><span class="p">{</span><span class="n">enabled</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">lutStrength</span><span class="o">=</span><span class="mf">.75</span><span class="p">}}</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">environment</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">&quot;Content/Sky.hdr&quot;</span><span class="p">}</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">environment</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">probe</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">&quot;Content/Interior.hdr&quot;</span><span class="p">}</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">lut</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">&quot;Content/Warm.cube&quot;</span><span class="p">}</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="kd">local</span> <span class="n">p</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">settings</span><span class="p">().</span><span class="n">effective</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="nb">assert</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">reflections</span><span class="p">.</span><span class="n">map</span> <span class="ow">and</span> <span class="n">p</span><span class="p">.</span><span class="n">reflections</span><span class="p">.</span><span class="n">probes</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">map</span> <span class="ow">and</span> <span class="n">p</span><span class="p">.</span><span class="n">post</span><span class="p">.</span><span class="n">lut</span><span class="p">)</span>
+</span></code></pre></div>
+<p>Each import accepts <code>remove=true</code> in place of <code>path</code> to clear that slot. Inspection returns presence flags in place of baked pixel data. Keep <code>stage</code> and <code>platform</code> consistent across edits. Call <code>kaiju.render.save{}</code> with save permission to persist a preview. Capture <code>production</code> headlessly or <code>viewport</code> in Lighting. Use <code>kaiju.render.profile{frames=60}</code> after the preview commits. When GPU timestamps are available, <code>passMeanMS</code> sums passes with the same name and divides by the number of sampled frames, including frames where the pass was skipped.</p>
+<h2 id="sky-ao">Sky &amp; AO</h2>
+<p>Choose <strong>Lighting → Sky &amp; AO</strong> to preview blocked sky, independently of direct sun shadows. <strong>Sky visibility</strong> shows open sky in white and covered areas in black. <strong>Bent normals</strong> maps the direction of unblocked sky to RGB. <strong>Occlusion</strong> shows the stronger of material AO and directional sky occlusion in white before the screen pass. Return <strong>Show</strong> to <strong>Shaded</strong> before saving a playable profile.</p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th style="text-align: right;">Two grids</th>
+<th style="text-align: right;">Vertical reach</th>
+<th style="text-align: right;">Update interval</th>
+<th style="text-align: right;">Screen radius / strength</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fast</td>
+<td style="text-align: right;">16³ each</td>
+<td style="text-align: right;">16 m</td>
+<td style="text-align: right;">4 frames</td>
+<td style="text-align: right;">1.2 m / 0</td>
+</tr>
+<tr>
+<td>Balanced</td>
+<td style="text-align: right;">32³ each</td>
+<td style="text-align: right;">24 m</td>
+<td style="text-align: right;">1 frame</td>
+<td style="text-align: right;">1.2 m / 0.9</td>
+</tr>
+<tr>
+<td>Ultra</td>
+<td style="text-align: right;">48³ each</td>
+<td style="text-align: right;">32 m</td>
+<td style="text-align: right;">1 frame</td>
+<td style="text-align: right;">1.2 m / 0.9</td>
+</tr>
+</tbody>
+</table>
+<p>Each view has two world-aligned volumes snapped in four-cell increments. Balanced covers 24 m and 96 m across, with 0.75 m and 3 m cells. The outer grid fades to open sky at its edges. The CPU records surface opacity independently of visibility in the current image. Ordinary meshes use clustered triangles, streamed geometry uses the resident root, and large static instance fields use inset placement bounds. Very small features can fall between cells. Masked and transparent PBR materials share the transmission control. A continuous region of foliage absorbs light once on entry. This approximates coverage without sampling individual leaf textures. Skinned geometry uses the undeformed mesh.</p>
+<p>The GPU traces nine upward directions per probe. The renderer interpolates the visibility fraction and first moment, uses the direction to weight ambient light, and preserves emission and direct light. PBR takes the stronger of overlapping material and world occlusion. The screen pass adds only blocking beyond that amount. These probes describe sky access, without simulating a light bounce.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Values and effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mode</code></td>
+<td><code>dynamic</code> tracks changes, <code>static</code> refreshes on recenter or invalidation, <code>baked</code> samples a saved field, <code>off</code> releases the field and uses the view's previous screen lighting.</td>
+</tr>
+<tr>
+<td><code>color</code>, <code>intensity</code></td>
+<td>Linear RGB channels from 0 to 4 and gain from 0 to 16.</td>
+</tr>
+<tr>
+<td><code>strength</code>, <code>transmission</code></td>
+<td>Both run from 0 to 1. Increase strength for deeper shade. Increase transmission for lighter foliage.</td>
+</tr>
+<tr>
+<td><code>indoor</code>, <code>outdoor</code></td>
+<td>Ambient multipliers from 0 to 2 for fully covered and open positions at full strength.</td>
+</tr>
+<tr>
+<td><code>resolution</code>, <code>distance</code></td>
+<td>16 through 48 in steps of 8 and 2 through 128 metres. Doubling resolution at the same distance costs eight times as many probes.</td>
+</tr>
+<tr>
+<td><code>interval</code></td>
+<td>1 through 120 frames between dynamic checks. Camera recentering takes priority.</td>
+</tr>
+<tr>
+<td><code>screenRadius</code>, <code>screenStrength</code></td>
+<td>0 through 10 metres and 0 through 2. Zero radius skips the short-range pass including its optional bounce.</td>
+</tr>
+<tr>
+<td><code>debug</code></td>
+<td><code>off</code>, <code>sky_visibility</code>, <code>bent_normals</code> or <code>occlusion</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The renderer caches static placement density. Moving objects restore their old and new footprints and recompute affected probes below the changes. Large recenter operations run on a single background worker. Until the result arrives, the previous field stays at the original world coordinates. A camera cut outside both grids can briefly show open sky. At runtime call <code>view.InvalidateSkylight()</code> to force a refresh of a static field. Use <code>view.SetLighting(profile)</code> and <code>view.SetSkyBake(bake)</code> to change a view. Read <code>view.SkylightStats()</code> for the last frame.</p>
+<h3 id="bake-a-fixed-area">Bake a fixed area</h3>
+<p>Save the stage first. Choose the desired platform and frame the playable area. <strong>Bake here</strong> traces the stage's source mesh triangles on the CPU around the camera and selects a baked override for the current stage. <strong>Save</strong> includes the packed probes in the game's lighting file. <strong>Clear bake</strong> removes that scope's data. The stage and platform pair takes precedence over a stage-wide bake.</p>
+<p>The bake is a single fixed pair of grids. Use it for bounded rooms and small levels. Outside the outer grid, sky visibility fades to one. Moving objects do not update a bake. Rebuild after changing geometry, transmission, resolution or distance. Saving rejects missing and mismatched grids. Changes to color and intensity need no rebake. At 32³ the payload is 256 KiB before JSON encoding. Baked mode uses half the GPU buffer space and no compute dispatch.</p>
+<h3 id="headless-and-mcp">Headless and MCP</h3>
+<p>Use <code>inspect</code> with <code>query="session"</code> first in MCP. Use <code>help</code> with <code>query="render"</code>, then <code>execute</code> with a Lua script. Inspect another platform using <code>kaiju.render.settings{platform="android"}</code>. The following preview targets the current stage.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">skylight</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">mode</span><span class="o">=</span><span class="s2">&quot;dynamic&quot;</span><span class="p">,</span> <span class="n">resolution</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">distance</span><span class="o">=</span><span class="mi">24</span><span class="p">,</span> <span class="n">strength</span><span class="o">=</span><span class="mf">.85</span><span class="p">,</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">transmission</span><span class="o">=</span><span class="mf">.72</span><span class="p">,</span> <span class="n">intensity</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="p">{</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">},</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">indoor</span><span class="o">=</span><span class="mf">.18</span><span class="p">,</span> <span class="n">outdoor</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">interval</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">screenRadius</span><span class="o">=</span><span class="mf">1.2</span><span class="p">,</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">screenStrength</span><span class="o">=</span><span class="mf">.9</span><span class="p">,</span> <span class="n">debug</span><span class="o">=</span><span class="s2">&quot;sky_visibility&quot;</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="p">}}</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="kr">return</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">settings</span><span class="p">()</span>
+</span></code></pre></div>
+<p>Capture <code>production</code> headlessly or <code>viewport</code> in the editor. Profile the shaded result with <code>kaiju.render.profile{frames=60}</code>. A settled view normally has zero <code>skyUpdated</code> probes and zero <code>skyUploadBytes</code>. These totals cover the sample window. <code>skyBufferBytes</code> counts the view's allocated GPU buffers across frame slots. Headless <code>skyMeanMS</code> measures only the compute pass. PBR sampling and screen detail cost time in the opaque and combine passes.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">platform</span><span class="o">=</span><span class="s2">&quot;android&quot;</span><span class="p">,</span> <span class="n">preset</span><span class="o">=</span><span class="s2">&quot;performance&quot;</span><span class="p">}</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">bake</span><span class="p">{</span><span class="n">platform</span><span class="o">=</span><span class="s2">&quot;android&quot;</span><span class="p">,</span> <span class="n">center</span><span class="o">=</span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">0</span><span class="p">}}</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="nb">assert</span><span class="p">(</span><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">settings</span><span class="p">{</span><span class="n">platform</span><span class="o">=</span><span class="s2">&quot;android&quot;</span><span class="p">}.</span><span class="n">bake</span><span class="p">.</span><span class="n">matches</span><span class="p">)</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">save</span><span class="p">{}</span>
+</span></code></pre></div>
+<p>Use <code>kaiju.render.bake{platform="android", remove=true}</code> to clear a draft bake. Only <code>render.save</code> requires save permission. A headless production capture resolves the local platform, so use a stage-wide preview when evaluating another platform's settings on desktop.</p>
+<h2 id="shadow-tuning">Shadow tuning</h2>
+<ul>
+<li><strong>Depth budget</strong> selects one, two or three 4,096 × 4,096 D16 maps at 32 MiB each. A game reserves the largest set reachable on its platform at startup. The editor keeps all three available for previews. The footer shows the configured game reservation, excluding other renderer resources, and GPU frame time across the editor. The physical maps are dense. Caching pages saves work within these allocations.</li>
+<li><strong>Near range</strong> sets the end of high-detail coverage. Two maps use a single near split. With three maps, the first covers one third of the interval from the camera near plane to the near split, capped at 10 m of depth for perspective views. Orthographic views keep the full third. One map uses the full range. The camera far plane clips total range. <strong>Transition</strong> blends the last fraction of each interval into the next and fades the last into unshadowed lighting. Zero disables blending.</li>
+<li><strong>Cache static depth</strong> enables page-aligned movement, ring reuse and receiver culling where supported. Each map contains 32 × 32 pages of 128 × 128 texels. Movement and bounded caster changes repair affected regions. Cuts, major changes and uncertain damage can force a full redraw. After in-place texture or procedural geometry changes that preserve the resource identity, call <code>view.InvalidateStaticShadows()</code>.</li>
+<li><strong>Stable far map</strong> anchors the distant map around the camera on a fixed light-space grid. This helps turns in place and can cost more on long translations. It requires caching, perspective projection and at least two maps. <strong>Pages per frame</strong> is a soft credit rate for optional mesh residency refinements on that map. A full refresh costs 1,024 credits. Zero disables throttling. Camera cuts, missing data, changed casters and light movement take priority. Individual frames can exceed this rate.</li>
+<li><strong>Shadow detail</strong> scales virtual geometry selection independently of the camera. Games streaming paged instance bands can use <code>p.DetailScale()</code> to select and register the same shadow tiers with <code>StaticInstances.SetShadowDetailScale</code>. Stage enough off-camera casters for the sun angle. <code>p.CasterDistance()</code> provides a starting radius of 1.5 times the range. <strong>Far cutoff</strong> skips a paged affine instance field on the last of multiple maps when even its largest radius is below the threshold. Zero keeps tiny casters.</li>
+<li><strong>Contact reach</strong> enables an eight-step screen-space trace for opaque PBR surfaces. Zero skips the trace. Only visible geometry can occlude it. This is an approximate darkening of the composed lighting and can also darken secondary illumination.</li>
+<li><strong>Show</strong> selects shaded output (<code>off</code>), cascade coverage (<code>cascades</code>, green/blue/orange with red beyond the last map), or contact visibility (<code>contact</code>, dark where occluded). Set a positive reach for contact inspection. Return to Shaded before saving for a game. Diagnostic modes are part of a profile.</li>
+</ul>
+<h2 id="automation-and-runtime">Automation and runtime</h2>
+<p>Use <a href="../automation/">Kaiju automation</a> with a saved project or attach to the editor. Inspect <code>session</code>, check for <code>lighting</code>, then search <code>help</code> for <code>render</code>. Read <code>render.settings</code> for the full config, effective profile, stage, platform and game depth reservation. A headless draft lives in the current session. Attached scripts read the editor's unsaved settings. Save is explicit and requires save permission. Run lighting edits separately from other writes.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">preset</span><span class="o">=</span><span class="s2">&quot;balanced&quot;</span><span class="p">}</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">platform</span><span class="o">=</span><span class="s2">&quot;android&quot;</span><span class="p">,</span> <span class="n">preset</span><span class="o">=</span><span class="s2">&quot;performance&quot;</span><span class="p">}</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">shadows</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">near</span><span class="o">=</span><span class="mi">44</span><span class="p">,</span> <span class="n">distance</span><span class="o">=</span><span class="mi">320</span><span class="p">,</span> <span class="n">memoryMiB</span><span class="o">=</span><span class="mi">96</span><span class="p">,</span> <span class="n">enabled</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">cache</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">stable</span><span class="o">=</span><span class="kc">false</span><span class="p">,</span> <span class="n">pages</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="mf">0.65</span><span class="p">,</span> <span class="n">minRadius</span><span class="o">=</span><span class="mi">18</span><span class="p">,</span> <span class="n">blend</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">contact</span><span class="o">=</span><span class="mf">0.25</span><span class="p">,</span> <span class="n">overrideSun</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">azimuth</span><span class="o">=</span><span class="mi">45</span><span class="p">,</span> <span class="n">elevation</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">debug</span><span class="o">=</span><span class="s2">&quot;off&quot;</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="p">}}</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="kr">return</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">settings</span><span class="p">()</span>
+</span></code></pre></div>
+<p>Use <code>kaiju.render.configure{stage=true,remove=true}</code> to clear the stage override. Call <code>kaiju.render.save{}</code> last to persist. A stale save fails if the file changed externally.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nv">$game</span> <span class="p">=</span> <span class="s1">&#39;C:\Games\Demo&#39;</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">inspect</span> <span class="n">render</span><span class="p">.</span><span class="n">settings</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$game</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">eval</span> <span class="s1">&#39;kaiju.render.configure{preset=&quot;balanced&quot;}&#39;</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$game</span> <span class="p">-</span><span class="n">-target</span> <span class="n">production</span> <span class="p">-</span><span class="n">-out</span> <span class="n">preview</span><span class="p">.</span><span class="n">png</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">eval</span> <span class="s1">&#39;return kaiju.render.profile{width=1920,height=1080,settle=24,frames=60}&#39;</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$game</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">eval</span> <span class="s1">&#39;kaiju.render.configure{platform=&quot;android&quot;,preset=&quot;performance&quot;} kaiju.render.save{}&#39;</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$game</span> <span class="p">-</span><span class="n">-allow-save</span>
+</span></code></pre></div>
+<p>MCP <code>capture</code> accepts <code>{"target":"production","width":1280,"height":720,"frames":12}</code> in a headless session. A separate process uses the game's Vulkan renderer in a hidden window. This requires a working desktop Vulkan surface. It loads stage meshes, materials and built-in lights without launching game code, running game scripts or simulating physics. Supply a camera name or ID, or both <code>eye</code> and <code>lookAt</code> vectors, to skip automatic mesh framing for large stages. Supported sizes are 64–4,096 per axis. The defaults are 960 × 540, 12 settling frames plus four pipeline frames and one sample.</p>
+<p>Headless <code>render.profile</code> measures the same worker. Mean GPU and shadow times are milliseconds. Page and cascade counts are totals. Check <code>timestamps</code> and the sample count. In the editor, commit a preview in one script, then use <code>render.profile{frames=30}</code> in a second. This reports completed editor GPU frame and pass percentiles in nanoseconds, including other visible views. Use <code>capture</code> with <code>target="viewport"</code> for the live image.</p>
+<h3 id="lighting-diagnostics">Lighting diagnostics</h3>
+<p>Use MCP <code>execute</code> or the <a href="../../examples/automation/lighting-diagnostics.lua">Lua comparison example</a>. Start with <code>kaiju.render.capabilities{}</code>. Inspect <code>deviceName</code>, <code>queryExtensions</code>, <code>pipelineExtension</code>, <code>deviceEnabled</code>, <code>pipelineEnabled</code>, <code>requestedBackend</code>, <code>activeBackend</code> and <code>fallbackReason</code>. An advertised extension alone cannot establish support. A headless check negotiates the draft's requested features in a hidden worker without drawing. Use <code>kaiju.render.capabilities{probe=true}</code> headlessly to try Advanced even on a raster project. Check the actual dispatch in a production capture or profile. Live capabilities describe the running device and its latest dispatch.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Headless</th>
+<th>Attached editor</th>
+<th>Instrumented game</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>render.configure</code></td>
+<td>Session draft</td>
+<td>Editor preview</td>
+<td>Immediate, temporary change to the default view</td>
+</tr>
+<tr>
+<td><code>render.profile</code></td>
+<td>Private production render</td>
+<td>Live editor frames</td>
+<td>Live frames, even while simulation is paused</td>
+</tr>
+<tr>
+<td><code>render.traverse</code>, <code>render.compare</code></td>
+<td>Stage snapshot</td>
+<td>Stage snapshot with unsaved changes</td>
+<td>Unavailable</td>
+</tr>
+<tr>
+<td><code>render.reset</code></td>
+<td>Unavailable</td>
+<td>Unavailable</td>
+<td>Restore the view from before the first live patch</td>
+</tr>
+</tbody>
+</table>
+<p>A game reserves device features, geometry capture and shadow memory at launch. Use <code>render.settings</code> to check its effective profile. A legacy view starts edits from Balanced. Apply only the fields you want to change. The game rejects unavailable requests before applying a patch. Reset skips a profile replaced by the game. Live edits never save the project. See <a href="../ray_tracing/#diagnostic-views">ray debug views</a> to isolate a pass.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kd">local</span> <span class="n">r</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">traverse</span><span class="p">{</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">poses</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>        <span class="p">{</span><span class="n">eye</span><span class="o">=</span><span class="p">{</span><span class="mi">4</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">6</span><span class="p">},</span> <span class="n">lookAt</span><span class="o">=</span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">},</span> <span class="n">hold</span><span class="o">=</span><span class="mi">12</span><span class="p">},</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>        <span class="p">{</span><span class="n">camera</span><span class="o">=</span><span class="s2">&quot;Overview&quot;</span><span class="p">,</span> <span class="n">hold</span><span class="o">=</span><span class="mi">8</span><span class="p">},</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>        <span class="p">{</span><span class="n">eye</span><span class="o">=</span><span class="p">{</span><span class="mi">4</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">6</span><span class="p">},</span> <span class="n">lookAt</span><span class="o">=</span><span class="p">{</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">},</span> <span class="n">hold</span><span class="o">=</span><span class="mi">4</span><span class="p">}</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    <span class="p">},</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>    <span class="n">settle</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">budgets</span><span class="o">=</span><span class="p">{</span><span class="n">recordMaxMS</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span> <span class="n">gpuP95MS</span><span class="o">=</span><span class="mf">16.67</span><span class="p">}</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="p">}</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="kr">return</span> <span class="p">{</span><span class="n">passed</span><span class="o">=</span><span class="n">r</span><span class="p">.</span><span class="n">budgetPassed</span><span class="p">,</span> <span class="n">violations</span><span class="o">=</span><span class="n">r</span><span class="p">.</span><span class="n">violations</span><span class="p">,</span>
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>        <span class="n">peak</span><span class="o">=</span><span class="n">r</span><span class="p">.</span><span class="n">metrics</span><span class="p">.</span><span class="n">recordMaxMS</span><span class="p">,</span> <span class="n">firstReturn</span><span class="o">=</span><span class="n">r</span><span class="p">.</span><span class="n">samples</span><span class="p">[</span><span class="mi">21</span><span class="p">]}</span>
+</span></code></pre></div>
+<p>A route warms up once and cuts directly between poses in a single renderer. Use a camera name or ID, or supply both vectors. Each pose lasts <code>hold</code> frames, defaulting to <code>frames</code> (one headlessly). Use 1–240 measured frames in total and 0–240 settling frames. A live profile accepts only <code>frames</code>, <code>settle</code> and <code>budgets</code>, defaulting to 30 samples after four settling frames.</p>
+<p>Each entry in <code>samples</code> pairs a submission's CPU and GPU times with its <code>rayTracing</code> counters, including builds, warm hits and memory. Frames and route poses start at 1. A missing timestamp or sequence gap fails the request. Check <code>droppedPasses</code> before using pass times. The <code>metrics</code> keys also name the available inclusive upper bounds in <code>budgets</code>.</p>
+<ul>
+<li>Append <code>MeanMS</code>, <code>P50MS</code>, <code>P95MS</code>, <code>P99MS</code> or <code>MaxMS</code> to <code>record</code>, <code>wall</code>, <code>gpu</code>, <code>fence</code>, <code>submit</code>, <code>present</code>, <code>rayBuild</code>, <code>rayEffects</code> or <code>rayIndirect</code>. Percentiles use nearest rank. Wall time sums CPU phases including pacing.</li>
+<li><code>accelerationBytes</code> is peak resident acceleration memory. <code>builds</code>, <code>refits</code> and <code>compactions</code> count BLAS operations. <code>missedDispatches</code> counts every frame without a ray dispatch, including disabled lighting and views with no eligible geometry.</li>
+</ul>
+<p><code>render.compare</code> accepts the same route or a single production view. The optional <code>before</code> and required <code>after</code> patches each start from the current profile, in separate workers. Neither changes the draft. The result includes both reports, metric differences in <code>delta</code> (after minus before), and the last frame's RGB <code>image.rmse</code>, <code>image.maxError</code> and <code>image.changedPixels</code>. Set <code>maxRMSE</code> in 0–255 to gate the image. Top-level <code>passed</code> checks the candidate budgets and the image threshold. Inspect <code>after.capabilities</code> or budget <code>missedDispatches</code> to catch raster fallback.</p>
+<h3 id="runtime-overrides">Runtime overrides</h3>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nx">view</span><span class="p">,</span><span class="w"> </span><span class="nx">_</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">host</span><span class="p">.</span><span class="nx">RenderViews</span><span class="p">.</span><span class="nx">Default</span><span class="p">()</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nx">p</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">view</span><span class="p">.</span><span class="nx">Lighting</span><span class="p">()</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="nx">p</span><span class="p">.</span><span class="nx">Contact</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mf">0.2</span>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="k">if</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">view</span><span class="p">.</span><span class="nx">SetLighting</span><span class="p">(</span><span class="nx">p</span><span class="p">);</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">nil</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">err</span>
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Runtime overrides last until another profile is applied. A packaged game rejects a request above its startup reservation. For a custom host without a packaged profile, start from <code>lighting.Default().Default</code> in <code>kaijuengine.com/rendering/lighting</code>. A view without a configured profile uses the camera's own cascade settings.</p>
+<h2 id="viewport-grid-measurements">Viewport grid measurements</h2>
+<p>The editor composites the grid in the scene combine shader after camera effects and before selection outlines. Game builds use the original shader and uniform buffer size. <a href="../../editor/settings/#viewport-display">Viewport Display</a> controls are independent of lighting profiles.</p>
+<p><a href="../world_markers/">World markers</a> draw light, camera and effect icons over the graded scene. Toggle them in Viewport Display to inspect authored lighting without the icons.</p>
+<p>These measurements compare the same 120 camera poses with the grid off and on, following 48 warmup frames per case on a Windows RTX 4080 SUPER. Each sample sums GPU time for the combine passes of all visible panes. The benchmark uses an empty stage to maximize grid coverage. Quad view renders each pane at the shared attachment resolution and scales it to half the width and height for display.</p>
+<table>
+<thead>
+<tr>
+<th>Resolution</th>
+<th style="text-align: right;">Panes</th>
+<th style="text-align: right;">Median off (ms)</th>
+<th style="text-align: right;">Median on (ms)</th>
+<th style="text-align: right;">Added median (ms)</th>
+<th style="text-align: right;">Added p95 (ms)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1920 × 1080</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0.112</td>
+<td style="text-align: right;">0.121</td>
+<td style="text-align: right;">0.009</td>
+<td style="text-align: right;">0.012</td>
+</tr>
+<tr>
+<td>1920 × 1080</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0.441</td>
+<td style="text-align: right;">0.479</td>
+<td style="text-align: right;">0.038</td>
+<td style="text-align: right;">0.045</td>
+</tr>
+<tr>
+<td>3840 × 2160</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0.375</td>
+<td style="text-align: right;">0.411</td>
+<td style="text-align: right;">0.035</td>
+<td style="text-align: right;">0.040</td>
+</tr>
+<tr>
+<td>3840 × 2160</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">1.490</td>
+<td style="text-align: right;">1.673</td>
+<td style="text-align: right;">0.183</td>
+<td style="text-align: right;">0.204</td>
+</tr>
+</tbody>
+</table>
+<p>Run the editor integration executable with <code>-integrationtest=viewport-benchmark</code>, GPU timestamps available and Vulkan validation disabled. Set <code>KAIJU_VIEWPORT_RESOLUTION</code> to <code>1920x1080</code> or <code>3840x2160</code>. Use <code>-integrationtest=viewport-display</code> for image checks and <code>-integrationtest=viewport-display-editor</code> for workspace switching and controls.</p>
+<h2 id="milestone-3-measurements">Milestone 3 measurements</h2>
+<p>The following milestone measurements used the earlier two-map Balanced preset. To reproduce its shadow budget, set <code>shadows={memoryMiB=64}</code> on Balanced.</p>
+<p>Balanced includes atmospheric scattering, height fog, filtered sky reflections and ACES. Ultra adds volumetric shafts, automatic exposure and bloom. The atmosphere caches 32 elevation samples for each of the Rayleigh and Mie terms. Shafts and bloom run at a quarter of the width and height. Balanced skips both compute effects. The compact prefiltered reflection maps favor rough surfaces over sharp mirror detail.</p>
+<p>The table compares a pair of 144-pose traversals on Windows with an RTX 4080 SUPER at native 1920 × 1080, 24 Go workers, adaptive Hi-Z, temporal AA, the render thread and 180 warmup frames. Both runs used the same binary, shadows and skylight. Times are milliseconds.</p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th style="text-align: right;">Mean GPU</th>
+<th style="text-align: right;">Median GPU</th>
+<th style="text-align: right;">p95 GPU</th>
+<th style="text-align: right;">Mean wall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Balanced with atmosphere, reflections and post disabled</td>
+<td style="text-align: right;">9.193</td>
+<td style="text-align: right;">7.795</td>
+<td style="text-align: right;">16.573</td>
+<td style="text-align: right;">9.296</td>
+</tr>
+<tr>
+<td>Balanced</td>
+<td style="text-align: right;">9.507</td>
+<td style="text-align: right;">8.179</td>
+<td style="text-align: right;">17.527</td>
+<td style="text-align: right;">9.602</td>
+</tr>
+</tbody>
+</table>
+<p>The added effects cost 0.315 ms of mean GPU time (3.4%) in this pair. The 95th percentile exceeded the 16.67 ms budget for 60 fps. Both 360-frame warmed idle samples had zero Go allocations and zero garbage collections. Repeat paired runs on the target device before choosing a preset.</p>
+<p>Use the traversal commands below with <code>KAIJU_LIGHTING=balanced</code>. For the control, use a scratch project, run <code>kaiju.render.configure{preset="balanced", atmosphere={enabled=false}, reflections={enabled=false}, post={enabled=false}}</code> and <code>kaiju.render.save{}</code> with save permission, then set <code>KAIJU_LIGHTING</code> to that project's <code>database/lighting.json</code>. Run <code>-integrationtest=lighting-cinematic</code> separately to isolate the visual changes and verify that restoring the profile restores the image.</p>
+<h2 id="milestone-2-measurements">Milestone 2 measurements</h2>
+<p>The 1080p traversal used the same RTX 4080 SUPER, 24 Go workers, 144 poses and source, scene and camera hashes as the fresh Milestone 1 control (<code>3488b218c</code>). Times are milliseconds. CPU recording excludes background raster work. Wall time includes waits. Each row covers one run.</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th>GPU mean / p95 / p99</th>
+<th>CPU recording mean / p95 / p99</th>
+<th>Wall mean / p95 / p99</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Milestone 1 Balanced</td>
+<td>8.94 / 16.31 / 19.05</td>
+<td>3.08 / 5.43 / 5.78</td>
+<td>9.05 / 17.22 / 19.42</td>
+</tr>
+<tr>
+<td>World sky off</td>
+<td>9.23 / 17.67 / 20.56</td>
+<td>2.85 / 4.88 / 5.30</td>
+<td>9.37 / 17.41 / 21.48</td>
+</tr>
+<tr>
+<td>Balanced</td>
+<td>9.03 / 16.82 / 19.12</td>
+<td>2.86 / 5.25 / 5.93</td>
+<td>9.12 / 16.60 / 19.76</td>
+</tr>
+<tr>
+<td>Balanced without the screen pass</td>
+<td>9.09 / 17.42 / 20.23</td>
+<td>3.47 / 5.80 / 7.69</td>
+<td>9.22 / 18.24 / 21.19</td>
+</tr>
+<tr>
+<td>Enhanced preview</td>
+<td>9.23 / 17.06 / 20.18</td>
+<td>2.99 / 4.99 / 5.80</td>
+<td>9.35 / 17.10 / 21.16</td>
+</tr>
+</tbody>
+</table>
+<p>The Balanced solve averaged 0.013 ms including cache hits, with a 0.037 ms maximum. Opaque shading averaged 5.26 ms and combine averaged 0.38 ms. The view reserved 1.50 MiB of mapped GPU storage and uploaded 73.8 KiB per moving frame on average, about 7.9 MiB/s at the measured frame rate. These figures exclude CPU mesh proxies, physical memory residency and hardware-wide bandwidth. Idle median wall time was 7.67 ms and all 360 idle frames together allocated zero Go objects. The turn and canopy legs averaged 14.25 and 8.93 ms GPU. Repeated trials varied by more than the difference between sky off and Balanced.</p>
+<p>At pose 016, mean displayed luma fell from 46.63 to 43.59 on a 0–255 scale. At the aerial pose it remained 71.77. Opening versus return RGB RMSE was 0.029 for Balanced. The separate <code>skylight-motion</code> test measured visibility of 255 in open sky, 0 beneath a 4 m roof and 76 beneath a 15 m roof, matching the baked centre sample. This test establishes offscreen reach beyond 10 times the 1.2 m screen radius.</p>
+<p>A separate 1080p courtyard with a roof, columns and open foreground averaged 0.216 ms GPU with sky off and 0.389 ms with Balanced across 32 settled production frames each. At the same camera centre the live and baked visibility images matched pixel for pixel. This comparison used ordinary static meshes.</p>
+<p>To reproduce, use the traversal commands below. For the world-off control add <code>KAIJU_SKYLIGHT=off</code>. Remove that variable for the other runs. Use a complete JSON profile with <code>screenRadius=0</code> and <code>screenStrength=0</code> for world-only lighting. The Enhanced preview uses the Balanced sun profile with the following separate sky settings.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">preset</span><span class="o">=</span><span class="s2">&quot;balanced&quot;</span><span class="p">,</span> <span class="n">skylight</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>    <span class="n">resolution</span><span class="o">=</span><span class="mi">48</span><span class="p">,</span> <span class="n">distance</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">intensity</span><span class="o">=</span><span class="mf">1.18</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="p">{</span><span class="mf">.84</span><span class="p">,</span><span class="mf">.96</span><span class="p">,</span><span class="mf">1.23</span><span class="p">},</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>    <span class="n">strength</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">indoor</span><span class="o">=</span><span class="mf">.10</span><span class="p">,</span> <span class="n">outdoor</span><span class="o">=</span><span class="mf">1.18</span><span class="p">,</span> <span class="n">transmission</span><span class="o">=</span><span class="mf">.52</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="p">}}</span>
+</span></code></pre></div>
+<h2 id="milestone-1-measurements">Milestone 1 measurements</h2>
+<p>Windows, RTX 4080 SUPER, 1,920 × 1,080, 24 Go workers, adaptive Hi-Z, temporal AA, render thread enabled, 180 warmup frames and 144 moving poses per run. The same source, scene and camera hashes were used. GPU times exclude presentation. Each row is a single traversal. The original build was <code>8c7df598f</code>. The control uses the updated binary with no lighting profile. Performance was measured during preset tuning with the same settings as the shipped preset. Validation and additional moving readbacks were disabled for timings.</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th style="text-align: right;">Range</th>
+<th style="text-align: right;">Mean GPU ms</th>
+<th style="text-align: right;">Median GPU ms</th>
+<th style="text-align: right;">p95 GPU ms</th>
+<th style="text-align: right;">p99 GPU ms</th>
+<th style="text-align: right;">Mean shadow ms</th>
+<th style="text-align: right;">Mean wall ms</th>
+<th style="text-align: right;">Mean pages updated</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Original</td>
+<td style="text-align: right;">128 m</td>
+<td style="text-align: right;">9.627</td>
+<td style="text-align: right;">8.901</td>
+<td style="text-align: right;">17.627</td>
+<td style="text-align: right;">20.008</td>
+<td style="text-align: right;">3.382</td>
+<td style="text-align: right;">9.771</td>
+<td style="text-align: right;">1,086</td>
+</tr>
+<tr>
+<td>Control</td>
+<td style="text-align: right;">128 m</td>
+<td style="text-align: right;">9.502</td>
+<td style="text-align: right;">8.571</td>
+<td style="text-align: right;">17.760</td>
+<td style="text-align: right;">20.006</td>
+<td style="text-align: right;">3.294</td>
+<td style="text-align: right;">9.612</td>
+<td style="text-align: right;">1,086</td>
+</tr>
+<tr>
+<td>Balanced A</td>
+<td style="text-align: right;">320 m</td>
+<td style="text-align: right;">9.130</td>
+<td style="text-align: right;">7.682</td>
+<td style="text-align: right;">16.622</td>
+<td style="text-align: right;">19.600</td>
+<td style="text-align: right;">2.864</td>
+<td style="text-align: right;">9.236</td>
+<td style="text-align: right;">680</td>
+</tr>
+<tr>
+<td>Balanced B</td>
+<td style="text-align: right;">320 m</td>
+<td style="text-align: right;">9.065</td>
+<td style="text-align: right;">7.689</td>
+<td style="text-align: right;">17.264</td>
+<td style="text-align: right;">20.414</td>
+<td style="text-align: right;">2.869</td>
+<td style="text-align: right;">9.200</td>
+<td style="text-align: right;">680</td>
+</tr>
+<tr>
+<td>Fast</td>
+<td style="text-align: right;">128 m</td>
+<td style="text-align: right;">8.145</td>
+<td style="text-align: right;">7.562</td>
+<td style="text-align: right;">12.919</td>
+<td style="text-align: right;">15.540</td>
+<td style="text-align: right;">1.951</td>
+<td style="text-align: right;">8.245</td>
+<td style="text-align: right;">707</td>
+</tr>
+</tbody>
+</table>
+<p>Balanced averaged 5.5% less GPU time, 15.2% less shadow time and 37.4% fewer updated pages than the original with 2.5× the range. The p99 varied across runs. Both Balanced runs reported zero allocations and collections over 360 idle frames each. A separate validation run captured 12 moving poses and the six standard stills. The <code>lighting-motion</code> test repaired 56 of 2,048 pages and matched a forced redraw byte for byte. An isolated static box and plane through stdio MCP went from 24 full redraws over 12 measured frames with caching off to zero updated pages with caching on. These localized savings do not establish a 10× frame-time improvement.</p>
+<p>For visual comparison, use the same six settled images and a three-map reference at 320 m with near 64 m, detail 1 and no caster cutoff. The reference is one higher-detail renderer configuration. RGB root mean square error on an 8-bit scale is lower for closer images.</p>
+<table>
+<thead>
+<tr>
+<th>Pose</th>
+<th style="text-align: right;">Original vs reference</th>
+<th style="text-align: right;">Balanced A vs reference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Opening</td>
+<td style="text-align: right;">12.78</td>
+<td style="text-align: right;">14.70</td>
+</tr>
+<tr>
+<td>016</td>
+<td style="text-align: right;">0.71</td>
+<td style="text-align: right;">0.86</td>
+</tr>
+<tr>
+<td>052, canopy</td>
+<td style="text-align: right;">33.71</td>
+<td style="text-align: right;">10.99</td>
+</tr>
+<tr>
+<td>084</td>
+<td style="text-align: right;">5.08</td>
+<td style="text-align: right;">3.77</td>
+</tr>
+<tr>
+<td>116, aerial</td>
+<td style="text-align: right;">56.60</td>
+<td style="text-align: right;">7.61</td>
+</tr>
+<tr>
+<td>143, return</td>
+<td style="text-align: right;">12.78</td>
+<td style="text-align: right;">14.70</td>
+</tr>
+</tbody>
+</table>
+<p>The aerial and canopy regain large-scale shadows. Near the steps, the two-map split softens fine detail. Balanced A's return to the opening had RGB error below 0.04.</p>
+<p>To reproduce, follow <a href="../jungle_ruins_gpu_profile/">the GPU benchmark setup</a> and use a separate output directory per run. Leave <code>KAIJU_LIGHTING</code> unset for the control. Set it to a preset or a path to a complete lighting JSON file for its default profile.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nv">$env:KAIJU_JUNGLE_RESOLUTION</span> <span class="p">=</span> <span class="s1">&#39;1920x1080&#39;</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="nv">$env:KAIJU_HIZ_CURRENT</span> <span class="p">=</span> <span class="s1">&#39;adaptive&#39;</span>
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="nv">$env:KAIJU_GPU_STATS</span> <span class="p">=</span> <span class="s1">&#39;0&#39;</span>
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="nv">$env:KAIJU_VULKAN_VALIDATION</span> <span class="p">=</span> <span class="s1">&#39;0&#39;</span>
+</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="nv">$env:GOMAXPROCS</span> <span class="p">=</span> <span class="s1">&#39;24&#39;</span>
+</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="nv">$env:KAIJU_JUNGLE_REQUIRE_ZERO</span> <span class="p">=</span> <span class="s1">&#39;1&#39;</span>
+</span><span id="__span-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="nv">$env:KAIJU_LIGHTING</span> <span class="p">=</span> <span class="s1">&#39;balanced&#39;</span>
+</span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">jungle-traversal</span>
+</span><span id="__span-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">skylight-motion</span>
+</span><span id="__span-12-10"><a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">lighting-motion</span>
+</span><span id="__span-12-11"><a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">lighting-workspace</span>
+</span></code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "../..", "features": ["content.code.copy", "content.code.annotate", "navigation.sections", "navigation.instant", "toc.integrate"], "search": "../../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.1e8ae164.min.js"></script>
+      
+        <script src="../../javascripts/script.js"></script>
+      
+    
+  </body>
+</html>

@@ -1,0 +1,25 @@
+package confirm_prompt // import "kaijuengine.com/editor/editor_overlay/confirm_prompt"
+
+
+TYPES
+
+type Config struct {
+	Title       string
+	Description string
+	ConfirmText string
+	CancelText  string
+	OnConfirm   func()
+	OnCancel    func()
+	Items       []string
+	DiscardText string
+	OnDiscard   func()
+}
+
+type ConfirmPrompt struct {
+	// Has unexported fields.
+}
+
+func Show(host *engine.Host, config Config) (*ConfirmPrompt, error)
+
+func (ip *ConfirmPrompt) Close()
+

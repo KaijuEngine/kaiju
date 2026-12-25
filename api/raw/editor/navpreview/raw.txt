@@ -1,0 +1,71 @@
+package navpreview // import "kaijuengine.com/editor/navpreview"
+
+Package navpreview owns the Stage view's disposable navigation preview.
+All renderer and planner access is confined to the editor thread.
+
+TYPES
+
+type Controller struct {
+	// Has unexported fields.
+}
+
+func (c *Controller) Apply(args map[string]any, panel PanelControl) (State, error)
+    Apply patches the same view state used by the interactive panel. Validate
+    the entire command before releasing the previous probe or scheduling work.
+
+func (c *Controller) Bake(rebuild bool)
+
+func (c *Controller) BeginProbe()
+
+func (c *Controller) Clear()
+
+func (c *Controller) ClearProbe()
+
+func (c *Controller) Configure(o navdebug.Options) error
+
+func (c *Controller) Frame() navdebug.Frame
+
+func (c *Controller) Hide()
+
+func (c *Controller) Inspect(panel PanelControl) State
+
+func (c *Controller) Pick(p matrix.Vec3)
+
+func (c *Controller) PickRay(origin, direction matrix.Vec3) bool
+    PickRay tests detailed surface triangles so stacked decks can be probed
+    independently even where their visual mesh bounds overlap.
+
+func (c *Controller) State() State
+
+func (c *Controller) Update(host *engine.Host, snapshot func() stages.Stage, read func(string) ([]byte, error))
+    Update snapshots mutable component and mesh data on the main thread. A
+    replacement job gets a new result channel so stale work cannot be published.
+
+type PanelControl func(open *bool, tab string, collapsed *bool) PanelState
+
+type PanelState struct {
+	Open      bool   `json:"open"`
+	Tab       string `json:"tab"`
+	Collapsed bool   `json:"collapsed"`
+}
+
+type State struct {
+	Panel         *PanelState      `json:"panel,omitempty"`
+	Truncated     bool             `json:"truncated"`
+	Options       navdebug.Options `json:"options"`
+	Profiles      []string         `json:"profiles"`
+	Status        string           `json:"status"`
+	Error         string           `json:"error,omitempty"`
+	PathStatus    string           `json:"pathStatus"`
+	Distance      float32          `json:"distance"`
+	Start         *nav.Position    `json:"start,omitempty"`
+	Goal          *nav.Position    `json:"goal,omitempty"`
+	Picking       bool             `json:"picking"`
+	Tiles         int              `json:"tiles"`
+	Primitives    int              `json:"primitives"`
+	PendingLayers int              `json:"pendingLayers"`
+}
+
+func Offline(ctx context.Context, in *navcook.Input, previous State, args map[string]any) (navdebug.Frame, State, error)
+    Offline builds a private snapshot without retaining host or GPU objects.
+

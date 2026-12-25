@@ -1,0 +1,231 @@
+package stage_workspace // import "kaijuengine.com/editor/editor_workspace/stage_workspace"
+
+
+CONSTANTS
+
+const (
+	// ID is the stable workspace identifier used for registration, settings
+	// persistence, and SelectWorkspace calls. Exported so other packages can
+	// reference the stage workspace without using a magic string.
+	ID = "stage"
+
+	// DisplayName is the label shown on the stage workspace's menu bar tab.
+	DisplayName = "Stage"
+)
+
+FUNCTIONS
+
+func SetHierarchyRowDepth(doc *document.Document, row *document.Element, depth int)
+    SetHierarchyRowDepth moves a hierarchy row's expand arrow and name in for
+    its depth in the tree, the visibility and lock icons keep their columns.
+    Styles are not applied, call document.Document.ApplyStyles once all of the
+    rows are updated.
+
+
+TYPES
+
+type EntityDataAttachHistory struct {
+	DetailsWorkspace *WorkspaceDetailsUI
+	Entity           *editor_stage_manager.StageEntity
+	Data             *entity_data_binding.EntityDataEntry
+}
+
+func (h *EntityDataAttachHistory) Delete()
+
+func (h *EntityDataAttachHistory) Exit()
+
+func (h *EntityDataAttachHistory) Redo()
+
+func (h *EntityDataAttachHistory) Undo()
+
+type EntityDataDetachHistory struct {
+	DetailsWorkspace *WorkspaceDetailsUI
+	Entity           *editor_stage_manager.StageEntity
+	Data             *entity_data_binding.EntityDataEntry
+	// Has unexported fields.
+}
+
+func (h *EntityDataDetachHistory) Delete()
+
+func (h *EntityDataDetachHistory) Exit()
+
+func (h *EntityDataDetachHistory) Redo()
+
+func (h *EntityDataDetachHistory) Undo()
+
+type HierarchyEntityDragData struct {
+	// Has unexported fields.
+}
+
+func (d HierarchyEntityDragData) DragUpdate()
+
+type StageDragContent struct {
+	// Has unexported fields.
+}
+
+func (d StageDragContent) DragUpdate()
+
+func (d StageDragContent) MeshRef() string
+
+type StageWorkspace struct {
+	common_workspace.CommonWorkspace
+
+	DisplayPanel    viewport_display.Panel
+	NavigationPanel navigationPanel
+
+	// Has unexported fields.
+}
+
+func (w *StageWorkspace) AlignEntityWithView(entity *editor_stage_manager.StageEntity) bool
+
+func (w *StageWorkspace) AlignSelectedEntityWithView() (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) ApplyStudioMaterial(id string) error
+    ApplyStudioMaterial uses the stage selection, independent of a pinned
+    inspector. This changes the open stage through its normal undo history,
+    without saving it.
+
+func (w *StageWorkspace) Blur()
+
+func (w *StageWorkspace) Close()
+
+func (w *StageWorkspace) CloseTexturePreview()
+    CloseTexturePreview dismisses the active texture preview overlay, if any.
+
+func (w *StageWorkspace) ConnectSelectedAsDistanceChain()
+
+func (w *StageWorkspace) ConnectSelectedAsHingeChain()
+
+func (w *StageWorkspace) ConnectSelectedAsRope()
+
+func (w *StageWorkspace) ContentGuidChanged(c project.ContentGuidChange)
+
+func (w *StageWorkspace) CopyLiveCamera() (*editor_stage_manager.StageEntity, error)
+
+func (w *StageWorkspace) CreateNewAudio(music bool) (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) CreateNewCamera() (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) CreateNewEntity() (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) CreateNewLight() (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) CreatePrimitive(primitive rendering.PrimitiveMesh) (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) CreateStageReference() (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) DisplayName() string
+
+func (w *StageWorkspace) DropImportedSVG(cc *content_database.CachedContent, x, y int)
+    DropImportedSVG uses the OS drop point in client coordinates. The window's
+    last mouse sample can still refer to a different pane after a native drag.
+
+func (w *StageWorkspace) FitSelection() error
+    FitSelection uses the same detached edit as stage.generate_collision.
+    The palette never overwrites an existing rigid body.
+
+func (w *StageWorkspace) FocusRename() bool
+
+func (w *StageWorkspace) HasLiveCamera() bool
+
+func (w *StageWorkspace) HierarchyRowCount() int
+    HierarchyRowCount counts materialized rows, including folded descendants.
+    During a bulk edit this can lag behind the Stage entity count.
+
+func (w *StageWorkspace) Hotkeys() []common_workspace.HotKey
+
+func (w *StageWorkspace) ID() string
+
+func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (w *StageWorkspace) IsFocusedOnInput() bool
+
+func (w *StageWorkspace) IsRequired() bool
+
+func (w *StageWorkspace) IsTexturePreviewOpen() bool
+    IsTexturePreviewOpen reports whether the Stage texture preview overlay is
+    open.
+
+func (w *StageWorkspace) LiveGameStatus() map[string]any
+
+func (w *StageWorkspace) LiveNavigationEnabled() bool
+
+func (w *StageWorkspace) LiveNavigationLabel() string
+
+func (w *StageWorkspace) Open()
+
+func (w *StageWorkspace) OpenStage(id string)
+
+func (w *StageWorkspace) PreviewAudio() error
+    PreviewAudio auditions the first sound or music on the selected entity.
+
+func (w *StageWorkspace) PreviewTexture(id string) error
+    PreviewTexture opens the read-only texture preview overlay for the given
+    texture asset ID. Replacing an active preview keeps editor focus suspended
+    until the overlay is dismissed.
+
+func (w *StageWorkspace) RefreshExtensionTools()
+    RefreshExtensionTools replaces only the extension controls, preserving open
+    property groups, focus, and any unfinished edits elsewhere in Details.
+
+func (w *StageWorkspace) RemoveEntityFromParent(entity *editor_stage_manager.StageEntity) bool
+
+func (w *StageWorkspace) RemoveSelectedEntityFromParent() (*editor_stage_manager.StageEntity, bool)
+
+func (w *StageWorkspace) RetryStageRestore(load *editor_stage_manager.BindingLoad)
+    RetryStageRestore is only used while the initial scene is read-only.
+    A partial import can have generated history, but no developer edits.
+
+func (w *StageWorkspace) Shutdown()
+
+func (w *StageWorkspace) StartLiveGame(id string, call mcp.Handler)
+
+func (w *StageWorkspace) StopAudioPreview()
+
+func (w *StageWorkspace) StopLiveGame()
+
+func (w *StageWorkspace) TexturePreview() *texture_preview.Overlay
+    TexturePreview returns the active texture preview overlay, or nil if closed.
+
+func (w *StageWorkspace) ToggleContentPanel() bool
+
+func (w *StageWorkspace) ToggleDetailsPanel() bool
+
+func (w *StageWorkspace) ToggleHierarchyPanel() bool
+
+func (w *StageWorkspace) ToggleLiveGuides()
+
+func (w *StageWorkspace) ToggleLiveNavigation()
+
+func (w *StageWorkspace) ToggleViewportSplitFocus() bool
+
+func (w *StageWorkspace) Update(deltaTime float64)
+
+func (w *StageWorkspace) UpdateLiveGame()
+    UpdateLiveGame presents the next sample without dispatching any Stage input.
+
+func (w *StageWorkspace) WaitForLiveGame(id string, ready func() (mcp.Handler, error))
+
+type WorkspaceContentUI struct {
+	// Has unexported fields.
+}
+
+type WorkspaceDetailsUI struct {
+	TargetedElementValueReload map[reflect.Value]func()
+
+	// Has unexported fields.
+}
+
+type WorkspaceHierarchyUI struct {
+	// Has unexported fields.
+}
+
+type WorkspaceUIData struct {
+	Filters    map[string]int
+	Tags       map[string]int
+	CameraMode string
+	ViewPages  []viewMenuPage
+}
+
+func (w *WorkspaceUIData) SetupUIData(cdb *content_database.Cache, cm string) []string
+

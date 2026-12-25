@@ -1,0 +1,33 @@
+package materialbuild // import "kaijuengine.com/rendering/materialbuild"
+
+Package materialbuild cooks material documents into runtime assets. It is used
+by asset tools and live development, never by the game asset loader.
+
+FUNCTIONS
+
+func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.MaterialData, error)
+    Build returns a self-contained, JSON-serializable MaterialData with no
+    external source or SPIR-V references. Stock passes, pipelines and texture
+    assets are resolved by the target game's asset database.
+
+func BuildCameraEffect(ctx context.Context, doc materials.Document) (*lighting.CameraProgram, error)
+    BuildCameraEffect only compiles generated source from a checked graph.
+
+
+TYPES
+
+type Options struct {
+	ID, IncludeDir            string
+	Blend                     string // opaque (default), masked, transparent, additive
+	Skinned, PBR, CastShadows bool
+	TwoSided                  bool
+	ReceiverPlane             bool                        // match pbr_opaque per-tap shadow correction and unblended output
+	Picking                   bool                        // include a coverage-aware editor selection pass
+	Diagnostic                *materials.DiagnosticOutput // private Studio replay only
+	AlphaCutoff               matrix.Float
+	Textures                  map[string]string // texture parameter ID -> asset
+	Filters                   map[string]string // sampler ID -> Linear or Nearest
+}
+    Options selects one requested permutation. ID is a stable project asset
+    identifier, independent of the display name or document contents.
+

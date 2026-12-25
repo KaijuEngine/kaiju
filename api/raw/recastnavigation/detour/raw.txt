@@ -1,0 +1,852 @@
+package detour // import "kaijuengine.com/recastnavigation/detour"
+
+Package detour implements navigation mesh pathfinding.
+
+CONSTANTS
+
+const (
+	// SaltBits is the number of salt bits in the tile ID.
+	SaltBits = 10
+	// TileBits is the number of tile bits in the tile ID.
+	TileBits = 21
+	// PolyBits is the number of poly bits in the tile ID.
+	PolyBits = 21
+)
+const (
+	VertsPerPolygon     = 6
+	NavMeshMagic        = 'D'<<24 | 'N'<<16 | 'A'<<8 | 'V'
+	NavMeshVersion      = 7
+	NavMeshStateMagic   = 'D'<<24 | 'N'<<16 | 'M'<<8 | 'S'
+	NavMeshStateVersion = 1
+
+	ExtLink         = 0x8000
+	NullLink        = 0xffffffff
+	OffMeshConBidir = 1
+	MaxAreas        = 64
+
+	NullIdx NodeIndex = 0xffff
+
+	NodeParentBits   = 24
+	NodeStateBits    = 2
+	MaxStatesPerNode = 1 << NodeStateBits
+
+	RayCastLimitProportions = 50.0
+
+	MeshNullIdx = 0xffff
+)
+    Constants
+
+const (
+	StraightPathStart             = 0x01
+	StraightPathEnd               = 0x02
+	StraightPathOffMeshConnection = 0x04
+)
+    StraightPathFlags
+
+const (
+	StraightPathAreaCrossings = 0x01
+	StraightPathAllCrossings  = 0x02
+)
+    StraightPathOptions
+
+const (
+	PolyTypeGround            = 0
+	PolyTypeOffMeshConnection = 1
+)
+    PolyTypes
+
+const (
+	NodeOpen           = 0x01
+	NodeClosed         = 0x02
+	NodeParentDetached = 0x04
+)
+    NodeFlags
+
+const DefaultMaxPathLength = 512
+const (
+	DetailEdgeBoundary = 0x01
+)
+    DetailTriEdgeFlags
+
+const (
+	FindPathAnyAngle = 0x02
+)
+    FindPathOptions
+
+const H_SCALE = 0.999
+    H_SCALE is the search heuristic scale.
+
+const MaxRaycastPathSize = 256
+const (
+	RaycastUseCosts = 0x01
+)
+    RaycastOptions
+
+const (
+	TileFreeData = 0x01
+)
+    TileFlags
+
+
+VARIABLES
+
+var (
+	ErrInvalidParam           = errors.New("detour: invalid parameter")
+	ErrOutOfMemory            = errors.New("detour: out of memory")
+	ErrBufferTooSmall         = errors.New("detour: buffer too small")
+	ErrOutOfNodes             = errors.New("detour: out of nodes")
+	ErrPartialResult          = errors.New("detour: partial result")
+	ErrWrongMagic             = errors.New("detour: wrong magic")
+	ErrWrongVersion           = errors.New("detour: wrong version")
+	ErrAlreadyOccupied        = errors.New("detour: already occupied")
+	ErrInProgress             = errors.New("detour: in progress")
+	ErrPolyNotFound           = errors.New("detour: polygon not found")
+	ErrTileNotFound           = errors.New("detour: tile not found")
+	ErrPointNotOnPoly         = errors.New("detour: point not on polygon")
+	ErrStartPolyNotPassFilter = errors.New("detour: start polygon does not pass filter")
+	ErrRequestNotFound        = errors.New("detour: request not found")
+	ErrTileAlreadyExists      = errors.New("detour: tile already exists")
+	ErrNavMeshDataBuildFailed = errors.New("detour: navmesh data build failed")
+	ErrNotOffMeshConnection   = errors.New("detour: not an off-mesh connection")
+)
+    Sentinel errors for Detour operations.
+
+
+FUNCTIONS
+
+func Abs[T int | int32 | float32](a T) T
+    Abs returns the absolute value.
+
+func Align4(x int) int
+    Align4 aligns an integer to 4 bytes.
+
+func CalcPolyCenter(idx []uint16, verts []float32) [3]float32
+    CalcPolyCenter computes the centroid of a convex polygon.
+
+func Clamp[T int | int32 | uint32 | float32](v, mn, mx T) T
+    Clamp clamps the value to the specified range.
+
+func ClosestHeightPointTriangle(p, a, b, c [3]float32) (bool, float32)
+    ClosestHeightPointTriangle computes the height of the closest point on a
+    triangle.
+
+func ClosestPtPointTriangle(p, a, b, c [3]float32) [3]float32
+    ClosestPtPointTriangle derives the closest point on a triangle from the
+    reference point.
+
+func CreateNavMeshData(params *NavMeshCreateParams) ([]byte, int, bool)
+    CreateNavMeshData builds navigation mesh tile data from the provided
+    parameters.
+
+func DistancePtPolyEdgesSqr(pt [3]float32, verts []float32, nverts int, ed, et []float32) bool
+    DistancePtPolyEdgesSqr computes distance from point to polygon edges.
+
+func DistancePtSegSqr2D(pt, p, q [3]float32) (float32, float32)
+    DistancePtSegSqr2D computes the squared distance between a point and a
+    segment in 2D.
+
+func GetDetailTriEdgeFlags(triFlags uint8, edgeIndex int) int
+    GetDetailTriEdgeFlags gets flags for edge in detail triangle.
+
+func HashRef(a PolyRef) uint32
+    HashRef hashes a PolyRef for hash table lookups.
+
+func Ilog2(v uint32) uint32
+    Ilog2 returns the integer log base 2 of a value (>0).
+
+func IntersectSegSeg2D(ap, aq, bp, bq [3]float32) (bool, float32, float32)
+    IntersectSegSeg2D checks if two segments intersect in 2D.
+
+func IntersectSegmentPoly2D(p0, p1 [3]float32, verts []float32, nverts int) (bool, float32, float32, int, int)
+    IntersectSegmentPoly2D checks segment-polygon intersection on the xz-plane.
+
+func Max[T int | int32 | uint32 | float32](a, b T) T
+    Max returns the maximum of two values.
+
+func Min[T int | int32 | uint32 | float32](a, b T) T
+    Min returns the minimum of two values.
+
+func NavMeshDataSwapEndian(data []byte) bool
+    NavMeshDataSwapEndian swaps endianness of the tile data.
+
+func NavMeshHeaderSwapEndian(data []byte) bool
+    NavMeshHeaderSwapEndian swaps the endianness of the tile data's header.
+
+func NextPow2(v uint32) uint32
+    NextPow2 returns the next power of two.
+
+func OppositeTile(side int32) int32
+    OppositeTile returns the opposite side.
+
+func OverlapBounds(amin, amax, bmin, bmax [3]float32) bool
+    OverlapBounds determines if two AABBs overlap.
+
+func OverlapPolyPoly2D(polya []float32, npolya int, polyb []float32, npolyb int) bool
+    OverlapPolyPoly2D determines if two convex polygons overlap on the xz-plane.
+
+func OverlapQuantBounds(amin, amax, bmin, bmax [3]uint16) bool
+    OverlapQuantBounds determines if two AABBs (quantized) overlap.
+
+func PointInPolygon(pt [3]float32, verts []float32, nverts int) bool
+    PointInPolygon determines if a point is inside a convex polygon on the
+    xz-plane.
+
+func RandomPointInConvexPoly(pts []float32, npts int, areas []float32, s, t float32) [3]float32
+    RandomPointInConvexPoly returns a random point in a convex polygon.
+
+func Sqr[T int | uint32 | float32](a T) T
+    Sqr returns the square of the value.
+
+func Swap[T any](a, b *T)
+    Swap swaps two values.
+
+func TriArea2D(a, b, c [3]float32) float32
+    TriArea2D computes signed xz-plane area of triangle ABC.
+
+func Vadd(v1, v2 [3]float32) [3]float32
+    Vadd performs vector addition.
+
+func Vcopy(src []float32) [3]float32
+    Vcopy copies 3 floats from a slice to a [3]float32. Used to read from flat
+    vertex buffers.
+
+func Vcross(v1, v2 [3]float32) [3]float32
+    Vcross computes the cross product of two vectors (v1 x v2).
+
+func Vdist(v1, v2 [3]float32) float32
+    Vdist computes the distance between two points.
+
+func Vdist2D(v1, v2 [3]float32) float32
+    Vdist2D computes the 2D distance on the xz-plane.
+
+func Vdist2DSqr(v1, v2 [3]float32) float32
+    Vdist2DSqr computes the squared 2D distance on the xz-plane.
+
+func VdistSqr(v1, v2 [3]float32) float32
+    VdistSqr computes the squared distance between two points.
+
+func Vdot(v1, v2 [3]float32) float32
+    Vdot computes the dot product of two vectors.
+
+func Vdot2D(u, v [3]float32) float32
+    Vdot2D computes dot product on the xz-plane.
+
+func Vequal(p0, p1 [3]float32) bool
+    Vequal performs a 'sloppy' colocation check.
+
+func Visfinite(v [3]float32) bool
+    Visfinite checks that the vector's components are all finite.
+
+func Visfinite2D(v [3]float32) bool
+    Visfinite2D checks that the vector's 2D components are finite.
+
+func Vlen(v [3]float32) float32
+    Vlen computes the scalar length of a vector.
+
+func VlenSqr(v [3]float32) float32
+    VlenSqr computes the squared length of a vector.
+
+func Vlerp(v1, v2 [3]float32, t float32) [3]float32
+    Vlerp performs a linear interpolation between two vectors.
+
+func Vmad(v1, v2 [3]float32, s float32) [3]float32
+    Vmad performs a scaled vector addition (v1 + v2 * s).
+
+func Vmax(a, b [3]float32) [3]float32
+    Vmax selects the maximum value of each element.
+
+func Vmin(a, b [3]float32) [3]float32
+    Vmin selects the minimum value of each element.
+
+func Vnormalize(v [3]float32) [3]float32
+    Vnormalize normalizes a vector.
+
+func Vperp2D(u, v [3]float32) float32
+    Vperp2D computes the xz-plane 2D perp product (uz*vx - ux*vz).
+
+func Vscale(v [3]float32, t float32) [3]float32
+    Vscale scales the vector by the specified value.
+
+func Vset(x, y, z float32) [3]float32
+    Vset creates a vector from x, y, z.
+
+func Vsub(v1, v2 [3]float32) [3]float32
+    Vsub performs vector subtraction.
+
+
+TYPES
+
+type BVNode struct {
+	Bmin [3]uint16
+	Bmax [3]uint16
+	I    int32
+}
+    BVNode is a bounding volume node.
+
+type GetNodeIdxResult struct {
+	Node *Node
+	Idx  uint32
+}
+    GetNodeIdxResult stores a node and its index.
+
+type Link struct {
+	Ref  PolyRef
+	Next uint32
+	Edge uint8
+	Side uint8
+	Bmin uint8
+	Bmax uint8
+}
+    Link defines a link between polygons.
+
+type MeshHeader struct {
+	Magic           int32
+	Version         int32
+	X               int32
+	Y               int32
+	Layer           int32
+	UserID          uint32
+	PolyCount       int32
+	VertCount       int32
+	MaxLinkCount    int32
+	DetailMeshCount int32
+	DetailVertCount int32
+	DetailTriCount  int32
+	BVNodeCount     int32
+	OffMeshConCount int32
+	OffMeshBase     int32
+	WalkableHeight  float32
+	WalkableRadius  float32
+	WalkableClimb   float32
+	Bmin            [3]float32
+	Bmax            [3]float32
+	BVQuantFactor   float32
+}
+    MeshHeader provides high level information related to a MeshTile object.
+
+type MeshTile struct {
+	Salt          uint32
+	LinksFreeList uint32
+	Header        *MeshHeader
+	Polys         []Poly
+	Verts         []float32
+	Links         []Link
+	DetailMeshes  []PolyDetail
+	DetailVerts   []float32
+	DetailTris    []uint8
+	BVTree        []BVNode
+	OffMeshCons   []OffMeshConnection
+	Data          []byte
+	Flags         int
+	Next          *MeshTile
+	// Has unexported fields.
+}
+    MeshTile defines a navigation mesh tile.
+
+type NavMesh struct {
+	Params      NavMeshParams
+	Orig        [3]float32
+	TileWidth   float32
+	TileHeight  float32
+	MaxTiles    int32
+	TileLutSize int32
+	TileLutMask int32
+	PosLookup   []*MeshTile
+	NextFree    *MeshTile
+	Tiles       []MeshTile
+	SaltBits    uint32
+	TileBits    uint32
+	PolyBits    uint32
+}
+    NavMesh is a navigation mesh based on tiles of convex polygons.
+
+func (m *NavMesh) AddTile(data []byte, flags int, lastRef TileRef) (TileRef, error)
+    AddTile adds a tile to the navigation mesh.
+
+func (m *NavMesh) CalcTileLoc(pos [3]float32) (int, int)
+    CalcTileLoc calculates the tile grid location for the specified world
+    position.
+
+func (m *NavMesh) CloneTopology() *NavMesh
+    CloneTopology preserves references and list order in an independently
+    editable mesh. Immutable tile geometry is shared. Off-mesh endpoint vertices
+    can move when neighboring tiles connect, so tiles containing those endpoints
+    get a private copy.
+
+func (m *NavMesh) DecodePolyID(ref PolyRef) (salt, it, ip uint32)
+    DecodePolyID decodes a polygon reference.
+
+func (m *NavMesh) DecodePolyIdPoly(ref PolyRef) uint32
+    DecodePolyIdPoly extracts polygon index from a polygon reference.
+
+func (m *NavMesh) DecodePolyIdSalt(ref PolyRef) uint32
+    DecodePolyIdSalt extracts salt from a polygon reference.
+
+func (m *NavMesh) DecodePolyIdTile(ref PolyRef) uint32
+    DecodePolyIdTile extracts tile index from a polygon reference.
+
+func (m *NavMesh) EncodePolyID(salt, it, ip uint32) PolyRef
+    EncodePolyID encodes a polygon reference.
+
+func (m *NavMesh) GetMaxTiles() int
+    GetMaxTiles returns the maximum number of tiles.
+
+func (m *NavMesh) GetOffMeshConnectionByRef(ref PolyRef) *OffMeshConnection
+    GetOffMeshConnectionByRef gets the specified off-mesh connection.
+
+func (m *NavMesh) GetOffMeshConnectionPolyEndPoints(prevRef, polyRef PolyRef) ([3]float32, [3]float32, error)
+    GetOffMeshConnectionPolyEndPoints gets the end points of an off-mesh
+    connection.
+
+func (m *NavMesh) GetParams() *NavMeshParams
+    GetParams returns the navigation mesh initialization params.
+
+func (m *NavMesh) GetPolyArea(ref PolyRef) (uint8, error)
+    GetPolyArea gets the user defined area for the specified polygon.
+
+func (m *NavMesh) GetPolyFlags(ref PolyRef) (uint16, error)
+    GetPolyFlags gets the user defined flags for the specified polygon.
+
+func (m *NavMesh) GetPolyRefBase(tile *MeshTile) PolyRef
+    GetPolyRefBase returns the polygon reference for the tile's base polygon.
+
+func (m *NavMesh) GetTile(i int) *MeshTile
+    GetTile gets the tile at the specified index.
+
+func (m *NavMesh) GetTileAndPolyByRef(ref PolyRef) (*MeshTile, *Poly, error)
+    GetTileAndPolyByRef gets the tile and polygon for the specified polygon
+    reference.
+
+func (m *NavMesh) GetTileAndPolyByRefUnsafe(ref PolyRef) (*MeshTile, *Poly)
+    GetTileAndPolyByRefUnsafe returns the tile and polygon for the specified
+    polygon reference (no validation).
+
+func (m *NavMesh) GetTileAt(x, y, layer int32) *MeshTile
+    GetTileAt gets the tile at the specified grid location.
+
+func (m *NavMesh) GetTileByRef(ref TileRef) *MeshTile
+    GetTileByRef gets the tile for the specified tile reference.
+
+func (m *NavMesh) GetTileRef(tile *MeshTile) TileRef
+    GetTileRef returns the tile reference for the given tile.
+
+func (m *NavMesh) GetTileRefAt(x, y, layer int32) TileRef
+    GetTileRefAt returns the tile reference for the tile at the specified
+    location.
+
+func (m *NavMesh) GetTileStateSize(tile *MeshTile) int
+    GetTileStateSize returns the size of the buffer required to store the tile's
+    state.
+
+func (m *NavMesh) GetTilesAt(x, y int32, tiles []*MeshTile, maxTiles int) int
+    GetTilesAt returns all tiles at the specified grid location.
+
+func (m *NavMesh) Init(params *NavMeshParams) error
+
+func (m *NavMesh) InitSingleTile(data []byte, flags int) error
+    InitSingleTile initializes the navigation mesh for single tile use.
+
+func (m *NavMesh) IsValidPolyRef(ref PolyRef) bool
+    IsValidPolyRef checks the validity of a polygon reference.
+
+func (m *NavMesh) RemoveTile(ref TileRef) ([]byte, error)
+    RemoveTile removes the specified tile.
+
+func (m *NavMesh) RestoreTileState(tile *MeshTile, data []byte, maxDataSize int) error
+    RestoreTileState restores the state of the tile.
+
+func (m *NavMesh) SetPolyArea(ref PolyRef, area uint8) error
+    SetPolyArea sets the user defined area for the specified polygon.
+
+func (m *NavMesh) SetPolyFlags(ref PolyRef, flags uint16) error
+    SetPolyFlags sets the user defined flags for the specified polygon.
+
+func (m *NavMesh) StoreTileState(tile *MeshTile, data []byte, maxDataSize int) error
+    StoreTileState stores the non-structural state of the tile.
+
+func (m *NavMesh) TileBucket(x, y int32) int32
+    TileBucket returns the spatial bucket for the given tile coordinates.
+
+type NavMeshCreateParams struct {
+	// Polygon Mesh Attributes
+	Verts     []uint16
+	VertCount int
+	Polys     []uint16
+	PolyFlags []uint16
+	PolyAreas []uint8
+	PolyCount int
+	Nvp       int
+
+	// Height Detail Attributes
+	DetailMeshes     []uint32
+	DetailVerts      []float32
+	DetailVertsCount int
+	DetailTris       []uint8
+	DetailTriCount   int
+
+	// Off-Mesh Connections Attributes
+	OffMeshConVerts  []float32
+	OffMeshConRad    []float32
+	OffMeshConFlags  []uint16
+	OffMeshConAreas  []uint8
+	OffMeshConDir    []uint8
+	OffMeshConUserID []uint32
+	OffMeshConCount  int
+
+	// Tile Attributes
+	UserID    uint32
+	TileX     int32
+	TileY     int32
+	TileLayer int32
+	Bmin      [3]float32
+	Bmax      [3]float32
+
+	// General Configuration Attributes
+	WalkableHeight float32
+	WalkableRadius float32
+	WalkableClimb  float32
+	Cs             float32
+	Ch             float32
+	BuildBvTree    bool
+}
+    NavMeshCreateParams represents the source data used to build a navigation
+    mesh tile.
+
+type NavMeshParams struct {
+	Orig       [3]float32
+	TileWidth  float32
+	TileHeight float32
+	MaxTiles   int32
+	MaxPolys   int32
+}
+    NavMeshParams configuration parameters used to define multi-tile navigation
+    meshes.
+
+type NavMeshQuery struct {
+	Nav          *NavMesh
+	Filter       *QueryFilter
+	NodePool     *NodePool
+	OpenList     *NodeQueue
+	QueryData    QueryData
+	TinyNodePool *NodePool
+
+	// Has unexported fields.
+}
+    NavMeshQuery provides pathfinding and navigation mesh querying services.
+
+func NewNavMeshQuery() *NavMeshQuery
+    NewNavMeshQuery creates a new NavMeshQuery.
+
+func (q *NavMeshQuery) AppendPortals(fromIdx, toIdx int, endPos [3]float32, path []PolyRef, pathSize int, straightPath []float32, straightPathFlags []uint8, straightPathRefs []PolyRef, maxStraightPath int, options int) (int, error)
+    AppendPortals adds portal vertices between two polygons to the straight
+    path.
+
+func (q *NavMeshQuery) AppendVertex(pos [3]float32, flags uint8, ref PolyRef, straightPath []float32, straightPathFlags []uint8, straightPathRefs []PolyRef, maxStraightPath int) (int, error)
+    AppendVertex adds a vertex to the straight path.
+
+func (q *NavMeshQuery) ClosestPointOnPoly(ref PolyRef, pos [3]float32) ([3]float32, bool, error)
+    ClosestPointOnPoly projects a point onto a polygon.
+
+func (q *NavMeshQuery) ClosestPointOnPolyBoundary(ref PolyRef, pos [3]float32) ([3]float32, error)
+    ClosestPointOnPolyBoundary finds the closest point on the polygon boundary.
+
+func (q *NavMeshQuery) FindDistanceToWall(startRef PolyRef, centerPos [3]float32, maxWallDistance float32, filter *QueryFilter) (float32, [3]float32, [3]float32, error)
+    FindDistanceToWall finds the distance from a position to the nearest wall.
+
+func (q *NavMeshQuery) FindLocalNeighbourhood(startRef PolyRef, centerPos [3]float32, radius float32, filter *QueryFilter, resultRef []PolyRef, resultParent []PolyRef, maxResult int) (int, error)
+    FindLocalNeighbourhood finds the polygons reachable from startRef
+    within a radius. Uses connectivity-based BFS (matching C++
+    dtNavMeshQuery::findLocalNeighbourhood).
+
+func (q *NavMeshQuery) FindNearestPoly(center, halfExtents [3]float32, filter *QueryFilter) (PolyRef, [3]float32, error)
+
+func (q *NavMeshQuery) FindPath(startRef, endRef PolyRef, startPos, endPos [3]float32, filter *QueryFilter, path []PolyRef) (int, error)
+    FindPath finds a path from the start polygon to the end polygon.
+
+func (q *NavMeshQuery) FindPathDirect(startRef, endRef PolyRef, startPos, endPos [3]float32, filter *QueryFilter, maxPath int) (int, int, error)
+    FindPathDirect finds a path and straight path in one call, using
+    pre-allocated internal buffers. Returns (pathLength, straightPathLength,
+    err). The caller can access the path via q.GetPathRefs() and straight path
+    via q.GetStraightPath().
+
+func (q *NavMeshQuery) FindPathSliced(startRef, endRef PolyRef, startPos, endPos [3]float32, filter *QueryFilter, options uint32) error
+    FindPathSliced begins a sliced pathfinding query.
+
+func (q *NavMeshQuery) FindPolysAroundCircle(startRef PolyRef, centerPos [3]float32, radius float32, filter *QueryFilter, resultRef []PolyRef, resultParent []PolyRef, resultCost []float32, maxResult int) (int, error)
+    FindPolysAroundCircle finds polygons within a circle around a position. Uses
+    Dijkstra expansion (matching C++ dtNavMeshQuery::findPolysAroundCircle).
+
+func (q *NavMeshQuery) FindPolysAroundShape(startRef PolyRef, verts []float32, nverts int, filter *QueryFilter, resultRef []PolyRef, resultParent []PolyRef, resultCost []float32, maxResult int) (int, error)
+    FindPolysAroundShape finds polygons within a convex shape around a position.
+    FindPolysAroundShape finds polygons within a convex shape around a position.
+    Uses Dijkstra expansion (matching C++ dtNavMeshQuery::findPolysAroundShape).
+
+func (q *NavMeshQuery) FindRandomPoint(filter *QueryFilter, randomFunc func() float32) (PolyRef, [3]float32, error)
+    FindRandomPoint finds a random point in the navigation mesh.
+    Uses area-weighted reservoir sampling (matching C++
+    dtNavMeshQuery::findRandomPoint).
+
+func (q *NavMeshQuery) FindRandomPointAroundCircle(startRef PolyRef, centerPos [3]float32, maxRadius float32, filter *QueryFilter, randomFunc func() float32) (PolyRef, [3]float32, error)
+    FindRandomPointAroundCircle finds a random point within a circle around a
+    position. Uses Dijkstra expansion with area-weighted reservoir sampling
+    (matching C++ dtNavMeshQuery::findRandomPointAroundCircle).
+
+func (q *NavMeshQuery) FindStraightPath(startPos, endPos [3]float32, path []PolyRef, pathSize int, straightPath []float32, straightPathFlags []uint8, straightPathRefs []PolyRef, maxStraightPath int, options int) (int, error)
+    FindStraightPath finds a straight path from start to end within the
+    corridor.
+
+func (q *NavMeshQuery) GetAttachedNavMesh() *NavMesh
+    GetAttachedNavMesh returns the attached navigation mesh.
+
+func (q *NavMeshQuery) GetNodePool() *NodePool
+    GetNodePool returns the node pool.
+
+func (q *NavMeshQuery) GetOpenList() *NodeQueue
+    GetOpenList returns the open list.
+
+func (q *NavMeshQuery) GetPathFromSlicedPath(path []PolyRef, maxPath int) (int, error)
+    GetPathFromSlicedPath retrieves the path from a sliced pathfinding query.
+
+func (q *NavMeshQuery) GetPathRefs(pathLen int) []PolyRef
+    GetPathRefs returns the last path found as a slice.
+
+func (q *NavMeshQuery) GetPolyHeight(ref PolyRef, pos [3]float32) (float32, error)
+    GetPolyHeight returns the height of the polygon at the given position.
+
+func (q *NavMeshQuery) GetPolyWallSegments(ref PolyRef, filter *QueryFilter, segs []NeighbourSeg, maxSegs int) (int, error)
+
+func (q *NavMeshQuery) GetStraightPath(straightLen int) []float32
+    GetStraightPath returns the last straight path found as a slice.
+
+func (q *NavMeshQuery) Init(nav *NavMesh, maxNodes int) error
+    Init initializes the NavMeshQuery.
+
+func (q *NavMeshQuery) IsInClosedList(ref PolyRef) bool
+    IsInClosedList checks if a given polygon is in the closed list.
+
+func (q *NavMeshQuery) IsValidPolyRef(ref PolyRef, filter *QueryFilter) bool
+    IsValidPolyRef checks the validity of a polygon reference.
+
+func (q *NavMeshQuery) MoveAlongSurface(startRef PolyRef, startPos, endPos [3]float32, filter *QueryFilter, result []float32, visited []PolyRef, maxVisitedSize int) (int, error)
+    MoveAlongSurface moves from the start position along the surface to find a
+    position constrained by the navigation mesh. Uses BFS with a simple stack
+    (matching C++ dtNavMeshQuery::moveAlongSurface).
+
+func (q *NavMeshQuery) QueryPolygons(center, halfExtents [3]float32, filter *QueryFilter, polys []PolyRef, maxPolys int) (int, error)
+
+func (q *NavMeshQuery) Raycast(startRef PolyRef, startPos, endPos [3]float32, filter *QueryFilter, options uint32, prevRef PolyRef, hit *RaycastHit) error
+    Raycast performs a raycast along the navigation mesh surface.
+    Uses dtIntersectSegmentPoly2D-style polygon edge walking (matching C++
+    dtNavMeshQuery::raycast).
+
+func (q *NavMeshQuery) SlicedPrefix(path []PolyRef) int
+    SlicedPrefix copies a connected start-side corridor without disturbing the
+    search.
+
+func (q *NavMeshQuery) UpdateSlicedPath(maxIter int) error
+    UpdateSlicedPath updates the sliced pathfinding query by performing up to
+    maxIter iterations.
+
+type NeighbourSeg struct {
+	Seg [6]float32
+	Ref PolyRef
+}
+    NeighbourSeg stores a segment from a polygon's neighbours.
+
+type Node struct {
+	Pos   [3]float32
+	Cost  float32
+	Total float32
+	Pidx  uint32 // actually only uses NodeParentBits bits
+	State uint8  // actually only uses NodeStateBits bits
+	Flags uint8  // actually only uses 3 bits
+	ID    PolyRef
+}
+    Node is a pathfinding node.
+
+type NodeIndex uint16
+    NodeIndex type
+
+type NodePool struct {
+	// Has unexported fields.
+}
+    NodePool is a pool of pathfinding nodes.
+
+func NewNodePool(maxNodes, hashSize int) (*NodePool, error)
+    NewNodePool creates a new NodePool.
+
+func (p *NodePool) Clear()
+    Clear clears the node pool.
+
+func (p *NodePool) FindNode(id PolyRef, state uint8) *Node
+    FindNode finds a node by id and state.
+
+func (p *NodePool) FindNodes(id PolyRef, nodes []*Node, maxNodes int) int
+    FindNodes finds all nodes with the given id.
+
+func (p *NodePool) GetFirst(bucket int) NodeIndex
+    GetFirst returns the first node index in the bucket.
+
+func (p *NodePool) GetHashSize() int
+    GetHashSize returns the hash size.
+
+func (p *NodePool) GetMaxNodes() int
+    GetMaxNodes returns the maximum number of nodes.
+
+func (p *NodePool) GetNext(i int) NodeIndex
+    GetNext returns the next node index in the chain.
+
+func (p *NodePool) GetNode(id PolyRef, state uint8) *Node
+    GetNode gets a node by id and state, creating one if it doesn't exist.
+
+func (p *NodePool) GetNodeAtIdx(idx uint32) *Node
+    GetNodeAtIdx returns the node at the given 1-based index.
+
+func (p *NodePool) GetNodeCount() int
+    GetNodeCount returns the current number of nodes.
+
+func (p *NodePool) GetNodeIdx(node *Node) uint32
+    GetNodeIdx returns the index of a node (1-based, 0 = null). Uses unsafe
+    pointer arithmetic for efficiency, same as the C++ version.
+
+type NodeQueue struct {
+	// Has unexported fields.
+}
+    NodeQueue is a priority queue (min-heap) for pathfinding nodes.
+
+func NewNodeQueue(n int) *NodeQueue
+    NewNodeQueue creates a new NodeQueue.
+
+func (q *NodeQueue) Clear()
+    Clear clears the queue.
+
+func (q *NodeQueue) Empty() bool
+    Empty returns true if the queue is empty.
+
+func (q *NodeQueue) GetCapacity() int
+    GetCapacity returns the queue capacity.
+
+func (q *NodeQueue) Modify(node *Node)
+    Modify updates a node's position in the queue.
+
+func (q *NodeQueue) Pop() *Node
+    Pop removes and returns the top node.
+
+func (q *NodeQueue) Push(node *Node)
+    Push adds a node to the queue.
+
+func (q *NodeQueue) Top() *Node
+    Top returns the top node (minimum total cost).
+
+type OffMeshConClass uint8
+    OffMeshConClass is used during tile building for off-mesh connection
+    classification.
+
+const (
+	OffMeshConClassXP OffMeshConClass = 1 << 0
+	OffMeshConClassZP OffMeshConClass = 1 << 1
+	OffMeshConClassXM OffMeshConClass = 1 << 2
+	OffMeshConClassZM OffMeshConClass = 1 << 3
+)
+type OffMeshConnection struct {
+	Pos    [6]float32
+	Rad    float32
+	Poly   uint16
+	Flags  uint8
+	Side   uint8
+	UserID uint32
+}
+    OffMeshConnection defines a navigation mesh off-mesh connection.
+
+type Poly struct {
+	FirstLink uint32
+	Verts     [VertsPerPolygon]uint16
+	Neis      [VertsPerPolygon]uint16
+	Flags     uint16
+	VertCount uint8
+	// Has unexported fields.
+}
+    Poly is a polygon within a MeshTile object.
+
+func (p *Poly) GetArea() uint8
+
+func (p *Poly) GetType() uint8
+
+func (p *Poly) SetArea(a uint8)
+
+func (p *Poly) SetType(t uint8)
+
+type PolyDetail struct {
+	VertBase  uint32
+	TriBase   uint32
+	VertCount uint8
+	TriCount  uint8
+}
+    PolyDetail defines the location of detail sub-mesh data within a MeshTile.
+
+type PolyRef uint32
+    PolyRef is a handle to a polygon within a navigation mesh tile.
+
+type PolyState struct {
+	Flags uint16
+	Area  uint8
+}
+    PolyState stores per-polygon state.
+
+type QueryData struct {
+	Err              error
+	LastBestNode     *Node
+	LastBestNodeCost float32
+	StartRef         PolyRef
+	EndRef           PolyRef
+	StartPos         [3]float32
+	EndPos           [3]float32
+	Filter           *QueryFilter
+	Options          uint32
+	RaycastLimitSqr  float32
+}
+    QueryData is used for sliced path queries.
+
+type QueryFilter struct {
+	// AcceptTile optionally restricts traversal to a high-level corridor.
+	AcceptTile func(*MeshTile) bool
+	// TravelCost optionally prices a directed segment through an area. Positive infinity prohibits travel.
+	TravelCost   func(a, b [3]float32, area uint8) float32
+	AreaCost     [MaxAreas]float32
+	ExcludeFlags uint16
+	IncludeFlags uint16
+}
+    QueryFilter is a filter for navigation mesh queries.
+
+func NewQueryFilter() *QueryFilter
+    NewQueryFilter creates and initializes a new QueryFilter.
+
+func (f *QueryFilter) GetCost(pa, pb [3]float32, prevRef PolyRef, prevTile *MeshTile, prevPoly *Poly, curRef PolyRef, curTile *MeshTile, curPoly *Poly, nextRef PolyRef, nextTile *MeshTile, nextPoly *Poly) float32
+    GetCost returns the cost to travel through the polygon.
+
+func (f *QueryFilter) PassFilter(ref PolyRef, tile *MeshTile, poly *Poly) bool
+    PassFilter returns true if the polygon can be visited.
+
+type RaycastHit struct {
+	T            float32
+	HitNormal    [3]float32
+	HitCount     int
+	Path         [MaxRaycastPathSize]PolyRef
+	PathCount    int
+	Pos          [3]float32
+	Cost         float32
+	PathCost     float32
+	HitEdgeIndex int
+}
+    RaycastHit stores the result of a raycast operation.
+
+type TileRef uint32
+    TileRef is a handle to a tile within a navigation mesh.
+
+type TileState struct {
+	Magic   int32
+	Version int32
+	Ref     TileRef
+}
+    TileState stores tile state for serialization.
+

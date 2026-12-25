@@ -1,0 +1,31 @@
+package packet // import "kaijuengine.com/engine/visibility/internal/packet"
+
+Package packet intersects eight rays sharing an origin with one axis-aligned
+box. Bounds are relative to that origin. All inputs must be finite. Direction
+fields hold reciprocals, with either signed zero marking a parallel ray. Bit i
+of the returned mask reports overlap on [0, Limit[i]], including both endpoints.
+A negative limit disables a lane.
+
+FUNCTIONS
+
+func Mask2(p *Rays2, minX, minY, maxX, maxY float32) uint8
+func Mask3(p *Rays3, minX, minY, minZ, maxX, maxY, maxZ float32) uint8
+func Scalar2(p *Rays2, minX, minY, maxX, maxY float32) uint8
+func Scalar3(p *Rays3, minX, minY, minZ, maxX, maxY, maxZ float32) uint8
+
+TYPES
+
+type Rays2 struct {
+	X, Y, Limit [8]float32
+}
+
+type Rays3 struct {
+	X, Y, Z, Limit [8]float32
+	Near           [8]float32 // Entry distance, zero inside. Ignore lanes outside the hit mask.
+}
+
+func (p *Rays3) Mask(minX, minY, minZ, maxX, maxY, maxZ float32) uint8
+
+type ViewRays = Rays3
+    ViewRays matches matrix.Float precision for visibility.Scene3D.
+

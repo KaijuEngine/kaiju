@@ -1,0 +1,110 @@
+package component_schema // import "kaijuengine.com/engine/component_schema"
+
+Package component_schema describes the editable data of a component. A schema
+contains only portable JSON values. Go layout, lifecycle methods, and the live
+state of a component belong to its language adapter.
+
+TYPES
+
+type Component struct {
+	ID         string      `json:"id"`
+	Name       string      `json:"name"`
+	Version    int         `json:"version"`
+	Language   string      `json:"language"`
+	Fields     []Field     `json:"fields"`
+	Cues       []Cue       `json:"cues,omitempty"`
+	Migrations []Migration `json:"migrations,omitempty"`
+}
+
+func (c Component) AnimationField(property, axis string) (Field, error)
+
+func (c Component) Field(name string) (Field, bool)
+
+func (c Component) Migrate(version int, fields map[string]any) (map[string]any, error)
+    Migrate returns the fields to apply to a current component. The input is
+    never modified, including on failure. Callers must treat the result as
+    read-only because unchanged bindings may reuse their original map.
+
+func (c Component) SavedField(version int, key string) (Field, bool)
+    SavedField identifies a historical key without changing the saved map.
+    Reference scans edit the original key until the whole binding can migrate.
+
+func (c Component) Validate() error
+
+func (c Component) ValidateCue(event string, args []json.RawMessage) error
+
+type Cue struct {
+	Name string  `json:"name"`
+	Args []Field `json:"args,omitempty"`
+}
+    Cue exposes a stable event ID and ordered arguments. Method names and Go
+    types stay in the code generator and never enter animation assets.
+
+func (cue Cue) ValidateArgs(args []json.RawMessage) error
+
+type Field struct {
+	Name          string                     `json:"name"`
+	Formerly      []string                   `json:"formerly,omitempty"`
+	Kind          Kind                       `json:"type"`
+	Animate       bool                       `json:"animate,omitempty"`
+	Bits          int                        `json:"bits,omitempty"` // numeric animation storage, per axis for vectors
+	ContentType   string                     `json:"contentType,omitempty"`
+	Default       json.RawMessage            `json:"default,omitempty"`
+	Min           json.RawMessage            `json:"min,omitempty"`
+	Max           json.RawMessage            `json:"max,omitempty"`
+	Hidden        bool                       `json:"hidden,omitempty"`
+	Tip           string                     `json:"tip,omitempty"`
+	Options       []string                   `json:"options,omitempty"`
+	OptionsSource string                     `json:"optionsSource,omitempty"`
+	Enum          map[string]json.RawMessage `json:"enum,omitempty"`
+}
+    Field names are the keys in saved stage bindings. An absent default means
+    the language's zero value. Raw JSON preserves explicit false, zero, empty
+    strings and integer values that cannot round-trip through float64.
+
+func (f Field) AnimationAxis(axis string) (int, error)
+    AnimationAxis returns the index for an authored axis. Scalar channels use an
+    empty axis. Selecting a vector group expands to individual channels.
+
+func (f Field) AnimationValidator() func(float64) bool
+    AnimationValidator compiles bounds and enum literals once when binding a
+    player. Scalar curves store float64, so integer keys must be exact.
+
+func (f Field) Stepped() bool
+
+func (f Field) Validate() error
+    Validate checks metadata, without clamping or rewriting any authored value.
+
+func (f Field) ValidateAnimationValue(value float64) error
+
+type Kind string
+
+const (
+	Int     Kind = "int"
+	Uint    Kind = "uint"
+	Float   Kind = "float"
+	Bool    Kind = "bool"
+	String  Kind = "string"
+	Vec2    Kind = "vec2"
+	Vec3    Kind = "vec3"
+	Vec4    Kind = "vec4"
+	Color   Kind = "color"
+	Entity  Kind = "entity"
+	Content Kind = "content"
+	// Opaque fields stay in the binding but have no portable editor control.
+	Opaque Kind = "opaque"
+)
+func (k Kind) AnimationAxes() string
+
+func (k Kind) IsNumber() bool
+
+type Migration struct {
+	From     int                        `json:"from"`
+	Rename   map[string]string          `json:"rename,omitempty"`
+	Convert  map[string]Kind            `json:"convert,omitempty"`
+	Defaults map[string]json.RawMessage `json:"defaults,omitempty"`
+}
+    Migration upgrades an authored binding from From to From+1. Each step
+    renames keys simultaneously, converts scalar values and fills missing keys.
+    Empty steps explicitly acknowledge compatible layout changes.
+

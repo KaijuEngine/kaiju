@@ -1,0 +1,4336 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official documentation for the Kaiju game engine">
+      
+      
+        <meta name="author" content="Brent Farris">
+      
+      
+      
+        <link rel="prev" href="../automation/">
+      
+      
+        <link rel="next" href="../visual_regression/">
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.5.3, mkdocs-material-9.5.17">
+    
+    
+      
+        <title>MCP and gameplay testing - Kaiju Engine</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.bcfcd587.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10m-12 6 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6L10 18Z"/></svg>');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/style.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#connect-an-mcp-client-and-test-gameplay" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Kaiju Engine" class="md-header__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Kaiju Engine
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              MCP and gameplay testing
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5M7 15a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Kaiju Engine" class="md-nav__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    Kaiju Engine
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../blog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_with_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    With editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_without_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Without editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Editor
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Editor
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Stage workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            Stage workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/stage/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Lighting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            Lighting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/profiles/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiles and overrides
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/sky_and_ao/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sky & AO
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/shadows/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shadows and sun
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/air_and_fog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Air & fog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and reflections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/camera/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Camera and effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/rays/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Rays (ray tracing)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            Content workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/workspace/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/reference_viewer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Reference viewer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/table_of_contents/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Table of contents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation_paths/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion paths and onion skins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/motion_fx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion FX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles) workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles) workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/vfx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI Studio workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            UI Studio workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui_scenarios/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Scenarios and review
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Material workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            Material workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_studio/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_exploration/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual authoring and exploration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_sculpting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sculpting and masks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/shading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shading
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Scripting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            Scripting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run Lua scripts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview and review changes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/recording/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Record Stage actions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/tools/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use and create tools
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_9" id="__nav_4_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Settings workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_9">
+            <span class="md-nav__icon md-icon"></span>
+            Settings workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/settings/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Settings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_10" id="__nav_4_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Programming
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_10">
+            <span class="md-nav__icon md-icon"></span>
+            Programming
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/programming/data_binding/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Data Binding
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/plugins/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plugins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Engine
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Engine
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_1" id="__nav_5_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Setup and builds
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            Setup and builds
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design_goals/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Design goals
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project_engines/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choosing a project engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_from_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build from source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Android input and storage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Gameplay
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Gameplay
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gameplay_components/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stage_references/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage references
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../struct_ui_reflect_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Inspector field tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../physics_constraints/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Physics constraints
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Navigation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test navigation with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visibility/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visibility queries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../world_markers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    World markers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Asset imports
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Asset imports
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_assets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Import assets with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../blender_reimport/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blender reimport
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fbx_importer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    FBX importer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../procedural_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Procedural animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animate and test transforms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_recipes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion recipes and cue timing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_analysis/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation checks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Rendering
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            Rendering
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_drawing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Runtime drawing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion graphics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_export/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export Motion from Go
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_performance/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion performance
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../render_targets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Render targets and views
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lighting, atmosphere and camera
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ray_tracing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Ray tracing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../virtualized_geometry/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Virtualized geometry
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Materials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            Materials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_language/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material language and compiler
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_edits/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material graph edits
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_runtime/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material runtime
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_responses/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay responses
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_quality/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quality profiles and baking
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_pbr_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiling generated PBR
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles)
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles)
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gallery/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Effect gallery
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_production/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a layered effect
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_direction/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Direct and compare effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and textures
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_collision/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU collisions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_events/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU event graphs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_adaptive_lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Adaptive lighting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_resolution/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Resolution and upsampling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
+            <span class="md-nav__icon md-icon"></span>
+            UI
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/kui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Native documents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/foundation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio architecture
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Author layouts with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_checks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Verify UI scenarios
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_variations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI proposals and protections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fonts/building_fonts/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Building new fonts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8_7" id="__nav_5_8_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    HTML and CSS
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_8_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8_7">
+            <span class="md-nav__icon md-icon"></span>
+            HTML and CSS
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/writing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Writing layouts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/go_access/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Go access
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/html_attributes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTML attributes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_9" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_9" id="__nav_5_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Automation and testing
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_9">
+            <span class="md-nav__icon md-icon"></span>
+            Automation and testing
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#identify-the-project-and-preview" class="md-nav__link">
+    <span class="md-ellipsis">
+      Identify the project and preview
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-a-gameplay-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      Run a gameplay test
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choose-a-connection" class="md-nav__link">
+    <span class="md-ellipsis">
+      Choose a connection
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Choose a connection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#local-model-clients" class="md-nav__link">
+    <span class="md-ellipsis">
+      Local model clients
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#build-and-play-from-the-attached-editor" class="md-nav__link">
+    <span class="md-ellipsis">
+      Build and play from the attached editor
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#inspect-the-game-while-it-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      Inspect the game while it runs
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#look-up-go-code-in-the-project-sdk" class="md-nav__link">
+    <span class="md-ellipsis">
+      Look up Go code in the project SDK
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run-a-saved-playtest" class="md-nav__link">
+    <span class="md-ellipsis">
+      Run a saved playtest
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#review-playtest-frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      Review playtest frames
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-the-build-revision-and-recover-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      Check the build revision and recover failures
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#standalone-http-service-and-instrumented-games" class="md-nav__link">
+    <span class="md-ellipsis">
+      Standalone HTTP service and instrumented games
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#discover-and-operate-a-session" class="md-nav__link">
+    <span class="md-ellipsis">
+      Discover and operate a session
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Discover and operate a session">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#discover-extension-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      Discover extension commands
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#simulation-and-input" class="md-nav__link">
+    <span class="md-ellipsis">
+      Simulation and input
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-the-go-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      Use the Go API
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protocol-and-operational-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      Protocol and operational limits
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visual_regression/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual and performance regression tests
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Debugging
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_10">
+            <span class="md-nav__icon md-icon"></span>
+            Debugging
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../live_game_preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Live game preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../entity_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Entity diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../audio_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audio diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vulkan_validation_layers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Vulkan validation layers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crash_reporting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Desktop crash reporting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_11" id="__nav_5_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Performance
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_11">
+            <span class="md-nav__icon md-icon"></span>
+            Performance
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance_profiling/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance profiling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jungle_ruins_benchmark/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins benchmark
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jungle_ruins_gpu_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins GPU profile
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Community
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Community
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/KaijuEngine/kaiju" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GitHub
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://twitter.com/ShieldCrush" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Creator X
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://discord.gg/8rFPEu8U52" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Discord
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="connect-an-mcp-client-and-test-gameplay">Connect an MCP client and test gameplay</h1>
+<p>Kaiju exposes four Model Context Protocol (MCP) tools through the same executable that runs the editor. Choose the session first. A headless session owns a stage in memory, the editor exposes live unsaved changes, and an instrumented game exposes the running simulation.</p>
+<p>The examples use PowerShell and an editor build named <code>kaijuengine.com.exe</code>. A <code>rawsrc</code> build looks for the Kaiju module beside the executable or in its <code>src</code> child, then checks the working directory and its <code>src</code> child. You can run an editor built at the checkout root from a game folder. Relative paths stay relative to the caller. See <a href="../build_from_source/">Building from source</a>.</p>
+<p>For <a href="../lighting/#lighting-diagnostics">lighting diagnostics</a>, check for <code>lighting</code> in the session capabilities. Use <code>execute</code> with <code>return kaiju.render.capabilities{}</code> to inspect the device. Use <code>render.configure</code> and <code>render.profile</code> to measure a preview. In the game, call <code>render.reset{}</code> to restore the original view. Use <code>render.compare</code> in the editor or headless session for isolated before and after renders.</p>
+<h2 id="identify-the-project-and-preview">Identify the project and preview</h2>
+<p>Start with MCP <code>inspect</code> using <code>{"query":"session"}</code>. In a local editor or headless project, check <code>project.root</code> before writing Go files or exporting from Blender. Compare <code>editorVersion</code>, optional <code>editorRevision</code> and <code>editorModified</code> from Go build metadata, the project's saved <code>project.editorVersion</code>, <code>sdk.mode</code> and the managed <code>sdk.version</code> pin. Embedded and custom engines have no managed pin. A missing project means there is no open project to target. The game driver reports its own capabilities. A local CLI and an attached editor can run different builds, so query the one you will use.</p>
+<p>Direct inspection includes the absolute project root. Lua <code>kaiju.session()</code> omits that path. Project settings, encryption keys, tokens and external SDK paths are excluded. <code>stage</code> identifies the selected stage. In the editor, <code>workspace</code>, <code>stage.dirty</code> and <code>permissions</code> describe the current session. Check <code>actions.can_run</code> again for an individual action.</p>
+<table>
+<thead>
+<tr>
+<th>MCP inspect arguments</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>{"query":"operations.describe","params":{"name":"stage.create.sound"}}</code></td>
+<td>Operation schema and topic fields, including sound defaults</td>
+</tr>
+<tr>
+<td><code>{"query":"editor.state"}</code></td>
+<td>Live workspace, Stage status, camera and capture readiness</td>
+</tr>
+<tr>
+<td><code>{"query":"sdk.search","params":{"query":"dynamic mesh","limit":5}}</code></td>
+<td>Ranked exported Go declarations from the active game SDK</td>
+</tr>
+<tr>
+<td><code>{"query":"sdk.describe","params":{"symbol":"rendering.MeshCache.DynamicMesh"}}</code></td>
+<td>Signature, import path, source location and Go documentation</td>
+</tr>
+<tr>
+<td><code>{"query":"capture.targets"}</code></td>
+<td>PNG targets supported in this session</td>
+</tr>
+<tr>
+<td><code>{"query":"capture.targets","params":{"target":"studio"}}</code></td>
+<td>Fields accepted by this renderer, required workspace and setup hints</td>
+</tr>
+</tbody>
+</table>
+<p>These queries do not open a workspace or start a preview. When the capture schema has <code>openOptions</code>, use the target's <code>fields</code> and <code>types</code> to construct the request. Check <code>required</code> for mandatory inputs and <code>requires</code> for permissions. A ready target may still require a valid asset, job or GPU.</p>
+<p>Live Studio uses the dimensions of the visible preview. Set camera inset dimensions through <code>kaiju.viewport.camera</code> before capturing <code>camera_preview</code>. Use the <code>production</code> target for a separate render of the Stage without changing tabs.</p>
+<h2 id="run-a-gameplay-test">Run a gameplay test</h2>
+<p>This example creates a disposable project, saves a stage with a cube named Player and checks that recording and replay advance the simulation by exactly 12 ticks. It requires a desktop and a Vulkan device. Close any editor using this project before building it.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">$kaiju</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Resolve-Path</span> <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span><span class="p">).</span><span class="n">Path</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nv">$project</span> <span class="p">=</span> <span class="nb">Join-Path</span> <span class="nv">$env:TEMP</span> <span class="p">(</span><span class="s2">&quot;kaiju-demo-&quot;</span> <span class="p">+</span> <span class="no">[guid]</span><span class="p">::</span><span class="n">NewGuid</span><span class="p">())</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="s2">&quot;-newproject=$project&quot;</span> <span class="n">-projectname</span><span class="p">=</span><span class="n">AutomationDemo</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nv">$scene</span> <span class="p">=</span> <span class="sh">@&#39;</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="sh">local stage = kaiju.stage.current()</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="sh">stage:create(&#39;cube&#39;, {name=&#39;Player&#39;})</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="sh">stage:save(&#39;Demo&#39;)</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="sh">return stage:summary()</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="sh">&#39;@</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="nv">$scene</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-allow-save</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">test</span> <span class="p">.\</span><span class="n">docs</span><span class="p">\</span><span class="n">examples</span><span class="p">\</span><span class="n">automation</span><span class="p">\</span><span class="n">gameplay</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-launch</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-stage</span> <span class="n">Demo</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span> <span class="o">-ne</span> <span class="n">0</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Gameplay test failed&quot;</span> <span class="p">}</span>
+</span></code></pre></div>
+<p>The <a href="../../examples/automation/gameplay.lua">example script</a> returns a JSON-compatible table containing <code>steps</code>, <code>player</code>, <code>position</code> and <code>tape</code>. The cube has no movement controller. The test checks input timing and playback. Add position assertions when your player responds to input.</p>
+<p><code>--launch</code> explicitly authorizes a debug build and game process for this command. Kaiju compiles the project with <code>debug,ai_driver</code>, starts the game with a fresh token and an OS-assigned loopback port, then waits for a main-thread state query to succeed. On completion it requests a graceful quit and stops its child if necessary. Only launch projects whose code you trust. Older projects may need an engine source upgrade first.</p>
+<p>The project must have an entry point stage even when <code>--stage</code> selects another stage by name or ID. The launcher expects the generated <code>game</code> executable in the project's <code>build</code> folder. <code>test</code> runs the supplied Lua file once. An assertion failure returns a nonzero CLI exit status. Without <code>--launch</code> or <code>--attach</code>, <code>test</code> runs against a headless authoring session.</p>
+<h2 id="choose-a-connection">Choose a connection</h2>
+<table>
+<thead>
+<tr>
+<th>Target</th>
+<th>Command or address</th>
+<th>Lifecycle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Headless stage</td>
+<td><code>kaijuengine.com.exe mcp --project C:\Games\Demo</code></td>
+<td>The client starts a stdio process. Use <code>--allow-save</code> to grant explicit stage saves.</td>
+</tr>
+<tr>
+<td>Open editor</td>
+<td><code>http://127.0.0.1:39393/mcp</code></td>
+<td>Enable MCP in editor settings and supply its API key.</td>
+</tr>
+<tr>
+<td>Existing session through stdio</td>
+<td><code>kaijuengine.com.exe mcp --attach --port 39393</code></td>
+<td>The proxy reads <code>KAIJU_MCP_TOKEN</code>. The existing session retains its permissions and lifetime.</td>
+</tr>
+<tr>
+<td>New instrumented game</td>
+<td><code>kaijuengine.com.exe mcp --launch --project C:\Games\Demo</code></td>
+<td>The game stays open for the client session.</td>
+</tr>
+<tr>
+<td>Existing instrumented game</td>
+<td><code>http://127.0.0.1:7777/mcp</code></td>
+<td>Launch separately using the instructions below.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="local-model-clients">Local model clients</h3>
+<p>For clients that use an <code>mcpServers</code> configuration, register the executable directly. Replace the two paths with absolute paths on your machine.</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">&quot;mcpServers&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">&quot;kaiju&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">      </span><span class="nt">&quot;command&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;C:/Tools/Kaiju/kaijuengine.com.exe&quot;</span><span class="p">,</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">      </span><span class="nt">&quot;args&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;mcp&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;--project&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;C:/Games/Demo&quot;</span><span class="p">]</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>To connect to the editor instead, change <code>args</code> to <code>["mcp", "--attach", "--port", "39393"]</code> and give the client process the editor key as <code>KAIJU_MCP_TOKEN</code> through its environment or secret store. For direct HTTP, configure the client with the loopback URL and an <code>Authorization: Bearer &lt;token&gt;</code> header. Keep credentials out of shared configuration files. Editor settings control save, build and launch permissions. Migrating old Web API settings preserves the key and port and leaves MCP disabled until enabled explicitly.</p>
+<h3 id="build-and-play-from-the-attached-editor">Build and play from the attached editor</h3>
+<p>Use a trusted project. Enable <strong>Save</strong> and <strong>Build</strong> in the editor's MCP settings. Playing also requires <strong>Launch</strong>. Both the session and the current editor settings must grant these permissions for preflight, dispatch and status queries. Inspect the editor session first and check <code>mode</code> and <code>capabilities</code>. Supply the editor key through <code>KAIJU_MCP_TOKEN</code>.</p>
+<p>Start the editor with <code>kaijuengine.com.exe -openproject=C:\Games\Demo</code> or attach to the project already open. The editor saves pending stage changes before compiling. Check <code>data.willSave</code> with <code>actions.can_run</code> before dispatch. A new stage with unsaved edits needs a name. Save it separately with <code>kaiju.stage.current():save('Main')</code>. An existing entry point stays selected. Saving a new or existing stage fills an empty entry point.</p>
+<table>
+<thead>
+<tr>
+<th>Lua request in the editor</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>actions.run('editor.build',{mode='release'})</code></td>
+<td>Build a release package. The default mode is <code>debug</code>.</td>
+</tr>
+<tr>
+<td><code>actions.run('editor.buildAndRun',{mode='debug'})</code></td>
+<td>Build and play the project entry point.</td>
+</tr>
+<tr>
+<td><code>actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true})</code></td>
+<td>Launch the current stage with a local game MCP endpoint and the simulation paused.</td>
+</tr>
+<tr>
+<td><code>return actions.status(id)</code></td>
+<td>Read a job in a separate request. MCP clients can also use <code>inspect</code> with <code>{"query":"actions.status","params":{"id":"..."}}</code> and read <code>result</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Stage overrides and <code>aiDriver</code> require debug mode. Use <code>startPaused</code> only with an instrumented launch. Run one build at a time. Each <code>actions.run</code> queues an action until the script commits. Read <code>action.data.jobId</code> from the execution response. The editor retains the last 32 jobs in memory. States are <code>saving</code>, <code>building</code>, <code>launching</code>, <code>succeeded</code> and <code>failed</code>. Check <code>error</code> on failure. Successful jobs report the revision and executable path. Release builds also report an archive path. Launches include the process ID and instrumented launches report the loopback port once a game state query succeeds.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">session</span> <span class="p">-</span><span class="n">-attach</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">$request</span> <span class="p">=</span> <span class="s2">&quot;&#39;editor.runCurrentStage&#39;,{aiDriver=true,startPaused=true}&quot;</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nv">$plan</span> <span class="p">=</span> <span class="p">(&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;return actions.can_run($request)&quot;</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">|</span> <span class="nb">ConvertFrom-Json</span><span class="p">).</span><span class="n">value</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="k">if</span> <span class="p">(!</span><span class="nv">$plan</span><span class="p">.</span><span class="n">ok</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="nv">$plan</span><span class="p">.</span><span class="n">error</span> <span class="p">}</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="k">if</span> <span class="p">(</span><span class="nv">$plan</span><span class="p">.</span><span class="n">data</span><span class="p">.</span><span class="n">willSave</span><span class="p">)</span> <span class="p">{</span> <span class="nb">Write-Host</span> <span class="s2">&quot;The editor will save pending changes before compiling.&quot;</span> <span class="p">}</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="nv">$id</span> <span class="p">=</span> <span class="p">(&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;actions.run($request)&quot;</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">|</span> <span class="nb">ConvertFrom-Json</span><span class="p">).</span><span class="n">action</span><span class="p">.</span><span class="n">data</span><span class="p">.</span><span class="n">jobId</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="k">if</span> <span class="p">(!</span><span class="nv">$id</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Build request failed&quot;</span> <span class="p">}</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="k">do</span> <span class="p">{</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="nb">Start-Sleep</span> <span class="n">-Milliseconds</span> <span class="n">500</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="nv">$job</span> <span class="p">=</span> <span class="p">(&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;return actions.status(&#39;$id&#39;)&quot;</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">|</span> <span class="nb">ConvertFrom-Json</span><span class="p">).</span><span class="n">value</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="k">if</span> <span class="p">(!</span><span class="nv">$job</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Could not read build job&quot;</span> <span class="p">}</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="p">}</span> <span class="k">until</span> <span class="p">(</span><span class="nv">$job</span><span class="p">.</span><span class="n">state</span> <span class="n">-in</span> <span class="s1">&#39;succeeded&#39;</span><span class="p">,</span><span class="s1">&#39;failed&#39;</span><span class="p">)</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="k">if</span> <span class="p">(</span><span class="nv">$job</span><span class="p">.</span><span class="n">state</span> <span class="o">-eq</span> <span class="s1">&#39;failed&#39;</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="nv">$job</span><span class="p">.</span><span class="n">error</span> <span class="p">}</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">game</span><span class="p">.</span><span class="n">state</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-port</span> <span class="nv">$job</span><span class="p">.</span><span class="n">port</span> <span class="p">-</span><span class="n">-job</span> <span class="nv">$id</span>
+</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;kaiju.game.quit()&quot;</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-port</span> <span class="nv">$job</span><span class="p">.</span><span class="n">port</span> <span class="p">-</span><span class="n">-job</span> <span class="nv">$id</span>
+</span></code></pre></div>
+<p>The game stays open across CLI calls. Keep the editor key in your shell environment. With <code>--job</code>, the CLI derives the game's separate key from the editor key and job ID. The editor supplies the derived key to the game through its environment. Neither secret appears in the job response.</p>
+<p>To replay a route, run <code>&amp; $kaiju test $route --attach --port $job.port --job $id --checkpoints $directory</code> before quitting. See <a href="../automation/#gameplay-checkpoints">gameplay checkpoints</a> for recording reviewed baselines. On Windows, close a running game before replacing its executable.</p>
+<h3 id="inspect-the-game-while-it-runs">Inspect the game while it runs</h3>
+<p>Before launch, review any <a href="../blender_reimport/">Blender reimport</a> and check
+<a href="../stage_references/">Stage references</a> with <code>inspect stage.references</code>.
+After the job succeeds, run these commands before quitting the game. Keep
+the editor connection for Stage actions. Send game queries to the job port.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;actions.run(&#39;stage.liveGamePreview&#39;,{jobId=&#39;$id&#39;})&quot;</span> <span class="p">-</span><span class="n">-attach</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;actions.run(&#39;stage.gamePreviewStatus&#39;)&quot;</span> <span class="p">-</span><span class="n">-attach</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">game</span><span class="p">.</span><span class="n">audio</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-port</span> <span class="nv">$job</span><span class="p">.</span><span class="n">port</span> <span class="p">-</span><span class="n">-job</span> <span class="nv">$id</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;actions.run(&#39;stage.stopGamePreview&#39;)&quot;</span> <span class="p">-</span><span class="n">-attach</span>
+</span></code></pre></div>
+<p>Wait for <code>action.data.state</code> to become <code>live</code> before capturing target
+<code>editor</code>. Stop polling on <code>disconnected</code> and check <code>action.data.error</code>.
+A paused game may need startup ticks before its audio bindings appear.
+See <a href="../live_game_preview/">Live game preview</a> and
+<a href="../audio_diagnostics/">Audio diagnostics</a> for camera snapshots, event
+history and temporary mixer controls.</p>
+<h3 id="look-up-go-code-in-the-project-sdk">Look up Go code in the project SDK</h3>
+<p>In an editor or headless session with the <code>sdk</code> capability, use <code>inspect</code> as above or combine queries in Lua.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kd">local</span> <span class="n">sdk</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">sdk</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kd">local</span> <span class="n">hits</span> <span class="o">=</span> <span class="n">sdk</span><span class="p">.</span><span class="n">search</span><span class="p">{</span><span class="n">query</span><span class="o">=</span><span class="s2">&quot;dynamic mesh&quot;</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">5</span><span class="p">}</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="kr">if</span> <span class="n">hits</span><span class="p">.</span><span class="n">total</span> <span class="o">==</span> <span class="mi">0</span> <span class="kr">then</span> <span class="kr">return</span> <span class="n">hits</span> <span class="kr">end</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="kr">return</span> <span class="n">sdk</span><span class="p">.</span><span class="n">describe</span><span class="p">{</span><span class="n">symbol</span><span class="o">=</span><span class="n">hits</span><span class="p">.</span><span class="n">matches</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">symbol</span><span class="p">}</span>
+</span></code></pre></div>
+<p>Search matches all whitespace-separated terms, ignoring case. It ranks names ahead of import paths, signatures and comments. The default limit is 10, with a maximum of 50. Use a package-qualified symbol or a full import path such as <code>kaijuengine.com/rendering.MeshCache.DynamicMesh</code> for ambiguous names. A type lists its members. Describe a member to read its own comment. Examples come directly from Go doc comments when present.</p>
+<p>The first request parses the project's game module for the host OS and architecture with the debug tag and CGO off. It skips tests, internal packages, editor code, nested modules and vendored dependencies. The index describes source declarations and preserves generic parameters. It does not run a compiler or infer promoted methods. Source locations are relative to the SDK root. Managed SDKs reuse the index for the selected pin. For embedded and custom SDKs, the next request checks file names, sizes and modification times. Reconnect if an external sync preserves all three.</p>
+<h3 id="run-a-saved-playtest">Run a saved playtest</h3>
+<p>Create <code>Playtest/default.lua</code> in a trusted project. Choose <strong>File → Run playtest</strong>. A single route runs immediately. With multiple routes the menu lists the files. The command palette and MCP use <code>default</code> or the sole route when no profile is supplied. Names accept 1–64 letters, digits, underscores or hyphens. The editor launches only the chosen project's game. It owns a private game connection and closes that process when the test finishes.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kd">local</span> <span class="n">game</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">game</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">game</span><span class="p">.</span><span class="n">pause</span><span class="p">()</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">game</span><span class="p">.</span><span class="n">step</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">game</span><span class="p">.</span><span class="n">checkpoint</span><span class="p">{</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;start&quot;</span><span class="p">}</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">game</span><span class="p">.</span><span class="n">hold</span><span class="p">(</span><span class="s2">&quot;W&quot;</span><span class="p">,</span> <span class="mi">30</span><span class="p">)</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">game</span><span class="p">.</span><span class="n">checkpoint</span><span class="p">{</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;moved&quot;</span><span class="p">}</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="kr">return</span> <span class="n">game</span><span class="p">.</span><span class="n">state</span><span class="p">().</span><span class="n">simulation</span>
+</span></code></pre></div>
+<p>An optional sibling <code>Playtest/default.json</code> configures that route. The following settings request the current stage and a 60 Hz simulation.</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="nt">&quot;stage&quot;</span><span class="p">:</span><span class="s2">&quot;current&quot;</span><span class="p">,</span><span class="nt">&quot;width&quot;</span><span class="p">:</span><span class="mi">1280</span><span class="p">,</span><span class="nt">&quot;height&quot;</span><span class="p">:</span><span class="mi">720</span><span class="p">,</span><span class="nt">&quot;fixedHz&quot;</span><span class="p">:</span><span class="mi">60</span><span class="p">,</span><span class="nt">&quot;timeoutSeconds&quot;</span><span class="p">:</span><span class="mi">30</span><span class="p">,</span><span class="nt">&quot;params&quot;</span><span class="p">:{</span><span class="nt">&quot;level&quot;</span><span class="p">:</span><span class="mi">1</span><span class="p">}}</span>
+</span></code></pre></div>
+<p>Use <code>current</code> (default), <code>entry</code> or a saved Stage asset ID. Width and height default to 1280 × 720, with 64–4096 per axis. The driver starts paused. Omit <code>fixedHz</code> or set it to zero to keep the game's step. A value of 1–240 requests and checks a rate on current SDKs. Read <code>params</code> with <code>kaiju.params()</code>. The route and resize share a 1–30 second timeout, separate from compilation and startup. Use the per-job report for errors, including older SDKs that ignore a requested rate.</p>
+<p>On current SDKs the editor sets <code>AI_DRIVER_SCRIPTED_INPUT=1</code> for this paused child. The driver owns gameplay input so focus changes cannot release held keys and physical input cannot steer the route. The game still receives window close and focus events. Use an ordinary Play session for manual input.</p>
+<p>The attached editor requires save, build and launch grants. The test can save pending stage changes. Inspect <code>data.willSave</code> before dispatch. Use separate requests.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kr">return</span> <span class="n">actions</span><span class="p">.</span><span class="n">can_run</span><span class="p">(</span><span class="s2">&quot;editor.runPlaytest&quot;</span><span class="p">,{</span><span class="n">profile</span><span class="o">=</span><span class="s2">&quot;default&quot;</span><span class="p">})</span>
+</span></code></pre></div>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">actions</span><span class="p">.</span><span class="n">run</span><span class="p">(</span><span class="s2">&quot;editor.runPlaytest&quot;</span><span class="p">,{</span><span class="n">profile</span><span class="o">=</span><span class="s2">&quot;default&quot;</span><span class="p">})</span>
+</span></code></pre></div>
+<p>Poll <code>actions.status(id)</code> with the returned <code>action.data.jobId</code> until <code>succeeded</code> or <code>failed</code>. A running route reports <code>testing</code>. Instrumented builds publish <code>build/game-instrumented</code> (with .exe on Windows). Choose <strong>File → Open playtest results</strong> and open the job folder under <code>build/playtests/&lt;jobId&gt;/</code>. The report includes the stage, revision, effective settings, build and total times in milliseconds, Lua output or error. Review <code>report.json</code>, <code>game.log</code> (up to 1 MiB) and <code>final.png</code>. A failing assertion still requests a final frame when the game responds. Successful checkpoint calls in a completed script also produce <code>frames/checkpoints.json</code> and PNGs. These files are separate from approved baselines. Use the CLI checkpoint comparison workflow to compare references.</p>
+<p>Retrieve the saved report and frames through the same attached editor, including failures that produced artifacts. Replace <code>JOB</code> with the job ID from the run action. These requests require the playtest grants and a retained job in the same open project. Edited files are rejected. The editor retains the last 32 jobs.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Arguments</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>inspect</td>
+<td><code>{"query":"playtest.results","params":{"jobId":"JOB"}}</code></td>
+</tr>
+<tr>
+<td>capture</td>
+<td><code>{"target":"playtest","jobId":"JOB"}</code></td>
+</tr>
+<tr>
+<td>capture</td>
+<td><code>{"target":"playtest","jobId":"JOB","checkpoint":"start"}</code></td>
+</tr>
+<tr>
+<td>capture</td>
+<td><code>{"target":"playtest","jobId":"JOB","checkpoints":["start","moved","@final"],"columns":2}</code></td>
+</tr>
+<tr>
+<td>capture</td>
+<td><code>{"target":"playtest","jobId":"JOB","checkpoints":["start","moved"],"against":"BASE_JOB","maxError":0.005}</code></td>
+</tr>
+</tbody>
+</table>
+<p>Read <code>result.report</code>, <code>result.final</code> and <code>result.checkpoints</code> before requesting a frame. Use a returned checkpoint name without the PNG extension. The Lua equivalent is <code>kaiju.playtest.results{jobId=id}</code>. These operations read the saved run without launching a game.</p>
+<h3 id="review-playtest-frames">Review playtest frames</h3>
+<p>Use the requests under <code>result.captures</code> directly with the capture tool. <code>frames[name]</code> and <code>final</code> fetch original PNGs. When checkpoints exist, <code>sheet</code> orders them by simulation tick with ties sorted by name. It adds <code>@final</code> if there is room. To select your own order, supply 1–16 unique names in <code>checkpoints</code>. Use 1–4 columns or omit this field for an automatic grid. In Lua, this also works with clients whose capture tool schema is out of date.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kd">local</span> <span class="n">p</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">params</span><span class="p">()</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kd">local</span> <span class="n">r</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">playtest</span><span class="p">.</span><span class="n">results</span><span class="p">{</span><span class="n">jobId</span><span class="o">=</span><span class="n">p</span><span class="p">.</span><span class="n">jobId</span><span class="p">}</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="kd">local</span> <span class="n">sheet</span> <span class="o">=</span> <span class="nb">assert</span><span class="p">(</span><span class="n">r</span><span class="p">.</span><span class="n">captures</span><span class="p">.</span><span class="n">sheet</span><span class="p">,</span> <span class="s2">&quot;No checkpoints in this run&quot;</span><span class="p">)</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">sheet</span><span class="p">.</span><span class="n">against</span> <span class="o">=</span> <span class="n">p</span><span class="p">.</span><span class="n">baselineJobId</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">capture</span><span class="p">(</span><span class="n">sheet</span><span class="p">)</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="kr">return</span> <span class="n">r</span><span class="p">.</span><span class="n">state</span>
+</span></code></pre></div>
+<p>With <code>against</code>, each row shows the baseline, current image and difference. Both jobs must have the requested names and matching framebuffer sizes. Metrics use original pixels within the checkpoint region or the entire frame. A row passes when the normalized RGBA RMS is at most <code>maxError</code> (0–1, default 0), checkpoint state matches and any requested HUD check passes. The final frame has no recorded state. Read <code>frames</code> for per-row measurements and <code>passed</code> for the overall outcome, which also requires successful jobs. A mismatch returns a review image. Use the CLI checkpoint workflow for persistent approved baselines.</p>
+<p>In the game route, include <code>render</code> in <code>fields</code> for drawing counts, materials, culling and warnings on selected entities. Use <code>game.assert_visible</code> separately for pixel evidence. Add <code>hud</code> for label checks. These options require an updated game SDK. Older playtest PNGs can still be reviewed without them.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kd">local</span> <span class="n">g</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">game</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">g</span><span class="p">.</span><span class="n">pause</span><span class="p">()</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">g</span><span class="p">.</span><span class="n">step</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="kd">local</span> <span class="n">check</span> <span class="o">=</span> <span class="n">g</span><span class="p">.</span><span class="n">check_resolutions</span><span class="p">{</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;intro&quot;</span><span class="p">,</span> <span class="n">sizes</span><span class="o">=</span><span class="p">{{</span><span class="n">width</span><span class="o">=</span><span class="mi">1280</span><span class="p">,</span><span class="n">height</span><span class="o">=</span><span class="mi">720</span><span class="p">},{</span><span class="n">width</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span><span class="n">height</span><span class="o">=</span><span class="mi">768</span><span class="p">}},</span>
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    <span class="n">entities</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;Hero&quot;</span><span class="p">},</span> <span class="n">fields</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;active&quot;</span><span class="p">,</span><span class="s2">&quot;render&quot;</span><span class="p">},</span> <span class="n">hud</span><span class="o">=</span><span class="p">{</span><span class="n">minContrast</span><span class="o">=</span><span class="mf">4.5</span><span class="p">}</span>
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="p">}</span>
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="kr">return</span> <span class="n">check</span><span class="p">.</span><span class="n">passed</span>
+</span></code></pre></div>
+<p>Replace <code>Hero</code> with a unique name or ID in the project. Inspect <code>report.result.checkpoints[name].state</code> for the camera, tick, selected entity fields and HUD findings at each resolution. Returning the outcome allows the editor to save frames for a failing HUD check.</p>
+<p>To expose game-defined values for assertions, implement this optional method on the object registered with <code>host.SetGame</code> and rebuild against the updated SDK.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kd">func</span><span class="w"> </span><span class="p">(</span><span class="nx">g</span><span class="w"> </span><span class="o">*</span><span class="nx">GameHost</span><span class="p">)</span><span class="w"> </span><span class="nx">PlaytestState</span><span class="p">()</span><span class="w"> </span><span class="kd">map</span><span class="p">[</span><span class="kt">string</span><span class="p">]</span><span class="kt">any</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="kd">map</span><span class="p">[</span><span class="kt">string</span><span class="p">]</span><span class="kt">any</span><span class="p">{</span><span class="s">&quot;keys&quot;</span><span class="p">:</span><span class="w"> </span><span class="nx">g</span><span class="p">.</span><span class="nx">keys</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;won&quot;</span><span class="p">:</span><span class="w"> </span><span class="nx">g</span><span class="p">.</span><span class="nx">won</span><span class="p">}</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>In Lua, use <code>assert(kaiju.game.state().gameplay.won)</code>. The method runs on the host thread. Return only safe, read-only diagnostics. Invalid JSON or snapshots exceeding 64 KiB are omitted.</p>
+<h3 id="check-the-build-revision-and-recover-failures">Check the build revision and recover failures</h3>
+<p>Compare the debug and release jobs' <code>revision</code> values to check that both used the same saved project inputs. The SHA-256 digest covers game source, Content, project resource sources, project and lighting settings, the engine pin and Go workspace files. It excludes generated binding code and build products. Changes to the compiler or a custom engine checkout can still change the output. A failed compile, import or package operation leaves the previous executable and archive in place. Debug games read live assets, so their appearance can still change.</p>
+<p>The editor refreshes Content before dispatch, including exports made since its last scan. A failed conversion identifies the source file. Finish the export or reimport it, then retry the build. A headless save refreshes debug paths using existing conversions. If a cache is absent or from an older importer, open the project or run an authorized <code>build --project DIR</code> once to regenerate it. A message that content was saved but debug assets are stale means the source edit already succeeded.</p>
+<p>For managed SDKs with strict lighting decoders, a build checks the serialized fields against the pinned SDK before launching. If the diagnostic names a field such as <code>default.rayTracing</code>, use a matching editor or explicitly upgrade the project with <code>kaijuengine.com.exe -upgradeproject=DIR</code> after reviewing the changes. Building never upgrades the pin. This check covers the lighting schema and does not test every Go API.</p>
+<h3 id="standalone-http-service-and-instrumented-games">Standalone HTTP service and instrumented games</h3>
+<p>Start a persistent project session for local tools with a fresh secret. Stop it with Ctrl+C.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nv">$bytes</span> <span class="p">=</span> <span class="nb">New-Object</span> <span class="n">byte</span><span class="p">[]</span> <span class="n">32</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="no">[System.Security.Cryptography.RandomNumberGenerator]</span><span class="p">::</span><span class="n">Create</span><span class="p">().</span><span class="n">GetBytes</span><span class="p">(</span><span class="nv">$bytes</span><span class="p">)</span>
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="nv">$env:KAIJU_MCP_TOKEN</span> <span class="p">=</span> <span class="no">[Convert]</span><span class="p">::</span><span class="n">ToBase64String</span><span class="p">(</span><span class="nv">$bytes</span><span class="p">)</span>
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">mcp</span> <span class="p">-</span><span class="n">-transport</span> <span class="n">http</span> <span class="p">-</span><span class="n">-port</span> <span class="n">39393</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span>
+</span></code></pre></div>
+<p>To keep a game alive across multiple commands, use the same token in the game's environment and the calling shell. Launch the debug game from its project directory.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">build</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-ai-driver</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="nv">$env:AI_DRIVER_PORT</span> <span class="p">=</span> <span class="s2">&quot;7777&quot;</span>
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="nb">Start-Process</span> <span class="n">-FilePath</span> <span class="p">(</span><span class="nb">Join-Path</span> <span class="nv">$project</span> <span class="s2">&quot;build\game.exe&quot;</span><span class="p">)</span> <span class="n">-WorkingDirectory</span> <span class="nv">$project</span>
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="c"># Once the game reports that MCP is listening</span>
+</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">game</span><span class="p">.</span><span class="n">state</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-port</span> <span class="n">7777</span>
+</span><span id="__span-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">test</span> <span class="p">.\</span><span class="n">docs</span><span class="p">\</span><span class="n">examples</span><span class="p">\</span><span class="n">automation</span><span class="p">\</span><span class="n">gameplay</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-port</span> <span class="n">7777</span>
+</span><span id="__span-13-7"><a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">render</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-port</span> <span class="n">7777</span> <span class="p">-</span><span class="n">-out</span> <span class="n">frame</span><span class="p">.</span><span class="n">png</span>
+</span><span id="__span-13-8"><a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s2">&quot;kaiju.game.quit()&quot;</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-port</span> <span class="n">7777</span>
+</span></code></pre></div>
+<p>An instrumented game with no token runs with MCP disabled. Ordinary game builds omit the automation server. The CLI rejects combining <code>--release</code> and <code>--ai-driver</code>. The former Web API and AI Driver REST routes have been removed. Send tool calls to <code>/mcp</code>.</p>
+<h2 id="discover-and-operate-a-session">Discover and operate a session</h2>
+<p>Start with <code>inspect</code> and <code>{"query":"session"}</code> to identify the session and its capabilities. Request <code>help</code> for the relevant namespace before writing Lua.</p>
+<p>For <a href="../automation/#author-effects">particle effects</a>, search <code>vfx</code>. Inspect
+<code>vfx.current</code> for the editor's unsaved source summary and <code>vfx.profile</code> for a
+seeded simulation. After publishing a draft with <code>kaiju.vfx.preview{}</code>, call
+<code>capture</code> with <code>{"target":"vfx","times":[0.4,0.8,1.2],"columns":3}</code>.
+Attached capture uses the real Vulkan viewport. Headless capture is a CPU
+diagnostic. Both return one PNG and per-frame metadata.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Example arguments</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>help</code></td>
+<td><code>{"query":"game"}</code></td>
+<td>Matching operation names and usage examples</td>
+</tr>
+<tr>
+<td><code>inspect</code></td>
+<td><code>{"query":"game.list","filter":"player","limit":10}</code></td>
+<td>Read-only state with matching registered entities</td>
+</tr>
+<tr>
+<td><code>inspect</code></td>
+<td><code>{"query":"components.list","filter":"Camera*","limit":10}</code></td>
+<td>Matching schema summaries in ID order</td>
+</tr>
+<tr>
+<td><code>inspect</code></td>
+<td><code>{"query":"components.describe","params":{"id":"engine_entity_data_camera.CameraEntityData"}}</code></td>
+<td>Field types, defaults and constraints for an exact component ID</td>
+</tr>
+<tr>
+<td><code>execute</code></td>
+<td><code>{"script":"return kaiju.game.find('Player')"}</code></td>
+<td>Script return value and captured print output</td>
+</tr>
+<tr>
+<td><code>capture</code></td>
+<td><code>{"target":"game","settle":2}</code></td>
+<td>PNG image plus framebuffer width, height and presented frame ID</td>
+</tr>
+</tbody>
+</table>
+<p>The session reports <code>apiVersion</code> (currently <code>1</code>), <code>mode</code> and <code>capabilities</code>.
+With the <code>components</code> capability, use the ID returned by <code>components.list</code> for
+<a href="../automation/#inspect-component-schemas">schema inspection</a>. MCP inspection
+defaults to 100 list results. Narrow the filter or raise the limit for larger projects.</p>
+<p>Use <code>help</code> to look up a method's <code>effect</code> and usage. For example, ask for <code>animation</code> in the editor, then pass the following objects as tool arguments on the <a href="../automation_animation/">Lift example</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Arguments</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>inspect</code></td>
+<td><code>{"query":"animation.sample","params":{"id":"Lift","time":0.5}}</code></td>
+</tr>
+<tr>
+<td><code>execute</code></td>
+<td><code>{"script":"return kaiju.animation.sample(kaiju.params())","params":{"id":"Lift","time":0.5}}</code></td>
+</tr>
+<tr>
+<td><code>inspect</code> in a session with <code>viewport.display</code></td>
+<td><code>{"query":"viewport.display"}</code> returns configured and effective <a href="../automation/#viewport-display">display settings</a>.</td>
+</tr>
+<tr>
+<td><code>execute</code></td>
+<td><code>{"script":"kaiju.viewport.preset('modeling') return kaiju.viewport.configure{grid={opacity=.5},markers={size=32,occlusion='visible',effects=false}}","capture":{"target":"viewport"}}</code></td>
+</tr>
+<tr>
+<td><code>capture</code></td>
+<td><code>{"target":"production"}</code> renders a clean stage snapshot independently of the session display.</td>
+</tr>
+<tr>
+<td><a href="../lighting/">Lighting</a> in a headless session</td>
+<td>Use <code>inspect</code> with <code>{"query":"render.settings"}</code> and <code>capture</code> with <code>{"target":"production"}</code> for a lit Vulkan preview.</td>
+</tr>
+<tr>
+<td><code>capture</code> in a headless session</td>
+<td><code>{"target":"material","time":0.5,"width":800,"height":500}</code></td>
+</tr>
+<tr>
+<td><code>inspect</code> <a href="../automation/#author-materials-through-mcp">Material Studio</a></td>
+<td><code>{"query":"material.style","params":{"preset":"toon-glass"}}</code></td>
+</tr>
+<tr>
+<td><code>execute</code> with a Vulkan preview</td>
+<td><code>{"script":"local m=kaiju.material; m.create{preset='toon-glass'}; m.preview{}","capture":{"target":"studio"}}</code></td>
+</tr>
+</tbody>
+</table>
+<p>Pass inputs as a JSON object in <code>params</code> to keep data separate from Lua source. Only operations marked <code>read</code> are available for general inspection. Session discovery is always available. See <a href="../automation_assets/">project imports</a> for reviewing source files and <a href="../automation_ui/">UI authoring</a> for previewing a draft and returning the <code>ui</code> image with <code>execute</code>.</p>
+<p>Each execution gets a fresh Lua VM. Stage and game state persist in the connected session. Return a tape or entity ID to the client if it will be needed in another request. Gameplay actions have immediate effects. Cancellation or a later assertion failure cannot rewind completed ticks.</p>
+<h3 id="discover-extension-commands">Discover extension commands</h3>
+<p>When the session advertises <code>extensions</code>, use the existing MCP tools to discover and invoke installed Lua commands. The editor exposes active global and project tools. Standalone project sessions load <a href="../../editor/plugins/#share-a-project-extension">approved project extensions</a> at startup. Restart a standalone session to refresh the list.</p>
+<table>
+<thead>
+<tr>
+<th>MCP tool</th>
+<th>Arguments</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>inspect</code></td>
+<td><code>{"query":"extensions.list","filter":"stairs","limit":10}</code></td>
+</tr>
+<tr>
+<td><code>inspect</code></td>
+<td><code>{"query":"extensions.describe","params":{"id":"org.kaiju.stairs"}}</code></td>
+</tr>
+<tr>
+<td><code>help</code></td>
+<td><code>{"query":"tools.org.kaiju.stairs"}</code></td>
+</tr>
+<tr>
+<td><code>execute</code></td>
+<td><code>{"script":"return kaiju.editor.run_tool('org.kaiju.stairs.Create Stairs',kaiju.params())","params":{"steps":6}}</code></td>
+</tr>
+</tbody>
+</table>
+<p>Use the returned <code>id</code> for inspection and the qualified <code>name</code> for invocation. The description includes <code>inputSchema</code> with types, defaults and bounds, and a runnable <code>example</code>. Lua also exposes <code>kaiju.extensions.list{query="stairs"}</code> and <code>kaiju.extensions.describe{id="org.kaiju.stairs"}</code>. Inspect first to check that the named tool is installed. To review proposed stage edits, call <code>kaiju.history.preview("Stairs")</code> before the invocation in the same script.</p>
+<h3 id="simulation-and-input">Simulation and input</h3>
+<ul>
+<li><code>game</code> below means <code>local game = kaiju.game</code>. <code>game.find(key)</code> accepts an ID or a unique exact name. Use <code>game.list({query="Player", limit=20})</code> to disambiguate. Only entities with registered IDs are visible. Rigid bodies also expose velocity and awake state.</li>
+<li><code>game.pause()</code> stops gameplay, tweening, physics and late updates. UI, host frame and time callbacks, host runtime and rendering continue. Read <code>game.state().simulation.frame</code> to count gameplay updates. The outer <code>frame</code> counts host frames.</li>
+<li><code>game.step(n)</code> pauses, runs 1–1800 ticks using the host's fixed physics timestep and stays paused. <code>game.resume()</code> returns to variable-time updates. Each scheduled input frame while paused advances one fixed tick.</li>
+<li><code>game.record(fn)</code> executes and collects successful <code>game.input</code> and <code>game.step</code> calls, including <code>press</code> and <code>hold</code>. <code>game.replay(tape)</code> reissues them. It does not restore initial state, capture physical device events or control random seeds. Pause first for repeatable tick counts.</li>
+<li><code>game.timeline{id='Lift'}</code> reads playback state. Use <code>game.play</code>, <code>game.pause_timeline</code> and <code>game.seek</code> for <a href="../automation_animation/">per-entity playback</a>.</li>
+<li><code>game.resize({width=1280,height=720})</code> takes logical window dimensions. Mouse input defaults to framebuffer pixels with the origin at the upper left. Use <code>coordinate_space="window"</code> for logical points. <code>game.state()</code> reports both sizes and their scale.</li>
+</ul>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kd">local</span> <span class="n">game</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">game</span>
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="n">game</span><span class="p">.</span><span class="n">input</span><span class="p">({</span>
+</span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>    <span class="n">coordinate_space</span> <span class="o">=</span> <span class="s2">&quot;framebuffer&quot;</span><span class="p">,</span>
+</span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>    <span class="n">actions</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-14-5"><a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>        <span class="p">{</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;mouse_click&quot;</span><span class="p">,</span> <span class="n">button</span><span class="o">=</span><span class="s2">&quot;left&quot;</span><span class="p">,</span> <span class="n">x</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="mi">80</span><span class="p">},</span>
+</span><span id="__span-14-6"><a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>        <span class="p">{</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;type_text&quot;</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="s2">&quot;demo&quot;</span><span class="p">},</span>
+</span><span id="__span-14-7"><a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>        <span class="p">{</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;key_press&quot;</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="s2">&quot;Enter&quot;</span><span class="p">},</span>
+</span><span id="__span-14-8"><a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>        <span class="p">{</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;wait_frames&quot;</span><span class="p">,</span> <span class="n">frames</span><span class="o">=</span><span class="mi">5</span><span class="p">},</span>
+</span><span id="__span-14-9"><a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>        <span class="p">{</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;gamepad_press&quot;</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">button</span><span class="o">=</span><span class="s2">&quot;bottom&quot;</span><span class="p">},</span>
+</span><span id="__span-14-10"><a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a>        <span class="p">{</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;gamepad_axis&quot;</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">&quot;left_x&quot;</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">hold_frames</span><span class="o">=</span><span class="mi">12</span><span class="p">}</span>
+</span><span id="__span-14-11"><a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>    <span class="p">}</span>
+</span><span id="__span-14-12"><a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a><span class="p">})</span>
+</span><span id="__span-14-13"><a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a><span class="kr">return</span> <span class="n">game</span><span class="p">.</span><span class="n">state</span><span class="p">()</span>
+</span></code></pre></div>
+<p>Use <code>mouse_move</code>, <code>mouse_down</code>, <code>mouse_up</code>, <code>scroll</code>, <code>key_down</code> and <code>key_up</code> for finer control. Pair explicit down events with matching releases. Text entry maps supported characters to keys and reports skipped characters in warnings. Gamepad axes are <code>left_x</code>, <code>left_y</code>, <code>right_x</code>, <code>right_y</code>, <code>left_trigger</code> and <code>right_trigger</code>. A gamepad press or axis action holds for at least one tick and then releases.</p>
+<h2 id="use-the-go-api">Use the Go API</h2>
+<p>The following helper connects to a Kaiju endpoint from Go. The returned handler supports all four tools. The caller controls the deadline and can cancel the HTTP request.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="kn">package</span><span class="w"> </span><span class="nx">example</span>
+</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>
+</span><span id="__span-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="kn">import</span><span class="w"> </span><span class="p">(</span>
+</span><span id="__span-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="w">    </span><span class="s">&quot;context&quot;</span>
+</span><span id="__span-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">    </span><span class="s">&quot;encoding/json&quot;</span>
+</span><span id="__span-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="w">    </span><span class="s">&quot;os&quot;</span>
+</span><span id="__span-15-7"><a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a><span class="w">    </span><span class="s">&quot;time&quot;</span>
+</span><span id="__span-15-8"><a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>
+</span><span id="__span-15-9"><a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">    </span><span class="s">&quot;kaijuengine.com/automation/mcp&quot;</span>
+</span><span id="__span-15-10"><a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="p">)</span>
+</span><span id="__span-15-11"><a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a>
+</span><span id="__span-15-12"><a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a><span class="kd">func</span><span class="w"> </span><span class="nx">CaptureGame</span><span class="p">(</span><span class="nx">ctx</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">Context</span><span class="p">)</span><span class="w"> </span><span class="p">(</span><span class="nx">mcp</span><span class="p">.</span><span class="nx">Result</span><span class="p">,</span><span class="w"> </span><span class="kt">error</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-15-13"><a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a><span class="w">    </span><span class="nx">ctx</span><span class="p">,</span><span class="w"> </span><span class="nx">cancel</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">WithTimeout</span><span class="p">(</span><span class="nx">ctx</span><span class="p">,</span><span class="w"> </span><span class="mi">10</span><span class="o">*</span><span class="nx">time</span><span class="p">.</span><span class="nx">Second</span><span class="p">)</span>
+</span><span id="__span-15-14"><a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a><span class="w">    </span><span class="k">defer</span><span class="w"> </span><span class="nx">cancel</span><span class="p">()</span>
+</span><span id="__span-15-15"><a id="__codelineno-15-15" name="__codelineno-15-15" href="#__codelineno-15-15"></a><span class="w">    </span><span class="nx">call</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">mcp</span><span class="p">.</span><span class="nx">Client</span><span class="p">(</span><span class="s">&quot;http://127.0.0.1:7777/mcp&quot;</span><span class="p">,</span><span class="w"> </span><span class="nx">os</span><span class="p">.</span><span class="nx">Getenv</span><span class="p">(</span><span class="s">&quot;KAIJU_MCP_TOKEN&quot;</span><span class="p">))</span>
+</span><span id="__span-15-16"><a id="__codelineno-15-16" name="__codelineno-15-16" href="#__codelineno-15-16"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">call</span><span class="p">(</span><span class="nx">ctx</span><span class="p">,</span><span class="w"> </span><span class="s">&quot;capture&quot;</span><span class="p">,</span><span class="w"> </span><span class="nx">json</span><span class="p">.</span><span class="nx">RawMessage</span><span class="p">(</span><span class="s">`{&quot;target&quot;:&quot;game&quot;,&quot;settle&quot;:2}`</span><span class="p">))</span>
+</span><span id="__span-15-17"><a id="__codelineno-15-17" name="__codelineno-15-17" href="#__codelineno-15-17"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Read <code>Result.PNG</code> for the image bytes and <code>Result.Data</code> for decoded metadata. The client targets Kaiju's JSON HTTP responses. For in-process testing, construct <code>h := aidriver.NewSession(host).Handler()</code> on the main thread after window creation. Invoke <code>h</code> from a worker goroutine so the host can process the scheduled work. Reuse one handler per session to serialize scripts. The <code>engine/aidriver</code> package belongs in instrumented builds.</p>
+<p>To host a custom session, pass its handler to <code>mcp.ServeStdio(ctx, in, out, h)</code> or <code>session.Listen(ctx, port, token, h)</code> from <code>kaijuengine.com/automation/session</code>. The latter listens on IPv4 loopback and shuts down on context cancellation. Custom handlers own authorization for their underlying operations.</p>
+<h2 id="protocol-and-operational-limits">Protocol and operational limits</h2>
+<p>Kaiju supports the <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning">2026-07-28 discovery model</a> and the <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">2025-11-25 initialization handshake</a>. It advertises tools only.</p>
+<ul>
+<li>Modern requests include <code>params._meta</code> with <code>io.modelcontextprotocol/protocolVersion</code> and <code>io.modelcontextprotocol/clientCapabilities</code>. Call <code>server/discover</code> to see supported versions. For HTTP include matching <code>MCP-Protocol-Version</code>, <code>Mcp-Method</code> and, for <code>tools/call</code>, <code>Mcp-Name</code> headers as specified by <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http">Streamable HTTP</a>.</li>
+<li>Legacy clients send <code>initialize</code>, then <code>notifications/initialized</code>. Include <code>MCP-Protocol-Version: 2025-11-25</code> on subsequent HTTP requests. Both revisions use <code>tools/list</code> and <code>tools/call</code>.</li>
+<li>HTTP accepts one JSON-RPC message per POST with <code>Content-Type: application/json</code>. It returns JSON or an empty 202 for accepted notifications. Requests with an Origin header or a nonlocal host are rejected. There is no independent SSE stream. Use the stdio proxy for clients that cannot supply the required headers.</li>
+<li>Stdio uses one JSON-RPC message per line. Read diagnostics from stderr. Tool errors set <code>isError</code> on the result. Protocol failures return JSON-RPC errors.</li>
+<li>To stop a tool on either transport, send <code>notifications/cancelled</code> with the original <code>params.requestId</code>. For HTTP use the same session header if supplied. Use unique request IDs across concurrent calls. The server ignores ambiguous cancellations. Closing the HTTP request also cancels work.</li>
+<li>Large Stage placements decode assets in the background and prepare new entities across frames. You can keep using the editor. Changing the Stage before placement commits causes the script to fail its conflict check. Drawing registration and hierarchy rows can finish appearing after commit. Wide groups initially fold during bulk placement.</li>
+<li>Cancellation is cooperative. An individual decode or conversion can finish first. If the server processes the cancellation before the Stage starts saving or committing, it discards the placement and rolls back any partial changes. Once that step starts, the server ignores late cancellation notifications and returns the tool result. Already saved assets remain.</li>
+<li>Requests are limited to 2 MiB. Lua has a 1 MiB source limit, 64 KiB print budget, 64 MiB VM arena and 20 million instruction budget. Session work has a 30-second deadline. Split long gameplay tests across calls to a persistent game when necessary.</li>
+<li>Input batches allow up to 512 actions and a combined budget of 4096 text bytes and requested frame counts. Settling is limited to 300 frames. Capture requires a presented frame and can time out if presentation stops.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "../..", "features": ["content.code.copy", "content.code.annotate", "navigation.sections", "navigation.instant", "toc.integrate"], "search": "../../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.1e8ae164.min.js"></script>
+      
+        <script src="../../javascripts/script.js"></script>
+      
+    
+  </body>
+</html>

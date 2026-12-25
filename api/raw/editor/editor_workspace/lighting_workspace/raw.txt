@@ -1,0 +1,38 @@
+package lighting_workspace // import "kaijuengine.com/editor/editor_workspace/lighting_workspace"
+
+Package lighting_workspace edits game lighting independently of Stage tools.
+
+TYPES
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+
+	DisplayPanel viewport_display.Panel
+	// Has unexported fields.
+}
+
+func (w *Workspace) AddCameraEffect(id string) (err error)
+    AddCameraEffect is shared by the Lighting picker and Studio's Add to Camera.
+
+func (w *Workspace) Blur()
+
+func (w *Workspace) Close()
+
+func (*Workspace) DisplayName() string
+
+func (*Workspace) Hotkeys() []common_workspace.HotKey
+
+func (*Workspace) ID() string
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (*Workspace) IsRequired() bool
+
+func (w *Workspace) Open()
+
+func (w *Workspace) Shutdown()
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange
+
+func (w *Workspace) Update(dt float64)
+

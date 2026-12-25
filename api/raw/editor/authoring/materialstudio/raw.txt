@@ -1,0 +1,700 @@
+package materialstudio // import "kaijuengine.com/editor/authoring/materialstudio"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Graph commands deliberately accept incomplete drafts. The material compiler
+validates whole programs, whereas a pin drag must work with open inputs.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Package materialstudio owns the editable source that travels with a cooked
+material.
+
+CONSTANTS
+
+const DefaultMaskResolution = 256
+const GraphOutput = "@output" // not a legal material ID
+const MaxMaskDimension = 4096
+    MaxMaskDimension is the per-texture and per-tile limit. A mask can span
+    multiple pages while keeping each image usable by the runtime texture path.
+
+const MaxMaskPages = 4
+
+VARIABLES
+
+var ErrNoGraph = errors.New("This material has no Studio graph. Choose a Material Studio asset.")
+
+FUNCTIONS
+
+func AddLayer(d *materials.Document, effectID string) error
+func AddRamp(d *materials.Document, color bool) (string, error)
+    AddRamp declares an ordinary reusable function that maps a scalar to a
+    three-stop color gradient or response curve. The middle stop can travel,
+    and the artist can blend between linear and eased segments. Controls are
+    document parameters so all calls share the same interactive response.
+
+func AppendStack(dst *materials.Document, src materials.Document) error
+    AppendStack stamps an independent copy of a saved material's effects onto
+    the current surface. The destination keeps its body, opacity, renderer
+    settings and hand-authored graph. Shared functions stay linked within the
+    copy. Masks, local functions and controls follow their graph dependencies.
+
+func Arrange(d *m.Document)
+    Arrange gives every scope an independent deterministic layered layout.
+
+func BakeCompute(s State, r BakeRecipe) (m.Program, m.Type, error)
+    BakeCompute extracts the chosen wire and fully binds function inputs at this
+    call site. Nothing except the texel index can vary during dispatch.
+
+func CheckLocks(before, after State, locks []Lock) error
+    CheckLocks compares complete snapshots, including the indirect effects of
+    operations such as rewiring a layer or editing a shared effect definition.
+
+func CheckQuality(base, candidate State, locks []Lock) error
+func Digest(data []byte) string
+func EmbeddedPNG(key string) ([]byte, error)
+func EmbeddedTexture(raw []byte) string
+func Expose(d *materials.Document, scope, id string) error
+func FindNode(d *materials.Document, scope, id string) *materials.Node
+func ImportFunction(dst *materials.Document, src materials.Document, id string) error
+    ImportFunction copies a closed set of referenced declarations. Collisions
+    must never silently retarget an existing call or parameter binding.
+
+func InsertBake(s *State, r BakeRecipe, asset string, typ m.Type) error
+    The original graph lives in Quality.Source. Keep the selected node ID and
+    layout so every consumer (including masks and graph routes) stays connected.
+
+func InspectUV(uv []matrix.Vec2, indices []uint32) (bool, []string)
+func IsPaintTexture(id string) bool
+func MakeLocal(d *materials.Document, id string) error
+    MakeLocal forks a layer's shared implementation without touching any other
+    call site. The original stays available in the document's function library.
+
+func MoveLayer(d *materials.Document, id string, to int) error
+func NewPreset(id string) (materials.Document, error)
+func Nodes(d *materials.Document, scope string) []materials.Node
+func PaintTextureLayer(id string) (string, bool)
+func Parameter(d *materials.Document, id string) *materials.Parameter
+func QualityRevision(s State) string
+func RemoveLayer(d *materials.Document, id string) error
+func RemoveStudioLayer(s *State, id string) error
+    RemoveStudioLayer keeps authored metadata and generated resources in sync.
+
+func Revision(s State) string
+    Revision includes artist layout and settings, even when shader output is
+    unchanged.
+
+func SetLayer(d *materials.Document, l Layer) error
+    SetLayer changes appearance, leaving the identity and function link intact.
+
+func SetLighting(s *State, c LightingCurve) error
+func SetMask(s *State, mask PaintMask) error
+    SetMask multiplies the painted coverage by any existing graph mask. Removing
+    the last stroke restores the exact original connection.
+
+func SetResponse(s *State, r Response) error
+func TextureID(key string) string
+func UVWarnings(uv []matrix.Vec2, indices []uint32) []string
+    UVWarnings samples triangle interiors on the paint grid. Edges shared by
+    adjacent triangles are excluded to avoid treating seams as overlaps.
+
+func UniqueParameter(d *materials.Document, base string) string
+func ValidateMetadata(next State) error
+    ValidateMetadata checks editor-only fields after the graph has compiled.
+
+func ValidateName(name string) error
+func ValidateSource(next State) error
+    ValidateSource checks the Studio settings and layout as well as the graph.
+    Renderer-specific resources are checked against the project separately.
+
+
+TYPES
+
+type Approval struct {
+	Asset     string `json:"asset"`
+	Source    string `json:"source"`
+	Candidate string `json:"candidate"`
+	Digest    string `json:"digest"`
+}
+
+type BakeRecipe struct {
+	Kind       string                    `json:"kind"`
+	Node       string                    `json:"node,omitempty"`
+	Axis       string                    `json:"axis,omitempty"`
+	Width      int                       `json:"width,omitempty"`
+	Height     int                       `json:"height,omitempty"`
+	Filter     string                    `json:"filter,omitempty"`
+	Format     string                    `json:"format,omitempty"`
+	Mesh       string                    `json:"mesh,omitempty"`
+	Padding    *int                      `json:"padding,omitempty"`
+	Clip       string                    `json:"clip,omitempty"`
+	RootMotion bool                      `json:"rootMotion,omitempty"`
+	LoopClip   bool                      `json:"loopClip,omitempty"`
+	Origin     [2]int                    `json:"origin,omitzero"`
+	Tiles      [2]int                    `json:"tiles,omitzero"`
+	Time       *matrix.Float             `json:"time,omitempty"`
+	Frames     int                       `json:"frames,omitempty"`
+	FPS        matrix.Float              `json:"fps,omitempty"`
+	Columns    int                       `json:"columns,omitempty"`
+	Frozen     map[string][]matrix.Float `json:"frozen,omitempty"`
+	Channels   []string                  `json:"channels,omitempty"`
+	Layers     []string                  `json:"layers,omitempty"`
+}
+
+func (r BakeRecipe) AtlasSize() (int, int)
+    AtlasSize returns the stored dimensions of a normalized recipe. Width and
+    Height refer to a single frame throughout authoring and rebaking.
+
+func (r BakeRecipe) FrameTime(frame int) float64
+    FrameTime is the original source time of a stored frame. Playback time
+    starts at zero even when the artist captured partway through a clip.
+
+func (r BakeRecipe) MeshPadding() int
+    MeshPadding preserves the two-texel gutter of older recipes while allowing
+    an explicit zero for data maps whose uncovered pixels must stay empty.
+
+func (r *BakeRecipe) Normalize() error
+
+func (r BakeRecipe) PlaybackFrame(clock matrix.Float) int
+
+func (r BakeRecipe) UVRegion() (origin, tiles [2]int)
+    UVRegion is expressed in primary mesh UVs. All frames share this region.
+
+type Branch struct {
+	Name        string      `json:"name"`
+	Parent      string      `json:"parent,omitempty"`
+	Description string      `json:"description,omitempty"`
+	Origin      string      `json:"origin"`
+	Base        string      `json:"base"`
+	Revision    string      `json:"revision"`
+	Recipe      *Generation `json:"recipe,omitempty"`
+}
+    Branch metadata is cheap to list. Identical material documents are stored
+    once, even if several experiments share their starting point.
+
+type BranchReview struct {
+	Changes   []Change `json:"changes"`
+	Proposed  []Change `json:"proposed"`
+	Available []string `json:"available"`
+	Conflicts []string `json:"conflicts"`
+}
+    BranchReview is the same three-way merge for artist and automation
+    proposals.
+
+func Review(base, local, proposal State) BranchReview
+
+func (r BranchReview) Merge(local, proposal State, paths []string, locks []Lock) (State, error)
+
+type Budget struct {
+	Instructions  int `json:"instructions"`
+	Samples       int `json:"samples"`
+	TextureMiB    int `json:"textureMiB"`
+	InstanceBytes int `json:"instanceBytes"`
+}
+
+type Change struct {
+	Path   string `json:"path"`
+	Kind   string `json:"kind"`
+	Before any    `json:"before,omitempty"`
+	After  any    `json:"after,omitempty"`
+}
+
+func Compare(a, b State) []Change
+
+type Edit struct {
+	Op        string           `json:"op"`
+	Scope     string           `json:"scope,omitempty"`
+	ID        string           `json:"id,omitempty"`
+	Asset     string           `json:"asset,omitempty"`
+	Effect    string           `json:"effect,omitempty"`
+	Value     []matrix.Float   `json:"value,omitempty"`
+	Source    string           `json:"source,omitempty"`
+	Target    string           `json:"target,omitempty"`
+	Pin       string           `json:"pin,omitempty"`
+	Index     int              `json:"index,omitempty"`
+	Label     string           `json:"label,omitempty"`
+	Nodes     []string         `json:"nodes,omitempty"`
+	Position  *[2]matrix.Float `json:"position,omitempty"`
+	Node      *m.Node          `json:"node,omitempty"`
+	Parameter *m.Parameter     `json:"parameter,omitempty"`
+	Function  *m.Function      `json:"function,omitempty"`
+	Settings  *SettingsEdit    `json:"settings,omitempty"`
+	Layer     *LayerEdit       `json:"layer,omitempty"`
+	Lighting  *LightingCurve   `json:"lighting,omitempty"`
+	Mask      *PaintMask       `json:"mask,omitempty"`
+	Response  *Response        `json:"response,omitempty"`
+}
+
+type Effect struct {
+	ID, Name, Category, Description string
+}
+    Effect identifies a library function with color in, color out and optional
+    additional artist controls. Instances share a definition within a document.
+
+func Effects() []Effect
+
+type FrameChange struct {
+	MedianMS     float64 `json:"medianMS"`
+	P95MS        float64 `json:"p95MS"`
+	WithinSpread bool    `json:"withinSpread"`
+}
+
+type GPUProfile struct {
+	Clip          string                 `json:"clip,omitempty"`
+	PoseTime      float64                `json:"poseTime,omitempty"`
+	StagePose     bool                   `json:"stagePose,omitempty"`
+	Shadows       bool                   `json:"shadows"`
+	Ground        bool                   `json:"ground"`
+	Device        string                 `json:"device"`
+	Driver        uint32                 `json:"driverVersion"`
+	Requested     int                    `json:"requestedFrames"`
+	Warmup        int                    `json:"warmupFrames"`
+	Mesh          string                 `json:"mesh"`
+	Width         int                    `json:"width"`
+	Height        int                    `json:"height"`
+	Time          matrix.Float           `json:"time"`
+	Supported     bool                   `json:"supported"`
+	Reason        string                 `json:"reason,omitempty"`
+	Frames        int                    `json:"frames"`
+	DroppedPasses int                    `json:"droppedPasses"`
+	Skipped       int                    `json:"skipped"`
+	MedianMS      float64                `json:"medianMS"`
+	MADMS         float64                `json:"madMS"`
+	P95MS         float64                `json:"p95MS"`
+	Passes        map[string]PassTimings `json:"passes,omitempty"`
+	Comparison    *LayerProfile          `json:"comparison,omitempty"`
+}
+
+func (p GPUProfile) ChangeTo(next GPUProfile) *FrameChange
+    ChangeTo compares two replays of the same frame. Positive values indicate a
+    slower second run. The MAD check is descriptive, not a significance test.
+
+type Gallery struct {
+	Version  int              `json:"version"`
+	Asset    string           `json:"asset"`
+	Branches []Branch         `json:"branches"`
+	Sources  map[string]State `json:"sources"`
+}
+
+func (g Gallery) Find(name string) (Branch, error)
+
+func (g *Gallery) Fork(b Branch, base, current State) error
+
+type Generation struct {
+	Seed    int64                      `json:"seed"`
+	Ranges  map[string][2]matrix.Float `json:"ranges,omitempty"`
+	Protect []Lock                     `json:"protect,omitempty"`
+}
+
+func (g Generation) Generate(s State, locks []Lock) (State, error)
+
+type Graph struct {
+	Nodes map[string]*m.Node
+	Order []string
+	Pins  map[string][]string
+	Types map[string]m.Type
+	// Has unexported fields.
+}
+    Graph is a short-lived index over one editable scope. Rebuild it after
+    structural edits. The output card is synthetic and never stored as a node.
+
+func OpenGraph(d *m.Document, scope string) (*Graph, error)
+
+func (g *Graph) Accepts(id string, pin int, t m.Type) bool
+    Accepts checks the same overloads as the compiler, ignoring unbound pins.
+
+func (g *Graph) Add(n m.Node, source string) (string, error)
+
+func (g *Graph) Arrange()
+
+func (g *Graph) Collapse(selected map[string]bool) (string, error)
+    Collapse lifts free variables into typed input ports in stable document
+    order. Preserve the result ID so consumers and output channels stay wired.
+
+func (g *Graph) Connect(src, dst string, pin int) error
+    Connect accepts "" as an explicit disconnect. The two alternative output
+    representations (surface vs separate channels) are mutually exclusive.
+
+func (g *Graph) Copy(selected map[string]bool) []m.Node
+
+func (g *Graph) Delete(selected map[string]bool)
+
+func (g *Graph) InputTypes(id string, pin int) []m.Type
+    InputTypes lists the remaining overloads for a hovered input without
+    requiring that the rest of the graph already compile.
+
+func (g *Graph) Paste(clip []m.Node, offset matrix.Vec2) ([]string, error)
+    Paste rewires internal edges and preserves valid incoming wires.
+
+type GraphFrame struct {
+	Scope string   `json:"scope,omitempty"`
+	Label string   `json:"label"`
+	Nodes []string `json:"nodes"`
+}
+
+type GraphRoute struct {
+	Scope    string      `json:"scope,omitempty"`
+	Target   string      `json:"target"`
+	Pin      int         `json:"pin"`
+	Position matrix.Vec2 `json:"position"`
+}
+    GraphRoute is a visual bend in one wire. Pins retain their original source
+    node IDs so routing never introduces a shader operation.
+
+type History struct {
+	// Has unexported fields.
+}
+    Snapshots are immutable. Only the candidate passed to Edit may be mutated.
+    Retain sparse revisions during a drag by using one non-empty merge key until
+    the pointer is released.
+
+func (h *History) CanRedo() bool
+
+func (h *History) CanUndo() bool
+
+func (h *History) Edit(s *State, merge string, fn func(*State) error) (bool, error)
+
+func (h *History) EndGesture()
+
+func (h *History) SetProtection(s *State, target Lock, on bool) (bool, error)
+    SetProtection is the artist-only history operation. It cannot combine a
+    release with a graph mutation, including during a drag or a branch checkout.
+
+func (h *History) Step(s *State, redo bool) bool
+
+type Layer struct {
+	ID, Name, Function, Blend, Mask string
+	Enabled, Solo, Local            bool
+	Amount                          matrix.Float
+}
+    Layer is a view of ordinary graph nodes, never a second source of truth.
+    The mix node feeds the layer above. Its first input and the first argument
+    to the effect share the previous color. Mask is an optional scalar node ID.
+
+func Layers(d materials.Document) []Layer
+    Layers returns the intact layer chain from the base to the final surface.
+    Hand-wiring a layer's structural pins turns that section into a custom base.
+    Nodes inside functions and their exposed inputs remain freely editable.
+
+type LayerDifference struct {
+	Layer        string      `json:"layer"`
+	Path         string      `json:"path"`
+	Dependencies []string    `json:"dependencies,omitempty"`
+	DisplayDelta matrix.Vec4 `json:"displayDelta"`
+}
+
+type LayerEdit struct {
+	Name    *string       `json:"name,omitempty"`
+	Enabled *bool         `json:"enabled,omitempty"`
+	Solo    *bool         `json:"solo,omitempty"`
+	Blend   *string       `json:"blend,omitempty"`
+	Amount  *matrix.Float `json:"amount,omitempty"`
+	Mask    *string       `json:"mask,omitempty"`
+}
+
+type LayerProfile struct {
+	WithoutLayer string       `json:"withoutLayer"`
+	Bypassed     GPUProfile   `json:"bypassed"`
+	Change       *FrameChange `json:"change,omitempty"`
+}
+    LayerProfile pairs a complete view with the same frozen view after bypassing
+    one effect. The difference includes changes to all downstream work, compiler
+    pruning, and timing noise.
+
+type LightStop struct {
+	Position matrix.Float `json:"position"`
+	Width    matrix.Float `json:"width"`
+	Color    matrix.Vec3  `json:"color"`
+	Mode     string       `json:"mode"`
+}
+
+type LightingCurve struct {
+	Layer string      `json:"layer"`
+	Axis  string      `json:"axis"`
+	Stops []LightStop `json:"stops"`
+}
+
+func DefaultLighting(layer, axis string) LightingCurve
+
+type Lock struct {
+	Kind  string `json:"kind"`
+	Scope string `json:"scope,omitempty"`
+	ID    string `json:"id"`
+}
+
+func NormalizeLocks(s State, locks []Lock) ([]Lock, error)
+
+type MaskPainter struct {
+	// Has unexported fields.
+}
+    MaskPainter caches at most one layer's pixels outside the undo history.
+    Append-only gestures composite onto the previous result. Edits, erasures
+    of history and changes of scale or grid fall back to deterministic replay.
+    The same budget applies with or without a cache. Use one painter per worker.
+
+func (painter *MaskPainter) SetMask(s *State, mask PaintMask) (err error)
+
+func (p *MaskPainter) Updates() []MaskUpdate
+    Updates is valid until the next SetMask on the same painter.
+
+type MaskUpdate struct {
+	ID, Previous, Asset string
+	Pixels              *image.Gray
+	Dirty               image.Rectangle
+}
+    MaskUpdate describes one changed texture. Pixels is a read-only, zero-based
+    page view whose Stride may exceed its width. Dirty is in page coordinates.
+    An empty Previous requires replacing the entire image.
+
+type NodeInfo struct {
+	ID        string    `json:"id"`
+	Op        string    `json:"op"`
+	Label     string    `json:"label,omitempty"`
+	Role      string    `json:"role,omitempty"`
+	Ref       string    `json:"ref,omitempty"`
+	Type      m.Type    `json:"type,omitempty"`
+	Inputs    []PinInfo `json:"inputs,omitempty"`
+	Consumers []string  `json:"consumers,omitempty"`
+}
+    NodeInfo includes the synthetic output and the possible types of each input
+    pin after applying constraints from other incoming wires.
+
+func InspectGraph(s State, scope string) ([]NodeInfo, error)
+
+type PaintMask struct {
+	Layer      string   `json:"layer"`
+	Resolution int      `json:"resolution,omitempty"`
+	Origin     [2]int   `json:"origin,omitzero"`
+	Tiles      [2]int   `json:"tiles,omitzero"`
+	Strokes    []Stroke `json:"strokes"`
+}
+    PaintMask stores UVs in mesh space. The grid is a rectangular region of
+    equally sized tiles. Omitted dimensions keep old single-tile materials
+    exact.
+
+func (m PaintMask) Dimensions() (width, height int, err error)
+
+func (m PaintMask) Rasterize() (*image.Gray, error)
+
+func (m PaintMask) TextureIDs() []string
+    TextureIDs are in row-major page order. All existing masks keep the same
+    texture parameter, including multi-tile grids fitting in one image.
+
+type PassTimings struct {
+	Samples  int     `json:"samples"`
+	MedianMS float64 `json:"medianMS"`
+	MADMS    float64 `json:"madMS"`
+	P95MS    float64 `json:"p95MS"`
+}
+
+type PinInfo struct {
+	Name   string   `json:"name"`
+	Source string   `json:"source,omitempty"`
+	Types  []m.Type `json:"types,omitempty"`
+}
+
+type Preset struct {
+	ID, Name, Category, Description, Blend string
+	PBR                                    bool
+}
+    Preset includes the renderer options required by the editable document.
+
+func Library() []Preset
+
+func Presets() []Preset
+    Presets includes non-mesh targets. Library remains the list of surface
+    recipes suitable for mesh-specific tools such as layer import and baking.
+
+type ProbeResult struct {
+	Hit          bool              `json:"hit"`
+	UV           matrix.Vec2       `json:"uv"`
+	Position     matrix.Vec3       `json:"position"`
+	Normal       matrix.Vec3       `json:"normal"`
+	View         matrix.Vec3       `json:"view"`
+	Light        matrix.Vec3       `json:"light"`
+	Tangent      matrix.Vec3       `json:"tangent"`
+	Handedness   matrix.Float      `json:"handedness"`
+	Diffuse      matrix.Float      `json:"diffuse"`
+	Highlight    matrix.Float      `json:"highlight"`
+	Rim          matrix.Float      `json:"rim"`
+	Roughness    matrix.Float      `json:"roughness"`
+	Metallic     matrix.Float      `json:"metallic"`
+	Occlusion    matrix.Float      `json:"occlusion"`
+	Transmission matrix.Float      `json:"transmission"`
+	HDR          matrix.Vec4       `json:"hdr"`
+	Display      matrix.Vec4       `json:"display"`
+	Value        []matrix.Float    `json:"value,omitempty"`
+	Origin       string            `json:"origin,omitempty"`
+	Origins      []string          `json:"origins,omitempty"`
+	Dependencies []string          `json:"dependencies,omitempty"`
+	Type         string            `json:"type,omitempty"`
+	Differences  []LayerDifference `json:"differences,omitempty"`
+}
+    ProbeResult stores the closest non-discarded fragment separately from the
+    tone mapped display color (which includes all transparent surfaces).
+
+type QualitySettings struct {
+	Budgets      map[string]Budget   `json:"budgets,omitempty"`
+	Approved     map[string]Approval `json:"approved,omitempty"`
+	Source       json.RawMessage     `json:"source,omitempty"`
+	Recipe       *BakeRecipe         `json:"recipe,omitempty"`
+	Dependencies map[string]string   `json:"dependencies,omitempty"`
+}
+
+type Response = m.Response
+
+func ResponsePreset(s State, id string) (Response, error)
+    ResponsePreset builds editable tracks only for controls present on this
+    material. Multiple changes can be driven by a single game property.
+
+type ResponseKey = m.ResponseKey
+
+type ResponseSample struct {
+	ResponseState
+	Normalized map[string]matrix.Float   `json:"normalized"`
+	Parameters map[string][]matrix.Float `json:"parameters"`
+}
+    ResponseSample keeps only the driven controls per cell.
+
+func SampleResponseStates(s State, states []ResponseState) ([]ResponseSample, error)
+    SampleResponseStates evaluates simultaneous inputs in gameplay units.
+    Each state starts from authored parameter defaults, even during an audition.
+
+type ResponseState struct {
+	Name   string                  `json:"name"`
+	Inputs map[string]matrix.Float `json:"inputs,omitempty"`
+}
+
+type ResponseTrack = m.ResponseTrack
+
+type SettingsEdit struct {
+	Name     *string       `json:"name,omitempty"`
+	Domain   *m.Domain     `json:"domain,omitempty"`
+	Blend    *string       `json:"blend,omitempty"`
+	TwoSided *bool         `json:"twoSided,omitempty"`
+	PBR      *bool         `json:"pbr,omitempty"`
+	Shadows  *bool         `json:"shadows,omitempty"`
+	Skinned  *bool         `json:"skinned,omitempty"`
+	Cutoff   *matrix.Float `json:"cutoff,omitempty"`
+}
+    Use pointers for optional properties so zero, false and the empty mask are
+    distinguishable from properties that must retain their current value.
+
+type State struct {
+	Doc         materials.Document `json:"document"`
+	Blend       string             `json:"blend"`
+	TwoSided    bool               `json:"twoSided,omitempty"`
+	PBR         bool               `json:"pbr,omitempty"`
+	Skinned     bool               `json:"skinned,omitempty"`
+	Shadows     bool               `json:"shadows,omitempty"`
+	Cutoff      matrix.Float       `json:"cutoff,omitempty"`
+	Frames      []GraphFrame       `json:"frames,omitempty"`
+	Routes      []GraphRoute       `json:"routes,omitempty"`
+	Lighting    []LightingCurve    `json:"lighting,omitempty"`
+	Masks       []PaintMask        `json:"masks,omitempty"`
+	Responses   []Response         `json:"responses,omitempty"`
+	Protections []Lock             `json:"protections,omitempty"`
+	Quality     *QualitySettings   `json:"quality,omitempty"`
+}
+    State contains authored data only. Selection, preview, and undo history
+    belong to the editing session. Every published material embeds this source.
+
+func Accept(base, proposal State, paths []string, locks []Lock) (State, error)
+    Accept rejects stale/unknown paths and incomplete dependency selections.
+    A nil selection means the whole proposal. No data aliases either input.
+
+func BlendControls(a, b State, weight matrix.Float, locks []Lock) (State, error)
+
+func FromPreset(id string) (State, error)
+
+func Patch(s State, edits []Edit, locks []Lock, resolve func(string) (State, error)) (State, error)
+    Patch runs on a private copy. A single batch may build an incomplete
+    subgraph and wire it up later, but may only publish a complete graph.
+
+func ReadSource(raw []byte) (State, error)
+
+func SampleResponse(s State, id string, input matrix.Float) (State, error)
+    SampleResponse creates a disposable preview. Never commit the temporary
+    parameter values to the authored defaults or the undo stack.
+
+func Transplant(s, donor State, layer string, locks []Lock) (State, error)
+    Transplant clones one editable layer, including its mask and any referenced
+    shader declarations. Unrelated layers and the original base stay behind.
+
+func (s *State) Approve(profile, asset string, raw []byte, candidate State, locks []Lock) error
+
+func (s State) Budget(profile string) (Budget, error)
+
+func (s State) BypassLayer(id string) (State, error)
+    BypassLayer returns a private measurement control. Merely setting amount to
+    zero can leave texture samples alive. Removing the last solo must also leave
+    every previously muted layer bypassed.
+
+func (s State) Candidate(recipe BakeRecipe, deps map[string]string, edit func(*State) error, locks []Lock) (State, error)
+
+func (s State) Clone() State
+    Clone takes an editable snapshot, including graph layout and parameter
+    ranges.
+
+func (s State) IsAlternative() bool
+
+func (s State) ProfileLayers() []Layer
+    ProfileLayers lists effects which actually feed the current stack.
+
+func (s State) ProtectionOwners() map[Lock]Lock
+    ProtectionOwners maps each affected declaration to a protection the artist
+    can release. Prefer direct protections over inherited ones.
+
+func (s *State) SetBudget(profile string, b Budget) error
+
+func (s State) SourceMaterial() (State, error)
+
+type Stroke struct {
+	Chart    string         `json:"chart,omitempty"`
+	Points   []matrix.Vec2  `json:"points"`
+	Pressure []matrix.Float `json:"pressure,omitempty"`
+	Radius   matrix.Float   `json:"radius"`
+	Hardness matrix.Float   `json:"hardness"`
+	Strength matrix.Float   `json:"strength"`
+	Spacing  matrix.Float   `json:"spacing"`
+	Erase    bool           `json:"erase,omitempty"`
+	WrapU    bool           `json:"wrapU,omitempty"`
+	WrapV    bool           `json:"wrapV,omitempty"`
+}
+
+type UVAtlas struct {
+	// Has unexported fields.
+}
+    UVAtlas is a preview-only lookup. Each captured stroke keeps its own
+    immutable footprint so editing a brush never depends on a mesh being open.
+
+func BuildMaskUVAtlas(uv []matrix.Vec2, indices []uint32, mask PaintMask) (*UVAtlas, []string)
+    BuildMaskUVAtlas clips triangles to the selected paint region in absolute UV
+    coordinates. An indexed triangle can cross several tile boundaries.
+
+func BuildUVAtlas(uv []matrix.Vec2, indices []uint32) (*UVAtlas, []string)
+    BuildUVAtlas joins triangles along shared indexed edges. A common vertex
+    alone does not let paint flow between distinct islands. A texel shared by
+    overlapping charts belongs to the first covering triangle in index order.
+
+func (a *UVAtlas) ChartAt(p matrix.Vec2) (string, bool)
+
+func (a *UVAtlas) Connected(start, end matrix.Vec2, wrapU, wrapV bool, limit matrix.Float) bool
+    Connected rejects a segment through a hole or another island, even if both
+    endpoints lie on the same concave chart. Projected samples are sparse on
+    fast gestures; tracing the segment avoids dragging paint over a UV gap.
+

@@ -1,0 +1,120 @@
+package editor_plugin // import "kaijuengine.com/editor/editor_plugin"
+
+
+FUNCTIONS
+
+func AddGitPluginToStorage(modulePath string) error
+func AddPluginFromGit(gitURL string) (string, error)
+func AddPluginFromGitHub(githubURL string) (string, error)
+func CreatePluginProject(path string) error
+func GetStoredGitPlugins() ([]string, error)
+func InstallGitHubLua(ctx context.Context, repoURL string, validate func(id, source string) error) error
+    InstallGitHubLua resolves a public repository URL (optionally @tag, @branch
+    or @commit) once. Both files are fetched from that immutable revision.
+    No other repository content, build steps or executable code are installed.
+
+func IsPluginFolder(path string) bool
+func PluginsFolder() (string, error)
+func RemoveGitPluginFromStorage(modulePath string) error
+func SetLuaEnabled(ext LuaExtension, enabled bool) error
+    SetLuaEnabled keeps user preferences separate from the author's manifest.
+
+func UpdatePluginConfigState(info PluginInfo) error
+
+TYPES
+
+type EditorInterface interface {
+	Host() *engine.Host
+	BlurInterface()
+	FocusInterface()
+	Actions() *editor_action.Service
+	Settings() *editor_settings.Settings
+	Events() *editor_events.EditorEvents
+	History() *memento.History
+	Project() *project.Project
+	ProjectFileSystem() *project_file_system.FileSystem
+	StageView() *editor_stage_view.StageView
+
+	// Workspace registry access.
+	SelectWorkspace(id string) error
+	Workspace(id string) (editor_workspace.Workspace, bool)
+	Workspaces() []editor_workspace.Workspace
+}
+    EditorInterface is what plugins receive in their Launch() callback. It is a
+    superset of editor_workspace.WorkspaceEditorInterface — anything a built-in
+    workspace can do, a plugin can do during runtime.
+
+    To register a workspace, plugins call
+    editor_workspace_registry.Register(&MyWorkspace{}) from their package init()
+    (alongside the existing editor.RegisterPlugin call). The editor's reconcile
+    step picks up late registrations on plugin launch and rebuilds the menu bar
+    tab strip.
+
+type EditorPlugin interface {
+	Launch(EditorInterface) error
+}
+
+type LuaExtension struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	Author      string `json:"author,omitempty"`
+	Entry       string `json:"entry"`
+	Repository  string `json:"repository,omitempty"`
+	Commit      string `json:"commit,omitempty"`
+
+	Path    string `json:"-"`
+	Source  string `json:"-"`
+	Enabled bool   `json:"-"`
+	Project string `json:"-"` // Absolute project root, empty for global installations.
+	Digest  string `json:"-"`
+}
+    LuaExtension is a snapshot of one installed tool. Path is the local
+    directory. The manifest never controls paths outside it or activation.
+
+func InstallProjectLua(ctx context.Context, projectRoot, source string) (LuaExtension, error)
+    InstallProjectLua explicitly approves a local directory or public GitHub
+    repository at the resolved revision. Reinstall from the installed directory
+    to pin reviewed local edits. Never overwrite a developer's working files.
+
+func LuaExtensions(previous []LuaExtension) ([]LuaExtension, error)
+    LuaExtensions returns all readable Lua extensions. A malformed neighbor
+    yields a diagnostic alongside the usable results, never a partial source.
+
+func ProjectLuaExtensions(projectRoot string, global ...LuaExtension) ([]LuaExtension, error)
+    ProjectLuaExtensions never evaluates Lua. Only approved, locked versions
+    expose source. Every pinned ID shadows an optional global installation,
+    even if the project version is missing, unapproved or fails verification.
+
+func ReadLuaExtension(path string) (LuaExtension, error)
+    ReadLuaExtension reads both files for explicit validation, even if disabled.
+    Call session.PrepareExtension to validate the tool definition before use.
+
+func SaveLuaRecording(ctx context.Context, name, body string) (LuaExtension, error)
+    SaveLuaRecording installs a recorded script in the global extension folder.
+
+func ScaffoldLuaExtension(ctx context.Context, path, id, name, body string) (LuaExtension, error)
+    ScaffoldLuaExtension creates a new directory containing a runnable tool and
+    its editor support files. Empty id and name derive from the folder name.
+    An empty body selects the starter. Recorded Lua runs only on invocation.
+
+type PluginConfig struct {
+	Type        string `json:"type,omitempty"`
+	Name        string
+	PackageName string
+	Description string
+	Version     float64
+	Author      string
+	Website     string
+	Enabled     bool
+	GitModule   string `json:",omitempty"`
+}
+
+type PluginInfo struct {
+	Path   string
+	Config PluginConfig
+}
+
+func AvailablePlugins() []PluginInfo
+

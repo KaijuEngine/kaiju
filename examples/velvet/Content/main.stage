@@ -1,0 +1,2414 @@
+{
+  "Entities": [
+    {
+      "Id": "ecfcfb62-323f-43e4-9ce1-3969be4404df",
+      "TemplateId": "",
+      "Name": "Light",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        -3.1279016,
+        2.3585498,
+        0.00010865927
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_light.LightEntityData",
+          "Fields": {
+            "Ambient": [
+              0.1,
+              0.1,
+              0.1
+            ],
+            "CastsShadows": false,
+            "Constant": 1,
+            "Cutoff": 0.8433914,
+            "Diffuse": [
+              1,
+              1,
+              1
+            ],
+            "Intensity": 5,
+            "Linear": 0.0014,
+            "OuterCutoff": 0.63607824,
+            "Quadratic": 0.000007,
+            "Specular": [
+              1,
+              1,
+              1
+            ],
+            "Type": 0
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "ad7f078b-6cfd-44e7-a8d5-46eb181f6cb4",
+      "TemplateId": "",
+      "Name": "Marble",
+      "omitempty": false,
+      "Mesh": 2,
+      "Mat": 0,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "38354efa-0d4a-418d-962b-1909221d09f5",
+      "TemplateId": "",
+      "Name": "Gallery",
+      "omitempty": false,
+      "Mesh": 10,
+      "Mat": 1,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "4133c9ea-d6fc-4f46-9fa4-9c6cd601fa73",
+      "TemplateId": "",
+      "Name": "Vault",
+      "omitempty": false,
+      "Mesh": 3,
+      "Mat": 1,
+      "P": [
+        0,
+        0,
+        -3.86
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              3.46,
+              0.52
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "2edd3394-a3e4-4da5-8e1a-eefac202e9f3",
+      "TemplateId": "",
+      "Name": "Plinth",
+      "omitempty": false,
+      "Mesh": 4,
+      "Mat": 1,
+      "P": [
+        0,
+        0,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "8318bca9-de20-4990-807e-b640f2ba1e52",
+      "TemplateId": "",
+      "Name": "Opal",
+      "omitempty": false,
+      "Mesh": 0,
+      "Mat": 2,
+      "P": [
+        0,
+        0.46,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Pickup",
+          "Fields": {
+            "Kind": "opal",
+            "Radius": 0.83
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "d4183b4b-3163-484d-89e4-d06b052546ce",
+      "TemplateId": "",
+      "Name": "Velvet",
+      "omitempty": false,
+      "Mesh": 11,
+      "Mat": 1,
+      "P": [
+        0,
+        0,
+        4.99
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "fd1583f4-cd69-4a60-be2f-b9bab66f5e0b",
+      "TemplateId": "",
+      "Name": "Halo",
+      "omitempty": false,
+      "Mesh": 5,
+      "Mat": 2,
+      "P": [
+        0,
+        0,
+        4.99
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "b5892ca4-3caf-4ffc-8616-567ed992178f",
+      "TemplateId": "",
+      "Name": "Exit",
+      "omitempty": false,
+      "Mesh": 12,
+      "Mat": 2,
+      "P": [
+        0,
+        0,
+        5.63
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "8f6e883d-5cdc-4d59-8d4f-e042c9ddfbcf",
+      "TemplateId": "",
+      "Name": "Shade0",
+      "omitempty": false,
+      "Mesh": 6,
+      "Mat": 1,
+      "P": [
+        0,
+        0,
+        4.99
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "32f5463d-716b-4c82-9669-c82c1d8e8409",
+      "TemplateId": "",
+      "Name": "Ruby0",
+      "omitempty": false,
+      "Mesh": 13,
+      "Mat": 2,
+      "P": [
+        0,
+        0,
+        0.5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Pickup",
+          "Fields": {
+            "Kind": "ruby",
+            "Radius": 0.76
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "ba5cbcdb-fa20-4425-8932-cbc74f1a32f2",
+      "TemplateId": "",
+      "Name": "Sentry1",
+      "omitempty": false,
+      "Mesh": 1,
+      "Mat": 3,
+      "P": [
+        -2,
+        0,
+        0.5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Patrol",
+          "Fields": {
+            "ContactRadius": 0.62,
+            "SightAngle": 73.73979,
+            "SightRange": 5.2,
+            "Speed": 2.05,
+            "Wait": 0.56
+          }
+        }
+      ],
+      "Kids": [
+        {
+          "Id": "c2156ec5-6327-44b5-aa82-a9d4ca0a83cf",
+          "TemplateId": "",
+          "Name": "Stop1_1",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -5.1,
+            0,
+            0
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 1,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "871143ed-4d72-4a60-befb-d007adbe2706",
+          "TemplateId": "",
+          "Name": "Stop1_2",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -5.1,
+            0,
+            -4.08
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 2,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "1ae50da9-ccd6-466f-8216-49057a82f992",
+          "TemplateId": "",
+          "Name": "Stop1_3",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -0.89,
+            0,
+            -4.08
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 3,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "af0027c4-42e5-4be2-af04-8f098169a48d",
+          "TemplateId": "",
+          "Name": "Stop1_4",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -0.89,
+            0,
+            -3.55
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 4,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "435f373e-587b-42ad-9856-8233b780a315",
+          "TemplateId": "",
+          "Name": "Stop1_5",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            0.81,
+            0,
+            -3.55
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 5,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "bfcab194-1291-467a-a83e-31f16e97fd97",
+          "TemplateId": "",
+          "Name": "Stop1_6",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            0.81,
+            0,
+            4.04
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 6,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "1f7fcbef-78be-4465-8465-1efd1ce6d3a8",
+          "TemplateId": "",
+          "Name": "Stop1_7",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -5.1,
+            0,
+            4.04
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 7,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "e2f4f9f2-58a9-456a-84ed-4ebc3634500a",
+          "TemplateId": "",
+          "Name": "Stop1_8",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -5.1,
+            0,
+            0
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 8,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "6ffe35a2-b72d-4077-84a2-05e7ba81fb75",
+          "TemplateId": "",
+          "Name": "Stop1_9",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            0.81,
+            0,
+            0
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 9,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "606f4ec0-feca-4aa3-8c44-6c4ef00c7c2c",
+      "TemplateId": "",
+      "Name": "Shade1",
+      "omitempty": false,
+      "Mesh": 6,
+      "Mat": 1,
+      "P": [
+        -2,
+        0,
+        0.5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "89a403bb-abb5-4caf-98c5-0fb5b5f752bf",
+      "TemplateId": "",
+      "Name": "Key1",
+      "omitempty": false,
+      "Mesh": 14,
+      "Mat": 2,
+      "P": [
+        -8,
+        0,
+        -2.62
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Pickup",
+          "Fields": {
+            "Kind": "key",
+            "Radius": 0.84
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "84efcc81-f061-43b6-b9dd-bb66158e4a12",
+      "TemplateId": "",
+      "Name": "Ruby1",
+      "omitempty": false,
+      "Mesh": 13,
+      "Mat": 2,
+      "P": [
+        -7.8,
+        0,
+        3.4
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Pickup",
+          "Fields": {
+            "Kind": "ruby",
+            "Radius": 0.76
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "f0b1866d-c181-4bba-9990-c2bf234a79bf",
+      "TemplateId": "",
+      "Name": "NorthCase1",
+      "omitempty": false,
+      "Mesh": 8,
+      "Mat": 1,
+      "P": [
+        -4,
+        0,
+        -1.65
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              3,
+              1.3
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "4a9a3f6d-3bb5-412a-aca5-104459fbd991",
+      "TemplateId": "",
+      "Name": "SouthCase1",
+      "omitempty": false,
+      "Mesh": 8,
+      "Mat": 1,
+      "P": [
+        -4,
+        0,
+        2.62
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              3,
+              1.3
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "82046646-8948-4ac5-b4be-50a3eaccf8c8",
+      "TemplateId": "",
+      "Name": "NorthPalm1",
+      "omitempty": false,
+      "Mesh": 15,
+      "Mat": 1,
+      "P": [
+        -8.81,
+        0,
+        -4.55
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              1.32,
+              1.32
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "b9827bc4-3345-4bc7-baca-c4d4e2386693",
+      "TemplateId": "",
+      "Name": "SouthPalm1",
+      "omitempty": false,
+      "Mesh": 15,
+      "Mat": 1,
+      "P": [
+        -8.81,
+        0,
+        4.81
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              1.32,
+              1.32
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "53463ded-dd60-4612-91ff-de3a83c862a6",
+      "TemplateId": "",
+      "Name": "Sentry2",
+      "omitempty": false,
+      "Mesh": 1,
+      "Mat": 3,
+      "P": [
+        2,
+        0,
+        0.5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Patrol",
+          "Fields": {
+            "ContactRadius": 0.62,
+            "SightAngle": 73.73979,
+            "SightRange": 5.2,
+            "Speed": 2.26,
+            "Wait": 0.56
+          }
+        }
+      ],
+      "Kids": [
+        {
+          "Id": "e1bde9d1-37c5-4abf-99ee-b1b33976fbae",
+          "TemplateId": "",
+          "Name": "Stop2_1",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            5.1,
+            0,
+            0
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 1,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "75f9e7c2-61e7-44bd-92fb-d8990ee5e63c",
+          "TemplateId": "",
+          "Name": "Stop2_2",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            5.1,
+            0,
+            4.04
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 2,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "886ca502-a928-4dc8-a0f1-c6ccd7eca4cd",
+          "TemplateId": "",
+          "Name": "Stop2_3",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -0.81,
+            0,
+            4.04
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 3,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "a7d924b7-07a9-4544-8a8f-76cfe5ec7e80",
+          "TemplateId": "",
+          "Name": "Stop2_4",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -0.81,
+            0,
+            0
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 4,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "c11886bc-ee6e-4e7f-ac10-0061fe246a99",
+          "TemplateId": "",
+          "Name": "Stop2_5",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            5.1,
+            0,
+            0
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 5,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "861bf756-7741-48a4-9a70-bf6205fb31fe",
+          "TemplateId": "",
+          "Name": "Stop2_6",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            5.1,
+            0,
+            -4.08
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 6,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "bb5e3f82-9378-4add-aca2-b13a4b294bc8",
+          "TemplateId": "",
+          "Name": "Stop2_7",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            0.89,
+            0,
+            -4.08
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 7,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "bf916bbd-36ec-4b70-a7f7-f31424511192",
+          "TemplateId": "",
+          "Name": "Stop2_8",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            0.89,
+            0,
+            -3.55
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 8,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "aa0b8c45-a61a-42d8-8612-4f4de2ad333b",
+          "TemplateId": "",
+          "Name": "Stop2_9",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -0.81,
+            0,
+            -3.55
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 9,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        },
+        {
+          "Id": "eff96fc1-1e44-4700-a138-20faddd1a0be",
+          "TemplateId": "",
+          "Name": "Stop2_10",
+          "omitempty": false,
+          "Mesh": 9,
+          "Mat": 6,
+          "P": [
+            -0.81,
+            0,
+            0
+          ],
+          "R": [
+            0,
+            0,
+            0
+          ],
+          "S": [
+            1,
+            1,
+            1
+          ],
+          "Data": [
+            {
+              "RegistraionKey": "velvet.Waypoint",
+              "Fields": {
+                "Order": 10,
+                "Wait": -1
+              }
+            }
+          ],
+          "ShaderData": {}
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "1581c271-f1d5-4503-9124-1381877d157c",
+      "TemplateId": "",
+      "Name": "Shade2",
+      "omitempty": false,
+      "Mesh": 6,
+      "Mat": 1,
+      "P": [
+        2,
+        0,
+        0.5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "7dfb5ee1-06e5-40f0-856b-4156119127aa",
+      "TemplateId": "",
+      "Name": "Key2",
+      "omitempty": false,
+      "Mesh": 14,
+      "Mat": 2,
+      "P": [
+        8,
+        0,
+        -2.62
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Pickup",
+          "Fields": {
+            "Kind": "key",
+            "Radius": 0.84
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "cf2317a4-4084-4169-a6dc-bf046e75b91b",
+      "TemplateId": "",
+      "Name": "Ruby2",
+      "omitempty": false,
+      "Mesh": 13,
+      "Mat": 2,
+      "P": [
+        7.8,
+        0,
+        3.4
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Pickup",
+          "Fields": {
+            "Kind": "ruby",
+            "Radius": 0.76
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "b04f0927-7ace-4213-bf41-ed7c64dffa62",
+      "TemplateId": "",
+      "Name": "NorthCase2",
+      "omitempty": false,
+      "Mesh": 8,
+      "Mat": 1,
+      "P": [
+        4,
+        0,
+        -1.65
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              3,
+              1.3
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "c7d00752-bc1a-46cd-aed4-b592f8a751a7",
+      "TemplateId": "",
+      "Name": "SouthCase2",
+      "omitempty": false,
+      "Mesh": 8,
+      "Mat": 1,
+      "P": [
+        4,
+        0,
+        2.62
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              3,
+              1.3
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "904743b9-d0ba-497a-ac89-0b592b4ef1ea",
+      "TemplateId": "",
+      "Name": "NorthPalm2",
+      "omitempty": false,
+      "Mesh": 15,
+      "Mat": 1,
+      "P": [
+        8.81,
+        0,
+        -4.55
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              1.32,
+              1.32
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "0afca77f-d686-43c1-8cff-444400a971fb",
+      "TemplateId": "",
+      "Name": "SouthPalm2",
+      "omitempty": false,
+      "Mesh": 15,
+      "Mat": 1,
+      "P": [
+        8.81,
+        0,
+        4.81
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              1.32,
+              1.32
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "843abb8c-3708-4ed4-a809-ca9b3f067647",
+      "TemplateId": "",
+      "Name": "Glint1",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "e68f372a-da71-400f-be49-e6d7168e05a9",
+      "TemplateId": "",
+      "Name": "Glint2",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "46f3256c-506c-4c64-b53f-827d812725f3",
+      "TemplateId": "",
+      "Name": "Glint3",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "b7505abd-495c-4551-b80e-ab837f3f1b0e",
+      "TemplateId": "",
+      "Name": "Glint4",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "e8d502ef-6274-4831-b035-5493dfa1a344",
+      "TemplateId": "",
+      "Name": "Glint5",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "d8e35fb3-2f09-4fc1-9867-d79d4600f14f",
+      "TemplateId": "",
+      "Name": "Glint6",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "7e61d3dd-5bf2-4dda-824d-eab7afaa6dff",
+      "TemplateId": "",
+      "Name": "Glint7",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "c2e20d6c-88f8-41a6-b162-020ecf1cbd2c",
+      "TemplateId": "",
+      "Name": "Glint8",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "bc1b4eb2-e47b-4da5-be51-8c2c46417153",
+      "TemplateId": "",
+      "Name": "Glint9",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "34d1065f-45bb-461b-b99b-59d5a4c01591",
+      "TemplateId": "",
+      "Name": "Glint10",
+      "omitempty": false,
+      "Mesh": 7,
+      "Mat": 2,
+      "P": [
+        0,
+        -2,
+        -5
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "67caa9fa-b542-4ee7-8141-85071c3c3473",
+      "TemplateId": "",
+      "Name": "Night",
+      "omitempty": false,
+      "Mesh": 16,
+      "Mat": 4,
+      "P": [
+        0,
+        -1.32,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        100,
+        0.1,
+        100
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "a008c02d-1109-4ba3-8b53-b9bbd2762fc3",
+      "TemplateId": "",
+      "Name": "SightStyle",
+      "omitempty": false,
+      "Mesh": 17,
+      "Mat": 5,
+      "P": [
+        0,
+        -4,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "5d678d5f-1c8a-4ab8-9eb8-735de4f55c6a",
+      "TemplateId": "",
+      "Name": "MainCamera",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        21,
+        21
+      ],
+      "R": [
+        -43.83086,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_camera.CameraEntityData",
+          "Fields": {
+            "FOV": 60,
+            "FarPlane": 500,
+            "FitViewport": true,
+            "Height": 14.55,
+            "IsMainCamera": true,
+            "NearPlane": 0.01,
+            "Type": 1,
+            "Width": 23.6
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "0eb7628f-7599-44b5-9e41-ac3afe863719",
+      "TemplateId": "",
+      "Name": "VaultWing1",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        -1.91,
+        0,
+        -4.94
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              0.6,
+              3
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "277a7e21-1054-4269-9fdc-2c628b99df58",
+      "TemplateId": "",
+      "Name": "VaultWing2",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        1.91,
+        0,
+        -4.94
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              0.6,
+              3
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "335468fb-85fa-478a-8aad-282e1ce9232f",
+      "TemplateId": "",
+      "Name": "CueKey",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlaySoundEntityData",
+          "Fields": {
+            "DelaySeconds": 0,
+            "Loop": false,
+            "Radius": 0,
+            "SoundId": "01a27c24-0c74-7c43-9828-f207c898b2ba",
+            "Trigger": "key",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "95968a79-eb58-4190-8039-4b678971fbd5",
+      "TemplateId": "",
+      "Name": "CueRuby",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlaySoundEntityData",
+          "Fields": {
+            "DelaySeconds": 0,
+            "Loop": false,
+            "Radius": 0,
+            "SoundId": "01a27c24-0c74-7103-a2c4-7312f4401279",
+            "Trigger": "ruby",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "020f5b10-870b-427e-af2a-377ec2e9caeb",
+      "TemplateId": "",
+      "Name": "CueSmoke",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlaySoundEntityData",
+          "Fields": {
+            "DelaySeconds": 0,
+            "Loop": false,
+            "Radius": 0,
+            "SoundId": "01a27c24-0c74-7fbe-9071-52dd621bba26",
+            "Trigger": "smoke",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "36eb2171-ab24-4354-ab6b-32e42f49c20d",
+      "TemplateId": "",
+      "Name": "CueAlert",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlaySoundEntityData",
+          "Fields": {
+            "DelaySeconds": 0,
+            "Loop": false,
+            "Radius": 0,
+            "SoundId": "01a27c24-0c6f-719d-929b-fdb4b20ff618",
+            "Trigger": "alert",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "81a04125-1247-46c4-a4f3-aea8850715d9",
+      "TemplateId": "",
+      "Name": "CueCaught",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlaySoundEntityData",
+          "Fields": {
+            "DelaySeconds": 0,
+            "Loop": false,
+            "Radius": 0,
+            "SoundId": "01a27c24-0c73-7c87-a111-b1c335614388",
+            "Trigger": "caught",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "fca91be6-4a1c-43b5-bb96-6acc106bb597",
+      "TemplateId": "",
+      "Name": "CueOpal",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlaySoundEntityData",
+          "Fields": {
+            "DelaySeconds": 0,
+            "Loop": false,
+            "Radius": 0,
+            "SoundId": "01a27c24-0c74-7085-a040-d304c1e2678a",
+            "Trigger": "opal",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "2d46ce4a-a6d0-4149-a378-e72351bd2d71",
+      "TemplateId": "",
+      "Name": "CueWon",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlaySoundEntityData",
+          "Fields": {
+            "DelaySeconds": 0,
+            "Loop": false,
+            "Radius": 0,
+            "SoundId": "01a27c24-0c74-7e6f-977d-9eda0d30a2ac",
+            "Trigger": "won",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "4afe7151-2416-4451-b604-8fb8a663c7a4",
+      "TemplateId": "",
+      "Name": "Score",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "engine_entity_data_audio.PlayMusicEntityData",
+          "Fields": {
+            "Loop": true,
+            "MusicId": "01a27c24-0c74-727d-9243-985708aa1795",
+            "Trigger": "",
+            "Volume": 1
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "cb3ce406-c9b5-495e-98aa-4212c6ae9b5c",
+      "TemplateId": "",
+      "Name": "NorthWall",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        -5.83
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              22,
+              1
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "5419c35a-5f23-49d2-94f7-4526d196966e",
+      "TemplateId": "",
+      "Name": "SouthWall",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        0,
+        0,
+        6.4
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              22,
+              1
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "ebfd87d2-4b90-44b2-9cef-5cd65d8e9f9a",
+      "TemplateId": "",
+      "Name": "WestWall",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        -10.2,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              1,
+              14
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    },
+    {
+      "Id": "2b451d9c-a8ac-4394-886a-cd69b292d3de",
+      "TemplateId": "",
+      "Name": "EastWall",
+      "omitempty": false,
+      "Mesh": 9,
+      "Mat": 6,
+      "P": [
+        10.2,
+        0,
+        0
+      ],
+      "R": [
+        0,
+        0,
+        0
+      ],
+      "S": [
+        1,
+        1,
+        1
+      ],
+      "Data": [
+        {
+          "RegistraionKey": "velvet.Cover",
+          "Fields": {
+            "Offset": [
+              0,
+              0
+            ],
+            "Size": [
+              1,
+              14
+            ]
+          }
+        }
+      ],
+      "ShaderData": {}
+    }
+  ],
+  "Id": "99631453-79fa-4cac-a167-e09be694785c",
+  "Materials": [
+    "01a27c22-dd16-740b-9b47-ee746d38e8c2",
+    "01a27c22-d421-787f-9ace-19ec206f88ba",
+    "01a27c22-d8ee-74e1-b778-736d8a026d9e",
+    "01a27c22-d02d-7284-8d18-8f81f6eb5fd1",
+    "01a27c23-1004-707e-863c-f27d1df98f2d",
+    "01a27c22-e333-7724-9944-255fcbd72acd",
+    ""
+  ],
+  "Meshes": [
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=opal",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=sentry",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=marble",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=vault",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=plinth",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=halo",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=shade",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=glimmer",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=bullion",
+    "",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=gallery",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=velvet",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=exit",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=ruby",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=key",
+    "01a27bee-2e10-74c3-bbfe-4f6312902351#mesh=palm",
+    "texturable_cube",
+    "plane"
+  ],
+  "Textures": [
+    ""
+  ]
+}

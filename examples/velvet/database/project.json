@@ -1,0 +1,22 @@
+{
+  "Name": "Velvet",
+  "EntryPointStage": "99631453-79fa-4cac-a167-e09be694785c",
+  "ArchiveEncryptionKey": "",
+  "MaterialQuality": "",
+  "VirtualizedGeometry": {
+    "Enabled": true,
+    "MinimumTriangles": 8192,
+    "PixelError": 1,
+    "MemoryBudgetMiB": 128,
+    "UploadBudgetMiB": 2
+  },
+  "EditorSettings": {
+    "CameraMode": 1,
+    "LatestOpenStage": "99631453-79fa-4cac-a167-e09be694785c"
+  },
+  "Android": {
+    "RootProjectName": "Velvet",
+    "ApplicationId": ""
+  },
+  "EditorVersion": 0.0021
+}

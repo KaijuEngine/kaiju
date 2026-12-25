@@ -1,0 +1,29 @@
+# Kaiju Engine
+
+> Kaiju is a Go game engine with a Vulkan editor. Use Lua through the CLI or MCP to author stages and inspect games. Run the editor executable with `guide` for offline instructions. On MCP start with `inspect` and `{"query":"session"}`, then search `help` for operations supported by that session.
+
+## Start here
+
+- [Motion graphics](https://kaijuengine.com/engine/motion/) and [Motion production](https://kaijuengine.com/engine/motion_automation/) cover drawing, timing, validation, stills and video export.
+- [Lua automation](https://kaijuengine.com/engine/automation/): Headless scripts, live edits, permissions, history, capture and extending the API.
+- [MCP and gameplay testing](https://kaijuengine.com/engine/automation_mcp/): Stdio, authenticated loopback HTTP, attaching, input and simulation.
+- [Build from source](https://kaijuengine.com/engine/build_from_source/): Build the editor and CLI.
+- [Editor settings](https://kaijuengine.com/editor/settings/): Configure the listener and grants.
+
+## Author a game
+
+- [Asset imports](https://kaijuengine.com/engine/automation_assets/): Plan a project import and place the resulting mesh.
+- [UI authoring](https://kaijuengine.com/engine/automation_ui/): Edit, validate and preview HTML and CSS.
+- [Animation](https://kaijuengine.com/engine/automation_animation/): Author transform keyframes and verify playback.
+- [Stage workspace](https://kaijuengine.com/editor/stage/): Inspect the scene in the editor.
+- [Lighting workspace](https://kaijuengine.com/editor/lighting/) covers lighting profiles, sky visibility, shadows, fog, reflections, camera effects and ray tracing.
+- [Scripting workspace](https://kaijuengine.com/editor/scripting/): Run Lua locally, review Stage changes, record spawns and create tools.
+- [Data binding](https://kaijuengine.com/editor/programming/data_binding/): Connect entities to Go code.
+
+## Runnable Lua examples
+
+- [Courtyard](https://kaijuengine.com/examples/automation/courtyard.lua): Build and inspect a stage.
+- [HUD](https://kaijuengine.com/examples/automation/hud.lua): Preview or save a layout.
+- [Moving platform](https://kaijuengine.com/examples/automation/moving_platform.lua): Create a timeline on a blank stage.
+- [Platform check](https://kaijuengine.com/examples/automation/check_platform.lua): Assert playback in an instrumented game.
+- [Gameplay test](https://kaijuengine.com/examples/automation/gameplay.lua): Record and replay inputs on the demo stage.

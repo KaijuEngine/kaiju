@@ -1,0 +1,15 @@
+package icons // import "kaijuengine.com/engine/markers/icons"
+
+Package icons defines the world marker silhouettes shared by the atlas generator
+and CPU hit testing.
+
+CONSTANTS
+
+const Count = len(glyphs)
+
+FUNCTIONS
+
+func Distance(index int, x, y float64) float64
+    Distance returns the signed distance in a 24×24 cell with its origin at the
+    top left. Positive values are inside the silhouette.
+

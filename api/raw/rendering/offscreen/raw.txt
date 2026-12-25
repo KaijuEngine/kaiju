@@ -1,0 +1,47 @@
+package offscreen // import "kaijuengine.com/rendering/offscreen"
+
+Package offscreen runs Vulkan compute passes for the standalone renderer.
+It does not create a surface, swapchain, or native window.
+
+FUNCTIONS
+
+func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error
+    Run dispatches the trusted built-in compute shader's main function. Set 0,
+    binding 0 is a coherent storage buffer initialized from words. On success
+    words contains the output of the dispatch.
+
+func RunBindings(spirv []byte, bindings [][]uint32, groupsX, groupsY uint32) error
+    RunBindings dispatches a trusted compute shader with one storage buffer
+    per slice at consecutive bindings of set 0. All bindings are copied back on
+    success, so callers can inspect results and replay persistent state.
+
+func RunBindingsPushed(passes []Pass, bindings [][]uint32, pushes []uint32) error
+    RunBindingsPushed dispatches ordered passes sharing the storage buffers from
+    RunBindings. Each pass receives one uint32 compute push constant at offset
+    zero. Shader writes become visible to the next pass before it runs.
+
+func RunFloatKernel(spirv []byte, output []float32, inputs [][]float32, groupsX, groupsY uint32) error
+    RunFloatKernel dispatches a trusted kernel with output at set 0 binding 0
+    and read-only inputs at consecutive bindings starting at 1. Preserve the
+    native float representation and avoid reading entire texture pyramids and
+    geometry buffers back across the bus after a material bake.
+
+func RunSequence(passes []Pass, words []uint32, replay Replay) error
+    RunSequence records ordered passes with compute-to-compute dependencies.
+    A nil replay submits once. Each submission waits for completion. words is
+    uploaded once before replay and read back once after the last frame.
+
+
+TYPES
+
+type Pass struct {
+	SPIRV            []byte
+	GroupsX, GroupsY uint32
+}
+    Pass supplies one compute shader and its dispatch size. All passes share the
+    same storage bindings at set 0.
+
+type Replay func(submit func() error) error
+    Replay runs synchronously on the calling goroutine. Call submit once per
+    frame, returning any error. Do not retain submit after Replay returns.
+

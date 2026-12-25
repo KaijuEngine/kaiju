@@ -1,0 +1,34 @@
+package shaderbuild // import "kaijuengine.com/rendering/shaderbuild"
+
+Package shaderbuild compiles and reflects shader assets for editor and generator
+use. Runtime shader loading consumes the saved layouts and does not invoke
+glslc.
+
+FUNCTIONS
+
+func Build(data rendering.ShaderData, resolve func(string) string) (rendering.ShaderData, map[string][]byte, error)
+    Build leaves publication to the caller. A failed build returns no partial
+    outputs.
+
+func Compile(path, flags string, debug bool) ([]byte, error)
+    Compile returns glslc's binary output unchanged. Diagnostics use stderr
+    only.
+
+func Dependencies(path, flags string, debug bool) ([]string, error)
+    Dependencies uses glslc's preprocessor line markers to watch the files it
+    actually read. Its Make-style -M output loses spaces in filenames.
+
+
+TYPES
+
+type Stage struct {
+	Name, Path, Flags string
+	SPV               *string
+}
+    Stage links an authored source and its compiler options to the corresponding
+    output path (stock content) or content ID (editor project).
+
+func Stages(d *rendering.ShaderData) []Stage
+    Stages includes absent stages so a save can clear obsolete output
+    references.
+

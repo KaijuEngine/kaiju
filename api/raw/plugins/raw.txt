@@ -1,0 +1,39 @@
+package plugins // import "kaijuengine.com/plugins"
+
+
+VARIABLES
+
+var (
+	GamePluginRegistry = []reflect.Type{}
+)
+
+FUNCTIONS
+
+func RegenerateAPI() error
+
+TYPES
+
+type LuaVM struct {
+	PluginPath string
+
+	// Has unexported fields.
+}
+
+func LaunchPlugins(adb assets.Database, path string) ([]*LuaVM, error)
+
+func NewScriptVM(adb assets.Database, root string) (*LuaVM, error)
+
+func (vm *LuaVM) CallLifecycle(name, entityID string, dt matrix.Float) error
+    CallLifecycle invokes a named global with (entityID, dt), discarding any
+    results and collecting the traceback before Lua unwinds the call stack.
+
+func (vm *LuaVM) Close()
+
+func (vm *LuaVM) DoStringNamed(code, name string) error
+
+func (vm *LuaVM) HasGlobalFunction(name string) bool
+
+func (vm *LuaVM) InvokeGlobalFunction(name string)
+
+func (vm *LuaVM) SetGlobalGoFunction(name string, fn lua.CFunction)
+

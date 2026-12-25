@@ -1,0 +1,4723 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official documentation for the Kaiju game engine">
+      
+      
+        <meta name="author" content="Brent Farris">
+      
+      
+      
+        <link rel="prev" href="../lighting/">
+      
+      
+        <link rel="next" href="../virtualized_geometry/">
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.5.3, mkdocs-material-9.5.17">
+    
+    
+      
+        <title>Ray tracing - Kaiju Engine</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.bcfcd587.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10m-12 6 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6L10 18Z"/></svg>');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/style.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#optional-hardware-ray-tracing" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Kaiju Engine" class="md-header__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Kaiju Engine
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Ray tracing
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5M7 15a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Kaiju Engine" class="md-nav__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    Kaiju Engine
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../blog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_with_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    With editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_without_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Without editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Editor
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Editor
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Stage workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            Stage workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/stage/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Lighting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            Lighting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/profiles/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiles and overrides
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/sky_and_ao/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sky & AO
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/shadows/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shadows and sun
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/air_and_fog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Air & fog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and reflections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/camera/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Camera and effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/rays/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Rays (ray tracing)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            Content workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/workspace/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/reference_viewer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Reference viewer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/table_of_contents/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Table of contents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation_paths/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion paths and onion skins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/motion_fx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion FX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles) workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles) workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/vfx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI Studio workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            UI Studio workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui_scenarios/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Scenarios and review
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Material workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            Material workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_studio/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_exploration/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual authoring and exploration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_sculpting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sculpting and masks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/shading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shading
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Scripting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            Scripting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run Lua scripts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview and review changes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/recording/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Record Stage actions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/tools/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use and create tools
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_9" id="__nav_4_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Settings workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_9">
+            <span class="md-nav__icon md-icon"></span>
+            Settings workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/settings/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Settings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_10" id="__nav_4_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Programming
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_10">
+            <span class="md-nav__icon md-icon"></span>
+            Programming
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/programming/data_binding/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Data Binding
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/plugins/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plugins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Engine
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Engine
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_1" id="__nav_5_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Setup and builds
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            Setup and builds
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design_goals/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Design goals
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project_engines/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choosing a project engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_from_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build from source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Android input and storage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Gameplay
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Gameplay
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gameplay_components/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stage_references/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage references
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../struct_ui_reflect_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Inspector field tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../physics_constraints/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Physics constraints
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Navigation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test navigation with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visibility/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visibility queries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../world_markers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    World markers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Asset imports
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Asset imports
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_assets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Import assets with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../blender_reimport/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blender reimport
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fbx_importer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    FBX importer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../procedural_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Procedural animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animate and test transforms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_recipes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion recipes and cue timing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_analysis/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation checks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Rendering
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            Rendering
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_drawing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Runtime drawing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion graphics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_export/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export Motion from Go
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_performance/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion performance
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../render_targets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Render targets and views
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lighting, atmosphere and camera
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Ray tracing
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Ray tracing
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#enable-in-a-game" class="md-nav__link">
+    <span class="md-ellipsis">
+      Enable in a game
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Enable in a game">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#short-range-effects-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      Short-range effects only
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      Check the result
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Check the result">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#diagnostic-views" class="md-nav__link">
+    <span class="md-ellipsis">
+      Diagnostic views
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scope-and-tradeoffs" class="md-nav__link">
+    <span class="md-ellipsis">
+      Scope and tradeoffs
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Scope and tradeoffs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lighting" class="md-nav__link">
+    <span class="md-ellipsis">
+      Lighting
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reflections-and-global-illumination" class="md-nav__link">
+    <span class="md-ellipsis">
+      Reflections and global illumination
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#geometry" class="md-nav__link">
+    <span class="md-ellipsis">
+      Geometry
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#camera-cuts" class="md-nav__link">
+    <span class="md-ellipsis">
+      Camera cuts
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#test-and-benchmark" class="md-nav__link">
+    <span class="md-ellipsis">
+      Test and benchmark
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#splitting-large-tlas-releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      Splitting large TLAS releases
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lighting-diagnostics-benchmark" class="md-nav__link">
+    <span class="md-ellipsis">
+      Lighting diagnostics benchmark
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recording-peaks-during-idle-compaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      Recording peaks during idle compaction
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cpu-recording-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      CPU recording results
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#idle-memory-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      Idle memory results
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#camera-cut-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      Camera cut results
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#advanced-rendering-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      Advanced rendering results
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#production-lighting-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      Production lighting results
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#earlier-contact-and-ao-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      Earlier contact and AO results
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../virtualized_geometry/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Virtualized geometry
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Materials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            Materials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_language/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material language and compiler
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_edits/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material graph edits
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_runtime/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material runtime
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_responses/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay responses
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_quality/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quality profiles and baking
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_pbr_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiling generated PBR
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles)
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles)
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gallery/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Effect gallery
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_production/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a layered effect
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_direction/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Direct and compare effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and textures
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_collision/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU collisions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_events/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU event graphs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_adaptive_lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Adaptive lighting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_resolution/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Resolution and upsampling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
+            <span class="md-nav__icon md-icon"></span>
+            UI
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/kui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Native documents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/foundation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio architecture
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Author layouts with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_checks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Verify UI scenarios
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_variations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI proposals and protections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fonts/building_fonts/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Building new fonts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8_7" id="__nav_5_8_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    HTML and CSS
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_8_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8_7">
+            <span class="md-nav__icon md-icon"></span>
+            HTML and CSS
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/writing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Writing layouts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/go_access/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Go access
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/html_attributes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTML attributes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_9" id="__nav_5_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Automation and testing
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_9">
+            <span class="md-nav__icon md-icon"></span>
+            Automation and testing
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_mcp/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visual_regression/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual and performance regression tests
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Debugging
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_10">
+            <span class="md-nav__icon md-icon"></span>
+            Debugging
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../live_game_preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Live game preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../entity_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Entity diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../audio_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audio diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vulkan_validation_layers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Vulkan validation layers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crash_reporting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Desktop crash reporting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_11" id="__nav_5_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Performance
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_11">
+            <span class="md-nav__icon md-icon"></span>
+            Performance
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance_profiling/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance profiling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jungle_ruins_benchmark/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins benchmark
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jungle_ruins_gpu_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins GPU profile
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Community
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Community
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/KaijuEngine/kaiju" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GitHub
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://twitter.com/ShieldCrush" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Creator X
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://discord.gg/8rFPEu8U52" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Discord
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="optional-hardware-ray-tracing">Optional hardware ray tracing</h1>
+<p>Kaiju uses Vulkan ray queries or Direct3D 12 inline ray queries (DXR 1.1) for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Reflections and diffuse global illumination (GI) can use a dedicated ray tracing pipeline on either backend or compute ray queries. Games use raster lighting by default.</p>
+<h2 id="enable-in-a-game">Enable in a game</h2>
+<p>In <a href="../lighting/#rays">Lighting → Rays</a>, select a platform and optionally a stage, enable the effect and choose Low, Medium, High or Advanced. Save and relaunch the game. The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade.</p>
+<p>For a code-only game, start with a preset and customize it before device creation.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">    </span><span class="s">&quot;kaijuengine.com/rendering&quot;</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="s">&quot;kaijuengine.com/rendering/lighting&quot;</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="p">)</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="kd">func</span><span class="w"> </span><span class="nx">init</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">    </span><span class="nx">profile</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">lighting</span><span class="p">.</span><span class="nx">RayTracingPreset</span><span class="p">(</span><span class="s">&quot;advanced&quot;</span><span class="p">)</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">nil</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">        </span><span class="nb">panic</span><span class="p">(</span><span class="nx">err</span><span class="p">)</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="w">    </span><span class="nx">settings</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">rendering</span><span class="p">.</span><span class="nx">RayTracingProfile</span><span class="p">(</span><span class="nx">profile</span><span class="p">)</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="w">    </span><span class="nx">settings</span><span class="p">.</span><span class="nx">IndirectSamples</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mi">1</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">    </span><span class="nx">settings</span><span class="p">.</span><span class="nx">GIDistance</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mi">6</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="w">    </span><span class="nx">settings</span><span class="p">.</span><span class="nx">MaxLights</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mi">2</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="w">    </span><span class="nx">settings</span><span class="p">.</span><span class="nx">SunRadius</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mf">0.005</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="w">    </span><span class="nx">rendering</span><span class="p">.</span><span class="nx">SetRayTracingDefaults</span><span class="p">(</span><span class="nx">settings</span><span class="p">)</span>
+</span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>An explicit view profile, including a disabled one, overrides game defaults. A legacy profile leaves defaults intact. An environment override takes precedence over both. Changing stages or enabling a different profile in a running game requires that the device was created with ray support. Switching to raster lighting releases the ray buffers and cached structures once the in-flight frames finish.</p>
+<h3 id="short-range-effects-only">Short-range effects only</h3>
+<p>Call <code>rendering.SetRayTracingDefaults</code> before the engine creates a window. A game package initializer works. By the time <code>Launch</code> runs the graphics device already exists.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="s">&quot;kaijuengine.com/rendering&quot;</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kd">func</span><span class="w"> </span><span class="nx">init</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="nx">s</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">rendering</span><span class="p">.</span><span class="nx">DefaultRayTracingSettings</span><span class="p">()</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="nx">s</span><span class="p">.</span><span class="nx">ContactShadows</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="kc">true</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span><span class="nx">s</span><span class="p">.</span><span class="nx">ContactDistance</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mf">0.35</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="nx">s</span><span class="p">.</span><span class="nx">AmbientOcclusion</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="kc">true</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">    </span><span class="nx">s</span><span class="p">.</span><span class="nx">AORadius</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mi">1</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">    </span><span class="nx">s</span><span class="p">.</span><span class="nx">AOStrength</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mf">0.75</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">    </span><span class="nx">s</span><span class="p">.</span><span class="nx">MaxDistance</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mi">32</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">    </span><span class="nx">rendering</span><span class="p">.</span><span class="nx">SetRayTracingDefaults</span><span class="p">(</span><span class="nx">s</span><span class="p">)</span>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>The example shows the defaults returned by the helper. Set either boolean to false to omit that effect. With this helper, clearing both booleans disables the feature. Radii and the receiver cutoff use world units. Strength is in (0, 1]. Nonpositive or nonfinite values, radii below 0.01 and strengths above 1 use the corresponding defaults. Changes apply on the next device creation.</p>
+<p>For a launch override set <code>KAIJU_RAY_TRACING</code> before starting the game.</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unset or empty</td>
+<td>Use the applicable profile or game defaults</td>
+</tr>
+<tr>
+<td><code>0</code> or <code>off</code></td>
+<td>Force raster lighting</td>
+</tr>
+<tr>
+<td><code>1</code> or <code>auto</code></td>
+<td>Request contact shadows and AO at the short-range defaults</td>
+</tr>
+<tr>
+<td><code>contact</code> or <code>ao</code></td>
+<td>Request just that effect with defaults</td>
+</tr>
+<tr>
+<td><code>low</code>, <code>medium</code>, <code>high</code>, <code>advanced</code></td>
+<td>Request a production preset from the <a href="../lighting/#rays">quality table</a></td>
+</tr>
+<tr>
+<td><code>reflections</code> or <code>gi</code></td>
+<td>Enable just the named effect with denoising, animated geometry and foliage</td>
+</tr>
+</tbody>
+</table>
+<p>Other nonempty values disable ray tracing. Set <code>KAIJU_RAY_PIPELINE=0</code> to force compute queries for comparison. By default a game that requests reflections or GI tries <code>VK_KHR_ray_tracing_pipeline</code> or DXR <code>DispatchRays</code> if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.</p>
+<h2 id="check-the-result">Check the result</h2>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nx">device</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">host</span><span class="p">.</span><span class="nx">Window</span><span class="p">.</span><span class="nx">GpuInstance</span><span class="p">.</span><span class="nx">PrimaryDevice</span><span class="p">()</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nx">enabled</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">device</span><span class="p">.</span><span class="nx">LogicalDevice</span><span class="p">.</span><span class="nx">RayQueriesEnabled</span><span class="p">()</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nx">stats</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">device</span><span class="p">.</span><span class="nx">RayTracingStats</span><span class="p">()</span>
+</span></code></pre></div>
+<p><code>enabled</code> reports successful device negotiation. Read <code>stats</code> after rendering. It reports the latest recorded scene's instance count, unique bottom-level acceleration structures (BLAS), new BLAS builds, top-level builds or refits, allocated acceleration buffer bytes across all slots, output bytes and which effects were dispatched. <code>AnimatedInstances</code> and <code>BLASRefits</code> track deformation. <code>MaskedInstances</code> counts foliage placements. <code>MaskBytes</code> is the packed mask payload for one slot. <code>HistoryBytes</code> includes the raw visibility signal and both history buffers. These counters exclude driver-private allocations. Use <code>SetGPUTimingEnabled(true)</code> and <code>GPUTiming()</code> to inspect the completed <code>ray_build</code>, <code>ray_effects</code> and <code>ray_indirect</code> pass intervals. The indirect interval covers both secondary effects and their filter. <code>stats.DedicatedPipeline</code> reports actual use for this frame. <code>device.LogicalDevice.RayPipelineEnabled()</code> reports device capability after negotiation. <code>Materials</code> counts packed records, which can be shared across consecutive identical placements. <code>MaterialBytes</code> counts a slot's index table, records, joint palettes and texture atlas. <code>IndirectHistoryBytes</code> and <code>IndirectOutputBytes</code> track the separate HDR filter. The build interval includes synchronization and can be near zero on a cache hit.</p>
+<p>On <a href="../direct3d12/#hardware-ray-tracing">Direct3D 12</a>, the adapter must support DXR Tier 1.1 and Shader Model 6.5. WARP and unsupported adapters retain raster lighting. Check the startup log for <code>Enabled DXR 1.1</code> and inspect the active frame statistics to confirm dispatch.</p>
+<p>On Vulkan, an opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. Unsupported adapters retain raster lighting. A failed optional device creation retries with the normal extensions. Incompatible G-buffer layouts, shader failures and allocation errors leave raster lighting in place and log a warning. The renderer retries after swapchain recreation. A launch with the feature off keeps Vulkan 1.1, skips ray-query procedure lookup, uses the original mesh buffer flags and allocates no ray scene, acceleration buffers, output buffer, descriptor pool or compute pipeline.</p>
+<h3 id="diagnostic-views">Diagnostic views</h3>
+<p>For <a href="../lighting/#lighting-diagnostics">lighting diagnostics</a>, choose <code>rayTracing.backend</code> with <code>render.configure</code>. Use <code>query</code> for compute ray queries or <code>pipeline</code> to request a dedicated pipeline for reflections and GI. The default <code>auto</code> prefers the pipeline when available. Shadows and AO always use queries. A saved pipeline preference falls back to queries when necessary. A running game rejects an explicit pipeline request if the device lacks that reservation. Check <code>activeBackend</code>, <code>dispatched</code> and <code>fallbackReason</code> after rendering. Use <code>render.capabilities{probe=true}</code> headlessly to test feature negotiation without loading the stage.</p>
+<p>In a headless MCP session on a saved stage, check for the <code>lighting</code> capability and use <code>execute</code> to preview a ray tracing profile. Leave <code>KAIJU_RAY_TRACING</code> unset so the profile controls the preview.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span><span class="n">stage</span><span class="o">=</span><span class="kc">true</span><span class="p">,</span> <span class="n">rayTracing</span><span class="o">=</span><span class="p">{</span><span class="n">quality</span><span class="o">=</span><span class="s2">&quot;advanced&quot;</span><span class="p">,</span> <span class="n">debug</span><span class="o">=</span><span class="s2">&quot;gi&quot;</span><span class="p">}}</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kr">return</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">settings</span><span class="p">().</span><span class="n">effective</span><span class="p">.</span><span class="n">rayTracing</span>
+</span></code></pre></div>
+<p>Use MCP <code>capture</code> with <code>{"target":"production","frames":8}</code> for the rendered image. Check <code>rayTracing.dispatched</code> and the requested effect in the capture result. If the device or scene cannot run the pass, the view can still show raster lighting. A plain <code>lighting</code> capture uses a simplified preview.</p>
+<table>
+<thead>
+<tr>
+<th><code>rayTracing.debug</code></th>
+<th>Output before camera post-processing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>off</code></td>
+<td>Normal composition and the profile's denoise setting</td>
+</tr>
+<tr>
+<td><code>shadows</code></td>
+<td>Grayscale visibility from the strongest directional, local or contact shadow at each receiver. White is unobstructed.</td>
+</tr>
+<tr>
+<td><code>ao</code></td>
+<td>Grayscale ambient visibility after AO strength. White is unoccluded.</td>
+</tr>
+<tr>
+<td><code>reflections</code></td>
+<td>Reflected light alone against black</td>
+</tr>
+<tr>
+<td><code>gi</code></td>
+<td>Diffuse bounce alone against black</td>
+</tr>
+<tr>
+<td><code>raw</code></td>
+<td>Lit scene with the ray denoisers bypassed</td>
+</tr>
+<tr>
+<td><code>filtered</code></td>
+<td>Lit scene with the ray denoisers enabled</td>
+</tr>
+</tbody>
+</table>
+<p>For another view, patch only <code>debug</code> at the same scope. For example, use <code>kaiju.render.configure{stage=true, rayTracing={debug="off"}}</code> before saving. Selecting a quality again resets the ray settings. Isolated views require the corresponding effect and respect <code>denoise</code>. Changing views resets ray history. Use matching camera positions and settling frames for comparisons. Camera grading and temporal AA can still affect the displayed pixels.</p>
+<h2 id="scope-and-tradeoffs">Scope and tradeoffs</h2>
+<h3 id="lighting">Lighting</h3>
+<p>The primary game view or main editor stage pane resolves into opaque HDR color before temporal AA and post-processing. Other offscreen views and isolated UI keep raster lighting. Without nearby casters the pass is skipped. Effects fade over the last 10% of the receiver range. Dispatch replaces the corresponding screen-space contact, AO and diffuse bounce terms to avoid applying them twice.</p>
+<ul>
+<li>Set <strong>Casts Shadows</strong> on the lights. The first eligible directional light uses disk samples out to <strong>Shadow reach</strong>, then blends back to cascaded shadows near the receiver cutoff. A full directional shadow takes priority over a contact ray for the same sun. A caster beyond the ray reach may be absent from the near-field result.</li>
+<li>Point and spot lights trace toward their source, with softness controlled by <strong>Light radius</strong>. The first eligible shadow-casting lights without a raster shadow map participate, up to <strong>Max lights</strong>. Other lights keep their existing lighting. A zero radius needs only one ray.</li>
+<li>Stock PBR variants store six-bit shares of directional and local luminance in the existing G-buffer. Overlapping local lights share a visibility term weighted by their incident diffuse contribution. Colored or glossy lights can therefore lose tint accuracy. AO uses four hemisphere rays and the packed ambient share when available, otherwise an estimate of half the radiance.</li>
+<li><strong>Denoise</strong> filters nearby samples on compatible surfaces, then reuses the previous signal. With temporal AA enabled, the visibility and indirect filters share its motion vectors and previous depth for moving opaque and masked receivers. They compensate for camera jitter, reject new placements and test each history tap for depth, normal and newly uncovered background before blending. The result stays within the range of the current neighborhood. Without temporal AA the filters use camera reprojection. Motion describes the visible receiver, so a moving shadow caster or reflected object can still change the signal independently.</li>
+</ul>
+<p>Ray history advances on submission. Camera resets, view or scale changes, profile changes and skipped frames invalidate it. Call <code>view.ResetTemporalHistory()</code> on a cut. Each filter uses 20 bytes per pixel plus the 8-byte HDR resolve. With temporal upscaling, tracing and denoising run at the active raster size before reconstruction. The buffers retain full capacity across scale changes. In <code>RayTracingStats</code>, <code>TraceWidth</code> and <code>TraceHeight</code> report the active extent. <code>MotionReprojection</code> means valid history and receiver motion were available to a filter. Individual pixels can still reject history.</p>
+<h3 id="reflections-and-global-illumination">Reflections and global illumination</h3>
+<p>Advanced starts with Medium lighting and adds both secondary effects. Each stock PBR receiver can trace a rough GGX reflection out to 12 m for roughness up to 0.65, and a cosine-weighted diffuse ray out to 6 m. Each defaults to strength 1 and one sample. Adjust <code>ReflectionDistance</code>, <code>ReflectionStrength</code>, <code>MaxRoughness</code>, <code>GIDistance</code>, <code>GIStrength</code> and <code>IndirectSamples</code> on the settings. Clear <code>Reflections</code> or <code>GlobalIllumination</code> to skip that effect.</p>
+<p>At the closest accepted triangle, the shader reads indexed vertex attributes and interpolates UVs, vertex colors and normals using barycentric coordinates. It reconstructs the tangent frame, applies the material tint and factors, and samples base color, normal, occlusion/roughness/metallic and emissive maps. Secondary textures use repeating bilinear RGBA8 tiles capped at 128 texels per dimension. Missing or unsupported formats use neutral defaults. Masked geometry uses the same cutout test as direct shadows.</p>
+<p>The hit contributes emission, approximate sky and ambient radiance, plus direct GGX lighting from the view's directional and selected local lights. Lights that cast shadows use inline visibility queries against the captured scene. Secondary shadows can miss blockers beyond that scene's bounds. The dedicated path uses ray generation, any-hit, closest-hit and miss shaders with one level of traversal. The compute path shares the material and lighting code.</p>
+<p>This is a one-bounce approximation. It adds nearby hit radiance to the raster result, so misses keep the environment and reflection probes. Bright probes can make a surface too bright when combined with a nearby hit. Reduce reflection strength in those scenes. The receiver uses five bits of roughness and four of metallic in the FP16 normal buffer and estimates its tint from resolved HDR color. Secondary radiance is capped at 64 per channel to limit bright outliers. A separate surface-aware temporal filter uses 20 bytes per pixel plus 8 bytes per pixel for the HDR output. If the indirect pass fails, direct lighting can still run.</p>
+<h3 id="geometry">Geometry</h3>
+<ul>
+<li>Solid stock Basic and PBR meshes, rigid transforms and static placements contribute, including nearby off-camera geometry. Static fields use the camera's radial detail bands. Virtual meshes use the pinned root geometry, so finer streamed details can differ. <code>SkipShadows</code> controls the raster cascades.</li>
+<li>New Stage primitives use opaque PBR. To check shadows, place a cube on a plane near the camera and add a directional light with <strong>Casts Shadows</strong> enabled. Existing primitives with Basic still follow the traced sun within range and use their usual fill elsewhere. Reflections and GI treat Basic as nonmetallic with roughness 0.5. Use PBR for direct point and spot lighting or adjustable surface factors.</li>
+<li>Placements share a bottom-level structure per immutable mesh and opacity class. Rigid motion updates the top-level structure. <strong>Animated meshes</strong> also enables dynamic vertex buffers and skinned PBR casters. GPU skinning uses the captured world-space joint palette. Each in-flight slot can refit its own deformed geometry without modifying a previous pose.</li>
+<li><strong>Foliage</strong> includes rigid and static <code>pbr_masked</code> triangles within a camera-centered box of up to 12 m per axis in each direction. The shader interpolates UV0 at the candidate hit and tests the nearest repeating base-level RGBA8 alpha bit at 0.5. This assumes white vertex and material alpha. Mip filtering, compressed alpha, skinned cutouts, transparency and custom shader displacement are outside this approximation. Only nearby mesh and texture combinations enter the mask buffer.</li>
+<li>Larger view and shadow distances increase capture, memory and build costs. Camera cuts and new geometry can take considerably longer than a settled frame.</li>
+</ul>
+<h3 id="camera-cuts">Camera cuts</h3>
+<p>After a mesh leaves the view, its bottom-level acceleration structure (BLAS) stays active until the last frame that references it passes its fence. Kaiju then caches immutable structures for up to 300 ray scene updates. Returning to a location can reuse its BLAS immediately. The renderer still updates the top-level instance structure for the current view. A camera cut should reset temporal history as usual.</p>
+<p>The idle cache keeps weak references to meshes and checks mesh identity, buffer handles, geometry revision and opacity class. A change of position or material tint can reuse a BLAS. Vertex edits, mesh replacement and changes between opaque and masked geometry require a matching structure. Animated and mutable meshes continue to use per-slot refits.</p>
+<p>Idle storage is capped at the smaller of 256 MiB and 1/48 of the largest device-local heap. The entry count is capped at 512 or one eighth of the device allocation limit, whichever is smaller. The oldest retired entries leave first. If a required ray buffer allocation runs out of memory, the renderer releases idle structures and retries.</p>
+<p>On supported devices the renderer queries compact sizes for up to 512 static BLAS per submission. It reads the results after the existing frame fence without an additional wait. Once the last active reference retires, a frame with no BLAS builds or refits can attempt up to 12 compact copies with at most 8 MiB of destination storage. Missing commands, unavailable results, oversized copies and allocation failures leave the original geometry usable. A returning camera can use the compact address on the next submission. The old allocation remains alive until the copy fence passes.</p>
+<p>After two consecutive visits with no ray instances, a frame slot releases its top-level structure. For a TLAS of at least 8 MiB the slot releases its instance and scratch buffers on the first empty visit. Smaller slots release all three allocations together on the second visit. A quick return between visits to a large slot reuses the TLAS storage and reacquires the build buffers. An empty visit clears the previous instance list, so this return always builds a fresh TLAS from the cached mesh addresses. The CPU keeps capacity for repacking.</p>
+<p>Once the owning GPU fence passes, the render thread can hand those allocations, completed copy sources and any remaining mesh upload and scratch buffers from an empty slot to a background worker for destruction. Only the render thread changes scene ownership, records copies and publishes new addresses. A camera return never needs to wait for the worker to prepare geometry.</p>
+<p>The worker starts on the first eligible release. It accepts up to 32 queued allocations with a 64 MiB limit across queued and in-progress frees. Larger releases and overflow run synchronously. The render thread signals the batch after the presentation call returns. Starting frees earlier can stall recording or presentation on the driver. If the previous batch is still busy when recording starts, the renderer defers optional compaction. It skips a large batch on the first empty visit to a slot. When the slot's top-level structure alone occupies at least the 8 MiB copy budget, the renderer defers copies on both the grace visit and the release visit. The original mesh structures stay available for immediate reuse. Under allocation pressure, required allocations can drain pending frees and retry before evicting reusable geometry. Device teardown joins the worker before releasing the Vulkan device. Raster-only launches skip the compaction entry points, queries, worker and maintenance.</p>
+<p><code>RayTracingStats.WarmHits</code> counts restored structures and <code>BLASCompactions</code> counts copies recorded this frame. <code>AccelerationBytes</code> includes the idle cache (<code>WarmBytes</code>), temporary storage awaiting copy fences (<code>CompactionBytes</code>) and detached storage awaiting driver release (<code>RetirementBytes</code>). Lua exposes these counters as <code>rayTracing.warmHits</code>, <code>blasCompactions</code>, <code>accelerationBytes</code>, <code>warmBytes</code>, <code>compactionBytes</code> and <code>retirementBytes</code> in the render profile.</p>
+<p>For newly visible geometry, the renderer builds up to 32 independent static BLAS per Vulkan call. Each batch uses separate aligned regions of shared input and scratch buffers, with up to 8 MiB per buffer or the largest single mesh's requirement. The renderer can fall back to smaller groups if the preferred allocations fail. A new area with many distinct meshes can still take longer than a return to a cached view. Raster-only launches never create the cache or the batch buffers.</p>
+<h2 id="test-and-benchmark">Test and benchmark</h2>
+<p>From <code>src</code> in PowerShell, run the driver checks on a Vulkan machine and the CPU benchmarks separately.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nv">$env:CGO_ENABLED</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">$env:KAIJU_TEST_VULKAN</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">go</span> <span class="n">test</span> <span class="p">./</span><span class="n">rendering</span> <span class="p">./</span><span class="n">rendering</span><span class="p">/</span><span class="n">vulkan</span> <span class="p">./</span><span class="n">rendering</span><span class="p">/</span><span class="n">scene_visibility</span> <span class="n">-run</span> <span class="s1">&#39;Ray|Driver|Nearby&#39;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">go</span> <span class="n">test</span> <span class="p">./</span><span class="n">rendering</span> <span class="n">-run</span> <span class="s1">&#39;^$&#39;</span> <span class="n">-bench</span> <span class="s1">&#39;^BenchmarkRay&#39;</span> <span class="n">-benchmem</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="p">./</span><span class="n">editor</span><span class="p">/</span><span class="n">project</span> <span class="n">-run</span> <span class="s1">&#39;Ray|Jungle&#39;</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">go</span> <span class="n">build</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="n">-o</span> <span class="p">../</span> <span class="p">./</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="nv">$env:KAIJU_VULKAN_VALIDATION</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="s2">&quot;&quot;</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">lighting-workspace</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-basic</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-profile</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-profile</span>
+</span><span id="__span-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="s2">&quot;medium&quot;</span>
+</span><span id="__span-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-local</span>
+</span><span id="__span-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-foliage</span>
+</span><span id="__span-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-motion</span>
+</span><span id="__span-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-motion-animated</span>
+</span><span id="__span-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a><span class="k">foreach</span> <span class="p">(</span><span class="nv">$pipeline</span> <span class="k">in</span> <span class="s2">&quot;0&quot;</span><span class="p">,</span> <span class="s2">&quot;1&quot;</span><span class="p">)</span> <span class="p">{</span>
+</span><span id="__span-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a>    <span class="nv">$env:KAIJU_RAY_PIPELINE</span> <span class="p">=</span> <span class="nv">$pipeline</span>
+</span><span id="__span-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>    <span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="s2">&quot;advanced&quot;</span>
+</span><span id="__span-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>    <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-denoise-motion</span>
+</span><span id="__span-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a>    <span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Ray denoising motion check failed&quot;</span> <span class="p">}</span>
+</span><span id="__span-4-25"><a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a>    <span class="k">foreach</span> <span class="p">(</span><span class="nv">$effect</span> <span class="k">in</span> <span class="s2">&quot;reflections&quot;</span><span class="p">,</span> <span class="s2">&quot;gi&quot;</span><span class="p">)</span> <span class="p">{</span>
+</span><span id="__span-4-26"><a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a>        <span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="nv">$effect</span>
+</span><span id="__span-4-27"><a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a>        <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-indirect</span>
+</span><span id="__span-4-28"><a id="__codelineno-4-28" name="__codelineno-4-28" href="#__codelineno-4-28"></a>        <span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Indirect lighting check failed&quot;</span> <span class="p">}</span>
+</span><span id="__span-4-29"><a id="__codelineno-4-29" name="__codelineno-4-29" href="#__codelineno-4-29"></a>    <span class="p">}</span>
+</span><span id="__span-4-30"><a id="__codelineno-4-30" name="__codelineno-4-30" href="#__codelineno-4-30"></a><span class="p">}</span>
+</span><span id="__span-4-31"><a id="__codelineno-4-31" name="__codelineno-4-31" href="#__codelineno-4-31"></a><span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="s2">&quot;contact&quot;</span>
+</span><span id="__span-4-32"><a id="__codelineno-4-32" name="__codelineno-4-32" href="#__codelineno-4-32"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-motion</span>
+</span><span id="__span-4-33"><a id="__codelineno-4-33" name="__codelineno-4-33" href="#__codelineno-4-33"></a><span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="s2">&quot;ao&quot;</span>
+</span><span id="__span-4-34"><a id="__codelineno-4-34" name="__codelineno-4-34" href="#__codelineno-4-34"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">ray-motion</span>
+</span></code></pre></div>
+<p>The profile test switches between raster, Advanced and Medium stages with platform-specific overrides. The indirect test moves red and green emissive cards behind the camera and checks the receiver before, during and after each hit. The workspace test exercises the saved profile in the editor pane. The motion tests disable raster shadow casting, measure the stationary wall before and after rigid motion and check that a cutout lets light through. The animated test also checks the receiver after deforming a skinned caster. The enabled tests require a supported adapter.</p>
+<p>For <a href="../jungle_ruins_gpu_profile/">Jungle Ruins</a>, run the same executable with each mode and a distinct output directory. Compare disabled launches against a pre-change executable with <code>junglecheck</code>. Keep validation and image capture separate from timing runs.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">$env:KAIJU_JUNGLE</span> <span class="p">=</span> <span class="s2">&quot;$HOME\Documents\KaijuBenchmarks\JungleRuins_1_0_1b&quot;</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nv">$env:GOMAXPROCS</span> <span class="p">=</span> <span class="s2">&quot;24&quot;</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nv">$env:KAIJU_JUNGLE_RESOLUTION</span> <span class="p">=</span> <span class="s2">&quot;1920x1080&quot;</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="nv">$env:KAIJU_HIZ_CURRENT</span> <span class="p">=</span> <span class="s2">&quot;adaptive&quot;</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="nv">$env:KAIJU_GPU_STATS</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="nv">$env:KAIJU_JUNGLE_REQUIRE_ZERO</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nv">$env:KAIJU_VULKAN_VALIDATION</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="k">foreach</span> <span class="p">(</span><span class="nv">$mode</span> <span class="k">in</span> <span class="s2">&quot;0&quot;</span><span class="p">,</span> <span class="s2">&quot;medium&quot;</span><span class="p">,</span> <span class="s2">&quot;queries&quot;</span><span class="p">,</span> <span class="s2">&quot;pipeline&quot;</span><span class="p">)</span> <span class="p">{</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="nv">$env:KAIJU_RAY_PIPELINE</span> <span class="p">=</span> <span class="k">if</span> <span class="p">(</span><span class="nv">$mode</span> <span class="o">-eq</span> <span class="s2">&quot;queries&quot;</span><span class="p">)</span> <span class="p">{</span><span class="s2">&quot;0&quot;</span><span class="p">}</span> <span class="k">else</span> <span class="p">{</span><span class="s2">&quot;1&quot;</span><span class="p">}</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="nv">$env:KAIJU_RAY_TRACING</span> <span class="p">=</span> <span class="k">if</span> <span class="p">(</span><span class="nv">$mode</span> <span class="n">-in</span> <span class="s2">&quot;queries&quot;</span><span class="p">,</span> <span class="s2">&quot;pipeline&quot;</span><span class="p">)</span> <span class="p">{</span><span class="s2">&quot;advanced&quot;</span><span class="p">}</span> <span class="k">else</span> <span class="p">{</span><span class="nv">$mode</span><span class="p">}</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="nv">$env:KAIJU_JUNGLE_OUTPUT</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\jungle-rays\$mode&quot;</span>
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>    <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">jungle-traversal</span>
+</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>    <span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Traversal failed&quot;</span> <span class="p">}</span>
+</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>    <span class="nv">$report</span> <span class="p">=</span> <span class="nb">Get-Content</span> <span class="n">-Raw</span> <span class="s2">&quot;$env:KAIJU_JUNGLE_OUTPUT\traversal-report.json&quot;</span> <span class="p">|</span> <span class="nb">ConvertFrom-Json</span>
+</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>    <span class="nv">$active</span> <span class="p">=</span> <span class="p">@(</span><span class="nv">$report</span><span class="p">.</span><span class="n">Frames</span> <span class="p">|</span> <span class="nb">Where-Object</span> <span class="p">{</span> <span class="nv">$_</span><span class="p">.</span><span class="n">RayTracing</span><span class="p">.</span><span class="n">Dispatched</span> <span class="p">})</span>
+</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a>    <span class="k">if</span> <span class="p">(!</span><span class="nv">$report</span><span class="p">.</span><span class="n">Complete</span> <span class="o">-or</span> <span class="p">(</span><span class="nv">$mode</span> <span class="o">-ne</span> <span class="s2">&quot;0&quot;</span><span class="p">)</span> <span class="o">-ne</span> <span class="p">(</span><span class="nv">$active</span><span class="p">.</span><span class="n">Count</span> <span class="o">-gt</span> <span class="n">0</span><span class="p">))</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Unexpected ray coverage&quot;</span> <span class="p">}</span>
+</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a>    <span class="k">if</span> <span class="p">(</span><span class="nv">$active</span><span class="p">.</span><span class="n">Count</span><span class="p">)</span> <span class="p">{</span> <span class="nv">$active</span><span class="p">.</span><span class="n">GPU</span> <span class="p">|</span> <span class="nb">Measure-Object</span> <span class="n">RayEffectsMS</span><span class="p">,</span> <span class="n">RayBuildMS</span><span class="p">,</span> <span class="n">RayIndirectMS</span> <span class="n">-Average</span> <span class="n">-Maximum</span> <span class="p">}</span>
+</span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Check the four completed reports from the repository root. The Advanced report test requires actual dedicated pipeline support. Omit both Advanced report variables on a query-only device. It checks the disabled path, ray coverage, history and output sizes, foliage, aerial fallback, camera return and idle allocations.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nv">$env:KAIJU_JUNGLE_RASTER_RUN</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\jungle-rays\0&quot;</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nv">$env:KAIJU_JUNGLE_MEDIUM_RUN</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\jungle-rays\medium&quot;</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="nv">$env:KAIJU_JUNGLE_QUERY_RUN</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\jungle-rays\queries&quot;</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="nv">$env:KAIJU_JUNGLE_PIPELINE_RUN</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\jungle-rays\pipeline&quot;</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="n">-run</span> <span class="s2">&quot;TestJungle(Ray|Advanced)Reports&quot;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span> <span class="n">-v</span>
+</span></code></pre></div>
+<p>To check cuts, save two unpaced Advanced traversals using the same GPU and backend. Use the previous build without caching for the baseline. From <code>src</code>, point <code>KAIJU_JUNGLE_CUT_BASELINE</code> and <code>KAIJU_JUNGLE_CUT_RUN</code> at their respective report directories and run the following commands.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="n">-run</span> <span class="s1">&#39;^TestJungleRayCutReports$&#39;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span> <span class="n">-v</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">junglecheck</span> <span class="n">-baseline</span> <span class="nv">$env:KAIJU_JUNGLE_CUT_BASELINE</span> <span class="n">-candidate</span> <span class="nv">$env:KAIJU_JUNGLE_CUT_RUN</span> <span class="n">-require-zero</span>
+</span></code></pre></div>
+<p>The replay test checks scene coverage, lighting, build counts, idle allocations and reuse on return. It expects enough cache capacity to retain at least half the opening structures. It reports build and frame intervals separately because GPU timestamps include synchronization and wall time also depends on CPU load.</p>
+<p>To test idle memory, compare two runs with caching enabled, using the same Medium or Advanced profile on a device with useful compaction and enough cache capacity for the full return. Use commit <code>767ccad21</code> as the baseline. Set the two variables below to directories containing traversal reports. Run from <code>src</code>.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nv">$env:KAIJU_JUNGLE_MEMORY_BASELINE</span> <span class="p">=</span> <span class="s2">&quot;$PWD\..\.cache\jungle-rays\before&quot;</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="nv">$env:KAIJU_JUNGLE_MEMORY_RUN</span> <span class="p">=</span> <span class="s2">&quot;$PWD\..\.cache\jungle-rays\after&quot;</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="n">-run</span> <span class="s1">&#39;^TestJungleRayMemoryReports$&#39;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span> <span class="n">-v</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">junglecheck</span> <span class="n">-baseline</span> <span class="nv">$env:KAIJU_JUNGLE_MEMORY_BASELINE</span> <span class="n">-candidate</span> <span class="nv">$env:KAIJU_JUNGLE_MEMORY_RUN</span> <span class="n">-require-zero</span>
+</span></code></pre></div>
+<p>For CPU recording comparisons, use <code>76976b2a1</code> as the control for peak recording time or <code>f882841be</code> for the original synchronous cleanup. Compare matched pairs with the same backend and preset. The replay checks that compaction still finishes, the settled footprint stays within the control, camera cuts keep their cache hits and no pose adds a mesh build or refit. It also accepts two disabled runs and checks for unexpected ray work. Compare timing distributions across multiple launches.</p>
+<p>Set <code>KAIJU_JUNGLE_RECORD_TARGET_MS=6</code> to require every candidate aerial pose (96–135) to record in strictly less than 6 ms. The check includes the initial cut and compares unrounded CPU recording times. The log also identifies the slowest frame during or immediately after compaction or retirement and lists fence, submission, presentation and wall times. Leave the variable unset for diagnostic runs.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nv">$env:KAIJU_JUNGLE_RECORD_BASELINE</span> <span class="p">=</span> <span class="s2">&quot;$PWD\..\.cache\jungle-rays\before&quot;</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nv">$env:KAIJU_JUNGLE_RECORD_RUN</span> <span class="p">=</span> <span class="s2">&quot;$PWD\..\.cache\jungle-rays\after&quot;</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="n">-run</span> <span class="s1">&#39;^TestJungleRayRecordingReports$&#39;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span> <span class="n">-v</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">junglecheck</span> <span class="n">-baseline</span> <span class="nv">$env:KAIJU_JUNGLE_RECORD_BASELINE</span> <span class="n">-candidate</span> <span class="nv">$env:KAIJU_JUNGLE_RECORD_RUN</span> <span class="n">-require-zero</span>
+</span></code></pre></div>
+<p>For a repeated 6 ms check, use <code>c2623b5e9</code> as the control and supply two or more independent candidate launches. The series fails on any aerial frame at or above 6 ms. It also checks memory and reuse on every launch and rejects repeated copies of a timing log.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nv">$runs</span> <span class="p">=</span> <span class="s2">&quot;$PWD\..\.cache\jungle-rays&quot;</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nv">$env:KAIJU_JUNGLE_RECORD_SERIES</span> <span class="p">=</span> <span class="p">@(</span><span class="s2">&quot;$runs\before&quot;</span><span class="p">,</span> <span class="s2">&quot;$runs\after1&quot;</span><span class="p">,</span> <span class="s2">&quot;$runs\after2&quot;</span><span class="p">,</span> <span class="s2">&quot;$runs\after3&quot;</span><span class="p">)</span> <span class="n">-join</span> <span class="no">[IO.Path]</span><span class="p">::</span><span class="n">PathSeparator</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="n">-run</span> <span class="s1">&#39;^TestJungleRayRecordingSeries$&#39;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span> <span class="n">-v</span>
+</span></code></pre></div>
+<h2 id="splitting-large-tlas-releases">Splitting large TLAS releases</h2>
+<p>During the Jungle Ruins aerial cut, the control handed the driver about 27.11 MiB per slot at once. Instrumented runs showed individual memory frees lasting over 9 ms and overlapping command recording on the next frame. The split release hands off about 11.72 MiB of build buffers on the first empty visit and 15.39 MiB of TLAS storage on the second. Both batches use the existing worker after presentation. This adds no new waits, timing boundaries or work to the raster path.</p>
+<p>The control was <code>c2623b5e9</code>. The 1920 × 1080 tests used an RTX 4080 SUPER, 24 Go workers, adaptive Hi-Z, temporal AA, 180 warmup frames, 360 idle frames and 144 moving poses. Validation, pacing and extra moving captures were off. The CPU recording target covers poses 96–135, including the initial cut. Other legs include active geometry builds and can exceed 6 ms.</p>
+<table>
+<thead>
+<tr>
+<th>Advanced with dedicated pipeline</th>
+<th style="text-align: right;">Control</th>
+<th style="text-align: right;">Split release</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Launches</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr>
+<td>Aerial frames at or above 6 ms</td>
+<td style="text-align: right;">2 of 120</td>
+<td style="text-align: right;">0 of 200</td>
+</tr>
+<tr>
+<td>Worst recording across all aerial frames</td>
+<td style="text-align: right;">7.294 ms</td>
+<td style="text-align: right;">5.174 ms</td>
+</tr>
+<tr>
+<td>Median per-run recording peak</td>
+<td style="text-align: right;">6.521 ms</td>
+<td style="text-align: right;">4.881 ms</td>
+</tr>
+<tr>
+<td>Median recording at pose 100</td>
+<td style="text-align: right;">6.521 ms</td>
+<td style="text-align: right;">1.647 ms</td>
+</tr>
+<tr>
+<td>Median aerial wall time p95</td>
+<td style="text-align: right;">8.692 ms</td>
+<td style="text-align: right;">8.282 ms</td>
+</tr>
+<tr>
+<td>Median per-run aerial wall peak</td>
+<td style="text-align: right;">10.534 ms</td>
+<td style="text-align: right;">10.568 ms</td>
+</tr>
+<tr>
+<td>Median GPU acceleration time on return</td>
+<td style="text-align: right;">0.656 ms</td>
+<td style="text-align: right;">0.657 ms</td>
+</tr>
+<tr>
+<td>Settled acceleration storage at poses 116–135</td>
+<td style="text-align: right;">89.667 MiB</td>
+<td style="text-align: right;">89.667 MiB</td>
+</tr>
+</tbody>
+</table>
+<p>The five recording peaks were 5.1483, 4.8809, 4.5101, 4.7357 and 5.1737 ms. A Medium pair went from 6.0122 to 4.6549 ms and an Advanced compute-query run peaked at 5.2998 ms. Each traced run built 59 BLAS, compacted 217 and reused all 158 meshes on return at pose 136 with no rebuilds. Transient storage varies with driver completion. The median Advanced peak was 350.07 MiB on the control and 351.60 MiB with the split. Settled storage counts queued frees and excludes driver-private memory.</p>
+<p>All 13 timed launches recorded zero idle Go allocations and collections. The disabled pair reported no ray scene or ray GPU work. The compiled frame capture, compositing and presentation functions matched after normalizing relocation addresses.</p>
+<p>All 42 paired 1080p checkpoints and all 150 moving and still comparisons with Vulkan validation at 1280 × 720 passed. Maximum RGB RMSE was 0.327 on the 0–255 scale. The Vulkan tests on NVIDIA and AMD also checked a return between releases, including reuse of the original TLAS storage and recreation of both build buffers.</p>
+<h2 id="lighting-diagnostics-benchmark">Lighting diagnostics benchmark</h2>
+<p>Set <code>KAIJU_JUNGLE_DIAGNOSTICS=1</code> before the traversal to export <code>render-diagnostics.json</code> using the same per-frame report as MCP. The traversal reuses its existing captures and computes the report after the measured window. From <code>src</code>, set <code>KAIJU_JUNGLE_DIAGNOSTICS_RUN</code> to the completed run directory and run <code>go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRenderDiagnostics$' -count=1</code> to compare each sample and the summaries with the traversal log.</p>
+<p>These are medians across three launches per build and mode against commit <code>046f28dd0</code>. Each 1920 × 1080 run on an RTX 4080 SUPER used 24 Go workers, adaptive Hi-Z, temporal AA, 180 warmup frames, 360 idle frames and 144 timed poses. Validation and additional moving readbacks were off during timing.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Build</th>
+<th style="text-align: right;">CPU recording p50, ms</th>
+<th style="text-align: right;">GPU p50, ms</th>
+<th style="text-align: right;">GPU p95, ms</th>
+<th style="text-align: right;">FPS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Disabled</td>
+<td>Control</td>
+<td style="text-align: right;">3.108</td>
+<td style="text-align: right;">8.394</td>
+<td style="text-align: right;">16.885</td>
+<td style="text-align: right;">106.47</td>
+</tr>
+<tr>
+<td>Disabled</td>
+<td>Diagnostics</td>
+<td style="text-align: right;">3.045</td>
+<td style="text-align: right;">8.343</td>
+<td style="text-align: right;">16.886</td>
+<td style="text-align: right;">108.27</td>
+</tr>
+<tr>
+<td>Advanced</td>
+<td>Control</td>
+<td style="text-align: right;">6.185</td>
+<td style="text-align: right;">13.080</td>
+<td style="text-align: right;">24.233</td>
+<td style="text-align: right;">70.55</td>
+</tr>
+<tr>
+<td>Advanced</td>
+<td>Diagnostics</td>
+<td style="text-align: right;">6.284</td>
+<td style="text-align: right;">13.004</td>
+<td style="text-align: right;">24.046</td>
+<td style="text-align: right;">70.70</td>
+</tr>
+</tbody>
+</table>
+<p>Disabled runs reported zero ray passes, acceleration bytes and idle allocations. Advanced restored 158 cached structures at the return cut in every run. Mean acceleration storage at poses 116–135 stayed at 89.667 MiB. Aerial recording peaks varied from 4.91 to 6.68 ms with diagnostics and 6.00 to 7.18 ms on the control. A separate 1280 × 720 Advanced query run with validation passed all 144 moving and six still comparisons with maximum RGB RMSE 0.311 on the 0–255 scale.</p>
+<h2 id="recording-peaks-during-idle-compaction">Recording peaks during idle compaction</h2>
+<p>The control for this comparison is <code>76976b2a1</code>, which already freed acceleration storage after presentation. The test used Jungle Ruins at 1920 × 1080 on the Ryzen 9 7900X and RTX 4080 SUPER with adaptive Hi-Z, temporal AA, 180 warmup frames and 360 idle frames. Timing runs used cached textures and disabled validation. Advanced used the dedicated ray pipeline. The figures below are medians of three launches per build. Each launch measures all 40 aerial poses, including the cut at pose 96.</p>
+<table>
+<thead>
+<tr>
+<th>Advanced metric</th>
+<th style="text-align: right;">Control</th>
+<th style="text-align: right;">Deferred compaction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Peak CPU recording</td>
+<td style="text-align: right;">8.87 ms</td>
+<td style="text-align: right;">5.29 ms</td>
+</tr>
+<tr>
+<td>CPU recording p95</td>
+<td style="text-align: right;">5.76 ms</td>
+<td style="text-align: right;">4.25 ms</td>
+</tr>
+<tr>
+<td>Mean CPU recording</td>
+<td style="text-align: right;">2.49 ms</td>
+<td style="text-align: right;">2.38 ms</td>
+</tr>
+<tr>
+<td>Worst aerial wall time</td>
+<td style="text-align: right;">10.36 ms</td>
+<td style="text-align: right;">10.41 ms</td>
+</tr>
+<tr>
+<td>Aerial wall time p95</td>
+<td style="text-align: right;">9.54 ms</td>
+<td style="text-align: right;">8.60 ms</td>
+</tr>
+<tr>
+<td>GPU acceleration on return</td>
+<td style="text-align: right;">0.655 ms</td>
+<td style="text-align: right;">0.652 ms</td>
+</tr>
+<tr>
+<td>Peak acceleration storage</td>
+<td style="text-align: right;">351.85 MiB</td>
+<td style="text-align: right;">351.72 MiB</td>
+</tr>
+<tr>
+<td>Mean acceleration storage at poses 116–135</td>
+<td style="text-align: right;">89.67 MiB</td>
+<td style="text-align: right;">89.67 MiB</td>
+</tr>
+</tbody>
+</table>
+<p>The optimized recording peaks were 5.1634, 6.1584 and 5.2904 ms. The strict 6 ms check failed at pose 100 in the second run. Across the three launches, frames at or above 6 ms fell from six to one out of 120. The peak at pose 100 came with no copies recorded and 33.56 MiB still awaiting release. Starting large releases before the usual grace period ended or waiting for compaction to finish produced higher peaks in exploratory runs. Deferring compaction alone, with the final upload buffers still released inline, peaked at 5.33, 5.92 and 9.55 ms.</p>
+<p>Every Advanced run recorded 217 copies and built 59 mesh structures. Settled storage includes outstanding frees and excludes driver-private memory. The optimized runs reached 94,022,144 bytes by poses 113–114, compared with 109–112 in the controls. At pose 136, all 158 meshes returned without a rebuild. One optimized return took 30.01 ms wall time, including 19.03 ms of CPU recording and 0.652 ms of GPU acceleration work. The median return wall time rose from 20.63 to 22.30 ms. Across all poses the worst wall time moved from 44.39 to 44.09 ms. The 6 ms target applies only to the aerial leg.</p>
+<p>One Medium pair reduced the recording peak from 6.85 to 4.92 ms, with peak aerial wall time rising from 9.55 to 11.20 ms. One Advanced run using compute ray queries peaked at 5.46 ms. Both retained the same settled geometry and all 158 warm hits.</p>
+<p>The three raster-only launches per build had no ray scene or ray GPU intervals. Median GPU time moved from 8.58 to 8.71 ms, median wall time from 8.50 to 8.36 ms and throughput from 105.88 to 104.66 FPS. The compiled frame capture, compositing and presentation functions matched after normalizing relocation addresses. The changes run only inside the ray acceleration builder. All 15 timed launches recorded zero Go heap allocations and collections during the idle sample.</p>
+<p>All 42 paired 1080p checkpoints and 150 moving and still comparisons at 720p passed. The largest RGB RMSE was 0.285 on the 0–255 scale. The 720p captures used Vulkan validation. Synchronization validation on NVIDIA and AMD and the Go race tests passed.</p>
+<h2 id="cpu-recording-results">CPU recording results</h2>
+<p>These Jungle Ruins runs compare against <code>f882841be</code>, which already compacted idle geometry. The system used a Ryzen 9 7900X, RTX 4080 SUPER, 24 logical processors and Go 1.27.0. Each unpaced launch at 1920 × 1080 used cached textures, adaptive Hi-Z, temporal AA, 180 warmup frames, a 360-frame idle sample and 144 camera poses. Validation was off during timing. The table shows the median of three launch results per build for Advanced using the dedicated ray pipeline. The aerial view spans poses 96–135.</p>
+<table>
+<thead>
+<tr>
+<th>Advanced metric</th>
+<th style="text-align: right;">Before</th>
+<th style="text-align: right;">After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Peak aerial CPU recording</td>
+<td style="text-align: right;">12.68 ms</td>
+<td style="text-align: right;">7.43 ms</td>
+</tr>
+<tr>
+<td>Aerial CPU recording p95</td>
+<td style="text-align: right;">6.23 ms</td>
+<td style="text-align: right;">5.27 ms</td>
+</tr>
+<tr>
+<td>Mean aerial CPU recording</td>
+<td style="text-align: right;">2.93 ms</td>
+<td style="text-align: right;">2.46 ms</td>
+</tr>
+<tr>
+<td>Worst aerial frame wall time</td>
+<td style="text-align: right;">14.86 ms</td>
+<td style="text-align: right;">10.17 ms</td>
+</tr>
+<tr>
+<td>Aerial frame wall time p95</td>
+<td style="text-align: right;">9.34 ms</td>
+<td style="text-align: right;">9.72 ms</td>
+</tr>
+<tr>
+<td>Mean aerial frame wall time</td>
+<td style="text-align: right;">6.28 ms</td>
+<td style="text-align: right;">6.31 ms</td>
+</tr>
+<tr>
+<td>GPU acceleration on return, pose 136</td>
+<td style="text-align: right;">0.656 ms</td>
+<td style="text-align: right;">0.656 ms</td>
+</tr>
+<tr>
+<td>Worst GPU acceleration interval</td>
+<td style="text-align: right;">8.72 ms</td>
+<td style="text-align: right;">8.50 ms</td>
+</tr>
+<tr>
+<td>Peak acceleration storage</td>
+<td style="text-align: right;">351.91 MiB</td>
+<td style="text-align: right;">351.90 MiB</td>
+</tr>
+<tr>
+<td>Mean acceleration storage at poses 116–135</td>
+<td style="text-align: right;">89.67 MiB</td>
+<td style="text-align: right;">89.67 MiB</td>
+</tr>
+<tr>
+<td>Traversal FPS</td>
+<td style="text-align: right;">69.11</td>
+<td style="text-align: right;">69.10</td>
+</tr>
+</tbody>
+</table>
+<p>The largest CPU recording interval fell 41.4% and the worst aerial wall interval fell 31.5%. The mean wall interval and throughput changed little. Every Advanced run built 59 mesh structures, recorded 217 compact copies and restored all 158 meshes on return with no rebuilds. The optimized runs settled by poses 111–113, compared with 108–109 in the control. A single Medium pair reduced peak aerial recording from 12.62 to 8.41 ms and worst aerial wall time from 15.07 to 10.57 ms, with the same 89.67 MiB settled footprint. Memory figures include queued frees and exclude driver-private allocations, CPU bookkeeping and lighting buffers.</p>
+<p>An instrumented control measured 9.09 ms releasing a slot's top-level structure and buffers on the slowest cleanup frame, versus 1.02 ms preparing and recording copies. Starting the worker immediately still stalled recording. Starting it between queue submission and presentation moved the delay into presentation, which peaked at 11.06 ms across three Advanced launches. Starting it after presentation kept the median of those peaks at 0.21 ms. Some exploratory launches overlapped compilation. Treat the measurements as specific to this driver and workload.</p>
+<p>With tracing disabled the existing ray-renderer check moved past presentation. The raster path performs no extra check and never creates the worker. Over three launches per build, median GPU time moved from 8.67 to 8.63 ms, GPU p95 from 17.03 to 17.14 ms and median wall time from 8.51 to 8.52 ms. The 432 optimized poses reported no ray scene or ray intervals. All 14 paired timing reports recorded zero idle Go allocations and collections. An additional 1080p Advanced run with compute ray queries restored 158 meshes with a 0.656 ms return interval and settled at 89.67 MiB.</p>
+<p>All 42 paired 1080p checkpoints and 150 moving and still comparisons at 720p passed. The largest RGB RMSE was 0.316 on the 0–255 scale. The 720p runs used Vulkan validation. NVIDIA and AMD driver tests covered teardown with pending retirements. The targeted Go race tests passed. Two CPU benchmark runs measured 0.94–0.95 µs for queuing and draining a synthetic 12-item batch with zero Go allocations per operation. This microbenchmark excludes native destruction time.</p>
+<h2 id="idle-memory-results">Idle memory results</h2>
+<p>The control was the camera-cut cache at <code>767ccad21</code>. Both builds ran the same Jungle Ruins traversal on a Ryzen 9 7900X and RTX 4080 SUPER with Go 1.27.0, 24 logical processors, cached textures, adaptive Hi-Z, temporal AA and validation off. Each 1920 × 1080 launch had 180 warmup frames, 360 idle frames and 144 unpaced poses. The table shows medians of three launches per build for Advanced with the dedicated pipeline. Memory covers measured acceleration allocations, including pending releases. It excludes lighting buffers and driver-private storage.</p>
+<table>
+<thead>
+<tr>
+<th>Advanced metric</th>
+<th style="text-align: right;">Before</th>
+<th style="text-align: right;">After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Idle mesh structures at pose 135</td>
+<td style="text-align: right;">223.61 MiB</td>
+<td style="text-align: right;">89.67 MiB</td>
+</tr>
+<tr>
+<td>Mean acceleration storage at poses 116–135</td>
+<td style="text-align: right;">304.95 MiB</td>
+<td style="text-align: right;">89.67 MiB</td>
+</tr>
+<tr>
+<td>Peak acceleration storage over the route</td>
+<td style="text-align: right;">348.35 MiB</td>
+<td style="text-align: right;">350.12 MiB</td>
+</tr>
+<tr>
+<td>Mesh builds over the route</td>
+<td style="text-align: right;">59</td>
+<td style="text-align: right;">59</td>
+</tr>
+<tr>
+<td>Mesh structures restored at pose 136</td>
+<td style="text-align: right;">158 of 158</td>
+<td style="text-align: right;">158 of 158</td>
+</tr>
+<tr>
+<td>GPU acceleration interval at pose 136</td>
+<td style="text-align: right;">0.653 ms</td>
+<td style="text-align: right;">0.648 ms</td>
+</tr>
+<tr>
+<td>Full GPU frame at pose 136</td>
+<td style="text-align: right;">21.01 ms</td>
+<td style="text-align: right;">21.60 ms</td>
+</tr>
+<tr>
+<td>Worst GPU acceleration interval, pose 32</td>
+<td style="text-align: right;">8.26 ms</td>
+<td style="text-align: right;">8.86 ms</td>
+</tr>
+<tr>
+<td>Total GPU acceleration time</td>
+<td style="text-align: right;">45.74 ms</td>
+<td style="text-align: right;">45.64 ms</td>
+</tr>
+<tr>
+<td>Median GPU frame</td>
+<td style="text-align: right;">13.32 ms</td>
+<td style="text-align: right;">13.06 ms</td>
+</tr>
+<tr>
+<td>Traversal FPS</td>
+<td style="text-align: right;">70.09</td>
+<td style="text-align: right;">69.90</td>
+</tr>
+</tbody>
+</table>
+<p>Settled acceleration storage fell by 215.28 MiB (70.6%). Each optimized run recorded 217 compact copies over the route. All copies retired by pose 116 and no mesh needed rebuilding on return. Both allocations briefly coexist during each copy. The median of the largest CPU recording times during the aerial leg rose from 5.31 to 11.21 ms, and the largest aerial wall interval rose from 9.00 to 13.37 ms. The median GPU acceleration peak during this leg was 0.036 ms. A single Medium pair dropped from 301.03 to 89.67 MiB with all 158 meshes restored and a return acceleration interval of 0.62 versus 0.61 ms.</p>
+<p>With tracing disabled, three launches per build had median GPU frame times of 8.52 and 8.45 ms, GPU p95 of 17.01 and 17.10 ms and throughput of 105.58 and 107.58 FPS. All 432 optimized poses had no ray scene and zero ray intervals. The three compiled frame functions gating ray work matched apart from relocated addresses. Small timing changes vary with system load. Some launches overlapped compilation or testing during setup. Two optimized repetitions and the Medium run preceded a reporting correction for allocation-pressure eviction.</p>
+<p>All 14 timed reports passed the zero-allocation check with zero collections. One earlier Advanced attempt stopped before traversal when the process allocated 16 bytes during the idle sample. The cause was not isolated. Repetitions passed with the same strict check.</p>
+<p>All 42 paired 1080p checkpoints passed. A separate 1080p Advanced run using compute ray queries also settled at 89.67 MiB and restored all 158 meshes. With validation enabled, 144 moving and six still 720p comparisons passed on that backend. The largest RGB RMSE across both resolutions was 0.258 on the 0–255 scale. Vulkan driver tests on the RTX 4080 SUPER and AMD Radeon Graphics covered compaction, returns before the copy slot was reclaimed, interrupted batches and teardown. Cache capacity still limits reuse on smaller devices.</p>
+<h2 id="camera-cut-results">Camera cut results</h2>
+<p>The control was Phase 4 commit <code>04abd981a</code>. Each build traversed the same Jungle Ruins route at 1920 × 1080 on a Ryzen 9 7900X and RTX 4080 SUPER, with 24 logical processors, adaptive Hi-Z, temporal AA and validation off. Each launch recorded 360 idle frames after 180 warmup frames and visited all 144 camera poses. Advanced used the dedicated pipeline. The first two optimized Advanced launches and the Medium launch used an earlier 320 MiB ceiling. The final ceiling is 256 MiB. Idle storage peaked at 223.61 MiB, below both ceilings, and the final Advanced run reproduced the same build counts.</p>
+<p>The table shows median GPU build intervals across three Advanced launches per build. All three pairs produced the same counts. The opening view was already resident at the start of timing.</p>
+<table>
+<thead>
+<tr>
+<th>Camera cut</th>
+<th style="text-align: right;">Original builds</th>
+<th style="text-align: right;">Optimized builds</th>
+<th style="text-align: right;">Restored</th>
+<th style="text-align: right;">Original ms</th>
+<th style="text-align: right;">Optimized ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Canopy, pose 32</td>
+<td style="text-align: right;">46</td>
+<td style="text-align: right;">46</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">12.79</td>
+<td style="text-align: right;">8.46</td>
+</tr>
+<tr>
+<td>Foliage, pose 72</td>
+<td style="text-align: right;">68</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">62</td>
+<td style="text-align: right;">13.59</td>
+<td style="text-align: right;">1.97</td>
+</tr>
+<tr>
+<td>Return, pose 136</td>
+<td style="text-align: right;">158</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">158</td>
+<td style="text-align: right;">34.26</td>
+<td style="text-align: right;">0.74</td>
+</tr>
+</tbody>
+</table>
+<p>Across the route, mesh builds fell from 319 to 59 and total GPU build time fell from 107.58 to 46.72 ms. The median of each run's worst build fell 75.3%, from 34.26 to 8.46 ms. Peak total GPU frame time fell from 55.34 to 28.37 ms. On the return frame GPU time fell from 55.34 to 21.28 ms, including tracing and raster work. Typical GPU frame times stayed close at 13.53 and 13.54 ms. GPU p95 rose from 25.37 to 26.13 ms. One additional Medium pair reduced return builds from 158 to zero and the return interval from 34.84 to 0.65 ms.</p>
+<p>The main tradeoff is idle memory. By pose 135 the renderer held 223.61 MiB of reusable geometry in addition to the other acceleration allocations. Over the full Advanced route, peak measured acceleration storage went from 346.32 to 348.35 MiB. The cache shares structures with the active scene as they move in and out of use. The figures exclude driver-private memory.</p>
+<p>Over five launches per build with tracing disabled, median GPU frame time changed from 8.60 to 8.56 ms, GPU p95 from 17.23 to 17.60 ms and throughput from 104.04 to 105.04 FPS. CPU load varied widely. Some early launches overlapped compilation or tests. The final two disabled pairs ran in opposite orders without other builds or tests. Treat the small differences in medians as run variation. The three compiled frame functions that gate ray work had the same instruction sequences apart from relocated addresses. No optimized disabled pose reported a ray scene or any ray intervals. All 18 timing runs recorded zero idle Go allocations and collections.</p>
+<p>All 54 paired 1080p checkpoint comparisons passed against Phase 4 across Advanced, Medium and disabled launches. A separate validation run using compute ray queries at 1280 × 720 passed all 144 moving and six still comparisons. The maximum RGB RMSE was 0.325 or less on the 0–255 scale. Vulkan driver tests on the RTX 4080 SUPER and AMD Radeon Graphics exercised a full batch with a partial tail, both opacity classes, reuse after all slots retired, vertex edits and teardown.</p>
+<h2 id="advanced-rendering-results">Advanced rendering results</h2>
+<p>The Windows benchmarks used a Ryzen 9 7900X, RTX 4080 SUPER, 24 logical processors, Go 1.27.0 and the same build tags as the production lighting measurements. Each 1920 × 1080 launch used cached textures, adaptive Hi-Z, temporal AA, 180 warmup frames, 360 idle frames and 144 unpaced camera poses. Validation was off during timing. Results show the median of the per-launch metrics. FPS includes the cuts. The last column averages the indirect interval over the 104 poses with nearby geometry before taking the median across launches.</p>
+<table>
+<thead>
+<tr>
+<th>Build and setting</th>
+<th style="text-align: right;">Runs</th>
+<th style="text-align: right;">GPU p50 ms</th>
+<th style="text-align: right;">GPU p95 ms</th>
+<th style="text-align: right;">FPS</th>
+<th style="text-align: right;">Idle p50 ms</th>
+<th style="text-align: right;">Indirect ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Original engine <code>a7c45ce5f</code></td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">8.535</td>
+<td style="text-align: right;">17.772</td>
+<td style="text-align: right;">104.68</td>
+<td style="text-align: right;">7.744</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Phase 3 <code>60a75263e</code>, disabled</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">8.663</td>
+<td style="text-align: right;">17.034</td>
+<td style="text-align: right;">101.50</td>
+<td style="text-align: right;">7.759</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Phase 4, disabled</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">8.564</td>
+<td style="text-align: right;">17.334</td>
+<td style="text-align: right;">103.18</td>
+<td style="text-align: right;">7.742</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Medium</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">11.910</td>
+<td style="text-align: right;">20.544</td>
+<td style="text-align: right;">72.13</td>
+<td style="text-align: right;">9.018</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Reflections only, queries</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">10.467</td>
+<td style="text-align: right;">18.872</td>
+<td style="text-align: right;">79.76</td>
+<td style="text-align: right;">8.402</td>
+<td style="text-align: right;">1.015</td>
+</tr>
+<tr>
+<td>GI only, queries</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">11.352</td>
+<td style="text-align: right;">20.769</td>
+<td style="text-align: right;">72.72</td>
+<td style="text-align: right;">9.301</td>
+<td style="text-align: right;">2.479</td>
+</tr>
+<tr>
+<td>Advanced, queries</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">13.386</td>
+<td style="text-align: right;">27.273</td>
+<td style="text-align: right;">64.61</td>
+<td style="text-align: right;">9.902</td>
+<td style="text-align: right;">2.896</td>
+</tr>
+<tr>
+<td>Advanced, dedicated pipeline</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">13.516</td>
+<td style="text-align: right;">24.730</td>
+<td style="text-align: right;">65.60</td>
+<td style="text-align: right;">10.027</td>
+<td style="text-align: right;">2.543</td>
+</tr>
+</tbody>
+</table>
+<p>All 22 timed launches recorded zero Go heap allocations, bytes allocated and collections during idle. With ray tracing disabled, all 720 poses across five launches had no ray scene or ray GPU intervals. The disabled median GPU time was within 0.03 ms of the original engine. Median throughput was 1.4% lower than the original and 1.7% higher than Phase 3. Disabled throughput ranged from 80.86 to 107.06 FPS, compared with 102.14 to 105.03 FPS on the original engine. The slowest disabled launch averaged 7.50 ms of CPU recording and 9.37 ms on the GPU. That outlier is included. These measurements show no consistent GPU penalty. They cannot rule out a small CPU cost. All 48 paired 1080p checkpoint comparisons with the original engine and Phase 3 passed, with maximum RGB RMSE 0.281 or less.</p>
+<p>The dedicated pipeline reduced the mean indirect interval by 12.2% on this adapter and lowered the GPU p95. The whole-frame GPU median was slightly higher. Choose the backend using measurements on the target hardware. Both paths traced 104 poses and skipped all 40 aerial poses. All 18 paired checkpoint comparisons between backends passed with maximum RGB RMSE 0.247 or less.</p>
+<p>Advanced reached 86,360 instances including 44,864 masked placements. The opening pose needed 158 packed material records. Peak material data was 3.91 MiB per slot, in addition to the existing mask payload. Peak sampled acceleration storage was 346.3 MiB. The indirect pass added 39.6 MiB of filter storage and 15.8 MiB of output. These values exclude driver-private memory. The most expensive build interval was 33.93 ms when the camera returned from the aerial view at pose 136.</p>
+<p>A separate 1080p validation traversal selected the dedicated pipeline automatically and recovered the opening image with RGB RMSE 0.038 on the 0–255 scale. The disabled 720p validation run passed all 144 moving and six still comparisons against the original renderer. Maximum RGB RMSE was 0.354, with at most 47 of 921,600 pixels per frame differing by more than eight levels in any channel.</p>
+<h2 id="production-lighting-results">Production lighting results</h2>
+<p>The 1920 × 1080 Jungle Ruins traversal used the same Ryzen 9 7900X, RTX 4080 SUPER and Go 1.27.0 as the earlier measurements below. All builds used debug, editor, filedrop and rawsrc tags. Phase 3 and the previous commit were built with CGO disabled. Each launch used the same cooked textures, 24 logical processors, adaptive Hi-Z, temporal AA and no pacing or validation. Each warmed up for 180 frames, recorded 360 idle frames and visited 144 poses. GPU and wall times overlap.</p>
+<p>The first four rows show the median of three launches for each metric. Low and High are single runs. FPS is 144 divided by traversal time in seconds, including camera cuts.</p>
+<table>
+<thead>
+<tr>
+<th>Build and setting</th>
+<th style="text-align: right;">GPU p50 ms</th>
+<th style="text-align: right;">GPU p95 ms</th>
+<th style="text-align: right;">Wall p50 ms</th>
+<th style="text-align: right;">Wall p95 ms</th>
+<th style="text-align: right;">FPS</th>
+<th style="text-align: right;">Idle p50 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Original engine <code>a7c45ce5f</code></td>
+<td style="text-align: right;">8.803</td>
+<td style="text-align: right;">17.370</td>
+<td style="text-align: right;">8.598</td>
+<td style="text-align: right;">18.266</td>
+<td style="text-align: right;">102.75</td>
+<td style="text-align: right;">7.741</td>
+</tr>
+<tr>
+<td>Phases 1–2 <code>34a9d2979</code>, disabled</td>
+<td style="text-align: right;">8.679</td>
+<td style="text-align: right;">17.248</td>
+<td style="text-align: right;">8.554</td>
+<td style="text-align: right;">17.776</td>
+<td style="text-align: right;">103.91</td>
+<td style="text-align: right;">7.749</td>
+</tr>
+<tr>
+<td>Phase 3, disabled</td>
+<td style="text-align: right;">8.508</td>
+<td style="text-align: right;">17.269</td>
+<td style="text-align: right;">8.552</td>
+<td style="text-align: right;">17.361</td>
+<td style="text-align: right;">103.32</td>
+<td style="text-align: right;">7.373</td>
+</tr>
+<tr>
+<td>Phase 3, Medium</td>
+<td style="text-align: right;">11.832</td>
+<td style="text-align: right;">20.481</td>
+<td style="text-align: right;">13.383</td>
+<td style="text-align: right;">24.773</td>
+<td style="text-align: right;">72.45</td>
+<td style="text-align: right;">8.914</td>
+</tr>
+<tr>
+<td>Phase 3, Low</td>
+<td style="text-align: right;">10.147</td>
+<td style="text-align: right;">18.461</td>
+<td style="text-align: right;">10.388</td>
+<td style="text-align: right;">20.397</td>
+<td style="text-align: right;">91.62</td>
+<td style="text-align: right;">8.270</td>
+</tr>
+<tr>
+<td>Phase 3, High</td>
+<td style="text-align: right;">13.170</td>
+<td style="text-align: right;">22.994</td>
+<td style="text-align: right;">20.821</td>
+<td style="text-align: right;">31.947</td>
+<td style="text-align: right;">51.71</td>
+<td style="text-align: right;">11.959</td>
+</tr>
+</tbody>
+</table>
+<p>All 14 idle windows recorded zero Go heap allocations, bytes allocated and garbage collections. The disabled build ran at 103.09–108.09 FPS across launches, compared with 100.94–106.08 FPS on the prior commit. There was no measurable slowdown in this test. Background work, including editor tests during one prior-commit launch, can affect individual timings. All disabled poses had zero ray build and effect time. All 36 paired still-image comparisons against the two controls passed, with a maximum RGB RMSE of 0.259 or less on the 0–255 scale. With validation enabled at 1280 × 720, all 144 moving poses and six still images passed against the original engine. The maximum RGB RMSE was 0.3471, with at most 63 of 921,600 pixels differing by more than eight levels in any channel.</p>
+<p>On Medium, the opening view contained 82,204 instances including 44,864 masked casters. The renderer dispatched directional shadows, AO and denoising on 104 poses, including all 104 with foliage. The 40 aerial poses had no nearby casters. Across active poses the median launch averaged 1.01 ms for building and synchronization and 3.13 ms for lighting. <strong>Medium peaked at 35.47 ms</strong> in the build interval on return from the aerial leg at pose 136. Peak sampled acceleration storage was 342.4 MiB, with a mask payload of up to 42.1 MiB per slot, 39.6 MiB for filtering and 15.8 MiB for HDR output. These figures exclude driver-private allocations.</p>
+<p>High kept tracing through the aerial leg and reached 185,442 instances. Its largest build interval was 44.41 ms. Low skipped foliage and animation and peaked at 17,286 instances.</p>
+<p>A separate Medium run with validation enabled passed the opening-image recovery test at 0.056 RGB RMSE. Both untimed opening and return captures accumulate 32 frames when the denoiser is active so the disk sampling phase matches. The usual RMSE and large-error limits still apply.</p>
+<p>Jungle Ruins exercised static foliage and directional light. Separate tests moved point and spot shadows over a fixed wall, verified a clear gap between two shadow bands, checked per-platform stage changes and confirmed the live editor preview. The Vulkan driver test checked skinned vertex positions by GPU readback and refitted animated structures on the RTX 4080 SUPER and AMD Radeon Graphics.</p>
+<h2 id="earlier-contact-and-ao-results">Earlier contact and AO results</h2>
+<p>The Windows test machine used a Ryzen 9 7900X, 24 logical processors, an RTX 4080 SUPER and Go 1.27.0. The baseline was built from <code>a7c45ce5f</code> before the renderer edits. Both timing builds used the same debug/editor/filedrop/rawsrc tags and shell defaults. The shell allowed CGO but the dependency graph contained no CGO source files. A separate build and test pass explicitly set <code>CGO_ENABLED=0</code>.</p>
+<p>Each row gives the median of three unpaced 1920 × 1080 launches with temporal AA, adaptive Hi-Z, cached textures and validation off. Each launch warmed for 180 frames, measured 360 idle frames and traversed all 144 poses. FPS is traversal throughput. CPU and GPU times overlap.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th style="text-align: right;">GPU p50 ms</th>
+<th style="text-align: right;">GPU p95 ms</th>
+<th style="text-align: right;">Wall p50 ms</th>
+<th style="text-align: right;">Wall p95 ms</th>
+<th style="text-align: right;">FPS</th>
+<th style="text-align: right;">Idle p50 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Before changes</td>
+<td style="text-align: right;">8.593</td>
+<td style="text-align: right;">16.95</td>
+<td style="text-align: right;">8.66</td>
+<td style="text-align: right;">17.76</td>
+<td style="text-align: right;">104.7</td>
+<td style="text-align: right;">7.34</td>
+</tr>
+<tr>
+<td>Disabled</td>
+<td style="text-align: right;">8.565</td>
+<td style="text-align: right;">17.04</td>
+<td style="text-align: right;">8.55</td>
+<td style="text-align: right;">17.70</td>
+<td style="text-align: right;">106.5</td>
+<td style="text-align: right;">7.32</td>
+</tr>
+<tr>
+<td>Both effects</td>
+<td style="text-align: right;">10.214</td>
+<td style="text-align: right;">18.53</td>
+<td style="text-align: right;">11.10</td>
+<td style="text-align: right;">20.63</td>
+<td style="text-align: right;">90.5</td>
+<td style="text-align: right;">8.30</td>
+</tr>
+</tbody>
+</table>
+<p>All nine idle intervals reported zero Go allocations, allocated bytes and garbage collections. Disabled GPU medians ranged from 8.49 to 8.75 ms and the originals from 8.59 to 8.76 ms. The small differences in both directions are within observed variation. The disabled renderer passed all 18 paired checkpoint comparisons with maximum RGB RMSE 0.262 on the 0–255 scale.</p>
+<p>With both effects enabled, the opening pose used 92 BLAS for 35,214 instances. The aerial leg at poses 96–135 had no nearby casters and kept raster lighting. Both effects dispatched on all other 104 poses in each run. Among active poses, the median of the three mean effect times was 1.44 ms. The corresponding acceleration build interval averaged 0.64 ms. Returning from the aerial view required rebuilding the nearby scene at pose 136, with a peak build interval of 17.68 ms. Peak sampled acceleration storage was 173.4 MiB plus 15.8 MiB for the HDR resolve buffer. These figures exclude startup and driver-private memory.</p>
+<p>The separate 1080p validation traversal completed without Vulkan warnings or errors. At 1280 × 720 with validation and <code>KAIJU_TRAVERSAL_CAPTURE=all</code>, the disabled build passed all 144 moving and six still image comparisons against the baseline. The maximum RGB RMSE was 0.35 and at most 44 of 921,600 pixels per image differed by more than eight levels in any channel. The driver tests built and refitted structures on the RTX 4080 SUPER and AMD Radeon Graphics. The motion test changed 78 receiver pixels in each direction with only contact shadows and 90 in each direction with only AO.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "../..", "features": ["content.code.copy", "content.code.annotate", "navigation.sections", "navigation.instant", "toc.integrate"], "search": "../../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.1e8ae164.min.js"></script>
+      
+        <script src="../../javascripts/script.js"></script>
+      
+    
+  </body>
+</html>

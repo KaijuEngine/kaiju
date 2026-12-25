@@ -1,0 +1,79 @@
+package concurrent // import "kaijuengine.com/platform/concurrent"
+
+
+TYPES
+
+type MessageQueue[T any] struct {
+	// Has unexported fields.
+}
+
+func NewMessageQueue[T any]() *MessageQueue[T]
+
+func (q *MessageQueue[T]) Enqueue(msg T)
+
+func (q *MessageQueue[T]) Flush() []T
+
+type RangeJob struct {
+	// Has unexported fields.
+}
+    RangeJob runs a function over the index range [0, n) on a Threads pool,
+    one contiguous chunk per worker, and blocks until every chunk is done.
+
+    Keep one RangeJob per caller and reuse it: the per-chunk functions are
+    created on first use, so later runs do not allocate as long as fn is a
+    function value the caller also reuses (for example a method value cached in
+    a struct field). A RangeJob must not be copied after first use, and must not
+    be run concurrently with itself.
+
+func (r *RangeJob) Run(threads *Threads, n, minPerChunk int, fn func(start, end, chunk int))
+    Run calls fn(start, end, chunk) for consecutive chunks that together cover
+    [0, n). Each chunk holds at least minPerChunk items, so small ranges run
+    inline on the calling goroutine. chunk is unique among the concurrently
+    running calls and is always less than max(1, threads.ThreadCount()),
+    which makes it a safe index into per-worker scratch space.
+
+type Task interface{ Run() }
+    Task is a unit of work that can be queued without allocating: queue a
+    pointer to a type whose Run method does the work, instead of a closure.
+
+type TaskFunc func()
+    TaskFunc adapts a plain function to a Task.
+
+func (f TaskFunc) Run()
+
+type Threads struct {
+	// Has unexported fields.
+}
+
+func (t *Threads) AddWork(work []func(threadId int))
+    AddWork queues each function to run once on a worker. The slice is copied,
+    so callers may reuse it (and the function values in it) on the next call.
+
+func (t *Threads) Initialize()
+
+func (t *Threads) Start()
+
+func (t *Threads) Stop()
+
+func (t *Threads) ThreadCount() int
+
+type WorkGroup struct {
+	// Owner is an optional creation context, set once before sharing the group.
+	Owner any
+
+	// Has unexported fields.
+}
+
+func (w *WorkGroup) Add(name string, work func())
+    Add queues a function under name. Prefer WorkGroup.AddTask on hot paths:
+    a function that captures variables is a heap allocation per call.
+
+func (w *WorkGroup) AddTask(name string, task Task)
+    AddTask queues task under name to run on the next WorkGroup.Execute.
+
+func (w *WorkGroup) Execute(name string, threads *Threads)
+    Execute runs every task queued under name across threads, waits for them,
+    and then clears the queue. It must not run concurrently with itself.
+
+func (w *WorkGroup) Init()
+

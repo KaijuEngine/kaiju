@@ -1,0 +1,27 @@
+package viewport_display // import "kaijuengine.com/editor/editor_workspace/viewport_display"
+
+Package viewport_display owns the editor's shared display controls. It
+intentionally has no connection to the lighting profile or stage history.
+
+TYPES
+
+type Panel struct {
+	Document *document.Document
+
+	// Has unexported fields.
+}
+
+func (p *Panel) Close()
+
+func (p *Panel) Destroy()
+
+func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manager, trigger *document.Element, lighting bool) error
+
+func (p *Panel) IsOpen() bool
+
+func (p *Panel) Toggle(wide bool)
+
+func (p *Panel) Update() bool
+    Consume dismissal presses before a click can select geometry behind the
+    panel.
+

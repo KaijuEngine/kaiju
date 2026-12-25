@@ -1,0 +1,172 @@
+package motiondoc // import "kaijuengine.com/engine/motion/motiondoc"
+
+Package motiondoc loads serializable drawings and animated compositions.
+Building a document does not load files, evaluate scripts or draw a frame.
+
+CONSTANTS
+
+const Version = 1
+    Version is the current .kmotion schema. Unversioned Motion drawings continue
+    to use their original, less restrictive identity rules.
+
+
+FUNCTIONS
+
+func Build(a map[string]any) (*motion.Canvas, error)
+    Build accepts only bundled images.
+
+func BuildWithImages(a map[string]any, accept func(string) bool) (*motion.Canvas, error)
+    BuildWithImages also accepts project image IDs validated by accept.
+
+func Path(commands any) (*motion.Path, error)
+    Path validates a command array for standalone path inspection.
+
+func References(data []byte) (textures, motions []string, err error)
+    References validates a .kmotion without loading its dependencies and reports
+    direct Content references in first-use order, excluding stock media.
+
+func StockFont(face string) bool
+    StockFont reports which bundled font faces can supply metrics and atlases.
+
+func StockImage(key string) bool
+    StockImage reports which bundled texture names are safe for a drawing.
+
+func Text(c *motion.Canvas, a map[string]any) (*motion.Shape, error)
+    Text adds a text block to a scratch canvas for measurement. Only layout and
+    glyph properties are accepted. Placement does not affect measurement.
+
+func Upgrade(data []byte) ([]byte, error)
+    Upgrade makes an independent Content source from a legacy drawing. Reserve
+    all authored IDs before assigning deterministic ones to anonymous objects.
+    Never infer editable source from the sampled pose.
+
+
+TYPES
+
+type Composition struct {
+	Canvas     *motion.Canvas
+	FPS        float64
+	Moments    map[string]float64
+	Events     []Event
+	Parameters map[string]any
+}
+    Composition holds a built drawing and its resolved timing information.
+    Events are sorted by time, preserving authored order at a shared instant.
+    Sampling and seeking the canvas never dispatch gameplay events.
+
+func CompileAsset(data []byte, db assets.Database, overrides map[string]any) (*Composition, error)
+    CompileAsset compiles a versioned Content document. Images and linked
+    documents are looked up by ID only. No frame scripts run during loading.
+
+func Load(db assets.Database, id string, overrides map[string]any) (*Composition, error)
+    Load reads a .kmotion by Content ID, including any linked compositions.
+    The caller owns the returned Canvas and must close it on the host thread.
+
+func (c *Composition) FrameTime(frame int) float64
+    FrameTime returns absolute seconds, without clamping or accumulating ticks.
+
+type Control struct {
+	Name, Type string
+	Default    any
+}
+    Control describes one public parameter before per-instance overrides.
+
+type Document map[string]any
+    Document is the JSON-compatible source of a composition. Keep this value for
+    editing and json.Marshal. A compiled Canvas can also contain Go closures and
+    GPU resources which are not part of the document.
+
+func Decode(data []byte) (Document, error)
+    Decode reads a JSON object. Build validates the schema and binds parameters.
+
+func (d Document) Build() (*motion.Canvas, error)
+
+func (d Document) Compile(overrides map[string]any, accept func(string) bool) (*Composition, error)
+    Compile binds a source document without changing its defaults. The optional
+    image predicate works as in BuildWithImages. No frame script is executed.
+
+func (d Document) Controls() ([]Control, error)
+    Controls returns the declared inputs in stable order without loading
+    textures or linked compositions. It accepts numeric shorthand too.
+
+func (d Document) FreezeFrame(ctx context.Context, t float64) ([]any, error)
+    FreezeFrame returns the authored shapes followed by the script's drawing
+    at absolute seconds. Only the script is evaluated. The caller can replace
+    shapes and remove script and seed in one edit, retaining authored bindings.
+
+func (d Document) TrackTimings(overrides map[string]any) (map[string]TrackTiming, error)
+    TrackTimings uses the same binding and anchor resolution as Compile. Call
+    on an already validated versioned document, only when its inputs change.
+    Linked assets have their own local identities and are edited separately.
+
+type Event struct {
+	ID   string
+	Time float64
+}
+
+type Playback struct {
+	motion.Player
+
+	// Has unexported fields.
+}
+    Playback is an independent, host-driven instance of a Motion asset.
+    Control it on the host thread and Close it before shutting down the host.
+    Its embedded player is advanced automatically, including on a headless host.
+
+func NewPlayback(h *engine.Host, id string, overrides map[string]any) (*Playback, error)
+    NewPlayback loads a .kmotion by Content ID. The first pose is drawn on the
+    next simulation step. Play to advance, or Seek to drive it interactively.
+
+func (p *Playback) Close()
+
+func (p *Playback) Duration() float64
+
+func (p *Playback) Err() error
+    Err reports the last asynchronous playback error. A failed frame pauses
+    playback. Successful drawing clears the error.
+
+func (p *Playback) OnEvent(id string, fn func()) error
+    OnEvent sets one callback per declared event. Pass nil to unsubscribe. Seek
+    and SeekFrame are silent. Fresh forward playback includes events at zero,
+    reverse includes events at the end. Each step dispatches its crossed events
+    in travel order after advancing the player, before drawing.
+
+func (p *Playback) Parameters() map[string]any
+    Parameters returns a copy of all effective values, including defaults.
+
+func (p *Playback) RenderToScreen()
+
+func (p *Playback) RenderToTexture(width, height int) (*motion.Output, error)
+    RenderToTexture redirects subsequent frames to an isolated GPU texture.
+    Playback owns the output. Calling again resizes it. RenderToScreen or Close
+    releases it, so consumers must release their bindings as well.
+
+func (p *Playback) Restart()
+    Restart plays from the first frame, or the end for a negative Speed.
+
+func (p *Playback) SeekFrame(n int)
+
+func (p *Playback) Set(values map[string]any) error
+    Set patches exposed parameters atomically, retaining the current playback
+    state. Frequently changing shape and key values are validated in place.
+    Inputs affecting structure recompile from cached asset source.
+
+func (p *Playback) SetActive(active bool)
+    SetActive suspends rendering and advancement without changing the play
+    state.
+
+func (p *Playback) SetLoop(loop bool)
+
+func (p *Playback) SetPingPong(pingPong bool)
+
+func (p *Playback) SetSpeed(speed float64) error
+
+type TrackTiming struct {
+	Start, Duration, Spread float64
+	Keys                    []float64
+}
+    TrackTiming exposes the resolved local clock to authoring tools. Keys are
+    relative to Start and include the implicit from/to pair for simple tracks.
+
+func (t TrackTiming) End() float64
+

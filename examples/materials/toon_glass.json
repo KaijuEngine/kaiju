@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "name": "Toon Glass",
+  "domain": "surface",
+  "parameters": [
+    {"id":"tint", "type":"color", "default":[0.055,0.61,0.83], "label":"Glass tint", "group":"Body"},
+    {"id":"alpha", "type":"float", "default":[0.35], "range":[0,1], "label":"Opacity", "group":"Body"},
+    {"id":"rim.power", "type":"float", "default":[4], "range":[1,12], "label":"Falloff", "group":"Rim"},
+    {"id":"highlight", "type":"color", "default":[1,0.98,0.86], "label":"Highlight", "group":"Reflection"}
+  ],
+  "functions": [
+    {
+      "id":"ink",
+      "inputs":[{"id":"mask","type":"float"}],
+      "output":"float",
+      "nodes":[
+        {"id":"mask","op":"input","ref":"mask"},
+        {"id":"threshold","op":"const","type":"float","value":[0.83]},
+        {"id":"band","op":"step","args":["threshold","mask"]}
+      ],
+      "result":"band"
+    },
+    {
+      "id":"glint",
+      "inputs":[{"id":"eye","type":"direction.world"},{"id":"n","type":"normal.world"}],
+      "output":"float",
+      "nodes":[
+        {"id":"eye","op":"input","ref":"eye"},
+        {"id":"n","op":"input","ref":"n"},
+        {"id":"sun","op":"light"},
+        {"id":"direction","op":"light_direction","args":["sun"]},
+        {"id":"reverse","op":"const","type":"float","value":[-1]},
+        {"id":"ray","op":"mul","args":["direction","reverse"]},
+        {"id":"reflected","op":"reflect","args":["ray","n"]},
+        {"id":"aligned","op":"dot","args":["reflected","eye"]},
+        {"id":"stroke","op":"call","ref":"ink","args":["aligned"]}
+      ],
+      "result":"stroke"
+    }
+  ],
+  "nodes":[
+    {"id":"n","op":"normal"},
+    {"id":"v","op":"view"},
+    {"id":"power","op":"param","ref":"rim.power"},
+    {"id":"rim","op":"fresnel","args":["n","v","power"]},
+    {"id":"spec","op":"call","ref":"glint","args":["v","n"],"role":"highlight","position":[240,80]},
+    {"id":"mask","op":"max","args":["rim","spec"]},
+    {"id":"body","op":"param","ref":"tint"},
+    {"id":"highlight","op":"param","ref":"highlight"},
+    {"id":"shaded","op":"mix","args":["body","highlight","mask"]},
+    {"id":"alpha","op":"param","ref":"alpha"},
+    {"id":"coverage","op":"max","args":["alpha","mask"]},
+    {"id":"glass","op":"surface","args":["shaded","coverage"]}
+  ],
+  "outputs":{"surface":"glass"}
+}

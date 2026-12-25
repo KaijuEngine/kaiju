@@ -1,0 +1,402 @@
+package editor_stage_manager // import "kaijuengine.com/editor/editor_stage_manager"
+
+
+VARIABLES
+
+var ErrStageLoading = errors.New("stage is still loading components")
+
+FUNCTIONS
+
+func NewMaterialDraw(shader *rendering.Shader) rendering.DrawInstance
+    NewMaterialDraw applies Go field tags only to registered draw records.
+    Custom draws receive their defaults directly from the shader schema.
+
+func SnapVerticesFromMesh(verts []rendering.Vertex) []matrix.Vec3
+
+TYPES
+
+type BindingLoad struct {
+	// Has unexported fields.
+}
+    BindingLoad belongs to a single stage restore on the editor thread. Pending
+    fields stay serialized until discovery succeeds. Build all typed entries
+    privately so neither snapshots nor renderers see a half-bound scene.
+
+func (l *BindingLoad) Active() bool
+
+func (l *BindingLoad) ImportError() error
+
+func (l *BindingLoad) Prepare(catalog []codegen.GeneratedType) error
+    Prepare captures a single immutable catalog for every entity, even if a
+    later refresh replaces the project's bindings during a multi-frame load.
+
+func (l *BindingLoad) Step(attach func(*StageEntity, *entity_data_binding.EntityDataEntry)) bool
+    Step budgets by binding, not by entity. A single entity may have thousands.
+    The caller attaches previews after publication, while saves are still
+    locked.
+
+type BindingReplacement struct {
+	Entity   *StageEntity
+	Previous []*entity_data_binding.EntityDataEntry
+}
+    BindingReplacement reports a whole binding list published by ApplyStage or
+    its history. Renderers need the old entries to retire their previews.
+
+type ConstraintChainAttachment struct {
+	Entity *StageEntity
+	Data   *entity_data_binding.EntityDataEntry
+}
+
+type ConstraintChainKind int
+
+const (
+	ConstraintChainDistance ConstraintChainKind = iota
+	ConstraintChainRope
+	ConstraintChainHinge
+)
+type EditorUserInterface interface {
+	BlurInterface()
+	FocusInterface()
+}
+
+type RefreshedBinding struct {
+	Entity   *StageEntity
+	Entry    *entity_data_binding.EntityDataEntry
+	Resolved bool // Previously missing or incompatible. Attach its preview.
+}
+
+type SelectionMode int
+
+const (
+	SelectionModeReplace SelectionMode = iota
+	SelectionModeAppend
+	SelectionModeToggle
+)
+type StageAlreadyExistsError struct {
+	Id string
+}
+
+func (e StageAlreadyExistsError) Error() string
+
+type StageEntity struct {
+	engine.Entity
+	StageData StageEntityEditorData
+	PickID    uint32
+
+	// Component previews share the mesh's selection flags, including the
+	// group of a selected ancestor. Zero turns the outline off.
+	OnSelectionOutline events.EventWithArg[uint32]
+	// Has unexported fields.
+}
+
+func EntityToStageEntity(e *engine.Entity) *StageEntity
+
+func (e *StageEntity) AddDataBinding(binding *entity_data_binding.EntityDataEntry)
+
+func (e *StageEntity) AttachDataBinding(binding *entity_data_binding.EntityDataEntry)
+
+func (e *StageEntity) DataBindings() []*entity_data_binding.EntityDataEntry
+
+func (e *StageEntity) DataBindingsByKey(key string) []*entity_data_binding.EntityDataEntry
+
+func (e *StageEntity) Depth() int
+
+func (e *StageEntity) DetachDataBinding(binding *entity_data_binding.EntityDataEntry)
+
+func (e *StageEntity) InsertDataBinding(index int, binding *entity_data_binding.EntityDataEntry)
+    InsertDataBinding lets undo restore the original initialization order.
+
+func (e *StageEntity) IsDeleted() bool
+
+func (e *StageEntity) IsLocked() bool
+
+func (e *StageEntity) Lock()
+
+func (e *StageEntity) SetLocked(locked bool)
+
+func (e *StageEntity) SetMaterial(mat *rendering.Material, manager *StageManager)
+
+func (e *StageEntity) Unlock()
+
+type StageEntityEditorData struct {
+	Bvh                   *geometry.BVH
+	WorldBvh              *geometry.BVH
+	Mesh                  *rendering.Mesh
+	SnapVertices          []matrix.Vec3
+	ShaderData            rendering.DrawInstance
+	PickingShaderData     rendering.DrawInstance
+	Description           stages.EntityDescription
+	PendingMaterialChange bool
+}
+    StageEntityEditorData is the structure holding all the uniquely identifiable
+    and linking data about the entity on this stage. That will include things
+    like content linkage, data bindings, etc.
+
+type StageImport struct {
+	// Has unexported fields.
+}
+    StageImport decodes in the background and queues bounded GPU work on the
+    editor thread. Preparation does not publish any Stage edits.
+
+func NewStageImport(before, after stages.Stage) *StageImport
+
+func (task *StageImport) Prepare(ctx context.Context, host *engine.Host) (bool, error)
+    Prepare polls without waiting for I/O. The caller must cancel ctx if it
+    stops polling, including on a project switch or a conflicting edit.
+
+func (task *StageImport) PrepareEntities(ctx context.Context, m *StageManager, p *project.Project) (bool, error)
+    PrepareEntities constructs new entities in cancellable batches. All live
+    registrations, parent changes and edits to existing entities stay in the
+    final history transaction, after the caller's conflict check.
+
+func (task *StageImport) SubmitDraws(host *engine.Host) <-chan struct{}
+    SubmitDraws starts GPU registration only after the transaction commits.
+    Discard rolled back imports without scheduling any callbacks. The channel is
+    nil if no deferred draws need to be awaited before capture.
+
+type StageManager struct {
+	CameraViewport        [2]int
+	OnEntitySpawn         events.EventWithArg[*StageEntity]
+	OnEntityDestroy       events.EventWithArg[*StageEntity]
+	OnEntitySelected      events.EventWithArg[*StageEntity]
+	OnEntityDeselected    events.EventWithArg[*StageEntity]
+	OnEntityChangedParent events.EventWithArg[*StageEntity]
+	OnEntityLockChanged   events.EventWithArg[*StageEntity]
+	OnBindingsReplaced    events.EventWithArg[BindingReplacement]
+	OnTransformsChanged   events.Event // Discrete edits, including undo and redo.
+
+	// Has unexported fields.
+}
+    StageManager represents the current stage in the editor. It contains all of
+    the entities on the stage.
+
+func (m *StageManager) AddBVH(e *StageEntity)
+
+func (m *StageManager) AddEntity(name string, point matrix.Vec3) *StageEntity
+    AddEntity will generate a new entity for the stage with a new random Id.
+    It will internally just call StageManager.AddEntityWithId.
+
+func (m *StageManager) AddEntityWithId(id, name string, point matrix.Vec3) *StageEntity
+    AddEntityWithId will create an entity for the stage with a specified Id
+    rather than generating one. This entity will have a #StageEntityData
+    automatically added to it as named data named "stage".
+
+func (m *StageManager) AddPickingDrawing(e *StageEntity)
+
+func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error
+    ApplyStage updates only the changed objects. Replacing the entire stage
+    would invalidate references held by the editor's existing undo history.
+    The caller owns the outer history transaction and rolls back on failure.
+
+func (m *StageManager) ApplyStageContext(ctx context.Context, p *project.Project, s stages.Stage, models *StageImport) error
+    ApplyStageContext checks for cancellation between edits. As with ApplyStage
+    the caller must roll back the history transaction on any error.
+
+func (m *StageManager) AssignPickID(e *StageEntity) uint32
+
+func (m *StageManager) AttachEntityData(e *StageEntity, g codegen.GeneratedType) *entity_data_binding.EntityDataEntry
+
+func (m *StageManager) AttachMarker(e *StageEntity, kind markers.Kind)
+
+func (m *StageManager) AudioMarkerStack(anchor *StageEntity) []*StageEntity
+    AudioMarkerStack resolves coincident anchors on demand instead of moving
+    global sounds away from their authored position. Return one row per actor.
+
+func (m *StageManager) AudioMarkersVisible() bool
+
+func (m *StageManager) BeginBindingLoad() *BindingLoad
+
+func (m *StageManager) CheckStageReady() error
+    CheckStageReady guards all paths that could persist a partial stage,
+    including automation and build actions with no pending history.
+
+func (m *StageManager) Clear()
+    Clear will destroy all entities that are managed by this stage manager.
+
+func (m *StageManager) ClearPickingDrawing(e *StageEntity)
+
+func (m *StageManager) ClearSelection()
+
+func (m *StageManager) ConnectSelectedAsConstraintChain(kind ConstraintChainKind) []ConstraintChainAttachment
+
+func (m *StageManager) ConnectSelectedAsDistanceChain() []ConstraintChainAttachment
+
+func (m *StageManager) ConnectSelectedAsHingeChain() []ConstraintChainAttachment
+
+func (m *StageManager) ConnectSelectedAsRope() []ConstraintChainAttachment
+
+func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEvents, proj *project.Project) error
+
+func (m *StageManager) DeselectEntity(e *StageEntity)
+
+func (m *StageManager) DestroySelected() error
+
+func (m *StageManager) DetachMarker(e *StageEntity, kind markers.Kind)
+
+func (m *StageManager) DirtyPickableTransforms()
+
+func (m *StageManager) DuplicateSelected(proj *project.Project)
+
+func (m *StageManager) DuplicateSelectionInPlace(proj *project.Project) []*StageEntity
+
+func (m *StageManager) Entities() []*StageEntity
+
+func (m *StageManager) EntitiesByPickIDs(ids []uint32) []*StageEntity
+
+func (m *StageManager) EntityById(id string) (*StageEntity, bool)
+
+func (m *StageManager) EntityByPickID(id uint32) (*StageEntity, bool)
+
+func (m *StageManager) HasPickableEntities() bool
+
+func (m *StageManager) HasSelection() bool
+
+func (m *StageManager) HasStageClipboardPayload(text string) bool
+    HasStageClipboardPayload reports whether text is a valid stage-selection
+    clipboard payload, without importing anything.
+
+func (m *StageManager) HasUnsavedContent() bool
+
+func (m *StageManager) HierarchyRespectiveSelection() []*StageEntity
+
+func (m *StageManager) HoverMarker(e *StageEntity)
+
+func (m *StageManager) Initialize(host *engine.Host, history *memento.History, editorUI EditorUserInterface)
+
+func (m *StageManager) IsNew() bool
+
+func (m *StageManager) IsSelected(e *StageEntity) bool
+
+func (m *StageManager) IsSelectedById(id string) bool
+
+func (m *StageManager) LastSelected() *StageEntity
+
+func (m *StageManager) List() []*StageEntity
+    List will return all of the internally held entities for the stage
+
+func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_database.Cache, proj *project.Project) (err error)
+
+func (m *StageManager) MarkContentSaved()
+
+func (m *StageManager) MarkerAtPoint(cam cameras.Camera, point matrix.Vec2) *StageEntity
+    MarkerAtPoint uses the same atlas coverage as the picking pass. Hovering
+    needs no GPU readback, and only a hit in occluded mode needs a scene ray.
+    point is local to the pane, measured from its top left.
+
+func (m *StageManager) NewPickingDrawing(e *StageEntity, material *rendering.Material, mesh *rendering.Mesh, transform *matrix.Transform) (rendering.Drawing, rendering.DrawInstance, bool)
+
+func (m *StageManager) NewStage()
+
+func (m *StageManager) NextSibling(child *StageEntity) *StageEntity
+    NextSibling follows the same order as the saved stage, including at the
+    root.
+
+func (m *StageManager) PasteFromClipboardText(text string, proj *project.Project) ([]*StageEntity, error)
+    PasteFromClipboardText imports a payload produced by SerializeSelection.
+    Every paste regenerates entity IDs and rewrites references, so pasting
+    the same clipboard contents repeatedly never collides. All imports run
+    in one history transaction (publishEntity records each spawn); a missing
+    parent falls back to the stage root. Returns the pasted top-level entities,
+    or an error if nothing could be pasted.
+
+func (m *StageManager) PlaceEntityBefore(child, parent, before *StageEntity)
+    PlaceEntityBefore moves a subtree to a sibling slot. A nil parent means the
+    stage root and a nil sibling means the end of that parent's children.
+
+func (m *StageManager) RaycastSurface(ray geometry.Ray, limit matrix.Float, accept func(*StageEntity) bool) (matrix.Vec3, [3]matrix.Vec3, *StageEntity)
+    RaycastSurface queries the incremental Stage tree and each candidate's
+    shared mesh in local space. Both endpoints count. A nil filter accepts every
+    active mesh. The filter must not mutate the Stage.
+
+func (m *StageManager) RefitBVH(entity *StageEntity)
+
+func (m *StageManager) RefitWorldBVH()
+
+func (m *StageManager) RefreshBindings(catalog []codegen.GeneratedType) []RefreshedBinding
+    RefreshBindings runs on the editor thread after discovery. Keep each
+    instance in place, including repeated components and undoable deletions.
+    Do not interrupt a stage restore or move the undo cursor.
+
+func (m *StageManager) RefreshSelectionOutline(e *StageEntity)
+    RefreshSelectionOutline restores the outline on a replacement mesh or
+    material without changing selection or recording a selection history entry.
+
+func (m *StageManager) RemoveEntityBVH(e *StageEntity)
+
+func (m *StageManager) ResetUnsavedIdentity()
+    ResetUnsavedIdentity undoes a failed first save.
+
+func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file_system.FileSystem) error
+
+func (m *StageManager) SelectAppendEntityById(id string)
+
+func (m *StageManager) SelectEntities(entities []*StageEntity, mode SelectionMode)
+
+func (m *StageManager) SelectEntity(e *StageEntity)
+
+func (m *StageManager) SelectEntityById(id string)
+
+func (m *StageManager) SelectToggleEntityById(id string)
+
+func (m *StageManager) SelectWithChildrenOrSingleEntityById(id string)
+
+func (m *StageManager) SelectedHierarchyOrder() []*StageEntity
+
+func (m *StageManager) Selection() []*StageEntity
+
+func (m *StageManager) SelectionBounds() geometry.AABB
+
+func (m *StageManager) SelectionCenter() matrix.Vec3
+
+func (m *StageManager) SelectionPivotCenter() matrix.Vec3
+
+func (m *StageManager) SerializeSelection() (string, error)
+    SerializeSelection encodes the top-level selection as OS-clipboard text.
+    It mirrors duplicate semantics: parents/children, transforms, locked flags
+    and data bindings are preserved, and a selected parent subsumes its selected
+    descendants.
+
+func (m *StageManager) SetEntityLocked(e *StageEntity, locked bool)
+
+func (m *StageManager) SetEntityParent(child, parent *StageEntity)
+
+func (m *StageManager) SetMarkerDisplay(d rendering.ViewportDisplay)
+    SetMarkerDisplay converts logical pixels once for both marker rendering and
+    pointer tests. The picking view has no editor-layer visibility mask.
+
+func (m *StageManager) SetStageId(name string, cache *content_database.Cache) error
+
+func (m *StageManager) Snapshot() stages.Stage
+    Snapshot uses the exact same description that SaveStage serializes.
+    The caller must clone before passing this data to another goroutine.
+
+func (m *StageManager) SpawnTemplate(host *engine.Host, proj *project.Project, cc *content_database.CachedContent, point matrix.Vec3) (*StageEntity, error)
+
+func (m *StageManager) StageBounds() geometry.AABB
+
+func (m *StageManager) StageId() string
+
+func (m *StageManager) StageName() string
+
+func (m *StageManager) SyncMaterialBindings(id string)
+    SyncMaterialBindings mirrors live slot migration into the Stage document.
+    Texture overrides in a stage are positional, while material slots have IDs.
+
+func (m *StageManager) TryAppendSelect(ray geometry.Ray) (*StageEntity, bool)
+
+func (m *StageManager) TryBoxSelect(screenBox matrix.Vec4)
+
+func (m *StageManager) TryBoxSelectWithMode(screenBox matrix.Vec4, mode SelectionMode)
+
+func (m *StageManager) TryHitEntity(ray geometry.Ray) (*StageEntity, matrix.Vec3, bool)
+
+func (m *StageManager) TrySelect(ray geometry.Ray) (*StageEntity, bool)
+
+func (m *StageManager) TryToggleSelect(ray geometry.Ray) (*StageEntity, bool)
+
+func (m *StageManager) VertexSnapTargetEntities(excludedRoots []*StageEntity) []*StageEntity
+
+func (m *StageManager) VisitContentIDs(visit func(string) string)
+    VisitContentIDs visits the live values SaveStage uses. Data bindings are
+    rebuilt from the bound instances during save, not from the description.
+

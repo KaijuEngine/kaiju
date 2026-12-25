@@ -1,0 +1,406 @@
+package jungle // import "kaijuengine.com/tools/jungle"
+
+Package jungle reads the versioned, offline Blender benchmark interchange.
+Keep it out of runtime builds. The interchange preserves full precision and
+material slots so later cookers can choose their own packing and LOD policy.
+
+FUNCTIONS
+
+func CheckLegacySettings(fields map[string]json.RawMessage) error
+    CheckLegacySettings keeps archived single-pass controls comparable to new
+    reports. The current renderer no longer emits these fields.
+
+func CompactSection(vertices []vg.Vertex, indices []uint32) ([]vg.Vertex, []uint32)
+    CompactSection packs referenced vertices in first-use order without merging
+    distinct source indices at seams. Both returned slices are owned by the
+    caller. An invalid triangle list yields an empty mesh.
+
+func CutoutTIFF(path string) (*image.NRGBA, error)
+    These Photoshop TIFFs mark the fourth sample as unspecified. Decode it as
+    straight alpha in a private copy to preserve the RGB samples. Only use that
+    alpha when Blender explicitly links it to opacity.
+
+func ShadowStems(vertices []vg.Vertex, indices []uint32, tolerance matrix.Float) ([]vg.Vertex, []uint32)
+    ShadowStems cooks a position-only depth proxy for opaque bark with U around
+    each stem and V along its length. Every omitted ring corner lies within
+    tolerance (mesh units) of the corresponding retained edge. The resulting
+    change to rasterized depth also depends on the light direction. Returns nil
+    slices when no rings can be removed.
+
+func SimplifySection(vertices []vg.Vertex, indices []uint32, masked bool, targetTriangles int) ([]vg.Vertex, []uint32)
+    SimplifySection is the one-shot form of NewSectionLOD(...).Simplify.
+
+func TraversalCapturePoses(mode string) []int
+    TraversalCapturePoses selects a fixed set of diagnostic readbacks on
+    the built-in route. Keep the same readback schedule on both sides of a
+    comparison, even when a candidate avoids a depth change seen in the control.
+
+
+TYPES
+
+type Camera struct {
+	Name                   string
+	Lens                   matrix.Float
+	Width, Height          int
+	Near, Far, VerticalFOV matrix.Float
+	Projection             *[4][4]matrix.Float // Blender row-major, Y up
+	Path                   []Pose
+}
+
+func (c Camera) Frustum(frame int) geometry.Frustum
+
+func (c Camera) ParseTraversal(src []byte) (Camera, error)
+    ParseTraversal requires all three components. Unmarshalling directly into
+    fixed arrays would silently truncate or zero-fill a malformed camera track.
+
+func (c Camera) Residency(eye matrix.Vec3, travel, casterRange matrix.Float) ResidencyWindow
+    Residency needs no recorded camera path. The rendering frustum uses six
+    independent plane tests, which can keep a box even when it misses a far
+    corner. Inflate each plane by the box radius, then bound that new corner.
+
+func (c Camera) Traversal() (Camera, []TraversalLeg)
+    Traversal replaces the benchmark dolly with a deterministic Jungle Ruins
+    stress track. Each leg starts with a hard cut. Positions are in meters in
+    the exported Y-up scene, and the authored lens and clip range stay fixed.
+
+func (c Camera) Window(casterRange matrix.Float) PathWindow
+
+func (c Camera) WithTraversal(poses []Pose) (Camera, error)
+    WithTraversal validates a custom camera track in Kaiju world coordinates.
+    Keep the original projection and own the poses independently of the caller.
+
+type CutReport struct {
+	BuildMS                          float64
+	Source, RootsOnly, FullyResident int
+	RootPages, TotalPages, Levels    int
+}
+
+type FoliageReport struct {
+	Name, Material                                           string
+	Placements                                               int
+	Expanded                                                 int64
+	TwoSided                                                 bool
+	Cuts                                                     CutReport
+	BoundaryEdges, FinestClusters, SharedEdgesAcrossClusters int
+	SourceUVArea, RootsUVArea                                float64
+}
+
+type Index struct {
+	// Has unexported fields.
+}
+
+func (idx *Index) BenchmarkStatic(s *Scene, expected []Visibility, loops int, verifyAll bool) (StaticReport, error)
+    BenchmarkStatic compares reusable batched output to the cell visibility
+    baseline at every pose, with separate exact ID verification.
+
+func (idx *Index) Cull(scene *Scene, f geometry.Frustum, useCells bool) Visibility
+    Cull counts conservative frustum survivors, before occlusion or refinement.
+    Passing false skips the cell test for a brute-force reference.
+
+func (idx *Index) FirstTransform(mesh int) matrix.Mat4
+
+func (idx *Index) StaticIndex(s *Scene) (*scene_visibility.Index, error)
+    StaticIndex reads the full placement table twice without expanding source
+    geometry. The placement ID is the index of the 52-byte record on disk.
+
+func (idx *Index) Tree(s *Scene) *Tree
+
+type InstanceTier struct {
+	Models               []matrix.Mat4
+	MinPixels, MaxPixels matrix.Float
+	Triangles            int
+	CastsShadow          bool
+}
+
+func InstanceTiers(m Mesh) [tierCount]InstanceTier
+    InstanceTiers returns the shared LOD bands for recorded and free cameras.
+
+type Material struct {
+	Name, Library                string
+	AlphaLinked, BackfaceCulling bool
+	Nodes                        []json.RawMessage
+}
+
+func (m Material) PBRMaps() (PBRMaps, error)
+
+func (m Material) Surface() (Surface, error)
+
+type Measurement struct {
+	Frames                                int
+	MedianMS, P95MS, P99MS, P999MS, MaxMS float64
+	TotalMallocs, TotalBytes              uint64
+	GCs                                   uint32
+}
+    Measurement records wall time in milliseconds and process-wide Go heap
+    deltas. Allocate all sample storage before taking the first snapshot.
+
+func Summarize(samples []time.Duration, before, after runtime.MemStats) Measurement
+
+type Mesh struct {
+	Name                           string
+	Offset                         int64
+	Corners, Triangles, Placements int
+	UVLayers                       []string
+	Sections                       []Section
+	Low, High                      matrix.Vec3
+}
+
+type PBRMaps struct {
+	BaseColor, Normal, Roughness, Metallic string
+}
+    PBRMaps describes the Principled subset used by the ruins, terrain and
+    cutout vegetation. Follow sockets instead of guessing from file names.
+
+type PathWindow struct {
+	// Has unexported fields.
+}
+    PathWindow is a conservative loading volume for a recorded benchmark.
+    Extend each plane of the first pose to enclose the corresponding plane of
+    every pose inside a sphere enclosing the far corners. Actual visibility and
+    choice of detail within that window remain per-frame GPU decisions.
+
+func (w PathWindow) Tiers(m Mesh, models []matrix.Mat4) ([]InstanceTier, int)
+    Tiers stages neighboring levels only where an object's projected radius
+    can cross a threshold during the shot. All material sections use the same
+    prototype bounds. Near casters are included outside the camera frustum.
+
+type PlacementBlock struct {
+	Models    []matrix.Mat4
+	Low, High matrix.Vec3
+	PlacementBounds
+}
+    PlacementBlock references one contiguous part of a prototype's immutable
+    matrix stream. Low and High include the transformed extents of all models.
+
+type PlacementBounds struct {
+	// Has unexported fields.
+}
+    PlacementBounds is all that tier selection needs after the immutable stream
+    has been registered. Retaining it alone keeps the scan pointer-free.
+
+func (b *PlacementBounds) DetailMasks(w ResidencyWindow, shadowScale matrix.Float) (camera, shadow uint8)
+    DetailMasks bounds camera and shadow LOD independently over the same travel
+    window. A zero shadow scale shares camera detail. Both passes refine the
+    selected leaves on the GPU.
+
+func (b *PlacementBounds) Tiers(w ResidencyWindow) (mask uint8, caster bool)
+    Tiers returns a conservative mask of InstanceTiers and whether any model
+    can cast a shadow in w. The GPU still performs the exact per-model tests.
+    The nearest and farthest distances bound every center for the whole window.
+
+type Pose struct{ Eye, Forward, Up matrix.Vec3 }
+
+type ResidencyIndex struct {
+	// Has unexported fields.
+}
+
+func NewResidencyIndex(meshes []Mesh, models [][]matrix.Mat4) *ResidencyIndex
+    NewResidencyIndex retains the immutable model slices from Scene.AllModels.
+    Single-placement surfaces use the virtual geometry pipeline independently.
+
+func (idx *ResidencyIndex) PlacementBlocks(id, maxPlacements int) ([]matrix.Mat4, []PlacementBlock)
+    PlacementBlocks builds one reusable stream, in Morton order on the ground
+    plane. The exporter sorts cells lexicographically, so directly slicing them
+    can join opposite ends of the map in a single block. Only the last block can
+    be short. Treat both the stream and its block slices as read-only.
+
+func (idx *ResidencyIndex) RetainVisibilityOnly()
+    RetainVisibilityOnly releases references to the original matrix streams and
+    tier scratch once the renderer owns sorted copies. Call after all placement
+    workers have finished. Only VisibleSections remains available.
+
+func (idx *ResidencyIndex) SplitTiers(id int, w ResidencyWindow, reuse []InstanceTier) ([]InstanceTier, int)
+    SplitTiers returns noncasters at 2*i and potential shadow casters at 2*i+1.
+    Each placement contributes at most once to the returned count, even when
+    several levels of detail are reachable. Calls for different IDs may run
+    concurrently. Pass the previous result for reuse after its consumer is done.
+
+func (idx *ResidencyIndex) VisibleSections(f geometry.Frustum) int
+    VisibleSections is an independent full-scene check before depth rejection.
+    It ignores the current residency window and projected detail bands.
+
+type ResidencyWindow struct {
+	// Has unexported fields.
+}
+    ResidencyWindow covers any camera orientation within travel metres of eye.
+    Rebuild the window on leaving it or changing the projection or viewport.
+
+func (w ResidencyWindow) Contains(eye matrix.Vec3) bool
+
+type Scene struct {
+	Version                int
+	SourceSHA256           string
+	SHA256                 map[string]string
+	Blender, ViewTransform string
+	Frame                  int
+	Units, Exposure        matrix.Float
+	ReferenceImages        []string
+	Credits                string
+	AssetSHA256            map[string]string
+	LinearSHA256           map[string]string
+	Camera                 Camera
+	Sky                    []json.RawMessage
+	Meshes                 []Mesh
+	Materials              []Material
+	Totals                 Totals
+	CellSize               int
+	// Has unexported fields.
+}
+
+func Open(root string) (*Scene, error)
+
+func OpenBenchmark(root string) (*Scene, error)
+    OpenBenchmark checks the authored Jungle Ruins 1.0.1b workload before any
+    CPU or GPU benchmark. Open remains available for other camera paths and
+    fixtures. Verify additionally hashes all assets outside the timed loop.
+
+func (s *Scene) AllModels() ([][]matrix.Mat4, error)
+    AllModels reads the cell-ordered instance stream once, grouping affine
+    matrices by prototype without allocating an object for each placement.
+
+func (s *Scene) FoliageCuts() (FoliageReport, error)
+    FoliageCuts cooks a static geometry snapshot of the alpha-linked, two-sided
+    section with the largest instanced triangle count. Alpha links alone do not
+    classify a Blender material as masked for runtime rendering.
+
+func (s *Scene) Geometry(id int) ([]vg.Vertex, []uint32, error)
+    Geometry converts corner data into Kaiju's indexed vertices. Weld only
+    identical attributes, retaining split normals and seams in the render UV.
+
+func (s *Scene) Index() (*Index, error)
+    Index consumes placements sequentially, retaining compact world bounds for
+    the CPU reference benchmark. No gameplay entities or per-placement pointers.
+
+func (s *Scene) Models(id int) ([]matrix.Mat4, error)
+    Models streams just one prototype's transforms in placement order without
+    retaining the full interchange or allocating entities for the other meshes.
+
+func (s *Scene) SkyLight() (WorldSky, error)
+    SkyLight follows the active world output. The file contains three sky
+    textures, and the sun_direction socket is inactive for this sky type.
+
+func (s *Scene) SunDirection() (matrix.Vec3, error)
+    SunDirection returns the direction of incoming sunlight in Kaiju's Y-up
+    coordinates.
+
+func (s *Scene) TerrainCuts() (TerrainReport, error)
+    TerrainCuts isolates cooking and page refinement from camera culling.
+    At each extreme, select the finest cut allowed by the simulated residency.
+
+func (s *Scene) Verify() error
+    Verify checks the entire interchange, outside the timed frame loop.
+
+type Section struct{ Slot, Material, Triangles int }
+
+type SectionLOD struct {
+	// Has unexported fields.
+}
+    SectionLOD prepares distant representations of a static vegetation section.
+    Keep the original indices for the nearest level. The inputs are borrowed and
+    must remain unchanged until all levels have been cooked.
+
+func NewSectionLOD(vertices []vg.Vertex, indices []uint32, masked bool) *SectionLOD
+
+func (l *SectionLOD) Simplify(targetTriangles int) ([]vg.Vertex, []uint32)
+    Simplify returns a compact independent mesh with at most targetTriangles
+    triangles. Invalid input or an empty budget yields an empty mesh.
+
+type SpatialSection struct {
+	First, Count uint32
+	Low, High    matrix.Vec3
+}
+    SpatialSection describes a range in index units and its mesh-local bounds.
+    Use the original prototype bounds for choosing a placement's detail band.
+
+func SpatialSections(vertices []vg.Vertex, indices []uint32, targetTriangles int) ([]uint32, []SpatialSection)
+    SpatialSections reorders one static material into independently cullable
+    ranges sharing the original vertex buffer. Each range retains source
+    triangle order and winding. The caller owns both outputs. Invalid input or a
+    non-positive triangle limit returns nil slices.
+
+type StaticReport struct {
+	BuildMS                   float64
+	IndexBytes, ViewBytes     uint64
+	First                     StaticResult
+	PeakRanges, VerifiedPoses int
+	Idle, Dolly               Measurement
+}
+
+type StaticResult struct {
+	Batches, Ranges, Visible int
+	Triangles                int64
+}
+
+type Surface struct {
+	PBRMaps
+	Opacity                                         string
+	Masked                                          bool
+	Transmission                                    string
+	TransmissionSRGB                                bool
+	TransmissionWeight                              matrix.Float
+	Color                                           matrix.Color
+	MetallicFactor, RoughnessFactor, NormalStrength matrix.Float
+}
+    Surface keeps constants in the instance data, so different paint colors
+    can share the same white texture. Opacity is a separate grayscale map when
+    present. Otherwise a masked material uses the base image's alpha.
+
+func (s Surface) Textures(root, output string, limit int) ([3]SurfaceTexture, error)
+    Textures resolves the base color, tangent normals and packed ORM slots.
+    For thin leaves, ORM alpha carries linear transmission weight. Include the
+    complete recipe in the key: one albedo may serve several masks.
+
+type SurfaceTexture struct {
+	// Has unexported fields.
+}
+
+func (t SurfaceTexture) Key() string
+
+func (t SurfaceTexture) Load(output string) (*image.NRGBA, error)
+    Load stores tightly packed RGBA8 beside the benchmark outputs. Read one
+    bounded upload per slot on repeat launches instead of re-decoding gigabytes.
+
+type TerrainReport struct {
+	Name                              string
+	Positions, SplitNormals, SplitUVs int
+	Authored, WithoutNormals          CutReport
+}
+
+type Totals struct {
+	Instances, Cells, Prototypes, Triangles int
+	Expanded                                int64
+}
+
+type TraversalLeg struct {
+	Name       string
+	Start, End int
+}
+    TraversalLeg describes a half-open interval [Start, End) of camera poses.
+
+type Tree struct {
+	// Has unexported fields.
+}
+    Tree is a second CPU benchmark. Reorder a private copy of the bounds once,
+    keeping the on-disk placement IDs. A fully contained subtree contributes a
+    contiguous range without inspecting its individual objects.
+
+func (t *Tree) Count(s *Scene, f geometry.Frustum) (visible int, triangles int64)
+
+type Visibility struct {
+	Cells, Candidates, Visible int
+	Triangles                  int64
+}
+
+type WorldSky struct {
+	SunDirection   matrix.Vec3  `json:"-"`
+	Strength       matrix.Float `json:"-"`
+	SunIntensity   matrix.Float `json:"sun_intensity"`
+	Altitude       matrix.Float `json:"altitude"`
+	AirDensity     matrix.Float `json:"air_density"`
+	AerosolDensity matrix.Float `json:"aerosol_density"`
+	OzoneDensity   matrix.Float `json:"ozone_density"`
+	GroundAlbedo   matrix.Float `json:"ground_albedo"`
+}
+    WorldSky contains the active Blender world settings. SunDirection points
+    along the incoming light rays, as expected by rendering.Light.SetDirection.
+

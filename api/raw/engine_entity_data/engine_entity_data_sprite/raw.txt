@@ -1,0 +1,48 @@
+package engine_entity_data_sprite // import "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+
+
+FUNCTIONS
+
+func BindingKey() string
+
+TYPES
+
+type SpriteController struct {
+	// OnDrawingAdded runs on the main thread for the initial drawing and
+	// each replacement, including animated nine-slice meshes.
+	OnDrawingAdded events.EventWithArg[rendering.Drawing]
+
+	// Has unexported fields.
+}
+
+func NewSpriteController(e *engine.Entity, host *engine.Host, cfg SpriteEntityData) *SpriteController
+
+func (s *SpriteController) Destroy(host *engine.Host)
+
+func (s *SpriteController) Pause()
+
+func (s *SpriteController) Play()
+
+func (s *SpriteController) SetClip(name string)
+
+func (s *SpriteController) SetSprite(key string)
+
+type SpriteEntityData struct {
+	TextureId  content_id.Texture `tip:"Texture asset or sprite atlas used to render this sprite."`
+	SpriteKey  string             `options:"sprites" tip:"Named sprite region inside the texture. Leave empty to use the entire texture."`
+	ClipName   string             `options:"spriteClips" tip:"Optional sprite animation clip defined on this texture."`
+	FPS        float32            `default:"0" tip:"Playback frame rate override. Set 0 to use the clip's authored FPS."`
+	Loop       string             `default:"inherit" options:"inherit,loop,once,pingpong" tip:"Loop mode override for the selected animation clip."`
+	AutoPlay   bool               `default:"true" tip:"Start playing the selected animation clip automatically."`
+	NineSlice  bool               `default:"false" tip:"Render using the texture or sprite nine-slice borders."`
+	Width      float32            `default:"0" tip:"World width override (0 auto-sizes from pixels per unit)."`
+	Height     float32            `default:"0" tip:"World height override (0 auto-sizes from pixels per unit)."`
+	PlaneXZ    bool               `default:"false" tip:"Lay flat on the 3D XZ ground plane instead of an upright XY quad."`
+	FlipX      bool               `default:"false" tip:"Flip the sprite horizontally."`
+	FlipY      bool               `default:"false" tip:"Flip the sprite vertically."`
+	Color      matrix.Color       `default:"1,1,1,1" tip:"Tint color multiplied with the sprite texture."`
+	RenderMode string             `default:"transparent" options:"opaque,alpha-cutout,transparent" tip:"Opaque ignores alpha. Alpha-cutout keeps pixels at or above 50% alpha. Transparent blends partial alpha. Solid pixels write depth in all modes."`
+}
+
+func (c SpriteEntityData) Init(e *engine.Entity, host *engine.Host)
+

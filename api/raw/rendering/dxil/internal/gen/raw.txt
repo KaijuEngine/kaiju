@@ -1,0 +1,2 @@
+Run via go generate ./rendering/dxil from src. Use the checked-in compiled
+shaders as inputs, including their original optimization flags.

@@ -1,0 +1,108 @@
+package transform_tools // import "kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
+
+
+FUNCTIONS
+
+func RaycastStageSurface(manager *editor_stage_manager.StageManager, ray geometry.Ray, length matrix.Float) (matrix.Vec3, *editor_stage_manager.StageEntity)
+    RaycastStageSurface finds the closest active mesh triangle, including the
+    current selection. Stage bounds alone also hit empty space inside a mesh.
+
+
+TYPES
+
+type AxisState uint8
+
+const (
+	AxisStateNone AxisState = iota
+	AxisStateX
+	AxisStateY
+	AxisStateZ
+)
+func (a *AxisState) Toggle(axis AxisState)
+
+type GizmoEdit struct {
+	Start, Duplicate, Commit, Cancel bool
+	Pivot, Delta, Scale              matrix.Vec3
+	Rotation                         matrix.Quaternion
+}
+    GizmoEdit is an absolute preview relative to the selection at press. The
+    stage applies the same values to every hierarchy root and records exactly
+    one history entry at release.
+
+type StageInterface interface {
+	Camera() *editor_controls.EditorCamera
+	WorkspaceHost() *engine.Host
+	Manager() *editor_stage_manager.StageManager
+	ViewportCursorPosition(mode editor_controls.EditorCameraMode, cursor *hid.Cursor) matrix.Vec2
+	ViewportMousePosition(mouse *hid.Mouse) matrix.Vec2
+	ViewportSize() matrix.Vec2
+}
+
+type ToolState = uint8
+
+const (
+	ToolStateNone ToolState = iota
+	ToolStateMove
+	ToolStateRotate
+	ToolStateScale
+	ToolStateUnified
+)
+type TransformGizmo struct {
+	// Has unexported fields.
+}
+    TransformGizmo owns the transient state of one stage viewport. A detached
+    handle only changes the display origin. A temporary pivot changes the
+    world-space center of rotation and scale without modifying the asset.
+
+func (g *TransformGizmo) Busy() bool
+
+func (g *TransformGizmo) Hide()
+
+func (g *TransformGizmo) Initialize(host *engine.Host, stage StageInterface, settings *editor_settings.Settings)
+
+func (g *TransformGizmo) ResetPivot()
+
+func (g *TransformGizmo) Update(mode ToolState, origin matrix.Vec3, interactive bool) (edit GizmoEdit)
+    Update also runs without input while the camera moves or another tool owns
+    the cursor, keeping the overlay registered to the selected object.
+
+type TransformTool struct {
+	// Has unexported fields.
+}
+
+func (t *TransformTool) Cancel()
+
+func (t *TransformTool) Disable()
+
+func (t *TransformTool) Enable(state ToolState)
+
+func (t *TransformTool) Initialize(host *engine.Host, stage StageInterface, history *memento.History, snapSettings *editor_settings.SnapSettings)
+
+func (t *TransformTool) IsActive() bool
+
+func (t *TransformTool) Update() (busy bool)
+
+type ViewportOverlay struct {
+	// Has unexported fields.
+}
+    ViewportOverlay batches editor guides in the same viewport-local,
+    bottom-left pixel coordinates as TransformGizmo. Each overlay owns its
+    submissions so clearing one tool leaves the other tools visible.
+
+func (o *ViewportOverlay) Begin(size matrix.Vec2)
+
+func (o *ViewportOverlay) Close()
+    Close releases the transient drawings and the dynamic mesh cache entries.
+
+func (o *ViewportOverlay) Disc(at matrix.Vec2, radius matrix.Float, color matrix.Color)
+
+func (o *ViewportOverlay) End()
+
+func (o *ViewportOverlay) Hide()
+
+func (o *ViewportOverlay) Initialize(host *engine.Host, stage StageInterface)
+
+func (o *ViewportOverlay) Label(at matrix.Vec2, text string, color matrix.Color)
+
+func (o *ViewportOverlay) Line(a, b matrix.Vec2, width matrix.Float, color matrix.Color)
+

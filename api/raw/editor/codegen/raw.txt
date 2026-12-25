@@ -1,0 +1,102 @@
+package codegen // import "kaijuengine.com/editor/codegen"
+
+
+FUNCTIONS
+
+func MarshalDiscovery(data []GeneratedType) ([]byte, error)
+    MarshalDiscovery snapshots a successful Discover result for the inspector.
+
+func RegisterType[T any]()
+func RegisterTypeName(name string, t any)
+    RegisterTypeName takes a fully qualified import path and type name.
+
+
+TYPES
+
+type ComponentLifecycle struct {
+	Persistent                      bool
+	Start, Destroy                  bool
+	Update, FixedUpdate, LateUpdate bool
+}
+    ComponentLifecycle records only methods directly declared by the component.
+    A marked data component can be persistent without participating in any
+    phase.
+
+func (l ComponentLifecycle) HasTicks() bool
+
+type CueArgType struct {
+	Package string
+	Name    string
+}
+
+type GeneratedCue struct {
+	Method string
+	Args   []CueArgType
+}
+    GeneratedCue mirrors the order of portable Component.Cues. Go method names
+    and the imports required to declare payload values are generation-only.
+
+type GeneratedType struct {
+	Pkg         string
+	PkgPath     string
+	Name        string
+	Fields      []reflect.StructField
+	FieldGens   []GeneratedType
+	Type        reflect.Type
+	EnumValues  map[string]any
+	RegisterKey string
+
+	// AutoRegister is false for types already registered by game code.
+	AutoRegister    bool
+	PointerReceiver bool
+	Lifecycle       ComponentLifecycle
+	Metadata        string
+	Cues            []GeneratedCue
+	Lua             *LuaSource
+	// A library can also live in a directory called main.
+	MainPackage bool
+	// RegistrationPkgPath records an explicit registration outside the
+	// defining package. "main" denotes the game entry point.
+	RegistrationPkgPath string
+	// Has unexported fields.
+}
+
+func Discover(dir string, patterns, tags, env []string) ([]GeneratedType, error)
+    Discover loads the same packages and build constraints as the target build.
+    Loading all patterns together gives each type (including engine.EntityData)
+    a single identity. No project code runs during discovery. A partial result
+    may accompany diagnostics so the editor can still show unaffected packages.
+
+func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []string) ([]GeneratedType, error)
+    DiscoverContext lets an automation request cancel package loading.
+
+func GeneratedTypeFromValue(registerKey string, value any) GeneratedType
+
+func UnmarshalDiscovery(raw []byte) (data []GeneratedType, err error)
+    UnmarshalDiscovery recreates exactly the storage used by componentLayout and
+    luaComponent. A malformed layout or missing registry entry is a miss.
+
+func Walk(srcRoot, readRoot *os.Root, _ string) ([]GeneratedType, error)
+    Walk is the single-module convenience API. Package identity comes from Go,
+    including workspace replacements, rather than a caller-supplied prefix.
+
+func (g GeneratedType) ComponentSchema() (component_schema.Component, error)
+    ComponentSchema preserves enum constants from source discovery that
+    reflection alone cannot recover from a Go field's underlying type.
+
+func (g *GeneratedType) IsValid() bool
+
+func (g *GeneratedType) New() RuntimeType
+
+type LuaSource struct {
+	Path, Text string
+	Types      []string
+}
+    LuaSource is the exact source snapshot validated for this build. No source
+    files or paths outside the project are needed by a deployed game.
+
+type RuntimeType struct {
+	Generator *GeneratedType
+	Value     reflect.Value
+}
+

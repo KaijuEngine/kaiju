@@ -1,0 +1,118 @@
+package compression // import "kaijuengine.com/editor/project/compression"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+CONSTANTS
+
+const Project = "project"
+const SettingsPath = "database/texture_compression.json"
+    One small, versioned file lets the inspector and automation commit a
+    multi-folder batch atomically. File overrides follow stable asset IDs.
+
+
+VARIABLES
+
+var Options = map[string][]string{
+	"quality":    {"auto", "lossless", "compact"},
+	"usage":      {"auto", "color", "normal", "mask", "data", "ui", "mutable"},
+	"priority":   {"auto", "download", "memory", "performance"},
+	"resolution": {"original", "256", "512", "1024", "2048", "4096", "8192"},
+	"mips":       {"full", "base"},
+	"format":     {"auto", "raster", "blocks"},
+	"delivery":   {"universal", "specialized"},
+}
+var Targets = []string{"web", "android", "windows", "linux", "darwin"}
+
+FUNCTIONS
+
+func Composite(a, b image.Image, width, height, split int, view string) *image.NRGBA
+    Composite works on texture previews and on two matched scene captures.
+
+func Raster(raw []byte, mip int) (*image.NRGBA, error)
+func SmallerWebTexture(parent context.Context, exe string, raw []byte, mask bool) []byte
+    Return nil to retain the original. Never quantize 16-bit sources or change
+    grayscale storage. Verify straight RGBA including RGB at alpha zero because
+    material data maps can use all four channels independently.
+
+func Uses(root *pfs.FileSystem, assets []db.CachedContent) map[string]string
+
+TYPES
+
+type Change struct {
+	Scope  string `json:"scope"`
+	Target string `json:"target"`
+	Set    Fields `json:"set"`
+}
+
+type Diff struct {
+	RMS   float64 `json:"rms"`
+	Peak  int     `json:"peak"`
+	Angle float64 `json:"normalRmsDegrees,omitempty"`
+}
+    Diff is evaluated after packing, including the less precise of the two
+    hardware formats. Normals use chord distance between unit vectors.
+
+type Effective struct {
+	Values  Fields `json:"values"`
+	Sources Fields `json:"sources"`
+}
+
+type Fields map[string]string
+
+type Policy struct {
+	Version  int    `json:"version"`
+	Rules    Rules  `json:"rules"`
+	Revision string `json:"-"`
+}
+
+func Load(root *pfs.FileSystem) (Policy, error)
+
+func (p Policy) Resolve(a db.CachedContent, target string) Effective
+
+func (p Policy) Save(root *pfs.FileSystem) (Policy, error)
+
+func (p Policy) With(changes []Change, assets []db.CachedContent) (Policy, error)
+
+type Preview struct {
+	ID      string   `json:"id"`
+	Target  string   `json:"target"`
+	Changes []Change `json:"changes,omitempty"`
+	Format  string   `json:"format,omitempty"`
+}
+    Preview contains references and settings only. The isolated renderer
+    resolves them against its own rooted project and disposable cache.
+
+func (p Preview) Candidate(ctx context.Context, root *pfs.FileSystem, cache *db.Cache) (Report, []byte, []byte, error)
+
+type Report struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Target string `json:"target"`
+	Usage  string `json:"usage"`
+	Effective
+	MipLevels    int    `json:"mipLevels"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	OutputWidth  int    `json:"outputWidth"`
+	OutputHeight int    `json:"outputHeight"`
+	Input        int    `json:"inputBytes"`
+	Output       int    `json:"outputBytes"`
+	GPU          int    `json:"gpuBytes"`
+	OriginalGPU  int    `json:"originalGPUBytes"`
+	Encoding     string `json:"encoding"`
+	Reason       string `json:"reason"`
+	Review       bool   `json:"review"`
+	Suggest      int    `json:"suggestedLimit,omitempty"`
+	Error        Diff   `json:"errorMetrics"`
+}
+
+func Analyze(ctx context.Context, root *pfs.FileSystem, assets []db.CachedContent, p Policy, target, id string, cook bool, progress func()) ([]Report, error)
+
+func Cached(ctx context.Context, root *pfs.FileSystem, r Report, raw []byte, blocks bool) (Report, []byte, error)
+
+func Cook(ctx context.Context, r Report, raw []byte, supportsBlocks bool) (Report, []byte, error)
+
+func Inspect(a db.CachedContent, policy Policy, target, use string, raw []byte) Report
+
+type Rules map[string]map[string]Fields
+

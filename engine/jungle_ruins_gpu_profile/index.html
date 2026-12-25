@@ -1,0 +1,5635 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official documentation for the Kaiju game engine">
+      
+      
+        <meta name="author" content="Brent Farris">
+      
+      
+      
+        <link rel="prev" href="../jungle_ruins_benchmark/">
+      
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.5.3, mkdocs-material-9.5.17">
+    
+    
+      
+        <title>Jungle Ruins GPU profile - Kaiju Engine</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.bcfcd587.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10m-12 6 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6L10 18Z"/></svg>');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/style.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#jungle-ruins-gpu-profile" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Kaiju Engine" class="md-header__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Kaiju Engine
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Jungle Ruins GPU profile
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5M7 15a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Kaiju Engine" class="md-nav__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    Kaiju Engine
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../blog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_with_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    With editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_without_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Without editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Editor
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Editor
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Stage workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            Stage workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/stage/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Lighting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            Lighting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/profiles/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiles and overrides
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/sky_and_ao/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sky & AO
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/shadows/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shadows and sun
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/air_and_fog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Air & fog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and reflections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/camera/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Camera and effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/lighting/rays/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Rays (ray tracing)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            Content workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/workspace/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/reference_viewer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Reference viewer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/table_of_contents/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Table of contents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/animation_paths/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion paths and onion skins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/motion_fx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion FX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles) workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles) workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/vfx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI Studio workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            UI Studio workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui_scenarios/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Scenarios and review
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Material workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            Material workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_studio/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_exploration/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual authoring and exploration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_sculpting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sculpting and masks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/shading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shading
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Scripting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            Scripting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run Lua scripts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview and review changes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/recording/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Record Stage actions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/scripting/tools/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use and create tools
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_9" id="__nav_4_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Settings workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_9">
+            <span class="md-nav__icon md-icon"></span>
+            Settings workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/settings/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Settings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_10" id="__nav_4_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Programming
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_10">
+            <span class="md-nav__icon md-icon"></span>
+            Programming
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/programming/data_binding/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Data Binding
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/plugins/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plugins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Engine
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Engine
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_1" id="__nav_5_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Setup and builds
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            Setup and builds
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design_goals/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Design goals
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project_engines/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choosing a project engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_from_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build from source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Android input and storage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Gameplay
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Gameplay
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gameplay_components/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stage_references/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage references
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../struct_ui_reflect_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Inspector field tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../physics_constraints/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Physics constraints
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Navigation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test navigation with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visibility/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visibility queries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../world_markers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    World markers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Asset imports
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Asset imports
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_assets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Import assets with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../blender_reimport/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blender reimport
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fbx_importer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    FBX importer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../procedural_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Procedural animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animate and test transforms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_recipes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion recipes and cue timing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_analysis/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation checks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Rendering
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            Rendering
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_drawing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Runtime drawing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion graphics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_export/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export Motion from Go
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_performance/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion performance
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../render_targets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Render targets and views
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lighting, atmosphere and camera
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ray_tracing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Ray tracing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../virtualized_geometry/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Virtualized geometry
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Materials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            Materials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_language/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material language and compiler
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_edits/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material graph edits
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_runtime/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material runtime
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_responses/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay responses
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_quality/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quality profiles and baking
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_pbr_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiling generated PBR
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles)
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles)
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gallery/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Effect gallery
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_production/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a layered effect
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_direction/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Direct and compare effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and textures
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_collision/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU collisions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_gpu_events/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU event graphs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_adaptive_lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Adaptive lighting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_resolution/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Resolution and upsampling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
+            <span class="md-nav__icon md-icon"></span>
+            UI
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/kui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Native documents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/foundation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio architecture
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Author layouts with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_checks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Verify UI scenarios
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_variations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI proposals and protections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fonts/building_fonts/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Building new fonts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8_7" id="__nav_5_8_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    HTML and CSS
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_8_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8_7">
+            <span class="md-nav__icon md-icon"></span>
+            HTML and CSS
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/writing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Writing layouts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/go_access/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Go access
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/html_attributes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTML attributes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_9" id="__nav_5_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Automation and testing
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_9">
+            <span class="md-nav__icon md-icon"></span>
+            Automation and testing
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_mcp/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visual_regression/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual and performance regression tests
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Debugging
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_10">
+            <span class="md-nav__icon md-icon"></span>
+            Debugging
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../live_game_preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Live game preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../entity_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Entity diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../audio_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audio diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vulkan_validation_layers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Vulkan validation layers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crash_reporting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Desktop crash reporting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_11" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_11" id="__nav_5_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Performance
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_11_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_11">
+            <span class="md-nav__icon md-icon"></span>
+            Performance
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance_profiling/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance profiling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jungle_ruins_benchmark/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins benchmark
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Jungle Ruins GPU profile
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins GPU profile
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#phase-7-closeout" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 7 closeout
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-8-native-resolution-sweep" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 8 native resolution sweep
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 8 native resolution sweep">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#frame-times" class="md-nav__link">
+    <span class="md-ellipsis">
+      Frame times
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gpu-milliseconds-per-frame" class="md-nav__link">
+    <span class="md-ellipsis">
+      GPU milliseconds per frame
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#individual-timing-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      Individual timing runs
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gpu-work-per-pose" class="md-nav__link">
+    <span class="md-ellipsis">
+      GPU work per pose
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-8a-shadow-detail" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 8A shadow detail
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 8A shadow detail">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#timings-against-phase-8" class="md-nav__link">
+    <span class="md-ellipsis">
+      Timings against Phase 8
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#image-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      Image checks
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gpu-work-after-separating-grass-detail" class="md-nav__link">
+    <span class="md-ellipsis">
+      GPU work after separating grass detail
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-8b-opaque-stems" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 8B opaque stems
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 8B opaque stems">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rejected-leaf-variants" class="md-nav__link">
+    <span class="md-ellipsis">
+      Rejected leaf variants
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#hardware-counters-against-phase-8a" class="md-nav__link">
+    <span class="md-ellipsis">
+      Hardware counters against Phase 8A
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-8b-timing-and-quality" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 8B timing and quality
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-8c-masked-camera-shading" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 8C masked camera shading
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 8C masked camera shading">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-shader-can-save" class="md-nav__link">
+    <span class="md-ellipsis">
+      What the shader can save
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measurement-method" class="md-nav__link">
+    <span class="md-ellipsis">
+      Measurement method
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#camera-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      Camera work
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-8d-camera-geometry" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 8D camera geometry
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 8D camera geometry">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-changed-at-the-cut" class="md-nav__link">
+    <span class="md-ellipsis">
+      What changed at the cut
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#camera-cut-timing" class="md-nav__link">
+    <span class="md-ellipsis">
+      Camera cut timing
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#separating-geometry-and-raster-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      Separating geometry and raster work
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-geometry-reaches-a-pixel" class="md-nav__link">
+    <span class="md-ellipsis">
+      Which geometry reaches a pixel
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#image-and-allocation-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      Image and allocation checks
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reproducing-the-geometry-study" class="md-nav__link">
+    <span class="md-ellipsis">
+      Reproducing the geometry study
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-8e-spatial-foliage-culling" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 8E spatial foliage culling
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 8E spatial foliage culling">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#camera-work-at-4k" class="md-nav__link">
+    <span class="md-ellipsis">
+      Camera work at 4K
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#timing-against-8d" class="md-nav__link">
+    <span class="md-ellipsis">
+      Timing against 8D
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      Validation
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reproducing-the-4k-comparison" class="md-nav__link">
+    <span class="md-ellipsis">
+      Reproducing the 4K comparison
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-9-persistent-shadow-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 9 persistent shadow pages
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 9 persistent shadow pages">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      Decision
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-9-validation-and-archived-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 9 validation and archived commands
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-10-temporal-reconstruction" class="md-nav__link">
+    <span class="md-ellipsis">
+      Phase 10 temporal reconstruction
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 10 temporal reconstruction">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#experimental-renderer-at-3258c40d5" class="md-nav__link">
+    <span class="md-ellipsis">
+      Experimental renderer at 3258c40d5
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measurement" class="md-nav__link">
+    <span class="md-ellipsis">
+      Measurement
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quality" class="md-nav__link">
+    <span class="md-ellipsis">
+      Quality
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#archived-phase-10-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      Archived Phase 10 commands
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#return-to-8e" class="md-nav__link">
+    <span class="md-ellipsis">
+      Return to 8E
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reproduce" class="md-nav__link">
+    <span class="md-ellipsis">
+      Reproduce
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Community
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Community
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/KaijuEngine/kaiju" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GitHub
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://twitter.com/ShieldCrush" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Creator X
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://discord.gg/8rFPEu8U52" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Discord
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="jungle-ruins-gpu-profile">Jungle Ruins GPU profile</h1>
+<p>See <a href="../lighting/#milestone-1-measurements">Lighting measurements</a> for game profile settings, matched visual comparisons and the 1080p traversal results.</p>
+<p><strong>The renderer is back at <a href="#phase-8e-spatial-foliage-culling">Phase 8E</a>.</strong> It uses incremental shadows and native resolution. The benchmark retains native temporal pass timings and can still compare archived reports from both experiments.</p>
+<p><strong><a href="#phase-8e-spatial-foliage-culling">Phase 8E</a> reduced the 4K GPU frame from 23.91 to 23.10 ms.</strong> Smaller frustum tests removed 18.2% of masked vertex invocations. All three timing pairs improved. The six largest full-detail cutouts retain every triangle and share their mesh buffers with the shadow passes.</p>
+<p><strong>Two experiments were removed.</strong> <a href="#phase-9-persistent-shadow-pages">Phase 9</a> avoided rasterizing only 4% of requested pages during the 4K turn. <a href="#phase-10-temporal-reconstruction">Phase 10</a> reduced GPU time by scaling raster and geometry together, but the reconstructed images lost fine detail.</p>
+<h2 id="phase-7-closeout">Phase 7 closeout</h2>
+<p>The benchmark retains incremental placement residency, compact shared visibility streams, cached and partially repaired depth, shared cascade classification, compact shadow vertices, per-cascade grass meshes, fence-based retirement, parallel recording and command reuse. Adaptive current-frame Hi-Z remains explicit in the profile. The optional pacing budget stays at zero during measurement.</p>
+<p>The renderer now uses the original single-pass masked PBR camera path and the 7N shadow submission and receiver policy. Alpha-tested shadow casters still sample opacity. Ordinary virtual geometry still uses indirect drawing.</p>
+<table>
+<thead>
+<tr>
+<th>Removed path</th>
+<th>Evidence from the paired trials</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../jungle_ruins_benchmark/#phase-7b-masked-depth-prepass">Masked camera depth replay</a></td>
+<td>Moving GPU median rose 2.4% for selective replay and 32.1% for full replay.</td>
+</tr>
+<tr>
+<td><a href="../jungle_ruins_benchmark/#phase-7c-masked-shading-and-vegetation-ordering">Single-sun masked shader and vegetation sorting</a></td>
+<td>Specialization saved 0.035 ms of moving wall median while adding 0.241 ms to recording. Sorting increased masked fragment work.</td>
+</tr>
+<tr>
+<td><a href="../jungle_ruins_benchmark/#phase-7o-multi-draw-shadow-submission-and-receiver-cuts">Shadow multi-draw and extra receiver cuts</a></td>
+<td>Multi-draw saved 42.9% of submissions and increased shadow time in all three isolated pairs. Extra cuts removed only 0.20% of far masked fragments.</td>
+</tr>
+</tbody>
+</table>
+<p>Existing callers can drop <code>SetMaskedDepthPrepass</code> and <code>SetMaskedFrontToBack</code>. The comparison tools still accept old controls with the retired options disabled. Use the historical builds linked from the experiment notes to analyze active variants.</p>
+<p>The 720p validation replay passed all 150 image comparisons against the archived 7N reference, including all 144 moving poses. Maximum RGB RMSE was 0.274 on the 0–255 scale. At most 68 of 921,600 pixels per image changed by more than eight levels in any channel. Vulkan validation reported no warnings or errors.</p>
+<h2 id="phase-8-native-resolution-sweep">Phase 8 native resolution sweep</h2>
+<p>The same Blender 5.3 export and executable ran on Windows with Go 1.27.0, a Ryzen 9 7900X, 24 logical processors, an RTX 4080 SUPER and NVIDIA driver 621.47. This is a debug/editor integration build. The route includes a cold detail flush, a full turn, a canopy crossing, a foliage close-up, an aerial view and a return cut. All 144 poses count. Each launch warms up for 180 frames and checks 360 stationary frames before moving.</p>
+<p>Each resolution has three unpaced timestamp runs and one separate Vulkan pipeline statistics run. Queries can affect command recording, so only timestamp runs contribute timing data. The 32 MiB detail pool, 4 MiB upload budget, two-pixel geometry error, TAA, camera path, sun and shadow settings stay fixed. The rendered pixel count and selected detail both change with resolution.</p>
+<h3 id="frame-times">Frame times</h3>
+<p>Times are in milliseconds. Each entry is the median of three launch statistics except the last column, which counts all 432 measured wall frames. Each launch uses nearest-rank percentiles and throughput of 144 divided by total traversal wall seconds. CPU and GPU intervals overlap.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">GPU p50</th>
+<th style="text-align: right;">GPU p95</th>
+<th style="text-align: right;">GPU p99</th>
+<th style="text-align: right;">Wall p50</th>
+<th style="text-align: right;">Wall p99</th>
+<th style="text-align: right;">FPS</th>
+<th style="text-align: right;">Wall &gt; 16.67 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">5.87</td>
+<td style="text-align: right;">10.27</td>
+<td style="text-align: right;">12.42</td>
+<td style="text-align: right;">5.82</td>
+<td style="text-align: right;">13.09</td>
+<td style="text-align: right;">156.4</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">9.45</td>
+<td style="text-align: right;">18.50</td>
+<td style="text-align: right;">22.55</td>
+<td style="text-align: right;">9.43</td>
+<td style="text-align: right;">23.54</td>
+<td style="text-align: right;">98.0</td>
+<td style="text-align: right;">38</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">13.17</td>
+<td style="text-align: right;">28.16</td>
+<td style="text-align: right;">33.46</td>
+<td style="text-align: right;">13.50</td>
+<td style="text-align: right;">34.80</td>
+<td style="text-align: right;">66.8</td>
+<td style="text-align: right;">152</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">24.27</td>
+<td style="text-align: right;">46.58</td>
+<td style="text-align: right;">59.42</td>
+<td style="text-align: right;">24.90</td>
+<td style="text-align: right;">60.95</td>
+<td style="text-align: right;">37.8</td>
+<td style="text-align: right;">315</td>
+</tr>
+</tbody>
+</table>
+<h3 id="gpu-milliseconds-per-frame">GPU milliseconds per frame</h3>
+<p>Each cell is the median of three run means. Cascade times are part of shadow time. GPU total also includes work outside the opaque and shadow intervals. Frames with no shadow draws contribute zero to the shadow mean.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">GPU total</th>
+<th style="text-align: right;">Opaque</th>
+<th style="text-align: right;">Shadows</th>
+<th style="text-align: right;">Near</th>
+<th style="text-align: right;">Middle</th>
+<th style="text-align: right;">Far</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">6.39</td>
+<td style="text-align: right;">3.59</td>
+<td style="text-align: right;">2.39</td>
+<td style="text-align: right;">0.76</td>
+<td style="text-align: right;">0.69</td>
+<td style="text-align: right;">0.93</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">10.12</td>
+<td style="text-align: right;">5.73</td>
+<td style="text-align: right;">3.48</td>
+<td style="text-align: right;">1.04</td>
+<td style="text-align: right;">1.08</td>
+<td style="text-align: right;">1.37</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">15.00</td>
+<td style="text-align: right;">8.56</td>
+<td style="text-align: right;">4.85</td>
+<td style="text-align: right;">1.30</td>
+<td style="text-align: right;">1.54</td>
+<td style="text-align: right;">1.99</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">26.66</td>
+<td style="text-align: right;">15.73</td>
+<td style="text-align: right;">7.49</td>
+<td style="text-align: right;">1.72</td>
+<td style="text-align: right;">2.22</td>
+<td style="text-align: right;">3.54</td>
+</tr>
+</tbody>
+</table>
+<p>The three slowest GPU poses, ranked by the median time at each pose, were 136, 3 and 4 at every resolution. The return cut at pose 136 took 62.48 ms at 4K, including 31.64 ms opaque and 27.62 ms in shadows. The turn at pose 4 took 58.62 ms, including 33.71 ms in shadows. The far cascade alone took about 20 ms at pose 3. Treat the turn and the return as distinct stress cases when comparing future changes.</p>
+<h3 id="individual-timing-runs">Individual timing runs</h3>
+<p>All 12 timing runs completed 360 warmed idle frames each with zero Go heap allocations, allocated bytes and garbage collections. This covers stationary frames only. The timed moving interval includes streaming.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">Run</th>
+<th style="text-align: right;">FPS</th>
+<th style="text-align: right;">GPU p99</th>
+<th style="text-align: right;">Wall p99</th>
+<th style="text-align: right;">Worst wall</th>
+<th style="text-align: right;">CPU recording p99</th>
+<th style="text-align: right;">Wall &gt; 16.67 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">156.39</td>
+<td style="text-align: right;">12.51</td>
+<td style="text-align: right;">13.06</td>
+<td style="text-align: right;">16.66</td>
+<td style="text-align: right;">6.90</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">157.11</td>
+<td style="text-align: right;">12.42</td>
+<td style="text-align: right;">13.09</td>
+<td style="text-align: right;">16.23</td>
+<td style="text-align: right;">5.89</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">153.17</td>
+<td style="text-align: right;">12.42</td>
+<td style="text-align: right;">13.70</td>
+<td style="text-align: right;">13.71</td>
+<td style="text-align: right;">5.36</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">98.01</td>
+<td style="text-align: right;">22.03</td>
+<td style="text-align: right;">22.15</td>
+<td style="text-align: right;">24.38</td>
+<td style="text-align: right;">6.63</td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">97.87</td>
+<td style="text-align: right;">24.17</td>
+<td style="text-align: right;">24.36</td>
+<td style="text-align: right;">24.77</td>
+<td style="text-align: right;">6.57</td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">98.27</td>
+<td style="text-align: right;">22.55</td>
+<td style="text-align: right;">23.54</td>
+<td style="text-align: right;">24.94</td>
+<td style="text-align: right;">5.97</td>
+<td style="text-align: right;">12</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">66.65</td>
+<td style="text-align: right;">37.09</td>
+<td style="text-align: right;">38.05</td>
+<td style="text-align: right;">40.10</td>
+<td style="text-align: right;">7.52</td>
+<td style="text-align: right;">53</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">68.18</td>
+<td style="text-align: right;">33.46</td>
+<td style="text-align: right;">33.80</td>
+<td style="text-align: right;">40.35</td>
+<td style="text-align: right;">6.41</td>
+<td style="text-align: right;">49</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">66.85</td>
+<td style="text-align: right;">33.27</td>
+<td style="text-align: right;">34.80</td>
+<td style="text-align: right;">41.22</td>
+<td style="text-align: right;">6.58</td>
+<td style="text-align: right;">50</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">38.09</td>
+<td style="text-align: right;">58.62</td>
+<td style="text-align: right;">60.95</td>
+<td style="text-align: right;">63.52</td>
+<td style="text-align: right;">13.67</td>
+<td style="text-align: right;">105</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">37.02</td>
+<td style="text-align: right;">61.07</td>
+<td style="text-align: right;">61.54</td>
+<td style="text-align: right;">64.15</td>
+<td style="text-align: right;">6.46</td>
+<td style="text-align: right;">105</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">37.78</td>
+<td style="text-align: right;">59.42</td>
+<td style="text-align: right;">59.24</td>
+<td style="text-align: right;">61.48</td>
+<td style="text-align: right;">6.70</td>
+<td style="text-align: right;">105</td>
+</tr>
+</tbody>
+</table>
+<h3 id="gpu-work-per-pose">GPU work per pose</h3>
+<p>Mean shader invocations in millions over the 144 diagnostic poses, including frames with no shadow updates. Camera counts combine early and late draws. Masked columns are subsets. Fragment counts include invocations that discard. They do not measure unique pixels or time spent in a shader. All 576 counter samples had complete query ranges.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">Camera vertices</th>
+<th style="text-align: right;">Masked vertices</th>
+<th style="text-align: right;">Camera fragments</th>
+<th style="text-align: right;">Masked fragments</th>
+<th style="text-align: right;">Shadow vertices</th>
+<th style="text-align: right;">Masked shadow vertices</th>
+<th style="text-align: right;">Shadow fragments</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">15.85</td>
+<td style="text-align: right;">10.89</td>
+<td style="text-align: right;">7.10</td>
+<td style="text-align: right;">5.56</td>
+<td style="text-align: right;">13.88</td>
+<td style="text-align: right;">8.85</td>
+<td style="text-align: right;">17.82</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">25.92</td>
+<td style="text-align: right;">17.62</td>
+<td style="text-align: right;">15.93</td>
+<td style="text-align: right;">12.24</td>
+<td style="text-align: right;">28.58</td>
+<td style="text-align: right;">18.17</td>
+<td style="text-align: right;">17.93</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">38.62</td>
+<td style="text-align: right;">26.34</td>
+<td style="text-align: right;">28.03</td>
+<td style="text-align: right;">21.17</td>
+<td style="text-align: right;">45.64</td>
+<td style="text-align: right;">29.48</td>
+<td style="text-align: right;">17.95</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">75.46</td>
+<td style="text-align: right;">50.77</td>
+<td style="text-align: right;">61.76</td>
+<td style="text-align: right;">45.45</td>
+<td style="text-align: right;">86.00</td>
+<td style="text-align: right;">54.89</td>
+<td style="text-align: right;">19.03</td>
+</tr>
+</tbody>
+</table>
+<p>From 720p to 4K, nine times as many output pixels produced 8.70× camera fragment invocations. Masked materials accounted for 74% of camera fragment invocations at 4K. The opaque interval includes geometry, material and visibility work. These counters alone cannot separate texture bandwidth, arithmetic and rasterization costs.</p>
+<p>Shadow vertex invocations grew 6.20× while shadow fragment invocations grew only 6.8%. Updated pages rose from 157,377 to 163,913. At pose 3 alone, masked shadow vertex invocations rose from 54.87 million to 306.44 million. In this baseline the camera pixel scale selected the static instance detail band even for directional casters. The <a href="../../src/integration_testing/jungle_traversal.go">grass override</a> substituted a coarser mesh for certain bands.</p>
+<h2 id="phase-8a-shadow-detail">Phase 8A shadow detail</h2>
+<p>The <a href="../virtualized_geometry/#independent-shadow-detail-for-paged-placements">paged placement renderer</a> can stage shadow leaves that belong to a different detail band from the camera. Jungle Ruins uses this for the existing single-section Grass_A and Grass_B proxies across all three cascades. It multiplies radius divided by distance from the shadow anchor by 1,536, three eighths of the 4,096-texel map width. This is an empirical angular budget for the cards. The existing <a href="../jungle_ruins_benchmark/#phase-7l-grass-shadow-detail">per-cascade mesh mapping</a> follows that selection. The camera keeps its original detail. Virtual mesh clusters already use the light projection.</p>
+<p><strong>The separation is partial.</strong> The rest of the repeated meshes retain their matching silhouettes. Applying a single 2,048 scale to every prototype changed 0.92% of opening pixels beyond eight levels at 720p. Applying it only to the far cascade changed 2.54% at 4K. Including moss alongside grass at 1,536 changed 4.57% at 4K. All exceeded the 0.10% limit. These variants were discarded. Replacing the remaining silhouettes requires better shadow proxies or an independent way to preserve contact shadows.</p>
+<h3 id="timings-against-phase-8">Timings against Phase 8</h3>
+<p>The comparison uses the archived Phase 8 sweep above and a fresh sweep on the same system with the same settings. Each value is the median of three launch statistics, except the last column, which counts all 432 wall frames. Times are milliseconds. The timestamp runs exclude moving captures, validation and pipeline statistics. The two builds ran in separate sessions, so the timing differences include run-to-run variation.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">FPS before → after</th>
+<th style="text-align: right;">Mean shadows</th>
+<th style="text-align: right;">Mean total GPU</th>
+<th style="text-align: right;">GPU p99</th>
+<th style="text-align: right;">Wall p99</th>
+<th style="text-align: right;">Wall frames over 16.67 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">156.39 → 154.73</td>
+<td style="text-align: right;">2.385 → 2.384</td>
+<td style="text-align: right;">6.39 → 6.44</td>
+<td style="text-align: right;">12.42 → 12.35</td>
+<td style="text-align: right;">13.09 → 14.24</td>
+<td style="text-align: right;">0 → 1</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">98.01 → 97.94</td>
+<td style="text-align: right;">3.482 → 3.422</td>
+<td style="text-align: right;">10.12 → 10.18</td>
+<td style="text-align: right;">22.55 → 21.43</td>
+<td style="text-align: right;">23.54 → 22.51</td>
+<td style="text-align: right;">38 → 36</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">66.85 → 68.56</td>
+<td style="text-align: right;">4.848 → 4.638</td>
+<td style="text-align: right;">15.00 → 14.66</td>
+<td style="text-align: right;">33.46 → 31.40</td>
+<td style="text-align: right;">34.80 → 32.73</td>
+<td style="text-align: right;">152 → 155</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">37.78 → 39.45</td>
+<td style="text-align: right;">7.495 → 6.935</td>
+<td style="text-align: right;">26.66 → 25.55</td>
+<td style="text-align: right;">59.42 → 53.45</td>
+<td style="text-align: right;">60.95 → 54.04</td>
+<td style="text-align: right;">315 → 311</td>
+</tr>
+</tbody>
+</table>
+<p>The clearest gain was at 4K. All three shadow means (6.935, 6.940 and 6.885 ms) were below the best baseline (7.411 ms). Median shadow time at turns 3 and 4 fell from 32.49 and 33.71 ms to 27.93 and 28.94 ms. The return cut at 136 fell from 27.62 to 24.11 ms in shadows. Mean opaque time also fell from 15.73 to 15.26 ms, so the measured 4.4% throughput gain cannot all be attributed to the shadow change.</p>
+<p>At 1440p, the three runs delivered 68.56, 62.90 and 68.95 FPS. The second run had a 9.30 ms opaque mean and 4.87 ms shadow mean. The median improved while the count over budget rose. At 1080p throughput was flat. At 720p throughput fell 1.1% with essentially unchanged shadow time. The one missed frame was pose 98 in run three, with 20.69 ms wall time, 11.40 ms in presentation and 5.36 ms on the GPU.</p>
+<p>All 20 candidate launches recorded zero Go heap allocations, allocated bytes and collections across 7,200 warmed stationary frames. This excludes moving frames. The candidate executable SHA-256 was <code>25322f33c2847a9e634dd37f130c8bba8afde160c9295c44fd5d15c0b54190b3</code>.</p>
+<h3 id="image-checks">Image checks</h3>
+<p>The Phase 8 executable and the candidate used the same export, camera, driver and settings at each size. Separate Vulkan validation runs used <code>KAIJU_TRAVERSAL_CAPTURE=all</code>. The <a href="../../src/tools/jungle/cmd/junglecheck">comparison tool</a> checked the opening frame, five settled checkpoints and all 144 moving poses at each size. All 600 comparisons passed, with matching visibility counts and clean validation. The maximum count of pixels with an absolute difference above eight levels in any channel occurred at moving pose 143 in every size. This is a route-specific tolerance check. Individual pixels can still change substantially.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">Maximum RGB RMSE out of 255</th>
+<th style="text-align: right;">Maximum pixels above eight</th>
+<th style="text-align: right;">Share</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">0.531</td>
+<td style="text-align: right;">293</td>
+<td style="text-align: right;">0.032%</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">0.696</td>
+<td style="text-align: right;">1,015</td>
+<td style="text-align: right;">0.049%</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">0.815</td>
+<td style="text-align: right;">2,420</td>
+<td style="text-align: right;">0.066%</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">0.945</td>
+<td style="text-align: right;">6,807</td>
+<td style="text-align: right;">0.082%</td>
+</tr>
+</tbody>
+</table>
+<p>The 16 timing and counter launches also passed all 96 opening and checkpoint comparisons against their corresponding baseline runs. The initial overlapping 4K reference and diagnostic launches lost the Vulkan device. Both were excluded. The replacement reference and the reported sweep ran sequentially.</p>
+<h3 id="gpu-work-after-separating-grass-detail">GPU work after separating grass detail</h3>
+<p>Pipeline statistics are millions of shader invocations. The first two columns average the entire route. The last two isolate the masked shadow work at the turn. Counters were collected separately from the timestamp runs.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">Shadow vertices before</th>
+<th style="text-align: right;">Shadow vertices after</th>
+<th style="text-align: right;">Reduction</th>
+<th style="text-align: right;">Pose 3 masked before</th>
+<th style="text-align: right;">Pose 3 masked after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">13.88</td>
+<td style="text-align: right;">13.60</td>
+<td style="text-align: right;">2.0%</td>
+<td style="text-align: right;">54.87</td>
+<td style="text-align: right;">52.54</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">28.58</td>
+<td style="text-align: right;">27.07</td>
+<td style="text-align: right;">5.3%</td>
+<td style="text-align: right;">111.44</td>
+<td style="text-align: right;">97.92</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">45.64</td>
+<td style="text-align: right;">42.52</td>
+<td style="text-align: right;">6.8%</td>
+<td style="text-align: right;">182.57</td>
+<td style="text-align: right;">151.99</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">86.00</td>
+<td style="text-align: right;">79.14</td>
+<td style="text-align: right;">8.0%</td>
+<td style="text-align: right;">306.44</td>
+<td style="text-align: right;">232.24</td>
+</tr>
+</tbody>
+</table>
+<p>Staged placement counts, virtual geometry and placement upload bytes, full cascade redraws and updated pages matched the baseline at all 576 counter poses. Mean camera vertex invocations changed by less than 0.001% per resolution. Shadow vertex invocations still grew 5.82× from 720p to 4K. The remaining camera-linked casters dominate that growth.</p>
+<h2 id="phase-8b-opaque-stems">Phase 8B opaque stems</h2>
+<p>The <a href="../virtualized_geometry/#opaque-stem-shadows">traversal cooker</a> now simplifies the opaque stems in each camera band for the middle and far directional cascades. It retains the original end rings, caps and bends above a 0.002 prototype-space tolerance. The near cascade and camera use the same geometry as Phase 8A. The grass policy stays in place. There is no new switch. This change applies to the paged Jungle traversal. It does not change the general mesh importer, the fixed-window scene test or the virtual cluster selector.</p>
+<p>The Blender 5.3 export yields 54 additional meshes with 318,758 vertices. Together these replace 840,752 triangles with 600,720 before instancing. For example, the full RiverForest_01 branch section falls from 138,066 to 90,566 triangles. RiverSeedling_01 goes from 2,920 to 2,050. The additional geometry costs about 47 MiB of GPU buffer payload at the tested precision, including the regular vertex and index buffers and packed shadow vertices. This estimate excludes driver allocation overhead and temporary cooking and upload storage.</p>
+<h3 id="rejected-leaf-variants">Rejected leaf variants</h3>
+<p>Preserving the outline of a leaf's UV chart was insufficient. Replacing interior triangles can change which light samples pass the opacity test. A version with 0.005 local leaf tolerance in both outer cascades plus the stem change reduced 4K shadow vertex invocations by 11.7%. It changed 15,985 pixels above eight levels in the worst of six checks (0.193%). Restricting leaf reduction to the far cascade still changed 8,783 pixels (0.106%) and exceeded the RMSE limit. Both failed at the opening, return and pose 52. The leaf reducer was removed. All masked tree sections retain their Phase 8A geometry.</p>
+<h3 id="hardware-counters-against-phase-8a">Hardware counters against Phase 8A</h3>
+<p>Millions of vertex shader invocations per frame, with separate pipeline-statistics launches. Pose 3 is the sharp turn. Counters include all three cascades.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">Solid before → after</th>
+<th style="text-align: right;">Masked after</th>
+<th style="text-align: right;">Total before → after</th>
+<th style="text-align: right;">Reduction</th>
+<th style="text-align: right;">Pose 3 total before → after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">5.03 → 4.68</td>
+<td style="text-align: right;">8.57</td>
+<td style="text-align: right;">13.60 → 13.25</td>
+<td style="text-align: right;">2.6%</td>
+<td style="text-align: right;">75.83 → 71.36</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">10.41 → 9.08</td>
+<td style="text-align: right;">16.66</td>
+<td style="text-align: right;">27.07 → 25.74</td>
+<td style="text-align: right;">4.9%</td>
+<td style="text-align: right;">146.41 → 134.35</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">16.16 → 13.48</td>
+<td style="text-align: right;">26.36</td>
+<td style="text-align: right;">42.52 → 39.84</td>
+<td style="text-align: right;">6.3%</td>
+<td style="text-align: right;">225.51 → 205.70</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">31.11 → 24.31</td>
+<td style="text-align: right;">48.03</td>
+<td style="text-align: right;">79.14 → 72.34</td>
+<td style="text-align: right;">8.6%</td>
+<td style="text-align: right;">358.01 → 321.09</td>
+</tr>
+</tbody>
+</table>
+<p>The shadow vertex ratio between 4K and 720p fell from 5.82× to 5.46×. At 4K, 66% of remaining shadow vertex work is masked. Mean camera and masked shadow invocations stayed within 0.001% of Phase 8A at each size. Staged placements, placement and geometry upload bytes, shadow dispatches, full cascades and updated pages matched at all 576 counter poses.</p>
+<h3 id="phase-8b-timing-and-quality">Phase 8B timing and quality</h3>
+<p>These are medians of three 144-pose launches per size on the RTX 4080 SUPER with the same scene, camera, settings and driver as the archived Phase 8A runs. Times are milliseconds. Statistics and validation ran separately.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">FPS, 8A → 8B</th>
+<th style="text-align: right;">Mean shadows</th>
+<th style="text-align: right;">Mean GPU</th>
+<th style="text-align: right;">GPU p99</th>
+<th style="text-align: right;">Wall p99</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">154.73 → 149.19</td>
+<td style="text-align: right;">2.384 → 2.468</td>
+<td style="text-align: right;">6.44 → 6.62</td>
+<td style="text-align: right;">12.35 → 13.50</td>
+<td style="text-align: right;">14.24 → 14.68</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">97.94 → 94.99</td>
+<td style="text-align: right;">3.422 → 3.464</td>
+<td style="text-align: right;">10.18 → 10.38</td>
+<td style="text-align: right;">21.43 → 21.20</td>
+<td style="text-align: right;">22.51 → 23.32</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">68.56 → 68.19</td>
+<td style="text-align: right;">4.638 → 4.515</td>
+<td style="text-align: right;">14.66 → 14.68</td>
+<td style="text-align: right;">31.40 → 31.72</td>
+<td style="text-align: right;">32.73 → 32.64</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">39.45 → 39.96</td>
+<td style="text-align: right;">6.935 → 6.732</td>
+<td style="text-align: right;">25.54 → 25.27</td>
+<td style="text-align: right;">53.45 → 51.89</td>
+<td style="text-align: right;">54.04 → 52.74</td>
+</tr>
+</tbody>
+</table>
+<p>At 4K, all three shadow means (6.743, 6.682 and 6.732 ms) were below the best archived 8A run (6.885 ms). Shadow time at poses 3 and 4 fell from 27.93 and 28.94 ms to 26.45 and 27.28 ms. At 1440p the shadow savings did little for total frame time. Median time to the scene-cooked log across the 12 timing launches rose from 12.50 to 13.17 seconds.</p>
+<p>Lower resolutions lost throughput against the archive. The third 720p launch recorded a 16.36 ms CPU recording spike and delivered 125.91 FPS. It remains in the sample. A fresh single run of the unchanged Phase 8A binary produced 144.72 FPS at 720p, 93.61 at 1080p and 39.04 at 4K. The low-resolution losses against the archive are within the observed variation between sessions. A single fresh control cannot establish a speedup.</p>
+<p>The 20 launches passed 696 image checks against Phase 8A. The four validation launches covered every moving pose plus the opening and five checkpoints. The other 16 launches each contributed six images. Vulkan validation reported no warnings or errors. The 7,200 warmed idle frames recorded zero Go heap allocations, allocated bytes or garbage collections.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">Maximum RGB RMSE on a 0–255 scale</th>
+<th style="text-align: right;">Maximum pixels above eight levels</th>
+<th style="text-align: right;">Share</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">0.313</td>
+<td style="text-align: right;">73</td>
+<td style="text-align: right;">0.0079%</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">0.337</td>
+<td style="text-align: right;">256</td>
+<td style="text-align: right;">0.0123%</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">0.455</td>
+<td style="text-align: right;">693</td>
+<td style="text-align: right;">0.0188%</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">0.634</td>
+<td style="text-align: right;">3,108</td>
+<td style="text-align: right;">0.0375%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Cumulative image drift matters.</strong> Against the original Phase 8 control, the first timed run passed all six checks at 720p, 1080p and 1440p. At 4K, 13 of the 150 validation captures exceeded RMSE 1.0 or the 0.1% limit on pixels differing by more than eight levels. These were the opening, settled return and moving poses 0, 30, 31 and 136–143. Peak RMSE was 1.125 and the largest pixel count was 9,747 (0.118%). Keep the original reference alongside the previous phase when evaluating further shadow changes.</p>
+<p>A separate 4K test tightened the local tolerance to 0.0005. It passed all 150 validation comparisons against each reference, with peak RMSE 0.964 against Phase 8. Only 14 meshes qualified. Shadow vertex work fell 4.7% against 8A, but mean shadow times were 7.091, 7.185 and 6.896 ms. The first two runs also had slower opaque passes. This test did not demonstrate a repeatable timing benefit. The traversal retains 0.002 based on the direct 8A comparison. It does not meet the cumulative 4K image target.</p>
+<h2 id="phase-8c-masked-camera-shading">Phase 8C masked camera shading</h2>
+<h3 id="what-the-shader-can-save">What the shader can save</h3>
+<p>The timing runs used the archived Phase 8B executable with counters off. The control and three probes each ran three complete 144-pose 4K traversals. The second round reversed the first and the third changed the order again. The table gives mean opaque GPU time per launch in milliseconds. The last column is the median of the three <strong>within-round</strong> reductions from control.</p>
+<table>
+<thead>
+<tr>
+<th>Masked camera shader</th>
+<th style="text-align: right;">Round 1</th>
+<th style="text-align: right;">Round 2</th>
+<th style="text-align: right;">Round 3</th>
+<th style="text-align: right;">Median saving</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Control</td>
+<td style="text-align: right;">16.69</td>
+<td style="text-align: right;">16.93</td>
+<td style="text-align: right;">15.20</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>Coarse</td>
+<td style="text-align: right;">15.75</td>
+<td style="text-align: right;">14.94</td>
+<td style="text-align: right;">14.79</td>
+<td style="text-align: right;">0.94</td>
+</tr>
+<tr>
+<td>Material</td>
+<td style="text-align: right;">14.19</td>
+<td style="text-align: right;">15.49</td>
+<td style="text-align: right;">14.05</td>
+<td style="text-align: right;">1.43</td>
+</tr>
+<tr>
+<td>Coverage</td>
+<td style="text-align: right;">13.53</td>
+<td style="text-align: right;">14.36</td>
+<td style="text-align: right;">13.19</td>
+<td style="text-align: right;">2.57</td>
+</tr>
+</tbody>
+</table>
+<p>Removing the masked work after the alpha test saved 2.01–3.16 ms. Even the coverage probe averaged 23.24 ms for the whole GPU frame and 29.19 ms for the opaque interval during the return cut (medians of three launch means). Neither approaches the 16.67 ms frame budget. Keeping material evaluation cost 0.66–1.13 ms over coverage. The coarse and material probes traded places in the second round. Given the 1.73 ms spread in unchanged controls, avoid ranking small changes by these differences. Use these fresh controls for the probes. The original Phase 8B timing is a separate session.</p>
+<h3 id="measurement-method">Measurement method</h3>
+<p>The <a href="../../src/tools/jungle/cmd/jungleprofile/variants.go">shader probes</a> run in isolated copies of the raw editor content. They replace only the masked camera fragment shader. Every probe keeps the base texture lookup, the 0.5 alpha cutoff, depth writes and the three color attachments. The optimized control must match the shipped SPIR-V byte for byte. Diagnostic images intentionally differ, so compare the opaque GPU timestamps. Changing the material outputs can affect downstream passes.</p>
+<table>
+<thead>
+<tr>
+<th>Probe</th>
+<th>Work after the base texture and alpha test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Control</td>
+<td>Shipped two-sided masked PBR</td>
+</tr>
+<tr>
+<td>Coarse</td>
+<td>Full lighting with the coarsest available mip for non-base material lookups</td>
+</tr>
+<tr>
+<td>Material</td>
+<td>Normal mapping, albedo, metallic, roughness, occlusion, transmission and emission consumed by diagnostic outputs, with lighting and indirect material packing removed</td>
+</tr>
+<tr>
+<td>Coverage</td>
+<td>Base color and geometric normal written directly</td>
+</tr>
+</tbody>
+</table>
+<p>The coarse probe changes filtering, cache locality and shading inputs together. It leaves the base color and alpha fetch at full quality. The installed Nsight Systems build did not support GPU metrics on this card. These timings cannot establish DRAM bandwidth, a cache hit rate or the cost of the alpha lookup. The opaque interval also includes solid draws and virtual geometry compute. GPU stages overlap, so differences between probes are workload sensitivities and cannot be added as independent costs.</p>
+<p>The existing <code>KAIJU_GPU_STATS=1</code> diagnostic now pairs each pipeline statistics range with a precise occlusion query when supported. Both pools use the same frame fence. With statistics disabled there is no occlusion pool or query recording. <code>SamplesPassed</code> counts samples surviving per-fragment tests at draw time, including later overwrites. The Jungle camera is single sampled. Summing early and late fragment invocations per output pixel indicates repetition of shader work. Dividing those invocations by passing samples includes partial quads, depth rejection and cutouts. Neither ratio isolates alpha rejection or counts unique visible pixels. Check <code>PreciseOcclusion</code> before interpreting the results.</p>
+<h3 id="camera-work">Camera work</h3>
+<p>The separate Phase 8C counter build ran the control at all four resolutions. Each count is the mean per frame in millions for masked camera draws. The last two columns divide totals across all 144 poses.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th style="text-align: right;">Vertex invocations</th>
+<th style="text-align: right;">Primitives after clipping</th>
+<th style="text-align: right;">Fragment invocations</th>
+<th style="text-align: right;">Passing samples</th>
+<th style="text-align: right;">Invocations per output pixel</th>
+<th style="text-align: right;">Invocations per passing sample</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">10.89</td>
+<td style="text-align: right;">4.05</td>
+<td style="text-align: right;">5.57</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">6.04</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">17.62</td>
+<td style="text-align: right;">6.03</td>
+<td style="text-align: right;">12.23</td>
+<td style="text-align: right;">3.55</td>
+<td style="text-align: right;">5.90</td>
+<td style="text-align: right;">3.44</td>
+</tr>
+<tr>
+<td>1440p</td>
+<td style="text-align: right;">26.34</td>
+<td style="text-align: right;">8.90</td>
+<td style="text-align: right;">21.18</td>
+<td style="text-align: right;">6.34</td>
+<td style="text-align: right;">5.74</td>
+<td style="text-align: right;">3.34</td>
+</tr>
+<tr>
+<td>4K UHD</td>
+<td style="text-align: right;">50.77</td>
+<td style="text-align: right;">17.19</td>
+<td style="text-align: right;">45.41</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">5.47</td>
+<td style="text-align: right;">—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Missing occlusion results.</strong> The 720p and 4K controls intermittently returned zero late masked samples despite millions of fragment invocations. The final sweep captures had 1 and 25 affected poses respectively. Vulkan validation reported no errors or warnings at either size. Reversing query nesting in a separate build did not reliably resolve the issue and was discarded. The cause is open. The runner keeps rejected captures and repeats incomplete counter runs up to twice. If any pose still lacks masked samples, it warns and leaves all passing-sample columns blank for that launch. The separate pipeline statistics pool still supplied complete invocation counts. Timing runs never use either pool.</p>
+<p>The three 4K diagnostic shaders each returned complete occlusion counts, averaging 13.89–13.91 million passing masked samples per frame. The separate reversed-query 4K control returned 13.89 million and the validation-enabled 720p control returned 1.56 million. These are cross-checks only. Neither replaces missing data in the table. Mean 4K masked fragment invocations for the diagnostics were within 0.12% of control.</p>
+<p>All 19 sweep launches passed the warmed idle check with zero Go heap allocations, zero bytes and zero GCs over 6,840 frames. Camera fingerprints, staged placements, streaming and shadow updates matched within each resolution. The seven control captures and one additional 4K run of the Phase 8C build with counters disabled passed all 48 checkpoint comparisons against 8B. No production shader or geometry changed.</p>
+<p>At 4K the return is especially expensive even though the camera runs fewer masked fragments than at pose 24. Times below are medians across the three launches at each pose.</p>
+<table>
+<thead>
+<tr>
+<th>Pose</th>
+<th style="text-align: right;">Masked vertices (M)</th>
+<th style="text-align: right;">Clipped output (M)</th>
+<th style="text-align: right;">Masked fragments (M)</th>
+<th style="text-align: right;">Control opaque ms</th>
+<th style="text-align: right;">Coverage opaque ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3, sharp turn</td>
+<td style="text-align: right;">86.56</td>
+<td style="text-align: right;">32.44</td>
+<td style="text-align: right;">58.23</td>
+<td style="text-align: right;">23.13</td>
+<td style="text-align: right;">17.01</td>
+</tr>
+<tr>
+<td>24, end of turn</td>
+<td style="text-align: right;">73.37</td>
+<td style="text-align: right;">25.65</td>
+<td style="text-align: right;">60.52</td>
+<td style="text-align: right;">19.34</td>
+<td style="text-align: right;">14.13</td>
+</tr>
+<tr>
+<td>136, return</td>
+<td style="text-align: right;">107.08</td>
+<td style="text-align: right;">43.41</td>
+<td style="text-align: right;">58.11</td>
+<td style="text-align: right;">35.30</td>
+<td style="text-align: right;">29.99</td>
+</tr>
+</tbody>
+</table>
+<p>Across poses, median control opaque time correlated more strongly with masked vertex invocations (Pearson r = 0.94) and primitives after clipping (0.90) than with masked fragment invocations (0.49). These observations cannot distinguish vertex fetch, triangle setup, rasterization and visibility compute. Next, isolate camera geometry by holding resolution, the fragment shader and shadow selection fixed. Measure which prototype and detail bands contribute the extra primitives at the return. Require a repeatable GPU reduction and image checks against both 8B and the original Phase 8 reference before changing the camera detail policy.</p>
+<h2 id="phase-8d-camera-geometry">Phase 8D camera geometry</h2>
+<p><strong>The aerial view taught the renderer to skip depth culling, and that decision survived the cut back into dense foliage.</strong> The opening and return are the same view. The opening used current depth and ran 62.48 million masked vertex invocations. The return bypassed current depth on all eight frames and ran 107.08 million per frame.</p>
+<p>After three low-rejection samples, <a href="../virtualized_geometry/#current-frame-instance-occlusion">adaptive occlusion</a> skips 30 eligible passes before probing again. The control bypassed poses 101–130, probed at 131 and bypassed 132–143. Pose 136 starts a new shot. Its explicit <code>ResetTemporalHistory</code> already tells the renderer about the cut. The schedule now includes that revision so the first eligible pass tests fresh depth. The revision also disqualifies old feedback still in flight. Ordinary camera movement and jitter preserve the schedule. No new runtime setting, shadow policy, geometry asset or shading change is required.</p>
+<h3 id="what-changed-at-the-cut">What changed at the cut</h3>
+<p>Separate 3840 × 2160 pipeline statistics captures on the RTX 4080 SUPER. Counts are millions of masked camera operations. Input primitives come from Vulkan input assembly. Clipped output counts primitives produced by clipping, which can also split a triangle.</p>
+<table>
+<thead>
+<tr>
+<th>Pose and policy</th>
+<th style="text-align: right;">Input triangles</th>
+<th style="text-align: right;">Vertex invocations</th>
+<th style="text-align: right;">Clipped output</th>
+<th style="text-align: right;">Fragment invocations</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0, opening</td>
+<td style="text-align: right;">30.43</td>
+<td style="text-align: right;">62.48</td>
+<td style="text-align: right;">21.38</td>
+<td style="text-align: right;">53.97</td>
+</tr>
+<tr>
+<td>24, turn</td>
+<td style="text-align: right;">35.29</td>
+<td style="text-align: right;">73.37</td>
+<td style="text-align: right;">25.65</td>
+<td style="text-align: right;">60.34</td>
+</tr>
+<tr>
+<td>136, inherited cooldown</td>
+<td style="text-align: right;">52.73</td>
+<td style="text-align: right;">107.08</td>
+<td style="text-align: right;">43.41</td>
+<td style="text-align: right;">58.07</td>
+</tr>
+<tr>
+<td>136, reset on cut</td>
+<td style="text-align: right;">30.56</td>
+<td style="text-align: right;">62.74</td>
+<td style="text-align: right;">21.50</td>
+<td style="text-align: right;">54.21</td>
+</tr>
+</tbody>
+</table>
+<p>Only poses 136–143 changed masked input counts. The control split 102 of 144 poses and the new schedule split 110. All 144 shadow input primitive counts matched for both solid and masked draws. Averaged over the whole path, masked vertex work fell from 50.77M to 48.30M per frame. The effect is concentrated at the cut.</p>
+<p>The <a href="../../src/rendering/jungle_profile.go">attribution build</a> opens a pipeline statistics range for each masked camera group and copies the selected placement IDs after the opaque pass. The readback follows the same frame fence as its counters. Each paged draw must submit exactly its triangle count times its selected placements. Unique referenced indices are recorded separately from measured vertex shader invocations. A placement with multiple sections contributes once per drawn section.</p>
+<p>The original schedule produced 12,915 nonempty paged groups. Poses 15–18 also drew the scene's single masked, non-paged virtual geometry section, <code>BanyanForest_01_Translucent</code>. At pose 15 the difference between all masked draws and the paged groups was 3,289,725 input triangles, 7.34M vertex invocations and just 9,266 fragment invocations. This work is in the camera totals and excluded from the placement samples below.</p>
+<p>Both attribution captures matched the input and clipped primitive totals of their independent counter runs at all 144 poses. The revised schedule captured 12,843 nonempty groups. The table shows measured masked vertex invocations in millions for selected prototypes. RiverForest names omit the common <code>_Animated_Translucent</code> suffix.</p>
+<table>
+<thead>
+<tr>
+<th>Prototype</th>
+<th style="text-align: right;">Opening</th>
+<th style="text-align: right;">Turn 24</th>
+<th style="text-align: right;">Return 136, control</th>
+<th style="text-align: right;">Return 136, reset</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Moss_01</td>
+<td style="text-align: right;">3.35</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">12.87</td>
+<td style="text-align: right;">3.43</td>
+</tr>
+<tr>
+<td>Moss_02</td>
+<td style="text-align: right;">3.34</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">12.86</td>
+<td style="text-align: right;">3.42</td>
+</tr>
+<tr>
+<td>Moss_03</td>
+<td style="text-align: right;">3.59</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">13.09</td>
+<td style="text-align: right;">3.67</td>
+</tr>
+<tr>
+<td>Grass_B_05</td>
+<td style="text-align: right;">6.50</td>
+<td style="text-align: right;">5.63</td>
+<td style="text-align: right;">9.76</td>
+<td style="text-align: right;">6.50</td>
+</tr>
+<tr>
+<td>RiverForest_01</td>
+<td style="text-align: right;">7.73</td>
+<td style="text-align: right;">11.99</td>
+<td style="text-align: right;">8.04</td>
+<td style="text-align: right;">7.73</td>
+</tr>
+<tr>
+<td>RiverForest_03</td>
+<td style="text-align: right;">5.18</td>
+<td style="text-align: right;">9.83</td>
+<td style="text-align: right;">5.50</td>
+<td style="text-align: right;">5.18</td>
+</tr>
+<tr>
+<td>RiverForest_05</td>
+<td style="text-align: right;">9.89</td>
+<td style="text-align: right;">7.74</td>
+<td style="text-align: right;">10.20</td>
+<td style="text-align: right;">9.89</td>
+</tr>
+</tbody>
+</table>
+<p>Moss and grass contributed 88.5% of the original 44.60M vertex increase from pose 0 to 136. In the 12–40 pixel moss band alone, the reset reduced selected placements from 1,608,608 to 433,227. Each placement contributed 12 triangles and 24 vertex invocations, saving 28.21M invocations. Just 10.3% of the original triangles in this band missed all pixel centers in the geometric estimate below. Most of the savings came from rejecting whole placements behind occluders.</p>
+<h3 id="camera-cut-timing">Camera cut timing</h3>
+<p>Each cell compares the inherited cooldown with the reset. The 4K traversal ran three pairs of fresh processes in control-first, reset-first and control-first order. Timing runs had 180 warmup frames, 360 idle frames, 144 moving poses, adaptive current depth, incremental shadows, TAA, a 32 MiB pool and 4 MiB uploads. Validation, pipeline statistics, per-draw readbacks and moving screenshots were off. The last row is the median of the three per-launch values in each column.</p>
+<table>
+<thead>
+<tr>
+<th>Round</th>
+<th style="text-align: right;">Mean opaque ms</th>
+<th style="text-align: right;">Mean GPU ms</th>
+<th style="text-align: right;">GPU p99 ms</th>
+<th style="text-align: right;">Return opaque ms</th>
+<th style="text-align: right;">Return GPU ms</th>
+<th style="text-align: right;">Wall FPS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td style="text-align: right;">14.940 → 13.926</td>
+<td style="text-align: right;">24.673 → 23.446</td>
+<td style="text-align: right;">51.993 → 49.421</td>
+<td style="text-align: right;">30.618 → 16.787</td>
+<td style="text-align: right;">37.285 → 23.339</td>
+<td style="text-align: right;">40.43 → 42.59</td>
+</tr>
+<tr>
+<td>2</td>
+<td style="text-align: right;">14.946 → 14.131</td>
+<td style="text-align: right;">24.726 → 23.966</td>
+<td style="text-align: right;">51.443 → 50.732</td>
+<td style="text-align: right;">30.793 → 16.696</td>
+<td style="text-align: right;">37.577 → 23.607</td>
+<td style="text-align: right;">31.85 → 33.45</td>
+</tr>
+<tr>
+<td>3</td>
+<td style="text-align: right;">14.831 → 14.124</td>
+<td style="text-align: right;">24.582 → 24.008</td>
+<td style="text-align: right;">51.443 → 50.637</td>
+<td style="text-align: right;">30.660 → 16.715</td>
+<td style="text-align: right;">37.432 → 23.626</td>
+<td style="text-align: right;">28.90 → 27.09</td>
+</tr>
+<tr>
+<td>Median</td>
+<td style="text-align: right;">14.940 → 14.124</td>
+<td style="text-align: right;">24.673 → 23.966</td>
+<td style="text-align: right;">51.443 → 50.637</td>
+<td style="text-align: right;">30.660 → 16.715</td>
+<td style="text-align: right;">37.432 → 23.607</td>
+<td style="text-align: right;">31.85 → 33.45</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Mean GPU time fell 36.9% over the eight return poses and 2.9% across the full traversal.</strong> At the first return frame alone, pose 136, median opaque time fell from 31.14 to 16.81 ms. Total GPU time fell from 58.12 to 44.13 ms, with shadows still taking 23.86 ms after the change. The return average understates that first-frame spike.</p>
+<p>Wall throughput varied more than GPU time and regressed in round three. Mean presentation time went from about 0.1 ms in round one to 25.6–26.5 ms in rounds two and three while mean fence waits dropped from 19–20 ms to below 0.02 ms. All launches are retained. These results establish a repeatable GPU reduction on this path without demonstrating a consistent FPS gain.</p>
+<h3 id="separating-geometry-and-raster-work">Separating geometry and raster work</h3>
+<p>The probes use the old schedule. Each column below is the mean opaque GPU time in milliseconds for a fresh process, with counters and validation disabled. Round two reversed the launch order. The return covers poses 136–143. Diagnostic images omit foliage and are excluded from visual comparisons.</p>
+<table>
+<thead>
+<tr>
+<th>Masked camera draw</th>
+<th style="text-align: right;">Whole path, round 1</th>
+<th style="text-align: right;">Whole path, round 2</th>
+<th style="text-align: right;">Return, round 1</th>
+<th style="text-align: right;">Return, round 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tiny viewport</td>
+<td style="text-align: right;">11.457</td>
+<td style="text-align: right;">11.382</td>
+<td style="text-align: right;">24.698</td>
+<td style="text-align: right;">24.388</td>
+</tr>
+<tr>
+<td>Rasterizer discard</td>
+<td style="text-align: right;">11.372</td>
+<td style="text-align: right;">11.394</td>
+<td style="text-align: right;">24.473</td>
+<td style="text-align: right;">24.544</td>
+</tr>
+<tr>
+<td>Omit draws after visibility selection</td>
+<td style="text-align: right;">4.790</td>
+<td style="text-align: right;">4.768</td>
+<td style="text-align: right;">5.206</td>
+<td style="text-align: right;">5.222</td>
+</tr>
+</tbody>
+</table>
+<p>The 0.25 × 0.25 viewport preserves the original clip coordinates and covers no pixel center. It matched every control input and clipping count, with zero masked fragments. Rasterizer discard kept the same input counts and produced zero masked clipping outputs and fragments. The two probes differed from control by at most 144 masked vertex invocations at any pose. Omitting draws eliminated all four masked camera counters. All three probes retained solid camera and shadow inputs.</p>
+<p>The gap between discard and omitted draws averaged 19.30 ms at the return. It includes fetching indices, vertex and instance data, processing vertices, assembling primitives and draw overhead. A driver may eliminate unused outputs. The tiny viewport changes projected triangle sizes and setup behavior. The two probes' similar timings give little evidence that clipping alone explains the spike. They cannot price triangle setup at the original raster size or isolate vertex ALU from memory traffic. Pipeline stages overlap.</p>
+<p>The nested timestamps below are from the ordinary counter builds. The first interval starts at top of pipe and includes preparation and initial static visibility. Adjacent bottom-of-pipe checkpoints delimit the subsequent work. Split-only stages count as zero on bypass. Values include synchronization and prior dependencies. They are already inside the enclosing opaque interval.</p>
+<table>
+<thead>
+<tr>
+<th>Mean ms over 144 poses</th>
+<th style="text-align: right;">Preparation</th>
+<th style="text-align: right;">Virtual geometry compute</th>
+<th style="text-align: right;">Early draws</th>
+<th style="text-align: right;">Depth reduction</th>
+<th style="text-align: right;">Late culling</th>
+<th style="text-align: right;">Late draws</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Control</td>
+<td style="text-align: right;">0.133</td>
+<td style="text-align: right;">0.146</td>
+<td style="text-align: right;">6.535</td>
+<td style="text-align: right;">0.053</td>
+<td style="text-align: right;">0.245</td>
+<td style="text-align: right;">7.760</td>
+</tr>
+<tr>
+<td>Reset on cut</td>
+<td style="text-align: right;">0.127</td>
+<td style="text-align: right;">0.129</td>
+<td style="text-align: right;">5.226</td>
+<td style="text-align: right;">0.052</td>
+<td style="text-align: right;">0.270</td>
+<td style="text-align: right;">8.521</td>
+</tr>
+</tbody>
+</table>
+<p>At pose 136, the control recorded all draws in the early interval. The new schedule spent 0.056 ms reducing depth and 0.421 ms culling late instances. Splitting moves work between early and late intervals, so compare the enclosing opaque pass across policies. The measurements do not use precise occlusion samples.</p>
+<h3 id="which-geometry-reaches-a-pixel">Which geometry reaches a pixel</h3>
+<p>The <a href="../../src/integration_testing/jungle_coverage.go">coverage sampler</a> stratified 16,221,494 triangle samples across 3,544,907,954 submitted paged triangles in the control. It sorted compacted IDs, applied the actual model and jittered camera transforms, clipped against the six Vulkan planes and tested the projected polygon against pixel centers. Each sample represents the draw's submitted triangles divided by its sample count. The table reports per-frame means and estimated percentages of all inputs within each projected-radius band.</p>
+<table>
+<thead>
+<tr>
+<th>Radius in pixels</th>
+<th style="text-align: right;">Vertex invocations (M)</th>
+<th style="text-align: right;">Input triangles (M)</th>
+<th style="text-align: right;">Clipped away or degenerate</th>
+<th style="text-align: right;">Positive area below 1 px²</th>
+<th style="text-align: right;">Positive area, no center</th>
+<th style="text-align: right;">Total with no center</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Below 12</td>
+<td style="text-align: right;">3.74</td>
+<td style="text-align: right;">1.87</td>
+<td style="text-align: right;">0.02%</td>
+<td style="text-align: right;">48.16%</td>
+<td style="text-align: right;">36.37%</td>
+<td style="text-align: right;">36.39%</td>
+</tr>
+<tr>
+<td>12–40</td>
+<td style="text-align: right;">7.20</td>
+<td style="text-align: right;">3.60</td>
+<td style="text-align: right;">1.29%</td>
+<td style="text-align: right;">24.41%</td>
+<td style="text-align: right;">17.40%</td>
+<td style="text-align: right;">18.69%</td>
+</tr>
+<tr>
+<td>40–128</td>
+<td style="text-align: right;">7.48</td>
+<td style="text-align: right;">3.74</td>
+<td style="text-align: right;">6.73%</td>
+<td style="text-align: right;">16.26%</td>
+<td style="text-align: right;">12.35%</td>
+<td style="text-align: right;">19.09%</td>
+</tr>
+<tr>
+<td>128–420</td>
+<td style="text-align: right;">11.28</td>
+<td style="text-align: right;">5.56</td>
+<td style="text-align: right;">17.90%</td>
+<td style="text-align: right;">8.71%</td>
+<td style="text-align: right;">6.86%</td>
+<td style="text-align: right;">24.76%</td>
+</tr>
+<tr>
+<td>420–1000</td>
+<td style="text-align: right;">4.74</td>
+<td style="text-align: right;">2.37</td>
+<td style="text-align: right;">26.28%</td>
+<td style="text-align: right;">6.45%</td>
+<td style="text-align: right;">5.28%</td>
+<td style="text-align: right;">31.56%</td>
+</tr>
+<tr>
+<td>1000 and above</td>
+<td style="text-align: right;">16.14</td>
+<td style="text-align: right;">7.48</td>
+<td style="text-align: right;">78.62%</td>
+<td style="text-align: right;">7.97%</td>
+<td style="text-align: right;">6.43%</td>
+<td style="text-align: right;">85.05%</td>
+</tr>
+<tr>
+<td>All paged draws</td>
+<td style="text-align: right;">50.58</td>
+<td style="text-align: right;">24.62</td>
+<td style="text-align: right;">31.66%</td>
+<td style="text-align: right;">14.71%</td>
+<td style="text-align: right;">11.20%</td>
+<td style="text-align: right;">42.86%</td>
+</tr>
+</tbody>
+</table>
+<p>Small triangles can hit a center, and long thin triangles can miss every center. Only the clipped or degenerate column and the positive-area misses add to the total. These estimates precede depth and alpha testing and include shared edges. Hardware subpixel rounding and edge ownership can differ. The estimates cannot establish final visibility or the speedup from removing geometry.</p>
+<p>The three <code>RiverForest_01/03/05_Animated_Translucent</code> prototypes together averaged 22.41M vertex invocations per frame. Their full-detail sections alone averaged 13.88M. Of those full-detail inputs, 78.33% clipped away or degenerated and another 6.78% missed all centers. The next useful test is conservative frustum rejection of smaller spatial groups within these meshes, preserving leaf coverage and section boundaries. Cutting detail globally would also affect the many small plants that cover samples.</p>
+<h3 id="image-and-allocation-checks">Image and allocation checks</h3>
+<p>The normal 4K build with the reset passed all 150 validation images against 8B, covering 144 moving frames, the opening and five settled views. Peak RGB RMSE was 0.293 on a 0–255 scale. At most 535 pixels (0.0065%) exceeded eight levels in any channel. The three timing runs and the ordinary counter run passed another 24 checkpoint comparisons against 8B.</p>
+<p><strong>The original Phase 8 target remains unmet.</strong> The same 13 images that failed in 8B exceeded the cumulative limits again. These were the opening, settled return and moving poses 0, 30, 31 and 136–143. The new maximum RMSE was 1.126 and the largest count was 9,731 pixels (0.117%). No additional frame failed. Both the opening and settled return also failed against the original in each six-image check.</p>
+<p>The 19 sweep launches, all-pose validation run and separate 720p validation of the tagged readback path recorded zero Go allocations, bytes and garbage collections across 7,560 warmed idle frames. Vulkan validation reported no errors or warnings. The moving-occluder test passed in forced and adaptive modes, with zero allocations over 360 exposed frames each. The adaptive test bypassed 349 times, probed 11 times and resumed culling after the occluder returned.</p>
+<p>Two development captures were excluded. A window resize aborted the first control. The first tiny-viewport overlay allocated 24 bytes per frame by passing a local viewport to Vulkan. Its replacement uses a fixed viewport and passed the idle check. The sweep requests hidden windows on Windows and verifies the actual render dimensions.</p>
+<h3 id="reproducing-the-geometry-study">Reproducing the geometry study</h3>
+<p>Use the dataset and environment below. The <a href="../../src/tools/jungle/cmd/jungleprofile/main.go">geometry runner</a> builds isolated executables with <a href="../../src/tools/jungle/cmd/jungleprofile/variants.go">Go overlays</a>. The control ignores the schedule revision. The cut executable is the ordinary build. Only the two attribution executables use the <code>jungleprofile</code> build tag. Keep their readbacks and per-group queries out of timing runs. The control attribution run increased peak placement arena use from 336 to 432 MiB.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">jungleprofile</span> <span class="n">geometry</span> <span class="n">-run</span> <span class="p">../.</span><span class="n">cache</span><span class="p">/</span><span class="n">geometry-sweep</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span></code></pre></div>
+<p>Omit <code>-run</code> to verify the stored reports and rebuild the CSVs. <code>runs.csv</code> contains counter-free timings and <code>opaque_ms.csv</code> the median at each pose. <code>counters.csv</code> includes the nested timestamps and hardware counts. <code>bands.csv</code> aggregates paged work by prototype, section and detail band across the path. <code>nonpaged.csv</code> records the remaining masked work by pose. Each attribution directory retains <code>camera-geometry.json</code> with per-draw counts for individual poses. Use the normal cut executable for the separate all-pose quality capture below.</p>
+<h2 id="phase-8e-spatial-foliage-culling">Phase 8E spatial foliage culling</h2>
+<p>The <a href="../../src/integration_testing/jungle_traversal.go">scene cooker</a> partitions the largest full-detail masked materials into <a href="../../src/tools/jungle/spatial_sections.go">spatial ranges</a>. Each split follows the longest axis of the triangle box centers. Every triangle keeps its three original corners and winding. After partitioning, one vertex remap puts nearby ranges close together in memory. Camera and shadow passes share the resulting mesh.</p>
+<p>The cooker splits full-detail cutouts with at least 131,072 triangles into ranges of at most 16,384 triangles. This selects six materials on RiverForest and QueenForest trees. The six meshes contain 2,467,439 referenced vertices and 1,198,117 triangles across 115 ranges. The three RiverForest leaf meshes split into 17, 17 and 18 ranges. Their triangle-weighted mean range diagonals are 25.6–26.2% of the corresponding prototype diagonal. Smaller bands keep sharing a single visibility result across compatible materials.</p>
+<p>The <a href="../../src/editor/editor_embedded_content/editor_content/renderer/src/scene_cells.comp">compact placement shader</a> still selects detail using the complete prototype. For a partially visible leaf it transforms the range box by the placement's affine matrix, expands it for rounding and two pixels of temporal jitter, then tests the remaining frustum planes. Fully accepted leaves skip the extra model fetch. This refinement is restricted to rigid, depth-writing PBR camera ranges marked as occluders with no depth history. Other paths draw the complete set of ranges for each surviving placement.</p>
+<p>Only the first range registers the complete, unsplit caster on every cascade. It also reports the original section visibility, including placements that missed that first range. This keeps the independent full-scene visibility check intact. Triangle counts and GPU queries measure the work actually submitted by each range. The tagged attribution build identifies a range by mesh and first index, so a placement can contribute to several ranges of a material.</p>
+<h3 id="camera-work-at-4k">Camera work at 4K</h3>
+<p>Separate counter captures on the RTX 4080 SUPER measured the following masked camera work. Each entry gives 8D → 8E in millions. The last column shows the output of clipping, which matched at every pose.</p>
+<table>
+<thead>
+<tr>
+<th>View</th>
+<th style="text-align: right;">Input triangles</th>
+<th style="text-align: right;">Vertex invocations</th>
+<th style="text-align: right;">Clipped output, both</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Opening, pose 0</td>
+<td style="text-align: right;">30.43 → 26.37</td>
+<td style="text-align: right;">62.48 → 53.81</td>
+<td style="text-align: right;">21.38</td>
+</tr>
+<tr>
+<td>Turn, pose 24</td>
+<td style="text-align: right;">35.29 → 31.04</td>
+<td style="text-align: right;">73.37 → 64.22</td>
+<td style="text-align: right;">25.65</td>
+</tr>
+<tr>
+<td>Return, pose 136</td>
+<td style="text-align: right;">30.56 → 26.49</td>
+<td style="text-align: right;">62.74 → 54.07</td>
+<td style="text-align: right;">21.50</td>
+</tr>
+<tr>
+<td>Mean of 144 poses</td>
+<td style="text-align: right;">23.47 → 19.40</td>
+<td style="text-align: right;">48.30 → 39.52</td>
+<td style="text-align: right;">15.97</td>
+</tr>
+</tbody>
+</table>
+<p>Masked fragment invocations stayed close at 45.18M → 45.22M. Reordering cutouts can change which fragments reach the shader. Shadow inputs matched at all 144 poses. The cost of the finer camera test was 343 → 446 compact visibility dispatches per frame on average and 336 → 344 MiB of peak placement arena reservations. The arena excludes mesh buffers. A preliminary version uploaded separate camera meshes, duplicating over 250 MiB of vertex and index data. The shared ranges remove that duplication.</p>
+<p>The separate per-draw capture matched the ordinary counter run's masked input and clipping totals for every pose. Across all detail bands the three RiverForest prototypes went from 22.36M to 14.65M vertex invocations per frame, accounting for 87.7% of the reduction. Their full-detail band went from 13.88M to 6.17M (−55.5%). QueenForest went from 3.67M to 2.59M across all bands. The baseline here uses 8D's attribution capture with the camera cut fix enabled.</p>
+<h3 id="timing-against-8d">Timing against 8D</h3>
+<p>The numbers below are the median of three per-launch means at 3840 × 2160, in milliseconds. Each pair compares an 8D build from <code>be00d5abf</code> with shared index ranges. Both ran the same 144-pose route after 180 warmup and 360 idle frames, with adaptive current depth, incremental shadows, TAA, a 32 MiB geometry pool and a 4 MiB upload budget. Timing excludes validation, hardware counters, per-draw readbacks and moving captures.</p>
+<table>
+<thead>
+<tr>
+<th>Camera leg</th>
+<th style="text-align: right;">Poses</th>
+<th style="text-align: right;">Opaque ms, 8D → 8E</th>
+<th style="text-align: right;">GPU ms, 8D → 8E</th>
+<th style="text-align: right;">Masked vertex invocations, millions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Turn</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">17.80 → 16.03</td>
+<td style="text-align: right;">36.44 → 34.61</td>
+<td style="text-align: right;">76.58 → 57.43</td>
+</tr>
+<tr>
+<td>Canopy</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">16.70 → 15.66</td>
+<td style="text-align: right;">25.20 → 24.14</td>
+<td style="text-align: right;">51.47 → 40.52</td>
+</tr>
+<tr>
+<td>Foliage</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">13.32 → 12.70</td>
+<td style="text-align: right;">23.91 → 23.36</td>
+<td style="text-align: right;">47.63 → 41.59</td>
+</tr>
+<tr>
+<td>Aerial</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">8.57 → 8.60</td>
+<td style="text-align: right;">12.67 → 12.69</td>
+<td style="text-align: right;">20.04 → 20.04</td>
+</tr>
+<tr>
+<td>Return</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">16.70 → 15.90</td>
+<td style="text-align: right;">23.50 → 22.67</td>
+<td style="text-align: right;">62.74 → 54.07</td>
+</tr>
+<tr>
+<td>Full route</td>
+<td style="text-align: right;">144</td>
+<td style="text-align: right;"><strong>14.12 → 13.30</strong></td>
+<td style="text-align: right;"><strong>23.91 → 23.10</strong></td>
+<td style="text-align: right;"><strong>48.30 → 39.52</strong></td>
+</tr>
+</tbody>
+</table>
+<p>GPU time improved by 1.00, 0.92 and 0.66 ms in the three pairs. The difference between the medians was 0.81 ms (3.4%). Opaque time fell 5.8%. Total shadow time stayed near 6.31 ms. Mean wall time improved in all three pairs, with a median of 29.86 → 29.03 ms. The aerial leg submitted the same masked primitives and gained no time. These results cover one scene, GPU and resolution.</p>
+<h3 id="validation">Validation</h3>
+<p>All 150 images passed against 8D. Maximum RGB RMSE was 0.267 and the largest count of pixels with errors above eight was 464 of 8,294,400. The three timing pairs also passed all 18 checkpoint comparisons. The cumulative comparison against the original Phase 8 reference still failed on the same 13 images as 8D, with maximum RMSE 1.126 and 9,727 large errors. No additional image failed.</p>
+<p>The six 8E launches (three timings, counters, attribution and validation) and four baseline launches had zero Go heap allocations, bytes and GCs across 3,600 warmed idle frames, including 2,160 on 8E. Vulkan validation reported no errors or warnings. The forced and adaptive moving-occluder checks both passed with zero allocations over 360 exposed frames each. The offscreen Vulkan test checked device and host placement sources, mirrored and sheared transforms, jitter, LOD and frustum rejection.</p>
+<h3 id="reproducing-the-4k-comparison">Reproducing the 4K comparison</h3>
+<p>Use a baseline directory containing the 8D executable named <code>kaijuengine.com.exe</code> and the matching <code>src/editor/editor_embedded_content/editor_content</code> tree. The Go migration at <code>be00d5abf</code> includes 8D. Build both executables with the same tags and Go version. The <a href="../../src/tools/jungle/cmd/jungleprofile/spatial.go">spatial runner</a> snapshots both editor content trees so the baseline loads its own compute shaders. From the candidate checkout with the environment below, run</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">go</span> <span class="n">build</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="n">-o</span> <span class="p">../</span> <span class="p">./</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">jungleprofile</span> <span class="n">spatial</span> <span class="n">-run</span> <span class="n">-baseline</span> <span class="n">C</span><span class="p">:\</span><span class="n">Benchmarks</span><span class="p">\</span><span class="n">kaiju</span><span class="p">-</span><span class="n">8d</span> <span class="n">-exe</span> <span class="p">../</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="p">../.</span><span class="n">cache</span><span class="p">/</span><span class="n">spatial-sweep</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span> <span class="n">-run</span> <span class="s1">&#39;TestJungleSpatialDraws|TestJungleStemShadowBands|TestSpatialSections&#39;</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span></code></pre></div>
+<p>Omit <code>-run</code>, <code>-baseline</code> and <code>-exe</code> to regenerate the CSVs from existing captures. The runner checks the scene and camera fingerprints, streaming workload, settled placement counts, shadow and solid input primitives and masked clipping output. It separates the counter captures from three timing pairs in baseline-first, candidate-first and baseline-first order. <code>runs.csv</code> gives the per-launch means, <code>summary.csv</code> the medians of those means and <code>counters.csv</code> the per-pose masked camera counters. Use the all-pose validation procedure below separately.</p>
+<h2 id="phase-9-persistent-shadow-pages">Phase 9 persistent shadow pages</h2>
+<blockquote>
+<p>Archived at <code>553982d07</code>. The API, launch modes and tests in this section require that revision. Use its matching executable and shader assets. The current <code>junglecheck -shadow-pages</code> still analyzes saved pairs.</p>
+</blockquote>
+<p>The first experiment tested whether tracking page validity individually saves enough raster work to justify sparse storage. <code>RenderView.SetPersistentShadowPages(true)</code> opts a standard perspective view into the experiment. Each cascade tracks a 32 × 32 grid of 128 × 128 texel pages in the existing D16 attachment. The three depth maps use 96 MiB and the shared copy buffer uses 32 MiB. This experiment adds fixed CPU tables and no GPU storage.</p>
+<p>An exact light-space page translation moves the validity tags with the depth. Each tag identifies a bounded record of the caster volume used to draw it. Reuse requires that the recorded volume cover the current receivers and their upstream casters. Receiver bounds include the filtering and jitter margins. Streamed geometry changes mark disjoint page ranges across placements. Missing event history, incompatible light or depth coordinates, and unknown damage force a redraw. Custom mutable caster resources still require explicit invalidation through <code>InvalidateStaticShadows</code>. The ordinary cascade path handles incompatible views.</p>
+<h3 id="decision">Decision</h3>
+<p>One paired 144-pose traversal per resolution on the RTX 4080 SUPER was sufficient to reject promotion. The targets were 50% lower mean turn shadow time and 30% lower mean route shadow time, plus repeatable whole-frame gains. The table shows arithmetic means in GPU milliseconds, incremental → persistent. The turn covers poses 0–31. The timing runs disabled validation and moving captures. Single pairs cannot establish repeatability.</p>
+<table>
+<thead>
+<tr>
+<th>Resolution</th>
+<th style="text-align: right;">Turn shadows</th>
+<th style="text-align: right;">Route shadows</th>
+<th style="text-align: right;">Route GPU</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1280 × 720</td>
+<td style="text-align: right;">4.456 → 4.414</td>
+<td style="text-align: right;">2.443 → 2.252</td>
+<td style="text-align: right;">6.341 → 6.048</td>
+</tr>
+<tr>
+<td>1920 × 1080</td>
+<td style="text-align: right;">6.754 → 6.791</td>
+<td style="text-align: right;">3.193 → 3.106</td>
+<td style="text-align: right;">9.092 → 9.097</td>
+</tr>
+<tr>
+<td>2560 × 1440</td>
+<td style="text-align: right;">9.988 → 9.873</td>
+<td style="text-align: right;">4.332 → 4.094</td>
+<td style="text-align: right;">13.083 → 12.853</td>
+</tr>
+<tr>
+<td>3840 × 2160</td>
+<td style="text-align: right;">15.043 → 14.938</td>
+<td style="text-align: right;">6.368 → 6.039</td>
+<td style="text-align: right;">23.144 → 22.830</td>
+</tr>
+</tbody>
+</table>
+<p>At 4K the turn had 38 depth changes and 43 potential geometry uploads across 96 cascade decisions. These conditions can overlap. Full draws fell from 92 to 88. Of 31,885 requested pages, 2,912 passed the reuse checks. Combining misses into a single rectangle per cascade left 30,619 pages to rasterize, saving only 1,266. Even perfect packing of these same misses could save at most 9.1% of requested pages. GPU cost per page varies with caster density. A separate fixed-depth experiment failed four of the six 4K checkpoint comparisons and increased turn shadow time to 15.84 ms. It was removed.</p>
+<p>The next stage would need a demonstrated way to preserve depth and caster validity across turns. The configurable sparse pool, independent clipmap depth mappings, GPU receiver feedback and separate dynamic depth layer remain deferred at this gate.</p>
+<h3 id="phase-9-validation-and-archived-commands">Phase 9 validation and archived commands</h3>
+<p>All 24 timing checkpoints passed. Each candidate recorded zero allocations, zero bytes and zero collections across 360 warmed idle frames. The separate 4K validation run passed all 150 images against 8E with maximum RGB RMSE 0.2963 and at most 549 large errors. The original Phase 8 reference still failed on the same 13 images as 8E. Neither the 4K validation run nor the synthetic motion test logged Vulkan validation errors.</p>
+<p>The synthetic test checks convergence and moves a caster in front of 256 stationary columns. Repairing 25 pages across three cascades matched a forced redraw pixel for pixel. Rotation, a change of sun direction, teleportation and return also matched. Unit tests exercise bounded writer reuse, missing placement data and stream event overflow.</p>
+<p>Use the build and dataset setup below. Run each pair sequentially in fresh output directories. Set both validation and capture to <code>1</code> and <code>all</code> respectively for the separate moving-image comparison. The checker allows the incremental-to-persistent mode change only with <code>-shadow-pages</code> and requires recorded page requests. <code>PageActivity</code> counts requested pages, hits before merging, raster coverage, invalidations and evictions. The existing <code>ShadowPagesUpdated</code> counter charges an entire attachment for a full clear.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">$env:KAIJU_JUNGLE_RESOLUTION</span> <span class="p">=</span> <span class="s2">&quot;3840x2160&quot;</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">$env:KAIJU_HIZ_CURRENT</span> <span class="p">=</span> <span class="s2">&quot;adaptive&quot;</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nv">$env:KAIJU_GPU_STATS</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nv">$env:KAIJU_JUNGLE_REQUIRE_ZERO</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="nv">$env:KAIJU_TRAVERSAL_POOL_MIB</span> <span class="p">=</span> <span class="s2">&quot;32&quot;</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="nv">$env:KAIJU_TRAVERSAL_UPLOAD_MIB</span> <span class="p">=</span> <span class="s2">&quot;4&quot;</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="nv">$env:KAIJU_VULKAN_VALIDATION</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="nv">$env:KAIJU_TRAVERSAL_CAPTURE</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="nv">$pair</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\jungle-pages\$env:KAIJU_JUNGLE_RESOLUTION&quot;</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="k">foreach</span> <span class="p">(</span><span class="nv">$mode</span> <span class="k">in</span> <span class="s2">&quot;incremental&quot;</span><span class="p">,</span> <span class="s2">&quot;persistent&quot;</span><span class="p">)</span> <span class="p">{</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="nv">$env:KAIJU_JUNGLE_SHADOWS</span> <span class="p">=</span> <span class="nv">$mode</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="nv">$env:KAIJU_JUNGLE_OUTPUT</span> <span class="p">=</span> <span class="s2">&quot;$pair\$mode&quot;</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>    <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">jungle-traversal</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="p">}</span>
+</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">junglecheck</span> <span class="n">-shadow-pages</span> <span class="n">-require-zero</span> <span class="n">-baseline</span> <span class="s2">&quot;$pair\incremental&quot;</span> <span class="n">-candidate</span> <span class="s2">&quot;$pair\persistent&quot;</span>
+</span><span id="__span-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span><span id="__span-2-18"><a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="nv">$env:KAIJU_VULKAN_VALIDATION</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-2-19"><a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">shadow-motion-persistent</span>
+</span></code></pre></div>
+<h2 id="phase-10-temporal-reconstruction">Phase 10 temporal reconstruction</h2>
+<blockquote>
+<p>Archived at <code>3258c40d5</code>. The API, environment variables and integration tests in this section describe that revision. Use its matching executable and shader assets for reproduction. The current <code>junglecheck -temporal</code> still analyzes saved pairs.</p>
+</blockquote>
+<h3 id="experimental-renderer-at-3258c40d5">Experimental renderer at 3258c40d5</h3>
+<p>On the default perspective HDR view, <code>SetTemporalResolution</code> enables scaled temporal rendering. Keep geometry at native detail by leaving <code>DetailScale</code> unset. The example uses a fixed raster at five sixths of each output dimension.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nx">view</span><span class="p">.</span><span class="nx">SetTemporalResolution</span><span class="p">(</span><span class="nx">rendering</span><span class="p">.</span><span class="nx">TemporalResolution</span><span class="p">{</span><span class="nx">Scale</span><span class="p">:</span><span class="w"> </span><span class="mf">5.0</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">6</span><span class="p">})</span>
+</span></code></pre></div>
+<p>For adaptive resolution, call <code>device.SetGPUTimingEnabled(true)</code> and supply a positive <code>GPUFrameBudget</code> as a Go duration. The raster starts at native resolution. After four completed GPU intervals more than 5% over budget, linear scale drops by 1/16 down to the configured floor. After sixteen intervals below 85% of budget, it rises by 1/16. Each sequence contributes at most once. This uses completed frame timestamps without waiting for the GPU. Detail stays fixed through these changes. A zero <code>TemporalResolution{}</code> restores native size and preserves the AA switch. Use <code>ResetTemporalHistory()</code> for cuts.</p>
+<p>Opaque rendering, transparency and the current-frame depth pyramid use the active render rectangle. History, UI and display output retain swapchain dimensions. The reconstruction shader evaluates subpixel color samples in linear HDR, reprojects world positions to the previous unjittered output grid, checks history taps against depth, and bounds history by local color. The compositor addresses active position and normal texels separately from resolved color. The maximum depth pyramid is reserved per frame slot. Two full-size color and depth histories use 24 bytes per output pixel in total, plus two 4,032-byte motion tables where storage limits permit.</p>
+<p>The optional <code>ShaderDataPBR.SetTemporalMotionSlot</code> uses bits 2–7 of the standard position flags. Assign a unique stable slot from 1 through 62 per moving rigid PBR instance. Zero uses camera motion only. Slot 63 rejects history at that surface, including unsupported deformation. Duplicate IDs, missing objects and singular current transforms cannot supply a valid object transform. The capture thread snapshots the current model. The render thread advances previous models on submission and uploads previous clip transforms in queue order. The native TAA path is unchanged. Skinned deformation and transparent surfaces have no per-pixel object vectors.</p>
+<p><code>DetailScale</code> scales projected geometry and camera-dependent caster selection. Explicit shadow detail scales and light-space error metrics remain independent. Callers preselecting instance pages must stage all required detail bands. Jungle applies the same fraction in <code>ResidencyWindow.WithDetailScale</code> without changing the camera frustum. The setting is independent of the raster, including when reconstruction is unavailable. Use the default value for scenes whose staging cannot cover additional bands.</p>
+<h3 id="measurement">Measurement</h3>
+<p>The main comparison uses two thirds on each raster axis and two thirds of the projected geometry scale. Each row covers 144 poses on the RTX 4080 SUPER at the stated output resolution. GPU timestamps exclude presentation. Checkpoints are outside timing. Both sides use temporal filtering, matched output cameras, adaptive Hi-Z, incremental shadows, the same geometry pool and upload budgets, and a 360-frame warmed idle check. The first sweep used a cubic reconstruction filter. The second candidate added greater weight for centered samples and rigid motion support. Both use the same native control per size. These are exploratory runs, with one launch per configuration.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Raster</th>
+<th style="text-align: right;">Native mean ms</th>
+<th style="text-align: right;">First mean ms</th>
+<th style="text-align: right;">Revised mean ms</th>
+<th style="text-align: right;">Revised reduction</th>
+<th style="text-align: right;">GPU p95 ms, native → revised</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1280 × 720</td>
+<td>853 × 480</td>
+<td style="text-align: right;">6.128</td>
+<td style="text-align: right;">5.039</td>
+<td style="text-align: right;">5.090</td>
+<td style="text-align: right;">16.9%</td>
+<td style="text-align: right;">10.06 → 7.76</td>
+</tr>
+<tr>
+<td>1920 × 1080</td>
+<td>1280 × 720</td>
+<td style="text-align: right;">9.209</td>
+<td style="text-align: right;">6.481</td>
+<td style="text-align: right;">6.390</td>
+<td style="text-align: right;">30.6%</td>
+<td style="text-align: right;">17.00 → 10.04</td>
+</tr>
+<tr>
+<td>2560 × 1440</td>
+<td>1707 × 960</td>
+<td style="text-align: right;">13.033</td>
+<td style="text-align: right;">8.621</td>
+<td style="text-align: right;">8.977</td>
+<td style="text-align: right;">31.1%</td>
+<td style="text-align: right;">25.09 → 16.09</td>
+</tr>
+<tr>
+<td>3840 × 2160</td>
+<td>2560 × 1440</td>
+<td style="text-align: right;">23.219</td>
+<td style="text-align: right;">14.664</td>
+<td style="text-align: right;">14.662</td>
+<td style="text-align: right;">36.9%</td>
+<td style="text-align: right;">40.38 → 27.88</td>
+</tr>
+</tbody>
+</table>
+<p>All twelve launches recorded zero allocations, allocated bytes and garbage collections during their warmed idle intervals. At 4K the revised resolve alone averaged 1.52 ms and shadows averaged 4.36 ms. The mean crossed the 16.67 ms budget but the 95th percentile remained well above it. All 24 revised timing checkpoints failed the image limits. The quality requirement rules out promotion at every tested size.</p>
+<h3 id="quality">Quality</h3>
+<p>Separate 720p Vulkan validation captures compared the revised filter against native TAA. Each comparison included the opening, five settled checkpoints and 144 moving frames. The existing limit requires RGB RMSE at most 1 on a 0–255 scale and at most 0.1% of pixels differing by more than eight levels in any channel.</p>
+<table>
+<thead>
+<tr>
+<th>Raster / detail</th>
+<th style="text-align: right;">Failed images</th>
+<th style="text-align: right;">Mean moving RMSE</th>
+<th style="text-align: right;">Peak moving RMSE</th>
+<th style="text-align: right;">Mean error in consecutive frame changes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>67% / 67%</td>
+<td style="text-align: right;">150 of 150</td>
+<td style="text-align: right;">21.56</td>
+<td style="text-align: right;">35.78</td>
+<td style="text-align: right;">25.00</td>
+</tr>
+<tr>
+<td>83% / 100%</td>
+<td style="text-align: right;">150 of 150</td>
+<td style="text-align: right;">14.19</td>
+<td style="text-align: right;">22.79</td>
+<td style="text-align: right;">19.21</td>
+</tr>
+</tbody>
+</table>
+<p>At 720p the 83% raster with full geometry took 6.034 ms against 6.128 ms native in a separate timing run, a 1.5% reduction. All three validation launches and the additional timing run recorded zero warmed idle allocations. The synthetic foreground test exercised a tagged rigid instance, a camera history reset, adaptive reduction to the configured floor, and return to native TAA. The validation logs were clean. Full moving-image comparisons cover 720p only. The other resolutions have six settled comparisons each.</p>
+<p>Pose 32 showed substantial canopy changes. Thin leaves and the small plants covering the temple steps lost detail. The consecutive-frame measurement compares the change in each output RGB component with the same change in the reference, including moving edges and cuts. It cannot isolate ghosting. Changing both raster and detail at once cannot identify their individual contributions. With the first filter at 1080p, restoring native detail while holding the raster at 1280 × 720 changed GPU time from 6.48 to 8.62 ms against 9.21 ms native. Opening RMSE improved from 22.39 to 13.98 and remained above the limit.</p>
+<h3 id="archived-phase-10-commands">Archived Phase 10 commands</h3>
+<p>Use the build, dataset, pool, upload, and occlusion settings from the Phase 9 example. Use incremental shadows throughout. For the validation pair set <code>KAIJU_VULKAN_VALIDATION=1</code> and <code>KAIJU_TRAVERSAL_CAPTURE=all</code>. Use zero for both when timing. Run the following from the root in fresh directories.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nv">$env:KAIJU_JUNGLE_RESOLUTION</span> <span class="p">=</span> <span class="s2">&quot;1280x720&quot;</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">$env:KAIJU_JUNGLE_SHADOWS</span> <span class="p">=</span> <span class="s2">&quot;incremental&quot;</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nv">$env:KAIJU_JUNGLE_TAA</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="nv">$pair</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\temporal-pair\$env:KAIJU_JUNGLE_RESOLUTION&quot;</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">foreach</span> <span class="p">(</span><span class="nv">$mode</span> <span class="k">in</span> <span class="s2">&quot;native&quot;</span><span class="p">,</span> <span class="s2">&quot;scaled&quot;</span><span class="p">)</span> <span class="p">{</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="nv">$env:KAIJU_JUNGLE_SCALE</span> <span class="p">=</span> <span class="k">if</span> <span class="p">(</span><span class="nv">$mode</span> <span class="o">-eq</span> <span class="s2">&quot;native&quot;</span><span class="p">)</span> <span class="p">{</span> <span class="s2">&quot;1&quot;</span> <span class="p">}</span> <span class="k">else</span> <span class="p">{</span> <span class="s2">&quot;0.6666667&quot;</span> <span class="p">}</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="nv">$env:KAIJU_JUNGLE_DETAIL</span> <span class="p">=</span> <span class="nv">$env:KAIJU_JUNGLE_SCALE</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="nv">$env:KAIJU_JUNGLE_OUTPUT</span> <span class="p">=</span> <span class="s2">&quot;$pair\$mode&quot;</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">jungle-traversal</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="p">}</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">junglecheck</span> <span class="n">-temporal</span> <span class="n">-require-zero</span> <span class="n">-baseline</span> <span class="s2">&quot;$pair\native&quot;</span> <span class="n">-candidate</span> <span class="s2">&quot;$pair\scaled&quot;</span> <span class="n">-out</span> <span class="s2">&quot;$pair\comparison.json&quot;</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span></code></pre></div>
+<p>Leave both scale variables unset for historical runs with unjittered checkpoints. An explicit scale keeps AA enabled for the checkpoints. The checker verifies all recorded internal dimensions and temporal timestamps. Every checkpoint must still account for every expected section. Occlusion can change on a different depth grid, so this mode reports the number of changed partitions separately. Image failures retain a nonzero exit status. Run <code>-integrationtest=temporal-resolution</code> to test the synthetic moving foreground, a history reset, adaptive scaling and native restore.</p>
+<h2 id="return-to-8e">Return to 8E</h2>
+<p>The renderer, shader sources, SPIR-V and shader registry match <code>9c433f94d</code> byte for byte. The benchmark records native TAA time per pose. The offline checker reproduced the archived 720p results for both experiments, including all six Phase 10 checkpoint failures.</p>
+<p>Each row compares one saved 8E control from the Phase 9 sweep with one fresh traversal on the RTX 4080 SUPER. Both runs used 144 poses, native resolution, adaptive Hi-Z and incremental shadows. Timing excludes validation and moving captures. These single runs check for regressions and cannot establish a speedup.</p>
+<table>
+<thead>
+<tr>
+<th>Resolution</th>
+<th style="text-align: right;">8E mean GPU ms</th>
+<th style="text-align: right;">Restored mean GPU ms</th>
+<th style="text-align: right;">Change</th>
+<th style="text-align: right;">8E p95 ms</th>
+<th style="text-align: right;">Restored p95 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1280 × 720</td>
+<td style="text-align: right;">6.341</td>
+<td style="text-align: right;">6.141</td>
+<td style="text-align: right;">−3.15%</td>
+<td style="text-align: right;">10.33</td>
+<td style="text-align: right;">9.92</td>
+</tr>
+<tr>
+<td>1920 × 1080</td>
+<td style="text-align: right;">9.092</td>
+<td style="text-align: right;">9.193</td>
+<td style="text-align: right;">+1.10%</td>
+<td style="text-align: right;">16.94</td>
+<td style="text-align: right;">16.89</td>
+</tr>
+<tr>
+<td>2560 × 1440</td>
+<td style="text-align: right;">13.083</td>
+<td style="text-align: right;">13.013</td>
+<td style="text-align: right;">−0.54%</td>
+<td style="text-align: right;">25.32</td>
+<td style="text-align: right;">26.23</td>
+</tr>
+<tr>
+<td>3840 × 2160</td>
+<td style="text-align: right;">23.144</td>
+<td style="text-align: right;">22.963</td>
+<td style="text-align: right;">−0.78%</td>
+<td style="text-align: right;">40.27</td>
+<td style="text-align: right;">40.09</td>
+</tr>
+</tbody>
+</table>
+<p>All 24 timing checkpoints passed. A separate 4K run with Vulkan validation passed all 150 images against 8E, including all 144 moving poses. Peak RGB RMSE was 0.2982 on a 0–255 scale. At most 546 pixels per image differed by more than eight levels in any channel. Against the original Phase 8 reference, the same 13 images failed as on 8E (peak RMSE 1.1254 and 9,734 large errors).</p>
+<p>All five traversals recorded zero Go heap allocations, zero bytes allocated and zero collections across 1,800 warmed idle frames. The native TAA test passed and the moving shadow test matched a full redraw after repairing 25 pages across three cascades. Both tests and the 4K image run logged no Vulkan validation errors.</p>
+<h2 id="reproduce">Reproduce</h2>
+<p>Run each example from the repository root. To test the profiling tools without a dataset or GPU, run <code>go test ./tools/jungle/cmd/jungleprofile</code> from <code>src</code>. The optimized shader test uses <code>glslc</code>, <code>spirv-val</code> and <code>spirv-dis</code> when available. Only the Blender <a href="../jungle_ruins_benchmark/#extract-once">extraction step</a> uses Python.</p>
+<p>For a live sweep, use the extracted dataset and a fresh directory outside <code>src</code>. Keep the window size fixed and avoid competing GPU workloads. The integration game requests the client area before creating the swapchain. A size mismatch or resize fails the traversal.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">$env:KAIJU_JUNGLE</span> <span class="p">=</span> <span class="s2">&quot;$HOME\Documents\KaijuBenchmarks\JungleRuins_1_0_1b&quot;</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nv">$env:CGO_ENABLED</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nv">$env:GOMAXPROCS</span> <span class="p">=</span> <span class="s2">&quot;24&quot;</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">go</span> <span class="n">build</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="n">-o</span> <span class="p">../</span> <span class="p">./</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">jungleprofile</span> <span class="n">resolutions</span> <span class="n">-run</span> <span class="p">../.</span><span class="n">cache</span><span class="p">/</span><span class="n">jungle-sweep</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span></code></pre></div>
+<p>To summarize completed runs, omit <code>-run</code>. The <a href="../../src/tools/jungle/cmd/jungleprofile/summary.go">runner</a> writes <code>runs.csv</code> with per-launch timing metrics and <code>poses.csv</code> with median per-pose timings and separate hardware counters. The camera fingerprint includes the resolution, so compare it within each size. Each directory retains the launch settings, log, raw report and six checkpoints.</p>
+<p>For Phase 8C use the same build and environment. Put <code>glslc</code> and <code>spirv-val</code> from the Vulkan SDK on PATH. The foliage sweep requires a rawsrc build and a GPU with pipeline statistics and precise occlusion support. It runs three 4K timing rounds, one control counter capture at each resolution and one counter capture per diagnostic at 4K. Use a fresh directory. Omit <code>-run</code> to recheck completed launches and regenerate <code>runs.csv</code>, <code>opaque_ms.csv</code> (median per pose) and <code>counters.csv</code>.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">jungleprofile</span> <span class="n">foliage</span> <span class="n">-run</span> <span class="p">../.</span><span class="n">cache</span><span class="p">/</span><span class="n">foliage-sweep</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span></code></pre></div>
+<p>All four modes accept <code>-out DIR</code> before the sweep directory to write CSVs separately. The resolutions, foliage and spatial modes accept <code>-exe PATH</code> to override the default <code>../kaijuengine.com.exe</code>. From <code>src</code>, use <code>go run ./tools/jungle/cmd/jungleprofile shaders DIR</code> or <code>go run ./tools/jungle/cmd/jungleprofile build DIR</code> to compile only the shader or geometry variants in a new directory.</p>
+<p>For a single <code>jungle-traversal</code> or <code>jungle-scene</code> process, set <code>KAIJU_JUNGLE_RESOLUTION</code> to <code>1280x720</code>, <code>1920x1080</code>, <code>2560x1440</code> or <code>3840x2160</code>. An unset value preserves the normal integration window size.</p>
+<p>For the moving-image check, run each size separately. The example assumes a matching reference capture in <code>.cache/jungle-phase8a/3840x2160-quality</code>. Repeat the comparison with the original Phase 8 control to check cumulative changes. The integration and export tests also use <code>KAIJU_JUNGLE</code> from the setup above.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nv">$env:KAIJU_JUNGLE_RESOLUTION</span> <span class="p">=</span> <span class="s2">&quot;3840x2160&quot;</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nv">$env:KAIJU_JUNGLE_OUTPUT</span> <span class="p">=</span> <span class="s2">&quot;$PWD\.cache\jungle-check\3840x2160-quality&quot;</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="nv">$env:KAIJU_HIZ_CURRENT</span> <span class="p">=</span> <span class="s2">&quot;adaptive&quot;</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="nv">$env:KAIJU_GPU_STATS</span> <span class="p">=</span> <span class="s2">&quot;0&quot;</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="nv">$env:KAIJU_JUNGLE_REQUIRE_ZERO</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="nv">$env:KAIJU_VULKAN_VALIDATION</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="nv">$env:KAIJU_TRAVERSAL_CAPTURE</span> <span class="p">=</span> <span class="s2">&quot;all&quot;</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">-integrationtest</span><span class="p">=</span><span class="n">jungle-traversal</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="nb">Set-Location</span> <span class="n">src</span>
+</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="n">go</span> <span class="n">run</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span><span class="p">/</span><span class="n">cmd</span><span class="p">/</span><span class="n">junglecheck</span> <span class="n">-baseline</span> <span class="p">../.</span><span class="n">cache</span><span class="p">/</span><span class="n">jungle-phase8a</span><span class="p">/</span><span class="n">3840x2160-quality</span> <span class="n">-candidate</span> <span class="nv">$env:KAIJU_JUNGLE_OUTPUT</span> <span class="n">-require-zero</span> <span class="n">-out</span> <span class="p">../.</span><span class="n">cache</span><span class="p">/</span><span class="n">jungle-check</span><span class="p">/</span><span class="n">4k</span><span class="p">.</span><span class="n">json</span>
+</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="n">go</span> <span class="n">test</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;debug,editor,filedrop,rawsrc&quot;</span> <span class="n">-count</span><span class="p">=</span><span class="n">1</span> <span class="p">./</span><span class="n">integration_testing</span> <span class="p">./</span><span class="n">tools</span><span class="p">/</span><span class="n">jungle</span> <span class="n">-run</span> <span class="s1">&#39;TestJungleStemShadowBands|TestShadowStems&#39;</span>
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="nb">Set-Location</span> <span class="p">..</span>
+</span></code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "../..", "features": ["content.code.copy", "content.code.annotate", "navigation.sections", "navigation.instant", "toc.integrate"], "search": "../../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.1e8ae164.min.js"></script>
+      
+        <script src="../../javascripts/script.js"></script>
+      
+    
+  </body>
+</html>

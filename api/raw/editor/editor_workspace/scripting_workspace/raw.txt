@@ -1,0 +1,54 @@
+package scripting_workspace // import "kaijuengine.com/editor/editor_workspace/scripting_workspace"
+
+Package scripting_workspace provides an interactive Lua editor for the same
+automation session used by MCP and the CLI.
+
+CONSTANTS
+
+const (
+	ID = "scripting"
+)
+
+TYPES
+
+type Runner interface {
+	RunAutomationScript(script string, done func(value any, err error)) (cancel func())
+	AutomationHelp() string
+}
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *Workspace) Busy() bool
+
+func (w *Workspace) Close()
+
+func (w *Workspace) DisplayName() string
+
+func (w *Workspace) Hotkeys() []common_workspace.HotKey
+
+func (w *Workspace) ID() string
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (w *Workspace) IsRequired() bool
+
+func (w *Workspace) LoadTool(script string)
+
+func (w *Workspace) LoadToolForm(info session.ToolInfo)
+    LoadToolForm preserves the script draft underneath the form. Only Edit Lua
+    replaces it with the invocation. Display extension data as plain text.
+
+func (w *Workspace) Open()
+
+func (w *Workspace) RefreshToolForm()
+    RefreshToolForm runs on the editor thread when installed tools change.
+    Keep entered values across unrelated registrations.
+
+func (w *Workspace) Shutdown()
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange
+

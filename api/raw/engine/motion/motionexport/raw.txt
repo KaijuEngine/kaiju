@@ -1,0 +1,70 @@
+package motionexport // import "kaijuengine.com/engine/motion/motionexport"
+
+Package motionexport renders a Motion canvas to PNG, numbered PNG frames,
+MP4 or WebM without a window or GPU.
+
+FUNCTIONS
+
+func Validate(name string, opts Options) error
+    Validate checks an export request without opening any files.
+
+
+TYPES
+
+type Frame struct {
+	Index int
+	Image *image.RGBA
+}
+    Frame is sampled at Index/FPS seconds after the start of the exported file.
+
+type Options struct {
+	Width  int     `json:"width"`
+	Height int     `json:"height"`
+	Time   float64 `json:"time"`
+	FPS    int     `json:"fps"`
+	Frames int     `json:"frames"`
+}
+    Options describes the raster size and absolute sample times in seconds.
+    Omit FPS and Frames for a single PNG.
+
+type Result Options
+    Result reports the actual samples written. A still has one frame and zero
+    FPS.
+
+func Write(ctx context.Context, c *motion.Canvas, root *os.Root, name string, opts Options) (Result, error)
+    Write renders the canvas to a new file in root. A name without an extension
+    creates a directory of transparent PNGs starting at 000000.png. The caller
+    owns the canvas and must not use it concurrently. Samples use Time+i/FPS,
+    independent of playback settings. In-progress files are visible until
+    return.
+
+func WriteWithCommit(ctx context.Context, c *motion.Canvas, root *os.Root, name string, opts Options, beforeCommit func() error) (Result, error)
+    WriteWithCommit runs beforeCommit after closing the output. A rejected
+    commit, cancellation or render error removes the new files. Callers must
+    authorize the initial write before calling this function.
+
+func WriteWithProgress(ctx context.Context, c *motion.Canvas, root *os.Root, name string, opts Options, progress func(int), beforeCommit func() error) (Result, error)
+    WriteWithProgress reports completed PNG files or frames supplied to FFmpeg.
+    Only successful return guarantees a finalized and committed output.
+
+type Video struct {
+	Codec                      string
+	Width, Height, Frames, FPS int
+	Bytes                      int64
+	// Has unexported fields.
+}
+    Video describes an actual constant-rate Motion export. Probe and decode use
+    the same open file, even if another process replaces its path.
+
+func OpenVideo(ctx context.Context, root *os.Root, name string) (*Video, error)
+    OpenVideo verifies the decoded frame count rather than trusting the
+    requested export settings or container header. The caller must Close it.
+
+func (v *Video) Close() error
+
+func (v *Video) Decode(ctx context.Context, times []float64, w, h int) ([]Frame, error)
+    Decode selects the frame visible at each requested second. Decode distant
+    frames in one pass, preserving duplicates and the caller's original order.
+
+func (v *Video) Duration() float64
+

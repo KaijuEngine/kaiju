@@ -1,0 +1,66 @@
+package display // import "kaijuengine.com/engine/display"
+
+Package display resolves project display settings without depending on a window
+or GPU.
+
+CONSTANTS
+
+const AssetKey = ".game-display"
+
+FUNCTIONS
+
+func Preview(r Size, w, h int) (int, int)
+    Preview preserves the tool's long edge when switching orientation.
+
+
+TYPES
+
+type Config struct {
+	Aspect, Startup    Size
+	Locked, Restricted bool
+	Sizes              []Size
+}
+
+func (c Config) Allows(s Size) bool
+
+func (c Config) Area(client Size) image.Rectangle
+
+func (c Config) Compatible(s Size) bool
+
+func (c Config) Launch(work, code, defaults Size) Size
+
+type Preset struct {
+	Name  string
+	Ratio Size
+}
+
+func Presets(raw string) ([]Preset, error)
+
+type Settings struct {
+	Aspect      string
+	Locked      bool
+	Startup     string
+	Restricted  bool
+	Resolutions string
+}
+    Settings keeps text fields comparable and independently editable by the
+    settings inspector.
+
+func (s Settings) DefaultRatio() Size
+
+func (s Settings) Parse() (Config, error)
+
+type Size struct{ Width, Height int }
+
+func Fit(bounds, ratio Size) Size
+    Fit preserves proportions to the nearest pixel, without exceeding the
+    bounds.
+
+func (s Size) Contains(t Size) bool
+
+func (s Size) Matches(t Size) bool
+
+func (s Size) String() string
+
+func (s Size) Valid() bool
+

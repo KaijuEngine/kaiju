@@ -1,0 +1,506 @@
+package detour_crowd // import "kaijuengine.com/recastnavigation/detour_crowd"
+
+Package detour_crowd implements local steering and dynamic avoidance features
+for groups of agents.
+
+CONSTANTS
+
+const (
+	StraightPathStart             = 0x01
+	StraightPathEnd               = 0x02
+	StraightPathOffMeshConnection = 0x04
+)
+    Straight path flags
+
+const (
+	CrowdAnticipateTurns   = 1 << 0
+	CrowdObstacleAvoidance = 1 << 1
+	CrowdSeparation        = 1 << 2
+	CrowdOptimizeVis       = 1 << 3
+	CrowdOptimizeTopo      = 1 << 4
+)
+    Update flags for crowd agents.
+
+const CrowdAgentMaxCorners = 4
+    CrowdAgentMaxCorners is the maximum number of corners a crowd agent will
+    look ahead in the path.
+
+const CrowdAgentMaxNeighbours = 6
+    CrowdAgentMaxNeighbours is the maximum number of neighbors that a crowd
+    agent can take into account for steering decisions.
+
+const CrowdMaxObstAvoidanceParams = 8
+    CrowdMaxObstAvoidanceParams is the maximum number of crowd avoidance
+    configurations supported by the crowd manager.
+
+const CrowdMaxQueryFilterType = 16
+    CrowdMaxQueryFilterType is the maximum number of query filter types
+    supported by the crowd manager.
+
+const MaxPatternDivs = 32
+    MaxPatternDivs is the max number of adaptive divisions.
+
+const MaxPatternRings = 4
+    MaxPatternRings is the max number of adaptive rings.
+
+const PathQInvalid uint32 = 0
+    PathQInvalid is an invalid path queue reference.
+
+
+TYPES
+
+type Crowd struct {
+	// Has unexported fields.
+}
+    Crowd manages local steering and dynamic avoidance for a group of agents.
+
+func NewCrowd() *Crowd
+    NewCrowd creates a new crowd object.
+
+func (c *Crowd) AddAgent(pos [3]float32, params *CrowdAgentParams) int
+    AddAgent adds a new agent to the crowd.
+
+func (c *Crowd) GetActiveAgents() []*CrowdAgent
+    GetActiveAgents returns the list of active agents.
+
+func (c *Crowd) GetAgent(idx int) *CrowdAgent
+    GetAgent returns the agent at the given index.
+
+func (c *Crowd) GetAgentCount() int
+    GetAgentCount returns the maximum number of agents.
+
+func (c *Crowd) GetEditableAgent(idx int) *CrowdAgent
+    GetEditableAgent returns the agent at the given index for modification.
+
+func (c *Crowd) GetEditableFilter(i int) interface{}
+    GetEditableFilter returns the filter for the given index for modification.
+
+func (c *Crowd) GetFilter(i int) interface{}
+    GetFilter returns the filter for the given index.
+
+func (c *Crowd) GetGrid() *ProximityGrid
+    GetGrid returns the proximity grid.
+
+func (c *Crowd) GetNavMeshQuery() *detour.NavMeshQuery
+    GetNavMeshQuery returns the navigation mesh query.
+
+func (c *Crowd) GetObstacleAvoidanceParams(idx int) *ObstacleAvoidanceParams
+    GetObstacleAvoidanceParams returns the obstacle avoidance params for a given
+    index.
+
+func (c *Crowd) GetPathQueue() *PathQueue
+    GetPathQueue returns the path queue.
+
+func (c *Crowd) GetQueryExtents() *[3]float32
+    GetQueryExtents returns the search extents (same as half extents).
+
+func (c *Crowd) GetQueryHalfExtents() *[3]float32
+    GetQueryHalfExtents returns the search half extents used by the crowd.
+
+func (c *Crowd) GetVelocitySampleCount() int
+    GetVelocitySampleCount returns the velocity sample count.
+
+func (c *Crowd) Init(maxAgents int, maxAgentRadius float32, nav *detour.NavMeshQuery) bool
+    Init initializes the crowd manager.
+
+func (c *Crowd) RemoveAgent(idx int)
+    RemoveAgent removes an agent from the crowd.
+
+func (c *Crowd) RequestMoveTarget(idx int, ref PolyRef, pos [3]float32) bool
+    RequestMoveTarget submits a new move target request for the specified agent.
+
+func (c *Crowd) RequestMoveTargetReplan(idx int, ref PolyRef, pos [3]float32) bool
+
+func (c *Crowd) RequestMoveVelocity(idx int, vel [3]float32) bool
+    RequestMoveVelocity submits a velocity-based move request.
+
+func (c *Crowd) ResetMoveTarget(idx int) bool
+    ResetMoveTarget resets the move target for the specified agent.
+
+func (c *Crowd) SetFilter(i int, filter interface{})
+    SetFilter sets a filter at a given index.
+
+func (c *Crowd) SetObstacleAvoidanceParams(idx int, params *ObstacleAvoidanceParams)
+    SetObstacleAvoidanceParams sets obstacle avoidance params for a given index.
+
+func (c *Crowd) Update(dt float32, debug *CrowdAgentDebugInfo)
+    Update updates the steering and positions of all agents.
+
+func (c *Crowd) UpdateAgentParameters(idx int, params *CrowdAgentParams)
+    UpdateAgentParameters updates the specified agent's configuration.
+
+type CrowdAgent struct {
+	// Has unexported fields.
+}
+    CrowdAgent represents an agent managed by a Crowd object.
+
+func (a *CrowdAgent) IsActive() bool
+    IsActive returns whether the agent is active.
+
+type CrowdAgentAnimation struct {
+	Active   bool
+	InitPos  [3]float32
+	StartPos [3]float32
+	EndPos   [3]float32
+	PolyRef  int64
+	T        float32
+	TMax     float32
+}
+    CrowdAgentAnimation represents an off-mesh connection animation for an
+    agent.
+
+type CrowdAgentDebugInfo struct {
+	Idx      int
+	OptStart [3]float32
+	OptEnd   [3]float32
+	Vod      *ObstacleAvoidanceDebugData
+}
+    CrowdAgentDebugInfo holds debug information for a specific agent.
+
+type CrowdAgentParams struct {
+	Radius                float32 // Agent radius. [Limit: >= 0]
+	Height                float32 // Agent height. [Limit: > 0]
+	MaxAcceleration       float32 // Maximum allowed acceleration. [Limit: >= 0]
+	MaxSpeed              float32 // Maximum allowed speed. [Limit: >= 0]
+	CollisionQueryRange   float32 // How close a collision element must be before it is considered for steering behaviors. [Limits: > 0]
+	PathOptimizationRange float32 // The path visibility optimization range. [Limit: > 0]
+	SeparationWeight      float32 // How aggressive the agent manager should be at avoiding collisions with this agent. [Limit: >= 0]
+	UpdateFlags           uint8   // Flags that impact steering behavior.
+	ObstacleAvoidanceType uint8   // The index of the avoidance configuration to use for the agent.
+	QueryFilterType       uint8   // The index of the query filter used by this agent.
+}
+    CrowdAgentParams holds configuration parameters for a crowd agent.
+
+type CrowdAgentState int
+    CrowdAgentState represents the navigation mesh polygon type the agent is
+    currently traversing.
+
+const (
+	CrowdAgentStateInvalid CrowdAgentState = iota // The agent is not in a valid state.
+	CrowdAgentStateWalking                        // The agent is traversing a normal navigation mesh polygon.
+	CrowdAgentStateOffMesh                        // The agent is traversing an off-mesh connection.
+)
+type CrowdNeighbour struct {
+	Idx  int     // The index of the neighbor in the crowd.
+	Dist float32 // The distance between the current agent and the neighbor.
+}
+    CrowdNeighbour provides neighbor data for agents managed by the crowd.
+
+type LocalBoundary struct {
+	// Has unexported fields.
+}
+    LocalBoundary stores local boundary data for an agent.
+
+func NewLocalBoundary() *LocalBoundary
+    NewLocalBoundary creates a new local boundary.
+
+func (b *LocalBoundary) GetCenter() *[3]float32
+    GetCenter returns the center position.
+
+func (b *LocalBoundary) GetSegment(i int) *[6]float32
+    GetSegment returns the segment data at index i.
+
+func (b *LocalBoundary) GetSegmentCount() int
+    GetSegmentCount returns the number of boundary segments.
+
+func (b *LocalBoundary) IsValid(navquery *detour.NavMeshQuery, filter *QueryFilter) bool
+    IsValid checks whether the local boundary is still valid.
+
+func (b *LocalBoundary) Reset()
+    Reset resets the local boundary data.
+
+func (b *LocalBoundary) Update(ref PolyRef, pos [3]float32, collisionQueryRange float32,
+	navquery *detour.NavMeshQuery, filter *QueryFilter)
+    Update updates the local boundary using the current position and navigation
+    mesh query.
+
+type MoveRequestState int
+    MoveRequestState represents the state of a move request.
+
+const (
+	CrowdAgentTargetNone MoveRequestState = iota
+	CrowdAgentTargetFailed
+	CrowdAgentTargetValid
+	CrowdAgentTargetRequesting
+	CrowdAgentTargetWaitingForQueue
+	CrowdAgentTargetWaitingForPath
+	CrowdAgentTargetVelocity
+)
+type NavMesh = detour.NavMesh
+    NavMesh is a navigation mesh, re-exported from the detour package.
+
+type NeighbourSeg = detour.NeighbourSeg
+    NeighbourSeg stores a segment from a polygon's neighbours.
+
+type ObstacleAvoidanceDebugData struct {
+	// Has unexported fields.
+}
+    ObstacleAvoidanceDebugData stores debug samples for obstacle avoidance.
+
+func NewObstacleAvoidanceDebugData() *ObstacleAvoidanceDebugData
+    NewObstacleAvoidanceDebugData creates a new debug data object.
+
+func (d *ObstacleAvoidanceDebugData) AddSample(vel *[3]float32, ssize, pen, vpen, vcpen, spen, tpen float32)
+    AddSample adds a sample to the debug data.
+
+func (d *ObstacleAvoidanceDebugData) GetSampleCollisionTimePenalty(i int) float32
+    GetSampleCollisionTimePenalty returns the collision time penalty.
+
+func (d *ObstacleAvoidanceDebugData) GetSampleCount() int
+    GetSampleCount returns the number of samples.
+
+func (d *ObstacleAvoidanceDebugData) GetSampleCurrentVelocityPenalty(i int) float32
+    GetSampleCurrentVelocityPenalty returns the current velocity penalty.
+
+func (d *ObstacleAvoidanceDebugData) GetSampleDesiredVelocityPenalty(i int) float32
+    GetSampleDesiredVelocityPenalty returns the desired velocity penalty.
+
+func (d *ObstacleAvoidanceDebugData) GetSamplePenalty(i int) float32
+    GetSamplePenalty returns the total penalty of a sample.
+
+func (d *ObstacleAvoidanceDebugData) GetSamplePreferredSidePenalty(i int) float32
+    GetSamplePreferredSidePenalty returns the preferred side penalty.
+
+func (d *ObstacleAvoidanceDebugData) GetSampleSize(i int) float32
+    GetSampleSize returns the size of a sample.
+
+func (d *ObstacleAvoidanceDebugData) GetSampleVelocity(i int) *[3]float32
+    GetSampleVelocity returns the velocity of a sample.
+
+func (d *ObstacleAvoidanceDebugData) Init(maxSamples int) bool
+    Init initializes the debug data with the maximum number of samples.
+
+func (d *ObstacleAvoidanceDebugData) NormalizeSamples()
+    NormalizeSamples normalizes the penalty range for all samples.
+
+func (d *ObstacleAvoidanceDebugData) Reset()
+    Reset clears the debug data.
+
+type ObstacleAvoidanceParams struct {
+	VelBias       float32
+	WeightDesVel  float32
+	WeightCurVel  float32
+	WeightSide    float32
+	WeightToi     float32
+	HorizTime     float32
+	GridSize      uint8 // grid
+	AdaptiveDivs  uint8 // adaptive
+	AdaptiveRings uint8 // adaptive
+	AdaptiveDepth uint8 // adaptive
+}
+    ObstacleAvoidanceParams holds configuration parameters for obstacle
+    avoidance.
+
+type ObstacleAvoidanceQuery struct {
+	// Has unexported fields.
+}
+    ObstacleAvoidanceQuery performs obstacle avoidance velocity sampling.
+
+func NewObstacleAvoidanceQuery() *ObstacleAvoidanceQuery
+    NewObstacleAvoidanceQuery creates a new obstacle avoidance query.
+
+func (q *ObstacleAvoidanceQuery) AddCircle(pos [3]float32, rad float32, vel, dvel [3]float32)
+    AddCircle adds a circular obstacle.
+
+func (q *ObstacleAvoidanceQuery) AddSegment(p, qp [3]float32)
+    AddSegment adds a segment obstacle.
+
+func (q *ObstacleAvoidanceQuery) GetObstacleCircle(i int) *ObstacleCircle
+    GetObstacleCircle returns the obstacle circle at the given index.
+
+func (q *ObstacleAvoidanceQuery) GetObstacleCircleCount() int
+    GetObstacleCircleCount returns the number of obstacle circles.
+
+func (q *ObstacleAvoidanceQuery) GetObstacleSegment(i int) *ObstacleSegment
+    GetObstacleSegment returns the obstacle segment at the given index.
+
+func (q *ObstacleAvoidanceQuery) GetObstacleSegmentCount() int
+    GetObstacleSegmentCount returns the number of obstacle segments.
+
+func (q *ObstacleAvoidanceQuery) Init(maxCircles, maxSegments int) bool
+    Init initializes the query with max number of circles and segments.
+
+func (q *ObstacleAvoidanceQuery) ProcessSample(vcand [3]float32, cs float32,
+	pos [3]float32, rad float32, vel, dvel [3]float32,
+	minPenalty float32, debug *ObstacleAvoidanceDebugData) float32
+    ProcessSample calculates the penalty for a given velocity vector.
+
+func (q *ObstacleAvoidanceQuery) Reset()
+    Reset clears all obstacles.
+
+func (q *ObstacleAvoidanceQuery) SampleVelocityAdaptive(pos [3]float32, rad, vmax float32,
+	vel, dvel [3]float32,
+	params *ObstacleAvoidanceParams, debug *ObstacleAvoidanceDebugData) ([3]float32, int)
+    SampleVelocityAdaptive samples velocities using an adaptive pattern.
+
+func (q *ObstacleAvoidanceQuery) SampleVelocityGrid(pos [3]float32, rad, vmax float32,
+	vel, dvel [3]float32,
+	params *ObstacleAvoidanceParams, debug *ObstacleAvoidanceDebugData) ([3]float32, int)
+    SampleVelocityGrid samples velocities on a grid pattern.
+
+type ObstacleCircle struct {
+	P      [3]float32 // Position of the obstacle
+	Vel    [3]float32 // Velocity of the obstacle
+	DVel   [3]float32 // Desired velocity of the obstacle
+	Rad    float32    // Radius of the obstacle
+	Dp, Np [3]float32 // Used for side selection during sampling
+}
+    ObstacleCircle represents a circular obstacle for avoidance.
+
+type ObstacleSegment struct {
+	P, Q  [3]float32 // End points of the obstacle segment
+	Touch bool
+}
+    ObstacleSegment represents a line segment obstacle for avoidance.
+
+type PathCorridor struct {
+	// Has unexported fields.
+}
+    PathCorridor represents a dynamic polygon corridor used to plan agent
+    movement.
+
+func NewPathCorridor() *PathCorridor
+    NewPathCorridor creates a new path corridor.
+
+func (c *PathCorridor) FindCorners(cornerVerts []float32, cornerFlags []uint8,
+	cornerPolys []PolyRef, maxCorners int,
+	navquery *detour.NavMeshQuery, filter *QueryFilter) int
+    FindCorners finds the corners in the corridor from the position toward the
+    target.
+
+func (c *PathCorridor) FixPathStart(safeRef PolyRef, safePos [3]float32) bool
+    FixPathStart fixes the start of the path corridor.
+
+func (c *PathCorridor) GetFirstPoly() PolyRef
+    GetFirstPoly returns the first polygon reference in the corridor.
+
+func (c *PathCorridor) GetLastPoly() PolyRef
+    GetLastPoly returns the last polygon reference in the corridor.
+
+func (c *PathCorridor) GetPath() []PolyRef
+    GetPath returns the corridor's path.
+
+func (c *PathCorridor) GetPathCount() int
+    GetPathCount returns the number of polygons in the current corridor path.
+
+func (c *PathCorridor) GetPos() [3]float32
+    GetPos returns the current position within the corridor.
+
+func (c *PathCorridor) GetTarget() [3]float32
+    GetTarget returns the current target within the corridor.
+
+func (c *PathCorridor) Init(maxPath int) bool
+    Init allocates the corridor's path buffer.
+
+func (c *PathCorridor) IsValid(maxLookAhead int, navquery *detour.NavMeshQuery, filter *QueryFilter) bool
+    IsValid checks if the current corridor path's polygon references remain
+    valid.
+
+func (c *PathCorridor) MoveOverOffmeshConnection(offMeshConRef PolyRef, refs *[2]PolyRef, navquery *detour.NavMeshQuery) ([3]float32, [3]float32, bool)
+    MoveOverOffmeshConnection advances the path over an off-mesh connection.
+
+func (c *PathCorridor) MovePosition(npos [3]float32, navquery *detour.NavMeshQuery, filter *QueryFilter) bool
+    MovePosition moves the position from the current location to the desired
+    location.
+
+func (c *PathCorridor) MoveTargetPosition(npos [3]float32, navquery *detour.NavMeshQuery, filter *QueryFilter) bool
+    MoveTargetPosition moves the target from the current location to the desired
+    location.
+
+func (c *PathCorridor) OptimizePathTopology(navquery *detour.NavMeshQuery, filter *QueryFilter) bool
+    OptimizePathTopology attempts to optimize the path using a local area
+    search.
+
+func (c *PathCorridor) OptimizePathVisibility(next [3]float32, pathOptimizationRange float32, navquery *detour.NavMeshQuery, filter *QueryFilter)
+    OptimizePathVisibility attempts to optimize the path if the specified point
+    is visible.
+
+func (c *PathCorridor) Reset(ref PolyRef, pos [3]float32)
+    Reset resets the path corridor to the specified position.
+
+func (c *PathCorridor) SetCorridor(target [3]float32, path []PolyRef, npath int)
+    SetCorridor loads a new path and target into the corridor.
+
+func (c *PathCorridor) TrimInvalidPath(safeRef PolyRef, safePos [3]float32, navquery *detour.NavMeshQuery, filter *QueryFilter) bool
+    TrimInvalidPath trims invalid segments from the path.
+
+type PathQueue struct {
+	// Has unexported fields.
+}
+    PathQueue manages asynchronous pathfinding requests.
+
+func NewPathQueue() *PathQueue
+    NewPathQueue creates a new path queue.
+
+func (q *PathQueue) GetNavQuery() *detour.NavMeshQuery
+    GetNavQuery returns the navigation mesh query used by the path queue.
+
+func (q *PathQueue) GetPathResult(ref PathQueueRef, path []PolyRef, maxPath int) (int, error)
+    GetPathResult gets the result of a completed pathfinding request.
+
+func (q *PathQueue) GetRequestErr(ref PathQueueRef) error
+    GetRequestErr gets the err of a pathfinding request.
+
+func (q *PathQueue) Init(maxPathSize int, maxSearchNodeCount int, nav *detour.NavMeshQuery) bool
+    Init initializes the path queue.
+
+func (q *PathQueue) Request(startRef, endRef PolyRef, startPos, endPos [3]float32, filter *QueryFilter) PathQueueRef
+    Request submits a new pathfinding request.
+
+func (q *PathQueue) Update(maxIters int)
+    Update updates path requests in the queue.
+
+type PathQueueRef uint32
+    PathQueueRef is a reference to a path query in the queue.
+
+type PolyRef = detour.PolyRef
+    PolyRef is a polygon reference, re-exported from the detour package.
+
+type ProximityGrid struct {
+	// Has unexported fields.
+}
+    ProximityGrid is a spatial hash grid used for proximity queries among
+    agents.
+
+func NewProximityGrid() *ProximityGrid
+    NewProximityGrid creates and initializes a proximity grid.
+
+func (g *ProximityGrid) AddItem(id uint16, minx, miny, maxx, maxy float32)
+    AddItem adds an item to the grid.
+
+func (g *ProximityGrid) Clear()
+    Clear clears the grid.
+
+func (g *ProximityGrid) GetBounds() *[4]int
+    GetBounds returns the grid bounds.
+
+func (g *ProximityGrid) GetCellSize() float32
+    GetCellSize returns the cell size.
+
+func (g *ProximityGrid) GetItemCountAt(x, y int) int
+    GetItemCountAt returns the number of items at the given cell coordinates.
+
+func (g *ProximityGrid) Init(poolSize int, cellSize float32) bool
+    Init initializes the proximity grid.
+
+func (g *ProximityGrid) QueryItems(minx, miny, maxx, maxy float32, ids []uint16) int
+    QueryItems queries items in the given rectangular region.
+
+type ProximityItem struct {
+	Id   uint16
+	X, Y int16
+	Next uint16
+}
+    ProximityItem represents an item in the proximity grid's pool.
+
+type QueryFilter = detour.QueryFilter
+    QueryFilter is a query filter, re-exported from the detour package.
+
+type RaycastHit = detour.RaycastHit
+    RaycastHit stores the result of a raycast operation.
+
+type Segment struct {
+	// Has unexported fields.
+}
+    Segment represents a segment of the local boundary.
+

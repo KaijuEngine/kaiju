@@ -1,0 +1,411 @@
+package automation // import "kaijuengine.com/editor/automation"
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Package automation shares scripting and history between the live editor and
+offline project sessions. All authoring in a script uses a private copy.
+
+CONSTANTS
+
+const StudioRecordingLimit = 1800
+
+FUNCTIONS
+
+func AnimationSheet(ctx context.Context, d *Document, owner string, links map[string]string, isolated bool, m, candidate *animationdoc.Document, times []float64, opts Args) (mcp.Result, error)
+    AnimationSheet samples detached poses and uses the same camera for every
+    cell. A comparison pairs each time with the same phase in the candidate.
+
+func ComparePNGRegion(reference, actual []byte, region image.Rectangle) (diff []byte, rms float64, changed int, err error)
+    ComparePNGRegion uses a physical pixel rectangle, or the entire image for
+    the zero rectangle. The heat map retains the full frame for orientation.
+
+func CompareStudioPNGs(reference, actual []byte) (diff []byte, rms float64, changed int, err error)
+    CompareStudioPNGs returns an opaque physical-size heat map, a normalized
+    RGBA RMS over all channels and an exact count of changed pixels. Decode to
+    straight alpha so a changed alpha channel doesn't alter RGB's weight.
+
+func ExtensionAPI() (map[string][]byte, error)
+    ExtensionAPI builds fresh reference files without a project or live editor.
+    Derive availability and effects from the same catalogs used by tool
+    dispatch.
+
+func PrepareStudioScenario(d *authoring.Document, doc *authoring.StudioDocument, scenario StudioScenario) (*kui.Result, error)
+    Use a private document clone so checking another fixture does not alter the
+    artist's sample-specific dependency set. Recheck it after rendering.
+
+func RenderMotionThumbnail(ctx context.Context, doc *Document, canvas *motion.Canvas) ([]byte, error)
+    RenderMotionThumbnail reuses the capture renderer and its bounded media
+    database. The midpoint avoids the common blank entrance and exit frames.
+
+func RenderStageThumbnail(ctx context.Context, root, id string, cfg lighting.Config) ([]byte, error)
+    RenderStageThumbnail loads just the requested saved Stage in the isolated
+    production worker. No live editor camera or game components are involved.
+
+func RenderStudio(ctx context.Context, root, html string, width, height int, seconds float64) (mcp.Result, error)
+    RenderStudio captures a compiled .kui document in a hidden Vulkan worker.
+
+func RenderStudioScaled(ctx context.Context, root, html string, width, height int, seconds, dpr float64) (mcp.Result, error)
+    RenderStudioScaled measures in CSS pixels and captures in physical pixels.
+
+func RenderVFXThumbnail(ctx context.Context, data []byte) ([]byte, error)
+    RenderVFXThumbnail renders one square, auto-framed PNG for a saved effect.
+    A short burst may already be gone at the default one-second sample.
+
+func RunProductionWorker() error
+func Session(mode string, a Adapter, p Permissions) session.Session
+func StudioFrameThumbnail(ctx context.Context, root string, s ms.State, f StudioFrame) (*image.RGBA, error)
+func StudioThumbnail(ctx context.Context, root string, s ms.State, width, height int, mesh string, seconds matrix.Float, rig string, exposure matrix.Float) (*image.RGBA, error)
+    StudioThumbnail renders the uninstrumented material at a fixed instant so
+    comparisons across jobs share the same lighting and shader clock.
+
+func UseMotionMedia(c *motion.Canvas, doc *Document)
+    UseMotionMedia installs an isolated, budgeted image and font reader on a
+    private canvas before handing it to a background render.
+
+
+TYPES
+
+type Adapter interface {
+	Snapshot(context.Context) (*Document, error)
+	CheckProjectWrite(context.Context, *Document) error
+	WriteContent(context.Context, *Document, ContentWrite) (Args, error)
+	Apply(ctx context.Context, before, after *Document, save, frame bool) error
+	Invoke(context.Context, string, Args) (any, error)
+}
+
+type Args = session.Args
+
+func LightingTimings(samples []rendering.GPUFrameTiming) Args
+
+func RayTracingReport(device *rendering.GPUDevice) Args
+    RayTracingReport describes the latest primary view recording. Its counters
+    are independent of the sampled GPU timing window.
+
+func SampleMotion(ctx context.Context, canvas *motion.Canvas, width, height int, times []float64, profile bool) (Args, error)
+    SampleMotion runs identical frame checks in Output and MCP. CPU times
+    include tessellation, media lookup and software rasterization.
+
+func StudioSampleData(project *authoring.Document, screen *authoring.StudioDocument) (Args, error)
+    StudioSampleData seeds a new preview, never an existing draft or replay.
+    Prefer real examples from the first pinned scenario for required fields.
+
+type ContentWrite func(context.Context, *Document) (Args, error)
+    ContentWrite is run only after a successful script, once the adapter has
+    revalidated project identity and grants. One write per request avoids
+    reporting an atomic stage transaction across separate file formats.
+
+type Document = authoring.Document
+
+type GalleryPlayback struct {
+	Trigger string
+	Moving  bool
+}
+    GalleryPlayback is copied into background jobs. Bounds and pixels for both
+    sides of a comparison must replay the same tick-zero event and orbit.
+
+func (p GalleryPlayback) RenderSheet(ctx context.Context, data, base []byte, times []float64, yaw matrix.Float, studio string) (GallerySheet, error)
+
+type GallerySheet struct {
+	Image      *image.RGBA
+	Report     vfxreview.Report
+	Comparison vfxreview.Comparison
+	Center     matrix.Vec3
+	Span       matrix.Float
+}
+    GallerySheet uses the same CPU renderer as headless contact sheets.
+    It takes no references to the workspace, live player or rendering thread.
+    All frames use the same camera, including the optional comparison source.
+
+func RenderGallerySheet(ctx context.Context, data, base []byte, times []float64, yaw matrix.Float, studio string) (GallerySheet, error)
+
+type MotionWorkspace interface {
+	Publish(authoring.MotionSource, []byte, string, Args, func() (authoring.MotionSource, error)) error
+	AutomationState() (Args, error)
+}
+    MotionWorkspace is accessed only during WriteContent, on the editor thread
+    after the grant, lock and project checks.
+
+type Offline struct {
+	OneShot bool // CLI invocations cannot retain background jobs.
+
+	Current *Document
+	// Has unexported fields.
+}
+
+func (o *Offline) Apply(ctx context.Context, before, after *Document, save, frame bool) error
+
+func (o *Offline) CheckProjectWrite(ctx context.Context, before *Document) error
+
+func (o *Offline) Invoke(_ context.Context, k string, _ Args) (any, error)
+
+func (o *Offline) Snapshot(context.Context) (*Document, error)
+
+func (o *Offline) WriteContent(ctx context.Context, before *Document, write ContentWrite) (Args, error)
+
+type Permissions struct{ Save, Build, Launch bool }
+
+type StudioFinding struct {
+	Kind    string `json:"kind"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
+type StudioFrame struct {
+	Palette              *authoring.StudioPalette `json:",omitempty"`
+	Revision, Mesh       string
+	Model                matrix.Mat4
+	Eye, At, Up          matrix.Vec3
+	FOV, Near, Far, Time matrix.Float
+	Width, Height        int
+	Sky                  rendering.SkyEnvironment
+	Lighting             lighting.Profile
+	Board, Fit, Frozen   bool
+	Playing              bool `json:"-"`
+}
+    StudioFrame is a value snapshot of the view. Never pass live render
+    resources or project code to the worker. X and Y increase from the top left.
+
+func StudioEvaluationFrame(s ms.State, width, height int, mesh string, seconds matrix.Float, rig string, exposure matrix.Float) (StudioFrame, error)
+    StudioEvaluationFrame is shared by image comparisons and GPU benchmarks.
+
+type StudioInput struct {
+	X        float32 `json:"x"`
+	Y        float32 `json:"y"`
+	ScrollX  float32 `json:"scrollX,omitempty"`
+	ScrollY  float32 `json:"scrollY,omitempty"`
+	Down     bool    `json:"down,omitempty"`
+	Up       bool    `json:"up,omitempty"`
+	Keys     []int   `json:"keys,omitempty"`
+	Releases []int   `json:"releases,omitempty"`
+	Navigate string  `json:"navigate,omitempty"`
+	Delta    float64 `json:"delta"`
+	Pause    bool    `json:"pause,omitempty"`
+}
+    StudioInput represents a native UI frame. Coordinates are logical CSS
+    pixels. Press and release are distinct frames, even on slow machines.
+
+type StudioInsets struct {
+	Left   float64 `json:"left,omitempty"`
+	Top    float64 `json:"top,omitempty"`
+	Right  float64 `json:"right,omitempty"`
+	Bottom float64 `json:"bottom,omitempty"`
+}
+
+type StudioJob struct {
+	IncludeImage          bool // return the profiling replay's final frame for visual comparisons
+	WithoutLayer          string
+	Frame                 StudioFrame
+	Points                []image.Point
+	Origin                string
+	Frames                int
+	Coverage, Differences bool
+}
+
+type StudioProfile struct {
+	Frames     int     `json:"frames"`
+	UpdateMs   float64 `json:"updateMs"`
+	RenderMs   float64 `json:"renderMs"`
+	FrameMs    float64 `json:"frameMs"`
+	PeakMs     float64 `json:"peakMs"`
+	AllocBytes float64 `json:"allocBytes"`
+}
+
+type StudioProposal struct {
+	Name          string
+	Document      *authoring.StudioDocument
+	Base          string
+	Data          Args
+	Changes       []authoring.StudioChange
+	SuiteRevision string
+}
+    StudioProposal crosses the live bridge as an independent working copy.
+    Sharing never changes the artist's working document.
+
+func (p StudioProposal) Selected(base *authoring.StudioDocument, indices []int) (*authoring.StudioDocument, error)
+
+type StudioReport struct {
+	Name          string          `json:"name"`
+	Passed        bool            `json:"passed"`
+	Simulated     bool            `json:"simulated"`
+	PNG, Diff     []byte          `json:"-"`
+	Metrics       Args            `json:"metrics,omitempty"`
+	Focus         string          `json:"focus"`
+	Actions       []string        `json:"actions"`
+	Failures      []StudioFinding `json:"failures"`
+	Warnings      []StudioFinding `json:"warnings"`
+	HUDChecked    int             `json:"hudChecked,omitempty"`
+	Profile       StudioProfile   `json:"profile"`
+	Seconds       float64         `json:"seconds"`
+	Compared      bool            `json:"compared"`
+	RMS           float64         `json:"rms"`
+	ChangedPixels int             `json:"changedPixels"`
+}
+
+func RunStudioScenario(ctx context.Context, root, html string, actions []string, scenario StudioScenario, baseline []byte) (StudioReport, error)
+    RunStudioScenario checks a fresh native document. Errors mean there is no
+    verifiable result. Requirement failures retain the capture for diagnosis.
+
+type StudioRequirement struct {
+	Kind     string   `json:"kind"`
+	Path     string   `json:"path,omitempty"`
+	Other    string   `json:"other,omitempty"`
+	Property string   `json:"property,omitempty"`
+	Value    string   `json:"value,omitempty"`
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+}
+
+type StudioResult struct {
+	Probes     []ms.ProbeResult
+	Profile    ms.GPUProfile
+	Image      *image.RGBA
+	Statistics Args
+}
+
+func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (StudioResult, error)
+    RunStudioJob always uses an isolated production worker, including when
+    invoked by the editor. Timings never include draws from unrelated views.
+
+type StudioScenario struct {
+	Name         string              `json:"name"`
+	View         StudioView          `json:"view"`
+	Data         Args                `json:"data,omitempty"`
+	Inputs       []StudioInput       `json:"inputs,omitempty"`
+	Steps        []StudioStep        `json:"steps,omitempty"`
+	Requirements []StudioRequirement `json:"requirements,omitempty"`
+	Safe         StudioInsets        `json:"safe,omitempty"`
+	Tolerance    float64             `json:"tolerance,omitempty"`
+}
+    StudioScenario describes one independent run. Data is compiled by the caller
+    against a checked source snapshot. Inputs contain a recording OR Steps a
+    shorthand sequence, never both. Neither form runs project callbacks.
+
+func (s StudioScenario) Validate() error
+
+type StudioStep struct {
+	Op      string   `json:"op"`
+	X       *float32 `json:"x,omitempty"`
+	Y       *float32 `json:"y,omitempty"`
+	Delta   float32  `json:"delta,omitempty"`
+	Seconds float64  `json:"seconds,omitempty"`
+}
+
+type StudioSuite struct {
+	Version     int                          `json:"version"`
+	Asset       string                       `json:"asset"`
+	Revision    string                       `json:"-"`
+	Scenarios   []StudioScenario             `json:"scenarios"`
+	Protections []authoring.StudioProtection `json:"protections,omitempty"`
+	Baselines   map[string]string            `json:"baselines,omitempty"`
+}
+
+func LoadStudioSuite(files *pfs.FileSystem, asset string) (StudioSuite, error)
+
+func SaveStudioSuite(files *pfs.FileSystem, asset string, s StudioSuite) (StudioSuite, error)
+    Callers hold the editor's project lock or acquire it for a headless write.
+
+func (s *StudioSuite) Approve(files *pfs.FileSystem, name string, raw []byte) error
+    Approve only stages the pointer. Publishing the suite is the commit point.
+    No automation operation has permission to approve a reference.
+
+func (s StudioSuite) Baseline(files *pfs.FileSystem, name string) ([]byte, error)
+
+func (s StudioSuite) Find(name string) (StudioScenario, bool)
+
+func (s *StudioSuite) Put(item StudioScenario) error
+
+func (s *StudioSuite) Remove(name string) error
+
+type StudioView struct {
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+	Seconds  float64 `json:"seconds"`
+	DPR      float64 `json:"dpr"`
+	Backdrop string  `json:"backdrop,omitempty"`
+}
+    StudioView describes preview-only inputs. A gameplay reference is drawn
+    beneath the document and cannot participate in its CSS or input handling.
+
+func (v StudioView) Play(ctx context.Context, root, html string, actions []string, inputs <-chan StudioInput, frames chan<- UIPlayFrame) error
+    Play keeps a single hidden native host alive for the current document.
+    One request in flight bounds the image queue. A pause leaves the document,
+    including scroll positions and focused controls, intact.
+
+func (v StudioView) Render(ctx context.Context, root, html string) (mcp.Result, error)
+
+type UIPlayFrame struct {
+	Pixels        []byte `json:"-"`
+	Changed       bool
+	Width, Height int
+	Seconds       float64
+	Actions       []string
+	Focus         string
+	Metrics       Args
+	Paused        bool
+	Err           error `json:"-"`
+}
+
+type UIState struct {
+	Document *authoring.StudioDocument
+	Data     Args
+}
+    UIState crosses the editor main-thread boundary by value with a cloned
+    draft.
+
+type VFXOptions struct {
+	Time          float64             `json:"time"`
+	Times         []float64           `json:"times"`
+	Columns       int                 `json:"columns"`
+	Width         int                 `json:"width"`
+	Height        int                 `json:"height"`
+	Span          matrix.Float        `json:"span"`
+	LookAt        matrix.Vec3         `json:"lookAt"`
+	Layer         string              `json:"layer"`
+	Solo          []string            `json:"solo"`
+	Moving        *bool               `json:"moving"`
+	Trigger       *string             `json:"trigger"`
+	Parameters    vfx.ParameterValues `json:"parameters"`
+	Yaw           matrix.Float        `json:"yaw"`
+	Pitch         matrix.Float        `json:"pitch"`
+	Studio        string              `json:"studio"`
+	Exposure      matrix.Float        `json:"exposure"`
+	Transparent   bool                `json:"transparent"`
+	Overdraw      *bool               `json:"overdraw"`
+	Quality       *int                `json:"qualityPercent"`
+	Resolution    *string             `json:"resolution"`
+	ProfileFrames int                 `json:"profileFrames"`
+	Settle        int                 `json:"settle"`
+	// Has unexported fields.
+}
+    VFXOptions shares time and contact sheet layout between both renderers. Span
+    controls vertical orthographic size on CPU or framing diameter in Vulkan.
+
+func VFXSamples(a Args, sheet bool) (VFXOptions, error)
+    VFXSamples validates capture options for headless and editor sessions.
+    Times are rounded to fixed 60 Hz ticks and keep the caller's order.
+
+func (o *VFXOptions) Order() []int
+    Order lets both renderers replay once in chronological order while
+    preserving the requested row-major slots, even for repeated samples.
+
+func (o *VFXOptions) Rows() int
+
+type ViewportState struct {
+	Configured, Saved rendering.ViewportDisplay
+	Lighting          bool
+}
+    ViewportState is a main-thread snapshot. A command checks it again at commit
+    so a script cannot overwrite an artist's simultaneous edits.
+

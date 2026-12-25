@@ -1,0 +1,64 @@
+package go_binding // import "kaijuengine.com/engine/component_schema/go_binding"
+
+Package go_binding adapts Go field layouts to the common component schema.
+
+FUNCTIONS
+
+func AnimationBits(t reflect.Type) int
+    AnimationBits preserves the target storage width for portable range checks.
+
+func ApplyDefault(dst reflect.Value, field component_schema.Field) error
+    ApplyDefault initializes a new Go field from portable metadata, preserving
+    named types and integer precision. Saved values are applied afterwards.
+
+func ApplyMetadata(c *component_schema.Component, raw string) error
+    ApplyMetadata returns caller-owned metadata even for maps and raw values.
+
+func CompiledSchemas() ([]component_schema.Component, error)
+    CompiledSchemas describes the actual registrations after package init, in
+    wire ID order. Enum constants are supplied separately by source discovery.
+
+func Defaults(id string, t reflect.Type) (reflect.Value, error)
+    Defaults returns the initial value for a compiled struct without touching
+    the POD registry. Missing or malformed defaults leave their fields zero.
+
+func DefaultsFor(c component_schema.Component, t reflect.Type) (reflect.Value, error)
+    DefaultsFor initializes the layout using an already inspected schema.
+
+func Describe(id, name string, fields []reflect.StructField, enums func(int) map[string]any) (component_schema.Component, error)
+    Describe builds a schema from either reflected or source-discovered fields.
+    The optional enums callback uses the original slot, including private
+    fields. Invalid tags return diagnostics alongside the remaining usable
+    metadata.
+
+func DescribeField(f reflect.StructField, enumValues map[string]any) (component_schema.Field, error)
+    DescribeField translates Go inspector tags into portable JSON metadata.
+
+func FieldKey(f reflect.StructField) string
+    FieldKey is the stable authored name shared by the editor and debug loader.
+
+func FieldValue(v reflect.Value, key string) reflect.Value
+func KindOf(t reflect.Type) component_schema.Kind
+    KindOf classifies a Go type without parsing tags or building a schema.
+
+func LookupField(t reflect.Type, key string) (reflect.StructField, bool)
+    LookupField resolves an authored field key to its direct exported Go slot.
+    POD still packs the current Go layout after resolving authoring keys.
+
+func RegisterMetadata(id, raw string)
+func RegisteredSchema(id string, t reflect.Type) (component_schema.Component, error)
+
+TYPES
+
+type Metadata struct {
+	Name string `json:"name,omitempty"`
+	// Lua declarations supply the inspector metadata. Verify that each
+	// editable key has matching storage in the generated Go wrapper.
+	LuaFields  []component_schema.Field     `json:"luaFields"`
+	Cues       []component_schema.Cue       `json:"cues,omitempty"`
+	Version    int                          `json:"version,omitempty"`
+	Migrations []component_schema.Migration `json:"migrations,omitempty"`
+}
+    Metadata holds declarations that are unavailable through Go reflection.
+    Only the generated registry writes these, during package initialization.
+

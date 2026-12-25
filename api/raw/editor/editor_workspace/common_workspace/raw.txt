@@ -1,0 +1,145 @@
+package common_workspace // import "kaijuengine.com/editor/editor_workspace/common_workspace"
+
+
+CONSTANTS
+
+const (
+	MenuBarHeight   = 32
+	StatusBarHeight = 20
+)
+    Match the shell dimensions in editor/ui/base.css for native layouts.
+
+
+FUNCTIONS
+
+func PositionTooltip(tooltip *ui.UI)
+    PositionTooltip keeps a measured tooltip beside the pointer, clear of the
+    window edges and status bar.
+
+func ReflectAddToSlice(obj any, e *document.Element)
+func ReflectObjectValueFromUI(obj any, e *document.Element) reflect.Value
+func ReflectRemoveFromSlice(obj any, e *document.Element)
+func SetObjectValueFromUI(obj any, e *document.Element)
+func TypeIcon(name string) string
+    TypeIcon returns the Material Icons glyph shared by Content, the Stage shelf
+    and the asset selector.
+
+
+TYPES
+
+type CommonWorkspace struct {
+	Host      *engine.Host
+	Doc       *document.Document
+	UiMan     ui.Manager
+	IsBlurred bool
+}
+
+func (w *CommonWorkspace) Blur()
+
+func (w *CommonWorkspace) CommonClose()
+
+func (w *CommonWorkspace) CommonOpen()
+
+func (w *CommonWorkspace) CommonShutdown()
+    CommonShutdown tears down the workspace's UI document AND its UI manager.
+    Called by a workspace's Shutdown() implementation when the editor disables
+    the workspace at runtime. Embedding workspaces should drop any event
+    subscriptions before calling this.
+
+    The UiMan.Shutdown call is critical: without it, a subsequent re-init
+    (when the workspace is re-enabled) would call UiMan.Init a second time,
+    adding a second host.UIUpdater callback for the same Manager. Two concurrent
+    updates would then race on the same Manager's iteration slices and panic
+    with index-out-of-range.
+
+func (w *CommonWorkspace) Focus()
+
+func (w *CommonWorkspace) InitializeWithUI(host *engine.Host, htmlPath string, withData any, funcMap map[string]func(*document.Element)) error
+
+func (w *CommonWorkspace) IsFocusedOnInput() bool
+
+func (w *CommonWorkspace) PrepareForClose() func()
+    PrepareForClose commits the last edit through the normal blur handlers.
+    A workspace with a nested dialog can return a function to resume it.
+
+func (w *CommonWorkspace) ReloadUI(htmlPath string, withData any, funcMap map[string]func(*document.Element)) error
+
+func (w *CommonWorkspace) Update(float64)
+
+type DataUISection struct {
+	Name   string
+	Fields []DataUISectionField
+}
+
+func ReflectUIStructure(cache *content_database.Cache, obj any, path string, fallbackOptions map[string][]ui.SelectOption) DataUISection
+
+type DataUISectionField struct {
+	Name        string
+	Type        string
+	List        []ui.SelectOption
+	Value       any
+	Sections    []DataUISection
+	RootPath    string
+	TipKey      string
+	Label       string
+	ContentType string
+	ContentName string
+	IsStatic    bool
+}
+
+func (f DataUISectionField) DisplayName() string
+
+func (f DataUISectionField) FullPath() string
+
+func (f DataUISectionField) PascalToTitle(str string) string
+
+func (f DataUISectionField) ValueListHas(val string) bool
+
+type HotKey struct {
+	Keys  []hid.KeyboardKey
+	Ctrl  bool
+	Meta  bool
+	Shift bool
+	Alt   bool
+	Call  func()
+}
+
+type RowTooltips struct {
+	// Has unexported fields.
+}
+    RowTooltips reads the current title of the hovered row. Markup hover
+    includes descendants, so moving onto a control keeps the same timer.
+
+func (t *RowTooltips) Bind(doc *document.Document, classes ...string)
+    Bind once per document, reusing the manager's overlay across UI reloads.
+
+func (t *RowTooltips) BindPanel(doc *document.Document, classes ...string)
+    BindPanel shares the hover timer and dropdown suppression across documents
+    owned by the same workspace. Call Bind for the first document.
+
+func (t *RowTooltips) BindRow(row *document.Element)
+    BindRow adds a single hover target, including rows created after Bind.
+
+func (t *RowTooltips) Hide()
+
+func (t *RowTooltips) Init(man *ui.Manager)
+
+func (t *RowTooltips) Update(dt float64)
+
+type Tooltip struct {
+	// Has unexported fields.
+}
+    Tooltip is a non-interactive overlay owned by the workspace's UI manager.
+
+func (t *Tooltip) Hide()
+
+func (t *Tooltip) Init(man *ui.Manager)
+
+func (t *Tooltip) InitAt(man *ui.Manager, z float32)
+    InitAt places tooltips above the owning modal.
+
+func (t *Tooltip) Move()
+
+func (t *Tooltip) Show(text string, maxWidth float32)
+    Show wraps at maxWidth logical pixels, or at the window edge for zero.
+

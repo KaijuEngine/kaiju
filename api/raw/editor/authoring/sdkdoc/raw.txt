@@ -1,0 +1,41 @@
+package sdkdoc // import "kaijuengine.com/editor/authoring/sdkdoc"
+
+Package sdkdoc indexes the public Go declarations in a project's game SDK.
+It never loads a game package or runs a tool from the selected checkout.
+
+TYPES
+
+type Cache struct {
+	// Has unexported fields.
+}
+    Cache belongs to one serialized automation session. A managed root is
+    content-addressed. Mutable SDKs must also match the current source manifest.
+
+func (c *Cache) Load(ctx context.Context, root, version string) (*Index, error)
+
+type Hit struct {
+	Name       string `json:"symbol"`
+	ImportPath string `json:"importPath"`
+	Kind       string `json:"kind"`
+	Signature  string `json:"signature"`
+}
+
+type Index struct {
+	// Has unexported fields.
+}
+
+func (idx *Index) Describe(name string) (Symbol, error)
+
+func (idx *Index) Search(query string, limit int) ([]Hit, int)
+
+type Symbol struct {
+	Name       string   `json:"symbol"`
+	ImportPath string   `json:"importPath"`
+	Kind       string   `json:"kind"`
+	Signature  string   `json:"signature"`
+	Doc        string   `json:"doc,omitempty"`
+	File       string   `json:"file"`
+	Line       int      `json:"line"`
+	Members    []string `json:"members,omitempty"`
+}
+

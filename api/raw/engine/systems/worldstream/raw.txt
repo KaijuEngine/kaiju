@@ -1,0 +1,14 @@
+package worldstream // import "kaijuengine.com/engine/systems/worldstream"
+
+Package worldstream identifies sectors in a world's horizontal grid.
+
+FUNCTIONS
+
+func Compare(a, b Coord) int
+    Compare orders sectors deterministically for streaming and checkpointing.
+
+
+TYPES
+
+type Coord struct{ X, Z int }
+
