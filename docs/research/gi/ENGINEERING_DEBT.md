@@ -1,5 +1,29 @@
 # Production risks and ownership
 
+**P1 · Codex · unresolved.** [6q](p1/surface-cache.md#cache6q) closes request attribution. It leaves +2.840 ms idle with no requests or lighting. A complete replacement must recover moving and idle time and account for overlapping startup, staging, maintenance and retired storage. Track unsupported native samples, absent requests and deficient hidden light separately. Keep the lifted blocker, independent segment, positive transfer and first-frame controls.
+
+**Checkout risk.** The rotated diagnostic cannot establish general material parity. If reusing the suffix path, verify original vertex binding, corner order, edited or reuploaded mesh data and stale CPU chart inputs even for currently culled donors. Epoch invalidation on a visible draw alone cannot establish hidden geometry freshness. Measure the revised allocation lifetime. No measured peak or player pass transfers from 6e to this checkout.
+
+## Earlier cache risks
+
+The following entries record risks at the time of each experiment. Use the [decision record](DECISIONS.md#six-mobile-receiver-trials) for their disposition.
+
+**P1 · Codex.** The isolated index rotation assumes invariant provoking data. Keep original corners for general materials. Include lifetime, startup, input, feedback and retirement peaks. Dual copies of unsplit light in the paired table would require both to update before rendering.
+
+**P1 · Codex.** Cache5 exceeds peak with the host copy. Track geometry duplication, pose and corner order, material parity and actual CPU peak including temporary region construction. No support or cost claim for live light yet.
+
+**P1 · Codex.** The repaired geometry passes the gap regression. Packed contact traversal still costs 4.720 ms moving on Duo 2 in the complete zero arm. Check screen certificate precision, lifetime and actual fallback rate without making light depend on camera history. Keep the prior 29,503,972 GPU bytes plus host, scratch and retirement in view.
+
+**P1 · texture reader · Codex.** The Nocturne upload alone has a 32,009,380-byte lower bound including the host pixel slice. Remove redundant startup representations, price retirements and measure peaks. Hold off on live publication until the moving floor and lifted microgap regression are resolved.
+
+**P1 · Codex.** Recover 1.303 ms plus the cost of live illumination from the Nocturne zero floor. Verify guard decisions and measured host transfers before taking credit for removing GPU lists. Resolve projection shifts, uncertain contacts and missing demand without stale or silent dark returns. The first Gallery block left 0.702 ms moving with diagnostic values and exceeded idle by 2.028 ms.
+
+**P1 · cache2 · Codex.** Overcome the cache1 Gallery +5.725 ms moving floor, Nocturne 27.73 MB mobile GPU allocation before build/host peaks and 121,015 unknown native Nocturne samples. Include vertex and view costs in the next integrated trial.
+
+**P1 · cache1 · Codex.** Verify placement order after culling, divided primitives, unsupported contact regions, low-resolution request misses and native coverage separately. Count all remapped geometry and retired buffers. Diagnostic frozen values cannot certify live lighting.
+
+**P1 · Codex.** [Fixed address coverage](p1/surface-cache.md#what-can-persist) leaves up to 61.65% of covered Nocturne pixels outside the simple certificate. Measure the detail path, address discovery and publication together on the phone. Verify changing light, safe reuse and the complete memory peak independently of geometric address repetition.
+
 **P1 · Codex.** [Secondary sharing](p1/secondary.md) leaves 1.558 ms of excess desktop moving time in Nocturne. On the Duo 2 the current Gallery zero path already adds 51.323 ms. Resolve the full-frame receiver workload, hidden color loss, ordinary overdraw, retained and peak storage, door rebuilds and idle work. Do not extrapolate from large flat walls to detailed geometry.
 
 **P1 · Codex.** [Anchored Gallery](p1/requests.md#fixed-sample-positions) corrects the measured pulses with a 0.037 ms higher short moving cost. Keep the fallback and coverage checks. The separate lamp estimator still loses positive queries and has an unpriced candidate scan. Charge any hierarchy construction, extra work for dark regions and memory for retained samples before selection.

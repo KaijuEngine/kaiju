@@ -1,4 +1,44 @@
-# Production architecture recommendation
+# Production GI architecture
+
+## P1 decision after the mobile trials
+
+**Keep the world available when the camera turns. Reopen how light reaches the visible material.** The player needs stable, current lighting from hidden surfaces. That requirement leaves a choice about where to identify a receiver, test support across contacts, compute incident light and present it. The [six designs](DECISIONS.md#six-mobile-receiver-trials) repeatedly paid for surface addressing and reconstruction in native fragments. Faster demand generation alone cannot rescue the last measured design.
+
+On the physical Duo 2, [removing request rendering](p1/surface-cache.md#cache6q) left Nocturne at +2.762 ms moving and +2.840 ms stationary with **zero light**. All new demand, donor visibility, shading, first hits, publication and maintenance would have to share 0.238 ms moving. Idle would have to shed at least 2.540 ms before adding anything. Peak already reaches at least 32,117,980 bytes during startup. These short comparisons reject this implementation. They leave open the costs of a different publication scheme and the cause of individual GPU stalls.
+
+### Question to settle on resumption
+
+Where can the game resolve exact surface support **once for multiple samples or frames**, so ordinary stock and Studio PBR do bounded work even at rest? Challenge the need for a dependent tree walk in every native fragment, the separate visibility pass and the assumption that transport and presentation need identical storage.
+
+- One option to examine is resolving support while preparing or updating resident geometry, publishing directly addressable values for proven regions. Price duplicated vertices, additional draws, exceptional boundaries, material semantics and changes to geometry. Previous simple whole-bin support covered only 46.81% of Nocturne pixels. A cheap common case still needs a viable worst case.
+- An independent challenger should question that placement of work. For example, could existing visibility or shading work share a bounded resolve while the donor solution stays independent of camera history? Include any new attachments, traffic, fallback and off-screen updates. The [full-resolution assignment](p1/secondary.md) and [adaptive patches](p1/secondary.md#adaptive-patches) already failed on cost or memory. Reusing either needs a concrete change to the failed mechanism.
+
+These are questions for the P1 pivot. No candidate has been selected. Compare the mechanisms against the same constraints before coding. Use the smallest in-game comparison that can disprove the chosen design, then connect live light immediately if it survives. Isolate a pass only to answer a named blocker in that player.
+
+### What the complete game must pay for
+
+| Decision | Evidence to put beside the prediction |
+|---|---|
+| Discover demand and keep hidden donors current | Count supported native samples with no request, newly exposed surfaces and changes while looking away. The 320×180 grid missed 5.83% of supported samples in Nocturne. A priority hint cannot certify validity. |
+| Resolve support and shade | Preserve original coverage, provoking inputs, generation, placement, side and contact isolation. Retain the lifted 5 µm case, segment oracle, sealed zero and reopened positive. Verify exact zero parity, frozen markers and live linear energy. |
+| Refresh and present | Budget current light, shadows, first hits, publication, material reads, synchronization and displaced base passes together. Price steady idle separately and test the first moved or switched frame. Compare whole games in continuous motion, cuts and idle. |
+| Bound memory and lifetime | Count overlapping host and GPU inputs, preparation, staging, temporary and retired allocations, including any work moved into the base mesh. Test overflow, edits, teardown and fallback. |
+
+Use [acceptance](ACCEPTANCE.md) for mobile and desktop limits. Keep [second1](p1/secondary.md) runnable. Record the mechanism, estimate, control and rejection conditions in [CURRENT](CURRENT.md#active-integration). Follow the [recovery loop](RESEARCH_PROTOCOL.md#recover-from-a-failed-check) within P1 if a bound fails.
+
+### Review against the mission
+
+1. **Progress.** The live control demonstrates hidden bounce and first-frame changes. We can now rule out six expensive ways to deliver it on mobile. P1 is still open.
+2. **Player benefit.** The [Gallery sequence](p1/secondary.mp4) preserves the working door response. The zero and marker trials add no demonstrated improvement to live play.
+3. **Fair comparison.** No equal-quality cost win or equal-cost quality win has been established.
+4. **Bottleneck.** Demand attribution narrowed the problem. Reconstruction, update cost, idle and peak remain unresolved.
+5. **Fresh choice.** We would keep view-independent lighting and challenge the cost of reconstructing ownership per fragment before committing to this design again.
+6. **Keep on merit.** Retain the player, material integration, original geometry, independent guard and timing tests. Retire the particular lookup layouts as defaults.
+7. **Pivot.** Yes, within P1. A complete measured path with room for live work, correct contact detail and bounded peaks could overturn this decision. A narrower load or a faster isolated pass alone cannot.
+
+## Earlier surface model and controls
+
+The remaining sections preserve the design rationale and earlier experiments. The P1 review above governs selection of the receiver. Later transport and streaming remain proposals until demonstrated.
 
 **Current implementation.** The [first live GPU player](p1/visible-game.md) demonstrated off-screen bounce and first-frame lamp and partition response. Its full-resolution receiver pass and dense tracing failed the integrated measurements. [Current work](CURRENT.md#active-integration) retains the ordinary shaders and world geometry. [Whole-cell scheduling](p1/visible.md#demand-after-live-integration) also exceeded capacity. Treat the model below as a proposal subject to these results.
 
@@ -8,7 +48,7 @@
 
 **P1 evidence.** [Adaptive receiver costs](p1/adaptive.md) and the [static texture test](p1/filtered.md) fail the mobile idle screen. [Accurate illumination at the taps](p1/truth.md) largely restores the tested floor point. The evidence separates the cost of material integration from errors in the 32-direction estimator. Neither tested display implementation is approved as the basis for later transport.
 
-This is the approved direction. The [first playable implementation](p1/README.md) covers a fixed scene with CPU first-bounce updates and Vulkan surface lookup. [Implementation status](IMPLEMENTATION_STATUS.md) distinguishes that evidence from the remaining design. The risk is whether a small surface map can capture the right paths through a changing world. Test that before building an elaborate scheduler.
+The [first playable implementation](p1/README.md) covers a fixed scene with CPU first-bounce updates and Vulkan surface lookup. [Implementation status](IMPLEMENTATION_STATUS.md) distinguishes that evidence from the remaining design. The risk is whether a small surface map can capture the right paths through a changing world. Test that before building an elaborate scheduler.
 
 ```mermaid
 flowchart TD

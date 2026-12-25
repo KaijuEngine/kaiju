@@ -1,6 +1,6 @@
 # Recovery and handoff
 
-**After compaction or restart, read the [standing instruction](CURRENT.md#standing-instruction-after-every-context-reset) first.** Resume the missing part of the live game on the normal renderer. Finish the end-to-end playthrough before local tuning. Use whole-frame evidence to prioritize every measured blocker. The approved goal continues through P6 with independent verification at each playable exit and unchanged targets.
+**Read [CURRENT](CURRENT.md) first.** A handoff preserves the owner pause. An explicit request to resume starts P1 recovery with the [architecture review](ARCHITECTURE.md) and the [six rejected designs](DECISIONS.md#six-mobile-receiver-trials). The trial records preserve earlier plans for reproduction. Use the current work order when those plans conflict.
 
 Use the physical Microsoft Surface Duo 2 for mobile development and qualification. Follow the [current acceptance contract](ACCEPTANCE.md) when interpreting historical device references.
 
@@ -10,7 +10,7 @@ When recovering a failed attempt, carry forward the measured gap, rejected assum
 
 ## Prompt for a fresh thread
 
-> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. P1–P6 have owner approval. Resume the first incomplete outcome. Follow the standing instruction at the top of CURRENT. Connect and demonstrate the live game first, then address measured costs. During P1 verify the off-screen lamp turn, blackout, return and sealed versus lit receiver on both devices before polishing individual passes. On any failed check or exhausted comparison, diagnose the cause, recalculate the budget and implement a different approach immediately. Retest until the requirement passes. Continue automatically after each independently verified, runnable exit through P6. Preserve the prior control and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Respect reserved owner decisions. Do not revive Experiment 32.
+> Resume Kaiju production GI through P6 from AGENTS.md and docs/research/gi/CURRENT.md. Follow the research protocol and read the required records. P1 is open. Start with an independent architecture challenge using the six rejected designs and the Duo 2 cache6q diagnostic. Decide how the complete live game can fit moving, idle and peak memory budgets before choosing another receiver. Keep cache7 unselected unless new evidence justifies it. Preserve second1, the archived controls and the correctness regressions. Implement and test the chosen approach in the normal player. Show hidden bounce, lamp changes, blackout, return and the sealed/open partition. Compare matched GI off and on in continuous motion on Duo 2 and Windows, including Nocturne. Follow recovery on failure and continue automatically after each independently verified playable exit. Keep P1–P6 and all targets unchanged.
 
 ## Major review record
 

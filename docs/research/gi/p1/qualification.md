@@ -1,5 +1,17 @@
 # Afterlight qualification ledger
 
+**P1 open · [6e and 6q](surface-cache.md#cache6q).** Duo 2 Nocturne short comparisons only. 6e passes the paired P95 screen at mapped zero (+4.500 ms) and misses moving mean (+3.534) and idle (+3.654). 6q removes request rendering, leaving +2.762 / +3.766 / +2.840 ms. Exclude 6q from qualification. No 6q captures, live update or request coverage. Both isolated builds already exceed 32 MB in the startup lower bound. Windows 6e zero and frozen timings vary across passes. No sustained verdict. The current mesh suffix and axes changes remain unmeasured together.
+
+## Prior screens
+
+**P1 open.** [Cache5](surface-cache.md) Nocturne zero on Duo 2 added 6.782 ms mean and 7.857 ms paired P95. Its GPU allocation plus host nodes exceeds 32 MB. This is a short rejection screen.
+
+**P1 still open.** Nocturne's cache2, cache3 and cache4 zero controls cost +4.303, +4.206 and +4.720 ms moving on Duo 2 before lighting. Zero parity and marker checks pass on the measured builds. The two partial diagnostics omit necessary work. No qualifying live, memory, quality or sustained result.
+
+**P1 open · receiver controls.** [Cache1](surface-cache.md) missed moving and stationary limits on the Duo 2. The first cache2 Gallery zero run fits the moving mean and P95 before transport and misses idle. No live light, sustained or quality verdict follows.
+
+**Course correction at `70f19360f`.** The [independently repeated geometry check](surface-cache.md) establishes fixed-address coverage on 84 public views. The proposed receiver has no game timings or quality result. No change to qualification.
+
 **P1 open.** [The latest comparison](secondary.md) confirms the Gallery partition switches and textured tour responses on Windows and Duo 2. Nocturne desktop cost, mobile costs, hidden reflector energy, peak memory, idle, lifetime, live authoring and sustained evidence remain open. No tier qualifies.
 
 **Earlier P1 status.** The [anchored Gallery tour](requests.md#fixed-sample-positions) retains the partition and switch behavior and improves temporal continuity. Weak off-screen color, idle costs, Nocturne cost, [lost positives on the dense reference set](requests.md#lamp-sampling), phone parity, live authoring, peak and endurance remain open. No qualification.

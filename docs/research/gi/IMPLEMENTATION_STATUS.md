@@ -1,6 +1,43 @@
 # Implementation status
 
-**Current P1 result.** [Secondary sharing and moving evidence](p1/secondary.md) preserve Gallery switches on both devices. The desktop Nocturne moving mean is now 2.558 ms. The Duo 2 adds 66.560 ms in Gallery. The hidden reflector misses the independent linear comparison. The adaptive patch proposal exceeds memory. Recheck the general opaque depth pass in this player before selecting a lighter receiver.
+**P1 open at code checkpoint `8936f983e`.** The mobile receiver comparison is closed. No replacement has shown live light within budget. [CURRENT](CURRENT.md) sets the work order.
+
+| What exists | Evidence | Limit |
+|---|---|---|
+| Runnable production player | [second1](p1/secondary.md) and [motion video](p1/secondary.mp4) preserve off-screen bounce and 151 Gallery door checks on both devices. Ordinary shaders, shadows and presentation remain the control. | Hidden red contribution is weak. Duo 2 Gallery added 66.560 ms moving live and 51.323 ms even with tracing removed. Windows Nocturne added 2.558 ms live. |
+| Experimental mapped receiver | [6e](p1/surface-cache.md) matched all 363 zero frames on each device and preserved Windows frozen markers against cache5. | Isolated builds, no mobile frozen or live verdict. Zero alone costs +3.534 ms moving on Duo 2. The preceding 6d depth proof was invalid. |
+| Attribution only | [6q](p1/surface-cache.md#cache6q) replay confirms zero requests and +2.762 ms moving without request rendering. | No image capture, request coverage or transport. This diagnostic cannot replace 6e or second1. |
+| Experimental checkout | The mesh suffix preserves corner order and checks upload generations. Temporary projection axes have a shorter lifetime. | This combination differs from 6e and 6q. No matched GPU timings, parity or complete peak evidence for it. Verify edit invalidation, retained CPU inputs, culled donors, fallback and retirement before relying on it. |
+
+**Checkpoint verification.** From `src`, run `go test -count=1 ./rendering ./rendering/spirv ./materials ./rendering/gi/firsthit ./rendering/gi/charts` and repeat with `-tags=surfacegi`. Both passed. The production harness passed 97 Android tests and 31 desktop and verification tests. Offline replay of both phone timing blocks passed. These checks cover code and saved evidence only.
+
+Run the harness tests from `tools/gi-production` in PowerShell.
+
+```powershell
+$env:PYTHONPATH="$PWD;$PWD/android;$PWD/verify"
+python -B -m unittest discover -s android -p 'test_*.py'
+python -B -m unittest test_desktop_visible_cost test_desktop_chart_cost test_chart_resolve test_chart_tour
+```
+
+**Still required.** A general, integrated P1 playthrough with current lighting, correct positive and sealed cases, independent linear and moving image review, authoring, disabled parity, lifetime, full memory and sustained measurements. See the [ledger](p1/qualification.md), [risks](ENGINEERING_DEBT.md) and [exit criteria](ROADMAP.md). P2–P6 remain pending.
+
+## Historical implementation notes
+
+These entries retain build-specific findings and the work proposed at that time. The [decision record](DECISIONS.md#six-mobile-receiver-trials) supersedes their next steps.
+
+**P1 cache6e.** [Paired planes and shared geometry](p1/surface-cache.md) pass Nocturne zero and Windows marker parity with the corrected depth test. Phone moving +3.534 ms and idle +3.654 before live light. Demand was subsequently isolated in 6q.
+
+**P1 cache5 rejected.** The [request shortcut](p1/surface-cache.md) preserved the measured images and missed time and storage. Cache6 then tested geometry sharing and parallel cuts.
+
+**P1 cache4.** The lifted blocker regression and all five Go packages passed with and without surfacegi. [Packed traversal](p1/surface-cache.md) retained the repaired Windows frozen output but cost 4.720 ms moving at zero on Duo 2. No production or live read path has passed.
+
+**P1 cache3.** [Unfiltered texture access](p1/surface-cache.md) preserved Nocturne zero parity but still cost 4.206 ms moving above off on Duo 2. Peak storage also lacks headroom. Separate the native fragment work from vertex, demand and shared PBR costs, and repair the lifted microgap case. P1 remains open.
+
+**P1 cache2.** Inline the common world value and pass affine projection from the vertex stage. All 1,089 public Windows zero pairs matched. The [phone timing](p1/surface-cache.md) leaves only 0.702 ms moving for light with frozen Gallery markers and misses idle. Nocturne zero already exceeds the moving allowance by 1.303 ms. Reject this floor and isolate demand. No live replacement yet.
+
+**P1 resumed.** The [mobile-first receiver](p1/surface-cache.md) passed three short Windows zero and frozen tours but exceeded the whole Duo 2 moving allowance in Gallery before transport. Rework the read path. Keep P1 open.
+
+**P1 open at `70f19360f`.** [Secondary sharing](p1/secondary.md) preserves Gallery switches on both devices. Nocturne adds 2.558 ms on Windows. Gallery adds 66.560 ms on Duo 2 and 51.323 ms even without tracing. Hidden reflector energy and adaptive patch memory fail. The [surface cache replay and next implementation](p1/surface-cache.md) supersede the separate depth-first task. The replay checks geometry only. No live replacement yet.
 
 **Earlier Windows P1 result.** [Anchored positions](p1/requests.md#fixed-sample-positions) correct the observed Gallery pulsing. The current lighting still needs work. The [lamp comparison](p1/requests.md#lamp-sampling) lost four Nocturne positives in the larger test. Neither solution qualifies.
 

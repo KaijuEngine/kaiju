@@ -1,5 +1,40 @@
 # Decisions
 
+## Six mobile receiver trials
+
+**Retire this family of native lookups as the default for P1.** All six spent more than the 3 ms moving allowance before solving light in Nocturne. No measured idle result approaches 0.3 ms. Retain world identity, geometry guards and player controls. Reconsider how much work the final material has to do.
+
+Each row is a short 1280×720 Surface Duo 2 Nocturne comparison of mapped zero against matched off, in ms. P95 uses paired differences. Builds, correctness fixes and baseline costs differ. Judge each against the budget. See [trial records, controls and commands](p1/surface-cache.md) for frozen markers, desktop, Gallery and textured cases.
+
+| Design | Moving mean | Paired P95 | Idle | What failed |
+|---|---:|---:|---:|---|
+| 1 · Dependent face, cell and light reads with coarse requests | 3.875 | 6.257 | 1.881 | Even with depth first, lookup consumed the budget. Gallery without depth first added 5.725 ms. The grid missed requests for 5.83% of supported Nocturne samples. |
+| 2 · Vertex projection, inline unsplit values and depth first | 4.303 | 5.272 | 4.333 | The common case helped Gallery reach 2.277 ms but missed idle. In a separate Nocturne diagnostic, demand took 0.842 ms inside 4.255 ms. Removing it alone could not recover the gap. |
+| 3 · Unfiltered RGBA16F texture and exact split traversal | 4.206 | 5.477 | 4.292 | Upload overlap alone brought the lower bound to 32,009,380 bytes. Direct-only and no-fetch probes omitted essential work. A lifted blocker also exposed an isolation error. |
+| 4 · Packed 16-byte nodes, adjacent children and inline light | 4.720 | 5.813 | 4.745 | Repaired the 5 µm blocker case and retained the measured markers. The tighter layout still missed every phone timing limit. |
+| 5 · Reuse a certified request square, otherwise walk the tree | 6.782 | 7.857 | 6.953 | CPU replay accepted 63.57% of split samples but left over two million fallbacks. Total cost rose with the shortcut enabled. GPU plus host nodes reached at least 35,011,572 bytes. |
+| 6 · Paired plane decisions, early light read and shared geometry (6e) | 3.534 | 4.500 | 3.654 | Index reuse reduced GPU storage. Mean and idle failed and startup already exceeded 32 MB. The test rotation cannot guarantee general flat material inputs. |
+
+**Demand attribution is closed.** [6q](p1/surface-cache.md#cache6q) removed request rendering from 6e. Its +2.762 ms moving leaves 0.238 ms for replacement demand and all lighting. Its +2.840 ms idle needs a reduction of 2.540 ms even without those jobs. The short runs cannot price a single fetch or establish a lower bound for other surface caches. No live or sustained pass follows.
+
+**What could reopen a design?** Show a changed mechanism with credible savings over the entire lit frame, including stationary shading and concurrent allocations. Reproduce the original failure against matched controls, then verify current hidden supply, thin blockers, unrequested positives, motion and device costs in the game. The [archived cache7 suggestion](P1_TRIAL_HISTORY.md#p1-handoff-before-the-architecture-review) only changes load width. No evidence yet connects that change to the required savings.
+
+## Prior P1 decisions in context
+
+Earlier instructions in this log describe the sequence of tests. [CURRENT](CURRENT.md) governs resumption.
+
+**P1 · cache6.** Reject this combined floor despite lower GPU residency and an improved phone P95. The later 6q trial completed demand attribution. No qualification from missing request draws.
+
+**P1 · cache5.** Retire per-screen-square certificates. A correct shortcut on most replayed divided cells increased total moving costs. Reconsider only with measured savings on all work including writes and fallback.
+
+**P1 · cache3 and cache4.** Reject per-fragment contact tree traversal in both the hardware texture and aligned records. The [Nocturne controls](p1/surface-cache.md) fail the full incremental moving budget without lighting. The direct diagnostic would leave 0.487 ms before guard and transport work. Require an approach reducing the native work as well as the request overhead. Keep the microgap regression and exact first-hit control.
+
+**P1 · cache2.** Retire the inline storage-buffer path on mobile Nocturne cost. Isolated demand was 0.842 ms inside a 4.255 ms moving increment. Replacing only the request raster cannot recover the measured gap. Compare a hardware texture read on the same world keys with a separate split path. Reconsider the buffer only if a materially different shading path leaves live headroom at matched isolation and quality.
+
+**24 December 2026 · P1.** Reject cache1's dependent per-fragment lookup on the combined read floor. Nocturne with depth first added 3.875 ms moving at zero and 4.047 ms with frozen markers on Duo 2. Gallery without depth first added 5.725 and 5.748 ms. Reopen only with room for live light in the complete player. The 320×180 grid missed 5.83% of supported native samples in Nocturne, so priority alone cannot guarantee current illumination. Test inline values and projected coordinates from vertices against unchanged guard, coverage and cost checks. Price depth first separately.
+
+**24 December 2026 · P1.** Start [persistent surface caching](p1/surface-cache.md) by replacing the full-resolution receiver. The Duo 2 Gallery control already costs 51.323 ms with tracing removed. Treat the new 320×180 request grid as a hypothesis. Reject it if detail or invalidation cannot preserve positive light and isolation, or the complete read cost leaves insufficient time or memory for live updates. Retain second1 for regression checks.
+
 Keep [secondary receiver sharing](p1/secondary.md) for replay. Reject the present full-screen path on mobile cost and the adaptive patch layout on Nocturne capacity. Require a replacement to demonstrate safe surface coverage, accuracy at hidden reflectors, and whole-frame time and memory with detailed geometry. A lower site count alone cannot overturn the decision.
 
 Retain [guarded interpolation](p1/requests.md#guarded-interpolation) as a control for wall continuity. Reject the shared 32-direction estimate on local error, motion and timing. Reopen only with stable patches, valid hidden supply, per-view linear accuracy and matched native timing.
