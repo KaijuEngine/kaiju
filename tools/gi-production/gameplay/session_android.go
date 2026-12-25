@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,7 @@ var verifyPixels func(*engine.Host)
 // Only a gipeak process can select pressure. Such a process must never
 // supply ordinary benchmark, play or pixel evidence.
 var sessionPeakPressure *bool
+var sessionIntervalPeak func(string, string, string)
 
 // NativeActivity writes exactly one request to app-private storage before
 // spawning AndroidMain. Read it before mesh uploads or any simulation ticks.
@@ -46,6 +48,12 @@ func loadSession(host *engine.Host) {
 			size, request, found := strings.Cut(rest, "\n")
 			tourPixels := strings.HasPrefix(request, "pixels:")
 			if found && pid == strconv.Itoa(os.Getpid()) && (size == "720p" || size == "native" && !tourPixels && sessionPeakPressure == nil && sessionDiagnostic != "charts" && sessionDiagnostic != "chartcost" && sessionDiagnostic != "visible") && applySession(request) {
+				if (PrimitiveRequests == "21" || PrimitiveRequests == "22" || PrimitiveRequests == "24" || PrimitiveRequests == "26") && Mode == "live" {
+					prepareIntervalSession(host, root, tourPixels || startIntervalPeak != nil)
+				}
+				if sessionDiagnostic == "visible" && Sustain == "log" {
+					requestVisibleLong(sessionID, chartCostArchive, PrimitiveRequests, MaterialTexels, sessionOpaque)
+				}
 				switch Stationary {
 				case "proof":
 					host.Window.GpuInstance.PrimaryDevice().EnableStationaryProof()
@@ -101,18 +109,27 @@ func loadSession(host *engine.Host) {
 
 func applySession(request string) bool {
 	parts := strings.Split(request, ":")
-	if len(parts) != 6 {
+	if len(parts) != 6 || slices.Contains([]string{"12", "13", "14", "15", "16", "17", "23", "25", "27"}, PrimitiveRequests) {
 		return false
 	}
 	action, mode, route, receiver, subdiv, id := parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
+	longVisible := action == "long" && receiver == "visible" && route == "tour" && (mode == "off" || mode == "live") &&
+		(PrimitiveRequests == "22" || PrimitiveRequests == "24" || PrimitiveRequests == "26") && reportSceneCounters == nil && reportBeforeSamples == nil
+	liveOnly := PrimitiveRequests == "9" || PrimitiveRequests == "10" || PrimitiveRequests == "11" || PrimitiveRequests == "21" || PrimitiveRequests == "22" || PrimitiveRequests == "24" || PrimitiveRequests == "26"
+	liveTransfer := PrimitiveRequests == "7" || liveOnly
+	transferReuse := receiver == "visible" && (liveTransfer || slices.Contains([]string{"8", "18", "19", "20"}, PrimitiveRequests)) && Stationary == "reuse"
+	if (PrimitiveRequests == "20" || PrimitiveRequests == "22" || PrimitiveRequests == "24" || PrimitiveRequests == "26") && (!transferReuse || sessionOpaque != "depth") {
+		return false
+	}
 	if (Stationary != "" || sessionOpaque != "") && ((Stationary != "" && Stationary != "proof" && Stationary != "reuse") ||
-		(sessionOpaque != "" && (Stationary != "" || (sessionOpaque != "depth" && sessionOpaque != "replacement") ||
+		(sessionOpaque != "" && (Stationary != "" && !(transferReuse && sessionOpaque == "depth") ||
+			(sessionOpaque != "depth" && sessionOpaque != "replacement") ||
 			(receiver == "charts" && action != "pixels"))) ||
 		(sessionOpaque == "replacement") != replacementEnabled() ||
 		(sessionOpaque == "replacement") != (OpaqueReplacement == "1") ||
 		os.Getenv("AFTERLIGHT_CHART_COMPUTE") == "1" || os.Getenv("AFTERLIGHT_STATIONARY_REUSE") == "1" ||
 		os.Getenv("AFTERLIGHT_STATIONARY_PROOF") == "1" ||
-		(receiver != "charts" && receiver != "chartcost" && !(receiver == "visible" && sessionOpaque == "depth")) || PointShadows != "1" || ChartCompute != "0" ||
+		(receiver != "charts" && receiver != "chartcost" && !(receiver == "visible" && sessionOpaque == "depth") && !transferReuse) || PointShadows != "1" || ChartCompute != "0" ||
 		(MaterialTexels != "0" && MaterialTexels != "1") || len(chartCostArchive) != 64 ||
 		strings.Trim(chartCostArchive, "0123456789abcdef") != "") {
 		return false
@@ -120,24 +137,37 @@ func applySession(request string) bool {
 	if (action == "peak") != (sessionPeakPressure != nil) {
 		return false
 	}
-	if action == "peak" && (receiver != "temporal16" || mode != "shared" || !slices.Contains([]string{"tour", "door", "pressure"}, route)) {
+	peakVisible := action == "peak" && receiver == "visible" && sessionDiagnostic == "intervalpeak" &&
+		mode == "live" && (PrimitiveRequests == "24" || PrimitiveRequests == "26") && MaterialTexels == "1" && sessionIntervalPeak != nil &&
+		verifyPixels == nil && reportSceneCounters == nil && reportBeforeSamples == nil
+	if action == "peak" && (!peakVisible && (receiver != "temporal16" || mode != "shared") || !slices.Contains([]string{"tour", "door", "pressure"}, route)) {
 		return false
 	}
 	if receiver == "visible" || sessionDiagnostic == "visible" || Visible != "0" {
-		build, marked := strings.CutPrefix(sessionBuild, "session-visible-")
-		play := action == "play" && (route == "idle" || route == "tour")
-		tour := action == "pixels" && (route == "tour" || route == "door")
-		short := action == "short" && (route == "idle" || route == "tour") && reportSceneCounters == nil && reportBeforeSamples == nil
-		lookup := mode == "lookup" && VisibleRays == "32" && (short || tour && route == "tour")
-		if (PrimitiveRequests == "3" || PrimitiveRequests == "4" || PrimitiveRequests == "5" || PrimitiveRequests == "6") && (VisibleRays != "32" || mode == "live") {
+		// Keep the mobile live path restricted to CPU transfers. A stale
+		// tracer build must never start work in response to a live request.
+		if mode == "live" && !liveTransfer {
 			return false
 		}
-		if receiver != "visible" || sessionDiagnostic != receiver || Visible != "1" || visibleRayCount(VisibleRays) == 0 ||
+		build, marked := strings.CutPrefix(sessionBuild, "session-visible-")
+		if peakVisible {
+			build, marked = strings.CutPrefix(sessionBuild, "session-intervalpeak-")
+		}
+		play := action == "play" && (route == "idle" || route == "tour")
+		tour := action == "pixels" && (route == "tour" || route == "door" ||
+			route == "lamp" && transferReuse && liveTransfer)
+		short := action == "short" && (route == "idle" || route == "tour") && reportSceneCounters == nil && reportBeforeSamples == nil
+		lookup := mode == "lookup" && VisibleRays == "32" && (short || tour && route == "tour")
+		if (liveOnly || slices.Contains([]string{"3", "4", "5", "6", "7", "8", "18", "19", "20"}, PrimitiveRequests)) &&
+			(VisibleRays != "32" || mode == "live" && !liveTransfer || mode == "lookup" && liveOnly) {
+			return false
+		}
+		if receiver != "visible" || !peakVisible && sessionDiagnostic != receiver || Visible != "1" || visibleRayCount(VisibleRays) == 0 ||
 			!marked || len(build) != 32 || strings.Trim(build, "0123456789abcdef") != "" ||
 			len(chartCostArchive) != 64 || strings.Trim(chartCostArchive, "0123456789abcdef") != "" ||
 			PointShadows != "1" || (MaterialTexels != "0" && MaterialTexels != "1") ||
-			verifyPixels == nil || ChartCompute != "0" || Stationary != "" || (sessionOpaque != "" && sessionOpaque != "depth") || replacementEnabled() ||
-			(!play && !tour && !short) || subdiv != "6" || (mode != "off" && mode != "live" && !lookup) {
+			!peakVisible && verifyPixels == nil || ChartCompute != "0" || (Stationary != "" && !transferReuse) || (sessionOpaque != "" && sessionOpaque != "depth") || replacementEnabled() ||
+			(!play && !tour && !short && !longVisible && !peakVisible) || subdiv != "6" || (mode != "off" && mode != "live" && !lookup) {
 			return false
 		}
 		receiver = "charts"
@@ -175,11 +205,12 @@ func applySession(request string) bool {
 		(receiver == "filtered" && (sessionDiagnostic != "filtered" || action == "long" ||
 			subdiv != "6" || !slices.Contains([]string{"off", "lookup", "live", "shared"}, mode))) ||
 		(subdiv != "6" && subdiv != "13") || (receiver == "adaptive" && subdiv != "6") ||
-		(action == "long" && (route != "tour" || (mode != "off" && mode != "shared"))) ||
+		(action == "long" && !longVisible && (route != "tour" || (mode != "off" && mode != "shared"))) ||
 		len(id) != 16 || strings.Trim(id, "0123456789abcdef") != "" {
 		return false
 	}
 	Mode, Route, Receiver, Subdivisions = mode, route, receiver, subdiv
+	lampCheck = action == "pixels" && sessionDiagnostic == "visible" && route == "lamp"
 	fixedStep, Measure, Sustain = action != "play", "", ""
 	switch action {
 	case "peak":
@@ -187,8 +218,12 @@ func applySession(request string) bool {
 		if *sessionPeakPressure {
 			Route = "door"
 		}
-		// Reuse the 168-tick close and completion marker. Ignore timings.
-		Measure = "log"
+		if peakVisible {
+			sessionIntervalPeak(id, chartCostArchive, PrimitiveRequests)
+		} else {
+			// Reuse the temporal16 completion marker. Ignore timings.
+			Measure = "log"
+		}
 	case "short":
 		if sessionDiagnostic == "visible" {
 			// The same APK also supports untimed captures. Drop the image
@@ -197,10 +232,57 @@ func applySession(request string) bool {
 		}
 		Measure = "log"
 	case "long":
+		if longVisible {
+			verifyPixels = nil
+		}
 		Sustain = "log"
 	}
 	sessionID = id
 	return true
+}
+
+// Build one unlit geometry file on the first untimed tour. Reuse only
+// within this exact session APK. The renderer checks the digest before
+// and after loading and rebuilds on any geometry mismatch (e.g. a door).
+func prepareIntervalSession(host *engine.Host, root string, pixels bool) {
+	path := filepath.Join(root, sessionBuild+".intervals")
+	metadata := path + ".sha256"
+	set := func(key, value string) {
+		if err := os.Setenv(key, value); err != nil {
+			panic(err)
+		}
+	}
+	data, err := os.ReadFile(metadata)
+	if err == nil {
+		if len(data) != 64 {
+			panic("invalid prepared interval digest")
+		}
+		set("KAIJU_GI_PREPARED", path)
+		set("KAIJU_GI_PREPARED_SHA256", string(data))
+		return
+	}
+	if !os.IsNotExist(err) || !pixels || Route != "tour" {
+		panic("run the interval pixel tour before reuse")
+	}
+	set("KAIJU_GI_PREPARE", path)
+	host.RunAfterFrames(8, func() {
+		if err := os.Unsetenv("KAIJU_GI_PREPARE"); err != nil {
+			panic(err)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			panic(err)
+		}
+		defer file.Close()
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(file, 40000001))
+		if err != nil || n < 32 || n > 40000000 {
+			panic("invalid interval geometry size")
+		}
+		if err = os.WriteFile(metadata, []byte(fmt.Sprintf("%x", h.Sum(nil))), 0600); err != nil {
+			panic(err)
+		}
+	})
 }
 
 // Bracket bench.go's 32..152 interval. The bootstrap schedules callbacks
@@ -240,7 +322,7 @@ func chartCostControls(host *engine.Host) {
 	// replay verify that the very first timed draw advanced the counter.
 	if visibleTiming {
 		reportBeforeSamples = func(frame rendering.GPUFrameTiming) {
-			if !frame.Supported || frame.Dropped != 0 || frame.Sequence != 32 || frame.Statistics.Supported || frame.StationaryProof != "" {
+			if !frame.Supported || frame.Dropped != 0 || frame.Sequence != 32 || frame.Statistics.Supported || (frame.StationaryProof != "") != (Stationary != "") {
 				logging.ExtPlatformLogInfo("AFTERLIGHT_INVALID visible boundary " + sessionID)
 				return
 			}
@@ -288,7 +370,7 @@ func chartCostControls(host *engine.Host) {
 				case "surface-demand":
 					// Nested in opaque. An extra or misplaced query leaves
 					// the total record count inconsistent below.
-					if visibleTiming && visibleCache != "" && Mode == "lookup" && j > 0 &&
+					if visibleTiming && visibleCache != "" && !visibleTransfer && Mode == "lookup" && j > 0 &&
 						frame.Passes[j-1].Name == "opaque" && p.Duration > 0 && p.Duration <= frame.Passes[j-1].Duration {
 						demand++
 					}
@@ -324,8 +406,11 @@ func chartCostControls(host *engine.Host) {
 				}
 				logging.ExtPlatformLogInfo(line)
 				reportVisibleSites(&frame)
-				if frame.Statistics.Supported || frame.StationaryProof != "" || frame.Sequence != uint64(33+i) {
+				if frame.Statistics.Supported || (frame.StationaryProof != "") != (Stationary != "") || frame.Sequence != uint64(33+i) {
 					continue
+				}
+				if Stationary == "reuse" && Route == "idle" && frame.StationaryProof == "reused" {
+					expectedOpaque = 0
 				}
 			}
 			// Visible timing already emits the three counters in AFTERLIGHT_FRAME.
@@ -336,7 +421,7 @@ func chartCostControls(host *engine.Host) {
 					continue
 				}
 			}
-			if Stationary != "" {
+			if !visibleTiming && Stationary != "" {
 				// Emit the measured queries themselves after capture, including
 				// all six faces and any replacement transitions.
 				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_SFRAME %s %s %d %s %s",
@@ -360,5 +445,5 @@ func chartCostControls(host *engine.Host) {
 
 func reportVisibleSites(frame *rendering.GPUFrameTiming) {
 	logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v",
-		sessionID, frame.Sequence, visibleDirections, visibleCache, frame.SurfaceGI))
+		sessionID, frame.Sequence, visibleDirections, visibleTimingMarker(frame.StationaryProof), frame.SurfaceGI))
 }

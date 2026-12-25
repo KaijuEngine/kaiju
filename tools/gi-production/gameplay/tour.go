@@ -14,6 +14,12 @@ var Mode = "live"
 var Route = "tour"
 var sessionID string
 
+// Separate pixel diagnostic. The ordinary lamp route remains continuous.
+var lampCheck = os.Getenv("AFTERLIGHT_LAMP_CHECK") == "1" &&
+	os.Getenv("AFTERLIGHT_ROUTE") == "lamp" && os.Getenv("AFTERLIGHT_CAPTURE") != ""
+
+const lampCheckFrames = 90
+
 func init() {
 	if m := os.Getenv("AFTERLIGHT_MODE"); m != "" {
 		Mode = m
@@ -164,13 +170,19 @@ func (l *GalleryLamp) Update(ctx engine.Context, dt matrix.Float) {
 	}
 	p := l.start
 	u := phase(&l.tick, l.Period, dt)
-	if Route == "tour" || Route == "lamp" || Route == "vault" {
+	if lampCheck {
+		// Hold each pose for 5% of the authored cycle. Change power
+		// alone in the middle so a static camera cannot hide stale GI.
+		if u >= .05 && u < .20 {
+			p[2] -= l.Stroke
+		}
+	} else if Route == "tour" || Route == "lamp" || Route == "vault" {
 		p[2] += l.Stroke * matrix.Sin(4*matrix.Deg2Rad(180)*u)
 	}
 	ctx.Entity.Transform.SetPosition(p)
 	if l.module != nil {
 		lightOn := !l.off
-		if Route == "tour" && u >= .90 {
+		if Route == "tour" && u >= .90 || lampCheck && u >= .10 && u < .15 {
 			lightOn = !lightOn
 		}
 		if lightOn {

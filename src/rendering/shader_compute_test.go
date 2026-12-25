@@ -17,8 +17,31 @@ func TestBuiltinComputeLayouts(t *testing.T) {
 	if err != nil || len(paths) != 37 {
 		t.Fatalf("expected 37 embedded compute variants, found %d: %v", len(paths), err)
 	}
+	paths = append(paths, "gi/firsthit/transfer_device.spv", "gi/firsthit/packet_transfer.spv", "gi/firsthit/compressed_transfer.spv", "gi/firsthit/interval_transfer.spv", "gi/firsthit/runtime_hit.spv", "gi/firsthit/balance.spv", "gi/firsthit/cubature.spv", "gi/firsthit/pool.spv", "gi/firsthit/flexible.spv", "gi/firsthit/fresh.spv", "gi/firsthit/strata.spv")
 	for _, path := range paths {
 		file := filepath.Base(path)
+		switch file {
+		case "transfer_device.spv":
+			file = "transfer_device.comp.spv"
+		case "fresh.spv", "strata.spv":
+			file = "fresh.comp.spv"
+		case "flexible.spv":
+			file = "flexible.comp.spv"
+		case "pool.spv":
+			file = "pool.comp.spv"
+		case "cubature.spv":
+			file = "cubature.comp.spv"
+		case "balance.spv":
+			file = "balance.comp.spv"
+		case "runtime_hit.spv":
+			file = "runtime_hit.comp.spv"
+		case "interval_transfer.spv":
+			file = "interval_transfer.comp.spv"
+		case "compressed_transfer.spv":
+			file = "compressed_transfer.comp.spv"
+		case "packet_transfer.spv":
+			file = "packet_transfer.comp.spv"
+		}
 		t.Run(file, func(t *testing.T) {
 			code, err := os.ReadFile(path)
 			if err != nil {
@@ -63,6 +86,15 @@ func TestBuiltinComputeLayouts(t *testing.T) {
 				push = host.pipelineInfo.PushConstant
 			}
 			block := reflected.SelectLayout("Compute").PushConstant
+			if file == "transfer_device.comp.spv" || file == "packet_transfer.comp.spv" || file == "compressed_transfer.comp.spv" || file == "interval_transfer.comp.spv" || file == "runtime_hit.comp.spv" || file == "balance.comp.spv" || file == "cubature.comp.spv" || file == "pool.comp.spv" || file == "flexible.comp.spv" || file == "fresh.comp.spv" {
+				// These transfers push 16 words. The lamp fields occupy words
+				// 0 through 13. The final two reserved words are always zero.
+				if block == nil || block.Start != 0 || block.End != 56 || push.Size != 64 ||
+					push.StageFlags != gpu_enums.ShaderStageComputeBit {
+					t.Fatalf("unexpected transfer push layout %+v host %+v", block, push)
+				}
+				return
+			}
 			if block == nil {
 				if push.Size != 0 {
 					t.Errorf("driver reserves %d push bytes, module has no push constant", push.Size)

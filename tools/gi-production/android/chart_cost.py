@@ -200,7 +200,7 @@ def validate(log, spec, size, model, version, *, manifest, controls=None):
     return rows, report
 
 
-def stationary_rows(lines, report):
+def stationary_csv(lines):
     """Check the real CSV even when the original opaque command is absent."""
     header = re.search(r" elapsed_ns=([1-9]\d*) ", lines[0]) if len(lines) == 122 else None
     if not header or lines[1] != COLUMNS:
@@ -214,9 +214,15 @@ def stationary_rows(lines, report):
                 min(r["ns"], r["record_ns"], r["gpu_ns"], r["present_ns"]) <= 0):
             raise ValueError("Missing, dropped or invalid stationary sample")
         rows.append(r)
+    if sum(r["ns"] for r in rows) != int(header[1]):
+        raise ValueError("Stationary timing or pass totals changed")
+    return rows
+
+
+def stationary_rows(lines, report):
+    rows = stationary_csv(lines)
     totals = report["Passes"]
-    if (sum(r["ns"] for r in rows) != int(header[1]) or
-            sum(r["gpu_ns"] for r in rows) != report["GPU"] or
+    if (sum(r["gpu_ns"] for r in rows) != report["GPU"] or
             sum(r["opaque_ns"] for r in rows) != totals.get("opaque", {}).get("NS", 0) or
             report["PassNS"] != sum(p["NS"] for p in totals.values())):
         raise ValueError("Stationary timing or pass totals changed")

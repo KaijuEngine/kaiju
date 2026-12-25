@@ -70,6 +70,7 @@ type gpuTimer struct {
 	values     [2 * maxTimedPasses]uint64
 	active     *gpuQuerySlot
 	capture    []GPUFrameTiming
+	stream     func(GPUFrameTiming)
 	slots      [maxFramesInFlight]gpuQuerySlot
 }
 
@@ -122,6 +123,19 @@ func (g *GPUDevice) CaptureGPUTimings(dst []GPUFrameTiming) {
 		t.jungle.endCapture()
 		t.capture = dst
 	}
+}
+
+// StreamGPUTimings observes each successfully retired timestamp sample,
+// including submissions still in flight at registration. Call only on the
+// render thread with timing enabled. The callback runs on that thread and
+// must not block. Pass nil to stop. A second consumer is rejected.
+func (g *GPUDevice) StreamGPUTimings(consume func(GPUFrameTiming)) bool {
+	t := g.timing.Load()
+	if t == nil || consume != nil && (t.stream != nil || !t.requested()) {
+		return false
+	}
+	t.stream = consume
+	return true
 }
 
 func (t *gpuTimer) submitted() {
@@ -325,6 +339,9 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	if slot.output != nil {
 		*slot.output = sample
 		slot.output = nil
+	}
+	if t.stream != nil {
+		t.stream(sample)
 	}
 }
 

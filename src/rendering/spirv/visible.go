@@ -26,6 +26,21 @@ const visibleABI = 0x56495331
 // passed VisibleSurface. Require both stages to branch on the new directory
 // tag. An old chart or visible shader would interpret that tag as a grid.
 func CacheReader(vertex, fragment []byte) bool {
+	return directoryReader(vertex, fragment, 0x53434636)
+}
+
+// PieceReader checks for the private contact rectangle ABI on both stages.
+func PieceReader(vertex, fragment []byte) bool {
+	return directoryReader(vertex, fragment, 0x50434531)
+}
+
+// RelayReader checks the per-pixel incident relay tag in both material
+// stages. The renderer separately verifies the intermediate interface.
+func RelayReader(vertex, fragment []byte) bool {
+	return directoryReader(vertex, fragment, 0x524c5931)
+}
+
+func directoryReader(vertex, fragment []byte, tag uint32) bool {
 	for stage, data := range map[ExecutionModel][]byte{Vertex: vertex, Fragment: fragment} {
 		v := visibleStage(data, stage)
 		if v == nil {
@@ -36,7 +51,7 @@ func CacheReader(vertex, fragment []byte) bool {
 			for _, i := range block {
 				if i.op == 250 {
 					test := v.operands(i.args[0], 170, 2)
-					if test != nil && v.header(test[0], 2) && v.literal(test[1], 0x53434636) {
+					if test != nil && v.header(test[0], 2) && v.literal(test[1], tag) {
 						found = true
 					}
 				}

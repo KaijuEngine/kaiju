@@ -19,6 +19,22 @@ import (
 // retain bench.go's exact same 120 submissions, without an image readback.
 func loadSession(host *engine.Host) {
 	token := os.Getenv("AFTERLIGHT_CHART_COST")
+	if id := os.Getenv("AFTERLIGHT_VISIBLE_LONG"); id != "" {
+		exe, archive := os.Getenv("AFTERLIGHT_COST_EXE"), os.Getenv("AFTERLIGHT_COST_ARCHIVE")
+		if !longHex(exe, 64) || token != "" || os.Getenv("AFTERLIGHT_VISIBLE_COST") != "" || os.Getenv("KAIJU_GI_VISIBLE") != "1" ||
+			os.Getenv("AFTERLIGHT_SUSTAIN") == "" || os.Getenv("AFTERLIGHT_STATIONARY_REUSE") != "1" ||
+			os.Getenv("AFTERLIGHT_POINT_SHADOWS") != "1" || os.Getenv("AFTERLIGHT_RECEIVER") != "charts" ||
+			os.Getenv("AFTERLIGHT_SUBDIVISIONS") != "6" || os.Getenv("AFTERLIGHT_RESOLUTION") != "1280x720" {
+			panic("invalid Windows sustained visible controls")
+		}
+		opaque := "none"
+		if os.Getenv("KAIJU_OPAQUE_DEPTH") == "1" {
+			opaque = "depth"
+		}
+		requestVisibleLong(id, archive, os.Getenv("KAIJU_GI_REQUESTS"), os.Getenv("AFTERLIGHT_MATERIAL_TEXELS"), opaque)
+		fmt.Fprintf(os.Stderr, "AFTERLIGHT_WINDOWS %s %s %s\n", id, exe, archive)
+		return
+	}
 	onMode := "lookup"
 	if id := os.Getenv("AFTERLIGHT_VISIBLE_COST"); id != "" {
 		if token != "" || os.Getenv("KAIJU_GI_VISIBLE") != "1" || os.Getenv("KAIJU_GPU_STATS") == "1" ||
@@ -42,7 +58,7 @@ func loadSession(host *engine.Host) {
 		os.Getenv("AFTERLIGHT_RECEIVER") != "charts" || os.Getenv("AFTERLIGHT_SUBDIVISIONS") != "6" ||
 		reportSceneCounters != nil || reportBeforeSamples != nil || (Mode != "off" && Mode != onMode) ||
 		(replacementEnabled() && os.Getenv("KAIJU_OPAQUE_DEPTH") == "1") ||
-		(Route != "tour" && Route != "idle") {
+		(Route != "tour" && Route != "idle" && !(visibleTiming && Route == "door" && ExpectedFaces == 276 && Mode != "lookup")) {
 		panic("invalid Windows chart cost request")
 	}
 	fmt.Fprintf(os.Stderr, "AFTERLIGHT_WINDOWS %s %s %s\n", token, exe, archive)
@@ -91,7 +107,7 @@ func loadSession(host *engine.Host) {
 		fmt.Fprintf(os.Stderr, "AFTERLIGHT_BASE %s %d opaque=%d,%d,%d\n",
 			token, f.Sequence, f.OpaqueDepthFrames, f.OpaqueReplacementCount, f.OpaqueReplacementFrames)
 		if visibleTiming {
-			fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v\n", token, f.Sequence, visibleDirections, visibleCache, f.SurfaceGI)
+			fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v\n", token, f.Sequence, visibleDirections, visibleTimingMarker(f.StationaryProof), f.SurfaceGI)
 		}
 	}
 	reportSceneCounters = func(samples []rendering.GPUFrameTiming) {
@@ -121,7 +137,7 @@ func loadSession(host *engine.Host) {
 			if visibleTiming {
 				// The timing slot has retired. Use the same submission's
 				// feedback, never a sample of the current view on the host.
-				fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v\n", token, f.Sequence, visibleDirections, visibleCache, f.SurfaceGI)
+				fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v\n", token, f.Sequence, visibleDirections, visibleTimingMarker(f.StationaryProof), f.SurfaceGI)
 			}
 		}
 		fmt.Fprintf(os.Stderr, "AFTERLIGHT_DONE %s submitted=%d selection_free=%s\n", token, len(samples), selection)

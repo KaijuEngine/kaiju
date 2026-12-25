@@ -171,6 +171,8 @@ func (w *reflectorWorld) estimate(t *testing.T, q chartref.Query, lamp incident.
 
 type reflectorStats struct {
 	pixels, queries, positive, lost int
+	negative                        int
+	minRed                          matrix.Float
 	hits, lit                       int
 	ref, got, variance              float64
 	err                             visibleError
@@ -180,8 +182,14 @@ func (s *reflectorStats) add(ref chartref.Estimate, got, rho matrix.Vec3, weight
 	s.pixels += weight
 	s.queries++
 	if ref.RGB[0] > 0 {
+		if s.positive == 0 || got[0] < s.minRed {
+			s.minRed = got[0]
+		}
 		s.positive++
-		if got[0] == 0 {
+		if got[0] < 0 {
+			s.negative++
+		}
+		if !(got[0] > 0) {
 			s.lost++
 		}
 	}

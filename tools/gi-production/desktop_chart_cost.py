@@ -63,10 +63,15 @@ def check_opaque(manifest, seq, counters, previous=None):
                                      counters[7:].split(","), previous, boundary=previous is None)
 
 
-def check_frames(records, ticks, token, manifest, previous, *, demand=False):
+def check_frames(records, ticks, token, manifest, previous, *, demand=False, reused=False):
     # Each line was written from the exact submitted frame used in the CSV.
     # GPU pass intervals may overlap. Keep their sum separate from frame time.
-    totals = {name: dict(Count=0, NS=0) for name in (*COUNTS, "sky_visibility")}
+    counts = dict(COUNTS)
+    if reused:
+        if manifest.get("stationary") != "reuse" or "transfer" not in manifest or demand:
+            raise ValueError("Unexpected stationary trial")
+        counts["stationary-inputs"] = counts.pop("opaque")
+    totals = {name: dict(Count=0, NS=0) for name in (*counts, "sky_visibility")}
     for row, line in zip(ticks, records, strict=True):
         keys = ("sequence", "gpu_ns", "record_ns", "present_ns", "pacing_ns")
         prefix = f"AFTERLIGHT_FRAME {token} "+" ".join(str(row[k]) for k in keys)+" "
@@ -98,10 +103,11 @@ def check_frames(records, ticks, token, manifest, previous, *, demand=False):
                 raise ValueError(f"Unknown or invalid GPU pass at tick {row['tick']}")
             calls[p["Name"]] += 1
             times[p["Name"]] += p["Duration"]
-        if calls != dict(COUNTS, sky_visibility=len(passes)-9) or row["opaque_ns"] != times["opaque"]:
-            raise ValueError(f"Expected six faces and one ordinary scene at tick {row['tick']}")
+        if calls != dict(counts, sky_visibility=0 if reused else len(passes)-9) or row["opaque_ns"] != times.get("opaque", 0):
+            raise ValueError(f"Expected six faces and one scene at tick {row['tick']}")
         if previous is not None:
-            expected = ["sky_visibility"]*calls["sky_visibility"] + ["point_shadow"]*6 + ["opaque", "combine", "blit"]
+            scene = "stationary-inputs" if reused else "opaque"
+            expected = ["sky_visibility"]*calls["sky_visibility"] + ["point_shadow"]*6 + [scene, "combine", "blit"]
             if [p["Name"] for p in passes] != expected:
                 raise ValueError(f"Unexpected pass order at tick {row['tick']}")
         for name in totals:
@@ -109,6 +115,8 @@ def check_frames(records, ticks, token, manifest, previous, *, demand=False):
             totals[name]["NS"] += times[name]
         for name in EXTRA:
             row[name+"_ns"] = times[name]
+        if reused:
+            row["stationary_inputs_ns"] = times["stationary-inputs"]
     # The Windows hook rejects directional work, dropped queries, extra
     # selections and unsupported timestamps before writing a frame.
     if not totals["sky_visibility"]["Count"]:
@@ -116,7 +124,8 @@ def check_frames(records, ticks, token, manifest, previous, *, demand=False):
     report = dict(Frames=len(ticks), FullCascades=0, ShadowPagesUpdated=0,
                   ShadowDispatches=0, Cached=0, Deferred=0, Passes=totals,
                   GPU=sum(r["gpu_ns"] for r in ticks), PassNS=sum(p["NS"] for p in totals.values()))
-    session.validate_passes(ticks, report)
+    if not reused:  # Reused rows already went through stationary_csv and have no opaque pass.
+        session.validate_passes(ticks, report)
     return report
 
 

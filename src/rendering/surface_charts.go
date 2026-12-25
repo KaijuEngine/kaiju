@@ -24,14 +24,51 @@ const (
 	SurfaceChartReference // frozen accuracy diagnostic, excluded from performance trials
 	SurfaceChartComputeZero
 	SurfaceChartComputePlacement
-	SurfaceChartVisible     // Guarded visible receivers. Live traces world hits, lookup supplies zero incident light.
-	SurfaceChartRequests    // Request stable original-triangle bins from current depth winners.
-	SurfaceChartFiltered    // Packet transport with guarded interpolation across certified planar edges.
-	SurfaceChartCache       // Low-resolution requests with persistent, contact-split world addresses.
-	SurfaceChartCacheFrozen // Same reader with nonzero diagnostic values.
-	SurfaceChartCacheVertex // Cost diagnostic only. Keep demand and draw mapping, disable fragment lookup.
-	SurfaceChartCacheDirect // Cost diagnostic only. Read the root texel with all splits forced to zero.
+	SurfaceChartVisible         // Guarded visible receivers. Live traces world hits, lookup supplies zero incident light.
+	SurfaceChartRequests        // Request stable original-triangle bins from current depth winners.
+	SurfaceChartFiltered        // Packet transport with guarded interpolation across certified planar edges.
+	SurfaceChartCache           // Low-resolution requests with persistent, contact-split world addresses.
+	SurfaceChartCacheFrozen     // Same reader with nonzero diagnostic values.
+	SurfaceChartCacheVertex     // Cost diagnostic only. Keep demand and draw mapping, disable fragment lookup.
+	SurfaceChartCacheDirect     // Cost diagnostic only. Read the root texel with all splits forced to zero.
+	SurfaceChartTransfer        // Current first bounce or a mapped zero control in lookup mode.
+	SurfaceChartTransferFrozen  // Fixed nonzero placement markers on the same supported taps.
+	SurfaceChartVariable        // Live variable-width transfer over one-sided surface domains.
+	SurfaceChartQuadrature      // Relight real first hits over one-sided surface domains.
+	SurfaceChartShared          // Material-independent transfer with shared surface averages.
+	SurfaceChartDevice          // Fixed sparse rows with graphics-queue lamp visibility and gather.
+	SurfaceChartPieces          // One private filtered patch per convex region.
+	SurfaceChartPiecesZero      // The same addressing, with a black atlas.
+	SurfaceChartExposed         // Windows live, omit certified buried pieces with an exterior view guard.
+	SurfaceChartPackets         // Projected four-stratum exchange, prepared or runtime.
+	SurfaceChartCompressed      // Lossless 128-term packet rows, prepared or runtime.
+	SurfaceChartExposedZero     // Guarded private patches with black incident light.
+	SurfaceChartBinsZero        // Reduced contact cuts on the same black atlas.
+	SurfaceChartRelayZero       // Resolve the same contact cuts at the opaque depth winner.
+	SurfaceChartIntervals       // Current CPU lighting over visible donor intervals.
+	SurfaceChartTile            // Same lighting via the opaque color input.
+	SurfaceChartDeviceIntervals // Direct interval reduction on the desktop graphics queue.
+	SurfaceChartTilePages       // Compact CPU batches and the same local color reader.
+	SurfaceChartFlux            // Swept contacts and mass-refined device intervals.
+	SurfaceChartTileDemand      // Relight visible receiver footprints, retain every donor.
+	SurfaceChartBands           // Private samples inside certified contact intervals.
 )
+
+func (c SurfaceChartCheck) tileInput() bool {
+	return c == SurfaceChartTile || c == SurfaceChartTilePages || c == SurfaceChartTileDemand
+}
+
+func (c SurfaceChartCheck) usesPieces() bool {
+	return c == SurfaceChartPieces || c == SurfaceChartPiecesZero || c.guardedPieces()
+}
+
+func (c SurfaceChartCheck) guardedPieces() bool {
+	return c == SurfaceChartExposed || c == SurfaceChartPackets || c == SurfaceChartCompressed || c == SurfaceChartExposedZero || c == SurfaceChartBinsZero || c == SurfaceChartRelayZero || c == SurfaceChartIntervals || c.tileInput() || c == SurfaceChartDeviceIntervals || c == SurfaceChartFlux || c == SurfaceChartBands
+}
+
+func (c SurfaceChartCheck) usesTransfer() bool {
+	return c == SurfaceChartTransfer || c == SurfaceChartTransferFrozen || c == SurfaceChartVariable || c == SurfaceChartQuadrature || c == SurfaceChartShared || c == SurfaceChartDevice || c.usesPieces()
+}
 
 func (c SurfaceChartCheck) usesCache() bool {
 	return c == SurfaceChartCache || c == SurfaceChartCacheFrozen || c == SurfaceChartCacheVertex || c == SurfaceChartCacheDirect
@@ -45,6 +82,9 @@ const (
 	chartWidth  = 512
 	chartHeight = 256
 	chartTag    = 0x43485254
+	pieceTag    = 0x50434531
+	relayTag    = 0x524c5931
+	tileTag     = 0x54494c31
 )
 
 type chartPlacementKey struct {
@@ -75,11 +115,28 @@ func (state *DrawInstanceViewState) originalMesh(mesh *Mesh) *Mesh {
 }
 
 type chartGPU struct {
-	draws     map[*DrawInstanceViewState]*chartDraw
-	addresses *geometryBlock
-	meshes    []*geometryBlock
-	stride    int  // bytes of fenced headers per frame
-	fixed     bool // immutable canonical headers after all fenced headers
+	pieces       bool
+	indirectOnly bool
+	relayShape   uint32 // extent for storage, 1 for tile, 0 for direct lookup
+	relayStart   int    // descriptor-independent end of the address table, in bytes
+	draws        map[*DrawInstanceViewState]*chartDraw
+	addresses    *geometryBlock
+	meshes       []*geometryBlock
+	stride       int  // bytes of fenced headers per frame
+	fixed        bool // immutable canonical headers after all fenced headers
+}
+
+// The tile and storage relays use the mode word for a different purpose.
+// Only the direct interval readers have an indirect-only material response.
+func (c SurfaceChartCheck) supportsIntervalDiagnostic() bool {
+	return c == SurfaceChartDeviceIntervals || c == SurfaceChartFlux || c == SurfaceChartBands
+}
+
+func (a *chartGPU) lookupMode() uint32 {
+	if a.indirectOnly {
+		return uint32(SurfaceGIIndirect)
+	}
+	return uint32(SurfaceGILookup)
 }
 
 func (g *GPUDevice) EnableSurfaceChartInputs() {
@@ -143,7 +200,13 @@ func (s *surfaceGPU) prepareChartData(g *GPUDevice, allocate surfaceBlockAllocat
 	if s.scene.failure != "" {
 		return errors.New(s.scene.failure)
 	}
-	if s.scene.skipped != 0 || s.settings.VertexLattice || s.settings.Mode != SurfaceGILookup || s.settings.ChartCheck < SurfaceChartZero || s.settings.ChartCheck > SurfaceChartComputePlacement {
+	transfer := s.settings.ChartCheck.usesTransfer()
+	check := s.settings.ChartCheck
+	lookup := s.settings.Mode == SurfaceGILookup && (check == SurfaceChartTransfer || check == SurfaceChartTransferFrozen || check >= SurfaceChartZero && check <= SurfaceChartComputePlacement)
+	lookup = lookup || s.settings.Mode == SurfaceGILookup && (check == SurfaceChartPiecesZero || check == SurfaceChartExposedZero || check == SurfaceChartBinsZero || check == SurfaceChartRelayZero)
+	live := s.settings.Mode == SurfaceGILive && transfer && check != SurfaceChartTransferFrozen && check != SurfaceChartPiecesZero && check != SurfaceChartExposedZero && check != SurfaceChartBinsZero && check != SurfaceChartRelayZero
+	live = live || s.settings.Mode == SurfaceGIIndirect && check.supportsIntervalDiagnostic()
+	if s.scene.skipped != 0 || s.settings.VertexLattice || !(lookup || live) {
 		return errors.New("invalid surface chart comparison")
 	}
 	parts := make([]charts.Placement, len(s.scene.objects))
@@ -191,20 +254,32 @@ func (s *surfaceGPU) prepareChartData(g *GPUDevice, allocate surfaceBlockAllocat
 		}
 		parts[i] = charts.Placement{Positions: p, Indices: m.indices}
 	}
-	l, err := charts.BuildCompact(parts, chartWidth, chartHeight, 4)
+	if check.usesPieces() {
+		return s.preparePieces(g, parts, surfaces, faces, allocate)
+	}
+	width, height := chartWidth, chartHeight
+	if transfer {
+		width, height = 256, 128
+	}
+	l, err := charts.BuildCompact(parts, width, height, 4)
+	if transfer && err != nil {
+		// Keep a hard world-wide budget independent of the current view.
+		height = 256
+		l, err = charts.BuildCompact(parts, width, height, 2)
+	}
 	if err != nil {
 		return err
 	}
-	stream, err := charts.Prepare(parts, ids, l, chartWidth, chartHeight)
+	stream, err := charts.Prepare(parts, ids, l, width, height)
 	if err != nil {
 		return err
 	}
 	// Report the larger simultaneous geometry-build or publication payload.
 	// Map capacity is estimated. Driver and retired allocations, texture
 	// copies and renderer map buckets must be measured separately.
-	mem := stream.Memory(parts, ids, l, chartWidth, chartHeight)
+	mem := stream.Memory(parts, ids, l, width, height)
 	compute := s.settings.ChartCheck == SurfaceChartComputeZero || s.settings.ChartCheck == SurfaceChartComputePlacement
-	payload := chartWidth * chartHeight * 8
+	payload := width * height * 8
 	if compute {
 		payload = chartWidth*chartHeight*4 + len(parts)*16
 	}
@@ -297,6 +372,9 @@ func (s *surfaceGPU) prepareChartData(g *GPUDevice, allocate surfaceBlockAllocat
 	s.stats.GPUBytes += size
 	s.stats.UploadedBytes += size - start
 	s.stats.Faces = faces
+	if transfer {
+		return s.buildTransfer(g, parts, surfaces, l, width, height, allocate)
+	}
 	var pixels []byte
 	var jobs *chartPublication
 	if compute {
@@ -383,7 +461,21 @@ func (a *chartGPU) bind(state *DrawInstanceViewState, mesh *skySurface, frame in
 			return nil, 0, false
 		}
 	}
-	remaining := (len(a.addresses.mapped) - start) / 4
+	end := len(a.addresses.mapped)
+	if a.relayShape != 0 {
+		if a.relayStart < start || a.relayStart > end {
+			return nil, 0, false
+		}
+		end = a.relayStart
+	}
+	remaining := (end - start) / 4
+	required, tag := 4*d.vertices, uint32(chartTag)
+	if a.pieces {
+		if !d.pieceMeshCurrent(mesh) {
+			return nil, 0, false
+		}
+		required, tag = 1+d.vertices, pieceTag
+	}
 	if d.offsets == nil {
 		d.offsets = make([]uint32, d.capacity)
 		if d.capacity > 1 {
@@ -396,7 +488,7 @@ func (a *chartGPU) bind(state *DrawInstanceViewState, mesh *skySurface, frame in
 			return nil, 0, false
 		}
 		base, ok := d.bases[v.Base()]
-		if !ok || d.seen[base] || int64(base)+int64(4*d.vertices) > int64(remaining) {
+		if !ok || d.seen[base] || int64(base)+int64(required) > int64(remaining) {
 			return nil, 0, false
 		}
 		if d.capacity > 1 {
@@ -404,7 +496,7 @@ func (a *chartGPU) bind(state *DrawInstanceViewState, mesh *skySurface, frame in
 		}
 		d.offsets[i] = uint32((start-offset)/4) + base
 	}
-	if a.fixed && state.visibleCount == d.capacity {
+	if a.fixed && a.relayShape == 0 && state.visibleCount == d.capacity {
 		canonical := start - a.stride + d.offset
 		row := unsafe.Slice((*uint32)(unsafe.Pointer(&a.addresses.mapped[canonical])), 4+d.capacity)
 		same := true
@@ -419,7 +511,11 @@ func (a *chartGPU) bind(state *DrawInstanceViewState, mesh *skySurface, frame in
 		}
 	}
 	row := unsafe.Slice((*uint32)(unsafe.Pointer(&a.addresses.mapped[offset])), 4+d.capacity)
-	row[0], row[1], row[2], row[3] = uint32(SurfaceGILookup), uint32(state.visibleCount), chartTag, uint32(d.vertices)
+	row[0], row[1], row[2], row[3] = a.lookupMode(), uint32(state.visibleCount), tag, uint32(d.vertices)
+	if a.relayShape != 0 {
+		// Only activate a fenced row after checking the entire opaque stream.
+		row[0], row[2] = 0, a.incidentTag()
+	}
 	copy(row[4:], d.offsets[:state.visibleCount])
 	return d, offset, true
 }

@@ -130,6 +130,9 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	// and hot reload. Never infer it from an asset name or a graph label.
 	shader.RenderId.visibleCompatible = shader.data.surfaceGIAtlas && supportsVisibleSurface(vMem, fMem)
 	shader.RenderId.cacheCompatible = shader.RenderId.visibleCompatible && spirv.CacheReader(vMem, fMem)
+	shader.RenderId.pieceCompatible = shader.data.surfaceGIAtlas && spirv.PieceReader(vMem, fMem)
+	shader.RenderId.tileReader = opaqueTileRequested && shader.data.surfaceGIAtlas && len(shader.data.drawInputs) == 1 &&
+		shader.data.drawInputs[0] == (shaderDrawInput{0, 15}) && spirv.TileReader(vMem, fMem)
 	shader.RenderId.selectionFree = false
 	shader.RenderId.opaqueReplacement = false
 	shader.RenderId.stationary, shader.RenderId.stationaryShadow = 0, false
@@ -346,7 +349,7 @@ func (g *GPUDevice) releaseShaderHandle(id ShaderId) {
 	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
-	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline, id.depthWrite, id.depthShade} {
+	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline, id.depthWrite, id.depthIncident, id.depthShade} {
 		if p.IsValid() {
 			vk.DestroyPipeline(vkDevice, vk.Pipeline(p.Handle), nil)
 			g.LogicalDevice.dbg.remove(p.Handle)

@@ -2,6 +2,24 @@ package offscreen
 
 import "testing"
 
+func TestPushedWordsPreflight(t *testing.T) {
+	// Deliberately invalid shaders keep this boundary check off the GPU.
+	for _, c := range []struct {
+		passes, words int
+		valid         bool
+	}{{0, 0, false}, {0, 1, false}, {2, 0, false}, {2, 3, false},
+		{2, 2, true}, {2, 32, true}, {2, 64, true}, {2, 66, false}} {
+		err := RunBindingsPushedWords(make([]Pass, c.passes), [][]uint32{{0}}, make([]uint32, c.words))
+		want := "expected 1..32 compute push constant words per pass"
+		if c.valid {
+			want = "invalid SPIR-V module"
+		}
+		if err == nil || err.Error() != want {
+			t.Errorf("%d passes, %d words: got %v, want %q", c.passes, c.words, err, want)
+		}
+	}
+}
+
 func TestSequencePreflight(t *testing.T) {
 	// A valid header is sufficient to reach validation of the second pass.
 	module := make([]byte, 20)

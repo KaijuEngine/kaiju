@@ -65,8 +65,116 @@ func opaqueDepthStates(base vk.PipelineDepthStencilStateCreateInfo) (vk.Pipeline
 	return write, shade
 }
 
+// The intermediate pass and the material pass independently consume the
+// first matching fragment. When the intermediate draw is skipped, the
+// unused second bit is ignored by shade and cleared at the next pass.
+func opaqueRelayStates(write, shade vk.PipelineDepthStencilStateCreateInfo) (vk.PipelineDepthStencilStateCreateInfo, vk.PipelineDepthStencilStateCreateInfo) {
+	write.Front.CompareMask, write.Front.WriteMask, write.Front.Reference = 3, 3, 3
+	write.Back = write.Front
+	incident := shade
+	incident.Front.CompareMask, incident.Front.WriteMask, incident.Front.Reference = 2, 2, 2
+	incident.Back = incident.Front
+	return write, incident
+}
+
+// The writer has a fixed input layout. Material Studio can assign different
+// locations to the same varyings, so a matching directory tag alone is unsafe.
+func opaqueRelayVaryings(vars []spirv.Variable) bool {
+	var found uint32
+	for _, v := range vars {
+		if v.Location == nil {
+			continue
+		}
+		loc := *v.Location
+		kind, n := spirv.Float, uint32(4)
+		switch loc {
+		case 3:
+			n = 3
+		case 5:
+			kind, n = spirv.Uint, 2
+		case 6, 7:
+		default:
+			continue
+		}
+		t := v.Type
+		if found&(1<<loc) != 0 || v.Flat != (loc != 3) || v.NoPerspective || v.Centroid || v.Sample || v.Patch ||
+			v.MemberIndex != nil || v.BuiltIn != nil || v.Component != 0 || v.Index != 0 ||
+			t == nil || t.Kind != spirv.Vector || t.Length.Value != n || t.Element == nil || t.Element.Kind != kind || t.Element.Width != 32 {
+			return false
+		}
+		found |= 1 << loc
+	}
+	return found == 1<<3|1<<5|1<<6|1<<7
+}
+
+func opaqueRelayVertex(vertex []byte) bool {
+	m, err := spirv.Parse(vertex)
+	if err != nil {
+		return false
+	}
+	v, err := m.Reflect("main", spirv.Vertex)
+	return err == nil && opaqueRelayVaryings(v.Outputs)
+}
+
+func opaqueRelayBindings(layout DescriptorSetLayoutStructure) bool {
+	var field, atlas bool
+	for _, d := range layout.Types {
+		if d.Set != 0 {
+			continue
+		}
+		switch d.Binding {
+		case surfaceGIBinding:
+			const both = vc.ShaderStageVertexBit | vc.ShaderStageFragmentBit
+			if field || d.Count != 1 || d.Type != vc.DescriptorTypeStorageBuffer || d.Flags&both != both {
+				return false
+			}
+			field = true
+		case surfaceGIAtlasBinding:
+			if atlas || d.Count != 1 || d.Type != vc.DescriptorTypeCombinedImageSampler || d.Flags&vc.ShaderStageFragmentBit == 0 {
+				return false
+			}
+			atlas = true
+		}
+	}
+	return field && atlas
+}
+
+func (g *GPUDevice) createOpaqueIncident(s *Shader, info vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo, vertex, fragment []byte) vk.Pipeline {
+	if (!s.RenderId.tileReader && (!surfaceRequestStores || !g.PhysicalDevice.Features.FragmentStoresAndAtomics || !spirv.RelayReader(vertex, fragment))) ||
+		!s.data.surfaceGI || !s.data.surfaceGIVertex || !s.data.surfaceGIAtlas ||
+		!opaqueRelayBindings(s.DriverData.DescriptorSetLayoutStructure) ||
+		!opaqueRelayVertex(vertex) {
+		return nil
+	}
+	code := opaqueRelayCode()
+	if s.RenderId.tileReader {
+		code = opaqueTileCode()
+	}
+	if len(code) == 0 {
+		return nil
+	}
+	module, ok := g.createSpvModule(code)
+	if !ok {
+		return nil
+	}
+	device := vk.Device(g.LogicalDevice.Handle)
+	defer func() {
+		vk.DestroyShaderModule(device, module, nil)
+		g.LogicalDevice.dbg.remove(unsafe.Pointer(module))
+	}()
+	// Copy the stages. The original array is also used for the shade pass.
+	pair := [2]vk.PipelineShaderStageCreateInfo{stages[0], stages[1]}
+	pair[1].Module = module
+	info.PStages, info.StageCount = &pair[0], 2
+	var pipeline vk.Pipeline
+	if vk.CreateGraphicsPipelines(device, nil, 1, &info, nil, &pipeline) != vc.Success {
+		return nil
+	}
+	return pipeline
+}
+
 func (g *GPUDevice) createOpaqueDepth(s *Shader, p *RenderPass, info vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo, attachments []vk.PipelineColorBlendAttachmentState, vertex, fragment []byte) {
-	if !opaqueDepthRequested || g.opaqueReplacement || g.stationary.enabled || len(stages) != 2 ||
+	if !opaqueDepthRequested || g.opaqueReplacement || len(stages) != 2 ||
 		stages[0].Stage != vc.ShaderStageVertexBit || stages[1].Stage != vc.ShaderStageFragmentBit ||
 		stages[0].PSpecializationInfo != nil || stages[1].PSpecializationInfo != nil || info.Subpass != 0 ||
 		!selectionClearPass(p, []*RenderPass{p}) || len(attachments) != 3 || info.PDepthStencilState == nil ||
@@ -77,7 +185,7 @@ func (g *GPUDevice) createOpaqueDepth(s *Shader, p *RenderPass, info vk.Graphics
 		s.data.uniformMaps || s.data.samplesScene || s.pipelineInfo.PushConstant.Size != 0 {
 		return
 	}
-	// The vertex stage executes twice. Reject clocks, writes, aliases
+	// The vertex stage executes repeatedly. Reject clocks, writes, aliases
 	// outside the normal binding contract and nondeterministic operations.
 	bindings, ok := spirv.ReuseBindings(vertex, spirv.Vertex)
 	if !ok || !stationaryBindings(bindings, true, false) {
@@ -112,10 +220,30 @@ func (g *GPUDevice) createOpaqueDepth(s *Shader, p *RenderPass, info vk.Graphics
 	disabled.PAttachments = &masks[0]
 	var first, second vk.Pipeline
 	device := vk.Device(g.LogicalDevice.Handle)
+	relayWrite, relayRead := opaqueRelayStates(write, shade)
+	separate := separateIncidentPass(s.RenderId.tileReader, opaqueTileWinner)
+	info.PDepthStencilState = &relayRead
+	info.PColorBlendState = &disabled
+	if s.RenderId.tileReader {
+		if !opaqueTilePass(p) {
+			return
+		}
+		if !separate {
+			info.PDepthStencilState = &write
+		}
+		masks[0].ColorWriteMask = 15
+	}
+	incident := g.createOpaqueIncident(s, info, stages, vertex, fragment)
+	masks[0].ColorWriteMask = 0
+	if incident != nil && separate {
+		write = relayWrite
+	}
 	info.StageCount = 1
 	info.PDepthStencilState = &write
-	info.PColorBlendState = &disabled
 	if vk.CreateGraphicsPipelines(device, nil, 1, &info, nil, &first) != vc.Success {
+		if incident != nil {
+			vk.DestroyPipeline(device, incident, nil)
+		}
 		return
 	}
 	info.StageCount = 2
@@ -123,7 +251,14 @@ func (g *GPUDevice) createOpaqueDepth(s *Shader, p *RenderPass, info vk.Graphics
 	info.PColorBlendState = baseColors
 	if vk.CreateGraphicsPipelines(device, nil, 1, &info, nil, &second) != vc.Success {
 		vk.DestroyPipeline(device, first, nil)
+		if incident != nil {
+			vk.DestroyPipeline(device, incident, nil)
+		}
 		return
+	}
+	if incident != nil {
+		g.LogicalDevice.dbg.track(unsafe.Pointer(incident))
+		s.RenderId.depthIncident.Handle = unsafe.Pointer(incident)
 	}
 	g.LogicalDevice.dbg.track(unsafe.Pointer(first))
 	g.LogicalDevice.dbg.track(unsafe.Pointer(second))
@@ -170,4 +305,6 @@ func (g *GPUDevice) opaqueDepthEligible(p *RenderPass, view RenderViewFrame, mas
 	return anyDraw
 }
 
+// OpaqueDepthFrames counts recorded depth-first passes. Stationary reuse
+// can omit the complete opaque command from the final queue submission.
 func (g *GPUDevice) OpaqueDepthFrames() uint64 { return g.opaqueDepthFrames.Load() }

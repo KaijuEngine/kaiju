@@ -29,7 +29,7 @@ func stationaryPipeline(s *Shader, vertex, fragment []byte) (uint64, bool) {
 	d := &s.data
 	if !s.RenderId.graphicsPipeline.IsValid() || d.standaloneFragment || d.Geometry != "" ||
 		d.Compute != "" || d.TessellationControl != "" || d.TessellationEvaluation != "" ||
-		len(d.drawInputs) != 0 || d.samplesScene || d.postField || s.pipelineInfo == nil {
+		d.samplesScene || d.postField || s.pipelineInfo == nil {
 		return 0, false
 	}
 	shadow := s.pipelineInfo.PushConstant.Size == 4
@@ -44,7 +44,26 @@ func stationaryPipeline(s *Shader, vertex, fragment []byte) (uint64, bool) {
 	if !ok || !stationaryBindings(v, true, shadow) {
 		return 0, false
 	}
-	f, ok := inspect(fragment, spirv.Fragment)
+	var f []spirv.Descriptor
+	if s.RenderId.tileReader {
+		if shadow || len(d.drawInputs) != 1 || d.drawInputs[0] != (shaderDrawInput{index: 0, binding: 15}) ||
+			!d.surfaceGI || !d.surfaceGIVertex || !d.surfaceGIAtlas || !opaqueTilePass(s.renderPass.Value()) {
+			return 0, false
+		}
+		// The single additional binding aliases the tracked HDR attachment.
+		// TileBindings proves the guarded access and exact slot. All other
+		// resources still need the ordinary stationary descriptor proof.
+		f, ok = spirv.TileBindings(fragment)
+		if !ok || len(f) == 0 || f[len(f)-1].Binding != 15 {
+			return 0, false
+		}
+		f = f[:len(f)-1]
+	} else {
+		if len(d.drawInputs) != 0 {
+			return 0, false
+		}
+		f, ok = inspect(fragment, spirv.Fragment)
+	}
 	if !ok || !stationaryBindings(f, false, shadow) {
 		return 0, false
 	}
@@ -102,19 +121,20 @@ func (i stationaryImage) aliases(t *Texture) bool {
 }
 
 type stationaryDraw struct {
-	pipeline              uint64
-	handle                gpu_types.Pipeline
-	mesh                  weak.Pointer[Mesh]
-	vertices, indices     gpu_types.Buffer
-	pose, topology, count uint32
-	instance              weak.Pointer[DrawInstanceViewState]
-	revision              uint64
-	start, size           int
-	maps                  [4]stationaryImage
-	texels                vk.DescriptorBufferInfo
-	shadows               bool
-	lattice               gpu_types.Buffer
-	first, length         uint32
+	pipeline                              uint64
+	handle                                gpu_types.Pipeline
+	depthWrite, depthShade, depthIncident gpu_types.Pipeline
+	mesh                                  weak.Pointer[Mesh]
+	vertices, indices                     gpu_types.Buffer
+	pose, topology, count                 uint32
+	instance                              weak.Pointer[DrawInstanceViewState]
+	revision                              uint64
+	start, size                           int
+	maps                                  [4]stationaryImage
+	texels                                vk.DescriptorBufferInfo
+	shadows                               bool
+	lattice                               gpu_types.Buffer
+	first, length                         uint32
 }
 
 type stationaryTarget struct {
@@ -125,6 +145,7 @@ type stationaryTarget struct {
 	clears      [4]vk.ClearValue
 	attachments [4]stationaryImage
 	layer       RenderLayerMask
+	depthFirst  bool
 }
 
 type stationaryInputs struct {
@@ -283,7 +304,7 @@ func (g *GPUDevice) stationaryPlan(d *Drawings, views []RenderViewFrame, shadows
 }
 
 func (g *GPUDevice) stationaryPass(p *RenderPass, view RenderViewFrame, layer RenderLayerMask,
-	drawings []ShaderDraw, materials []*Material, active []bool, ext vk.Extent2D, clears []vk.ClearValue, shadows []TextureId) {
+	drawings []ShaderDraw, materials []*Material, active []bool, ext vk.Extent2D, clears []vk.ClearValue, shadows []TextureId, depthFirst bool) {
 	r := &g.stationary
 	if r.phase == stationaryRejected {
 		return
@@ -340,7 +361,7 @@ func (g *GPUDevice) stationaryPass(p *RenderPass, view RenderViewFrame, layer Re
 		r.reject("shadows")
 		return
 	}
-	k.target = stationaryTarget{view: weak.Make(view.Key()), pass: weak.Make(p), framebuffer: p.Buffer, raster: ext, layer: layer}
+	k.target = stationaryTarget{view: weak.Make(view.Key()), pass: weak.Make(p), framebuffer: p.Buffer, raster: ext, layer: layer, depthFirst: depthFirst}
 	copy(k.target.clears[:], clears)
 	for i := range p.textures {
 		t := &p.textures[i]
@@ -482,6 +503,9 @@ func (k *stationaryKey) draw(g *GPUDevice, group *DrawInstanceGroup, shader *Sha
 	if state.visibleCount == 0 {
 		return ""
 	}
+	if shader.RenderId.tileReader && (shader.renderPass.Value() != k.target.pass.Value() || !opaqueTilePass(k.target.pass.Value())) {
+		return "incident_pass"
+	}
 	if source := m.virtual; source != nil {
 		m = state.geometry.original
 		if m == nil || m != source.original || m.virtual != nil || m.dynamic || m.trackDeformation || !m.IsReady() {
@@ -517,6 +541,12 @@ func (k *stationaryKey) draw(g *GPUDevice, group *DrawInstanceGroup, shader *Sha
 		mesh: weak.Make(m), vertices: m.MeshId.vertexBuffer, indices: m.MeshId.indexBuffer,
 		pose: m.geometryRevision, topology: m.topologyRevision, count: m.MeshId.indexCount,
 		instance: weak.Make(state), revision: state.frameData.revision, shadows: mat.ReceivesShadows}
+	if k.target.depthFirst {
+		d.depthWrite, d.depthShade = shader.RenderId.depthWrite, shader.RenderId.depthShade
+		if !d.depthWrite.IsValid() || !d.depthShade.IsValid() {
+			return "depth_program"
+		}
+	}
 	d.texels = state.stationaryTexels
 	d.start, d.size = k.used, n*stride
 	copy(k.raw[k.used:], state.frameData.raw)
@@ -537,11 +567,27 @@ func (k *stationaryKey) draw(g *GPUDevice, group *DrawInstanceGroup, shader *Sha
 			d.lattice = c.replacement.buffer
 		}
 		d.first, d.length = c.first, c.count
-		if !a.chart.fixed || state.stationaryOffset != a.chart.stride*maxFramesInFlight+c.offset {
+		tile := k.inputs.settings.ChartCheck.tileInput()
+		if tile != shader.RenderId.tileReader || tile != (a.chart.relayShape == 1) {
+			return "incident_mode"
+		}
+		if a.chart.relayShape != 0 {
+			d.depthIncident = shader.RenderId.depthIncident
+			row := a.chart.relayRow(state, frame)
+			if !d.depthIncident.IsValid() || !k.target.depthFirst || row == nil || row[0] != a.chart.relayShape ||
+				tile && row[2] != tileTag {
+				return "incident_header"
+			}
+			// Culled or reordered instances require the same conservative
+			// redraw as any other noncanonical chart binding.
+			if !a.chart.relayCanonical(state, frame) {
+				return "mutable_chart"
+			}
+		} else if !a.chart.fixed || state.stationaryOffset != a.chart.stride*maxFramesInFlight+c.offset {
 			return "mutable_chart"
 		}
 		// Compare the immutable header consumed by this draw.
-		row := unsafe.Slice((*uint32)(unsafe.Pointer(&a.chart.addresses.mapped[state.stationaryOffset])), 4+n)
+		row := unsafe.Slice((*uint32)(unsafe.Pointer(&a.chart.addresses.mapped[a.chart.stride*maxFramesInFlight+c.offset])), 4+n)
 		copy(k.bases[k.instances:], row[4:])
 		k.instances += n
 	} else if state.chart != nil || state.lattice != nil {

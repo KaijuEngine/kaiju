@@ -420,7 +420,8 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 							scene.add(group)
 						}
 						if capture != nil && !step.shadow {
-							if views[i].Options.surfaceGI.ChartCheck.usesVisible() && rpGroup.renderPass.construction.Name == "opaque" {
+							check := views[i].Options.surfaceGI.ChartCheck
+							if (check.usesVisible() || check.usesTransfer()) && rpGroup.renderPass.construction.Name == "opaque" {
 								capture.addVisible(group, views[i].Key())
 							} else if views[i].Options.surfaceGI.ChartCheck != SurfaceChartOff {
 								capture.addCharts(group, views[i].Key())

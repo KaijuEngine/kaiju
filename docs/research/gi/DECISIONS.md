@@ -1,5 +1,73 @@
 # Decisions
 
+### Reject scalar coverage as a general contact correction
+
+The [exact mass test](p1/transfer.md#local-angular-coverage) still overlights both adjacent pedestal samples and the [one-band slit](p1/transfer.md#directional-escape) is nearly twenty times too bright. Mere visibility between neighboring samples also fails. Preserve projection as an improved wall control. A new representation must reconstruct angular variation caused by finite local geometry. Reconsider a scalar model only with a verified bound on variation within and across the distant visible set and a complete path on unresolved regions.
+
+### Keep pooled Gallery as the current RTX quality control
+
+[Raw comparison and visual limits](p1/transfer.md#shared-visibility-pool). One integrated hidden red screen cleared at low warm cost, with complete displayed parity between row and pool modes. Moving the lamp and returning now work smoothly in the short trial. Neither contact variance nor edit work nor the hot mobile floor is solved. Starting today keep the two visibility segments, bounded range allocation and independent disabled motion control. Retire global pair enumeration as a dynamic design, global face minimums, and the attempted uniform area replacement. Keep all as reproducible controls. Reconsider only if a bounded active set clears cold cost and all measured errors at equal image quality. Pursue support that resolves rapid visibility variation over a single surface.
+
+## P1 · Keep two complementary domains as a comparison
+
+[The balanced player](p1/transfer.md#balanced-area-and-solid-angle) greatly reduces the mottling with actual first-hit occlusion and a common surface measure. It overestimates the intensity visible through an opening. First correct visibility and sampling of the current lit portion. A single brightness scale cannot correct opposite local errors. Reject the full mask as a general design. Require a measured sparse alternative on original geometry, the same isolated hidden controls and finite-contact tests before expanding it.
+
+## P1 · Fixed angular cache rejected
+
+[Runtime first hits](p1/transfer.md#runtime-first-hits) avoid global link construction but have severe stationary artifacts at a fast price. Adding samples scales shadow checks and storage together. Keep as a runtime correctness comparison. Reconsider this family only with demonstrated coverage of rare paths, removal of diagonal seams and affordable changes. The [mixed packet experiment](p1/transfer.md#coherent-lamp-checks) rules out assuming uniform lanes are sufficient to get there.
+
+## Restrict the use of rectangle windows
+
+Use exact complementary triangle pairs as a diagnostic for straight paths through openings. [Measured motion](p1/transfer.md#geometry-windows) rejects falling back on every unpaired first hit. Require a new way of sharing visibility on arbitrary geometry before reconsidering that strategy. Reject projected shadow filtering as a complete contact solution and the geometric light limit on the [moving vase edge](p1/transfer.md#geometric-light-limit). Retain both as controls. No change to the default.
+
+**Retain ring for visual comparison.** It cuts the number of abrupt floor transitions at modest desktop cost. Neither version corrects a single missing positive against its direct predecessor in the two interpolation trials. [Measure the actual fragment](p1/transfer.md#fragment-ownership) before attributing failure to resolution. Reject conditional importance without source visibility unless a different proposal preserves the demonstrated rare paths.
+
+**Retire rectangular sharing across contact.** Two [matched comparisons](p1/transfer.md#shared-planar-receiver) leave abrupt steps where the common footprint cannot reach a single safe site. Keep exact coplanar axes, finite separation and swept checks. A prospective replacement must handle the whole edge including its ends and all earlier positives.
+
+**Reject private clipped display support as a continuity guarantee.** The [player](p1/transfer.md#visible-indirect-light) shows coherent steps beyond finite geometry. Reopen if independent lighting shows the same steps. Keep 27 for comparison. Preserve 29 as a phone test only. Desktop motion fails despite cached memory and low GPU opaque cost.
+
+**Reject direct beam evaluation and a small fixed lamp pool.** [Saved player work counts](p1/transfer.md#finite-beams) and [independent losses](p1/transfer.md#relative-projected-area) hold even granting free selection or visibility. Reopen only with explicit support for dim distant paths, shared geometric work at many receiver positions and credible full costs. The 256² affine exception chart covers 41.407% of 2×2 quads and needs 3.82 MB at six staging slots. Retire the extra image.
+
+**Keep 25–27 as controls.** [Private contact rows](p1/transfer.md#contact-bands) fix 95 of 301 million lit pixels. Do not keep adding small exceptions. Reopen address changes with GPU evidence of the missing samples. A 61% host work reduction with nearly identical short GPU times leaves the phone sustained bottleneck unresolved. An alternative needs both angular coverage near surfaces and a construction cost independent of all possible links.
+
+**Retain the stock and Studio comparison.** [The 916-face tour](p1/transfer.md#wider-device-rows) demonstrates why global statistics alone cannot screen contact artifacts. Keep exact red, power, mass and contact checks. Retire the legacy contact split and equal runs for new work unless proven equivalent on positive addresses and lighting near a source.
+
+**Separate execution across devices.** [RTX intervals](p1/transfer.md#graphics-queue-intervals) and [mobile local color](p1/transfer.md#local-color-input) recover the moving display on Gallery. Preserve ordering, shader identity, input attachments, original depth and exact constant materials. Reopen after a parity miss or if a more complex game exhausts temporal or storage headroom. A 41 s geometry edit remains disqualifying.
+
+**Keep 21 for reference.** [Visible intervals](p1/transfer.md#visible-intervals) preserve the hidden Gallery signal within the linear screen and reduce storage. Reject the fixed count, whole-field CPU gather as a desktop solution and private tree display on phone. [20](p1/transfer.md#opaque-winner-pass) also exceeds the phone budget for zero. Reopen only after integrated proof of affordable contact resolution and bounded change work.
+
+**Retire binning the fragment lookup.** [19](p1/transfer.md#triangle-local-address-bins) is 4.46 times the 1.4 ms receiver allowance. Do not add more levels. A new candidate needs a lower cost for the actual material response including the complex contact cases.
+
+**Retire 64 uniform front-hit records per site.** [Shared direct estimates](p1/transfer.md#finite-contact-and-first-hit-check) lose lit points, even with free exact lamp tests at the chosen addresses. Reconsider only with evidence for rare signals and visible contact energy at bounded storage. Keep the physical phone material mirror for repeatability and charge its cost.
+
+**Retire the all-pairs player as a candidate.** Preserve [full Nocturne](p1/transfer.md#full-nocturne) as the timed desktop control. The blocker is light at the actual first hit, even when the file is exact. Reject the [phone fragment tree](p1/transfer.md#private-lookup-on-duo-2). Reopen with independent proof of correct coverage and visibility, low update cost and affordable display.
+
+**Preserve projected Gallery as a fixed-world quality control.** [Real footage](p1/transfer.md#projected-gallery) and independent hidden response favor footprint integration. Reject regenerating the entire operator for edits. Lossless storage can establish the real Nocturne ceiling on RTX. Reconsider the lifetime only with bounded replacement work, verified peak memory and continuous play.
+
+**Keep unlit preparation optional.** The [same executable](p1/transfer.md#optional-geometry-preparation) improves time at fixed inputs. Retain runtime generation on new geometry. Never cache light, camera responses or stale object IDs. Reopen on mismatch, unsafe storage, gameplay hitch or lifetime failure. Reject explicit per-block masks and complete subtree pruning for their poor energy at the admitted size.
+
+**Retire the ruled basis.** Even accurate input [failed](p1/transfer.md#ruled-interpolation). Use projected exchange as an angular diagnostic only. Reconsider after recovering lost energy on small contacts with full blocker checks and a credible complete cost.
+
+**Keep the private filtered rectangles as a coverage control.** Reject 32 uniform links. Reject fitting the same distribution after 4,096 pilot directions because [uncompressed energy](p1/transfer.md#contact-rectangles) still misses. Reopen with measured positive energy and no borrowing across blockers. Check finite patches and current shadowing before committing to a sparse hierarchy.
+
+**Retain graphics queue execution on RTX.** [Visibility](p1/transfer.md#graphics-queue) agreed on 194,763 actual lamp tests. Keep the CPU control and the mobile schedule. Reverse on disallowed lighting, incorrect visibility, lifetime failure or regression when the field grows.
+
+**Keep depth-first with matched reuse for Nocturne.** The [same images](p1/transfer.md#depth-first) cost 24.05 ms live on Duo 2 instead of 63.98. This result applies to this game and hardware. Disable reuse on any input change. Reopen on parity failure, general renderer regression or sustained timing failure.
+
+**Exposed boundary.** Reject area-only placement on this boundary. Requiring one point per exposed face and resolved fragment improves [Nocturne brightness](p1/transfer.md#exposed-surfaces) but misses the initial screen and donor memory. Whole-face search alone recovers under one percentage point. Retain explicit certified interior accounting. Reopen on measured coverage and energy after compression within a full game budget.
+
+## Shared lighting and exposed support
+
+Keep the [shared Gallery control](p1/transfer.md#shared-surface-response) for its rebuilt material result and measured phone response. Reject the tested shared layout on lost textured and Nocturne light and desktop timing. Keep [spatial subdivision](p1/transfer.md#surface-pieces) as a quality ceiling. Its actual query count rules out direct use with the tested weights. Revisit with a verified distribution that puts the same energy on accessible surfaces, pays for visibility, matches real motion and survives the other scenes.
+
+## Real hits, shadows and material changes
+
+[Direct comparison](p1/transfer.md). Reject a complete list of reciprocal chart exchanges and the fixed 8 × 8 masks. Keep actual endpoints as a quality control. A shadow certificate at 202² per cube face left 60.98% of sampled Nocturne lamp segments undecided. Changing the material-dependent endpoint partition on a black edit produced 45.556% error. The geometry-only comparison still missed the hidden screen. Reopen these mechanisms only on evidence of affordable covered shadows, stable selections across edits and verified light after presentation. A probe-only gain is insufficient.
+
+## Sparse transfer and contact losses
+
+[Transfer1](p1/transfer.md) restored live updates at +2.057 ms moving on the phone in Gallery. Reject whole-footprint black as a reconstruction strategy. Even exact light at accepted positions leaves Nocturne at 11.855% brightness. Restricting to convex one-sided support raises that to 13.626%. Keep the exact segment controls and use the successful Gallery view to isolate under-sampled hidden paths. Reconsider only with coverage on both smooth and heavily intersected inputs, first-frame response, measured peak and stationary cost. An exact unchanged-frame reuse proof addresses a different dependency.
+
 ## Six mobile receiver trials
 
 **Retire this family of native lookups as the default for P1.** All six spent more than the 3 ms moving allowance before solving light in Nocturne. No measured idle result approaches 0.3 ms. Retain world identity, geometry guards and player controls. Reconsider how much work the final material has to do.

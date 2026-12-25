@@ -89,6 +89,10 @@ func (g *GPUDevice) vertexUploadComplete(mesh *Mesh, verts []Vertex) {
 		// The lattice is immutable. A vertex update invalidates its captured
 		// attributes and disables that receiver until a full mesh upload.
 		mesh.sky.corners = nil
+		// A fixed transfer snapshot must also reject a culled donor
+		// whose position, UV or paint changed in place.
+		mesh.sky.chartVertices = nil
+		mesh.sky.chartSource = nil
 		mesh.sky.captureUV(verts)
 	}
 }

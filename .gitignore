@@ -29,6 +29,7 @@ docs/api
 external/bin
 interpreter/kaiju-*
 *.zip
+!docs/research/gi/p1/transfer.zip
 !src/editor/editor_embedded_content/editor_content/fonts/*.strikes.zip
 .gocache
 .cache

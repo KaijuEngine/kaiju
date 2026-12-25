@@ -134,6 +134,9 @@ func (p *materialTexelPool) allocate(g *GPUDevice, size int) *geometryBlock {
 	var req vk.MemoryRequirements
 	vk.GetBufferMemoryRequirements(vk.Device(g.LogicalDevice.Handle), vk.Buffer(buffer.Handle), &req)
 	p.stats.GPUBytes += int(req.Size)
+	if surfacePeakEnabled {
+		surfacePeakShared(g, mem, uint64(req.Size), "mirror")
+	}
 	return b
 }
 

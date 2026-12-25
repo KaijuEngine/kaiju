@@ -18,7 +18,19 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+// Keep CommandRecorder comparable. Copies queued for submission retain the
+// immutable list even when the original recorder starts another frame.
+type chartUpload struct {
+	ticket *bool
+	next   *chartUpload
+}
+
+func (c *CommandRecorder) trackChartUpload(ticket *bool) {
+	c.chartUploads = &chartUpload{ticket, c.chartUploads}
+}
+
 type CommandRecorder struct {
+	chartUploads *chartUpload
 	imageBarrier vk.ImageMemoryBarrier
 	buffer       vk.CommandBuffer
 	pool         vk.CommandPool
@@ -132,6 +144,7 @@ var primaryBeginInfo = vk.CommandBufferBeginInfo{
 }
 
 func (c *CommandRecorder) Begin() {
+	c.chartUploads = nil
 	defer tracing.NewRegion("CommandRecorder.Begin").End()
 	c.Reset()
 	if vk.BeginCommandBuffer(c.buffer, &primaryBeginInfo) != vulkan_const.Success {

@@ -201,6 +201,12 @@ func (b *BVH) trace(q *query) bool {
 	return q.found
 }
 
+// IntersectTriangle repeats the scalar primitive test without traversing a
+// tree. Callers reusing a prior winner must first validate scene identity.
+func IntersectTriangle(r Ray, a, b, c matrix.Vec3) (t, u, v matrix.Float, ok bool) {
+	return triangleHit(r, a, b, c)
+}
+
 func triangleHit(r Ray, a, b, c matrix.Vec3) (t, u, v matrix.Float, ok bool) {
 	ray := simd.Ray{Origin: r.Origin, Direction: r.Direction, Limit: r.Limit}
 	t, u, v, _, ok = simd.Intersect(ray, a, b.Subtract(a), c.Subtract(a))

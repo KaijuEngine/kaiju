@@ -218,6 +218,12 @@ func (sd *ShaderDataCompiled) ValidatePipeline(p *ShaderPipelineData, r *RenderP
 		}
 		formats[i] = r.AttachmentDescriptions[ref.Attachment].Format
 	}
+	if index == 0 && len(sd.drawInputs) == 1 && sd.drawInputs[0] == (shaderDrawInput{0, 15}) &&
+		sd.surfaceGI && sd.surfaceGIVertex && sd.surfaceGIAtlas && opaqueTileSource(r) {
+		// The opt-in Vulkan compilation adds the local opaque color
+		// input. The device pairing still checks the actual subpass.
+		return sd.validateAttachments(formats, 1)
+	}
 	return sd.validateAttachments(formats, len(sub.InputAttachmentReferences))
 }
 

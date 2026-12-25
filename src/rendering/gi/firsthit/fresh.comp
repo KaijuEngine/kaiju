@@ -1,0 +1,136 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 460
+#extension GL_EXT_ray_query : require
+
+layout(local_size_x=64) in;
+layout(std430, set=0, binding=0) buffer Transfer { uint words[]; };
+layout(push_constant, std430) uniform Push {
+    uint phase, header, sources, pad;
+    vec3 position;
+    float radius;
+    vec3 radiance;
+    float base;
+    float linearTerm, quadraticTerm;
+} lamp;
+
+uint field(uint i) { return words[lamp.header+i]; }
+vec3 load3(uint p) {
+    return uintBitsToFloat(uvec3(words[p], words[p+1], words[p+2]));
+}
+
+// Keep product rounding and summation order of the SIMD segment test.
+float dot3(vec3 a, vec3 b) {
+    precise vec3 c = a*b;
+    precise float result = c.x+c.y+c.z;
+    return result;
+}
+vec3 cross3(vec3 a, vec3 b) {
+    precise vec3 result = a.yzx*b.zxy - a.zxy*b.yzx;
+    return result;
+}
+
+#include "firsthit_material.glsl"
+
+
+const uint miss=0xffffffffu;
+
+// Identity instance. Primitive ID is the material table index. A back
+// face still terminates the ray, but cannot contribute outgoing light.
+uint trace(vec3 o, vec3 d, bool shadow, out vec2 uv) {
+    uint start=field(7);
+    uvec2 scene=uvec2(words[start],words[start+1u]);
+    rayQueryEXT q;
+    uint flags=shadow ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
+    // The lamp is an open endpoint. Reject it before any-hit termination
+    // so an endpoint hit cannot hide a nearer occluder.
+    float limit=shadow ? uintBitsToFloat(0x3f7fffffu) : 4e6;
+    rayQueryInitializeEXT(q,accelerationStructureEXT(scene),flags,255u,o,0.,d,limit);
+
+    while(rayQueryProceedEXT(q)) {}
+    uv=vec2(0.);
+    if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return miss;
+    if(shadow && rayQueryGetIntersectionTEXT(q,true)>=1.)return miss;
+    uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
+    return rayQueryGetIntersectionPrimitiveIndexEXT(q,true);
+}
+
+vec3 normalAt(uint f) {
+    vec3 a=load3(f);
+    return normalize(cross3(load3(f+4)-a,load3(f+8)-a));
+}
+
+vec3 sampleDirection(vec3 n,uint row,uint k) {
+    vec3 axis=abs(n.x)>.8 ? vec3(0.,1.,0.) : vec3(1.,0.,0.);
+    vec3 u=normalize(cross(axis,n)),v=cross(n,u);
+#ifdef STRATA
+    float z=(float(k)+.5)/1024.;
+#else
+    float z=(float(k)+.5)/16.;
+#endif
+    uint phase=bitfieldReverse(k)^(row*0x9e3779b9u);
+    float a=float(phase>>8u)*(6.283185307179586/16777216.);
+    return sqrt(z)*(cos(a)*u+sin(a)*v)+sqrt(1.-z)*n;
+}
+
+vec3 directAt(uint id,vec2 uv) {
+    if(id==miss) return vec3(0.);
+    vec3 rho,emitted;
+    donorMaterial(field(7)+field(11),id,uv,rho,emitted);
+    if(lamp.sources==0u||rho==vec3(0.)||lamp.radiance==vec3(0.)) return emitted;
+    uint f=field(5)+12u*id;
+    vec3 a=load3(f),n=normalAt(f);
+    precise vec3 p=a+(load3(f+4)-a)*uv.x+(load3(f+8)-a)*uv.y;
+    vec3 delta=lamp.position-p;
+    float dist=sqrt(dot3(delta,delta));
+    if(dist==0.||(lamp.radius>0.&&dist>=lamp.radius)) return emitted;
+    float cosine=min(1.,dot3(delta*(1./dist),n));
+    if(cosine<=0.) return emitted;
+    precise vec3 o=p+n*uintBitsToFloat(words[f+3]);
+    vec2 shadowUV;
+    if(trace(o,lamp.position-o,true,shadowUV)!=miss) return emitted;
+    precise float weight=1./max(.0001,lamp.base+dist*(lamp.linearTerm+dist*lamp.quadraticTerm));
+    if(lamp.radius>0.&&dist>.9*lamp.radius) {
+        float x=clamp((dist/lamp.radius-.9)*10.,0.,1.);
+        weight*=1.-x*x*(3.-2.*x);
+    }
+    return emitted+lamp.radiance*(cosine*weight*(1./3.141592653589793))*rho;
+}
+
+
+shared vec3 contribution[64];
+#ifdef STRATA
+#include "strata.glsl"
+#else
+void main(){
+    uint lane=gl_LocalInvocationIndex;
+    uint row=gl_GlobalInvocationID.x>>4u;
+    bool valid=row<field(1);
+    vec3 reflected=vec3(0.);
+    if(valid && (lamp.sources!=0u||words[field(7)+2u]!=0u)) {
+        uint query=field(7)+3u+4u*row;
+        uint f=field(5)+12u*words[query+3u];
+        vec3 n=normalAt(f),p=load3(query);
+        precise vec3 o=p+n*uintBitsToFloat(words[f+3]);
+        uvec3 key=floatBitsToUint(p);
+        key=mix(key,uvec3(0u),equal(key,uvec3(0x80000000u)));
+        vec3 d=sampleDirection(n,key.x^(key.y*0x85ebca6bu)^(key.z*0xc2b2ae35u),lane&15u);
+        vec2 uv;
+        uint id=trace(o,d,false,uv);
+        if(id!=miss && dot3(normalAt(field(5)+12u*id),d)<0.) {
+            reflected=directAt(id,uv);
+        }
+    }
+#endif
+    contribution[lane]=reflected;
+    barrier();
+    for(uint k=8u;k>0u;k>>=1u) {
+        if((lane&15u)<k)contribution[lane]+=contribution[lane+k];
+        barrier();
+    }
+    if(valid&&(lane&15u)==0u) {
+        vec3 value=contribution[lane]*(1./16.);
+        uint dst=2u*words[field(8)+row];
+        words[dst]=packHalf2x16(value.xy);
+        words[dst+1u]=packHalf2x16(vec2(value.z,0.));
+    }
+}

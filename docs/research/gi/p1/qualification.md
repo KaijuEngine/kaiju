@@ -1,5 +1,31 @@
 # Afterlight qualification ledger
 
+**P1 open · [RTX 27](transfer.md#contact-bands).** Short 720p motion mean / paired P95 / idle +0.502 / +0.585 / +0.038 ms textured and +0.457 / +0.590 / +0.017 Gallery. Two confirmed missing contacts, geometry stalls, authoring parity and integrated reference review open. Duo 2 26 short Gallery +1.821 / +2.569 / +0.048 ms. No new sustained phone verdict.
+
+**P1 open · [Duo 2 sustained Gallery](transfer.md#sustained-phone-result).** One 30-minute pair. 50.37 → 37.37 FPS, paired mean +7.011 and P95 +12.455 ms. Fails. Recheck heat and shared work, do not extrapolate the passing short block.
+
+**P1 open · [textured](transfer.md#wider-device-rows).** Short RTX +0.378 / +0.472 / +0.028 ms. Original off matches all 363. Fails 11 positive floor probes and tick 241 at 93.25% brightness. Phone 24 +1.878 / +2.617 / +0.017 for Gallery, 1,190 images unchanged. Repeated timings drift. Sustained, peak, mobile textured, detailed scene and interaction open.
+
+**P1 open · [RTX intervals](transfer.md#graphics-queue-intervals) and [Duo 2 color input](transfer.md#local-color-input).** RTX 23 +0.311 / +0.410 / +0.025 ms motion, paired P95 and idle. Duo 2 22M +2.874 / +11.440 / +0.011. Exact sealed, powered, blackout and lamp controls passed on both. Phone paired P95, initial memory and geometry stalls fail. No sustained or peak verdict.
+
+**P1 open · [visible intervals](transfer.md#visible-intervals).** Moving mean / paired P95 / idle in ms. Gallery 21 +2.684 / +2.955 / +0.044 RTX, +7.673 / +8.806 / +0.009 Duo 2. Hidden linear Y error 7.062%, red 99.150%, all positives retained on desktop geometry. Both tours and lamp controls passed. Door stalls fail real time. [20](transfer.md#opaque-winner-pass) in Nocturne +1.002 / +1.254 / +0.481 RTX, +3.551 / +4.608 / −0.039 phone for black. [Dedicated affine](transfer.md#dedicated-affine-material) mobile +0.955 / +1.883 / −0.012, too little light. No sustained or peak verdict.
+
+**P1 open · [bin lookup](transfer.md#triangle-local-address-bins).** CPU address and 363 black comparisons passed. Zero lighting costs +6.245 ms mean, +7.606 ms paired P95 and −0.064 ms idle in one short Duo 2 trial. Unsupported regions remain.
+
+**P1 open · [mirrored phone](transfer.md#private-lookup-on-duo-2).** Stable off/zero in both 363-pair comparisons. Motion mean +6.499 ms, paired P95 +7.428 ms, idle −0.025 ms. Failed timing and memory. Better [swept coverage](transfer.md#finite-contact-and-first-hit-check) on CPU is not yet playable.
+
+**P1 open · [full Nocturne](transfer.md#full-nocturne).** Loaded RTX player +0.667 / +0.762 / +0.016 ms moving mean, P95 and idle. Thirteen lit views miss the reference screen. The [Duo 2 reader](transfer.md#private-lookup-on-duo-2) alone costs +6.352 ms with unstable baseline digests. No sustained, peak or mobile quality claim.
+
+**P1 open · [filtered contacts](transfer.md#contact-rectangles).** Both Windows games passed mapped zero, power and blackout controls. Gallery door passed but 49/2,048 hidden linear positives vanished. Nocturne moving mean +0.889 ms, paired P95 +7.467 ms, idle +0.832 ms. Mobile memory rules out this uncompressed build.
+
+**P1 open · [RTX single-lamp transfer](transfer.md#graphics-queue).** Short execution and visibility checks passed. Nocturne contribution remains too weak. No mobile dispatch or sustained claim.
+
+**P1 open · [depth-first Nocturne](transfer.md#depth-first).** Motion mean / paired P95 / idle increase 1.388 / 2.247 / 0.020 ms on Duo 2, 1.461 / 1.618 / 0.030 on Windows. Single short block, unchanged weak images. No quality or sustained verdict.
+
+**P1 open · [shared](transfer.md#shared-surface-response).** Gallery hidden linear delta 97.847% red with 12.336% Y error and no missing positive. Both devices passed blackout and door switches. Short 720p moving mean / paired P95 / idle increment in ms was 2.044 / 2.690 / 0.003 on Duo 2 and 1.648 / 1.951 / 0.863 on Windows. Reject the latter. Textured and Nocturne missed the point screen. No sustained, full-view, life cycle or peak verdict.
+
+**P1 open · [transfer](transfer.md).** On the matched stationary-reuse Gallery player the short moving, paired P95 and idle mean screens passed on both devices. Every changed frame redrew. Contact bands and severe energy loss on the larger fixture prevent a playable exit. Variable-width transfer failed the hidden energy screen and Windows mean. No sustained or peak verdict for these builds.
+
 **P1 open · [6e and 6q](surface-cache.md#cache6q).** Duo 2 Nocturne short comparisons only. 6e passes the paired P95 screen at mapped zero (+4.500 ms) and misses moving mean (+3.534) and idle (+3.654). 6q removes request rendering, leaving +2.762 / +3.766 / +2.840 ms. Exclude 6q from qualification. No 6q captures, live update or request coverage. Both isolated builds already exceed 32 MB in the startup lower bound. Windows 6e zero and frozen timings vary across passes. No sustained verdict. The current mesh suffix and axes changes remain unmeasured together.
 
 ## Prior screens

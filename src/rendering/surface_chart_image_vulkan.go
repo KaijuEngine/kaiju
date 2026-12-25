@@ -18,6 +18,7 @@ import (
 
 const (
 	chartTexelLimit    = 131072
+	pieceTexelLimit    = 1024 * 512
 	chartImageFeatures = gpu_types.FormatFeatureSampledImageBit |
 		gpu_types.FormatFeatureSampledImageFilterLinearBit | gpu_types.FormatFeatureTransferDstBit
 )
@@ -27,7 +28,11 @@ func chartImageRequest(width, height int, pixels []byte, limit uint32) (GPUImage
 }
 
 func chartRequest(width, height int, pixels []byte, limit uint32, compute bool) (GPUImageCreateRequest, error) {
-	if width <= 0 || height <= 0 || width > chartTexelLimit/height ||
+	return atlasRequest(width, height, pixels, limit, compute, chartTexelLimit)
+}
+
+func atlasRequest(width, height int, pixels []byte, limit uint32, compute bool, capacity int) (GPUImageCreateRequest, error) {
+	if width <= 0 || height <= 0 || width > capacity/height ||
 		uint32(max(width, height)) > limit || (compute && pixels != nil) || (!compute && len(pixels) != width*height*8) {
 		return GPUImageCreateRequest{}, errors.New("invalid RGBA16F chart atlas size")
 	}
@@ -82,11 +87,15 @@ func (g *GPUDevice) newChartTexture(width, height int, pixels []byte) (*TextureI
 }
 
 func (g *GPUDevice) uploadChartTexture(width, height int, pixels []byte, input *chartPublication) (*TextureId, int, error) {
+	return g.uploadAtlasTexture(width, height, pixels, input, chartTexelLimit)
+}
+
+func (g *GPUDevice) uploadAtlasTexture(width, height int, pixels []byte, input *chartPublication, capacity int) (*TextureId, int, error) {
 	if g == nil || g.LogicalDevice.backend != nil || !g.LogicalDevice.IsValid() ||
 		g.PhysicalDevice.handle == nil || g.LogicalDevice.graphicsQueue == nil || g.Painter.cleanupClosed {
 		return nil, 0, errors.New("chart atlas requires an active Vulkan graphics queue")
 	}
-	req, err := chartRequest(width, height, pixels, g.PhysicalDevice.Properties.Limits.MaxImageDimension2D, input != nil)
+	req, err := atlasRequest(width, height, pixels, g.PhysicalDevice.Properties.Limits.MaxImageDimension2D, input != nil, capacity)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -106,6 +115,9 @@ func (g *GPUDevice) uploadChartTexture(width, height int, pixels []byte, input *
 	id := new(TextureId)
 	if err = g.CreateImage(id, gpu_types.MemoryPropertyDeviceLocalBit, req); err != nil {
 		return nil, 0, err
+	}
+	if surfacePeakEnabled {
+		surfacePeakOwned(g, id.Memory, uint64(g.LogicalDevice.ImageMemoryRequirements(id.Image).Size), "atlas")
 	}
 	var publisher chartPublisher
 	var staging *geometryBlock
@@ -145,6 +157,9 @@ func (g *GPUDevice) uploadChartTexture(width, height int, pixels []byte, input *
 	}
 	var bufferReq vk.MemoryRequirements
 	vk.GetBufferMemoryRequirements(device, vk.Buffer(staging.buffer.Handle), &bufferReq)
+	if surfacePeakEnabled {
+		surfacePeakOwned(g, staging.memory, uint64(bufferReq.Size), "upload")
+	}
 	size, err := chartAllocationBytes(uint64(ld.ImageMemoryRequirements(id.Image).Size), uint64(bufferReq.Size))
 	if err != nil {
 		return nil, 0, err

@@ -21,7 +21,7 @@ func recordPixels(host *engine.Host) {
 	var first []byte
 	ticks := []int{60, 90, 120}
 	offset := 0
-	sequence := Route == "tour" || (Visible == "1" && Route == "door")
+	sequence := Route == "tour" || (Visible == "1" && Route == "door") || lampCheck
 	if sequence {
 		// Prepare runs in the bootstrap update. GalleryCamera.Start and the
 		// desktop recordGallery callbacks are registered one update later.
@@ -30,6 +30,8 @@ func recordPixels(host *engine.Host) {
 		last := 372
 		if Route == "door" {
 			last = 160
+		} else if lampCheck {
+			last = lampCheckFrames
 		}
 		for tick := 10; tick <= last; tick++ {
 			ticks = append(ticks, tick)

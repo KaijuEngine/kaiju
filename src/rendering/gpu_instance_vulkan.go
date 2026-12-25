@@ -33,6 +33,10 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 		ApiVersion:         vulkan_const.ApiVersion11,
 	}
 	g.requestRays(app, vk.LoaderSupports12)
+	if surfaceQueryRequest {
+		g.requestRayQueries = vk.LoaderSupports12()
+		g.rayRequested = true
+	}
 	if g.requestRayQueries {
 		info.ApiVersion = vulkan_const.ApiVersion12
 	}

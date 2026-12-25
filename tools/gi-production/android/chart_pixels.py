@@ -81,12 +81,15 @@ SAMPLE = re.compile(
     r"cube=(\d+,\d+,\d+) mirror=(\d+(?:,\d+){6})")
 
 
-def check_pose(scene, tick, eye, lamp):
+def check_pose(scene, tick, eye, lamp, *, lamp_tick=None):
     y, z, lx, ly, lz, power = ((1.65, 4.9, -.8, 2.3, 1.1, 16) if scene == "nocturne"
                               else (1.55, 3.5, -3, 2.35, 2.1, 12))
     a = math.tau * ((tick-1) % 360) / 360
     lit = not 325 <= tick <= 360
     expected = (.8*math.sin(a), y, z-.8*(1-math.cos(a)), lx, ly, lz+1.25*math.sin(2*a), power if lit else 0)
+    if lamp_tick is not None:
+        lit = not 37 <= lamp_tick < 55
+        expected = (0, y, z, lx, ly, lz-1.25 if 19 <= lamp_tick < 73 else lz, power if lit else 0)
     if (eye.count(",") != 2 or lamp.count(",") != 3 or float(lamp.split(",")[-1]) != expected[-1] or
             any(not math.isclose(float(v), want, abs_tol=1e-5)
                 for v, want in zip((eye+","+lamp).split(","), expected))):

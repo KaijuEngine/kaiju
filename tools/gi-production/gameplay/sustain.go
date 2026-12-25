@@ -19,6 +19,9 @@ import (
 // The mobile long-run build sets this with -X. Desktop uses a file path.
 var Sustain string
 
+// Installed only after validating a visible Gallery long-run request.
+var sampleVisibleLong func(*sustainedTrial, *engine.Host)
+
 // Fixed-size raw records avoid formatting during the measured route. GPU
 // sequence is the latest completed sample and may repeat or skip. Only
 // elapsed host intervals are paired. Do not infer scanout from these rows.
@@ -50,6 +53,12 @@ func startTrial(host *engine.Host, path string) *sustainedTrial {
 
 func (t *sustainedTrial) sample(host *engine.Host) {
 	t.tick++
+	if sampleVisibleLong != nil {
+		if t.tick >= 361 {
+			sampleVisibleLong(t, host)
+		}
+		return
+	}
 	if t.mobile != nil {
 		if t.tick >= 361 {
 			t.sampleMobile(host)

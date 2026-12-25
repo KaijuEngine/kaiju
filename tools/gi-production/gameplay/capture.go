@@ -25,6 +25,8 @@ func recordGallery(host *engine.Host, dir string) {
 		frames = 372
 	} else if Route == "door" {
 		frames = 160
+	} else if lampCheck {
+		frames = lampCheckFrames
 	}
 	for tick := 1; tick <= frames; tick++ {
 		if tick < 10 || frames == 12 && tick != 12 {

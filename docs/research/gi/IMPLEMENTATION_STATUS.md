@@ -1,5 +1,69 @@
 # Implementation status
 
+**Paused for an owner-directed pivot.** [Compacted front hits](p1/transfer.md#compacted-front-hits) and [exact raster origins](p1/transfer.md#exact-raster-origins) both run in Nocturne and miss cost and quality. P1 remains open. The latest desktop comparison has no mobile verdict. Keep the Duo 2 launch hold until charging recovers.
+
+**P1 open.** [Fresh Nocturne](p1/transfer.md#fresh-world-queries) f77a9493 renders all 363 matched pairs with no prepared file. The earlier 00920326 with identical output misses all three short desktop limits and 11/195 sparse positives. 512-direction 10cbfb18 diagnoses the remaining blotches. [Moving boundaries](p1/transfer.md#swept-shadow-boundaries) preserve 17 but add 1.614 ms. [Corrected polar](p1/transfer.md#corrected-angular-lookup) 9f28e7a5 preserves all projected positive isolated pixels in the textured game. Testing whether common paths between nearby points carry spatial variation. Phone 26 door launch held for verified charge recovery.
+
+**P1 open.** [Projected textured player](p1/transfer.md#projected-receivers) runs 44,398 live sites at +0.643 / 0.752 / 0.040 ms short host. Matched blackout and controls survive. One adjacent pair still reaches +50/+78% incident error. [Angular split](p1/transfer.md#directional-escape) shows why measuring area alone fails, and loses 34 positive bands in Nocturne. Testing a finite corner field with current materials and two radial samples per bearing. Phone 26 held at low charge.
+
+**P1 open.** [Gallery 5 and 6](p1/transfer.md#shared-visibility-pool) fit short RTX motion and preserve positive coverage. Door changes exceed 113 ms, the textured scene exceeds fan capacity. [Nocturne area proposal](p1/transfer.md#area-sampling-without-a-face-minimum) misses all seven views for both seeds. Perfect taps still overestimate one opening by 20.66×. Reassessing how to store and interpolate directional support alongside the production textured check.
+
+**P1 open.** [Private rows and area integration](p1/transfer.md#sparse-area-integration) clear the public hidden red screen in replay. A precision fix resolves the false positive in the reference. Game coverage holes remain. 8,475 of 38,219 rows repeat visibility work. +13.57 ms moving and 113–120 ms per edit window reject fixed row storage. Testing GPU allocation across receivers at unchanged total capacity and stable phase on identical points. Earlier controls intact.
+
+**P1 open.** [Area plus angular quadrature](p1/transfer.md#balanced-area-and-solid-angle) restores all hidden probes at +0.172 ms host and +0.373 ms GPU in the short Gallery screen. It overestimates hidden red by 13.69%. TestPrivateRuntimeFans now fits 38,219 sites without packet aliases after an initial 40,589-site miss. A near exit through a solid foot exposed FP32 reference error. Rechecking with double-precision reference geometry.
+
+**P1 open.** [Runtime first hits](p1/transfer.md#runtime-first-hits) run on RTX with four current lamp changes and exact closed doorway blackout but fail hidden energy and continuity. [Source packets](p1/transfer.md#coherent-lamp-checks) and [disjoint hierarchy](p1/transfer.md#adaptive-light-cuts) exceed the sampled fallback and receiver-relative budgets respectively. Testing area and angular sampling on the actual Gallery player. Duo 26 lamp matches 24, no new sustained claim.
+
+**P1 open.** [Geometry windows](p1/transfer.md#geometry-windows) tested inside both original moving players. 958 live images unchanged. The restriction finds all 43 rare paths at 181. It exceeds the estimated fallback count on 241/327 powered Nocturne frames. Testing whether current source segments can share arbitrary blockers. [Geometric horizon](p1/transfer.md#geometric-light-limit) rejected for faceting. Original P1 controls and authoring gates stand.
+
+**P1 open.** [Guarded centre](p1/transfer.md#guarded-centre) restores 531/544 pixels without altering earlier positives in textured/Gallery. Isolated zero gains 570/599 remain. Desktop short screens pass, opening takes 36.63 s. [Projected point filtering](p1/transfer.md#direct-point-shadow-comparison) costs +0.022 ms on the RTX off path. Studying residual geometric back lighting with the same shadow images. Ordered launch and sealed checks remain required.
+
+**P1 open.** [Perimeter interpolation](p1/transfer.md#perimeter-interpolation) preserves the plinth improvement and reduces large floor jumps to 27/6,120. Both short desktop costs pass. All 71 sealed frames black. Opening stalls 37 seconds. Five [actual fragments](p1/transfer.md#fragment-ownership) implicate refused lookups. Testing conditional coverage and the mixed visibility cost of continuous clipping.
+
+**P1 open.** [Conforming display in the textured player](p1/transfer.md#conforming-cells) costs +0.494 / +0.592 / +0.044 ms on a short desktop comparison. Large floor steps are displaced into triangle interiors and ordinary boundaries. Testing the centre dependency against independent samples. Preserve the corrected proof and older players.
+
+**P1 open.** [Planar support](p1/transfer.md#shared-planar-receiver) eliminated the sampled pedestal seam and reduced the two floor wedges, sustained new steps near other contacts despite +0.421 ms mean on RTX. Rectangular support fails. Check the actual projected geometry and reconstruction across finite edges.
+
+**P1 open.** [Indirect views](p1/transfer.md#visible-indirect-light) reproduced two broad spurious floor cuts and the pedestal seam despite ordinary frame parity and black sealed frames. Testing shared planar quadrature with swept clearance. [Depth election](p1/transfer.md#depth-election) preserved all images. Cached host addressing recovers desktop idle, motion still fails. No new phone verdict.
+
+**P1 open.** [Both near and distant proposal pools fail](p1/transfer.md#relative-projected-area) on independently repeated Nocturne poses. Bisection beams still require 1.54 M visible polygon integrals per powered Gallery frame even with ideal rejection. Test final-depth local input in the normal 26 game. Earlier controls and mobile verdicts stand.
+
+**P1 open.** [Receiver demand](p1/transfer.md#live-receiver-demand) cuts 61% of host terms with little change to frame time. Desktop 23 sustained passed the initial timing screen. Phone 24 sustained failed even though short windows passed. [Contact bands](p1/transfer.md#contact-bands) pass both short RTX tests, restore four of six base gaps and retain two unexplained display misses. Test whether the actual lamp distribution can bound near and distant work independently of the global pair matrix.
+
+**P1 open.** Both sustained off runs completed. Desktop initially rejected the three point-shadow startup markers after timing. The corrected parser verifies all nine records and rechecked the original bytes before live. The phone live arm is slower than short controls even in blackout. Test conservative current receiver demand and record complete pass windows. RTX 25 awaits the end of desktop timing.
+
+**P1 open.** [Textured RTX](p1/transfer.md#wider-device-rows) passes short motion at +0.378 / +0.472 ms, idle +0.028. Correct original off and 327 powered pairs. Fails brightness at tick 241 and floor support at 12. 24 on Duo 2 matched all three earlier routes. Both Gallery sustained trials underway.
+
+**P1 open.** [24](p1/transfer.md#compact-host-pages) recovers live Gallery on Duo 2 at +1.878 / +2.617 / +0.017 ms moving mean, paired P95 and idle in a single short block. 23 and 24 meet short Gallery timing. Verify repeated comparisons, full geometry changes, sustained pacing and memory peaks. The 916-face textured comparison stopped during row construction.
+
+**P1 open.** [RTX 23](p1/transfer.md#graphics-queue-intervals) preserved the Gallery tour at +0.311 / +0.410 / +0.025 ms moving mean, paired P95 and idle. Door remains stalled for 41 seconds. [22M on Duo 2](p1/transfer.md#local-color-input) matched every 21 image across all three routes. +2.874 / +11.440 / +0.011. Fails tail and cold memory. Test bounded CPU jobs with page-sized allocation.
+
+**P1 open.** [Visible intervals](p1/transfer.md#visible-intervals) in the actual Gallery passed desktop hidden, rotation, lamp and door image checks. Phone tour and lamp passed. 7.673 ms moving on Duo 2, 2.684 ms on Windows, 41–45 seconds opening on Windows. [Opaque winner pass](p1/transfer.md#opaque-winner-pass) still costs 3.551 ms for black in Nocturne.
+
+**P1 open.** [Address bins](p1/transfer.md#triangle-local-address-bins) passed CPU address tests and Duo 2 RGB parity but still add 6.245 ms in motion. Test one texture in a specialized Studio build with live CPU lighting to isolate the practical ceiling.
+
+**P1 open.** [Stable Duo 2 lookup](p1/transfer.md#private-lookup-on-duo-2) takes +6.499 ms moving and 33.70 MB before other peaks. [Swept support](p1/transfer.md#finite-contact-and-first-hit-check) restores all dense addresses in the independent CPU test. Uniform thinning loses 13 supported positives in four views. Test the new lookup in the packaged game.
+
+**P1 open.** [Full Nocturne](p1/transfer.md#full-nocturne) passes a single short desktop cost screen but loses light. On [Duo 2](p1/transfer.md#private-lookup-on-duo-2) the lookup alone misses. Regeneration is too expensive for live edits.
+
+**P1 open.** [Projected Gallery](p1/transfer.md#projected-gallery) passes the short Windows motion and hidden reflector screens. Opening the partition stalled for 90–95 seconds. Check the full lossless Nocturne operator and isolate private lookup costs on Duo 2.
+
+**P1 open.** The [prepared player](p1/transfer.md#optional-geometry-preparation) met short RTX motion and idle targets. It retains the weak 32-direction light, geometry stalls and unresolved peak. Four strata pass a dense projected screen. Explicit masks and shared subtree reductions fail.
+
+**P1 open.** [Projected panels and ruled interpolation](p1/transfer.md#projected-exchange) both failed the Nocturne development check. Real player controls remain runnable. Check integrated receiver footprints and the safety of conditionally excluding buried regions.
+
+**P1 open.** The [filtered contact player](p1/transfer.md#contact-rectangles) reached 97,620 Nocturne pixels with over four codes of gain at tick 12. Door, lamp and mapped zero passed. Directional mass, sharp boundaries, preparation, mobile storage and desktop tail remain unresolved.
+
+**P1 open.** [GPU relighting](p1/transfer.md#graphics-queue) passed short Windows timing and segment checks. It preserved the nearly absent Nocturne bounce. [Current](CURRENT.md) builds the first playable comparison with private filtered contact regions.
+
+**P1 open.** [Depth-first](p1/transfer.md#depth-first) brought Nocturne on Duo 2 to 24.053 ms live with an unchanged image. RTX missed +1 ms. Test graphics queue execution on RTX. Visibility and reconstruction losses still block P1.
+
+**Nocturne cost check underway.** The [exposed surface basis](p1/transfer.md#exposed-surfaces) recovered 93.802% brightness before compression and missed the storage allocation. Keep the current CPU player for attribution only.
+
+**P1 open on 83cea91f8 plus working changes.** [Shared Gallery](p1/transfer-shared.mp4) passed the rebuilt hidden energy screen and short Duo 2 motion and idle checks. Windows missed moving and idle time. Nocturne still lost 28 of 40 positives. Exact light on connected pieces retained all tested positives in all three games but exceeded storage. [Current](CURRENT.md) investigates exposed endpoints with every original blocker retained.
+
+**P1 resumed from 83cea91f8.** [Sparse transfer](p1/transfer.md) ran in all three Windows games and Gallery on Duo 2. Matched stationary reuse and fixed-camera lamp checks passed in Gallery. Live Stage, inspector and disk evidence cover the disposable Gallery. One-sided convex support failed on Nocturne. Both reciprocal exchange bounds exceeded 4 MB. The [real-hit Windows player](p1/transfer-quadrature.mp4) retained 559,038 endpoints and passed the powered and blackout checks. The rebuilt black control missed hidden energy. The results below describe earlier builds.
+
 **P1 open at code checkpoint `8936f983e`.** The mobile receiver comparison is closed. No replacement has shown live light within budget. [CURRENT](CURRENT.md) sets the work order.
 
 | What exists | Evidence | Limit |

@@ -25,21 +25,27 @@ const surfacePeakEnabled = true
 // Invalid is sticky. Any overflow or unsupported overlap voids the trial.
 type peakViewID = weak.Pointer[globalUniformBufferSet]
 type peakView struct {
-	key peakViewID
-	cpu uint64
+	key                  peakViewID
+	cpu                  uint64
+	generation, retained uint64
 }
 type peakBlock struct {
 	owner          peakViewID
 	device, memory uintptr
 	bytes          uint64
 	retired        bool
+	generation, id uint64
+	kind           string
 }
 type peakLedger struct {
 	sync.Mutex
-	views       [16]peakView
-	blocks      [256]peakBlock
-	active      int
-	intervalGPU uint64
+	views           [16]peakView
+	blocks          [256]peakBlock
+	active          int
+	intervalGPU     uint64
+	pending         [32]peakBlock
+	pendingOverflow bool
+	trace           *intervalPeak
 	peakTotals
 }
 
@@ -78,6 +84,10 @@ func (p *peakLedger) record(event string, sample *peakSample) []byte {
 }
 
 func (p *peakLedger) emit(event string, sample *peakSample) {
+	if p.trace != nil {
+		p.detail(event, p.trace.generation, peakBlock{}, sample)
+		return
+	}
 	data := p.record(event, sample)
 	if runtime.GOOS == "android" {
 		logging.ExtPlatformLogInfo("GI_PEAK " + string(data))
@@ -106,7 +116,10 @@ func (p *peakLedger) setCPU(key peakViewID, bytes uint64) {
 		p.Invalid = true
 		return
 	}
-	p.views[slot] = peakView{key, bytes}
+	p.views[slot] = peakView{key: key, cpu: bytes}
+	if r := p.trace; r != nil {
+		p.views[slot].generation, p.views[slot].retained = r.generation, r.held
+	}
 	p.CPU += bytes
 }
 
@@ -125,19 +138,24 @@ func (p *peakLedger) add(b peakBlock) {
 		p.Invalid = true
 		return
 	}
-	p.blocks[slot] = b
 	p.Allocations++
+	b.id = p.Allocations
+	p.blocks[slot] = b
 	p.GPU += b.bytes
 	p.intervalGPU = max(p.intervalGPU, p.GPU)
 	p.PeakGPU = max(p.PeakGPU, p.GPU)
+	if p.trace != nil {
+		p.detail("alloc", b.generation, b, nil)
+	}
 }
 
 func (p *peakLedger) release(key peakViewID, deferred bool, keep uintptr) {
+	generation, _ := p.current(key)
 	p.setCPU(key, 0)
-	if deferred {
+	if deferred || p.trace != nil {
 		for i := range p.blocks {
 			b := &p.blocks[i]
-			if b.owner == key && !b.retired {
+			if b.owner == key && b.generation == generation && !b.retired && b.memory != 0 {
 				if b.memory == keep {
 					p.Reuses++
 					keep = 0
@@ -150,6 +168,9 @@ func (p *peakLedger) release(key peakViewID, deferred bool, keep uintptr) {
 	}
 	if keep != 0 {
 		p.Invalid = true
+	}
+	if p.trace != nil {
+		p.detail("release", generation, peakBlock{}, nil)
 	}
 }
 
@@ -165,6 +186,9 @@ func (p *peakLedger) free(device, memory uintptr) bool {
 				p.Retiring -= b.bytes
 			}
 			p.Frees++
+			if p.trace != nil {
+				p.detail("free", b.generation, *b, nil)
+			}
 			*b = peakBlock{}
 			return true
 		}
@@ -181,14 +205,29 @@ func surfacePeakRelease(state *globalUniformBufferSet, deferred bool, retained *
 		keep = uintptr(retained.memory.Handle)
 	}
 	p.release(weak.Make(state), deferred, keep)
-	p.emit("release", nil)
+	if p.trace == nil {
+		p.emit("release", nil)
+	}
 }
 
 func surfacePeakFree(g *GPUDevice, memory gpu_types.DeviceMemory) {
+	surfacePeakFreeMemory(&g.LogicalDevice, memory)
+}
+
+func surfacePeakFreeMemory(g *GPULogicalDevice, memory gpu_types.DeviceMemory) {
 	p := &giPeak
 	p.Lock()
 	defer p.Unlock()
-	if p.free(uintptr(g.LogicalDevice.Handle), uintptr(memory.Handle)) {
+	device, handle := uintptr(g.Handle), uintptr(memory.Handle)
+	if p.trace == nil {
+		for i, b := range p.pending {
+			if b.device == device && b.memory == handle {
+				p.pending[i] = peakBlock{}
+				return
+			}
+		}
+	}
+	if p.free(device, handle) && p.trace == nil {
 		p.emit("free", nil)
 	}
 }
@@ -198,6 +237,10 @@ func surfacePeakFree(g *GPUDevice, memory gpu_types.DeviceMemory) {
 // resources in the prior scene from the incoming charge. Corner lengths
 // are already in SurfaceGIStats.CPUBytes after a successful build.
 func peakCapture(scene, prior *surfaceSnapshotGI, includeCorners bool) (uint64, bool) {
+	return peakInputs(scene, prior, includeCorners, false)
+}
+
+func peakInputs(scene, prior *surfaceSnapshotGI, incoming, chart bool) (uint64, bool) {
 	if scene == nil {
 		return 0, true
 	}
@@ -214,11 +257,16 @@ func peakCapture(scene, prior *surfaceSnapshotGI, includeCorners bool) (uint64, 
 	}
 	n := unsafe.Sizeof(*scene) + uintptr(cap(scene.objects))*unsafe.Sizeof(surfacePlacement{})
 	for _, o := range scene.objects {
-		if m := o.mesh; m != nil && !meshes[m] {
+		// prepareChartData charges complete vertex, UV and corner capacity.
+		// Only bill those again for an incoming, previously unknown mesh.
+		if m := o.mesh; m != nil && !meshes[m] && (!chart || incoming) {
 			meshes[m] = true
+			if chart {
+				n += uintptr(cap(m.chartVertices)) * unsafe.Sizeof(gpuVertex{})
+			}
 			n += uintptr(cap(m.rayUV)) * unsafe.Sizeof(m.rayUV[0])
 			count := cap(m.corners)
-			if !includeCorners {
+			if !incoming {
 				count -= len(m.corners)
 			}
 			n += uintptr(count) * unsafe.Sizeof(surfaceCorner{})
@@ -255,13 +303,14 @@ func (g *GPUDevice) measureSurfacePeak(state *globalUniformBufferSet, view Rende
 		if old != nil {
 			prior = old.scene
 		}
-		s.Incoming, valid = peakCapture(view.surface, prior, true)
+		s.Incoming, valid = peakInputs(view.surface, prior, true, view.Options.surfaceGI.ChartCheck.usesPieces())
 	}
 
 	p.Lock()
 	p.active++
 	p.Invalid = p.Invalid || !valid || p.active != 1
 	p.Prepare++
+	p.beginInterval(key, view.Options.surfaceGI.ChartCheck, s.Rebuild)
 	p.intervalGPU = p.GPU
 	s.StartCPU = p.CPU
 	initialAllocs := p.Allocations
@@ -283,7 +332,14 @@ func (g *GPUDevice) measureSurfacePeak(state *globalUniformBufferSet, view Rende
 		if uint64(req.Size) < uint64(size) {
 			p.Invalid = true
 		}
-		p.add(peakBlock{owner: key, device: uintptr(g.LogicalDevice.Handle), memory: uintptr(b.memory.Handle), bytes: uint64(req.Size)})
+		kind := "address"
+		if usage&gpu_types.BufferUsageTransferSrcBit != 0 {
+			kind = "staging"
+			if usage&gpu_types.BufferUsageStorageBufferBit != 0 {
+				kind = "transfer"
+			}
+		}
+		p.owned(peakBlock{owner: key, device: uintptr(g.LogicalDevice.Handle), memory: uintptr(b.memory.Handle), bytes: uint64(req.Size), kind: kind})
 		return b
 	})
 	runtime.ReadMemStats(&after)
@@ -298,13 +354,13 @@ func (g *GPUDevice) measureSurfacePeak(state *globalUniformBufferSet, view Rende
 	if cur := state.surface; cur != nil {
 		s.Ready, s.Restored = cur.ready, cur.stats.Restored
 		s.Sites, s.Donors, s.Updates = uint64(cur.stats.Sites), uint64(cur.stats.Donors), cur.stats.Updates
-		extra, ok := peakCapture(cur.scene, nil, false)
+		extra, ok := peakInputs(cur.scene, nil, false, cur.settings.ChartCheck.usesPieces())
 		p.Invalid = p.Invalid || !ok
 		p.setCPU(key, uint64(cur.stats.CPUBytes)+uint64(unsafe.Sizeof(*cur))+extra)
 	}
 	p.Invalid = p.Invalid || s.Mode != SurfaceGIOff && !s.Ready
 	increased := p.finish(&s)
-	if increased || s.Rebuild || !s.Ready || p.Allocations != initialAllocs || p.Prepare%60 == 0 {
+	if increased || s.Rebuild || !s.Ready || p.Allocations != initialAllocs || p.Prepare%60 == 0 || p.trace != nil {
 		p.emit("prepare", &s)
 	}
 }

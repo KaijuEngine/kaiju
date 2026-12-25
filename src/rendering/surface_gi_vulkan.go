@@ -51,6 +51,7 @@ func (r *surfaceSolution) sameMaterials(next []surfaceDonor) bool {
 }
 
 type surfaceGPU struct {
+	transfer          *surfaceTransfer
 	visible           *surfaceVisible
 	current, previous *surfaceSolution
 	chartTexture      *TextureId
@@ -102,6 +103,9 @@ func (g *GPUDevice) replaceSurfaceGI(state *globalUniformBufferSet, next *surfac
 		} else {
 			old.visible.destroy(g)
 		}
+	}
+	if old.transfer != nil {
+		old.transfer.destroy(g, deferred)
 	}
 	if old.lattice.block != keep {
 		release(old.lattice.block)
@@ -357,10 +361,31 @@ func (g *GPUDevice) prepareSurfaceGI(state *globalUniformBufferSet, view RenderV
 // of device-local memory so the graphics queue can reuse the static bytes
 // without fetching them over the host bus on every frame.
 func surfaceAllocator(settings SurfaceGISettings) surfaceBlockAllocator {
+	if settings.ChartCheck.tileInput() {
+		return newTileBlock
+	}
 	if settings.ChartCheck != SurfaceChartOff {
 		return newChartBlock
 	}
 	return newGeometryBlock
+}
+
+// Tile incident draws validate the fenced instance headers against the
+// canonical row on the CPU. On discrete GPUs reads through a device-local
+// mapping can cross the host bus once per word. Only the address stream
+// needs a CPU-readable cache. Keep the existing preference for mesh data
+// and upload slots, and the same coherent fallback on every device.
+func newTileBlock(g *GPUDevice, n int, usage gpu_types.BufferUsageFlags) *geometryBlock {
+	const flags = gpu_types.MemoryPropertyHostVisibleBit | gpu_types.MemoryPropertyHostCoherentBit | gpu_types.MemoryPropertyHostCachedBit
+	if usage == gpu_types.BufferUsageStorageBufferBit && g.PhysicalDevice.FindMemoryType(^uint32(0), flags) >= 0 {
+		if block := allocateGeometryBlock(g, n, usage, flags); block != nil {
+			if os.Getenv("KAIJU_TEST_VULKAN") == "1" {
+				fmt.Fprintf(os.Stderr, "KAIJU_CHART_ALLOCATION cached=true bytes=%d usage=%d\n", n, usage)
+			}
+			return block
+		}
+	}
+	return newChartBlock(g, n, usage)
 }
 
 func newChartBlock(g *GPUDevice, n int, usage gpu_types.BufferUsageFlags) *geometryBlock {
@@ -437,12 +462,30 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 		}
 		stats = s.stats
 		stats.UploadedBytes = uploaded
+		if s.failure == nil && settings.ChartCheck.usesTransfer() {
+			s.ready = false
+			src := gatherSurfaceSources(lights, view.Options.clusteredLighting(), view.surfaceSources, state.lights.sunOverride)
+			// This is a per-view condition, including on otherwise reusable
+			// frames. Keep the field for a safe return but reject publication,
+			// stationary reuse and draw bindings while the guard fails.
+			if settings.ChartCheck.guardedPieces() && !s.transfer.exteriorSafe((*GlobalShaderData)(state.mapped[g.Painter.currentFrame]), &src) {
+				stats.Fallback = "exposed surface requires an exterior camera, near plane and point source"
+				return
+			}
+			s.failure = s.updateTransfer(g, src, allocate, &stats, (*GlobalShaderData)(state.mapped[g.Painter.currentFrame]))
+			s.imageRevision = revision
+		}
 		if s.failure != nil {
 			stats.Fallback = s.failure.Error()
 			g.releaseSurfaceGI(state, true)
 			return
 		}
 		s.ready = true
+		if settings.ChartCheck.usesTransfer() && (settings.Mode == SurfaceGILive || settings.Mode == SurfaceGIIndirect) {
+			// The live first bounce replaces screen-space diffuse. Keep
+			// ordinary lighting intact for zero, markers and failed builds.
+			g.publishSurfaceLighting(state, settings.Mode)
+		}
 		return
 	}
 	if s == nil || s.scene != view.surface || s.settings != settings {
@@ -514,6 +557,10 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 		slot.revision = s.revision
 	}
 	s.ready = true
+	g.publishSurfaceLighting(state, settings.Mode)
+}
+
+func (g *GPUDevice) publishSurfaceLighting(state *globalUniformBufferSet, mode SurfaceGIMode) {
 	// View uniforms are populated again before each frame. Suppress
 	// screen-space diffuse only on successful publication. Leave the
 	// radius, AO and contact shadows unchanged on every path.
@@ -522,7 +569,7 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 		// Fog and shafts are composited after material evaluation. Their
 		// in-scattering would show up as bounced light even at blackout.
 		// Only change this frame's successful diagnostic publication.
-		if settings.Mode == SurfaceGIIndirect {
+		if mode == SurfaceGIIndirect {
 			// Ordinary screen-space bounce gain is nonnegative. Reserve
 			// the negative value for empty-pixel handling in sceneRadiance.
 			// Keep the original sky inputs for occupied pixel arithmetic.

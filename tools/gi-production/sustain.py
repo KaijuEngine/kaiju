@@ -32,15 +32,18 @@ def memory(pid):
         dll.CloseHandle(h)
 
 
-def run(game, out, mode):
-    env = dict(os.environ, AFTERLIGHT_MODE=mode, AFTERLIGHT_ROUTE="tour",
+def run(game, out, mode, *, environment=None, cwd=None, timeout=None):
+    env = dict(os.environ if environment is None else environment, AFTERLIGHT_MODE=mode, AFTERLIGHT_ROUTE="tour",
                AFTERLIGHT_SUSTAIN=str(out / f"{mode}.bin"), AFTERLIGHT_DURATION="30m")
     with (out / f"{mode}.log").open("wb") as log, (out / f"{mode}.csv").open("w") as samples:
         print("seconds,working_B,peak_B,private_B,board_W,gpu_C,clock_MHz", file=samples)
         start = time.monotonic()
-        with subprocess.Popen([game], cwd=game.parent, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
+        with subprocess.Popen([game], cwd=cwd or game.parent, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
             while proc.poll() is None:
                 elapsed = time.monotonic() - start
+                if timeout is not None and elapsed > timeout:
+                    proc.kill()
+                    raise TimeoutError(f"{mode} timed out, check log")
                 try:
                     gpu = subprocess.check_output(["nvidia-smi", "-i", "0",
                         "--query-gpu=power.draw,temperature.gpu,clocks.gr",

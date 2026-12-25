@@ -91,6 +91,10 @@ func (p *chartPublisher) prepare(g *GPUDevice, path string, data *geometryBlock)
 	if err := g.CreateShader(p.shader, g.Painter.caches.AssetDatabase()); err != nil {
 		return err
 	}
+	return p.describe(g, data)
+}
+
+func (p *chartPublisher) describe(g *GPUDevice, data *geometryBlock) error {
 	id := &p.shader.RenderId
 	var err error
 	p.sets, p.pool, err = g.createDescriptorSet(id.descriptorSetLayout, 0)

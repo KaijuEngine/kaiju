@@ -29,6 +29,9 @@ func newBuiltinComputeShader(path string) *Shader {
 		default:
 			local = [3]uint32{8, 8, 1}
 		}
+	case "transfer_device.comp.spv", "packet_transfer.comp.spv", "compressed_transfer.comp.spv", "interval_transfer.comp.spv", "fresh.comp.spv", "runtime_hit.comp.spv", "balance.comp.spv", "cubature.comp.spv", "pool.comp.spv", "flexible.comp.spv":
+		name, local, push = "Surface transfer", [3]uint32{64, 1, 1}, 64
+		buffers = []int{0}
 	case chartPublishShader:
 		name, local, push = "Surface chart publication", [3]uint32{64, 1, 1}, 4
 		buffers = []int{0}

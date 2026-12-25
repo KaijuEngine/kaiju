@@ -143,6 +143,9 @@ func (c *pointShadowCube) prepare(g *GPUDevice, pass *RenderPass, size int) erro
 	// CreateImage initializes the metadata to one layer, even for arrays.
 	next.depth.LayerCount = cubeMapSides
 	next.bytes = uint64(ld.ImageMemoryRequirements(next.depth.Image).Size)
+	if surfacePeakEnabled {
+		surfacePeakShared(g, next.depth.Memory, next.bytes, "cube")
+	}
 	if err = ld.CreateImageView(&next.depth, gpu_types.ImageAspectDepthBit, gpu_types.ImageViewTypeCube); err != nil {
 		return err
 	}

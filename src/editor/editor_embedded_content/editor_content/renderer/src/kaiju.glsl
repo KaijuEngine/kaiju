@@ -693,6 +693,64 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			return shadow;
 		}
 
+		#ifdef KAIJU_POINT_PLANE
+		#ifndef KAIJU_OPAQUE
+		vec3 receiverPlane;
+		#endif
+		// Work in cyclic order (minor, minor, major) in the reflected
+		// cube basis. Signed permutations preserve the square texel grid.
+		vec3 pointCubeOrder(vec3 q, int axis) {
+			return axis == 0 ? q.yzx : (axis == 1 ? q.zxy : q);
+		}
+		float pointPlaneTap(int slot, int axis, vec3 q, vec3 plane, float height,
+				float nearPlane, float farPlane, float centre) {
+			// Across a seam the overflowing component becomes the major
+			// axis. Use the adjacent face's *actual* first texel centre.
+			const float edge = 1.0 - 1.0/512.0;
+			if (abs(q.x) > 1.0) {
+				q.x = sign(q.x);
+				q.z *= edge;
+			} else if (abs(q.y) > 1.0) {
+				q.y = sign(q.y);
+				q.z *= edge;
+			}
+			float slope = dot(plane,q);
+			float depth = centre;
+			if (abs(slope) > 1e-5) {
+				float hit = height/slope;
+				if (hit > nearPlane && hit < farPlane) depth=hit;
+			}
+			float z = farPlane/(farPlane-nearPlane)*(1.0-nearPlane/depth);
+			vec3 direction = axis == 0 ? q.zxy : (axis == 1 ? q.yzx : q);
+			return z - 1.5/65535.0 > pointShadowDepth(slot,direction) ? 1.0 : 0.0;
+		}
+		float pointPlaneShadow(int slot, vec3 delta, float major, float nearPlane, float farPlane) {
+			const vec3 reflectY = vec3(1.,-1.,1.);
+			int axis = abs(delta.x)==major ? 0 : (abs(delta.y)==major ? 1 : 2);
+			vec3 d = pointCubeOrder(delta*reflectY,axis);
+			vec3 plane = pointCubeOrder(receiverPlane*reflectY,axis);
+			float h = dot(plane,d);
+			vec2 p = d.xy*(256./major) + 255.5;
+			vec2 low = floor(p);
+			vec2 f = p-low;
+			vec2 a = (low-255.5)/256.;
+			vec2 b = a+1./256.;
+			vec4 w = vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
+			// The fourth corner in an unfolded 2x2 block has no cube
+			// texel. Share its weight among the three actual corners.
+			vec4 outside = vec4(greaterThan(abs(vec4(a,b)),vec4(1.)));
+			vec4 corner = outside.xzxz*outside.yyww;
+			w = (w+dot(corner,w)/3.)*(1.-corner);
+			float side = sign(d.z);
+			vec4 taps = vec4(
+				pointPlaneTap(slot,axis,vec3(a,side),plane,h,nearPlane,farPlane,major),
+				pointPlaneTap(slot,axis,vec3(b.x,a.y,side),plane,h,nearPlane,farPlane,major),
+				pointPlaneTap(slot,axis,vec3(a.x,b.y,side),plane,h,nearPlane,farPlane,major),
+				pointPlaneTap(slot,axis,vec3(b,side),plane,h,nearPlane,farPlane,major));
+			return clamp(dot(w,taps),0.,1.);
+		}
+		#endif
+
 		float pointShadowCalculation(vec3 fragPos, vec3 lightPos, float nearPlane, float farPlane,
 				int lightIdx, vec3 normal) {
 			if (lightIdx < 0 || lightIdx >= MAX_LIGHTS) return 0.0;
@@ -700,6 +758,25 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			vec3 d = abs(delta);
 			float major = max(max(d.x, d.y), d.z);
 			if (major <= nearPlane || major >= farPlane) return 0.0;
+			#ifdef KAIJU_POINT_PLANE
+			if (dot(receiverPlane,receiverPlane)>0.5) {
+				#ifdef KAIJU_POINT_HORIZON
+				// The caller flips the shading normal for transmitted light.
+				// Match that side even when the derivative cross is reversed.
+				vec3 ng = faceforward(receiverPlane,-normal,receiverPlane);
+				float area = dot(ng,-delta);
+				if (area <= 0.) return 1.;
+				// Bound the terminator by the projected geometric area.
+				// Hermite transition with unit slope at 0 and flat at 1.
+				float projected = dot(normal,-delta)*dot(ng,normal);
+				float x = area/max(area,projected);
+				float horizon = x*(1.+x*(1.-x));
+				return 1.-horizon*(1.-pointPlaneShadow(lightIdx,delta,major,nearPlane,farPlane));
+				#else
+				return pointPlaneShadow(lightIdx,delta,major,nearPlane,farPlane);
+				#endif
+			}
+			#endif
 			// The six perspective depth passes store major-axis depth.
 			// Match their reflected Y basis and positive-height viewport.
 			float facing = clamp(dot(-normalize(delta), normal), 0.0, 1.0);

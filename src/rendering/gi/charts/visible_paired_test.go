@@ -64,7 +64,8 @@ func newPairedWorld(t *testing.T, dir string, parts []Placement) *pairedWorld {
 // ID even for backfaces and unlit surfaces. Check results against chartref
 // at the original world positions every seed and pose.
 func (w *pairedWorld) bounce(o, d matrix.Vec3) (matrix.Vec3, int, bool) {
-	h, ok := w.tree.Intersect(tinybvh.Ray{Origin: o, Direction: d, Limit: matrix.FloatMax})
+	geom := chartref.Geometry{Tree: w.tree, Faces: w.faces}
+	h, ok := geom.Intersect(tinybvh.Ray{Origin: o, Direction: d, Limit: matrix.FloatMax}, false)
 	if !ok {
 		return matrix.Vec3{}, -1, false
 	}
@@ -74,9 +75,11 @@ func (w *pairedWorld) bounce(o, d matrix.Vec3) (matrix.Vec3, int, bool) {
 	if n.Dot(d) >= 0 {
 		return matrix.Vec3{}, object, near
 	}
-	f, l := w.faces[i], w.light
-	a := f.P[0]
-	p := a.Add(f.P[1].Subtract(a).Scale(h.U)).Add(f.P[2].Subtract(a).Scale(h.V))
+	l := w.light
+	var p matrix.Vec3
+	for k := range p {
+		p[k] = matrix.Float(float64(o[k]) + h.T*float64(d[k]))
+	}
 	delta := l.Position.Subtract(p)
 	dist := delta.Length()
 	if dist == 0 {
@@ -84,7 +87,10 @@ func (w *pairedWorld) bounce(o, d matrix.Vec3) (matrix.Vec3, int, bool) {
 	}
 	cosine := min(1, n.Dot(delta.Shrink(dist)))
 	o = p.Add(w.lifts[i])
-	if cosine <= 0 || w.tree.IsOccluded(tinybvh.Ray{Origin: o, Direction: l.Position.Subtract(o), Limit: 1}) {
+	if cosine <= 0 {
+		return matrix.Vec3{}, object, near
+	}
+	if _, blocked := geom.Intersect(tinybvh.Ray{Origin: o, Direction: l.Position.Subtract(o), Limit: 1}, true); blocked {
 		return matrix.Vec3{}, object, near
 	}
 	scale := 1 / max(.0001, l.Constant+l.Linear*dist+l.Quadratic*dist*dist)
@@ -235,6 +241,50 @@ func (a *pairedReport) add(w *pairedWorld, p pairedPixel) {
 
 func TestVisiblePaired(t *testing.T) {
 	checkVisiblePaired(t, false, []int{12, 372, 121, 214})
+}
+
+// A positive with a very small opening must survive the same change of
+// intersection convention that removes spurious light at sealed contacts.
+// Compare the independently sampled paired paths at their original count.
+func TestPairedOpeningReference(t *testing.T) {
+	dir := os.Getenv("KAIJU_GI_CHART_INPUT")
+	if dir == "" || matrix.FloatBits != 32 || os.Getenv("KAIJU_GI_VISIBLE_REF") != "1" {
+		t.Skip("set KAIJU_GI_CHART_INPUT and KAIJU_GI_VISIBLE_REF=1")
+	}
+	parts := visibleParts(t, dir, "nocturne")
+	l, err := BuildCompact(parts, 512, 256, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newPairedWorld(t, dir, parts)
+	w.light, _ = visibleLamp("nocturne", 181)
+	r := newVisibleRaster(t, parts, l)
+	r.project(t, visibleTourView("nocturne", 181))
+	const x, y = 778, 679
+	at := y*visibleWidth + x
+	if r.owner[at] != 12042 {
+		t.Fatal("public witness changed", r.owner[at])
+	}
+	p := r.view.origin.Add(r.view.ray(x, y).Scale(r.depth[at]))
+	q := chartref.Query{Face: int(r.owner[at] - 1), Position: matrix.NewVec3(p[0], p[1], p[2])}
+	sample := func(i int, u, v matrix.Float) matrix.Vec3 { return w.donors[i].reflectance(u, v) }
+	for _, count := range []int{pairedRays, 65536} {
+		const seed = 0xc5be3741
+		ref, err := chartref.Evaluate(w.faces, []incident.Source{w.light}, sample, []chartref.Query{q}, count, seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("181 (%d,%d) face=%d rays=%d ref=%g SE=%g", x, y, q.Face, count, [3]matrix.Float(ref[0].RGB), [3]matrix.Float(ref[0].StdErr))
+		if count == pairedRays {
+			pair := pairedPixel{a: q, b: q}
+			w.trace(&pair, seed)
+			if pair.rgb != ref[0].RGB || pair.x != pair.y {
+				t.Fatal("paired mismatch", pair.rgb, ref[0].RGB)
+			}
+		} else if ref[0].RGB == (matrix.Vec3{}) {
+			t.Fatal("small opening lost")
+		}
+	}
 }
 
 func TestVisibleRampPaired(t *testing.T) {

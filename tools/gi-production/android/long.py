@@ -135,7 +135,8 @@ def from_pid(lines, pid):
             yield match[1] + "\n"
 
 
-def collect(adb, call, check, apk, mode, out, launch_session=None, validate_session=None, early=False):
+def collect(adb, call, check, apk, mode, out, launch_session=None, validate_session=None, early=False,
+            *, tour_factory=Tour, boot_timeout=120):
     # Some phones discard the launch identification burst before am start -W
     # returns. Begin listening before launch. Keep the same PID, nonce, build,
     # pose and stream checks as for the post-launch logcat reader.
@@ -144,7 +145,8 @@ def collect(adb, call, check, apk, mode, out, launch_session=None, validate_sess
         proc = subprocess.Popen([*adb, "logcat", "-T", "1", "-v", "threadtime", "-s", "KaijuEngineLog:I"],
                                 stdout=subprocess.PIPE, text=True, errors="replace")
     try:
-        return collect_arm(adb, call, check, apk, mode, out, launch_session, validate_session, proc)
+        return collect_arm(adb, call, check, apk, mode, out, launch_session, validate_session, proc,
+                           tour_factory=tour_factory, boot_timeout=boot_timeout)
     finally:
         if proc:
             if proc.poll() is None:
@@ -153,7 +155,8 @@ def collect(adb, call, check, apk, mode, out, launch_session=None, validate_sess
             proc.stdout.close()
 
 
-def collect_arm(adb, call, check, apk, mode, out, launch_session, validate_session, listener):
+def collect_arm(adb, call, check, apk, mode, out, launch_session, validate_session, listener,
+                *, tour_factory=Tour, boot_timeout=120):
     spec = None
     if launch_session:
         start = time.monotonic()
@@ -176,7 +179,7 @@ def collect_arm(adb, call, check, apk, mode, out, launch_session, validate_sessi
             (out / (mode+".csv")).open("x", newline="") as samples:
         writer = csv.writer(samples)
         writer.writerow(CONTEXT)
-        tour = Tour(mode, raw)
+        tour = tour_factory(mode, raw)
         messages = queue.Queue()
         finished = threading.Event()
         proc = listener or subprocess.Popen([*adb, "logcat", "-v", "raw", "--pid="+pid, "-s", "KaijuEngineLog:I"],
@@ -187,12 +190,12 @@ def collect_arm(adb, call, check, apk, mode, out, launch_session, validate_sessi
         thread.start()
         try:
             check(foreground=True)
-            deadline = start + 120
+            deadline = start + boot_timeout
             next_check = start + 10
             next_sample = start
             while True:
                 now = time.monotonic()
-                if now > deadline or now > start+2100:
+                if now > deadline or now > start+1980+boot_timeout:
                     raise TimeoutError(f"{mode} timed out after {tour.rows} rows")
                 try:
                     line = messages.get(timeout=1)

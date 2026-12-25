@@ -52,6 +52,8 @@ def prepare(args):
         project = args.work / name
         for folder in ("src", "Content", "database", ".kaiju", "kaiju"):
             shutil.copytree(source / folder, project / folder)
+        if (source / "Imports").is_dir():
+            shutil.copytree(source / "Imports", project / "Imports")
         for file in ("engine.json", "go.work", "go.work.sum"):
             if (source / file).is_file():
                 shutil.copy2(source / file, project / file)

@@ -39,6 +39,11 @@ TEMPORAL_CONFIG = dict(temporal_diagnostic=TEMPORAL, sites=6228, directions=168,
 
 
 def apk_version(info, receiver, install=False):
+    if receiver == "intervalpeak":
+        identity = re.search(r"versionName='(session-intervalpeak-[0-9a-f]{32})'", info)
+        if PACKAGE != BASE_PACKAGE+".research" or f"package: name='{PACKAGE}'" not in info or not identity:
+            raise ValueError("Expected the research interval memory diagnostic")
+        return identity[1]
     identity = re.search(r"versionName='(session-(?:(filtered|published|temporal16|charts|chartcost|visible)-)?[0-9a-f]{32})'", info)
     if f"package: name='{PACKAGE}'" not in info or not identity:
         raise ValueError("Expected a reusable Afterlight APK")
@@ -64,7 +69,19 @@ class ReviewRequired(Exception):
     pass
 
 
-def request(action, mode, route, receiver, subdivisions, token):
+def request(action, mode, route, receiver, subdivisions, token, *, pages=False):
+    if receiver == "intervalpeak":
+        if (pages or PACKAGE != BASE_PACKAGE+".research" or (action, mode, subdivisions) != ("peak", "live", "6")
+                or route not in ("tour", "door", "pressure") or not re.fullmatch("[0-9a-f]{16}", token)):
+            raise ValueError("Unsupported interval peak launch")
+        return ":".join((action, mode, route, "visible", subdivisions, token))
+    if pages:
+        # Exclusive to visible_sustained after its matching APK and cost
+        # preflight. Never accept this via the generic long runner.
+        if ((action, route, receiver, subdivisions) != ("long", "tour", "visible", "6")
+                or mode not in ("off", "live") or not re.fullmatch("[0-9a-f]{16}", token)):
+            raise ValueError("Unsupported visible sustained launch")
+        return ":".join((action, mode, route, receiver, subdivisions, token))
     routes = ("tour", "door", "pressure") if action == "peak" else ((*ROUTES, "door") if receiver == "visible" else ROUTES)
     if (action not in ("short", "long", "play", "pixels", "peak") or mode not in MODES or route not in routes
             or receiver not in RECEIVERS or subdivisions not in ("6", "13")
@@ -74,8 +91,8 @@ def request(action, mode, route, receiver, subdivisions, token):
             or (receiver == "charts" and (action, route) not in (("play", "idle"), ("pixels", "tour")))
             or (receiver == "chartcost" and (action != "short" or route not in ("tour", "idle")))
             or (receiver == "visible" and (action, route) not in (("play", "idle"), ("play", "tour"), ("pixels", "tour"),
-                                                                  ("pixels", "door"), ("short", "tour"), ("short", "idle")))
-            or (receiver == "visible" and mode == "lookup" and (action == "play" or route == "door"))
+                                                                  ("pixels", "door"), ("pixels", "lamp"), ("short", "tour"), ("short", "idle")))
+            or (receiver == "visible" and mode == "lookup" and (action == "play" or route in ("door", "lamp")))
             or (action == "peak" and (receiver != "temporal16" or mode != "shared"))
             or (action == "pixels" and receiver not in ("charts", "visible") and
                 (receiver != "temporal16" or route != "tour" or mode not in ("off", "shared")))
@@ -174,10 +191,10 @@ class Device:
             raise ReviewRequired("Installed APK hash mismatch")
         print("Verified Afterlight", self.digest)
 
-    def launch(self, action, mode, route):
+    def launch(self, action, mode, route, *, pages=False):
         self.check()
         token = secrets.token_hex(8)
-        spec = request(action, mode, route, self.args.receiver, self.args.subdivisions, token)
+        spec = request(action, mode, route, self.args.receiver, self.args.subdivisions, token, pages=pages)
         self.call("shell", "am", "force-stop", PACKAGE)
         text = self.call("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity",
                          "--es", "afterlight", spec, "--es", "size", self.args.size)
@@ -206,7 +223,8 @@ class Device:
         # As in long.collect, listen before am start -W can lose the header.
         # Never clear the device log. Bind the buffered records to the exact
         # process and request before forwarding anything to either validator.
-        if action not in ("short", "pixels") and (action, route) != ("play", "idle"):
+        if (action not in ("short", "pixels") and (action, route) != ("play", "idle")
+                and not (action == "peak" and self.args.receiver == "intervalpeak")):
             raise ValueError("Unexpected streamed action")
         messages = queue.Queue()
         reader = None
@@ -583,7 +601,7 @@ def parse_args(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--completed-off", type=Path, help="Use an entire verified off arm from an interrupted pair")
-    parser.add_argument("--receiver", choices=RECEIVERS, default="spatial")
+    parser.add_argument("--receiver", choices=(*RECEIVERS, "intervalpeak"), default="spatial")
     parser.add_argument("--size", choices=["native", "720p"], default="native")
     parser.add_argument("--subdivisions", choices=["6", "13"], default="6")
     parser.add_argument("--mode", choices=MODES, default="shared", help="Interactive mode")
@@ -592,6 +610,8 @@ def parse_args(argv=None):
     parser.add_argument("--routes", choices=ROUTES, nargs="+", default=["tour","idle"])
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
     args = parser.parse_args(argv)
+    if args.receiver == "intervalpeak" and (args.action != "install" or args.model != "Surface Duo 2" or PACKAGE != BASE_PACKAGE+".research"):
+        parser.error("Use interval_peak.py for research interval peak sessions on Duo 2")
     if not args.serial.strip() or not args.model.strip():
         parser.error("Supply the exact serial and model")
     if args.action in ("short", "long") and not args.output:

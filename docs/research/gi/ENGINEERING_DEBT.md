@@ -1,5 +1,71 @@
 # Production risks and ownership
 
+**P1, Codex.** [Fresh queries](p1/transfer.md#fresh-world-queries) still use 2.14–2.23 s of CPU preparation, 1,061 exhausted splits, material and acceleration copies, no proof of unloading, primitive tie behavior, peak residency, mobile viability or edited-world latency. Compare repeated warm motion with clock evidence. Verify angular accuracy at the actual fragment, the narrow slit, ear and floor discrepancy independently. Resolve 569 older contact detector findings in the [textured tour](p1/transfer.md#corrected-angular-lookup). Preserve direct shadow and Studio debt separately. No further Duo 2 launch on a rising percentage alone. USB status still discharging, automatic review rejected a door run at 12%. Keep the research-only package at 26 pending verified recovery.
+
+### Receiver angular dependence
+
+**P1 · Codex.** [Contact errors](p1/transfer.md#projected-receivers) remain after granting dense lighting at true taps. Resolve the steep far-light cutoff at a black corner and the large near-face solid angle change at 181. A brightness pass at the narrow opening with ±3.01 percentage points of uncertainty and missing ordinary directional bands cannot close support. Compare the whole tour after any local improvement. Require real material output, blocked and open controls, geometry-independent coverage and bounded peak work. Retain the rejected first polar allocation and the initial unrecognized shader run separately.
+
+### Area integration and edit lifetimes
+
+P1, Codex. Corrected near contact is a reference result. Confirm independent GPU parity, contact coverage and gain, including 214 (800,59). Public hidden estimates near 95% need more reference precision. No proof of untested masks, upload retirement pressure, or safe reuse from geometric equality. Keep CPU, delayed GPU and retirement stalls in [the edit comparison](p1/transfer.md#what-the-edit-costs-in-play). Require fresh light through changed blockers, safe full-pool fallback, unchanged disabled frames and current material responses. Reject global per-face minimums on dense meshes. The 28.2 MB Gallery GPU counter alone consumes almost the entire mobile allowance. The physical Duo 2 remains power-limited. No new sustained claim.
+
+**P1.** [Balanced control](p1/transfer.md#balanced-area-and-solid-angle) overshoots hidden red on one of the two exposed triangles, leaves 598 isolated holes and cannot scale its visibility allocation to the full scene. Older FP32 reference claims near thin contacts may contain false positives and negatives. Recheck against the corrected original geometry. Fix both transport and display on the actual player and charge all memory including transient cold edits.
+
+**P1.** [Hit cache](p1/transfer.md#runtime-first-hits) loses 68% hidden red and visibly mottles the wall. It retains 29.93 MB GPU before shared costs, and updates still synchronously rebuild contact addresses for about a second. Keep the original control. The balanced comparison can isolate support cost on small scenes. It excludes large triangle counts and phone deployment by design. Do not enable it by default. Physical Duo still discharging with research app stopped. Preserve all device and edit limits.
+
+**P1 · Codex.** Keep 124 stratum 168 on the Velvet mesh alongside 181 stratum 238 on Marble. They need different geometric support. The [geometry survey](p1/transfer.md#geometry-windows) does not prove a blocker test for an entire packet or a visibility bound for unseen support. Measure sorting, payload and traversal separately, and retire failed estimators promptly.
+
+**P1 · Codex.** [Filtered direct light](p1/transfer.md#direct-point-shadow-comparison) trades better RMS for more integrated error across shadow edges. Track grazing incidence at 61 (115,670), 361 (405,492) and the base streak at 25. Preserve transmission, reference visibility and original off. [Guarded centre](p1/transfer.md#guarded-centre) still has 570/599 isolated zero gains including 214. Never hide the 36.63 s opening stall behind submission indexing. Recover by changing how visibility is shared and updated.
+
+**P1 · Codex.** At the actual subpixel support prove original primitive, occlusion and clearance at both lifts. Preserve unknowns rather than crossing blockers. Keep ring x860 and x865 opposite gradients, wall ripples, x521 and the 691 lost positives under review. Exact CPU centre agreement is insufficient. Revisit 181 with true lamp visibility. Include all old timing, lifetime and authoring gates.
+
+**P1 · Codex.** Check upper-wall scallops, all same-key physical cell boundaries, x374 and x908 at y644–645, and lost positives at 214 (800,59). Retain control row identity on ordinary edges. A low global error hides local defects. The new shader is an isolated Windows trial. Keep alternate archives and linker options paired.
+
+**P1 · Codex.** Test x326, x935 and x221 at 361 alongside the original floor and pedestal probes. Keep all 1,800 reference positives, check the ten new black detections and inspect x878 y638. Treat displayed metal separately. Account for real footprint coverage, displaced work, new addressing, all physical and duplicate rows.
+
+**P1 · Codex.** Preserve the 361 floor and pedestal probes and separate 1,445 isolated black detections from physically confirmed missing positives. Account for display quantization and material attenuation. Match all four contributors including tiny clipped leaves. Keep the two heights and finite barriers. 29 still needs phone power, peak accounting and exact replay. Dynamic door rebuild remains prohibitive.
+
+**P1 · Codex.** Keep 181 (778,679), face 12041, and dense 213/214 in the next transport comparison. CPU per-receiver polygon evaluation rejected. Validate visibility and peak retirement before relying on any shared work. For display preserve 26 color, staging, blackout and stencil ownership. Phone 26 instrumented APK eb0dd761 built after clearing a full Go cache, no install or peak claim.
+
+**P1 · Codex.** Preserve exact missing pixels at 13 (895,644), 361 (878,638) and 241. Trace actual fragment ownership, input and texture values before changing any guards. Check direct-shadow stair steps independently. No extrapolation from 26 short results to hot behavior. Keep the phone idle until charge recovers. Still need dense contact, startup, pressure, fresh edit, Nocturne, live editor and sustained checks. Reject the all-pairs construction on edit time. Test splitting transport by relative projected area.
+
+**Codex · sustained cost.** Dark moving phone samples are slow even when the CPU solver reuses its black result. Ordinary shadow, combine and blit speeds vary across launches. Keep full frame cost, never subtract estimated throttling. Check order, USB discharge, per-pass retirement totals and active row duty. Compare 26 against every 24 image including returns with the same lamp. Keep mobile experiments on CPU transport.
+
+**Codex · textured.** Preserve both missing floors and energy failures. Recheck x=267 y=640–652 on tick 12, all 25 bright views, six dense seeds on tick 241 and full hidden and sealed controls. 44 s geometry preparation, 41 s opening and mobile storage still disqualify full interval rows as the general solution. Keep lifetime and timestamp coverage separate.
+
+**Codex · device intervals.** [Local color](p1/transfer.md#local-color-input) requires a dedicated Studio diagnostic. No proof yet on arbitrary graphs, stock shaders, deforming meshes or changed render targets. Unmirrored Android captures drift. Keep full texel coverage and charge it. Compare direct lighting unchanged, black donor response and actual GPU linear values. Report host tail, page preparation, actual transient and retirement peaks and the 41 s opening separately.
+
+**Codex · live contacts and geometry lifetime.** [21](p1/transfer.md#visible-intervals) closes neither. Phone and desktop taps differ. Keep Android live verification distinct from CPU reference. Reject geometry rebuild stalls, camera-conditioned answers or incomplete light. Measure startup, old and new resources together, geometry-only file storage, pressure and disabled parity. Correct the direct shadow artifacts visible in both arms. The current short research APK retains a preparation file in app-private storage per test build.
+
+**Codex · material specializations.** [19](p1/transfer.md#triangle-local-address-bins) is rejected even before light. A dedicated shader must preserve response, original renderer throughput and full Stage/Studio compatibility. A specialized mobile test in a separate project does not qualify general materials.
+
+**Codex · coverage and signal.** With the mirror enabled [two pairs](p1/transfer.md#private-lookup-on-duo-2) match. Still price full residency and establish the cause of instability without it. Recheck [swept contacts](p1/transfer.md#finite-contact-and-first-hit-check) on device, address the last 196 unknown centers and resolve lost dim signals, including correct coverage across subpixel blockers. The 340,548 taps are not included in selector 18 or 19.
+
+**Codex · full scene.** Resolve [donor sampling, contact coverage and changed-world lifetime](p1/transfer.md#full-nocturne). The [phone baseline](p1/transfer.md#private-lookup-on-duo-2) changed 14 frames across two disabled tours. Reproduce that instability before crediting image parity. Price vertex replacement, resolving support, warm and startup peaks.
+
+**Codex · projected visibility.** [Door rebuilds](p1/transfer.md#projected-gallery) take 89.757 and 94.648 s. Include replacement peaks and changed geometry in design decisions. Do not pay a full dense receiver × donor search on each edit. Recheck coplanar donor ownership, residual seam contrast and shadows against independent images.
+
+**Codex · preparation.** [Optional file](p1/transfer.md#optional-geometry-preparation) leaves a 460 ms Gallery rebuild on opening. Recheck throughput, mobile memory, loading delays and actual allocation peaks before any claim. Atlas repacking changed 3,662 Nocturne channels by one code. Preserve that exact-parity miss.
+
+**Codex · finite area transfer.** Six seeds confirm the child result falls short by 0.175 points. The ruled grid overestimates by 10.964 points at accurate input. Require correct support and energy before any real-time reduction. Certify the near plane and light positions for any buried omission.
+
+**Codex · contact player.** [Results](p1/transfer.md#contact-rectangles) include 1,061 exhausted cuts, 49 lost positives on the hidden patch, a 7.467 ms P95 and 0.832 ms stationary cost on RTX in Nocturne. A short late interval cannot replace the failing block. Verify true memory peaks. Resolve directional loss before compressing. Recheck recooked graphs, arithmetic proofs, Stage and Play in the selected build.
+
+**Codex · visible coverage.** The GPU control recovered desktop time. Price and inspect filtered contact regions and physically reachable donors. Include atlas, preparation peak, retired versions and mobile compression. Do not attribute the desktop execution result to mobile.
+
+**Codex · current light.** Nocturne remains nearly black in indirect despite passing the short phone time screen. The six-seed uncertainty leaves the exposed basis below 95%. Price graphics queue execution, check actual lamp segments and recover missing receiver and donor support. Include temporary pack, retained and retired memory. No new phone ray workload.
+
+**Codex · cost attribution.** Even full search over 65,535 exposed positions misses the Nocturne point estimate. Confirm the size of the miss against reference uncertainty. Establish measured room for real light and the lookup in the imported mobile game before selecting another representation.
+
+**Codex · P1 exposed support.** Resolve the inaccessible Nocturne donor loss, Gallery row reduction error and representation size together. Prove any excluded interior against camera, near clip, light and edit cases. No hidden geometry may disappear from ray tests. Measure whole-game desktop cadence after costly construction, first door rebuild latency, contact bands and all overlapping allocations. [Shared evidence](p1/transfer.md#shared-surface-response).
+
+**P1 representation.** Variable-width records meet the 4.2 MB edge limit but lose 40.75 million Nocturne hits to missing or unsafe substitutions. Explicit two-sided sharing failed its conditional storage bound. Keep visibility current at the real endpoint, avoid reshuffling unrelated paths across a material edit and test actual rebuilt controls. Keep the Gallery light-only and submitted-reuse regressions.
+
+**P1 matched reuse.** Short Gallery proof and door parity succeeded on both devices. Test the next light representation, unchanged moving-input rejection, textures, full Nocturne and sustained behavior. The 1024-ray centroid reduction missed hidden energy by 1.637 points and moves seconds of work into construction. Region truth missed Nocturne view error and brightness. Recheck both independently.
+
+**Codex · P1 sparse transfer.** Resolve the [measured](p1/transfer.md) Nocturne energy and Gallery contact losses, hidden reflector error and stationary cost. Verify multiple views, source overlap, replacement and retirement, CPU construction and live solve tails, stationary revision safety and peak overlap. Preserve the same-receiver partition checks.
+
 **P1 · Codex · unresolved.** [6q](p1/surface-cache.md#cache6q) closes request attribution. It leaves +2.840 ms idle with no requests or lighting. A complete replacement must recover moving and idle time and account for overlapping startup, staging, maintenance and retired storage. Track unsupported native samples, absent requests and deficient hidden light separately. Keep the lifted blocker, independent segment, positive transfer and first-frame controls.
 
 **Checkout risk.** The rotated diagnostic cannot establish general material parity. If reusing the suffix path, verify original vertex binding, corner order, edited or reuploaded mesh data and stale CPU chart inputs even for currently culled donors. Epoch invalidation on a visible draw alone cannot establish hidden geometry freshness. Measure the revised allocation lifetime. No measured peak or player pass transfers from 6e to this checkout.

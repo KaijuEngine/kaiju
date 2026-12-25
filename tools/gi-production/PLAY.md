@@ -1,5 +1,822 @@
 # Afterlight
 
+## Sparse transfer comparison
+
+Use a fresh copy of a validated Gallery, textured or Nocturne project
+with the matching SDK and gameplay. Keep the second1 control separate.
+The captured receiver uses 32 fixed geometric links per row. Camera
+motion leaves this world data intact. Live lighting updates on a source
+change. The zero and frozen controls keep the same supported footprint.
+All three measure full redraw on both arms by default.
+
+For variable-width live transfer, select `--transfer variable` on the
+capture and timing commands and `--visible-requests 9` on the Android
+build. The existing 32 setting identifies the control configuration.
+The variable solver prepares 1,024 directions and retains up to 96 links
+per row. Both arms must log `transfer=9`. The door test rebuilds on three
+switches after initial preparation, outside the warm timing window.
+
+Use `--transfer quadrature` for selector 10. The Windows tour, door, lamp
+and timing commands use the same 32 control setting. Each row starts
+with 4,096 directions and stores at most `min(48, 1000000 / sites)` hits
+using integer division. The donor counter reports the actual stored hits.
+The Windows live watchdog allows 900 seconds per arm including preparation.
+
+Use `--transfer shared` for selector 11, retaining the same 32 setting.
+Preparation uses 4,096 directions per row, up to 128 links per row and
+1,250,000 links overall. The donor counter now measures the shared
+surface pool independently of receiver count, up to 65,535 positions.
+This runs the off and live arms. On Android the matching build requires
+`--visible-requests 11`.
+
+For a separate matched trial, append `--stationary reuse` to the transfer
+capture and timing commands on both platforms and to the Android APK build.
+Replay checks a submitted reuse decision on the last
+warm frame and all 120 idle frames on each arm. It requires a timed
+`stationary-inputs` transition in place of each idle opaque pass. The
+moving tour must always redraw, including during blackout. After each
+Gallery door change, replay requires one to five `reject_batch` frames
+starting immediately, then one `cold` frame. It verifies the same schedule
+on both arms and requires reuse on every other stationary door frame.
+
+For a matched depth-first trial, append `--opaque-depth` alongside
+`--stationary reuse` on each transfer command and the Android build.
+For Nocturne use `--scene nocturne --transfer live` and APK selector 7.
+The APK check requires both the depth session marker and renderer flag.
+The depth counter measures **recorded** work and must advance every
+frame, even during idle reuse. A reused frame discards the opaque command
+before submission. Its GPU timings must show `stationary-inputs`, zero
+opaque time and no opaque pass. Moving frames require the opaque pass.
+
+### Windows device relighting
+
+Run `--transfer device` (selector 12) only on Windows. Android rejects
+this selector. Use the same fresh Windows player for the `--transfer live`
+CPU control. Both use 32 links per row and up to 16,384 donors. Each
+device update pushes 64 bytes for direct light and 64 for the gather.
+Unchanged frames upload zero. Replay checks constant allocation counters
+within each geometry state. Partition edits also upload geometry and the
+initial atlas. Complete GPU timings include both dispatches.
+
+```powershell
+$tools = 'tools/gi-production'
+$project = '.cache/gi-transfer-device-nocturne'
+$pair = @('--project',$project,'--scene','nocturne','--stationary','reuse','--opaque-depth')
+foreach ($control in 'live','device') {
+    python -B "$tools/android/visible_pixels.py" @pair --transfer $control --output "$project-$control.json"
+    if ($LASTEXITCODE) { throw "Inspect the tour capture" }
+    python -B "$tools/desktop_visible_cost.py" @pair --transfer $control --screen --output "$project-$control-cost"
+    if ($LASTEXITCODE) { throw "Inspect the timing logs" }
+}
+python -B "$tools/android/visible_pixels.py" --replay "$project-device.json" --compare-live "$project-live.json"
+```
+
+For the Gallery variant, set the matching project path and scene. Run
+the pixel command separately with `--lamp` and `--door` for each control.
+Use a fresh output filename for each run.
+
+### Windows contact patches
+
+For the contact patches run the Windows loop above with a fresh player
+and `foreach ($control in 'device','pieces-zero','pieces')`. Compare the
+live tours using `--replay "$project-pieces.json" --compare-live "$project-device.json"`.
+Use `--transfer pieces` (selector 13) for the Gallery lamp and door checks.
+`--transfer pieces-zero` (selector 14) measures the same material lookup
+with zero indirect light. The tour must match off on every frame.
+Android rejects both selectors.
+
+Keep the 32 control setting. Each patch has a private address in an atlas
+of up to 1024 × 512 texels. Replay checks 1 to 524,288 reported sites
+and 1 to 65,535 donors independently. It charges the recorded allocation
+and rebuild bytes, including the extra chart addresses and packed inputs.
+Live light changes push 128 bytes. A geometry rebuild can upload more.
+Unchanged geometry and lighting require zero upload.
+
+Run the Windows variant with `--transfer exposed` (selector 15) on the
+same tour, timing, Gallery lamp and door commands as `--transfer pieces`.
+Keep the 32 setting and the same site, donor and upload limits. Both
+arms must report `transfer=15`. Compare the live tours with
+`--replay "$project-exposed.json" --compare-live "$project-pieces.json"`.
+Android rejects this selector.
+
+### Windows packet transfer
+
+Use `--transfer packets` (selector 16) on the Windows tour, timing,
+Gallery lamp and door commands. Both arms must report `transfer=16`.
+Keep `--rays 32` as the control setting. Packets are eight entries wide,
+with up to 384 packets per row and 128 on large scenes. The live update
+uses two 64-byte pushes. Android rejects this selector.
+
+Run the first trial in Gallery. Hold the full Nocturne packet player
+pending the [capacity review](../../docs/research/gi/CURRENT.md).
+Use the loop below with a fresh Gallery project, a matching geometry file
+and `$pair = @('--project',$project,'--scene','gallery','--transfer','packets','--stationary','reuse')`.
+The manual writer uses `KAIJU_GI_REQUESTS=16`. Use a separate file from selector 15.
+The harness allows up to two hours per live packet launch, including
+the repeated PNG capture and any rebuilds after moving the door.
+
+### Windows compressed packets
+
+Use `--transfer compressed` (selector 17) with the same Windows tour,
+timing, lamp and door commands. Android rejects this selector. Both
+arms report `transfer=17` and keep `--rays 32`. All scenes now use a
+fixed limit of 128 packets per row, eight entries per packet. Packing
+is lossless for those rows. Gallery selector 16 uses a larger row
+limit, so compare the images separately. The 60,000,000 byte cap
+includes the packed payload, descriptors and taps. The prepared file
+contains additional geometry. Each live light update pushes 128 bytes.
+
+Omit `--prepared` to build in the live player. To prepare offline, use a
+clean PowerShell session at the repository root with a fresh, validated
+project and matching Windows build. Export the exact placement order in
+one manual selector 15 launch. Close the game before building the file.
+Use new absolute paths outside the project for both outputs. The writers
+refuse to overwrite files.
+
+```powershell
+$project = '.cache/gi-transfer-compressed-nocturne'
+$placements = Join-Path $PWD "$project-placements.json"
+$file = Join-Path $PWD "$project.gi"
+$env:KAIJU_GI_VISIBLE = '1'
+$env:KAIJU_GI_VISIBLE_RAYS = '32'
+$env:KAIJU_GI_REQUESTS = '15'
+$env:KAIJU_GI_EXPORT_PLACEMENTS = $placements
+try {
+    python -B tools/gi-production/desktop.py live --receiver charts --project $project --reuse
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $placements -PathType Leaf)) { throw "Check the placement export" }
+} finally {
+    Remove-Item Env:KAIJU_GI_VISIBLE, Env:KAIJU_GI_VISIBLE_RAYS, Env:KAIJU_GI_REQUESTS, Env:KAIJU_GI_EXPORT_PLACEMENTS
+}
+Push-Location src
+try {
+    $env:KAIJU_GI_PLACEMENTS = $placements
+    $env:KAIJU_GI_PREPARE = $file
+    go test -tags=surfacegi -v -count=1 -timeout 2h -run '^TestBuildCompressedGeometry$' ./rendering
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Inspect the builder log" }
+} finally {
+    Remove-Item Env:KAIJU_GI_PLACEMENTS, Env:KAIJU_GI_PREPARE
+    Pop-Location
+}
+```
+
+Check the builder's `KAIJU_GI_PREPARED wrote` digest and byte count.
+For the comparison loop below use this project and file, and set
+`--transfer compressed`. Timing and pixel launches clear inherited
+placement export and input settings on both arms.
+
+### Visible intervals and opaque winner controls
+
+Selector 20 is a lookup-only Nocturne control. Generate the isolated Studio
+editor with `python -B tools/gi-production/affine_overlay.py --relay`, using
+the printed overlay in the editor build as for the affine test. Recook and
+validate both materials in an isolated copy. Use `--visible-requests 20`
+in the Android build and `--transfer relay-zero` for measurement. Require
+`--opaque-depth --stationary reuse` on both arms and the full material
+texel mirror. The fragment stage is built with
+`glslc -O -I src/editor/editor_embedded_content/editor_content/renderer/src src/rendering/gi/firsthit/opaque_relay.frag -o src/rendering/gi/firsthit/opaque_relay.frag.spv`.
+Black parity is only a negative test.
+
+For 21 use the original 16 Gallery archive and a refreshed SDK and project
+Go sources. The two controls share neither an operator file nor a solver.
+Use `--transfer intervals --scene gallery --stationary reuse` with
+`android/visible_pixels.py` and the short cost harness. Use the Windows
+writer below with `KAIJU_GI_REQUESTS=21` and a closed Gallery. The same
+unlit file can be used for another lamp or tint. Compare the live and off
+tour, then `--lamp` and `--door`. Keep an individual log per run. From src,
+set `KAIJU_GI_CHART_INPUT` to the exported chartcheck folder,
+`KAIJU_GI_INTERVAL_INPUT` to the resulting geometry file and run
+`go test -tags=gireference,surfacegi -count=1 -v -run '^TestIntervalGalleryReference$' ./rendering/gi/charts`.
+
+On the physical Duo 2 use only the side-by-side research session. Build
+with `--visible --visible-requests 21 --point-shadows --stationary reuse`.
+The first untimed Gallery pixel tour writes a single unlit file in app
+storage under the session build identity. Subsequent launches verify
+its digest and geometry. A geometry mismatch builds at runtime. Keep the
+same APK for `android/visible_cost.py --screen`, lamp and door. Capture
+construction separately. A new APK needs its own first tour.
+
+For a closed 21 writer launch, use a fresh PowerShell from the repository
+root. Keep the generated file outside the editable copy. The writer exits
+after the pixel tour. Point the pixel and cost readers at the resulting
+file via `--prepared` in a new shell.
+
+```powershell
+$p = '.cache/gi-transfer-interval-gallery'
+$env:KAIJU_GI_TRANSFER_STATS='1'
+$env:KAIJU_GI_PREPARE="$PWD/$p-geometry.bin"
+$env:KAIJU_GI_REQUESTS="21"
+$env:KAIJU_GI_VISIBLE='1'
+$env:KAIJU_GI_VISIBLE_RAYS='32'
+$env:AFTERLIGHT_RECEIVER='charts'
+$env:AFTERLIGHT_POINT_SHADOWS='1'
+$env:AFTERLIGHT_MATERIAL_TEXELS='0'
+$env:AFTERLIGHT_RESOLUTION='1280x720'
+$env:AFTERLIGHT_DIGESTS='1'
+$env:AFTERLIGHT_ROUTE='tour'
+$env:AFTERLIGHT_STATIONARY_REUSE='1'
+$env:AFTERLIGHT_COST_ARCHIVE=(Get-FileHash "$p/build/game.dat").Hash.ToLower()
+$env:AFTERLIGHT_MODE='live'
+$env:AFTERLIGHT_CAPTURE=(New-Item -ItemType Directory "$p/build/writer").FullName
+Push-Location $p
+.\build\game.exe *> ../gi-transfer-interval-gallery-writer.log
+$status=$LASTEXITCODE
+Pop-Location
+if ($status) { throw "Check the writer log" }
+```
+
+### Color input on the original depth winner
+
+Selector 22 uses the same unlit file as 21 on Windows. Use a new validated
+Gallery copy with the current SDK, refreshed gameplay sources and all five
+original graphs. Generate the isolated Studio editor from the root.
+
+```powershell
+$env:CGO_ENABLED='0';$overlay=python -B tools/gi-production/affine_overlay.py --tile; if($LASTEXITCODE){throw 'overlay'}
+Push-Location src; go build "-overlay=$overlay" -tags="debug,editor,filedrop,rawsrc" -o ../kaiju-gi-tile.exe ./;if($LASTEXITCODE){throw 'editor'};Pop-Location
+Get-FileHash kaiju-gi-tile.exe |Format-Table Hash
+$env:KAIJU_OPAQUE_DEPTH='1';$env:KAIJU_OPAQUE_TILE='1'
+$env:GOFLAGS="-overlay=$overlay"
+```
+
+Open, validate and save each material with this editor, then check
+`project.validate`, reopen the restored graph and validate the project
+on disk. Keep those settings through the archive build with
+`go run "-tags=editor,debug,rawsrc,filedrop" ../tools/gi-production/android/archive.go $project surfacegi`
+from src with an absolute project path. Shader source
+`src/rendering/gi/firsthit/opaque_tile.frag` uses the same glslc options
+as relay. From a new shell use the following Windows pair.
+
+```powershell
+$p = '.cache/gi-transfer-tile-gallery'
+$pair = @('--project',$p,'--scene','gallery','--transfer','tile','--opaque-depth','--stationary','reuse','--prepared','.cache/gi-transfer-interval-gallery-geometry.bin')
+python -B tools/gi-production/android/visible_pixels.py @pair --keep-frames --output "$p-tour.json"
+python -B tools/gi-production/android/visible_pixels.py @pair --lamp --output "$p-lamp.json"
+python -B tools/gi-production/desktop_visible_cost.py @pair --screen --output "$p-cost"
+```
+
+On Duo 2 use that copy, the same archive and the research-only package
+procedure with `--reuse-archive --visible --visible-requests 22 --point-shadows --stationary reuse --opaque-depth`.
+Pass `--scene gallery --transfer tile --opaque-depth --stationary reuse`
+to Android visible_pixels.py and visible_cost.py. Run the untimed tour
+first as for 21. Check the actual output and preflight flags on both arms.
+
+### Gallery graphics queue and compact CPU pages
+
+Use fresh copies for each hardware path. Validate before and after.
+Use the editor and SDK from the same checkout, including the project
+gameplay files and `sustain_visible.go`. The desktop 23 game reads 21's
+closed unlit input. For the 916-face textured comparison refresh all six
+editable graphs in Studio and set `AFTERLIGHT_REFRESH_STOCK=1` only
+for the copied game's `android/archive.go` packaging step. This calls
+the editor's RefreshStock and replaces editor-owned stock content.
+Do not use that flag to reuse an existing material control.
+
+Use the Windows writer above for the textured game, setting
+`KAIJU_GI_REQUESTS=23` and selecting the new project and output paths.
+For independent geometry checks also set
+`$env:KAIJU_GI_EXPORT_PLACEMENTS="$PWD/$p.placements"` before launching
+the writer. This path must be new. Use a new shell for all reader runs.
+Use `--scene textured` with the new file. For swept and refined
+geometry use request 25 on Windows and `--transfer flux`. It has a
+separate geometry key. The original queue and CPU inputs cannot
+substitute for it.
+
+For contact bands (27) make fresh copies named
+`.cache/gi-transfer-bands-gallery` and `.cache/gi-transfer-bands-textured`.
+Use the original Studio and stock projects, validate each before editing,
+and keep the ordinary archives separate. From the repository root run
+
+```powershell
+$overlay=python -B tools/gi-production/affine_overlay.py --bands
+if($LASTEXITCODE){throw 'overlay'}
+$env:CGO_ENABLED='0'
+Push-Location src
+go build "-overlay=$overlay" "-tags=debug,editor,filedrop,rawsrc" -o ../kaiju-gi-bands.exe ./
+Pop-Location
+if($LASTEXITCODE){throw 'editor'}
+python -B tools/gi-production/band_cook.py --scene gallery
+if($LASTEXITCODE){throw 'gallery'}
+python -B tools/gi-production/band_cook.py --scene textured
+if($LASTEXITCODE){throw 'textured'}
+```
+
+Use the current SDK and gameplay including the band reader. Set
+`$env:GOFLAGS="-overlay=$overlay"` while running the archive.go step in
+src with the same editor tags and `surfacegi` player. Clear GOFLAGS
+after packaging. Use the Windows writer with request 27, separate
+placement and geometry outputs for each scene, then `--transfer bands`
+and that geometry in the paired commands below. For the textured
+reference set KAIJU_GI_FLUX=2, KAIJU_GI_INTERVAL_PLACEMENTS,
+KAIJU_GI_TEXTURED_INTERVAL, KAIJU_GI_INTERVAL_SHA, KAIJU_GI_TEXTURED_TOUR
+(path prefix through -tour) and KAIJU_GI_CHART_INPUT. In src run
+`go test -count=1 -tags=gireference,surfacegi -v ./rendering/gi/charts -run '^TestTexturedInterval(Reference|Bases|Contact)$'`.
+
+#### Planar receiver and diagnostic replays
+
+Use the same 27 archive and paired arguments above. Keep each trial in a
+separate game copy. In its src directory build with
+`go build -tags=surfacegi "-ldflags=-X kaijuengine.com/rendering.planarPieceOption=2" -o ../build/game.exe ./`
+for the support test. Set the option to 1 for the earlier nearest-site
+control. Omit the linker flag for 27. Never mix the unlit geometry files.
+Use KAIJU_GI_FLUX=4 and 3 respectively for the textured reference replay.
+The selector in the paired tool stays bands. Record the binary digest,
+prepared key and geometry digest alongside it.
+
+To isolate the material-modulated indirect response, start a fresh shell
+at the checkout root after the paired run. Set $p to that game copy.
+Change tour to door for Gallery containment. Use a fresh directory each
+time. Repeat with AFTERLIGHT_DIGESTS=0 to retain the PNGs for a pixel
+comparison. This is a readback launch outside timing.
+
+```powershell
+$env:KAIJU_GI_TRANSFER_STATS='1'
+$env:KAIJU_GI_PREPARED="$PWD/$p-geometry.bin"
+$env:KAIJU_GI_PREPARED_SHA256=(Get-FileHash $env:KAIJU_GI_PREPARED).Hash.ToLower()
+$env:KAIJU_GI_REQUESTS='27'
+$env:KAIJU_GI_VISIBLE='1'
+$env:KAIJU_GI_VISIBLE_RAYS='32'
+$env:AFTERLIGHT_RECEIVER='charts'
+$env:AFTERLIGHT_POINT_SHADOWS='1'
+$env:AFTERLIGHT_MATERIAL_TEXELS='0'
+$env:AFTERLIGHT_RESOLUTION='1280x720'
+$env:AFTERLIGHT_DIGESTS='1'
+$env:AFTERLIGHT_ROUTE='tour'
+$env:AFTERLIGHT_STATIONARY_REUSE='1'
+$env:AFTERLIGHT_COST_ARCHIVE=(Get-FileHash "$p/build/game.dat").Hash.ToLower()
+$env:AFTERLIGHT_MODE='indirect'
+$env:AFTERLIGHT_CAPTURE=(New-Item -ItemType Directory "$p-indirect").FullName
+Get-FileHash "$p/build/game.exe"
+Push-Location $p
+try {
+    .\build\game.exe
+    if ($LASTEXITCODE) {throw 'indirect'}
+} finally { Pop-Location }
+```
+
+#### Contact interpolation trial
+
+Keep the original band projects. Use `affine_overlay.py --fans` to
+build the separate kaiju-gi-fans.exe editor with the same tags and
+overlay procedure as 27. Copy the already verified bands gallery and
+textured control projects, excluding build and kaijuPrevious, to
+`.cache/gi-transfer-fans-gallery` and `.cache/gi-transfer-fans-textured`.
+Run `band_cook.py --fans --scene textured` and repeat with gallery.
+Check both validations and the restored Plaster hash. Use the fans overlay
+for the archive command and the conforming renderer sources for the SDK.
+Build each surfacegi game with planarPieceOption=3. Generate its own
+prepared file and use the bands commands above. Compare original off
+hashes and the full direct / indirect / combined sequence. Never use
+a player linked to the fan table with another archive. The separate
+`TestConformCapacity` takes the earlier KAIJU_GI_FLUX=4 inputs and
+measures the cost of the extra unlit rows.
+
+KAIJU_GI_FLUX=5 selects the textured fan reference. Pass the original
+ordered placement file, the fan prepared SHA and the full paired tour
+prefix as for 27. Add `TestTexturedIntervalSeams` to the reference tests.
+
+For the second comparison use `--ring` instead of `--fans` for both
+overlay and graph commands. Name the editor kaiju-gi-ring.exe. Make
+new ring copies from the saved fans projects. The build must select
+both options in a single argument,
+`"-ldflags=-X kaijuengine.com/rendering.planarPieceOption=3 -X kaijuengine.com/rendering.conformingRingOption=1"`.
+Reuse the same unlit fans geometry with the corresponding original SHA.
+Keep all controls, including knots not fetched at regular edges. Check
+the exact stock selection proof on the rebuilt executable. Use fresh
+output prefixes. The paired command stores the PNGs at the project
+prefix irrespective of the JSON name.
+
+KAIJU_GI_FLUX=6 selects the ring CPU reference. Include
+`TestFragmentCoverage` for centre and offset first hits. The test needs
+the same original placement file and geometry as the preceding trial.
+For the fragment diagnosis, use a new `.cache/gi-transfer-probeview-textured`
+copy of ring with `--probeview` for the overlay and graph commands, using
+kaiju-gi-probeview.exe. Keep both ring linker options. Run only the
+indirect tour. Never count it as a lighting or timing result. Read the
+first 32 columns for the RGB code mapping. For an unmodulated RGB
+triplet of codes r, g, b the face is
+`(faceCount + floor(nodeWords/12) - r - 32*g) mod 1024` in this build.
+Bits 3 and 4 of b indicate positive incident and reflected RGB. Low
+bits 0–7 mean bypass, missing frame, guard, band, constant, buried,
+ordinary and patch respectively. Check for display attenuation before
+inverting any channel.
+
+Use separate `--centre` overlays and graph commands from ring copies
+for the guarded retry. Use kaiju-gi-centre.exe with the project copy
+`.cache/gi-transfer-centre2-SCENE`.
+Add `-X kaijuengine.com/rendering.rasterCentreOption=1` inside the same
+linker argument and include raster_edge.go from the checkout. This
+reuses the prepared unlit file and adds camera-independent boundary
+records in the player. Compare with the three ring modes, cost screen
+and Gallery lamp and door. Keep capture and timing separate.
+
+For point shadow comparisons repeat the procedure with `--pointplane`
+for both Python commands, editor kaiju-gi-pointplane.exe and the new
+`.cache/gi-transfer-pcf-SCENE` copied from centre2. Then `--horizon`,
+kaiju-gi-horizon.exe and `.cache/gi-transfer-horizon-SCENE` from pcf.
+Check that the Studio surface modules change and run
+`go test -tags=surfacegi -count=1 ./rendering/spirv ./rendering -run '^Test(CentrePrograms|RasterCentreDirectory)$'`
+from src with KAIJU_GI_CENTRE_PROJECT pointing to each new copy.
+Time each build against its own disabled arm. Compare direct costs
+between builds from the repository root after both cost screens.
+
+```powershell
+$base='.cache/gi-transfer-centre2-textured'
+$alt='.cache/gi-transfer-pcf-textured'
+python -B tools/gi-production/direct_cost.py --projects $base $alt --prepared .cache/gi-transfer-fans-textured-geometry.bin --output "$alt-direct"
+python -B tools/gi-production/direct_cost.py --replay "$alt-direct"
+```
+
+Use the same compact Nocturne export with KAIJU_GI_CHART_INPUT,
+KAIJU_GI_PLACEMENTS and KAIJU_GI_PREPARED pointing to the chartcheck
+directory, gi-transfer-compact-nocturne.placements and
+gi-transfer-compact-nocturne.gi respectively. Set KAIJU_GI_CONDITIONAL=1
+and KAIJU_GI_OVERLAP=1 for
+`go test -count=1 -tags=gireference,surfacegi -v ./rendering/gi/charts -run '^Test(ConditionalEndpoints|OverlapCost)$'`.
+Clear these variables before any player launch.
+
+#### Runtime first hits and balanced quadrature
+
+Work on separate validated centre2 Gallery copies. Keep the saved archive,
+address generator and guarded-fragment modules. Copy updated rendering
+sources including firsthit and SPIR-V to each exported SDK. From its src,
+build with the guarded settings below. Select option 1 and hits or option
+2 and balance. Neither accepts --prepared. Both use request 27 on Windows.
+
+```powershell
+$ld='-X kaijuengine.com/rendering.planarPieceOption=3 -X kaijuengine.com/rendering.conformingRingOption=1 -X kaijuengine.com/rendering.rasterCentreOption=1'
+go build -tags=surfacegi "-ldflags=$ld -X kaijuengine.com/rendering.runtimeHitOption=2" -o ../build/game.exe ./
+```
+
+From the checkout root use new output paths.
+
+```powershell
+$p='.cache/gi-transfer-balance-gallery'
+$env:KAIJU_GI_TRANSFER_STATS='1'
+$pair=@('--project',$p,'--scene','gallery','--transfer','balance','--stationary','reuse')
+python -B tools/gi-production/android/visible_pixels.py @pair --door --output "$p-door.json"
+python -B tools/gi-production/android/visible_pixels.py @pair --lamp --output "$p-lamp.json"
+python -B tools/gi-production/android/visible_pixels.py @pair --keep-frames --output "$p-tour.json"
+python -B tools/gi-production/desktop_visible_cost.py @pair --screen --output "$p-cost"
+```
+
+Also launch indirect with the same capture settings as centre2, without
+a prepared path or digest. For TestHitGalleryReference under gireference
+use the public chart input, KAIJU_GI_INTERVAL_INPUT pointing to
+gi-transfer-fans-gallery-geometry.bin and KAIJU_GI_GALLERY_PLACEMENTS to
+gi-transfer-fans-gallery.placements. The sites come from the saved control.
+TestVisibleCutBound and TestVisibleCutBoundRelative use the public chart input
+with KAIJU_GI_VISIBLE_REF=1 and surfacegi. Run TestConditionalPacketOracle
+with TestConditionalEndpoints above.
+
+For the private-row comparison use option 3 in place of 2 and the same
+balance commands. Options 4, 5 and 6 use --transfer cubature, pool and
+stable respectively. For the textured pair, use a centre2-textured copy
+and option 7 with --scene textured --transfer flexible, then a fresh copy
+with option 8 and --transfer projected. Include cache_regions.go with the
+updated SDK sources. Keep planarity and ring settings. Capture the tour,
+indirect and --screen without the Gallery-only door and lamp checks.
+Always include the embedded firsthit SPIR-V modules, not just Go files.
+
+For the angular comparison validate the projected copy first. Make a
+fresh .cache/gi-transfer-polar-textured copy. Regenerate the overlay,
+stock and Studio programs with --polar using the same procedure as
+--centre, editor kaiju-gi-polar.exe and band_cook.py --polar --scene
+textured. Require complete validation, roughness restore and reviewed
+stock hash 12159c5a. Use this overlay for archive.go with surfacegi.
+Carry selection_stock_vulkan.go, surface_piece_prepared.go,
+surface_piece_vulkan.go and charts/{piece_atlas,conform_fan,polar}.go
+from this revision in addition to the projected SDK. Use linker option
+9 instead of 8. Run TestCentrePrograms with the new project and the
+same flags as above. Keep the original archive and earlier launches
+separately. No prepared stream. Use --transfer polar, --stationary reuse,
+--scene textured, --keep-frames on the tour and --screen on the cost run.
+For isolated output retain the projected settings with the new archive
+hash. The accepted capture names use -checked-tour.json, -tour-live-a,
+-tour-off-a and -proof-only after earlier rejected launches.
+Use TestPolarEdges and TestPolarRecords with the projected edge inputs.
+Repeat TestPolarScale with KAIJU_GI_POLAR_CELL=1 for the full 25 cm
+radius. The default checks a 12.5 cm radius.
+
+For the corrected player copy the validated polar project into
+.cache/gi-transfer-polarfix-textured. Copy charts/band_prepared.go from
+this revision as well, preserving the archive. Rebuild option 9 and
+repeat validation, TestPolarRecords, TestPolarEdges,
+TestPolarContactWitnesses, TestPolarChanges and the three runs above.
+Use distinct output names for all attempts. Compare projected as well as
+the c880b3d8 player with the earlier address error.
+
+For the moving-source census from src, set CGO_ENABLED=0 and GOMAXPROCS=4.
+Use absolute paths for KAIJU_GI_CHART_INPUT (.cache/gi-chartcheck),
+KAIJU_GI_PLACEMENTS (.cache/gi-transfer-compact-nocturne.placements)
+and KAIJU_GI_PREPARED (.cache/gi-transfer-compact-nocturne.gi, hash
+0583edd2). Run
+`go test -p=1 -tags=gireference,surfacegi -run '^Test(Volume|Silhouette)Reference$' -count=1 -v ./rendering/gi/charts`.
+These CPU replays use actual fixed geometry and lamp edits. They do not
+exercise a device shader.
+
+### Optional ray-query and moving-edge comparisons
+
+To reproduce the archived swept-light comparison, extract
+gi-transfer-silhouette-source into the original compact Nocturne copy's
+kaiju/rendering directory. The compiled module is included. To rebuild
+run glslc in gi/firsthit on events.comp with --target-env=vulkan1.1 -O
+-DPACKET_TRANSFER -DCOMPRESSED_TRANSFER -o compressed_transfer.spv.
+Use the original selector 17 build and prepared stream. This experimental
+copy consumes three 64-byte pushes. Reproduce the CPU checks above separately.
+
+For fresh world queries copy the compact project without changing
+game.dat. Use the current rendering package, rendering/spirv and
+rendering/gi in the copied SDK. Validate before, after and using
+inspect project.validate. Build from the copied src with CGO_ENABLED=0.
+
+```powershell
+go build -tags=surfacegi "-ldflags=-X kaijuengine.com/rendering.freshOption=1" -o ../build/game.exe ./
+```
+
+Option 1 uses fresh.spv ceb97211. To reproduce the earlier 00920326
+comparison use the archived 8868229d from gi-transfer-fresh-nocturne in
+transfer.zip in that copy only. For the angular diagnostic substitute
+gi-transfer-freshdense.spv (b28191b6). Rebuild it from the matching
+gi-transfer-freshdense.comp in the archive with -DFRESH_STRATA=32
+and the flags in fresh.go. Option 2 uses strata.spv, a geometry build
+of 1,024 cosine samples and at most 16 retained hits per tap.
+The renderer chooses original static world geometry for the ray-query
+stream, enables device support on both arms and requires a Windows
+Vulkan device supporting ray queries. Never provide a prepared file for
+these options. The harness's legacy rays=32 selects the same raster route.
+The preparation dictionary records the actual angular samples.
+
+Use a new output path for each experiment. The commands below reproduce
+the comparison metadata used by the original two Python runners. Set
+$mode to fresh, dense, strata or silhouette. For silhouette only, append
+--prepared and the 0583edd2 file path to $pair. For archived results
+replace @pair and the capture arguments with --replay FILE.json or
+--replay COST_DIR. Run from the checkout root.
+
+```powershell
+$env:PYTHONPATH="$PWD/tools/gi-production;$PWD/tools/gi-production/android"
+$env:KAIJU_GI_TRANSFER_STATS='1'
+$mode='fresh'
+$p='.cache/gi-transfer-freshfix-nocturne'
+$pair=@('--project',$p,'--scene','nocturne','--opaque-depth','--transfer','compressed','--stationary','reuse')
+$env:GI_REPLAY_PROFILE=$mode
+$setup=@'
+import visible_pixels as v
+import os
+mode=os.environ['GI_REPLAY_PROFILE']
+if mode=='silhouette':
+    v.PREPARATION['compressed']['dispatches']=3
+    v.DEVICE_PUSH=192
+else:
+    count={'fresh':16,'dense':512,'strata':1024}[mode]
+    config=dict(transfer=17,**v.PIECE_LIMITS,dispatches=1,push_bytes=64,query_directions=count)
+    if mode=='strata':
+        config.update(representatives=16,cold_dispatches=1)
+    v.PREPARATION['compressed']=config
+    v.DEVICE_PUSH=64
+'@
+python -B -c "$setup`nv.main()" @pair --keep-frames --output "$p-tour.json"
+python -B -c "$setup`nimport desktop_visible_cost as d`nd.main()" @pair --screen --output "$p-cost"
+```
+
+The dense tour is for diagnostic images only. The original timing runs
+use fresh, silhouette and strata. For unmodified compact-17 use the
+original two-push commands with the prepared file. For independent
+reference tests use the same environment as TestVolumeReference,
+plus KAIJU_GI_PREPARED_SHA256 equal to the full digest of 0583edd2.
+Run the regex
+`^Test(FreshReference|FreshDivider|Fresh16Reference|GuideReference|MultilevelReference|StrataReference)$`.
+The precomputed file verifies matching input positions in the CPU tests.
+It supplies no lighting to any of these players.
+
+From the validated private copy install chart_cost_windows.go from gameplay
+in the exported game source and rebuild for separate change timing.
+This enables the ordinary Windows submission counter for the Gallery
+door route. In a clean shell run the following from the checkout.
+
+```powershell
+$p='.cache/gi-transfer-edit-gallery'
+python -B tools/gi-production/desktop_door_cost.py --project $p --output "$p-door"
+python -B tools/gi-production/desktop_door_cost.py --replay "$p-door"
+```
+
+Supply the matching --transfer on door timing capture. Keep these results
+separate from the ordinary continuous tour, stationary and sustained
+comparisons. Each log retains submission sequences 33 through 152 with
+the preceding boundary 32. Host timestamps are update intervals, not
+scanout times. Always report all three 40-frame windows in each arm.
+
+From src use KAIJU_GI_GALLERY_PLACEMENTS as above and run
+`go test -tags=surfacegi -count=1 -v ./rendering/gi/charts -run '^Test(PartitionDependencies|PrivateRuntimeFans|ConformCells)$'`.
+For the profile use TestConformCells alone with -count=2 and
+-cpuprofile FILE. Use the TestHitGalleryReference environment and tags
+gireference,surfacegi for TestBalanceGalleryReference and
+TestBalanceGalleryCause, then TestPairedOpeningReference with the
+public chart input. TestCubatureGalleryReference checks both options
+4 and 5. TestPoolGalleryReference checks the position scramble of 6.
+With KAIJU_GI_CHART_INPUT set to the public gi-chartcheck directory and
+KAIJU_GI_PLACEMENTS set to gi-transfer-compact-nocturne.placements use
+`go test -tags=gireference,surfacegi -count=1 -v ./rendering/gi/charts -run '^Test(AreaNocturneReference|AreaAttribution|ApertureReference)$'`.
+Check each reported error and unsupported count, including on exit zero.
+Use the same flags for TestTransverseSupport, TestTransverseReference and
+TestTransverseDiagnosis, TestSlopeReference and TestPolarScale.
+For the two pedestal replays, keep the tour-live-a and only PNG folders
+for centre2, flexible and projected under the original cache names. Set
+KAIJU_GI_TEXTURED_INTERVAL to gi-transfer-fans-textured-geometry.bin and
+KAIJU_GI_INTERVAL_PLACEMENTS to gi-transfer-fans-textured.placements,
+retaining the chart input. Run TestFlexiblePedestal, TestProjectedPedestal,
+TestProjectedEdges and TestContactCoverageReference
+with gireference,surfacegi. The saved stream is a separate reference arm.
+The near-contact control uses FP64 geometry. Keep
+the older FP32 logs when reporting changes.
+
+#### Geometry visibility surveys
+
+Make isolated copies .cache/gi-transfer-window-nocturne from compact Nocturne
+and .cache/gi-transfer-window-gallery from centre2 Gallery. From the root
+set $scene to nocturne or gallery, then build the matched player.
+
+```powershell
+$overlay=python -B tools/gi-production/window_survey.py $scene
+$ld='-X kaijuengine.com/rendering.windowSurveyOption=1'
+if ($scene -eq 'gallery') {$ld+=' -X kaijuengine.com/rendering.planarPieceOption=3 -X kaijuengine.com/rendering.conformingRingOption=1 -X kaijuengine.com/rendering.rasterCentreOption=1'}
+Push-Location ".cache/gi-transfer-window-$scene/src"
+go build "-overlay=$overlay" -tags=surfacegi "-ldflags=$ld" -o ../build/angular.exe ./
+Pop-Location
+```
+
+Run angular.exe in the project with the original live digest settings
+including stationary reuse, point shadows and pinned unlit file. Use
+17 and opaque depth for Nocturne tour, 27 without the extra depth pass
+for Gallery tour, door and lamp. Use AFTERLIGHT_LAMP_CHECK=1 for lamp
+only. Capture WINDOW_LIGHT with KAIJU_GI_WINDOW_PACKETS unset, then
+with it set to 1. Check against unchanged AFTERLIGHT_RGB images.
+These builds measure counts only. Keep instrumentation out of timing.
+
+#### Depth election and phone controls
+
+For the 29 control, use the 26 Gallery CPU route with
+`--transfer demand --opaque-depth --material-texels --stationary reuse`
+on Windows. Link the surfacegi player with
+`"-ldflags=-X kaijuengine.com/rendering.opaqueTileWinnerOption=1"`.
+Check the player digest since the desktop route number stays 26.
+On Android, add `--tile-winner` to the 26 APK build and specify
+`--transfer winner` to the device verification and timing tools.
+Use the same ordinary shadows and original tile input archive.
+
+On Duo 2, use the original color input Studio build, mirror all material
+texels, and select the research package throughout. Set
+`AFTERLIGHT_SIDE_BY_SIDE=1` before invoking any Android tool.
+Use `--reuse-archive --visible --visible-requests 24 --point-shadows --stationary reuse --opaque-depth --material-texels`.
+Follow the reviewed side-by-side procedure, including focus and APK
+checks. The first pixel run prepares fresh geometry on the phone.
+Never use the desktop queue or flux mode there.
+
+For current demand (26) keep the same color input, opaque depth,
+stationary reuse, point shadows and mirror. Build a new session
+with `--visible-requests 26`, use `--transfer demand` instead of pages
+and a fresh output directory. Keep 27 desktop only.
+
+From the repository root with the reviewed `$id` and `$apk`, a freshly
+built project and unused output paths, run the following. Pixel and cost
+captures use separate processes. Both persistent geometry and revisions
+of the executable are verified. For Gallery repeat the untimed pixel
+command separately with `--lamp` and `--door` and new paths. Door
+requires the unprepared open pose to be generated during playback.
+
+```powershell
+$env:PYTHONPATH="$PWD/tools/gi-production;$PWD/tools/gi-production/android"
+$env:AFTERLIGHT_SIDE_BY_SIDE='1'
+$project='.cache/gi-transfer-steadyq-gallery'
+$file='.cache/gi-transfer-interval-gallery-geometry.bin'
+$a='tools/gi-production/android'
+$win=@('--project',$project,'--scene','gallery','--transfer','queue','--stationary','reuse','--prepared',$file)
+$mobile=@('--serial',$id,'--apk',$apk,'--scene','gallery','--transfer','pages','--opaque-depth','--material-texels','--stationary','reuse')
+python -B "$a/visible_pixels.py" @win --keep-frames --output "$project-tour.json"
+python -B tools/gi-production/desktop_visible_cost.py @win --output "$project-cost"
+$out='.cache/gi-transfer-steadyp-gallery-apk'
+python -B "$a/visible_pixels.py" @mobile --output "$out/tour.json"
+python -B "$a/visible_cost.py" @mobile --output "$out/cost"
+```
+
+Check each command before proceeding. A short `--screen` block is
+diagnostic. Omitting it measures three blocks. Run sustained trials on
+the exact same builds and controls, one job per device. Keep each game
+in the foreground for both consecutive 30-minute arms. The harness
+checks a moving camera, lamp, power and GPU submissions and records raw
+intervals without image readback. A new APK needs its own tour and cost run.
+
+```powershell
+python -B tools/gi-production/visible_sustained.py --transfer queue --project $project --prepared $file --control "$project-cost" --output "$project-long"
+python -B tools/gi-production/visible_sustained.py --transfer pages --serial $id --apk $apk --control "$out/cost" --output "$out/long"
+python -B tools/gi-production/visible_sustained.py --replay "$project-long"
+python -B tools/gi-production/visible_sustained.py --replay "$out/long"
+```
+
+The replay pairs host intervals from complete laps. The latest GPU timestamp
+can skip or repeat. Report absolute throughput and temperature with the
+paired result. PSS and RSS are process samples. Run memory accounting
+separately for geometry construction, allocation overlap and retirement.
+
+### Optional prepared geometry on Windows
+
+For `--transfer exposed`, `--transfer packets` or `--transfer compressed`, compare runtime construction and a matching
+unlit geometry file using the same player, content, depth and stationary
+settings. A separate manual launch with `KAIJU_GI_PREPARE` pointing to
+a new file in a disposable directory creates the input. Both harnesses
+clear inherited writer and reader settings. Only `--prepared FILE` on
+the live arm supplies the resolved path and SHA-256 to the player.
+
+```powershell
+$tools = 'tools/gi-production'
+$project = '.cache/gi-transfer-cull-nocturne'
+$file = "$project-geometry.bin"
+$pair = @('--project',$project,'--scene','nocturne','--transfer','exposed','--stationary','reuse','--opaque-depth')
+foreach ($run in 'runtime','prepared') {
+    $inputArgs = @()
+    if ($run -eq 'prepared') { $inputArgs = @('--prepared',$file) }
+    python -B "$tools/android/visible_pixels.py" @pair @inputArgs --output "$project-$run-tour.json"
+    if ($LASTEXITCODE) { throw "Inspect the tour capture" }
+    python -B "$tools/desktop_visible_cost.py" @pair @inputArgs --screen --output "$project-$run-cost"
+    if ($LASTEXITCODE) { throw "Inspect the timing logs" }
+}
+python -B "$tools/android/visible_pixels.py" --replay "$project-prepared-tour.json" --compare-live "$project-runtime-tour.json"
+```
+
+Replay checks the saved SHA-256 and file size against the engine's
+load record in each prepared live run. For the Gallery door test, prepare
+the closed geometry. The open state uses the runtime builder.
+Omit `--prepared` during replay.
+Compare the off and live `rgb_sha256` values from both individual tour
+reports to establish full pixel parity. The display gain ratio alone
+cannot establish it. Hashing reads the file before launch and may warm
+the filesystem cache. Record preparation time and storage separately
+from the 120 measured submissions.
+
+### Full redraw control
+
+```powershell
+$tools = 'tools/gi-production'
+$scene = 'gallery'
+$project = ".cache/gi-transfer1-$scene"
+python -B "$tools/desktop.py" off --receiver charts --project $project --build-only
+if ($LASTEXITCODE) { throw "Build failed" }
+$pair = @('--project',$project,'--scene',$scene,'--transfer','live')
+python -B "$tools/android/visible_pixels.py" @pair --keep-frames --output "$project-tourA.json"
+if ($LASTEXITCODE) { throw "Inspect the tour capture" }
+python -B "$tools/desktop_visible_cost.py" @pair --screen --output "$project-costA"
+```
+
+For the partition add `--door` to the Gallery pixel command with
+a fresh output path. `--keep-frames` repeats each Windows capture
+without digest logging and checks the PNGs against every recorded digest.
+It requires Pillow and unused `PROJECT-ROUTE-MODE-a` directories.
+Use `--transfer zero` and `--transfer frozen` separately for the
+two lookup controls, each with its own JSON and cost directory. Omit
+`--keep-frames` when these share a project. Replay with `--replay`
+and compare the two lookup captures with `--replay ZERO.json --compare-frozen FROZEN.json`.
+Add `--opaque-depth` consistently for the depth-first comparison.
+Compare two verified live tours using `--replay LIVE.json --compare-live PRIOR.json`.
+This requires identical disabled frames and matching camera, light and
+material records. The reported ratio measures displayed RGB increments
+over all powered ticks. It cannot establish linear energy or light placement.
+
+For the [side-by-side Duo procedure](android/README.md#surface-cache-comparison),
+use `--visible-requests 7` for live and zero, `8` for frozen, and
+`--transfer` instead of `--cache` on both the pixel and cost runners.
+Use the matching linked selector on every launch. A live sparse run
+requires the new APK. Never run the old live 32-direction Nocturne
+tracing workload on the phone.
+
+For the Nocturne address controls, build a new isolated session with
+`--visible --visible-requests 18 --point-shadows --stationary reuse --opaque-depth --material-texels`.
+Choose `--transfer exposed-zero` in both Android runners, including
+`--scene nocturne --stationary reuse --opaque-depth --material-texels`.
+Omitting the material switch on both the build and runners reproduces
+the prior unstable baseline. Use 19 and `--transfer bins-zero` for
+preclassified bins, with a fresh archive cooked by the matching editor.
+These selectors only compare off with black lookup. Run visible_pixels.py
+before visible_cost.py --screen. Use separate outputs, check the installed
+APK digest and focus before every run and keep any system review intact.
+
+### Single texture control
+
+For an isolated Studio-only project using selector 7 with its matching
+off mode, run `python -B tools/gi-production/affine_overlay.py` from
+the root. Use its absolute output as the Go `-overlay` argument when
+building the editor. Open, validate and resave both original graphs in
+the disposable copy. Keep their IDs. Reopen, round-trip roughness and
+check disk authoring before and after. Supply the same overlay to the
+archive builder in GOFLAGS. Build a fresh archive. Verify the generated
+programs changed and the Studio documents survived. The overlay does
+not specialize stock PBR. Do not use the resulting materials in other
+projects or with other selectors.
+
+Run the mirrored Nocturne CPU control with `--visible-requests 7`,
+`--point-shadows --stationary reuse --opaque-depth --material-texels`.
+Use `--transfer live` on both Android verifiers. Compare all RGB hashes
+and sums to the archived depth control, then run the short timing check.
+
 ## Surface cache comparison on Windows
 
 Use a validated project with a matching editor, SDK, gameplay and shaders.

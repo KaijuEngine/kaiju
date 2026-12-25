@@ -23,10 +23,11 @@ CONFIG = dict(shared.CONFIG, format="afterlight-visible-cost-android-v1", model=
 
 def check_manifest(m):
     if (not isinstance(m, dict)
-            or m.keys()-{"opaque", "cache", "demand_timing"} != CONFIG.keys() | {"scene", "material_texels", "os", "archive", "apk_sha256",
+            or m.keys()-{"opaque", "cache", "transfer", "stationary", "preparation", "demand_timing"} != CONFIG.keys() | {"scene", "material_texels", "os", "archive", "apk_sha256",
                                            "rays", "trials", "package", "version"}
             or "demand_timing" in m and (m["demand_timing"] is not True or "cache" not in m)
             or not shared.matches(m, CONFIG)
+            or m.get("transfer") in shared.visible.WINDOWS_ONLY
             or type(m["trials"]) is not int or m["trials"] not in (1, 3)
             or type(m["rays"]) is not int or not 1 <= m["rays"] <= 64
             or not isinstance(m["material_texels"], bool)
@@ -82,7 +83,8 @@ def read_block(path, m, mode, route, *, device=None):
         if not device.installed():
             raise RuntimeError("Expected the same installed --visible APK")
         print(path.name, flush=True)
-        device.short(path, mode, route, validate=partial(validate, manifest=m))
+        saved = chart_cost.validate_stationary_saved if "stationary" in m and route == "idle" else None
+        device.short(path, mode, route, validate=partial(validate, manifest=m), validate_saved=saved)
     log = path.with_suffix(".log").read_text(encoding="utf8")
     token = log.partition("\n")[0].split(":")[-1]
     spec = session.request("short", mode, route, "visible", "6", token)
@@ -104,14 +106,18 @@ def replay(folder):
 
 def capture(args):
     device = session.Device(args)
+    shared.visible.check_transfer_apk(device, args.transfer, args.stationary, opaque_depth=args.opaque_depth)
     device.check()
-    m = dict(shared.zero_config(CONFIG, args.cache) if args.zero or args.cache else CONFIG,
+    config = shared.transfer_config(CONFIG, args.transfer) if args.transfer else CONFIG
+    m = dict(shared.zero_config(CONFIG, args.cache) if args.zero or args.cache else config,
              scene=args.scene, material_texels=args.material_texels, rays=args.rays or 32,
              trials=1 if args.screen else 3, package=session.PACKAGE, version=device.version,
              os=device.call("shell", "getprop", "ro.build.version.release"),
              archive=device.archive, apk_sha256=device.digest)
     if args.opaque_depth:
         m["opaque"] = "depth"
+    if args.stationary:
+        m["stationary"] = args.stationary
     if args.demand_timing:
         m["demand_timing"] = True
     check_manifest(m)
@@ -138,13 +144,21 @@ def main(argv=None):
     p.add_argument("--sdk", type=Path)
     p.add_argument("--rays", type=int)
     p.add_argument("--material-texels", action="store_true")
-    p.add_argument("--opaque-depth", action="store_true", help="Require depth-first opaque on every submission")
+    p.add_argument("--opaque-depth", action="store_true", help="Require recorded depth on every frame, including reuse")
     p.add_argument("--screen", action="store_true", help="One four-launch block on each route")
     p.add_argument("--zero", action="store_true", help="Measure the 32-direction mapped-zero comparator against off")
     p.add_argument("--cache", choices=shared.visible.CACHE_REQUESTS, help="Measure the mapped-zero or frozen surface cache against off")
+    p.add_argument("--transfer", choices=shared.visible.ANDROID_TRANSFERS, help="Measure sparse first-bounce transfer against off")
+    p.add_argument("--stationary", choices=("reuse",))
     p.add_argument("--demand-timing", action="store_true", help="Require the nested request timer in a matching cache build")
     p.set_defaults(model=CONFIG["model"], receiver="visible", subdivisions="6", size="720p")
     args = p.parse_args(argv)
+    if args.stationary and not args.transfer:
+        p.error("--stationary reuse requires --transfer")
+    if not shared.visible.relay_valid(args.transfer, args.stationary, args.opaque_depth):
+        p.error(f"--transfer {args.transfer} requires --opaque-depth --stationary reuse")
+    if args.transfer and (args.replay or args.zero or args.cache or args.rays not in (None, 32)):
+        p.error("--transfer requires --rays 32. Replay uses the saved manifest")
     if args.demand_timing and not args.cache:
         p.error("--demand-timing requires --cache zero or frozen. Replay uses the saved manifest")
     if args.cache and (args.replay or args.zero or args.rays not in (None, 32)):

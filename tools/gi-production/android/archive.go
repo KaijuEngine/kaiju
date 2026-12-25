@@ -32,6 +32,13 @@ func main() {
 		log.Fatal(err)
 	}
 	defer p.Close()
+	// Existing projects keep their original stock shaders until explicitly
+	// refreshed. Use the current editor modules for a copied research game.
+	if os.Getenv("AFTERLIGHT_REFRESH_STOCK") == "1" {
+		if err := p.FileSystem().RefreshStock(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	db, err := assets.NewDebugContentDatabase()
 	if err != nil {
 		log.Fatal(err)

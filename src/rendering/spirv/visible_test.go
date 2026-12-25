@@ -80,6 +80,44 @@ func TestVisibleSurface(t *testing.T) {
 	}
 }
 
+func TestPieceReader(t *testing.T) {
+	v, f := reuseModule(t, "pbr.vert"), reuseModule(t, "pbr_opaque.frag")
+	if !VisibleSurface(v, f) || !PieceReader(v, f) {
+		t.Fatal("missing private piece reader")
+	}
+	// A valid cache reader may predate the piece ABI in either stage.
+	// Also reject a module retaining the literal but inverting the test.
+	for i, stage := range []ExecutionModel{Vertex, Fragment} {
+		data := [][]byte{v, f}
+		s := visibleStage(data[i], stage)
+		changed := false
+		for _, inst := range s.body {
+			if inst.op != 170 || !s.header(inst.args[2], 2) || !s.literal(inst.args[3], 0x50434531) {
+				continue
+			}
+			for _, mutation := range []struct {
+				word  int
+				value uint32
+			}{
+				{s.defs[inst.args[3]].offset + 3, 0x50434530},
+				{inst.offset, 5<<16 | 171}, // IEqual -> INotEqual
+			} {
+				x := [][]byte{v, f}
+				x[i] = slices.Clone(data[i])
+				binary.LittleEndian.PutUint32(x[i][4*mutation.word:], mutation.value)
+				if _, ok := ReuseBindings(x[i], stage); !ok || !CacheReader(x[0], x[1]) || PieceReader(x[0], x[1]) {
+					t.Fatal("failed to isolate private piece eligibility", stage, mutation)
+				}
+			}
+			changed = true
+			break
+		}
+		if !changed {
+			t.Fatal("no private piece comparison", stage)
+		}
+	}
+}
+
 func TestVisibleSurfaceStudio(t *testing.T) {
 	checkVisibleArchives(t, "KAIJU_VISIBLE_ARCHIVES", true)
 }

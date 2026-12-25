@@ -13,7 +13,9 @@ import (
 // As there, assume valid SPIR-V. Only the cooked terminal store is supported.
 func OpaqueAlphaOne(data []byte) bool {
 	if _, ok := ReuseBindings(data, Fragment); !ok {
-		return false
+		if _, ok := TileBindings(data); !ok {
+			return false
+		}
 	}
 	m, err := Parse(data)
 	if err != nil {

@@ -29,29 +29,258 @@ def block(path, m, mode="live", route="tour", i=0):
     path.write_text(path.read_text().replace("lookup", mode))
     log = path.with_suffix(".log")
     lines = log.read_text().replace("lookup", mode).splitlines()
+    if "stationary" in m and route == "idle":
+        path.write_text(path.read_text().replace(",10000000\n", ",0\n"))
+        lines = [line.replace('"opaque"', '"stationary-inputs"') for line in lines]
 
     def state(t):
         count = 7000 + (t if route == "tour" else 0)
-        return (f"GI={{Faces:{on*bench.visible.FACES[m['scene']]} Sites:{32768*on} Lights:{on} CPUBytes:{on*64} "
-                f"GPUBytes:{on*8192} UploadedBytes:{on*128} Skipped:0 Updates:{on*(t-1)} Fallback: Donors:0 "
+        sites = 32768
+        donors, updates, uploaded, extra = 0, t-1, 128, ""
+        if "transfer" in m:
+            donors, count, extra = 432, 32768, " CacheRejected:0 CacheDrawBytes:0"
+            if m["transfer"] == "quadrature":
+                donors = 32768*30
+            if m["transfer"] == "shared":
+                donors = 65535
+            if m["transfer"] in ("pieces", "pieces-zero", "exposed", "packets", "compressed",
+                                 "exposed-zero", "bins-zero", "relay-zero"):
+                sites, count, donors = 106923, 106923, 65535
+            if route == "idle" or mode == "lookup":
+                updates, uploaded = 1, 0
+        gpu = 23_686_400 if m.get("transfer") == "relay-zero" else 8192
+        return (f"GI={{Faces:{on*bench.visible.FACES[m['scene']]} Sites:{sites*on} Lights:{on} CPUBytes:{on*64} "
+                f"GPUBytes:{on*gpu} UploadedBytes:{on*uploaded} Skipped:0 Updates:{on*updates} Fallback: Donors:{on*donors} "
                 f"RelativeError:0 Orders:{int(mode == 'live')} FeedbackAge:0 Restored:false Applied:{{Version:0 Orders:0 "
-                f"Temporal:false GuideOpenings:false IndirectOnly:false}} SiteCount:{on*count} SiteFailure:0}}")
+                f"Temporal:false GuideOpenings:false IndirectOnly:false}} SiteCount:{on*count} SiteFailure:0{extra}}}")
     for j, tick in enumerate((20, 160, 10, 60), 1):
         lines[j] = lines[j].partition("GI=")[0]+state(tick)
     out = lines[:5]
     for seq, row in enumerate(lines[5:-1], 32):
-        marker = " cache="+m["cache"] if "cache" in m else ""
+        marker = bench.visible.cache_marker(m)
+        if "stationary" in m:
+            marker += " stationary=reuse:"+("reused" if route == "idle" else "globals")
         out.extend([row, f"AFTERLIGHT_SITES {i:016x} {seq} rays={m['rays']}{marker} "+state(seq)])
     log.write_text("\n".join([*out, lines[-1]])+"\n")
 
 
 class VisibleCostTests(unittest.TestCase):
+    def test_polar_runtime_transfer(self):
+        v = bench.visible
+        m = dict(bench.transfer_config(manifest("textured", mirror=True), "polar"),
+                 stationary="reuse", opaque="depth")
+        bench.check_manifest(m)
+        self.assertEqual(m["modes"], ["off", "live"])
+        self.assertEqual(m["preparation"], dict(v.PREPARATION["projected"], polar=1))
+        self.assertNotIn("polar", v.PREPARABLE)
+        env = {}
+        v.select_cache(env, m)
+        self.assertEqual(env["KAIJU_GI_REQUESTS"], "27")
+        v.check_prepared(["KAIJU_GI_PREPARED elapsed_us=200"], m, "live")
+        with self.assertRaises(ValueError):
+            bench.check_manifest(dict(m, transfer="projected"))
+        with self.assertRaises(ValueError):
+            bench.check_manifest(dict(m, preparation=v.PREPARATION["projected"]))
+        fields = (v.FACES["textured"], 44398, 1, 959036, 31934676, 128, 42, 6144, 1, 44398)
+        v.check_transfer(fields, "textured", "live", True, "polar")
+        with self.assertRaises(ValueError):
+            v.check_transfer((*fields[:7], 1984, *fields[8:]), "textured", "live", True, "polar")
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.path = self.root/"check.csv"
         self.log = self.path.with_suffix(".log")
+
+    def test_transfer_stationary(self):
+        m = dict(bench.transfer_config(manifest(), "live"), stationary="reuse")
+        for bad in (dict(m, opaque="replacement"), dict(m, stationary="proof"), dict(manifest(), stationary="reuse")):
+            with self.assertRaises(ValueError):
+                bench.check_manifest(bad)
+        for i, (route, mode, path) in enumerate(bench.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+        results = bench.summarize(self.root, m)["results"]
+        for mode in m["modes"]:
+            self.assertEqual(results["idle"][mode]["stationary_decisions"], ["reused"]*121)
+            self.assertEqual(results["idle"][mode]["passes"]["calls"]["stationary-inputs"], 240)
+            self.assertEqual(results["tour"][mode]["passes"]["calls"]["opaque"], 240)
+            for route, old, new in (("idle", "reused", "globals"), ("tour", "globals", "reused"),
+                                    ("idle", "stationary-inputs", "opaque"), ("tour", "opaque\"", "stationary-inputs\"")):
+                block(self.path, m, mode, route)
+                raw = self.log.read_text()
+                self.assertIn(old, raw)
+                self.log.write_text(raw.replace(old, new, 1))
+                with self.assertRaises(ValueError):
+                    bench.read_block(self.path, m, mode, route)
+
+    def test_transfer_depth_and_reuse(self):
+        m = dict(bench.transfer_config(manifest("nocturne"), "live"), stationary="reuse", opaque="depth")
+        for i, (route, mode, path) in enumerate(bench.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+        result = bench.summarize(self.root, m)
+        for route in m["routes"]:
+            self.assertEqual(result["controls"][route]["opaque_depth"], dict(boundary=31, first=32, last=151))
+            for mode in m["modes"]:
+                calls = result["results"][route][mode]["passes"]["calls"]
+                self.assertEqual(calls.get("opaque", 0), 240 if route == "tour" else 0)
+                self.assertEqual(calls.get("stationary-inputs", 0), 240 if route == "idle" else 0)
+                block(self.path, m, mode, route)
+                raw = self.log.read_text()
+                for old, new in (("opaque=32,0,0", "opaque=31,0,0"), ("opaque=151,0,0", "opaque=151,1,0"),
+                                 ("stationary=reuse:", "stationary=proof:"), ("opaque=31,0,0", "opaque=0,0,0")):
+                    self.assertIn(old, raw)
+                    self.log.write_text(raw.replace(old, new, 1))
+                    with self.assertRaises(ValueError):
+                        bench.read_block(self.path, m, mode, route)
+
+    def test_transfer(self):
+        for name, selector in (("live", "7"), ("zero", "7"), ("frozen", "8"), ("variable", "9"),
+                               ("quadrature", "10"), ("shared", "11"), ("device", "12"),
+                               ("pieces", "13"), ("pieces-zero", "14"), ("exposed", "15"), ("packets", "16"),
+                               ("compressed", "17"), ("exposed-zero", "18"), ("bins-zero", "19"), ("relay-zero", "20")):
+            m = bench.transfer_config(manifest(), name)
+            if name == "relay-zero":
+                for bad in (m, dict(m, stationary="reuse"), dict(m, opaque="depth")):
+                    with self.assertRaises(ValueError):
+                        bench.check_manifest(bad)
+                m.update(stationary="reuse", opaque="depth")
+            with patch.object(bench.win, "digest", side_effect=["a"*64, "c"*64]*2), \
+                    patch.object(subprocess, "run") as run:
+                bench.launch(self.root/(name+".csv"), self.root, m, "off", "tour")
+                self.assertEqual(run.call_args.kwargs["env"]["KAIJU_GI_REQUESTS"], selector)
+            for bad in (dict(m, rays=16), dict(m, cache="zero"), dict(m, transfer=7)):
+                with self.assertRaises(ValueError):
+                    bench.check_manifest(bad)
+            for i, (route, mode, path) in enumerate(bench.blocks(self.root, m)):
+                block(path, m, mode, route, i)
+            results = bench.summarize(self.root, m)["results"]
+            mode = m["modes"][1]
+            expected = 983040 if name == "quadrature" else 65535 if int(selector) in (11, 13, 14, 15, 16, 17, 18, 19, 20) else 432
+            self.assertEqual(results["tour"][mode]["donors"], expected)
+            self.assertEqual(results["idle"][mode]["updates"], [1, 1])
+            lookup = name in ("zero", "frozen", "pieces-zero", "exposed-zero", "bins-zero", "relay-zero")
+            self.assertEqual(mode, "lookup" if lookup else "live")
+            self.assertEqual(results["tour"][mode]["updates"], [1, 1] if lookup else [32, 151])
+            if name in ("packets", "compressed"):
+                for field in ("max_packets", "packet_width", "large" if name == "packets" else "max_packed_bytes"):
+                    with self.assertRaises(ValueError):
+                        bench.check_manifest(dict(m, preparation={**m["preparation"], field: 0}))
+            if name in ("variable", "quadrature", "shared", "device", "pieces", "pieces-zero", "exposed",
+                        "packets", "compressed", "exposed-zero", "bins-zero", "relay-zero"):
+                wrong_modes = ["off", "live" if lookup else "lookup"]
+                for bad in (dict(m, preparation=None), dict(m, transfer="live"), dict(m, modes=wrong_modes)):
+                    with self.assertRaises(ValueError):
+                        bench.check_manifest(bad)
+            if name == "quadrature":
+                block(self.path, m)
+                self.log.write_text(self.log.read_text().replace("Donors:983040", "Donors:983041"))
+                with self.assertRaisesRegex(ValueError, "quadrature hit count"):
+                    bench.read_block(self.path, m, "live", "tour")
+            if name == "shared":
+                block(self.path, m)
+                self.log.write_text(self.log.read_text().replace("Donors:65535", "Donors:65536"))
+                with self.assertRaisesRegex(ValueError, "shared pool count"):
+                    bench.read_block(self.path, m, "live", "tour")
+        m = bench.transfer_config(manifest(), "live")
+        block(self.path, m, route="idle")
+        raw = self.log.read_text()
+        for old, new in (("transfer=7", "transfer=8"), ("Donors:432 ", "Donors:0 "),
+                         ("Updates:1 ", "Updates:2 "), ("UploadedBytes:0 ", "UploadedBytes:32 ")):
+            self.assertIn(old, raw)
+            self.log.write_text(raw.replace(old, new))
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bench.read_block(self.path, m, "live", "idle")
+
+    def test_prepared_launch_and_replay(self):
+        for control in ("exposed", "packets", "compressed"):
+            with self.subTest(control=control):
+                self.check_prepared_launch_and_replay(control)
+
+    def check_prepared_launch_and_replay(self, control):
+        source = self.root/"geometry.bin"
+        source.write_bytes(b"unlit")
+        digest = bench.visible.sha(source)
+        prepared = dict(sha256=digest, bytes=5)
+        marker = f"KAIJU_GI_PREPARED loaded sha256={digest} bytes=5\n"
+        cold = bench.transfer_config(manifest("nocturne"), control)
+        m = dict(cold, prepared=prepared)
+        stale = dict(KAIJU_GI_PREPARE="writer", KAIJU_GI_PREPARED="other", KAIJU_GI_PREPARED_SHA256="bad",
+                     KAIJU_GI_EXPORT_PLACEMENTS="writer", KAIJU_GI_PLACEMENTS="other")
+        for i, (config, mode, path) in enumerate(((m, "off", source), (m, "live", source), (cold, "live", None))):
+            with patch.dict(os.environ, stale), patch.object(bench.win, "digest", side_effect=["a"*64, "c"*64]*2), \
+                    patch.object(subprocess, "run") as run:
+                bench.launch(self.root/f"{control}{i}.csv", self.root, config, mode, "tour", prepared=path)
+                self.assertEqual(run.call_args.kwargs["timeout"], 7200 if mode == "live" and control != "exposed" else 300)
+                env = run.call_args.kwargs["env"]
+                self.assertNotIn("KAIJU_GI_PREPARE", env)
+                self.assertNotIn("KAIJU_GI_EXPORT_PLACEMENTS", env)
+                self.assertNotIn("KAIJU_GI_PLACEMENTS", env)
+                if mode == "live" and path:
+                    self.assertEqual(env["KAIJU_GI_PREPARED"], str(source.resolve()))
+                    self.assertEqual(env["KAIJU_GI_PREPARED_SHA256"], digest)
+                else:
+                    self.assertFalse(env.keys() & stale.keys())
+        for bad in (None, {}, dict(prepared, sha256=digest.upper()), dict(prepared, bytes=True), dict(prepared, bytes=0)):
+            with self.assertRaises(ValueError):
+                bench.check_manifest(dict(m, prepared=bad))
+        with self.assertRaises(ValueError):
+            bench.check_manifest(dict(bench.transfer_config(manifest(), "pieces"), prepared=prepared))
+        with patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            bench.main(["--project", str(self.root), "--scene", "gallery", "--output", str(self.root/"out"),
+                        "--transfer", "pieces", "--prepared", str(source)])
+        source.unlink()
+        (self.root/"manifest.json").write_text(json.dumps(m))
+        for i, (route, mode, path) in enumerate(bench.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+            if mode == "live":
+                log = path.with_suffix(".log")
+                log.write_text(marker+log.read_text())
+        self.assertEqual(bench.replay(self.root)["manifest"]["prepared"], prepared)
+        block(self.path, m)
+        raw = self.log.read_text()
+        for bad in ("", marker.replace("bytes=5", "bytes=4"), marker.replace(digest, "0"*64)):
+            self.log.write_text(bad+raw)
+            with self.assertRaisesRegex(ValueError, "prepared geometry"):
+                bench.read_block(self.path, m, "live", "tour")
+        self.log.write_text(marker+raw)
+        with self.assertRaisesRegex(ValueError, "prepared geometry"):
+            bench.read_block(self.path, cold, "live", "tour")
+
+    def test_device_depth_and_reuse(self):
+        m = dict(bench.transfer_config(manifest("nocturne"), "device"), stationary="reuse", opaque="depth")
+        for i, (route, mode, path) in enumerate(bench.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+        results = bench.summarize(self.root, m)["results"]
+        self.assertEqual(results["idle"]["live"]["uploaded_bytes"], 0)
+        self.assertEqual(results["tour"]["live"]["uploaded_bytes"], 128)
+        for route, old, new in (("tour", "UploadedBytes:128 ", "UploadedBytes:64 "),
+                                ("tour", "UploadedBytes:128 ", "UploadedBytes:262144 "),
+                                ("idle", "UploadedBytes:0 ", "UploadedBytes:128 "),
+                                ("tour", "GPUBytes:8192 ", "GPUBytes:8320 "),
+                                ("tour", "transfer=12", "transfer=7")):
+            block(self.path, m, route=route)
+            raw = self.log.read_text()
+            self.assertIn(old, raw)
+            self.log.write_text(raw.replace(old, new, 1))
+            with self.assertRaises(ValueError):
+                bench.read_block(self.path, m, "live", route)
+
+    def test_transfer_rejects_empty_retired_slot_with_valid_host_probes(self):
+        m = bench.transfer_config(manifest(), "live")
+        block(self.path, m, "off")
+        bench.read_block(self.path, m, "off", "tour")
+        empty = self.log.read_text().splitlines()
+        block(self.path, m)
+        recorded = self.log.read_text().splitlines()
+        for seq in (32, 33, 152):
+            j = next(i for i, s in enumerate(recorded)
+                     if s.startswith("AFTERLIGHT_SITES ") and s.split()[2] == str(seq))
+            damaged = recorded.copy()
+            damaged[j] = empty[j]
+            self.log.write_text("\n".join(damaged)+"\n")
+            with self.subTest(seq=seq), self.assertRaisesRegex(ValueError, "Unexpected donor count"):
+                bench.read_block(self.path, m, "live", "tour")
 
     def test_depth_boundary_and_every_submission(self):
         m = dict(manifest(), opaque="depth")

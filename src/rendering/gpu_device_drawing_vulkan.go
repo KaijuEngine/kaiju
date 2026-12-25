@@ -190,8 +190,12 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			}
 		}
 	}
+	// Capture exactly the pipeline choice that will be recorded below.
+	// Both depth phases are part of a single, replaceable opaque command.
+	depthFirst := g.opaqueDepthEligible(renderPass, view, layerMask, drawings, viewMaterials, doDrawings)
+	relay := g.activateRelay(renderPass, view, layerMask, drawings, viewMaterials, doDrawings, ext, depthFirst)
 	if g.stationary.enabled {
-		g.stationaryPass(renderPass, view, layerMask, drawings, viewMaterials, doDrawings, ext, clears, shadows)
+		g.stationaryPass(renderPass, view, layerMask, drawings, viewMaterials, doDrawings, ext, clears, shadows, depthFirst)
 	}
 	if view.Options.surfaceGI.ChartCheck.usesVisible() && renderPass.construction.Name == "opaque" {
 		if u := g.globalUniformsForView(view.Key()); u != nil && u.surface != nil && u.surface.visible != nil && u.surface.ready {
@@ -253,9 +257,23 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			}
 			renderPass.queries.selectClass(cmd, noDrawClass)
 		}
-		if g.opaqueDepthEligible(renderPass, view, layerMask, drawings, viewMaterials, doDrawings) {
+		if depthFirst {
 			scratch.depthPhase = 1
+			tile := relay && view.Options.surfaceGI.ChartCheck.tileInput()
+			separate := relay && separateIncidentPass(tile, opaqueTileWinner)
+			if tile && !separate {
+				scratch.depthPhase = 3
+			}
 			record(renderPass.activeSecondaryCommand().buffer, false)
+			if separate {
+				scratch.depthPhase = 3
+				record(renderPass.activeSecondaryCommand().buffer, false)
+			}
+			if tile {
+				tileIncidentBarrier(renderPass.activeSecondaryCommand().buffer)
+			} else if relay {
+				relayBarrier(renderPass.activeSecondaryCommand().buffer, true)
+			}
 			scratch.depthPhase = 2
 			g.opaqueDepthFrames.Add(1)
 		}
@@ -709,7 +727,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 						}
 					}
 				} else if s.chart != nil {
-					if sd.surfaceGIAtlas && surfaceGIAtlasTexture(s, nil) != nil {
+					if sd.surfaceGIAtlas && (!s.chart.pieces || s.chart.relayShape == 0 && material.Shader.RenderId.pieceCompatible || s.chart.relayShape != 0 && material.Shader.RenderId.depthIncident.IsValid()) && surfaceGIAtlasTexture(s, nil) != nil {
 						if draw, at, ok := s.chart.bind(state, state.originalMesh(group.Mesh).sky, frame); ok {
 							b := s.chart.addresses
 							state.chart, chartSource, giOffset = draw, s, at
@@ -964,6 +982,8 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		pipeline = s.RenderId.depthWrite
 	case 2:
 		pipeline = s.RenderId.depthShade
+	case 3:
+		pipeline = s.RenderId.depthIncident
 	}
 	if !s.data.uniformMaps {
 		writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)

@@ -19,8 +19,12 @@ def block(path, m, mode="live", route="tour", i=0):
     desktop = windows.manifest(m["scene"], m["material_texels"])
     if "cache" in m:
         desktop = cost.shared.zero_config(desktop, m["cache"])
+    if "transfer" in m:
+        desktop = cost.shared.transfer_config(desktop, m["transfer"])
     if "opaque" in m:
         desktop["opaque"] = m["opaque"]
+    if "stationary" in m:
+        desktop["stationary"] = m["stationary"]
     windows.block(path, desktop, mode, route, i)
     token, _, ticks, report, _ = cost.shared.read_block(path, desktop, mode, route)
     spec = cost.session.request("short", mode, route, "visible", "6", token)
@@ -55,6 +59,62 @@ class VisibleTimingTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.path = self.root/"trial.csv"
         self.log = self.path.with_suffix(".log")
+
+    def test_transfer_stationary(self):
+        m = dict(cost.shared.transfer_config(manifest(), "live"), stationary="reuse")
+        (self.root/"manifest.json").write_text(json.dumps(m))
+        for i, (route, mode, path) in enumerate(cost.shared.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+        results = cost.replay(self.root)["results"]
+        for mode in m["modes"]:
+            self.assertEqual(results["idle"][mode]["stationary_decisions"], ["reused"]*121)
+            self.assertEqual(results["idle"][mode]["passes"]["calls"]["stationary-inputs"], 240)
+            block(self.path, m, mode, "idle")
+            raw = self.log.read_text()
+            self.log.write_text(raw.replace("33 rays=32 transfer=7 stationary=reuse:reused", "33 rays=32 transfer=7"))
+            with self.assertRaises(ValueError):
+                cost.read_block(self.path, m, mode, "idle")
+
+    def test_transfer_depth_and_reuse(self):
+        m = dict(cost.shared.transfer_config(manifest("nocturne", True), "live"), stationary="reuse", opaque="depth")
+        (self.root/"manifest.json").write_text(json.dumps(m))
+        for i, (route, mode, path) in enumerate(cost.shared.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+        result = cost.replay(self.root)
+        for route in m["routes"]:
+            self.assertEqual(result["controls"][route]["opaque_depth"], dict(boundary=31, first=32, last=151))
+            for mode in m["modes"]:
+                calls = result["results"][route][mode]["passes"]["calls"]
+                self.assertEqual(calls.get("opaque", 0), 240 if route == "tour" else 0)
+                self.assertEqual(calls.get("stationary-inputs", 0), 240 if route == "idle" else 0)
+                block(self.path, m, mode, route)
+                raw = self.log.read_text()
+                for old, new in (("opaque=32,0,0", "opaque=31,0,0"), ("opaque=151,0,0", "opaque=151,0,1"),
+                                 ("stationary=reuse:", "stationary=proof:")):
+                    self.assertIn(old, raw)
+                    self.log.write_text(raw.replace(old, new, 1))
+                    with self.assertRaises(ValueError):
+                        cost.read_block(self.path, m, mode, route)
+
+    def test_transfer(self):
+        for name in ("device", "pieces", "pieces-zero", "exposed", "packets", "compressed"):
+            with self.assertRaises(ValueError):
+                cost.check_manifest(cost.shared.transfer_config(manifest(), name))
+        for name in ("live", "zero", "frozen", "variable", "quadrature", "shared", "exposed-zero", "bins-zero", "relay-zero"):
+            m = cost.shared.transfer_config(dict(manifest("nocturne", True), opaque="depth"), name)
+            if name in ("exposed-zero", "bins-zero", "relay-zero"):
+                m["stationary"] = "reuse"
+                self.assertEqual(m["modes"], ["off", "lookup"])
+                with self.assertRaises(ValueError):
+                    cost.check_manifest(dict(m, modes=["off", "live"]))
+            with self.assertRaises(ValueError):
+                cost.check_manifest(dict(m, demand_timing=True))
+            (self.root/"manifest.json").write_text(json.dumps(m))
+            for i, (route, mode, path) in enumerate(cost.shared.blocks(self.root, m)):
+                block(path, m, mode, route, i)
+            result = cost.replay(self.root)["results"]
+            self.assertEqual(result["idle"][m["modes"][1]]["updates"], [1, 1])
+            self.assertEqual(result["tour"][m["modes"][1]]["uploaded_bytes"], 0 if m["modes"][1] == "lookup" else 128)
 
     def test_matched_replay(self):
         for scene, mirror, trials in (("gallery", False, 1), ("textured", True, 1), ("nocturne", True, 3)):

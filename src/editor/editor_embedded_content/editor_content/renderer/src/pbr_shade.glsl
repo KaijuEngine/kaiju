@@ -4,8 +4,40 @@
 // The vertex stage supplies zero bounds for all non-chart modes.
 // Issue the cache lookup before the independent direct light loop.
 vec3 cacheIncident = vec3(0.);
+#ifdef KAIJU_SURFACE_TILE_ONLY
+if (surfaceGI.words.length() > 4) {
+    if (surfaceGI.words[2] == 0x54494c31u) {
+        if (surfaceGI.words[0] == 1u && !gl_HelperInvocation)
+            cacheIncident = subpassLoad(giIncidentTile).rgb;
+    } else if (surfaceGI.words[2] == giChartTag) {
+        cacheIncident = giChartIncident(giVertexIncident.xy, giChartBounds);
+    }
+}
+#elif defined(KAIJU_SURFACE_RELAY_ONLY)
+if (surfaceGI.words.length() > 4) {
+    uint tag = surfaceGI.words[2];
+    if (tag == 0x524c5931u) {
+        uint shape = surfaceGI.words[0];
+        uvec2 dims = uvec2(shape&65535u,shape>>16);
+        uvec2 pixel = uvec2(gl_FragCoord.xy);
+        uint count = uint(surfaceGI.words.length());
+        if (all(lessThan(pixel,dims)) && count >= dims.x*dims.y) {
+            uint b = surfaceGI.words[count-dims.x*dims.y+pixel.y*dims.x+pixel.x];
+            cacheIncident = vec3(b&511u,(b>>9)&511u,(b>>18)&511u) * uintBitsToFloat(((b>>27)+103u)<<23);
+        }
+    } else if (tag == giChartTag) {
+        cacheIncident = giChartIncident(giVertexIncident.xy, giChartBounds);
+    }
+}
+#elif defined(KAIJU_SURFACE_CHART_ONLY)
+// Isolated affine receiver builds have no other interpretation of the
+// descriptor. A short binding still means no contribution.
+if (surfaceGI.words.length() > 4)
+    cacheIncident = giChartIncident(giVertexIncident.xy, giChartBounds);
+#else
 if (surfaceGI.words.length() > 4 && surfaceGI.words[2] == giCacheTag)
     cacheIncident = giCacheLight(fragPos);
+#endif
 #endif
 vec3 Lo = vec3(0.0);
 vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission);
@@ -43,6 +75,9 @@ const bool drawLattice = false;
 if (surfaceGI.words.length() > 4) {
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
 	vec3 spec = pbrEnvironmentFresnel(f0, clamp(dot(N,V), 0.0, 1.0), roughness);
+#if defined(KAIJU_SURFACE_CHART_ONLY) || defined(KAIJU_SURFACE_RELAY_ONLY) || defined(KAIJU_SURFACE_TILE_ONLY)
+	vec3 incident = cacheIncident;
+#else
 	vec3 incident;
 #ifdef KAIJU_SURFACE_LATTICE
 	if (drawLattice || surfaceGI.words[2] == 0u) {
@@ -62,6 +97,8 @@ if (surfaceGI.words.length() > 4) {
         }
     } else if (surfaceGI.words[2] == giCacheTag) {
         incident = cacheIncident;
+    } else if (surfaceGI.words[2] == giPieceTag) {
+        incident = giPieceLight(fragPos);
     } else if (surfaceGI.words[2] == giChartTag) {
 		incident = giChartIncident(giVertexIncident.xy, giChartBounds);
 	} else
@@ -69,13 +106,33 @@ if (surfaceGI.words.length() > 4) {
 	{
 		incident = giIncident(fragPos, N);
 	}
+#endif
 	vec3 bounced = incident * (1.0-spec) * (1.0-metallic) * albedo;
 #ifdef KAIJU_DRAW_LATTICE_MASK
 	bool indirectOnly = drawLattice ? (flatMaps.mask & 32u) != 0u : surfaceGI.words[0] == 3u;
 #else
+#if defined(KAIJU_SURFACE_RELAY_ONLY) || defined(KAIJU_SURFACE_TILE_ONLY)
+	const bool indirectOnly = false;
+#else
 	bool indirectOnly = surfaceGI.words[0] == 3u;
 #endif
+#endif
 	if (indirectOnly) {
+#if defined(KAIJU_SURFACE_PROBE) && defined(KAIJU_SURFACE_CHART)
+		// Invert writePieceTables' relative rectangle offset offline.
+		// The first 32 columns calibrate each code after presentation.
+		if (surfaceGI.words[2] == giPieceTag) {
+			uint a = giChartBounds.x;
+			uint id = a == 0u ? 0u : surfaceGI.words[a+11u]/12u;
+			uint flags = giProbeBranch;
+			if (any(greaterThan(incident,vec3(0)))) flags |= 8u;
+			if (any(greaterThan(bounced,vec3(0)))) flags |= 16u;
+			vec3 code = vec3(id&31u,(id>>5u)&31u,flags);
+			if (gl_FragCoord.x < 32.) code = vec3(floor(gl_FragCoord.x));
+			vec3 level = (code+1.)/34.;
+			bounced = level*level*0.7;
+		}
+#endif
 		ambient = bounced;
 		responseAmbient = bounced;
 		Lo = vec3(0);

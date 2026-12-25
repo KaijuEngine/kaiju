@@ -128,6 +128,13 @@ func TestReuseGlobalAndMemory(t *testing.T) {
 	}
 	// Mutate one operand in each otherwise recognized cooked program.
 	for label, change := range map[string]func(uint32, []uint32) bool{
+		"precisionOnUniform": func(op uint32, a []uint32) bool {
+			if op == opDecorate && a[1] == decorationNoContraction {
+				a[0] = global.ID
+				return true
+			}
+			return false
+		},
 		"readTime": func(op uint32, a []uint32) bool {
 			if op == 65 && a[2] == global.ID {
 				a[3] = six

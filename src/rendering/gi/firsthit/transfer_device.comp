@@ -1,0 +1,160 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+
+layout(local_size_x=64) in;
+layout(std430, set=0, binding=0) buffer Transfer { uint words[]; };
+layout(push_constant, std430) uniform Push {
+    uint phase, header, sources, pad;
+    vec3 position;
+    float radius;
+    vec3 radiance;
+    float base;
+    float linearTerm, quadraticTerm;
+} lamp;
+
+uint field(uint i) { return words[lamp.header+i]; }
+vec3 load3(uint p) {
+    return uintBitsToFloat(uvec3(words[p], words[p+1], words[p+2]));
+}
+
+// Keep product rounding and summation order of the SIMD segment test.
+float dot3(vec3 a, vec3 b) {
+    precise vec3 c = a*b;
+    precise float result = c.x+c.y+c.z;
+    return result;
+}
+vec3 cross3(vec3 a, vec3 b) {
+    precise vec3 result = a.yzx*b.zxy - a.zxy*b.yzx;
+    return result;
+}
+
+bool overlaps(uint node, vec3 o, vec3 d) {
+    vec3 lo = load3(node)-o, hi = load3(node+4)-o;
+    float near = 0., far = 1.;
+    for (int i=0; i<3; ++i) {
+        if (d[i] == 0.) {
+            if (lo[i]>0. || hi[i]<0.) return false;
+        } else {
+            float a = lo[i]/d[i], b = hi[i]/d[i];
+            near = max(near, min(a,b));
+            far = min(far, max(a,b));
+        }
+    }
+    return near<=far;
+}
+
+bool occluded(vec3 o, vec3 d) {
+    uint end = field(2), nodes = field(4), faces = field(5);
+    // Build emits strictly forward escape links, at most end visits.
+    for (uint i=0u; i<end;) {
+        uint node = nodes+8u*i;
+        if (!overlaps(node,o,d)) {
+            i = words[node+3];
+            continue;
+        }
+        ++i;
+        uint leaf = words[node+7];
+        if (leaf==0u) continue;
+        uint face = faces+12u*(leaf-1u);
+        vec3 a = load3(face), e1 = load3(face+4)-a, e2 = load3(face+8)-a;
+        vec3 axis = cross3(d,e2);
+        float det = dot3(e1,axis);
+        if (det==0.) continue;
+        precise float inv = 1./det;
+        vec3 r = o-a, q = cross3(r,e1);
+        precise float u = dot3(r,axis)*inv, v = dot3(d,q)*inv;
+        precise float t = dot3(e2,q)*inv;
+        if (u>=0. && v>=0. && u+v<=1. && t>=0. && t<1.) return true;
+    }
+    return false;
+}
+
+vec3 direct(uint donor, out uint status) {
+    status = 0u;
+    vec3 rho = load3(donor+9);
+    if (lamp.sources==0u || rho==vec3(0.) || lamp.radiance==vec3(0.)) return vec3(0.);
+    vec3 delta = lamp.position-load3(donor), normal = load3(donor+3);
+    if (dot3(delta,normal)<=0.) return vec3(0.);
+    float dist = sqrt(dot3(delta,delta));
+    if (dist==0. || (lamp.radius>0. && dist>=lamp.radius)) return vec3(0.);
+    float cosine = min(1.,dot3(delta*(1./dist),normal));
+    precise float weight = 1./max(.0001,lamp.base+dist*(lamp.linearTerm+dist*lamp.quadraticTerm));
+    if (lamp.radius>0. && dist>.9*lamp.radius) {
+        precise float x = clamp((dist/lamp.radius-.9)*10.,0.,1.);
+        weight *= 1.-x*x*(3.-2.*x);
+    }
+    if (cosine<=0. || weight<=0.) return vec3(0.);
+    // Irradiance at the surface, visibility from the lifted point.
+    vec3 o = load3(donor+6);
+    if (occluded(o,lamp.position-o)) {
+        status = 2u;
+        return vec3(0.);
+    }
+    status = 1u;
+    precise vec3 reflected = lamp.radiance*(cosine*weight*(1./3.141592653589793))*rho;
+    return reflected;
+}
+
+#ifdef PACKET_TRANSFER
+#include "packet_transfer.glsl"
+#elif defined(INTERVAL_TRANSFER)
+// The high twelve bits are positive 5:7 mass with bias 31. Code zero
+// contributes black, and the smallest positive code represents 2^-37.
+float intervalMass(uint word) {
+    uint e = word>>27, m = (word>>20)&127u;
+    return e == 0u ? float(m)*(1./137438953472.) :
+        uintBitsToFloat(((e+96u)<<23) | (m<<16));
+}
+
+vec3 gatherIntervals(uint row, uint scratch) {
+    uint links = field(7), payload = links+field(1)+1u;
+    uint begin = payload+words[links+row], end = payload+words[links+row+1u];
+    vec3 value = vec3(0.);
+    for (uint i=begin; i<end; ++i) {
+        uint word = words[i];
+        if (word==0u) continue;
+        uint count = 1u+((word>>14)&63u);
+        // Basis indices are zero-based. Direct lighting starts at slot 1.
+        uint start = scratch+4u*(1u+(word&16383u));
+        vec3 sum = vec3(0.);
+        for (uint j=0u; j<count; ++j) {
+            sum += load3(start+4u*j);
+        }
+        value += sum*(intervalMass(word)/float(count));
+    }
+    return value;
+}
+#endif
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i>=field(lamp.phase)) return;
+    uint scratch = field(9);
+    if (lamp.phase==0u) {
+        uint donor = field(6)+15u*i, dst = scratch+4u*(i+1u), status;
+        vec3 value = load3(donor+12)+direct(donor,status);
+        words[dst] = floatBitsToUint(value.x);
+        words[dst+1] = floatBitsToUint(value.y);
+        words[dst+2] = floatBitsToUint(value.z);
+        words[dst+3] = status;
+    } else {
+#ifdef PACKET_TRANSFER
+        vec3 value = gatherPackets(i,scratch);
+#elif defined(INTERVAL_TRANSFER)
+        vec3 value = gatherIntervals(i,scratch);
+#else
+        // Donor ID zero is permanent black. Misses retain their weight.
+        uint links = field(7)+16u*i;
+        precise vec3 sum = vec3(0.);
+        for (uint j=0u; j<16u; ++j) {
+            uint ids = words[links+j];
+            sum += load3(scratch+4u*(ids&65535u));
+            sum += load3(scratch+4u*(ids>>16));
+        }
+        vec3 value = sum*(1./32.);
+#endif
+        uint dst = 2u*words[field(8)+i];
+        words[dst] = packHalf2x16(value.xy);
+        words[dst+1] = packHalf2x16(vec2(value.z,0.));
+    }
+}

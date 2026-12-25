@@ -47,7 +47,7 @@ func FragmentOutputW(data []byte, location uint32) (uint32, bool) {
 		words[i] = binary.LittleEndian.Uint32(data[i*4:])
 	}
 	start := m.defs[iface.EntryPoint.ID].offset
-	shader, logical := false, false
+	shader, logical, tile := false, false, false
 	for at := 5; at < start; at += int(words[at] >> 16) {
 		op := words[at] & 0xffff
 		args := words[at+1 : at+int(words[at]>>16)]
@@ -60,6 +60,13 @@ func FragmentOutputW(data []byte, location uint32) (uint32, bool) {
 			}
 			logical = true
 		case opCapability:
+			if args[0] == capabilityInputAttachment {
+				if _, ok := TileBindings(data); !ok {
+					return 0, false
+				}
+				tile = true
+				continue
+			}
 			if args[0] != 1 && args[0] != 50 { // Shader, ImageQuery
 				return 0, false
 			}
@@ -105,10 +112,10 @@ func FragmentOutputW(data []byte, location uint32) (uint32, bool) {
 		}
 		defined[id] = true
 	}
-	return m.outputStore(words[start+int(words[start]>>16):], output, defined)
+	return m.outputStore(words[start+int(words[start]>>16):], output, defined, tile)
 }
 
-func (m *Module) outputStore(body []uint32, output Variable, defined []bool) (uint32, bool) {
+func (m *Module) outputStore(body []uint32, output Variable, defined []bool, tile bool) (uint32, bool) {
 	const (
 		store       = 62
 		construct   = 80
@@ -221,6 +228,9 @@ func (m *Module) outputStore(body []uint32, output Variable, defined []bool) (ui
 				}
 			}
 		default:
+			if tile && op == opReadTile {
+				op = 128 // TileBindings proved a direct, two-operand OpImageRead.
+			}
 			if !m.outputData(op, args, defined) {
 				return 0, false
 			}
@@ -270,8 +280,10 @@ func (m *Module) outputData(op uint32, a []uint32, defined []bool) bool {
 		if n != 3 {
 			return false
 		}
-	case 87, 103, 128, 129, 130, 131, 132, 133, 134, 135, 136, 142, 145, 148, 166, 167,
-		170, 171, 172, 173, 174, 175, 176, 177, 178, 180, 184, 186, 188, 190, 194, 195, 196, 197, 199:
+	// Includes SMod (139) and FUnordNotEqual (183) for the receiver
+	// plane axes and projection check. Both consume two value IDs.
+	case 87, 103, 128, 129, 130, 131, 132, 133, 134, 135, 136, 139, 142, 145, 148, 166, 167,
+		170, 171, 172, 173, 174, 175, 176, 177, 178, 180, 183, 184, 186, 188, 190, 194, 195, 196, 197, 199:
 		if n != 4 {
 			return false
 		}

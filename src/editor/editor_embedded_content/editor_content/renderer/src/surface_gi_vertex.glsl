@@ -12,6 +12,31 @@ vec3 giVertexLookup() {
 	if (count <= 4u) return vec3(0);
 	uint vertex = uint(gl_VertexIndex);
 	uint kind = surfaceGI.words[2];
+#ifdef KAIJU_SURFACE_CHART_ONLY
+	if (kind != giChartTag) return vec3(0);
+#else
+#ifdef KAIJU_SURFACE_TILE_ONLY
+	if (kind == 0x54494c31u) {
+#elif defined(KAIJU_SURFACE_RELAY_ONLY)
+	if (kind == 0x524c5931u) {
+#else
+	if (kind == giPieceTag) {
+#endif
+		uint i = uint(gl_InstanceIndex);
+		if (i < surfaceGI.words[1] && vertex < surfaceGI.words[3]) {
+			uint base = surfaceGI.words[4u+i];
+			uint local = surfaceGI.words[base+1u+vertex];
+			uint a = base + surfaceGI.words[base] + 12u*local;
+			vec3 origin = giCacheVector(a);
+			giChartBounds = uvec2(a, floatBitsToUint(origin.z));
+			giCacheU = vec4(giCacheVector(a+4u),origin.x);
+			giCacheV = vec4(giCacheVector(a+8u),origin.y);
+		}
+		return vec3(0);
+	}
+#if defined(KAIJU_SURFACE_RELAY_ONLY) || defined(KAIJU_SURFACE_TILE_ONLY)
+	return vec3(0);
+#endif
 	if (kind == giCacheTag) {
 		uint i = uint(gl_InstanceIndex);
 		if (i < surfaceGI.words[1]) {
@@ -29,6 +54,7 @@ vec3 giVertexLookup() {
 		}
 		return vec3(0);
 	}
+#endif
 	if (kind == giChartTag) {
 		// Each visible instance points at a whole remapped mesh. Offsets
 		// are words from the descriptor origin. Check before multiplying.

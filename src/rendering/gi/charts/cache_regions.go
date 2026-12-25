@@ -116,6 +116,10 @@ func makeCacheFrame(a CacheAxes, f contactFace) (cacheFrame, error) {
 // Its expanded prism removes a narrow uncertainty band at each contact.
 // A supported leaf lies wholly outside at least one plane per blocker.
 func (f *cacheFrame) blocker(other contactFace, uncertain bool, lift contactPoint) cachePrism {
+	return f.liftedBlocker(other, uncertain, lift, lift)
+}
+
+func (f *cacheFrame) liftedBlocker(other contactFace, uncertain bool, lift, end contactPoint) cachePrism {
 	p := exteriorFace(other)
 	u, v := p[1].Subtract(p[0]), p[2].Subtract(p[0])
 	n := u.Cross(v)
@@ -142,7 +146,7 @@ func (f *cacheFrame) blocker(other contactFace, uncertain bool, lift contactPoin
 		pad = .000015 + 2.5e-6*scale + 5e-6*(u.Length()+v.Length())*product/area
 	}
 	line := func(q, axis contactPoint) cacheLine {
-		return cacheLine{float32(f.u.Dot(axis)), float32(f.v.Dot(axis)), float32(f.o.Add(lift).Subtract(q).Dot(axis) - pad)}
+		return cacheLine{float32(f.u.Dot(axis)), float32(f.v.Dot(axis)), float32(f.o.Add(lift).Subtract(q).Dot(axis) - pad + min(0, end.Subtract(lift).Dot(axis)))}
 	}
 	b := cachePrism{line(p[0], n), line(p[0], n.Negative())}
 	for i, q := range p {
@@ -154,6 +158,20 @@ func (f *cacheFrame) blocker(other contactFace, uncertain bool, lift contactPoin
 // Project the cell center onto the convex polygon, then move slightly
 // inside. This keeps even the farthest corner within one cell width.
 func (f *cacheFrame) anchor(poly *cachePoly, center cacheUV) (matrix.Vec3, bool) {
+	near, sum, ok := closestSupport(poly, center)
+	if !ok {
+		return matrix.Vec3{}, false
+	}
+	uv := near.Scale(.75).Add(sum.Scale(.25 / float64(poly.n)))
+	q := f.o.Add(f.u.Scale(uv[0])).Add(f.v.Scale(uv[1]))
+	p := matrix.NewVec3(q[0], q[1], q[2])
+	if !f.interior(poly, p) {
+		return matrix.Vec3{}, false
+	}
+	return p, true
+}
+
+func closestSupport(poly *cachePoly, center cacheUV) (cacheUV, cacheUV, bool) {
 	var sum, closest cacheUV
 	dist, area := math.Inf(1), 0.
 	inside := true
@@ -173,38 +191,105 @@ func (f *cacheFrame) anchor(poly *cachePoly, center cacheUV) (matrix.Vec3, bool)
 		}
 		a = b
 	}
-	if area <= 1e-14 {
-		return matrix.Vec3{}, false
-	}
 	if inside {
 		closest = center
 	}
-	uv := closest.Scale(.75).Add(sum.Scale(.25 / float64(poly.n)))
-	q := f.o.Add(f.u.Scale(uv[0])).Add(f.v.Scale(uv[1]))
-	p := matrix.NewVec3(q[0], q[1], q[2])
+	return closest, sum, area > 1e-14
+}
+
+func (f *cacheFrame) interior(poly *cachePoly, p matrix.Vec3) bool {
 	// Exclude slivers when the packed world point could land on the
 	// other side of an edge under FP32 projection or a fused multiply.
 	d := p.Subtract(f.axes.Origin)
 	x, y := float64(d.Dot(f.axes.U)), float64(d.Dot(f.axes.V))
 	eps := 5e-7 * (1 + math.Abs(x) + math.Abs(y))
-	a = poly.points[poly.n-1]
+	a := poly.points[poly.n-1]
 	for _, b := range poly.points[:poly.n] {
 		e := b.Subtract(a)
 		if e[0]*(y-a[1])-e[1]*(x-a[0]) < eps*(math.Abs(e[0])+math.Abs(e[1])) {
-			return matrix.Vec3{}, false
+			return false
 		}
 		a = b
 	}
-	return p, true
+	return true
 }
 
 type cacheBuilder struct {
 	CacheRegions
-	frame  cacheFrame
-	face   uint32
-	center cacheUV
-	work   int
-	prisms int
+	frame   cacheFrame
+	surface contactFace
+	face    uint32
+	center  cacheUV
+	work    int
+	prisms  int
+	pieces  *pieceStats
+}
+
+// Count discarded polygons before branches with identical unknown children
+// are collapsed. The packed tree alone cannot recover this information.
+type pieceStats struct {
+	depthExhausted int
+	spatial        bool
+	finite         bool
+}
+
+// Partition large busy faces before extending any obstacle planes. Counts
+// decide only where to split. Each child still checks the full obstacle
+// list, including the conservative tail, so this cannot cull a blocker.
+func (b *cacheBuilder) spatialSplit(p *cachePoly, obstacles []cachePrism, depth int) (uint32, error) {
+	if depth >= 8 || len(obstacles) <= 4 || p.n < 3 {
+		return b.split(p, obstacles, 0, depth)
+	}
+	lo, hi := p.points[0], p.points[0]
+	for _, q := range p.points[1:p.n] {
+		for k := range 2 {
+			lo[k] = min(lo[k], q[k])
+			hi[k] = max(hi[k], q[k])
+		}
+	}
+	d := hi.Subtract(lo)
+	axis := 0
+	if d[1] > d[0] {
+		axis = 1
+	}
+	if d[axis] <= 1 {
+		return b.split(p, obstacles, 0, depth)
+	}
+	active := 0
+	for _, obstacle := range obstacles {
+		h := *p
+		for _, line := range obstacle {
+			b.work -= h.n
+			if b.work < 0 {
+				return 0, errors.New("charts: piece clipping work exceeded")
+			}
+			h = h.clip(line, true)
+			if h.n < 3 {
+				break
+			}
+		}
+		if h.n >= 3 {
+			active++
+			if active > 4 {
+				break
+			}
+		}
+	}
+	if active <= 4 {
+		return b.split(p, obstacles, 0, depth)
+	}
+	line := cacheLine{0, 0, -float32((lo[axis] + hi[axis]) * .5)}
+	line[axis] = 1
+	in, out := p.clip(line, true), p.clip(line, false)
+	left, err := b.spatialSplit(&in, obstacles, depth+1)
+	if err != nil {
+		return 0, err
+	}
+	right, err := b.spatialSplit(&out, obstacles, depth+1)
+	if err != nil {
+		return 0, err
+	}
+	return b.branch(line, left, right)
 }
 
 func (b *cacheBuilder) split(p *cachePoly, obstacles []cachePrism, plane, depth int) (uint32, error) {
@@ -236,7 +321,10 @@ next:
 				cut = k
 			}
 		}
-		if cut < 0 || depth == cacheMaxDepth {
+		if cut < 0 || depth == cacheMaxDepth && (b.pieces == nil || !b.pieces.spatial) {
+			if b.pieces != nil && cut >= 0 {
+				b.pieces.depthExhausted++
+			}
 			return cacheUnknown, nil
 		}
 		// A projected prism can miss the polygon without one of its
@@ -251,6 +339,10 @@ next:
 				}
 			}
 		}
+		if depth == cacheMaxDepth {
+			b.pieces.depthExhausted++
+			return cacheUnknown, nil
+		}
 		l := obstacles[0][cut]
 		in, out := p.clip(l, true), p.clip(l, false)
 		left, err := b.split(&in, obstacles, cut+1, depth+1)
@@ -261,17 +353,26 @@ next:
 		if err != nil {
 			return 0, err
 		}
-		if left == right {
-			return left, nil
-		}
-		if len(b.Nodes) >= 5*cacheMaxRegions {
-			return 0, fmt.Errorf("charts: cache node budget exceeded face %d bin %d leaves %d", b.face, len(b.Roots), len(b.Faces))
-		}
-		key := cacheBranch | uint32(len(b.Nodes))
-		b.Nodes = append(b.Nodes, math.Float32bits(l[0]), math.Float32bits(l[1]), math.Float32bits(l[2]), left, right)
-		return key, nil
+		return b.branch(l, left, right)
 	}
-	q, ok := b.frame.anchor(p, b.center)
+	center := b.center
+	if b.pieces != nil {
+		// A split can be far from the source triangle's center. Use the
+		// mean of this convex piece's vertices, strictly inside any
+		// nondegenerate polygon. Retain the usual FP32 edge checks.
+		center = cacheUV{}
+		for _, v := range p.points[:p.n] {
+			center = center.Add(v)
+		}
+		center = center.Scale(1 / float64(p.n))
+	}
+	q, ok := b.frame.anchor(p, center)
+	if ok && b.pieces != nil && b.pieces.finite {
+		// Reject narrow pieces whose barycentric reconstruction can
+		// cross a boundary, even if the world-space anchor was safe.
+		_, point, valid := pieceQuery(b.face, b.surface, q)
+		ok = valid && b.frame.interior(p, point)
+	}
 	if !ok {
 		return cacheUnknown, nil
 	}
@@ -340,6 +441,7 @@ func cacheLiftOverlap(a, b [3]contactPoint, pad float64) bool {
 }
 
 const cacheLiftedFace = uint32(1 << 31)
+const cacheAdaptiveFace = uint32(1 << 30)
 
 func cacheLift(f contactFace) contactPoint {
 	n := f.p[1].Subtract(f.p[0]).Cross(f.p[2].Subtract(f.p[0])).Normal()
@@ -350,6 +452,10 @@ func cacheLift(f contactFace) contactPoint {
 // directed because every receiver has its own lift. The tree is temporary
 // and no pair list is constructed per pixel or view.
 func cacheLiftContacts(faces []contactFace, rows [][]uint32, prisms []int) error {
+	return cacheLiftContactsFor(faces, rows, prisms, false)
+}
+
+func cacheLiftContactsFor(faces []contactFace, rows [][]uint32, prisms []int, adaptive bool) error {
 	order, seen := make([]uint32, len(faces)), make([]uint32, len(faces))
 	for i := range order {
 		order[i] = uint32(i)
@@ -361,7 +467,7 @@ func cacheLiftContacts(faces []contactFace, rows [][]uint32, prisms []int) error
 		stamp := uint32(i + 1)
 		seen[i] = stamp
 		for _, id := range rows[i] {
-			seen[id] = stamp
+			seen[id&^(cacheLiftedFace|cacheAdaptiveFace)] = stamp
 		}
 		box := f.bounds()
 		scale := 0.
@@ -370,11 +476,22 @@ func cacheLiftContacts(faces []contactFace, rows [][]uint32, prisms []int) error
 		}
 		pad := 1e-7 + 3e-7*scale
 		lift := cacheLift(f)
+		if adaptive {
+			lift = adaptiveContactLift(f)
+			// Test the FP64 translated triangle directly. The existing
+			// fixed-lift broad phase also covers near contacts. Project
+			// FP32 reconstruction margins into every retained prism.
+			pad = 1e-10 * max(1, scale)
+		}
 		p := exteriorFace(f)
 		for k := range 3 {
 			p[k] = p[k].Add(lift)
-			box.lo[k] -= matrix.Float(1e-5 + 2*pad)
-			box.hi[k] += matrix.Float(1e-5 + 2*pad)
+			margin := 1e-5
+			if adaptive {
+				margin = max(margin, math.Abs(lift[k]))
+			}
+			box.lo[k] -= matrix.Float(margin + 2*pad)
+			box.hi[k] += matrix.Float(margin + 2*pad)
 		}
 		for at := 0; at < len(tree); {
 			visits++
@@ -402,7 +519,11 @@ func cacheLiftContacts(faces []contactFace, rows [][]uint32, prisms []int) error
 			if pairs > maxContactPairs {
 				return errors.New("charts: cache lift pair capacity")
 			}
-			rows[i] = append(rows[i], node.face|cacheLiftedFace)
+			marker := cacheLiftedFace
+			if adaptive {
+				marker = cacheAdaptiveFace
+			}
+			rows[i] = append(rows[i], node.face|marker)
 			prisms[i]++
 		}
 	}
@@ -416,6 +537,7 @@ const (
 	cacheSurfaceOnly cacheContactPolicy = iota
 	cacheAxisOnly
 	cacheLifted
+	cacheSwept
 )
 
 // BuildCacheRegions constructs a bounded convex partition per original
@@ -426,11 +548,41 @@ func BuildCacheRegions(objects []Placement, layout Layout, axes []CacheAxes) (Ca
 }
 
 func buildCacheRegions(objects []Placement, layout Layout, axes []CacheAxes, policy cacheContactPolicy) (CacheRegions, error) {
+	return buildRegionPartition(objects, layout, axes, policy, nil)
+}
+
+// buildPieceRegions keeps the same lifted contact tests and projection
+// units but starts with a single root per face. A lookup uses Roots[face]
+// directly, without changing the face's original U and V axes.
+func buildPieceRegions(objects []Placement, layout Layout, axes []CacheAxes) (CacheRegions, error) {
+	return buildRegionPartition(objects, layout, axes, cacheLifted, &pieceStats{})
+}
+
+func (b *cacheBuilder) branch(l cacheLine, left, right uint32) (uint32, error) {
+	if left == right {
+		return left, nil
+	}
+	if len(b.Nodes) >= 5*cacheMaxRegions {
+		return 0, fmt.Errorf("charts: cache node budget exceeded face %d bin %d leaves %d", b.face, len(b.Roots), len(b.Faces))
+	}
+	key := cacheBranch | uint32(len(b.Nodes))
+	b.Nodes = append(b.Nodes, math.Float32bits(l[0]), math.Float32bits(l[1]), math.Float32bits(l[2]), left, right)
+	return key, nil
+}
+
+func buildRegionPartition(objects []Placement, layout Layout, axes []CacheAxes, policy cacheContactPolicy, pieces *pieceStats) (CacheRegions, error) {
 	if matrix.FloatBits != 32 || len(axes) != len(layout.FaceChart) {
 		return CacheRegions{}, errors.New("charts: expected one FP32 cache grid per face")
 	}
 	size := 0
 	for _, a := range axes {
+		if pieces != nil {
+			if a.Cols < 1 || a.Rows < 1 || size >= cacheMaxRegions {
+				return CacheRegions{}, errors.New("charts: invalid piece capacity")
+			}
+			size++
+			continue
+		}
 		if a.Cols < 1 || a.Rows < 1 || a.Cols > (cacheMaxRegions-size)/a.Rows {
 			return CacheRegions{}, errors.New("charts: invalid cache grid capacity")
 		}
@@ -464,12 +616,17 @@ func buildCacheRegions(objects []Placement, layout Layout, axes []CacheAxes, pol
 			}
 		}
 	}
-	if policy == cacheLifted {
+	if policy >= cacheLifted {
 		if err := cacheLiftContacts(faces, rows, prisms); err != nil {
 			return CacheRegions{}, err
 		}
+		if policy == cacheSwept {
+			if err := cacheLiftContactsFor(faces, rows, prisms, true); err != nil {
+				return CacheRegions{}, err
+			}
+		}
 	}
-	b := cacheBuilder{work: 1 << 28}
+	b := cacheBuilder{work: 1 << 28, pieces: pieces}
 	b.Roots = make([]uint32, 0, size)
 	var obstacles []cachePrism
 	for i, a := range axes {
@@ -482,6 +639,11 @@ func buildCacheRegions(objects []Placement, layout Layout, axes []CacheAxes, pol
 		}
 		obstacles = obstacles[:0]
 		for j, other := range rows[i] {
+			if policy == cacheSwept {
+				marker := other & (cacheLiftedFace | cacheAdaptiveFace)
+				obstacles = append(obstacles, b.frame.sweptContact(faces[i], faces[other&^marker], marker, j < len(rows[i])-b.prisms))
+				continue
+			}
 			var lift contactPoint
 			if other&cacheLiftedFace != 0 {
 				lift = cacheLift(faces[i])
@@ -489,18 +651,34 @@ func buildCacheRegions(objects []Placement, layout Layout, axes []CacheAxes, pol
 			}
 			obstacles = append(obstacles, b.frame.blocker(faces[other], j >= len(rows[i])-b.prisms, lift))
 		}
-		for y := range a.Rows {
-			row := b.frame.triangle.clip(cacheLine{0, 1, -float32(y)}, false)
-			row = row.clip(cacheLine{0, 1, -float32(y + 1)}, true)
-			for x := range a.Cols {
-				p := row.clip(cacheLine{1, 0, -float32(x)}, false)
-				p = p.clip(cacheLine{1, 0, -float32(x + 1)}, true)
-				b.center = cacheUV{float64(x) + .5, float64(y) + .5}
-				root, err := b.split(&p, obstacles, 0, 0)
-				if err != nil {
-					return CacheRegions{}, err
+		if pieces != nil {
+			var root uint32
+			if pieces.finite {
+				b.surface = faces[i]
+				root, err = b.finiteSplit(&b.frame.triangle, obstacles, 0)
+			} else if pieces.spatial {
+				root, err = b.spatialSplit(&b.frame.triangle, obstacles, 0)
+			} else {
+				root, err = b.split(&b.frame.triangle, obstacles, 0, 0)
+			}
+			if err != nil {
+				return CacheRegions{}, err
+			}
+			b.Roots = append(b.Roots, root)
+		} else {
+			for y := range a.Rows {
+				row := b.frame.triangle.clip(cacheLine{0, 1, -float32(y)}, false)
+				row = row.clip(cacheLine{0, 1, -float32(y + 1)}, true)
+				for x := range a.Cols {
+					p := row.clip(cacheLine{1, 0, -float32(x)}, false)
+					p = p.clip(cacheLine{1, 0, -float32(x + 1)}, true)
+					b.center = cacheUV{float64(x) + .5, float64(y) + .5}
+					root, err := b.split(&p, obstacles, 0, 0)
+					if err != nil {
+						return CacheRegions{}, err
+					}
+					b.Roots = append(b.Roots, root)
 				}
-				b.Roots = append(b.Roots, root)
 			}
 		}
 		if k := int(liftAxes[i]) - 1; k >= 0 {

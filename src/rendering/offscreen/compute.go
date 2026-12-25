@@ -47,6 +47,16 @@ func RunBindingsPushed(passes []Pass, bindings [][]uint32, pushes []uint32) erro
 	return runSequence(passes, bindings, len(bindings), pushes, nil)
 }
 
+// RunBindingsPushedWords is like RunBindingsPushed with an equal-sized
+// block of 1..32 consecutive words per pass, in dispatch order. The
+// 128-byte limit fits Vulkan's guaranteed push constant range.
+func RunBindingsPushedWords(passes []Pass, bindings [][]uint32, pushes []uint32) error {
+	if len(passes) == 0 || len(pushes) == 0 || len(pushes)%len(passes) != 0 || len(pushes)/len(passes) > 32 {
+		return errors.New("expected 1..32 compute push constant words per pass")
+	}
+	return runSequence(passes, bindings, len(bindings), pushes, nil)
+}
+
 // Pass supplies one compute shader and its dispatch size. All passes share
 // the same storage bindings at set 0.
 type Pass struct {
@@ -309,9 +319,10 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 	var pl vk.PipelineLayout
 	pli := vk.PipelineLayoutCreateInfo{SType: c.StructureTypePipelineLayoutCreateInfo, SetLayoutCount: 1, PSetLayouts: &layout}
 	const computeStage = vk.ShaderStageFlags(c.ShaderStageComputeBit)
+	pushWords := len(pushes) / len(passes)
 	if pushes != nil {
 		pli.PushConstantRangeCount = 1
-		pli.PPushConstantRanges = &vk.PushConstantRange{StageFlags: computeStage, Size: 4}
+		pli.PPushConstantRanges = &vk.PushConstantRange{StageFlags: computeStage, Size: uint32(4 * pushWords)}
 	}
 	if err := vk.Error(vk.CreatePipelineLayout(dev, &pli, nil, &pl)); err != nil {
 		return err
@@ -349,7 +360,7 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 		}
 		vk.CmdBindPipeline(cmd, c.PipelineBindPointCompute, pipeline)
 		if pushes != nil {
-			vk.CmdPushConstants(cmd, pl, computeStage, 0, 4, unsafe.Pointer(&pushes[i]))
+			vk.CmdPushConstants(cmd, pl, computeStage, 0, uint32(4*pushWords), unsafe.Pointer(&pushes[i*pushWords]))
 		}
 		vk.CmdDispatch(cmd, pass.GroupsX, pass.GroupsY, 1)
 	}

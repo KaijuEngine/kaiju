@@ -1,0 +1,112 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 460
+#extension GL_EXT_ray_query : require
+
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430, set=0, binding=0) buffer Transfer { uint words[]; };
+struct Lamp {
+    uint sources;
+    vec3 position, radiance;
+    float radius, base, linearTerm, quadraticTerm;
+};
+Lamp lamp;
+vec3 load3(uint p) {
+    return uintBitsToFloat(uvec3(words[p], words[p+1], words[p+2]));
+}
+
+// Keep product rounding and summation order of the SIMD segment test.
+float dot3(vec3 a, vec3 b) {
+    precise vec3 c = a*b;
+    precise float result = c.x+c.y+c.z;
+    return result;
+}
+vec3 cross3(vec3 a, vec3 b) {
+    precise vec3 result = a.yzx*b.zxy - a.zxy*b.yzx;
+    return result;
+}
+
+#include "firsthit_material.glsl"
+
+
+const uint miss=0xffffffffu;
+
+// Identity instance. Primitive ID is the material table index. A back
+// face still terminates the ray, but cannot contribute outgoing light.
+uint trace(vec3 o, vec3 d, bool shadow, out vec2 uv) {
+    uint start=words[12];
+    uvec2 scene=uvec2(words[start+7u],words[start+11u]);
+    rayQueryEXT q;
+    uint flags=shadow ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
+    // The lamp is an open endpoint. Reject it before any-hit termination
+    // so an endpoint hit cannot hide a nearer occluder.
+    float limit=shadow ? uintBitsToFloat(0x3f7fffffu) : 4e6;
+    rayQueryInitializeEXT(q,accelerationStructureEXT(scene),flags,255u,o,0.,d,limit);
+
+    while(rayQueryProceedEXT(q)) {}
+    uv=vec2(0.);
+    if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return miss;
+    if(shadow && rayQueryGetIntersectionTEXT(q,true)>=1.)return miss;
+    uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
+    return rayQueryGetIntersectionPrimitiveIndexEXT(q,true);
+}
+
+vec3 normalAt(uint f) {
+    vec3 a=load3(f);
+    return normalize(cross3(load3(f+4)-a,load3(f+8)-a));
+}
+
+
+#include "interleave.glsl"
+
+shared uint covered;
+void main() {
+    uint cfg=words[12];
+    uvec2 size=uvec2(words[cfg+1],words[cfg+2]);
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    if(gl_LocalInvocationIndex==0u)covered=0u;
+    barrier();
+    if(all(lessThan(xy,size))) {
+        uint i=xy.y*size.x+xy.x;
+        uint id=words[words[cfg+3]+i];
+        uint dest=words[cfg+15]+4u*i;
+        float z=0.;
+        vec3 result=vec3(0.);
+        if(id>words[words[cfg]]) {
+            atomicOr(words[14],2u);
+            id=0u;
+        }
+        if(id!=0u) {
+            atomicOr(covered,1u);
+            uint f=words[2]+12u*(id-1u);
+            vec3 a=load3(f), n=cross(load3(f+4u)-a,load3(f+8u)-a);
+            vec3 eye=load3(cfg+4u);
+            vec3 ray=load3(cfg+8u)+float(xy.x)*load3(cfg+12u)+float(xy.y)*load3(cfg+16u);
+            float den=dot(n,ray);
+            z=den==0. ? 0. : dot(n,a-eye)/den;
+            vec3 p=eye+ray*z;
+            if(!(z>0.) || any(isnan(p)) || any(isinf(p))) {
+                atomicOr(words[14],4u);
+            } else if(words[cfg+19u]!=0u) {
+                lamp.sources=words[4];
+                lamp.position=load3(16u);
+                lamp.radiance=load3(20u);
+                lamp.radius=uintBitsToFloat(words[23]);
+                lamp.base=uintBitsToFloat(words[28]);
+                lamp.linearTerm=uintBitsToFloat(words[29]);
+                lamp.quadraticTerm=uintBitsToFloat(words[30]);
+                result=estimateAt(p,id-1u,xy);
+                if(!all(greaterThanEqual(result,vec3(0.))) || !all(lessThanEqual(result,vec3(65504.)))) {
+                    atomicOr(words[14],8u);
+                    result=vec3(0.);
+                }
+            }
+        }
+        words[dest]=id;
+        words[dest+1]=floatBitsToUint(z);
+        words[dest+2]=packHalf2x16(result.rg);
+        words[dest+3]=packHalf2x16(vec2(result.b,0.));
+    }
+    barrier();
+    // Feedback reports nonempty workgroups, never a truncated pixel count.
+    if(gl_LocalInvocationIndex==0u && covered!=0u)atomicAdd(words[6],1u);
+}

@@ -92,6 +92,9 @@ func TestStationaryKey(t *testing.T) {
 	changes := map[string]func(*stationaryKey){
 		"pose":               func(k *stationaryKey) { k.draws[0].pose++ },
 		"replacement":        func(k *stationaryKey) { k.draws[0].pipeline++ },
+		"depth first":        func(k *stationaryKey) { k.target.depthFirst = true },
+		"depth pipeline":     func(k *stationaryKey) { k.draws[0].depthWrite.Handle = unsafe.Pointer(new(byte)) },
+		"shade pipeline":     func(k *stationaryKey) { k.draws[0].depthShade.Handle = unsafe.Pointer(new(byte)) },
 		"material edit":      func(k *stationaryKey) { k.raw[191]++ },
 		"transform":          func(k *stationaryKey) { k.raw[0]++ },
 		"texture generation": func(k *stationaryKey) { k.draws[0].maps[0].upload++ },

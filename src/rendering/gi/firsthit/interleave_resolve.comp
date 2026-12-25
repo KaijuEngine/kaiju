@@ -1,0 +1,53 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 460
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0,std430) buffer Field {uint words[];};
+
+vec3 load3(uint p) {
+    return uintBitsToFloat(uvec3(words[p],words[p+1],words[p+2]));
+}
+#include "firsthit_guards.glsl"
+
+// Read only the immutable first pass. Publication replaces raster IDs.
+shared vec3 point[256];
+shared vec3 light[256];
+shared uint face[256];
+void main() {
+    uint cfg=words[12], guards=words[cfg];
+    uvec2 size=uvec2(words[cfg+1],words[cfg+2]);
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    bool valid=words[14]==0u && words[cfg+19u]!=0u;
+    for(uint i=gl_LocalInvocationIndex;i<256u;i+=64u) {
+        uvec2 p=gl_WorkGroupID.xy*8u+uvec2(i&15u,i>>4u)-4u;
+        face[i]=0u;
+        if(valid && all(lessThan(p,size))) {
+            uint src=words[cfg+15]+4u*(p.y*size.x+p.x);
+            face[i]=words[src];
+            vec3 ray=load3(cfg+8u)+float(p.x)*load3(cfg+12u)+float(p.y)*load3(cfg+16u);
+            point[i]=load3(cfg+4u)+ray*uintBitsToFloat(words[src+1]);
+            light[i]=vec3(unpackHalf2x16(words[src+2]),unpackHalf2x16(words[src+3]).x);
+        }
+    }
+    barrier();
+    if(any(greaterThanEqual(xy,size)))return;
+    uint start=gl_LocalInvocationID.y*16u+gl_LocalInvocationID.x;
+    uint center=start+68u;
+    uint id=face[center];
+    vec3 sum=vec3(0.);
+    if(id!=0u) {
+        vec3 a=point[center];
+        uint n=1u;
+        sum=light[center];
+        for(uint j=0u;j<64u;j++) {
+            uint k=start+((j&56u)<<1u)+(j&7u);
+            if(k!=center && face[k]==id && canShare(guards,id-1u,a,point[k])) {
+                sum+=light[k];
+                n++;
+            }
+        }
+        sum/=float(n);
+    }
+    uint at=words[cfg+3]+xy.y*size.x+xy.x;
+    words[at]=packHalf2x16(sum.rg);
+    words[at+size.x*size.y]=packHalf2x16(vec2(sum.b,0.));
+}

@@ -34,11 +34,14 @@ func NewShaderDriverData() ShaderDriverData {
 
 type ShaderId struct {
 	depthWrite, depthShade gpu_types.Pipeline
+	depthIncident          gpu_types.Pipeline
 	stationary             uint64
 	stationaryShadow       bool
 	selectionFree          bool
 	visibleCompatible      bool
 	cacheCompatible        bool
+	pieceCompatible        bool
+	tileReader             bool
 	opaqueReplacement      bool
 	stockSelection         stockSelectionProof
 	instanceCount          int

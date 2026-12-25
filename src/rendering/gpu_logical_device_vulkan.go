@@ -208,6 +208,9 @@ func (g *GPULogicalDevice) freeTextureImpl(texId *TextureId) {
 	}
 	if texId.Memory.IsValid() {
 		vk.FreeMemory(vkDevice, vk.DeviceMemory(texId.Memory.Handle), nil)
+		if surfacePeakEnabled {
+			surfacePeakFreeMemory(g, texId.Memory)
+		}
 		g.dbg.remove(texId.Memory.Handle)
 		texId.Memory.Reset()
 	}

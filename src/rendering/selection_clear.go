@@ -24,13 +24,24 @@ func selectionClearPass(p *RenderPass, passes []*RenderPass) bool {
 	}
 	s := &r.SubpassDescriptions[0]
 	if s.PipelineBindPoint != gpu_enums.PipelineBindPointGraphics || len(s.ColorAttachmentReferences) != 3 ||
-		len(s.InputAttachmentReferences)+len(s.ResolveAttachments)+len(s.PreserveAttachments) != 0 ||
+		len(s.ResolveAttachments)+len(s.PreserveAttachments) != 0 ||
 		len(s.DepthStencilAttachment) != 1 || s.DepthStencilAttachment[0].Attachment != 3 ||
 		s.DepthStencilAttachment[0].Layout != gpu_types.ImageLayoutDepthStencilAttachmentOptimal {
 		return false
 	}
+	if r.opaqueTile {
+		if !opaqueTileAttachments(p) {
+			return false
+		}
+	} else if len(s.InputAttachmentReferences) != 0 {
+		return false
+	}
 	for i, ref := range s.ColorAttachmentReferences {
-		if ref.Attachment != uint32(i) || ref.Layout != gpu_types.ImageLayoutColorAttachmentOptimal {
+		layout := gpu_types.ImageLayoutColorAttachmentOptimal
+		if r.opaqueTile && i == 0 {
+			layout = gpu_types.ImageLayoutGeneral
+		}
+		if ref.Attachment != uint32(i) || ref.Layout != layout {
 			return false
 		}
 	}

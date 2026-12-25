@@ -105,7 +105,24 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (subm
 	if s.device.stationary.enabled {
 		s.device.stationarySubmit(options)
 	}
-	return s.submitBatch(options)
+	if !s.submitBatch(options) {
+		return false
+	}
+	// Stationary reuse may omit a recorded opaque pass. Never mark the
+	// page current unless this exact copy reached the graphics queue.
+	for i := range s.device.Painter.writtenCommands {
+		c := &s.device.Painter.writtenCommands[i]
+		c.confirmChartUploads(scratch.commands[:scratch.info.CommandBufferCount])
+	}
+	return true
+}
+
+func (c *CommandRecorder) confirmChartUploads(submitted []vk.CommandBuffer) {
+	if c.chartUploads != nil && slices.Contains(submitted, c.buffer) {
+		for u := c.chartUploads; u != nil; u = u.next {
+			*u.ticket = true
+		}
+	}
 }
 
 // Order uploads before draws, preserving queue order within each stage. Both

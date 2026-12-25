@@ -12,6 +12,9 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
+// Reserved only by the opt-in surface query comparison at startup.
+var surfaceQueryRequest bool
+
 type GPUInstance struct {
 	handle             unsafe.Pointer
 	validationEnabled  bool

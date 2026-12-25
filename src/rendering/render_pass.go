@@ -120,6 +120,7 @@ type RenderPassDataCompiled struct {
 	SkipCombine            bool
 	depthPyramid           bool
 	currentDepth           bool
+	opaqueTile             bool
 }
 
 func (r *RenderPassDataCompiled) setClearColor(color matrix.Color) bool {
@@ -319,6 +320,9 @@ func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 	}
 	if len(c.Subpass) != len(d.SubpassDescriptions)-1 {
 		slog.Error("one or more of your d.SubpassDescriptions[1:] haven't been setup")
+	}
+	if opaqueTileSource(d) && device != nil && device.LogicalDevice.backend == nil && device.PhysicalDevice.IsValid() {
+		configureOpaqueTile(&c)
 	}
 	return c
 }

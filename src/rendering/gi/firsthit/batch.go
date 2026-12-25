@@ -11,10 +11,7 @@ import (
 
 // Query identifies a point by its original world triangle and barycentrics.
 // No owner or direction depends on camera visibility or the receiver index.
-type Query struct {
-	Face uint32
-	U, V matrix.Float
-}
+type Query = incident.SurfaceQuery
 
 const (
 	headerWords = 16 + 32*16

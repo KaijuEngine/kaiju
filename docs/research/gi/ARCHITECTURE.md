@@ -1,12 +1,174 @@
 # Production GI architecture
 
+## After the dense live game and shadow routing
+
+1. [Fresh Nocturne](p1/transfer.md#fresh-world-queries) lights 36,308 faces without a world visibility table. It still takes over two seconds to set up. The [corrected angular field](p1/transfer.md#corrected-angular-lookup) improves a real pedestal discontinuity, but covers none of the measured Nocturne positions.
+2. At the pedestal the combined step falls from 20 to four with improved linear accuracy. On Nocturne the carpet loses the false red lobe at 512 directions. The ear retains a moving highlight absent in 17. Dense taps cannot show whether the highlight belongs at this pixel.
+3. At identical output the swept silhouette player loses 1.614 ms host vs full traversal. The fresh player trades some large local errors for more widespread noise. No equal-quality win. The timed driver state varies across launches.
+4. We can afford real exact intersections on RTX for a subset of the necessary samples. A 16-direction estimator gives the same aggregate displayed gain as the 512-direction diagnostic within 0.001%, yet deviates by 26% of that gain on individual channels and loses over 23 million lit pixel instances.
+5. From scratch, separate local direction changes from broad lighting and budget variance reduction before engineering ray scheduling. A high-quality parent can be a control variate only where paths actually covary. A clear surface path alone cannot guarantee support.
+6. Keep original raster, editable materials, optional ray query path, stable world sampling, triangle identity, off-camera geometry and submission tickets. Preserve the compressed player for comparison. Discard one-center swept boxes, scalar moving wedges, independent 16-ray shading and the tested lamp guide as production choices.
+7. Test signed spatial differences with free parent lighting and paired geometry. Reject on light through a blocked region, negative corrections outside tolerance, visible losses or excessive residual variance. If a rare lit lobe is absent in both estimates, change how the joint paths are represented.
+
+## After separate tests of spatial support and incident direction
+
+1. [Projected contacts and angular coverage](p1/transfer.md#projected-receivers) improve actual wall light and retain the first-frame return. The full quality test remains open.
+2. One pedestal pair loses a 22-level step in the combined game. Another gains a 20-level step because a metal edge blocks different directions from neighboring points.
+3. Projection adds 0.054 ms host and 0.042 ms GPU relative to flexible. It offers no uniform improvement at equal cost.
+4. The near and far components have different problems. A 9 mm face can dominate at one point and occupy almost no solid angle 36 mm away. A black blocker changes which part of the far light reaches the same receiver. Granting its true projected area still leaves up to 54% excess light.
+5. From a clean start choose a representation in which projected angular support varies at the fragment. Retain the identity of nearby hits, even if dark. Preserve visibility on the far portion independently. A scalar at a spatial point is not an invariant of this neighborhood.
+6. Keep stable samples, real material evaluation, the guarded point selector, ordinary disabled controls and independent moving pixel checks. The fixed world atlas and its per-triangle minimum have no scalability argument on the phone. Sixteen directional bands still lose portions of the far light even with dense reference and exact near hits.
+7. Test a polar field for real protruding corners and separately measure the amount of geometry this can reach. Reject extrapolation beyond actual finite support. Return to unrestricted geometry if that rule misses the public opening or diagonal edge.
+
+## After the fixed surface ceiling
+
+[Actual RTX motion](p1/transfer.md#shared-visibility-pool) regained over 13 ms with identical output by paying for masks according to visible support. Keep range ownership, stable query identity and complete fallback. Retire fixed payload slices. Pooling cannot address the number of pairs on a change, the 40,000-site textured failure, or Nocturne's failure even with perfect tap lighting. Visibility work has to follow where a path can go and what detail it must preserve. A fresh CPU shadow segment per demanded tap already exceeds the 1.2 ms mobile estimate before shading. The existing phone display adds 5.85 ms on unpowered sustained poses, with clock drift unresolved.
+
+From a clean start, separate slowly changing broad illumination from local occlusion of the world around each point. A large variation in local escape directions can extinguish a small nearby patch of light with no material boundary. Check that mechanism against the exact incident field. Keep directions toward nearby surfaces in the integral, including lit surfaces behind the viewer. Reject a scalar aperture correction if the actual light beyond the opening varies or the correction loses energy. A light tree alone would still publish 20 times too much at the sampled opening through the old interpolation. No current solution justifies carrying a minimum number of sample points per triangle.
+
+## After the runtime hit comparison
+
+[The same production player](p1/transfer.md#runtime-first-hits) makes the trade clear. Replacing links by sparse first hits speeds up opening and relighting. It creates stationary stains and loses hidden red. A dense angular solution would allocate most of the work where there is little power. Conversely sampling the lamp ignores surfaces that subtend little solid angle there and a large angle nearby. Test simultaneous proposals on the same surface measure. Each must account for the other's density. Preserve direct material and visibility on every path and bound combined gain. The full visibility mask is a Gallery control only. It does not scale to 36,308 original faces. The [independent disjoint cut](p1/transfer.md#adaptive-light-cuts) cannot price negligible paths solely by their global share. A single near contact can dominate that objective.
+
+## After measuring the exit windows
+
+Nocturne is simultaneously a collection of large planes and a large number of small self-shadowing details. The [finite opening test](p1/transfer.md#geometry-windows) finds all positive lamp paths in one deep crevice and misses needed light on curved geometry elsewhere. A geometry-specific fast path would strand over a fifth of all lit hits sampled through the moving camera. Retain both segments and original stable identities, even for the large planes.
+
+From a clean start I would separate how the current lamp reaches any point from which points a receiver integrates. A directional depth atlas with a few blocker IDs per cell would work only with bounded overlap and clearing cost. The earlier 202² cube already requires 3.843 million triangle-cell candidates and leaves 60.98% of segments unresolved. Even four ideal 3 GHz workers have fewer than 16 cycles per candidate in 5 ms, before resolving any queries. A fixed table stores empty cells while near geometry can consume arbitrary lists. Reject that dense raster for CPU. Instead measure ordering only the requested points, including both lit and blocked endpoints. The chance of sharing must be measured before designing another traversal. Grouping by a receiver's screen position alone cannot explain mixed visibility at a lamp or a hidden surface.
+
+The direct filtering controls also show why smoothing cannot be decided by global error. [The geometric limit](p1/transfer.md#geometric-light-limit) resolves a particular grazing error by creating a persistent visible facet across the same object. Preserve the unchanged default and guard the actual silhouette and contacts when reconsidering smooth shading.
+
+## After the raster witness
+
+[Actual fragment classification](p1/transfer.md#fragment-ownership) explains missing bounce at shared edges where an independent camera ray can hit a different triangle. Keep the original raster. Reconstruct support from the portion of a pixel actually visible on its owner. Retain hard guards between surfaces and independent visibility along both segments. Prefer conditional work over enlarging every receiver. The [importance test](p1/transfer.md#conditional-donor-experiment) also rules out sampling before lamp occlusion at tiny jointly visible patches. Price continuous overlap separately. Only the fixed geometry controls can afford a global operator. Reject it as a dynamic geometry builder.
+
+## After isolating the reflected term
+
+Separate geometric ownership, incident sampling and display interpolation. An extension of a finite obstacle can be useful for indexing. Its two sides on a smooth receiver need the same trace of incident light where no physical barrier exists. Share a physical quadrature conditionally across the entire support, including both displaced paths. Reject adjacency alone as proof. Keep an independent direct and diagnostic replay. Neither this change nor [depth election](p1/transfer.md#depth-election) makes dense global link rebuilding appropriate for dynamic geometry.
+
+## After dense Nocturne and Gallery checks
+
+[Splitting by projected area](p1/transfer.md#relative-projected-area) left entire positive paths without a representative. Explicit finite shapes recovered coverage in the control, but [evaluating them per receiver](p1/transfer.md#finite-beams) is too costly. The measured obstruction is a combination of high variation and repeated work. Reuse must preserve **where** a shared contribution reaches a surface. Treat per-plane scalar averages and one shadow per patch as unsupported. For display, avoid doing work at concealed sample positions. The paired player prices the additional geometry pass and exact depth and stencil election.
+
+## Reassessment after the two sustained trials
+
+Keep world-space ownership, exact first-hit comparisons, calibrated material transfer and separate CPU and graphics backends for evidence. A table of every possible pair costs tens of seconds when one object moves. Recomputing only exposed receivers at current light saved host work without moving the short phone GPU floor. Changing six contacts moved 95 pixels across a full tour. Neither removes the limiting work. [Trials and comparisons](p1/transfer.md#live-receiver-demand).
+
+From a clean start, prioritize the small portion of exchange that actually carries current flux. It must include tiny lit patches that occupy a large part of the receiver hemisphere. A lamp-only distribution even with exact visibility failed. Measure the share that must be integrated from receiver space separately. Keep current geometry checks on both segments. Reject the split if even free local integration leaves a noisy far field, lost positives or an impractical number of local candidates. Preserve all historical controls.
+
+## P1 review after the stock and Studio tour
+
+1. [The production textured game](p1/transfer.md#wider-device-rows) now keeps all 363 original off frames, including smooth stock and graph surfaces. 24 preserved the 1,190 earlier phone images.
+2. The two ceramic finishes respond to illumination and retain their stripes. Dark triangles move with perspective on the floor. A missing address at 11 adjacent positive pixels explains one. Fix the direct shadow artifacts separately.
+3. At identical mobile output +11.440 → +2.617 ms paired P95 for one short block. Motion costs fit the initial screens. Repeated mobile pairs show baseline drift. Do not infer an intrinsic 0.29 ms cost.
+4. Two limits dominate. Equal weighting loses 7.11 brightness points within an otherwise accurate geometric result. Full visibility construction costs 44 s for just the textured scene.
+5. Starting now, separate exact contact ownership, compact positive transport, and direct material reconstruction. Allocate angular detail by projected flux variation. Use the whole visibility matrix only to establish the quality of an approximation on small scenes.
+6. Retain the hardware-specific display paths and guarded first-hit controls. Reject the 16-cut greedy path through busy contacts and uniform 64-member averaging. Increasing row width alone cannot fix either.
+7. The [old disjoint hierarchy](p1/finite-light.md#grouping-both-endpoints) already missed even assuming free visibility classes. An independent review counts 20,932 of 26,453 nonempty Gallery rows touching the partition and 624,042 incident words. The partition is also a receiver. Replacing it with a binary occluder loses light. The 256 largest exact planes in Nocturne cover 92.28% of raw area but only 60.86% of active addresses. Reconsider a compressed geometry operator only with explicit mixed visibility, mover response and measured repair. Require first-frame playback and priced memory before committing to it.
+
+## P1 review after the two hardware paths
+
+1. [23 and 22M](p1/transfer.md#graphics-queue-intervals) deliver the same underlying offscreen bounce in Gallery, including all three door transitions. First-frame appearance after a long stall is insufficient.
+2. Independent decoded images put 23 within one display code of 21. Mirrored 22 matches every one of 21’s phone images. There is no comparable visual result on the more detailed input yet.
+3. Phone motion 29.814 → 20.315 ms live, including about 4.70 ms improvement in the off arm. Desktop moves the gather and relight to the graphics queue, reducing the matched cost to +0.311 ms.
+4. The display budget looks credible. The phone P95 +11.440 is a host problem. The offline visibility work still prevents responsive world changes. The 33.32 MB cold phone reservation already fails before scratch.
+5. Choose a hardware-specific execution schedule, one guarded geometry representation, and keep local contact decisions away from the full mobile PBR shader. Resolve the current lighting on actual surfaces. Require predictable costs on changing geometry before building larger operators.
+6. Keep GPU full-range sums on desktop, CPU as a numerical control, mobile color input and verified constant texels. Retain whole-world assembly as the reference for small inputs only.
+7. Change the host schedule, allocation and geometry lifetime. Abandon the reader if complex content reintroduces over-budget motion or incorrect coverage.
+
+## P1 review after the live mobile intervals
+
+1. [Gallery 21](p1/transfer.md#visible-intervals) has usable hidden bounce and exact power switches on the real game path on both machines. Linear numbers are from desktop geometry.
+2. The desktop footage shows smoother reflected light around the bench and plinth than 11, and the live phone passes all 327 powered frames. Still visible shadow aliasing.
+3. No equal-quality timing win. The projected geometry file shrank 56.23 → 11.84 MB. Mobile live +7.673 ms moving, desktop +2.684 ms.
+4. The same mechanism preserves the small hidden contribution and misses both bottlenecks. On phone opaque material work accounts for 7.634 ms. Desktop recording accounts for 2.656 ms. Geometry work is orders of magnitude too expensive for an edit.
+5. Starting today, never put repeated dependent decisions on the mobile path through PBR. Compute support once, design display and transport separately, and account for the complete lifetime of each.
+6. Keep 16, 17 and 21 as distinct correctness controls. Keep tested interval averaging where the full runs fit, proven first hits, matched stationary reuse and the one-read affine cost. Reject 20 and full recompilation on any edit.
+7. Yes. A successful replacement must preserve the lighting tests in the game and cost significantly less in motion. Gains in compressed bytes alone cannot reverse the decision.
+
+## P1 review after dense first hits
+
+1. The [phone off image](p1/transfer.md#private-lookup-on-duo-2) repeats and the CPU support comparison recovers real missed positives. The better support has no live cost yet.
+2. The 17 player remains the detailed desktop tour. Its quality has not changed.
+3. No comparable improvement at equal frame cost. Constant material lookup still puts phone zero above cost and memory.
+4. Finite geometry and both lift heights address the immediate contact failure. A fixed cap on the number of directional links loses light even after filtering misses.
+5. Choose direct desktop first hits as a reference, preserving missed energy, and separate the two devices' storage from the lighting model. Keep source visibility at the resolution it needs.
+6. Keep matched off, depth and stationary reuse. The tall dependent tree in the phone fragment shader has no remaining cost justification.
+7. Try direct address selection with certified regions. Reject if it leaves insufficient room for actual lighting. The independent alternative of [projected spans](p1/transfer.md#finite-contact-and-first-hit-check) avoids tree lookup but needs a screen winner attachment and exact endpoint handling.
+
+## P1 review after full Nocturne
+
+1. [Real desktop motion](p1/transfer.md#full-nocturne) now includes convincing local changes on detailed surfaces within a short time budget. It loses two positive probes.
+2. The carpet and figures respond to the moving lamp. The off and on footage both retain hard shadow edges. Mobile has no comparable live result.
+3. Fixed-world desktop runtime improves versus the CPU measurement, but quality fails the wider sparse test. No competitive claim.
+4. We can afford the compressed information on desktop. Gathering it cannot recover light never sampled. Phone display alone costs over twice the full budget.
+5. Prefer actual first-hit shading with an explicit spatial error test. Retain the original material raster. Avoid per-fragment hierarchical searches on mobile.
+6. Keep the RTX dispatch schedule, the independent visibility checks, and the measured unmodified motion controls. Reject whole-row sharing and all-pairs rebuilds.
+7. Pivot on the mobile lookup and the actual illumination of hit points. Require broader reference checks, exact sealed support and early full-game pricing before expanding either solver.
+
+## P1 review after projected Gallery
+
+1. The [actual hidden reflector](p1/transfer.md#projected-gallery) now produces measurable red on every sampled receiver pixel.
+2. The player loses the severe diagonal flicker under movement. Opening the door still halts play.
+3. Higher quality costs more. The short wall increment fits on RTX. GPU work alone adds 1.029 ms.
+4. Four receiving strata and angular area address quality. All-pairs visibility creates unacceptable regeneration and consumes most of the budget before further bounces.
+5. Starting fresh, keep receiver support separate from current flux and use only demonstrably reachable shared paths. Avoid all-pairs construction during play.
+6. Keep the measured depth pass, private filtered display and full blockers as controls. Rule out the long rebuild as a dynamic design.
+7. Test full lossless residency as a cost and quality ceiling. Reject it for deployment if throughput or lifetime fails. Measure the simpler reader on Duo 2 before budgeting its transport.
+
+## P1 review after guarded preparation
+
+1. The hidden reflector still needs more accurate light. The independent footprint reference now clears the development screen.
+2. The same Nocturne game fits a short RTX block with the optional unlit geometry load. Moving a wall can still cause a 460 ms stall.
+3. The improvement is at equal pictures, with startup time and storage charged separately. Quality at mobile cost remains open.
+4. The bottleneck is representing current flux through many fine visibility intervals. Geometric endpoints failed even when given a positive sample per object.
+5. From scratch, keep all original blockers and relight the hidden world. Treat visibility and current flux as separate inputs. The CPU can generate optional unlit acceleration, but it must stay versioned and disposable.
+6. Retain the same GPU relighting, measured depth control and static atlas for quantitative comparisons. Retire per-object moment fitting. Even 28 unquantized samples are insufficient on detailed scenes.
+7. Revisit the bandwidth spent per incoming direction and the cost of discovering changing support. Reject if the combined update cannot fund the required samples, storage and quality.
+
+## P1 review after projected exchange
+
+1. Visibility in the game improved materially. The [footage](p1/transfer.md#contact-rectangles) exposes a remaining discontinuity.
+2. The RTX player lights nearly 98,000 Nocturne pixels by more than four levels at tick 12.
+3. The earlier weak signal cost less and neither real game achieves matched light and cost.
+4. Exact direct and receiver visibility alone cannot remove reconstruction bias. More than five thousand visible emitters per Nocturne probe tap make an independent list per tap impractical.
+5. Starting fresh, integrate the transfer *over* the pixel support in world coordinates. Factor sets of mutually visible paths. A single clear line to a group centroid cannot prove all its lights are visible.
+6. Retain original blockers, paired reuse and real graphics queue direct light. Preserve the filtered lookup for comparison. Drop the warped interpolation and fixed 32 directions.
+7. Reject on unchanged probe losses, hidden material error, positive leaks or unaffordable shared terms. Revisit the point estimate if an independently tested field preserves both geometry and footprint energy.
+
+## P1 review after full Nocturne cost
+
+1. The [depth prepass](p1/transfer.md#depth-first) makes short mobile trials in the actual game viable.
+2. Motion on Duo 2 rose from about 16 to 42 FPS with the same light.
+3. The gain is in ordinary rendering. The weak contribution is unchanged.
+4. RTX spends its budget on the CPU testing single lamp segments. Address that critical path directly. Mobile overlaps this work.
+5. Starting today we would use the same surface operator with hardware-specific scheduling and keep the solver separate from its display.
+6. Keep the controls, current first-hit visibility and matched depth proof. Retire the exposed basis after the six-seed check. No tested distribution of endpoints solves coverage and energy.
+7. Check GPU direct and gather against CPU before increasing the lighting workload. Reject if visibility, response or timing fails. In parallel challenge the need to solve the full surface at every change.
+
+## P1 review after the shared player
+
+1. The [playable comparison](p1/transfer.md#shared-surface-response) ties a rebuilt hidden material change to actual color in the player and positive linear samples. It narrows the gap to a credible first bounce.
+2. The phone presents this Gallery at 26.747 ms per moving frame in the short trial. Contact bands remain visible.
+3. There is no matched quality and cost win across the games. Desktop missed even stationary time.
+4. We isolated the severe loss on complex geometry. Convex pieces carry accurate light at the sampled locations. Restricting first hits to reachable regular samples then removes 19 points of brightness in Nocturne.
+5. Starting today we would put both endpoints on the exposed boundary and keep all original geometry for visibility. Repricing 404,206 independent queries with smaller records cannot fund the lighting.
+6. Retain the Gallery shared player, material-independent selection, paired reuse, direct segment test and exact piece probes on merit. Reject uniform placement on each raw triangle and a permanently resident filter per clipped polygon.
+7. Test whether exposed support leaves a viable sample count and maintains energy. An inability to place accessible samples or carry common visibility at low cost would rule out this direction. Earlier [exterior clipping](p1/general.md) alone still took 80,162 polygons.
+
+## P1 review after integrated sparse transfer
+
+The [live comparison](p1/transfer.md) resolves the old idle question in Gallery. Reusing identical opaque output in both arms cut mobile stationary cost to +0.00056 ms and left all tested RGB frames unchanged. A single filtered atlas works for some interiors at +2.048 ms moving. Blacking unsafe taps loses most of the light in Nocturne. A full directory of clipped regions restores much of it but exceeds the address budget and misses the development error screen even with reference light.
+
+Physical paths must survive changes of material. Sparse rows with a small shared set of donor samples left entire triangles without any representation. Fully explicit surface pairs consume too much space even allowing reciprocal visibility and masks. Storing real first hits recovers light at exact receiver locations but makes direct visibility expensive. The controlled material change also uncovered a large difference between a frozen selection and a rebuilt player. Keep the first-hit oracle, motion harness, matched reuse, original triangle identity, material controls and fenced publication. Do not adopt any of the tested storage schemes as the production architecture. See [current trial](CURRENT.md).
+
 ## P1 decision after the mobile trials
 
 **Keep the world available when the camera turns. Reopen how light reaches the visible material.** The player needs stable, current lighting from hidden surfaces. That requirement leaves a choice about where to identify a receiver, test support across contacts, compute incident light and present it. The [six designs](DECISIONS.md#six-mobile-receiver-trials) repeatedly paid for surface addressing and reconstruction in native fragments. Faster demand generation alone cannot rescue the last measured design.
 
 On the physical Duo 2, [removing request rendering](p1/surface-cache.md#cache6q) left Nocturne at +2.762 ms moving and +2.840 ms stationary with **zero light**. All new demand, donor visibility, shading, first hits, publication and maintenance would have to share 0.238 ms moving. Idle would have to shed at least 2.540 ms before adding anything. Peak already reaches at least 32,117,980 bytes during startup. These short comparisons reject this implementation. They leave open the costs of a different publication scheme and the cause of individual GPU stalls.
 
-### Question to settle on resumption
+### Earlier question after cache6q
 
 Where can the game resolve exact surface support **once for multiple samples or frames**, so ordinary stock and Studio PBR do bounded work even at rest? Challenge the need for a dependent tree walk in every native fragment, the separate visibility pass and the assumption that transport and presentation need identical storage.
 

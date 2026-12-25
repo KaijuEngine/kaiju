@@ -15,17 +15,17 @@ import (
 // assumes valid SPIR-V, defined shader execution and a fixed device/pipeline.
 // It is not a bytecode validator or a cross-driver reproducibility guarantee.
 func ReuseBindings(data []byte, stage ExecutionModel) ([]Descriptor, bool) {
-	return reuseBindings(data, stage, false)
+	return reuseBindings(data, stage, false, false)
 }
 
 // ReuseShadowBindings is the same proof, requiring the renderer's single
 // uint32 projection push at offset 0 on the vertex stage. The caller must
 // include the exact pushed word for each face or cascade in the comparison.
 func ReuseShadowBindings(data []byte, stage ExecutionModel) ([]Descriptor, bool) {
-	return reuseBindings(data, stage, true)
+	return reuseBindings(data, stage, true, false)
 }
 
-func reuseBindings(data []byte, stage ExecutionModel, shadow bool) ([]Descriptor, bool) {
+func reuseBindings(data []byte, stage ExecutionModel, shadow, tile bool) ([]Descriptor, bool) {
 	if stage != Vertex && stage != Fragment || len(data) < 20 || len(data) > 256<<10 ||
 		binary.LittleEndian.Uint32(data) != magicNumber {
 		return nil, false
@@ -49,12 +49,22 @@ func reuseBindings(data []byte, stage ExecutionModel, shadow bool) ([]Descriptor
 	} else if len(iface.PushConstants) != 0 {
 		return nil, false
 	}
-	globals, ok := reuseGlobals(iface.Descriptors)
+	var input uint32
+	if tile {
+		input = tileInput(iface)
+		if input == 0 {
+			return nil, false
+		}
+	}
+	globals, ok := reuseGlobals(iface.Descriptors, input)
 	if !ok {
 		return nil, false
 	}
 	for _, input := range iface.Inputs {
 		if b := input.BuiltIn; b != nil {
+			if tile && *b == builtInHelperInvocation {
+				continue // tileRead checks the sole use in the subpassLoad guard.
+			}
 			// VertexIndex, InstanceIndex and FragCoord are functions of
 			// the same draw and raster. No helper, subgroup or sample IDs.
 			if stage == Vertex && *b != 42 && *b != 43 || stage == Fragment && *b != 15 {
@@ -67,16 +77,22 @@ func reuseBindings(data []byte, stage ExecutionModel, shadow bool) ([]Descriptor
 		words[i] = binary.LittleEndian.Uint32(data[4*i:])
 	}
 	start := m.defs[iface.EntryPoint.ID].offset
-	if !m.reuseHeader(words[5:start], iface) ||
-		!m.reuseBody(words[start+int(words[start]>>16):], iface, globals) {
+	if !m.reuseHeader(words[5:start], iface, input) ||
+		!m.reuseBody(words[start+int(words[start]>>16):], iface, globals, tile) {
 		return nil, false
+	}
+	if tile {
+		v := visibleStage(data, Fragment)
+		if v == nil || !v.tileRead(input) {
+			return nil, false
+		}
 	}
 	return iface.Descriptors, true
 }
 
 // Binding zero is the renderer's GlobalShaderData. Check physical extents,
 // not just member numbers: a second field must not alias the clock.
-func reuseGlobals(ds []Descriptor) (Descriptor, bool) {
+func reuseGlobals(ds []Descriptor, input uint32) (Descriptor, bool) {
 	var globals Descriptor
 	for i, d := range ds {
 		if d.Set != 0 || d.Count == 0 || i > 0 && ds[i-1].Binding == d.Binding {
@@ -107,6 +123,10 @@ func reuseGlobals(ds []Descriptor) (Descriptor, bool) {
 			if d.Kind != StorageBuffer || !d.NonWritable || len(d.Dimensions) != 0 {
 				return Descriptor{}, false
 			}
+		case 15:
+			if input == 0 || d.ID != input {
+				return Descriptor{}, false
+			}
 		default:
 			return Descriptor{}, false
 		}
@@ -114,7 +134,7 @@ func reuseGlobals(ds []Descriptor) (Descriptor, bool) {
 	return globals, true
 }
 
-func (m *Module) reuseHeader(words []uint32, iface *Interface) bool {
+func (m *Module) reuseHeader(words []uint32, iface *Interface, input uint32) bool {
 	known := make(map[uint32]bool)
 	for _, v := range iface.Inputs {
 		known[v.ID] = true
@@ -128,13 +148,17 @@ func (m *Module) reuseHeader(words []uint32, iface *Interface) bool {
 	for _, push := range iface.PushConstants {
 		known[push.ID] = true
 	}
-	shader, logical := false, false
+	shader, logical, attachment := false, false, false
 	for len(words) > 0 {
 		n := int(words[0] >> 16)
 		op, a := words[0]&0xffff, words[1:n]
 		words = words[n:]
 		switch op {
 		case opCapability:
+			if a[0] == capabilityInputAttachment && input != 0 && !attachment {
+				attachment = true
+				continue
+			}
 			if a[0] != 1 && a[0] != 50 { // Shader, ImageQuery
 				return false
 			}
@@ -171,6 +195,16 @@ func (m *Module) reuseHeader(words []uint32, iface *Interface) bool {
 				a = a[1:]
 			}
 			switch a[1] {
+			case decorationInputAttachmentIndex:
+				if op != opDecorate || input == 0 || a[0] != input || len(a) != 3 || a[2] != 0 {
+					return false
+				}
+			case decorationNoContraction:
+				// A direct arithmetic result can prohibit contraction.
+				// Check every target against the validated body below.
+				if op != opDecorate || len(a) != 2 {
+					return false
+				}
 			case decorationBlock, decorationBufferBlock, decorationColMajor,
 				decorationArrayStride, decorationMatrixStride, decorationBuiltIn,
 				decorationFlat, decorationNonWritable, decorationLocation,
@@ -186,7 +220,7 @@ func (m *Module) reuseHeader(words []uint32, iface *Interface) bool {
 			return false
 		}
 	}
-	return shader && logical
+	return shader && logical && attachment == (input != 0)
 }
 
 type reuseBlock struct {
@@ -221,7 +255,13 @@ func reuseInitialized(entry uint32, blocks map[uint32]*reuseBlock) bool {
 	return true
 }
 
-func (m *Module) reuseBody(body []uint32, iface *Interface, globals Descriptor) bool {
+func (m *Module) reuseBody(body []uint32, iface *Interface, globals Descriptor, tile bool) bool {
+	precise := 0
+	for _, decorations := range m.decorations {
+		if _, ok := decorations[decorationNoContraction]; ok {
+			precise++
+		}
+	}
 	defined := make([]bool, m.Bound)
 	root := make([]uint32, m.Bound)
 	for id, inst := range m.defs {
@@ -256,7 +296,7 @@ func (m *Module) reuseBody(body []uint32, iface *Interface, globals Descriptor) 
 		op, a := words[0]&0xffff, words[1:n]
 		words = words[n:]
 		if op == opFunctionEnd {
-			return n == 1 && len(words) == 0 && block == nil && returned &&
+			return n == 1 && len(words) == 0 && block == nil && returned && precise == 0 &&
 				reuseInitialized(entry, blocks) && m.reuseDefined(body)
 		}
 		if (op == 248) != (block == nil) {
@@ -320,7 +360,7 @@ func (m *Module) reuseBody(body []uint32, iface *Interface, globals Descriptor) 
 			// FMod, MatrixTimesMatrix, SLessThanEqual and
 			// FUnordNotEqual have the same two-input signature as IAdd.
 			rule := op
-			if op == 141 || op == 146 || op == 179 || op == 183 {
+			if op == 141 || op == 146 || op == 179 || op == 183 || tile && op == opReadTile {
 				rule = 128
 			}
 			operands := a
@@ -335,6 +375,10 @@ func (m *Module) reuseBody(body []uint32, iface *Interface, globals Descriptor) 
 				return false
 			}
 			switch op {
+			case 127, 128, 129, 131, 133: // FNegate, IAdd, FAdd, FSub, FMul in precise projection
+				if _, ok := m.decorations[a[1]][decorationNoContraction]; ok {
+					precise--
+				}
 			case opVariable:
 				if len(mask) >= 64 {
 					return false
@@ -370,6 +414,10 @@ func (m *Module) reuseBody(body []uint32, iface *Interface, globals Descriptor) 
 				// Only pure GLSL.std.450 operations. In particular no
 				// Modf/Frexp out pointers or interpolation instructions.
 				switch a[3] {
+				case 50, 70: // Fma and FaceForward have three value operands, no pointer.
+					if len(a) != 7 {
+						return false
+					}
 				case 1, 4, 5, 6, 8, 10, 17, 25, 26, 27, 29, 30, 31, 32, 34,
 					37, 38, 39, 40, 43, 45, 46, 49, 58, 61, 62, 64, 66, 68, 69, 71, 73:
 				default:

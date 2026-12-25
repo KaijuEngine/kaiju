@@ -43,12 +43,24 @@ type exteriorPolygon []contactPoint
 // Subtract only the certified interior. Moving planes in by a micrometre
 // leaves coincident faces intact. The resulting narrow strip is uncertain
 // and may not serve as a visibility proof or a bridge between domains.
-func exteriorSplit(in exteriorPolygon, p exteriorPlane) (inside, outside exteriorPolygon) {
+func exteriorSplitInto(in exteriorPolygon, p exteriorPlane, inside, outside exteriorPolygon) (exteriorPolygon, exteriorPolygon) {
+	var local [32]float64
+	distances := local[:0]
+	for _, v := range in {
+		distances = append(distances, p.distance(v)+contactTolerance)
+	}
+	return clipExterior(in, distances, inside, outside)
+}
+
+// Reuse the classifications from the range test, including the closing
+// edge. Fused and unfused arithmetic at different call sites can disagree
+// on the sign at a contact. A product can also underflow to signed zero.
+func clipExterior(in exteriorPolygon, distances []float64, inside, outside exteriorPolygon) (exteriorPolygon, exteriorPolygon) {
 	a := in[len(in)-1]
-	da := p.distance(a) + contactTolerance
-	for _, b := range in {
-		db := p.distance(b) + contactTolerance
-		if da*db < 0 {
+	da := distances[len(in)-1]
+	for i, b := range in {
+		db := distances[i]
+		if da < 0 && db > 0 || da > 0 && db < 0 {
 			q := a.Add(b.Subtract(a).Scale(da / (da - db)))
 			inside = append(inside, q)
 			outside = append(outside, q)
@@ -61,7 +73,7 @@ func exteriorSplit(in exteriorPolygon, p exteriorPlane) (inside, outside exterio
 		}
 		a, da = b, db
 	}
-	return
+	return inside, outside
 }
 
 // Preserve the original unsplit polygon if any half-space excludes it.
@@ -75,8 +87,10 @@ func (e *Exterior) subtract(in exteriorPolygon, solid exteriorSolid, dst []exter
 			return nil, errors.New("charts: exterior clipping budget")
 		}
 		low, high := math.Inf(1), math.Inf(-1)
-		for _, p := range poly {
+		var distances [256]float64
+		for i, p := range poly {
 			d := plane.distance(p) + contactTolerance
+			distances[i] = d
 			low = min(low, d)
 			high = max(high, d)
 		}
@@ -86,7 +100,7 @@ func (e *Exterior) subtract(in exteriorPolygon, solid exteriorSolid, dst []exter
 		if high <= 0 {
 			continue
 		}
-		inner, outer := exteriorSplit(poly, plane)
+		inner, outer := clipExterior(poly, distances[:len(poly)], nil, nil)
 		if len(inner) < 3 || len(outer) < 3 {
 			return nil, errors.New("charts: degenerate exterior cut")
 		}

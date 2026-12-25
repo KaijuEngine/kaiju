@@ -60,6 +60,21 @@ func checkExterior(t *testing.T, parts []Placement, l Layout) Exterior {
 	return e
 }
 
+func TestExteriorSignedCuts(t *testing.T) {
+	poly := exteriorPolygon{{0, 0, 0}, {2, 0, 0}, {0, 2, 0}}
+	// The two edge products round to zero, but both edges cross the plane.
+	for _, d := range []float64{1, 1e-200, math.SmallestNonzeroFloat64} {
+		inside, outside := clipExterior(poly, []float64{-d, d, d}, nil, nil)
+		if len(inside) != 3 || len(outside) != 4 || inside[0] != (contactPoint{0, 1, 0}) || inside[2] != (contactPoint{1, 0, 0}) {
+			t.Fatalf("inconsistent cut at scale %g: %v %v", d, inside, outside)
+		}
+	}
+	inside, outside := clipExterior(poly, []float64{0, -1, 1}, nil, nil)
+	if len(inside) != 3 || len(outside) != 3 || inside[0] != poly[0] || outside[0] != poly[0] {
+		t.Fatal("lost contact vertex")
+	}
+}
+
 func TestExteriorPreservesVisibleGeometry(t *testing.T) {
 	floor := func(x, y matrix.Float) Placement {
 		return isolationPlacement(isolationQuad{

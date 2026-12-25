@@ -43,11 +43,10 @@ type surface struct {
 }
 
 type scene struct {
-	faces           []incident.Triangle
+	Geometry
 	lights          []incident.Source
 	sample, emitted func(int, matrix.Float, matrix.Float) matrix.Vec3
 	surfaces        []surface
-	tree            *tinybvh.BVH
 }
 
 // Evaluate returns one estimate per query in input order. sample, when
@@ -71,7 +70,7 @@ func EvaluateEmissive(faces []incident.Triangle, lights []incident.Source, sampl
 		samples < 2 || samples > 65536 || len(queries) > 64_000_000/samples/(len(lights)+1) {
 		return nil, errors.New("chartref: invalid scene size or ray budget")
 	}
-	s := scene{faces: faces, lights: slices.Clone(lights), sample: sample, emitted: emitted, surfaces: make([]surface, len(faces))}
+	s := scene{Geometry: Geometry{Faces: faces}, lights: slices.Clone(lights), sample: sample, emitted: emitted, surfaces: make([]surface, len(faces))}
 	for i, l := range lights {
 		if !validSource(l) {
 			return nil, fmt.Errorf("chartref: invalid source %d", i)
@@ -103,11 +102,11 @@ func EvaluateEmissive(faces []incident.Triangle, lights []incident.Source, sampl
 		return out, nil
 	}
 	workers := min(8, runtime.GOMAXPROCS(0), len(queries))
-	tree, err := tinybvh.New(vertices, nil, tinybvh.Options{Layout: tinybvh.Wide8, Workers: workers})
+	tree, err := tinybvh.New(vertices, nil, tinybvh.Options{Layout: tinybvh.Binary, Workers: workers})
 	if err != nil {
 		return nil, err
 	}
-	s.tree = tree
+	s.Tree = tree
 	var invalid atomic.Bool
 	var wg sync.WaitGroup
 	for worker := range workers {
@@ -239,13 +238,13 @@ func (s *scene) estimate(q Query, samples int, seed uint64) (Estimate, bool) {
 }
 
 func (s *scene) bounce(origin, d matrix.Vec3) (matrix.Vec3, bool) {
-	h, found := s.tree.Intersect(tinybvh.Ray{Origin: origin, Direction: d, Limit: matrix.FloatMax})
+	h, found := s.Intersect(tinybvh.Ray{Origin: origin, Direction: d, Limit: matrix.FloatMax}, false)
 	// Closest hit is deliberately two-sided. A back face terminates the
 	// path even when there is a bright surface behind it.
 	if !found || s.surfaces[h.Prim].normal.Dot(d) >= 0 {
 		return matrix.Vec3{}, true
 	}
-	face := s.faces[h.Prim]
+	face := s.Faces[h.Prim]
 	rho := face.Albedo
 	if s.sample != nil {
 		rho = s.sample(int(h.Prim), h.U, h.V)
@@ -263,8 +262,10 @@ func (s *scene) bounce(origin, d matrix.Vec3) (matrix.Vec3, bool) {
 	if rho == (matrix.Vec3{}) || len(s.lights) == 0 {
 		return emission, true
 	}
-	a := face.P[0]
-	p := a.Add(face.P[1].Subtract(a).Scale(h.U)).Add(face.P[2].Subtract(a).Scale(h.V))
+	var p matrix.Vec3
+	for k := range p {
+		p[k] = matrix.Float(float64(origin[k]) + h.T*float64(d[k]))
+	}
 	f := s.surfaces[h.Prim]
 	var sum matrix.Vec3
 	for _, l := range s.lights {
@@ -293,7 +294,10 @@ func (s *scene) bounce(origin, d matrix.Vec3) (matrix.Vec3, bool) {
 			ray.Direction, ray.Limit = l.Position.Subtract(ray.Origin), 1
 		}
 		cosine := min(1, f.normal.Dot(direction))
-		if cosine > 0 && scale > 0 && !s.tree.IsOccluded(ray) {
+		if cosine > 0 && scale > 0 {
+			if _, blocked := s.Intersect(ray, true); blocked {
+				continue
+			}
 			sum.AddAssign(l.Radiance.Scale(cosine * scale))
 		}
 	}

@@ -30,7 +30,7 @@ func init() {
 		stats := os.Getenv("KAIJU_GPU_STATS") == "1"
 		for i := range samples {
 			f := &samples[i]
-			if f.StationaryProof != "" {
+			if !visibleTiming && f.StationaryProof != "" {
 				fmt.Fprintf(os.Stderr, "AFTERLIGHT_STATIONARY %d %s\n", f.Sequence, f.StationaryProof)
 			}
 			if !stats {
@@ -55,6 +55,7 @@ func replacementEnabled() bool {
 
 var MaterialTexels = "0"
 var ChartCompute = "0"
+var startIntervalPeak func(*engine.Host)
 
 func useMaterialTexels() bool {
 	return Receiver == "charts" && (MaterialTexels == "1" || os.Getenv("AFTERLIGHT_MATERIAL_TEXELS") == "1")
@@ -99,14 +100,17 @@ func Prepare(host *engine.Host) {
 		}
 		switch Mode {
 		case "off":
-		case "live", "lookup", "reference":
+		case "live", "lookup", "reference", "indirect":
+			if Mode == "indirect" && (!visibleTransfer || visibleDirections != 32) {
+				panic("indirect chart capture requires a visible interval receiver")
+			}
 			if Mode == "reference" && (Route != "idle" || os.Getenv("AFTERLIGHT_CAPTURE") == "" ||
 				os.Getenv("AFTERLIGHT_MEASURE") != "" || os.Getenv("AFTERLIGHT_SUSTAIN") != "" || Measure != "" || Sustain != "") {
 				panic("chart reference requires an untimed stationary capture")
 			}
 			g := host.Window.GpuInstance.PrimaryDevice()
 			g.EnableSurfaceChartInputs()
-			if Mode == "lookup" && visibleCache != "" {
+			if Mode == "lookup" && visibleCache != "" && !visibleTransfer {
 				g.EnableSurfaceCacheSuffix()
 			}
 		default:
@@ -196,6 +200,8 @@ func configure(host *engine.Host) {
 		s = rendering.SurfaceGISettings{Mode: rendering.SurfaceGILookup, ChartCheck: visibleReceiver(), Directions: 32}
 	} else if visibleDirections != 0 && Mode == "live" {
 		s = rendering.SurfaceGISettings{Mode: rendering.SurfaceGILive, ChartCheck: visibleReceiver(), Directions: visibleDirections}
+	} else if visibleDirections != 0 && Mode == "indirect" {
+		s = rendering.SurfaceGISettings{Mode: rendering.SurfaceGIIndirect, ChartCheck: visibleReceiver(), Directions: visibleDirections}
 	} else if Receiver == "charts" && Mode != "off" {
 		// Both controls are frozen. Keep the zero texture active to
 		// exercise the identical draw, sample and descriptor paths.
@@ -224,6 +230,10 @@ func configure(host *engine.Host) {
 	if pressureTest && Route == "door" {
 		host.RunAfterFrames(100, func() { v.SetSurfaceGI(rendering.SurfaceGISettings{}) })
 		host.RunAfterFrames(120, func() { v.SetSurfaceGI(s) })
+	}
+	if startIntervalPeak != nil {
+		startIntervalPeak(host)
+		return // the dedicated ledger already records every prepare
 	}
 	if Mode == "audit" {
 		for tick := 3; tick <= 372; tick++ {

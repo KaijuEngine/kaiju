@@ -16,10 +16,23 @@ import (
 // location 1. Its ordinary opaque fragment writes position.w from exactly
 // flags | 0x40000000. Review both stages before changing these digests.
 const (
-	stockSelectionVertex   = "30a21c7d2664354a7e468cfc8874fa6050efce921de85ae7d96a80e234eb57be"
-	stockSelectionFragment = "3543dc1a8be55fb7a9c6eebb959115ab0792b99e33069e68889f17587a64af54"
-	stockInstanceBytes     = 116
-	stockFlagsOffset       = 96
+	stockSelectionVertex   = "676b5911de18142c5cf32b096fe430a3092462ec79da989a5d18175730bf135f"
+	stockSelectionFragment = "a786f2e9b51831408e1f75607205a0254536757f72f76e967078b2ae5248e6ad"
+	// The contact reader uses the same vertex module and unmodified
+	// location 1 flags, OR and position.w bitcast in the opaque fragment.
+	bandSelectionFragment = "55f76522476fa325d4fc1e061b2bad1a1d307d7fe615f4938fa2ee9d56bfcac8"
+	// Conforming cells change only the incident lookup. The reviewed
+	// module retains the same flat uint input and flags in position.w.
+	fanSelectionFragment        = "7187954bc43fcb47d0720186d28b8931c46ca886ed51f34c6826e389d1a5e825"
+	polarSelectionFragment      = "12159c5ad3cdfdd45a73408ecb5db8bd573ef04a5d780e4e89946a51297ca738"
+	horizonSelectionFragment    = "2efbd79e765de179df98d4396be5416b2157e83281bd930f92c0e2aa22a4585a"
+	pointPlaneSelectionFragment = "89d8da5cf4259afb2187b988c34f28efe2733d074dd4141a2ee1deeded76a3bc"
+	centreSelectionFragment     = "595a989b31a21b7346a225cef686d568382f6ea7ced419ffc7a0d87bb32dcce2"
+	ringSelectionFragment       = "8de0d0d35c64e88291c6d16d26a680f11df99804f387bab384727cb838868761"
+	chartSelectionVertex        = "30a21c7d2664354a7e468cfc8874fa6050efce921de85ae7d96a80e234eb57be"
+	chartSelectionFragment      = "3543dc1a8be55fb7a9c6eebb959115ab0792b99e33069e68889f17587a64af54"
+	stockInstanceBytes          = 116
+	stockFlagsOffset            = 96
 )
 
 type stockSelectionProof struct {
@@ -41,9 +54,11 @@ func proveStockSelection(s *Shader, vertex, fragment []byte, stride uintptr) sto
 		return stockSelectionProof{}
 	}
 	v, f := d.SelectLayout("Vertex"), d.SelectLayout("Fragment")
-	if v == nil || f == nil || v.SHA256 != stockSelectionVertex || f.SHA256 != stockSelectionFragment ||
-		fmt.Sprintf("%x", sha256.Sum256(vertex)) != stockSelectionVertex ||
-		fmt.Sprintf("%x", sha256.Sum256(fragment)) != stockSelectionFragment {
+	if v == nil || f == nil ||
+		!((v.SHA256 == stockSelectionVertex && (f.SHA256 == stockSelectionFragment || f.SHA256 == bandSelectionFragment || f.SHA256 == fanSelectionFragment || f.SHA256 == ringSelectionFragment || f.SHA256 == centreSelectionFragment || f.SHA256 == pointPlaneSelectionFragment || f.SHA256 == horizonSelectionFragment || f.SHA256 == polarSelectionFragment)) ||
+			(v.SHA256 == chartSelectionVertex && f.SHA256 == chartSelectionFragment)) ||
+		fmt.Sprintf("%x", sha256.Sum256(vertex)) != v.SHA256 ||
+		fmt.Sprintf("%x", sha256.Sum256(fragment)) != f.SHA256 {
 		return stockSelectionProof{}
 	}
 	found := false

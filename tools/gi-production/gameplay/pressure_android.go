@@ -3,4 +3,7 @@
 package gameplay
 
 // Use only the validated launch request for Android pressure shots.
-func init() { sessionPeakPressure = &pressureTest }
+func init() {
+	sessionPeakPressure = &pressureTest
+	sessionIntervalPeak = requestIntervalPeak
+}

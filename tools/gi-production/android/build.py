@@ -41,13 +41,16 @@ def main():
     parser.add_argument("--chart-compute", action="store_true", help="Publish the frozen zero and placement controls via compute")
     parser.add_argument("--point-shadows", action="store_true", help="Enable ordinary point shadows for chart diagnostics")
     trial = parser.add_mutually_exclusive_group()
-    trial.add_argument("--stationary", choices=("proof", "reuse"), help="Record opaque reuse decisions on chart diagnostics")
+    parser.add_argument("--stationary", choices=("proof", "reuse"), help="Record opaque reuse decisions on chart diagnostics")
+    parser.add_argument("--tile-winner", action="store_true", help="Resolve local irradiance at final depth in the research demand player")
     trial.add_argument("--opaque-depth", action="store_const", dest="opaque", const="depth")
     trial.add_argument("--opaque-replacement", action="store_const", dest="opaque", const="replacement")
     diagnostic.add_argument("--charts", action="store_true", help="Enable stationary chart checks with pixel verification")
     diagnostic.add_argument("--visible", action="store_true", help="Enable live first hits and matched off play or pixel verification")
-    parser.add_argument("--visible-requests", choices=("0", "1", "2", "3", "4", "5", "6"),
-                        help="Tile (0), original triangle (1), filtered (2), cache zero (3), frozen (4), vertex (5) or direct (6)")
+    parser.add_argument("--visible-requests", choices=("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "18", "19", "20", "21", "22", "24", "26"),
+                        help="Tile (0), original triangle (1), filtered (2), cache zero (3), frozen (4), "
+                             "vertex (5), direct (6), sparse transfer zero/live (7), frozen (8), variable (9), "
+                             "quadrature (10), shared (11), exposed zero (18), bins zero (19), relay zero (20), intervals (21), tile (22), paged tile (24) or receiver demand (26)")
     parser.add_argument("--visible-rays", type=int, help="1..64 directions per visible receiver, default 32")
     parser.add_argument("--demand-timing", action="store_true",
                         help="Include a nested GPU timer for the cache request raster")
@@ -56,26 +59,41 @@ def main():
     diagnostic.add_argument("--published", action="store_true", help="Enable only the compact atlas publication receiver")
     diagnostic.add_argument("--filtered", action="store_true", help="Enable the filtered receiver in a marked diagnostic session APK")
     parser.add_argument("--verify-pixels", action="store_true", help="Enable 720p idle hashes and the separate temporal16 tour pixel check")
-    parser.add_argument("--peak", action="store_true", help="Build a temporal16 memory diagnostic accepting only peak launches")
+    parser.add_argument("--peak", action="store_true", help="Build a temporal16 or visible 24/26 memory diagnostic accepting only peak launches")
     args = parser.parse_args()
     session = args.mode == "session"
     visible_depth = args.visible and args.opaque == "depth"
-    if (args.stationary or args.opaque) and (not session or not (args.chart_cost or args.charts or visible_depth) or not args.point_shadows
-                                            or args.chart_compute or args.uniform_maps or args.peak):
-        parser.error("Opaque diagnostics require session --point-shadows and --charts or --chart-cost without compute, or --visible with --opaque-depth")
+    transfer = args.visible_requests in ("7", "8", "9", "10", "11", "18", "19", "20", "21", "22", "24", "26")
+    visible_reuse = args.visible and args.stationary == "reuse" and transfer
+    interval_peak = args.peak and args.visible and args.visible_requests in ("24", "26")
+    if args.tile_winner and (PACKAGE != BASE_PACKAGE+".research" or args.visible_requests != "26" or args.peak
+                             or not (session and visible_depth and visible_reuse and args.material_texels)):
+        parser.error("--tile-winner requires the mirrored research demand session with opaque depth and reuse")
+    if interval_peak and (PACKAGE != BASE_PACKAGE+".research" or not args.material_texels or args.verify_pixels):
+        parser.error("Visible peak requires the research package and --material-texels without --verify-pixels")
+    if args.visible_requests in ("20", "22", "24", "26") and not (visible_depth and visible_reuse):
+        parser.error("Relay and tile require --visible --opaque-depth --stationary reuse")
+    if args.stationary and args.opaque and not (visible_depth and visible_reuse):
+        parser.error("Only visible transfer accepts --stationary reuse together with --opaque-depth")
+    if (args.stationary or args.opaque) and (not session or not (args.chart_cost or args.charts or visible_depth or visible_reuse) or not args.point_shadows
+                                            or args.chart_compute or args.uniform_maps or args.peak and not interval_peak):
+        parser.error("Opaque diagnostics require session --point-shadows and --charts or --chart-cost without compute, or --visible with --opaque-depth or transfer reuse")
     receiver = next((r for r in ("published", "filtered", "temporal16", "charts", "visible") if getattr(args, r)), "")
     if args.visible_requests is not None and (not session or not args.visible):
         parser.error("--visible-requests requires a visible session")
-    if args.visible_requests in ("3", "4", "5", "6") and args.visible_rays not in (None, 32):
-        parser.error("Surface cache lookup controls require the 32-direction setting")
+    if (transfer or args.visible_requests in ("3", "4", "5", "6")) and args.visible_rays not in (None, 32):
+        parser.error("Surface cache and sparse transfer controls require --visible-rays 32")
     if args.demand_timing and args.visible_requests not in ("3", "4"):
         parser.error("--demand-timing requires --visible --visible-requests 3 or 4")
     if args.visible_rays is not None and (not args.visible or not 1 <= args.visible_rays <= 64):
         parser.error("--visible-rays requires --visible and a value from 1 to 64")
     if args.visible:
-        if not args.point_shadows or args.uniform_maps or args.peak or args.chart_compute:
+        if not args.point_shadows or args.uniform_maps or args.peak and not interval_peak or args.chart_compute:
             parser.error("--visible requires --point-shadows and ordinary materials without competing diagnostics")
-        args.verify_pixels = True
+        if interval_peak:
+            receiver = "intervalpeak"
+        else:
+            args.verify_pixels = True
     if args.chart_cost:
         if not session or not args.point_shadows or args.verify_pixels or args.uniform_maps or args.peak:
             parser.error("--chart-cost requires session --point-shadows without pixel, uniform-map or pressure diagnostics")
@@ -88,7 +106,7 @@ def main():
         args.verify_pixels = True
     if receiver and not session:
         parser.error(f"--{receiver} requires session")
-    if args.peak and (not args.temporal16 or args.verify_pixels):
+    if args.peak and not interval_peak and (not args.temporal16 or args.verify_pixels):
         parser.error("--peak requires session --temporal16 without --verify-pixels")
     if args.published and not args.reuse_archive:
         parser.error("--published uses the dedicated cook, supply --reuse-archive")
@@ -203,6 +221,10 @@ def main():
                     flags += f" -X game/gameplay.sessionOpaque={args.opaque}"
                     if args.opaque == "depth":
                         flags += " -X kaijuengine.com/rendering.opaqueDepthOption=1"
+                        if args.visible_requests in ("22", "24", "26"):
+                            flags += " -X kaijuengine.com/rendering.opaqueTileOption=1"
+                            if args.tile_winner:
+                                flags += " -X kaijuengine.com/rendering.opaqueTileWinnerOption=1"
                     else:
                         flags += " -X game/gameplay.OpaqueReplacement=1"
                 if args.chart_cost or args.stationary or args.opaque or args.visible:

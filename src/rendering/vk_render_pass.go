@@ -316,10 +316,20 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 			compute.record(cmd.buffer, currentFrame)
 		}
 		if r.construction.Name == "opaque" {
+			for _, view := range views {
+				if view.Options.surfaceGI.ChartCheck.usesTransfer() {
+					if state := g.globalUniformsForView(view.Key()); state != nil && state.surface != nil && state.surface.ready {
+						if state.surface.settings.ChartCheck == SurfaceChartRelayZero {
+							relayBarrier(cmd.buffer, false)
+						}
+						state.surface.recordTransfer(g, cmd)
+					}
+				}
+			}
 			if len(views) == 1 && views[0].Options.surfaceGI.ChartCheck.usesVisible() {
 				view := views[0]
 				if state := g.globalUniformsForView(view.Key()); state != nil && state.surface != nil && state.surface.visible != nil && state.surface.ready {
-					state.surface.visible.record(g, state, cmd.buffer, extent, view)
+					state.surface.visible.record(g, state, cmd, extent, view)
 				}
 			}
 			r.nextOpaqueTiming(g, cmd.buffer, "opaque-early")
@@ -750,6 +760,9 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			return err
 		}
 		p.setDrawInputs(imageViews)
+		if r.opaqueTile && !opaqueTilePass(p) {
+			return errors.New("invalid opaque tile input or framebuffer")
+		}
 		if r.Name == "transparent" || r.Name == "studio-probe" {
 			p.setSceneInputs(device.LogicalDevice.renderPassCache["opaque"])
 		}
