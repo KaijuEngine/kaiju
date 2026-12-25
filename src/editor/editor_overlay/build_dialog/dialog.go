@@ -1,0 +1,212 @@
+package build_dialog
+
+import (
+	"runtime"
+
+	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/hid"
+)
+
+type Config struct {
+	PreferredMode string
+	Remember      func(string)
+	Start         func(Request) (string, error)
+	OnClose       func()
+}
+
+type Dialog struct {
+	manager       ui.Manager
+	doc           *document.Document
+	config        Config
+	jobID, status string
+	last          Request
+	prompt        bool
+}
+
+func Show(host *engine.Host, cfg Config) (*Dialog, error) {
+	d := &Dialog{config: cfg}
+	d.manager.Init(host)
+	doc, err := markup.DocumentFromHTMLAsset(&d.manager, "editor/ui/overlay/build.go.html", targets(runtime.GOOS), map[string]func(*document.Element){
+		"closeBuild":     func(*document.Element) { d.Close() },
+		"choosePlatform": func(*document.Element) { d.reset() },
+		"chooseMode":     d.chooseMode,
+		"submitBuild":    d.submit,
+	})
+	if err != nil {
+		d.manager.Shutdown()
+		return nil, err
+	}
+	d.doc = doc
+	doc.EnableKeyboardNavigation()
+	d.reset()
+	return d, nil
+}
+
+func (d *Dialog) element(id string) *document.Element {
+	el, _ := d.doc.GetElementById(id)
+	return el
+}
+
+func (d *Dialog) JobID() string { return d.jobID }
+
+func (d *Dialog) Close() {
+	if d.doc == nil || d.jobID != "" || d.prompt {
+		return
+	}
+	d.doc.Destroy()
+	d.doc = nil
+	d.manager.Host.RunNextFrame(d.manager.Shutdown)
+	d.config.OnClose()
+}
+
+func (d *Dialog) Update() {
+	if d.manager.Host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) && !d.element("platform").UI.ToSelect().IsOpen() {
+		d.Close()
+	}
+}
+
+func (d *Dialog) selection() Request {
+	r := Request{Platform: d.element("platform").UI.ToSelect().Value(), Mode: "debug"}
+	if d.config.PreferredMode == "release" || r.Platform == "web" {
+		r.Mode = "release"
+	}
+	return r
+}
+
+func (d *Dialog) chooseMode(el *document.Element) {
+	if d.jobID != "" || d.prompt || el.UI.IsDisabled() {
+		return
+	}
+	mode := el.Attribute("id")
+	if mode != d.config.PreferredMode {
+		d.config.PreferredMode = mode
+		d.config.Remember(mode)
+	}
+	d.reset()
+}
+
+func (d *Dialog) reset() {
+	d.last = Request{}
+	d.status = ""
+	d.draw()
+}
+
+func (d *Dialog) draw() {
+	r := d.selection()
+	busy := d.jobID != ""
+	d.doc.SetElementDisabled(d.element("close"), busy)
+	d.doc.SetElementDisabled(d.element("platform"), busy)
+	for _, mode := range []string{"debug", "release"} {
+		el := d.element(mode)
+		if r.Mode == mode {
+			d.doc.SetElementClasses(el, "mode", "active")
+		} else {
+			d.doc.SetElementClasses(el, "mode")
+		}
+		d.doc.SetElementDisabled(el, busy || mode == "debug" && r.Platform == "web")
+	}
+	for _, a := range []Action{Build, Open, Run} {
+		request := r
+		request.Action = a
+		el := d.element(string(a))
+		d.doc.SetElementDisabled(el, busy || r.Platform != "xbox" && request.Validate() != nil)
+		label := el.Attribute("data-label")
+		if d.last.Action == a && !busy {
+			label = "Retry"
+			if d.last.RetryID != "" {
+				if a == Open {
+					label = "Retry Open"
+				} else {
+					label = "Retry Run"
+				}
+			}
+		}
+		el.UI.ToButton().Label().SetText(label)
+	}
+	text := d.status
+	if text == "" {
+		r.Action = Run
+		runErr := r.Validate()
+		switch {
+		case r.Platform == "xbox":
+			text = "Xbox requires a custom platform integration."
+		case runErr != nil:
+			text = runErr.Error()
+		case r.Platform == "android":
+			text = "Build & Run installs the APK on a connected Android device."
+		default:
+			text = "Build & Open shows the output folder in your file browser."
+		}
+	}
+	status := d.element("status")
+	status.InnerLabel().SetText(text)
+	if !busy && d.status != "" {
+		d.doc.SetElementClasses(status, "modalDescription", "error")
+	} else {
+		d.doc.SetElementClasses(status, "modalDescription")
+	}
+}
+
+func (d *Dialog) submit(el *document.Element) {
+	if d.jobID != "" || d.prompt || el.UI.IsDisabled() {
+		return
+	}
+	r := d.selection()
+	r.Action = Action(el.Attribute("id"))
+	if r.Platform == "xbox" {
+		d.prompt = true
+		d.manager.DisableUpdate()
+		restore := func() { d.prompt = false; d.manager.EnableUpdate() }
+		_, err := confirm_prompt.Show(d.manager.Host, confirm_prompt.Config{
+			Title: "Xbox platform integration", Description: xboxMessage, CancelText: "OK", OnCancel: restore,
+		})
+		if err != nil {
+			restore()
+			d.status = xboxMessage
+			d.draw()
+		}
+		return
+	}
+	if r.Action == d.last.Action && r.Platform == d.last.Platform && r.Mode == d.last.Mode {
+		r.RetryID = d.last.RetryID
+	}
+	d.last = r
+	id, err := d.config.Start(r)
+	if err != nil {
+		d.status = err.Error()
+	} else {
+		d.jobID = id
+		d.status = "Preparing build..."
+	}
+	d.draw()
+}
+
+func (d *Dialog) Progress(status string) {
+	if d.status != status {
+		d.status = status
+		d.element("status").InnerLabel().SetText(status)
+	}
+}
+
+// Finish keeps the selection after errors. Only a completed build can retry
+// the folder open or launch step without compiling again.
+func (d *Dialog) Finish(message string, cancelled, retryOutput bool) {
+	id := d.jobID
+	d.jobID = ""
+	switch {
+	case cancelled:
+		d.reset()
+	case message == "":
+		d.Close()
+	default:
+		d.status = message
+		if retryOutput {
+			d.last.RetryID = id
+		}
+		d.draw()
+	}
+}

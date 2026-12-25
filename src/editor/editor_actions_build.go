@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	ActionEditorOpenBuild          editor_action.ActionID = "editor.openBuild"
 	ActionEditorBuild              editor_action.ActionID = "editor.build"
 	ActionEditorBuildDebug         editor_action.ActionID = "editor.buildDebug"
 	ActionEditorBuildRelease       editor_action.ActionID = "editor.buildRelease"
@@ -36,6 +37,16 @@ func init() {
 }
 
 func registerBuildActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: ActionEditorOpenBuild, Label: "Build...",
+		Description: "Choose a target platform, build configuration and launch option.",
+		Category:    "Editor", Tags: []string{"build", "compile", "export", "platform"},
+		Visible: true, UndoPolicy: editor_action.UndoPolicyNone,
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action: ActionEditorOpenBuild, Enabled: true,
+			Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyB)}, CtrlOrMeta: true},
+		}},
+	}, ed.openBuildDialog, nil)
 	mustRegister(editor_action.Definition{
 		ID: ActionEditorBuildWeb, Label: "Build for Web",
 		Description: "Save pending changes and export a WebAssembly game with WebGPU to build/web.",

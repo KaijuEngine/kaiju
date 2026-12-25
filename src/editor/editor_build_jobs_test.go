@@ -8,13 +8,18 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_overlay/build_dialog"
 	"kaijuengine.com/editor/memento"
 )
 
@@ -78,6 +83,57 @@ func TestBuildJobPreflight(t *testing.T) {
 	ed.history.CancelTransaction()
 	ed.buildJobs.publish(buildJob{ID: "work", State: "building"})
 	check("in progress")
+}
+
+func TestDialogBuildResults(t *testing.T) {
+	ed := &Editor{}
+	dir := t.TempDir()
+	job := buildJob{ID: "plain", dialog: build_dialog.Request{Platform: runtime.GOOS, Mode: "debug", Action: build_dialog.Build}}
+	ed.completeBuild(job, dir, nil)
+	if got, _ := ed.buildJobs.lookup(job.ID); got.State != "succeeded" || got.outputFolder != "" {
+		t.Fatalf("plain build performed a follow-up: %+v", got)
+	}
+	job.ID, job.dialog.Action = "broken", build_dialog.Open
+	ed.completeBuild(job, dir, errors.New("compile failed"))
+	if got, _ := ed.buildJobs.lookup(job.ID); got.State != "failed" || got.outputFolder != "" || got.Error != "compile failed" {
+		t.Fatalf("compile error should skip folder opening: %+v", got)
+	}
+	ed.buildJobs.finish(buildJob{ID: "cancel"}, errSaveCancelled)
+	if got, _ := ed.buildJobs.lookup("cancel"); !got.cancelled || ed.buildJobs.active() {
+		t.Fatal(got)
+	}
+}
+
+func TestDialogRetriesOnlyLatestOutput(t *testing.T) {
+	ed := &Editor{mcpServer: &editorMCP{unlock: func() {}}}
+	ed.history.Initialize(8)
+	ed.project.Settings.EntryPointStage = "entry"
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	ed.ProjectFileSystem().Root = root
+	req := build_dialog.Request{Platform: runtime.GOOS, Mode: "debug", Action: build_dialog.Run}
+	job := buildJob{ID: "launch", Play: true, dialog: req, Executable: filepath.Join(dir, "missing"), outputFolder: dir}
+	ed.buildJobs.finish(job, errors.New("launch failed"))
+	req.RetryID = job.ID
+	id, err := ed.submitBuild(req)
+	if err != nil || id == "" || id == job.ID {
+		t.Fatal(id, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for ed.buildJobs.active() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	got, _ := ed.buildJobs.lookup(id)
+	if got.State != "failed" || got.outputFolder != dir || got.Executable != job.Executable || got.Error == "" {
+		t.Fatalf("expected launch failure without rebuilding: %+v", got)
+	}
+	if _, err = ed.submitBuild(req); err == nil {
+		t.Fatal("allowed stale retry")
+	}
 }
 
 func TestRunStageProgress(t *testing.T) {

@@ -412,6 +412,16 @@ func TestBuildInputRevision(t *testing.T) {
 	}
 }
 
+func TestAndroidAPKFolder(t *testing.T) {
+	p := buildTestProject(t)
+	for mode, tags := range map[string][]string{"debug": {"debug"}, "release": nil} {
+		want := p.fileSystem.FullPath(filepath.Join("build", "android", "app", "build", "outputs", "apk", mode))
+		if got := p.AndroidAPKFolder(tags); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestBuildDesktopLaunchesOnlyTheSuccessfulBuild(t *testing.T) {
 	p := buildTestProject(t)
 	want := p.fileSystem.FullPath(filepath.Join("build", "game"))

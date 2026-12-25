@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_logging"
+	"kaijuengine.com/editor/editor_overlay/build_dialog"
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_settings"
@@ -68,6 +69,7 @@ type Editor struct {
 	contentScan           contentScan
 	buildJobs             buildJobs
 	audioMonitor          *gameAudioMonitor
+	buildDialog           *build_dialog.Dialog
 	host                  *engine.Host
 	settings              editor_settings.Settings
 	project               project.Project
@@ -580,6 +582,9 @@ func sliceEqual(a, b []string) bool {
 func (ed *Editor) update(deltaTime float64) {
 	ed.updatePowerState(deltaTime)
 	ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
+	if ed.buildDialog != nil {
+		ed.updateBuildDialog()
+	}
 	if ed.blurred == 0 {
 		ed.pollContent(deltaTime)
 	}

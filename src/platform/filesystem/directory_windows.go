@@ -59,8 +59,25 @@ func openFileInTextEditor(path string) *exec.Cmd {
 	return exec.Command("cmd.exe", "/C", "notepad", path)
 }
 
-func openFileBrowserCommand(path string) *exec.Cmd {
-	return exec.Command("cmd.exe", "/C", "start", path)
+func openFolder(path string) error {
+	// Pass the directory as a single native path, even when the project
+	// name contains spaces or shell metacharacters.
+	dir, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%q is not a directory", dir)
+	}
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, nil, name, nil, nil, windows.SW_SHOWNORMAL)
 }
 
 func openFileBrowserSelectCommand(path string) *exec.Cmd {

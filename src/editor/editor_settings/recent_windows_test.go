@@ -8,6 +8,29 @@ import (
 	"kaijuengine.com/platform/filesystem"
 )
 
+func TestLastBuildMode(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("APPDATA", filepath.Join(root, "Roaming"))
+	dir, err := filesystem.GameDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel, err := filepath.Rel(root, dir); err != nil || !filepath.IsLocal(rel) {
+		t.Fatal("settings path is outside the test directory")
+	}
+	var first, reopened Settings
+	if err := first.Load(); err != nil || first.LastBuildMode != "debug" {
+		t.Fatal(first.LastBuildMode, err)
+	}
+	first.LastBuildMode = "release"
+	if err := first.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Load(); err != nil || reopened.LastBuildMode != "release" {
+		t.Fatal(reopened.LastBuildMode, err)
+	}
+}
+
 func TestRecentProjectsAcrossWindows(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("APPDATA", filepath.Join(root, "Roaming"))

@@ -51,7 +51,15 @@ The first stage you save becomes the game's **entry point**. When you have more 
 
 Games use **Vulkan** by default. For a Windows x64 game, you can select [**D3D12**](../engine/direct3d12.md#build-and-run-a-game) in **Settings → Project → General → Renderer**. Leave Settings to save the choice, then press **F5**.
 
-Choose **File → Build for Web** to [export a WebGPU game](../engine/webgpu.md) to `build/web`. Your desktop renderer selection stays in effect for Play.
+Choose **File → Build…** or press **Ctrl+B** (**Cmd+B** on Mac) to build the game from its entry point. The editor selects your current platform first. It starts in Debug and remembers your last choice of Debug or Release.
+
+- **Build** creates the game files.
+- **Build & Open** also opens the folder containing the finished build.
+- **Build & Run** starts the game after a successful build. For Android Debug on Windows, it installs and launches the APK on a connected device.
+
+The dialog shows progress and closes on success. If opening the folder or launching the game fails, you can retry that step without rebuilding.
+
+Select **Web** and click **Build** to [export a WebGPU game](../engine/webgpu.md) to `build/web`. Web uses Release without changing your preferred configuration. Your desktop renderer selection stays in effect for Play.
 
 | Shortcut | What runs |
 | --- | --- |

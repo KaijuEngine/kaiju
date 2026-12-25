@@ -41,6 +41,7 @@ func TestBindableVariantActionsAreRegistered(t *testing.T) {
 		{string(ActionStageSpawnCube), true, true},
 		{string(ActionStageSpawnSphere), true, true},
 		{string(ActionEditorBuild), false, false},
+		{string(ActionEditorOpenBuild), true, true},
 		{string(ActionEditorBuildDebug), true, true},
 		{string(ActionEditorBuildRelease), true, true},
 		{string(ActionEditorBuildAndRun), false, false},
@@ -57,6 +58,25 @@ func TestBindableVariantActionsAreRegistered(t *testing.T) {
 		if (def.Visible && !def.Unbindable) != check.bindable {
 			t.Fatalf("action %s bindable = %v, want %v", check.id, def.Visible && !def.Unbindable, check.bindable)
 		}
+	}
+}
+
+func TestBuildDialogShortcut(t *testing.T) {
+	ed := &Editor{}
+	ed.history.Initialize(8)
+	ed.initializeActions()
+	chord := editor_action.KeyChord{CtrlOrMeta: true, Keys: []int{int(hid.KeyboardKeyB)}}
+	found := 0
+	for _, binding := range ed.actions.ActiveBindings(nil) {
+		if editor_action.ChordsEqual(binding.Chord, chord) {
+			if binding.Workspace != "" || binding.Action != ActionEditorOpenBuild {
+				t.Fatalf("unexpected build shortcut binding: %+v", binding)
+			}
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("got %d build shortcuts", found)
 	}
 }
 

@@ -124,7 +124,7 @@ func (g *TransformGizmo) Update(mode ToolState, origin matrix.Vec3, interactive 
 	}
 	f.cursor = g.stage.ViewportCursorPosition(editor_controls.EditorCameraMode3d, &w.Cursor)
 	if interactive && !g.Busy() {
-		if kb.KeyDown(hid.KeyboardKeyB) {
+		if kb.KeyDown(hid.KeyboardKeyB) && !kb.HasCtrlOrMeta() {
 			g.detached = !g.detached
 			g.detachedAt = f.cursor
 		}

@@ -123,7 +123,7 @@ To run Lua locally with the listener off, open the [Scripting workspace](../edit
 | `render --out image.png` | Capture the selected session. `run`, `eval` and `test` also accept `--out` for a post-script capture. |
 | `mcp` | Keep a session open over stdio. Use `--transport http --port 39393` with a token for an authenticated localhost listener. |
 | `build --project DIR` | Explicitly build and package the project. Add `--release` or `--ai-driver` for an instrumented development build. |
-| `build --project DIR --target web` | [Export a WebAssembly game](webgpu.md) to `build/web` with the same release packaging as File → Build for Web. |
+| `build --project DIR --target web` | [Export a WebAssembly game](webgpu.md) to `build/web` with the same release packaging as **File → Build… → Web**. |
 | `test file.lua` | Run assertions. `--launch` builds and starts a temporary game. See [gameplay testing](automation_mcp.md). |
 
 Use `--attach --port 39393` to direct calls to an existing server. With `mcp --attach`, stdio forwards requests to that server. The server owns permissions. Ordinary stage commands run before window, audio and renderer startup. Only captures use a GPU in a headless session. Build and launch commands execute project code, so use trusted projects.

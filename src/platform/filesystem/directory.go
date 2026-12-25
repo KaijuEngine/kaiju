@@ -136,7 +136,7 @@ func OpenFileInTextEditor(path string) error {
 }
 
 func OpenFileBrowserToFolder(path string) error {
-	err := openFileBrowserCommand(filepath.ToSlash(path)).Run()
+	err := openFolder(path)
 	if err != nil {
 		slog.Error("failed to open the file browser", "error", err)
 	}
@@ -156,7 +156,7 @@ func OpenFileBrowserToItem(path string) error {
 	if fi, statErr := os.Stat(target); statErr == nil && !fi.IsDir() {
 		target = filepath.Dir(target)
 	}
-	openErr := openFileBrowserCommand(target).Run()
+	openErr := openFolder(target)
 	if openErr == nil {
 		return nil
 	}

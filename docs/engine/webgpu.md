@@ -2,7 +2,8 @@
 
 1. Open a project with a saved entry Stage. For an older managed SDK, use
    **File → Project engine** to update to a runtime with WebGPU support.
-2. Choose **File → Build for Web**. The editor saves pending changes,
+2. Choose **File → Build…**, select **Web** and click **Build** or **Build & Open**.
+   Web uses Release. The editor saves pending changes,
    resolves components for Go's `js/wasm` target, cooks the selected
    Material Studio programs and exports the game to `build/web`.
 3. From the project root, start a local static server and visit

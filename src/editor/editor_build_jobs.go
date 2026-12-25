@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_overlay/build_dialog"
+	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/platform/filesystem"
 )
 
 // Jobs are published by value. The editor thread owns dispatch and saving,
@@ -38,6 +42,10 @@ type buildJob struct {
 
 	action       editor_action.ActionID
 	currentStage bool
+	dialog       build_dialog.Request
+	android      editor_settings.BuildToolSettings
+	outputFolder string
+	cancelled    bool
 }
 
 type buildJobs struct {
@@ -113,6 +121,11 @@ func (jobs *buildJobs) finish(job buildJob, err error) {
 	if err != nil {
 		job.State = "failed"
 		job.Error = err.Error()
+		job.cancelled = errors.Is(err, errSaveCancelled)
+		if job.cancelled {
+			jobs.publish(job)
+			return
+		}
 		if job.Profile != "" {
 			slog.Error("playtest failed", "profile", job.Profile, "report", job.Report, "error", err)
 		} else {
@@ -217,17 +230,28 @@ func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request
 	if err != nil {
 		return editor_action.Failure(err.Error())
 	}
+	interactive := req.Source == editor_action.SourceMenu || req.Source == editor_action.SourceKeybind || req.Source == editor_action.SourcePalette
+	job = ed.startBuild(job, interactive)
+	return editor_action.Result{OK: true, Message: "build requested", Data: map[string]any{"jobId": job.ID, "willSave": job.WillSave}}
+}
+
+func (ed *Editor) startBuild(job buildJob, interactive bool) buildJob {
 	job.ID = rand.Text()
 	job.State = "saving"
 	ed.buildJobs.publish(job)
-	interactive := req.Source == editor_action.SourceMenu || req.Source == editor_action.SourceKeybind || req.Source == editor_action.SourcePalette
-	if interactive && job.currentStage && job.playtest == nil {
-		ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
+	if job.dialog.Action != "" || (interactive && job.currentStage && job.playtest == nil) {
+		if job.currentStage {
+			ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
+		}
+		stage := job.Stage
+		if !job.currentStage {
+			stage = ed.stageView.Manager().StageId()
+		}
 		// Frame callbacks run before UI layout. Let one full UI frame paint
-		// the accepted launch before saving and refreshing content on this thread.
+		// the accepted build before saving and refreshing content on this thread.
 		ed.host.RunAfterFrames(2, func() {
-			if ed.stageView.Manager().StageId() != job.Stage || ed.history.IsInTransaction() {
-				ed.buildJobs.finish(job, errors.New("stage changed before launch"))
+			if ed.stageView.Manager().StageId() != stage || ed.history.IsInTransaction() {
+				ed.buildJobs.finish(job, errors.New("stage changed before building"))
 				return
 			}
 			ed.prepareBuild(job)
@@ -235,7 +259,7 @@ func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request
 	} else {
 		ed.prepareBuild(job)
 	}
-	return editor_action.Result{OK: true, Message: "build requested", Data: map[string]any{"jobId": job.ID, "willSave": job.WillSave}}
+	return job
 }
 
 func (ed *Editor) prepareBuild(job buildJob) {
@@ -272,7 +296,7 @@ func (ed *Editor) runBuild(job buildJob, token string) {
 	if job.action == ActionEditorBuildWeb {
 		result, err := ed.project.BuildWeb(ed.host.AssetDatabase())
 		job.Revision, job.Executable, job.Archive = result.Revision, result.Executable, result.Archive
-		ed.buildJobs.finish(job, err)
+		ed.completeBuild(job, filepath.Dir(result.Executable), err)
 		return
 	}
 	if job.playtest != nil {
@@ -284,12 +308,21 @@ func (ed *Editor) runBuild(job buildJob, token string) {
 	if job.Mode == "debug" {
 		tags = append(tags, "debug")
 	}
+	if job.dialog.Platform == "android" {
+		err := ed.project.BuildAndroid(ed.host.AssetDatabase(), job.android.AndroidNDK, job.android.JavaHome, tags)
+		ed.completeBuild(job, ed.project.AndroidAPKFolder(tags), err)
+		return
+	}
 	if job.AIDriver {
 		tags = append(tags, "ai_driver")
 	}
 	var start func(string) error
 	if job.Play {
 		start = func(path string) error {
+			if job.dialog.Action == build_dialog.Run {
+				job.Executable = path
+				return ed.runBuildOutput(&job, filepath.Dir(path))
+			}
 			job.State = "launching"
 			ed.buildJobs.publish(job)
 			var args []string
@@ -319,5 +352,32 @@ func (ed *Editor) runBuild(job buildJob, token string) {
 	}
 	result, err := ed.project.BuildStageResult(ed.host.AssetDatabase(), job.Stage, start, tags...)
 	job.Revision, job.Executable, job.Archive = result.Revision, result.Executable, result.Archive
+	ed.completeBuild(job, filepath.Dir(result.Executable), err)
+}
+
+func (ed *Editor) completeBuild(job buildJob, folder string, err error) {
+	// Desktop launches already ran inside BuildStageResult, which verifies
+	// debug bindings and publishes the executable before calling start.
+	if err == nil && (job.dialog.Action == build_dialog.Open ||
+		(job.dialog.Platform == "android" && job.Play)) {
+		err = ed.runBuildOutput(&job, folder)
+	}
 	ed.buildJobs.finish(job, err)
+}
+
+func (ed *Editor) runBuildOutput(job *buildJob, folder string) error {
+	job.outputFolder = folder
+	if job.dialog.Action == build_dialog.Open {
+		job.State = "opening"
+		ed.buildJobs.publish(*job)
+		return filesystem.OpenFileBrowserToFolder(folder)
+	}
+	job.State = "launching"
+	ed.buildJobs.publish(*job)
+	if job.dialog.Platform == "android" {
+		return ed.project.DeployAndroidAPK(job.android.AndroidNDK, []string{"debug"})
+	}
+	pid, err := ed.project.StartGame(job.Executable)
+	job.PID = pid
+	return err
 }

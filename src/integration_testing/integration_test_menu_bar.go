@@ -7,7 +7,10 @@ import (
 	"image"
 	"image/color"
 	"os"
+	"runtime"
 
+	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_overlay/build_dialog"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_theme"
@@ -30,8 +33,10 @@ type menuTestHandler struct {
 	blurDepth int
 	newStages int
 	launches  int
+	actions   *editor_action.Service
 }
 
+func (h *menuTestHandler) Actions() *editor_action.Service         { return h.actions }
 func (h *menuTestHandler) Project() *project.Project               { return &h.project }
 func (h *menuTestHandler) StageView() *editor_stage_view.StageView { return &h.stage }
 func (h *menuTestHandler) Settings() *editor_settings.Settings     { return &editor_settings.Settings{} }
@@ -60,6 +65,33 @@ func init() { tests["menu-bar"] = testMenuBar }
 
 func testMenuBar(host *engine.Host) {
 	h := new(menuTestHandler)
+	h.actions = editor_action.NewService()
+	var buildDoc *document.Document
+	var dialog *build_dialog.Dialog
+	var requests []build_dialog.Request
+	if err := h.actions.Register(editor_action.Definition{
+		ID: "editor.openBuild", Label: "Build...", DefaultBindings: []editor_action.ActionBinding{{
+			Action: "editor.openBuild", Enabled: true, Chord: editor_action.KeyChord{CtrlOrMeta: true, Keys: []int{int(hid.KeyboardKeyB)}},
+		}},
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		markup.InspectDocument = func(_ string, doc *document.Document) { buildDoc = doc }
+		defer func() { markup.InspectDocument = nil }()
+		h.BlurInterface()
+		var err error
+		dialog, err = build_dialog.Show(host, build_dialog.Config{
+			OnClose: h.FocusInterface, Remember: func(string) {},
+			Start: func(r build_dialog.Request) (string, error) {
+				requests = append(requests, r)
+				return "build-test", nil
+			},
+		})
+		if err != nil {
+			panic(err)
+		}
+		return editor_action.Success("opened")
+	}, nil); err != nil {
+		panic(err)
+	}
 	// Opening File reads the project's engine configuration.
 	dir, err := os.MkdirTemp("", "kaiju-menu-bar-*")
 	if err != nil {
@@ -278,6 +310,81 @@ func testMenuBar(host *engine.Host) {
 		run.UI.ExecuteEvent(ui.EventTypeClick)
 		if h.launches != 2 {
 			panic("Run stage remained disabled")
+		}
+		h.bar.SetRunStageProgress("")
+		moveToPaintedCenter(host, menu.GetElementsByClass("menuEntry")[0].UI)
+	})
+	host.RunAfterFrames(73, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(75, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(79, func() {
+		entry, _ := menu.GetElementById("openBuild")
+		moveToPaintedCenter(host, entry.UI)
+	})
+	host.RunAfterFrames(82, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(84, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	control := func(id string) *document.Element {
+		if buildDoc == nil {
+			panic("File > Build did not open")
+		}
+		el, ok := buildDoc.GetElementById(id)
+		if !ok {
+			panic("missing build control " + id)
+		}
+		return el
+	}
+	host.RunAfterFrames(90, func() {
+		if control("platform").UI.ToSelect().Value() != runtime.GOOS || !control("debug").HasClass("active") || h.blurDepth != 1 {
+			panic("wrong build defaults or modal focus")
+		}
+		if err := writeScreenshotImage(shot(), "integration_test_build.png"); err != nil {
+			panic(err)
+		}
+		control("platform").UI.ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(94, func() {
+		platform := control("platform").UI.ToSelect()
+		if !platform.IsOpen() {
+			panic("platform list did not open")
+		}
+		if err := writeScreenshotImage(shot(), "integration_test_build_targets.png"); err != nil {
+			panic(err)
+		}
+		platform.PickOptionByLabel("Web")
+	})
+	host.RunAfterFrames(98, func() {
+		if !control("release").HasClass("active") || !control("run").UI.IsDisabled() {
+			panic("Web should require Release and disable Run")
+		}
+		control("platform").UI.ToSelect().PickOption(0)
+	})
+	host.RunAfterFrames(102, func() {
+		moveToPaintedCenter(host, control("open").UI)
+	})
+	host.RunAfterFrames(105, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(107, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(111, func() {
+		control("run").UI.ExecuteEvent(ui.EventTypeClick)
+		if len(requests) != 1 || requests[0].Action != build_dialog.Open || !control("build").UI.IsDisabled() {
+			panic(fmt.Sprintf("unexpected build requests: %+v", requests))
+		}
+		dialog.Progress("Building...")
+	})
+	host.RunAfterFrames(115, func() {
+		if control("status").InnerLabel().Text() != "Building..." {
+			panic("missing build progress")
+		}
+		dialog.Finish("Could not open the output folder.", false, true)
+	})
+	host.RunAfterFrames(119, func() {
+		control("open").UI.ExecuteEvent(ui.EventTypeClick)
+		if len(requests) != 2 || requests[1].RetryID != "build-test" {
+			panic("expected a folder retry")
+		}
+		dialog.Finish("", false, false)
+	})
+	host.RunAfterFrames(123, func() {
+		if h.blurDepth != 0 {
+			panic("successful build did not release focus")
 		}
 		os.Exit(0)
 	})

@@ -33,7 +33,7 @@ func (p *Project) BuildRunAndroid(reader content_archive.FileReader, ndkHome, ja
 	if err := p.BuildAndroid(reader, ndkHome, javaHome, tags); err != nil {
 		return err
 	}
-	if err := p.deployAndroidAPK(ndkHome, tags); err != nil {
+	if err := p.DeployAndroidAPK(ndkHome, tags); err != nil {
 		return err
 	}
 	slog.Info("application has been deployed on the target Android device")
@@ -307,29 +307,25 @@ func (p *Project) buildAPK(sdkHome, javaHome string, tags []string) error {
 		return err
 	}
 	slog.Info("Gradle build completed successfully")
-	outFolder := filepath.Join(cmd.Dir, "app/build/outputs/apk")
-	if slices.Contains(tags, "debug") {
-		outFolder = filepath.Join(outFolder, "debug")
-	} else {
-		outFolder = filepath.Join(outFolder, "release")
-	}
-	filesystem.OpenFileBrowserToFolder(outFolder)
 	return nil
 }
 
-func (p *Project) deployAndroidAPK(ndkHome string, tags []string) error {
+func (p *Project) AndroidAPKFolder(tags []string) string {
+	mode := "release"
+	if slices.Contains(tags, "debug") {
+		mode = "debug"
+	}
+	return filepath.Join(p.fileSystem.FullPath(project_file_system.ProjectBuildAndroidFolder),
+		"app/build/outputs/apk", mode)
+}
+
+// DeployAndroidAPK installs and starts an already built APK.
+func (p *Project) DeployAndroidAPK(ndkHome string, tags []string) error {
 	adb := filepath.Join(ndkHome, "../../platform-tools/adb")
 	if runtime.GOOS == "windows" {
 		adb += ".exe"
 	}
-	outFolder := filepath.Join(p.fileSystem.FullPath(
-		project_file_system.ProjectBuildAndroidFolder),
-		"app/build/outputs/apk")
-	if slices.Contains(tags, "debug") {
-		outFolder = filepath.Join(outFolder, "debug")
-	} else {
-		outFolder = filepath.Join(outFolder, "release")
-	}
+	outFolder := p.AndroidAPKFolder(tags)
 	apkPath := ""
 	entries, err := os.ReadDir(outFolder)
 	if err != nil {

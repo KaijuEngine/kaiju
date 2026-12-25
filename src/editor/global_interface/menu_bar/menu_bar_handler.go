@@ -37,8 +37,6 @@ type MenuBarHandler interface {
 	// the workspace itself registered under.
 	WorkspaceSelected(id string)
 	StageView() *editor_stage_view.StageView
-	Build(buildMode project.GameBuildMode)
-	BuildAndRun(buildMode project.GameBuildMode)
 	BuildAndRunCurrentStage()
 	RunPlaytest()
 	ValidateAuthoring()

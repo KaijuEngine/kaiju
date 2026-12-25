@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"kaijuengine.com/automation/session"
@@ -22,7 +23,6 @@ import (
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/editor/editor_plugin"
-	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/engine/ui"
@@ -157,20 +157,16 @@ func (b *MenuBar) renderDocument() error {
 					open()
 				}
 			},
-			"clickScreenshot":         b.clickScreenshot,
-			"clickWorkspace":          b.clickWorkspace,
-			"clickNewStage":           b.clickNewStage,
-			"clickOpenStage":          b.clickOpenStage,
-			"clickSaveStage":          b.clickSaveStage,
-			"clickOpenCodeEditor":     b.clickOpenCodeEditor,
-			"clickProjectEngine":      b.clickProjectEngine,
-			"clickBuild":              b.clickBuild,
-			"clickBuildAndRun":        b.clickBuildAndRun,
-			"clickBuildRelease":       b.clickBuildRelease,
-			"clickBuildAndRunRelease": b.clickBuildAndRunRelease,
-			"clickRunCurrentStage":    b.clickRunCurrentStage,
-			"clickRunPlaytest":        func(*document.Element) { b.hidePopups(); b.handler.RunPlaytest() },
-			"clickValidateAuthoring":  func(*document.Element) { b.hidePopups(); b.handler.ValidateAuthoring() },
+			"clickScreenshot":        b.clickScreenshot,
+			"clickWorkspace":         b.clickWorkspace,
+			"clickNewStage":          b.clickNewStage,
+			"clickOpenStage":         b.clickOpenStage,
+			"clickSaveStage":         b.clickSaveStage,
+			"clickOpenCodeEditor":    b.clickOpenCodeEditor,
+			"clickProjectEngine":     b.clickProjectEngine,
+			"clickRunCurrentStage":   b.clickRunCurrentStage,
+			"clickRunPlaytest":       func(*document.Element) { b.hidePopups(); b.handler.RunPlaytest() },
+			"clickValidateAuthoring": func(*document.Element) { b.hidePopups(); b.handler.ValidateAuthoring() },
 			"clickPlaytestResults": func(*document.Element) {
 				b.hidePopups()
 				fs := b.handler.ProjectFileSystem()
@@ -182,8 +178,6 @@ func (b *MenuBar) renderDocument() error {
 					slog.Error("cannot open playtest results", "error", err)
 				}
 			},
-			"clickBuildAndroid":        b.clickBuildAndroid,
-			"clickBuildRunAndroid":     b.clickBuildRunAndroid,
 			"clickExportProject":       b.clickExportProject,
 			"clickDuplicate":           b.clickDuplicate,
 			"clickCreateTemplate":      b.clickCreateTemplate,
@@ -287,6 +281,20 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	b.setPopupUiPos(target, pop)
 	b.doc.ApplySubtreeStyles(pop)
 	if pop.Attribute("id") == "filePopup" {
+		shortcut, _ := b.doc.GetElementById("buildShortcut")
+		key := ""
+		for _, binding := range b.handler.Actions().ActiveBindings(b.handler.Settings().ActionBindings) {
+			if binding.Action == "editor.openBuild" {
+				chord := binding.Chord
+				if chord.CtrlOrMeta {
+					chord.CtrlOrMeta = false
+					chord.Meta, chord.Ctrl = runtime.GOOS == "darwin", runtime.GOOS != "darwin"
+				}
+				key = editor_action.FormatKeyChord(chord)
+				break
+			}
+		}
+		shortcut.InnerLabel().SetText(key)
 		entry, _ := b.doc.GetElementById("projectEngine")
 		label := "Project engine..."
 		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
@@ -434,30 +442,6 @@ func (b *MenuBar) clickOpenCodeEditor(*document.Element) {
 	b.handler.OpenCodeEditor()
 }
 
-func (b *MenuBar) clickBuild(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickBuild").End()
-	b.hidePopups()
-	b.handler.Build(project.GameBuildModeDebug)
-}
-
-func (b *MenuBar) clickBuildAndRun(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickBuildAndRun").End()
-	b.hidePopups()
-	b.handler.BuildAndRun(project.GameBuildModeDebug)
-}
-
-func (b *MenuBar) clickBuildRelease(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickBuildRelease").End()
-	b.hidePopups()
-	b.handler.Build(project.GameBuildModeRelease)
-}
-
-func (b *MenuBar) clickBuildAndRunRelease(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickBuildAndRunRelease").End()
-	b.hidePopups()
-	b.handler.BuildAndRun(project.GameBuildModeRelease)
-}
-
 // SetRunStageProgress shows the current launch step. An empty label restores Play.
 func (b *MenuBar) SetRunStageProgress(label string) {
 	if b.runStageLabel == label {
@@ -490,24 +474,6 @@ func (b *MenuBar) clickRunCurrentStage(*document.Element) {
 	if b.runStageLabel == "" {
 		b.handler.BuildAndRunCurrentStage()
 	}
-}
-
-func (b *MenuBar) clickBuildAndroid(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickBuildAndroid").End()
-	b.hidePopups()
-	bts := b.handler.Settings().BuildTools
-	// goroutine
-	go b.handler.Project().BuildAndroid(b.uiMan.Host.AssetDatabase(),
-		bts.AndroidNDK, bts.JavaHome, []string{"debug"})
-}
-
-func (b *MenuBar) clickBuildRunAndroid(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickBuildRunAndroid").End()
-	b.hidePopups()
-	bts := b.handler.Settings().BuildTools
-	// goroutine
-	go b.handler.Project().BuildRunAndroid(b.uiMan.Host.AssetDatabase(),
-		bts.AndroidNDK, bts.JavaHome, []string{"debug"})
 }
 
 func (b *MenuBar) clickExportProject(*document.Element) {

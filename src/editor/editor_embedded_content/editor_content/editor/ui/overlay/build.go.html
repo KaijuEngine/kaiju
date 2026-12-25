@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<style>
+		body { z-index: 97; }
+		.modal { width: 452px; }
+		.options { width: 100%; padding: 12px 16px; }
+		.field { display: flex; align-items: center; gap: 6px; width: 100%; height: 36px; }
+		.field span { width: 108px; color: var(--text); }
+		.field select, .mode { flex: 1; min-width: 0; }
+		button.mode.active { border-color: var(--hot); color: white; }
+		.modalFields { padding: 0 16px 14px 16px; max-height: 30vh; }
+		#status { color: var(--subtle); user-select: text; }
+		#status.error { color: var(--hot); }
+		.modalFooter { height: 48px; padding: 0 16px; gap: 8px; }
+		.modalFooter button { flex: 1; min-width: 0; }
+	</style>
+</head>
+<body>
+	<div class="backdrop"></div>
+	<div class="modal">
+		<div class="edPanelTitle modalHeader">
+			<h1 class="modalTitle">Build Game</h1>
+			<button id="close" class="icon modalClose" onclick="closeBuild" title="Close">&#xE5CD;</button>
+		</div>
+		<div class="options">
+			<div class="field">
+				<span>Configuration</span>
+				<button id="debug" class="mode" onclick="chooseMode">Debug</button>
+				<button id="release" class="mode" onclick="chooseMode">Release</button>
+			</div>
+			<div class="field">
+				<span>Platform</span>
+				<select id="platform" onchange="choosePlatform">
+					{{range .}}
+					<option value="{{.ID}}" {{if .Unavailable}}disabled{{end}}>{{.Label}}{{if .Unavailable}} ({{.Unavailable}}){{end}}</option>
+					{{end}}
+				</select>
+			</div>
+		</div>
+		<div class="modalFields">
+			<p class="modalDescription" id="status">Preparing build...</p>
+		</div>
+		<div class="modalFooter">
+			<button id="build" class="primary" data-label="Build" onclick="submitBuild">Build</button>
+			<button id="open" data-label="Build &amp; Open" onclick="submitBuild">Build &amp; Open</button>
+			<button id="run" data-label="Build &amp; Run" onclick="submitBuild">Build &amp; Run</button>
+		</div>
+	</div>
+</body>
+</html>

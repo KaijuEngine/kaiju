@@ -31,6 +31,7 @@ const (
 )
 
 type Settings struct {
+	LastBuildMode         string   `visible:"false"`
 	RecentProjects        []string `visible:"false"`
 	RefreshRate           int32    `clamp:"60,0,320"`
 	UseBatteryRefreshRate bool     `default:"false" label:"Use Battery Refresh Rate"`
@@ -128,6 +129,7 @@ type MCPSettings struct {
 // Struct tag defaults are informational for the Editor UI, we
 // must still explicitly set them in code.
 func (s *Settings) setDefaults() {
+	s.LastBuildMode = "debug"
 	s.RefreshRate = 60
 	s.BatteryRefreshRate = 60
 	s.CodeEditor = "code"
