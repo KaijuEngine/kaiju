@@ -48,6 +48,8 @@ if [ "$RUNNER_OS" = Windows ]; then
   # Internal D3D12 passes load DXIL by name, so stale bytecode can run silently.
   go test -count=1 -run '^Test(Stock|LinkedSignatures)$' ./rendering/dxil
   KAIJU_TEST_DIALOG=1 go test -timeout 30s -count=1 -run TestNativeDialogCancel ./platform/filesystem
+elif [ "$RUNNER_OS" = macOS ]; then
+  CGO_ENABLED=0 go test -count=1 -v ./soloud/backend ./platform/audio
 elif [ "$RUNNER_OS" = Linux ]; then
   # Catch startup probes that disconnect the last client before creating the window.
   # Start Xvfb directly since xvfb-run treats an already exited server as an error.
