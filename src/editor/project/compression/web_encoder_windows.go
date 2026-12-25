@@ -1,4 +1,4 @@
-package project
+package compression
 
 import (
 	"os/exec"

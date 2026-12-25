@@ -81,7 +81,8 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 	if err != nil {
 		return result, err
 	}
-	if err = p.packageTarget(reader, bindings, filepath.Join(tmp, "game.dat"), archiveTarget{web: true}); err != nil {
+	var variants []webPart
+	if err = p.packageTarget(reader, bindings, filepath.Join(tmp, "game.dat"), archiveTarget{web: true, variants: &variants}); err != nil {
 		return result, fmt.Errorf("web content: %w", err)
 	}
 	wasm, err := os.Open(filepath.Join(tmp, "game.wasm"))
@@ -97,6 +98,7 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 	if err != nil {
 		return result, fmt.Errorf("split game.dat: %w", err)
 	}
+	parts = append(parts, variants...)
 	if err = writeWebPage(tmp, webPageData{p.Settings.Name, wasmBytes, parts}, support); err != nil {
 		return result, err
 	}
@@ -208,7 +210,7 @@ func publishWeb(tmp, out string, parts []webPart) error {
 	}
 	numbered := regexp.MustCompile(`^game\.dat\.[0-9]{3,}\.gz$`)
 	for _, entry := range entries {
-		if numbered.MatchString(entry.Name()) {
+		if numbered.MatchString(entry.Name()) || webTexturePart.MatchString(entry.Name()) {
 			retire = append(retire, entry.Name())
 		}
 	}

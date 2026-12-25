@@ -19,6 +19,8 @@ def main():
     parser.add_argument("--hold", type=int, nargs=2, metavar=("X", "Y"))
     parser.add_argument("--audio", action="store_true", help="check the WebAudio mixer after a user gesture")
     parser.add_argument("--resize", action="store_true")
+    parser.add_argument("--texture-mode", choices=("auto", "fallback"),
+                        help="trace block uploads or simulate an adapter without compressed textures")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     if not (args.folder / "index.html").is_file():
@@ -31,6 +33,24 @@ def main():
         browser = pw.chromium.launch(headless=True, channel=args.channel, args=flags)
         page = browser.new_page(viewport={"width": 960, "height": 540})
         errors = set()
+        if args.texture_mode:
+            page.add_init_script("""
+                window.blockUploads = {};
+                const create = GPUDevice.prototype.createTexture;
+                GPUDevice.prototype.createTexture = function(desc) {
+                    if (/^(bc7|astc)/.test(desc.format)) {
+                        blockUploads[desc.format] = (blockUploads[desc.format] || 0) + 1;
+                    }
+                    return create.call(this, desc);
+                };
+            """)
+            if args.texture_mode == "fallback":
+                page.add_init_script("""
+                    const has = GPUSupportedFeatures.prototype.has;
+                    GPUSupportedFeatures.prototype.has = function(feature) {
+                        return !feature.startsWith("texture-compression-") && has.call(this, feature);
+                    };
+                """)
 
         def log(msg):
             text = msg.text
@@ -56,6 +76,15 @@ def main():
             if page.locator("#status").text_content():
                 raise RuntimeError(page.locator("#status").text_content())
             capture("first")
+            if args.texture_mode:
+                uploads = page.evaluate("window.blockUploads")
+                packs = page.evaluate("""performance.getEntriesByType("resource")
+                    .map(r => r.name.match(/[/]textures-(bc7|astc|fallback)[.]/)?.[1]).filter(Boolean)""")
+                print("GPU block textures", uploads, "packs", packs)
+                if len(set(packs)) > 1:
+                    raise RuntimeError("multiple texture packages downloaded")
+                if args.texture_mode == "fallback" and (uploads or set(packs) - {"fallback"}):
+                    raise RuntimeError("compressed textures used without device support")
             if args.key:
                 page.keyboard.down(args.key)
                 page.wait_for_timeout(800)

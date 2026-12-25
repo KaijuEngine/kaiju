@@ -38,6 +38,10 @@ func (ed *Editor) setWorkspaceState(state WorkspaceState) {
 			to:   state,
 		})
 	}
+	// A temporary Content comparison may be drawing over Stage or Material Studio.
+	if w, ok := ed.activeWorkspaces["content"].(interface{ EndTexturePreview() }); ok {
+		w.EndTexturePreview()
+	}
 	if ed.currentWorkspace != nil {
 		ed.currentWorkspace.Close()
 		// Close may itself dismiss a dialog. Release any remaining modal

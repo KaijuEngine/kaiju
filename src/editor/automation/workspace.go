@@ -108,6 +108,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range slices.Concat(motionMethods, motionReviewMethods, motionJobMethods) {
 		register(m)
 	}
+	caps = append(caps, "texture.compression")
 	for _, m := range documentMethods {
 		register(m)
 	}
@@ -145,7 +146,13 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods, display: rendering.DefaultViewportDisplay()}
 	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
-	s.Shutdown = w.jobs.shutdown
+	s.Shutdown = func() {
+		if j := w.compressionJob; j != nil {
+			j.cancel()
+			<-j.done
+		}
+		w.jobs.shutdown()
+	}
 	s.Describe = describeOperation
 	s.HelpTopics = func(op, q string) []Args {
 		if op == "stage.create" {
@@ -202,6 +209,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "compression" {
+				return w.compressionCapture(ctx, a)
+			}
 			if a["target"] == "motion_review" {
 				return w.captureMotionReview(ctx, a)
 			}
@@ -234,6 +244,7 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	compressionJob    *textureJob
 	jobs              motionJobs
 	motionPreview     *motionPreview
 	overlay           navpreview.State

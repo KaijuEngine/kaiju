@@ -57,9 +57,19 @@ async function startGame() {
         throw new Error("Serve this game over HTTPS or http://localhost to use WebGPU.");
     }
     if (!navigator.gpu) throw new Error("WebGPU is unavailable in this browser.");
-    const parts = JSON.parse(document.getElementById("parts").textContent);
+    const manifest = JSON.parse(document.getElementById("parts").textContent);
+    const parts = manifest.filter(p => !p.Name.startsWith("textures-"));
+    let textures = [];
+    if (manifest.length !== parts.length) {
+        const adapter = await navigator.gpu.requestAdapter();
+        const family = adapter?.features.has("texture-compression-bc") ? "bc7"
+            : adapter?.features.has("texture-compression-astc") ? "astc" : "fallback";
+        textures = manifest.filter(p => p.Name.startsWith("textures-" + family + "."));
+        if (!textures.length) throw new Error("Missing " + family + " texture package.");
+    }
+    const textureSize = textures.reduce((sum, part) => sum + part.Bytes, 0);
     const size = parts.reduce((sum, part) => sum + part.Bytes, 0);
-    const total = size + Number(loader.dataset.wasmBytes);
+    const total = size + textureSize + Number(loader.dataset.wasmBytes);
     let loaded = 0;
     function advance(count) {
         loaded += count;
@@ -70,12 +80,13 @@ async function startGame() {
         }
     }
     const go = new Go();
-    const [program, data] = await Promise.all([
+    const [program, data, pack] = await Promise.all([
         download("game.wasm.gz", advance).then(stream => WebAssembly.instantiateStreaming(
             new Response(stream, { headers: { "Content-Type": "application/wasm" } }), go.importObject)),
-        downloadArchive(parts, size, advance)
+        downloadArchive(parts, size, advance),
+        textureSize ? downloadArchive(textures, textureSize, advance) : null
     ]);
-    globalThis.kaijuArchives = { "game.dat": data };
+    globalThis.kaijuArchives = { "game.dat": data, textures: pack };
     const canvas = document.getElementById("kaiju");
     canvas.focus();
     message.textContent = "Starting…";

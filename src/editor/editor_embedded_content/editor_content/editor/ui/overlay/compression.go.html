@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+<link rel="stylesheet" href="kaiju:theme" />
+<link rel="stylesheet" href="editor/ui/base.css" />
+<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+<link rel="stylesheet" href="editor/ui/overlay/compression.css" />
+</head>
+<body>
+{{if .Live}}
+<div class="floating bar">
+<span class="accent">Texture preview</span><span>{{.Title}} / {{.Status}}</span>
+<button onclick="act" data-key="show" data-value="original">Original</button><button onclick="act" data-key="show" data-value="candidate">Candidate</button><button onclick="act" data-key="return" data-value="back">Back to Compression</button>
+</div>
+{{else if .ConfirmClose}}
+<div class="backdrop"></div>
+<div class="modal confirm">
+ <div class="bar head">Close Texture Compression?</div>
+ <div class="modalFields"><span>{{.Rule}} will be lost unless you apply your changes.</span></div>
+ <div class="modalFooter">
+  <button onclick="act" data-key="keep">Keep editing</button>
+  <button onclick="act" data-key="drop">Discard and close</button>
+  {{if not .Busy}}<button class="active" onclick="act" data-key="saveClose">Apply and close</button>{{end}}
+ </div>
+</div>
+{{else}}
+<div class="backdrop"></div>
+<div class="modal compression">
+<div class="bar head">
+<span class="accent">Texture Compression</span>
+{{range .Targets}}<button class="{{if eq . $.Target}}active{{end}}" onclick="act" data-key="target" data-value="{{.}}">{{if eq . "darwin"}}macOS{{else if eq . "web"}}Web{{else if eq . "android"}}Android{{else if eq . "windows"}}Windows{{else}}Linux{{end}}</button>{{end}}
+<span class="stretch"></span>
+{{if .Busy}}<button onclick="act" data-key="cancel" data-value="all">Cancel</button>{{else}}<button onclick="act" data-key="analyze" data-value="all">Analyze all</button>{{end}}
+{{if and .Undo (not .Dirty)}}<button onclick="act" data-key="undo">Undo apply</button>{{end}}
+{{if .Dirty}}<span>{{.Rule}}</span><button onclick="act" data-key="discard" data-value="all">Discard</button><button class="active" onclick="act" data-key="apply">Apply changes</button>{{end}}
+<button class="icon bare" id="closeCompression" title="Close (Esc)" onclick="act" data-key="close">&#xE5CD;</button>
+</div>
+<div class="bar totals"><span>{{.Summary}}</span></div>
+<div class="panes">
+<div class="list">
+<div class="bar"><button onclick="act" data-key="filter" data-value="all">All</button><button onclick="act" data-key="filter" data-value="review">Review</button><button onclick="act" data-key="filter" data-value="limits">Large</button></div>
+{{range .Rows}}
+<div class="item {{.State}}" onclick="act" data-key="select" data-value="{{.ID}}" title="{{.Path}}"><span class="stretch">{{.Name}}</span><span class="muted">{{.Size}}</span></div>
+{{end}}
+<div class="bar"><button onclick="act" data-key="page" data-value="-1">Prev</button><span>{{.Page}}</span><button onclick="act" data-key="page" data-value="1">Next</button></div>
+</div>
+<div class="viewer">
+<div class="bar"><span class="stretch" title="{{.Path}}">{{.Title}}</span><button onclick="act" data-key="mip" data-value="-1">-</button><span>Mip {{.Mip}}</span><button onclick="act" data-key="mip" data-value="1">+</button></div>
+<div class="bar compare"><button class="{{if eq .View "original"}}active{{end}}" onclick="act" data-key="view" data-value="original">Original</button><button class="{{if eq .View "candidate"}}active{{end}}" onclick="act" data-key="view" data-value="candidate">Candidate</button><button class="{{if eq .View "split"}}active{{end}}" onclick="act" data-key="view" data-value="split">Wipe</button><button class="{{if eq .View "difference"}}active{{end}}" onclick="act" data-key="view" data-value="difference">Diff x8</button></div>
+<div class="canvas"><div id="photo" title="Drag to wipe, scroll to zoom, right-drag to pan"></div></div>
+<div class="bar compare"><button onclick="act" data-key="split" data-value="-10">-</button><span id="magnification">Fit</span><button onclick="act" data-key="split" data-value="10">+</button>{{if .Ready}}<button onclick="act" data-key="live" data-value="stage">Live Stage</button><button onclick="act" data-key="live" data-value="material">Live Studio</button>{{end}}</div>
+<div class="line accent">{{.Preview}}</div>
+<div class="line">{{.Metrics}}</div>
+<div class="line muted">{{.Reason}}</div>
+</div>
+<div class="rules">
+<div class="bar head">Override settings</div>
+<div class="edit"><span>Scope</span><select id="scope" onchange="edit"></select></div>
+<div class="edit"><span>Platform</span><select id="layer" onchange="edit"></select></div>
+{{range .Fields}}
+<div class="edit"><span>{{.Label}}</span><select id="{{.Key}}" onchange="edit"></select></div>
+<div class="line muted" title="{{.Source}}">{{.Value}} from {{.Source}}</div>
+{{end}}
+{{if .Suggest}}<div class="line accent">Suggested size limit of {{.Suggest}} px</div>
+<div class="bar"><button onclick="act" data-key="limit" data-value="one">Stage limit</button><button onclick="act" data-key="limit" data-value="all">Stage all suggestions</button></div>{{end}}
+<div class="line muted">Original files stay editable.</div>
+</div>
+</div>
+<div class="bar foot"><span class="stretch">{{.Status}}</span>
+</div>
+</div>
+{{end}}
+</body>
+</html>

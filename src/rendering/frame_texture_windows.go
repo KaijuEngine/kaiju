@@ -25,6 +25,14 @@ func (b *direct3D) uploadTexture(t *Texture, data *textures.TextureData) error {
 	if w == 0 && h == 0 {
 		w, h = t.Width, t.Height
 	}
+	if levels, gpu := t.blockUpload(data, true, false); levels != nil {
+		tex, err := b.NewBC7(levels, w, h, gpu == gpu_types.FormatBc7SrgbBlock, t.Filter != textures.TextureFilterNearest)
+		if err == nil {
+			t.TextureId = TextureId{native: tex, Width: w, Height: h, Format: gpu, LayerCount: 1, MipLevels: uint32(len(levels)), Samples: gpu_types.SampleCount1Bit}
+			return nil
+		}
+		t.blocks = nil
+	}
 	pixels := data.Mem
 	var format gpu_types.Format
 	var native uint32

@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_embedded_content"
 	displayproject "kaijuengine.com/editor/project"
+	"kaijuengine.com/editor/project/compression"
 	"kaijuengine.com/engine"
 	engineassets "kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
@@ -39,9 +40,10 @@ import (
 )
 
 type productionRequest struct {
-	CapabilitiesOnly              bool         `json:",omitempty"`
-	Shots                         []renderShot `json:",omitempty"`
-	Budgets                       Args         `json:",omitempty"`
+	Compression                   *compression.Preview `json:",omitempty"`
+	CapabilitiesOnly              bool                 `json:",omitempty"`
+	Shots                         []renderShot         `json:",omitempty"`
+	Budgets                       Args                 `json:",omitempty"`
 	Display                       *rendering.ViewportDisplay
 	Root                          string
 	Stage                         stages.Stage
@@ -110,6 +112,7 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 		Eye: scene.eye, At: scene.at, Up: scene.up, FOV: scene.fov,
 		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
 	}
+	applyTextureOverride(ctx, &req)
 	return runProduction(ctx, req)
 }
 
@@ -167,12 +170,17 @@ func runProduction(ctx context.Context, req productionRequest) (mcp.Result, erro
 // Production capture runs built-in meshes, materials and lights only. Never
 // build or execute project code or resolve absolute workstation paths.
 type previewAssets struct {
+	textureID string
+	candidate []byte
 	editor_embedded_content.EditorContent
 	config lighting.Config
 	studio *studioShot
 }
 
 func (a *previewAssets) Read(k string) ([]byte, error) {
+	if len(a.candidate) > 0 && k == a.textureID {
+		return a.candidate, nil
+	}
 	if a.studio != nil && a.studio.Replay != nil && a.studio.Replay.Diagnostic != nil {
 		switch k {
 		case probeMaterial:
@@ -241,6 +249,13 @@ func RunProductionWorker() error {
 	assets := &previewAssets{config: cfg, studio: r.Studio}
 	assets.Pfs = d.Files
 	assets.SetProjectContentIndex(d.Cache.List())
+	if r.Compression != nil {
+		_, _, candidate, err := r.Compression.Candidate(context.Background(), d.Files, d.Cache)
+		if err != nil {
+			return err
+		}
+		assets.textureID, assets.candidate = r.Compression.ID, candidate
+	}
 	host := engine.NewHost("Kaiju lighting capture", nil, assets)
 	host.SetPixelsPerUnit(d.PixelsPerUnit())
 	host.HiddenWindow = true

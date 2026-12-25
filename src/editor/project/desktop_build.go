@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/project/compression"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/engine/stages"
@@ -31,7 +32,7 @@ func (p *Project) buildRevision() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, dir := range []string{pfs.ProjectCodeFolder, pfs.ContentFolder, pfs.SrcFolder, pfs.EngineConfigFile, pfs.ProjectConfigFile, lighting.ProjectPath, pfs.ProjectWorkFile, "go.work.sum", "go.mod", "go.sum"} {
+	for _, dir := range []string{pfs.ProjectCodeFolder, pfs.ContentFolder, pfs.SrcFolder, pfs.EngineConfigFile, pfs.ProjectConfigFile, compression.SettingsPath, lighting.ProjectPath, pfs.ProjectWorkFile, "go.work.sum", "go.mod", "go.sum"} {
 		err := fs.WalkDir(root, dir, func(name string, d fs.DirEntry, err error) error {
 			if name == dir && errors.Is(err, fs.ErrNotExist) {
 				return nil

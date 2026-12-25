@@ -275,6 +275,52 @@ func (d *Device) NewTextureLevels(pixels []byte, w, h int, format uint32, linear
 	return t, nil
 }
 
+// NewBC7 uploads a prefiltered mip pyramid. D3D12 addresses block rows,
+// with 256-byte row pitches and 512-byte aligned subresource offsets.
+func (d *Device) NewBC7(levels [][]byte, w, h int, srgb, linear bool) (*Texture, error) {
+	if d.recording || !validSize(w, h) || w%4 != 0 || h%4 != 0 || len(levels) < 1 || len(levels) > bits.Len(uint(max(w, h))) {
+		return nil, errors.New("invalid BC7 texture")
+	}
+	format := uint32(98)
+	if srgb {
+		format = 99
+	}
+	footprints := make([]copyLocation, len(levels))
+	size := 0
+	for i, level := range levels {
+		x, y := max(1, w>>i), max(1, h>>i)
+		row, rows := (x+3)/4*16, (y+3)/4
+		if len(level) != row*rows {
+			return nil, errors.New("invalid BC7 mip length")
+		}
+		pitch := (row + 255) &^ 255
+		footprints[i] = copyLocation{kind: 1, format: format, width: uint32((x + 3) &^ 3), height: uint32((y + 3) &^ 3), depth: 1, rowPitch: uint32(pitch), offset: uint64(size)}
+		size += (pitch*rows + 511) &^ 511
+	}
+	buf, offset, err := d.stageUpload(size, func(dst []byte) {
+		for i, fp := range footprints {
+			row := int(fp.width) * 4
+			for j := range int(fp.height) / 4 {
+				copy(dst[int(fp.offset)+j*int(fp.rowPitch):], levels[i][j*row:(j+1)*row])
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	image, err := d.newResource(heapDefault, resourceDesc{dimension: 3, width: uint64(w), height: uint32(h), depthOrArraySize: 1, mipLevels: uint16(len(levels)), format: format, sampleCount: 1}, resourceCopyDest, 0)
+	if err != nil {
+		return nil, err
+	}
+	for i, src := range footprints {
+		src.resource = buf
+		src.offset += uint64(offset)
+		d.copyTexture(copyLocation{resource: image, offset: uint64(i)}, src)
+	}
+	d.transition(image, resourceCopyDest, targetRead)
+	return &Texture{owner: d, image: image, linear: linear, width: w, height: h, format: format, levels: uint32(len(levels))}, nil
+}
+
 func (t *Texture) Close() {
 	if t != nil {
 		t.owner.retire(t.image)

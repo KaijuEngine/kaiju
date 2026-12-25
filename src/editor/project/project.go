@@ -486,7 +486,11 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 	return p.packageTarget(reader, bindings, outPath, archiveTarget{dxil: includeDXIL})
 }
 
-type archiveTarget struct{ dxil, web bool }
+type archiveTarget struct {
+	dxil, web bool
+	platform  string
+	variants  *[]webPart
+}
 
 func (p *Project) packageTarget(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, target archiveTarget) error {
 	defer tracing.NewRegion("Project.Package").End()
@@ -705,8 +709,8 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 		Key:     stages.EntryPointAssetKey,
 		RawData: []byte(p.Settings.EntryPointStage),
 	})
-	if len(webTextures) > 0 {
-		cookWebTextures(files, webTextures)
+	if err = p.prepareTextures(files, allReferencedContent, target, webTextures, outPath); err != nil {
+		return err
 	}
 	err = content_archive.CreateArchiveFromFiles(materials, outPath,
 		files, []byte(p.Settings.ArchiveEncryptionKey))

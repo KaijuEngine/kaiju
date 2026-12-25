@@ -55,6 +55,27 @@ func (b *webGPU) uploadTexture(t *Texture, d *textures.TextureData) error {
 	if w <= 0 || h <= 0 || w > 16384 || h > 16384 {
 		return fmt.Errorf("invalid texture dimensions %dx%d", w, h)
 	}
+	if d.Blocks != nil {
+		f := b.device.Get("features")
+		if levels, gpu := t.blockUpload(d, f.Call("has", "texture-compression-bc").Bool(), f.Call("has", "texture-compression-astc").Bool()); levels != nil {
+			name := "bc7-rgba-unorm"
+			if t.blocks.Encoding == textures.ASTC {
+				name = "astc-4x4-unorm"
+			}
+			if gpu == gpu_types.FormatBc7SrgbBlock || gpu == gpu_types.FormatAstc4x4SrgbBlock {
+				name += "-srgb"
+			}
+			image := &webTexture{width: w, height: h, levels: len(levels), format: name}
+			image.handle = b.device.Call("createTexture", webDict{"size": []any{w, h, 1}, "format": name, "mipLevelCount": len(levels), "usage": 1 | 2 | 4})
+			for i, level := range levels {
+				pw, ph := (max(1, w>>i)+3)&^3, (max(1, h>>i)+3)&^3
+				b.queue.Call("writeTexture", webDict{"texture": image.handle, "mipLevel": i}, webArray(level), webDict{"bytesPerRow": pw * 4}, []any{pw, ph, 1})
+			}
+			image.view = image.handle.Call("createView")
+			t.TextureId = TextureId{native: image, Width: w, Height: h, Format: gpu, LayerCount: 1, MipLevels: uint32(len(levels)), Samples: gpu_types.SampleCount1Bit}
+			return nil
+		}
+	}
 	pixels := d.Mem
 	format, name, bpp := gpu_types.FormatR8g8b8a8Unorm, "rgba8unorm", 4
 	switch d.InternalFormat {

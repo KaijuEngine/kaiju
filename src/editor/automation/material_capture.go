@@ -164,6 +164,7 @@ func (s *studioFrameSource) render(ctx context.Context, a Args, inputs map[strin
 	req := studioRequest(d.Files.Root.Name(), s.cooked, &studioReplay{Frame: f, Inputs: inputs}, frames)
 	req.Studio.Camera = s.camera
 	req.Settle = settle
+	applyTextureOverride(ctx, &req)
 	result, err := runProduction(ctx, req)
 	if err != nil {
 		return empty, err

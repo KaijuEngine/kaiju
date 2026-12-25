@@ -164,7 +164,26 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 		layerCount = 6
 		flags = gpu_types.ImageCreateCubeCompatibleBit
 	}
+	var blocks [][]byte
+	if data.Blocks != nil {
+		f := g.PhysicalDevice.Features
+		levels, gpu := texture.blockUpload(data, f.TextureCompressionBC, f.TextureCompressionASTC_LDR)
+		if levels != nil {
+			supported := g.PhysicalDevice.FormatProperties(gpu).OptimalTilingFeatures
+			if supported&gpu_types.FormatFeatureSampledImageBit != 0 && supportedTextureFilter(filter, supported) == filter {
+				blocks, format, mip = levels, gpu, uint32(len(levels))
+			} else {
+				texture.blocks = nil
+			}
+		}
+	}
 	memLen := uintptr(len(data.Mem)) * layerCount
+	if blocks != nil {
+		memLen = 0
+		for _, level := range blocks {
+			memLen += uintptr(len(level))
+		}
+	}
 	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(
 		memLen, gpu_types.BufferUsageTransferSrcBit,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
@@ -185,10 +204,17 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	}
 	offset := uintptr(0)
 	// TODO:  This is just copying the same texture over and over, it needs to be fixed
-	for range layerCount {
-		// TODO:  the /layerCount is due to the above todo for this just copying same image
-		g.Memcopy(unsafe.Pointer(uintptr(stageData)+offset), data.Mem[:memLen/layerCount])
-		offset += uintptr(memLen / layerCount)
+	if blocks != nil {
+		for _, level := range blocks {
+			g.Memcopy(unsafe.Add(stageData, offset), level)
+			offset += uintptr(len(level))
+		}
+	} else {
+		for range layerCount {
+			// TODO:  the /layerCount is due to the above todo for this just copying same image
+			g.Memcopy(unsafe.Pointer(uintptr(stageData)+offset), data.Mem[:memLen/layerCount])
+			offset += uintptr(memLen / layerCount)
+		}
 	}
 	g.UnmapMemory(stagingBufferMemory)
 	// TODO:  Provide the desired sample as part of texture data?
@@ -221,11 +247,22 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	g.TransitionImageLayout(&texture.TextureId,
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
 		gpu_types.AccessTransferWriteBit, cmd)
-	g.copyBufferToImageWithCommand(cmd, stagingBuffer, texture.Image,
-		uint32(width), uint32(height), int(layerCount))
-	texture.contentRevision++
-	err = g.generateMipMapsWithCommand(cmd, &texture.TextureId, format,
-		uint32(width), uint32(height), uint32(mip), filter)
+	if blocks != nil {
+		var start vk.DeviceSize
+		for i, level := range blocks {
+			region := vk.BufferImageCopy{BufferOffset: start, ImageSubresource: vk.ImageSubresourceLayers{AspectMask: vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit), MipLevel: uint32(i), LayerCount: 1}, ImageExtent: vk.Extent3D{Width: uint32(max(1, width>>i)), Height: uint32(max(1, height>>i)), Depth: 1}}
+			vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuffer.Handle), vk.Image(texture.Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal, 1, &region)
+			start += vk.DeviceSize(len(level))
+		}
+		g.TransitionImageLayout(&texture.TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal, gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
+		texture.contentRevision++
+	} else {
+		g.copyBufferToImageWithCommand(cmd, stagingBuffer, texture.Image,
+			uint32(width), uint32(height), int(layerCount))
+		texture.contentRevision++
+		err = g.generateMipMapsWithCommand(cmd, &texture.TextureId, format,
+			uint32(width), uint32(height), uint32(mip), filter)
+	}
 	if batch != nil {
 		batch.DeferCleanup(cleanupStaging)
 	} else {

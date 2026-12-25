@@ -236,10 +236,30 @@ func (t *TextureCache) reloadOne(textureKey string, filter textures.Filter) erro
 		return err
 	}
 
+	t.refreshPixels(textureKey, filter, texture, data)
+	return nil
+}
+
+// PreviewPixels updates existing bindings for the editor's temporary A/B
+// comparison. ReloadTexture restores the latest asset on leaving preview.
+func (t *TextureCache) PreviewPixels(key string, data textures.TextureData) error {
+	filter := t.contentFilter(key, textures.TextureFilterLinear)
+	texture, err := t.Texture(key, filter)
+	if err != nil {
+		return err
+	}
+	if data.Width <= 0 || data.Height <= 0 || len(data.Mem) != data.Width*data.Height*4 {
+		return errors.New("expected decoded RGBA8 pixels")
+	}
+	t.refreshPixels(key, filter, texture, data)
+	return nil
+}
+
+func (t *TextureCache) refreshPixels(textureKey string, filter textures.Filter, texture *Texture, data textures.TextureData) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	if t.textures[filter][textureKey] != texture {
-		return nil
+		return
 	}
 	renderId := texture.TextureId
 	texture.cleanup.Stop()
@@ -249,7 +269,6 @@ func (t *TextureCache) reloadOne(textureKey string, filter textures.Filter) erro
 	}
 	t.removePendingUploadLocked(texture)
 	t.queuePendingLocked(texture, TextureUploadPriorityHigh)
-	return nil
 }
 
 func (t *TextureCache) InsertTexture(tex *Texture) {

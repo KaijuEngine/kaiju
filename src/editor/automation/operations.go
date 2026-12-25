@@ -25,6 +25,13 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("compression.inspect", session.Read, "kaiju.compression.inspect{target='web',id=textureID} returns inherited fields, sources, inferred usage and warnings. Use a texture ID or folder path. Supports offset and limit. Targets are web, android, windows, linux and darwin.", compressionOp),
+	table("compression.analyze", session.Read, "kaiju.compression.analyze{target='web',async=true} evaluates candidates without saving. Omit async for a synchronous report.", compressionOp),
+	table("compression.status", session.Read, "kaiju.compression.status{jobId=id} returns progress or a page of ranked results.", compressionOp),
+	table("compression.cancel", session.Read, "kaiju.compression.cancel{jobId=id} stops this session's texture analysis.", compressionOp),
+	table("compression.compare", session.Read, "kaiju.compression.compare{target='web',id=textureID} reports encoded bytes, GPU estimates and preview capture arguments.", compressionOp),
+	table("compression.plan", session.Read, "kaiju.compression.plan{target='web',changes={{scope='Content/Art',target='web',set={resolution='1024'}}}} previews settings. Scope is project, folder or texture ID. Use 'all' for general values and 'inherit' to reset. Set quality (auto, compact, lossless), priority (auto, download, memory, performance), resolution (original, 256, 512, 1024, 2048, 4096, 8192), usage (auto, color, normal, mask, ui, data, mutable), format (auto, raster, blocks), mips (full, base) or project web delivery (universal, specialized).", compressionOp),
+	table("compression.apply", session.Save, "kaiju.compression.apply{target='web',revision=plan.revision,changes=plan.changes} saves one approved batch. Repeat the reviewed changes and target.", compressionOp),
 	table("project.ppu", session.Read, "kaiju.project.ppu() returns the project pixelsPerUnit used by textures without an override.", func(b *batch, _ string, _ Args) (any, error) {
 		return Args{"pixelsPerUnit": b.doc.PixelsPerUnit()}, nil
 	}),

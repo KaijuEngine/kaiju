@@ -175,6 +175,14 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Parameters = []luaField{opt("name", "string")}
 		d.Returns = "boolean"
 		d.Example = stage + `return s:save("Main")`
+	case "compression.inspect", "compression.analyze", "compression.status", "compression.cancel", "compression.plan", "compression.compare", "compression.apply":
+		d.Parameters = []luaField{opt("target", "string"), opt("id", "string"), opt("async", "boolean"), opt("offset", "integer"), limit, opt("jobId", "string"), opt("changes", "table[]"), opt("revision", "string")}
+		d.Returns = "table"
+		d.ResultFields = []luaField{opt("revision", "string"), opt("rows", "table[]"), opt("jobId", "string"), opt("state", "string"), opt("capture", "table"), opt("changes", "table[]")}
+		if op.Name == "compression.apply" {
+			d.Returns = "boolean"
+			d.ResultFields = nil
+		}
 	case "assets.list":
 		d.Parameters = []luaField{query, limit, opt("kind", "string")}
 	case "assets.import":

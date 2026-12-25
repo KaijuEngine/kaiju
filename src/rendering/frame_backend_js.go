@@ -84,8 +84,14 @@ func newWebGPU(window RenderingContainer) (frameBackend, error) {
 		return nil, errors.New("cannot create WebGPU canvas context")
 	}
 	opts := webDict{}
-	if adapter.Get("features").Call("has", "float32-filterable").Bool() {
-		opts["requiredFeatures"] = []any{"float32-filterable"}
+	var required []any
+	for _, feature := range []string{"float32-filterable", "texture-compression-bc", "texture-compression-astc"} {
+		if adapter.Get("features").Call("has", feature).Bool() {
+			required = append(required, feature)
+		}
+	}
+	if len(required) > 0 {
+		opts["requiredFeatures"] = required
 	}
 	device, err := webAwait(adapter.Call("requestDevice", opts))
 	if err != nil {

@@ -53,6 +53,7 @@ func (b *batch) captureTargets(state Args) Args {
 	responseFields := strings.Fields("target states path id variation mesh columns width height eye lookAt rig exposure time pose shadows ground settle revision")
 	responseSheet := Args{"fields": responseFields, "types": mcp.CaptureFieldTypes(responseFields), "required": []string{"states"}}
 	const vfx = "time times columns width height span lookAt autoFrame layer solo moving trigger parameters yaw pitch studio exposure variation shots flipbook temporal"
+	add("compression", "id width height parameters mesh eye lookAt camera time", true, "Select a texture id. parameters accepts target, view, split, mip, format, scene and changes.")
 	add("production", production, true, "")
 	add("motion_review", "name width height time times columns", true, "Use motion.list and motion.probe first. Decode frames from an exported video by name.")
 	fields := "width height time times columns"

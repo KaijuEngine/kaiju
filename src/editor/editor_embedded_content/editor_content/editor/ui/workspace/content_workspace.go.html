@@ -15,7 +15,7 @@
 			</div>
 			<div class="section"><span>Folders</span><button class="icon bare" onclick="chooseFolder" title="Browse folders">&#xE2C8;</button></div>
 			<div id="folders">
-				<div id="folderTemplate" class="row" onclick="selectFolder"><span class="icon">&#xE2C7;</span><span class="rowName">Folder</span></div>
+				<div id="folderTemplate" class="row" onclick="selectFolder" onrightclick="folderCompression"><span class="icon">&#xE2C7;</span><span class="rowName">Folder</span></div>
 			</div>
 			<div class="section ruled">Asset type</div>
 			<div id="allTypes" class="row" onclick="allTypes"><span class="icon">&#xE5C3;</span><span class="rowName">All types</span><span class="count">0</span></div>
@@ -33,6 +33,7 @@
 				<div id="crumbs">
 					<div id="crumbTemplate" class="crumb" onclick="selectFolder"><span>Content</span><span class="icon">&#xE5CC;</span></div>
 				</div>
+				<button id="compressionBrowser" onclick="openCompression" title="Review project texture download and GPU sizes">Compression...</button>
 				<div class="folderTool">
 					<button id="folderSettings" class="icon bare" onclick="folderSettings" onmouseenter="showFolderHint" onmouseleave="hideFolderHint" title="Folder settings">&#xE429;</button>
 					<div id="folderHint">Folder settings</div>
@@ -114,7 +115,8 @@
 							<input id="textureIsSprite" type="checkbox" onchange="toggleTextureIsSprite" />
 						</div>
 						<div id="textureSpriteSummary" class="label">No nine-slice or sprites configured</div>
-						<button id="editSpriteBtn" style="width: 100%; margin-top: 4px;" onclick="openSpriteEditor">Edit Sprite &amp; Nine-Slice...</button>
+						<button id="textureCompression" style="width: 100%; margin-top: 4px;" data-scope="texture" onclick="openCompression">Edit Texture Compression...</button>
+      <button id="editSpriteBtn" style="width: 100%; margin-top: 4px;" onclick="openSpriteEditor">Edit Sprite &amp; Nine-Slice...</button>
 					</div>
 					<div id="meshGeometrySettings" style="width: 100%;">
 						<div class="label">Virtualized Geometry</div>

@@ -7,6 +7,7 @@
 package textures
 
 import (
+	"errors"
 	"strings"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -26,7 +27,12 @@ type ImageReader interface {
 	IsMyType(pathOrKey string, mem []byte) bool
 }
 
+// BaseRaster marks a cooked PNG, WebP or JPEG with mip generation disabled.
+const BaseRaster = "KJRM\x01"
+
 type TextureData struct {
+	BaseOnly       bool
+	Blocks         *BlockChain
 	Mem            []byte
 	InternalFormat InputType
 	Format         ColorFormat
@@ -40,6 +46,21 @@ type TextureData struct {
 func (t *TextureData) IsValid() bool { return len(t.Mem) == 0 }
 
 func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
+	if len(mem) > len(BaseRaster) && string(mem[:len(BaseRaster)]) == BaseRaster {
+		raw := mem[len(BaseRaster):]
+		if !(isWebP(raw) || len(raw) >= 8 && string(raw[:8]) == "\x89PNG\r\n\x1a\n" || len(raw) > 3 && raw[0] == 255 && raw[1] == 216 && raw[2] == 255) {
+			return TextureData{}, errors.New("invalid base texture")
+		}
+		d, err := ReadImage(raw, InferFileFormat("", raw))
+		if d.Width <= 0 || d.Height <= 0 {
+			return TextureData{}, errors.New("invalid base texture dimensions")
+		}
+		d.BaseOnly = true
+		return d, err
+	}
+	if len(mem) >= len(BlockMagic) && string(mem[:len(BlockMagic)]) == BlockMagic {
+		return readBlocks(mem)
+	}
 	if strings.HasSuffix(strings.ToLower(pathOrFileFormat), FileFormatSVG) ||
 		(pathOrFileFormat != FileFormatRaw && IsSVG(mem)) {
 		return ReadSVG(mem, 0, 0)

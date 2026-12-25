@@ -27,6 +27,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/editor/project/compression"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/editor/project/project_file_system"
@@ -72,6 +73,8 @@ type ContentWorkspace struct {
 	rightBody          *document.Element
 	tooltip            EntryTooltip
 	settings           *folderSettingsDialog
+	compression        *compressionDialog
+	compressionUndo    *compression.Policy
 	packaging          project.AlwaysPackageReview
 	pageData           WorkspaceUIData
 	isListMode         bool
@@ -103,37 +106,47 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	ids := w.pageData.SetupUIData(w.cache)
 	if err := w.CommonWorkspace.InitializeWithUI(host,
 		"editor/ui/workspace/content_workspace.go.html", w.pageData, map[string]func(*document.Element){
-			"inputFilter":         w.inputFilter,
-			"tagFilter":           w.tagFilter,
-			"chooseFolder":        w.chooseFolder,
-			"selectFolder":        w.selectFolder,
-			"allTypes":            w.allTypes,
-			"resetFilters":        w.resetFilters,
-			"toggleTagSearch":     w.toggleTagSearch,
-			"showTagInput":        w.showTagInput,
-			"sortEntries":         w.sortEntries,
-			"reverseSort":         w.reverseSort,
-			"moreActions":         w.moreActions,
-			"newFolder":           w.newFolder,
-			"folderSettings":      w.folderSettings,
-			"showFolderHint":      func(*document.Element) { w.el("folderHint").UI.Show() },
-			"hideFolderHint":      func(*document.Element) { w.el("folderHint").UI.Hide() },
-			"clickImport":         w.clickImport,
-			"toggleListView":      w.toggleListView,
-			"clickFilter":         w.clickFilter,
-			"clickEntry":          w.clickEntry,
-			"clickDeleteTag":      w.clickDeleteTag,
-			"updateTagHint":       w.updateTagHint,
-			"submitNewTag":        w.submitNewTag,
-			"clickTagHint":        w.clickTagHint,
-			"submitName":          w.submitName,
-			"clickReimport":       w.clickReimport,
+			"openCompression":       w.openCompression,
+			"folderCompression":     w.folderCompression,
+			"inputFilter":           w.inputFilter,
+			"tagFilter":             w.tagFilter,
+			"chooseFolder":          w.chooseFolder,
+			"selectFolder":          w.selectFolder,
+			"allTypes":              w.allTypes,
+			"resetFilters":          w.resetFilters,
+			"toggleTagSearch":       w.toggleTagSearch,
+			"showTagInput":          w.showTagInput,
+			"sortEntries":           w.sortEntries,
+			"reverseSort":           w.reverseSort,
+			"moreActions":           w.moreActions,
+			"newFolder":             w.newFolder,
+			"folderSettings":        w.folderSettings,
+			"showFolderHint":        func(*document.Element) { w.el("folderHint").UI.Show() },
+			"hideFolderHint":        func(*document.Element) { w.el("folderHint").UI.Hide() },
+			"clickImport":           w.clickImport,
+			"toggleListView":        w.toggleListView,
+			"clickFilter":           w.clickFilter,
+			"clickEntry":            w.clickEntry,
+			"clickDeleteTag":        w.clickDeleteTag,
+			"updateTagHint":         w.updateTagHint,
+			"submitNewTag":          w.submitNewTag,
+			"clickTagHint":          w.clickTagHint,
+			"submitName":            w.submitName,
+			"clickReimport":         w.clickReimport,
 			"changeGeometry":        w.changeVirtualizedGeometry,
 			"changeTextureFilter":   w.changeTextureFilter,
 			"toggleTextureIsSprite": w.toggleTextureIsSprite,
 			"openSpriteEditor":      w.openSpriteEditor,
-			"entryMouseEnter":     w.tooltip.Enter,
-			"entryMouseMove":      w.tooltip.Move,
+			"entryMouseEnter": func(e *document.Element) {
+				if !w.IsBlurred {
+					w.tooltip.Enter(e)
+				}
+			},
+			"entryMouseMove": func(e *document.Element) {
+				if !w.IsBlurred {
+					w.tooltip.Move(e)
+				}
+			},
 			"entryMouseLeave":     w.tooltip.Leave,
 			"rightClickContent":   w.rightClickContent,
 			"rightClickTag":       w.rightClickTag,
@@ -189,6 +202,9 @@ func (w *ContentWorkspace) Shutdown() {
 	if w.settings != nil {
 		w.settings.close(nil)
 	}
+	if d := w.compression; d != nil {
+		d.dismiss()
+	}
 	w.contentLoader.Stop()
 	w.CommonShutdown()
 }
@@ -208,15 +224,26 @@ func (w *ContentWorkspace) Open() {
 	w.tooltip.Hide()
 	w.refreshFolders()
 	w.refreshFilters()
-	w.runFilter()
+	if w.compression != nil {
+		// Preserve the browser scroll position across live comparisons.
+		w.applyFilters()
+	} else {
+		w.runFilter()
+	}
 	w.showRightPanel()
 	w.Doc.Clean()
+	if d := w.compression; d != nil {
+		d.resume()
+	}
 }
 
 func (w *ContentWorkspace) Close() {
 	defer tracing.NewRegion("ContentWorkspace.Close").End()
 	if w.settings != nil {
 		w.settings.close(nil)
+	}
+	if d := w.compression; d != nil {
+		d.suspend()
 	}
 	w.tooltip.Hide()
 	w.CommonClose()
@@ -831,6 +858,9 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 	}...)
 	if cc, err := w.cache.Read(id); err == nil {
 		options = append(options, w.packageActions(e)...)
+		if cc.IsTexture() && !cc.Missing {
+			options = append(options, context_menu.ContextMenuOption{Label: "Edit Texture Compression...", Call: func() { w.showCompression(cc.Id(), cc.Id()) }})
+		}
 		if !cc.Virtual {
 			options = append(options, context_menu.ContextMenuOption{Label: "Expose to Go...", Call: func() { w.exportContent(cc) }})
 			if !cc.Missing && cc.Config.Mesh != nil && (strings.EqualFold(filepath.Ext(cc.Path), ".glb") || strings.EqualFold(filepath.Ext(cc.Path), ".gltf")) {

@@ -56,6 +56,9 @@ func (b *TextureUploadBatch) End() {
 }
 
 func (g *GPUDevice) SetupTexture(texture *Texture, data *textures.TextureData) error {
+	if data != nil && texture != nil && data.BaseOnly {
+		texture.MipLevels = 1
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		if err := b.uploadTexture(texture, data); err != nil {
 			return err
@@ -84,6 +87,9 @@ func (g *GPUDevice) captureRayTexture(texture *Texture, data *textures.TextureDa
 }
 
 func (g *GPUDevice) SetupTextureInBatch(texture *Texture, data *textures.TextureData, batch *TextureUploadBatch) error {
+	if data != nil && texture != nil && data.BaseOnly {
+		texture.MipLevels = 1
+	}
 	if g.LogicalDevice.backend != nil {
 		return g.SetupTexture(texture, data)
 	}
@@ -99,7 +105,42 @@ func (g *GPUDevice) GenerateMipMaps(texId *TextureId, imageFormat gpu_types.Form
 	return g.generateMipMapsImpl(texId, imageFormat, texWidth, texHeight, mipLevels, filter)
 }
 
+// Select the already validated mip chain without changing data.Mem, which
+// ray queries, transparency checks and CPU pixel APIs still use as RGBA.
+func (texture *Texture) blockUpload(d *textures.TextureData, bc, astc bool) ([][]byte, gpu_types.Format) {
+	texture.blocks = nil
+	c := d.Blocks
+	if c == nil || c.Width != d.Width || c.Height != d.Height || d.Dimensions != textures.TextureDimensions2 {
+		return nil, 0
+	}
+	srgb := d.Format == textures.TextureColorFormatRgbaSrgb || d.Format == textures.TextureColorFormatRgbSrgb
+	var kind byte
+	var format gpu_types.Format
+	if bc && c.Encoding != textures.ASTC {
+		kind, format = textures.BC7, gpu_types.FormatBc7UnormBlock
+		if srgb {
+			format = gpu_types.FormatBc7SrgbBlock
+		}
+	} else if astc && c.Encoding != textures.BC7 {
+		kind, format = textures.ASTC, gpu_types.FormatAstc4x4UnormBlock
+		if srgb {
+			format = gpu_types.FormatAstc4x4SrgbBlock
+		}
+	} else {
+		return nil, 0
+	}
+	levels := c.ForGPU(kind)
+	if texture.MipLevels > 0 {
+		levels = levels[:min(len(levels), int(texture.MipLevels))]
+	}
+	texture.blocks = &textures.BlockChain{Width: c.Width, Height: c.Height, Encoding: kind, Levels: [][]byte{levels[0]}}
+	return levels, format
+}
+
 func (g *GPUDevice) TextureRead(texture *Texture) ([]byte, error) {
+	if texture != nil && texture.blocks != nil {
+		return texture.blocks.Pixels(0), nil
+	}
 	if texture == nil {
 		return nil, errors.New("texture is nil")
 	}
@@ -114,6 +155,20 @@ func (g *GPUDevice) TextureRead(texture *Texture) ([]byte, error) {
 }
 
 func (g *GPUDevice) TextureReadRegion(texture *Texture, rect matrix.Vec4i) ([]byte, error) {
+	if texture != nil && texture.blocks != nil {
+		r, err := clampTextureReadRegion(&texture.TextureId, rect)
+		if err != nil {
+			return nil, err
+		}
+		pixels := texture.blocks.Pixels(0)
+		stride := int(r.Width()) * 4
+		out := make([]byte, stride*int(r.Height()))
+		for i := range int(r.Height()) {
+			start := ((int(r.Y())+i)*texture.Width + int(r.X())) * 4
+			copy(out[i*stride:], pixels[start:start+stride])
+		}
+		return out, nil
+	}
 	defer tracing.NewRegion("GPUDevice.TextureReadRegion").End()
 	if texture == nil {
 		return []byte{}, errors.New("texture is nil")
@@ -144,6 +199,10 @@ func (g *GPUDevice) TextureReadPixel(texture *Texture, x, y int) matrix.Color {
 }
 
 func (g *GPUDevice) TextureWritePixels(texture *Texture, requests []GPUImageWriteRequest) {
+	if texture != nil && texture.blocks != nil {
+		slog.Error("Cannot update an immutable GPU block texture. Set its compression to lossless for pixel writes", "key", texture.Key)
+		return
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		if err := b.writeTexture(texture, requests); err != nil {
 			slog.Error("D3D12 partial texture update failed", "error", err)

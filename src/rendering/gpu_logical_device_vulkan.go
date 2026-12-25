@@ -38,13 +38,14 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		queueCreateInfos[i].PQueuePriorities = &defaultPriority
 	}
 	deviceFeatures := vk.PhysicalDeviceFeatures{
-		SamplerAnisotropy:  vulkan_const.True,
-		SampleRateShading:  vulkan_const.True,
-		ShaderClipDistance: vulkan_const.True,
-		GeometryShader:     vkGeometryShaderValid,
-		TessellationShader: boolToVkBool(physicalDevice.Features.TessellationShader),
-		IndependentBlend:   vulkan_const.True,
-		//TextureCompressionASTC_LDR: vk.True,
+		SamplerAnisotropy:          vulkan_const.True,
+		SampleRateShading:          vulkan_const.True,
+		ShaderClipDistance:         vulkan_const.True,
+		GeometryShader:             vkGeometryShaderValid,
+		TessellationShader:         boolToVkBool(physicalDevice.Features.TessellationShader),
+		IndependentBlend:           vulkan_const.True,
+		TextureCompressionBC:       boolToVkBool(physicalDevice.Features.TextureCompressionBC),
+		TextureCompressionASTC_LDR: boolToVkBool(physicalDevice.Features.TextureCompressionASTC_LDR),
 	}
 	g.pipelineStatistics = os.Getenv("KAIJU_GPU_STATS") == "1" && physicalDevice.Features.PipelineStatisticsQuery
 	if g.pipelineStatistics {

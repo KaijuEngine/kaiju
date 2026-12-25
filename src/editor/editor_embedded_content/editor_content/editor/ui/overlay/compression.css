@@ -1,0 +1,31 @@
+body { z-index: 100; }
+.confirm { width: 468px; height: 132px; }
+.compression {
+ width: 94vw; height: 90vh; max-width: 1580px; max-height: 1080px;
+ border: 1px solid var(--edge); border-radius: 5px;
+}
+#closeCompression { width: 26px; padding: 0; }
+.bar, .edit, .item, .panes, .canvas { display: flex; }
+.bar, .edit, .item { width: 100%; height: 32px; padding: 0 9px; gap: 6px; align-items: center; }
+.floating { position: absolute; top: 38px; left: 20%; width: 630px; background-color: var(--header); border: 1px solid var(--hot); z-index: 60; }
+.foot { height: 36px; border-top: 1px solid var(--line); }
+.head, .foot { background-color: var(--header); border-bottom: 1px solid var(--line); }
+.totals { background-color: var(--base); }
+.accent { color: var(--hot); font-weight: 600; }
+.panes { flex: 1; min-height: 0; width: 100%; }
+.list, .rules { height: 100%; overflow-y: auto; }
+.list { width: 22%; max-width: 312px; border-right: 1px solid var(--line); }
+.rules { width: 286px; border-left: 1px solid var(--line); }
+.stretch, .edit select { flex: 1; min-width: 0; }
+.edit span { width: 76px; }
+.item { height: 25px; cursor: pointer; }
+.item:hover { background-color: var(--hover); }
+.item.selected, button.active { background-color: var(--selected); box-shadow: inset 2px 0 0 var(--hot); }
+.line, .stretch, .foot { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.line { width: 100%; height: 22px; padding: 2px 9px; }
+.muted { color: var(--subtle); font-size: 11px; }
+.viewer { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; background-color: var(--base); }
+.canvas { width: 100%; flex: 1; min-height: 0; justify-content: center; align-items: center; }
+#photo { height: 100%; width: 100%; }
+.compare { justify-content: center; }
+button { padding: 0 7px; height: 23px; }

@@ -141,6 +141,16 @@ func (d *folderSettingsDialog) removeTag(e *document.Element) {
 }
 
 func (w *ContentWorkspace) PrepareForClose() func() {
+	if d := w.compression; d != nil && d.active {
+		d.paused = true
+		d.doc.Deactivate()
+		return func() {
+			if w.compression == d && d.active {
+				d.paused = false
+				d.draw()
+			}
+		}
+	}
 	if d := w.settings; d != nil {
 		// The folder dialog owns a separate keyboard listener and manager.
 		// Escape in the exit warning must not discard this draft.
@@ -155,6 +165,10 @@ func (w *ContentWorkspace) PrepareForClose() func() {
 }
 
 func (w *ContentWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if d := w.compression; d != nil && len(d.changes) > 0 {
+		return []editor_workspace.PendingChange{{Name: "Texture compression", Save: func(done func(error)) { done(d.apply()) }}}
+	}
+
 	d := w.settings
 	if d == nil || d.draft.AlwaysPackage == d.saved.AlwaysPackage && d.draft.Filter == d.saved.Filter && d.draft.VirtualizedGeometry == d.saved.VirtualizedGeometry &&
 		maps.Equal(d.draft.Tags, d.saved.Tags) && strings.TrimSpace(d.el("tagInput").UI.ToInput().Text()) == "" {
