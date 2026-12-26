@@ -624,13 +624,25 @@ func gltfReadPrimitiveTasks(doc *fullGLTF, tasks []gltfPrimitiveTask, workers in
 
 func gltfReadPrimitiveTask(doc *fullGLTF, task gltfPrimitiveTask, workers int) gltfPrimitiveResult {
 	mesh := &doc.glTF.Meshes[task.MeshIndex]
+	prim := &mesh.Primitives[task.PrimitiveIndex]
+	// glTF defaults to TRIANGLES. An explicit zero means POINTS.
+	const triangles = 4
+	if prim.Mode != nil && *prim.Mode != triangles {
+		return gltfPrimitiveResult{Task: task, Err: fmt.Errorf("unsupported glTF primitive mode %d (expected TRIANGLES)", *prim.Mode)}
+	}
 	verts, err := gltfReadMeshVerts(mesh, doc, task.PrimitiveIndex, workers)
 	if err != nil {
 		return gltfPrimitiveResult{Task: task, Err: err}
 	}
-	indices, err := gltfReadMeshIndices(mesh, doc, task.PrimitiveIndex, workers)
+	indices, err := gltfReadMeshIndices(doc, prim.Indices, len(verts), workers)
 	if err != nil {
 		return gltfPrimitiveResult{Task: task, Err: err}
+	}
+	if len(indices)%3 != 0 {
+		return gltfPrimitiveResult{Task: task, Err: fmt.Errorf("glTF triangle list count %d must be a multiple of 3", len(indices))}
+	}
+	if _, hasNormals := prim.Attributes[gltf.NORMAL]; !hasNormals {
+		verts = gltfApplyFlatNormals(verts, indices, prim.Indices != nil)
 	}
 	textures, textureBytes := gltfReadMeshTextures(mesh, doc, task.PrimitiveIndex)
 	return gltfPrimitiveResult{
@@ -695,13 +707,18 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	if err != nil {
 		return []rendering.Vertex{}, err
 	}
-	nml, err := gltfRequiredPrimitiveAccessor(doc, prim, gltf.NORMAL)
+	nml, hasNml, err := gltfPrimitiveAccessor(doc, prim, gltf.NORMAL)
 	if err != nil {
 		return []rendering.Vertex{}, err
 	}
-	tan, hasTan, err := gltfPrimitiveAccessor(doc, prim, gltf.TANGENT)
-	if err != nil {
-		return []rendering.Vertex{}, err
+	// glTF ignores supplied tangents when normals are implicitly flat.
+	var tan gltfAccessorView
+	var hasTan bool
+	if hasNml {
+		tan, hasTan, err = gltfPrimitiveAccessor(doc, prim, gltf.TANGENT)
+		if err != nil {
+			return []rendering.Vertex{}, err
+		}
 	}
 	tex0, hasTex0, err := gltfPrimitiveAccessor(doc, prim, gltf.TEXCOORD_0)
 	if err != nil {
@@ -731,11 +748,13 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	if err = gltfValidateAccessor(pos, gltf.FLOAT, gltf.VEC3, "position"); err != nil {
 		return []rendering.Vertex{}, err
 	}
-	if err = gltfValidateAccessor(nml, gltf.FLOAT, gltf.VEC3, "normal"); err != nil {
-		return []rendering.Vertex{}, err
-	}
-	if err = gltfValidateAccessorCount(nml, vertCount, "normal"); err != nil {
-		return []rendering.Vertex{}, err
+	if hasNml {
+		if err = gltfValidateAccessor(nml, gltf.FLOAT, gltf.VEC3, "normal"); err != nil {
+			return []rendering.Vertex{}, err
+		}
+		if err = gltfValidateAccessorCount(nml, vertCount, "normal"); err != nil {
+			return []rendering.Vertex{}, err
+		}
 	}
 	if hasTan {
 		if err = gltfValidateAccessor(tan, gltf.FLOAT, gltf.VEC4, "tangent"); err != nil {
@@ -831,10 +850,12 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 				vertData[i].JointIds = matrix.Vec4i{0, 0, 0, 0}
 				vertData[i].JointWeights = matrix.Vec4Zero()
 			}
-			vertData[i].Normal = matrix.Vec3{
-				nml.float(i, 0),
-				nml.float(i, 1),
-				nml.float(i, 2),
+			if hasNml {
+				vertData[i].Normal = matrix.Vec3{
+					nml.float(i, 0),
+					nml.float(i, 1),
+					nml.float(i, 2),
+				}
 			}
 			if hasTan {
 				vertData[i].Tangent = matrix.Vec4{
@@ -876,10 +897,17 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	return vertData, nil
 }
 
-func gltfReadMeshIndices(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers int) ([]uint32, error) {
+func gltfReadMeshIndices(doc *fullGLTF, idx *int32, vertCount, workers int) ([]uint32, error) {
 	defer tracing.NewRegion("loaders.gltfReadMeshIndices").End()
-	idx := mesh.Primitives[primitive].Indices
-	acc, err := gltfAccessor(doc, idx)
+	if idx == nil {
+		// Without indices the vertices are drawn in order.
+		sequential := make([]uint32, vertCount)
+		for i := range sequential {
+			sequential[i] = uint32(i)
+		}
+		return sequential, nil
+	}
+	acc, err := gltfAccessor(doc, *idx)
 	if err != nil {
 		return []uint32{}, err
 	}
@@ -900,7 +928,41 @@ func gltfReadMeshIndices(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers 
 			convertedIndices[i] = acc.uint32(i, 0)
 		}
 	})
+	for _, index := range convertedIndices {
+		if index >= uint32(vertCount) {
+			return nil, fmt.Errorf("glTF index %d out of range for %d vertices", index, vertCount)
+		}
+	}
 	return convertedIndices, nil
+}
+
+func gltfApplyFlatNormals(verts []rendering.Vertex, indices []uint32, indexed bool) []rendering.Vertex {
+	// Non-indexed triangles already own their corners. Indexed triangles
+	// need separate copies so adjacent faces can have different normals.
+	if indexed {
+		flat := make([]rendering.Vertex, len(indices))
+		for i, index := range indices {
+			flat[i] = verts[index]
+			indices[i] = uint32(i)
+		}
+		verts = flat
+	}
+	for i := 0; i < len(verts); i += 3 {
+		face := verts[i : i+3]
+		// VertexFaceNormal's absolute tolerance discards small faces in
+		// meter-based glTF assets. Only normalize a finite, nonzero length.
+		a := face[1].Position.Subtract(face[0].Position)
+		b := face[2].Position.Subtract(face[0].Position)
+		cross := a.Cross(b)
+		normal := matrix.Vec3Zero()
+		if length := cross.Length(); length > 0 && !matrix.IsInf(length, 0) {
+			normal = cross.Scale(1 / length)
+		}
+		for j := range face {
+			face[j].Normal = normal
+		}
+	}
+	return verts
 }
 
 func gltfReadMeshTextures(mesh *gltf.Mesh, doc *fullGLTF, primitive int) (map[string]string, map[string][]byte) {
