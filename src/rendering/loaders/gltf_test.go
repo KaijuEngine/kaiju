@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/engine/assets"
@@ -204,7 +205,7 @@ func TestGLTFNormalizedUnsignedByteVertexColors(t *testing.T) {
 }
 
 func BenchmarkGLTFSinglePrimitive(b *testing.B) {
-	db := testGLTFMultiPrimitiveDatabase(b, "bench.gltf", "bench.bin", 1, 50_000)
+	db := testGLTFMultiPrimitiveDatabase(b, "bench.gltf", "bench.bin", 1, 50_001)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
@@ -215,7 +216,7 @@ func BenchmarkGLTFSinglePrimitive(b *testing.B) {
 }
 
 func BenchmarkGLTFMultiPrimitive(b *testing.B) {
-	db := testGLTFMultiPrimitiveDatabase(b, "bench.gltf", "bench.bin", 8, 10_000)
+	db := testGLTFMultiPrimitiveDatabase(b, "bench.gltf", "bench.bin", 8, 9_999)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
@@ -559,18 +560,31 @@ func loadGLTFOptionalAttributes(t *testing.T, withNormals bool, indices []uint32
 		{matrix.Vec3{1, 0, 0}, matrix.Vec3{0, 1, 0}, matrix.Vec2Zero()},
 		{matrix.Vec3{0, 1, 0}, matrix.Vec3{0, 1, 0}, matrix.Vec2Zero()},
 	}
-	if indices == nil {
-		builder.addBufferView([]byte{0, 0, 0, 0}, 0)
+	// Accessor zero is a valid index stream even when the primitive omits it.
+	order := indices
+	if order == nil {
+		order = []uint32{2, 1, 0}
 	}
-	pos, nml, _, idx := builder.addTightPrimitiveAccessors(vertices, []uint32{0, 1, 2})
-	attrs := map[string]any{"POSITION": pos}
+	idx := builder.addAccessor(builder.addBufferView(u32Bytes(order...), 0), 0, 5125, len(order), "SCALAR")
+	pos := builder.addFloatAccessor(vec3Bytes(testPositions(vertices)), 0, 5126, 3, "VEC3")
+	tan := builder.addFloatAccessor(f32Bytes(1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1), 0, 5126, 3, "VEC4")
+	attrs := map[string]any{"POSITION": pos, "TANGENT": tan}
 	if withNormals {
-		attrs["NORMAL"] = nml
+		attrs["NORMAL"] = builder.addFloatAccessor(vec3Bytes(testNormals(vertices)), 0, 5126, 3, "VEC3")
 	}
-	prim := map[string]any{"attributes": attrs, "mode": 4}
+	prim := map[string]any{"attributes": attrs}
 	if indices != nil {
 		prim["indices"] = idx
 	}
+	res, err := builder.loadPrimitive(t, prim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &res
+}
+
+func (builder *gltfTestBuilder) loadPrimitive(t *testing.T, prim map[string]any) (load_result.Result, error) {
+	t.Helper()
 	doc := map[string]any{
 		"asset":       map[string]any{"version": "2.0"},
 		"buffers":     []map[string]any{{"uri": "opt.bin", "byteLength": len(builder.data)}},
@@ -584,22 +598,21 @@ func loadGLTFOptionalAttributes(t *testing.T, withNormals bool, indices []uint32
 		t.Fatal(err)
 	}
 	db := assets.NewMockDB(map[string][]byte{"opt.gltf": jsonData, "opt.bin": builder.data})
-	res, err := GLTF("opt.gltf", db)
-	if err != nil {
-		t.Fatalf("GLTF returned error: %v", err)
-	}
-	return &res
+	return GLTF("opt.gltf", db)
 }
 
 func TestGLTFMissingNormalsGetFlatNormals(t *testing.T) {
-	res := loadGLTFOptionalAttributes(t, false, []uint32{0, 1, 2})
+	res := loadGLTFOptionalAttributes(t, false, []uint32{0, 2, 1})
 	mesh := res.Meshes[0]
 	if got, want := mesh.Indexes, []uint32{0, 1, 2}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("indices = %v, want %v", got, want)
 	}
 	for i, v := range mesh.Verts {
-		if v.Normal != (matrix.Vec3{0, 0, 1}) {
-			t.Fatalf("vertex %d normal = %v, want {0 0 1}", i, v.Normal)
+		if v.Normal != (matrix.Vec3{0, 0, -1}) {
+			t.Fatalf("vertex %d normal = %v, want {0 0 -1}", i, v.Normal)
+		}
+		if v.Tangent != matrix.Vec4Zero() {
+			t.Fatalf("vertex %d retained tangent without a normal: %v", i, v.Tangent)
 		}
 	}
 }
@@ -613,6 +626,9 @@ func TestGLTFMissingIndicesDrawInOrder(t *testing.T) {
 	if len(mesh.Verts) != 3 || mesh.Verts[1].Normal != (matrix.Vec3{0, 1, 0}) {
 		t.Fatalf("unexpected verts %v", mesh.Verts)
 	}
+	if mesh.Verts[1].Tangent != (matrix.Vec4{1, 0, 0, 1}) {
+		t.Fatal("lost tangent with authored normal")
+	}
 }
 
 func TestGLTFMissingNormalsAndIndices(t *testing.T) {
@@ -623,5 +639,91 @@ func TestGLTFMissingNormalsAndIndices(t *testing.T) {
 	}
 	if mesh.Verts[0].Normal != (matrix.Vec3{0, 0, 1}) {
 		t.Fatalf("normal = %v", mesh.Verts[0].Normal)
+	}
+}
+
+func TestGLTFFlatNormalsSplitSharedVertices(t *testing.T) {
+	b := &gltfTestBuilder{}
+	vertices := []gltfTestVertex{
+		{position: matrix.Vec3{0, 0, 0}},
+		{position: matrix.Vec3{1, 0, 0}, uv: matrix.Vec2{1, 0}},
+		{position: matrix.Vec3{0, 1, 0}, uv: matrix.Vec2{0, 1}},
+		{position: matrix.Vec3{0, 0, 1}, uv: matrix.Vec2{1, 1}},
+	}
+	order := []uint32{0, 1, 2, 0, 3, 1}
+	pos, _, uv, idx := b.addTightPrimitiveAccessors(vertices, order)
+	res, err := b.loadPrimitive(t, map[string]any{
+		"attributes": map[string]int{"POSITION": pos, "TEXCOORD_0": uv},
+		"indices":    idx, "mode": 4,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mesh := res.Meshes[0]
+	if len(mesh.Verts) != len(order) || len(mesh.Indexes) != len(order) {
+		t.Fatalf("got %d vertices, %d indices, want six each", len(mesh.Verts), len(mesh.Indexes))
+	}
+	normals := []matrix.Vec3{{0, 0, 1}, {0, 1, 0}}
+	for i, src := range order {
+		v := mesh.Verts[i]
+		if mesh.Indexes[i] != uint32(i) || v.Normal != normals[i/3] ||
+			v.Position != vertices[src].position || v.UV0 != vertices[src].uv {
+			t.Fatalf("corner %d: index %d, vertex %+v", i, mesh.Indexes[i], v)
+		}
+	}
+}
+
+func TestGLTFNonIndexedFlatNormals(t *testing.T) {
+	b := &gltfTestBuilder{}
+	positions := []matrix.Vec3{
+		{0, 0, 0}, {1, 0, 0}, {2, 0, 0},
+		{0, 0, 0}, {0.001, 0, 0}, {0, 0.001, 0},
+	}
+	pos := b.addFloatAccessor(vec3Bytes(positions), 0, 5126, len(positions), "VEC3")
+	res, err := b.loadPrimitive(t, map[string]any{"attributes": map[string]int{"POSITION": pos}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mesh := res.Meshes[0]
+	if len(mesh.Verts) != len(positions) || len(mesh.Indexes) != len(positions) {
+		t.Fatal("lost triangles")
+	}
+	for i, v := range mesh.Verts {
+		want := matrix.Vec3Zero()
+		if i >= 3 {
+			want = matrix.Vec3{0, 0, 1}
+		}
+		if !matrix.Vec3Approx(v.Normal, want) || mesh.Indexes[i] != uint32(i) {
+			t.Fatalf("corner %d: index %d, normal %v, want %v", i, mesh.Indexes[i], v.Normal, want)
+		}
+	}
+}
+
+func TestGLTFInvalidTriangleLists(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		mode    int
+		indices []uint32
+		want    string
+	}{
+		{"points", 0, nil, "unsupported glTF primitive mode 0"},
+		{"lines", 1, []uint32{0, 1}, "unsupported glTF primitive mode 1"},
+		{"strip", 5, []uint32{0, 1, 2, 3}, "unsupported glTF primitive mode 5"},
+		{"fan", 6, nil, "unsupported glTF primitive mode 6"},
+		{"incomplete", 4, nil, "multiple of 3"},
+		{"incomplete indexed", 4, []uint32{0, 1, 2, 3}, "multiple of 3"},
+		{"out of range", 4, []uint32{0, 1, 4}, "out of range"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &gltfTestBuilder{}
+			pos := b.addFloatAccessor(vec3Bytes(testPositions(testGLTFGeneratedVertices(4, 0))), 0, 5126, 4, "VEC3")
+			prim := map[string]any{"attributes": map[string]int{"POSITION": pos}, "mode": tc.mode}
+			if tc.indices != nil {
+				prim["indices"] = b.addAccessor(b.addBufferView(u32Bytes(tc.indices...), 0), 0, 5125, len(tc.indices), "SCALAR")
+			}
+			if _, err := b.loadPrimitive(t, prim); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
 	}
 }

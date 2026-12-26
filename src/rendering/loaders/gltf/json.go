@@ -125,7 +125,7 @@ type Primitive struct {
 	Attributes map[string]uint32 `json:"attributes"`
 	Indices    *int32            `json:"indices"`
 	Material   *int32            `json:"material"`
-	Mode       int32             `json:"mode"`
+	Mode       *int32            `json:"mode"`
 	Targets    []Target          `json:"targets"`
 	Extensions interface{}       `json:"extensions"`
 	Extras     interface{}       `json:"extras"`
