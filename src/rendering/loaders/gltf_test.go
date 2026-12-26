@@ -550,3 +550,78 @@ func u32Bytes(values ...uint32) []byte {
 	}
 	return out
 }
+
+func loadGLTFOptionalAttributes(t *testing.T, withNormals bool, indices []uint32) *load_result.Result {
+	t.Helper()
+	builder := &gltfTestBuilder{}
+	vertices := []gltfTestVertex{
+		{matrix.Vec3{0, 0, 0}, matrix.Vec3{0, 1, 0}, matrix.Vec2Zero()},
+		{matrix.Vec3{1, 0, 0}, matrix.Vec3{0, 1, 0}, matrix.Vec2Zero()},
+		{matrix.Vec3{0, 1, 0}, matrix.Vec3{0, 1, 0}, matrix.Vec2Zero()},
+	}
+	if indices == nil {
+		builder.addBufferView([]byte{0, 0, 0, 0}, 0)
+	}
+	pos, nml, _, idx := builder.addTightPrimitiveAccessors(vertices, []uint32{0, 1, 2})
+	attrs := map[string]any{"POSITION": pos}
+	if withNormals {
+		attrs["NORMAL"] = nml
+	}
+	prim := map[string]any{"attributes": attrs, "mode": 4}
+	if indices != nil {
+		prim["indices"] = idx
+	}
+	doc := map[string]any{
+		"asset":       map[string]any{"version": "2.0"},
+		"buffers":     []map[string]any{{"uri": "opt.bin", "byteLength": len(builder.data)}},
+		"bufferViews": builder.bufferViews,
+		"accessors":   builder.accessors,
+		"meshes":      []map[string]any{{"name": "Opt", "primitives": []map[string]any{prim}}},
+		"nodes":       []map[string]any{{"name": "Opt", "mesh": 0}},
+	}
+	jsonData, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := assets.NewMockDB(map[string][]byte{"opt.gltf": jsonData, "opt.bin": builder.data})
+	res, err := GLTF("opt.gltf", db)
+	if err != nil {
+		t.Fatalf("GLTF returned error: %v", err)
+	}
+	return &res
+}
+
+func TestGLTFMissingNormalsGetFlatNormals(t *testing.T) {
+	res := loadGLTFOptionalAttributes(t, false, []uint32{0, 1, 2})
+	mesh := res.Meshes[0]
+	if got, want := mesh.Indexes, []uint32{0, 1, 2}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("indices = %v, want %v", got, want)
+	}
+	for i, v := range mesh.Verts {
+		if v.Normal != (matrix.Vec3{0, 0, 1}) {
+			t.Fatalf("vertex %d normal = %v, want {0 0 1}", i, v.Normal)
+		}
+	}
+}
+
+func TestGLTFMissingIndicesDrawInOrder(t *testing.T) {
+	res := loadGLTFOptionalAttributes(t, true, nil)
+	mesh := res.Meshes[0]
+	if got, want := mesh.Indexes, []uint32{0, 1, 2}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("indices = %v, want %v", got, want)
+	}
+	if len(mesh.Verts) != 3 || mesh.Verts[1].Normal != (matrix.Vec3{0, 1, 0}) {
+		t.Fatalf("unexpected verts %v", mesh.Verts)
+	}
+}
+
+func TestGLTFMissingNormalsAndIndices(t *testing.T) {
+	res := loadGLTFOptionalAttributes(t, false, nil)
+	mesh := res.Meshes[0]
+	if got, want := mesh.Indexes, []uint32{0, 1, 2}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("indices = %v, want %v", got, want)
+	}
+	if mesh.Verts[0].Normal != (matrix.Vec3{0, 0, 1}) {
+		t.Fatalf("normal = %v", mesh.Verts[0].Normal)
+	}
+}
