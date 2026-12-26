@@ -1,0 +1,71 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"kaijuengine.com/materials"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func main() {
+	paths, err := filepath.Glob(filepath.Join(os.Args[1], "Content", "*.material"))
+	check(err)
+	totals := map[string]int{}
+	for _, path := range paths {
+		var doc struct {
+			Studio struct {
+				Document materials.Document
+				Blend    string
+				Cutoff   float32
+				PBR      bool
+			}
+			TwoSided bool
+			Program  struct {
+				Surface     struct{ Fragment []byte }
+				AlphaCutoff float32
+			}
+		}
+		data, err := os.ReadFile(path)
+		check(err)
+		check(json.Unmarshal(data, &doc))
+		blend := doc.Studio.Blend
+		if blend == "" {
+			blend = "opaque"
+		}
+		if blend != "masked" && blend != "opaque" {
+			continue
+		}
+		file := filepath.Join(os.Args[2], blend)
+		if totals[blend] == 0 {
+			prog, err := materials.Compile(doc.Studio.Document)
+			check(err)
+			shaders, err := prog.Emit(materials.RendererGLSL{Blend: blend, PBR: doc.Studio.PBR, TwoSided: doc.TwoSided, AlphaCutoff: doc.Program.AlphaCutoff})
+			check(err)
+			for _, src := range shaders {
+				if src.Stage == materials.Fragment {
+					check(os.WriteFile(file+".frag", []byte(src.Code), 0644))
+					cmd := exec.Command("glslc", "-O", "-I", os.Args[3], "-fshader-stage=fragment", "-o", file+".spv", "-")
+					cmd.Stdin = bytes.NewReader([]byte(src.Code))
+					cmd.Stderr = os.Stderr
+					check(cmd.Run())
+				}
+			}
+		}
+		spv, err := os.ReadFile(file + ".spv")
+		check(err)
+		if !bytes.Equal(doc.Program.Surface.Fragment, spv) {
+			panic(fmt.Sprintf("fragment mismatch %s %s %d %d %v %v", path, blend, len(spv), len(doc.Program.Surface.Fragment), doc.TwoSided, doc.Program.AlphaCutoff))
+		}
+		totals[blend]++
+	}
+	fmt.Println(totals)
+}

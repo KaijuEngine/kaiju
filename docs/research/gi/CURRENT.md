@@ -1,5 +1,170 @@
 # Kaiju real-time GI for desktop and mobile
 
+**2026-12-26 06:15 UTC | Milestone 6 | Mobile renderer priority.**
+GI-off attribution and reproducible controls in [DUO_BASELINE](DUO_BASELINE.md).
+All 19 reports recomputed from raw samples. Local manifest
+.cache/scgi/off-evidence-final.sha256 pins 195 files including final tools.
+Owner ordered a local investigation commit before implementing fixes to
+the GI-off mobile renderer. No GI-on optimization until reporting back.
+No change to goals, scene, native 1080p or quality. Keep 11 desktop and
+two mobile GI performance interventions on record. Milestone 7 pending.
+
+The in-flight counter check finished. Corrected M6mc 0.88971/0.88712
+FPS Low vs M6l 0.79987/0.79563. Warm median/p95 1062.582/1694.543 ms,
+patches 849.365/998.891. Off 6.53593/6.52061 FPS, warm 125.480/295.944 ms.
+All 1824 timed frames exceed 33.33 ms. Corrected group counts complete
+through startup, shifts and geometry changes. Independent check in
+.cache/scgi/independent-mobile6m/corrected.txt. Motion belongs to M6m
+before the stats fix, both builds have the same game.dat and paired
+SPIR-V. Keep both APKs and previous M6l control. Rerun verification with
+python -B .cache/scgi/duo-low6mc/verify.py. Guarded command and logs in
+duo-low6mc/timings.ps1 and timings.log, table duo6mc-table.md.
+114 RAM samples, minimum 1165640 kB. Interactive restored on M6mc,
+keyguard showing, 59% and 41 C. Device runs finished at 06:14 UTC.
+
+06:01 UTC M6mc first paired timing complete. Corrected 457/457
+snapshots per arm, including startup. All 456 poses matched M6l.
+0.88971 FPS Low, 1061.813/1682.212 ms, patches 848.208/1007.659.
+GI-off 6.53593 FPS, 125.464/293.289 ms, no patch time or updates.
+Memory minimum 1234216 kB on and 1592788 kB off. Warm runs next in
+the same controller. GI tuning held. No renderer changes until the
+investigation checkpoint requested at 05:52 UTC.
+
+05:54 UTC. Independent-mobile6m/audit.md confirms original motion
+912/912 exact, 152 desktop preset endpoints matched, both ARM64 libraries
+include identical paired shader. Corrected four-timing controller still
+running under memory guard. Verify with duo-low6mc/verify.py on return.
+Desktop instrumentation from trace6m/run matched input stats and poses
+for 456 frames. trace6m/stats.log counts 126.77M and 174.00M node
+visits in four sample ages each at approach and first wall reset.
+Instrumented and regular paired compute outputs matched on all eight
+dispatches. These are desktop operation counts, not phone timings.
+No further GI tuning. GI-off table rebuilt from the 19 raw reports with
+baseline_cost.py and baseline_table.py, including workload checks and
+10 negative tests. Await the in-flight phone verification, then commit
+the investigation locally before any renderer fixes.
+
+**OWNER REDIRECT | 2026-12-26 05:52 UTC | Milestone 6.**
+Finish only in-flight M6m verification and associated checks. Then
+commit the GI-off investigation report, tools, controls and evidence
+notes locally before new renderer work. No push. Prioritize fixing
+the mobile renderer on the unchanged GI-disabled 1080p Shared route.
+Keep scene, materials, lighting, shadows and visual quality intact.
+Require matched timings, motion comparisons and independent checks.
+Report improvements and remaining costs before resuming GI tuning.
+No change to stop rule, safeguards, targets or cumulative attempts
+(11 desktop, 2 mobile GI tuning). M6mc guarded timing session active.
+No new GI optimization started.
+
+**ACTIVE | 2026-12-26 05:49 UTC | Milestone 6.** Owner-requested
+GI-off investigation reported. Continue verification of intervention 2,
+no new tuning trial. Corrected group counter player SHA-256
+b65421ade5473ee9fec9854318b3b3f347675ef76f1034edc72a3d1d9b20469a.
+Controller .cache/scgi/duo-low6mc/timings.ps1 on physical Duo 2,
+first launch 05:47 UTC. 1080p Low software on/off, then warm on/off.
+Same archive and bounce SPIR-V as M6m. Verify all 456 group counts per
+run and unchanged pose, workload and quality against the retained M6l
+control. Original M6m motion under independent review. Separately
+count traversal operations on desktop from Shared using an isolated
+instrumentation overlay. No change in benchmark or lighting intended.
+Keep M6l and M6k. Apply stop rule before any further intervention.
+
+**2026-12-26 05:46 UTC | Milestone 6 | GI-off attribution complete.**
+[GI-off report](DUO_BASELINE.md) and [controls](../../../tools/scgi-quality/BASELINE.md).
+Local pre-investigation checkpoint 52cb5faeefc77d564745ff3308397b9eb476d51c.
+Diagnostics separate and uncommitted. Unchanged 1080p Shared GI-off
+6.47-6.53 FPS. Fragment lighting dominates. Shadow visibility costs
+far more than generating maps in these controls. Texture loads coincide
+with all 40 intervals >=250 ms in base1. No scene-equivalent control
+meets 30. Recommend profiling shadow visibility and per-light work at
+matched quality before reducing geometry. GI-on remains paused for the
+owner-directed report. No change to milestones, targets or attempt history.
+
+Independent timing review completed, 19 x 456, see .cache/scgi/
+independent-off/audit.md and second.md. Separate receiver-free capture
+matched all 456 original GI-off raw frames exactly. Saved project valid
+before and after, 140/140 editable. off-evidence.sha256 pins 194 files.
+Memory guard 154 readings, minimum 962372 kB. Exact pre-investigation
+M6m APK restored interactive, keyguard showing, ADB reachable, battery
+63%, 41 C. All device runs done. No GI-on launches since redirect.
+11 desktop interventions, 2 mobile, no reset. M6k desktop and M6l Low
+remain the verified builds. M6m is provisional pending corrected counts,
+warm repeat and independent review. Counter-corrected APK untested.
+No third mobile intervention. Milestone 7 pending.
+
+05:31 UTC GI-off diagnostics. Independent-off/audit.md verified
+all 5472 positions in the initial 12 routes. No scene-preserving
+control reached 30. Removing dormant receiver code with GI already
+disabled 87.820 ms opaque. Forcing incident visibility to 1 while still
+drawing shadow maps 56.658 ms opaque. Direct and crossed controls
+pending. No production changes or further GI-on work.
+
+05:25 UTC GI-off first suite complete. Warm baseline 6.531 FPS vs
+6.532, no opaque 18.767 FPS, full geometry with constant color including
+masked 18.826. Empty draw lists 6.039 ms elapsed, GPU 5.829, combine
+4.547 vs ~17 with the normal scene. No shadow-map draws 6.863 FPS,
+no combine draw 7.351. Visibility and image work held in these last
+two. 12 reports in duo-offp1. Independent review requested. Duo-offp2
+shader cost matrix started. No change to benchmark archive, game
+project or production renderer during this investigation.
+
+05:17 UTC. Same 456 positions, same candidate triangles, hidden counts
+and texture loads on every frame across eight controls. Flat solid
+Studio shading with alpha-tested surfaces unchanged 7.779 ms opaque
+vs 100.940 baseline. Including masked 2.395 ms (drops cutout coverage).
+Center quarter scissor 25.899 ms. Reversed outer draw order 103.252 ms.
+PBR fragment work dominates. Independent off-only shader follow-up ready.
+Generated base fragments reproduce all 126 opaque and 13 masked Studio
+binaries exactly. Plan compile controls for no receiver code, constant
+light visibility and no direct-light accumulation, including crossed
+variants. Check the GI-off receiver omission at matched pixels. APK
+duo-offp2 49a7936c79c2ff7e02aaf7e003aece50b7ea6d087e066aec38bb6a409a4dbc81.
+No changes to Studio assets, game archive or production settings.
+
+05:09 UTC matched GI-off suite part 1. All 456 poses per arm matched.
+Keeping candidate counts and streaming, opaque mean 100.940 ms base,
+1.714 ms one-pixel scissor, 0.922 ms no opaque GPU draws. Thin control
+retained 66,975 of 191,414 triangles on average after visibility.
+Opaque 31.634 ms, whole game 12.037 FPS. No opaque draws 18.767 FPS.
+Geometry density and surviving pixel coverage interact. Test unchanged
+geometry with flat shading, alternate draw order, shadow and composition
+draw omissions and an empty draw stream, then repeat base. No proposed
+target change. Guard restored interactive after batch 1 at 68%, 41 C.
+
+05:04 UTC baseline isolated with timestamps. Off control base1 6.532
+FPS, 456/456 poses matched M6l, median/p95 126.1/297.8 ms. Mean opaque
+100.94, combine 17.01, shadow draws 7.95. Visibility GPU 3.00 ms vs
+111.47 ms CPU inclusive, previous-frame GPU correlation 0.965. Exclude
+overlap. 166 raster loads on 51 frames, mean load time 160.2 ms on
+those frames, all 40 intervals >=250 ms loaded images. Mean submitted
+191414 opaque triangles, 81.8 calls. Independent controls underway.
+Reference .cache/scgi/duo-offp1/off-red-measure-base1.costs.json.
+This narrows the cause at 05:04 UTC, no GI-on intervention.
+
+05:01 UTC owner redirect checkpoint. Prior M6m controller finished the
+one in-flight capture then exited at the intentional duplicate guard.
+All 912 original 1080p readbacks matched M6e after digest verification.
+No GI-on repeat launched. Interactive restored, keyguard showing, 69%,
+40 C. First GI-off measurements on the same guarded phone are running
+under .cache/scgi/duo-offp1. APK SHA-256
+6970117ec18a6a23f4faab99a781b185e2e5f082a23a1b99f4cad34f93aa4d51.
+Controller off-red-measure-base1.ps1. First set base, clip to 1×1, omit
+opaque color draws, and deterministic hash subset after visibility.
+Main raster and output unchanged. Handoff deadlines and earlier attempts
+intact. No patch to the game archive or production renderer for diagnostics.
+
+**ACTIVE · 04:58 UTC · GI-off attribution on Duo 2.** Local checkpoint
+52cb5faeefc77d564745ff3308397b9eb476d51c. Owner redirect 04:52 UTC.
+No further GI-on tests. GI-off baseline investigation started 04:54 UTC.
+First matched diagnostic suite, no optimizations. Use the separate APK
+in duo-offp1 with tools/scgi-quality/baseline.py and unchanged Shared
+archive, off-preflight.json 140/140 editable. Compare 456 frames after
+48 warmup, off-red only, to M6l. Instrument actual visibility GPU work
+and CPU wait, PNG decode and texture setup. Hold those inputs fixed
+while changing opaque draw density, scissor, shading, order, shadow draws
+and composition individually. Include empty geometry floor and repeat
+control. Report before resuming GI-on. No milestone or target changes.
+
 **OWNER REDIRECT · 2026-12-26 04:53 UTC · Milestone 6.** Pause
 GI-on tuning. Make a local implementation checkpoint, then prioritize
 the Duo 2 GI-off baseline. Isolate renderer cost from scene density
