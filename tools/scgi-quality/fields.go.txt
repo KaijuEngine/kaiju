@@ -1,0 +1,11 @@
+Quality string `field:"quality" default:"Ultra" tip:"Low, Medium, High, Ultra or Custom. The following numerical settings apply in Custom."`
+HardwareQueries bool `field:"hardwareQueries" default:"true" tip:"Prefer Vulkan native traversal when supported."`
+PatchSize matrix.Float `field:"patchSize" default:"0.09375" clamp:"0.03125,1"`
+Cascades int `field:"cascades" default:"5" clamp:"1,6"`
+Directions int `field:"directions" default:"4" clamp:"1,32"`
+WarmupMultiplier int `field:"warmupMultiplier" default:"2" clamp:"1,8"`
+MultiBounce bool `field:"multiBounce" default:"true"`
+DistanceFallback bool `field:"distanceFallback" default:"true"`
+TemporalFrames int `field:"temporalFrames" default:"16" clamp:"1,256"`
+SpatialFilter bool `field:"spatialFilter" default:"true"`
+DenoisePasses int `field:"denoisePasses" default:"1" clamp:"0,4"`

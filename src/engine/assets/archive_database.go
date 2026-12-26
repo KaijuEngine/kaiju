@@ -8,6 +8,7 @@ package assets
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,19 +47,42 @@ func (a *ArchiveDatabase) PostWindowCreate(windowHandle PostWindowCreateHandle) 
 	defer tracing.NewRegion("ArchiveDatabase.PostWindowCreate").End()
 	switch runtime.GOOS {
 	case "android":
-		data, err := windowHandle.ReadApplicationAsset(a.archivePath)
-		if err != nil {
-			return err
-		}
-		a.archive, err = content_archive.OpenArchiveFromBytes(data, a.key)
+		var err error
+		a.archive, err = openApplicationArchive(windowHandle, a.archivePath, a.key)
 		a.archivePath = ""
 		a.key = nil
 		if err != nil {
 			return err
 		}
-		return a.loadPaths()
+		if err = a.loadPaths(); err != nil {
+			a.Close()
+			return err
+		}
+		return nil
 	}
 	return nil
+}
+
+type applicationAssetFile interface {
+	OpenApplicationAssetFile(path string) (*os.File, int64, int64, error)
+}
+
+func openApplicationArchive(handle PostWindowCreateHandle, path string, key []byte) (*content_archive.Archive, error) {
+	if opener, ok := handle.(applicationAssetFile); ok {
+		file, start, size, err := opener.OpenApplicationAssetFile(path)
+		if err == nil {
+			return content_archive.OpenArchiveSection(file, start, size, key)
+		}
+		if !errors.Is(err, errors.ErrUnsupported) {
+			return nil, err
+		}
+	}
+	// Compressed application assets cannot supply a seekable file.
+	data, err := handle.ReadApplicationAsset(path)
+	if err != nil {
+		return nil, err
+	}
+	return content_archive.OpenArchiveFromBytes(data, key)
 }
 
 func (a *ArchiveDatabase) Cache(key string, data []byte) {}

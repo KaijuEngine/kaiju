@@ -395,7 +395,127 @@ vec3 giInterpolate(int base, vec2 p, int n) {
     return giVector(a) * max(0.0,1.0-f.x-f.y) + u*f.x + v*f.y;
 }
 
+// One world grid projected onto oriented surface layers. Reconstruct
+// only from covered cells on this plane, renormalizing at open edges.
+vec3 giPatchIncident(vec3 world, vec3 normal) {
+    float stepSize = uintBitsToFloat(surfaceGI.words[20]);
+    int a = int(surfaceGI.words[22]);
+    for (uint i=0u; i<surfaceGI.words[3]; ++i, a+=10) {
+        vec3 n = giVector(a);
+        if (dot(n,normal)<=0. || abs(dot(world,n)-uintBitsToFloat(surfaceGI.words[a+3]))>.0002) continue;
+        int u = int(surfaceGI.words[a+4]);
+        vec2 pos = vec2(world[u],world[(u+1)%3])/stepSize -
+            vec2(ivec2(surfaceGI.words[a+5],surfaceGI.words[a+6]));
+        ivec2 dims = ivec2(surfaceGI.words[a+7],surfaceGI.words[a+8]);
+        if (any(lessThan(pos,vec2(-.001))) || any(greaterThan(pos,vec2(dims)+.001))) continue;
+        ivec2 base = ivec2(floor(pos-.5));
+        vec2 f = fract(pos-.5);
+        vec4 sum = vec4(0);
+        for (int j=0; j<4; ++j) {
+            ivec2 offset = ivec2(j&1,j>>1);
+            ivec2 cell = base+offset;
+            if (any(lessThan(cell,ivec2(0))) || any(greaterThanEqual(cell,dims))) continue;
+            uint id = surfaceGI.words[int(surfaceGI.words[a+9])+cell.y*dims.x+cell.x];
+            if (id==0u) continue;
+            vec2 w = mix(1.-f,f,vec2(offset));
+            int site = int(surfaceGI.words[19])+10*(int(id)-1);
+            sum += vec4(giVector(site+6),1.)*(w.x*w.y);
+        }
+        if (sum.w>0.) return sum.rgb/sum.w;
+    }
+    return vec3(0);
+}
+
+// Reconstruct only from sites that agree with the receiver plane.
+vec4 giReconstruct(vec3 world, vec3 normal, vec3 pos, float pitch, int side, int table, int orientation) {
+    ivec3 base=ivec3(floor(pos-.5));
+    vec3 f=fract(pos-.5);
+    vec4 light=vec4(0.);
+    for (int j=0; j<8; j++) {
+        ivec3 offset=ivec3(j&1,(j>>1)&1,j>>2);
+        ivec3 cell=base+offset;
+        if (any(lessThan(cell,ivec3(0))) || any(greaterThanEqual(cell,ivec3(side)))) continue;
+        int index=cell.x+side*(cell.y+side*cell.z);
+        uint id=surfaceGI.words[table+index*6+orientation];
+        if (id==0u) continue;
+        int a=int(surfaceGI.words[19])+10*(int(id)-1);
+        vec3 n=giVector(a+3);
+        float plane=abs(dot(world-giVector(a),n));
+        if (dot(n,normal)<.5 || plane>pitch*.2) continue;
+        vec3 w=mix(1.-f,f,vec3(offset));
+        light+=vec4(giVector(a+6),1.)*(w.x*w.y*w.z);
+    }
+    return light;
+}
+
+// Run successive bilateral passes as part of the full-resolution resolve.
+// Each pass updates the pixel using a new symmetric pair in its tangent
+// plane. Missing samples have zero weight, including out-of-grid lookups.
+vec3 giDenoise(vec3 result, vec3 world, vec3 normal, vec3 pos, float pitch, int side, int table, int orientation) {
+    uint passes=surfaceGI.words[14];
+    if (passes==0u) return result;
+    vec3 u=normalize(cross(normal,abs(normal.y)<.9 ? vec3(0,1,0) : vec3(1,0,0)));
+    vec3 v=cross(normal,u);
+    for (uint i=0u;i<passes;i++) {
+        float angle=float(i)*3.14159265/float(passes);
+        vec3 delta=(cos(angle)*u+sin(angle)*v)*.55;
+        vec4 sum=vec4(result,1.)*2.;
+        for (int j=-1;j<=1;j+=2) {
+            vec3 offset=float(j)*delta;
+            vec4 tap=giReconstruct(world+pitch*offset,normal,pos+offset,pitch,side,table,orientation);
+            if (tap.w<=0.) continue;
+            vec3 sampleLight=tap.rgb/tap.w;
+            vec3 diff=sampleLight-result;
+            float w=1./(1.+dot(diff,diff)/(.0025+dot(result,result)));
+            sum+=vec4(sampleLight,1.)*w;
+        }
+        result=sum.rgb/sum.w;
+    }
+    return result;
+}
+
+vec3 giProbe(int at, vec3 n) {
+    vec3 x=giVector(at+(n.x<0. ? 4 : 0));
+    vec3 y=giVector(at+(n.y<0. ? 12 : 8));
+    vec3 z=giVector(at+(n.z<0. ? 20 : 16));
+    return x*n.x*n.x+y*n.y*n.y+z*n.z*n.z;
+}
+
+vec3 giCascadeIncident(vec3 world, vec3 normal) {
+    vec3 center=giVector(4);
+    float stepSize=uintBitsToFloat(surfaceGI.words[20]);
+    int side=int(surfaceGI.words[7]);
+    int table=int(surfaceGI.words[22]);
+    vec3 axis=abs(normal);
+    int face=axis.y>axis.x ? 1 : 0;
+    if (axis.z>max(axis.x,axis.y)) face=2;
+    int orientation=face*2+int(normal[face]<0.);
+    int probe=int(surfaceGI.words[13]);
+    float edge=0.;
+    for (uint level=0u; level<surfaceGI.words[3]; ++level) {
+        vec3 pos=(world-center)/stepSize+float(side/2);
+        if (probe!=0 && level+1u==surfaceGI.words[3]) {
+            vec3 r=abs(pos-float(side/2));
+            edge=smoothstep(float(side/2)-2.,float(side/2),max(max(r.x,r.y),r.z));
+        }
+        if (all(greaterThanEqual(pos,vec3(0.))) && all(lessThan(pos,vec3(side)))) {
+            vec4 light=giReconstruct(world,normal,pos,stepSize,side,table,orientation);
+            if (light.w>0.) {
+                vec3 local=giDenoise(light.rgb/light.w,world,normal,pos,stepSize,side,table,orientation);
+                if (edge>0.) local=mix(local,giProbe(probe,normal),edge);
+                return local;
+            }
+        }
+        table+=6*side*side*side;
+        stepSize*=2.;
+    }
+    if (probe!=0 && edge>=1.) return giProbe(probe,normal);
+    return vec3(0);
+}
+
 vec3 giIncident(vec3 world, vec3 normal) {
+    if (surfaceGI.words[2]==0x53475032u) return giCascadeIncident(world,normal);
+    if (surfaceGI.words[2]==0x53475031u) return giPatchIncident(world,normal);
     int dim = int(surfaceGI.words[2]);
     vec3 p = (world - giVector(4)) * giVector(8);
     if (any(lessThan(p,vec3(0))) || any(greaterThanEqual(p,vec3(dim)))) return vec3(0);

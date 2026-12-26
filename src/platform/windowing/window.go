@@ -189,7 +189,9 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 	if w.fatalFromNativeAPI {
 		return nil, errors.New("failed to present the window " + windowName)
 	}
-	adb.PostWindowCreate(w)
+	if err := adb.PostWindowCreate(w); err != nil {
+		return nil, err
+	}
 	w.x, w.y = w.position()
 	return w, nil
 }

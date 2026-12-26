@@ -48,6 +48,7 @@ type uniformMap struct {
 }
 
 type Texture struct {
+	stream           *streamedImage
 	cleanup          runtime.Cleanup
 	owner            weak.Pointer[GPUDevice]
 	uploadGeneration uint64
@@ -356,6 +357,13 @@ func (t *Texture) delayedCreate(device *GPUDevice, batch *TextureUploadBatch) {
 	}
 	data := t.pendingData
 	t.pendingData = nil
+	if t.stream != nil {
+		// Retain the exact same donor and coverage tiles even for a mesh
+		// behind the camera. Full raster storage is owned by the render thread.
+		device.captureRayTexture(t, data, t.Width, t.Height)
+		t.stream.format = data.Format
+		return
+	}
 	if err := device.SetupTextureInBatch(t, data, batch); err != nil {
 		slog.Error("Failed to upload texture", "texture", t.Key, "error", err)
 	}

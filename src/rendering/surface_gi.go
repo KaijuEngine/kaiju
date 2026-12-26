@@ -22,6 +22,21 @@ const (
 // SurfaceGISettings opts one Vulkan view into diffuse lighting of
 // fixed, opaque PBR geometry. Zero settings leave the feature off.
 type SurfaceGISettings struct {
+	// HardwareQueries prefers native Vulkan traversal when available.
+	// The same scene and diffuse estimator remain available in software.
+	HardwareQueries bool
+	// DistanceFallback adds a six-lobe probe outside the final cascade.
+	DistanceFallback                bool
+	DenoisePasses, WarmupMultiplier int
+	// Cascaded patch transport. Zero temporal length keeps Low's 64 samples
+	// of frame history. The spatial filter never changes the temporal input.
+	MultiBounce, SpatialFilter bool
+	TemporalFrames             int
+	// Cascades enables camera-centered grids with doubling cell widths.
+	Cascades int
+	// PatchSize selects the real-time world grid in world units. Directions
+	// controls cosine samples per patch per frame. Zero retains legacy modes.
+	PatchSize                matrix.Float
 	ChartCheck               SurfaceChartCheck
 	Mode                     SurfaceGIMode
 	Subdivisions, Directions int
@@ -52,7 +67,49 @@ type SurfaceGISettings struct {
 	GuideOpenings, TemporalPropagation bool
 }
 
+// SurfaceCacheLow uses one diffuse bounce, temporal averaging and
+// full-resolution reconstruction without a spatial patch filter.
+func SurfaceCacheLow() SurfaceGISettings {
+	return SurfaceGISettings{Mode: SurfaceGILive, PatchSize: .25, Directions: 2, Cascades: 4}
+}
+
+// SurfaceCacheMedium propagates the previous frame's incident lighting.
+// The numerical defaults are Kaiju settings for the published preset.
+func SurfaceCacheMedium() SurfaceGISettings {
+	return SurfaceGISettings{Mode: SurfaceGILive, PatchSize: .125, Directions: 2, Cascades: 4, MultiBounce: true, SpatialFilter: true, TemporalFrames: 32}
+}
+
+// SurfaceCacheHigh and SurfaceCacheUltra implement the published quality
+// ordering. Grid widths, history and sample counts are Kaiju defaults.
+// Query selection is independent of quality.
+func SurfaceCacheHigh() SurfaceGISettings {
+	return SurfaceGISettings{Mode: SurfaceGILive, PatchSize: .09375, Directions: 4, Cascades: 5,
+		MultiBounce: true, SpatialFilter: true, TemporalFrames: 16, DistanceFallback: true,
+		DenoisePasses: 1, WarmupMultiplier: 2}
+}
+
+func SurfaceCacheUltra() SurfaceGISettings {
+	return SurfaceGISettings{Mode: SurfaceGILive, PatchSize: .0625, Directions: 8, Cascades: 6,
+		MultiBounce: true, SpatialFilter: true, TemporalFrames: 8, DistanceFallback: true,
+		DenoisePasses: 3, WarmupMultiplier: 2}
+}
+
 type SurfaceGIStats struct {
+	PatchReusedFaces, PatchRigidBytes                                int
+	PatchDenoisePasses, PatchProbeRays                               int
+	PatchHardware                                                    bool
+	PatchSiteGroups                                                  uint32 // Specialized site dispatch, excluding probe and filter. Zero for the default kernel.
+	PatchQueryFailure                                                string
+	PatchNativeInputBytes, PatchNativeReusedFaces                    int
+	PatchNativeBytes, PatchNativeScratchBytes                        int
+	PatchNativeBuildNS                                               int64
+	PatchFeedback, PatchFiltered                                     bool
+	PatchCenter                                                      matrix.Vec3
+	PatchHistoryCopies                                               int
+	PatchInstances, PatchMeshes, PatchRefits                         int
+	PatchRebuilt                                                     bool
+	PatchBuildNS, PatchPrepareNS                                     int64
+	PatchBVHBytes, PatchScratchBytes                                 int
 	Faces, Sites, Lights, CPUBytes, GPUBytes, UploadedBytes, Skipped int
 	Updates                                                          uint64
 	Fallback                                                         string
@@ -145,6 +202,7 @@ type surfaceMaterial struct {
 	metal               matrix.Float
 	base, orm, emission *rayImage
 	strength            matrix.Float
+	cutoff, opacity     matrix.Float
 }
 
 type surfacePlacement struct {
@@ -211,7 +269,11 @@ func (c *surfaceCapture) add(g *DrawInstanceGroup, lattice bool) {
 			c.failure = "surface GI requires stock PBR factors and uploaded base and ORM tiles"
 			return
 		}
-		c.objects = append(c.objects, surfacePlacement{mesh: g.Mesh.sky, model: b.model, material: m})
+		model := b.model
+		if b.transform != nil {
+			model = matrix.Mat4Multiply(b.InitModel, b.transform.WorldMatrix())
+		}
+		c.objects = append(c.objects, surfacePlacement{mesh: g.Mesh.sky, model: model, material: m})
 	}
 }
 
@@ -228,6 +290,9 @@ func surfaceFactors(mat *Material, item DrawInstance) (surfaceMaterial, bool) {
 		var factors matrix.Vec4
 		color, factors = s.RayPBRFactors()
 		m.metal, m.strength = factors[0], factors[2]
+		if mat.shaderInfo.Name == "pbr_masked" {
+			m.cutoff, m.opacity = .5, matrix.Float(color[3])
+		}
 	case *PropertyDrawInstance:
 		tint, _ := s.Property("tint")
 		metallic, _ := s.Property("metallic")
@@ -258,7 +323,19 @@ func surfaceFactors(mat *Material, item DrawInstance) (surfaceMaterial, bool) {
 				orm = i
 			}
 		}
-		if config := mat.programConfig; config != nil {
+		if config := mat.SelectRoot().programConfig; config != nil {
+			if config.pipeline == "pbr_masked.shaderpipeline" {
+				m.cutoff = matrix.Float(config.alphaCutoff)
+				if m.cutoff == 0 {
+					m.cutoff = .5
+				} // Legacy Studio programs.
+				value, found := s.Property("opacity")
+				alpha, valid := value.(float32)
+				if !found || !valid {
+					return m, false
+				}
+				m.opacity = matrix.Float(alpha)
+			}
 			for i, t := range config.textures {
 				switch t.Label {
 				case "baseMap":

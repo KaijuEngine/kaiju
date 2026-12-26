@@ -1,0 +1,32 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package gameplay
+
+import (
+    "fmt"
+    "runtime/debug"
+    "runtime/metrics"
+
+    "kaijuengine.com/engine/systems/logging"
+)
+
+// Leave room for the graphics driver, swapchain, textures and in-flight
+// snapshots on the mobile benchmark. Go's limit is soft, not a process cap.
+func init() {
+    debug.SetMemoryLimit(640 << 20)
+    sampleHeap(-1)
+}
+
+// Capture diagnostics only. The timed route never reads heap metrics.
+func sampleHeap(frame int) {
+    if frame >= 0 && frame%24!=0 && (frame<214 || frame>247) {return}
+    samples:=[]metrics.Sample{
+        {Name:"/memory/classes/total:bytes"},
+        {Name:"/memory/classes/heap/released:bytes"},
+        {Name:"/memory/classes/heap/objects:bytes"},
+        {Name:"/gc/heap/live:bytes"},
+        {Name:"/gc/cycles/total:gc-cycles"},
+    }
+    metrics.Read(samples)
+    v:=func(i int)uint64{return samples[i].Value.Uint64()}
+    logging.ExtPlatformLogInfo(fmt.Sprintf("SCGI_HEAP frame=%d managed=%d objects=%d live=%d cycles=%d",frame,v(0)-v(1),v(2),v(3),v(4)))
+}

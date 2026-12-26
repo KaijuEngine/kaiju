@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--engine", type=Path, help="Kaiju checkout matching the game's exported SDK")
     parser.add_argument("--ndk", type=Path, default=CACHE / "android-ndk-r27d")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
+    parser.add_argument("--store-archive",action="store_true",help="Allow the NDK to open game.dat by file descriptor")
     parser.add_argument("--reuse-archive", action="store_true", help="Use an existing matching release game.dat and bindings")
     parser.add_argument("--uniform-maps", action="store_true", help="Enable the optional uniformmaps Studio cook in the runtime")
     diagnostic = parser.add_mutually_exclusive_group()
@@ -259,7 +260,7 @@ def main():
         run("java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--min-api", "28",
             "--lib", android, "--output", work, work / PACKAGE.replace(".", "/") / "MainActivity.class")
         with zipfile.ZipFile(work / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
-            z.write(archive, "assets/game.dat")
+            z.write(archive, "assets/game.dat", compress_type=zipfile.ZIP_STORED if args.store_archive else None)
             for path in [work / "classes.dex", *sorted(lib.glob("*.so"))]:
                 z.write(path, path.relative_to(work).as_posix())
         run(tools / "zipalign.exe", "-f", "4", work / "raw.apk", work / "aligned.apk")

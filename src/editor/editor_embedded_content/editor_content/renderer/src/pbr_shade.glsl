@@ -66,13 +66,18 @@ if (skyParams.x > 0.0) {
 // ambient share. Keep that share fixed when adding independent light.
 vec3 responseAmbient = ambient;
 #endif
-#if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(MASKED) && !defined(KAIJU_NO_SURFACE_GI)
+#if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(KAIJU_NO_SURFACE_GI)
 #ifdef KAIJU_DRAW_LATTICE_MASK
 bool drawLattice = (flatMaps.mask & 16u) != 0u;
 #else
 const bool drawLattice = false;
 #endif
+#ifdef MASKED
+// The mapped patch path also tests base-map coverage during ray traversal.
+if (surfaceGI.words.length() > 4 && (surfaceGI.words[2]==0x53475032u || surfaceGI.words[2]==0x53475031u)) {
+#else
 if (surfaceGI.words.length() > 4) {
+#endif
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
 	vec3 spec = pbrEnvironmentFresnel(f0, clamp(dot(N,V), 0.0, 1.0), roughness);
 #if defined(KAIJU_SURFACE_CHART_ONLY) || defined(KAIJU_SURFACE_RELAY_ONLY) || defined(KAIJU_SURFACE_TILE_ONLY)

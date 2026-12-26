@@ -1,0 +1,3 @@
+package main
+
+func (Game) WindowGeometry() (int, int, int, int) { return 1280,720,-1,-1 }

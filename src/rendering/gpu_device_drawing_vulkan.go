@@ -24,6 +24,7 @@ import (
 // Split the original draw sequence at one boundary. Reordering even opaque
 // groups changes depth ties and can move cutouts across blended draws.
 type opaqueSplit struct {
+	hidden      map[*DrawInstanceGroup]bool
 	pass        *RenderPass
 	frame       *depthFrame
 	depth       *Texture
@@ -117,6 +118,9 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	doDrawings, viewMaterials := scratch.active, scratch.materials
 	defer clear(viewMaterials)
 	var split opaqueSplit
+	if g.streamMaterialImages.Load() {
+		split.hidden = g.hiddenMaterials(renderPass, drawings, view, layerMask, lights)
+	}
 	if renderPass.continuation != nil {
 		split.pass = renderPass
 	}
@@ -592,6 +596,10 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			continue
 		}
+		if split.hidden[group] {
+			state.visibleCount = 0
+			continue
+		}
 		depth := split.candidate(g, view, group, drawIndex, i)
 		if group.gpuSprites {
 			if err := g.vfx.prepare(g, state.vfx, group.Mesh.MeshId.indexCount, state.visibleCount, view); err != nil {
@@ -633,6 +641,12 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			state.descriptorCache.Invalidate()
 		}
 		seed := NewDescriptorWriteSignature()
+		if shadowCounts != [2]int{} {
+			if !shadows.ready {
+				shadows.prepare(&g.Painter.fallbackShadowMap.TextureId, &g.Painter.fallbackCubeShadowMap.TextureId)
+			}
+			seed = shadows.signature
+		}
 		validTextures := true
 		for j := range texCount {
 			var tex *Texture
@@ -640,6 +654,18 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				tex = group.MaterialInstance.Textures[j]
 			}
 			t := tex
+			if t != nil && t.stream != nil {
+				var err error
+				t, err = g.rasterImage(tex, material.renderPass.construction.Name != "opaque")
+				// Reload can recycle image and sampler handles. Only the affected
+				// draw bindings change, independently of shadow content.
+				seed.AddUint64(tex.stream.generation)
+				if err != nil {
+					slog.Error("material image unavailable", "key", tex.Key, "error", err)
+					validTextures = false
+					break
+				}
+			}
 			if !textureDescriptorReady(t) {
 				fallback := g.Painter.fallbackShadowMap
 				for _, stage := range sd.LayoutGroups {
@@ -665,12 +691,6 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				g.stationary.reject("descriptor")
 			}
 			continue
-		}
-		if shadowCounts != [2]int{} {
-			if !shadows.ready {
-				shadows.prepare(&g.Painter.fallbackShadowMap.TextureId, &g.Painter.fallbackCubeShadowMap.TextureId)
-			}
-			seed = shadows.signature
 		}
 		for _, b := range bindings {
 			seed.AddUint64(uint64(b.binding))
@@ -714,7 +734,12 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 						state.lattice = d
 					}
 				}
-				if s.visible != nil {
+				if s.patches != nil {
+					if group.EffectiveLayer() != RenderLayerUI && !group.shadowCaster {
+						b := s.slots[0].block
+						giBuffer, giSize = b.buffer, b.capacity
+					}
+				} else if s.visible != nil {
 					if sd.surfaceGIAtlas && material.Shader.RenderId.visibleCompatible && (!s.settings.ChartCheck.usesCache() || material.Shader.RenderId.cacheCompatible) && group.EffectiveLayer() != RenderLayerUI && !group.shadowCaster {
 						mesh := state.originalMesh(group.Mesh)
 						// A failed match leaves the short descriptor and no

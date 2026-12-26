@@ -51,6 +51,7 @@ func (r *surfaceSolution) sameMaterials(next []surfaceDonor) bool {
 }
 
 type surfaceGPU struct {
+	patches           *patchPass
 	transfer          *surfaceTransfer
 	visible           *surfaceVisible
 	current, previous *surfaceSolution
@@ -106,6 +107,20 @@ func (g *GPUDevice) replaceSurfaceGI(state *globalUniformBufferSet, next *surfac
 	}
 	if old.transfer != nil {
 		old.transfer.destroy(g, deferred)
+	}
+	if p := old.patches; p != nil {
+		release(p.previous)
+		destroy := func() {
+			if p.queries != nil {
+				p.queries.release(g)
+			}
+			p.kernel.release(g)
+		}
+		if deferred {
+			g.afterGraphicsReaders(destroy)
+		} else {
+			destroy()
+		}
 	}
 	if old.lattice.block != keep {
 		release(old.lattice.block)
@@ -431,6 +446,11 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 	if revision != 0 && (s == nil || s.scene != view.surface || s.imageRevision != revision) && view.surface.staleDonor() {
 		g.releaseSurfaceGI(state, true)
 		stats.Fallback = "surface GI donor changed outside the texture upload path"
+		return
+	}
+	if settings.PatchSize != 0 {
+		sources := gatherSurfaceSources(lights, view.Options.clusteredLighting(), view.surfaceSources, state.lights.sunOverride)
+		stats = g.preparePatches(state, view, sources)
 		return
 	}
 	if settings.ChartCheck.usesVisible() {

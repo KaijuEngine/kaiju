@@ -1,0 +1,46 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package gameplay
+
+import (
+    "os"
+    "strings"
+    "kaijuengine.com/rendering"
+)
+
+// The saved route component supplies the defaults. Measurements use a
+// separate process per arm and never modify that saved selection.
+func patchSettings(c *CameraRoute) rendering.SurfaceGISettings {
+    preset:=c.Quality
+    if p:=os.Getenv("SCGI_QUALITY");p!="" { preset=p }
+    var s rendering.SurfaceGISettings
+    switch strings.ToLower(strings.TrimSpace(preset)) {
+    case "low":
+        s=rendering.SurfaceCacheLow()
+    case "medium":
+        s=rendering.SurfaceCacheMedium()
+    case "high":
+        s=rendering.SurfaceCacheHigh()
+    case "ultra":
+        s=rendering.SurfaceCacheUltra()
+    case "custom":
+        s=rendering.SurfaceGISettings{
+            Mode:rendering.SurfaceGILive, PatchSize:c.PatchSize, Directions:c.Directions,
+            Cascades:c.Cascades, MultiBounce:c.MultiBounce, SpatialFilter:c.SpatialFilter,
+            TemporalFrames:c.TemporalFrames, DenoisePasses:c.DenoisePasses,
+            DistanceFallback:c.DistanceFallback, WarmupMultiplier:c.WarmupMultiplier,
+        }
+    default:
+        panic("Guided tour quality must be Low, Medium, High, Ultra or Custom")
+    }
+    s.HardwareQueries=c.HardwareQueries
+    switch os.Getenv("SCGI_BACKEND") {
+    case "hardware","fallback":
+        s.HardwareQueries=true
+    case "software":
+        s.HardwareQueries=false
+    case "":
+    default:
+        panic("unknown query backend")
+    }
+    return s
+}

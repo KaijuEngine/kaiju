@@ -18,9 +18,12 @@ func TestBuiltinComputeLayouts(t *testing.T) {
 		t.Fatalf("expected 37 embedded compute variants, found %d: %v", len(paths), err)
 	}
 	paths = append(paths, "gi/firsthit/transfer_device.spv", "gi/firsthit/packet_transfer.spv", "gi/firsthit/compressed_transfer.spv", "gi/firsthit/interval_transfer.spv", "gi/firsthit/runtime_hit.spv", "gi/firsthit/balance.spv", "gi/firsthit/cubature.spv", "gi/firsthit/pool.spv", "gi/firsthit/flexible.spv", "gi/firsthit/fresh.spv", "gi/firsthit/strata.spv")
+	paths = append(paths, "gi/patches/bounce.spv", "gi/patches/feedback.spv")
 	for _, path := range paths {
 		file := filepath.Base(path)
 		switch file {
+		case "bounce.spv", "feedback.spv":
+			file = patchShader
 		case "transfer_device.spv":
 			file = "transfer_device.comp.spv"
 		case "fresh.spv", "strata.spv":

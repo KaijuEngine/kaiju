@@ -1,0 +1,64 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package gameplay
+
+import (
+ "kaijuengine.com/engine"
+ "kaijuengine.com/matrix"
+ "kaijuengine.com/rendering"
+)
+
+// The camera path and its look targets are editable in Stage. The
+// playing area is also the endpoint of the incoming camera path.
+//kaiju:component bistro-tour
+type CameraRoute struct{
+ Approach matrix.Vec3 `field:"approach"`
+ Threshold matrix.Vec3 `field:"threshold"`
+ Table matrix.Vec3 `field:"table"`
+ End matrix.Vec3 `field:"end"`
+ EntranceLook matrix.Vec3 `field:"entranceLook"`
+ TableLook matrix.Vec3 `field:"tableLook"`
+ EndLook matrix.Vec3 `field:"endLook"`
+ Travel matrix.Float `field:"travel" default:"0.075"`
+ origin matrix.Vec3
+}
+
+func patchSettings(c *CameraRoute) rendering.SurfaceGISettings {
+ return rendering.SurfaceCacheLow()
+}
+
+func (c *CameraRoute) Start(ctx engine.Context){
+ c.origin=ctx.Entity.Transform.Position()
+ v,_:=ctx.Host.RenderViews.Default()
+ var s rendering.SurfaceGISettings
+ if run.Mode=="on" {s=patchSettings(c)}
+ v.SetSurfaceGI(s)
+}
+
+func (c *CameraRoute) move(e *engine.Entity,phase string,step,hold int){
+ u:=matrix.Float(step)/matrix.Float(max(1,hold-1))
+ w:=u*u*(3-2*u)
+ mix:=func(a,b matrix.Vec3)matrix.Vec3{return a.Add(b.Subtract(a).Scale(w))}
+ p,look:=c.End,c.EndLook
+ switch phase {
+ case "approach":
+  p=mix(c.origin,c.Approach)
+  look=c.EntranceLook
+ case "threshold":
+  p=mix(c.Approach,c.Threshold)
+  look=mix(c.EntranceLook,c.TableLook)
+ case "table":
+  p=mix(c.Threshold,c.Table)
+  look=c.TableLook
+ case "turn":
+  p=mix(c.Table,c.End)
+  look=mix(c.TableLook,c.EndLook)
+ default:
+  p[0]+=c.Travel*matrix.Sin(matrix.Deg2Rad(360)*matrix.Float(step)/matrix.Float(hold))
+ }
+ e.Transform.SetPosition(p)
+ // Kaiju camera entities look down local -Z.
+ d:=look.Subtract(p).Normal()
+ pitch:=matrix.Rad2Deg(matrix.Atan2(d[1],-d[2]))
+ yaw:=matrix.Rad2Deg(matrix.Asin(matrix.Clamp(-d[0],matrix.Float(-1),matrix.Float(1))))
+ e.Transform.SetRotation(matrix.Vec3{pitch,yaw,0})
+}

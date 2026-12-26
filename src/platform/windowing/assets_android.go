@@ -1,13 +1,15 @@
 package windowing
 
 import (
+	"errors"
 	"fmt"
 	"kaijuengine.com/platform/dynlib"
+	"os"
 	"sync"
 	"unsafe"
 )
 
-type assetAPI struct{ open, close, length, read uintptr }
+type assetAPI struct{ open, close, length, read, descriptor uintptr }
 
 var androidAssets = sync.OnceValues(func() (assetAPI, error) {
 	var api assetAPI
@@ -22,8 +24,34 @@ var androidAssets = sync.OnceValues(func() (assetAPI, error) {
 			return api, err
 		}
 	}
+	api.descriptor, _ = lib.Lookup("AAsset_openFileDescriptor64")
 	return api, nil
 })
+
+func openAndroidAssetFile(manager uintptr, path string) (*os.File, int64, int64, error) {
+	api, err := androidAssets()
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if api.descriptor == 0 {
+		return nil, 0, 0, errors.ErrUnsupported
+	}
+	if manager == 0 {
+		return nil, 0, 0, fmt.Errorf("no Android asset manager for %q", path)
+	}
+	name := append([]byte(path), 0)
+	asset := dynlib.Call3(api.open, manager, uintptr(unsafe.Pointer(&name[0])), 1)
+	if asset == 0 {
+		return nil, 0, 0, fmt.Errorf("cannot open application asset %q", path)
+	}
+	defer dynlib.Call1(api.close, asset)
+	var start, length int64
+	fd := int32(dynlib.Call3(api.descriptor, asset, uintptr(unsafe.Pointer(&start)), uintptr(unsafe.Pointer(&length))))
+	if fd < 0 {
+		return nil, 0, 0, errors.ErrUnsupported
+	}
+	return os.NewFile(uintptr(fd), path), start, length, nil
+}
 
 func readAndroidAsset(manager uintptr, path string) ([]byte, error) {
 	api, err := androidAssets()

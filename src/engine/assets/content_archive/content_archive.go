@@ -29,7 +29,7 @@ type Asset struct {
 	Data   []byte // Used only by the packer.
 }
 
-// Archive retains only the immutable index on desktop. ReaderAt lets
+// For file-backed data, Archive retains only the immutable index. ReaderAt lets
 // concurrent asset loads access disjoint payloads without a shared cursor.
 type Archive struct {
 	mu     sync.RWMutex
@@ -54,6 +54,31 @@ func OpenArchiveFile(path string, key []byte) (*Archive, error) {
 		file.Close()
 	}
 	return archive, err
+}
+
+type archiveSection struct {
+	*io.SectionReader
+	io.Closer
+}
+
+// OpenArchiveSection takes ownership of file, including on failure.
+// Only the selected asset in a larger container is visible to the archive.
+func OpenArchiveSection(file *os.File, start, size int64, key []byte) (*Archive, error) {
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	if start < 0 || size < 0 || start > info.Size() || size > info.Size()-start {
+		file.Close()
+		return nil, errors.New("invalid content archive section")
+	}
+	source := archiveSection{io.NewSectionReader(file, start, size), file}
+	a, err := openArchive(source, size, key)
+	if err != nil {
+		file.Close()
+	}
+	return a, err
 }
 
 func OpenArchiveFromBytes(data []byte, key []byte) (*Archive, error) {

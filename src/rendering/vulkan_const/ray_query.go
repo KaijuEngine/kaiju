@@ -39,6 +39,7 @@ const (
 	BuildAccelerationStructurePreferFastTraceBitKHR = 4
 	BuildAccelerationStructurePreferFastBuildBitKHR = 8
 	GeometryInstanceTriangleFacingCullDisableBitKHR = 1
+	GeometryInstanceForceOpaqueBitKHR               = 4
 	GeometryOpaqueBitKHR                            = 1
 	GeometryTypeTrianglesKHR                        = 0
 	GeometryTypeInstancesKHR                        = 2

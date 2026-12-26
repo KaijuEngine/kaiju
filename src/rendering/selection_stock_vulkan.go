@@ -17,7 +17,13 @@ import (
 // flags | 0x40000000. Review both stages before changing these digests.
 const (
 	stockSelectionVertex   = "676b5911de18142c5cf32b096fe430a3092462ec79da989a5d18175730bf135f"
-	stockSelectionFragment = "a786f2e9b51831408e1f75607205a0254536757f72f76e967078b2ae5248e6ad"
+	stockSelectionFragment = "8243c7cf3c09542c42ff25a9c2f0ff551c23138ba3d9f613cfa0a5fcdddd85bd"
+	// The prior cascaded receiver predates distant probe reconstruction.
+	cascadeSelectionFragment = "508f87fd8fe96fe0d58da5d1910b4c1123792f7c251dd0360d4ad5340edd87be"
+	// The first single-grid receiver has the same flat flags and bitcast.
+	gridSelectionFragment = "507b0bfc893dbf98973b450012aed5bfbe3728bc8c4df83b8dc35f611d11dd74"
+	// Previously packaged opaque PBR uses the same position.w encoding.
+	previousSelectionFragment = "a786f2e9b51831408e1f75607205a0254536757f72f76e967078b2ae5248e6ad"
 	// The contact reader uses the same vertex module and unmodified
 	// location 1 flags, OR and position.w bitcast in the opaque fragment.
 	bandSelectionFragment = "55f76522476fa325d4fc1e061b2bad1a1d307d7fe615f4938fa2ee9d56bfcac8"
@@ -55,7 +61,7 @@ func proveStockSelection(s *Shader, vertex, fragment []byte, stride uintptr) sto
 	}
 	v, f := d.SelectLayout("Vertex"), d.SelectLayout("Fragment")
 	if v == nil || f == nil ||
-		!((v.SHA256 == stockSelectionVertex && (f.SHA256 == stockSelectionFragment || f.SHA256 == bandSelectionFragment || f.SHA256 == fanSelectionFragment || f.SHA256 == ringSelectionFragment || f.SHA256 == centreSelectionFragment || f.SHA256 == pointPlaneSelectionFragment || f.SHA256 == horizonSelectionFragment || f.SHA256 == polarSelectionFragment)) ||
+		!((v.SHA256 == stockSelectionVertex && (f.SHA256 == stockSelectionFragment || f.SHA256 == cascadeSelectionFragment || f.SHA256 == gridSelectionFragment || f.SHA256 == previousSelectionFragment || f.SHA256 == bandSelectionFragment || f.SHA256 == fanSelectionFragment || f.SHA256 == ringSelectionFragment || f.SHA256 == centreSelectionFragment || f.SHA256 == pointPlaneSelectionFragment || f.SHA256 == horizonSelectionFragment || f.SHA256 == polarSelectionFragment)) ||
 			(v.SHA256 == chartSelectionVertex && f.SHA256 == chartSelectionFragment)) ||
 		fmt.Sprintf("%x", sha256.Sum256(vertex)) != v.SHA256 ||
 		fmt.Sprintf("%x", sha256.Sum256(fragment)) != f.SHA256 {

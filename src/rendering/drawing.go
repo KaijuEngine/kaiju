@@ -415,11 +415,16 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 					group := &draw.instanceGroups[g]
 					if group.MatchesLayer(layerMask) {
 						before := len(group.Instances)
+						// Snapshot all active opaque placements before camera compaction.
+						patches := capture != nil && views[i].Options.surfaceGI.PatchSize != 0
+						if patches && !step.shadow && rpGroup.renderPass.construction.Name == "opaque" {
+							capture.add(group, false)
+						}
 						group.CaptureDataForView(viewLights, views[i])
 						if scene != nil && !step.shadow {
 							scene.add(group)
 						}
-						if capture != nil && !step.shadow {
+						if capture != nil && !patches && !step.shadow {
 							check := views[i].Options.surfaceGI.ChartCheck
 							if (check.usesVisible() || check.usesTransfer()) && rpGroup.renderPass.construction.Name == "opaque" {
 								capture.addVisible(group, views[i].Key())

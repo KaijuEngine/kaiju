@@ -158,6 +158,18 @@ func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.D
 	if err != nil {
 		return err
 	}
+	if err := e.initKernel(g, code, bindings, count, rayPushBytes); err != nil {
+		return err
+	}
+	if err := e.initOutput(g, size, count); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Acceleration structure bindings require a private descriptor pool.
+// The caller owns cleanup, including partial initialization.
+func (e *rayEffects) initKernel(g *GPUDevice, code []byte, bindings []vk.DescriptorSetLayoutBinding, count, push uint32) error {
 	mod, ok := g.createSpvModule(code)
 	if !ok {
 		return errors.New("creating ray query module")
@@ -174,7 +186,7 @@ func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.D
 	e.id.descriptorSetLayout.Handle = unsafe.Pointer(layout)
 	g.LogicalDevice.dbg.track(unsafe.Pointer(layout))
 	if err := g.createComputePipeline(&e.id, ShaderPipelinePushConstantCompiled{
-		Size: rayPushBytes, StageFlags: gpu_enums.ShaderStageFlags(bindings[0].StageFlags),
+		Size: push, StageFlags: gpu_enums.ShaderStageFlags(bindings[0].StageFlags),
 	}); err != nil {
 		return err
 	}
@@ -199,6 +211,10 @@ func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.D
 	if res := vk.AllocateDescriptorSets(device, &alloc, &e.sets[0]); res != vc.Success {
 		return fmt.Errorf("ray query descriptors: %d", res)
 	}
+	return nil
+}
+
+func (e *rayEffects) initOutput(g *GPUDevice, size int, count uint32) error {
 	e.output = allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
 	if e.output == nil {
 		return errors.New("allocating ray query output")

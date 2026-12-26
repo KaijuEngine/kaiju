@@ -414,6 +414,10 @@ func (m *Module) reuseBody(body []uint32, iface *Interface, globals Descriptor, 
 				// Only pure GLSL.std.450 operations. In particular no
 				// Modf/Frexp out pointers or interpolation instructions.
 				switch a[3] {
+				case 13, 14: // Sin and Cos each take one value, no pointer.
+					if len(a) != 5 {
+						return false
+					}
 				case 50, 70: // Fma and FaceForward have three value operands, no pointer.
 					if len(a) != 7 {
 						return false

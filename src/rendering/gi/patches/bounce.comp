@@ -1,0 +1,506 @@
+#version 460
+#ifdef PATCH_QUERY
+#extension GL_EXT_ray_query : require
+layout(set=0, binding=1) uniform accelerationStructureEXT acceleration;
+#endif
+// Copyright (c) 2015-present Brent Farris. MIT License.
+layout(local_size_x=64) in;
+layout(std430, binding=0) buffer Cache { uint data[]; };
+layout(push_constant) uniform Frame {
+    vec3 toSun;
+    uint diagnostic;
+    vec3 sunlight;
+    uint reset;
+};
+
+vec3 load3(uint i) {
+    return uintBitsToFloat(uvec3(data[i],data[i+1],data[i+2]));
+}
+
+// Inclusive slabs. Avoid 0 * infinity on a coplanar slab.
+bool inside(vec3 o, vec3 d, vec3 lo, vec3 hi, float limit) {
+    bvec3 parallel=equal(d,vec3(0.));
+    vec3 divisor=mix(d,vec3(1.),parallel);
+    vec3 a=(lo-o)/divisor, b=(hi-o)/divisor;
+    // A parallel axis contributes the whole ray interval when the
+    // origin lies in its slab, and an empty interval otherwise.
+    vec3 near=mix(min(a,b),vec3(0.),parallel);
+    vec3 far=mix(max(a,b),vec3(limit),parallel);
+    vec3 outside=max(lo-o,o-hi);
+    vec3 gap=mix(vec3(0.),outside,parallel);
+    float enter=max(max(near.x,near.y),max(near.z,0.));
+    float leave=min(min(far.x,far.y),min(far.z,limit));
+    return enter<=leave && all(lessThanEqual(gap,vec3(0.)));
+}
+
+vec2 load2(uint i);
+vec4 sampleTile(uint base, vec2 uv);
+
+vec2 hitUV(uint tri, vec2 bary) {
+    return load2(tri+12)*(1.-bary.x-bary.y)+load2(tri+14)*bary.x+load2(tri+16)*bary.y;
+}
+
+const uint miss=0xffffffffu;
+#ifdef PATCH_QUERY
+// Use the same material directory and UVs as the software primitive IDs.
+// Non-opaque candidates allow cutouts to reject a hit before committing it.
+uint traceScene(vec3 o, vec3 d, inout float limit, bool shadow, out vec2 bary) {
+    rayQueryEXT query;
+    bary=vec2(0);
+    rayQueryInitializeEXT(query, acceleration,
+        shadow ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT,
+        255u, o, 0., d, limit);
+    while (rayQueryProceedEXT(query)) {
+        if (rayQueryGetIntersectionTypeEXT(query,false)!=gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        uint id=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false) + rayQueryGetIntersectionPrimitiveIndexEXT(query,false);
+        if (data[9]!=0u) {
+            uint mat=data[data[9]+id];
+            float cutoff=uintBitsToFloat(data[mat+8]);
+            if (cutoff>0.) {
+                vec2 uv=hitUV(data[18]+18u*id,rayQueryGetIntersectionBarycentricsEXT(query,false));
+                if (sampleTile(data[mat],uv).a*uintBitsToFloat(data[mat+9])<cutoff) continue;
+            }
+        }
+        rayQueryConfirmIntersectionEXT(query);
+    }
+    if (rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) return miss;
+    float t=rayQueryGetIntersectionTEXT(query,true);
+    if (t>=limit) return miss;
+    limit=t;
+    bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
+    return rayQueryGetIntersectionInstanceCustomIndexEXT(query,true) + rayQueryGetIntersectionPrimitiveIndexEXT(query,true);
+}
+#else
+// Each node stores its successor on a miss. A leaf tests a contiguous
+// range of tinybvh references. Retain the original primitive identity.
+uint traceScene(vec3 o, vec3 d, inout float limit, bool shadow, out vec2 bary) {
+    bary=vec2(0);
+    uint node=data[16], winner=miss;
+    // One level of instancing. Save the next scene node and range of
+    // instances while following the escape links in a shared mesh.
+    uint resume=0u, cursor=0u, end=0u, first=0u;
+    bool mesh=false;
+    vec3 origin=o, dir=d;
+    while (node!=0u || mesh || cursor<end) {
+        if (node==0u) {
+            if (cursor<end) {
+                uint placement=data[17]+14u*data[cursor++];
+                node=data[placement];
+                first=data[placement+1];
+                mat3 inv=mat3(load3(placement+2),load3(placement+5),load3(placement+8));
+                // Preserve t even for rotated nonuniform scales.
+                origin=inv*o+load3(placement+11);
+                dir=inv*d;
+                mesh=true;
+            } else {
+                node=resume;
+                origin=o;
+                dir=d;
+                mesh=false;
+            }
+            continue;
+        }
+        uint at=node;
+#ifdef PATCH_PREFETCH
+        // Issue both links with the bounds. A miss escapes, an interior
+        // hit descends, and only a leaf needs the placement/triangle path.
+        uint escape=data[at+3], count=data[at+7], start=data[at+8];
+        bool hit=inside(origin,dir,load3(at),load3(at+4),limit);
+        node=(hit && count==0u) ? start : escape;
+        if (!hit || count==0u) continue;
+#else
+        node=data[at+3];
+        if (!inside(origin,dir,load3(at),load3(at+4),limit)) continue;
+        uint count=data[at+7], start=data[at+8];
+        if (count==0u) {
+            node=start;
+            continue;
+        }
+#endif
+        if (!mesh) {
+            resume=node;
+            cursor=start;
+            end=start+count;
+            node=0u;
+            continue;
+        }
+        for (uint j=0u;j<count;j++) {
+            uint id=first+data[start+j];
+            uint tri=data[18]+18u*id;
+            vec3 s=o-load3(tri);
+            vec3 e=load3(tri+3), f=load3(tri+6);
+            vec3 p=cross(d,f), q=cross(s,e);
+            float det=dot(e,p);
+            if (det==0.) continue;
+            float u=dot(s,p)/det, v=dot(d,q)/det;
+            if (min(u,v)<0. || u+v>1.) continue;
+            float t=dot(f,q)/det;
+            if (t>=0. && t<limit) {
+                // Reject holes before shortening either visibility interval.
+                if (data[9]!=0u) {
+                    uint material=data[data[9]+id];
+                    float cutoff=uintBitsToFloat(data[material+8]);
+                    if (cutoff>0.) {
+                        float alpha=sampleTile(data[material],hitUV(tri,vec2(u,v))).a;
+                        if (alpha*uintBitsToFloat(data[material+9])<cutoff) continue;
+                    }
+                }
+                winner=id;
+                bary=vec2(u,v);
+                limit=t;
+                if (shadow) return winner;
+            }
+        }
+    }
+    return winner;
+}
+
+#endif
+
+uint scramble(uint x) {
+    x^=x>>16; x*=0x7feb352du;
+    x^=x>>15; x*=0x846ca68bu;
+    return x^(x>>16);
+}
+
+vec2 load2(uint i) {
+    return uintBitsToFloat(uvec2(data[i],data[i+1]));
+}
+
+vec4 texel(uint i) {
+    return unpackUnorm4x8(data[i]);
+}
+
+// Bilinear repeat, including the last-to-first seam at integer UVs.
+vec4 sampleTile(uint base, vec2 uv) {
+    uvec2 size=uvec2(data[base],data[base+1]);
+    vec2 p=fract(uv)*vec2(size)-.5;
+    vec2 f=fract(p);
+    uvec2 lo=uvec2(ivec2(floor(p))+ivec2(size))%size;
+    uvec2 hi=(lo+1u)%size;
+    uvec2 row=base+2u+uvec2(lo.y,hi.y)*size.x;
+    return mix(mix(texel(row.x+lo.x),texel(row.x+hi.x),f.x),
+               mix(texel(row.y+lo.x),texel(row.y+hi.x),f.x),f.y);
+}
+
+vec3 decodeColor(vec3 c) {
+    return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),greaterThan(c,vec3(.04045)));
+}
+
+#ifdef PATCH_FEEDBACK
+// Match the signed major-axis indexing of the CPU cascade builder.
+int majorAxis(vec3 n) {
+    vec3 v=abs(n);
+    return v.z>max(v.x,v.y) ? 2 : (v.y>v.x ? 1 : 0);
+}
+
+uint siteAt(ivec3 cell, int face, uint level) {
+    int side=int(data[7]);
+    if (any(lessThan(cell,ivec3(0))) || any(greaterThanEqual(cell,ivec3(side)))) return 0u;
+    int index=cell.x+side*(cell.y+side*(cell.z+side*int(level)));
+    return data[data[22]+uint(6*index+face)];
+}
+
+// Fetch only from the previous completed frame. Match the actual hit
+// plane so two sides of a wall cannot donate to one another.
+vec3 previousIncident(vec3 point, vec3 n) {
+    vec3 offset=point-load3(4);
+    int axis=majorAxis(n), face=2*axis+int(n[axis]<0.);
+    float pitch=uintBitsToFloat(data[20]);
+    for (uint level=0;level<data[3];level++,pitch*=2.) {
+        vec3 p=offset/pitch+float(data[7]/2u);
+        if (any(lessThan(p,vec3(0))) || any(greaterThanEqual(p,vec3(data[7])))) continue;
+        ivec3 cell=ivec3(floor(p));
+        // At a shared boundary either adjacent plane cell may own the sample.
+        int adjacent=fract(p[axis])<.5 ? -1 : 1;
+        for (int j=0;j<2;j++,cell[axis]+=adjacent) {
+            uint id=siteAt(cell,face,level);
+            if (id==0u) continue;
+            uint a=data[19]+10u*(id-1u);
+            vec3 other=load3(a+3);
+            if (dot(n,other)<.95 || abs(dot(point-load3(a),other))>.05*pitch) continue;
+            if (data[a+9]==0u) return vec3(0);
+            return load3(a+6);
+        }
+    }
+    return vec3(0);
+}
+
+vec3 spatial(uint a, uint tmp) {
+    vec3 point=load3(a), n=load3(a+3);
+    uint level=data[tmp+3]&7u;
+    int axis=majorAxis(n), face=2*axis+int(n[axis]<0.);
+    float pitch=uintBitsToFloat(data[20])*float(1u<<level);
+    ivec3 cell=ivec3(floor((point-load3(4))/pitch+float(data[7]/2u)));
+    vec3 sum=load3(tmp)*4.;
+    float weights=4.;
+    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+        if (x==0 && y==0) continue;
+        ivec3 c=cell;
+        c[(axis+1)%3]+=x;
+        c[(axis+2)%3]+=y;
+        uint id=siteAt(c,face,level);
+        if (id==0u) continue;
+        uint b=data[19]+10u*(id-1u);
+        vec3 delta=load3(b)-point;
+        if (dot(n,load3(b+3))<.98 || abs(dot(delta,n))>.02*pitch) continue;
+        // Even coplanar neighbours can straddle a thin blocker.
+        float limit=length(delta);
+        vec2 unused;
+        if (limit<.0002 || traceScene(point+n*.0002,delta/limit,limit,true,unused)!=miss) continue;
+        float w=(x==0 || y==0) ? 2. : 1.;
+        sum+=load3(data[10]+4u*(id-1u))*w;
+        weights+=w;
+    }
+    return sum/weights;
+}
+#endif
+
+vec3 bounce(vec3 origin, vec3 direction) {
+    vec2 bary, unused;
+    float distance=1e30;
+    uint id=traceScene(origin,direction,distance,false,bary);
+    if (id==miss) return vec3(0);
+    uint tri=data[18]+18u*id;
+    vec3 n=load3(tri+9);
+    if (dot(n,direction)>=0.) return vec3(0);
+    vec3 diffuse=load3(tri+12), light=load3(tri+15);
+    if (data[9]!=0u) {
+        uint mat=data[data[9]+id];
+        vec2 uv=hitUV(tri,bary);
+        vec3 base=decodeColor(sampleTile(data[mat],uv).rgb);
+        float metal=sampleTile(data[mat+1],uv).b*uintBitsToFloat(data[mat+6]);
+        diffuse=clamp(base*load3(mat+3),0.,1.)*(.96*(1.-clamp(metal,0.,1.)));
+        light=vec3(0);
+        if (data[mat+2]!=0u)
+            light=decodeColor(sampleTile(data[mat+2],uv).rgb)*uintBitsToFloat(data[mat+7]);
+    }
+#ifdef PATCH_FEEDBACK
+    // Each stored value already integrates cosine / pi. Apply the
+    // donor's diffuse reflectance once, never feed back emission itself.
+    if ((data[11]&1u)!=0u && reset==0u)
+        light+=diffuse*previousIncident(origin+distance*direction,n);
+#endif
+    vec3 hit=origin+distance*direction+n*0.0002;
+    float cosine=dot(n,toSun);
+    if (cosine>0.) {
+        float farBound=1e30;
+        if (traceScene(hit,toSun,farBound,true,unused)==miss)
+            light+=diffuse*sunlight*(cosine/3.14159265);
+    }
+    for (uint j=0u;j<data[24];j++) {
+        uint at=25u+16u*j;
+        vec3 delta=load3(at)-hit;
+        float len=length(delta), reach=uintBitsToFloat(data[at+3]);
+        if (len<=0.0002 || (reach>0. && len>=reach)) continue;
+        vec3 L=delta/len;
+        float factor=max(dot(n,L),0.);
+        if (reach>0.) factor*=1.-smoothstep(.9*reach,reach,len);
+        if (data[at+10]!=0u) {
+            float inner=uintBitsToFloat(data[at+14]), outer=uintBitsToFloat(data[at+15]);
+            factor*=clamp((dot(-L,load3(at+11))-outer)/max(inner-outer,.0001),0.,1.);
+        }
+        float stop=len-.0002;
+        if (factor<=0. || traceScene(hit,L,stop,true,unused)!=miss) continue;
+        float atten=max(dot(load3(at+7),vec3(1,len,len*len)),.0001);
+        light+=diffuse*load3(at+4)*(factor/(3.14159265*atten));
+    }
+    return light;
+}
+
+#ifdef PATCH_FEEDBACK
+// A live diffuse probe at the snapped grid center supplies a coarse
+// directional estimate beyond the final cascade. It traces the same
+// textured scene, without recursively sampling the probe itself.
+#ifdef PATCH_QUERY
+// One native workgroup traces a whole lobe. Keep the original sum order
+// so light at the edge of the volume is unchanged.
+shared vec3 probeLight[64];
+#endif
+void environmentLobe(uint face) {
+    uint at=data[13]+4u*face;
+    vec3 n=vec3(0.);
+    n[face/2u]=(face&1u)==0u ? 1. : -1.;
+    vec3 x=normalize(cross(n,abs(n.y)<.9 ? vec3(0,1,0) : vec3(1,0,0)));
+    vec3 y=cross(n,x);
+    vec3 sum=vec3(0);
+#ifdef PATCH_QUERY
+    {
+        uint j=gl_LocalInvocationIndex;
+#else
+    for (uint j=0u;j<64u;j++) {
+#endif
+        float z=(float(j)+.5)/64.;
+        float phi=6.28318531*fract(float(j)*.618033989);
+        vec3 dir=sqrt(z)*n+sqrt(1.-z)*(cos(phi)*x+sin(phi)*y);
+#ifdef PATCH_QUERY
+        probeLight[j]=bounce(load3(4),dir);
+    }
+    barrier();
+    if (gl_LocalInvocationIndex!=0u) return;
+    for (uint j=0u;j<64u;j++) sum+=probeLight[j];
+#else
+        sum+=bounce(load3(4),dir);
+    }
+#endif
+    vec3 mean=sum/64.;
+    data[at]=floatBitsToUint(mean.x);
+    data[at+1]=floatBitsToUint(mean.y);
+    data[at+2]=floatBitsToUint(mean.z);
+}
+#endif
+
+#ifdef PATCH_PAIR
+// Low, two directions per site. Inactive lanes participate only in the barrier.
+shared vec3 results[64];
+void main() {
+    uint i = gl_GlobalInvocationID.x/2u;
+    uint lane = gl_LocalInvocationIndex%2u;
+    uint a = data[19]+10u*i;
+    uint frame=0u;
+    if(i<data[1]) {
+        vec3 n=load3(a+3);
+        vec3 origin=load3(a)+n*0.0002;
+        vec3 tangent=normalize(cross(n,abs(n.y)<.9 ? vec3(0,1,0) : vec3(1,0,0)));
+        vec3 bitangent=cross(n,tangent);
+        frame=reset!=0u ? 0u : data[a+9];
+        vec2 shift=vec2(scramble(i),scramble(i+0x49a512u))*(1./4294967296.);
+        uint k=frame*2u+lane;
+        vec2 uv=fract(shift+vec2(float(k)*0.754877666,float(bitfieldReverse(k))*(1./4294967296.)));
+        float angle=6.28318531*uv.x;
+        vec3 d=sqrt(1.-uv.y)*n+sqrt(uv.y)*(cos(angle)*tangent+sin(angle)*bitangent);
+        results[gl_LocalInvocationIndex]=bounce(origin,d);
+    }
+    memoryBarrierBuffer();
+    barrier();
+    if(i>=data[1] || lane!=0u) return;
+    vec3 mean=(results[gl_LocalInvocationIndex]+results[gl_LocalInvocationIndex+1])/2.;
+    if (frame>0u) mean=mix(load3(a+6),mean,1./float(min(frame,63u)+1u));
+    data[a+6]=floatBitsToUint(mean.r);
+    data[a+7]=floatBitsToUint(mean.g);
+    data[a+8]=floatBitsToUint(mean.b);
+    data[a+9]=frame+1u;
+}
+#else
+#ifdef PATCH_PARALLEL
+// Eight sites per group, eight lanes per site. Each lane traces one
+// direction and, on a cold site, at most one extra warm-up direction.
+shared vec3 siteLight[128];
+#endif
+
+void main() {
+    uint i=gl_GlobalInvocationID.x;
+#ifndef PATCH_SITE
+    if (diagnostic!=0u) {
+        if (i>=diagnostic) return;
+        uint r=data[23]+8u*i;
+        float t=uintBitsToFloat(data[r+6]);
+        vec2 unused;
+        uint id=traceScene(load3(r),load3(r+3),t,false,unused);
+        data[r+6]=floatBitsToUint(t);
+        data[r+7]=id;
+        return;
+    }
+#ifdef PATCH_FEEDBACK
+#ifdef PATCH_QUERY
+    // Only the native auxiliary pipeline reaches this path. It has one
+    // group per probe face. The separate site pipeline runs in parallel.
+    if (reset!=2u) {
+        if (data[13]!=0u && gl_WorkGroupID.x<6u) environmentLobe(gl_WorkGroupID.x);
+        return;
+    }
+#else
+    if (reset!=2u && i<6u && data[13]!=0u) environmentLobe(i);
+#endif
+#endif
+#endif
+#ifdef PATCH_PARALLEL
+    i/=8u;
+    bool validSite=i<data[1];
+    // The last group may contain padding. All lanes reach the barrier,
+    // but padding traces no rays and never publishes a result.
+    if (!validSite) i=0u;
+    uint lane=gl_LocalInvocationIndex%8u;
+#else
+    if (i>=data[1]) return;
+#endif
+    uint a=data[19]+10u*i;
+#ifdef PATCH_FEEDBACK
+    uint tmp=data[10]+4u*i;
+#ifndef PATCH_SITE
+    if (reset==2u) {
+        vec3 result=(data[11]&2u)!=0u ? spatial(a,tmp) : load3(tmp);
+        data[a+6]=floatBitsToUint(result.x);
+        data[a+7]=floatBitsToUint(result.y);
+        data[a+8]=floatBitsToUint(result.z);
+        data[a+9]=data[tmp+3]>>3;
+        return;
+    }
+#endif
+#endif
+    vec3 n=load3(a+3);
+    vec3 origin=load3(a)+n*0.0002;
+    vec3 tangent=normalize(cross(n,abs(n.y)<.9 ? vec3(0,1,0) : vec3(1,0,0)));
+    vec3 bitangent=cross(n,tangent);
+    uint frame=reset!=0u ? 0u : data[a+9];
+    uint samples=data[21];
+    uint firstRay=frame*samples;
+#ifdef PATCH_FEEDBACK
+    uint warm=max(1u,data[15]);
+    if (frame==0u) samples*=warm;
+    else firstRay+=(warm-1u)*samples;
+#endif
+    vec3 sum=vec3(0);
+    // Cosine-weighted hemisphere integrates irradiance divided by pi.
+    vec2 shift=vec2(scramble(i),scramble(i+0x49a512u))*(1./4294967296.);
+#ifdef PATCH_PARALLEL
+    for (uint j=lane; validSite && j<samples; j+=8u) {
+#else
+    for (uint j=0u; j<samples; j++) {
+#endif
+        uint k=firstRay+j;
+#ifdef PATCH_FEEDBACK
+        // R2 rotates both coordinates together. A near-quarter azimuth
+        // paired with bit reversal clusters directions in short histories.
+        // Fixed-point wrap retains sub-turn resolution in long replays.
+        uvec2 phase=k*uvec2(3242174889u,2447445414u);
+        vec2 uv=fract(shift+vec2(phase)*(1./4294967296.));
+#else
+        vec2 uv=fract(shift+vec2(float(k)*0.754877666,float(bitfieldReverse(k))*(1./4294967296.)));
+#endif
+        float angle=6.28318531*uv.x;
+        vec3 d=sqrt(1.-uv.y)*n+sqrt(uv.y)*(cos(angle)*tangent+sin(angle)*bitangent);
+#ifdef PATCH_PARALLEL
+        siteLight[gl_LocalInvocationIndex+(j/8u)*64u]=bounce(origin,d);
+    }
+    barrier();
+    if (!validSite || lane!=0u) return;
+    // Only the first lane touches temporal storage. Preserve serial
+    // addition order even when adjacent sites have different ages.
+    for (uint j=0u; j<samples; ++j)
+        sum+=siteLight[gl_LocalInvocationIndex+j%8u+(j/8u)*64u];
+#else
+        sum+=bounce(origin,d);
+    }
+#endif
+    vec3 mean=sum/float(samples);
+#ifdef PATCH_FEEDBACK
+    if (frame>0u) {
+        // Only published history migrates on a grid shift. Seed the
+        // private mean once from that value after migration.
+        vec3 old=load3((data[tmp+3]>>3)!=0u ? tmp : a+6u);
+        mean=mix(old,mean,1./float(min(frame+1u,data[12])));
+    }
+    data[tmp]=floatBitsToUint(mean.r);
+    data[tmp+1]=floatBitsToUint(mean.g);
+    data[tmp+2]=floatBitsToUint(mean.b);
+    data[tmp+3]=(data[tmp+3]&7u)|(min(frame+1u,0x1fffffffu)<<3);
+#else
+    if (frame>0u) mean=mix(load3(a+6),mean,1./float(min(frame,63u)+1u));
+    data[a+6]=floatBitsToUint(mean.r);
+    data[a+7]=floatBitsToUint(mean.g);
+    data[a+8]=floatBitsToUint(mean.b);
+    data[a+9]=frame+1u;
+#endif
+}
+#endif // PATCH_PAIR

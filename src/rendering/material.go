@@ -54,6 +54,7 @@ type Material struct {
 // Keep only the external bindings. Retaining MaterialData here would also
 // keep every old copy of the inline shader modules alive after hot reload.
 type materialProgramConfig struct {
+	alphaCutoff             float32
 	uniformSurface          bool
 	pass, pipeline, prepass string
 	twoSided                bool
@@ -63,7 +64,7 @@ type materialProgramConfig struct {
 
 func (m *Material) matchesProgram(d MaterialData) bool {
 	c := m.programConfig
-	return c != nil && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline && c.twoSided == d.TwoSided &&
+	return c != nil && d.Program != nil && c.alphaCutoff == d.Program.AlphaCutoff && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline && c.twoSided == d.TwoSided &&
 		c.uniformSurface == (d.Program != nil && d.Program.UniformSurface != nil) &&
 		c.prepass == d.PrepassMaterial && slices.Equal(c.textures, d.Textures) &&
 		maps.Equal(c.overrides, d.ViewModeOverrides)
@@ -237,6 +238,7 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		}
 		if d.Program != nil {
 			m.programConfig = &materialProgramConfig{
+				alphaCutoff:    d.Program.AlphaCutoff,
 				uniformSurface: d.Program.UniformSurface != nil,
 				pass:           d.RenderPass, pipeline: d.ShaderPipeline, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
 				textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
@@ -312,7 +314,7 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 		}
 	}
 	for i := range d.Textures {
-		tex, err := device.Painter.caches.TextureCache().Texture(
+		tex, err := device.Painter.caches.TextureCache().materialTexture(
 			d.Textures[i].Texture, d.Textures[i].FilterToVK())
 		if err != nil {
 			return c, err

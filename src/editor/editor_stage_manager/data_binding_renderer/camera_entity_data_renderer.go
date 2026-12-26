@@ -42,7 +42,6 @@ type CameraEntityDataRenderer struct {
 
 type cameraDataBindingDrawing struct {
 	manager *editor_stage_manager.StageManager
-	key     string
 	sd      rendering.DrawInstance
 	arrowSd rendering.DrawInstance
 }
@@ -96,7 +95,7 @@ func (c *CameraEntityDataRenderer) Attached(host *engine.Host, manager *editor_s
 	})
 	sd.Deactivate()
 	manager.AttachMarker(target, markers.Camera)
-	c.Frustums[target] = cameraDataBindingDrawing{manager, frustum.Key(), sd, arrowSd}
+	c.Frustums[target] = cameraDataBindingDrawing{manager, sd, arrowSd}
 	target.OnActivate.Add(func() {
 		if d, ok := c.Frustums[target]; ok {
 			d.sd.Activate()
@@ -120,7 +119,9 @@ func (c *CameraEntityDataRenderer) Detatched(host *engine.Host, manager *editor_
 		d.sd.Destroy()
 		manager.DetachMarker(target, markers.Camera)
 		d.arrowSd.Destroy()
-		host.MeshCache().RemoveMesh(d.key)
+		// NewMeshFrustumBox is one immutable mesh shared by all cameras.
+		// A component edit can reattach the camera while a captured draw
+		// still references the old instance. Let the cache own the box.
 		delete(c.Frustums, target)
 	}
 }

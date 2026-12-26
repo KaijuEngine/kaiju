@@ -1,0 +1,46 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Diagnostic overlay only. Track requested Vulkan allocations by memory
+// handle, separate from process RSS and driver-internal allocations.
+package rendering
+
+import (
+    "fmt"
+    "sync"
+    "unsafe"
+    "runtime/metrics"
+)
+type residentRecord struct {kind int; bytes int64}
+var resident struct{
+    sync.Mutex
+    entries map[uintptr]residentRecord
+    values [4]int64
+    peak,mark int64
+}
+var ResidencyLog func(string)
+func recordAllocation(ptr unsafe.Pointer,kind int,size uint64){
+    resident.Lock()
+    if resident.entries==nil{resident.entries=make(map[uintptr]residentRecord)}
+    key:=uintptr(ptr)
+    if a,ok:=resident.entries[key];ok{resident.values[a.kind]-=a.bytes;delete(resident.entries,key)}
+    if size>0{resident.entries[key]=residentRecord{kind,int64(size)};resident.values[kind]+=int64(size)}
+    total:=int64(0)
+    for _,n:=range resident.values{total+=n}
+    resident.peak=max(resident.peak,total)
+    report:=total>resident.mark+(64<<20)||total<resident.mark-(64<<20)
+    if report{resident.mark=total}
+    resident.Unlock()
+    if report{ReportResidency("alloc")}
+}
+func ReportResidency(label string){
+    if ResidencyLog==nil{return}
+    resident.Lock()
+    counts,peak:=resident.values,resident.peak
+    resident.Unlock()
+    samples:=[]metrics.Sample{
+        {Name:"/memory/classes/total:bytes"},{Name:"/memory/classes/heap/released:bytes"},
+        {Name:"/memory/classes/heap/objects:bytes"},{Name:"/gc/heap/live:bytes"},
+    }
+    metrics.Read(samples)
+    v:=func(i int)uint64{return samples[i].Value.Uint64()}
+    ResidencyLog(fmt.Sprintf("SCGI_MEMORY %s managed=%d objects=%d live=%d images=%d mips=%d buffers=%d staging=%d peakVK=%d",label,v(0)-v(1),v(2),v(3),counts[0],counts[1],counts[2],counts[3],peak))
+}

@@ -516,6 +516,16 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			}
 			sig.AddHandle(mat.Shader.RenderId.graphicsPipeline.GpuHandle)
 			for _, tex := range mat.Textures {
+				// All caster references participate, including maps never
+				// sampled by the depth shader. Immutable content survives
+				// raster eviction. Descriptor bindings track actual uploads
+				// separately and a failed draw cannot populate the cache.
+				if tex != nil && tex.stream != nil {
+					sig.AddString(tex.Key)
+					sig.AddInt(tex.Filter)
+					sig.AddInt(int(tex.stream.format))
+					continue
+				}
 				if tex == nil || !tex.TextureId.IsValid() {
 					return staticShadowKey{}, false
 				}

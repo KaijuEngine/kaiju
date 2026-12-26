@@ -155,6 +155,12 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		data.RenderPass, data.ShaderPipeline = "studio-probe.renderpass", "studio-probe.shaderpipeline"
 	}
 	payload := &rendering.MaterialProgram{Version: rendering.MaterialProgramVersion}
+	if opt.Blend == "masked" {
+		payload.AlphaCutoff = float32(opt.AlphaCutoff)
+		if payload.AlphaCutoff == 0 {
+			payload.AlphaCutoff = .5
+		}
+	}
 	payload.Surface, err = compile(ctx, program, target, sd, opt.IncludeDir)
 	if err != nil {
 		return empty, err

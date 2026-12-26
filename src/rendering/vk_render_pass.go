@@ -317,6 +317,12 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		}
 		if r.construction.Name == "opaque" {
 			for _, view := range views {
+				if view.Options.surfaceGI.PatchSize != 0 {
+					if state := g.globalUniformsForView(view.Key()); state != nil && state.surface != nil && state.surface.ready && state.surface.patches != nil {
+						state.surface.recordPatches(g, cmd.buffer)
+						cmd.trackChartUpload(state.surface.patches.submitted)
+					}
+				}
 				if view.Options.surfaceGI.ChartCheck.usesTransfer() {
 					if state := g.globalUniformsForView(view.Key()); state != nil && state.surface != nil && state.surface.ready {
 						if state.surface.settings.ChartCheck == SurfaceChartRelayZero {

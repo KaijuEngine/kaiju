@@ -301,6 +301,10 @@ void window_main(void* androidApp, uint64_t goWindow) {
 	state->onInputEvent = local_input_handle;
 	SharedMem* sm = local_shared_memory(state);
 	sm->goWindow = (void*)goWindow;
+	// The initial poll can drain APP_CMD_WINDOW_RESIZED before the Go
+	// window has a lookup key here. Publish the live extent now so the
+	// first frame and the Vulkan surface agree even without another event.
+	local_send_resize(state, sm);
 	log_info("Getting the sensor manager");
 	sm->sensorManager = ASensorManager_getInstance();
 	log_info("Getting the accelerometer");

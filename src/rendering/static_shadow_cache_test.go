@@ -176,6 +176,20 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	changed("camera")
 	tex.View.Handle = handle
 	changed("texture")
+	// The pass sees even references that never become resident.
+	mat.Textures[0] = &Texture{Key: "a.png", stream: &streamedImage{}}
+	changed("immutable caster")
+	mat.Textures[0].stream.raster = tex
+	mat.Textures[0].stream.pinned = true
+	if k, ok := key(); !ok || k != original {
+		t.Fatal("raster upload changed immutable caster identity")
+	}
+	mat.Textures[0].Key = "b.png"
+	changed("immutable asset")
+	mat.Textures[0].Filter++
+	changed("immutable filter")
+	mat.Textures[0] = tex
+	changed("ordinary caster")
 	g.geometry.evictions++
 	changed("eviction")
 	g.descriptorGeneration++

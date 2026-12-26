@@ -18,7 +18,9 @@ const MaterialProgramVersion = 1
 // material asset contains just the mesh variant it requests. The three CSM
 // pipelines share one shadow program and the surface's instance record.
 type MaterialProgram struct {
-	Version        int
+	Version int
+	// AlphaCutoff is the base-map coverage threshold for masked ray hits.
+	AlphaCutoff    float32 `json:",omitempty"`
 	Surface        MaterialModule
 	UniformSurface *MaterialModule `json:",omitempty"`
 	Shadow         *MaterialModule `json:",omitempty"`
@@ -96,7 +98,7 @@ func (m *MaterialModule) bind(picking bool) (ShaderData, error) {
 func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 	var empty ShaderData
 	p := d.Program
-	if p == nil || p.Version != MaterialProgramVersion || d.Shader != "" || d.MotionShader != "" ||
+	if p == nil || p.Version != MaterialProgramVersion || !(p.AlphaCutoff >= 0 && p.AlphaCutoff <= 1) || d.Shader != "" || d.MotionShader != "" ||
 		d.CastsShadows != (p.Shadow != nil) || (p.Motion == nil && (p.MotionTime || p.MotionView || p.MotionLight)) {
 		return empty, empty, fmt.Errorf("invalid material program version, shader or shadow configuration")
 	}

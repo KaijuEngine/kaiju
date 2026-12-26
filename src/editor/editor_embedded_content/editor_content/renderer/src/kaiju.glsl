@@ -572,8 +572,7 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			return shadowBilinearPCF(taps, coords.z - bias, weight);
 		}
 
-		float sampleCascade(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex, int layer) {
-			mat4 lightMatrix = vertLights[lightIdx].matrix[layer];
+		float sampleCascade(vec3 normal, vec3 lightDir, mat4 lightMatrix, sampler2D depthMap, int layer) {
 			vec3 coords = (lightMatrix * vec4(fragPos, 1.0)).xyz;
 			coords.xy = coords.xy * 0.5 + 0.5;
 			if (any(lessThan(coords, vec3(0))) || any(greaterThan(coords, vec3(1)))) return 0.0;
@@ -589,37 +588,47 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 				dot(receiverPlane, normalize(axes[1])), dot(receiverPlane, normalize(axes[2])));
 			receiverGradient = -scale * plane.xy * sign(plane.z) / max(abs(plane.z), 0.125);
 			#endif
-			// Cascade choice varies within a draw. Keep descriptor indices
-			// constant so devices without nonuniform indexing can use CSM.
 			uint base = shadowOrigins >> (10 * layer);
 			vec2 origin = vec2(base & 31u, (base >> 5u) & 31u) / 32.0;
-			switch (shadowIndex + layer) {
-				case 0:
-					#ifdef KAIJU_OPAQUE
-					if (cascadeCount == 3) return closeCascadePCF(coords, slope, origin);
-					#endif
-					return cascadePCF(shadowMap[0], coords, slope, origin);
-				case 1: return cascadePCF(shadowMap[1], coords, slope, origin);
-				case 2: return cascadePCF(shadowMap[2], coords, slope, origin);
-				default: return 0.0;
-			}
+			#ifdef KAIJU_OPAQUE
+			if (layer == 0 && cascadeCount == 3) return closeCascadePCF(coords, slope, origin);
+			#endif
+			return cascadePCF(depthMap, coords, slope, origin);
+		}
+
+		float cascadeBlend(float depth, float start, float end) {
+			float width = (end - start) * -cascadePlaneDistances.w;
+			return width > 0.0 ? smoothstep(end - width, end, depth) : 0.0;
 		}
 
 		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex) {
 			float depth = -(view * vec4(fragPos, 1.0)).z;
-			int count = min(cascadeCount, 3);
-			int layer = 0;
-			while (layer < count && depth > cascadePlaneDistances[layer]) ++layer;
-			if (layer >= count || depth < 0.0) return 0.0;
-			float shadow = sampleCascade(normal, lightDir, lightIdx, shadowIndex, layer);
-			float fraction = -cascadePlaneDistances.w;
-			if (fraction <= 0.0) return shadow;
-			float end = cascadePlaneDistances[layer];
-			float start = layer == 0 ? 0.0 : cascadePlaneDistances[layer-1];
-			float fade = end - (end - start) * fraction;
-			if (depth <= fade) return shadow;
-			float next = layer+1 < count ? sampleCascade(normal, lightDir, lightIdx, shadowIndex, layer+1) : 0.0;
-			return mix(shadow, next, smoothstep(fade, end, depth));
+			// The directional light owns slots 0..cascadeCount-1. Keep each
+			// split, projection and sampler together. On Adreno 660 the
+			// loop-selected layer could return full sun behind a blocker
+			// even when both adjacent cascades correctly read as shadowed.
+			if (shadowIndex != 0 || depth < 0.0 || cascadeCount < 1) return 0.0;
+			vec3 ends = cascadePlaneDistances.xyz;
+			if (depth <= ends.x) {
+				float s = sampleCascade(normal, lightDir, vertLights[lightIdx].matrix[0], shadowMap[0], 0);
+				float t = cascadeBlend(depth, 0.0, ends.x);
+				if (t == 0.0) return s;
+				float next = cascadeCount > 1 ?
+					sampleCascade(normal, lightDir, vertLights[lightIdx].matrix[1], shadowMap[1], 1) : 0.0;
+				return mix(s, next, t);
+			}
+			if (cascadeCount < 2) return 0.0;
+			if (depth <= ends.y) {
+				float s = sampleCascade(normal, lightDir, vertLights[lightIdx].matrix[1], shadowMap[1], 1);
+				float t = cascadeBlend(depth, ends.x, ends.y);
+				if (t == 0.0) return s;
+				float next = cascadeCount > 2 ?
+					sampleCascade(normal, lightDir, vertLights[lightIdx].matrix[2], shadowMap[2], 2) : 0.0;
+				return mix(s, next, t);
+			}
+			if (cascadeCount < 3 || depth > ends.z) return 0.0;
+			float s = sampleCascade(normal, lightDir, vertLights[lightIdx].matrix[2], shadowMap[2], 2);
+			return s * (1.0 - cascadeBlend(depth, ends.y, ends.z));
 		}
 
 		// The selected light can vary within a draw. Dispatch only the

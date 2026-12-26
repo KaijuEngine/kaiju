@@ -22,6 +22,9 @@ import (
 )
 
 type GPUDevice struct {
+	visibility           materialVisibility
+	residentImages       map[*Texture]*streamedImage
+	streamMaterialImages atomic.Bool
 	cacheSuffixDevice
 	opaqueDepthFrames          atomic.Uint64
 	opaqueReplacement          bool
@@ -65,6 +68,7 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
+	patchEye matrix.Vec3
 	raster   [2]int
 	temporal *gpuTemporal
 	request  postRequest
@@ -307,6 +311,8 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 	g.static.feedbackFrame = 0
 	clear(g.passes.shadowCache[:])
 	g.shadowScroll.destroy(g)
+	g.visibility.destroy(g)
+	g.releaseRasterImages(nil)
 	if g.rays != nil {
 		g.rays.destroy(g)
 	}
@@ -588,6 +594,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	state.lights.atmosphere.prepare(profile, matrix.Float(runtime), lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	state.patchEye = ubo.CameraPosition.AsVec3()
 	if view.Options.OverrideShaderTime {
 		ubo.Time = float32(view.Options.ShaderTime)
 	}

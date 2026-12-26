@@ -10,6 +10,7 @@ package windowing
 
 import (
 	"image"
+	"os"
 	"unsafe"
 
 	"kaijuengine.com/klib"
@@ -117,6 +118,12 @@ func (w *Window) openWebsite(url string) {
 	cURL := C.CString(url)
 	defer C.free(unsafe.Pointer(cURL))
 	C.window_open_website(w.handle, cURL)
+}
+
+// OpenApplicationAssetFile returns an owned descriptor and the byte range
+// of an uncompressed APK entry. The caller closes the file.
+func (w *Window) OpenApplicationAssetFile(path string) (*os.File, int64, int64, error) {
+	return openAndroidAssetFile(uintptr(C.window_asset_manager(w.handle)), path)
 }
 
 func (w *Window) readApplicationAsset(path string) ([]byte, error) {

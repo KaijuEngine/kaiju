@@ -1,0 +1,169 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package gameplay
+
+import (
+    "fmt"
+
+    "kaijuengine.com/engine"
+    "kaijuengine.com/engine/stages"
+    light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+    "kaijuengine.com/matrix"
+    "kaijuengine.com/rendering"
+)
+
+var phases = [...]string{
+    "baseline", "sun", "restoreSun", "lamp", "restoreLamp", "door", "restoreDoor",
+    "insert", "restoreInsert", "remove", "restoreRemove", "replace", "restoreReplace",
+    "debris", "restoreDebris",
+}
+
+//kaiju:component dynamic-pivot
+type SwingPivot struct {
+    Sweep matrix.Float `field:"sweep" default:"90"`
+    base matrix.Vec3
+}
+
+func (d *SwingPivot) rotate(e *engine.Entity,u matrix.Float) {
+    r:=d.base
+    r[1]+=d.Sweep*u
+    if r!=e.Transform.Rotation() { e.Transform.SetRotation(r) }
+}
+
+//kaiju:component dynamic-lamp
+type SwitchedLamp struct {
+    Power matrix.Float `field:"power" default:"4"`
+    module *light.LightModule
+}
+
+func (l *SwitchedLamp) switchTo(on bool) {
+    l.module.Data.Intensity=0
+    if on { l.module.Data.Intensity=l.Power }
+}
+
+// The sun retains the Daylight switch from the original doorway game.
+//kaiju:component dynamic-solar
+type SunMovement struct {
+    Turn matrix.Float `field:"turn" default:"-16"`
+    base matrix.Vec3
+}
+
+func (s *SunMovement) rotate(e *engine.Entity,u matrix.Float) {
+    r:=s.base
+    r[0]+=s.Turn*u
+    if r!=e.Transform.Rotation() { e.Transform.SetRotation(r) }
+}
+
+// Store alternate pieces below the room in Stage to keep their local poses
+// individually editable without obscuring the baseline camera.
+//kaiju:component dynamic-piece
+type SwitchablePiece struct {
+    Lift matrix.Float `field:"lift" default:"0"`
+}
+
+func (p *SwitchablePiece) place(e *engine.Entity,active bool) {
+    pos:=e.Transform.Position()
+    pos[1]+=p.Lift
+    e.Transform.SetPosition(pos)
+    e.SetActive(active)
+}
+
+type links struct {
+    Sequence stages.Component[Sequence]
+    Camera stages.Component[CameraRoute]
+    Door stages.Component[SwingPivot]
+    Sun stages.Component[SunMovement]
+    Lamp stages.Component[SwitchedLamp]
+    Insert, Wall, Stone, Chip stages.Component[SwitchablePiece]
+}
+
+func must[T any](c stages.Component[T]) *T {
+    value, ok := c.Get()
+    if !ok {panic(fmt.Sprintf("lost role component %s",c.Entity.Name()))}
+    return value
+}
+
+// Connect is called once by MainLoaded, after all Stage bindings exist.
+func Connect(loaded stages.LoadResult) {
+    roles,err:=stages.Bind[links](loaded)
+    if err!=nil {panic(err)}
+    c:=must(roles.Sequence)
+    c.links=roles
+    must(roles.Door).base=roles.Door.Entity.Transform.Rotation()
+    must(roles.Sun).base=roles.Sun.Entity.Transform.Rotation()
+    must(roles.Insert).place(roles.Insert.Entity,false)
+    must(roles.Wall).place(roles.Wall.Entity,true)
+    must(roles.Stone).place(roles.Stone.Entity,false)
+    must(roles.Chip).place(roles.Chip.Entity,false)
+}
+
+// The legacy light initializes on the next admission cycle after MainLoaded.
+func (l *SwitchedLamp) Start(ctx engine.Context) {
+    for _,item:=range ctx.Entity.NamedData("LightModule") {
+        if lm,ok:=item.(*light.LightModule);ok {
+            l.module=lm
+            l.switchTo(false)
+            return
+        }
+    }
+    panic("Lamp needs a point light")
+}
+
+type pose struct {
+    Phase string
+    Step int
+    DoorYaw, SunPitch, Power matrix.Float
+    Inserted, Wall, Stone, Chip bool
+}
+
+//kaiju:component dynamic-sequence
+type Sequence struct {
+    Hold int `field:"hold" default:"24" clamp:"8,120"`
+    SweepFrames int `field:"sweepFrames" default:"6" clamp:"1,120"`
+    links links
+    start uint64
+    samples []pose
+}
+
+func (c *Sequence) Update(ctx engine.Context,dt matrix.Float) {
+    if c.start==0 {
+        c.start=ctx.Host.Frame()
+        if run.Action!="interactive" {
+            view,_:=ctx.Host.RenderViews.Default()
+            settings:=rendering.SurfaceGISettings{}
+            if run.Mode=="on" {settings=patchSettings(must(c.links.Camera))}
+            hold:=min(120,max(c.Hold,1))
+            c.samples=make([]pose,warmup+len(phases)*hold+128)
+            observe(ctx.Host,view,settings,c.start,hold,c.samples)
+        }
+    }
+    frame:=ctx.Host.Frame()
+    phase,step,door,sun:=state(frame,c.start,min(120,max(c.Hold,1)),max(c.SweepFrames,1))
+    r:=c.links
+    must(r.Door).rotate(r.Door.Entity,door)
+    must(r.Sun).rotate(r.Sun.Entity,sun)
+    must(r.Lamp).switchTo(phase=="lamp")
+    r.Insert.Entity.SetActive(phase=="insert")
+    r.Wall.Entity.SetActive(phase!="remove" && phase!="replace" && phase!="debris")
+    r.Stone.Entity.SetActive(phase=="replace" || phase=="debris")
+    r.Chip.Entity.SetActive(phase=="debris")
+    // Publish one immutable entry per simulation frame. The render thread
+    // reads it only after that frame's transforms have been submitted.
+    if i:=int(frame-c.start); i<len(c.samples) {
+        c.samples[i]=pose{phase,step,r.Door.Entity.Transform.Rotation()[1],
+            r.Sun.Entity.Transform.Rotation()[0],matrix.Float(must(r.Lamp).module.Data.Intensity),
+            r.Insert.Entity.IsActive(),r.Wall.Entity.IsActive(),r.Stone.Entity.IsActive(),r.Chip.Entity.IsActive()}
+    }
+}
+
+func state(frame,start uint64,hold,sweep int)(string,int,matrix.Float,matrix.Float) {
+    tick:=max(0,int(frame-start)-warmup)
+    slot, step:=(tick/hold)%len(phases),tick%hold
+    t:=matrix.Float(min(step+1,sweep))/matrix.Float(sweep)
+    return phases[slot],step,weight(slot,5,t),weight(slot,1,t)
+}
+
+func weight(slot,target int,t matrix.Float)matrix.Float{
+    if slot==target {return t}
+    if slot==target+1 {return 1-t}
+    return 0
+}

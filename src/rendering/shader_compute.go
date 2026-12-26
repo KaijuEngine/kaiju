@@ -19,6 +19,9 @@ func newBuiltinComputeShader(path string) *Shader {
 	var images, imageBinding int
 	var buffers []int
 	switch path {
+	case patchShader:
+		name, local, push = "Surface patches", [3]uint32{64, 1, 1}, 32
+		buffers = []int{0}
 	case "firsthit.comp.spv", "firsthit_sites.comp.spv", "firsthit_resolve.comp.spv", "firsthit_assign.comp.spv", "firsthit_publish.comp.spv", "firsthit_packet.comp.spv", "firsthit_filter.comp.spv", "firsthit_secondary.comp.spv":
 		name, buffers = path, []int{0}
 		switch path {

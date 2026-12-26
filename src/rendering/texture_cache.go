@@ -46,6 +46,7 @@ type textureLoadCall struct {
 type textureFilterSource interface{ ContentFilter(string) string }
 
 type TextureCache struct {
+	materialImages  *immutableMaterialImages
 	device          *GPUDevice
 	assetDatabase   assets.Database
 	filterSource    textureFilterSource
