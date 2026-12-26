@@ -172,6 +172,42 @@ func TestShellLinks(t *testing.T) {
 	}
 }
 
+func TestJumpListCategoryPrivacy(t *testing.T) {
+	// Stub just the destination list calls, without changing Windows privacy
+	// settings or publishing anything to the user's taskbar.
+	var methods [addUserTasks + 1]uintptr
+	methods[appendCategory] = windows.NewCallback(func(list, name, collection uintptr) uintptr {
+		return uintptr(windows.E_ACCESSDENIED)
+	})
+	methods[addUserTasks] = windows.NewCallback(func(list, collection uintptr) uintptr {
+		return uintptr(windows.E_ACCESSDENIED)
+	})
+	list := &object{vtable: &methods[0]}
+	if err := withCOM(func() error {
+		l := launcher{}
+		if err := l.appendLinks(list, "Recent projects", nil); err != nil {
+			t.Errorf("privacy denial would trigger a warning: %v", err)
+		}
+		// Other interfaces also use slot 5, including IObjectCollection.AddObject.
+		// The generic COM dispatcher must still report the original failure.
+		if err := list.call(appendCategory, 0, 0); err == nil || err.Error() != "Jump List method 5: HRESULT 0x80070005" {
+			t.Errorf("lost COM error details: %v", err)
+		}
+		if err := l.appendLinks(list, "", nil); err == nil {
+			t.Error("ignored access denial for user tasks")
+		}
+		methods[appendCategory] = windows.NewCallback(func(list, name, collection uintptr) uintptr {
+			return uintptr(windows.E_FAIL)
+		})
+		if err := l.appendLinks(list, "Recent projects", nil); err == nil {
+			t.Error("ignored unexpected category error")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Opt in on a Windows desktop to test real shell commits. Use an isolated
 // identity so this never touches the editor's own tasks, pins or removals.
 func TestPublishJumpList(t *testing.T) {

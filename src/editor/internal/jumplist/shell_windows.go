@@ -58,6 +58,15 @@ const (
 
 type object struct{ vtable *uintptr }
 
+type methodError struct {
+	slot int
+	hr   uint32
+}
+
+func (e methodError) Error() string {
+	return fmt.Sprintf("Jump List method %d: HRESULT %#08x", e.slot, e.hr)
+}
+
 func create(class, iid *windows.GUID) (*object, error) {
 	var obj *object
 	const inprocServer = 1
@@ -74,7 +83,7 @@ func (o *object) call(slot int, args ...uintptr) error {
 	fn := *(*uintptr)(unsafe.Add(unsafe.Pointer(o.vtable), uintptr(slot)*unsafe.Sizeof(uintptr(0))))
 	hr, _, _ := syscall.SyscallN(fn, append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	if int32(hr) < 0 {
-		return fmt.Errorf("Jump List method %d: HRESULT %#08x", slot, uint32(hr))
+		return methodError{slot, uint32(hr)}
 	}
 	return nil
 }
@@ -163,7 +172,13 @@ func (l launcher) appendLinks(list *object, category string, items []entry) erro
 		return list.call(addUserTasks, uintptr(unsafe.Pointer(collection)))
 	}
 	name := windows.StringToUTF16Ptr(category)
-	return list.call(appendCategory, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(collection)))
+	err = list.call(appendCategory, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(collection)))
+	// Windows privacy settings can block custom categories. Keep the tasks
+	// and let the caller commit the list without warning in that case.
+	if err == (methodError{appendCategory, uint32(windows.E_ACCESSDENIED)}) {
+		return nil
+	}
+	return err
 }
 
 func removedProjects(removed *object) ([]string, error) {
@@ -245,7 +260,6 @@ func (l launcher) publish(list *object, projects []entry, hidden exclusions, ope
 	if len(visible) > 0 && slots > 0 {
 		visible = visible[:min(int(slots), len(visible))]
 		if err := l.appendLinks(list, "Recent projects", visible); err != nil {
-			// Privacy policies can disable custom categories. Commit tasks anyway.
 			slog.Warn("Windows Jump List recent projects unavailable", "error", err)
 		}
 	}
