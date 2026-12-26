@@ -8,7 +8,6 @@ package editor_controls
 
 import (
 	"fmt"
-	"log/slog"
 	"math"
 
 	"kaijuengine.com/build"
@@ -509,22 +508,19 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		}
 		e.dragging = false
 	}
-	if mouseInside && mouse.Scrolled() {
+	if mouseInside && mouse.ScrollY != 0 {
 		zoom := tc.Zoom()
 		scale := -zoomScale3DScroll
 		if zoom < 1.0 {
 			scale *= float32(zoom / 1.0)
 		}
-		zoomFloor := klib.ClampAbs(mouse.Scroll().Y(), matrix.Float(e.Settings.ZoomSpeed))
-		if hid.Keyboard.KeyHeld(host.Window.Keyboard, hid.KeyboardKeyLeftAlt) {
-			hitPoint, ok := tc.ForwardPlaneHit(mp, tc.LookAt())
-			if ok {
-				tc.DollyTo(zoomFloor*matrix.Float(scale), hitPoint)
-			} else {
-				slog.Warn("CameraCursor Zoom: mouse screen to world conversion failed")
-			}
+		scroll := klib.ClampAbs(mouse.Scroll().Y(), matrix.Float(e.zoomSpeed()))
+		// Accumulated wheel events must not take the camera through its pivot.
+		delta := max(scroll*matrix.Float(scale), -0.95)
+		if hitPoint, ok := tc.ForwardPlaneHit(mp, tc.LookAt()); ok {
+			tc.DollyTo(delta, hitPoint)
 		} else {
-			tc.Dolly(zoomFloor * matrix.Float(scale))
+			tc.Dolly(delta)
 		}
 		changed = true
 	}

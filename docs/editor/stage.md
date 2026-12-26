@@ -48,8 +48,8 @@ and camera effects from the same viewpoint.
 - **Mouse Controls**:
   - Hold the right mouse button in the 3D viewport to look around. The cursor hides and stays at the starting point until you release the button or the window loses focus.
   - Alt + Left-click and drag: Rotate camera (3D) or pan (2D)
-  - Alt + Right-click and drag: Pan camera
-  - Mouse wheel: Zoom in/out
+  - Alt + Right-click and drag: Zoom along the view axis in 3D or pan in 2D
+  - Scroll the mouse wheel to zoom in or out around the cursor in 3D and 2D. No modifier key is needed.
 - **Keyboard Controls**:
   - Right-click + W/A/S/D: Move camera (when in fly mode)
   - Right-click + scroll wheel: Increase/decrease camera fly speed

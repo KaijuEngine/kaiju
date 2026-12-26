@@ -94,22 +94,12 @@ func (c *TurntableCamera) Dolly(delta matrix.Float) {
 	c.SetZoom(zoom)
 }
 
-// Dolly moves the camera closer/further from a target point by the given delta
+// DollyTo scales the camera's distance from targetPoint by 1 + delta while
+// keeping the target at the same screen position.
 func (c *TurntableCamera) DollyTo(delta matrix.Float, targetPoint matrix.Vec3) {
-	defer tracing.NewRegion("TurntableCamera.Dolly").End()
-	newZoom := c.zoom
-	oldZoom := c.zoom
-	diff := c.position.Subtract(c.lookAt)
-	length := diff.Length()
-	newZoom += delta * length
-	if c.position.Z() <= 0.0 {
-		newZoom += 0.001
-	}
-	zoomRatio := newZoom / oldZoom
-
-	newLookAt := targetPoint.Add(c.lookAt.Subtract(targetPoint).Scale(zoomRatio))
-	c.SetLookAt(newLookAt)
-	c.SetZoom(newZoom)
+	defer tracing.NewRegion("TurntableCamera.DollyTo").End()
+	c.lookAt.AddAssign(c.lookAt.Subtract(targetPoint).Scale(delta))
+	c.SetZoom(c.zoom * (1 + delta))
 }
 
 // Orbit orbits the camera around the look at point by the given delta.

@@ -188,6 +188,64 @@ func TestFlyCameraCaptureScope(t *testing.T) {
 	}
 }
 
+func TestEditorCamera3DWheelKeepsCursorAnchor(t *testing.T) {
+	win := windowing.NewHeadless(1400, 900)
+	host := &engine.Host{Window: win}
+	e := EditorCamera{Settings: &editor_settings.EditorCameraSettings{ZoomSpeed: 120}}
+	e.SetViewportBounds(210, 96, 800, 600)
+	e.SetModeForRenderView(EditorCameraMode3d, nil)
+	cam := e.Camera().(*cameras.TurntableCamera)
+	cam.SetYawPitchZoom(37, -28, 12)
+	cam.SetLookAt(matrix.Vec3{3, 2, -4})
+	yaw, pitch := cam.Yaw(), cam.Pitch()
+	for _, pixel := range []matrix.Vec2{{682, 105}, {90, 470}, {400, 300}} {
+		win.Mouse.MoveTo(210+float32(pixel.X()), 96+float32(pixel.Y()), 1400, 900)
+		// Use a point on the cursor ray at a different depth from the orbit pivot.
+		anchor := e.RayCast(&win.Mouse).Point(8)
+		for _, scroll := range []float32{1, -2, 0.5} {
+			before := cam.Zoom()
+			win.Mouse.SetScroll(0, scroll)
+			if !e.Update(host, 0) || (before-cam.Zoom())*matrix.Float(scroll) <= 0 {
+				t.Fatalf("scroll %v: zoom went from %v to %v", scroll, before, cam.Zoom())
+			}
+			got, ok := matrix.Mat4ToScreenSpace(anchor, cam.View(), cam.Projection(), cam.Viewport())
+			if !ok || matrix.Abs(got.X()-pixel.X()) > 0.01 || matrix.Abs(got.Y()-pixel.Y()) > 0.01 {
+				t.Fatalf("scroll %v moved anchor from %v to %v", scroll, pixel, got)
+			}
+			if cam.Yaw() != yaw || cam.Pitch() != pitch {
+				t.Fatal("scroll rotated camera")
+			}
+			win.EndUpdate()
+		}
+	}
+	before := cam.Position()
+	win.Mouse.MoveTo(150, 200, 1400, 900)
+	win.Mouse.SetScroll(0, 1)
+	if e.Update(host, 0) || cam.Position() != before {
+		t.Fatal("scroll outside the viewport moved the camera")
+	}
+}
+
+func TestEditorCamera3DWheelZoomLimits(t *testing.T) {
+	win := windowing.NewHeadless(800, 600)
+	host := &engine.Host{Window: win}
+	e := EditorCamera{}
+	e.SetViewportBounds(0, 0, 800, 600)
+	e.SetModeForRenderView(EditorCameraMode3d, nil)
+	cam := e.Camera().(*cameras.TurntableCamera)
+	cam.SetLookAt(matrix.Vec3{0, 0, -10})
+	win.Mouse.MoveTo(400, 300, 800, 600)
+	for _, tc := range []struct{ zoom, scroll float32 }{{0.1, 0.5}, {5, 24}} {
+		cam.SetZoom(matrix.Float(tc.zoom))
+		win.Mouse.SetScroll(0, tc.scroll)
+		e.Update(host, 0)
+		if !(cam.Zoom() > 0 && cam.Zoom() < matrix.Float(tc.zoom)) {
+			t.Fatalf("scroll %v at distance %v produced distance %v", tc.scroll, tc.zoom, cam.Zoom())
+		}
+		win.EndUpdate()
+	}
+}
+
 func TestEditorCameraOrbitAxes(t *testing.T) {
 	win := &windowing.Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard()}
 	host := &engine.Host{Window: win}
