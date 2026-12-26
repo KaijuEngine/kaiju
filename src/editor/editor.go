@@ -63,6 +63,8 @@ import (
 // internally.
 type Editor struct {
 	closePending          bool
+	pendingUpdate         *editorUpdate
+	updateOpen            bool
 	resumeAfterClose      func()
 	projectSelected       bool
 	opening               *openingStage

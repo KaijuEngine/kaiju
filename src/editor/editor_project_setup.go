@@ -28,7 +28,9 @@ func (ed *Editor) setProjectName(name string) {
 
 func (ed *Editor) newProjectOverlay() {
 	defer tracing.NewRegion("Editor.newProjectOverlay").End()
-	new_project.Show(ed.host, ed.projectSelectConfig())
+	cfg := ed.projectSelectConfig()
+	cfg.Error = updateFailure()
+	new_project.Show(ed.host, cfg)
 }
 
 func (ed *Editor) retryNewProjectOverlay(err error) {
@@ -45,6 +47,7 @@ func (ed *Editor) retryNewProjectOverlay(err error) {
 // overlay, wiring the first-time popups checkbox to the persisted settings.
 func (ed *Editor) projectSelectConfig() new_project.Config {
 	return new_project.Config{
+		OnUpdates:           ed.showUpdates,
 		OnCreate:            ed.createProject,
 		OnOpen:              ed.openProject,
 		RecentProjects:      ed.settings.RecentProjects,

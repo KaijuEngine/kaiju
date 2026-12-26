@@ -42,6 +42,9 @@ func TestProjectDiscoveryCLI(t *testing.T) {
 		return result
 	}
 	raw := call("inspect", "session")
+	if nightly, ok := raw["nightly"].(map[string]any); !ok || nightly["enabled"] != false || len(nightly) != 3 {
+		t.Fatalf("unexpected source-build diagnostics: %v", raw["nightly"])
+	}
 	project := raw["project"].(map[string]any)
 	if project["renderer"] != "vulkan" {
 		t.Fatal(project)

@@ -17,6 +17,7 @@
 				position: absolute; right: 0; bottom: 0; width: 216px; height: 112px;
 				max-width: 40%; pointer-events: none; background-color: #DB7898;
 			}
+			.updates { margin-left: auto; padding: 0 8px; height: 22px; }
 			.logo { width: 16px; height: 16px; }
 			.title, .location, .projectName, .projectPath, .templatePath {
 				overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -70,6 +71,7 @@
 				<div class="edPanelTitle">
 					<img class="logo" src="editor/textures/icons/menu_bar_logo.png" />
 					<span>{{if .RecentProjects}}Last opened{{else}}Kaiju Engine{{end}}</span>
+					<button class="updates" onclick="editorUpdates">Editor updates</button>
 				</div>
 				<img class="terrain" src="editor/textures/project_terrain.png" />
 				{{if .RecentProjects}}

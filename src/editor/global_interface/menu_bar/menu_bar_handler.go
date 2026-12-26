@@ -40,6 +40,7 @@ type MenuBarHandler interface {
 	BuildAndRunCurrentStage()
 	RunPlaytest()
 	ValidateAuthoring()
+	EditorUpdates()
 	OpenCodeEditor()
 	OpenCodeEditorAt(path string)
 	CreateNewStage()

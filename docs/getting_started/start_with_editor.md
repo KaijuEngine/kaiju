@@ -23,6 +23,34 @@ Kaiju is portable. Under **Assets** on the releases page, download the executabl
 
 You'll need a Vulkan driver to run the editor ([MoltenVK on macOS](../engine/build_from_source.md#macos-development)) and [Go 1.27 or newer](https://go.dev/dl/) to build your game. If the editor won't launch, check the [platform prerequisites](../engine/build_from_source.md#prerequisites).
 
+## Update a nightly or restore the previous editor
+
+Download the first signed nightly manually. Keep it in a writable folder outside
+your project. Close other copies of the same editor before restarting.
+
+1. Choose **Editor updates** on the project picker or **Help → Editor updates** in an open project.
+2. Choose **Check for updates**, review the build and select **Download**. Kaiju verifies the signed release and matches your operating system and CPU. A nightly may lack a Mac build.
+3. Choose **Restart and update**. Resolve the usual unsaved work prompt. Cancelling leaves the installed editor in place.
+
+Kaiju checks that the new editor starts before reopening your project once.
+Project and SDK upgrades still require confirmation. If startup fails, the
+updater restores the previous editor. After 60 seconds without a response,
+you can keep waiting or restore the previous version.
+
+To undo an update later, choose **Roll back** in **Editor updates**. This
+works offline and restores the executable with its compiled plugins. Changes
+to the project, SDK, settings and plugin source folders remain on disk.
+
+Keep the adjacent `<executable>.kaiju-update` folder with the editor. If
+power loss interrupts replacement, close all editor instances and run
+`Recover.exe` on Windows or `./Recover` on Linux and macOS from that folder.
+It checks the pending operation and backup before restoring. If it reports
+an unknown file, keep the folder and download a separate copy.
+
+Source builds, unsigned nightlies and read-only installations offer a link
+to releases. See [native plugin updates](../editor/plugins.md#nightly-updates)
+if the editor asks you to rebuild a plugin first.
+
 ## Create a project {#launching-the-editor}
 
 1. In the project picker, choose **New project**.

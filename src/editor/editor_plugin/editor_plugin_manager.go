@@ -208,16 +208,24 @@ func PluginsFolder() (string, error) {
 }
 
 func AvailablePlugins() []PluginInfo {
+	plugins, _ := discoverPlugins(false)
+	return plugins
+}
+
+// EnabledForUpdate never treats a discovery error as an empty plugin set.
+func EnabledForUpdate() ([]PluginInfo, error) { return discoverPlugins(true) }
+
+func discoverPlugins(strict bool) ([]PluginInfo, error) {
 	defer tracing.NewRegion("editor_plugin.AvailablePlugins").End()
 	plugs := []PluginInfo{}
 
 	plugFolder, err := PluginsFolder()
 	if err != nil {
-		return plugs
+		return plugs, err
 	}
 	dir, err := os.ReadDir(plugFolder)
 	if err != nil {
-		return plugs
+		return plugs, err
 	}
 	folders := make([]string, 0, len(dir))
 	for i := range dir {
@@ -228,15 +236,23 @@ func AvailablePlugins() []PluginInfo {
 	}
 	for i := range folders {
 		cfgPath := filepath.Join(folders[i], pluginConfigFile)
-		if s, err := os.Stat(cfgPath); err != nil || s.IsDir() {
+		if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
 			continue
 		}
 		f, err := os.Open(cfgPath)
 		if err != nil {
+			if strict {
+				return nil, err
+			}
 			continue
 		}
 		var cfg PluginConfig
-		if err = json.NewDecoder(f).Decode(&cfg); err == nil && cfg.native() {
+		err = json.NewDecoder(f).Decode(&cfg)
+		f.Close()
+		if strict && err != nil {
+			return nil, fmt.Errorf("%s: %w", cfgPath, err)
+		}
+		if err == nil && cfg.native() && (!strict || cfg.Enabled) {
 			path := folders[i]
 			if cfg.GitModule != "" {
 				path = "git://" + cfg.GitModule
@@ -246,10 +262,9 @@ func AvailablePlugins() []PluginInfo {
 				Config: cfg,
 			})
 		}
-		f.Close()
 	}
 
-	return plugs
+	return plugs, nil
 }
 
 func UpdatePluginConfigState(info PluginInfo) error {

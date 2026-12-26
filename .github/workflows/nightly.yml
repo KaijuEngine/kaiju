@@ -5,11 +5,16 @@ on:
     - cron: "0 8 * * *" # 8:00 AM UTC
   workflow_dispatch:
 
+concurrency:
+  group: kaiju-nightly
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
 
 env:
   CGO_ENABLED: "0"
+  NIGHTLY_KEYS: ${{ vars.KAIJU_NIGHTLY_PUBLIC_KEYS }}
   GO_VERSION: "1.27.x"
 
 jobs:
@@ -17,6 +22,7 @@ jobs:
     name: Check for changes
     runs-on: ubuntu-latest
     outputs:
+      tag: ${{ steps.tag.outputs.tag }}
       should_build: ${{ steps.changes.outputs.should_build }}
       last_nightly_tag: ${{ steps.changes.outputs.last_nightly_tag }}
       commits_since_last_nightly: ${{ steps.changes.outputs.commits_since_last_nightly }}
@@ -59,6 +65,35 @@ jobs:
             echo "No commits since $LAST_NIGHTLY_TAG; skipping nightly build."
             echo "should_build=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Generate Tag
+        id: tag
+        run: |
+          DATE=$(date +'%y.%m.%d')
+          echo "Date: $DATE"
+
+          # Get all tags matching today's pattern
+          TAGS=$(git tag --list "$DATE.*-nightly")
+
+          MAX_INDEX=0
+
+          if [ -n "$TAGS" ]; then
+             for tag in $TAGS; do
+               # tag format: YY.MM.DD.INDEX-nightly
+               suffix="${tag#$DATE.}"
+               index="${suffix%%-nightly}"
+
+               if [ "$index" -gt "$MAX_INDEX" ]; then
+                 MAX_INDEX=$index
+               fi
+             done
+          fi
+
+          NEXT_INDEX=$((MAX_INDEX + 1))
+          NEW_TAG="$DATE.$NEXT_INDEX-nightly"
+
+          echo "New Tag: $NEW_TAG"
+          echo "tag=$NEW_TAG" >> $GITHUB_OUTPUT
 
   build-windows:
     name: Build Windows
@@ -105,8 +140,9 @@ jobs:
       - name: Build editor (Debug)
         working-directory: ./src
         run: |
+          go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
           go run ./generators/embed_src
-          go build -tags="debug,editor" -ldflags="-s -w" -o ../kaiju.exe ./
+          go build -tags="debug,editor" -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=$env:NIGHTLY_KEYS" -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
       - name: Upload build artifacts
@@ -156,8 +192,9 @@ jobs:
       - name: Build editor (Debug)
         working-directory: ./src
         run: |
+          go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
           go run ./generators/embed_src
-          go build -tags="debug,editor" -ldflags="-s -w" -o ../kaiju-linux ./
+          go build -tags="debug,editor" -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=${NIGHTLY_KEYS}" -o ../kaiju-linux ./
           ls -lh ../kaiju-linux
 
       - name: Upload build artifacts
@@ -224,8 +261,9 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
+          go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
           go run ./generators/embed_src
-          go build -v -tags="debug,editor" -ldflags="-s -w" -o ../kaiju-macos ./
+          go build -v -tags="debug,editor" -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=${NIGHTLY_KEYS}" -o ../kaiju-macos ./
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -235,11 +273,15 @@ jobs:
           retention-days: 7
 
   release:
+    permissions:
+      contents: write
     name: Create Nightly Release
     runs-on: ubuntu-latest
     needs: [check-changes, build-windows, build-linux, build-macos]
+    env:
+      NIGHTLY_TAG: ${{ needs.check-changes.outputs.tag }}
     # Run only if Windows and Linux builds succeeded (macOS ignored due to instability)
-    if: always() && needs.check-changes.outputs.should_build == 'true' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success'
+    if: always() && github.ref == 'refs/heads/master' && needs.check-changes.outputs.should_build == 'true' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success'
 
     steps:
       - name: Checkout code
@@ -247,46 +289,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Generate Tag
-        id: tag
-        run: |
-          DATE=$(date +'%y.%m.%d')
-          echo "Date: $DATE"
-
-          # Get all tags matching today's pattern
-          TAGS=$(git tag --list "$DATE.*-nightly")
-
-          MAX_INDEX=0
-
-          if [ -n "$TAGS" ]; then
-             for tag in $TAGS; do
-               # tag format: YY.MM.DD.INDEX-nightly
-               suffix="${tag#$DATE.}"
-               index="${suffix%%-nightly}"
-               
-               if [ "$index" -gt "$MAX_INDEX" ]; then
-                 MAX_INDEX=$index
-               fi
-             done
-          fi
-
-          NEXT_INDEX=$((MAX_INDEX + 1))
-          NEW_TAG="$DATE.$NEXT_INDEX-nightly"
-
-          echo "New Tag: $NEW_TAG"
-          echo "tag=$NEW_TAG" >> $GITHUB_OUTPUT
-
       - name: Download Artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
 
+      - uses: actions/setup-go@v5
+        if: env.NIGHTLY_KEYS != ''
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+
+      - name: Sign packaged nightlies
+        if: env.NIGHTLY_KEYS != ''
+        working-directory: ./src
+        env:
+          NIGHTLY_SEED: ${{ secrets.KAIJU_NIGHTLY_SIGNING_SEED }}
+        run: go run ./editor/internal/updater/cmd/manifest ../artifacts "$NIGHTLY_TAG" "$GITHUB_SHA"
+
       - name: Create Release
         uses: ncipollo/release-action@v1
         with:
-          tag: ${{ steps.tag.outputs.tag }}
-          name: Nightly ${{ steps.tag.outputs.tag }}
-          body: "Nightly build for ${{ steps.tag.outputs.tag }}"
+          commit: ${{ github.sha }}
+          tag: ${{ env.NIGHTLY_TAG }}
+          name: Nightly ${{ env.NIGHTLY_TAG }}
+          body: "Nightly build for ${{ env.NIGHTLY_TAG }}"
           prerelease: true
           artifacts: "artifacts/**/*"
           token: ${{ secrets.GITHUB_TOKEN }}

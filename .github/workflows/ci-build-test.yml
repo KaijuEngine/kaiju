@@ -206,6 +206,18 @@ jobs:
           go build -v -tags="debug,editor" -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
+      - name: Verify nightly replacement, rollback and picker startup
+        if: matrix.suite == 'Build and E2E Test'
+        working-directory: ./src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_NIGHTLY: '1'
+        run: |
+          go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
+          go run ./generators/embed_src
+          go test -count=1 -timeout=8m ./editor/internal/updater/...
+          go test -count=1 -tags="debug,editor,filedrop,rawsrc" -run 'TestNightly' ./editor
+
       - name: Run editor autotest with timeout + diagnostics
         if: matrix.suite == 'Build and E2E Test'
         shell: pwsh
@@ -353,6 +365,18 @@ jobs:
           go run ./generators/embed_src
           go build -v -tags="debug,editor" -o ../kaiju ./
           ls -lh ../kaiju
+
+      - name: Verify nightly replacement, rollback and picker startup
+        if: matrix.suite == 'Build and E2E Test'
+        working-directory: ./src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_NIGHTLY: '1'
+        run: |
+          go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
+          go run ./generators/embed_src
+          go test -count=1 -timeout=8m ./editor/internal/updater/...
+          go test -count=1 -tags="debug,editor,filedrop,rawsrc" -run 'TestNightly' ./editor
 
       - name: Run editor E2E test
         if: matrix.suite == 'Build and E2E Test'
@@ -530,6 +554,17 @@ jobs:
           KAIJU_TEST_SCALE_EDITOR: ${{ github.workspace }}/kaiju
         run: |
           xvfb-run -a --server-args="-screen 0 2880x1800x24 -noreset" go test -count=1 ./platform/windowing
+
+      - name: Verify nightly replacement, rollback and picker startup
+        working-directory: ./src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_NIGHTLY: '1'
+        run: |
+          go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
+          go run ./generators/embed_src
+          xvfb-run -a go test -count=1 -timeout=8m ./editor/internal/updater/...
+          xvfb-run -a go test -count=1 -tags="debug,editor,filedrop,rawsrc" -run 'TestNightly' ./editor
 
       - name: Run editor E2E test
         working-directory: .

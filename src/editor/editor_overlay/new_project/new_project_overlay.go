@@ -34,6 +34,7 @@ type NewProject struct {
 }
 
 type Config struct {
+	OnUpdates func(resume func())
 	// OnCreate will be called when the "Create" button is clicked, it will
 	// return the name that the developer typed in and the path they selected.
 	OnCreate func(name, path, templatePath string, close func())
@@ -83,6 +84,12 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 	np.doc, err = markup.DocumentFromHTMLAsset(&np.uiMan,
 		"editor/ui/overlay/new_project_overlay.go.html",
 		data, map[string]func(*document.Element){
+			"editorUpdates": func(*document.Element) {
+				if np.config.OnUpdates != nil {
+					np.Pause()
+					np.config.OnUpdates(np.Resume)
+				}
+			},
 			"showCreate":            np.showCreate,
 			"showProjects":          np.showProjects,
 			"openProject":           np.openProject,
@@ -122,6 +129,9 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 
 	return np, err
 }
+
+func (np *NewProject) Pause()  { np.uiMan.DisableUpdate() }
+func (np *NewProject) Resume() { np.uiMan.EnableUpdate() }
 
 func (np *NewProject) Close() {
 	defer tracing.NewRegion("NewProject.Close").End()

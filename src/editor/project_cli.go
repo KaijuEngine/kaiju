@@ -12,10 +12,16 @@ import (
 
 // CLI handles commands before the editor starts a graphical session.
 func CLI(args []string) (bool, error) {
+	if len(args) == 1 && args[0] == buildUpdateArg {
+		return true, buildUpdate()
+	}
 	if handled, err := AutomationCLI(args); handled {
 		return true, err
 	}
 	if handled, err := projectCLI(engine.LaunchParams); handled {
+		return true, err
+	}
+	if err := beginEditorSession(); err != nil {
 		return true, err
 	}
 	return prepareTaskbar(engine.LaunchParams.OpenProject), nil

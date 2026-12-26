@@ -14,6 +14,7 @@ import (
 	"strconv"
 
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/internal/updater"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/console"
@@ -26,6 +27,12 @@ import (
 type EditorGame struct{}
 
 func (EditorGame) CrashReporting() crashreport.Config {
+	if updater.Trial() {
+		return crashreport.Config{}
+	}
+	return editorCrashConfig()
+}
+func editorCrashConfig() crashreport.Config {
 	return crashreport.Config{Destination: crashreport.GitHub, Target: "KaijuEngine/kaiju",
 		Version: strconv.FormatFloat(EditorVersion, 'f', -1, 64), Hardware: true, Logs: true, Debug: true, Restart: true}
 }
@@ -83,6 +90,10 @@ func (EditorGame) Launch(host *engine.Host) {
 	// Wait 2 frames to blur so the UI is updated properly before being disabled
 	host.RunAfterFrames(2, func() {
 		ed.BlurInterface()
+		if updater.Trial() {
+			ed.launchTrial()
+			return
+		}
 		if autoTestEnabled() {
 			// Auto-test mode: create a temporary test project automatically
 			ed.createProject("AutoTest", "autotestproject", "", nil)

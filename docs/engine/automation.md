@@ -974,6 +974,15 @@ and centers it before returning. Check the game's response to verify
 the applied magnitude. For an axis bound with a deadzone of 0.2, an input of 0.6
 produces a value of 0.5 during the hold.
 
+## Editor update diagnostics
+
+Use `kaiju inspect session --attach` or `kaiju inspect session --project DIR`
+to read `nightly.tag`, `nightly.revision` and `nightly.enabled` in the editor
+metadata. These identify the base build and whether it includes a trusted
+release key. The separate `editorVersion` governs project upgrades. Inspection
+does not contact GitHub or start an installation. Use **Editor updates** for
+the interactive checks and restart confirmation.
+
 ## Extend automation
 
 Keep the four MCP tools stable. `src/automation/mcp` handles the protocol and transports, `automation/session` serializes requests and builds Lua bindings, and `automation/scripting` limits the VM and converts values.

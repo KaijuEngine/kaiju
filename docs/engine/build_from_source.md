@@ -211,6 +211,25 @@ Supply a filename without directories and keep the private source until
 `Poll` returns completion. Re-stage older Xcode projects with the current
 build script to link the UniformTypeIdentifiers framework.
 
+## Signing nightly editor updates
+
+The nightly workflow builds the standalone recovery helper before embedding
+the source archive. Release maintainers can enable in-editor updates by
+configuring two GitHub Actions settings for the repository.
+
+* Store the standard base64 encoding of a randomly generated 32-byte
+  Ed25519 seed in the secret `KAIJU_NIGHTLY_SIGNING_SEED`. Keep it out of
+  build flags, logs, source files and published artifacts.
+* Set the variable `KAIJU_NIGHTLY_PUBLIC_KEYS` to the standard base64 encoding
+  of its 32-byte public key. To rotate keys, publish a build that trusts both
+  keys (comma-separated, no spaces) before changing the signing seed.
+
+With the variable unset, nightlies remain manual downloads. Once configured,
+the release job on master signs `nightly.json` and checks `nightly.sig`
+against the embedded public keys before publishing. Missing or mismatched
+signing material stops that release. Download the first signed build manually
+and verify an update to a second signed build on each desktop platform.
+
 ## Native bindings and upgrades
 
 When changing Go versions, run the driver tests from `src` on each desktop.

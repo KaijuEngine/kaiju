@@ -60,6 +60,7 @@ func (ed *Editor) pendingChanges() []editor_workspace.PendingChange {
 }
 
 func (ed *Editor) cancelClose() {
+	ed.cancelUpdate()
 	ed.closePending = false
 	if resume := ed.resumeAfterClose; resume != nil {
 		ed.resumeAfterClose = nil
@@ -69,6 +70,9 @@ func (ed *Editor) cancelClose() {
 }
 
 func (ed *Editor) acceptClose() {
+	if !ed.startUpdate() {
+		return
+	}
 	ed.closePending = false
 	ed.resumeAfterClose = nil
 	ed.host.Close()

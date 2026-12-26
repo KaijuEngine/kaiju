@@ -199,6 +199,7 @@ func (b *MenuBar) renderDocument() error {
 			"clickCreateCone":          b.clickCreateCone,
 			"clickCreateArrow":         b.clickCreateArrow,
 			"clickAbout":               b.clickAbout,
+			"clickUpdates":             func(*document.Element) { b.hidePopups(); b.handler.EditorUpdates() },
 			"clickLogs":                b.clickLogs,
 			"clickIssues":              b.clickIssues,
 			"clickRepository":          b.clickRepository,

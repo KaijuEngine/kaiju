@@ -10,6 +10,7 @@ import (
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/internal/updater"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/rendering"
 )
@@ -25,6 +26,7 @@ type projectIdentity struct {
 
 func identity(fs *pfs.FileSystem, project projectIdentity, grants automation.Permissions, paths bool) session.Args {
 	info := session.Args{"editorVersion": EditorVersion, "permissions": session.Args{"save": grants.Save, "build": grants.Build, "launch": grants.Launch}}
+	info["nightly"] = session.Args{"tag": updater.Tag, "revision": updater.Revision, "enabled": updater.Enabled()}
 	if b, ok := debug.ReadBuildInfo(); ok {
 		for _, v := range b.Settings {
 			switch v.Key {

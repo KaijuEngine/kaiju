@@ -23,6 +23,7 @@ import (
 	"kaijuengine.com/build"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/internal/gobuild"
+	"kaijuengine.com/editor/internal/updater"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -372,6 +373,48 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 		return err
 	}
 	to := filepath.Join(dir, "editor_build")
+
+	var lease *os.File
+	if updater.Enabled() {
+		inst, e := updater.Current()
+		if e != nil {
+			return e
+		}
+		lease, e = inst.Writer()
+		if e != nil {
+			return e
+		}
+	}
+	plugins = slices.Clone(plugins)
+	go func() {
+		if lease != nil {
+			defer lease.Close()
+		}
+		toExe := filepath.Join(to, filepath.Base(exe))
+		err := compilePlugins(plugins, to, toExe, true)
+		if err == nil {
+			boot := gobuild.Command("run", "generators/plugin_installer/main.go", exe, toExe)
+			boot.Dir = to
+			err = boot.Start()
+		}
+		if err != nil {
+			slog.Error("plugin rebuild failed", "error", err)
+		}
+		ed.host.RunOnMainThread(func() {
+			if onComplete != nil {
+				onComplete(err)
+			}
+			if err == nil {
+				ed.host.Close()
+			}
+		})
+	}()
+	return nil
+}
+
+// The updater compiles into its own workspace without changing settings or
+// starting the Settings installer. Both paths embed the same base identity.
+func compilePlugins(plugins []editor_plugin.PluginInfo, to, output string, persist bool) error {
 	// Phase 07: resolve the absolute plugin-storage folder once. The engine
 	// `go.mod`'s `replace <plugin-module> => <absolute-path>` rewrite (see
 	// appendPluginRequiresToEngineGoMod below) needs this prefix to identify
@@ -423,12 +466,13 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 
 			getCmd := gobuild.Command("get", moduleRef)
 			getCmd.Dir = to
+			getCmd.Env = append(getCmd.Env, "GOWORK=off")
 			if output, getErr := getCmd.CombinedOutput(); getErr != nil {
 				slog.Error("failed to get git plugin module", "module", moduleRef, "error", getErr, "output", string(output))
 				return getErr
 			}
 
-			if _, err := registry.WriteString(fmt.Sprintf("\t_ \"%s\"\n", modulePath)); err != nil {
+			if _, err := registry.WriteString(fmt.Sprintf("\t_ %q\n", modulePath)); err != nil {
 				return err
 			}
 			continue
@@ -446,12 +490,14 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 		}
 		enabledPluginSourcePaths[modulePath] = plugins[i].Path
 
-		if _, err := registry.WriteString(fmt.Sprintf("\t_ \"%s\"\n", modulePath)); err != nil {
+		if _, err := registry.WriteString(fmt.Sprintf("\t_ %q\n", modulePath)); err != nil {
 			return err
 		}
-		if err = editor_plugin.UpdatePluginConfigState(plugins[i]); err != nil {
-			slog.Warn("failed to update the enabled state of the plugin",
-				"name", plugins[i].Config.Name, "package", plugins[i].Config.PackageName, "error", err)
+		if persist {
+			if err = editor_plugin.UpdatePluginConfigState(plugins[i]); err != nil {
+				slog.Warn("failed to update the enabled state of the plugin",
+					"name", plugins[i].Config.Name, "package", plugins[i].Config.PackageName, "error", err)
+			}
 		}
 	}
 	if _, err := registry.WriteString(")\n"); err != nil {
@@ -488,6 +534,7 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 	// `go build` step below, and is logged here as a warning.
 	tidyCmd := gobuild.Command("mod", "tidy", "-e")
 	tidyCmd.Dir = to
+	tidyCmd.Env = append(tidyCmd.Env, "GOWORK=off")
 	var tidyOutput strings.Builder
 	tidyCmd.Stdout = &tidyOutput
 	tidyCmd.Stderr = &tidyOutput
@@ -503,47 +550,23 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 	if !slices.Contains(tags, "rawsrc") {
 		embedCmd := gobuild.Command("run", "./generators/embed_src")
 		embedCmd.Dir = to
+		embedCmd.Env = append(embedCmd.Env, "GOWORK=off")
 		if out, embedErr := embedCmd.CombinedOutput(); embedErr != nil {
 			slog.Error("failed to generate embedded src.zip for plugin-augmented editor build", "error", embedErr, "output", string(out))
 			return fmt.Errorf("generate src.zip: %w", embedErr)
 		}
 	}
 
-	cmd := gobuild.Command("build", "-tags="+strings.Join(tags, ","), "-o", filepath.Base(exe), ".")
-	cmd.Dir = to
-
-	var buildOutput strings.Builder
-	cmd.Stdout = &buildOutput
-	cmd.Stderr = &buildOutput
-
-	if err := cmd.Start(); err != nil {
+	flags, err := pluginBuildFlags(plugins)
+	if err != nil {
 		return err
 	}
-	go func() {
-		// Nil-safe callback dispatch: callers passing nil (e.g., the
-		// startup-validation modal's OnConfirm — see
-		// editor_plugin_validation.go) should not crash the restart
-		// goroutine. Engine-level fix landed alongside M1 phase 09.
-		defer func() {
-			if onComplete != nil {
-				onComplete(err)
-			}
-		}()
-		err = cmd.Wait()
-		if err != nil {
-			slog.Error("failed to compile the editor with the plugins", "error", err, "output", buildOutput.String())
-			return
-		}
-		toExe := filepath.Join(to, filepath.Base(exe))
-		boot := gobuild.Command("run", "generators/plugin_installer/main.go", exe, toExe)
-		boot.Dir = to
-		if err = boot.Start(); err != nil {
-			slog.Error("failed to start the restart boot process", "error", err)
-			return
-		}
-		slog.Info("attempting to restart editor with new build")
-		ed.host.Close()
-	}()
+	cmd := gobuild.Command("build", "-tags="+strings.Join(tags, ","), "-ldflags="+flags, "-o", output, ".")
+	cmd.Dir = to
+	cmd.Env = append(cmd.Env, "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("compile plugins: %w\n%s", err, out)
+	}
 	return nil
 }
 
@@ -767,6 +790,5 @@ func copyEditorCodeForRecompile(to string, efs project_file_system.EngineFileSys
 		}
 		return nil
 	}
-	copyFolder(from)
-	return err
+	return copyFolder(from)
 }

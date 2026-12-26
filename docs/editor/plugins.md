@@ -167,6 +167,24 @@ Return up to 256 editor-only line segments in `overlay`. For example, `return {o
 
 ---
 
+## Nightly updates
+
+With enabled native plugins, **Editor updates** uses the new nightly's embedded
+sources and your Go toolchain to build a replacement before the editor closes.
+Keep the plugin folders available. Go may need network access to retrieve
+dependencies. A failed compilation leaves the current editor installed.
+
+The updater pins Git plugins to the versions compiled into the running editor,
+including plugins installed from a branch or `@latest`. It checks local files
+against the last successful build. If a revision is unknown or local sources
+changed, review the changes and recompile from **Settings → Plugins** before
+retrying. Disabled plugins stay disabled. Lua extensions load separately.
+
+Startup checks plugin registration. Plugins run their `Launch` methods when a
+project opens. If one fails after the update, you can [restore the previous
+editor](../getting_started/start_with_editor.md#update-a-nightly-or-restore-the-previous-editor)
+from the project picker.
+
 ## Native Go plugin folder layout
 
 Each local native plugin lives in its own folder under the **plugins** directory (resolved by `editor_plugin.PluginsFolder`). Include the following files.
