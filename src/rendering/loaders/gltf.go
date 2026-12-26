@@ -632,6 +632,12 @@ func gltfReadPrimitiveTask(doc *fullGLTF, task gltfPrimitiveTask, workers int) g
 	if err != nil {
 		return gltfPrimitiveResult{Task: task, Err: err}
 	}
+	if _, hasNormals := mesh.Primitives[task.PrimitiveIndex].Attributes[gltf.NORMAL]; !hasNormals {
+		verts, indices, err = gltfApplyFlatNormals(verts, indices)
+		if err != nil {
+			return gltfPrimitiveResult{Task: task, Err: err}
+		}
+	}
 	textures, textureBytes := gltfReadMeshTextures(mesh, doc, task.PrimitiveIndex)
 	return gltfPrimitiveResult{
 		Task:         task,
@@ -695,7 +701,7 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	if err != nil {
 		return []rendering.Vertex{}, err
 	}
-	nml, err := gltfRequiredPrimitiveAccessor(doc, prim, gltf.NORMAL)
+	nml, hasNml, err := gltfPrimitiveAccessor(doc, prim, gltf.NORMAL)
 	if err != nil {
 		return []rendering.Vertex{}, err
 	}
@@ -731,11 +737,13 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	if err = gltfValidateAccessor(pos, gltf.FLOAT, gltf.VEC3, "position"); err != nil {
 		return []rendering.Vertex{}, err
 	}
-	if err = gltfValidateAccessor(nml, gltf.FLOAT, gltf.VEC3, "normal"); err != nil {
-		return []rendering.Vertex{}, err
-	}
-	if err = gltfValidateAccessorCount(nml, vertCount, "normal"); err != nil {
-		return []rendering.Vertex{}, err
+	if hasNml {
+		if err = gltfValidateAccessor(nml, gltf.FLOAT, gltf.VEC3, "normal"); err != nil {
+			return []rendering.Vertex{}, err
+		}
+		if err = gltfValidateAccessorCount(nml, vertCount, "normal"); err != nil {
+			return []rendering.Vertex{}, err
+		}
 	}
 	if hasTan {
 		if err = gltfValidateAccessor(tan, gltf.FLOAT, gltf.VEC4, "tangent"); err != nil {
@@ -831,10 +839,12 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 				vertData[i].JointIds = matrix.Vec4i{0, 0, 0, 0}
 				vertData[i].JointWeights = matrix.Vec4Zero()
 			}
-			vertData[i].Normal = matrix.Vec3{
-				nml.float(i, 0),
-				nml.float(i, 1),
-				nml.float(i, 2),
+			if hasNml {
+				vertData[i].Normal = matrix.Vec3{
+					nml.float(i, 0),
+					nml.float(i, 1),
+					nml.float(i, 2),
+				}
 			}
 			if hasTan {
 				vertData[i].Tangent = matrix.Vec4{
@@ -879,7 +889,19 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 func gltfReadMeshIndices(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers int) ([]uint32, error) {
 	defer tracing.NewRegion("loaders.gltfReadMeshIndices").End()
 	idx := mesh.Primitives[primitive].Indices
-	acc, err := gltfAccessor(doc, idx)
+	if idx == nil {
+		// Without indices the vertices are drawn in order.
+		vertCount, err := gltfPrimitivePositionCount(doc, mesh.Primitives[primitive])
+		if err != nil {
+			return []uint32{}, err
+		}
+		sequential := make([]uint32, vertCount)
+		for i := range sequential {
+			sequential[i] = uint32(i)
+		}
+		return sequential, nil
+	}
+	acc, err := gltfAccessor(doc, *idx)
 	if err != nil {
 		return []uint32{}, err
 	}
@@ -1094,4 +1116,38 @@ func finiteAnimationVector(v matrix.Vec4) bool {
 		}
 	}
 	return true
+}
+
+func gltfPrimitivePositionCount(doc *fullGLTF, prim gltf.Primitive) (int32, error) {
+	pos, err := gltfRequiredPrimitiveAccessor(doc, prim, gltf.POSITION)
+	if err != nil {
+		return 0, err
+	}
+	return pos.accessor.Count, nil
+}
+
+// gltfApplyFlatNormals expands the triangle list so no vertex is shared and
+// gives each triangle its face normal, as the glTF specification requires for
+// primitives without a NORMAL attribute.
+func gltfApplyFlatNormals(verts []rendering.Vertex, indices []uint32) ([]rendering.Vertex, []uint32, error) {
+	for _, idx := range indices {
+		if int(idx) >= len(verts) {
+			return nil, nil, errors.New("index out of range of vertex count")
+		}
+	}
+	count := len(indices) - len(indices)%3
+	flat := make([]rendering.Vertex, count)
+	flatIndices := make([]uint32, count)
+	for i := 0; i < count; i += 3 {
+		for k := 0; k < 3; k++ {
+			flat[i+k] = verts[indices[i+k]]
+			flatIndices[i+k] = uint32(i + k)
+		}
+		n := flat[i+1].Position.Subtract(flat[i].Position).Cross(
+			flat[i+2].Position.Subtract(flat[i].Position)).Normal()
+		for k := 0; k < 3; k++ {
+			flat[i+k].Normal = n
+		}
+	}
+	return flat, flatIndices, nil
 }
