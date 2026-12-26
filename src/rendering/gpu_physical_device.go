@@ -316,7 +316,9 @@ func (g *GPUPhysicalDevice) PadBufferSize(size uintptr) uintptr {
 
 func (g *GPUPhysicalDevice) RefreshSurfaceCapabilities(surface unsafe.Pointer) {
 	defer tracing.NewRegion("GPUPhysicalDevice.RefreshSurfaceCapabilities").End()
-	g.refreshSurfaceCapabilitiesImpl(surface)
+	if err := g.refreshSurfaceCapabilitiesImpl(surface); err != nil {
+		slog.Warn("failed to refresh surface capabilities", "error", err)
+	}
 }
 
 func (g *GPUPhysicalDevice) isPhysicalDeviceSuitableForRendering() bool {

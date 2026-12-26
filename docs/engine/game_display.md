@@ -87,6 +87,75 @@ to `w.GamePoint(x, y)`. Ignore the point when the returned boolean is false.
 Use the returned game-relative coordinates with the camera. The built-in UI
 handles this mapping automatically.
 
+## Choose how frames reach the display
+
+Games can set a presentation preference before the first swapchain is created
+and change it during play. The default is `display.PresentModeAuto`. On Vulkan,
+the order of the modes reported by the driver no longer affects the result.
+
+| Preference | Vulkan, in priority order | Direct3D 12 |
+| --- | --- | --- |
+| `PresentModeAuto` | Mailbox, FIFO | DXGI flip |
+| `PresentModeVSync` | FIFO | VSync |
+| `PresentModeNoVSync` | Immediate, Mailbox, FIFO | Allow tearing if supported, otherwise DXGI flip |
+| `PresentModeMailbox` | Mailbox, FIFO | DXGI flip |
+
+Mailbox replaces a waiting frame with the newest frame before refresh.
+[DXGI flip](direct3d12.md#presentation) approximates this behavior. No VSync
+permits tearing. These controls leave the game's frame rate limit unchanged.
+
+Embed a settings value like this one in your game or implement
+`bootstrap.PresentModeProvider` directly on the game. Load the saved choice
+before startup. Call `Apply` from the menu on the game thread.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/bootstrap"
+    "kaijuengine.com/engine"
+    "kaijuengine.com/engine/display"
+)
+
+type VideoSettings struct {
+    Preferred display.PresentMode
+}
+
+var _ bootstrap.PresentModeProvider = VideoSettings{}
+
+func (v VideoSettings) InitialPresentMode() display.PresentMode {
+    return v.Preferred
+}
+
+func (v *VideoSettings) Apply(host *engine.Host, choice display.PresentMode) error {
+    if err := host.SetPresentMode(choice); err != nil {
+        return err
+    }
+    v.Preferred = host.PresentationStatus().Requested
+    return nil
+}
+```
+
+Save `Preferred` in the game's player settings. For example, a Vulkan device
+with only FIFO can still retain a player's No VSync request for another
+display. Kaiju keeps this choice in memory for the session.
+
+Check `host.PresentationStatus()` when updating the menu.
+
+- Hide the control if `Supported` is false, as on WebGPU.
+- `Requested` is the last accepted preference. `Active` describes the policy
+  in effect. It is `display.PresentationNone` when there is no active output.
+- While `Pending` is true, the renderer still needs to apply the request.
+  Several changes before the next frame use the last choice. Restoring a
+  minimized window lets pending changes proceed.
+- A valid choice that needs a fallback succeeds. An invalid setting at
+  startup selects Auto. An invalid runtime request returns an error and
+  preserves the previous request. Check `LastError` for a later renderer
+  failure. A successful switch clears that error.
+
+Vulkan may briefly pause to rebuild its swapchain. A change that resolves to
+the current mode skips that work. A simultaneous resize uses the same rebuild.
+
 ## Check other screen shapes
 
 In Stage, choose **Pin preview** in the view menu to follow the main camera.

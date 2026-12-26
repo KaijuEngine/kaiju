@@ -83,6 +83,9 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 		device.PhysicalDevice.Features.FillModeNonSolid = name == BackendD3D12
 		device.PhysicalDevice.Properties.Limits.MaxColorAttachments = 8
 		device.LogicalDevice.backend = backend
+		if _, ok := backend.(framePresenter); ok {
+			device.presentation.init(app.InitialPresentMode)
+		}
 		g.GPUInstance.requestRays(app, backend.DXRSupported)
 		device.LogicalDevice.configureDXR(&g.GPUInstance)
 		device.LogicalDevice.renderPassCache = make(map[string]*RenderPass)

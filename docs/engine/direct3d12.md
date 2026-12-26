@@ -50,6 +50,25 @@ $env:KAIJU_RENDERER = "vulkan"
 Remove-Item Env:KAIJU_RENDERER
 ```
 
+## Presentation
+
+Use the [game display API](game_display.md#choose-how-frames-reach-the-display)
+to set the startup preference and switch modes during play. **Auto now
+defaults to flip presentation without requesting tearing.** Existing games
+that relied on the previous default can request `display.PresentModeNoVSync`.
+The compositor may otherwise limit throughput to the display refresh rate.
+
+- Auto and Mailbox use `Present(0, 0)`. DXGI can skip older queued frames.
+  Kaiju reports `PresentationDXGIFlip` to distinguish this approximation
+  from native Vulkan Mailbox.
+- VSync uses `Present(1, 0)` and reports `PresentationDXGIVSync`.
+- No VSync uses interval zero with `DXGI_PRESENT_ALLOW_TEARING` when
+  supported and reports `PresentationDXGITearing`. If the adapter lacks
+  support or `KAIJU_D3D12_TEARING=0` was set before launch, it uses Auto.
+
+Switches change the next presentation without rebuilding the swapchain.
+Windowed and borderless fullscreen use the same rules.
+
 ## Hardware ray tracing
 
 Select **D3D12** and use the same [Lighting profiles and ray
@@ -203,9 +222,8 @@ The following differences matter when comparing performance and content.
 
 - Two frame slots own upload storage, descriptor heaps and command allocators.
   A fence protects reuse and resource destruction. Screenshots read back a
-  retained GPU image on demand. Windowed DXGI presentation allows tearing
-  when supported. Set `KAIJU_D3D12_TEARING=0` to disable it. The compositor
-  may then limit throughput to the display refresh rate.
+  retained GPU image on demand. See [presentation](#presentation) for the
+  default and how to allow tearing.
 - Eligible static instance cells use GPU culling and indirect draws.
   Paged PBR and depth passes share immutable placement buffers and draw
   compacted indices. Unsupported variants and over-budget fields use CPU

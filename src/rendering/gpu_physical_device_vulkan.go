@@ -9,6 +9,7 @@ package rendering
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"unsafe"
 
@@ -46,11 +47,49 @@ func (g *GPUPhysicalDevice) findMemoryTypeImpl(typeFilter uint32, properties gpu
 	return found
 }
 
-func (g *GPUPhysicalDevice) refreshSurfaceCapabilitiesImpl(surface unsafe.Pointer) {
+func (g *GPUPhysicalDevice) refreshSurfaceCapabilitiesImpl(surface unsafe.Pointer) error {
 	defer tracing.NewRegion("GPUPhysicalDevice.refreshSurfaceCapabilitiesImpl").End()
 	var capabilities vk.SurfaceCapabilities
-	vk.GetPhysicalDeviceSurfaceCapabilities(vk.PhysicalDevice(g.handle), vk.Surface(surface), &capabilities)
+	if res := vk.GetPhysicalDeviceSurfaceCapabilities(vk.PhysicalDevice(g.handle), vk.Surface(surface), &capabilities); res != vulkan_const.Success {
+		return fmt.Errorf("query Vulkan surface capabilities: %v", res)
+	}
 	g.SurfaceCapabilities.FromVulkan(capabilities)
+	return nil
+}
+
+// Present modes belong to the physical device and surface pair. The
+// advertised list can grow or shrink between the two Vulkan queries.
+func (g *GPUPhysicalDevice) refreshPresentModes(surface vk.Surface) error {
+	device := vk.PhysicalDevice(g.handle)
+	for range 3 {
+		var count uint32
+		if res := vk.GetPhysicalDeviceSurfacePresentModes(device, surface, &count, nil); res != vulkan_const.Success {
+			return fmt.Errorf("query Vulkan presentation mode count: %v", res)
+		}
+		if count == 0 {
+			return errors.New("surface has no Vulkan presentation modes")
+		}
+		modes := make([]vulkan_const.PresentMode, count)
+		res := vk.GetPhysicalDeviceSurfacePresentModes(device, surface, &count, &modes[0])
+		if res == vulkan_const.Incomplete {
+			continue
+		}
+		if res != vulkan_const.Success {
+			return fmt.Errorf("query Vulkan presentation modes: %v", res)
+		}
+		supported := make([]gpu_types.PresentMode, 0, count)
+		for _, mode := range modes[:count] {
+			if m, ok := gpu_types.PresentModeFromVulkan[mode]; ok {
+				supported = append(supported, m)
+			}
+		}
+		if len(supported) == 0 {
+			return errors.New("surface has no recognized Vulkan presentation modes")
+		}
+		g.PresentModes = supported
+		return nil
+	}
+	return errors.New("incomplete Vulkan presentation mode list")
 }
 
 func listPhysicalGpuDevicesImpl(inst *GPUApplicationInstance) ([]GPUPhysicalDevice, error) {
@@ -119,9 +158,10 @@ func listPhysicalGpuDevicesImpl(inst *GPUApplicationInstance) ([]GPUPhysicalDevi
 			}
 		}
 		// Surface capabilities
-		var capabilities vk.SurfaceCapabilities
-		vk.GetPhysicalDeviceSurfaceCapabilities(vkDevices[i], vkSurface, &capabilities)
-		devices[i].SurfaceCapabilities.FromVulkan(capabilities)
+		if err := devices[i].refreshSurfaceCapabilitiesImpl(inst.Surface.handle); err != nil {
+			slog.Warn("GPU cannot query this surface", "device", i, "error", err)
+			continue
+		}
 		// Surface formats
 		var formatCount uint32
 		vk.GetPhysicalDeviceSurfaceFormats(vkDevices[i], vkSurface, &formatCount, nil)
@@ -137,16 +177,8 @@ func listPhysicalGpuDevicesImpl(inst *GPUApplicationInstance) ([]GPUPhysicalDevi
 				devices[i].SurfaceFormats[j] = sf
 			}
 		}
-		// Present modes
-		var presentModeCount uint32
-		vk.GetPhysicalDeviceSurfacePresentModes(vkDevices[i], vkSurface, &presentModeCount, nil)
-		if presentModeCount > 0 {
-			devices[i].PresentModes = make([]gpu_types.PresentMode, presentModeCount)
-			presentModes := make([]vulkan_const.PresentMode, presentModeCount)
-			vk.GetPhysicalDeviceSurfacePresentModes(vkDevices[i], vkSurface, &presentModeCount, &presentModes[0])
-			for j := range presentModes {
-				devices[i].PresentModes[j] = gpu_types.GpuPresentModeFromVulkan(presentModes[j])
-			}
+		if err := devices[i].refreshPresentModes(vkSurface); err != nil {
+			slog.Warn("GPU cannot present to this surface", "device", i, "error", err)
 		}
 	}
 	return devices, nil

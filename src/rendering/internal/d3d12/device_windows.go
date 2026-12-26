@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/platform/dynlib"
 )
 
@@ -47,6 +48,7 @@ type Device struct {
 	fence, serial           uintptr
 	swap, dsv               uintptr
 	swapFlags, presentFlags uintptr
+	syncInterval            uintptr
 	back                    [bufferCount]uintptr
 	depth                   uintptr
 	frameColor              *Target
@@ -200,7 +202,7 @@ func supportsTearing(factory uintptr) bool {
 
 func (d *Device) createSwapChain(factory, hwnd uintptr, width, height int) error {
 	if supportsTearing(factory) {
-		d.swapFlags, d.presentFlags = swapAllowTearing, presentAllowTearing
+		d.swapFlags = swapAllowTearing
 	}
 	// DXGI_SWAP_CHAIN_DESC1. Single-sample flip discard, no fullscreen switch.
 	desc := struct {
@@ -352,7 +354,26 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 	return nil
 }
 
-// End submits the frame without waiting for the GPU or the next vblank.
+// ConfigurePresentation selects the arguments to Present. Keep the swapchain
+// capability independent of the current preference, including across resizes.
+func (d *Device) ConfigurePresentation(mode display.PresentMode) display.PresentationPolicy {
+	d.syncInterval, d.presentFlags = 0, 0
+	switch mode {
+	case display.PresentModeVSync:
+		d.syncInterval = 1
+		return display.PresentationDXGIVSync
+	case display.PresentModeNoVSync:
+		if d.swapFlags&swapAllowTearing != 0 {
+			d.presentFlags = presentAllowTearing
+			return display.PresentationDXGITearing
+		}
+	}
+	// Flip discard at interval zero may drop stale frames. Neither Auto
+	// nor the Mailbox approximation opts in to tearing.
+	return display.PresentationDXGIFlip
+}
+
+// End submits the frame using the current presentation policy.
 // Queue order protects the retained output while the next frame records.
 func (d *Device) End() error {
 	if !d.recording {
@@ -381,7 +402,7 @@ func (d *Device) End() error {
 		return err
 	}
 	d.slots[d.current].serial = d.serial
-	if err := check(scalarCall(d.swap, 8, 0, d.presentFlags), "SwapChain.Present"); err != nil {
+	if err := check(scalarCall(d.swap, 8, d.syncInterval, d.presentFlags), "SwapChain.Present"); err != nil {
 		return err
 	}
 	d.presented = true

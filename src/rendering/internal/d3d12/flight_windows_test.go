@@ -7,6 +7,8 @@ package d3d12
 import (
 	"bytes"
 	"testing"
+
+	"kaijuengine.com/engine/display"
 )
 
 // Keep both frames in flight across draws and resize. Reading back every
@@ -192,6 +194,9 @@ func TestWARPFrameUploads(t *testing.T) {
 func TestWARPDisableTearing(t *testing.T) {
 	t.Setenv("KAIJU_D3D12_TEARING", "0")
 	d, _ := warpWindow(t, 64, 64)
+	if d.ConfigurePresentation(display.PresentModeNoVSync) != display.PresentationDXGIFlip {
+		t.Fatal("tearing opt-out did not fall back to Auto")
+	}
 	if d.swapFlags != 0 || d.presentFlags != 0 {
 		t.Fatal("tearing enabled despite opt-out")
 	}
@@ -200,5 +205,40 @@ func TestWARPDisableTearing(t *testing.T) {
 	}
 	if err := d.End(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPresentationArguments(t *testing.T) {
+	for _, flags := range []uintptr{0, swapAllowTearing} {
+		d := Device{swapFlags: flags}
+		for _, mode := range []display.PresentMode{display.PresentModeVSync, display.PresentModeNoVSync, display.PresentModeMailbox, display.PresentModeAuto} {
+			want := display.PresentationDXGIFlip
+			var interval, presentFlags uintptr
+			if mode == display.PresentModeVSync {
+				want, interval = display.PresentationDXGIVSync, 1
+			} else if mode == display.PresentModeNoVSync && flags != 0 {
+				want, presentFlags = display.PresentationDXGITearing, presentAllowTearing
+			}
+			if got := d.ConfigurePresentation(mode); got != want || d.swapFlags != flags || d.syncInterval != interval || d.presentFlags != presentFlags {
+				t.Fatalf("capability %x request %v: %s Present(%d, %x)", flags, mode, got, d.syncInterval, d.presentFlags)
+			}
+		}
+	}
+}
+
+func TestWARPPresentationSwitch(t *testing.T) {
+	d, _ := warpWindow(t, 64, 64)
+	swap, flags := d.swap, d.swapFlags
+	for i, mode := range []display.PresentMode{display.PresentModeVSync, display.PresentModeNoVSync, display.PresentModeMailbox, display.PresentModeAuto} {
+		if err := d.Begin(64+i/2, 64, [4]float32{}); err != nil {
+			t.Fatal(err)
+		}
+		d.ConfigurePresentation(mode)
+		if err := d.End(); err != nil {
+			t.Fatal(err)
+		}
+		if d.swap != swap || d.swapFlags != flags {
+			t.Fatal("switch replaced swapchain or changed creation flags")
+		}
 	}
 }

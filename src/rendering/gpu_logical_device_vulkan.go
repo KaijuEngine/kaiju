@@ -15,6 +15,7 @@ import (
 	"sort"
 	"unsafe"
 
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -239,18 +240,45 @@ func (g *GPULogicalDevice) freeTextureImpl(texId *TextureId) {
 func (g *GPULogicalDevice) remakeSwapChainImpl(window RenderingContainer, inst *GPUApplicationInstance, device *GPUDevice) error {
 	defer tracing.NewRegion("GPULogicalDevice.remakeSwapChainImpl").End()
 
-	// CreateSwapChain waits for the old device work before tearing down the
-	// chain. Drop cached draws even if minimization prevents a new chain.
-	_ = device.CreateSwapChain(window, inst)
-	device.Painter.combinedTargets.Destroy(device)
-	if !g.SwapChain.IsValid() {
-		// minimized/invalid extents can leave the swap chain invalid
-		// Keep previous uniform handles intact until we can complete a valid rebuild
-		return nil // TODO:  Is this correct?
+	status := device.PresentationStatus()
+	// Device selection queries the initial surface. A replacement window may
+	// have different presentation modes even if it reuses a native handle.
+	if err := device.PhysicalDevice.refreshPresentModes(vk.Surface(inst.Surface.handle)); err != nil {
+		device.presentation.finish(status.Requested, status.Active, err)
+		slog.Error("failed to refresh Vulkan presentation modes", "error", err)
+		return err
 	}
+	err := device.CreateSwapChain(window, inst)
+	if errors.Is(err, errNoDrawable) {
+		return err
+	}
+	device.Painter.combinedTargets.Destroy(device)
+	if err == nil {
+		status.Requested = g.SwapChain.requested
+		err = g.rebuildSwapChainResources(device)
+		if err != nil {
+			// A handle alone is insufficient for acquire. Keep the render
+			// pass and clear color for recovery, discard the partial chain.
+			partial := g.SwapChain.CopyAndReset()
+			partial.Destroy(device)
+		}
+	}
+	if err != nil {
+		if !g.SwapChain.IsValid() {
+			status.Active = display.PresentationNone
+		}
+		device.presentation.finish(status.Requested, status.Active, err)
+		slog.Error("failed to rebuild Vulkan swapchain", "error", err)
+		return err
+	}
+	device.presentation.finish(status.Requested, g.SwapChain.policy(), nil)
+	return nil
+}
+
+func (g *GPULogicalDevice) rebuildSwapChainResources(device *GPUDevice) error {
 	// Valid swap chain -> tear down old global uniforms before rebuilding
 	device.destroyGlobalUniforms()
-	slog.Info("recreated vulkan swap chain")
+	slog.Info("recreated vulkan swap chain", "extent", g.SwapChain.Extent, "mode", g.SwapChain.policy())
 	if err := g.SwapChain.SetupImageViews(device); err != nil {
 		return err
 	}

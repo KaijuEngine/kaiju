@@ -21,6 +21,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/collision_system"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/engine/lighting"
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
@@ -83,6 +84,9 @@ type Host struct {
 	LightingProfiles  profiles.Config
 	RayTracingPreview bool
 	HiddenWindow      bool
+	// InitialPresentMode is read before renderer initialization. During play
+	// use SetPresentMode to change the preference.
+	InitialPresentMode display.PresentMode
 	// Input is optional. Install it on the host thread during launch.
 	// Gameplay callbacks share a read-only snapshot for each simulation tick.
 	Input *hid.ActionMap
@@ -269,6 +273,7 @@ func (host *Host) InitializeRenderer() error {
 		host.LightingProfiles = cfg
 	}
 	host.Window.GpuHost.ConfigureRayTracing(host.LightingProfiles, runtime.GOOS, host.RayTracingPreview)
+	host.Window.GpuHost.InitialPresentMode = host.InitialPresentMode
 	if err := host.Window.InitializeGPU(host.assetDatabase); err != nil {
 		slog.Error("failed to initialize the GPU", "error", err)
 		return err

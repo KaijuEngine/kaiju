@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"kaijuengine.com/build"
@@ -22,6 +21,7 @@ import (
 )
 
 type GPUDevice struct {
+	presentation               presentationState
 	rays                       *rayRenderer
 	shaftsShader, postShader   *Shader
 	cameraShader               *Shader
@@ -112,7 +112,9 @@ func (g *GPUDevice) CreateSwapChain(window RenderingContainer, inst *GPUApplicat
 	if g.LogicalDevice.SwapChain.IsValid() {
 		g.LogicalDevice.WaitForRender(g)
 	}
-	g.PhysicalDevice.RefreshSurfaceCapabilities(inst.Surface.handle)
+	if err := g.PhysicalDevice.refreshSurfaceCapabilitiesImpl(inst.Surface.handle); err != nil {
+		return err
+	}
 	return g.LogicalDevice.SwapChain.Setup(window, inst, g)
 }
 
@@ -454,7 +456,12 @@ func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) {
 
 func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
 	if b := g.LogicalDevice.backend; b != nil {
-		err := b.End()
+		var err error
+		if presenter, ok := b.(framePresenter); ok {
+			err = g.presentFrame(presenter)
+		} else {
+			err = b.End()
+		}
 		if r := g.rays; r != nil {
 			if err != nil {
 				r.effects.resetHistory()
@@ -505,16 +512,6 @@ func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingCon
 		return true
 	}
 	defer tracing.NewRegion("Vulkan.ReadyFrame").End()
-	ld := &g.LogicalDevice
-	if !ld.SwapChain.IsValid() {
-		if err := ld.RemakeSwapChain(window, inst, g); err != nil {
-			return false
-		}
-		if !ld.SwapChain.IsValid() {
-			time.Sleep(10 * time.Millisecond)
-			return false
-		}
-	}
 	return g.readyFrameImpl(inst, window, camera, uiCamera, lights, runtime, views)
 }
 

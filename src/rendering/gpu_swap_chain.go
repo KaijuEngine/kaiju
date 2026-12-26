@@ -7,10 +7,13 @@
 package rendering
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -18,6 +21,9 @@ import (
 )
 
 type GPUSwapChain struct {
+	requested    display.PresentMode
+	presentMode  gpu_types.PresentMode
+	outOfDate    bool
 	fitted       *Texture
 	fittedActive bool
 	gpu_types.GpuHandle
@@ -150,14 +156,55 @@ func (g *GPUSwapChain) SelectSurfaceFormat(device *GPUPhysicalDevice) gpu_types.
 	return *targetFormat
 }
 
+// SelectPresentMode returns the default preference, not the live swapchain
+// policy. Use GPUDevice.PresentationStatus to inspect an active renderer.
 func (g *GPUSwapChain) SelectPresentMode(device *GPUPhysicalDevice) gpu_types.PresentMode {
-	defer tracing.NewRegion("GPUSwapChain.SelectPresentMode").End()
-	for i := range device.PresentModes {
-		if device.PresentModes[i] == gpu_types.PresentModeMailbox {
-			return device.PresentModes[i]
-		}
+	mode, _ := selectPresentMode(display.PresentModeAuto, device.PresentModes)
+	return mode
+}
+
+func selectPresentMode(request display.PresentMode, modes []gpu_types.PresentMode) (gpu_types.PresentMode, error) {
+	if request == display.PresentModeNoVSync && slices.Contains(modes, gpu_types.PresentModeImmediate) {
+		return gpu_types.PresentModeImmediate, nil
 	}
-	return device.PresentModes[0]
+	if request != display.PresentModeVSync && slices.Contains(modes, gpu_types.PresentModeMailbox) {
+		return gpu_types.PresentModeMailbox, nil
+	}
+	if slices.Contains(modes, gpu_types.PresentModeFifo) {
+		return gpu_types.PresentModeFifo, nil
+	}
+	// Vulkan requires FIFO. Never translate an incomplete query to Immediate
+	// (the zero value of the low-level enumeration).
+	return gpu_types.PresentModeFifo, errors.New("no compatible Vulkan presentation mode")
+}
+
+func (g *GPUSwapChain) policy() display.PresentationPolicy {
+	switch g.presentMode {
+	case gpu_types.PresentModeMailbox:
+		return display.PresentationMailbox
+	case gpu_types.PresentModeImmediate:
+		return display.PresentationImmediate
+	default:
+		return display.PresentationFIFO
+	}
+}
+
+func (g *GPUDevice) needsSwapChain(w, h int32) bool {
+	chain := &g.LogicalDevice.SwapChain
+	if !chain.IsValid() || chain.outOfDate || w != chain.Extent.Width() || h != chain.Extent.Height() {
+		return true
+	}
+	status := g.PresentationStatus()
+	if !status.Pending {
+		return false
+	}
+	mode, err := selectPresentMode(status.Requested, g.PhysicalDevice.PresentModes)
+	if err != nil || mode != chain.presentMode {
+		return true
+	}
+	// Different preferences may resolve to the very same Vulkan mode.
+	g.presentation.finish(status.Requested, chain.policy(), nil)
+	return false
 }
 
 func (g *GPUSwapChain) SelectExtent(window RenderingContainer, device *GPUPhysicalDevice) matrix.Vec2i {

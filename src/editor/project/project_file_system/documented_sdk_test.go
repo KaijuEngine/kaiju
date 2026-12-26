@@ -51,6 +51,7 @@ func TestDocumentedSDKExamples(t *testing.T) {
 		{"agent_skill/kaijuengine-game-dev/reference/making-a-game.md", 1},
 		{"agent_skill/kaijuengine-game-dev/reference/ui.md", 1},
 		{"docs/engine/gameplay_components.md", 1},
+		{"docs/engine/game_display.md", 1},
 		{"docs/engine/navigation.md", 1},
 		{"docs/engine/pixels_per_unit.md", 1},
 		{"docs/engine/surface_queries.md", 1},

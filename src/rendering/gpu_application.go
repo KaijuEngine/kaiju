@@ -10,6 +10,7 @@ import (
 	"log/slog"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/display"
 )
 
 const (
@@ -19,11 +20,12 @@ const (
 )
 
 type GPUApplication struct {
-	RequestRayQueries bool
-	requestIndirect   bool
-	Name              string
-	Version           GPUApplicationVersion
-	Instances         []*GPUApplicationInstance
+	InitialPresentMode display.PresentMode
+	RequestRayQueries  bool
+	requestIndirect    bool
+	Name               string
+	Version            GPUApplicationVersion
+	Instances          []*GPUApplicationInstance
 }
 
 type GPUApplicationVersion struct {

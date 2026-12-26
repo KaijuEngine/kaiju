@@ -12,11 +12,13 @@ import (
 	"reflect"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/display"
 )
 
 var tests = map[string]func(host *engine.Host){}
 
 type IntegrationGame struct {
+	presentMode   display.PresentMode
 	width, height int
 	scaleWindow   bool
 	rayPreview    bool
@@ -26,6 +28,9 @@ type IntegrationGame struct {
 func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
 		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale" || testName == "font-scaled"}
+		if testName == "present-mode" {
+			g.presentMode = display.PresentModeVSync
+		}
 		g.rayPreview = testName == "lighting-workspace"
 		if testName == "bench-lighting" || testName == "bench-static" {
 			switch size := os.Getenv("KAIJU_BENCH_RESOLUTION"); size {
@@ -73,6 +78,8 @@ func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 func (g *IntegrationGame) WindowGeometry() (int, int, int, int) { return g.width, g.height, -1, -1 }
 
 func (g *IntegrationGame) AutomaticWindowScaling() bool { return g.scaleWindow }
+
+func (g *IntegrationGame) InitialPresentMode() display.PresentMode { return g.presentMode }
 
 func (g *IntegrationGame) RayTracingPreview() bool { return g.rayPreview }
 

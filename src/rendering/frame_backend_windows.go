@@ -20,6 +20,8 @@ import (
 
 type frameInputs = []d3d12.Input
 
+var _ framePresenter = (*direct3D)(nil)
+
 func (*direct3D) backendName() string                             { return BackendD3D12 }
 func (*direct3D) loadProgram(s *Shader, db assets.Database) error { return s.loadFrameProgram(db) }
 

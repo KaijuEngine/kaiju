@@ -19,10 +19,10 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 	"kaijuengine.com/tools/jungle"
@@ -288,7 +288,7 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		GPUName: device.PhysicalDevice.Properties.DeviceName, DriverVersion: device.PhysicalDevice.Properties.DriverVersion,
 		Validation:         host.Window.GpuInstance.ValidationEnabled(),
 		PipelineStatistics: junglePipelineMode(device),
-		Mailbox:            device.LogicalDevice.SwapChain.SelectPresentMode(&device.PhysicalDevice) == gpu_types.PresentModeMailbox,
+		Mailbox:            device.PresentationStatus().Active == display.PresentationMailbox,
 		Width:              host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
 		RenderThread: host.RenderThreadActive(), VerifyGeometry: os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1",
 		// This isolated mesh never triggers a dense-instance continuation.

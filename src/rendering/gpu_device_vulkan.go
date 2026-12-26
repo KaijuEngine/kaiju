@@ -443,11 +443,11 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		// preventing an infinite rebuild loop on compositors where presentation is permanently suboptimal.
 		w, h := window.GetDrawableSize()
 		if int32(w) != g.LogicalDevice.SwapChain.Extent.Width() || int32(h) != g.LogicalDevice.SwapChain.Extent.Height() {
-			g.LogicalDevice.RemakeSwapChain(window, inst, g)
+			g.invalidateSwapChain()
 			return false
 		}
 	case vulkan_const.ErrorOutOfDate:
-		g.LogicalDevice.RemakeSwapChain(window, inst, g)
+		g.invalidateSwapChain()
 		return false
 	default:
 		slog.Error("Failed to present swap chain image", "result", res)
@@ -455,6 +455,13 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	}
 	g.Painter.currentFrame = (g.Painter.currentFrame + 1) % int(len(g.LogicalDevice.SwapChain.Images))
 	return true
+}
+
+// Rebuild on the next acquire, with the next frame's drawable size and
+// preference. A resize can invalidate an older frame during presentation.
+func (g *GPUDevice) invalidateSwapChain() {
+	g.LogicalDevice.SwapChain.outOfDate = true
+	g.presentation.invalidate()
 }
 
 func (g *GPUDevice) flushQueuedCommandsImpl() bool {
@@ -468,13 +475,15 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	painter := &g.Painter
 	ld := &g.LogicalDevice
 
-	// If the window has resized, recreate the swapchain before waiting on fences or acquiring images.
+	// Coalesce resize, surface invalidation and policy changes before acquire.
 	w, h := window.GetDrawableSize()
-	if int32(w) != ld.SwapChain.Extent.Width() || int32(h) != ld.SwapChain.Extent.Height() {
+	if w <= 0 || h <= 0 {
+		time.Sleep(10 * time.Millisecond)
+		return false
+	}
+	if g.needsSwapChain(w, h) {
 		if err := ld.RemakeSwapChain(window, inst, g); err != nil {
-			return false
-		}
-		if !ld.SwapChain.IsValid() {
+			time.Sleep(10 * time.Millisecond)
 			return false
 		}
 	}
@@ -507,16 +516,16 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	case vulkan_const.Suboptimal:
 		w, h := window.GetDrawableSize()
 		if int32(w) != ld.SwapChain.Extent.Width() || int32(h) != ld.SwapChain.Extent.Height() {
-			ld.RemakeSwapChain(window, inst, g)
+			g.invalidateSwapChain()
 			return false
 		}
 	case vulkan_const.ErrorOutOfDate:
-		ld.RemakeSwapChain(window, inst, g)
+		g.invalidateSwapChain()
 		return false
 	case vulkan_const.NotReady, vulkan_const.Timeout:
 		w, h := window.GetDrawableSize()
 		if int32(w) != ld.SwapChain.Extent.Width() || int32(h) != ld.SwapChain.Extent.Height() {
-			ld.RemakeSwapChain(window, inst, g)
+			g.invalidateSwapChain()
 			return false
 		}
 		// Presentation engine has no available image yet; sleep briefly to avoid a 100% CPU spin loop.

@@ -58,6 +58,7 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 	}
 	g.FinalizeLogicalDeviceSetup()
 	device := g.PrimaryDevice()
+	device.presentation.init(app.InitialPresentMode)
 	if err := device.CreateSwapChain(window, g); err != nil {
 		return err
 	}
@@ -97,6 +98,7 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 			return err
 		}
 	}
+	device.presentation.finish(swapChain.requested, swapChain.policy(), nil)
 	return nil
 }
 

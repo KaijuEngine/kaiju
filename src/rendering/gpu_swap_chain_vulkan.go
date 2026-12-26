@@ -19,18 +19,25 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+var errNoDrawable = errors.New("no drawable swapchain extent")
+
 func (g *GPUSwapChain) setupImpl(window RenderingContainer, inst *GPUApplicationInstance, device *GPUDevice) error {
+	pd := &device.PhysicalDevice
+	extent := g.SelectExtent(window, pd)
+	if extent.Width() <= 0 || extent.Height() <= 0 {
+		return errNoDrawable
+	}
+	request := device.PresentationStatus().Requested
+	presentMode, err := selectPresentMode(request, pd.PresentModes)
+	if err != nil {
+		return err
+	}
 	oldSwapChain := g.CopyAndReset()
 	if oldSwapChain.IsValid() {
 		defer oldSwapChain.Destroy(device)
 	}
-	pd := &device.PhysicalDevice
 	surfaceFormat := g.SelectSurfaceFormat(pd)
-	presentMode := g.SelectPresentMode(pd)
-	extent := g.SelectExtent(window, pd)
-	if extent.Width() <= 0 || extent.Height() <= 0 {
-		return fmt.Errorf("invalid extent supplied for swap chain: width=%d, height=%d", extent.Width(), extent.Height())
-	}
+	g.requested, g.presentMode = request, presentMode
 	capabilities := pd.SurfaceCapabilities
 	imgCount := capabilities.MinImageCount + 1
 	if capabilities.MaxImageCount > 0 && imgCount > capabilities.MaxImageCount {
@@ -78,20 +85,24 @@ func (g *GPUSwapChain) setupImpl(window RenderingContainer, inst *GPUApplication
 	ld := &device.LogicalDevice
 	var swapChain vk.Swapchain
 	if res := vk.CreateSwapchain(vk.Device(ld.Handle), &info, nil, &swapChain); res != vulkan_const.Success {
-		slog.Error("Failed to create swap chain")
-		return errors.New("failed to create swap chain")
+		return fmt.Errorf("create Vulkan swapchain: %v", res)
 	}
 	g.Handle = unsafe.Pointer(swapChain)
 	device.LogicalDevice.dbg.track(g.Handle)
 	var swapImgCount uint32
 
-	vk.GetSwapchainImages(vk.Device(ld.Handle), vk.Swapchain(g.Handle), &swapImgCount, nil)
-	g.Images = make([]TextureId, swapImgCount)
-	swapImageList := make([]vk.Image, swapImgCount)
-	for i := uint32(0); i < swapImgCount; i++ {
-		swapImageList[i] = vk.Image(g.Images[i].Image.Handle)
+	res := vk.GetSwapchainImages(vk.Device(ld.Handle), swapChain, &swapImgCount, nil)
+	if res != vulkan_const.Success || swapImgCount == 0 || swapImgCount > maxFramesInFlight {
+		g.destroyImpl(device)
+		return fmt.Errorf("invalid Vulkan swapchain image count %d (result %v)", swapImgCount, res)
 	}
-	vk.GetSwapchainImages(vk.Device(ld.Handle), vk.Swapchain(g.Handle), &swapImgCount, &swapImageList[0])
+	swapImageList := make([]vk.Image, swapImgCount)
+	res = vk.GetSwapchainImages(vk.Device(ld.Handle), swapChain, &swapImgCount, &swapImageList[0])
+	if res != vulkan_const.Success || swapImgCount == 0 {
+		g.destroyImpl(device)
+		return fmt.Errorf("get Vulkan swapchain images: %v", res)
+	}
+	g.Images = make([]TextureId, swapImgCount)
 	for i := range swapImgCount {
 		g.Images[i].Image.Handle = unsafe.Pointer(swapImageList[i])
 		g.Images[i].Width = int(extent.Width())
@@ -212,8 +223,11 @@ func (g *GPUSwapChain) createFrameBufferImpl(device *GPUDevice) error {
 		g.FrameBuffers[i], err = device.CreateFrameBuffer(
 			g.renderPass, attachments,
 			g.Extent.Width(), g.Extent.Height())
+		if err != nil {
+			return err
+		}
 	}
-	return err
+	return nil
 }
 
 func (g *GPUSwapChain) setupSyncObjectsImpl(device *GPUDevice) error {

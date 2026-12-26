@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/display"
 )
 
 // GameInterface is the primary interface to implement in order to bootstrap
@@ -46,6 +47,12 @@ type WindowGeometryProvider interface {
 // density-aware UI. Positions, input and Window.SetSize remain in pixels.
 type WindowScalingProvider interface {
 	AutomaticWindowScaling() bool
+}
+
+// PresentModeProvider optionally supplies the game's saved setting before
+// GPU initialization. Games without this method start in Auto.
+type PresentModeProvider interface {
+	InitialPresentMode() display.PresentMode
 }
 
 // WindowTitleProvider lets a [GameInterface] specify its initial window title

@@ -67,6 +67,9 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 	}
 	win, requested := windowRequest(game)
 	container := host_container.New(win.title, logStream, adb)
+	if p, ok := game.(PresentModeProvider); ok {
+		container.Host.InitialPresentMode = p.InitialPresentMode()
+	}
 	if adb.Exists(textures.ProjectPPUKey) {
 		raw, err := adb.Read(textures.ProjectPPUKey)
 		if err != nil {

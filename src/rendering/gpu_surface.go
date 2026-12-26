@@ -49,6 +49,7 @@ func (inst *GPUApplicationInstance) RefreshWindowSurface(window RenderingContain
 		// A swapchain may only be handed to its own surface as oldSwapchain.
 		// Retain the render pass and clear color for the normal resize path.
 		old := ld.SwapChain.CopyAndReset()
+		device.presentation.invalidate()
 		if old.IsValid() {
 			old.Destroy(device)
 		}

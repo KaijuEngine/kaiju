@@ -1,0 +1,146 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+package rendering
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"unsafe"
+
+	"kaijuengine.com/engine/display"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_types"
+)
+
+func TestPresentModeSelection(t *testing.T) {
+	const fifo, mailbox, immediate = gpu_types.PresentModeFifo, gpu_types.PresentModeMailbox, gpu_types.PresentModeImmediate
+	type modes = []gpu_types.PresentMode
+	for _, tc := range []struct {
+		list      modes
+		auto, off gpu_types.PresentMode
+	}{
+		{modes{fifo}, fifo, fifo},
+		{modes{fifo, immediate}, fifo, immediate},
+		{modes{fifo, mailbox}, mailbox, mailbox},
+		{modes{fifo, mailbox, immediate}, mailbox, immediate},
+		{modes{mailbox, fifo, immediate}, mailbox, immediate},
+		{modes{mailbox, immediate, fifo}, mailbox, immediate},
+		{modes{-1, fifo, fifo, gpu_types.PresentModeFifoRelaxed}, fifo, fifo},
+	} {
+		for range 2 {
+			for request, want := range map[display.PresentMode]gpu_types.PresentMode{
+				display.PresentModeAuto: tc.auto, display.PresentModeMailbox: tc.auto,
+				display.PresentModeNoVSync: tc.off, display.PresentModeVSync: fifo,
+			} {
+				got, err := selectPresentMode(request, tc.list)
+				if err != nil || got != want {
+					t.Fatalf("request %v modes %v: got %v, %v, want %v", request, tc.list, got, err, want)
+				}
+			}
+			slices.Reverse(tc.list)
+		}
+	}
+	for _, list := range []modes{nil, {-1}, {gpu_types.PresentModeFifoRelaxed}} {
+		if _, err := selectPresentMode(display.PresentModeAuto, list); err == nil {
+			t.Fatalf("accepted invalid list %v", list)
+		}
+	}
+}
+
+func TestPresentationRequestAndSurfaceChange(t *testing.T) {
+	var d, other GPUDevice
+	if err := other.SetPresentMode(display.PresentModeAuto); err == nil || other.PresentationStatus().Supported {
+		t.Fatal("unsupported renderer accepted a request")
+	}
+	other.presentation.init(255)
+	d.presentation.init(display.PresentModeAuto)
+	chain := &d.LogicalDevice.SwapChain
+	chain.Handle = unsafe.Pointer(new(byte))
+	chain.Extent = matrix.Vec2i{640, 480}
+	chain.presentMode = gpu_types.PresentModeMailbox
+	d.PhysicalDevice.PresentModes = []gpu_types.PresentMode{gpu_types.PresentModeFifo, gpu_types.PresentModeMailbox}
+	set := func(mode display.PresentMode) {
+		t.Helper()
+		if err := d.SetPresentMode(mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(display.PresentModeVSync)
+	set(display.PresentModeNoVSync)
+	if d.needsSwapChain(640, 480) {
+		t.Fatal("fallback should reuse current Mailbox chain")
+	}
+	s := d.PresentationStatus()
+	if s.Pending || s.Active != display.PresentationMailbox || s.Requested != display.PresentModeNoVSync {
+		t.Fatalf("fallback lost preference: %+v", s)
+	}
+	if err := d.SetPresentMode(255); err == nil || d.PresentationStatus() != s {
+		t.Fatal("invalid request changed status")
+	}
+	set(s.Requested)
+	if d.PresentationStatus().Pending || !d.needsSwapChain(800, 600) {
+		t.Fatal("repeated request or resize mishandled")
+	}
+	d.invalidateSwapChain()
+	if !d.needsSwapChain(640, 480) || d.PresentationStatus().Active != display.PresentationNone {
+		t.Fatal("out-of-date chain must be replaced even if size and mode match")
+	}
+	chain.CopyAndReset()
+	d.presentation.invalidate()
+	s = d.PresentationStatus()
+	if !d.needsSwapChain(640, 480) || !s.Pending || s.Active != display.PresentationNone {
+		t.Fatalf("invalid surface: %+v", s)
+	}
+	mode, err := selectPresentMode(s.Requested, []gpu_types.PresentMode{gpu_types.PresentModeImmediate, gpu_types.PresentModeFifo})
+	if err != nil || mode != gpu_types.PresentModeImmediate {
+		t.Fatal(mode, err)
+	}
+	if other.PresentationStatus().Requested != display.PresentModeAuto {
+		t.Fatal("invalid initial value or shared state")
+	}
+}
+
+type testPresenter struct {
+	apply func()
+	err   error
+}
+
+func (*testPresenter) ConfigurePresentation(display.PresentMode) display.PresentationPolicy {
+	return display.PresentationDXGIFlip
+}
+func (p *testPresenter) End() error {
+	if p.apply != nil {
+		p.apply()
+	}
+	return p.err
+}
+
+func TestPresentationFailureAndSupersededRequest(t *testing.T) {
+	var d GPUDevice
+	d.presentation.init(display.PresentModeVSync)
+	d.presentation.finish(display.PresentModeVSync, display.PresentationDXGIVSync, nil)
+	if err := d.SetPresentMode(display.PresentModeMailbox); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("present failed")
+	if err := d.presentFrame(&testPresenter{err: failure}); err != failure {
+		t.Fatal(err)
+	}
+	if s := d.PresentationStatus(); s.LastError != failure || s.Active != display.PresentationDXGIVSync || s.Pending {
+		t.Fatalf("false success: %+v", s)
+	}
+	if err := d.SetPresentMode(display.PresentModeMailbox); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.presentFrame(&testPresenter{apply: func() {
+		if err := d.SetPresentMode(display.PresentModeVSync); err != nil {
+			t.Fatal(err)
+		}
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.PresentationStatus(); !s.Pending || s.Requested != display.PresentModeVSync || s.Active != display.PresentationDXGIFlip || s.LastError != nil {
+		t.Fatalf("lost newer request: %+v", s)
+	}
+}
