@@ -45,14 +45,13 @@ fn incidentLight(p:vec3f)->KaijuLight {
 
 const webLightGridBinding = "@group(0) @binding(27) var<storage,read> lightGrid:array<u32>;"
 
-const webLighting = webLightGridBinding + `
+const webSunVisibility = `
 @group(0) @binding(19) var cascade0: texture_depth_2d;
 @group(0) @binding(20) var cascade1: texture_depth_2d;
 @group(0) @binding(21) var cascade2: texture_depth_2d;
 @group(0) @binding(22) var shadowSampler: sampler_comparison;
-@group(0) @binding(28) var localDepth:texture_depth_2d;
 
-fn shadowVisibility(p:vec3f,light:u32,ndotl:f32)->f32 {
+fn shadowVisibility(p:vec3f,light:u32,receiver:vec3f)->f32 {
     let depth = -(globalsMatrix(0u)*vec4f(p,1)).z;
     let count = min(bitcast<u32>(g[18].z),3u);
     var layer = 0u;
@@ -63,14 +62,28 @@ fn shadowVisibility(p:vec3f,light:u32,ndotl:f32)->f32 {
     let uv = q.xy*0.5+0.5;
     if(any(uv<vec2f(0))||any(uv>vec2f(1))||q.z<0.0||q.z>1.0) {return 1.0;}
     let axes = transpose(m);
-    let slope = 2.0 * length(axes[2].xyz) / max(length(axes[0].xyz), 1e-6);
-    let bias = slope * (0.25+1.5*(1.0-saturate(ndotl))) / f32(textureDimensions(cascade0).x);
+    // A linear depth comparison can reach a texel away on both axes.
+    // Project the receiver plane into the orthographic cascade. Bound
+    // the depth change over that footprint, including depth16 rounding.
+    let x = axes[0].xyz;
+    let y = axes[1].xyz;
+    let z = axes[2].xyz;
+    let dz = dot(z,z);
+    let gradient = vec2f(dot(receiver,x),dot(receiver,y)) *
+        (dz / max(abs(dot(receiver,z)),1e-20)) / vec2f(dot(x,x),dot(y,y));
+    // Limit the offset at grazing incidence to avoid detaching shadows.
+    let extent = min(abs(gradient.x)+abs(gradient.y),4.0*sqrt(dz/dot(x,x)));
+    let bias = 2.0*extent / f32(textureDimensions(cascade0).x) + 1.0/65535.0;
     switch layer {
         case 0u: {return textureSampleCompareLevel(cascade0,shadowSampler,uv,q.z-bias);}
         case 1u: {return textureSampleCompareLevel(cascade1,shadowSampler,uv,q.z-bias);}
         default: {return textureSampleCompareLevel(cascade2,shadowSampler,uv,q.z-bias);}
     }
 }
+`
+
+const webLighting = webLightGridBinding + webSunVisibility + `
+@group(0) @binding(28) var localDepth:texture_depth_2d;
 
 fn materialNormal(sampled:vec3f,n:vec3f,p:vec3f,uv:vec2f)->vec3f {
     let px=dpdx(p); let py=dpdy(p);
@@ -239,6 +252,9 @@ fn fog(p:vec3f,color:vec3f)->vec3f {
     return mix(scatter/max(1e-6,tau),color,exp(-tau));
 }
 fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:vec3f,transmission:f32)->vec3f {
+    // Compute derivatives before divergent light selection. Normal maps
+    // affect shading but do not change the surface rasterized into depth.
+    let receiver = cross(dpdx(p),dpdy(p));
     let albedo=saturate(color);
     let metal=saturate(metallic);
     let rough=clamp(roughness,0.045,1.0);
@@ -308,7 +324,7 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         if(nl<=0.0 && transmission<=0.0){continue;}
         var visibility=1.0;
         if(bitcast<i32>(info.falloff.w)==0) {
-            if(bitcast<i32>(info.extra.x)>=0){visibility=shadowVisibility(p,i,abs(nl));}
+            if(bitcast<i32>(info.extra.x)>=0){visibility=shadowVisibility(p,i,receiver);}
         } else {
             visibility=localVisibility(p,info,abs(nl));
         }

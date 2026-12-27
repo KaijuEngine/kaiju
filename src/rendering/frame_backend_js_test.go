@@ -219,6 +219,7 @@ func TestWebGPUFrame(t *testing.T) {
 	if err = b.Dispatch(code, buf, [3]uint32{1, 1, 1}); err != nil || binary.LittleEndian.Uint32(buf) != 42 {
 		t.Fatalf("compute %x: %v", buf, err)
 	}
+	t.Run("sun_receiver", func(t *testing.T) { testWebSunReceiver(t, b) })
 	testWebGPUMotion(t, b, &device, tex)
 	testWebGPULocalLights(t, b, &device)
 	testWebGPUGeometry(t, b)

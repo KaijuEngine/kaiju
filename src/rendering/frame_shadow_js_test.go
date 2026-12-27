@@ -10,6 +10,62 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// Sample between D16 texel centers on a tilted plane. The top half
+// contains only the receiver. A closer blocker covers the bottom half.
+// A shared, angle-independent bias either stripes the plane or loses
+// the blocker as the filter footprint changes.
+func testWebSunReceiver(t *testing.T, b *webGPU) {
+	const probe = `
+var<private> g:array<vec4f,20>;
+fn globalsMatrix(i:u32)->mat4x4f {
+    return mat4x4f(vec4f(1,0,0,0),vec4f(0,1,0,0),
+        vec4f(0,0,select(1.,-1.,i==0u),0),vec4f(0,0,0,1));
+}
+` + webSunVisibility + `
+@fragment fn fs(in:Vertex)->@location(0) vec4f {
+    g[18].z=bitcast<f32>(1u);
+    g[19].x=1.;
+    let x=(in.uv.x-.5)*.25;
+    let p=vec3f(x,in.uv.y-.5,.5+2.*x);
+    let v=shadowVisibility(p,0u,cross(dpdx(p),dpdy(p)));
+    return vec4f(v,v,v,1.);
+}`
+	const n = 64
+	depth := b.texture(n, n, 1, "depth16unorm", 2)
+	defer depth.Close()
+	target := b.texture(n, 2, 1, "rgba8unorm", 4)
+	defer target.Close()
+	pixels := make([]byte, n*n*2)
+	for y := range n {
+		for x := range n {
+			z := .5 + 2*(2*(float64(x)+.5)/n-1)
+			if y >= n/2 {
+				z -= .16
+			}
+			binary.LittleEndian.PutUint16(pixels[(y*n+x)*2:], uint16(min(1, max(0, z))*65535))
+		}
+	}
+	b.writePixels(depth, 0, 0, n, n, pixels)
+	if err := b.Begin(32, 32, [4]float32{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b.filter(b.encoder, target.view, target.format, "sun receiver", probe, []any{
+		webEntry(19, depth.view), webEntry(20, depth.view), webEntry(21, depth.view), webEntry(22, b.comparison),
+	})
+	if err := b.End(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := b.readPixels(target, 0, 0, n, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x := range n {
+		if lit, blocked := data[4*x], data[4*(n+x)]; lit != 255 || blocked != 0 {
+			t.Fatalf("sample %d: lit %d, blocked %d", x, lit, blocked)
+		}
+	}
+}
+
 func TestWebSunCache(t *testing.T) {
 	v := &RenderView{}
 	v.SetStaticShadowCache(true)

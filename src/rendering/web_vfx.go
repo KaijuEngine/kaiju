@@ -299,7 +299,7 @@ fn particleLight(fin:Particle,normal:vec3f,positive:vec3f,negative:vec3f,opacity
             suns&=suns-1u;
             let info=uniformLight(i);
             light=readLight(fin.world,info,1.);
-            if(bitcast<i32>(info.extra.x)>=0){vis=shadowVisibility(fin.world,i,1.);}
+            if(bitcast<i32>(info.extra.x)>=0){vis=shadowVisibility(fin.world,i,light.direction);}
         }else{
             var i=cursor;
             cursor++;
