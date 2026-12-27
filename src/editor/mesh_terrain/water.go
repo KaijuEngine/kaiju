@@ -139,13 +139,17 @@ func (op Operation) waterVertex(m *Mesh, velocity matrix.Vec3, depth matrix.Floa
 }
 
 func (op Operation) waterColor(velocity matrix.Vec3, depth matrix.Float) matrix.Color {
-	d := matrix.Clamp(depth/16, 0, 1)
+	d := float32(matrix.Clamp(depth/16, 0, 1))
 	if op.WaterMaterial == "" {
 		return matrix.Color{.04, .29 - .15*d, .36 - .1*d, 1}
 	}
 	// A normalized color survives GLB export. A material graph can recover
 	// horizontal velocity with (RG - .5) * 32 and depth with B * 16.
-	return matrix.Color{matrix.Clamp(.5+velocity.X()/32, 0, 1), matrix.Clamp(.5+velocity.Z()/32, 0, 1), d, 1}
+	return matrix.Color{
+		float32(matrix.Clamp(.5+velocity.X()/32, 0, 1)),
+		float32(matrix.Clamp(.5+velocity.Z()/32, 0, 1)),
+		d, 1,
+	}
 }
 
 func (op Operation) flatWater(m *Mesh, points []matrix.Vec3) error {

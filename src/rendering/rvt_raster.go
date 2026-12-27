@@ -105,7 +105,7 @@ func (b *rvtRasterBatch) triangle(t *terrainvt.Triangle) (uint32, error) {
 		n, uv, c := t.Normal[i], t.UV[i], t.Color[i]
 		b.input = append(b.input, rvtFloat(p[0]), rvtFloat(p[1]), rvtFloat(p[2]), rvtFloat(uv[0]),
 			rvtFloat(n[0]), rvtFloat(n[1]), rvtFloat(n[2]), rvtFloat(uv[1]),
-			rvtFloat(c[0]), rvtFloat(c[1]), rvtFloat(c[2]), rvtFloat(c[3]))
+			math.Float32bits(c[0]), math.Float32bits(c[1]), math.Float32bits(c[2]), math.Float32bits(c[3]))
 	}
 	return offset, nil
 }

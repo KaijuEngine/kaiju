@@ -147,7 +147,7 @@ func rasterSamples(count int, get func(int) *Triangle, lo, hi matrix.Vec3, dst, 
 				}
 				if shaded {
 					for k := range 3 {
-						pix[k] = pack(s.Color[k])
+						pix[k] = pack(matrix.Float(s.Color[k]))
 					}
 					if surface != nil {
 						n := octNormal(s.Normal)
@@ -180,9 +180,10 @@ func (t *Triangle) sample(position matrix.Vec3, a, b, c matrix.Float) Sample {
 		n = t.P[1].Subtract(t.P[0]).Cross(t.P[2].Subtract(t.P[0]))
 	}
 	s := Sample{Position: position, Normal: n.Normal(), Roughness: .5, Specular: .5, Mask: 1, UV: t.UV[0].Scale(a).Add(t.UV[1].Scale(b)).Add(t.UV[2].Scale(c))}
-	for i := range 4 {
-		s.Color[i] = t.Color[0][i]*a + t.Color[1][i]*b + t.Color[2][i]*c
-	}
+	color := matrix.Vec4FromArray(t.Color[0]).Scale(a)
+	color.AddAssign(matrix.Vec4FromArray(t.Color[1]).Scale(b))
+	color.AddAssign(matrix.Vec4FromArray(t.Color[2]).Scale(c))
+	s.Color = matrix.ColorFromVec4(color)
 	if t.Writer != nil {
 		return t.Writer(s)
 	}

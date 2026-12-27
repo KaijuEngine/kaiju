@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"testing"
 
+	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
 
@@ -64,6 +65,35 @@ func TestRasterizeInterpolationAndClipping(t *testing.T) {
 		if got := dst.NRGBAAt(0, z).A; got != want {
 			t.Fatalf("row %d expected alpha %d, got %d", z, want, got)
 		}
+	}
+}
+
+func TestRasterizeWriterColor(t *testing.T) {
+	// Vertex colors and tint use float32 even with F64 writer registers.
+	program := &m.RVTProgram{Module: m.Module{
+		Stage: m.Fragment, Outputs: map[string]int{"rvt_color": 3},
+		Instructions: []m.Instruction{
+			{Op: "vertex_color", Type: m.Vec4},
+			{Op: "rgb", Type: m.Color, Args: []int{0}},
+			{Op: "param", Type: m.Color, Name: "tint"},
+			{Op: "mul", Type: m.Color, Args: []int{1, 2}},
+		},
+	}}
+	writer, err := CompileWriter(program, func(string) (any, bool) {
+		return matrix.Color{.5, .25, 1, 1}, true
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tri := Triangle{
+		P:      [3]matrix.Vec3{{0, 0, 0}, {0, 0, 2}, {2, 0, 0}},
+		Color:  [3]matrix.Color{matrix.ColorRed(), {0, 1, 0, 1}, matrix.ColorBlue()},
+		Writer: writer,
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	Rasterize([]Triangle{tri}, matrix.Vec3{}, matrix.Vec3One(), dst)
+	if got := dst.NRGBAAt(0, 0); got != (color.NRGBA{64, 16, 64, 1}) {
+		t.Fatalf("tinted vertex color %v", got)
 	}
 }
 

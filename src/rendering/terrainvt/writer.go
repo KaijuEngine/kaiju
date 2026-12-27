@@ -55,8 +55,11 @@ func CompileWriters(p *m.RVTProgram, parameter func(string) (any, bool), texture
 				return nil, nil, fmt.Errorf("RVT Output missing parameter %q", ins.Name)
 			}
 			switch x := value.(type) {
-			case matrix.Float:
-				initial[i][0] = x
+			case float32:
+				// Shader properties decode GPU words as float32 even in F64 builds.
+				initial[i][0] = matrix.Float(x)
+			case float64:
+				initial[i][0] = matrix.Float(x)
 			case matrix.Vec2:
 				copy(initial[i][:], x[:])
 			case matrix.Vec3:
@@ -64,7 +67,7 @@ func CompileWriters(p *m.RVTProgram, parameter func(string) (any, bool), texture
 			case matrix.Vec4:
 				initial[i] = x
 			case matrix.Color:
-				copy(initial[i][:], x[:])
+				initial[i] = matrix.Vec4FromArray(x)
 			case bool:
 				if x {
 					initial[i][0] = 1
@@ -117,7 +120,7 @@ func CompileWriters(p *m.RVTProgram, parameter func(string) (any, bool), texture
 		}
 		if hasColor {
 			for i := range 3 {
-				s.Color[i] = unit(v[color][i], s.Color[i])
+				s.Color[i] = float32(unit(v[color][i], matrix.Float(s.Color[i])))
 			}
 		}
 		if hasNormal {
@@ -198,7 +201,7 @@ func (o *writerOp) eval(v []matrix.Vec4, s Sample) matrix.Vec4 {
 		// highlights remain stable when the scene camera moves.
 		out[1] = 1
 	case "vertex_color":
-		copy(out[:], s.Color[:])
+		return matrix.Vec4FromArray(s.Color)
 	case "uv":
 		copy(out[:], s.UV[:])
 	case "vec2", "vec3", "vec4", "make_uv", "color":

@@ -48,7 +48,8 @@ func renderTerrainThumbnail(root *os.Root, path string) ([]byte, error) {
 		mesh.Positions[i] = matrix.Vec3{v.Dot(right), v.Dot(eye), v.Dot(down)}
 		shade := .38 + .75*max(0, mesh.Normals[i].Dot(light))
 		for channel := range 3 {
-			mesh.Colors[i][channel] = matrix.Sqrt(matrix.Clamp(mesh.Colors[i][channel]*float32(shade), 0, 1))
+			intensity := matrix.Float(mesh.Colors[i][channel]) * shade
+			mesh.Colors[i][channel] = float32(matrix.Sqrt(matrix.Clamp(intensity, 0, 1)))
 		}
 	}
 	lo, hi := terrainFrame(mesh.Positions)

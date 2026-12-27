@@ -30,7 +30,7 @@ func TestRVTAttributeProjectionAndMipFallback(t *testing.T) {
 			source[i].UV[j] = matrix.Vec2{p[0] / 8, p[2] / 8}
 		}
 		source[i].Writer = func(s Sample) Sample {
-			s.Color = matrix.Color{s.UV[0], s.UV[1], s.Normal[1], 1}
+			s.Color = matrix.ColorFromVec3(matrix.Vec3{s.UV[0], s.UV[1], s.Normal[1]})
 			s.Normal = matrix.Vec3Right()
 			s.Position[1] = 1.5
 			s.Roughness, s.Specular = .2, .8

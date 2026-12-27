@@ -189,7 +189,7 @@ func rvtSampler(d textures.TextureData, nearest bool) (terrainvt.TextureSample, 
 	if err != nil {
 		return nil, err
 	}
-	base := rvtMip{d.Width, d.Height, func(x, y int) matrix.Vec4 { return matrix.Vec4(texel(y*d.Width + x)) }}
+	base := rvtMip{d.Width, d.Height, func(x, y int) matrix.Vec4 { return matrix.Vec4FromArray(texel(y*d.Width + x)) }}
 	levels := []func() rvtMip{func() rvtMip { return base }}
 	// Keep a base-level sample inexpensive, including for large source images.
 	// Build and retain extra levels only when a writer selects a nonzero LOD.
