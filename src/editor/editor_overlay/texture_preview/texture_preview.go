@@ -308,12 +308,12 @@ func (o *Overlay) update(float64) {
 	o.handlePointer()
 }
 
-func (o *Overlay) viewportLocalMouse(m *hid.Mouse) (matrix.Vec2, bool) {
+func (o *Overlay) viewportLocalPointer() (matrix.Vec2, bool) {
 	vp := o.Element("previewViewport")
 	if vp == nil {
 		return matrix.Vec2Zero(), false
 	}
-	mp := m.ScreenPosition()
+	mp := o.host.Window.NavigationPosition()
 	vx, vy, vw, vh := vp.UI.ScreenBounds()
 	local := matrix.NewVec2(mp.X()-matrix.Float(vx), mp.Y()-matrix.Float(vy))
 	inside := vw > 0 && vh > 0 && local.X() >= 0 && local.Y() >= 0 && local.X() <= matrix.Float(vw) && local.Y() <= matrix.Float(vh)
@@ -325,12 +325,12 @@ func (o *Overlay) handlePointer() {
 		return
 	}
 	m := &o.host.Window.Mouse
-	local, inside := o.viewportLocalMouse(m)
+	local, inside := o.viewportLocalPointer()
 
 	if !o.dragging {
 		if g, ok := o.host.Window.Navigation.Take(o, inside); ok {
 			if g.Scale != 1 {
-				o.view.ZoomAt(o.view.zoom*float32(g.Scale), local)
+				o.view.ZoomAt(o.view.zoom*float32(g.Scale), g.BeforePan(local))
 			}
 			o.view.PanBy(g.Pan)
 			o.updateZoomLabel()

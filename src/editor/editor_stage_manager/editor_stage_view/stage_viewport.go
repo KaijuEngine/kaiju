@@ -615,7 +615,7 @@ func (v *StageView) routeStageViewportInput() {
 		v.stageViewports,
 		v.activeViewport,
 		v.focusedViewport,
-		mouse.ScreenPosition(),
+		v.host.Window.NavigationPosition(),
 		stageMousePressed(mouse),
 		stageMouseHeld(mouse),
 		stageMouseReleased(mouse),

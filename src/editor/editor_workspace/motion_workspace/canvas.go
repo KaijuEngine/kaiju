@@ -225,7 +225,7 @@ func (w *Workspace) updateCanvas() {
 	p, ok := pane.CursorPositionInBox()
 	p = p.Multiply(area)
 	m, k := &w.Host.Window.Mouse, &w.Host.Window.Keyboard
-	cursor := m.CenteredPosition()
+	cursor := w.Host.Window.NavigationCenteredPosition()
 	inside := ok && !w.IsBlurred && pane.PaintContainsPoint(cursor) && !w.overSelectMenu(cursor)
 	if w.editPath(p, inside) {
 		w.paintCanvas()
@@ -241,7 +241,7 @@ func (w *Workspace) updateCanvas() {
 	} else if inside || w.Host.Window.Navigation.Owns(c) && w.Host.Window.Navigation.Pending() {
 		if g, ok := w.Host.Window.Navigation.Take(c, inside); ok {
 			if g.Scale != 1 {
-				c.zoom(p, g.Scale)
+				c.zoom(g.BeforePan(p), g.Scale)
 			}
 			c.pan.AddAssign(g.Pan)
 			c.manual = true

@@ -13,6 +13,16 @@ type NavigationDelta struct {
 	Pan, Anchor matrix.Vec2
 	Scale       matrix.Float
 	Alt         bool
+	Direct      bool // Anchor follows the fingers, unlike the stationary touchpad pointer.
+}
+
+// BeforePan returns the previous local midpoint for views that zoom first.
+// Views that pan first zoom at the current midpoint instead.
+func (g NavigationDelta) BeforePan(local matrix.Vec2) matrix.Vec2 {
+	if g.Direct {
+		return local.Subtract(g.Pan)
+	}
+	return local
 }
 
 // ScrollMode only resolves input whose physical source is unknown.
@@ -29,6 +39,7 @@ const (
 type Navigation struct {
 	// A nil mode callback leaves legacy wheel delivery untouched.
 	Mode                             func() ScrollMode
+	direct                           directNavigation
 	delta                            NavigationDelta
 	last                             time.Time
 	owner                            any
@@ -36,6 +47,8 @@ type Navigation struct {
 	unphased                         bool
 	id                               uint64
 }
+
+func (n *Navigation) DirectPending() bool { return n.direct.tracking && n.Pending() }
 
 func (n *Navigation) Pending() bool { return n.active && !n.taken && !n.blocked }
 
@@ -65,7 +78,9 @@ func (w *Window) PrepareNavigation() {
 	if n.Mode == nil {
 		return
 	}
-	n.prepare(w, time.Now())
+	if !n.prepareDirect(w) {
+		n.prepare(w, time.Now())
+	}
 }
 
 func (n *Navigation) prepare(w *Window, now time.Time) {
@@ -74,6 +89,7 @@ func (n *Navigation) prepare(w *Window, now time.Time) {
 		n.Cancel()
 	}
 	n.active, n.taken = false, false
+	n.delta.Direct = false
 	n.delta.Pan = matrix.Vec2{}
 	n.delta.Scale = 1
 	m := &w.Mouse

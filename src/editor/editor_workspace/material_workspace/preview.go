@@ -352,7 +352,16 @@ func (p *studioPreview) update(dt float64, allowCamera bool) {
 				k := c.Zoom() / matrix.Float(max(1, c.Height()))
 				c.SetLookAt(c.LookAt().Add(c.Right().Scale(-g.Pan[0] * k)).Add(c.Up().Scale(g.Pan[1] * k)))
 			}
-			c.SetZoom(matrix.Clamp(c.Zoom()/g.Scale, 1.25, 18))
+			zoom := matrix.Clamp(c.Zoom()/g.Scale, 1.25, 18)
+			if g.Direct && g.Scale != 1 {
+				if pt, valid := p.panel.CursorPositionInBox(); valid {
+					at := matrix.Vec2{pt[0] * size[0], (1 - pt[1]) * size[1]}
+					if hit, ok := c.ForwardPlaneHit(at, c.LookAt()); ok {
+						c.DollyTo(zoom/c.Zoom()-1, hit)
+					}
+				}
+			}
+			c.SetZoom(zoom)
 		}
 	}
 	view.SetCamera(p.camera)

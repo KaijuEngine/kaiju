@@ -8,6 +8,12 @@ TEXT kaijuShouldClose(SB),NOSPLIT|NOFRAME,$0
  MOVQ DI, ·closedView(SB)
  XORL AX,AX
  RET
+// touches*WithEvent: tail-call [touchEvents addObject:event]. DX holds event.
+TEXT kaijuTouchEvent(SB),NOSPLIT|NOFRAME,$0
+ MOVQ ·touchEvents(SB),DI
+ MOVQ ·addObjectSEL(SB),SI
+ MOVQ ·objcSend(SB),AX
+ JMP AX
 TEXT kaijuDragYes(SB),NOSPLIT|NOFRAME,$0
  MOVL $1,AX
  RET
