@@ -1,0 +1,351 @@
+// Package mesh_terrain_workspace owns the interactive terrain document and preview.
+package mesh_terrain_workspace
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	"kaijuengine.com/editor/editor_workspace_registry"
+	terrain "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
+)
+
+const ID = "mesh-terrain"
+const page = "editor/ui/workspace/mesh_terrain_workspace.go.html"
+
+func init() { editor_workspace_registry.Register(&Workspace{}) }
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+	ed                 editor_workspace.WorkspaceEditorInterface
+	view               terrainViewport
+	session            *terrain.Session
+	preview            *terrain.Session
+	previewReplace     bool
+	tips               common_workspace.RowTooltips
+	opened             bool
+	revealLayer        bool
+	op                 terrain.Operation
+	operation, species int
+	plants             foliageEditing
+}
+
+func (*Workspace) ID() string                         { return ID }
+func (*Workspace) DisplayName() string                { return "Mesh Terrain" }
+func (*Workspace) IsRequired() bool                   { return false }
+func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
+
+func (w *Workspace) el(id string) *document.Element {
+	e, ok := w.Doc.GetElementById(id)
+	if !ok {
+		panic("Mesh Terrain template missing " + id)
+	}
+	return e
+}
+func (w *Workspace) label(id, text string) { w.el(id).InnerLabel().SetText(text) }
+func (w *Workspace) status(text string) {
+	w.label("status", text)
+	w.el("status").SetAttribute("title", text)
+}
+func (w *Workspace) show(id string, visible bool, classes ...string) {
+	if !visible {
+		classes = append(classes, "hidden")
+	}
+	w.Doc.SetElementClasses(w.el(id), classes...)
+}
+func (w *Workspace) highlight(id string, active bool) {
+	if active {
+		w.Doc.SetElementClasses(w.el(id), "active")
+	} else {
+		w.Doc.SetElementClasses(w.el(id))
+	}
+}
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
+	w.ed = ed
+	s, err := w.fresh()
+	if err != nil {
+		return err
+	}
+	w.session = s
+	w.operation = -1
+	w.op = defaultOperation("rectangle")
+	if err := w.InitializeWithUI(ed.Host(), page, layout(), w.callbacks()); err != nil {
+		return err
+	}
+	w.view.init(w)
+	w.tips.Init(&w.UiMan)
+	w.tips.Bind(w.Doc, "propertyRow", "hint")
+	for _, e := range w.Doc.GetElementsByTagName("button") {
+		if e.Attribute("title") != "" {
+			w.tips.BindRow(e)
+		}
+	}
+	return nil
+}
+func (w *Workspace) callbacks() map[string]func(*document.Element) {
+	return map[string]func(*document.Element){
+		"new": func(*document.Element) { w.newDocument() },
+		"open": func(e *document.Element) {
+			w.openDocument(e.UI.ToSelect().Value())
+			e.UI.ToSelect().PickOptionWithoutEvent(0)
+		},
+		"save":        func(*document.Element) { w.Save() },
+		"saveAs":      func(*document.Element) { w.saveAs() },
+		"foliageMode": func(e *document.Element) { w.chooseFoliage(e.UI.ToSelect().Value()) },
+		"publish":     func(*document.Element) { w.publish() },
+		"undo":        func(*document.Element) { w.Undo() },
+		"redo":        func(*document.Element) { w.Redo() },
+		"frame":       func(*document.Element) { w.view.frame() },
+		"display":     func(*document.Element) { w.label("display", w.view.cycleDisplay()) },
+		"group":       func(e *document.Element) { w.selectGroup(e.Attribute("data-group")) },
+		"tool":        func(e *document.Element) { w.selectTool(e.Attribute("data-tool")) },
+		"field":       w.editField,
+		"apply":       func(*document.Element) { w.apply() },
+		"preview":     func(*document.Element) { w.tryTool(false) },
+		"tryUpdate":   func(*document.Element) { w.tryTool(true) },
+		"cancel":      func(*document.Element) { w.cancelTrial() },
+		"asset":       func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") != "") },
+		"raster":      func(*document.Element) { w.readRaster() },
+		"clearRaster": func(*document.Element) { w.op.Raster = nil; w.showTool(); w.refreshTrial() },
+		"point":       func(e *document.Element) { w.point(e.Attribute("data-action")) },
+		"layer":       func(e *document.Element) { w.layerAction(e.Attribute("data-action")) },
+		"layerRow":    w.layerRow,
+		"operation":   func(e *document.Element) { w.operationAction(e.Attribute("data-action")) },
+		"species":     func(e *document.Element) { w.speciesAction(e.Attribute("data-action")) },
+	}
+}
+func (w *Workspace) Open() {
+	w.CommonOpen()
+	w.opened = true
+	w.sources()
+	w.showTool()
+	if len(w.session.Mesh.Indices) == 0 {
+		w.status("Add a rectangle, import a heightmap or open a terrain.")
+	} else {
+		w.status(w.session.Doc.Name)
+	}
+	if err := w.view.open(); err != nil {
+		w.status(err.Error())
+	}
+	w.changed()
+	w.view.frame()
+}
+func (w *Workspace) Blur() { w.tips.Hide(); w.view.blur(); w.CommonWorkspace.Blur() }
+func (w *Workspace) Close() {
+	w.opened = false
+	w.preview = nil
+	w.tips.Hide()
+	w.view.close()
+	w.CommonClose()
+}
+func (w *Workspace) Shutdown() {
+	if w.opened {
+		w.Close()
+	}
+	w.CommonShutdown()
+	*w = Workspace{}
+}
+func (w *Workspace) Update(dt float64) {
+	if w.IsBlurred || w.UiMan.IsUpdateDisabled() {
+		return
+	}
+	w.tips.Update(dt)
+	if w.revealLayer {
+		list := w.el("layers")
+		if i := w.session.Active + 1; i > 0 && i < len(list.Children) {
+			list.UIPanel.ScrollToChild(list.Children[i].UI)
+		}
+		w.revealLayer = false
+	}
+	w.view.update(dt)
+}
+
+func (w *Workspace) Undo() {
+	if w.preview != nil {
+		w.cancelTrial()
+		return
+	}
+	if w.session.Undo() {
+		w.operation = -1
+		w.changed()
+		w.status("Undid terrain edit.")
+	}
+}
+func (w *Workspace) Redo() {
+	if w.preview != nil {
+		w.cancelTrial()
+		return
+	}
+	if w.session.Redo() {
+		w.operation = -1
+		w.changed()
+		w.status("Redid terrain edit.")
+	}
+}
+
+func (w *Workspace) replace(s *terrain.Session) {
+	w.preview = nil
+	w.plants.selected = nil
+	w.session = s
+	w.operation, w.species = -1, 0
+	w.op = defaultOperation("rectangle")
+	if len(s.Mesh.Indices) > 0 {
+		w.op = defaultOperation("offset")
+	}
+	if w.opened {
+		w.showTool()
+		w.changed()
+		w.view.frame()
+	}
+}
+
+func (w *Workspace) changed() {
+	w.preview = nil
+	if !w.opened {
+		return
+	}
+	w.showDocument()
+	w.trialControls()
+	w.view.refresh()
+}
+func (w *Workspace) outcome(err error, success string) {
+	if err != nil {
+		w.showDocument()
+		w.status(err.Error())
+		return
+	}
+	w.changed()
+	w.status(success)
+}
+
+func (w *Workspace) showDocument() {
+	s := w.session
+	caption := "Mesh Terrain"
+	if s.Dirty {
+		caption += " *"
+	}
+	w.label("title", caption)
+	w.fillFields(documentFields, &s.Doc)
+	w.assetLabel("material", s.Doc.Material, "Default")
+	w.showLayers()
+	w.showSpecies()
+	channels := slices.Sorted(maps.Keys(s.Mesh.Weights))
+	msg := "No painted channels"
+	if len(channels) > 0 {
+		msg = strings.Join(channels, ", ")
+	}
+	w.label("channels", msg)
+	w.el("channels").SetAttribute("title", msg)
+	w.el("counts").SetAttribute("title", s.Path)
+	if w.op.Tool == "inspect" {
+		w.inspectMesh()
+	}
+}
+
+func selected(e *document.Element) int {
+	index, err := strconv.Atoi(e.UI.ToSelect().Value())
+	if err != nil {
+		return -1
+	}
+	return index
+}
+
+func (w *Workspace) place(p, n matrix.Vec3) {
+	if w.op.Tool == "inspect" || w.op.Tool == "foliage" || w.op.Tool == "attribute" || w.op.Tool == "editAttributes" {
+		return
+	}
+	if w.op.Tool == "boolean" && w.op.Source != nil {
+		w.op.Delta = p.Subtract(w.op.Source.Pivot)
+		w.showTool()
+		w.view.showPath()
+		w.status("Cutter placed. Choose Preview to inspect the result.")
+		return
+	}
+	w.op.Center = p
+	if w.op.Tool != "split" {
+		w.op.Normal = n
+	}
+	if w.op.Tool == "spline" || w.op.Tool == "splineRemesh" || w.op.Mode == "lasso" {
+		w.point("add")
+		return
+	}
+	w.showTool()
+	w.view.showPath()
+	w.status("Center set. Choose Apply to add this operation.")
+}
+
+// Trial operations render a separate document. File actions, automation
+// and undo history only see edits that the designer has accepted.
+func (w *Workspace) previewSession() *terrain.Session {
+	if w.preview != nil {
+		return w.preview
+	}
+	return w.session
+}
+
+func (w *Workspace) trialControls() {
+	s := w.previewSession()
+	w.label("counts", fmt.Sprintf("%d vertices    %d faces    %d plants", len(s.Mesh.Positions), len(s.Mesh.Indices)/3, len(s.Placements)))
+	w.show("trialPanel", w.preview != nil, "propertyRow")
+	if w.preview != nil && w.previewReplace {
+		w.label("apply", "Update")
+	} else {
+		w.label("apply", "Apply")
+	}
+}
+
+func (w *Workspace) cancelTrial() {
+	if w.preview == nil {
+		return
+	}
+	w.preview = nil
+	w.trialControls()
+	w.view.refresh()
+	w.status("Preview discarded.")
+}
+
+func (w *Workspace) refreshTrial() {
+	if w.preview != nil {
+		w.tryTool(w.previewReplace)
+	}
+}
+
+func (w *Workspace) tryTool(replace bool) {
+	if w.session.Stroking() {
+		w.status("Finish the active stroke first.")
+		return
+	}
+	if w.op.Tool == "inspect" || w.op.Tool == "foliage" {
+		w.status("Load an operation to preview it.")
+		return
+	}
+	trial := w.session.Clone()
+	var err error
+	if replace {
+		err = w.updateOperation(trial)
+	} else {
+		err = appendTool(trial, w.op)
+	}
+	if err != nil {
+		w.cancelTrial()
+		w.status(err.Error())
+		return
+	}
+	w.preview, w.previewReplace = trial, replace
+	w.trialControls()
+	w.view.refresh()
+	if len(w.session.Mesh.Indices) == 0 {
+		w.view.frame()
+	}
+	if replace {
+		w.status("Previewing a replacement. Choose Update to keep it.")
+	} else {
+		w.status("Previewing a new operation. Choose Apply to keep it.")
+	}
+}

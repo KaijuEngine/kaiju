@@ -1,0 +1,274 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+package mesh_terrain_workspace
+
+import (
+	"fmt"
+	"log/slog"
+
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+)
+
+const terrainViewName = "mesh-terrain-preview"
+
+type displayMode int
+
+const (
+	shaded displayMode = iota
+	paint
+	mask
+	wireframe
+	sections
+	clusters
+	diffuse
+	grey
+	soft
+	normals
+)
+
+var displayNames = [...]string{"Shaded", "Paint", "Mask", "Wireframe", "Sections", "Clusters", "Diffuse", "Grey", "Soft", "Normals"}
+
+func terrainSun() matrix.Vec3 { return matrix.Vec3{-.88, .32, .34}.Normal() }
+
+type terrainViewport struct {
+	w                     *Workspace
+	cook                  clusterPreview
+	lastCursor            brushCursor
+	camera                editor_controls.EditorCamera
+	view, window          *rendering.RenderView
+	windowMask            rendering.RenderLayerMask
+	image                 *ui.UI
+	placeholder           *rendering.Texture
+	hovered, framePending bool
+	mode                  displayMode
+	surface, cursor, path previewDrawing
+	selection             previewDrawing
+	plants                []rendering.DrawInstance
+	picker                terrainPicker
+	drag                  *brushDrag
+	knot                  *knotDrag
+	readout, overview     string
+}
+
+func (w *Workspace) PreviewRenderView() *rendering.RenderView { return w.view.view }
+
+func (v *terrainViewport) init(w *Workspace) { v.w = w }
+
+func targetSize(size matrix.Vec2) (int, int) {
+	return max(1, int(matrix.Ceil(size.X()))), max(1, int(matrix.Ceil(size.Y())))
+}
+
+// This camera and its input rectangle belong to the preview only. Do not
+// change the active Stage camera, selection or any of its split panes.
+func (v *terrainViewport) open() error {
+	if v.view != nil {
+		return nil
+	}
+	h := v.w.Host
+	v.image = v.w.el("viewport").UI
+	width, height := targetSize(v.image.Layout().PixelSize())
+	target, err := h.RenderTargets.Create(rendering.RenderTargetOptions{
+		Name: terrainViewName, Depth: true, Width: width, Height: height,
+	})
+	if err != nil {
+		return err
+	}
+	v.camera.Settings = &v.w.ed.Settings().EditorCamera
+	v.camera.SetModeForRenderView(editor_controls.EditorCameraMode3d, h)
+	camera := v.camera.Camera().(*cameras.TurntableCamera)
+	camera.SetYawPitchZoom(28, -38, 18)
+	camera.SetLookAt(matrix.Vec3Zero())
+	v.view, err = h.RenderViews.Create(rendering.RenderViewOptions{
+		Name: terrainViewName, Target: target, Camera: camera, Clear: true, Sort: -100,
+		LayerMask: rendering.RenderLayerTerrainPreview, Lighting: authoring.StudioLighting(),
+		WorldBackground: matrix.Color{.055, .068, .085, 1},
+	})
+	if err != nil {
+		h.RenderTargets.Destroy(terrainViewName)
+		return err
+	}
+	// A low raking light reveals small changes in slope, especially on
+	// an unpainted mesh with the default white PBR material.
+	env, _ := authoring.StudioEnvironment("Studio", .6, 0)
+	env.SunDirection = terrainSun()
+	var device *rendering.GPUDevice
+	if h.HasRenderer() {
+		device = h.Window.GpuInstance.PrimaryDevice()
+	}
+	v.view.SetIsolatedSky(device, env)
+	v.placeholder = v.image.ToPanel().Background()
+	v.image.ToPanel().AllowClickThrough()
+	if window, ok := h.RenderViews.Default(); ok {
+		v.window, v.windowMask = window, window.LayerMask()
+		window.SetLayerMask(rendering.RenderLayerUI)
+	}
+	v.refresh()
+	v.frame()
+	v.layout()
+	return nil
+}
+
+func (v *terrainViewport) close() {
+	v.camera.StopFlyCamera()
+	if v.view == nil {
+		return
+	}
+	h := v.w.Host
+	if v.drag != nil {
+		v.drag.session.CancelStroke()
+	}
+	v.endFoliageStroke(true)
+	v.finishKnot(true)
+	v.retireClusters()
+	v.surface.clear(h)
+	v.cursor.clear(h)
+	v.path.clear(h)
+	v.selection.clear(h)
+	v.clearPlants()
+	v.bind(v.placeholder)
+	if v.window != nil {
+		v.window.SetLayerMask(v.windowMask)
+	}
+	if err := h.RenderViews.Destroy(terrainViewName); err != nil {
+		slog.Error("Closing terrain preview", "error", err)
+	}
+	if err := h.RenderTargets.Destroy(terrainViewName); err != nil {
+		slog.Error("Closing terrain render target", "error", err)
+	}
+	*v = terrainViewport{w: v.w, mode: v.mode}
+}
+
+func (v *terrainViewport) bind(tex *rendering.Texture) {
+	if tex != nil && tex != v.image.ToPanel().Background() {
+		v.image.ToImage().SetTexture(tex)
+	}
+}
+
+func (v *terrainViewport) layout() bool {
+	v.hovered = false
+	if v.view == nil {
+		return false
+	}
+	size := v.image.Layout().PixelSize()
+	if !v.image.IsActive() || size[0] <= 0 || size[1] <= 0 {
+		v.camera.StopFlyCamera()
+		v.view.SetEnabled(false)
+		return false
+	}
+	v.view.SetEnabled(true)
+	win := v.w.Host.Window
+	pos := v.image.Entity().Transform.WorldPosition()
+	left := (matrix.Float(win.Width())-size[0])*.5 + pos[0]
+	top := (matrix.Float(win.Height())-size[1])*.5 - pos[1]
+	v.camera.SetViewportBounds(float32(left), float32(top), float32(size[0]), float32(size[1]))
+	mouse := win.Mouse.ScreenPosition()
+	v.hovered = matrix.Vec4{left, top, size[0], size[1]}.BoxContains(mouse.X(), mouse.Y())
+	target := v.view.Target()
+	target.Resize(targetSize(size))
+	// The old attachment can retire before the UI sees the new one.
+	if target.ResizeDirty() {
+		v.bind(v.placeholder)
+	} else if tex, err := target.Texture(rendering.RenderTargetOutputColor); err == nil {
+		v.bind(tex)
+	}
+	if v.framePending {
+		if bounds, ok := v.picker.tree.Bounds(); ok {
+			aabb := geometry.AABBFromMinMax(bounds.Min, bounds.Max)
+			frameTerrain(v.camera.Camera().(*cameras.TurntableCamera), aabb)
+			v.framePending = false
+		}
+	}
+	return true
+}
+
+func (v *terrainViewport) frame() { v.framePending = true }
+
+// Fit both dimensions independently. On a shallow plateau a bounding sphere
+// wastes much of the available height. For each corner the required distance
+// is its projected extent minus its depth along the view axis.
+func frameTerrain(c *cameras.TurntableCamera, bounds geometry.AABB) {
+	const fill = .87
+	proj := c.Projection()
+	xScale, yScale := matrix.Abs(proj[0])/fill, matrix.Abs(proj[5])/fill
+	forward, right, up := cameras.ViewForward(c), c.Right(), c.Up()
+	var left, rightEdge, top, bottom, near matrix.Float
+	for _, corner := range bounds.Corners() {
+		d := corner.Subtract(bounds.Center)
+		x, y, z := d.Dot(right)*xScale, d.Dot(up)*yScale, d.Dot(forward)
+		left, rightEdge = max(left, -x-z), max(rightEdge, x-z)
+		top, bottom = max(top, y-z), max(bottom, -y-z)
+		near = max(near, matrix.Float(c.NearPlane())*2-z)
+	}
+	zoom := max(near, (left+rightEdge)*.5, (top+bottom)*.5)
+	center := bounds.Center.Add(right.Scale((rightEdge - left) / (2 * xScale))).Add(up.Scale((top - bottom) / (2 * yScale)))
+	c.SetFarPlane(max(c.FarPlane(), float32(zoom+bounds.Extent.Length()*6)))
+	c.SetLookAt(center)
+	c.SetZoom(zoom)
+}
+
+func (v *terrainViewport) cycleDisplay() string {
+	v.mode = (v.mode + 1) % displayMode(len(displayNames))
+	v.refresh()
+	return displayNames[v.mode]
+}
+
+func (v *terrainViewport) refresh() {
+	if v.view == nil || v.w.session == nil {
+		return
+	}
+	w, s := v.w, v.w.previewSession()
+	if err := v.picker.sync(&s.Mesh); err != nil {
+		w.status(err.Error())
+		return
+	}
+	v.lastCursor = brushCursor{}
+	if bounds, ok := v.picker.tree.Bounds(); ok {
+		d := bounds.Max.Subtract(bounds.Min)
+		v.overview = fmt.Sprintf("Width %.2f    Height %.2f    Depth %.2f", d[0], d[1], d[2])
+	} else {
+		v.overview = "Click the grid to place the first surface."
+	}
+	if v.drag == nil {
+		v.inspect(v.overview)
+	}
+	if !w.Host.HasRenderer() {
+		return
+	}
+	if v.drag == nil {
+		display, _ := rendering.ViewportPreset("modeling")
+		display.Environment.Background = "custom"
+		display.Environment.Color = matrix.Vec3{.14, .165, .195}
+		display.Grid.Visible = len(s.Mesh.Indices) == 0
+		if err := v.view.SetViewportDisplay(display, rendering.GridXZ, 0); err != nil {
+			w.status(err.Error())
+		}
+	}
+	v.showSurface()
+	v.syncClusters()
+	if v.drag == nil {
+		v.showPath()
+		v.showPlants()
+		v.showSelection()
+	}
+}
+
+func (v *terrainViewport) inspect(text string) {
+	if v.mode == clusters && v.view != nil {
+		if v.cook.pending != nil {
+			text = "Building virtualized geometry..."
+		} else if len(v.cook.drawings) > 0 {
+			stats := v.view.GeometryStats()
+			text = fmt.Sprintf("%d clusters    %d triangles    %d / %d pages resident", stats.Clusters, stats.Triangles, stats.ResidentPages, stats.TotalPages)
+		}
+	}
+	if text != v.readout {
+		v.readout = text
+		v.w.el("inspect").InnerLabel().SetText(text)
+	}
+}

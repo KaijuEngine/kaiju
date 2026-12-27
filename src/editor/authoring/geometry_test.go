@@ -35,6 +35,17 @@ f 1/1/1 2/2/2 3/3/3`)
 			t.Fatalf("resolved invalid mesh %q", key)
 		}
 	}
+	cache := rendering.NewMeshCache(nil, nil)
+	preview, err := d.PreviewMesh(&cache, "Content/Triangle.obj#mesh=tri")
+	if err != nil || preview == nil {
+		t.Fatalf("preview from project files failed: %v", err)
+	}
+	if byID, err := d.PreviewMesh(&cache, "triangle#mesh=tri"); err != nil || byID != preview {
+		t.Fatalf("preview did not reuse cached submesh: %v", err)
+	}
+	if _, err := d.PreviewMesh(&cache, "triangle#mesh=missing"); err == nil {
+		t.Fatal("preview accepted missing submesh")
+	}
 }
 
 func TestMeshFilesConstrainCompanions(t *testing.T) {

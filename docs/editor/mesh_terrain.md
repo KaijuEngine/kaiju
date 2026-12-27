@@ -1,0 +1,351 @@
+# Mesh Terrain
+
+Use **Mesh Terrain** to build a surface with cliffs, bridges or overhangs,
+paint it and scatter foliage. The authoring document holds an indexed triangle
+mesh, ordered layers, material references and foliage rules. The workspace
+replays the layers to preview each edit. [Stage](stage.md) uses compiled
+mesh assets.
+
+![Mesh Terrain workspace with sculpt tools, the alpine river example and its three layers](../img/mesh-terrain.png)
+
+## Make a clearing
+
+1. Open **Mesh Terrain** and give the document a name. Under **Create**,
+   choose **Rectangle**. Set size to `32, 1, 32`, segments to `64` and
+   choose **Apply**. The width and depth are X and Z. Y is up. Choose
+   **Frame** to fit the surface.
+2. Rename the new **Sculpt** layer to **Hills**. Choose **Sculpt → Height Sculpt**. Set a
+   radius of 6 and a strength of 0.5. Drag over a corner to raise the ground.
+   Use **Height Flatten** with a target of 0 and strength of 1 to clear a
+   level spot near the center.
+3. Add a **Ground cover** layer. Choose **Paint → Attribute Paint**.
+   Set the channel to `grass`, target to 1 and strength to 1. Paint a strip
+   around the clearing. Check **Mask** in the viewport. The warmest areas
+   have the highest weights.
+4. Choose **Foliage → Add species** and pick a static project mesh. Enter
+   `grass` as its **Channel**. Try density 0.5 and spacing 0.75. Choose **Shaded**
+   to see the mesh placements. Hide **Ground cover** to remove them, then
+   show it again. Changing the seed changes the layout.
+5. Choose **Publish to Stage**. This saves the terrain, builds the section
+   meshes and updates the open Stage. Save the Stage separately.
+   Move the camera around the clearing and check the compiled result.
+
+## Cut a cave or a tunnel
+
+The surface is an indexed triangle mesh. The floor, underside of an
+overhang and top of a hill can all occupy the same XZ coordinates. A
+heightmap is one way to create the starting geometry.
+
+1. Apply a **Rectangle** with size `20, 1, 20` and 32 segments.
+2. On the **Sculpt** layer choose **Height Sculpt**. Set center to
+   `0, 0, 0`, radius to 7, strength to 6 and falloff to 1. Click **Apply**
+   once to raise the hill.
+3. Add a layer named **Cave**. Leave its opacity at 1, blending at
+   **Normal** and mask empty. Under **Modifiers → Boolean**, choose
+   **subtract**. Set the cutter to **cylinder** with 16 segments,
+   size `3, 10, 3`, rotation `90, 0, 0` and center `0, 2.5, -3`.
+   **Preview** and orbit to the negative Z side to see the entrance.
+   **Apply** keeps the cut. Toggle the layer to restore the hill.
+4. To turn the cave into a through-tunnel, **Load** the Boolean operation,
+   set size to `3, 16, 3` and center to `0, 2.5, 0`, then **Update**.
+5. For more triangles near the entrance, use **Modifiers → Remesh**.
+   Choose **tessellate**, set a positive radius, click a point on the lip
+   and set **Target edge** to 0.25 with two iterations. Compare the
+   **Wireframe** preview before and after. A radius of zero affects the
+   whole mesh. Use a new sculpt layer for further brush work.
+
+The [arched tunnel example](../examples/automation/mesh_terrain_cave.lua)
+uses a custom closed cutter and spline refinement along a ridge. These
+two workspace captures show the same geometry.
+
+![Arched passage under a sculpted ridge](../img/mesh-terrain-cave.png)
+![Wireframe showing the local change in triangle density](../img/mesh-terrain-cave-wire.png)
+
+## Viewport controls
+
+| Input | Action |
+| --- | --- |
+| Alt + drag, middle drag, wheel | Orbit, pan and zoom the preview. |
+| Right mouse button | Use the editor fly camera. |
+| F | Frame the surface. |
+| [ or ] | Decrease or increase the brush radius. |
+| Left drag | Sculpt or paint. Releasing finishes one undoable stroke. |
+| Shift + drag | Temporarily smooth the selected type of data. |
+| Ctrl or Command + drag | Reverse a signed brush, or restore paint toward the layer input. |
+| Escape during a stroke | Cancel the entire stroke. |
+| Click with a placement tool | Set the center and direction. Spline tools append a point. Choose **Apply** when ready. |
+| Ctrl + drag or Shift + click a spline or paint lasso point | Move the nearest point or remove it. Escape cancels a drag. |
+
+Hover over the mesh to inspect the surface position, triangle, section and
+weight under the pointer. A section boundary can share vertices with its
+neighbors. **Wireframe** displays the triangles. **Sections** colors each
+section separately. Click **Shaded** to cycle the preview. **Paint** shows
+unlit vertex colors. **Diffuse** lights those colors without reflections.
+**Grey** removes the paint and uses grazing light to reveal small ridges.
+**Soft** fills shadows with sky light. **Normals** maps the world-space
+normal's X, Y and Z components to red, green and blue. These modes leave
+the saved surface and its material unchanged.
+Use **Edit → Mesh Inspector** to check dimensions, pivot, section count,
+open edges and non-manifold edges.
+
+## Work with layers
+
+The order in the document determines which geometry and weights each tool
+receives. A layer runs its operations in order, then runs its child layers.
+Hiding a parent also hides its children. Lock layers you want to protect
+from editing. Use **Undo** and **Redo** to review changes.
+**Nest** places a layer under its preceding sibling. **Group** wraps a layer
+in a new parent. **Merge** groups two adjacent layers and keeps both
+editable. Select a recorded operation, adjust its controls and use **Update**
+to replace that operation. **Apply** adds a new one.
+
+Use **Preview** in the left panel to try a new operation. To try a change
+to an existing one, select it in the right panel, choose **Load**, adjust
+the settings and choose **Preview** beside **Update**. Both previews update
+as you change the settings. Choose **Apply** or **Update** to keep the
+result. **Discard** or Escape returns to the last accepted version. Accept
+or discard a preview before saving or publishing.
+
+Opacity blends the result of a layer and its children with the surface
+entering that layer. A layer mask multiplies that opacity per vertex.
+Use **Invert mask** to edit the complementary region. **Normal** keeps
+changes in either direction. **Raise** keeps only increases in local Y
+and **Lower** keeps only decreases. X and Z, vertex color and weight
+changes still follow opacity and mask.
+Paint the mask on an earlier layer. Hiding the layer removes its contribution
+to downstream masks. When no earlier layer supplies the channel, downstream
+tools read zero weight until you show the layer again.
+
+Keep operations that change topology or section membership on a separate,
+unmasked layer at full opacity with **Normal** blending. Start a fresh layer for sculpting or
+painting afterwards. **Erase Layer** restores the positions entering the
+current layer and requires the same vertex and triangle layout.
+
+## Tool reference
+
+Coordinates are local to the terrain. Rotation fields use degrees. Mesh
+and raster inputs are snapshots. To pick up changes to a source, update
+the operation with a fresh snapshot.
+
+### Create, edit and inspect
+
+| Tool | Usage |
+| --- | --- |
+| Rectangle | Add a flat XZ grid. Segments sets the cell count along each axis. Override X and Z separately for a rectangular grid. |
+| Import Heightmap | Set XZ extents and Y amplitude. Black maps to zero, white to the amplitude. The first row maps to the negative Z edge. Choose PNG, JPEG or unsigned little-endian R16. For R16, set pixel dimensions before loading. Set segments to zero to use the image resolution. |
+| Convert Mesh | Add the source triangles to the terrain as a section. |
+| Expand | Extend the boundary along a translation, mirror the mesh or extend a selected span. |
+| Split | Drag to assign triangles to a new section, or supply a destination section ID. Use zero radius for a plane split. |
+| Merge | Combine all sections or select a pair. Use weld mode to join nearby boundary vertices. |
+| Stitch | Weld boundaries within a tolerance, close a boundary loop, or bridge loops or spans. |
+| Resection | Divide the terrain spatially. Inspect the result in **Sections** view. |
+| Edit Pivot, Bake Transform | Set the pivot, then apply scale, rotation and translation to the mesh around it. |
+| Edit Attributes | Smooth hard shading at coincident split vertices while keeping UVs, colors and weights separate. Choose **all** to smooth across sections or **section** and enter a section ID to affect only that section's vertices. Indices shared with another section keep their existing shading in section mode. |
+| Duplicate, Pattern | Copy with a transform. Choose a line, grid or radial pattern. Iterations sets the number of copies. |
+| Shapes | Add a box, sphere, cylinder, capsule, cone, torus, rectangle, disc, arrow or stairs. Size specifies full dimensions. |
+
+For a rectangle, heightmap, converted mesh or resection, choose the number
+of sections along each axis or set a maximum triangle count per section.
+
+### Modifiers
+
+| Tool | Usage |
+| --- | --- |
+| Mesh | Project onto the source mesh along the normal axis. The closest hit in either direction wins. |
+| Texture | Displace using a sampled height raster. Target sets the neutral level. Use add, min, max or replace. Raise iterations for adaptive refinement before displacement. |
+| Draw Spline | Supply points in order. Height follows the Y coordinates and radius sets the corridor width on either side. Closed paths fill their interior. Use a positive target to carve a channel or lake bed below the path. |
+| Brush | Apply displacement within a sphere, or project onto a source along local surface normals. |
+| Noise | Adjust frequency, strength, octaves and seed. Choose fractal, ridged or billow noise. |
+| Patch | Pull the ground toward the height of the center. |
+| Lattice | Deform a volume by interpolating offsets at eight corners. The X coordinate varies fastest, then Y, then Z. |
+| Boolean | **Trim** leaves an open boundary. **Subtract** builds the exposed interior of a cavity. **Add** joins geometry. Choose a box, cylinder, sphere or capsule, or supply a closed mesh with consistent winding. This operation requires an unmasked layer. |
+| Remesh, Spline Remesh | **Target edge** (`frequency` in Lua) controls edge length. Tessellate splits long edges, with zero splitting every affected edge. Smooth also relaxes interior vertices. Remesh requires a positive target and can collapse short edges. Remesh uses a 3D radius. Spline Remesh follows a path projected onto XZ, so it can affect both the roof and floor. |
+
+Use a named mask to limit a displacement or refinement. Mesh, Texture, Draw Spline, Brush,
+Noise and Patch can write a named weight channel in place of displacement.
+For example, stamp a path into `road`, then use `road` to concentrate
+refinement along the route.
+
+### Sculpt and paint
+
+The radius is in terrain units. Falloff specifies what fraction of that
+radius fades to zero. A falloff of 0 gives a hard edge. A falloff of 1
+starts the fade at the center. Use **Connected only** to avoid editing a second
+surface behind the one under the brush.
+
+| Tools | Effect |
+| --- | --- |
+| Offset, Move, Smooth, Pinch, Flatten, Erase Layer | Displace along an axis, translate, relax neighbors, tighten a ridge, project to a plane or restore the layer input. |
+| Height Sculpt, Height Smooth, Height Flatten | Work along Y, or radially from a sphere center. Height Flatten uses the value as a height or radius. |
+| Slope Erode | Move material on slopes above a threshold in degrees. Bias ranges from deposition at −1 to removal at 1. |
+| Inflate, Pull, Pull Sharp, Twist, Scale | Push along vertex normals, drag with a soft or sharp center, rotate or resize the affected region. |
+| Smooth Fill, Plane, Sculpt View, Sculpt Max | Smooth depressions, offset a flattening plane, displace along a view direction or limit displacement from the layer input. |
+| Attribute Paint, Smooth Paint, Erase Paint | Paint a named scalar channel, soften its transitions or restore the layer input. |
+| Vertex Paint | Paint vertex colors. The paint preview displays RGB with full opacity. |
+| Attribute Editor | Add, fill, rename, copy, delete, invert, normalize or pack weights. These edits apply across the mesh. |
+
+For **Attribute Paint** and **Vertex Paint**, switch modes to smooth, paint
+a single triangle, flood a connected island or fill a section or the whole
+mesh. Lasso uses a polygon of three or more points. Click to define the
+outline, then choose **Apply**. The projection can hit multiple sheets.
+Colors and weights on shared vertices also affect neighboring faces.
+
+To derive a weight from the evaluated terrain, use **Attribute Editor**
+with the **height** or **slope** action. Target marks the start and
+Strength sets the signed transition width. For example, a slope target of
+15 and strength of 25 produces zero on slopes up to 15° and full weight
+at 40° and above. Set strength to zero for a hard threshold.
+
+To drive a material from `grass`, add a final layer, choose **Attribute
+Editor**, enter `grass` in **Channel**, choose **pack** and enter `r` in
+**Components**. Apply the operation. The material can now read the weight
+from the red vertex color component. Use a separate pack operation for
+each channel and keep them after paint operations in the stack.
+
+## Foliage
+
+Use **Add species** to pick a project mesh. Set **Density** to zero for
+manual planting only. Paint and Fill initialize a zero density to one.
+Choose a foliage tool and work on the selected species.
+
+| Tool | Action |
+| --- | --- |
+| Scatter | Adjust distribution, filters and transforms. The preview regenerates from those settings. |
+| Paint | Drag to paint density on the active layer. Hold Ctrl or Command to reduce it. Without an existing channel, the first stroke creates one and limits coverage to the painted region. |
+| Fill | Click the surface to fill the species channel across the mesh and clear scatter exclusions. Other users of that channel receive the same edit. |
+| Single | Click to pin a plant to a triangle. Explicit plants bypass scatter filters. |
+| Select, Lasso | Click near one plant, or sweep the brush over many. Ctrl or Command toggles a single plant or subtracts from a lasso. |
+| Move | Select plants, switch to Move and click a new center. Each plant snaps to the nearest surface. |
+| Erase | Click to erase the selection or drag with no selection to remove plants in the brush. |
+| Reapply | Restore the procedural distribution for selected plants or an area. This clears overrides on scattered candidates and leaves individually added plants in place. |
+| Deselect | Clear the current selection. |
+
+Single and Move anchor each plant to the corners of a triangle. A sculpt
+keeps it attached. A topology edit that replaces those corners can hide
+the pin. Establish topology before manually arranging foliage.
+
+The scatter samples triangle area, so a vertical wall and a horizontal
+surface of the same area receive the same expected number of candidates
+before filtering. Each species has its own controls.
+
+| Setting | Meaning |
+| --- | --- |
+| Mesh, Material | Project asset IDs. The mesh is required. |
+| Density | Candidates per square unit. For example, density 0.25 on a flat 20 by 20 surface gives about 100 candidates. |
+| Channel | Interpolated vertex weight acts as a probability. A missing named channel suppresses scatter. An empty channel allows the whole surface. |
+| Spacing | Minimum 3D distance between plants of this species, including across section boundaries. |
+| Min / max slope | Degrees from up. The default is 0 to 90. To grow plants on the underside of a bridge, try 100 to 180. |
+| Min / max height | Elevation bounds before offset. Two zeros disable the filter. |
+| Min / max scale | Uniform scale bounds. The default is 1. |
+| Offset, Align normal, Random yaw | Move along the face normal, tilt local up to match the surface and vary the heading. |
+| Seed | Reproduces the layout for the same mesh asset and triangle order. Retriangulation can move placements. |
+
+One document accepts up to 128 species, one million candidates and
+100,000 placements. Reduce density if the candidate budget is exceeded.
+More spacing reduces the number of survivors.
+
+## Authoring and runtime
+
+The terrain source lives under `database/terrain` with the suffix
+`.terrain.json`. Keep it with the project. Each source can contain up to
+4 million vertices, 8 million triangles and 128 weight channels, subject
+to the 512 MiB source file limit. Repeated uses of a brush image or source
+mesh share the original snapshot in the file. The root, sections and foliage together
+must fit within the Stage limit of 100,000 total entities.
+
+Select a surface material authored in [Material Studio](material_studio.md)
+or use the default opaque material. Vertex colors are part of each compiled
+mesh. Named weight channels remain in the authoring document. Terrain and
+foliage can share masks without creating extra materials.
+
+Compiled section assets live in `Content/MeshTerrain`. Identical section
+data can reuse a compiled asset. Treat `Section-<digest>.glb` files as
+immutable. Enable **Collision** to add static mesh physics bodies to the
+sections. The importer enables
+[virtualized geometry](../engine/virtualized_geometry.md) on those assets.
+In Stage, select **Virtualized Geometry → Clusters** and **Show statistics**
+to inspect detail selection. The editing viewport uses dynamic geometry
+so it can display strokes before compiling.
+Choose **Clusters** in Mesh Terrain for a diagnostic preview of the
+virtualized geometry cook. Picking always uses the editable surface.
+
+![Colored virtualized geometry clusters on the same terrain](../img/mesh-terrain-clusters.png)
+
+Publishing updates the same Stage root by terrain document ID. Moving that
+root positions the entire terrain. The root placement, section transforms
+and your own added children survive updates. Foliage children are
+individually editable in Stage, but publishing reapplies their transforms.
+Use **Foliage → Move** to keep an adjustment in the terrain source.
+Unlock the root and generated children before publishing and keep the
+generated children parented directly to the root.
+
+Use **Save as** with a new name to give a copy its own Stage root. Run
+**File → Validate authoring** or `kaiju validate --project DIR` after
+saving. Validation replays the saved terrain sources, reports duplicate
+IDs and checks surface materials and foliage references, including hidden
+species. It checks compiled entities as part of Stage validation.
+
+## Automation
+
+Run the [Foothills script](../examples/automation/mesh_terrain.lua) to
+preview a private draft. It creates a ridge, paints a meadow and reports
+the evaluated mesh. Pass `tree` as a project mesh ID to add foliage.
+
+```sh
+kaiju run docs/examples/automation/mesh_terrain.lua --project DIR
+kaiju help terrain
+```
+
+`kaiju.terrain.tools()` lists operation IDs. Start a private draft with
+`create` or `open`. In an attached editor, `current` starts from the active
+workspace. Pass the latest revision to each `patch`. Layer indices are
+one-based, with each parent followed by its descendants. Inspect the
+result with `inspect`, then use `apply` for an undoable update to the original
+workspace. The example also demonstrates separate `save`, `compile` and
+`place` requests with `--allow-save`. Placement changes the Stage. Save the
+Stage to keep those changes.
+
+In an attached editor, capture the visible Mesh Terrain preview without the
+side panels. This includes a temporary tool preview and the current display
+mode. Check `ready` after opening a surface, finishing a brush stroke or
+switching to Clusters. Capture uses the viewport dimensions. The optional
+`settle` setting waits 0–300 frames and defaults to 3.
+
+```sh
+kaiju inspect capture.targets --params '{"target":"terrain"}' --attach
+kaiju render --target terrain --out terrain.png --attach
+```
+
+For an unsigned little-endian R16 heightmap, give the exact sample counts.
+Use a project-relative image under `Imports/` or `Content/`. For a PNG or
+JPEG, omit the raw dimensions. Use `texture=assetID` in place of `image`
+for a project texture. The operation retains its own copy of the samples.
+
+```lua
+local t = kaiju.terrain
+local draft = t.create{name="Relief", empty=true}
+local relief = t.patch{revision=draft.revision, edits={{
+    op="tool", tool="heightmap", image="Imports/hill.r16",
+    r16Width=257, r16Height=257, size={128,12,128}
+}}}
+return {mesh=relief, corner=t.sample{vertex=1}}
+```
+
+`terrain.list()` returns saved source paths. Use `terrain.inspect{path=path}`
+for layer settings and section counts. To edit individual plants, select
+candidate IDs with `terrain.select_foliage{index=1,center={0,0,0},radius=2}`.
+Use `lasso=true` for all candidates under the brush. Pass those IDs in
+`edit={action="move",candidates=ids,center={4,0,1}}` on a patch with
+`op="editFoliage",index=1`.
+
+## Scope
+
+The reference workflow comes from Epic's
+[Introduction to Mesh Terrain](https://dev.epicgames.com/community/learning/knowledge-base/nK7J/unreal-engine-introduction-to-mesh-terrain)
+and [Crafting Mesh Terrain](https://dev.epicgames.com/documentation/unreal-engine/crafting-mesh-terrain-in-unreal-engine).
+Kaiju uses its own project format, layer tree, Stage entities and renderer.
+Most edits replay the full terrain stack. Brush strokes on the final
+opaque layer can update incrementally. The editor does not stream an
+open world in authoring mode. Splines can carve a river bed or lake and
+write a mask. They do not add a water surface. Unreal World Partition,
+Blueprint, PCG and runtime virtual texture assets are unsupported.

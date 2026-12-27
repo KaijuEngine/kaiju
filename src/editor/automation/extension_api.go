@@ -250,6 +250,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuVFXContext":     {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean"), opt("environment", "string")},
 	}
 	maps.Copy(classes, animationClasses)
+	maps.Copy(classes, terrainClasses)
 	return classes
 }
 
@@ -332,6 +333,28 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuCollisionFit", "table", false
 		case "input.validate":
 			options, result, optional = "KaijuActionMap", "table", false
+		case "terrain.list":
+			return []luaFunction{fn("kaiju."+op.Name, "string[]")}
+		case "terrain.select_foliage":
+			options, result, optional = "KaijuTerrainPick", "integer[]", false
+		case "terrain.sample":
+			options, result, optional = "KaijuTerrainSample", "table", false
+		case "terrain.current", "terrain.tools":
+			return []luaFunction{fn("kaiju."+op.Name, "table")}
+		case "terrain.create":
+			options, result = "KaijuTerrainCreate", "table"
+		case "terrain.open":
+			options, result, optional = "KaijuTerrainPath", "table", false
+		case "terrain.inspect":
+			options, result = "KaijuTerrainInspect", "table"
+		case "terrain.patch":
+			options, result, optional = "KaijuTerrainPatch", "table", false
+		case "terrain.undo", "terrain.redo", "terrain.place":
+			options, result, optional = "KaijuTerrainRevision", "table", false
+		case "terrain.apply", "terrain.compile":
+			options, result, optional = "KaijuTerrainRevision", "boolean", false
+		case "terrain.save":
+			options, result, optional = "KaijuTerrainSave", "boolean", false
 		case "input.controls", "input.current":
 			result = "table"
 		case "extensions.list", "components.list", "animation.list":

@@ -29,7 +29,7 @@ func TestCaptureTargetDiscovery(t *testing.T) {
 	offline, h := testSession()
 	run(t, h, `local t=kaiju.capture.targets()
  assert(t.geometry.ready and t.viewport.ready and not t.studio.ready)
- assert(t.editor==nil and t.playtest==nil)
+ assert(t.editor==nil and t.playtest==nil and t.terrain==nil and not kaiju.supports("terrain.capture"))
  assert(kaiju.editor.state==nil)`)
 	r, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"capture.targets","params":{"target":"studio"}}`))
 	if err != nil {
@@ -59,7 +59,11 @@ func TestCaptureTargetDiscovery(t *testing.T) {
  assert(s.workspace=="stage" and s.captures.viewport.ready and s.captures.playtest.ready)
  assert(s.captures.playtest.types.checkpoints=="array" and s.captures.playtest.types.against=="string")
  assert(s.captures.studio.ready==false and s.captures.geometry==nil)
- assert(s.captures.camera_preview.ready==false)`)
+ assert(s.captures.camera_preview.ready==false and not s.captures.terrain.ready)`)
+	live.workspace = "mesh-terrain"
+	run(t, editor, `local t=kaiju.capture.targets{target="terrain"}
+ assert(kaiju.supports("terrain.capture") and t.ready and t.workspaces[1]=="mesh-terrain")
+ assert(t.types.settle=="integer" and #t.fields==2 and not t.types.width)`)
 	live.workspace = "material"
 	run(t, editor, `local t=kaiju.capture.targets()
  assert(t.studio.ready and not t.viewport.ready)

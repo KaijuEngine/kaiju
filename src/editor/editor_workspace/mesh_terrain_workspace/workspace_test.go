@@ -1,0 +1,599 @@
+package mesh_terrain_workspace
+
+import (
+	"bytes"
+	"html/template"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"golang.org/x/net/html"
+	terrain "kaijuengine.com/editor/mesh_terrain"
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/engine/ui"
+	_ "kaijuengine.com/engine/ui/markup/css/properties"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
+)
+
+func TestTerrainControls(t *testing.T) {
+	tpl, err := template.ParseFiles("../../editor_embedded_content/editor_content/" + page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err = tpl.Execute(&buf, layout()); err != nil {
+		t.Fatal(err)
+	}
+	root, err := html.Parse(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make(map[string]map[string]string)
+	w := Workspace{}
+	callbacks := w.callbacks()
+	for node := range root.Descendants() {
+		attrs := map[string]string{}
+		for _, a := range node.Attr {
+			attrs[a.Key] = a.Val
+			if strings.HasPrefix(a.Key, "on") && callbacks[a.Val] == nil {
+				t.Errorf("unbound event %s=%s", a.Key, a.Val)
+			}
+		}
+		if id := attrs["id"]; id != "" {
+			if ids[id] != nil {
+				t.Errorf("duplicate element %q", id)
+			}
+			ids[id] = attrs
+		}
+	}
+	for _, group := range groups {
+		if ids["tab"+group]["onclick"] != "group" || ids["palette"+group] == nil {
+			t.Errorf("missing palette %s", group)
+		}
+	}
+	for _, tool := range terrain.Tools() {
+		if ids["tool"+tool.ID]["data-tool"] != tool.ID {
+			t.Errorf("no control for %s", tool.ID)
+		}
+		op := defaultOperation(tool.ID)
+		if op.Tool != tool.ID || len(controls(op.Tool)) == 0 {
+			t.Errorf("missing defaults %s", op.Tool)
+		}
+		for _, id := range controls(op.Tool) {
+			if ids["row"+id] == nil && ids[id+"Panel"] == nil {
+				t.Errorf("missing %s control %s", op.Tool, id)
+			}
+			if id == "opMode" && len(choices(op.Tool, id)) == 0 {
+				t.Errorf("missing mode for %s", op.Tool)
+			}
+		}
+	}
+	for _, set := range []struct {
+		model  any
+		fields []field
+	}{
+		{&terrain.Document{}, documentFields}, {&terrain.Layer{}, layerFields},
+		{&terrain.Operation{}, toolFields}, {&terrain.Foliage{}, speciesFields},
+	} {
+		for _, f := range set.fields {
+			v := fieldValue(set.model, f.ID)
+			if !v.IsValid() || !v.CanSet() {
+				t.Fatalf("no writable property %q", f.ID)
+			}
+			if f.Help == "" {
+				t.Errorf("missing field help %s", f.ID)
+			}
+			if f.Kind == "select" && v.Kind() != reflect.String {
+				t.Errorf("expected options for %s", f.ID)
+			}
+			if f.Kind == "check" && v.Kind() != reflect.Bool {
+				t.Errorf("expected checkbox for %s", f.ID)
+			}
+			for i := range max(1, len(f.Axes())) {
+				id := f.ID
+				if f.Axes() != nil {
+					id += strconv.Itoa(i)
+				}
+				if ids[id]["data-field"] != f.ID || ids[id]["data-kind"] != f.Kind || ids[id]["onsubmit"] != "field" && ids[id]["onchange"] != "field" {
+					t.Errorf("missing binding %s", id)
+				}
+			}
+		}
+	}
+}
+
+func TestTerrainCompactWindow(t *testing.T) {
+	const width, height = 920, 560
+	db, err := assets.NewFileDatabase("../../editor_embedded_content/editor_content")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	h := engine.NewHost("Terrain", nil, db)
+	*h.TextureCache() = rendering.NewTextureCache(nil, db)
+	if _, err := h.TextureCache().InsertRawTexture("editor/ui/workspace/square.png", []byte{255, 255, 255, 255}, 1, 1, textures.TextureFilterLinear); err != nil {
+		t.Fatal(err)
+	}
+	h.Window = windowing.NewHeadless(width, height)
+	h.UIUpdater, h.UILateUpdater = engine.NewUpdater(), engine.NewUpdater()
+	h.UIThreads().Start()
+	h.Threads().Start()
+	t.Cleanup(h.UIThreads().Stop)
+	t.Cleanup(h.Threads().Stop)
+	fs, err := pfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { fs.Close() })
+	w := new(Workspace)
+	if err := w.Initialize(&viewportTestEditor{host: h, files: &fs}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Shutdown)
+	w.Open()
+	w.apply()
+	for range 6 {
+		h.Window.Cursor.Poll()
+		h.UIUpdater.Update(1.0 / 60)
+		h.UILateUpdater.Update(1.0 / 60)
+		h.WorkGroup().Execute(matrix.TransformWorkGroup, h.Threads())
+		h.WorkGroup().Execute(matrix.TransformResetWorkGroup, h.Threads())
+		h.Window.Mouse.EndUpdate()
+		w.Update(1.0 / 60)
+	}
+	for _, id := range []string{"tabCreate", "tabFoliage", "publish", "layers", "apply", "viewport", "layerOpacity"} {
+		el := w.el(id)
+		size := el.UI.Layout().PixelSize()
+		pos := el.UI.Entity().Transform.WorldPosition()
+		if !el.UI.IsActive() || size[0] <= 0 || size[1] <= 0 || matrix.Abs(pos[0])+size[0]/2 > width/2+1 || matrix.Abs(pos[1])+size[1]/2 > height/2+1 {
+			t.Errorf("%s at %v with size %v out of compact bounds", id, pos, size)
+		}
+	}
+}
+
+func inspectorControls(t *testing.T) (w *Workspace, click func(string), submit func(string, string)) {
+	t.Helper()
+	w = viewportWorkspace(t)
+	w.Open()
+	click = func(id string) { t.Helper(); w.el(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	submit = func(id, value string) {
+		t.Helper()
+		u := w.el(id).UI
+		u.ToInput().SetTextWithoutEvent(value)
+		u.ExecuteEvent(ui.EventTypeSubmit)
+	}
+	return
+}
+
+func TestTerrainInspectorWorkflow(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	submit("opSegments", "8")
+	submit("opSize0", "16")
+	submit("opSize2", "16")
+	click("preview")
+	if w.preview == nil || len(w.preview.Mesh.Positions) != 81 || w.session.Dirty || len(w.session.Mesh.Positions) != 0 {
+		t.Fatal("preview leaked into the editable document")
+	}
+	if w.Save() == nil {
+		t.Fatal("unaccepted preview allowed saving")
+	}
+	submit("opSegments", "6")
+	if w.preview == nil || len(w.preview.Mesh.Positions) != 49 {
+		t.Fatal("preview failed to follow settings")
+	}
+	click("cancel")
+	if w.preview != nil || w.session.Undo() {
+		t.Fatal("discarded preview left history")
+	}
+	submit("opSegments", "8")
+	click("preview")
+	click("apply")
+	if n := len(w.session.Mesh.Positions); n != 81 || len(w.session.Layers()) != 2 || w.session.Active != 1 {
+		t.Fatalf("create yielded %d vertices, active %d", n, w.session.Active)
+	}
+	click("undo")
+	if len(w.session.Mesh.Indices) != 0 || w.session.Dirty || len(w.session.Layers()) != 1 || w.session.Active != 0 {
+		t.Fatal("one undo should remove the initial surface and its sculpt layer")
+	}
+	click("redo")
+	if len(w.session.Mesh.Positions) != 81 || len(w.session.Layers()) != 2 || w.session.Active != 1 {
+		t.Fatal("one redo should restore the initial surface and select its sculpt layer")
+	}
+	click("tabModifiers")
+	click("toolnoise")
+	submit("opStrength", "3.5")
+	click("apply")
+	if len(w.session.Layer(1).Operations) != 1 {
+		t.Fatal("failed to add noise")
+	}
+	w.operationAction("load")
+	submit("opStrength", "1.25")
+	click("tryUpdate")
+	if w.preview == nil || w.preview.Layer(1).Operations[0].Strength != 1.25 || w.session.Layer(1).Operations[0].Strength != 3.5 {
+		t.Fatal("replacement preview was not isolated")
+	}
+	click("apply")
+	if w.preview != nil || len(w.session.Layer(1).Operations) != 1 {
+		t.Fatal("preview acceptance appended instead of replacing")
+	}
+	if w.session.Layer(1).Operations[0].Strength != 1.25 {
+		t.Fatal("did not replace the selected operation")
+	}
+	w.operationAction("hide")
+	for _, p := range w.session.Mesh.Positions {
+		if p[1] != 0 {
+			t.Fatal("hidden operation still displaced terrain")
+		}
+	}
+	w.operationAction("hide")
+	w.layerAction("group")
+	if len(w.session.Layers()) != 3 {
+		t.Fatal("failed to group noise")
+	}
+	w.layerAction("ungroup")
+	if len(w.session.Layers()) != 2 {
+		t.Fatal("failed to ungroup noise")
+	}
+	row := w.el("layers").Children[2]
+	row.Children[1].UI.ExecuteEvent(ui.EventTypeClick)
+	row.Children[2].UI.ExecuteEvent(ui.EventTypeClick)
+	submit("layerOpacity", "0.25")
+	if !w.session.Layer(1).Locked || w.session.Layer(1).Opacity != 1 {
+		t.Fatal("lock did not prevent opacity edit")
+	}
+	row.Children[2].UI.ExecuteEvent(ui.EventTypeClick)
+	submit("layerOpacity", "0.25")
+	click("save")
+	if w.session.Path == "" || w.session.Dirty {
+		t.Fatal("failed to save")
+	}
+	click("new")
+	w.el("sources").UI.ToSelect().PickOption(1)
+	if len(w.session.Layers()) != 2 || w.session.Layer(1).Opacity != .25 || w.session.Layer(1).Operations[0].Strength != 1.25 {
+		t.Fatal("failed to reopen terrain changes")
+	}
+	for _, group := range groups {
+		click("tab" + group)
+		if w.el("palette" + group).HasClass("hidden") {
+			t.Fatalf("%s palette hidden", group)
+		}
+		for _, entry := range terrain.Tools() {
+			if entry.Group == group {
+				click("tool" + entry.ID)
+				if w.op.Tool != entry.ID {
+					t.Errorf("%s selected %s", entry.ID, w.op.Tool)
+				}
+			}
+		}
+	}
+}
+
+func TestTerrainBooleanTunnel(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	click("tabShapes")
+	click("toolbox")
+	submit("opSize0", "12")
+	submit("opSize1", "8")
+	submit("opSize2", "12")
+	click("apply")
+	if len(w.session.Mesh.Indices) != 36 {
+		t.Fatal("expected a solid box")
+	}
+	click("tabModifiers")
+	click("toolboolean")
+	if w.el("rowopCutter").HasClass("hidden") || !w.el("rowopDelta").HasClass("hidden") || !w.el("rowopSegments").HasClass("hidden") {
+		t.Fatal("unexpected built-in box controls")
+	}
+	w.el("opMode").UI.ToSelect().PickOptionByLabel("subtract")
+	submit("opCenter0", "0.8")
+	submit("opCenter1", "-0.5")
+	submit("opSize0", "3")
+	submit("opSize1", "24")
+	submit("opSize2", "3")
+	submit("opRotation0", "90")
+	origin := matrix.Vec3{.8, -.5, 0}
+	checkTunnel := func() {
+		t.Helper()
+		for _, dir := range []matrix.Vec3{matrix.Vec3Forward(), matrix.Vec3Backward()} {
+			if h, ok := w.view.picker.pick(geometry.Ray{Origin: origin, Direction: dir}, 20); ok {
+				t.Fatalf("tunnel blocked at %v", h.point)
+			}
+		}
+		for _, dir := range []matrix.Vec3{matrix.Vec3Up(), matrix.Vec3Down()} {
+			h, ok := w.view.picker.pick(geometry.Ray{Origin: origin, Direction: dir}, 20)
+			if !ok || matrix.Abs(h.point.Distance(origin)-1.5) > .01 || h.normal.Dot(dir) > -.9 {
+				t.Fatalf("tunnel missing inward-facing wall in direction %v, hit %+v", dir, h)
+			}
+		}
+		h, ok := w.view.picker.pick(geometry.Ray{Origin: origin.Add(matrix.Vec3Up().Scale(10)), Direction: matrix.Vec3Down()}, 20)
+		if !ok || matrix.Abs(h.point.Y()-4) > .01 {
+			t.Fatal("tunnel lost its roof")
+		}
+	}
+	click("preview")
+	if w.preview == nil || len(w.session.Mesh.Indices) != 36 {
+		t.Fatal("box preview failed or modified the source")
+	}
+	checkTunnel()
+	w.el("opCutter").UI.ToSelect().PickOptionByLabel("cylinder")
+	if w.el("rowopSegments").HasClass("hidden") {
+		t.Fatal("curved cutter lacks segment control")
+	}
+	submit("opSegments", "12")
+	if w.preview == nil || len(w.preview.Mesh.Indices) <= 36 {
+		t.Fatalf("cylinder failed: %s", w.el("status").InnerLabel().Text())
+	}
+	checkTunnel()
+	click("apply")
+	if w.preview != nil || w.session.Layer(1).Operations[0].Cutter != "cylinder" {
+		t.Fatal("cylinder was not committed to its layer")
+	}
+	checkTunnel()
+	click("undo")
+	if len(w.session.Mesh.Indices) != 36 {
+		t.Fatal("undo did not restore the solid box")
+	}
+	click("redo")
+	checkTunnel()
+	click("undo")
+
+	// Model a mesh snapshot returned by Content with a nonzero pivot.
+	cutter, err := terrain.New("Cutter", terrain.Mesh{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cutter.Apply(terrain.Operation{Tool: "box", Center: matrix.Vec3Right(), Size: matrix.Vec3One()}); err != nil {
+		t.Fatal(err)
+	}
+	cutter.Mesh.Pivot = matrix.Vec3Right()
+	w.op.Source = &cutter.Mesh
+	w.showTool()
+	if !w.el("rowopCutter").HasClass("hidden") || !w.el("rowopSize").HasClass("hidden") || !w.el("rowopRadius").HasClass("hidden") || w.el("rowopScale").HasClass("hidden") || w.el("rowopDelta").HasClass("hidden") {
+		t.Fatal("unexpected source cutter controls")
+	}
+	w.place(origin, matrix.Vec3Up())
+	submit("opScale0", "3")
+	submit("opScale1", "24")
+	submit("opScale2", "3")
+	if w.op.Delta != origin.Subtract(cutter.Mesh.Pivot) {
+		t.Fatal("click did not move the cutter pivot")
+	}
+	click("preview")
+	if w.preview == nil {
+		t.Fatal("failed to preview source mesh")
+	}
+	checkTunnel()
+	w.asset("source", true)
+	if w.el("rowopCutter").HasClass("hidden") || w.op.Source != nil {
+		t.Fatal("clearing source did not restore built-in controls")
+	}
+}
+
+func TestTerrainCaveGuide(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	submit("opSize0", "20")
+	submit("opSize1", "1")
+	submit("opSize2", "20")
+	submit("opSegments", "32")
+	click("apply")
+	click("toolheightSculpt")
+	submit("opRadius", "7")
+	submit("opStrength", "6")
+	submit("opFalloff", "1")
+	click("apply")
+	w.layerAction("add")
+	submit("layerName", "Cave")
+	click("tabModifiers")
+	click("toolboolean")
+	w.el("opMode").UI.ToSelect().PickOptionByLabel("subtract")
+	w.el("opCutter").UI.ToSelect().PickOptionByLabel("cylinder")
+	submit("opCenter1", "2.5")
+	submit("opCenter2", "-3")
+	submit("opSize0", "3")
+	submit("opSize1", "10")
+	submit("opSize2", "3")
+	submit("opRotation0", "90")
+	submit("opSegments", "16")
+	click("preview")
+	if w.preview == nil {
+		t.Fatal(w.el("status").InnerLabel().Text())
+	}
+	// Look along the cave axis from beyond the entrance.
+	ray := geometry.Ray{Origin: matrix.Vec3{.1, 2.6, -10}, Direction: matrix.Vec3Backward()}
+	if h, ok := w.view.picker.pick(ray, 20); !ok || matrix.Abs(h.point.Z()-2) > .01 {
+		t.Fatalf("missing back wall of the cave, hit %+v", h)
+	}
+	click("apply")
+	w.operationAction("load")
+	submit("opSize1", "16")
+	submit("opCenter2", "0")
+	w.operationAction("update")
+	if h, ok := w.view.picker.pick(ray, 20); ok {
+		t.Fatalf("tunnel still blocked after extending the cutter, hit %+v", h)
+	}
+	// Subdivide the downward-facing ceiling without touching the floor.
+	ray = geometry.Ray{Origin: matrix.Vec3{.1, 2.6, -1.5}, Direction: matrix.Vec3Up()}
+	h, ok := w.view.picker.pick(ray, 2)
+	if !ok || h.normal.Y() >= 0 {
+		t.Fatal("missing tunnel ceiling")
+	}
+	click("toolremesh")
+	submit("opRadius", "1.2")
+	w.place(h.point, h.normal)
+	submit("opFrequency", "0.25")
+	submit("opIterations", "2")
+	before := len(w.session.Mesh.Positions)
+	click("preview")
+	if w.preview == nil || len(w.preview.Mesh.Positions) <= before {
+		t.Fatal("ceiling subdivision failed")
+	}
+	for _, p := range w.preview.Mesh.Positions[before:] {
+		if p.Distance(h.point) > 1.201 {
+			t.Fatalf("ceiling refinement leaked into other geometry at %v", p)
+		}
+	}
+}
+
+func TestTerrainSparseSubdivision(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	submit("opSize0", "16")
+	submit("opSize2", "16")
+	submit("opSegments", "16")
+	click("apply")
+	base := len(w.session.Mesh.Positions)
+	click("tabModifiers")
+	click("toolremesh")
+	if w.el("opMode").UI.ToSelect().Value() != "tessellate" || w.el("labelopFrequency").InnerLabel().Text() != "Target edge" {
+		t.Fatal("missing subdivision controls")
+	}
+	submit("opRadius", "2.3")
+	submit("opCenter0", "2")
+	submit("opCenter2", "-1")
+	submit("opFrequency", "0.6")
+	submit("opIterations", "2")
+	click("preview")
+	if w.preview == nil || len(w.preview.Mesh.Positions) <= base || len(w.session.Mesh.Positions) != base {
+		t.Fatal("expected local subdivision in preview only")
+	}
+	for _, p := range w.preview.Mesh.Positions[base:] {
+		if p.Distance(matrix.Vec3{2, 0, -1}) > 2.3 {
+			t.Fatalf("unexpected extra vertex %v outside the local brush", p)
+		}
+	}
+	submit("opFrequency", "2")
+	if w.preview == nil || len(w.preview.Mesh.Positions) != base {
+		t.Fatal("target edge length should stop refinement above the longest edge")
+	}
+	submit("opFrequency", "0.35")
+	click("apply")
+	if len(w.session.Mesh.Positions) <= base {
+		t.Fatal("subdivision lost on apply")
+	}
+	click("undo")
+	if len(w.session.Mesh.Positions) != base {
+		t.Fatal("undo did not restore the original grid")
+	}
+}
+
+func TestFieldEditing(t *testing.T) {
+	op := defaultOperation("offset")
+	for id, text := range map[string]string{"opStrength": "-0.25", "opCenter": "2, 3, 4", "brushSphereCenter": "0 0 0", "brushConnected": "true", "opIterations": "2", "brushSlope": "34.2", "opChannel": "grass"} {
+		v := fieldValue(&op, id)
+		if err := setValue(v, text); err != nil {
+			t.Fatal(id, err)
+		}
+		if err := setValue(v, fieldText(v)); err != nil {
+			t.Fatal(id, err)
+		}
+	}
+	if op.Strength != -.25 || op.Center != (matrix.Vec3{2, 3, 4}) || op.Brush.SphereCenter == nil || !op.Brush.Connected || op.Iterations != 2 || *op.Brush.Slope != 34.2 || op.Channel != "grass" {
+		t.Fatal(op)
+	}
+	for id, text := range map[string]string{"opCenter": "1 2 NaN", "opStrength": "-Inf", "opIterations": "2.5"} {
+		if setValue(fieldValue(&op, id), text) == nil {
+			t.Errorf("accepted invalid %s for %s", text, id)
+		}
+	}
+	if op.Center != (matrix.Vec3{2, 3, 4}) || op.Strength != -.25 || op.Iterations != 2 {
+		t.Error("invalid field partially changed the tool")
+	}
+	if err := setValue(fieldValue(&op, "brushSphereCenter"), ""); err != nil || op.Brush.SphereCenter != nil {
+		t.Error("could not clear locked center")
+	}
+}
+
+func TestEditAttributesScope(t *testing.T) {
+	w := viewportWorkspace(t)
+	w.Open()
+	// Two right-angle seams with split vertices. Each seam belongs to a
+	// different section so a scoped preview must preserve the other one.
+	m := terrain.Mesh{
+		Positions: []matrix.Vec3{
+			{}, {0, 0, 1}, {1, 0, 0}, {}, {1, 0, 0}, {0, 1, 0},
+			{3, 0, 0}, {3, 0, 1}, {4, 0, 0}, {3, 0, 0}, {4, 0, 0}, {3, 1, 0},
+		},
+		Indices:  []uint32{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+		Sections: []int{7, 7, 8, 8},
+	}
+	s, err := terrain.New("Seams", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.replace(s)
+	click := func(id string) { w.el(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	click("tabEdit")
+	click("tooleditAttributes")
+	if w.el("opMode").UI.ToSelect().Value() != "all" || !w.el("rowopSection").HasClass("hidden") {
+		t.Fatal("expected global smoothing by default")
+	}
+	click("preview")
+	if w.preview == nil || w.preview.Mesh.Normals[0] != w.preview.Mesh.Normals[3] || w.preview.Mesh.Normals[6] != w.preview.Mesh.Normals[9] {
+		t.Fatal("global preview left hard seams")
+	}
+	click("cancel")
+	w.el("opMode").UI.ToSelect().PickOptionByLabel("section")
+	if w.el("rowopSection").HasClass("hidden") {
+		t.Fatal("section picker missing")
+	}
+	field := w.el("opSection").UI
+	field.ToInput().SetTextWithoutEvent("8")
+	field.ExecuteEvent(ui.EventTypeSubmit)
+	click("apply")
+	if s.Mesh.Normals[0] == s.Mesh.Normals[3] || s.Mesh.Normals[6] != s.Mesh.Normals[9] {
+		t.Fatal("failed to limit smoothing to the selected section")
+	}
+	w.Undo()
+	if s.Mesh.Normals[6] == s.Mesh.Normals[9] {
+		t.Fatal("undo left the smoothed seam")
+	}
+	grid, err := terrain.Grid(8, 8, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid.Sections = []int{5, 5}
+	s, err = terrain.New("Grid", grid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.replace(s)
+	click("tabEdit")
+	click("tooleditAttributes")
+	w.view.update(0)
+	mouse := &w.Host.Window.Mouse
+	mouse.SetPosition(740, 360, 1280, 720)
+	mouse.SetDown(hid.MouseButtonLeft)
+	w.view.update(0)
+	if w.op.Mode != "section" || w.op.Section != 5 || w.el("opSection").UI.ToInput().Text() != "5" {
+		t.Fatalf("click did not pick the section under the pointer: %s", w.view.readout)
+	}
+}
+
+func TestWorkspaceDraftChanges(t *testing.T) {
+	w := viewportWorkspace(t)
+	w.Open()
+	if len(w.UnsavedChanges()) != 0 {
+		t.Fatal("fresh workspace should be clean")
+	}
+	if err := w.session.Apply(defaultOperation("rectangle")); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.UnsavedChanges()) != 1 {
+		t.Fatal("missing pending terrain source")
+	}
+	w.Undo()
+	if len(w.UnsavedChanges()) != 0 {
+		t.Fatal("undo left the blank source dirty")
+	}
+	w.Redo()
+	if len(w.UnsavedChanges()) != 1 {
+		t.Fatal("redo lost pending source")
+	}
+}

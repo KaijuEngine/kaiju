@@ -34,6 +34,26 @@ func (d *Document) projectMesh(key string) (kaiju_mesh.KaijuMesh, error) {
 	return d.projectMeshCached(key, nil)
 }
 
+// PreviewMesh resolves an editor project reference against the live content
+// index. A freshly imported product may not be present in the host's asset
+// database yet. Share the canonical cache key and geometry hierarchy with Stage.
+func (d *Document) PreviewMesh(cache *rendering.MeshCache, key string) (*rendering.Mesh, error) {
+	ref := kaiju_mesh.ParseMeshRef(key)
+	cc, err := d.asset(ref.Asset, "Mesh")
+	if err != nil {
+		return nil, err
+	}
+	key = kaiju_mesh.MeshRefString(cc.Id(), ref.Key)
+	if found, ok := cache.FindMesh(key); ok {
+		return found, nil
+	}
+	mesh, err := d.projectMesh(key)
+	if err != nil {
+		return nil, err
+	}
+	return cache.MeshWithGeometry(key, mesh.Verts, mesh.Indexes, mesh.VirtualizedGeometry), nil
+}
+
 func (d *Document) projectMeshCached(key string, cache map[string]kaiju_mesh.KaijuMeshSet) (kaiju_mesh.KaijuMesh, error) {
 	ref := kaiju_mesh.ParseMeshRef(key)
 	cc, err := d.asset(ref.Asset, "Mesh")

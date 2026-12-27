@@ -47,6 +47,7 @@ import (
 	_ "kaijuengine.com/editor/editor_workspace/content_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/material_workspace"
+	_ "kaijuengine.com/editor/editor_workspace/mesh_terrain_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
@@ -380,6 +381,7 @@ var defaultWorkspaceOrder = []string{
 	"motion",
 	"material",
 	"lighting",
+	"mesh-terrain",
 	"scripting",
 	"settings",
 }
@@ -443,6 +445,11 @@ func (ed *Editor) reconcileWorkspaces() bool {
 		if id == "motion" && known["vfx"] {
 			at = 1 + slices.IndexFunc(ed.settings.Workspaces, func(cfg editor_settings.WorkspaceConfig) bool {
 				return cfg.ID == "vfx"
+			})
+		}
+		if id == "mesh-terrain" && known["lighting"] {
+			at = 1 + slices.IndexFunc(ed.settings.Workspaces, func(cfg editor_settings.WorkspaceConfig) bool {
+				return cfg.ID == "lighting"
 			})
 		}
 		ed.settings.Workspaces = slices.Insert(ed.settings.Workspaces, at, editor_settings.WorkspaceConfig{ID: id, Enabled: true})

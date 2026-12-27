@@ -42,6 +42,7 @@ type ValidationReport struct {
 	Components        int               `json:"components"`
 	Animations        int               `json:"animations"`
 	Motions           int               `json:"motions"`
+	Terrains          int               `json:"terrains,omitempty"`
 	Materials         int               `json:"materials"`
 	EditableMaterials int               `json:"editableMaterials"`
 	RoundTrips        []string          `json:"sourceRoundTrips"`
@@ -137,6 +138,9 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 				saved = append(saved, cc)
 			}
 		}
+	}
+	if err := v.terrains(ctx); err != nil {
+		return *r, err
 	}
 	if active != "" || len(d.Stage.Entities) > 0 {
 		if active == "" {

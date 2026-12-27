@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+ <link rel="stylesheet" href="kaiju:theme" />
+ <link rel="stylesheet" href="editor/ui/base.css" />
+ <style>
+ :root { --tools:304px; --stack:266px; --foot:48px; }
+ @media (max-width:1120px) { :root { --tools:278px; --stack:242px; } }
+ @media (max-width:940px) { .wide { display:none; } }
+ #header, #footer, #tools, #stack { position:absolute; background-color:var(--panel); z-index:3; }
+ #header { left:0; top:var(--ed-menu-bar-height); }
+ #header button { padding:0 6px; }
+ #header button.icon { padding:0; }
+ #title { width:104px; }
+ #sources { width:148px; }
+ #tools, #stack, #viewport {
+    top:calc(var(--ed-menu-bar-height) + var(--bar));
+    height:calc(100% - var(--ed-menu-bar-height) - var(--bar) - var(--foot) - var(--ed-status-bar-height));
+ }
+ #tools, #stack { overflow-y:auto; padding:6px 7px; }
+ #tools { left:0; width:var(--tools); border-right:1px solid var(--line); }
+ #stack { right:0; width:var(--stack); border-left:1px solid var(--line); }
+ #viewport { position:absolute; left:var(--tools); width:calc(100% - var(--tools) - var(--stack)); pointer-events:none; }
+ #footer { left:0; bottom:var(--ed-status-bar-height); width:100%; height:var(--foot); border-top:1px solid var(--line); }
+ .propertyRow { border:none; height:26px; }
+ .propertyRow label { width:94px; }
+ .propertyRow button { flex:1; min-width:0; padding:0 2px; }
+ .propertyRow button.clear { flex:none; width:36px; }
+ .group { width:100%; height:auto; }
+ .grow { flex:1; min-width:0; }
+ .muted { color:var(--subtle); }
+ .readout { padding:3px 8px; width:100%; height:23px; display:flex; align-items:center; gap:12px; }
+ #status { color:var(--text); background-color:var(--base); }
+ #status, #inspect, #counts, #channels, button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+ #status, #inspect, #channels, #inspectionText { user-select:text; }
+ #channels { width:100%; padding:4px; height:26px; }
+ #help, #inspectionText { width:100%; padding:6px 4px; color:var(--subtle); }
+ #toolName { border-left:2px solid var(--hot); }
+ #inspectionText { white-space:pre-wrap; }
+ #applyPanel { height:34px; }
+ #applyPanel button { height:26px; }
+ #trialPanel { background-color:var(--selected); padding:2px 4px; }
+ #tabs { padding-bottom:6px; border-bottom:1px solid var(--line); margin-bottom:6px; }
+ #tabs button { height:24px; }
+ #layers { width:100%; height:94px; overflow-y:auto; background-color:var(--base); }
+ #layerTemplate { display:none; }
+ .layerLine { display:flex; width:100%; height:23px; align-items:center; gap:2px; border-bottom:1px solid var(--line); }
+ .layerLine button { background-color:transparent; border:none; height:22px; }
+ .layerLine .layerName { text-align:left; flex:1; min-width:0; padding:0 4px; }
+ .layerLine .icon { width:23px; font-size:15px; }
+ .layerLine:hover, .layerLine button:hover { background-color:var(--hover); }
+ .layerLine.selected { background-color:var(--selected); border-left:2px solid var(--hot); }
+ .layerLine.selected .layerName { color:white; }
+ .layerLine.muted button { color:var(--subtle); }
+ @media (max-height:760px) { #layers { height:72px; } #stack .propertyRow { height:24px; } }
+ .hidden { display:none; }
+ </style>
+</head>
+<body>
+ <div id="header" class="edPanelTitle">
+  <span class="icon">&#xE564;</span><span id="title">Mesh Terrain</span>
+  <button id="new" onclick="new" title="Start an empty terrain document.">New</button>
+  <select id="sources" onchange="open"></select>
+  <button id="save" onclick="save" title="Save the editable terrain source (Ctrl+S).">Save</button>
+  <button id="saveAs" onclick="saveAs" title="Change the terrain name, then save to a new project file.">Save as</button>
+  <button id="undo" class="icon" onclick="undo" title="Undo terrain edit (Ctrl+Z)">&#xE166;</button>
+  <button id="redo" class="icon" onclick="redo" title="Redo terrain edit (Ctrl+Y)">&#xE15A;</button>
+  <div class="grow"></div>
+  <button id="display" onclick="display" title="Cycle Shaded, Paint, Mask, Wireframe, Sections, Clusters, Diffuse, Grey, Soft and Normals.">Shaded</button>
+  <button onclick="frame" title="Frame the whole terrain (F).">Frame</button>
+  <button id="publish" class="primary" onclick="publish" title="Save the terrain, build virtualized sections and update the current Stage. Save the Stage separately.">Publish to Stage</button>
+ </div>
+ <img id="viewport" src="square.png" />
+ <div id="tools">
+  <div id="tabs" class="group">
+   <div class="propertyRow">
+    {{range .Groups}}{{if eq .Name "Sculpt"}}</div><div class="propertyRow">{{end}}
+    <button id="tab{{.Name}}" data-group="{{.Name}}" onclick="group">{{.Name}}</button>{{end}}
+   </div>
+  </div>
+  {{range .Groups}}
+  <div id="palette{{.Name}}" class="group hidden">
+   {{range .Rows}}<div class="propertyRow">{{range .}}<button id="tool{{.ID}}" data-tool="{{.ID}}" onclick="tool"{{if eq .ID "editAttributes"}} title="Smooth normals across seams on the whole mesh or in one section."{{end}}>{{.Name}}</button>{{end}}</div>{{end}}
+   {{if eq .Name "Create"}}<div class="propertyRow"><button data-tool="spline" onclick="tool">Draw Spline</button><button data-tool="convert" onclick="tool">Convert Mesh</button></div>{{end}}
+   {{if eq .Name "Edit"}}<div class="propertyRow"><button data-tool="attribute" onclick="tool" title="Open the Attribute Editor to manage painted weight channels.">Weight Channels</button><button id="toolinspect" data-tool="inspect" onclick="tool">Mesh Inspector</button></div>{{end}}
+   {{if eq .Name "Foliage"}}
+    <div class="propertyRow"><label>Tool</label><select id="foliageMode" onchange="foliageMode">
+     <option value="scatter" selected>Scatter</option><option value="paint">Paint</option><option value="single">Single</option>
+     <option value="select">Select</option><option value="lasso">Lasso</option><option value="move">Move</option>
+     <option value="reapply">Reapply</option><option value="erase">Erase</option><option value="fill">Fill</option><option value="deselect">Deselect</option>
+    </select></div>
+   {{end}}
+  </div>
+  {{end}}
+  <div class="propertyHeading" id="toolName">Rectangle</div>
+  <div id="help">Tool settings</div>
+  <div id="applyPanel" class="propertyRow"><button id="preview" onclick="preview" title="Preview an additional operation without changing the document.">Preview</button><button id="apply" class="primary" onclick="apply" title="Accept the preview or append this tool to the active layer.">Apply</button></div>
+  <div id="trialPanel" class="propertyRow hidden"><span>Preview active</span><button id="cancel" onclick="cancel" title="Return to the last accepted terrain.">Discard preview</button></div>
+  <div id="sourcePanel" class="group hidden">
+   <div class="propertyRow" title="Capture an indexed mesh from Content. The saved snapshot is independent of later source edits."><label>Source mesh</label><button id="source" data-asset="source" onclick="asset">Pick mesh</button><button class="clear" onclick="asset" data-asset="source" data-clear="1">Clear</button></div>
+  </div>
+  {{template "fields" .Tool}}
+  <div id="rasterPanel" class="group hidden">
+   <div class="propertyRow" title="Load a PNG, JPEG or unsigned 16-bit little-endian R16 image. A brush uses it as a stamp."><label>Height / alpha</label><button id="raster" onclick="raster">Load image</button><button class="clear" onclick="clearRaster">Clear</button></div>
+   <div class="propertyRow" title="For raw R16 images, set pixel dimensions before opening."><label>R16 pixels</label><div class="edVector"><input id="rawWidth" type="number" value="1024" /><input id="rawHeight" type="number" value="1024" /></div></div>
+  </div>
+  <div id="pointsPanel" class="group hidden">
+   <div class="propertyHeading" id="pointCount">0 points</div>
+   <div class="propertyRow"><button onclick="point" data-action="add" title="Append the current Center.">Add point</button><button onclick="point" data-action="remove">Drop last</button><button onclick="point" data-action="clear">Clear</button></div>
+  </div>
+  <div id="inspection" class="group hidden"><div id="inspectionText">Empty mesh</div></div>
+  <div id="foliagePanel" class="group hidden">
+   <div class="propertyRow"><button onclick="asset" data-asset="addPlant" class="primary">Add species</button></div>
+   <div id="speciesPanel" class="group hidden">
+    <div class="propertyRow"><select id="species" onchange="species" data-action="select"></select></div>
+    <div class="propertyRow"><button onclick="species" data-action="copy">Duplicate</button><button onclick="species" data-action="delete">Remove</button></div>
+    <div class="propertyRow"><label>Mesh</label><button id="plantMesh" onclick="asset" data-asset="plantMesh">Pick mesh</button></div>
+    <div class="propertyRow"><label>Material</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">Default</button><button class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">Clear</button></div>
+    {{template "fields" .Species}}
+   </div>
+  </div>
+ </div>
+ <div id="stack">
+  <div class="propertyHeading">Terrain</div>
+  {{template "fields" .Document}}
+  <div class="propertyRow" title="Choose a project surface material from Material Studio."><label>Material</label><button id="material" onclick="asset" data-asset="material">Default</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">Clear</button></div>
+  <div class="propertyHeading">Layers</div>
+  <div id="layers">
+   <div id="layerTemplate" class="layerLine">
+    <button class="icon" onclick="layerRow" data-action="hide" title="Show or hide this layer and its children.">&#xE8F4;</button>
+    <button class="layerName" onclick="layerRow" data-action="select" title="Select this layer.">Layer</button>
+    <button class="icon" onclick="layerRow" data-action="lock" title="Lock or unlock this layer and its children.">&#xE898;</button>
+   </div>
+  </div>
+  <div class="propertyRow"><button onclick="layer" data-action="add">Add</button><button onclick="layer" data-action="duplicate">Duplicate</button><button onclick="layer" data-action="delete">Delete</button></div>
+  <div class="propertyRow"><button onclick="layer" data-action="up">Up</button><button onclick="layer" data-action="down">Down</button><button onclick="layer" data-action="nest" title="Make this layer a child of the preceding sibling.">Nest</button><button onclick="layer" data-action="unnest">Unnest</button></div>
+  <div class="propertyRow"><button onclick="layer" data-action="group" title="Wrap this layer in a group.">Group</button><button onclick="layer" data-action="merge" title="Group this layer with the preceding sibling. Both remain editable.">Merge</button><button onclick="layer" data-action="ungroup" title="Promote all children of this group to its parent.">Ungroup</button></div>
+  {{template "fields" .Layer}}
+  <div class="propertyHeading" id="opHeading">Operations</div>
+  <div id="operationActions" class="group hidden">
+   <div class="propertyRow" title="Choose an operation to load its parameters into the tool panel."><select id="operations" onchange="operation" data-action="select"></select></div>
+   <div class="propertyRow" id="pageActions"><button onclick="operation" data-action="prev">Previous page</button><button onclick="operation" data-action="next">Next page</button></div>
+   <div class="propertyRow"><button onclick="operation" data-action="load" title="Load current operation settings.">Load</button><button id="tryUpdate" onclick="tryUpdate" title="Preview replacing this operation with the tool settings.">Preview</button><button onclick="operation" data-action="update" title="Replace this operation with the tool settings and evaluate the stack.">Update</button><button onclick="operation" data-action="hide">Toggle</button></div>
+   <div class="propertyRow"><button onclick="operation" data-action="up">Up</button><button onclick="operation" data-action="down">Down</button><button onclick="operation" data-action="duplicate">Copy</button><button onclick="operation" data-action="delete">Delete</button></div>
+  </div>
+  <div class="propertyHeading">Weight channels</div>
+  <div id="channels" class="hint muted">No painted channels</div>
+ </div>
+ <div id="footer">
+  <div class="readout muted"><div class="grow" id="inspect">Terrain preview</div><div id="counts" class="hint">Mesh statistics</div></div>
+  <div class="readout"><div class="hint grow" id="status">Ready</div><div class="wide muted">Alt + drag orbit    Middle pan    Wheel zoom    RMB fly    [ ] radius</div></div>
+ </div>
+</body>
+</html>
+
+{{define "fields"}}
+{{range .}}
+<div id="row{{.ID}}" class="propertyRow" title="{{.Help}}">
+ <label id="label{{.ID}}">{{.Label}}</label>
+ {{if .Axes}}
+ <div class="edVector{{if eq .Kind "vector"}} axes{{end}}">{{$id := .ID}}{{$kind := .Kind}}{{range .Axes}}<input id="{{$id}}{{.}}" type="number" data-field="{{$id}}" data-kind="{{$kind}}" data-axis="{{.}}" onsubmit="field" />{{end}}</div>
+ {{else if eq .Kind "select"}}
+ <select id="{{.ID}}" data-field="{{.ID}}" data-kind="{{.Kind}}" onchange="field"></select>
+ {{else if eq .Kind "check"}}
+ <input id="{{.ID}}" type="checkbox" data-field="{{.ID}}" data-kind="{{.Kind}}" onchange="field" />
+ {{else}}
+ <input id="{{.ID}}" type="{{.Kind}}" data-field="{{.ID}}" data-kind="{{.Kind}}" onsubmit="field" />
+ {{end}}
+</div>
+{{end}}
+{{end}}

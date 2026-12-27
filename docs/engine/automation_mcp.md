@@ -25,6 +25,11 @@ These queries do not open a workspace or start a preview. When the capture schem
 
 Live Studio uses the dimensions of the visible preview. Set camera inset dimensions through `kaiju.viewport.camera` before capturing `camera_preview`. Use the `production` target for a separate render of the Stage without changing tabs.
 
+For [Mesh Terrain](../editor/mesh_terrain.md#automation), use the attached-only
+`terrain` target. Check `kaiju.capture.targets{target="terrain"}.ready` before
+`kaiju.render.capture{target="terrain",settle=3}`. The PNG shows the active
+preview at its current size. The result includes `mode` and `trial`.
+
 ## Run a gameplay test
 
 This example creates a disposable project, saves a stage with a cube named Player and checks that recording and replay advance the simulation by exactly 12 ticks. It requires a desktop and a Vulkan device. Close any editor using this project before building it.

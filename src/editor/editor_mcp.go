@@ -24,6 +24,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
+	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -316,6 +317,15 @@ func (l *liveAdapter) CheckUIWrite(path string) error {
 	return nil
 }
 
+// Called by WriteContent on the main thread. Protect inactive tabs too.
+func (l *liveAdapter) CheckTerrainWrite(path string) error {
+	w, _ := l.ed.Workspace("mesh-terrain")
+	if terrain, ok := w.(interface{ EditingTerrain(string) bool }); ok && terrain.EditingTerrain(path) {
+		return errors.New("terrain is open in Mesh Terrain, use terrain.current and terrain.apply")
+	}
+	return nil
+}
+
 // Long offline renders check grants on both sides of the render without
 // running the renderer or FFmpeg on the editor thread.
 func (l *liveAdapter) CheckProjectWrite(ctx context.Context, before *authoring.Document) error {
@@ -441,6 +451,27 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return l.invokeAnimation(name, args)
 		case "motion.current", "motion.preview", "motion.workspace":
 			return l.invokeMotion(name, args)
+		case "terrain.current", "terrain.apply":
+			w, ok := ed.Workspace("mesh-terrain")
+			terrain, available := w.(interface {
+				TerrainSnapshot() (*mt.Session, error)
+				ApplyTerrain(*mt.Session) error
+			})
+			if !ok || !available || ed.currentWorkspace != w {
+				return nil, errors.New("open Mesh Terrain first")
+			}
+			current, err := terrain.TerrainSnapshot()
+			if err != nil || name == "terrain.current" {
+				return current, err
+			}
+			draft, _ := args["draft"].(*mt.Session)
+			if draft == nil || args["base"] != automation.TerrainRevision(current) {
+				return nil, errors.New("Mesh Terrain changed while the script ran, inspect and retry")
+			}
+			if err := terrain.ApplyTerrain(draft); err != nil {
+				return nil, err
+			}
+			return session.Args{"revision": automation.TerrainRevision(draft)}, nil
 		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
 		case "material.current", "material.preview", "material.snapshot":
@@ -734,6 +765,9 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 	if target == "camera_preview" {
 		return l.captureCameraPreview(ctx, a)
 	}
+	if target == "terrain" {
+		return l.captureTerrain(ctx, a)
+	}
 	if target == "vfx" {
 		return l.captureVFX(ctx, a)
 	}
@@ -744,7 +778,7 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return aidriver.Capture(ctx, ed.host, a)
 	}
 	if target != "viewport" {
-		return mcp.Result{}, errors.New("choose editor, viewport, camera_preview, ui, studio, vfx or playtest")
+		return mcp.Result{}, errors.New("choose editor, viewport, camera_preview, terrain, ui, studio, vfx or playtest")
 	}
 	if a["settle"] == nil {
 		a["settle"] = 3

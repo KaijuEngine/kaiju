@@ -41,6 +41,27 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
+	case "terrain.current", "terrain.create", "terrain.open", "terrain.patch", "terrain.inspect", "terrain.undo", "terrain.redo":
+		d.ResultFields = []luaField{name, revision, field("path", "string"), field("active", "integer"), field("vertices", "integer"), field("triangles", "integer"), field("placements", "integer"), field("layerCount", "integer"), field("dirty", "boolean")}
+		switch op.Name {
+		case "terrain.create":
+			d.Example = "return kaiju.terrain.create{name='Ridge'}"
+			d.Defaults = session.Args{"name": "Terrain", "width": 64, "depth": 64, "rows": 64, "columns": 64}
+		case "terrain.patch":
+			d.Example = "local t=kaiju.terrain local d=t.create() return t.patch{revision=d.revision,edits={{op='tool',tool='heightSculpt',center={0,0,0},radius=10,strength=3,falloff=1}}}"
+		case "terrain.current", "terrain.open", "terrain.inspect":
+			if op.Name == "terrain.current" {
+				d.RequiredWorkspace = "mesh-terrain"
+			}
+			d.ResultFields = append(d.ResultFields, field("material", "string"), field("collision", "boolean"), field("foliage", "KaijuTerrainSpecies[]"), field("layers", "table[]"), field("channels", "string[]"), field("sections", "table[]"), field("pivot", "number[]"))
+		}
+	case "terrain.apply":
+		d.RequiredWorkspace = "mesh-terrain"
+		d.Undoable = true
+	case "terrain.sample":
+		d.ResultFields = []luaField{field("position", "number[]"), field("normal", "number[]"), field("weights", "table<string, number>"), field("color", "number[]"), opt("uv", "number[]")}
+	case "terrain.place":
+		d.ResultFields = []luaField{field("root", "string"), field("asset", "string"), field("assets", "string[]"), field("sections", "integer"), field("foliage", "integer")}
 	case "motion.current":
 		d.Example = "return kaiju.motion.current()"
 		d.ResultFields = []luaField{id, field("path", "string"), revision, field("draftRevision", "string"), field("editorRevision", "string"),
