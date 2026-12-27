@@ -50,6 +50,22 @@ $env:KAIJU_RENDERER = "vulkan"
 Remove-Item Env:KAIJU_RENDERER
 ```
 
+## Coordinates across renderers
+
+Kaiju keeps one right-handed, Y-up world for Vulkan and Direct3D 12. A camera looks along local −Z. A model authored with its front at +Z faces an unrotated camera placed on the positive Z side. See [Stage transform tools](../editor/stage.md#transform-tools) for the signed view buttons and World/Local switch.
+
+| Use | Explicit API | Compatible legacy call |
+| --- | --- | --- |
+| World directions | `matrix.Vec3ViewForward()` or `matrix.Vec3NegativeZ()` | `matrix.Vec3Forward()` |
+| Model front at identity | `matrix.Vec3ModelForward()` or `matrix.Vec3PositiveZ()` | `matrix.Vec3Backward()` |
+| +Z basis of a transform or matrix | `ModelForward()` or `PositiveZ()` | `Forward()` |
+| Lens direction in world space | `cameras.ViewForward(cam)` | `cam.Forward()` |
+| Point +Z at a target | `tr.LookAtModel(point)`, `matrix.QuaternionLookAtModel(from, to)` | `tr.LookAt(point)`, `matrix.QuaternionLookAt(from, to)` |
+
+Use `LookAtView` or `QuaternionLookAtView` to aim −Z. Transform direction methods return unit directions in parent space. Matrix directions include scale. For a parented camera entity use `tr.WorldMatrix().ViewForward().Normal()` to get its world direction. Existing custom cameras can keep implementing the original `Camera` interface.
+
+Shared projections map world up toward the top of the framebuffer. Use `matrix.Mat4ToScreenSpace` for top-left pixels, or pair `matrix.Mat4ToViewportSpace` with `cameras.ViewportRay` for bottom-left pane pixels. Both backends use viewport depths from 0 to 1. The Direct3D compiler adjusts vertex Y once during translation. Materials keep the same front-face setting on both backends. Leave world transforms, triangle order and camera poses unchanged when switching renderers.
+
 ## Presentation
 
 Use the [game display API](game_display.md#choose-how-frames-reach-the-display)

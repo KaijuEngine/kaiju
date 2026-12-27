@@ -323,6 +323,10 @@ func (c *gizmoCanvas) placeLabel(at, size matrix.Vec2) matrix.Vec2 {
 	at = canvasLabelCenter(at, size, c.size)
 	if c.labels > 0 {
 		previous := c.backgrounds[c.labels-1]
+		x := previous.Model().ExtractPosition().X() - c.offset.X()
+		if matrix.Abs(at.X()-x) >= (previous.Size2D.X()+size.X())*.5+2 {
+			return at
+		}
 		y := previous.Model().ExtractPosition().Y() - c.offset.Y()
 		gap := (previous.Size2D.Y()+size.Y())*.5 + 4
 		if matrix.Abs(at.Y()-y) < gap {

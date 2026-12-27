@@ -7,6 +7,32 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// The lens points along local -Z in both transform spaces.
+func (g *TransformGizmo) cameraDirection(f *gizmoFrame, forward matrix.Vec3) {
+	dir := matrix.Vec2{forward.Dot(f.cam.Right()), forward.Dot(f.cam.Up())}
+	ink := matrix.ColorRGBInt(255, 201, 92)
+	c := &g.canvas
+	text := "View -Z"
+	at := f.center
+	if dir.Length() < .15 {
+		at[1] += f.length + 30
+		if forward.Dot(f.cam.Forward()) < 0 {
+			text += " toward you"
+		} else {
+			text += " away from you"
+		}
+	} else {
+		dir.Normalize()
+		side := matrix.Vec2{-dir.Y(), dir.X()}
+		tip := at.Add(dir.Scale(f.length + 30))
+		base := tip.Subtract(dir.Scale(12))
+		c.line(at.Add(dir.Scale(f.length+4)), base, 2, ink)
+		c.triangle(tip, base.Add(side.Scale(6)), base.Subtract(side.Scale(6)), ink)
+		at = tip.Add(dir.Scale(42))
+	}
+	c.label(at, text, ink)
+}
+
 func rulerStep(worldPerPixel matrix.Float) matrix.Float {
 	target := worldPerPixel * 36
 	step := matrix.Float(1)
@@ -58,6 +84,9 @@ func (g *TransformGizmo) ruler(f *gizmoFrame) {
 
 func (g *TransformGizmo) box(f *gizmoFrame, b geometry.AABB, color matrix.Color) {
 	corners := b.Corners()
+	for i := range corners {
+		corners[i] = f.toWorld(corners[i])
+	}
 	for i, p := range corners {
 		for _, mask := range []int{1, 2, 4} {
 			if i&mask != 0 {
@@ -118,7 +147,7 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 			g.snap.draw(c, f)
 		}
 		g.ruler(f)
-		g.box(f, d.bounds, ghost)
+		g.box(f, f.axisBounds(d.bounds), ghost)
 		c.line(d.center, f.center, 2, ghost)
 		for i, v := range f.axes {
 			if f.visible[i] {
@@ -128,7 +157,7 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 		c.disc(d.center, 4, ghost)
 		amount := edit.Delta.Length()
 		if h.axis < 3 && !h.plane {
-			amount = edit.Delta[h.axis]
+			amount = f.toAxes(edit.Delta)[h.axis]
 		}
 		text = fmt.Sprintf("Move %s   %+.3f m", name, amount)
 		if d.spin != 0 || d.offset != 0 {
@@ -137,9 +166,11 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 	case ToolStateRotate:
 		text = "Rotate " + name + "   " + angleCaption(f.angle)
 	case ToolStateScale:
-		g.box(f, d.bounds, ghost)
-		b := d.bounds
-		b.Center = b.Center.Subtract(d.pivot).Multiply(edit.Scale).Add(d.pivot)
+		b := f.axisBounds(d.bounds)
+		g.box(f, b, ghost)
+		before := b.Size()
+		pivot := f.toAxes(d.pivot)
+		b.Center = b.Center.Subtract(pivot).Multiply(edit.Scale).Add(pivot)
 		b.Extent = b.Extent.Multiply(edit.Scale)
 		g.box(f, b, matrix.Color{.72, .93, 1, .8})
 		factor := edit.Scale[0]
@@ -150,7 +181,7 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 		}
 		text = fmt.Sprintf("Scale %s   %.3f×", name, factor)
 		if h.axis < 3 && !h.plane {
-			text += fmt.Sprintf("   %.3f → %.3f m", d.bounds.Size()[h.axis], b.Size()[h.axis])
+			text += fmt.Sprintf("   %.3f → %.3f m", before[h.axis], b.Size()[h.axis])
 		} else {
 			text += fmt.Sprintf("   %.2f × %.2f × %.2f m", b.Size().X(), b.Size().Y(), b.Size().Z())
 		}

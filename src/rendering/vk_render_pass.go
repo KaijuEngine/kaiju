@@ -16,6 +16,7 @@ import (
 
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/coordinates"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -273,8 +274,8 @@ func (r *RenderPass) beginSubpass(g *GPUDevice, extent vk.Extent2D, clearColors 
 		Y:        0,
 		Width:    float32(extent.Width),
 		Height:   float32(extent.Height),
-		MinDepth: 0,
-		MaxDepth: 1,
+		MinDepth: coordinates.MinDepth,
+		MaxDepth: coordinates.MaxDepth,
 	}
 	scissor := vk.Rect2D{
 		Offset: vk.Offset2D{X: 0, Y: 0},

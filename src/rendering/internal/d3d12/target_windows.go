@@ -9,6 +9,8 @@ import (
 	"math"
 	"syscall"
 	"unsafe"
+
+	"kaijuengine.com/rendering/coordinates"
 )
 
 // A target is shader-readable between passes. Use a typeless resource so
@@ -73,7 +75,7 @@ func (d *Device) newTarget(w, h int, depth bool, format uint32) (*Target, error)
 
 func (d *Device) bindSurface(w, h int, rtv, dsv uintptr) {
 	d.targetWidth, d.targetHeight, d.colorRTV, d.depthDSV = w, h, rtv, dsv
-	viewport := [6]float32{0, 0, float32(w), float32(h), 0, 1}
+	viewport := coordinates.Direct3DViewport(float32(w), float32(h))
 	rect := [4]int32{0, 0, int32(w), int32(h)}
 	syscall.SyscallN(method(d.list, 21), d.list, 1, uintptr(unsafe.Pointer(&viewport)))
 	syscall.SyscallN(method(d.list, 22), d.list, 1, uintptr(unsafe.Pointer(&rect)))

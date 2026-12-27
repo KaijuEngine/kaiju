@@ -162,14 +162,11 @@ func (c *StandardCamera) SetProperties(fov, nearPlane, farPlane, width, height f
 	c.callUpdateProjection()
 }
 
-// Forward returns the forward vector of the camera.
-func (c *StandardCamera) Forward() matrix.Vec3 {
-	return matrix.Vec3{
-		-c.iView[matrix.Mat4x0y2],
-		-c.iView[matrix.Mat4x1y2],
-		-c.iView[matrix.Mat4x2y2],
-	}
-}
+// Deprecated: Use ViewForward.
+func (c *StandardCamera) Forward() matrix.Vec3 { return c.ViewForward() }
+
+// ViewForward returns the world direction through the lens (local -Z).
+func (c *StandardCamera) ViewForward() matrix.Vec3 { return c.iView.ViewForward() }
 
 // Right returns the right vector of the camera.
 func (c *StandardCamera) Right() matrix.Vec3 {
@@ -336,7 +333,7 @@ func (c *StandardCamera) initializeValues(position matrix.Vec3) {
 	c.view = matrix.Mat4Identity()
 	c.projection = matrix.Mat4Identity()
 	c.up = matrix.Vec3Up()
-	c.lookAt = position.Add(matrix.Vec3Forward())
+	c.lookAt = position.Add(matrix.Vec3ViewForward())
 	c.csmNumCascades = 3 // 0 means single frustum (no CSM)
 	c.csmDirty = true
 }
@@ -396,37 +393,7 @@ func (c *StandardCamera) updateFrustum() {
 
 func (c *StandardCamera) internalRayCast(cursorPosition matrix.Vec2, pos matrix.Vec3) geometry.Ray {
 	defer tracing.NewRegion("StandardCamera.internalRayCast").End()
-	x := (2.0*cursorPosition.X())/matrix.Float(c.viewWidth) - 1.0
-	y := 1.0 - (2.0*cursorPosition.Y())/matrix.Float(c.viewHeight)
-	if c.pixels.Active() {
-		point, ok := c.pixels.localPoint(cursorPosition)
-		if !ok {
-			return geometry.Ray{}
-		}
-		x, y = point[0], point[1]
-	}
-	var origin, direction matrix.Vec3
-	if !c.isOrthographic {
-		origin = pos
-		// Normalized Device Coordinates
-		rayNds := matrix.Vec3{x, y, 1}
-		rayClip := matrix.Vec4{rayNds.X(), rayNds.Y(), -1, 1}
-		rayEye := matrix.Vec4MultiplyMat4(rayClip, c.iProjection)
-		rayEye = matrix.Vec4{rayEye.X(), rayEye.Y(), -1, 0}
-		// Normalize up/down/left/right
-		res := matrix.Vec4MultiplyMat4(rayEye, c.view)
-		direction = matrix.Vec3{res.X(), res.Y(), res.Z()}
-		direction.Normalize()
-	} else {
-		up := c.Up()
-		forward := c.Forward()
-		worldX := x * matrix.Float(c.width) / 2.0
-		worldY := y * matrix.Float(c.height) / 2.0
-		right := c.Right()
-		origin = c.position.Add(right.Scale(worldX)).Add(up.Scale(worldY))
-		direction = forward
-	}
-	return geometry.Ray{Origin: origin, Direction: direction}
+	return cameraRay(c, cursorPosition, pos, c.pixels)
 }
 
 func (c *StandardCamera) callUpdateView() {

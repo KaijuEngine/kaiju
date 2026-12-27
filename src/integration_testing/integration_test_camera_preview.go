@@ -15,17 +15,20 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 )
 
 func init() {
 	tests["camera-preview"] = integrationCameraPreview
 	tests["stage-preview-pin"] = integrationStagePreviewPin
+	tests["stage-axes"] = integrationStageAxes
 }
 
 // Exercise the actual Stage renderer and read the inset independently of the UI.
@@ -81,6 +84,68 @@ func integrationCameraPreview(host *engine.Host) {
 			run(`assert(not kaiju.viewport.camera_status().pinned)`)
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("camera-preview passed"); os.Exit(0) })
 		}()
+	})
+}
+
+// Check toolbar switching and pointer routing through the signed axis widget.
+func integrationStageAxes(host *engine.Host) {
+	ed, err := newWorkspaceTestEditor(host)
+	if err != nil {
+		panic(err)
+	}
+	var stage stage_workspace.StageWorkspace
+	if err := stage.Initialize(ed); err != nil {
+		panic(err)
+	}
+	stage.Open()
+	host.Updater.AddUpdate(stage.Update)
+	view := ed.StageView()
+	cam := view.Camera().Camera().(*cameras.TurntableCamera)
+	cam.SetYawPitchZoom(25, -18, 6)
+	cam.SetLookAt(matrix.Vec3Zero())
+	man := view.Manager()
+	e := man.AddEntity("Camera", matrix.Vec3Zero())
+	e.Transform.SetRotation(matrix.Vec3{0, -35, 0})
+	settings := cameraData.NewCameraDataBinding()
+	entry := entity_data_binding.ToDataBinding("Camera", &settings)
+	entry.Gen.RegisterKey = cameraData.BindingKey()
+	e.AddDataBinding(&entry)
+	man.SelectEntity(e)
+	host.RunAfterFrames(8, func() {
+		if view.LocalAxes() {
+			panic("expected world default")
+		}
+		el, _ := stage.Doc.GetElementById("transformSpace")
+		el.UI.ExecuteEvent(ui.EventTypeClick)
+		view.EnableTransformTool(editor_stage_view.ToolStateMove)
+	})
+	host.RunAfterFrames(12, func() {
+		left, top, w, _ := view.ViewportRect()
+		scale := host.UIScale()
+		win := host.Window
+		win.Mouse.SetPosition(left+w-32*scale, top+24*scale, float32(win.Width()), float32(win.Height()))
+	})
+	host.RunAfterFrames(16, func() {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err := writeScreenshotImage(img, "integration_test_stage_axes.png"); err != nil {
+			panic(err)
+		}
+		host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+	})
+	host.RunAfterFrames(19, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(23, func() {
+		if !view.LocalAxes() || !matrix.Vec3ApproxTo(cam.Position(), matrix.Vec3{6, 0, 0}, .0001) ||
+			!man.HasSelection() || man.LastSelected() != e || !e.Transform.WorldPosition().IsZero() {
+			panic(fmt.Sprintf("local %v camera %v selection %d", view.LocalAxes(), cam.Position(), len(man.Selection())))
+		}
+		stage.Close()
+		stage.Shutdown()
+		ed.cleanup()
+		fmt.Println("stage-axes passed")
+		os.Exit(0)
 	})
 }
 

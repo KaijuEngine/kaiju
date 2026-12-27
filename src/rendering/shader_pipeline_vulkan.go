@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/coordinates"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -86,8 +87,8 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		Y:        0.0,
 		Width:    float32(sce.Width()),
 		Height:   float32(sce.Height()),
-		MinDepth: 0.0,
-		MaxDepth: 1.0,
+		MinDepth: coordinates.MinDepth,
+		MaxDepth: coordinates.MaxDepth,
 	}
 	scissor := vk.Rect2D{
 		Offset: vk.Offset2D{X: 0, Y: 0},

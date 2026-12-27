@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"kaijuengine.com/rendering/coordinates"
+
 	"golang.org/x/sys/windows"
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/platform/dynlib"
@@ -342,7 +344,7 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 	d.resetScenes()
 	d.index = int(scalarCall(d.swap, 36)) // GetCurrentBackBufferIndex
 	d.transition(d.frameColor.image, targetRead, resourceRenderTarget)
-	viewport := [6]float32{0, 0, float32(width), float32(height), 0, 1}
+	viewport := coordinates.Direct3DViewport(float32(width), float32(height))
 	scissor := [4]int32{0, 0, int32(width), int32(height)}
 	syscall.SyscallN(method(d.list, 21), d.list, 1, uintptr(unsafe.Pointer(&viewport))) // RSSetViewports
 	syscall.SyscallN(method(d.list, 22), d.list, 1, uintptr(unsafe.Pointer(&scissor)))  // RSSetScissorRects

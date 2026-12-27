@@ -34,6 +34,36 @@ func TestTranslateAxisPlaneDepthAndScreen(t *testing.T) {
 	}
 }
 
+func TestLocalGizmoProjectedDragsAndRotations(t *testing.T) {
+	f := testFrame(t, false, matrix.Vec2{800, 600}, matrix.Vec3Zero())
+	f.basis = matrix.QuaternionFromEuler(matrix.Vec3{17, 38, 26})
+	if !f.setup(f.cam, editor_controls.EditorCameraMode3d, f.size, matrix.Vec3{.5, .2, 0}, editor_settings.DefaultGizmoSettings()) {
+		t.Fatal("frame")
+	}
+	for i := range 3 {
+		h := gizmoHandle{kind: ToolStateMove, axis: i}
+		if depthAxis(&f, i) {
+			t.Fatalf("unexpected collapsed axis %d", i)
+		}
+		want := f.basis.Rotate(gizmoAxis(i))
+		cursor := f.project(f.pivot.Add(want)).Subtract(f.center)
+		if got := moveVector(&f, h, cursor); !matrix.Vec3ApproxTo(got, want, .001) {
+			t.Fatalf("move %d got %v want %v", i, got, want)
+		}
+		h.plane = true
+		plane := f.basis.Rotate(gizmoAxis((i + 1) % 3).Add(gizmoAxis((i + 2) % 3)))
+		cursor = f.project(f.pivot.Add(plane)).Subtract(f.center)
+		if got := moveVector(&f, h, cursor); !matrix.Vec3ApproxTo(got, plane, .001) {
+			t.Fatalf("plane %d got %v want %v", i, got, plane)
+		}
+		d := gizmoDrag{handle: gizmoHandle{kind: ToolStateRotate, axis: i}}
+		q := d.rotate(&f, 1, 90, true)
+		if !matrix.Vec3ApproxTo(q.Rotate(f.toWorld(gizmoAxis((i+1)%3))), f.toWorld(gizmoAxis((i+2)%3)), .0001) {
+			t.Fatalf("rotation axis %d", i)
+		}
+	}
+}
+
 func TestPerspectiveDragTracksCursor(t *testing.T) {
 	f := testFrame(t, false, matrix.Vec2{800, 600}, matrix.Vec3Zero())
 	f.cam.SetPositionAndLookAt(matrix.Vec3{6, 4, 8}, matrix.Vec3Zero())

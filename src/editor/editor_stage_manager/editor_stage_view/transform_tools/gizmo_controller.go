@@ -4,6 +4,7 @@ import (
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -21,6 +22,7 @@ type TransformGizmo struct {
 	pivot               matrix.Vec3
 	detachedAt          matrix.Vec2
 	temporary, detached bool
+	LocalAxes           bool
 	cursor              ToolState
 	lastTime            float64
 	expansion           matrix.Float
@@ -32,6 +34,18 @@ func (g *TransformGizmo) Initialize(host *engine.Host, stage StageInterface, set
 }
 
 func (g *TransformGizmo) Busy() bool { return g.drag.handle.kind != ToolStateNone }
+
+// Basis is fixed during a drag, including duplication and multi-selection.
+// The zero quaternion denotes the default world frame.
+func (g *TransformGizmo) Basis() matrix.Quaternion {
+	if g.Busy() {
+		return g.drag.basis
+	}
+	if g.LocalAxes && g.stage.Manager().HasSelection() {
+		return matrix.QuaternionFromEuler(g.stage.Manager().LastSelected().Transform.WorldRotation())
+	}
+	return matrix.Quaternion{}
+}
 
 func (g *TransformGizmo) Hide() {
 	g.setCursor(ToolStateNone)
@@ -70,7 +84,7 @@ func (g *TransformGizmo) begin(f *gizmoFrame, h gizmoHandle, gesture, pivotEdit,
 	}
 	g.drag = gizmoDrag{handle: h, start: f.cursor, last: f.cursor, center: f.center, pivot: f.pivot,
 		gesture: gesture, pivotEdit: pivotEdit, duplicate: duplicate, bounds: sel.SelectionBounds(),
-		up: up}
+		up: up, basis: f.basis}
 	if h.kind == ToolStateMove {
 		g.snap.begin(g.stage, f.pivot)
 	}
@@ -117,6 +131,7 @@ func (g *TransformGizmo) Update(mode ToolState, origin matrix.Vec3, interactive 
 	now := host.Runtime()
 	f := gizmoFrame{mode: mode, dt: matrix.Clamp(matrix.Float(now-g.lastTime), .001, .1)}
 	g.lastTime = now
+	f.basis = g.Basis()
 	if !f.setup(camera.Camera(), camera.Mode(), g.stage.ViewportSize(), pivot, g.settings.Gizmo) {
 		edit.Cancel = g.Busy() && !d.pivotEdit
 		g.Hide()
@@ -200,5 +215,14 @@ func (g *TransformGizmo) Update(mode ToolState, origin matrix.Vec3, interactive 
 	}
 	g.setCursor(hover.kind)
 	g.handles.draw(&g.canvas, &f, hover)
+	if !g.Busy() && !g.detached && !g.temporary && g.stage.Manager().HasSelection() {
+		e := g.stage.Manager().LastSelected()
+		for _, binding := range e.DataBindings() {
+			if binding.Gen.RegisterKey == engine_entity_data_camera.BindingKey() {
+				g.cameraDirection(&f, e.Transform.WorldMatrix().ViewForward().Normal())
+				break
+			}
+		}
+	}
 	return
 }

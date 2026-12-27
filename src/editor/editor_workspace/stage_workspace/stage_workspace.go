@@ -87,20 +87,21 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.stageView.Initialize(host, ed)
 	w.pageData.SetupUIData(w.ed.Cache(), ed.StageView().Camera().ModeString())
 	funcs := map[string]func(*document.Element){
-		"stopViewportTool": func(*document.Element) { w.stageView.StopInteractiveTool() },
-		"toggleViewMenu":   func(*document.Element) { w.DisplayPanel.Close(); w.toggleViewMenu() },
-		"toggleDisplay":    func(*document.Element) { w.toggleDisplay() },
-		"toggleNavigation": func(*document.Element) { w.toggleNavigation() },
-		"toggleCompare":    func(*document.Element) { w.toggleCompare() },
-		"viewAction":       w.viewAction,
-		"previewView":      w.previewView,
-		"leaveView":        w.leaveView,
-		"toggleDimension":  w.toggleDimension,
-		"dismissWelcome":   func(*document.Element) { w.removeFtde() },
-		"openContent":      func(*document.Element) { w.removeFtde(); w.ed.SelectWorkspace("content") },
-		"toggleSplit":      func(*document.Element) { w.ToggleViewportSplitFocus() },
-		"toggleGrid":       func(*document.Element) { w.setGridVisible(!w.stageView.IsGridVisible()) },
-		"maximizeViewport": func(*document.Element) { w.maximized = !w.maximized; w.layoutPanels() },
+		"stopViewportTool":     func(*document.Element) { w.stageView.StopInteractiveTool() },
+		"toggleViewMenu":       func(*document.Element) { w.DisplayPanel.Close(); w.toggleViewMenu() },
+		"toggleDisplay":        func(*document.Element) { w.toggleDisplay() },
+		"toggleNavigation":     func(*document.Element) { w.toggleNavigation() },
+		"toggleCompare":        func(*document.Element) { w.toggleCompare() },
+		"viewAction":           w.viewAction,
+		"previewView":          w.previewView,
+		"leaveView":            w.leaveView,
+		"toggleDimension":      w.toggleDimension,
+		"toggleTransformSpace": func(*document.Element) { w.stageView.SetLocalAxes(!w.stageView.LocalAxes()) },
+		"dismissWelcome":       func(*document.Element) { w.removeFtde() },
+		"openContent":          func(*document.Element) { w.removeFtde(); w.ed.SelectWorkspace("content") },
+		"toggleSplit":          func(*document.Element) { w.ToggleViewportSplitFocus() },
+		"toggleGrid":           func(*document.Element) { w.setGridVisible(!w.stageView.IsGridVisible()) },
+		"maximizeViewport":     func(*document.Element) { w.maximized = !w.maximized; w.layoutPanels() },
 		"setTool": func(el *document.Element) {
 			for i, tool := range w.Doc.GetElementsByGroup("tools") {
 				if tool == el {
@@ -531,6 +532,16 @@ func (w *StageWorkspace) updateToolbar() {
 		}
 		w.Doc.SetElementClassesWithoutApply(el, classes...)
 		changed = true
+	}
+	if el, ok := w.Doc.GetElementById("transformSpace"); ok {
+		label := el.UI.ToButton().Label()
+		name := "World"
+		if w.stageView.LocalAxes() {
+			name = "Local"
+		}
+		if label.Text() != name {
+			label.SetText(name)
+		}
 	}
 	active := w.stageView.TransformToolState()
 	tool := w.stageView.InteractiveToolLabel()

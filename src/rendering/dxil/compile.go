@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/rendering/coordinates"
 	"kaijuengine.com/rendering/spirv"
 )
 
@@ -84,7 +85,7 @@ func translate(spv []byte, model spirv.ExecutionModel) ([]byte, error) {
 	}
 	args := []string{"-", "--hlsl", "--shader-model", "60", "--entry", "main"}
 	if model == spirv.Vertex {
-		args = append(args, "--flip-vert-y", "--hlsl-flatten-matrix-vertex-input-semantics")
+		args = append(args, coordinates.Direct3DVertexY, "--hlsl-flatten-matrix-vertex-input-semantics")
 	}
 	cmd := exec.Command("spirv-cross", args...)
 	cmd.Stdin = bytes.NewReader(spv)

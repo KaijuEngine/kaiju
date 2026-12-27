@@ -48,6 +48,35 @@ func gizmoInput(v *StageView, x, y matrix.Float, button int, keys ...int) {
 	w.Keyboard.EndUpdate()
 }
 
+func TestLocalGizmoFollowsRotatedSelection(t *testing.T) {
+	for _, mode := range []ToolState{ToolStateMove, ToolStateScale} {
+		v, e := gizmoTestView(mode)
+		e.Transform.SetRotation(matrix.Vec3{0, 0, 90})
+		if v.LocalAxes() || !v.SetLocalAxes(true) {
+			t.Fatal("expected world default and local switch")
+		}
+		// Local X is world Y. Drag the vertical handle upward.
+		gizmoInput(v, 400, 237, hid.MousePress)
+		if !v.IsManipulatingGizmo() || v.SetLocalAxes(false) {
+			t.Fatal("space changed mid-drag")
+		}
+		gizmoInput(v, 400, 207, hid.MouseRepeat)
+		gizmoInput(v, 400, 207, hid.MouseRelease)
+		if mode == ToolStateScale {
+			s := e.Transform.Scale()
+			if s.X() <= 1 || !matrix.Approx(s.Y(), 1) || !matrix.Approx(s.Z(), 1) {
+				t.Fatalf("local scale %v", s)
+			}
+		} else if p := e.Transform.WorldPosition(); p.Y() <= 0 || matrix.Abs(p.X()) > .0001 {
+			t.Fatalf("local move %v", p)
+		}
+		v.transformMan.history.Undo()
+		if !e.Transform.WorldPosition().IsZero() || e.Transform.Scale() != matrix.Vec3One() {
+			t.Fatal("undo lost original pose")
+		}
+	}
+}
+
 func TestTransformPausesAllStageViewsDuringDrag(t *testing.T) {
 	v, _ := gizmoTestView(ToolStateMove)
 	v.stageViewports = []stageRenderViewport{

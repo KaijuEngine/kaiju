@@ -31,6 +31,21 @@ func snapTestFrame(t *testing.T) gizmoFrame {
 	return f
 }
 
+func TestGizmoLocalAlignment(t *testing.T) {
+	f := snapTestFrame(t)
+	f.basis = matrix.QuaternionFromEuler(matrix.Vec3{0, 0, 90})
+	if !f.setup(f.cam, editor_controls.EditorCameraModeFront, f.size, f.pivot, editor_settings.GizmoSettings{}) {
+		t.Fatal("local frame")
+	}
+	s := gizmoSnap{source: geometry.AABBFromWidth(matrix.Vec3Zero(), .5), objects: []snapObject{
+		{box: geometry.AABBFromWidth(matrix.Vec3{0, 3, 0}, .5), world: matrix.Mat4Identity()},
+	}}
+	got, _, hit := s.adjust(&f, matrix.Vec3{.03, 1.96, .02}, false, false)
+	if !hit || !matrix.Vec3ApproxTo(got, matrix.Vec3{.03, 2, .02}, .0001) {
+		t.Fatalf("local X must snap along world Y, got %v", got)
+	}
+}
+
 func TestGizmoSnapPreviewAndCapture(t *testing.T) {
 	f := snapTestFrame(t)
 	s := gizmoSnap{source: geometry.AABBFromWidth(matrix.Vec3Zero(), .5), objects: []snapObject{

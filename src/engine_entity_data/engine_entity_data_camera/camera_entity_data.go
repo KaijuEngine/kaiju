@@ -201,12 +201,12 @@ func (c CameraEntityData) NewCameraForPPU(t *matrix.Transform, vw, vh, ppu float
 
 func applyPose(cam cameras.Camera, t *matrix.Transform) {
 	pos := t.WorldPosition()
-	f := t.WorldMatrix().Forward()
+	f := t.WorldMatrix().ViewForward()
 	if f.Length() <= matrix.FloatSmallestNonzero {
-		f = matrix.Vec3{0, 0, 1}
+		f = matrix.Vec3ViewForward()
 	}
 	f = f.Normal()
-	at := pos.Subtract(f)
+	at := pos.Add(f)
 	if standard, ok := cam.(*cameras.StandardCamera); ok {
 		// Keep the runtime's world-up convention, including on rolled entities.
 		up := matrix.Vec3Up()

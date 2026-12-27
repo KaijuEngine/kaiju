@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -51,6 +52,7 @@ type StageView struct {
 	stagePicking      StagePicking
 	markerTip         markerTooltip
 	transformMan      TransformationManager
+	orientation       transform_tools.OrientationWidget
 	toolOwner         ViewportToolOwner
 	stageViewports    []stageRenderViewport
 	cameraPreview     stageCameraPreview
@@ -238,6 +240,7 @@ func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
 	v.activeCamera().StopFlyCamera()
 	v.transformMan.suspend()
+	v.orientation.Hide()
 	if v.vertexSnap.IsBusy() {
 		v.vertexSnap.cancelDrag()
 	}
@@ -288,6 +291,17 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	}
 	v.syncCameraPreview()
 	v.stagePicking.Update()
+	if cam, ok := v.Camera().Camera().(*cameras.TurntableCamera); ok && v.displayContext == stageDisplay {
+		side, consumed := v.orientation.Update(v, cam, v.canOrient())
+		if consumed {
+			if side != "" {
+				v.OrientView(side)
+			}
+			return true
+		}
+	} else {
+		v.orientation.Hide()
+	}
 	if v.updateAudioRadius() {
 		return true
 	}
@@ -322,6 +336,21 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 		v.processViewportInteractions(proj)
 	}
 	return false
+}
+
+func (v *StageView) canOrient() bool {
+	return !v.Camera().IsFlyCameraActive() && !v.transformMan.IsBusy() && !v.vertexSnap.IsBusy() &&
+		!v.transformTool.IsActive() && !v.selectTool.IsActive() && v.toolOwner == nil
+}
+
+func (v *StageView) OrientView(side string) bool {
+	cam, ok := v.Camera().Camera().(*cameras.TurntableCamera)
+	if !ok || !v.canOrient() || !transform_tools.OrientView(cam, side) {
+		return false
+	}
+	v.resetSceneHistory()
+	v.transformMan.drawIdle()
+	return true
 }
 
 func (v *StageView) SetCameraMode(mode editor_controls.EditorCameraMode) {

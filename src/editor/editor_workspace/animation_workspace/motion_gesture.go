@@ -23,14 +23,11 @@ type motionFrame struct {
 }
 
 func (f motionFrame) project(world matrix.Vec3) (matrix.Vec2, bool) {
-	p, ok := matrix.Mat4ToScreenSpace(world, f.view, f.projection, matrix.Vec4{0, 0, f.size[0], f.size[1]})
+	p, ok := matrix.Mat4ToViewportSpace(world, f.view, f.projection, f.size)
 	if !ok || p.IsNaN() || p.IsInf(0) {
 		return matrix.Vec2{}, false
 	}
-	if f.projection[matrix.Mat4x1y1] < 0 {
-		p[1] = f.size[1] - p[1]
-	}
-	return matrix.Vec2{p[0], p[1]}, true
+	return p.AsVec2(), true
 }
 
 // Translate in the camera plane at the picked point's depth. An offset on

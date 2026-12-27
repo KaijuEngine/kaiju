@@ -20,6 +20,7 @@ type Camera interface {
 	SetHeight(height float32)
 	ViewportChanged(width, height float32)
 	SetProperties(fov, nearPlane, farPlane, width, height float32)
+	// Deprecated: Use cameras.ViewForward(c). Kept for custom Camera implementations.
 	Forward() matrix.Vec3
 	Right() matrix.Vec3
 	Up() matrix.Vec3
@@ -47,3 +48,7 @@ type Camera interface {
 	IsDirty() bool
 	NewFrame()
 }
+
+// ViewForward returns the world direction through the lens. Keep dispatching
+// through the original interface so project-defined cameras need no new methods.
+func ViewForward(c Camera) matrix.Vec3 { return c.Forward() }

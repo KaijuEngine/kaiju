@@ -261,11 +261,11 @@ func (a *Mat4) MultiplyAssign(b Mat4) {
 func (m *Mat4) Orthographic(left, right, bottom, top, near, far Float) {
 	m.Zero()
 	m[x0y0] = 2.0 / (right - left)
-	// Vulkan flips both the vertical scale and the offset.
-	m[x1y1] = mat4X1Y1(2.0 / (top - bottom))
+	// Apply the common projection convention to both scale and offset.
+	m[x1y1] = projectionY(2.0 / (top - bottom))
 	m[x2y2] = -1.0 / (far - near)
 	m[x0y3] = -(right + left) / (right - left)
-	m[x1y3] = mat4X1Y1(-(top + bottom) / (top - bottom))
+	m[x1y3] = projectionY(-(top + bottom) / (top - bottom))
 	m[x2y3] = -near / (far - near)
 	m[x3y3] = 1.0
 }
@@ -276,7 +276,7 @@ func (m *Mat4) Perspective(fovy, aspect, nearVal, farVal Float) {
 	f = 1.0 / Tan(fovy*0.5)
 	fn = 1.0 / (nearVal - farVal)
 	m[x0y0] = f / aspect
-	m[x1y1] = mat4X1Y1(f)
+	m[x1y1] = projectionY(f)
 	m[x2y2] = (nearVal + farVal) * fn
 	m[x3y2] = -1.0
 	m[x2y3] = 2.0 * nearVal * farVal * fn
@@ -460,7 +460,16 @@ func (m Mat4) Up() Vec3 {
 	return Vec3{m[x0y1], m[x1y1], m[x2y1]}
 }
 
-func (m Mat4) Forward() Vec3 {
+// Deprecated: Use PositiveZ or ModelForward. This is the +Z basis, including scale.
+func (m Mat4) Forward() Vec3 { return m.PositiveZ() }
+
+// NegativeZ, ModelForward and ViewForward retain basis scale just like Right and Up.
+func (m Mat4) NegativeZ() Vec3    { return m.PositiveZ().Negative() }
+func (m Mat4) ModelForward() Vec3 { return m.PositiveZ() }
+func (m Mat4) ViewForward() Vec3  { return m.NegativeZ() }
+
+// PositiveZ returns the +Z basis, including scale.
+func (m Mat4) PositiveZ() Vec3 {
 	return Vec3{m[x0y2], m[x1y2], m[x2y2]}
 }
 

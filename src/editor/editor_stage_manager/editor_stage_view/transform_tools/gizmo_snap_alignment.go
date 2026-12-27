@@ -38,6 +38,8 @@ func (s *gizmoSnap) align(f *gizmoFrame, proposed matrix.Vec3) (matrix.Vec3, mat
 			feature.label, feature.to = "Edge", p
 		}
 	}
+	box = f.axisBounds(box)
+	feature.to = f.toAxes(feature.to)
 	for axis := range 3 {
 		if !f.visible[axis] || f.active.axis < 3 && (f.active.axis == axis) == f.active.plane {
 			continue
@@ -45,10 +47,11 @@ func (s *gizmoSnap) align(f *gizmoFrame, proposed matrix.Vec3) (matrix.Vec3, mat
 		if f.active.axis == 3 && f.axes[axis].Length() < .15 {
 			continue
 		}
-		guide := s.alignment(f, box, proposed, axis, feature)
+		guide := s.alignment(f, box, f.toAxes(proposed), axis, feature)
+		guide.from, guide.to = f.toWorld(guide.from), f.toWorld(guide.to)
 		s.guides[axis] = guide
 		if guide.snapped {
-			adjusted[axis] += guide.delta
+			adjusted.AddAssign(f.toWorld(gizmoAxis(axis).Scale(guide.delta)))
 			snapped = true
 		}
 	}
@@ -79,13 +82,13 @@ func (s *gizmoSnap) alignment(f *gizmoFrame, box geometry.AABB, pivot matrix.Vec
 		if o.selected {
 			continue
 		}
-		target := o.box
+		target := f.axisBounds(o.box)
 		distance := target.Center.Subtract(box.Center).Abs().Subtract(target.Extent).Subtract(box.Extent)
 		if distance.LargestAxis() > max(f.size.X(), f.size.Y())*f.unit {
 			continue
 		}
 		offer("Center", box.Center, target.Center)
-		offer("Origin", pivot, o.world.TransformPoint(matrix.Vec3Zero()))
+		offer("Origin", pivot, f.toAxes(o.world.TransformPoint(matrix.Vec3Zero())))
 		lo, hi := target.Center, target.Center
 		lo[axis] -= target.Extent[axis]
 		hi[axis] += target.Extent[axis]
@@ -112,6 +115,13 @@ func (s *gizmoSnap) alignment(f *gizmoFrame, box geometry.AABB, pivot matrix.Vec
 		}
 	}
 	return guide
+}
+
+func (f *gizmoFrame) axisBounds(box geometry.AABB) geometry.AABB {
+	if f.basis.IsZero() {
+		return box
+	}
+	return box.Transform(f.basis.ToMat4().Transpose())
 }
 
 func (s *gizmoSnap) draw(c *gizmoCanvas, f *gizmoFrame) {
@@ -154,7 +164,7 @@ func (s *gizmoSnap) draw(c *gizmoCanvas, f *gizmoFrame) {
 	}
 	if ghost {
 		box := s.source
-		box.Center.AddAssign(s.preview.Add(preview))
+		box.Center.AddAssign(s.preview.Add(f.toWorld(preview)))
 		points := box.Corners()
 		faint := tint
 		faint[3] = .45

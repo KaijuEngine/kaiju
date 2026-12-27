@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -25,7 +26,7 @@ func (w *StageWorkspace) AlignEntityWithView(entity *editor_stage_manager.StageE
 	position := cam.Position()
 	// Ordinary objects point local +Z down the view. A camera looks along
 	// local -Z, so its +Z must point back toward the viewer.
-	zAxis := cam.Forward()
+	zAxis := cameras.ViewForward(cam)
 	if len(entity.DataBindingsByKey(engine_entity_data_camera.BindingKey())) > 0 {
 		zAxis = zAxis.Negative()
 	}

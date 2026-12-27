@@ -200,18 +200,6 @@ func (e *EditorCamera) mouseScreenPosition(host *engine.Host) matrix.Vec2 {
 	return e.localScreenPosition(host.Window.Mouse.ScreenPosition())
 }
 
-func (e *EditorCamera) mousePositionForRay(mouse *hid.Mouse) matrix.Vec2 {
-	if !e.viewport.Enabled {
-		return mouse.Position()
-	}
-	return matrix.NewVec2(mouse.ScreenPosition().X()-matrix.Float(e.viewport.Left),
-		matrix.Float(e.viewport.Height)-(mouse.ScreenPosition().Y()-matrix.Float(e.viewport.Top)))
-}
-
-func (e *EditorCamera) mouseScreenPositionForRay(mouse *hid.Mouse) matrix.Vec2 {
-	return e.localScreenPosition(mouse.ScreenPosition())
-}
-
 func (e *EditorCamera) SetMode(mode EditorCameraMode, host *engine.Host) {
 	e.setMode(mode, host, true)
 }
@@ -310,11 +298,16 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 
 func (e *EditorCamera) RayCast(mouse *hid.Mouse) geometry.Ray {
 	defer tracing.NewRegion("EditorCamera.RayCast").End()
-	if e.camera.IsOrthographic() {
-		return e.camera.RayCast(e.mouseScreenPositionForRay(mouse))
-	} else {
-		return e.camera.RayCast(e.mousePositionForRay(mouse))
+	if e.viewport.Enabled {
+		size := matrix.NewVec2(e.viewport.Width, e.viewport.Height)
+		p := e.localScreenPosition(mouse.ScreenPosition())
+		p[1] = size.Y() - p.Y()
+		return cameras.ViewportRay(e.camera, p, size)
 	}
+	if e.camera.IsOrthographic() {
+		return e.camera.RayCast(mouse.ScreenPosition())
+	}
+	return e.camera.RayCast(mouse.Position())
 }
 
 func (e *EditorCamera) Focus(bounds geometry.AABB) {

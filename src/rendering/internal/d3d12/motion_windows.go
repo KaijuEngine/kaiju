@@ -8,11 +8,13 @@ import (
 	"errors"
 	"syscall"
 	"unsafe"
+
+	"kaijuengine.com/rendering/coordinates"
 )
 
 // RasterSize keeps the full output attachments for the reconstruction pass.
 func (d *Device) RasterSize(w, h int) {
-	viewport := [6]float32{0, 0, float32(w), float32(h), 0, 1}
+	viewport := coordinates.Direct3DViewport(float32(w), float32(h))
 	syscall.SyscallN(method(d.list, 21), d.list, 1, uintptr(unsafe.Pointer(&viewport)))
 	d.Scissor(0, 0, uint32(w), uint32(h))
 }

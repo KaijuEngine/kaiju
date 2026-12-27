@@ -19,6 +19,7 @@ type GizmoEdit struct {
 type gizmoDrag struct {
 	handle                                        gizmoHandle
 	pivot, up                                     matrix.Vec3
+	basis                                         matrix.Quaternion
 	start, last, motion, center                   matrix.Vec2
 	bounds                                        geometry.AABB
 	angle, offset, spin                           matrix.Float
@@ -96,19 +97,19 @@ func moveVector(f *gizmoFrame, h gizmoHandle, m matrix.Vec2) matrix.Vec3 {
 	axes := f.axes
 	var depthRate matrix.Vec3
 	if !f.cam.IsOrthographic() {
-		depthRate = f.cam.Forward().Scale(2 / (f.size.Y() * matrix.Abs(f.cam.Projection()[matrix.Mat4x1y1])))
+		depthRate = f.toAxes(f.cam.Forward()).Scale(2 / (f.size.Y() * matrix.Abs(f.cam.Projection()[matrix.Mat4x1y1])))
 		offset := f.project(f.pivot).Subtract(f.size.Scale(.5))
 		for i := range axes {
 			axes[i].SubtractAssign(offset.Scale(depthRate[i]))
 		}
 	}
 	correct := func(delta matrix.Vec3) matrix.Vec3 {
-		return delta.Scale(f.unit / max(.2, 1-depthRate.Dot(delta)))
+		return f.toWorld(delta.Scale(f.unit / max(.2, 1-depthRate.Dot(delta))))
 	}
 	if !h.plane {
 		axis := axes[h.axis]
 		if depthAxis(f, h.axis) || axis.Length() < .15 {
-			return gizmoAxis(h.axis).Scale(m.Y() * f.unit)
+			return f.toWorld(gizmoAxis(h.axis)).Scale(m.Y() * f.unit)
 		}
 		distance := matrix.Vec2Dot(m, axis) / matrix.Vec2Dot(axis, axis)
 		return correct(gizmoAxis(h.axis).Scale(distance))
@@ -126,7 +127,7 @@ func moveVector(f *gizmoFrame, h gizmoHandle, m matrix.Vec2) matrix.Vec3 {
 		}
 		delta[i] = matrix.Vec2Dot(m, a.Normal())
 		delta[j] = handleCross(a.Normal(), m)
-		return delta.Scale(f.unit)
+		return f.toWorld(delta.Scale(f.unit))
 	} else {
 		delta[i] = handleCross(m, b) / det
 		delta[j] = handleCross(a, m) / det
@@ -195,7 +196,7 @@ func (d *gizmoDrag) rotate(f *gizmoFrame, gain, value matrix.Float, typed bool) 
 		}
 	}
 	if axis < 3 {
-		normal = gizmoAxis(axis)
+		normal = f.toWorld(gizmoAxis(axis))
 	}
 	f.angle = quantize(d.angle, f.snap)
 	if typed {
@@ -248,7 +249,7 @@ func (d *gizmoDrag) preview(f *gizmoFrame, kb *hid.Keyboard, scroll matrix.Float
 		if typed {
 			dir := delta
 			if h.axis < 3 && !h.plane {
-				dir = gizmoAxis(h.axis)
+				dir = f.toWorld(gizmoAxis(h.axis))
 			} else if dir.Length() < .00001 {
 				dir = moveVector(f, h, matrix.Vec2Right())
 				if dir.Length() < .00001 {
@@ -261,9 +262,11 @@ func (d *gizmoDrag) preview(f *gizmoFrame, kb *hid.Keyboard, scroll matrix.Float
 				// Keep the screen handle on its view plane.
 				delta = moveVector(f, h, matrix.Vec2{quantize(d.motion.X()*f.unit, step), quantize(d.motion.Y()*f.unit, step)}.Shrink(f.unit))
 			} else {
-				for i := range delta {
-					delta[i] = quantize(delta[i], step)
+				components := f.toAxes(delta)
+				for i := range components {
+					components[i] = quantize(components[i], step)
 				}
+				delta = f.toWorld(components)
 			}
 		}
 		surface := kb.KeyHeld(hid.KeyboardKeyU)

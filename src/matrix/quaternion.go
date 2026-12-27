@@ -318,14 +318,22 @@ func QuatAngleBetween(lhs, rhs Vec3) Quaternion {
 	return QuaternionAxisAngle(cross.Shrink(sin), Atan2(sin, dot))
 }
 
-// QuaternionLookAt rotates local +Z toward to - from. The direction must
-// be nonzero. QuaternionAxisAngle takes radians.
-func QuaternionLookAt(from, to Vec3) Quaternion {
-	diff := to.Subtract(from)
-	direction := diff.Normal()
-	back := Vec3Backward()
-	dot := Vec3Dot(back, direction)
-	cross := Vec3Cross(back, direction)
+// Deprecated: Use QuaternionLookAtModel to rotate local +Z toward the target.
+func QuaternionLookAt(from, to Vec3) Quaternion { return QuaternionLookAtModel(from, to) }
+
+// QuaternionLookAtModel rotates +Z onto the nonzero direction to - from.
+func QuaternionLookAtModel(from, to Vec3) Quaternion {
+	return lookRotation(Vec3ModelForward(), to.Subtract(from).Normal())
+}
+
+// QuaternionLookAtView rotates -Z onto the nonzero direction to - from.
+func QuaternionLookAtView(from, to Vec3) Quaternion {
+	return lookRotation(Vec3ViewForward(), to.Subtract(from).Normal())
+}
+
+func lookRotation(axis, direction Vec3) Quaternion {
+	dot := Vec3Dot(axis, direction)
+	cross := Vec3Cross(axis, direction)
 	sin := cross.Length()
 	if sin == 0 {
 		if dot < 0 {

@@ -38,12 +38,28 @@ type TransformationManager struct {
 	history                  *memento.History
 	memento                  *transformHistory
 	currentTool              ToolState
+	scaleBasis               matrix.Quaternion
 	duplicating, duplicateTx bool
 	cycleClick               bool
 	press                    matrix.Vec2
 }
 
 func (t *TransformationManager) IsBusy() bool { return t.gizmo.Busy() }
+
+// LocalAxes is a viewport preference, never part of a saved Stage.
+func (v *StageView) LocalAxes() bool { return v.transformMan.gizmo.LocalAxes }
+
+func (v *StageView) SetLocalAxes(local bool) bool {
+	t := &v.transformMan
+	if t.IsBusy() || v.transformTool.IsActive() || v.vertexSnap.IsBusy() || v.toolOwner != nil {
+		return false
+	}
+	if t.gizmo.LocalAxes != local {
+		t.gizmo.LocalAxes = local
+		t.RefreshToolVisibility()
+	}
+	return true
+}
 
 func (t *TransformationManager) Initialize(view *StageView, history *memento.History, settings *editor_settings.Settings) {
 	t.view = weak.Make(view)
@@ -189,6 +205,8 @@ func gizmoScale(rotation matrix.Quaternion, factors matrix.Vec3) matrix.Vec3 {
 
 func (t *TransformationManager) apply(edit transform_tools.GizmoEdit) {
 	h := t.memento
+	inverse := t.scaleBasis
+	inverse.Conjugate()
 	for i, initial := range h.from {
 		next := initial
 		q := matrix.QuaternionFromEuler(initial.rotation)
@@ -196,10 +214,13 @@ func (t *TransformationManager) apply(edit transform_tools.GizmoEdit) {
 			next.rotation = edit.Rotation.Multiply(q).Normal().ToEuler()
 		}
 		if edit.Scale != matrix.Vec3One() {
-			next.scale = initial.scale.Multiply(gizmoScale(q, edit.Scale))
+			next.scale = initial.scale.Multiply(gizmoScale(inverse.Multiply(q), edit.Scale))
 		}
 		if edit.Scale != matrix.Vec3One() || edit.Rotation != matrix.QuaternionIdentity() {
-			offset := initial.position.Subtract(edit.Pivot).Multiply(edit.Scale)
+			offset := initial.position.Subtract(edit.Pivot)
+			if edit.Scale != matrix.Vec3One() {
+				offset = t.scaleBasis.MultiplyVec3(inverse.MultiplyVec3(offset).Multiply(edit.Scale))
+			}
 			next.position = edit.Pivot.Add(edit.Rotation.MultiplyVec3(offset))
 		}
 		next.position.AddAssign(edit.Delta)
@@ -217,6 +238,10 @@ func (t *TransformationManager) setMemento(h *transformHistory) {
 
 func (t *TransformationManager) setupMemento() {
 	defer tracing.NewRegion("TransformationManager.setupMemento").End()
+	t.scaleBasis = t.gizmo.Basis()
+	if t.scaleBasis.IsZero() {
+		t.scaleBasis = matrix.QuaternionIdentity()
+	}
 	sel := t.manager.HierarchyRespectiveSelection()
 	t.setMemento(&transformHistory{tman: t, entities: sel})
 	t.memento.from = make([]transformHistoryPRS, len(sel))

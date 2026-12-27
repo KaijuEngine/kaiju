@@ -128,10 +128,19 @@ func (t *Transform) Up() Vec3 {
 	return t.localMatrix.Up().Normal()
 }
 
-func (t *Transform) Forward() Vec3 {
+// Deprecated: Use ModelForward or PositiveZ for the same parent-space direction.
+func (t *Transform) Forward() Vec3 { return t.ModelForward() }
+
+// PositiveZ returns the local +Z direction in parent space, like Right and Up.
+// Use WorldMatrix().PositiveZ().Normal() to include ancestor transforms.
+func (t *Transform) PositiveZ() Vec3 {
 	t.updateMatrices()
-	return t.localMatrix.Forward().Normal()
+	return t.localMatrix.PositiveZ().Normal()
 }
+
+func (t *Transform) NegativeZ() Vec3    { return t.PositiveZ().Negative() }
+func (t *Transform) ModelForward() Vec3 { return t.PositiveZ() }
+func (t *Transform) ViewForward() Vec3  { return t.NegativeZ() }
 
 func (t *Transform) removeChild(child *Transform) {
 	for i, c := range t.children {
@@ -522,13 +531,17 @@ func (t *Transform) ContainsPoint(point Vec3) bool {
 		point.Y() <= u && point.Z() >= f && point.Z() <= b
 }
 
-func (t *Transform) LookAt(point Vec3) {
-	eye := t.WorldPosition()
-	rot := Mat4LookAt(point, eye, Vec3Up())
-	// LookAt builds a view matrix. The object needs the inverse rotation.
-	q := QuaternionFromMat4(rot.Transpose())
-	r := q.ToEuler()
-	t.SetWorldRotation(r)
+// Deprecated: Use LookAtModel to aim local +Z or LookAtView to aim local -Z.
+func (t *Transform) LookAt(point Vec3) { t.LookAtModel(point) }
+
+// LookAtModel aims local +Z at a world point, keeping world Y up.
+func (t *Transform) LookAtModel(point Vec3) {
+	t.SetWorldRotation(QuaternionFromMat4(Mat4LookAt(point, t.WorldPosition(), Vec3Up()).Transpose()).ToEuler())
+}
+
+// LookAtView aims local -Z at a world point, keeping world Y up.
+func (t *Transform) LookAtView(point Vec3) {
+	t.SetWorldRotation(QuaternionFromMat4(Mat4LookAt(t.WorldPosition(), point, Vec3Up()).Transpose()).ToEuler())
 }
 
 // ScaleWithoutChildren will scale a transform without changing the world scale

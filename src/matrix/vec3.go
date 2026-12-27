@@ -328,16 +328,29 @@ func (v Vec3T[T]) Equals(other Vec3T[T]) bool {
 	return Vec3Approx(v, other)
 }
 
-func Vec3Up() Vec3       { return Vec3{0, 1, 0} }
-func Vec3Down() Vec3     { return Vec3{0, -1, 0} }
-func Vec3Left() Vec3     { return Vec3{-1, 0, 0} }
-func Vec3Right() Vec3    { return Vec3{1, 0, 0} }
-func Vec3Forward() Vec3  { return Vec3{0, 0, -1} }
-func Vec3Backward() Vec3 { return Vec3{0, 0, 1} }
-func Vec3Zero() Vec3     { return Vec3{0, 0, 0} }
-func Vec3One() Vec3      { return Vec3{1, 1, 1} }
-func Vec3Half() Vec3     { return Vec3{0.5, 0.5, 0.5} }
-func Vec3Largest() Vec3  { return Vec3{FloatMax, FloatMax, FloatMax} }
+func Vec3Up() Vec3        { return Vec3{0, 1, 0} }
+func Vec3Down() Vec3      { return Vec3{0, -1, 0} }
+func Vec3Left() Vec3      { return Vec3{-1, 0, 0} }
+func Vec3Right() Vec3     { return Vec3{1, 0, 0} }
+func Vec3PositiveZ() Vec3 { return Vec3{0, 0, 1} }
+func Vec3NegativeZ() Vec3 { return Vec3{0, 0, -1} }
+
+// Vec3ModelForward is the front of a +Z-facing model at identity.
+func Vec3ModelForward() Vec3 { return Vec3PositiveZ() }
+
+// Vec3ViewForward is the viewing direction of an unrotated camera.
+func Vec3ViewForward() Vec3 { return Vec3NegativeZ() }
+
+// Deprecated: Use Vec3ViewForward or Vec3NegativeZ.
+func Vec3Forward() Vec3 { return Vec3ViewForward() }
+
+// Deprecated: Use Vec3PositiveZ or Vec3ModelForward.
+func Vec3Backward() Vec3 { return Vec3PositiveZ() }
+
+func Vec3Zero() Vec3    { return Vec3{0, 0, 0} }
+func Vec3One() Vec3     { return Vec3{1, 1, 1} }
+func Vec3Half() Vec3    { return Vec3{0.5, 0.5, 0.5} }
+func Vec3Largest() Vec3 { return Vec3{FloatMax, FloatMax, FloatMax} }
 
 func (v Vec3T[T]) LargestAxis() T {
 	return max(v[Vx], v[Vy], v[Vz])

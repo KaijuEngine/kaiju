@@ -96,9 +96,10 @@ func (c *SnapshotCamera) SetPositionAndLookAt(position, lookAt matrix.Vec3) {
 	c.position, c.lookAt = position, lookAt
 }
 
-func (c *SnapshotCamera) Forward() matrix.Vec3 {
-	return matrix.Vec3{-c.iView[matrix.Mat4x0y2], -c.iView[matrix.Mat4x1y2], -c.iView[matrix.Mat4x2y2]}
-}
+// Deprecated: Use ViewForward.
+func (c *SnapshotCamera) Forward() matrix.Vec3 { return c.ViewForward() }
+
+func (c *SnapshotCamera) ViewForward() matrix.Vec3 { return c.iView.ViewForward() }
 
 func (c *SnapshotCamera) Right() matrix.Vec3 {
 	return matrix.Vec3{c.iView[matrix.Mat4x0y0], c.iView[matrix.Mat4x1y0], c.iView[matrix.Mat4x2y0]}
@@ -109,27 +110,7 @@ func (c *SnapshotCamera) Up() matrix.Vec3 {
 }
 
 func (c *SnapshotCamera) RayCast(cursorPosition matrix.Vec2) geometry.Ray {
-	x := (2.0*cursorPosition.X())/c.viewport.Z() - 1.0
-	y := 1.0 - (2.0*cursorPosition.Y())/c.viewport.W()
-	if c.pixels.Active() {
-		point, ok := c.pixels.localPoint(cursorPosition)
-		if !ok {
-			return geometry.Ray{}
-		}
-		x, y = point[0], point[1]
-	}
-	if c.orthographic {
-		origin := c.position.Add(c.Right().Scale(x * matrix.Float(c.width) / 2.0)).Add(c.Up().Scale(y * matrix.Float(c.height) / 2.0))
-		return geometry.Ray{Origin: origin, Direction: c.Forward()}
-	}
-	rayNds := matrix.Vec3{x, y, 1}
-	rayClip := matrix.Vec4{rayNds.X(), rayNds.Y(), -1, 1}
-	rayEye := matrix.Vec4MultiplyMat4(rayClip, c.iProjection)
-	rayEye = matrix.Vec4{rayEye.X(), rayEye.Y(), -1, 0}
-	res := matrix.Vec4MultiplyMat4(rayEye, c.view)
-	direction := matrix.Vec3{res.X(), res.Y(), res.Z()}
-	direction.Normalize()
-	return geometry.Ray{Origin: c.position, Direction: direction}
+	return cameraRay(c, cursorPosition, c.position, c.pixels)
 }
 
 func (c *SnapshotCamera) TryPlaneHit(cursorPosition matrix.Vec2, planePos, planeNml matrix.Vec3) (matrix.Vec3, bool) {

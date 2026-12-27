@@ -23,6 +23,8 @@ const (
 	ActionStageRenameActor          editor_action.ActionID = "stage.renameActor"
 	ActionStageFocusSelection       editor_action.ActionID = "stage.focusSelection"
 	ActionStageAlignWithView        editor_action.ActionID = "stage.alignWithView"
+	ActionStageOrientView           editor_action.ActionID = "stage.orientView"
+	ActionStageSetTransformSpace    editor_action.ActionID = "stage.setTransformSpace"
 	ActionStageTransformMove        editor_action.ActionID = "stage.transformMove"
 	ActionStageTransformRotate      editor_action.ActionID = "stage.transformRotate"
 	ActionStageTransformScale       editor_action.ActionID = "stage.transformScale"
@@ -33,6 +35,13 @@ const (
 	ActionStageCreateTemplate       editor_action.ActionID = "stage.createTemplate"
 )
 
+type orientViewArgs struct {
+	Axis string `json:"axis"`
+}
+type transformSpaceArgs struct {
+	Space string `json:"space"`
+}
+
 type gridVisibleActionArgs struct {
 	Visible bool `json:"visible"`
 }
@@ -42,6 +51,32 @@ func init() {
 }
 
 func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: ActionStageOrientView, Label: "Orient Stage View", Category: "Stage",
+		Description: "Look toward the orbit center from +X, -X, +Y, -Y, +Z or -Z in the perspective pane.",
+		Parameters:  []editor_action.Parameter{{Name: "axis", Label: "Axis", Type: "string"}},
+		NewParams:   func() any { return &orientViewArgs{} },
+		UndoPolicy:  editor_action.UndoPolicyNone, RequiredWorkspace: stage_workspace.ID, Unbindable: true,
+	}, func(_ editor_action.Context, req editor_action.Request) editor_action.Result {
+		args, ok := editor_action.Param[orientViewArgs](req)
+		if !ok || !ed.stageView.OrientView(args.Axis) {
+			return editor_action.Failure("choose a signed axis in an idle perspective pane")
+		}
+		return editor_action.Success("Stage view from " + args.Axis)
+	}, ed.stageCanRun)
+	mustRegister(editor_action.Definition{
+		ID: ActionStageSetTransformSpace, Label: "Set Transform Space", Category: "Stage",
+		Description: "Use world or local axes for the Stage transform gizmo.",
+		Parameters:  []editor_action.Parameter{{Name: "space", Label: "Space", Type: "string"}},
+		NewParams:   func() any { return &transformSpaceArgs{} },
+		UndoPolicy:  editor_action.UndoPolicyNone, RequiredWorkspace: stage_workspace.ID, Unbindable: true,
+	}, func(_ editor_action.Context, req editor_action.Request) editor_action.Result {
+		args, ok := editor_action.Param[transformSpaceArgs](req)
+		if !ok || (args.Space != "world" && args.Space != "local") || !ed.stageView.SetLocalAxes(args.Space == "local") {
+			return editor_action.Failure("choose world or local while the gizmo is idle")
+		}
+		return editor_action.Success("Stage transform space set to " + args.Space)
+	}, ed.stageCanRun)
 	mustRegister(editor_action.Definition{
 		ID:          ActionStageToggleViewportLayout,
 		Label:       "Split/Focus Viewport",

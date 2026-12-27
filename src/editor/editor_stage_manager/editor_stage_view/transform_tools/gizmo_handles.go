@@ -49,7 +49,11 @@ func axisTowardViewer(f *gizmoFrame, axis int) bool {
 }
 
 func moveAxisLabel(f *gizmoFrame, axis int) string {
-	label := [3]string{"World +X", "World +Y", "World +Z"}[axis]
+	space := "World"
+	if !f.basis.IsZero() {
+		space = "Local"
+	}
+	label := space + [3]string{" +X", " +Y", " +Z"}[axis]
 	if !depthAxis(f, axis) {
 		return label
 	}

@@ -20,9 +20,11 @@ type gizmoHandle struct {
 // The handles use a parallel projection at the pivot's depth, even in
 // perspective, so a ring stays centered and handles stay a constant size.
 type gizmoFrame struct {
-	cam                          cameras.Camera
-	size, center, cursor         matrix.Vec2
-	pivot                        matrix.Vec3
+	cam                  cameras.Camera
+	size, center, cursor matrix.Vec2
+	pivot                matrix.Vec3
+	// Zero selects world axes. Local drags retain their initial basis.
+	basis                        matrix.Quaternion
 	axes                         [3]matrix.Vec2
 	visible, rotationVisible     [3]bool
 	mode                         ToolState
@@ -57,7 +59,7 @@ func (f *gizmoFrame) setup(cam cameras.Camera, mode editor_controls.EditorCamera
 		return false
 	}
 	f.center = f.project(pivot)
-	right, up := cam.Right(), cam.Up()
+	right, up := f.toAxes(cam.Right()), f.toAxes(cam.Up())
 	normal := -1
 	switch mode {
 	case editor_controls.EditorCameraMode2d, editor_controls.EditorCameraModeFront:
@@ -67,6 +69,15 @@ func (f *gizmoFrame) setup(cam cameras.Camera, mode editor_controls.EditorCamera
 	case editor_controls.EditorCameraModeSide, editor_controls.EditorCameraModeLeft, editor_controls.EditorCameraModeRight:
 		normal = matrix.Vx
 	}
+	if normal >= 0 && !f.basis.IsZero() {
+		// In a fixed pane only suppress an axis actually normal to the pane.
+		normal = -1
+		for i := range 3 {
+			if right[i]*right[i]+up[i]*up[i] < .000001 {
+				normal = i
+			}
+		}
+	}
 	for i := range 3 {
 		f.axes[i] = matrix.Vec2{right[i], up[i]}
 		f.visible[i] = i != normal
@@ -75,23 +86,30 @@ func (f *gizmoFrame) setup(cam cameras.Camera, mode editor_controls.EditorCamera
 	return true
 }
 
+func (f *gizmoFrame) toAxes(world matrix.Vec3) matrix.Vec3 {
+	if f.basis.IsZero() {
+		return world
+	}
+	inverse := f.basis
+	inverse.Conjugate()
+	return inverse.MultiplyVec3(world)
+}
+
+func (f *gizmoFrame) toWorld(local matrix.Vec3) matrix.Vec3 {
+	if f.basis.IsZero() {
+		return local
+	}
+	return f.basis.MultiplyVec3(local)
+}
+
 func (f *gizmoFrame) project(p matrix.Vec3) matrix.Vec2 {
-	projection := f.cam.Projection()
-	pt, ok := matrix.Mat4ToScreenSpace(p, f.cam.View(), projection, matrix.Vec4{0, 0, f.size.X(), f.size.Y()})
+	pt, ok := matrix.Mat4ToViewportSpace(p, f.cam.View(), f.cam.Projection(), f.size)
 	if !ok {
 		return matrix.Vec2{-1e5, -1e5}
 	}
-	if projection[matrix.Mat4x1y1] < 0 {
-		pt[1] = f.size.Y() - pt.Y()
-	}
-	return matrix.Vec2{pt.X(), pt.Y()}
+	return pt.AsVec2()
 }
 
 func (f *gizmoFrame) ray(p matrix.Vec2) geometry.Ray {
-	// StandardCamera uses top-left positions for orthographic rays.
-	if f.cam.IsOrthographic() {
-		p[1] = f.size.Y() - p.Y()
-	}
-	vp := f.cam.Viewport()
-	return f.cam.RayCast(matrix.Vec2{p.X() * vp.Z() / f.size.X(), p.Y() * vp.W() / f.size.Y()})
+	return cameras.ViewportRay(f.cam, p, f.size)
 }

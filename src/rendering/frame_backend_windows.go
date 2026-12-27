@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/rendering/coordinates"
 	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/internal/d3d12"
 	"kaijuengine.com/rendering/spirv"
@@ -691,10 +692,7 @@ func directProgram(mat *Material, wireframe bool, cascade int) d3d12.Program {
 	inputs := shader.frameProgram.inputs
 	pipe := &mat.pipelineInfo
 	raster := pipe.Rasterization
-	ccw := raster.FrontFace == gpu_enums.FrontFaceCounterClockwise
-	if raster.CullMode == gpu_enums.CullModeFrontBit {
-		ccw = !ccw
-	}
+	ccw := coordinates.Direct3DFrontCCW(raster.FrontFace == gpu_enums.FrontFaceCounterClockwise, raster.CullMode == gpu_enums.CullModeFrontBit)
 	oit := name == "transparent" || name == "ui_transparent" || name == "vfx_reduced"
 	uiBlend := d3d12.UIOver
 	if name == "ui_css" && len(pipe.ColorBlendAttachments) == 1 {
