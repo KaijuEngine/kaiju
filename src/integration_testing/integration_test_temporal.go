@@ -328,9 +328,52 @@ func testTemporalAA(host *engine.Host) {
 					if !slices.Equal(paneBase.Pix, capturePane().Pix) {
 						panic("temporal AA did not restore unjittered pane")
 					}
-					os.Exit(0)
+					view.SetTemporalAA(true)
+					checkTemporalCameraDrift(host, capture)
 				})
 			})
 		})
 	})
+}
+
+// Move the camera by much less than a pixel without letting its matrices
+// become equal. The red quad's centroid should not follow the jitter cycle.
+func checkTemporalCameraDrift(host *engine.Host, capture func() *image.RGBA) {
+	var low, high float64
+	var advance func(int)
+	advance = func(n int) {
+		if n >= 16 {
+			img := capture()
+			w, h := img.Rect.Dx(), img.Rect.Dy()
+			bg := int(img.RGBAAt(2, 2).R)
+			var mass, moment int64
+			for y := range h {
+				row := img.Pix[y*img.Stride:]
+				for x := range w {
+					red := int64(max(0, int(row[4*x])-bg))
+					mass += red
+					moment += int64(x)*red
+				}
+			}
+			if mass == 0 {
+				panic("missing temporal camera test quad")
+			}
+			center := float64(moment) / float64(mass)
+			if n == 16 {
+				low, high = center, center
+			}
+			low, high = min(low, center), max(high, center)
+			if n == 31 {
+				fmt.Printf("Temporal AA slow camera drift %.3f px\n", high-low)
+				if high-low > .25 {
+					panic("jitter reached the resolved image during slow camera motion")
+				}
+				os.Exit(0)
+			}
+		}
+		x := matrix.Float(n+1) * .000001
+		host.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{x, 0, 4}, matrix.Vec3{x, 0, 0})
+		host.RunAfterFrames(0, func() { advance(n + 1) })
+	}
+	advance(0)
 }
