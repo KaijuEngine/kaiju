@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
@@ -217,6 +218,10 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		w.spawnTexture(cc, hit)
 	case content_database.Mesh:
 		w.spawnMesh(cc, hit)
+	case content_database.Terrain:
+		if _, err := editor_workspace.DropMeshTerrain(w.ed, cc, hit); err != nil {
+			slog.Error("Could not place terrain: "+err.Error(), "id", cc.Id())
+		}
 	case content_database.Template:
 		w.spawnTemplate(cc, hit)
 	case content_database.Material:

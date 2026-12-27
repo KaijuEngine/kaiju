@@ -392,7 +392,9 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuTerrainWrite", "table", false
 		case "terrain.spawn":
 			options, result, optional = "KaijuTerrainSpawn", "table", false
-		case "terrain.undo", "terrain.redo", "terrain.place":
+		case "terrain.place":
+			options, result, optional = "KaijuTerrainPlace", "table", false
+		case "terrain.undo", "terrain.redo":
 			options, result, optional = "KaijuTerrainRevision", "table", false
 		case "terrain.apply", "terrain.compile", "terrain.preview", "terrain.accept", "terrain.discard":
 			options, result, optional = "KaijuTerrainRevision", "boolean", false

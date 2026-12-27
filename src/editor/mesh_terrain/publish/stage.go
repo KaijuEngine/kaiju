@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"kaijuengine.com/editor/authoring"
 	mt "kaijuengine.com/editor/mesh_terrain"
@@ -17,6 +18,44 @@ import (
 )
 
 type entity = stages.EntityDescription
+
+const instancePrefix = "-instance-"
+
+// IsRootID reports whether id is a placement of the terrain identified by
+// canonical (the result of RootID). Child IDs and artist suffixes do not match.
+func IsRootID(canonical, id string) bool {
+	if id == canonical {
+		return true
+	}
+	suffix, found := strings.CutPrefix(id, canonical)
+	if !found {
+		return false
+	}
+	key, found := strings.CutPrefix(suffix, instancePrefix)
+	if !found || len(key) != 36 {
+		return false
+	}
+	_, err := uuid.Parse(key)
+	return err == nil
+}
+
+// LinkedRoots lists all current placements, including reparented ones.
+func LinkedRoots(d *authoring.Document, documentID string) []string {
+	canonical := RootID(documentID)
+	var ids []string
+	var visit func([]entity)
+	visit = func(list []entity) {
+		for i := range list {
+			e := &list[i]
+			if IsRootID(canonical, e.Id) {
+				ids = append(ids, e.Id)
+			}
+			visit(e.Children)
+		}
+	}
+	visit(d.Stage.Entities)
+	return ids
+}
 
 // Only the generated ID formats belong to terrain. Artists can attach
 // their own children and give them IDs under the same root.
@@ -45,10 +84,10 @@ func generatedChild(prefix, id string) bool {
 // The terrain root is the artist's placement. Its name, parent, transform,
 // components and non-generated children survive every regeneration. The
 // generated children keep IDs across mesh revisions and scatter mask edits.
-func (s *surface) place(d *authoring.Document) (Result, error) {
+func (s *surface) place(d *authoring.Document, point *matrix.Vec3) (Result, error) {
 	next := d.Clone()
-	prefix := s.Root + "/"
-	var root *entity
+	var roots []*entity
+	seen := map[string]bool{}
 	// One projection per distinct output across sections and visible
 	// placements. Hidden or empty species do not create unused volumes.
 	targets := make([]string, 0, 4)
@@ -92,41 +131,62 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 				}
 				hasVolume[id] = true
 			}
-			if e.Id == s.Root {
-				if root != nil || e.Locked || e.Mesh != "" || e.TemplateId != "" {
-					return fmt.Errorf("terrain root %q conflicts with an existing object or is locked", e.Name)
-				}
-				root = e
-			}
-			if generatedChild(prefix, e.Id) && (parent != s.Root || e.Locked) {
-				return fmt.Errorf("terrain child %q is reparented or locked", e.Name)
-			}
 			if err := visit(e.Children, e.Id); err != nil {
 				return err
 			}
+			// Visit nested placements first, before rebuilding a parent's
+			// children can invalidate pointers into its old child slice.
+			owner, _, child := strings.Cut(e.Id, "/")
+			if !IsRootID(s.Root, owner) {
+				continue
+			}
+			if !child {
+				if point == nil {
+					if seen[e.Id] || e.Locked || e.Mesh != "" || e.TemplateId != "" {
+						return fmt.Errorf("terrain root %q conflicts with an existing object or is locked", e.Name)
+					}
+					roots = append(roots, e)
+				}
+				seen[e.Id] = true
+				continue
+			}
+			if !generatedChild(owner+"/", e.Id) {
+				continue
+			}
+			if point != nil {
+				// Don't reuse IDs belonging to a detached child.
+				seen[owner] = true
+				continue
+			}
+			if parent != owner || e.Locked {
+				return fmt.Errorf("terrain child %q is reparented or locked", e.Name)
+			}
+			count--
 		}
 		return nil
 	}
 	if err := visit(next.Stage.Entities, ""); err != nil {
 		return s.Result, err
 	}
-	if root == nil {
-		next.Stage.Entities = append(next.Stage.Entities, entity{Id: s.Root, Name: s.name, Scale: matrix.Vec3One()})
-		root = &next.Stage.Entities[len(next.Stage.Entities)-1]
-		count++
-	}
-	old := map[string]entity{}
-	children := make([]entity, 0, len(root.Children))
-	for _, e := range root.Children {
-		if generatedChild(prefix, e.Id) {
-			if _, duplicate := old[e.Id]; duplicate {
-				return s.Result, fmt.Errorf("duplicated terrain child ID %q", e.Id)
+	if len(roots) == 0 {
+		var position matrix.Vec3
+		if point != nil {
+			// All children use authored terrain space, including scatter and
+			// water. Offset only the parent to align the pivot with the hit.
+			position = point.Subtract(s.pivot)
+			if position.IsNaN() || position.IsInf(0) {
+				return s.Result, errors.New("terrain placement exceeds world coordinates")
 			}
-			old[e.Id] = e
-			count--
-		} else {
-			children = append(children, e)
+			if seen[s.Root] {
+				s.Root += instancePrefix + uuid.NewV4().String()
+			}
 		}
+		next.Stage.Entities = append(next.Stage.Entities, entity{Id: s.Root, Name: s.name, Position: position, Scale: matrix.Vec3One()})
+		roots = append(roots, &next.Stage.Entities[len(next.Stage.Entities)-1])
+		count++
+	} else if !seen[s.Root] {
+		// Publishing a surviving copy must not restore a deleted original.
+		s.Root = roots[0].Id
 	}
 	var newVolumes []string
 	for _, id := range targets {
@@ -139,12 +199,71 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		newVolumes = append(newVolumes, id)
 		count++
 	}
-	if count+s.Sections+s.Foliage+len(s.water) > 100_000 {
+	if s.Sections+s.Foliage+len(s.water) > (100_000-count)/len(roots) {
 		return s.Result, errors.New("terrain exceeds Stage entity limit (100000)")
+	}
+	components := map[string]map[string]any{}
+	removed := map[string]entity{}
+	for _, root := range roots {
+		if err := s.updateRoot(next, root, components, removed); err != nil {
+			return s.Result, err
+		}
+	}
+	if len(removed) > 0 {
+		if err := checkRemoved(next.Stage.Entities, removed); err != nil {
+			return s.Result, err
+		}
+	}
+	var fit []string
+	if len(newVolumes) > 0 {
+		for _, root := range roots {
+			fit = append(fit, root.Id)
+		}
+	}
+	for i, id := range newVolumes {
+		next.Stage.Entities = append(next.Stage.Entities, entity{Id: "rvt-" + id, Name: fmt.Sprintf("%s RVT Volume %d", s.name, i+1), Scale: matrix.Vec3One()})
+	}
+	// Use the existing authoring schema for inspector defaults, typed mesh
+	// references, field validation and preservation of tuned physics values.
+	for id, change := range components {
+		_, err := next.Call("stage.set", map[string]any{"id": id, "components": change})
+		if err != nil {
+			return s.Result, err
+		}
+	}
+	// Volumes can serve several terrains, meshes and receivers. Create a
+	// fitted, editable Stage volume once. Never resize or remove a shared
+	// projection when the originating profile changes.
+	for _, id := range newVolumes {
+		volumeID := "rvt-" + id
+		_, err := next.Call("stage.set", map[string]any{"id": volumeID, "components": map[string]any{"rvtVolume": map[string]any{"Asset": id, "Enabled": true}}})
+		if err != nil {
+			return s.Result, err
+		}
+		if _, err = next.FitRVT(volumeID, fit, "", 1); err != nil {
+			return s.Result, err
+		}
+	}
+	*d = *next
+	return s.Result, nil
+}
+
+func (s *surface) updateRoot(d *authoring.Document, root *entity, components map[string]map[string]any, removed map[string]entity) error {
+	prefix := root.Id + "/"
+	old := map[string]entity{}
+	children := make([]entity, 0, len(root.Children))
+	for _, e := range root.Children {
+		if generatedChild(prefix, e.Id) {
+			if _, duplicate := old[e.Id]; duplicate {
+				return fmt.Errorf("duplicated terrain child ID %q", e.Id)
+			}
+			old[e.Id] = e
+		} else {
+			children = append(children, e)
+		}
 	}
 	// Pivot changes shift local vertex coordinates in the GLB. Apply just
 	// that delta to the section placement, preserving artist adjustments.
-	components := map[string]map[string]any{}
 	for i, id := range s.sectionIDs {
 		key := fmt.Sprintf("%ssection/%d", prefix, id)
 		e, found := old[key]
@@ -157,13 +276,13 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		delete(old, key)
 		changes := map[string]any{}
 		if err := terrainWriterChanges(e, s.rvt, changes); err != nil {
-			return s.Result, err
+			return err
 		}
 		if s.collision {
 			if !generatedCollider(e) && slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool {
 				return b.RegistraionKey == physics.BindingKey()
 			}) {
-				return s.Result, fmt.Errorf("section %q already has a custom rigidbody, disable terrain collision or remove the conflicting component", e.Name)
+				return fmt.Errorf("section %q already has a custom rigidbody, disable terrain collision or remove the conflicting component", e.Name)
 			}
 			mesh, source := s.Assets[i], ""
 			if len(s.CollisionAssets) > 0 {
@@ -177,7 +296,7 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		}
 		if len(s.spatial) > 0 && (s.spatial[i].Distance > 0 || s.spatial[i].HasHLOD()) {
 			if !generatedSpatial(e) && slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool { return b.RegistraionKey == response.SpatialMeshKey() }) {
-				return s.Result, fmt.Errorf("section %q already has custom spatial bounds", e.Name)
+				return fmt.Errorf("section %q already has custom spatial bounds", e.Name)
 			}
 			b := s.spatial[i]
 			b.Source = e.Id
@@ -216,7 +335,7 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 			if isGeneratedWeight(d, e.Textures[slot]) {
 				for _, id := range e.Textures[slot+1:] {
 					if !isGeneratedWeight(d, id) {
-						return s.Result, fmt.Errorf("section %q has a texture override after a removed weight page, reassign the override before republishing", e.Name)
+						return fmt.Errorf("section %q has a texture override after a removed weight page, reassign the override before republishing", e.Name)
 					}
 				}
 				e.Textures = e.Textures[:slot]
@@ -249,11 +368,11 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		e.Position, e.Rotation, e.Scale = p.Position, p.Rotation, p.Scale
 		changes, err := foliageWriterChanges(e, f)
 		if err != nil {
-			return s.Result, err
+			return err
 		}
 		if writer, ok := changes["terrainVT"]; ok {
-			if err := next.SetTerrainWriter(&e, writer); err != nil {
-				return s.Result, fmt.Errorf("foliage %q: %w", f.Name, err)
+			if err := d.SetTerrainWriter(&e, writer); err != nil {
+				return fmt.Errorf("foliage %q: %w", f.Name, err)
 			}
 		}
 		if hasTerrainReceiver(e) {
@@ -277,41 +396,12 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 			owned++
 		}
 		if len(e.Children) != 0 || len(e.DataBinding) > owned {
-			return s.Result, fmt.Errorf("cannot remove terrain child %q with attached children or components", e.Name)
+			return fmt.Errorf("cannot remove terrain child %q with attached children or components", e.Name)
 		}
+		removed[e.Id] = e
 	}
 	root.Children = children
-	if len(old) > 0 {
-		if err := checkRemoved(next.Stage.Entities, old); err != nil {
-			return s.Result, err
-		}
-	}
-	for i, id := range newVolumes {
-		next.Stage.Entities = append(next.Stage.Entities, entity{Id: "rvt-" + id, Name: fmt.Sprintf("%s RVT Volume %d", s.name, i+1), Scale: matrix.Vec3One()})
-	}
-	// Use the existing authoring schema for inspector defaults, typed mesh
-	// references, field validation and preservation of tuned physics values.
-	for id, change := range components {
-		_, err := next.Call("stage.set", map[string]any{"id": id, "components": change})
-		if err != nil {
-			return s.Result, err
-		}
-	}
-	// Volumes can serve several terrains, meshes and receivers. Create a
-	// fitted, editable Stage volume once. Never resize or remove a shared
-	// projection when the originating profile changes.
-	for _, id := range newVolumes {
-		volumeID := "rvt-" + id
-		_, err := next.Call("stage.set", map[string]any{"id": volumeID, "components": map[string]any{"rvtVolume": map[string]any{"Asset": id, "Enabled": true}}})
-		if err != nil {
-			return s.Result, err
-		}
-		if _, err = next.FitRVT(volumeID, nil, s.Root, 1); err != nil {
-			return s.Result, err
-		}
-	}
-	*d = *next
-	return s.Result, nil
+	return nil
 }
 
 func generatedSpatial(e entity) bool {

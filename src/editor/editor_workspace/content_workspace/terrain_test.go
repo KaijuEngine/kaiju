@@ -9,12 +9,17 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
 
 type terrainTestEditor struct {
 	editor_workspace.WorkspaceEditorInterface
-	view terrainTestWorkspace
-	fail bool
+	view    terrainTestWorkspace
+	stage   terrainTestWorkspace
+	content *ContentWorkspace
+	fail    bool
 }
 
 type terrainTestWorkspace struct {
@@ -24,6 +29,9 @@ type terrainTestWorkspace struct {
 }
 
 func (e *terrainTestEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
+	if id == "stage" {
+		return &e.stage, true
+	}
 	if id == "mesh-terrain" {
 		return &e.view, true
 	}
@@ -31,11 +39,77 @@ func (e *terrainTestEditor) Workspace(id string) (editor_workspace.Workspace, bo
 }
 
 func (e *terrainTestEditor) SelectWorkspace(id string) error {
+	if id == "stage" && !e.fail {
+		e.content.Close()
+		e.stage.selected = true
+		return nil
+	}
 	if e.fail || id != "mesh-terrain" {
 		return errors.New("workspace unavailable")
 	}
 	e.view.selected = true
 	return nil
+}
+
+func (w *terrainTestWorkspace) BeginTerrainDrop(id string, preview *rendering.Texture) {
+	if !w.selected || windowing.HasDragData() {
+		panic("Content must release the drag before Stage takes over")
+	}
+	w.opened = id
+}
+
+func TestContentTerrainDragToStage(t *testing.T) {
+	cache := db.New()
+	w := newFocusWorkspace(t, &cache)
+	ed := &terrainTestEditor{WorkspaceEditorInterface: w.editor, content: w}
+	w.editor = ed
+	const name = "MeadowPlants"
+	s, err := terrain.New(name, terrain.Mesh{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc, err := db.SaveTerrain(w.pfs, &cache, s, terrain.DefaultPath(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.addContentBatch([]string{cc.Id()})
+	tile := w.el(cc.Id())
+	preview := w.el("terrainDragPreview")
+	t.Cleanup(func() { windowing.SetDragData(nil) })
+	tile.UI.ExecuteEvent(ui.EventTypeDragStart)
+	if windowing.HasDragData() || preview.UI.IsActive() {
+		t.Fatal("started a drag with the button released")
+	}
+	w.Host.Window.Mouse.ForceHeld(hid.MouseButtonLeft)
+	tile.UI.ExecuteEvent(ui.EventTypeDragStart)
+	d, ok := windowing.DragData().(*terrainDrag)
+	if !ok || !preview.UI.IsActive() {
+		t.Fatal("missing Content drag or preview")
+	}
+	d.DragEnterWorkspace("mesh-terrain")
+	if ed.view.selected || ed.stage.selected {
+		t.Fatal("changed workspace while crossing an unrelated tab")
+	}
+	windowing.SetDragData(nil)
+	if preview.UI.IsActive() || ed.stage.opened != "" {
+		t.Fatal("canceled drag left a preview or placed terrain")
+	}
+	tile.UI.ExecuteEvent(ui.EventTypeDragStart)
+	d = windowing.DragData().(*terrainDrag)
+	ed.fail = true
+	d.DragEnterWorkspace("stage")
+	if ed.stage.opened != "" || !w.el("contentError").UI.IsActive() {
+		t.Fatal("failed switch should report an error without placing terrain")
+	}
+	ed.fail = false
+	d.DragEnterWorkspace("stage")
+	if ed.stage.opened != cc.Id() || ed.view.opened != "" {
+		t.Fatalf("wrong terrain handoff, Stage %q, Terrain %q", ed.stage.opened, ed.view.opened)
+	}
+	w.Open()
+	if preview.UI.IsActive() {
+		t.Fatal("stale drag preview after returning to Content")
+	}
 }
 
 func (w *terrainTestWorkspace) OpenTerrainSource(file string) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"kaijuengine.com/editor/editor_stage_manager"
 	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/mesh_terrain/publish"
 	"kaijuengine.com/matrix"
@@ -23,8 +24,26 @@ func (w *Workspace) stageSelectionBounds() (*matrix.Vec3MinMax, error) {
 		return nil, errors.New("select one or more Stage objects first")
 	}
 	manager := stage.Manager()
+	canonical := publish.RootID(w.session.Doc.ID)
+	var root *editor_stage_manager.StageEntity
+	for _, selected := range manager.Selection() {
+		for e := selected; e != nil; e = editor_stage_manager.EntityToStageEntity(e.Parent) {
+			if !publish.IsRootID(canonical, e.StageData.Description.Id) {
+				continue
+			}
+			if root != nil && root != e {
+				return nil, errors.New("select objects from a single placement of this terrain")
+			}
+			root = e
+			break
+		}
+	}
+	// Standalone markers still use the original terrain's coordinate space.
+	if root == nil {
+		root, _ = manager.EntityById(canonical)
+	}
 	b := manager.SelectionBounds()
-	if root, ok := manager.EntityById(publish.RootID(w.session.Doc.ID)); ok {
+	if root != nil {
 		b = b.Transform(root.Transform.InverseWorldMatrix())
 	}
 	return &matrix.Vec3MinMax{Min: b.Min(), Max: b.Max()}, nil

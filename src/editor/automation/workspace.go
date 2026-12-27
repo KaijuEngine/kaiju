@@ -572,7 +572,7 @@ func (b *batch) commitChanges() error {
 	}
 	// A script can place several terrains or accept a much older preview.
 	// Compare each source at the point the Stage edit leaves the batch.
-	if err := b.terrainSources.check(b.doc); err != nil {
+	if err := b.terrainSources.check(b); err != nil {
 		return err
 	}
 	if b.preview != "" {

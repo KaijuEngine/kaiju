@@ -825,10 +825,27 @@ kaiju validate --project DIR
 ```
 
 For an **existing Stage**, explicitly select it with `--stage NAME` or
-check the connected session's Stage. In a separate script after compile,
-use `local d=kaiju.terrain.open{path=path}`, then
-`kaiju.terrain.place{revision=d.revision}` and
-`kaiju.stage.current():save()` to update it in place. Check the returned
+check the connected session's Stage. To reproduce a [Content browser
+drop](../editor/mesh_terrain.md#drop-terrain-onto-stage), find the Terrain
+ID with `kaiju.assets.list{kind="Terrain"}`. After compiling, pass that ID
+as the `assetId` script parameter in a separate request.
+
+```lua
+local id = kaiju.params().assetId
+local a = kaiju.terrain.place{assetId=id, position=vec3(12,0,6)}
+local b = kaiju.terrain.place{assetId=id, position=vec3(96,0,6)}
+return {a.root, b.root}
+```
+
+Each call places the authored pivot at the given world point and returns a
+new linked root. The Stage edit requires no asset write. Save the Stage with
+`kaiju.stage.current():save()` before returning if you want to persist it.
+Finish and save any edits to that source in the Terrain tab first.
+
+With an unchanged saved draft from `local d=kaiju.terrain.open{assetId=id}`,
+use `kaiju.terrain.place{revision=d.revision, position=vec3(12,0,6)}` to
+add a placement. Omit `position` with `revision` to refresh all linked roots
+in place or create the first root if none remain. Check the returned
 root and the regenerated children. Placement restores generated foliage
 transforms from the source. Record intended placement edits with the
 foliage tools before republishing. Review Stage and Play captures.

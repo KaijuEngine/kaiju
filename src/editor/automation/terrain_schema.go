@@ -23,6 +23,7 @@ var terrainClasses = map[string][]luaField{
 	"KaijuTerrainInspect":        append([]luaField{opt("path", "string"), opt("assetId", "string")}, terrainDetailFields...),
 	"KaijuTerrainDetail":         terrainDetailFields,
 	"KaijuTerrainRevision":       {field("revision", "string")},
+	"KaijuTerrainPlace":          {opt("revision", "string"), opt("assetId", "string"), opt("position", "number[]|KaijuVec3")},
 	"KaijuTerrainSave":           {field("revision", "string"), opt("path", "string")},
 	"KaijuTerrainSaveDefinition": {field("revision", "string"), field("name", "string")},
 	"KaijuTerrainPatch":          {field("revision", "string"), field("edits", "KaijuTerrainEdit[]")},

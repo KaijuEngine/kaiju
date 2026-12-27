@@ -42,12 +42,7 @@ type WorkspaceContentUI struct {
 	dragPreview        *document.Element
 	entryTemplate      *document.Element
 	contentLoader      content_workspace.BatchedContentLoader
-	dragging           *document.Element
 	tooltip            content_workspace.EntryTooltip
-	dragContentId      string
-	dragSubmeshKey     string
-	dragSpriteKey      string
-	dragSpriteClip     string
 }
 
 type StageDragContent struct {
@@ -56,6 +51,7 @@ type StageDragContent struct {
 	key        string
 	spriteKey  string
 	spriteClip string
+	terrain    bool
 }
 
 func (d StageDragContent) MeshRef() string {
@@ -561,7 +557,7 @@ func (cui *WorkspaceContentUI) dblClickEntry(e *document.Element) {
 	w := cui.workspace.Value()
 	cc, err := w.ed.Cache().Read(id)
 	if err != nil {
-		slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
+		slog.Error("failed to read the content to spawn from cache", "id", id)
 		return
 	}
 	if (spriteKey != "" || spriteClip != "") && cc.IsTexture() {
@@ -576,48 +572,61 @@ func (cui *WorkspaceContentUI) dblClickEntry(e *document.Element) {
 
 func (cui *WorkspaceContentUI) entryDragStart(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceContentUI.entryDragStart").End()
-	// Editable terrains are published explicitly from the Terrain workspace.
-	if e.Attribute("data-type") == "terrain" {
-		return
-	}
-	cui.dragging = e
-	cui.dragPreview.UI.Show()
-	cui.dragPreview.UIPanel.SetBackground(e.Children[0].UIPanel.Background())
-	cui.dragPreview.UI.ShaderData().BorderLen = matrix.Vec2Zero()
-	cui.dragPreview.UI.ShaderData().UVs = e.Children[0].UI.ShaderData().UVs
-	cui.dragContentId, cui.dragSubmeshKey = stageContentEntryRef(e)
-	cui.dragSpriteKey = e.Attribute("data-sprite-key")
-	cui.dragSpriteClip = e.Attribute("data-sprite-clip")
-	windowing.SetDragData(StageDragContent{cui: cui, id: cui.dragContentId, key: cui.dragSubmeshKey, spriteKey: cui.dragSpriteKey, spriteClip: cui.dragSpriteClip})
-	windowing.OnDragStop.Add(cui.dropContent)
+	id, key := stageContentEntryRef(e)
+	d := StageDragContent{cui: cui, id: id, key: key, spriteKey: e.Attribute("data-sprite-key"),
+		spriteClip: e.Attribute("data-sprite-clip"), terrain: e.Attribute("data-type") == "terrain"}
+	d.start(e.Children[0].UIPanel.Background(), e.Children[0].UI.ShaderData().UVs)
 }
 
-func (cui *WorkspaceContentUI) dropContent() {
-	w := cui.workspace.Value()
-	m := &w.Host.Window.Mouse
-	defer tracing.NewRegion("WorkspaceContentUI.dropContent").End()
-	if _, inside := w.stageView.HoveredViewportKind(); inside {
-		cc, err := w.ed.Cache().Read(cui.dragContentId)
-		if err != nil {
-			slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
-			return
-		}
-		if (cui.dragSpriteKey != "" || cui.dragSpriteClip != "") && cc.IsTexture() {
-			hit, _ := w.contentDropTarget(m)
-			w.spawnSprite(&cc, cui.dragSpriteKey, cui.dragSpriteClip, hit)
-		} else if cui.dragSubmeshKey != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
-			hit, _ := w.contentDropTarget(m)
-			w.spawnSubmesh(&cc, cui.dragSubmeshKey, hit)
-		} else {
-			w.spawnContentAtMouse(&cc, m)
-		}
+// BeginTerrainDrop transfers a drag from the Content tab to the same drop
+// handler as the Stage shelf, even when the shelf is filtered or collapsed.
+func (w *StageWorkspace) BeginTerrainDrop(id string, preview *rendering.Texture) {
+	d := StageDragContent{cui: &w.contentUI, id: id, terrain: true}
+	d.start(preview, matrix.Vec4{0, 0, 1, 1})
+}
+
+func (d StageDragContent) start(tex *rendering.Texture, uvs matrix.Vec4) {
+	windowing.SetDragData(d)
+	windowing.OnDragStop.Add(d.dropContent)
+	if tex == nil {
+		w := d.cui.workspace.Value()
+		tex, _ = w.Host.TextureCache().Texture("editor/textures/icons/file.png", textures.TextureFilterLinear)
 	}
-	cui.dragPreview.UI.Hide()
-	cui.dragging = nil
-	cui.dragContentId = ""
-	cui.dragSubmeshKey = ""
-	cui.dragSpriteKey = ""
-	cui.dragSpriteClip = ""
+	preview := d.cui.dragPreview
+	preview.UI.SetVisibility(tex != nil)
+	if tex != nil {
+		preview.UIPanel.SetBackground(tex)
+		preview.UI.ShaderData().BorderLen = matrix.Vec2Zero()
+		preview.UI.ShaderData().UVs = uvs
+		d.DragUpdate()
+	}
+}
+
+func (d StageDragContent) dropContent() {
+	defer tracing.NewRegion("WorkspaceContentUI.dropContent").End()
+	d.cui.dragPreview.UI.Hide()
+	w := d.cui.workspace.Value()
+	if !w.isOpen || w.IsBlurred || w.UiMan.IsUpdateDisabled() || w.live.state != "" || w.stageView.IsManipulatingGizmo() {
+		return
+	}
+	if _, inside := w.stageView.HoveredViewportKind(); !inside {
+		return
+	}
+	cc, err := w.ed.Cache().Read(d.id)
+	if err != nil || d.terrain != cc.IsTerrain() {
+		slog.Error("The dragged asset is no longer available", "id", d.id, "error", err)
+		return
+	}
+	m := &w.Host.Window.Mouse
+	if (d.spriteKey != "" || d.spriteClip != "") && cc.IsTexture() {
+		hit, _ := w.contentDropTarget(m)
+		w.spawnSprite(&cc, d.spriteKey, d.spriteClip, hit)
+	} else if d.key != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
+		hit, _ := w.contentDropTarget(m)
+		w.spawnSubmesh(&cc, d.key, hit)
+	} else {
+		w.spawnContentAtMouse(&cc, m)
+	}
 }
 
 func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {

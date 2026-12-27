@@ -1,3 +1,10 @@
+#terrainDragPreview {
+	position: absolute;
+	width: 48px;
+	height: 48px;
+	z-index: 10;
+	pointer-events: none;
+}
 .library {
 	position: absolute;
 	top: var(--ed-menu-bar-height);

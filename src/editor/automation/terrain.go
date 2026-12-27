@@ -37,7 +37,7 @@ var terrainMethods = []method{
 	table("terrain.save", session.Save, "kaiju.terrain.save{revision=d.revision} saves the editable draft after script success. New assets default to Content/Terrains. Optional path such as 'Content/World/Ridge.terrain' creates an independent copy when different. Read action.path and action.assetId after commit. Separate from compile and Stage edits.", terrainCall),
 	table("terrain.save_definition", session.Save, "kaiju.terrain.save_definition{revision=d.revision,name='Mountain'} shares root priorities, active settings, profiles and build targets. This writes only the project definition. Use terrain.patch with op='definition', action='bind', name='Mountain' on a terrain to link it.", terrainCall),
 	table("terrain.compile", session.Save, "kaiju.terrain.compile{revision=d.revision} writes immutable section meshes from an unchanged saved terrain through the project import and virtual geometry pipeline. Run separately from terrain.save and terrain.place.", terrainCall),
-	table("terrain.place", session.Edit, "kaiju.terrain.place{revision=d.revision} places or updates compiled sections and foliage from an unchanged saved terrain on the current Stage. Use stage:save() for persistence. Compile first in a separate request.", terrainCall),
+	table("terrain.place", session.Edit, "kaiju.terrain.place{assetId=id,position=vec3(12,0,6)} drops a saved, compiled Terrain at its world-space pivot. Each drop adds a separately movable root linked to the same source. Use revision=d.revision instead of assetId for an unchanged draft. Omit position with revision to refresh all placements or create the first. Compile first in a separate request. Use stage:save() for persistence.", terrainCall),
 }
 
 var liveTerrainMethods = []method{
@@ -50,7 +50,12 @@ type terrainDraft struct {
 	liveBase string
 }
 
-type terrainSources map[string]mt.SavedSource
+type terrainSource struct {
+	mt.SavedSource
+	path string
+}
+
+type terrainSources map[string]terrainSource
 
 func (sources terrainSources) selected(ids []string) terrainSources {
 	if len(sources) == 0 || ids == nil {
@@ -68,14 +73,26 @@ func (sources terrainSources) selected(ids []string) terrainSources {
 	return out
 }
 
-func (sources terrainSources) check(d *Document) error {
+func (sources terrainSources) check(b *batch) error {
+	checked := make(map[mt.SavedSource]bool)
 	for _, source := range sources {
-		if d.Files == nil {
+		if checked[source.SavedSource] {
+			continue
+		}
+		if b.doc.Files == nil {
 			return errors.New("terrain placement requires an open project")
 		}
-		if err := source.Check(d.Files.Root); err != nil {
+		if live, ok := b.a.(interface {
+			CheckTerrainDrop(context.Context, string) error
+		}); ok {
+			if err := live.CheckTerrainDrop(b.ctx, source.path); err != nil {
+				return err
+			}
+		}
+		if err := source.Check(b.doc.Files.Root); err != nil {
 			return err
 		}
+		checked[source.SavedSource] = true
 	}
 	return nil
 }
@@ -184,6 +201,45 @@ func (t *terrainDraft) read(d *Document, p string) (*mt.Session, error) {
 		return nil, errors.New("create or open a Mesh Terrain draft, or provide a saved terrain path")
 	}
 	return t.s, nil
+}
+
+func placeTerrain(b *batch, s *mt.Session, a Args) (any, error) {
+	if err := materialOptions("terrain.place", a, "assetId", "position"); err != nil {
+		return nil, err
+	}
+	if b.doc.Files == nil {
+		return nil, errors.New("terrain placement requires an open project")
+	}
+	source, err := s.SavedSource()
+	if err != nil {
+		return nil, err
+	}
+	var result publish.Result
+	raw, drop := a["position"]
+	if drop {
+		var xyz []matrix.Float
+		if err := materialDecode(raw, &xyz); err != nil || len(xyz) != 3 {
+			return nil, errors.New("terrain.place position requires three world coordinates")
+		}
+		result, err = publish.PlaceAt(b.doc, &s.Doc, matrix.Vec3(xyz))
+	} else {
+		result, err = publish.Place(b.doc, &s.Doc)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if b.terrainSources == nil {
+		b.terrainSources = terrainSources{}
+	}
+	roots := []string{result.Root}
+	if !drop {
+		// A selective history.accept can target any refreshed placement.
+		roots = publish.LinkedRoots(b.doc, s.Doc.ID)
+	}
+	for _, id := range roots {
+		b.terrainSources[id] = terrainSource{source, s.Path}
+	}
+	return result, nil
 }
 
 func terrainCall(b *batch, name string, a Args) (any, error) {
@@ -379,6 +435,24 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		return ids, nil
 	}
 	s := t.s
+	if value, byID := a["assetId"]; name == "terrain.place" && byID {
+		if _, hasRevision := a["revision"]; hasRevision || a["position"] == nil {
+			return nil, errors.New("terrain.place with assetId requires position and no revision")
+		}
+		id, _ := value.(string)
+		cc, err := terrainAsset(b.doc, id)
+		if err != nil {
+			return nil, err
+		}
+		// Keep unrelated drafts intact and respect any edits to this source.
+		if s == nil || s.Path != cc.Path {
+			s, err = t.read(b.doc, cc.Path)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return placeTerrain(b, s, a)
+	}
 	if s == nil {
 		return nil, errors.New("create or open a Mesh Terrain draft first")
 	}
@@ -422,25 +496,7 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		}
 		return terrainSummary(s), nil
 	case "terrain.place":
-		if err := materialOptions(name, a); err != nil {
-			return nil, err
-		}
-		if b.doc.Files == nil {
-			return nil, errors.New("terrain placement requires an open project")
-		}
-		source, err := s.SavedSource()
-		if err != nil {
-			return nil, err
-		}
-		result, err := publish.Place(b.doc, &s.Doc)
-		if err != nil {
-			return nil, err
-		}
-		if b.terrainSources == nil {
-			b.terrainSources = terrainSources{}
-		}
-		b.terrainSources[result.Root] = source
-		return result, nil
+		return placeTerrain(b, s, a)
 	}
 	if err := b.independent(); err != nil {
 		return nil, err

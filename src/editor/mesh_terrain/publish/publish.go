@@ -50,20 +50,35 @@ func Compile(d *authoring.Document, doc *mt.Document) (Result, error) {
 }
 
 func Place(d *authoring.Document, doc *mt.Document) (Result, error) {
-	s, err := prepare(d, doc, false)
-	if err != nil {
-		return Result{}, err
-	}
-	return s.place(d)
+	return place(d, doc, false, nil)
+}
+
+// PlaceAt inserts a new linked hierarchy using already compiled assets. The
+// authored terrain pivot lands at point in world space.
+func PlaceAt(d *authoring.Document, doc *mt.Document, point matrix.Vec3) (Result, error) {
+	return place(d, doc, false, &point)
 }
 
 // Publish combines both phases for the editor, evaluating the layers once.
 func Publish(d *authoring.Document, doc *mt.Document) (Result, error) {
-	s, err := prepare(d, doc, true)
+	return place(d, doc, true, nil)
+}
+
+// PublishAt compiles and inserts one new placement without refreshing or
+// moving previous placements. A subsequent Publish refreshes all of them.
+func PublishAt(d *authoring.Document, doc *mt.Document, point matrix.Vec3) (Result, error) {
+	return place(d, doc, true, &point)
+}
+
+func place(d *authoring.Document, doc *mt.Document, compile bool, point *matrix.Vec3) (Result, error) {
+	if point != nil && (point.IsNaN() || point.IsInf(0)) {
+		return Result{}, errors.New("terrain placement requires a finite world point")
+	}
+	s, err := prepare(d, doc, compile)
 	if err != nil {
 		return Result{}, err
 	}
-	return s.place(d)
+	return s.place(d, point)
 }
 
 func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, error) {

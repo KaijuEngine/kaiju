@@ -1,9 +1,13 @@
 package automation
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"kaijuengine.com/matrix"
 )
 
 const (
@@ -75,6 +79,82 @@ t.save{revision=d.revision}`)
 assert(d.hlodDistance==20 and d.hlodCellSize==20 and d.hlodEdgeLength==2)
 local result=t.place{revision=d.revision}
 assert(result.sections==4 and #result.hlodAssets==1 and result.hlodAssets[1]==`+string(id)+`)`)
+}
+
+func TestTerrainAssetDrop(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, newRidge+`t.save{revision=d.revision}`)
+	s := Session("headless", o, Permissions{})
+	edit := s.Handler()
+	const asset = `local t=kaiju.terrain; local id=kaiju.assets.list{kind="Terrain"}[1].id;`
+	run(t, edit, asset+`assert(not pcall(t.place,{assetId=id,position={1,2,3}}))`)
+	if len(o.Current.Stage.Entities) != 0 {
+		t.Fatal("uncompiled terrain changed Stage")
+	}
+	run(t, h, openRidge+buildRidge)
+	run(t, edit, asset+`
+		local a=t.place{assetId=id,position=vec3(1,2,3)}
+		local d=t.open{assetId=id}
+		for _,bad in ipairs({
+			{assetId=id}, {assetId=d.id,position={1,2,3}},
+			{assetId=id,revision=d.revision,position={1,2,3}},
+			{revision=d.revision,position={1,2}}, {assetId=id,position={1,2,3,4}}
+		}) do assert(not pcall(t.place,bad)) end
+		local b=t.place{revision=d.revision,position={4,5,6}}
+		assert(a.root~=b.root and a.asset==b.asset)
+		assert(t.place{revision=d.revision}.root==a.root)
+		d=t.patch{revision=d.revision,edits={{op="settings",collision=true}}}
+		assert(not pcall(t.place,{assetId=id,position={0,0,0}}))
+	`)
+	roots := o.Current.Stage.Entities
+	if len(roots) != 2 || roots[0].Position != (matrix.Vec3{1, 2, 3}) || roots[1].Position != (matrix.Vec3{4, 5, 6}) {
+		t.Fatal("refresh did not preserve the two terrain placements")
+	}
+
+	// Republish to restore a deleted section on the second placement.
+	// Accepting just that child must still recheck the source at commit.
+	child := roots[1].Children[0].Id
+	roots[1].Children = nil
+	run(t, edit, `kaiju.history.preview("Restore");`+openRidge+placeRidge)
+	b := s.Begin(t.Context())
+	if _, err := b.Call("history.accept", Args{"name": "Restore", "ids": []any{child}}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, h, openRidge+`
+		d=t.patch{revision=d.revision,edits={{op="settings",collision=true}}}
+		t.save{revision=d.revision}`)
+	if err := b.Commit(); err == nil || !strings.Contains(err.Error(), "changed on disk") {
+		t.Fatalf("accepted stale secondary terrain section or wrong error: %v", err)
+	}
+}
+
+type editingTerrainAdapter struct {
+	*Offline
+	dirty string
+}
+
+func (a *editingTerrainAdapter) CheckTerrainDrop(_ context.Context, path string) error {
+	if path == a.dirty {
+		return errors.New("unsaved terrain")
+	}
+	return nil
+}
+
+func TestTerrainDropChecksWorkspaceAtCommit(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	saved := run(t, h, newRidge+`t.save{revision=d.revision}`).Data.(Args)["action"].(Args)
+	run(t, h, openRidge+buildRidge)
+	adapter := &editingTerrainAdapter{Offline: o}
+	b := Session("headless", adapter, Permissions{}).Begin(t.Context())
+	if _, err := b.Call("terrain.place", Args{"assetId": saved["assetId"], "position": matrix.Vec3Zero()}); err != nil {
+		t.Fatal(err)
+	}
+	adapter.dirty = saved["path"].(string)
+	if err := b.Commit(); err == nil || !strings.Contains(err.Error(), "unsaved terrain") || len(o.Current.Stage.Entities) != 0 {
+		t.Fatalf("dropped a terrain with pending workspace changes or wrong error: %v", err)
+	}
 }
 
 func TestTerrainPublishRequiresSavedSource(t *testing.T) {

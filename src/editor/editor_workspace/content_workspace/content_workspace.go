@@ -36,6 +36,7 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
 )
@@ -143,12 +144,12 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"toggleTextureIsSprite": w.toggleTextureIsSprite,
 			"openSpriteEditor":      w.openSpriteEditor,
 			"entryMouseEnter": func(e *document.Element) {
-				if !w.IsBlurred {
+				if !w.IsBlurred && !windowing.HasDragData() {
 					w.tooltip.Enter(e)
 				}
 			},
 			"entryMouseMove": func(e *document.Element) {
-				if !w.IsBlurred {
+				if !w.IsBlurred && !windowing.HasDragData() {
 					w.tooltip.Move(e)
 				}
 			},
@@ -204,6 +205,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 // disabling/re-enabling within a session becomes a hot path.)
 func (w *ContentWorkspace) Shutdown() {
 	defer tracing.NewRegion("ContentWorkspace.Shutdown").End()
+	w.cancelTerrainDrag()
 	if w.cancelTextureBuild != nil {
 		w.cancelTextureBuild()
 		w.cancelTextureBuild = nil
@@ -224,6 +226,7 @@ func (w *ContentWorkspace) Shutdown() {
 func (w *ContentWorkspace) Open() {
 	defer tracing.NewRegion("ContentWorkspace.Open").End()
 	w.CommonOpen()
+	w.el("terrainDragPreview").UI.Hide()
 	w.refreshPackaging()
 	w.el("folderHint").UI.Hide()
 	w.entryTemplate.UI.Hide()
@@ -252,6 +255,7 @@ func (w *ContentWorkspace) Open() {
 
 func (w *ContentWorkspace) Close() {
 	defer tracing.NewRegion("ContentWorkspace.Close").End()
+	w.cancelTerrainDrag()
 	if w.rvt != nil {
 		w.rvt.close(nil)
 	}
@@ -401,7 +405,9 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 			case content_database.RVT{}.TypeName():
 				cpys[i].UI.AddEvent(ui.EventTypeDoubleClick, w.rvtAction(cc.Id()).Call)
 			case content_database.Terrain{}.TypeName():
-				cpys[i].UI.AddEvent(ui.EventTypeDoubleClick, w.terrainAction(cc.Id()).Call)
+				tile := cpys[i]
+				tile.UI.AddEvent(ui.EventTypeDoubleClick, w.terrainAction(cc.Id()).Call)
+				tile.UI.AddEvent(ui.EventTypeDragStart, func() { w.startTerrainDrag(tile) })
 			}
 		}
 		submeshes := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)

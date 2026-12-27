@@ -47,6 +47,7 @@ func TestTerrainBuildStageFilter(t *testing.T) {
 	if region == nil || region.bounds == nil || *region.bounds != *w.stackProfile.Bounds || len(region.faces) != 8 {
 		t.Fatal("Stage selection did not focus the four central cells", w.el("status").InnerLabel().Text())
 	}
+	center := *region.bounds
 	click("regionClear")
 	marker.Transform.SetPosition(point.Scale(2))
 	run := inspectorMCP(w)
@@ -54,6 +55,33 @@ func TestTerrainBuildStageFilter(t *testing.T) {
 	inspectorRun(t, run, `assert(t.inspector().stackProfile.total==0)`)
 	if manager.LastSelected() != marker || len(manager.Selection()) != 1 {
 		t.Fatal("profiling changed Stage selection")
+	}
+
+	// A selected descendant of another drop belongs to that placement.
+	origin := matrix.Vec3{-90, 6, 21}
+	id := publish.RootID(w.session.Doc.ID) + "-instance-5f721fc2-13b2-414f-b9cf-bf9ecb1dd40d"
+	drop := manager.AddEntityWithId(id, "Terrain", origin)
+	drop.Transform.SetScale(matrix.Vec3{2, 2, 2})
+	group := manager.AddEntity("Group", origin)
+	manager.SetEntityParent(group, drop)
+	manager.SetEntityParent(marker, group)
+	marker.Transform.SetWorldPosition(origin)
+	click("profileSelection")
+	click("regionStage")
+	region = w.view.activeRegion()
+	if w.stackProfile == nil || w.stackProfile.Bounds == nil || *w.stackProfile.Bounds != center || w.stackProfile.Total != 1 {
+		t.Fatal("profile did not use the dropped terrain's transform", w.el("status").InnerLabel().Text())
+	}
+	if region == nil || region.bounds == nil || *region.bounds != center || len(region.faces) != 8 {
+		t.Fatal("selection did not use the dropped terrain's transform", w.el("status").InnerLabel().Text())
+	}
+	manager.SelectEntity(drop)
+	if _, err := w.stageSelectionBounds(); err != nil {
+		t.Fatal("root and child from the same placement rejected", err)
+	}
+	manager.SelectEntity(root)
+	if _, err := w.stageSelectionBounds(); err == nil {
+		t.Fatal("selection across multiple placements accepted")
 	}
 }
 

@@ -9,7 +9,69 @@ import (
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
+
+type terrainDrag struct {
+	owner   *ContentWorkspace
+	id      string
+	preview *document.Element
+}
+
+func (w *ContentWorkspace) startTerrainDrag(tile *document.Element) {
+	if w.IsBlurred || !w.Host.Window.Mouse.Held(hid.MouseButtonLeft) || !tile.UI.IsActive() {
+		return
+	}
+	id := w.contentEntryId(tile)
+	cc, err := w.cache.Read(id)
+	if err != nil || cc.Missing || !cc.IsTerrain() || cc.ImportError() != nil {
+		return
+	}
+	w.tooltip.Hide()
+	d := &terrainDrag{owner: w, id: id, preview: w.el("terrainDragPreview")}
+	windowing.SetDragData(d)
+	windowing.OnDragStop.Add(d.preview.UI.Hide)
+	d.preview.UIPanel.SetBackground(entryPreview(tile).UIPanel.Background())
+	d.preview.UI.Show()
+	d.DragUpdate()
+}
+
+func (w *ContentWorkspace) cancelTerrainDrag() {
+	if d, ok := windowing.DragData().(*terrainDrag); ok && d.owner == w {
+		windowing.SetDragData(nil)
+	}
+}
+
+func (d *terrainDrag) DragUpdate() {
+	pos := d.owner.Host.Window.Mouse.ScreenPosition()
+	size := d.preview.UI.Layout().PixelSize()
+	d.preview.UI.Layout().SetOffset(float32(pos.X()-size.X()*0.5), float32(pos.Y()-size.Y()*0.5))
+}
+
+func (d *terrainDrag) DragEnterWorkspace(id string) {
+	w := d.owner
+	if id != "stage" || w.IsBlurred || !w.Doc.IsActive() {
+		return
+	}
+	view, _ := w.editor.Workspace(id)
+	target, ok := view.(interface {
+		BeginTerrainDrop(string, *rendering.Texture)
+	})
+	if !ok {
+		return
+	}
+	// Switching closes Content and ends its preview. Stage then owns the
+	// same gesture and handles release exactly as a drag from its shelf.
+	preview := d.preview.UIPanel.Background()
+	if err := w.editor.SelectWorkspace(id); err != nil {
+		w.contentError(err.Error())
+		return
+	}
+	target.BeginTerrainDrop(d.id, preview)
+}
 
 func (w *ContentWorkspace) contentError(message string) {
 	e := w.el("contentError")

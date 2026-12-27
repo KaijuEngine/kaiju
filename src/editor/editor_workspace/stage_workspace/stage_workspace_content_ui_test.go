@@ -2,12 +2,14 @@ package stage_workspace
 
 import (
 	"testing"
+	"weak"
 
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/windowing"
 )
 
 type contentMenuTestEditor struct {
@@ -30,7 +32,16 @@ type terrainShelfEditor struct {
 
 type terrainShelfWorkspace struct {
 	editor_workspace.Workspace
-	path string
+	path  string
+	dirty bool
+}
+
+func (w *terrainShelfWorkspace) EditingTerrain(path string) bool { return path == w.path }
+func (w *terrainShelfWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if w.dirty {
+		return []editor_workspace.PendingChange{{Name: w.path}}
+	}
+	return nil
 }
 
 func (e *terrainShelfEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
@@ -64,11 +75,39 @@ func TestStageTerrainOpensSourceWithoutSpawning(t *testing.T) {
 	if ed.terrain.path != cc.Path {
 		t.Fatal("Open Terrain used the old file path")
 	}
-	var tile document.Element
+	ed.terrain.dirty = true
+	if editor_workspace.CheckTerrainDrop(ed, cc.Path) == nil || editor_workspace.CheckTerrainDrop(ed, "Content/Other.terrain") != nil {
+		t.Fatal("only the source with unsaved edits should block a terrain drop")
+	}
+}
+
+func TestStageTerrainDragPreview(t *testing.T) {
+	w, _ := newHierarchyWorkspace(t)
+	w.UiMan.Init(w.Host)
+	shelf := &w.contentUI
+	shelf.workspace = weak.Make(w)
+	doc, err := markup.DocumentFromHTMLAssetWithCSS(&w.UiMan,
+		"editor/ui/workspace/stage_workspace_content.go.html", "", nil, shelf.setupFuncs(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shelf.dragPreview, _ = doc.GetElementById("dragPreview")
+	tile, _ := doc.GetElementById("entryTemplate")
 	tile.SetAttribute("data-type", "terrain")
-	shelf.entryDragStart(&tile)
-	if shelf.dragging != nil {
-		t.Fatal("dragging a terrain source must not create Stage content")
+	tile.SetAttribute("data-content-id", "plateau")
+	for _, start := range []func(){
+		func() { shelf.entryDragStart(tile) },
+		func() { w.BeginTerrainDrop("plateau", nil) },
+	} {
+		start()
+		drag, ok := windowing.DragData().(StageDragContent)
+		if !ok || drag.id != "plateau" || !drag.terrain || !shelf.dragPreview.UI.IsActive() {
+			t.Fatal("Terrain should use the Stage drag preview")
+		}
+		windowing.SetDragData(nil)
+		if shelf.dragPreview.UI.IsActive() || len(w.stageView.Manager().List()) != 0 {
+			t.Fatal("release outside Stage should only dismiss the preview")
+		}
 	}
 }
 

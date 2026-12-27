@@ -31,6 +31,25 @@ preview. If the terrain has unsaved edits, choose **Save** to keep them and
 switch, **Discard** to switch without saving, or **Cancel** to keep editing
 the current terrain. If saving fails, the current terrain stays open.
 
+## Drop terrain onto Stage
+
+Save any edits in **Terrain** first. In **Stage**, drag the terrain thumbnail
+from the **Content** shelf into the viewport. From the full **Content**
+workspace, start dragging the thumbnail and hover over the **Stage** tab
+until it opens. Keep holding the mouse button and release over the viewport.
+Double-clicking the thumbnail opens the source in **Terrain**.
+
+The editor builds the terrain and places its pivot at the drop point. A
+nonzero pivot offsets the root's position. Move the root to move the whole
+terrain. Drop the same asset again to create another independently movable
+placement linked to the same source. Save the Stage to keep the placements.
+
+**Publish to Stage** refreshes every linked placement on the open Stage
+and keeps each root's transform. If you delete the first placement, publishing
+updates the remaining ones. It creates a root only when none remain.
+Existing runtime virtual texture volumes keep their bounds. Check coverage
+after moving or adding terrain and use **Fit** if needed.
+
 ## Organize terrain assets
 
 The first **Save** uses the current Content folder. At the Content root,
@@ -481,7 +500,7 @@ cell size and optional RGBA weights, enter a profile name and choose
 **Add**. **Load** copies a profile into the current build settings.
 **Update** overwrites the selected profile. Save the terrain before
 compiling or publishing. A profile has no effect until its settings are
-active. Loading a different profile and publishing updates the same Stage root.
+active. Loading a different profile and publishing updates all linked Stage roots.
 
 Use **HLOD distance** to combine distant sections into a shared, simplified
 mesh in Play. **HLOD cell size** controls the area grouped together and
@@ -613,15 +632,15 @@ virtualized geometry cook. Picking always uses the editable surface.
 
 ![Colored virtualized geometry clusters on the same terrain](../img/mesh-terrain-clusters.png)
 
-Publishing updates the same Stage root by terrain document ID. Moving that
-root positions the entire terrain. The root placement, section transforms
+Publishing finds linked Stage roots by terrain document ID.
+Each root's placement, section transforms
 and your own added children survive updates. Foliage children are
 individually editable in Stage, but publishing reapplies their transforms.
 Use **Foliage → Move** to keep an adjustment in the terrain source.
 Unlock the root and generated children before publishing and keep the
 generated children parented directly to the root.
 
-Use **Save as** with a new name to give a copy its own Stage root. Run
+Use **Save as** with a new name to create a separately editable source. Run
 **File → Validate authoring** or `kaiju validate --project DIR` after
 saving. Validation replays the saved terrain sources, reports duplicate
 IDs and checks surface materials and foliage references, including hidden

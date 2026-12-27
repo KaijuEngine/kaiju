@@ -104,6 +104,7 @@ func describeOperation(op session.Operation) session.Schema {
 	case "terrain.trace":
 		d.ResultFields = []luaField{field("hits", "table[]"), field("count", "integer"), revision}
 	case "terrain.place":
+		d.Example = "return kaiju.terrain.place{assetId=kaiju.params().assetId,position=vec3(12,0,6)}"
 		d.ResultFields = []luaField{field("root", "string"), field("asset", "string"), field("assets", "string[]"), field("sections", "integer"), field("foliage", "integer")}
 		d.ResultFields = append(d.ResultFields, opt("weightMaps", "string[][]"), opt("waterAssets", "string[]"), opt("collisionAssets", "string[]"))
 		d.ResultFields = append(d.ResultFields, opt("hlodAssets", "string[]"), opt("hlodAssetLevels", "integer[]"), opt("hlodWeightMaps", "string[][]"))

@@ -7,9 +7,17 @@ import (
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_workspace"
 	terrain "kaijuengine.com/editor/editor_workspace/mesh_terrain_workspace"
 	mt "kaijuengine.com/editor/mesh_terrain"
 )
+
+func (l *liveAdapter) CheckTerrainDrop(ctx context.Context, path string) error {
+	_, err := l.main(ctx, func() (any, error) {
+		return nil, editor_workspace.CheckTerrainDrop(l.ed, path)
+	})
+	return err
+}
 
 // Runs on the editor thread. Validate the revision immediately before a
 // commit, since an artist can keep working while a script evaluates.
