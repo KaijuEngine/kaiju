@@ -41,7 +41,7 @@ var terrainMethods = []method{
 }
 
 var liveTerrainMethods = []method{
-	table("terrain.current", session.Read, "kaiju.terrain.current() copies the active Mesh Terrain workspace including unsaved edits into this script. Use terrain.inspect detail options such as {detail='topology'} to request only a summary and detail.", terrainHandoff),
+	table("terrain.current", session.Read, "kaiju.terrain.current() copies the document in the Terrain tab including unsaved edits into this script. Use terrain.inspect detail options such as {detail='topology'} to request only a summary and detail.", terrainHandoff),
 	table("terrain.apply", session.Command, "kaiju.terrain.apply{revision=d.revision} applies a terrain.current draft to the unchanged workspace as one undoable edit. No disk write.", terrainCall),
 }
 

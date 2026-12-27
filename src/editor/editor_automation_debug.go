@@ -30,6 +30,9 @@ func IntegrationMeshTerrain(host *engine.Host, root string) (*Editor, *mesh_terr
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	// The terrain picker blurs the editor menu and status bars while open.
+	ed.logging.Initialize(host, host.LogStream)
+	ed.earlyLoadUI()
 	w := new(mesh_terrain_workspace.Workspace)
 	if err := w.Initialize(ed); err != nil {
 		cleanup()

@@ -47,7 +47,8 @@ For initial creation and offline edits see
 
 Run each command in a separate MCP `execute`. Check the result before
 continuing. Switching workspaces can save editor settings and requires
-the save grant. Skip the switch if Mesh Terrain is already active.
+the save grant. Skip the switch if the **Terrain** tab is already active.
+The tab uses the workspace ID `mesh-terrain`.
 
 ```lua
 local id = "editor.openWorkspace.mesh-terrain"

@@ -8,10 +8,12 @@ package content_selector
 
 import (
 	"log/slog"
+	"path"
 	"strings"
 
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/engine/assets"
@@ -35,7 +37,19 @@ type ContentSelector struct {
 }
 
 type contentSelectorData struct {
-	Options []contentSelectorEntry
+	Title       string
+	Placeholder string
+	Empty       string
+	WideTiles   bool
+	Options     []contentSelectorEntry
+}
+
+func (data contentSelectorData) ShortList() bool {
+	columns := 8
+	if data.WideTiles {
+		columns = 5
+	}
+	return len(data.Options) > 0 && len(data.Options) <= columns
 }
 
 type contentSelectorEntry struct {
@@ -46,16 +60,34 @@ type contentSelectorEntry struct {
 	Preview bool
 }
 
-func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelect func(id string), onClose func()) (*ContentSelector, error) {
-	defer tracing.NewRegion("content_selector.Show").End()
-	o := &ContentSelector{onSelect: onSelect, onClose: onClose}
-	host := ed.Host()
-	o.uiMan.Init(host)
-	var err error
+func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName string) (contentSelectorData, []string, error) {
+	icon := common_workspace.TypeIcon(typeName)
+	if typeName == "Terrain" {
+		// Terrain documents live outside the content cache. Read the directory
+		// each time so another author's saves appear without a project reload.
+		files, err := terrain.SourcePaths(ed.ProjectFileSystem().Root)
+		if err != nil {
+			return contentSelectorData{}, nil, err
+		}
+		data := contentSelectorData{
+			Title: "Open Terrain", Placeholder: "Search terrains...", Empty: "No matching terrains",
+			WideTiles: true,
+			Options:   make([]contentSelectorEntry, 0, len(files)),
+		}
+		if len(files) == 0 {
+			data.Empty = "No saved terrains in this project"
+		}
+		for _, file := range files {
+			data.Options = append(data.Options, contentSelectorEntry{
+				Id: file, Name: strings.TrimSuffix(path.Base(file), ".terrain.json"), Icon: icon,
+			})
+		}
+		return data, nil, nil
+	}
 	all := ed.Cache().ListByType(typeName)
 	var previews []string
-	icon := common_workspace.TypeIcon(typeName)
 	data := contentSelectorData{
+		Title: "Select content", Placeholder: "Search assets...", Empty: "No matching assets",
 		Options: make([]contentSelectorEntry, 0, len(all)+2),
 	}
 	for i := range all {
@@ -119,6 +151,20 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 		Name: "None",
 		Icon: "\ue14c",
 	})
+	return data, previews, nil
+}
+
+// Show returns a content ID on selection, or a project-relative source path
+// for Terrain documents.
+func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelect func(id string), onClose func()) (*ContentSelector, error) {
+	defer tracing.NewRegion("content_selector.Show").End()
+	data, previews, err := selectorOptions(ed, typeName)
+	if err != nil {
+		return nil, err
+	}
+	o := &ContentSelector{onSelect: onSelect, onClose: onClose}
+	host := ed.Host()
+	o.uiMan.Init(host)
 	o.doc, err = markup.DocumentFromHTMLAsset(&o.uiMan, "editor/ui/overlay/content_selector_overlay.go.html",
 		data, map[string]func(*document.Element){
 			"search":        o.search,
@@ -126,6 +172,7 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 			"selectContent": o.selectContent,
 		})
 	if err != nil {
+		o.uiMan.Shutdown()
 		return o, err
 	}
 	o.keyKb = host.Window.Keyboard.AddKeyCallback(func(keyId int, keyState hid.KeyState) {
@@ -201,6 +248,9 @@ func contentSelectorMeshName(name, key string) string {
 
 func (o *ContentSelector) Close() {
 	defer tracing.NewRegion("ContentSelector.Close").End()
+	if o.doc == nil {
+		return
+	}
 	o.closeInternal()
 	if o.onClose == nil {
 		slog.Warn("onClose was not set on the ContentSelector")
@@ -216,7 +266,9 @@ func (o *ContentSelector) closeInternal() {
 	}
 	o.uiMan.Host.Window.CursorStandard()
 	o.doc.Destroy()
+	o.doc = nil
 	o.uiMan.Host.Window.Keyboard.RemoveKeyCallback(o.keyKb)
+	o.uiMan.Host.RunNextFrame(o.uiMan.Shutdown)
 }
 
 func (o *ContentSelector) search(e *document.Element) {
@@ -241,6 +293,9 @@ func (o *ContentSelector) search(e *document.Element) {
 
 func (o *ContentSelector) selectContent(e *document.Element) {
 	defer tracing.NewRegion("ContentSelector.selectContent").End()
+	if o.doc == nil {
+		return
+	}
 	id := e.Attribute("data-id")
 	o.closeInternal()
 	o.onSelect(id)

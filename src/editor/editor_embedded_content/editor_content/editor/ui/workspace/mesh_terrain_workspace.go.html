@@ -11,8 +11,7 @@
  #header { left:0; top:var(--ed-menu-bar-height); }
  #header button { padding:0 6px; }
  #header button.icon { padding:0; }
- #title { width:104px; }
- #sources { width:148px; }
+ #title { width:138px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
  #tools, #stack, #viewport {
     top:calc(var(--ed-menu-bar-height) + var(--bar));
     height:calc(100% - var(--ed-menu-bar-height) - var(--bar) - var(--foot) - var(--ed-status-bar-height));
@@ -63,9 +62,9 @@
 </head>
 <body>
  <div id="header" class="edPanelTitle">
-  <span class="icon">&#xE564;</span><span id="title">Mesh Terrain</span>
+  <span class="icon">&#xE564;</span><span id="title">Terrain</span>
   <button id="new" onclick="new" title="Start an empty terrain document.">New</button>
-  <select id="sources" onchange="open"></select>
+  <button id="open" onclick="open" title="Choose an editable terrain source from this project.">Open Terrain</button>
   <button id="save" onclick="save" title="Save the editable terrain source (Ctrl+S).">Save</button>
   <button id="saveAs" onclick="saveAs" title="Change the terrain name, then save to a new project file.">Save as</button>
   <button id="undo" class="icon" onclick="undo" title="Undo terrain edit (Ctrl+Z)">&#xE166;</button>
@@ -106,7 +105,7 @@
    <div class="propertyRow" title="Hide experimental Pattern, Duplicate, Arrow, Stairs, Lattice and Patch unless active."><label>Hide extras</label><input id="modehideExperimental" type="checkbox" data-action="hideExperimental" onchange="modeSetting"/></div>
    <div class="propertyRow" title="Snap clicks for placement to an absolute grid in terrain units. Zero disables snapping."><label>Grid step</label><input id="modeGrid" type="number" data-action="grid" onsubmit="modeSetting"/></div>
    <div class="propertyRow" title="Accept the active tool preview on Escape. This never accepts a proposed document."><label>Esc accepts</label><input id="modeacceptOnEscape" type="checkbox" data-action="acceptOnEscape" onchange="modeSetting"/></div>
-   <div class="propertyRow" title="Accept the active tool preview when leaving Mesh Terrain. Proposals always require explicit acceptance."><label>Exit accepts</label><input id="modeacceptOnExit" type="checkbox" data-action="acceptOnExit" onchange="modeSetting"/></div>
+   <div class="propertyRow" title="Accept the active tool preview when leaving the Terrain tab. Proposals always require explicit acceptance."><label>Exit accepts</label><input id="modeacceptOnExit" type="checkbox" data-action="acceptOnExit" onchange="modeSetting"/></div>
   </div>
   <div id="presetPanel" class="group hidden">
    <div id="presetPicker" class="propertyRow"><select id="presets" onchange="preset" data-action="select"></select><button id="presetLoad" onclick="preset" data-action="load">Load</button></div>

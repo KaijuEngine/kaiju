@@ -20,7 +20,7 @@ import (
 func (w *Workspace) terrainCamera() (*cameras.TurntableCamera, error) {
 	v := w.PreviewRenderView()
 	if !w.opened || w.session == nil || v == nil || !v.Enabled() || v.Target() == nil {
-		return nil, errors.New("open a visible Mesh Terrain workspace first")
+		return nil, errors.New("open the Terrain tab first")
 	}
 	w.view.applyPendingFrame()
 	return v.Camera().(*cameras.TurntableCamera), nil

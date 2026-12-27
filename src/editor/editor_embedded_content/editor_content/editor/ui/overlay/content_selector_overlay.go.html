@@ -15,6 +15,7 @@
 			display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px;
 			padding: 0 6px 6px;
 		}
+		#list.wideTiles { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); }
 		.entry {
 			position: relative; height: 96px; overflow: hidden; cursor: pointer;
 			border-bottom: 1px solid var(--line);
@@ -39,17 +40,17 @@
 </head>
 <body>
 	<div class="backdrop"></div>
-	<div class="modal{{if and .Options (le (len .Options) 8)}} shortList{{end}}">
+	<div class="modal{{if .ShortList}} shortList{{end}}">
 		<div class="edPanelTitle modalHeader">
-			<div class="modalTitle">Select content</div>
-			<button class="icon modalClose" title="Close" onclick="close">&#xE5CD;</button>
+			<div class="modalTitle">{{.Title}}</div>
+			<button id="close" class="icon modalClose" title="Close" onclick="close">&#xE5CD;</button>
 		</div>
 		<div class="edSearch pickerSearch">
-			<input id="search" type="text" placeholder="Search assets..." onchange="search" />
+			<input id="search" type="text" placeholder="{{.Placeholder}}" onchange="search" />
 			<span class="icon">&#xE8B6;</span>
 		</div>
-		<div id="empty" class="pickerMessage{{if .Options}} hidden{{end}}">No matching assets</div>
-		<div id="list" class="pickerList">
+		<div id="empty" class="pickerMessage{{if .Options}} hidden{{end}}">{{.Empty}}</div>
+		<div id="list" class="pickerList{{if .WideTiles}} wideTiles{{end}}">
 			{{range .Options}}
 			<div data-id="{{.Id}}" class="entry" title="{{.Name}}" onclick="selectContent">
 				<div class="art"{{if .Preview}} id="preview-{{.Id}}"{{end}}>

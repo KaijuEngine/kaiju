@@ -106,8 +106,9 @@ t.apply{revision=r.revision}`)
 	}
 	click("updateOperation")
 	click("save")
+	savedPath := w.session.Path
 	click("new")
-	w.el("sources").UI.ToSelect().PickOption(1)
+	w.OpenTerrainSource(savedPath)
 	inspectorRun(t, h, `local d=t.current()
 local op=d.layers[d.active].operations[4]
 assert(op.label=="Crest" and op.strength==4 and op.mask=="Rock" and op.brush.invertMask)

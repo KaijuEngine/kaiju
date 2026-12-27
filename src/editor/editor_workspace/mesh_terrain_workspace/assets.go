@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,30 +19,38 @@ import (
 	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
-func (w *Workspace) sources() {
-	choices := w.el("sources").UI.ToSelect()
-	choices.ClearOptions()
-	choices.AddOption("Open terrain", "")
-	files, err := terrain.SourcePaths(w.ed.ProjectFileSystem().Root)
-	if err != nil {
-		w.status(err.Error())
+func (w *Workspace) canSwitchDocument() bool {
+	if w.preview != nil {
+		w.status("Apply or discard the current preview before switching terrain.")
+		return false
 	}
-	for _, file := range files {
-		choices.AddOption(strings.TrimSuffix(path.Base(file), ".terrain.json"), file)
+	if w.terrainInteracting() {
+		w.status("Finish the current terrain interaction before switching terrain.")
+		return false
 	}
-	choices.AddOption("Refresh list", "refresh")
-	choices.PickOptionWithoutEvent(0)
+	return true
 }
+
 func (w *Workspace) confirmReplace(apply func()) {
+	if !w.canSwitchDocument() {
+		return
+	}
 	if !w.session.Dirty {
 		apply()
 		return
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: "Discard unsaved terrain?", Description: "Opening another terrain will discard edits to " + w.session.Doc.Name + ".",
-		ConfirmText: "Discard", CancelText: "Cancel",
-		OnConfirm: func() { w.ed.FocusInterface(); apply() }, OnCancel: w.ed.FocusInterface,
+		Title: "Save terrain changes?", Description: "Save changes to " + w.session.Doc.Name + " before switching terrain?",
+		ConfirmText: "Save", DiscardText: "Discard", CancelText: "Cancel",
+		OnConfirm: func() {
+			w.ed.FocusInterface()
+			if w.Save() == nil {
+				apply()
+			}
+		},
+		OnDiscard: func() { w.ed.FocusInterface(); apply() },
+		OnCancel:  w.ed.FocusInterface,
 	})
 	if err != nil {
 		w.ed.FocusInterface()
@@ -75,18 +82,32 @@ func (w *Workspace) newDocument() {
 		w.status("Choose a starting surface and click Apply.")
 	})
 }
-func (w *Workspace) openDocument(p string) {
-	if p == "refresh" {
-		w.sources()
+func (w *Workspace) chooseTerrain() {
+	if !w.canSwitchDocument() {
 		return
 	}
-	if p == "" {
+	w.ed.BlurInterface()
+	_, err := content_selector.Show(w.ed, "Terrain", func(path string) {
+		w.ed.FocusInterface()
+		w.OpenTerrainSource(path)
+	}, w.ed.FocusInterface)
+	if err != nil {
+		w.ed.FocusInterface()
+		w.status(err.Error())
+	}
+}
+
+// OpenTerrainSource handles an artist selection in either the Terrain picker
+// or the Content Browser. Reselecting a dirty source keeps its live edits.
+func (w *Workspace) OpenTerrainSource(path string) {
+	if w.EditingTerrain(path) && (w.session.Dirty || w.preview != nil) {
+		w.status("Already editing " + w.session.Doc.Name + ".")
 		return
 	}
 	w.confirmReplace(func() {
-		s, err := terrain.Open(w.ed.ProjectFileSystem().Root, p)
+		s, err := terrain.Open(w.ed.ProjectFileSystem().Root, path)
 		if err != nil {
-			w.status(err.Error())
+			w.status("Could not open " + path + ". " + err.Error())
 			return
 		}
 		w.replace(s)
@@ -103,7 +124,7 @@ func (w *Workspace) TerrainSourceState() map[string]any {
 
 func (w *Workspace) CheckSave(asCopy bool) error {
 	if w.session == nil {
-		return errors.New("Open Mesh Terrain first.")
+		return errors.New("Open the Terrain tab first.")
 	}
 	if w.session.Stroking() {
 		return errors.New("Finish the active Mesh Terrain stroke first.")
@@ -133,7 +154,6 @@ func (w *Workspace) save(asCopy bool) error {
 		return err
 	}
 	if w.opened {
-		w.sources()
 		w.showDocument()
 	}
 	w.status("Saved " + w.session.Path)
@@ -143,7 +163,7 @@ func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 	if w.session == nil || !w.session.Dirty {
 		return nil
 	}
-	return []editor_workspace.PendingChange{{Name: "Mesh Terrain · " + w.session.Doc.Name, Save: func(done func(error)) { done(w.Save()) }}}
+	return []editor_workspace.PendingChange{{Name: w.DisplayName() + " · " + w.session.Doc.Name, Save: func(done func(error)) { done(w.Save()) }}}
 }
 
 func (w *Workspace) CheckCompile() error {

@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"image"
 	"image/png"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -56,6 +57,9 @@ func TestTerrainControls(t *testing.T) {
 			}
 			ids[id] = attrs
 		}
+	}
+	if ids["open"]["onclick"] != "open" || ids["sources"] != nil {
+		t.Fatal("expected the Open Terrain button in place of the old source list")
 	}
 	for _, group := range groups {
 		if ids["tab"+group]["onclick"] != "group" || ids["palette"+group] == nil {
@@ -163,7 +167,7 @@ func TestTerrainCompactWindow(t *testing.T) {
 			}
 		}
 	}
-	checkLayout("tabCreate", "tabFoliage", "compile", "publish", "layers", "apply", "viewport", "layerOpacity")
+	checkLayout("title", "open", "tabCreate", "tabFoliage", "compile", "publish", "layers", "apply", "viewport", "layerOpacity")
 	w.selectTool("foliage")
 	w.el("tools").UI.ToPanel().SetScrollY(600)
 	if err := w.PreviewTerrain(w.session.Clone()); err != nil {
@@ -268,8 +272,9 @@ func TestTerrainInspectorWorkflow(t *testing.T) {
 	if w.session.Path == "" || w.session.Dirty {
 		t.Fatal("failed to save")
 	}
+	savedPath := w.session.Path
 	click("new")
-	w.el("sources").UI.ToSelect().PickOption(1)
+	w.OpenTerrainSource(savedPath)
 	if len(w.session.Layers()) != 2 || w.session.Layer(1).Opacity != .25 || w.session.Layer(1).Operations[0].Strength != 1.25 {
 		t.Fatal("failed to reopen terrain changes")
 	}
@@ -834,8 +839,9 @@ func TestArtistTerrainHandoff(t *testing.T) {
 	if w.session.Path == "" || w.session.Dirty {
 		t.Fatal(w.el("status").InnerLabel().Text())
 	}
+	savedPath := w.session.Path
 	click("new")
-	w.el("sources").UI.ToSelect().PickOption(1)
+	w.OpenTerrainSource(savedPath)
 	readback, err := w.TerrainSnapshot()
 	must(err)
 	if readback.Active != 2 || readback.Layer(2).Mask != "Pine" || len(readback.Layer(2).Operations) != 2 {
@@ -907,7 +913,42 @@ func TestArtistPinHandoff(t *testing.T) {
 	}
 }
 
-func TestArtistRefreshTerrainSources(t *testing.T) {
+type pickerEditor struct {
+	*viewportTestEditor
+	blurCount int
+}
+
+func (ed *pickerEditor) BlurInterface()  { ed.blurCount++ }
+func (ed *pickerEditor) FocusInterface() { ed.blurCount-- }
+
+func TestTerrainPickerCancel(t *testing.T) {
+	w, click, _ := inspectorControls(t)
+	ed := &pickerEditor{viewportTestEditor: w.ed.(*viewportTestEditor)}
+	w.ed = ed
+	db := w.Host.AssetDatabase().(*assets.MockDatabase)
+	for _, name := range []string{"content_selector_overlay.go.html", "modal.css", "picker.css"} {
+		path := "editor/ui/overlay/" + name
+		data, err := os.ReadFile("../../editor_embedded_content/editor_content/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.AddFile(path, data)
+	}
+	click("apply")
+	click("save")
+	click("apply")
+	current := w.session
+	click("open")
+	if ed.blurCount != 1 {
+		t.Fatalf("picker did not take focus: %s", w.el("status").Attribute("title"))
+	}
+	w.Host.Window.Keyboard.SetKeyDown(hid.KeyboardKeyEscape)
+	if ed.blurCount != 0 || w.session != current || !w.session.Dirty {
+		t.Fatal("canceling the picker should restore focus and preserve the dirty terrain")
+	}
+}
+
+func TestArtistOpenTerrainSource(t *testing.T) {
 	w, click, submit := inspectorControls(t)
 	// Another author saved a new terrain after the workspace was opened.
 	draft, err := terrain.New("Plateau", terrain.Mesh{})
@@ -923,16 +964,25 @@ func TestArtistRefreshTerrainSources(t *testing.T) {
 	if err = draft.Save(w.ed.ProjectFileSystem().Root, ""); err != nil {
 		t.Fatal(err)
 	}
-	sel := w.el("sources").UI.ToSelect()
-	sel.PickOptionByLabel("Refresh list")
-	sel.PickOptionByLabel("Plateau")
+	w.OpenTerrainSource(draft.Path)
+	if w.el("title").InnerLabel().Text() != "Plateau" || w.el("title").Attribute("title") != draft.Path {
+		t.Fatal("the active terrain name and source path should be visible")
+	}
 	click("loadOperation")
 	if w.session.Path != draft.Path || w.op.Raster == nil || w.el("raster").InnerLabel().Text() != "2 × 2" {
 		t.Fatal("missing source or raster metadata")
 	}
 	submit("opSize1", "8")
 	click("updateOperation")
+	current := w.session
+	w.OpenTerrainSource(draft.Path)
+	if current != w.session || !w.session.Dirty || w.el("title").InnerLabel().Text() != "* Plateau" {
+		t.Fatal("reopening the same source discarded unsaved edits")
+	}
 	click("save")
+	if w.el("title").InnerLabel().Text() != "Plateau" {
+		t.Fatal("save did not clear the dirty mark")
+	}
 	saved, err := terrain.Open(w.ed.ProjectFileSystem().Root, draft.Path)
 	if err != nil {
 		t.Fatal(err)
@@ -940,5 +990,33 @@ func TestArtistRefreshTerrainSources(t *testing.T) {
 	op := saved.Layer(0).Operations[0]
 	if op.Size.Y() != 8 || !reflect.DeepEqual(op.Raster, draft.Layer(0).Operations[0].Raster) {
 		t.Fatal("round trip lost the height source or artist edits")
+	}
+}
+
+func TestArtistOpenKeepsCurrentTerrainOnErrorOrPreview(t *testing.T) {
+	w, click, _ := inspectorControls(t)
+	original := w.session
+	w.OpenTerrainSource("Content/Plateau.rvt")
+	if w.session != original || !strings.Contains(w.el("status").Attribute("title"), "Could not open") {
+		t.Fatal("an invalid source must leave the terrain intact and report the error")
+	}
+	draft, err := terrain.New("Plateau", terrain.Mesh{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := draft.Save(w.ed.ProjectFileSystem().Root, ""); err != nil {
+		t.Fatal(err)
+	}
+	click("preview")
+	preview := w.preview
+	click("open")
+	w.OpenTerrainSource(draft.Path)
+	if preview == nil || w.preview != preview || w.session != original || !strings.Contains(w.el("status").Attribute("title"), "preview") {
+		t.Fatal("opening a source should protect the active tool preview")
+	}
+	click("cancel")
+	w.OpenTerrainSource(draft.Path)
+	if w.session.Path != draft.Path {
+		t.Fatal("source did not open after discarding the preview")
 	}
 }

@@ -122,7 +122,6 @@ func (w *Workspace) ShowTerrain(path, name string) error {
 	if err != nil {
 		return err
 	}
-	w.sources()
 	w.replace(next)
 	w.status("Opened " + next.Doc.Name)
 	return nil

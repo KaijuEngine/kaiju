@@ -56,7 +56,7 @@ type Workspace struct {
 }
 
 func (*Workspace) ID() string                         { return ID }
-func (*Workspace) DisplayName() string                { return "Mesh Terrain" }
+func (*Workspace) DisplayName() string                { return "Terrain" }
 func (*Workspace) IsRequired() bool                   { return false }
 func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
 
@@ -103,6 +103,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.showClusterOptions()
 	w.tips.Init(&w.UiMan)
 	w.tips.Bind(w.Doc, "propertyRow", "hint")
+	w.tips.BindRow(w.el("title"))
 	for _, e := range w.Doc.GetElementsByTagName("button") {
 		if e.Attribute("title") != "" {
 			w.tips.BindRow(e)
@@ -125,11 +126,8 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 				w.status(err.Error())
 			}
 		},
-		"preset": func(e *document.Element) { w.presetControl(e.Attribute("data-action")) },
-		"open": func(e *document.Element) {
-			w.openDocument(e.UI.ToSelect().Value())
-			e.UI.ToSelect().PickOptionWithoutEvent(0)
-		},
+		"preset":      func(e *document.Element) { w.presetControl(e.Attribute("data-action")) },
+		"open":        func(*document.Element) { w.chooseTerrain() },
 		"save":        func(*document.Element) { w.Save() },
 		"saveAs":      func(*document.Element) { w.SaveAs() },
 		"foliageMode": func(e *document.Element) { w.chooseFoliage(e.UI.ToSelect().Value()) },
@@ -200,7 +198,6 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 func (w *Workspace) Open() {
 	w.CommonOpen()
 	w.opened = true
-	w.sources()
 	w.showTool()
 	if len(w.session.Mesh.Indices) == 0 {
 		w.status("Add a rectangle, import a heightmap or open a terrain.")
@@ -333,11 +330,12 @@ func (w *Workspace) showDocument() {
 	w.showProfiles()
 	w.showPresets()
 	s := w.session
-	caption := "Mesh Terrain"
+	caption := s.Doc.Name
 	if s.Dirty {
-		caption += " *"
+		caption = "* " + caption
 	}
 	w.label("title", caption)
+	w.el("title").SetAttribute("title", s.Path)
 	w.fillFields(documentFields, &s.Doc)
 	w.assetLabel("material", s.Doc.Material, "Default")
 	w.assetLabel("terrainRVT", s.Doc.RuntimeVirtualTexture, "None")

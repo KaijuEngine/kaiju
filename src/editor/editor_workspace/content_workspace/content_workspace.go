@@ -31,6 +31,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/filesystem"
@@ -114,6 +115,8 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"tagFilter":             w.tagFilter,
 			"chooseFolder":          w.chooseFolder,
 			"selectFolder":          w.selectFolder,
+			"openTerrainSource":     w.openTerrainSource,
+			"terrainMenu":           w.terrainMenu,
 			"allTypes":              w.allTypes,
 			"resetFilters":          w.resetFilters,
 			"toggleTagSearch":       w.toggleTagSearch,
@@ -234,6 +237,7 @@ func (w *ContentWorkspace) Open() {
 	w.el("tagSearch").UI.SetVisibility(w.showTagSearch)
 	w.tooltip.Hide()
 	w.refreshFolders()
+	w.refreshTerrainSources()
 	w.refreshFilters()
 	if w.compression != nil {
 		// Preserve the browser scroll position across live comparisons.
@@ -394,6 +398,9 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 			w.loadEntryImage(cpys[i], cc)
 		}
 		w.setEntryType(cpys[i], cc.Config.Type)
+		if !cc.Missing && cc.Config.Type == (content_database.RVT{}).TypeName() {
+			cpys[i].UI.AddEvent(ui.EventTypeDoubleClick, w.rvtAction(cc.Id()).Call)
+		}
 		submeshes := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
 		hasExpandable := len(submeshes) > 1 || HasExpandableSprites(cc)
 		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", hasExpandable))
@@ -871,6 +878,9 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		},
 	}...)
 	if cc, err := w.cache.Read(id); err == nil {
+		if !cc.Missing && cc.Config.Type == (content_database.RVT{}).TypeName() {
+			options = append([]context_menu.ContextMenuOption{w.rvtAction(id)}, options...)
+		}
 		options = append(options, w.packageActions(e)...)
 		if cc.IsTexture() && !cc.Missing {
 			options = append(options, context_menu.ContextMenuOption{Label: "Edit Texture Compression...", Call: func() { w.showCompression(cc.Id(), cc.Id()) }})
@@ -926,10 +936,18 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		})
 	}
 
+	w.showContentMenu(options)
+}
+
+func (w *ContentWorkspace) showContentMenu(options []context_menu.ContextMenuOption) {
 	w.editor.BlurInterface()
 	if _, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface); err != nil {
 		slog.Error("failed to show content menu", "error", err)
 	}
+}
+
+func (w *ContentWorkspace) rvtAction(id string) context_menu.ContextMenuOption {
+	return context_menu.ContextMenuOption{Label: "Edit RVT", Call: func() { w.editRVT(id, "") }}
 }
 
 func (w *ContentWorkspace) clickClearSelection(e *document.Element) {

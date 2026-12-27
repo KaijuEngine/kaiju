@@ -309,9 +309,7 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 			// can rename its Boolean without losing the agent's custom cutter.
 			runSample("mesh_terrain_cave", session.Args{"step": "save"})
 			onFrame(func() {
-				picker := control("sources").ToSelect()
-				picker.PickOptionByLabel("Refresh list")
-				picker.PickOptionByLabel("Sandstone")
+				pickTerrainSource(control("open"), "database/terrain/Sandstone.terrain.json")
 			})
 			onFrame(func() {
 				layers, _ := w.Doc.GetElementById("layers")

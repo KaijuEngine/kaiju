@@ -218,6 +218,7 @@ func (w *ContentWorkspace) applyFilters() {
 }
 
 func (w *ContentWorkspace) filterEntries() {
+	terrainMatches := w.filterTerrainSources()
 	prefix := w.cache.Destination() + "/"
 	count, total := 0, 0
 	changed := false
@@ -262,7 +263,10 @@ func (w *ContentWorkspace) filterEntries() {
 	w.el("addFiles").UI.SetVisibility(total > 0)
 	w.el("emptyImport").UI.SetVisibility(total == 0)
 	w.el("resetFilters").UI.SetVisibility(total > 0)
-	if total == 0 {
+	if count == 0 && terrainMatches && w.query != "" {
+		w.el("emptyTitle").InnerLabel().SetText("Matching terrain sources")
+		w.el("emptyHint").InnerLabel().SetText("Double-click a source under Terrain sources on the left to open it.")
+	} else if total == 0 {
 		w.el("emptyTitle").InnerLabel().SetText("This folder is empty")
 		w.el("emptyHint").InnerLabel().SetText("Add files here or save them in " + w.cache.Destination() + ".")
 	} else if count == 0 {

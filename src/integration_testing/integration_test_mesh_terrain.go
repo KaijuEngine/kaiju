@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"path/filepath"
 	"time"
 	"uuid"
 
@@ -23,6 +24,8 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 )
 
@@ -397,16 +400,17 @@ func checkTerrainRoundTrip(w *mesh_terrain_workspace.Workspace) {
 			panic("terrain opacity input failed")
 		}
 		control("save").ExecuteEvent(ui.EventTypeClick)
-		if saved, err := w.TerrainSnapshot(); err != nil || saved.Dirty || saved.Path == "" {
+		saved, err := w.TerrainSnapshot()
+		if err != nil || saved.Dirty || saved.Path == "" {
 			panic("Mesh Terrain Save failed")
 		}
 		control("new").ExecuteEvent(ui.EventTypeClick)
 		if empty, err := w.TerrainSnapshot(); err != nil || len(empty.Mesh.Indices) != 0 {
 			panic("Mesh Terrain New failed")
 		}
-		control("sources").ToSelect().PickOption(1)
+		pickTerrainSource(control("open"), saved.Path)
 		s, err = w.TerrainSnapshot()
-		if err != nil || s.Dirty || len(s.Layers()) != 3 || s.Layer(s.Active).Opacity != want || control("layerOpacity").ToInput().Text() != fmt.Sprint(want) {
+		if err != nil || s.Path != saved.Path || s.Dirty || len(s.Layers()) != 3 || s.Layer(s.Active).Opacity != want || control("layerOpacity").ToInput().Text() != fmt.Sprint(want) {
 			panic("Mesh Terrain reopen lost layer opacity")
 		}
 		var peak matrix.Float
@@ -418,4 +422,26 @@ func checkTerrainRoundTrip(w *mesh_terrain_workspace.Workspace) {
 		}
 		fmt.Printf("Mesh Terrain reopened %s at opacity %g, grass peak %g\n", s.Path, want, peak)
 	}
+}
+
+func pickTerrainSource(open *ui.UI, path string) {
+	var picker *document.Document
+	previous := markup.InspectDocument
+	defer func() { markup.InspectDocument = previous }()
+	markup.InspectDocument = func(asset string, doc *document.Document) {
+		if filepath.Base(asset) == "content_selector_overlay.go.html" {
+			picker = doc
+		}
+	}
+	open.ExecuteEvent(ui.EventTypeClick)
+	if picker == nil {
+		panic("Open Terrain did not show the content picker")
+	}
+	for _, entry := range picker.GetElementsByClass("entry") {
+		if entry.Attribute("data-id") == path {
+			entry.UI.ExecuteEvent(ui.EventTypeClick)
+			return
+		}
+	}
+	panic("missing terrain source in picker: " + path)
 }

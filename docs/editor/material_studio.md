@@ -225,7 +225,7 @@ clears manual wire bends in that graph.
 
 ### Sample terrain weights
 
-1. In Mesh Terrain, set **Weight textures** to the comma-separated names
+1. In **Terrain**, set **Weight textures** to the comma-separated names
    you want in the material, in a stable order. The **Mesh Terrain Weights**
    preset uses `Soil, Gravel, Grass, Moss, Snow, Wetness`. A missing weight
    samples as zero. The profile accepts up to 24 names.
@@ -240,7 +240,7 @@ clears manual wire bends in that graph.
    Use names that sort after them for other textures. Reordering a terrain
    profile changes the meaning of those slots. Check the graph when changing
    the order. Standalone preview uses zero maps for new inputs.
-4. Select the saved material in Mesh Terrain. Check **Shaded** and the
+4. Select the saved material in **Terrain**. Check **Shaded** and the
    published Stage. A texture page contains four independent linear 8-bit
    values. Leave **RGBA weights** empty to retain vertex paint.
 

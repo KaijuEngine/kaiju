@@ -3,7 +3,7 @@
 [Lantern Pass](../examples/automation/mesh_terrain_islands.lua) is a stylized
 study of an overhang above a winding path. Its four layers contain 51 named
 mesh sections. Select a section in Stage, or edit the corresponding Convert
-operation in Mesh Terrain and republish. The cliff ribs, meadow, cloud
+operation in [**Terrain**](mesh_terrain.md#open-a-saved-terrain) and republish. The cliff ribs, meadow, cloud
 clusters and distant haze use painted vertex colors. The broad meadow
 shadow stays in place if you move the overhang. Tune the cel and rim
 controls in `Content/Looks/LanternPass.material` in Material Studio.
@@ -11,7 +11,7 @@ controls in `Content/Looks/LanternPass.material` in Material Studio.
 ![Lantern Pass overlook with a trail below a grassy overhang](../img/mesh-terrain-islands.png)
 
 [Cinder Fold](../examples/automation/mesh_terrain_valley.lua) uses a carved
-river, lit rock and vegetation. Open **Basin** in Mesh Terrain to edit the
+river, lit rock and vegetation. Open **Basin** in **Terrain** to edit the
 river spline. Tune the four noise scales in `Content/CinderFold/stone.material`
 in Material Studio. The graph projects the texture along three world axes
 and weights them by the squared surface normal components. This keeps

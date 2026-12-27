@@ -16,7 +16,7 @@ import (
 func (l *liveAdapter) invokeTerrain(ctx context.Context, name string, args session.Args) (any, error) {
 	w, ok := l.ed.currentWorkspace.(*terrain.Workspace)
 	if !ok {
-		return nil, errors.New("open Mesh Terrain first")
+		return nil, errors.New("open the Terrain tab first")
 	}
 	switch name {
 	case "terrain.current":

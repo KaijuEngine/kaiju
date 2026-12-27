@@ -50,6 +50,23 @@ func TestDefaultWorkspaceOrder(t *testing.T) {
 	}
 }
 
+func TestTerrainWorkspaceNavigation(t *testing.T) {
+	ed := &Editor{activeWorkspaces: make(map[string]editor_workspace.Workspace)}
+	ed.history.Initialize(8)
+	ed.initializeActions()
+	ed.reconcileWorkspaces()
+
+	// Existing layouts, shortcuts and MCP calls use the original workspace ID.
+	w, ok := ed.Workspace("mesh-terrain")
+	if !ok || w.DisplayName() != "Terrain" {
+		t.Fatal("expected the Terrain tab for mesh-terrain")
+	}
+	action, ok := ed.Actions().Registry().Definition("editor.openWorkspace.mesh-terrain")
+	if !ok || action.Label != "Open Terrain Workspace" {
+		t.Fatalf("unexpected terrain navigation action %q", action.Label)
+	}
+}
+
 func TestNewWorkspacePlacement(t *testing.T) {
 	for _, tc := range []struct{ stored, want []string }{
 		{[]string{"content", "vfx", "stage"}, []string{"content", "animation", "vfx", "motion", "stage"}},

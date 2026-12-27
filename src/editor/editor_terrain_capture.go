@@ -42,7 +42,7 @@ func (l *liveAdapter) captureTerrain(ctx context.Context, a session.Args) (mcp.R
 	check := func() (any, error) {
 		w, ok := l.ed.currentWorkspace.(*terrain.Workspace)
 		if !ok {
-			return nil, errors.New("open Mesh Terrain first")
+			return nil, errors.New("open the Terrain tab first")
 		}
 		return w.TerrainCaptureFrame()
 	}

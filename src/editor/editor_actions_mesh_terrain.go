@@ -61,7 +61,7 @@ func (ed *Editor) canRunMeshTerrainAction(ctx editor_action.Context, req editor_
 	}
 	w, ok := ed.currentWorkspace.(*mesh_terrain_workspace.Workspace)
 	if !ok {
-		return editor_action.Failure("Open Mesh Terrain first")
+		return editor_action.Failure("Open the Terrain tab first")
 	}
 	var err error
 	switch req.ID {

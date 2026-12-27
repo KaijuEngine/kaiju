@@ -321,7 +321,7 @@ func (l *liveAdapter) CheckUIWrite(path string) error {
 func (l *liveAdapter) CheckTerrainWrite(path string) error {
 	w, _ := l.ed.Workspace("mesh-terrain")
 	if terrain, ok := w.(interface{ EditingTerrain(string) bool }); ok && terrain.EditingTerrain(path) {
-		return errors.New("terrain is open in Mesh Terrain, use terrain.current and terrain.apply")
+		return errors.New("source is open in the Terrain tab, use terrain.current and terrain.apply")
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
 # Mesh Terrain
 
-Use **Mesh Terrain** to build a surface with cliffs, bridges or overhangs,
+Use the **Terrain** tab to build a surface with cliffs, bridges or overhangs,
 paint it and scatter foliage. The authoring document holds an indexed triangle
 mesh, ordered layers, material references and foliage rules. The workspace
 replays the layers to preview each edit. [Stage](stage.md) uses compiled
@@ -11,11 +11,29 @@ Both use editable terrain sources, Stage objects and Material Studio graphs.
 The [UE 5.9 audit](mesh_terrain_audit/README.md) lists the tool mappings,
 measured defaults and outstanding differences.
 
-![Mesh Terrain workspace with sculpt tools, the alpine river example and its three layers](../img/mesh-terrain.png)
+![Terrain workspace with sculpt tools, the alpine river example and its three layers](../img/mesh-terrain.png)
+
+## Open a saved terrain
+
+In **Terrain**, choose **Open Terrain**. Search for the document by name
+and click it once. The workspace shows the document name and its layers.
+
+In **Content**, find the document under **Terrain sources** in the left
+sidebar. Double-click the document or right-click it and choose **Open Terrain**.
+
+Before switching, finish any active stroke and apply or discard the current
+preview. If the terrain has unsaved edits, choose **Save** to keep them and
+switch, **Discard** to switch without saving, or **Cancel** to keep editing
+the current terrain. If saving fails, the current terrain stays open.
+
+For example, the editable **LanternPass** document lives at
+`database/terrain/LanternPass.terrain.json`. A **LanternPass** item marked
+**RVT** is a separate runtime virtual texture. Choose **Edit RVT** on that
+item to change texture settings.
 
 ## Make a clearing
 
-1. Open **Mesh Terrain** and give the document a name. Under **Create**,
+1. Open **Terrain** and give the document a name. Under **Create**,
    choose **Rectangle**. Set size to `32, 1, 32`, segments to `64` and
    choose **Apply**. The width and depth are X and Z. Y is up. Choose
    **Frame** to fit the surface.
@@ -154,9 +172,8 @@ current layer and requires the same vertex and triangle layout.
 Ask the agent for the source path and which layers drive the area you want
 to change. For example, try the [Foothills walkthrough](../engine/automation.md#author-editable-terrain).
 
-1. In **Mesh Terrain**, choose **Open terrain** and select **Foothills**.
-   Use **Refresh list** if a recently saved file is missing. If the agent
-   worked in your open document, check for a pending preview first.
+1. In **Terrain**, choose **Open Terrain** and click **Foothills**.
+   If the agent worked in your open document, check for a pending preview first.
 2. Select **Glacial river** in **Layers**. Select **River bed** in
    **Operations**, choose **Load** and check that **Channel** is `river`.
    The **River banks** and **Shore mask** splines have independent paths.
@@ -486,7 +503,7 @@ one surface per XZ location. Give overlapping cave floors separate volumes
 or use [streamed textures](streaming_virtual_textures.md) directly on the
 cave mesh.
 
-In an attached Mesh Terrain workspace you can configure the same outputs
+In an attached Terrain workspace you can configure the same outputs
 through MCP. This example replaces the current targets with two existing
 assets. Substitute your own Content paths.
 
@@ -572,7 +589,7 @@ sections. The importer enables
 In Stage, select **Virtualized Geometry → Clusters** and **Show statistics**
 to inspect detail selection. The editing viewport uses dynamic geometry
 so it can display strokes before compiling.
-Choose **Clusters** in Mesh Terrain for a diagnostic preview of the
+Choose **Clusters** in **Terrain** for a diagnostic preview of the
 virtualized geometry cook. Picking always uses the editable surface.
 
 ![Colored virtualized geometry clusters on the same terrain](../img/mesh-terrain-clusters.png)
@@ -599,7 +616,7 @@ the evaluated mesh. Pass `tree` as a project mesh ID to add foliage.
 For a quick placement check, use a built-in mesh ID such as `sphere`.
 The other supported primitives are `texturable_cube`, `plane`, `cylinder`,
 `capsule`, `cone` and `arrow`.
-In a blank Mesh Terrain workspace, run either example with `--attach`
+In a blank Terrain workspace, run either example with `--attach`
 and `step="preview"` to review the result before choosing **Accept**.
 
 ```sh
