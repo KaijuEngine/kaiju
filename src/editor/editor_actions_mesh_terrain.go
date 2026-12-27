@@ -29,12 +29,15 @@ func registerMeshTerrainActions(ed *Editor, mustRegister editorActionRegistrar) 
 			{Name: "id", Type: "string", Description: "Optional source ID from terrain.current()."},
 			{Name: "revision", Type: "string", Description: "Optional revision from terrain.current(). Reject intervening artist edits."},
 		}
+		if def.ID == ActionMeshTerrainSave || def.ID == ActionMeshTerrainSaveAs {
+			def.Parameters = append(def.Parameters, editor_action.Parameter{Name: "folder", Type: "string", Description: "Optional Content folder for a first save or independent copy, e.g. Content/Levels."})
+		}
 		def.NewParams = func() any { return new(map[string]string) }
 		mustRegister(def, ed.runMeshTerrainAction, ed.canRunMeshTerrainAction)
 	}
 	register(editor_action.Definition{
 		ID: ActionMeshTerrainSave, Label: "Save Mesh Terrain",
-		Description: "Save the applied terrain layers and foliage, preserving the current source ID. Read action.data.path and action.data.revision after commit.",
+		Description: "Save the applied terrain layers and foliage in place. New assets use the save folder and document name. Read action.data.assetId, path and revision after commit.",
 		DefaultBindings: []editor_action.ActionBinding{{
 			Action: ActionMeshTerrainSave, Enabled: true,
 			Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true},
@@ -42,7 +45,7 @@ func registerMeshTerrainActions(ed *Editor, mustRegister editorActionRegistrar) 
 	})
 	register(editor_action.Definition{
 		ID: ActionMeshTerrainSaveAs, Label: "Save Mesh Terrain As",
-		Description: "Save under the applied terrain name without overwriting another source. Rename first with terrain.patch settings.name and terrain.apply. Copies get an independent source ID in action.data.id.",
+		Description: "Create an independent asset using the terrain name and save folder. Choose another folder or change settings.name first. Returns the new document id and Content assetId.",
 	})
 	register(editor_action.Definition{
 		ID: ActionMeshTerrainCompile, Label: "Compile Mesh Terrain Sections",
@@ -63,6 +66,13 @@ func (ed *Editor) canRunMeshTerrainAction(ctx editor_action.Context, req editor_
 	if !ok {
 		return editor_action.Failure("Open the Terrain tab first")
 	}
+	var params map[string]string
+	if req.Params != nil {
+		params, ok = editor_action.Param[map[string]string](req)
+		if !ok {
+			return editor_action.Failure("Expected Terrain action options to be strings")
+		}
+	}
 	var err error
 	switch req.ID {
 	case ActionMeshTerrainCompile:
@@ -70,25 +80,25 @@ func (ed *Editor) canRunMeshTerrainAction(ctx editor_action.Context, req editor_
 	case ActionMeshTerrainPublish:
 		err = w.CheckPublish()
 	default:
-		err = w.CheckSave(req.ID == ActionMeshTerrainSaveAs)
+		err = w.CheckSaveTo(req.ID == ActionMeshTerrainSaveAs, params["folder"])
 	}
 	if err != nil {
 		return editor_action.Failure(err.Error())
 	}
-	if req.Params != nil {
-		params, ok := editor_action.Param[map[string]string](req)
-		if !ok {
-			return editor_action.Failure("Expected Mesh Terrain source ID and revision strings")
-		}
-		if result := checkTerrainActionParams(params, w.TerrainSourceState()); !result.OK {
-			return result
-		}
+	if len(params) > 0 {
+		return checkTerrainActionParams(req.ID, params, w.TerrainSourceState())
 	}
 	return editor_action.Success("")
 }
 
-func checkTerrainActionParams(params map[string]string, state map[string]any) editor_action.Result {
+func checkTerrainActionParams(action editor_action.ActionID, params map[string]string, state map[string]any) editor_action.Result {
 	for key, value := range params {
+		if key == "folder" && (action == ActionMeshTerrainSave || action == ActionMeshTerrainSaveAs) {
+			if value == "" {
+				return editor_action.Failure("Provide a Content folder or omit the folder option")
+			}
+			continue
+		}
 		if key != "id" && key != "revision" {
 			return editor_action.Failure(fmt.Sprintf("Unexpected Mesh Terrain action option %q", key))
 		}
@@ -127,11 +137,8 @@ func (ed *Editor) runMeshTerrainAction(_ editor_action.Context, req editor_actio
 		r.SelectedEntityIDs = []string{out.Root}
 		return r
 	}
-	save := w.Save
-	if req.ID == ActionMeshTerrainSaveAs {
-		save = w.SaveAs
-	}
-	if err := save(); err != nil {
+	params, _ := editor_action.Param[map[string]string](req)
+	if err := w.SaveTo(req.ID == ActionMeshTerrainSaveAs, params["folder"]); err != nil {
 		return editor_action.Failure(err.Error())
 	}
 	r := editor_action.Success("Mesh Terrain saved")

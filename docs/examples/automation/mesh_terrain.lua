@@ -7,7 +7,7 @@
 -- or step="apply" for an immediate undoable edit.
 local params = kaiju.params()
 local t = kaiju.terrain
-local path = "database/terrain/Foothills.terrain.json"
+local path = "Content/Terrains/Foothills.terrain"
 if params.step == "compile" or params.step == "place" then
     local draft = t.open{path=path}
     if params.step == "compile" then

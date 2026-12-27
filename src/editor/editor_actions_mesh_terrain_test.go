@@ -101,13 +101,19 @@ func TestMeshTerrainActionGrants(t *testing.T) {
 func TestMeshTerrainActionRevision(t *testing.T) {
 	state := map[string]any{"id": "ridge", "revision": "applied"}
 	for _, args := range []map[string]string{nil, {"id": "ridge"}, {"revision": "applied"}, {"id": "ridge", "revision": "applied"}} {
-		if r := checkTerrainActionParams(args, state); !r.OK {
+		if r := checkTerrainActionParams(ActionMeshTerrainSave, args, state); !r.OK {
 			t.Fatal(r.Error)
 		}
 	}
 	for _, args := range []map[string]string{{"id": "other"}, {"revision": ""}, {"revision": "prior"}, {"id": "ridge", "path": "other"}} {
-		if r := checkTerrainActionParams(args, state); r.OK {
+		if r := checkTerrainActionParams(ActionMeshTerrainSave, args, state); r.OK {
 			t.Fatalf("accepted stale or unknown params %v", args)
+		}
+	}
+	for _, action := range []editor_action.ActionID{ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish} {
+		r := checkTerrainActionParams(action, map[string]string{"folder": "Content/Maps", "revision": "applied"}, state)
+		if r.OK != (action == ActionMeshTerrainSave || action == ActionMeshTerrainSaveAs) {
+			t.Fatalf("folder parameter for %s: %+v", action, r)
 		}
 	}
 }

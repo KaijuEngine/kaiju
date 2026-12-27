@@ -92,9 +92,7 @@ func verifyTerrainRoute(b *testing.B, tier mt.BuildProfile) {
 		b.Fatal(err)
 	}
 	s := routeDocument(b, tier)
-	if err = s.Save(d.Files.Root, ""); err != nil {
-		b.Fatal(err)
-	}
+	saveTerrain(b, d, s)
 	cookStart := time.Now()
 	output, err := Publish(d, &s.Doc)
 	if err != nil {

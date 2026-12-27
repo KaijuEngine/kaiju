@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
@@ -16,17 +15,18 @@ import (
 	"kaijuengine.com/editor/authoring"
 	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/mesh_terrain/publish"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/matrix"
 )
 
 var terrainMethods = []method{
 	table("terrain.trace", session.Read, "kaiju.terrain.trace{origins={{0,10,0},{1,10,0}},direction={0,-1,0},limit=50} projects local points onto triangles and returns hits in input order. Select channels by name or omit for all. Pass path to sample a saved source, layer and optional operation or exclusive subpriority for a prefix, or water=1 to trace the first visible water surface. Face and vertex indices start at 1.", terrainCall),
-	table("terrain.list", session.Read, "kaiju.terrain.list() lists saved terrain paths in filename order. Use {query='hill',offset=0,limit=25} to match part of a name without regard to case and page through matches. Inspect defaults to 100 results.", terrainCall),
+	table("terrain.list", session.Read, "kaiju.terrain.list() lists saved terrain paths under Content recursively, including legacy project sources. Use {query='hill',offset=0,limit=25} to match part of a name without regard to case and page through matches. Inspect defaults to 100 results. Use assets.list{kind='Terrain'} for Content IDs.", terrainCall),
 	table("terrain.select_foliage", session.Read, "kaiju.terrain.select_foliage{index=1,center={0,0,0},radius=2,lasso=true} returns candidate IDs for a 1-based species index or unique name on a draft or saved path. Omit lasso to pick only the nearest. Use {index=1,all=true} to select the entire species or {index=1,invalid=true} to find detached or floating plants. Supply IDs to editFoliage in terrain.patch with action='snap' to reattach.", terrainCall),
 	table("terrain.sample", session.Read, "kaiju.terrain.sample{vertex=1} returns the evaluated local position, normal, color, UV and weights at a 1-based vertex index. Pass path to sample a saved source.", terrainCall),
 	table("terrain.tools", session.Read, "kaiju.terrain.tools() lists Mesh Terrain tool IDs by group. Use terrain.tools{tool='heightSculpt'} to inspect controls before patching.", terrainCall),
 	table("terrain.create", session.Draft, "kaiju.terrain.create{name='Ridge',width=64,depth=64,columns=64,rows=64} creates a private draft with an editable Base rectangle and an active Sculpt layer. Use mesh=meshID for a converted Base or empty=true for a blank document.", terrainCall),
-	table("terrain.open", session.Draft, "kaiju.terrain.open{path='database/terrain/Ridge.terrain.json'} opens the saved source as a private draft.", terrainCall),
+	table("terrain.open", session.Draft, "kaiju.terrain.open{path='Content/Terrains/Ridge.terrain'} opens a private draft. Use assetId instead of path to follow folder moves. The returned id identifies the terrain on Stage, assetId identifies the Content asset.", terrainCall),
 	table("terrain.inspect", session.Read, terrainInspectHelp, terrainCall),
 	table("terrain.patch", session.Draft, terrainPatchHelp, terrainCall),
 	table("terrain.query", session.Read, "kaiju.terrain.query{layer=2,subpriority=10,min={-4,-4,-4},max={4,4,4},channels={'Rock'}} returns up to 4096 vertices in a closed terrain-space box before this layer's writers at subpriority 10 or higher. Missing channels read as zero. Omit layer and subpriority to read the final mesh.", terrainCall),
@@ -34,7 +34,7 @@ var terrainMethods = []method{
 	table("terrain.spawn", session.Draft, "kaiju.terrain.spawn{revision=d.revision,layer=2,subpriority=20,label='Ledges',tool='patch',settings={radius=2},points={{position={0,2,0}}}} replaces a named group in one undo step. Use tool='mesh' with a mesh or source in settings for projection, with optional rotation and scale per point. Use mesh mode='instances' to share a transform, or tool='texture' for an instanced image. Shared centers take positions only. Pass an empty points array to remove the group.", terrainCall),
 	table("terrain.undo", session.Draft, "kaiju.terrain.undo{revision=d.revision} undoes one private patch.", terrainCall),
 	table("terrain.redo", session.Draft, "kaiju.terrain.redo{revision=d.revision} redoes one private patch.", terrainCall),
-	table("terrain.save", session.Save, "kaiju.terrain.save{revision=d.revision} saves the editable draft after script success. Optional path under database/terrain/ ending in .terrain.json. Read action.path after commit. Separate from compile and Stage edits.", terrainCall),
+	table("terrain.save", session.Save, "kaiju.terrain.save{revision=d.revision} saves the editable draft after script success. New assets default to Content/Terrains. Optional path such as 'Content/World/Ridge.terrain' creates an independent copy when different. Read action.path and action.assetId after commit. Separate from compile and Stage edits.", terrainCall),
 	table("terrain.save_definition", session.Save, "kaiju.terrain.save_definition{revision=d.revision,name='Mountain'} shares root priorities, active settings, profiles and build targets. This writes only the project definition. Use terrain.patch with op='definition', action='bind', name='Mountain' on a terrain to link it.", terrainCall),
 	table("terrain.compile", session.Save, "kaiju.terrain.compile{revision=d.revision} writes immutable section meshes from an unchanged saved terrain through the project import and virtual geometry pipeline. Run separately from terrain.save and terrain.place.", terrainCall),
 	table("terrain.place", session.Edit, "kaiju.terrain.place{revision=d.revision} places or updates compiled sections and foliage from an unchanged saved terrain on the current Stage. Use stage:save() for persistence. Compile first in a separate request.", terrainCall),
@@ -189,6 +189,13 @@ func (t *terrainDraft) read(d *Document, p string) (*mt.Session, error) {
 func terrainCall(b *batch, name string, a Args) (any, error) {
 	t := &b.terrain
 	switch name {
+	case "terrain.open", "terrain.inspect", "terrain.sample", "terrain.select_foliage", "terrain.query", "terrain.trace":
+		var err error
+		if a, err = terrainSourceArgs(b.doc, a); err != nil {
+			return nil, err
+		}
+	}
+	switch name {
 	case "terrain.query":
 		return terrainPointQuery(b, a)
 	case "terrain.trace":
@@ -215,7 +222,7 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		query := strings.ToLower(opts.Query)
 		paths := []string{}
 		for _, p := range files {
-			n := strings.TrimSuffix(path.Base(p), ".terrain.json")
+			n := mt.SourceName(p)
 			if !strings.Contains(strings.ToLower(n), query) {
 				continue
 			}
@@ -279,7 +286,11 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		*t = terrainDraft{s: s}
 		return terrainSummary(s), nil
 	case "terrain.inspect":
-		return t.inspect(b.doc, a)
+		out, err := t.inspect(b.doc, a)
+		if err == nil {
+			includeTerrainAsset(b.doc, out)
+		}
+		return out, err
 	case "terrain.open", "terrain.sample":
 		var opts struct {
 			Path   string
@@ -312,7 +323,9 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		if name == "terrain.open" {
 			*t = terrainDraft{s: s}
 		}
-		return terrainInspect(s), nil
+		out := terrainInspect(s)
+		includeTerrainAsset(b.doc, out)
+		return out, nil
 	case "terrain.select_foliage":
 		if err := validateTerrainVectors(a); err != nil {
 			return nil, err
@@ -459,7 +472,7 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 	if err := materialDecode(a, &opts); err != nil {
 		return nil, err
 	}
-	if b.doc.Files == nil {
+	if b.doc.Files == nil || b.doc.Cache == nil {
 		return nil, errors.New("terrain writes require an open project")
 	}
 	if name == "terrain.save" || name == "terrain.save_definition" {
@@ -500,15 +513,30 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 			return Args{"definition": s.Doc.Definition, "definitionHash": s.Doc.DefinitionHash}, nil
 		}
 		if name == "terrain.save" {
+			dest, err := mt.ResolvePath(d.Files.Root, opts.Path)
+			if err != nil {
+				return nil, err
+			}
 			if live, ok := b.a.(interface{ CheckTerrainWrite(string) error }); ok {
-				if err := live.CheckTerrainWrite(opts.Path); err != nil {
+				if err := live.CheckTerrainWrite(dest); err != nil {
 					return nil, err
 				}
 			}
-			if err := s.Save(d.Files.Root, opts.Path); err != nil {
+			_, lookupErr := d.Cache.Resolve(dest)
+			asset, err := db.SaveTerrain(d.Files, d.Cache, s, dest)
+			if err != nil {
 				return nil, err
 			}
-			return terrainSummary(s), nil
+			out := terrainSummary(s)
+			if asset.Id() != "" {
+				out["assetId"], out["kind"] = asset.Id(), "Terrain"
+				if lookupErr == nil {
+					out["updated"] = true
+				} else {
+					out["ids"] = []string{asset.Id()}
+				}
+			}
+			return out, nil
 		}
 		result, err := publish.Compile(d, &s.Doc)
 		if err != nil {

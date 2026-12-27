@@ -10,12 +10,17 @@
 		.modal { width: 760px; height: 480px; }
 		/* Size for the initial result set so filtering never moves the search box. */
 		.modal.shortList { height: 176px; }
-		@media (max-width: 820px) { .modal.shortList { height: 276px; } }
+		.modal.shortList.withFolders { height: 192px; }
+		@media (max-width: 820px) {
+			.modal.shortList { height: 276px; }
+			.modal.shortList.withFolders { height: 308px; }
+		}
 		#list {
 			display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px;
 			padding: 0 6px 6px;
 		}
 		#list.wideTiles { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); }
+		.wideTiles .entry { height: 112px; }
 		.entry {
 			position: relative; height: 96px; overflow: hidden; cursor: pointer;
 			border-bottom: 1px solid var(--line);
@@ -32,15 +37,19 @@
 			display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
 			font-size: 32px; color: var(--subtle); pointer-events: none;
 		}
-		.entryLabel {
+		.entryLabel, .entryFolder {
 			top: 72px; left: 6px; width: calc(100% - 12px); height: 18px;
 			white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+		}
+		.entryFolder {
+			position: absolute; pointer-events: none;
+			top: 90px; font-size: 11px; color: var(--subtle);
 		}
 	</style>
 </head>
 <body>
 	<div class="backdrop"></div>
-	<div class="modal{{if .ShortList}} shortList{{end}}">
+	<div class="modal{{if .ShortList}} shortList{{end}}{{if .WideTiles}} withFolders{{end}}">
 		<div class="edPanelTitle modalHeader">
 			<div class="modalTitle">{{.Title}}</div>
 			<button id="close" class="icon modalClose" title="Close" onclick="close">&#xE5CD;</button>
@@ -52,7 +61,7 @@
 		<div id="empty" class="pickerMessage{{if .Options}} hidden{{end}}">{{.Empty}}</div>
 		<div id="list" class="pickerList{{if .WideTiles}} wideTiles{{end}}">
 			{{range .Options}}
-			<div data-id="{{.Id}}" class="entry" title="{{.Name}}" onclick="selectContent">
+			<div data-id="{{.Id}}" class="entry" title="{{.Name}}"{{if .Folder}} data-folder="{{.Folder}}"{{end}} onclick="selectContent">
 				<div class="art"{{if .Preview}} id="preview-{{.Id}}"{{end}}>
 					{{if .Texture}}
 					<img class="preview" src="{{.Texture}}" />
@@ -62,6 +71,7 @@
 					{{end}}
 				</div>
 				<div class="entryLabel">{{.Name}}</div>
+				{{if .Folder}}<div class="entryFolder">{{.Folder}}</div>{{end}}
 			</div>
 			{{end}}
 		</div>

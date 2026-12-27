@@ -113,7 +113,7 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 		}
 	}
 	for _, cc := range list {
-		if cc.Missing {
+		if cc.Missing || cc.IsTerrain() {
 			continue
 		}
 		refs := graph.edges[cc.Id()]
@@ -277,7 +277,7 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 	}
 	var out []db.CachedContent
 	for _, cc := range list {
-		if !seen[cc.Id()] {
+		if !seen[cc.Id()] || cc.IsTerrain() {
 			continue
 		}
 		if err := materialErrors[cc.Id()]; err != nil {

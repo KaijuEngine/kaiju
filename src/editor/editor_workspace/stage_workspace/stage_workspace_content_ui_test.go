@@ -6,6 +6,7 @@ import (
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 )
 
@@ -20,6 +21,56 @@ func (e *contentMenuTestEditor) Events() *editor_events.EditorEvents { return &e
 func (e *contentMenuTestEditor) Cache() *content_database.Cache      { return e.cache }
 func (e *contentMenuTestEditor) BlurInterface()                      { e.blurs++ }
 func (e *contentMenuTestEditor) FocusInterface()                     { e.blurs-- }
+
+type terrainShelfEditor struct {
+	*contentMenuTestEditor
+	terrain terrainShelfWorkspace
+	active  string
+}
+
+type terrainShelfWorkspace struct {
+	editor_workspace.Workspace
+	path string
+}
+
+func (e *terrainShelfEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
+	return &e.terrain, id == "mesh-terrain"
+}
+
+func (e *terrainShelfEditor) SelectWorkspace(id string) error  { e.active = id; return nil }
+func (w *terrainShelfWorkspace) OpenTerrainSource(path string) { w.path = path }
+
+func TestStageTerrainOpensSourceWithoutSpawning(t *testing.T) {
+	cache := content_database.New()
+	cc := content_database.CachedContent{
+		Path:   "Content/Terrains/Plateau.terrain",
+		Config: content_database.ContentConfig{ID: "plateau", Name: "Plateau", Type: "Terrain"},
+	}
+	cache.IndexCachedContent(cc)
+	ed := &terrainShelfEditor{contentMenuTestEditor: &contentMenuTestEditor{cache: &cache}}
+	w := &StageWorkspace{ed: ed}
+	w.spawnContentAtPosition(&cc, matrix.Vec3Zero())
+	if ed.active != "mesh-terrain" || ed.terrain.path != cc.Path {
+		t.Fatalf("double-click opened %q in %q", ed.terrain.path, ed.active)
+	}
+	var shelf WorkspaceContentUI
+	menu := shelf.contentContextOptions(w, cc.Id(), "")
+	if menu[0].Label != "Open Terrain" {
+		t.Fatalf("missing Open Terrain action: %+v", menu)
+	}
+	cc.Path = "Content/World/Plateau.terrain"
+	cache.IndexCachedContent(cc)
+	menu[0].Call()
+	if ed.terrain.path != cc.Path {
+		t.Fatal("Open Terrain used the old file path")
+	}
+	var tile document.Element
+	tile.SetAttribute("data-type", "terrain")
+	shelf.entryDragStart(&tile)
+	if shelf.dragging != nil {
+		t.Fatal("dragging a terrain source must not create Stage content")
+	}
+}
 
 func TestStageContentKuiOpensInUIStudio(t *testing.T) {
 	cache := content_database.New()

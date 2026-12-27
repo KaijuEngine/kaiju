@@ -109,7 +109,7 @@ func (w *Workspace) ShowTerrain(path, name string) error {
 	if path != "" {
 		next, err = mt.Open(w.ed.ProjectFileSystem().Root, path)
 	} else if name != "" {
-		if w.ed.ProjectFileSystem().FileExists(mt.DefaultPath(name)) {
+		if w.ed.ProjectFileSystem().FileExists(w.newSourcePath(name)) {
 			return errors.New("terrain already exists, open its saved path or choose a new name")
 		}
 		next, err = mt.New(name, mt.Mesh{})

@@ -7,7 +7,7 @@
 local p = kaiju.params()
 local t = kaiju.terrain
 local step = p.step or "check"
-local path = p.path or "database/terrain/Foothills.terrain.json"
+local path = p.path or "Content/Terrains/Foothills.terrain"
 local layerName = p.layer or "Glacial river"
 local channel = p.channel or "river"
 local depth = p.depth or 0.48

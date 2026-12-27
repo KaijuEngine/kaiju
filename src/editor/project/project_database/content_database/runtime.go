@@ -150,7 +150,7 @@ func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stag
 		return err
 	}
 	for _, cc := range c.List() {
-		if cc.Missing {
+		if cc.Missing || cc.IsTerrain() {
 			continue
 		}
 		paths[cc.Id()] = cc.ContentPath()
@@ -261,7 +261,7 @@ func (c *Cache) generateGo(root *pfs.FileSystem) error {
 	seen := map[string]bool{}
 	for _, cc := range c.List() {
 		name := cc.Config.Export
-		if name == "" || cc.Virtual {
+		if name == "" || cc.Virtual || cc.IsTerrain() {
 			continue
 		}
 		if !token.IsIdentifier(name) || !token.IsExported(name) || seen[name] {
@@ -292,6 +292,9 @@ func (c *Cache) Expose(root *pfs.FileSystem, id, name string) error {
 	}
 	if cc.Virtual {
 		return fmt.Errorf("expose the parent of %s", cc.Path)
+	}
+	if cc.IsTerrain() && name != "" {
+		return fmt.Errorf("publish %s to Stage to expose its runtime assets", cc.Path)
 	}
 	before := cc
 	cc.Config.Export = strings.TrimSpace(name)

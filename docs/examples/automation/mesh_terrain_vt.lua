@@ -4,10 +4,10 @@
 -- For a Content-linked RVT pass linked=true throughout. Run rvt first,
 -- then meadow, rock, save, rockSave, compile, rockCompile, place, light.
 local p,t,m=kaiju.params(),kaiju.terrain,kaiju.material
-local path="database/terrain/Mossbank.terrain.json"
+local path="Content/Terrains/Mossbank.terrain"
 local grass="Content/Meadow.material"
 local stone="Content/Granite.material"
-local rockPath="database/terrain/Granite.terrain.json"
+local rockPath="Content/Terrains/Granite.terrain"
 local rvtPath="Content/Mossbank.rvt"
 local names={"Crown","Shoulder","Outcrop","Fragment","Chip"}
 if p.step=="rvt" then

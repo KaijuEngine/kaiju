@@ -8,7 +8,7 @@ import (
 
 const (
 	newRidge   = `local t=kaiju.terrain; local d=t.create{name="Ridge",columns=4,rows=4};`
-	openRidge  = `local t=kaiju.terrain; local d=t.open{path="database/terrain/Ridge.terrain.json"};`
+	openRidge  = `local t=kaiju.terrain; local d=t.open{path="Content/Terrains/Ridge.terrain"};`
 	buildRidge = `t.compile{revision=d.revision}`
 	placeRidge = `t.place{revision=d.revision}`
 )
@@ -116,7 +116,7 @@ func TestTerrainPublishRejectsStaleSourceAtCommit(t *testing.T) {
 			if action != "terrain.compile" {
 				run(t, h, openRidge+buildRidge)
 			}
-			const path = "database/terrain/Ridge.terrain.json"
+			const path = "Content/Terrains/Ridge.terrain"
 			b := s.Begin(t.Context())
 			if action == "history.accept" {
 				run(t, h, `kaiju.history.preview("Ridge");kaiju.stage.current():create("cube",{name="Marker"});`+openRidge+placeRidge)

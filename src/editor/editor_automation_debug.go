@@ -255,7 +255,7 @@ func integrationEditor(host *engine.Host, root string) (*Editor, func(), error) 
 	ed.project.ReadSourceCode()
 	ed.contentPreviewer.Initialize(ed)
 	ed.initializeMCP()
-	if err := ed.lockProject(); err != nil {
+	if err := ed.beginProjectEditing(); err != nil {
 		return nil, nil, err
 	}
 	if db, ok := host.AssetDatabase().(*editor_embedded_content.EditorContent); ok {

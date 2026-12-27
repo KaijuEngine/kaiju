@@ -121,6 +121,7 @@ func (s *Session) reuseSources(d *Document) {
 // so reordering an operation or deleting the first stamp is safe.
 type sourceFile struct {
 	Document
+	CustomName  bool              `json:"customName,omitempty"`  // artist label independent of the asset filename
 	ActiveLayer int               `json:"activeLayer,omitempty"` // one-based depth-first index, absent selects the last layer
 	References  []sourceReference `json:"references,omitempty"`
 }

@@ -57,6 +57,7 @@
  .layerLine.selected .layerName { color:white; }
  .layerLine.muted button { color:var(--subtle); }
  @media (max-height:760px) { #layers { height:72px; } #stack .propertyRow { height:24px; } }
+ @media (max-height:600px) { #layers { height:48px; } }
  .hidden { display:none; }
  </style>
 </head>
@@ -66,7 +67,7 @@
   <button id="new" onclick="new" title="Start an empty terrain document.">New</button>
   <button id="open" onclick="open" title="Choose an editable terrain source from this project.">Open Terrain</button>
   <button id="save" onclick="save" title="Save the editable terrain source (Ctrl+S).">Save</button>
-  <button id="saveAs" onclick="saveAs" title="Change the terrain name, then save to a new project file.">Save as</button>
+  <button id="saveAs" onclick="saveAs" title="Save an independent copy using the terrain name and folder.">Save as</button>
   <button id="undo" class="icon" onclick="undo" title="Undo terrain edit (Ctrl+Z)">&#xE166;</button>
   <button id="redo" class="icon" onclick="redo" title="Redo terrain edit (Ctrl+Y)">&#xE15A;</button>
   <div class="grow"></div>
@@ -375,6 +376,7 @@
    <div id="sampleInfo" class="muted">Sample the visible surface.</div>
   </div>
   <div class="propertyHeading">Terrain</div>
+  <div class="propertyRow" title="Destination for the first save or Save as. Enter a folder under Content. Save updates an existing asset in place."><label>Save folder</label><input id="saveFolder" type="text" placeholder="Content/Terrains"/></div>
   {{template "fields" .Document}}
   <div class="propertyRow" title="Choose a project surface material from Material Studio."><label>Material</label><button id="material" onclick="asset" data-asset="material">Default</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">Clear</button></div>
   <div class="propertyRow"><label>Write to RVT</label><button id="terrainRVT" onclick="asset" data-asset="terrainRVT">None</button><button class="clear" onclick="asset" data-asset="terrainRVT" data-clear="1">Clear</button></div>

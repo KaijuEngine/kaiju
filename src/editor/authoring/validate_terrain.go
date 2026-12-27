@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"path"
-	"strings"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/assets"
@@ -130,24 +127,17 @@ func (d *Document) TerrainProfileMaterial(p terrain.BuildProfile) (string, error
 // checks independently validate the compiled sections and plant entities.
 func (v *projectCheck) terrains(ctx context.Context) error {
 	root := v.doc.Files.Root
-	dir := path.Dir(terrain.DefaultPath("Terrain"))
-	entries, err := fs.ReadDir(root.FS(), dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
+	paths, err := terrain.SourcePaths(root)
 	if err != nil {
 		return err
 	}
 	seen := make(map[string]string)
-	for _, entry := range entries {
+	for _, file := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".terrain.json") {
-			continue
-		}
 		v.report.Terrains++
-		loc := ValidationIssue{Path: path.Join(dir, entry.Name())}
+		loc := ValidationIssue{Path: file}
 		s, err := terrain.Open(root, loc.Path)
 		if err != nil {
 			v.issue(loc, "terrain.invalid", "Cannot replay terrain: %v", err)
@@ -155,7 +145,7 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 		}
 		loc.Asset, loc.Name = s.Doc.ID, s.Doc.Name
 		if first, ok := seen[loc.Asset]; ok {
-			v.issue(loc, "terrain.duplicate", "This terrain shares a Stage root with %s. Use Save as in Mesh Terrain to create an independent source.", first)
+			v.issue(loc, "terrain.duplicate", "This terrain shares a Stage root with %s. Use Save as in Terrain to create an independent source.", first)
 		} else {
 			seen[loc.Asset] = loc.Path
 		}

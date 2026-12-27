@@ -19,9 +19,7 @@ func TestTerrainBuildSectionBudget(t *testing.T) {
 	}
 	s.Doc.Collision = true
 	s.Doc.SectionTriangleLimit = 7
-	if err = s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	out, err := Publish(d, &s.Doc)
 	if err != nil || out.Sections != 5 {
 		t.Fatal(err, out)

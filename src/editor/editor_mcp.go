@@ -387,8 +387,17 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		if len(ids) > 0 {
 			ed.events.OnContentAdded.Execute(ids)
 		}
+		if result["kind"] == "Terrain" && result["renamed"] == true {
+			id := result["id"].(string)
+			ed.events.OnContentRenamed.Execute(id)
+			ed.events.OnContentRefreshed.Execute([]string{id})
+		}
 		if updated, _ := result["updated"].(bool); updated {
 			id, _ := result["id"].(string)
+			if result["kind"] == "Terrain" {
+				// terrain.save retains the document ID in id for Stage links.
+				id, _ = result["assetId"].(string)
+			}
 			if result["kind"] == "Mesh" {
 				ed.events.OnContentRefreshed.Execute([]string{id})
 				if cc, err := ed.Cache().Read(id); err == nil {

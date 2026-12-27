@@ -58,11 +58,16 @@ return actions.run(id)
 
 Inspect `terrain.current` and `terrain.view` first. If the artist already
 has the right document open, work from that version. Otherwise use
-`return kaiju.terrain.show{path="database/terrain/Foothills.terrain.json"}`
+`return kaiju.terrain.show{path="Content/Terrains/Foothills.terrain"}`
 to load a saved document, or `return kaiju.terrain.show{new=true,name="Divide"}`
 for a blank one. The workspace protects unsaved changes, active strokes
 and trials. Check `terrain.current` again after the switch. A private
 `terrain.open` reads disk without changing the visible workspace.
+
+Find editable terrains with `kaiju.assets.list{kind="Terrain"}`. To open
+one after a folder move, use `kaiju.terrain.show{assetId=asset.id}`.
+`terrain.current()` reports the terrain document `id` and the indexed
+Content `assetId`. Use the latter for [organizing terrain assets](automation.md#author-editable-terrain).
 
 To build a terrain from scratch in that blank workspace, start the
 [creation example](automation.md#create-and-reopen-a-saved-source) with
@@ -148,7 +153,7 @@ If the artist changed the label, supply the new one. Omit `label` for
 older sources where only the channel identifies the carving spline.
 
 ```json
-{"live":true,"path":"database/terrain/Foothills.terrain.json","label":"River bed","depth":0.48}
+{"live":true,"path":"Content/Terrains/Foothills.terrain","label":"River bed","depth":0.48}
 ```
 
 Check the returned path, ID, original depth, point count and placement
@@ -228,8 +233,8 @@ return actions.run(p.action,guard)
 
 | Action | Result |
 | --- | --- |
-| `meshTerrain.save` | Save the applied document. Check `action.data.path` and reopen that source with `terrain.inspect`. |
-| `meshTerrain.saveAs` | After changing the document name, fork a saved terrain with an independent ID. Verify the new path and ID. |
+| `meshTerrain.save` | Save the applied document. For a new source, supply an optional `folder` under Content. Check `action.data.path` and reopen that source with `terrain.inspect`. |
+| `meshTerrain.saveAs` | Save an independent copy in a different folder or under a different document name. Verify the new path and IDs. |
 | `meshTerrain.compile` | Build section assets from the clean, saved source. Check `action.data.assets` and `action.data.sections`. The Stage and selection stay unchanged. |
 | `meshTerrain.publish` | Compile the clean, saved terrain and update the current Stage. Check `action.data.root`, `assets`, `sections` and `foliage`. |
 

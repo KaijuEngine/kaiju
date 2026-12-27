@@ -186,6 +186,9 @@ func extensionClasses() map[string][]luaField {
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
 		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string"), opt("metadata", "boolean")},
+		"KaijuAssetMove":      {field("id", "string"), field("folder", "string")},
+		"KaijuAssetList":      {opt("kind", "string"), opt("query", "string"), opt("limit", "integer")},
+		"KaijuAssetRename":    {field("id", "string"), field("name", "string")},
 		"KaijuModelReview":    {field("id", "string"), opt("source", "string"), opt("remap", "table"), opt("material", "string"), opt("metadata", "boolean")},
 		"KaijuModelPlacement": {field("id", "string"), opt("name", "string"), opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3"), opt("parent", "string"), opt("material", "string"), opt("linked", "boolean"), opt("metadata", "boolean")},
 		"KaijuOperation":      {field("name", "string")},
@@ -415,6 +418,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuFrame", "table", false
 		case "assets.plan_import":
 			options, result, optional = "KaijuImport", "table", false
+		case "assets.move":
+			options, result, optional = "KaijuAssetMove", "boolean", false
+		case "assets.rename":
+			options, result, optional = "KaijuAssetRename", "boolean", false
 		case "assets.plan_reimport":
 			options, result, optional = "KaijuModelReview", "table", false
 		case "assets.place_model":
@@ -531,7 +538,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 	case "assets.get":
 		return []luaFunction{fn("kaiju.assets.get", "table", key)}
 	case "assets.list":
-		return []luaFunction{fn("kaiju.assets.list", "table[]", query)}
+		return []luaFunction{fn("kaiju.assets.list", "table[]", opt("query", "string|KaijuAssetList"))}
 	case "history.list":
 		op.Usage = "List existing private variations with kaiju.history.list()."
 		return []luaFunction{fn("kaiju.history.list", "table[]")}

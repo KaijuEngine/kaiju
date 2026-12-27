@@ -44,7 +44,7 @@ request, link an existing terrain and choose the target before saving.
 
 ```lua
 local t = kaiju.terrain
-local d = t.open{path="database/terrain/Valley.terrain.json"}
+local d = t.open{path="Content/Terrains/Valley.terrain"}
 d = t.patch{revision=d.revision, edits={
   {op="definition",action="bind",name="Alpine"},
   {op="variant",action="map",buildTarget="android",name="Low"},

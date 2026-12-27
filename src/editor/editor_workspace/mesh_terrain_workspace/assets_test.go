@@ -50,7 +50,7 @@ func TestTerrainArtistSaveAsAfterExternalEdit(t *testing.T) {
 	if err := root.Mkdir(mt.DefaultPath("Folder"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.WriteFile("database/terrain/.backup.terrain.json", []byte("{}"), 0644); err != nil {
+	if err := root.WriteFile("Content/Terrains/.backup.terrain", []byte("{}"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := mt.SourcePaths(root); err != nil || !slices.Equal(list, []string{w.session.Path, original}) {

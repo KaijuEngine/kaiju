@@ -349,8 +349,13 @@ func (cui *WorkspaceContentUI) contentPreviewGenerated(id string) {
 		return
 	}
 	tex, err := w.ed.ContentPreviewer().LoadPreviewImage(id)
-	if err != nil && elm.Attribute("data-type") == "stage" {
-		tex, err = w.Host.TextureCache().Texture("editor/textures/icons/Stage.png", textures.TextureFilterLinear)
+	if err != nil {
+		switch elm.Attribute("data-type") {
+		case "stage":
+			tex, err = w.Host.TextureCache().Texture("editor/textures/icons/Stage.png", textures.TextureFilterLinear)
+		case "terrain":
+			tex, err = w.Host.TextureCache().Texture("editor/textures/icons/file.png", textures.TextureFilterLinear)
+		}
 	}
 	if err != nil {
 		return
@@ -571,6 +576,10 @@ func (cui *WorkspaceContentUI) dblClickEntry(e *document.Element) {
 
 func (cui *WorkspaceContentUI) entryDragStart(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceContentUI.entryDragStart").End()
+	// Editable terrains are published explicitly from the Terrain workspace.
+	if e.Attribute("data-type") == "terrain" {
+		return
+	}
 	cui.dragging = e
 	cui.dragPreview.UI.Show()
 	cui.dragPreview.UIPanel.SetBackground(e.Children[0].UIPanel.Background())
@@ -621,6 +630,12 @@ func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
 	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
 }
 
+func (w *StageWorkspace) openTerrain(id string) {
+	if err := content_workspace.OpenTerrain(w.ed, id); err != nil {
+		slog.Warn("Opening terrain", "error", err)
+	}
+}
+
 func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key string) []context_menu.ContextMenuOption {
 	ref := id
 	if key != "" {
@@ -645,6 +660,11 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 	}
 	if key == "" {
 		if cc, err := w.ed.Cache().Read(id); err == nil {
+			if cc.IsTerrain() && !cc.Missing {
+				options = append([]context_menu.ContextMenuOption{{
+					Label: "Open Terrain", Call: func() { w.openTerrain(id) },
+				}}, options...)
+			}
 			if cc.IsTexture() && cc.ImportError() == nil {
 				options = append([]context_menu.ContextMenuOption{{
 					Label: "Preview",

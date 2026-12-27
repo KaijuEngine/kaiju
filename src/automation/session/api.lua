@@ -98,7 +98,7 @@ kaiju={
     describe=function(name) return call("operations.describe",{name=name}) end,
     stage={current=function() return stage end,components=op("stage.components")},
     assets={get=function(k) return call("assets.get",{id=k,name=k}) end,
-            list=function(q) return call("assets.list",{query=q}) end},
+            list=function(q) return call("assets.list",type(q)=="table" and q or {query=q}) end},
     history={transaction=function(label,fn)
         call("history.label",{label=label})
         local result=table.pack(pcall(fn))

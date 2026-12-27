@@ -11,9 +11,17 @@ import (
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	mt "kaijuengine.com/editor/mesh_terrain"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/matrix"
 )
+
+func saveTerrain(t testing.TB, d *authoring.Document, s *mt.Session) {
+	t.Helper()
+	if _, err := db.SaveTerrain(d.Files, d.Cache, s, ""); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func newProject(t testing.TB) string {
 	t.Helper()
@@ -58,9 +66,7 @@ func TestMeshTerrainMaterialAssignment(t *testing.T) {
 		t.Fatal("expected camera effect rejection before cooking")
 	}
 	s.Doc.Material = "vertex-toon"
-	if err := s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	if _, err := Publish(d, &s.Doc); err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +118,7 @@ func TestMeshTerrainRoundTrip(t *testing.T) {
 		t.Fatal("conversion lost vertex data", converted, err)
 	}
 	s.Doc.Foliage = []mt.Foliage{{Name: "Sapling", Mesh: res.Asset, Density: 2}}
-	if err := s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	fresh := openProject(t, root)
 	s, err = mt.Open(fresh.Files.Root, s.Path)
 	if err != nil {
@@ -157,9 +161,7 @@ func TestMeshTerrainRoundTrip(t *testing.T) {
 		t.Fatal("section refresh", trail)
 	}
 	s.Doc.Collision = false
-	if err := s.Save(reopened.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, reopened, s)
 	if _, err := Place(reopened, &s.Doc); err != nil || len(reopened.Stage.Entities[0].Children[1].DataBinding) != 0 {
 		t.Fatal("could not remove generated collider", err)
 	}

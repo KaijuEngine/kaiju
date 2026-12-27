@@ -39,6 +39,12 @@ func Rasterize(triangles []Triangle, lo, hi matrix.Vec3, dst *image.NRGBA) {
 	rasterize(triangles, lo, hi, dst, nil)
 }
 
+// RasterizeIndexed is Rasterize for indexed meshes. Each triangle is consumed
+// before the next call to get, so callers may reuse a single Triangle.
+func RasterizeIndexed(count int, get func(int) *Triangle, lo, hi matrix.Vec3, dst *image.NRGBA) {
+	rasterSamples(count, get, lo, hi, dst, nil, nil, nil)
+}
+
 // The page cache can reuse depth storage across uploads. Zero alpha in dst
 // makes stale depth values irrelevant until the first hit at each sample.
 func rasterize(triangles []Triangle, lo, hi matrix.Vec3, dst *image.NRGBA, depth []float64) {

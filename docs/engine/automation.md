@@ -628,6 +628,21 @@ and height inputs, layers, masks, foliage rules and manual placements.
 The renderer consumes the compiled sections. Reopen the source when the
 artist requests a change to a slope, road, biome or clearing.
 
+Saved terrain assets use the `.terrain` extension anywhere under `Content/`.
+`kaiju.terrain.list()` returns paths including older project sources.
+`kaiju.assets.list{kind="Terrain"}` returns indexed Content assets.
+Pass a Content ID as `assetId` to `terrain.open`, `terrain.inspect` or
+`terrain.show` to follow an asset across folder moves. The terrain's
+`id` identifies its published Stage hierarchy. These IDs serve different
+purposes.
+
+To organize a terrain, run one operation per request with save permission.
+Use `kaiju.assets.move{id=asset.id,folder="Content/World"}` to choose an
+existing folder or `kaiju.assets.rename{id=asset.id,name="Cliffs"}` to
+rename the asset. Both keep the two IDs. Check `action.path` afterward.
+Saving an open terrain to a different path with `terrain.save` instead
+creates an independent copy.
+
 ### Design for the next edit
 
 * Inspect `terrain.list()`, `terrain.tools()` and the existing Stage first.
@@ -650,7 +665,7 @@ artist requests a change to a slope, road, biome or clearing.
 
 In a fresh project, run the [Foothills example](../examples/automation/mesh_terrain.lua).
 The first `run` only evaluates a draft. The second writes a source to
-`database/terrain/Foothills.terrain.json`. Check `terrain.list` first and
+`Content/Terrains/Foothills.terrain`. Check `terrain.list` first and
 choose an unused name for new work. If the artist already has a document
 open, use the [live workflow](automation_mcp.md#review-mesh-terrain-with-an-artist).
 
@@ -658,7 +673,7 @@ open, use the [live workflow](automation_mcp.md#review-mesh-terrain-with-an-arti
 kaiju inspect terrain.list --project DIR
 kaiju run docs/examples/automation/mesh_terrain.lua --project DIR
 kaiju run docs/examples/automation/mesh_terrain.lua --project DIR --allow-save --params '{"step":"save"}'
-kaiju inspect terrain.inspect --project DIR --params '{"path":"database/terrain/Foothills.terrain.json"}'
+kaiju inspect terrain.inspect --project DIR --params '{"path":"Content/Terrains/Foothills.terrain"}'
 ```
 
 To start a custom draft, use `terrain.create{name="Divide",width=40,depth=32,columns=80,rows=64}`
@@ -681,7 +696,7 @@ d = t.patch{revision=d.revision, edits={
      brush={action="slope"}, value=28, strength=20},
     {op="add", name="Hand painting"}
 }}
--- t.save{revision=d.revision, path="database/terrain/Divide.terrain.json"}
+-- t.save{revision=d.revision, path="Content/Terrains/Divide.terrain"}
 return t.inspect()
 ```
 
@@ -765,7 +780,7 @@ already has at least one operation on layer 1 and no preset named
 
 ```lua
 local t = kaiju.terrain
-local d = t.open{path="database/terrain/Foothills.terrain.json"}
+local d = t.open{path="Content/Terrains/Foothills.terrain"}
 local edit = t.patch{revision=d.revision, edits={
   {op="select", index=1},
   {op="preset", action="add", name="Foundation", index=1},

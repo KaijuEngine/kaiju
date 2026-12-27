@@ -7,6 +7,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/engine/ui"
 )
 
@@ -44,49 +45,74 @@ func (w *terrainTestWorkspace) OpenTerrainSource(file string) {
 	w.opened = file
 }
 
-func TestContentTerrainSources(t *testing.T) {
+// The headless browser uses the fallback icon instead of a GPU thumbnail.
+func (*terrainTestEditor) ContentPreviewer() *content_previews.ContentPreviewer { return nil }
+
+func TestContentTerrainAssets(t *testing.T) {
 	cache := db.New()
 	w := newFocusWorkspace(t, &cache)
-	if w.el("terrainHeading").UI.IsActive() {
-		t.Fatal("empty source group is visible")
-	}
 	ed := &terrainTestEditor{WorkspaceEditorInterface: w.editor}
 	w.editor = ed
-	w.Close()
-	for _, name := range []string{"MeadowPlants", "LanternPass"} {
+	add := func(name string) string {
+		t.Helper()
 		s, err := terrain.New(name, terrain.Mesh{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Save(w.pfs.Root, ""); err != nil {
+		cc, err := db.SaveTerrain(w.pfs, &cache, s, terrain.DefaultPath(name))
+		if err != nil {
 			t.Fatal(err)
 		}
+		return cc.Id()
 	}
-	w.Open()
-	rows := w.el("terrainSources").Children[1:]
-	if len(rows) != 2 || !w.el("terrainHeading").UI.IsActive() || len(cache.List()) != 0 {
-		t.Fatal("missing terrain rows or source leaked into runtime asset cache")
-	}
-	for i, name := range []string{"LanternPass", "MeadowPlants"} {
-		if rows[i].Attribute("data-path") != terrain.DefaultPath(name) || rows[i].Children[1].InnerLabel().Text() != name {
-			t.Fatalf("missing source %q", name)
-		}
+	plants := add("MeadowPlants")
+	pass := add("LanternPass")
+	w.addContentBatch([]string{plants, pass})
+	tile := w.el(plants)
+	if tile.Attribute("data-type") != "terrain" || tile.Children[1].InnerLabel().Text() != "MeadowPlants" || !tile.UI.IsActive() {
+		t.Fatal("terrain tile missing from Content")
 	}
 	search := w.el("contentSearch")
 	search.UI.ToInput().SetTextWithoutEvent("type:terrain MEADOW")
 	w.inputFilter(search)
-	if rows[0].UI.IsActive() || !rows[1].UI.IsActive() {
-		t.Fatal("source list did not filter by type and name")
+	if w.el(pass).UI.IsActive() || !tile.UI.IsActive() {
+		t.Fatal("terrain tile did not filter by type and name")
 	}
-	rows[1].UI.ExecuteEvent(ui.EventTypeDoubleClick)
+	tile.UI.ExecuteEvent(ui.EventTypeDoubleClick)
 	if ed.view.opened != terrain.DefaultPath("MeadowPlants") {
 		t.Fatalf("unexpected terrain %q", ed.view.opened)
 	}
 	w.resetFilters(nil)
 	ed.fail = true
-	rows[0].UI.ExecuteEvent(ui.EventTypeDoubleClick)
-	if ed.view.opened != terrain.DefaultPath("MeadowPlants") || !w.el("terrainUnavailable").UI.IsActive() {
+	w.terrainAction(pass).Call()
+	if ed.view.opened != terrain.DefaultPath("MeadowPlants") || !w.el("contentError").UI.IsActive() {
 		t.Fatal("replaced the current terrain after a failed tab switch")
+	}
+	ed.fail = false
+	tile.UI.ExecuteEvent(ui.EventTypeClick)
+	w.tooltip.Enter(tile)
+	w.el("entryName").UI.ToInput().SetTextWithoutEvent("Ferns")
+	w.submitName(w.el("entryName"))
+	if w.tooltip.owner != nil || tile.Children[1].InnerLabel().Text() != "Ferns" {
+		t.Fatal("old terrain name remained on the tile or in its tooltip")
+	}
+	w.moveTerrain(plants, "Content/Other")
+	const moved = "Content/Other/Ferns.terrain"
+	if cache.Destination() != "Content/Other" || w.el(pass).UI.IsActive() || !tile.UI.IsActive() || w.el("sourcePath").InnerLabel().Text() != moved {
+		t.Fatal("moved terrain should be selected in the destination folder")
+	}
+	w.clickOpenInEditor(nil)
+	if ed.view.opened != moved {
+		t.Fatal("Open in editor used stale location", ed.view.opened)
+	}
+	ed.view.opened = ""
+	tile.UI.ExecuteEvent(ui.EventTypeDoubleClick)
+	if ed.view.opened != moved {
+		t.Fatal("double-click used stale terrain location", ed.view.opened)
+	}
+	w.moveTerrain(plants, "database")
+	if !w.el("contentError").UI.IsActive() || !w.pfs.FileExists(moved) {
+		t.Fatal("invalid move did not leave terrain in place")
 	}
 
 	// A same-named runtime texture is a separate asset with its own dialog.
@@ -99,7 +125,7 @@ func TestContentTerrainSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.rvtAction(cc.Id()).Call()
-	if w.rvt == nil || w.rvt.src.ID != cc.Id() || ed.view.opened != terrain.DefaultPath("MeadowPlants") {
+	if w.rvt == nil || w.rvt.src.ID != cc.Id() || ed.view.opened != moved {
 		t.Fatal("RVT tile did not open its own asset")
 	}
 	w.rvt.close(nil)

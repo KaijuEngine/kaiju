@@ -173,7 +173,7 @@ if p.step=="light" then
     return {elevation=spec.elevation}
 end
 
-local function terrainSource(name) return "database/terrain/"..name..".terrain.json" end
+local function terrainSource(name) return "Content/Terrains/"..name..".terrain" end
 local parts={Basin="stone",Shale="stone",Heath="stone",Cirrus="cloud"}
 if p.step=="compile" then
     local d=t.open{path=terrainSource(p.part)}

@@ -14,7 +14,7 @@ import (
 	"uuid"
 )
 
-const definitionDir = sourceDir + "/definitions"
+const definitionDir = legacyDir + "/definitions"
 const maxDefinitionBytes = 1 << 20
 
 // A definition is shared configuration. A terrain stores a snapshot so an
@@ -38,7 +38,7 @@ type BuildVariant struct {
 }
 
 func definitionPath(name string) (string, error) {
-	if name == "" || len(name) > 128 || DefaultPath(name) != sourceDir+"/"+name+suffix {
+	if name == "" || len(name) > 128 || cleanStem(name) != name {
 		return "", errors.New("use a definition name up to 128 bytes without path separators or special filename characters")
 	}
 	return definitionDir + "/" + name + ".json", nil

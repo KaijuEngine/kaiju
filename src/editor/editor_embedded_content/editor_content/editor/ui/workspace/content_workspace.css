@@ -10,14 +10,13 @@
 .browser, #rightBody { display: flex; flex-direction: column; }
 .browser { flex: 1; min-width: 0; position: relative; background-color: var(--base); }
 .sidebar { width: 224px; border-right: 1px solid var(--line); overflow-y: auto; }
-#terrainSources { max-height: 156px; overflow-y: auto; }
-#terrainUnavailable { width: 100%; padding: 6px 8px; color: var(--hot); }
+#contentError { width: 100%; padding: 6px 8px; color: var(--hot); }
 #rightBody { width: 284px; border-left: 1px solid var(--line); }
 .section, .row, .toolbar, .viewBar, .action, .actions, .entryTag, #addTag, .crumb, #crumbs {
 	display: flex;
 	align-items: center;
 }
-.section, .row, .toolbar, .viewBar, .actions, #entryTags, .properties, #contentList, #identity, .hero, .stats, #folders, #terrainSources, #tagFilterList, .label, #sourcePath { width: 100%; }
+.section, .row, .toolbar, .viewBar, .actions, #entryTags, .properties, #contentList, #identity, .hero, .stats, #folders, #tagFilterList, .label, #sourcePath { width: 100%; }
 .section, .detailsTitle, .stat { justify-content: space-between; }
 .action { justify-content: center; gap: 4px; }
 .section { padding: 0 4px 0 8px; height: var(--field); font-weight: 600; background-color: var(--header); }

@@ -36,9 +36,7 @@ func TestRuntimeVirtualTexturePublication(t *testing.T) {
 	if err = s.EditBuildProfile("add", "High"); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	if _, err = Publish(d, &s.Doc); err != nil {
 		t.Fatal(err)
 	}

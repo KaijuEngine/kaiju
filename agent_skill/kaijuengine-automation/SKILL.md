@@ -141,7 +141,8 @@ For [Mesh Terrain](../../docs/engine/automation.md#author-editable-terrain),
 start with `terrain.list`, `terrain.tools`, the current workspace and
 the target source path. Use `terrain.current()` for the artist's open
 document, including unsaved edits. Use `terrain.open{path=...}` for a saved
-source. Each script gets a fresh draft. Follow the
+source or `terrain.open{assetId=asset.id}` with a Content ID from
+`kaiju.assets.list{kind="Terrain"}`. Each script gets a fresh draft. Follow the
 [attached workflow](../../docs/engine/automation_mcp.md#review-mesh-terrain-with-an-artist)
 to open a document visibly, check for a pending proposal and capture the
 `terrain` preview. Keep saves, publishing and Stage persistence explicit.
@@ -165,7 +166,9 @@ paint and dressing. Use descriptive operation labels, a small number
 of adjustable splines or modifiers, and named weights such as `river`
 and `grass` for downstream materials and species. Leave manual finishing
 layers editable. Use project meshes and Material Studio surfaces. Keep
-`database/terrain/*.terrain.json` as the source. Generated section GLBs
+`.terrain` assets such as `Content/Terrains/Ridge.terrain` as the sources.
+Use `assets.move` or `assets.rename` to preserve both asset and Stage
+identities when organizing terrain files. Generated section GLBs
 and flattened geometry alone lose the editable stack.
 
 On a return visit, inspect layer parents, effective locks, hidden state,

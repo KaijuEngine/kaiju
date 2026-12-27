@@ -50,7 +50,7 @@ func TestTerrainInputEdits(t *testing.T) {
 				assert(t.redo{revision=u.revision}.revision==changed.revision)
 				t.save{revision=changed.revision}`)
 			run(t, h, `local t=kaiju.terrain
-				local d=t.open{path="database/terrain/Details.terrain.json"}
+				local d=t.open{path="Content/Terrains/Details.terrain"}
 				local s=t.inspect{detail="source",index=2}.detail
 				local v=s.vertices[2]
 				assert(s.mesh.pivot[1]==5 and v.position[2]==4 and v.normal[1]==1 and v.normalGroup==7)

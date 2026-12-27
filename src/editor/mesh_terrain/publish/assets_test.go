@@ -117,9 +117,7 @@ func TestTerrainPrimitiveFoliage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	if result, err := Publish(d, &s.Doc); err != nil || result.Foliage != len(s.Doc.Foliage) {
 		t.Fatal(result, err)
 	}

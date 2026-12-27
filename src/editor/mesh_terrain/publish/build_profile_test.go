@@ -28,9 +28,7 @@ func TestBuildProfileRoundTrip(t *testing.T) {
 	if err := s.EditBuildProfile("add", "Desktop"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	s, err = mt.Open(d.Files.Root, s.Path)
 	if err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	terrain "kaijuengine.com/editor/mesh_terrain"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
 )
 
@@ -47,7 +48,7 @@ func TestValidateProjectTerrain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		write(t, root, terrain.DefaultPath(name), string(data))
+		write(t, root, "database/terrain/"+name+".terrain.json", string(data))
 	}
 	save("Meadow")
 	write(t, root, "database/terrain/ignore.tmp", "incomplete")
@@ -63,19 +64,16 @@ func TestValidateProjectTerrain(t *testing.T) {
 	if err != nil || report.Valid || report.Terrains != 3 || len(report.Issues) != 2 {
 		t.Fatal(report, err)
 	}
-	if i := report.Issues[0]; i.Path != terrain.DefaultPath("Broken") || i.Code != "terrain.invalid" {
+	if i := report.Issues[0]; i.Path != "database/terrain/Broken.terrain.json" || i.Code != "terrain.invalid" {
 		t.Fatal(i)
 	}
-	if i := report.Issues[1]; i.Path != terrain.DefaultPath("Second") || i.Code != "terrain.duplicate" {
+	if i := report.Issues[1]; i.Path != "database/terrain/Second.terrain.json" || i.Code != "terrain.duplicate" {
 		t.Fatal(i)
 	}
 }
 
 func TestValidateTerrainReferences(t *testing.T) {
 	root := fixture(t)
-	if err := os.Mkdir(filepath.Join(root, "database", "terrain"), 0755); err != nil {
-		t.Fatal(err)
-	}
 	write(t, root, "Content/.kaiju.json", `{"id":"content","files":{"Camera.material":{"id":"effect"},"Grass.material":{"id":"grass"}}}`)
 	for name, preset := range map[string]string{"Camera": "camera-effect", "Grass": "toon-glass"} {
 		state, err := ms.FromPreset(preset)
@@ -98,12 +96,14 @@ func TestValidateTerrainReferences(t *testing.T) {
 		{Mesh: "missing", Material: "grass", Density: 1},
 		{Mesh: "grass", Material: "missing", Hidden: true},
 	}
-	raw, err := json.Marshal(s.Doc)
+	p := "Content/World/Mountains/Cliffs.terrain"
+	if _, err := db.SaveTerrain(d.Files, d.Cache, s, p); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := d.Files.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := terrain.DefaultPath("Cliffs")
-	write(t, root, p, string(raw))
 	report, err := d.ValidateProject(t.Context())
 	if err != nil || report.Valid || report.Terrains != 1 || report.EditableMaterials != 2 || len(report.Issues) != 4 {
 		t.Fatal(report, err)

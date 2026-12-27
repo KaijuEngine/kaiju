@@ -54,11 +54,11 @@ func TestTerrainSession(t *testing.T) {
 			reject(h, start+`t.patch{revision=d.revision,edits={{op="select",index=2},{op="lock"},{op="select",index=3},{op="layer",opacity=.4}}}`, "unlock")
 			reject(h, start+`kaiju.stage.current():create("cube");`+save, "separately")
 			reject(h, start+save+`;error("abort terrain")`, "abort terrain")
-			if o.Current.Files.Exists("database/terrain/Hill.terrain.json") {
+			if o.Current.Files.Exists("Content/Terrains/Hill.terrain") {
 				t.Fatal("unexpected terrain write")
 			}
 			run(t, h, start+save)
-			if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"terrain.inspect","params":{"path":"database/terrain/Hill.terrain.json"}}`)); err != nil {
+			if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"terrain.inspect","params":{"path":"Content/Terrains/Hill.terrain"}}`)); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"terrain.save"}`)); err == nil {
@@ -71,7 +71,7 @@ func TestTerrainSession(t *testing.T) {
 			defer doc.Close()
 			run(t, Session("headless", &Offline{Current: doc}, Permissions{}).Handler(), `
     local t=kaiju.terrain
-    local r=t.open{path="database/terrain/Hill.terrain.json"}
+    local r=t.open{path="Content/Terrains/Hill.terrain"}
     assert(r.layers[3].name=="Grass" and r.layers[3].opacity==.5)
     assert(r.collision and r.placements>0 and r.channels[1]=="mask" and not r.dirty)
     local u=t.patch{revision=r.revision,edits={
@@ -200,7 +200,7 @@ func TestTerrainImageAndReplay(t *testing.T) {
 	}
 	run(t, h, `local t=kaiju.terrain
  local path=t.list()[1]
- assert(path=="database/terrain/Relief.terrain.json")
+ assert(path=="Content/Terrains/Relief.terrain")
  local sample=t.sample{path=path,vertex=2}
  assert(sample.position[2]==8)
  local d=t.open{path=path}

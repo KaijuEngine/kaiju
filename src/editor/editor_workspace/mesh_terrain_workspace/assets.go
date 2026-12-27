@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/mesh_terrain/publish"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
@@ -61,7 +62,7 @@ func (w *Workspace) confirmReplace(apply func()) {
 func (w *Workspace) fresh() (*terrain.Session, error) {
 	name := "Terrain"
 	files := w.ed.ProjectFileSystem()
-	for i := 2; files.FileExists(terrain.DefaultPath(name)); i++ {
+	for i := 2; files.FileExists(w.newSourcePath(name)); i++ {
 		name = fmt.Sprintf("Terrain %d", i)
 	}
 	s, err := terrain.New(name, terrain.Mesh{})
@@ -87,9 +88,14 @@ func (w *Workspace) chooseTerrain() {
 		return
 	}
 	w.ed.BlurInterface()
-	_, err := content_selector.Show(w.ed, "Terrain", func(path string) {
+	_, err := content_selector.Show(w.ed, "Terrain", func(id string) {
 		w.ed.FocusInterface()
-		w.OpenTerrainSource(path)
+		cc, err := w.ed.Cache().Read(id)
+		if err != nil || cc.Missing || !cc.IsTerrain() {
+			w.status("The selected terrain is no longer available. Reopen the picker.")
+			return
+		}
+		w.OpenTerrainSource(cc.Path)
 	}, w.ed.FocusInterface)
 	if err != nil {
 		w.ed.FocusInterface()
@@ -119,45 +125,54 @@ func (w *Workspace) OpenTerrainSource(path string) {
 // or exposing the live session to an automation script.
 func (w *Workspace) TerrainSourceState() map[string]any {
 	s := w.session
-	return map[string]any{"id": s.Doc.ID, "path": s.Path, "dirty": s.Dirty, "revision": automation.TerrainRevision(s)}
+	return map[string]any{"id": s.Doc.ID, "assetId": w.assetID, "path": s.Path, "dirty": s.Dirty, "revision": automation.TerrainRevision(s)}
 }
 
 func (w *Workspace) CheckSave(asCopy bool) error {
-	if w.session == nil {
-		return errors.New("Open the Terrain tab first.")
+	return w.CheckSaveTo(asCopy, "")
+}
+
+func (w *Workspace) CheckSaveTo(asCopy bool, folder string) error {
+	_, err := w.saveDestination(asCopy, folder)
+	return err
+}
+
+func (w *Workspace) Save() error   { return w.SaveTo(false, "") }
+func (w *Workspace) SaveAs() error { return w.SaveTo(true, "") }
+func (w *Workspace) SaveTo(asCopy bool, folder string) error {
+	if err := w.save(asCopy, folder); err != nil {
+		w.status(err.Error())
+		return err
 	}
-	if w.session.Stroking() {
-		return errors.New("Finish the active Mesh Terrain stroke first.")
-	}
-	if w.preview != nil {
-		return errors.New("Apply or discard the tool preview before saving.")
-	}
-	if asCopy && strings.EqualFold(terrain.DefaultPath(w.session.Doc.Name), w.session.Path) {
-		return errors.New("Change the terrain name before saving a copy.")
-	}
+	w.status("Saved " + w.session.Path)
 	return nil
 }
 
-func (w *Workspace) Save() error   { return w.save(false) }
-func (w *Workspace) SaveAs() error { return w.save(true) }
-func (w *Workspace) save(asCopy bool) error {
-	if err := w.CheckSave(asCopy); err != nil {
-		w.status(err.Error())
+func (w *Workspace) save(asCopy bool, folder string) error {
+	p, err := w.saveDestination(asCopy, folder)
+	if err != nil {
 		return err
 	}
-	p := ""
-	if asCopy {
-		p = terrain.DefaultPath(w.session.Doc.Name)
-	}
-	if err := w.session.Save(w.ed.ProjectFileSystem().Root, p); err != nil {
-		w.status(err.Error())
+	previous := w.session.Path
+	cc, err := db.SaveTerrain(w.ed.ProjectFileSystem(), w.ed.Cache(), w.session, p)
+	if err != nil && w.session.Path == previous {
 		return err
+	}
+	// A successful copy can be on disk even if its metadata could not be
+	// indexed. Never follow the old asset's GUID in the copied session.
+	fresh := w.assetID != cc.Id()
+	w.assetID = cc.Id()
+	w.resetFolder()
+	if w.assetID != "" {
+		if fresh {
+			w.ed.Events().OnContentAdded.Execute([]string{w.assetID})
+		}
+		w.ed.Events().OnContentChangesSaved.Execute(w.assetID)
 	}
 	if w.opened {
 		w.showDocument()
 	}
-	w.status("Saved " + w.session.Path)
-	return nil
+	return err
 }
 func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 	if w.session == nil || !w.session.Dirty {

@@ -27,7 +27,7 @@ func (w *Workspace) newShapeDocument() error {
 	}
 	name := selected.Name
 	files := w.ed.ProjectFileSystem()
-	for i := 2; files.FileExists(terrain.DefaultPath(name)); i++ {
+	for i := 2; files.FileExists(w.newSourcePath(name)); i++ {
 		name = fmt.Sprintf("%s %d", selected.Name, i)
 	}
 	next, err := terrain.New(name, terrain.Mesh{})

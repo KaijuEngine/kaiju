@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/mesh_terrain"
@@ -215,6 +216,7 @@ func TestTerrainCutterOverlay(t *testing.T) {
 
 type viewportTestEditor struct {
 	editor_workspace.WorkspaceEditorInterface
+	events   editor_events.EditorEvents
 	cache    content_database.Cache
 	host     *engine.Host
 	settings editor_settings.Settings
@@ -223,6 +225,7 @@ type viewportTestEditor struct {
 
 func (e *viewportTestEditor) Host() *engine.Host                  { return e.host }
 func (e *viewportTestEditor) Cache() *content_database.Cache      { return &e.cache }
+func (e *viewportTestEditor) Events() *editor_events.EditorEvents { return &e.events }
 func (e *viewportTestEditor) Settings() *editor_settings.Settings { return &e.settings }
 func (e *viewportTestEditor) ProjectFileSystem() *pfs.FileSystem  { return e.files }
 

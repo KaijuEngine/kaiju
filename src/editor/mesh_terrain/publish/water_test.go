@@ -39,9 +39,7 @@ func TestWaterStageRoundTrip(t *testing.T) {
 	if err := d.WriteStudio(t.Context(), "Content/water.material", "water", "", raw); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	result, err := Publish(d, &s.Doc)
 	if err != nil {
 		t.Fatal(err)

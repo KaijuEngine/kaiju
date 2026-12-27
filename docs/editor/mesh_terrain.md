@@ -15,21 +15,40 @@ measured defaults and outstanding differences.
 
 ## Open a saved terrain
 
-In **Terrain**, choose **Open Terrain**. Search for the document by name
-and click it once. The workspace shows the document name and its layers.
+In **Content**, select the **Terrain** asset type or search for
+`type:terrain`. Double-click a terrain thumbnail or right-click it and
+choose **Open Terrain**. The Details panel also offers **Open in editor**.
+For the island example, open **LanternPass** with the **Terrain** label.
+The **RVT** with the same name is a separate runtime virtual texture.
+Right-click it and choose **Edit RVT** to change texture settings.
 
-In **Content**, find the document under **Terrain sources** in the left
-sidebar. Double-click the document or right-click it and choose **Open Terrain**.
+In **Terrain**, choose **Open Terrain**. Search by name or folder and click
+a thumbnail. The folder below each name distinguishes assets with the same
+name. The workspace shows the document name and its layers.
 
 Before switching, finish any active stroke and apply or discard the current
 preview. If the terrain has unsaved edits, choose **Save** to keep them and
 switch, **Discard** to switch without saving, or **Cancel** to keep editing
 the current terrain. If saving fails, the current terrain stays open.
 
-For example, the editable **LanternPass** document lives at
-`database/terrain/LanternPass.terrain.json`. A **LanternPass** item marked
-**RVT** is a separate runtime virtual texture. Choose **Edit RVT** on that
-item to change texture settings.
+## Organize terrain assets
+
+The first **Save** uses the current Content folder. At the Content root,
+it defaults to `Content/Terrains`. Set **Save folder** in the Terrain
+inspector to choose another folder under `Content`. Later saves update
+the existing asset. To make an independent copy, change **Name** and
+choose **Save as**. The copy defaults to the original asset's folder.
+
+To reorganize an existing asset, use **New folder** in **Content**.
+Right-click the terrain and choose **Move to Folder...**. To rename it,
+select it and edit **Name** in Details. Both operations preserve the
+terrain's identity and existing Stage links.
+
+When you open an older project in the editor, it migrates files such as
+`database/terrain/LanternPass.terrain.json` to
+`Content/Terrains/LanternPass.terrain` and keeps the old file with a
+`.migrated` suffix. If the destination contains a different terrain, check
+the editor log. The editor keeps both sources intact.
 
 ## Make a clearing
 
@@ -565,8 +584,8 @@ uses the unbound graph until the replacement sections are ready.
 
 ## Authoring and runtime
 
-The terrain source lives under `database/terrain` with the suffix
-`.terrain.json`. Keep it with the project. Each source can contain up to
+Keep the editable `.terrain` asset and its folder's `.kaiju.json` manifest
+with the project. Runtime builds use the compiled assets. Each source can contain up to
 4 million vertices, 8 million triangles and 128 weight channels, subject
 to the 512 MiB source file limit. Repeated uses of a brush image or source
 mesh share the original snapshot in the file. The root, sections and foliage together

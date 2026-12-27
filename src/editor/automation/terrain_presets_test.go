@@ -20,7 +20,7 @@ func TestSharedTerrainPalette(t *testing.T) {
  assert(t.inspect().revision==d.revision and #t.inspect().presets==2)
  t.save{revision=d.revision}`)
 	run(t, h, `local t=kaiju.terrain
- local d=t.open{path="database/terrain/Palette.terrain.json"}
+ local d=t.open{path="Content/Terrains/Palette.terrain"}
  assert(t.inspect{detail="raster",preset="Hill"}.detail.values[3]==.5)
  local u=t.patch{revision=d.revision,edits={{op="preset",preset="Hill",action="update",name="High",settings={inputEdits={{kind="sample",index=3,value=.75}}}}}}
  assert(t.inspect{detail="raster",preset="High"}.detail.values[3]==.75)

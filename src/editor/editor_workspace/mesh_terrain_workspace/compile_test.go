@@ -47,6 +47,10 @@ func TestTerrainCompileSections(t *testing.T) {
 	click("apply")
 	rejected()
 	click("save")
+	if len(added) != 1 || !slices.Equal(added[0], []string{w.assetID}) || w.assetID == "" {
+		t.Fatalf("missing terrain asset notification: %v, %s", added, status())
+	}
+	added = nil
 	if err := w.CheckCompile(); err != nil {
 		t.Fatal(err)
 	}

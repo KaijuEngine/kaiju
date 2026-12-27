@@ -14,6 +14,7 @@ import (
 	"golang.org/x/net/html"
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/editor/project/project_database/content_previews"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -918,8 +919,9 @@ type pickerEditor struct {
 	blurCount int
 }
 
-func (ed *pickerEditor) BlurInterface()  { ed.blurCount++ }
-func (ed *pickerEditor) FocusInterface() { ed.blurCount-- }
+func (ed *pickerEditor) BlurInterface()                                       { ed.blurCount++ }
+func (ed *pickerEditor) FocusInterface()                                      { ed.blurCount-- }
+func (ed *pickerEditor) ContentPreviewer() *content_previews.ContentPreviewer { return nil }
 
 func TestTerrainPickerCancel(t *testing.T) {
 	w, click, _ := inspectorControls(t)

@@ -9,11 +9,11 @@ package content_selector
 import (
 	"log/slog"
 	"path"
+	"slices"
 	"strings"
 
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
-	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/engine/assets"
@@ -55,43 +55,23 @@ func (data contentSelectorData) ShortList() bool {
 type contentSelectorEntry struct {
 	Id      string
 	Name    string
+	Folder  string
 	Texture string
 	Icon    string
 	Preview bool
 }
 
-func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName string) (contentSelectorData, []string, error) {
+func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName string) (contentSelectorData, []string) {
 	icon := common_workspace.TypeIcon(typeName)
-	if typeName == "Terrain" {
-		// Terrain documents live outside the content cache. Read the directory
-		// each time so another author's saves appear without a project reload.
-		files, err := terrain.SourcePaths(ed.ProjectFileSystem().Root)
-		if err != nil {
-			return contentSelectorData{}, nil, err
-		}
-		data := contentSelectorData{
-			Title: "Open Terrain", Placeholder: "Search terrains...", Empty: "No matching terrains",
-			WideTiles: true,
-			Options:   make([]contentSelectorEntry, 0, len(files)),
-		}
-		if len(files) == 0 {
-			data.Empty = "No saved terrains in this project"
-		}
-		for _, file := range files {
-			data.Options = append(data.Options, contentSelectorEntry{
-				Id: file, Name: strings.TrimSuffix(path.Base(file), ".terrain.json"), Icon: icon,
-			})
-		}
-		return data, nil, nil
-	}
 	all := ed.Cache().ListByType(typeName)
 	var previews []string
 	data := contentSelectorData{
 		Title: "Select content", Placeholder: "Search assets...", Empty: "No matching assets",
 		Options: make([]contentSelectorEntry, 0, len(all)+2),
 	}
+	terrain := typeName == (content_database.Terrain{}).TypeName()
 	for i := range all {
-		if all[i].ImportError() != nil {
+		if all[i].ImportError() != nil || terrain && all[i].Missing {
 			continue
 		}
 		if typeName == (content_database.Mesh{}).TypeName() && len(contentSelectorMeshSubmeshes(all[i].Config.Mesh)) > 1 {
@@ -107,6 +87,9 @@ func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName stri
 				Id:   all[i].Id(),
 				Name: all[i].Config.Name,
 			}
+			if terrain {
+				entry.Folder = path.Dir(all[i].Path)
+			}
 			if all[i].IsTexture() {
 				entry.Texture = entry.Id
 			} else {
@@ -118,6 +101,20 @@ func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName stri
 			}
 			data.Options = append(data.Options, entry)
 		}
+	}
+	if terrain {
+		data.Title, data.Placeholder, data.Empty = "Open Terrain", "Search terrains...", "No matching terrains"
+		data.WideTiles = true
+		if len(data.Options) == 0 {
+			data.Empty = "No saved terrains in this project"
+		}
+		slices.SortFunc(data.Options, func(a, b contentSelectorEntry) int {
+			if a.Name == b.Name {
+				return strings.Compare(a.Folder, b.Folder)
+			}
+			return strings.Compare(a.Name, b.Name)
+		})
+		return data, previews
 	}
 	if typeName == (content_database.Texture{}).TypeName() {
 		data.Options = append(data.Options, contentSelectorEntry{
@@ -151,20 +148,17 @@ func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName stri
 		Name: "None",
 		Icon: "\ue14c",
 	})
-	return data, previews, nil
+	return data, previews
 }
 
-// Show returns a content ID on selection, or a project-relative source path
-// for Terrain documents.
+// Show passes the selected content ID to onSelect.
 func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelect func(id string), onClose func()) (*ContentSelector, error) {
 	defer tracing.NewRegion("content_selector.Show").End()
-	data, previews, err := selectorOptions(ed, typeName)
-	if err != nil {
-		return nil, err
-	}
+	data, previews := selectorOptions(ed, typeName)
 	o := &ContentSelector{onSelect: onSelect, onClose: onClose}
 	host := ed.Host()
 	o.uiMan.Init(host)
+	var err error
 	o.doc, err = markup.DocumentFromHTMLAsset(&o.uiMan, "editor/ui/overlay/content_selector_overlay.go.html",
 		data, map[string]func(*document.Element){
 			"search":        o.search,
@@ -182,13 +176,16 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 	})
 	o.list, _ = o.doc.GetElementById("list")
 	if len(previews) > 0 {
-		o.watchPreviews(ed, previews, typeName == (content_database.Stage{}).TypeName())
+		o.watchPreviews(ed, previews, typeName == (content_database.Stage{}).TypeName() || typeName == (content_database.Terrain{}).TypeName())
 	}
 	return o, err
 }
 
-func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInterface, ids []string, stages bool) {
+func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInterface, ids []string, refresh bool) {
 	previews := ed.ContentPreviewer()
+	if previews == nil {
+		return
+	}
 	show := func(id string) bool {
 		art, ok := o.doc.GetElementById("preview-" + id)
 		if !ok {
@@ -210,7 +207,7 @@ func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInter
 	o.stopPreviews = func() { generated.Remove(token) }
 	var pending []string
 	for _, id := range ids {
-		if !show(id) || stages {
+		if !show(id) || refresh {
 			pending = append(pending, id)
 		}
 	}
@@ -276,7 +273,7 @@ func (o *ContentSelector) search(e *document.Element) {
 	q := strings.ToLower(strings.TrimSpace(e.UI.ToInput().Text()))
 	found := false
 	for _, c := range o.list.Children {
-		match := strings.Contains(strings.ToLower(c.Attribute("title")), q)
+		match := strings.Contains(strings.ToLower(c.Attribute("title")), q) || strings.Contains(strings.ToLower(c.Attribute("data-folder")), q)
 		c.UI.SetVisibility(match)
 		found = found || match
 	}

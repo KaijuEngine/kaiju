@@ -143,7 +143,7 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 				local base=op.center and op.center[2] or 0
 				assert(p[1]==0 and math.abs(p[2]-base-opacity*strength)<.0001 and p[3]==0)
 			end
-			local path="database/terrain/Foothills.terrain.json"
+			local path="Content/Terrains/Foothills.terrain"
 			local d=t.current()
 			`
 			run(verify + `verify(d,1,4,true)`)
@@ -158,7 +158,7 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 			artist("layerOpacity", "0.75")
 			reject(fmt.Sprintf(`t.current() return t.apply{revision=%q}`, old), "stale")
 			reject(`return t.show{new=true}`, "unsaved")
-			reject(`return t.show{path="database/terrain/Foothills.terrain.json"}`, "unsaved")
+			reject(`return t.show{path="Content/Terrains/Foothills.terrain"}`, "unsaved")
 			const propose = verify + `verify(d,.75,4,true)
 				assert(t.inspect{path=path}.layers[4].opacity==.5)
 				d=t.patch{revision=d.revision,edits={
@@ -207,7 +207,7 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 			run(verify + `verify(d,.75,6,false)`)
 			artist("new", "")
 			run(`assert(t.current().vertices==0)`)
-			run(`return t.show{path="database/terrain/Foothills.terrain.json"}`)
+			run(`return t.show{path="Content/Terrains/Foothills.terrain"}`)
 			run(verify + `verify(d,.75,6,false)
 				assert(d.path==path and d.id==t.inspect{path=path}.id)`)
 			onFrame(func() {
@@ -260,8 +260,8 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 			run(`assert(t.current().name=="Foothills Copy" and not t.view().trial)`)
 			action("meshTerrain.saveAs")
 			run(`local d=t.current()
-				local original=t.inspect{path="database/terrain/Foothills.terrain.json"}
-				assert(not d.dirty and d.path=="database/terrain/Foothills Copy.terrain.json")
+				local original=t.inspect{path="Content/Terrains/Foothills.terrain"}
+				assert(not d.dirty and d.path=="Content/Terrains/Foothills Copy.terrain")
 				assert(d.id==t.inspect{path=d.path}.id and d.id~=original.id and original.name=="Foothills")
 				assert(original.layers[4].opacity==.75 and original.layers[4].operations[1].strength==6)`)
 
@@ -300,16 +300,16 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 			})
 			artist("acceptProposal", "")
 			action("meshTerrain.save")
-			run(`return t.show{path="database/terrain/Foothills Copy.terrain.json"}`)
+			run(`return t.show{path="Content/Terrains/Foothills Copy.terrain"}`)
 			run(checkRiver + `assert(not d.dirty and d.active==2)
 				river(d,8,.48)
-				river(t.inspect{path="database/terrain/Foothills.terrain.json"},7,.32)`)
+				river(t.inspect{path="Content/Terrains/Foothills.terrain"},7,.32)`)
 
 			// A privately authored cave also opens from the picker. The artist
 			// can rename its Boolean without losing the agent's custom cutter.
 			runSample("mesh_terrain_cave", session.Args{"step": "save"})
 			onFrame(func() {
-				pickTerrainSource(control("open"), "database/terrain/Sandstone.terrain.json")
+				pickTerrainSource(ed, control("open"), "Content/Terrains/Sandstone.terrain")
 			})
 			onFrame(func() {
 				layers, _ := w.Doc.GetElementById("layers")

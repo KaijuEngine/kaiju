@@ -6,59 +6,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
-	"strings"
 	"sync"
 	"uuid"
 )
 
-const (
-	sourceDir = "database/terrain"
-	suffix    = ".terrain.json"
-	// MaxSourceBytes bounds terrain documents and exported JSON snapshots.
-	MaxSourceBytes = 512 << 20
-)
+// MaxSourceBytes bounds terrain documents and exported JSON snapshots.
+const MaxSourceBytes = 512 << 20
 
-func DefaultPath(name string) string {
-	name = strings.Map(func(r rune) rune {
-		if r < 32 || strings.ContainsRune("\\/:*\"<>|?", r) {
-			return '_'
-		}
-		return r
-	}, strings.Trim(name, " ."))
-	if name == "" {
-		name = "Terrain"
+func decodeSource(r io.Reader, file *sourceFile) error {
+	decoder := json.NewDecoder(r)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(file); err != nil {
+		return err
 	}
-	return sourceDir + "/" + name + suffix
-}
-
-func checkPath(root *os.Root, p string) error {
-	if root == nil || !fs.ValidPath(p) || path.Dir(p) != sourceDir || !strings.HasSuffix(p, suffix) || p != DefaultPath(strings.TrimSuffix(path.Base(p), suffix)) {
-		return fmt.Errorf("expected a terrain source under %s with extension %s", sourceDir, suffix)
+	if decoder.Decode(new(any)) != io.EOF {
+		return errors.New("unexpected trailing terrain data")
 	}
-	return nil
-}
-
-// SourcePaths lists candidate terrain sources in filename order for both
-// the workspace and scripts. Validate contents when the artist opens one.
-func SourcePaths(root *os.Root) ([]string, error) {
-	if root == nil {
-		return nil, errors.New("terrain sources require an open project")
-	}
-	files, err := fs.ReadDir(root.FS(), sourceDir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	paths := make([]string, 0, len(files))
-	for _, file := range files {
-		p := path.Join(sourceDir, file.Name())
-		if file.Type().IsRegular() && checkPath(root, p) == nil {
-			paths = append(paths, p)
-		}
-	}
-	return paths, nil
+	return file.resolve()
 }
 
 // Hash the same stream that was decoded. A stale-write check needs only
@@ -75,13 +41,9 @@ func readSource(root *os.Root, p string, file *sourceFile) ([32]byte, error) {
 	if file == nil {
 		_, err = io.Copy(h, input)
 	} else {
-		decoder := json.NewDecoder(io.TeeReader(input, h))
-		decoder.DisallowUnknownFields()
-		if err = decoder.Decode(file); err == nil {
-			if decoder.Decode(new(any)) != io.EOF {
-				return digest, errors.New("unexpected trailing terrain data")
-			}
-			err = file.resolve()
+		err = decodeSource(io.TeeReader(input, h), file)
+		if err == nil && !isLegacy(p) && !file.CustomName && file.Name != "" && file.Name != SourceName(p) && !legacyCustomName(root, file) {
+			file.Name = SourceName(p)
 		}
 	}
 	if input.N == 0 {
@@ -92,7 +54,8 @@ func readSource(root *os.Root, p string, file *sourceFile) ([32]byte, error) {
 }
 
 func Open(root *os.Root, p string) (*Session, error) {
-	if err := checkPath(root, p); err != nil {
+	p, err := ResolvePath(root, p)
+	if err != nil {
 		return nil, err
 	}
 	var file sourceFile
@@ -174,10 +137,17 @@ func (s *Session) Save(root *os.Root, p string) error {
 			p = DefaultPath(s.Doc.Name)
 		}
 	}
-	if err := checkPath(root, p); err != nil {
+	// Only an already open legacy document can be updated in place by
+	// headless tools. New documents and copies always belong in Content.
+	resolved, err := ResolvePath(root, p)
+	if err != nil {
 		return err
 	}
-	file := sourceFile{Document: s.Doc}
+	if isLegacy(resolved) && resolved != s.Path {
+		return fmt.Errorf("terrain source %s already exists", resolved)
+	}
+	p = resolved
+	file := sourceFile{Document: s.Doc, CustomName: !isLegacy(p) && s.Doc.Name != SourceName(p)}
 	count := len(layerRefs(&s.Doc))
 	if s.Active < 0 || s.Active >= count {
 		return errors.New("select a terrain layer before saving")
@@ -190,10 +160,11 @@ func (s *Session) Save(root *os.Root, p string) error {
 	}
 	saveMu.Lock()
 	defer saveMu.Unlock()
-	if err := root.MkdirAll(sourceDir, 0755); err != nil {
+	dir := path.Dir(p)
+	if err := root.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	tmp := sourceDir + "/." + uuid.NewV4().String() + ".tmp"
+	tmp := dir + "/." + uuid.NewV4().String() + ".tmp"
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		return err

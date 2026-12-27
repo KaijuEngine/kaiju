@@ -189,6 +189,9 @@ func (c *Cache) SetAlwaysPackage(root *pfs.FileSystem, ids []string, enabled boo
 		if cc.Virtual {
 			return fmt.Errorf("package the parent of %s", cc.Path)
 		}
+		if enabled && cc.IsTerrain() {
+			return fmt.Errorf("publish %s to Stage to package its runtime assets", cc.Path)
+		}
 		dir := filepath.Dir(cc.Path)
 		groups[dir] = append(groups[dir], cc)
 	}
@@ -442,6 +445,9 @@ func (c *Cache) Rename(id, name string, root *pfs.FileSystem) (CachedContent, er
 	}
 	dir := filepath.Dir(cc.Path)
 	dest := filepath.ToSlash(filepath.Join(dir, name+filepath.Ext(cc.Path)))
+	if cc.IsTerrain() {
+		return c.relocateTerrain(root, cc, dest)
+	}
 	key := ManifestPath(dir)
 	root.Lock(key)
 	defer root.Unlock(key)

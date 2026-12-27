@@ -256,7 +256,7 @@ func (ed *Editor) effectiveRefreshRate(status platformPower.Status) int32 {
 
 func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 	defer tracing.NewRegion("Editor.lateLoadUI").End()
-	if err := ed.lockProject(); err != nil {
+	if err := ed.beginProjectEditing(); err != nil {
 		ed.retryNewProjectOverlay(err)
 		return
 	}

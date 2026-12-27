@@ -63,9 +63,7 @@ func TestTerrainChannelPublication(t *testing.T) {
 	if err = s.EditBuildProfile("add", "High"); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	r, err := Compile(d, &s.Doc)
 	if err != nil {
 		t.Fatal(err)

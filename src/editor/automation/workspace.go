@@ -76,7 +76,7 @@ var handleOperations = []session.Operation{
 	{Name: "stage.set", Effect: session.Edit, Usage: "e.position=vec3(1,2,3); e.parent=another; e:set{rotation=vec3(0,45,0),scale=vec3(2,2,2)}. Also worldPosition/worldRotation/worldScale, locked, material, fields. Use e:set{shader={loc12={1,0,0,1},loc13=0.5}} with IDs from e:describe().shaderProperties."},
 	{Name: "stage.delete", Effect: session.Edit, Usage: "e:delete() deletes a subtree"},
 	{Name: "stage.duplicate", Effect: session.Edit, Usage: "local copy=e:duplicate()"},
-	{Name: "assets.list", Effect: session.Read, Usage: "kaiju.assets.list('Stone*')"},
+	{Name: "assets.list", Effect: session.Read, Usage: "kaiju.assets.list('Stone*') or kaiju.assets.list{kind='Terrain',query='Ridge',limit=20} filters Content by type, name or path."},
 	{Name: "assets.get", Effect: session.Read, Usage: "kaiju.assets.get(id_or_name)"},
 }
 

@@ -15,7 +15,7 @@ var terrainHandoffMethods = []method{
 	table("terrain.set_tool", session.Command, "kaiju.terrain.set_tool{revision=t.inspector().revision,tool='heightSculpt',settings={radius=4}} prepares editable controls without applying. Omit tool to patch current settings, or use layer and operation to load an existing entry. Select a weight output row with output. Indices start at 1. Select a saved tool preset by name with preset instead of tool. Use terrain.tools for fields. Use foliageMode and candidates for the Foliage palette. Send pcg alone with revision to edit the PCG points panel. Example pcg={action='query',label='Rock',min={-1,-1,-1},max={1,1,1},channels={'Rock'},subpriority=10}, then pcg={index=1,position={0,2,0},channel='Rock',weight=.8}. Use action='load' for an existing group, 'queryLayer' or 'queryFinal' for other checkpoints, 'add' or 'remove' for spawn points, 'reset' to clear the draft. Run separately.", terrainHandoff),
 	table("terrain.tool_action", session.Command, "kaiju.terrain.tool_action{revision=t.inspector().revision,action='preview'} operates the inspector. relaunch returns to the last committed operation or brush on this revision. shapeDocument creates an independent editable terrain from the active shape on a clean document. preview and apply append, previewUpdate and update edit a loaded operation, previewReplace and replace substitute a different tool. Inspect the visible trial before explicitly applying, updating or discarding it. Use addPreset with name and optional description to save the current tool. Use updatePreset with preset (old name), name and description to overwrite. buildLayer and buildOperation preview the stack through the selected row. muteOperation previews the whole stack without that operation. Toggle its bounds with buildBounds and return with discard. Use profileStack or profileSelection to populate terrain.inspector().stackProfile for all rows or rows intersecting the Stage selection. Page with profileNext and profilePrevious. Use clearProfile to dismiss. Use previewStroke with samples={{origin={0,10,0},direction={0,-1,0},pressure=.8}} or pixel samples={{screen={100,100},dt=.016,shift=true}} to replay one brush drag as a proposal. Review and explicitly accept or discard it. Use writePoints to commit the complete queried batch, spawnPoints with the active Patch, Texture or Mesh settings, or clearGroup to remove the named group. Use terrain.accept or discard for agent proposals.", terrainHandoff),
 	table("terrain.trial", session.Read, "kaiju.terrain.trial() inspects an artist's uncommitted tool preview with terrain.inspect detail options. Leaves the current draft unchanged. Use terrain.review for an AI proposal.", terrainHandoff),
-	table("terrain.show", session.Command, "kaiju.terrain.show{path='database/terrain/Ridge.terrain.json'} opens a saved editable source in the active Terrain tab. Use {new=true,name='Ridge'} to start a blank document. Refuses unsaved changes, strokes and trials. Run separately. Use terrain.current() after opening.", terrainHandoff),
+	table("terrain.show", session.Command, "kaiju.terrain.show{path='Content/Terrains/Ridge.terrain'} opens a saved source in the active Terrain tab. Use assetId instead of path to follow folder moves. Use {new=true,name='Ridge'} to start a blank document. Refuses unsaved changes, strokes and trials. Run separately. Use terrain.current() after opening.", terrainHandoff),
 	table("terrain.preview", session.Command, "kaiju.terrain.preview{revision=d.revision} proposes a patched terrain.current draft in the live viewport for artist review. No save or history entry. Use capture target terrain, then terrain.review().", terrainHandoff),
 	table("terrain.review", session.Read, "kaiju.terrain.review() inspects the pending proposal and its revision. Pass terrain.inspect detail options to compare its surface, topology or placements. terrain.current() still sees the accepted terrain.", terrainHandoff),
 	table("terrain.accept", session.Command, "kaiju.terrain.accept{revision=kaiju.terrain.review().revision} accepts the reviewed proposal in one undo step. The artist can also accept it in the workspace. Save separately.", terrainHandoff),
@@ -32,7 +32,7 @@ var terrainHandoffClasses = map[string][]luaField{
 	"KaijuTerrainInspector":  {opt("detail", "'source'|'raster'|'pcg'"), opt("offset", "integer"), opt("limit", "integer")},
 	"KaijuTerrainPointer":    {opt("origin", "number[]"), opt("direction", "number[]"), opt("screen", "number[]"), opt("dt", "number"), opt("pressure", "number"), opt("ctrl", "boolean"), opt("shift", "boolean")},
 	"KaijuTerrainToolAction": {field("revision", "string"), opt("samples", "KaijuTerrainPointer[]"), field("action", "'previewStroke'|'writePoints'|'spawnPoints'|'clearGroup'|'relaunch'|'shapeDocument'|'preview'|'previewUpdate'|'previewReplace'|'buildLayer'|'buildOperation'|'buildBounds'|'muteOperation'|'profileStack'|'profileSelection'|'profilePrevious'|'profileNext'|'clearProfile'|'apply'|'update'|'replace'|'discard'|'addPreset'|'updatePreset'"), opt("preset", "string"), opt("name", "string"), opt("description", "string")},
-	"KaijuTerrainShow":       {opt("path", "string"), opt("new", "boolean"), opt("name", "string")},
+	"KaijuTerrainShow":       {opt("path", "string"), opt("assetId", "string"), opt("new", "boolean"), opt("name", "string")},
 	"KaijuTerrainView": {opt("mode", "string"), opt("channel", "string"), opt("frame", "boolean"), opt("target", "number[]"), opt("eye", "number[]"), opt("yaw", "number"), opt("pitch", "number"), opt("zoom", "number"), opt("orbit", "number[]"), opt("pan", "number[]"), opt("previewSimplify", "boolean"), opt("previewEdgeLength", "number"), opt("previewMinVertices", "integer"),
 		opt("rvtTarget", "integer"), opt("region", "KaijuTerrainRegion"), opt("selection", "KaijuTerrainSelection"), opt("diagnostics", "KaijuTerrainDiagnostics")},
 	"KaijuTerrainRegion": {opt("min", "number[]"), opt("max", "number[]"), opt("section", "integer"), opt("clear", "boolean")},
@@ -67,6 +67,9 @@ func terrainHandoff(b *batch, name string, a Args) (any, error) {
 		}
 		snapshot := terrainDraft{s: s}
 		out, err := snapshot.inspect(nil, a)
+		if err == nil {
+			includeTerrainAsset(b.doc, out)
+		}
 		if err == nil && name == "terrain.current" {
 			// Only the accepted document can become the base of a new edit.
 			snapshot.liveBase = out["revision"].(string)
@@ -117,6 +120,10 @@ func terrainHandoff(b *batch, name string, a Args) (any, error) {
 			a = Args{"input": input}
 		}
 	case "terrain.show":
+		var err error
+		if a, err = terrainSourceArgs(b.doc, a); err != nil {
+			return nil, err
+		}
 		var o struct {
 			Path, Name string
 			New        bool

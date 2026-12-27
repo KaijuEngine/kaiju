@@ -5,7 +5,7 @@
 -- For matched views and a short camera move, see mesh_terrain_compare.lua.
 local p,t,m = kaiju.params(),kaiju.terrain,kaiju.material
 local look = "Content/Looks/LanternPass.material"
-local path = "database/terrain/LanternPass.terrain.json"
+local path = "Content/Terrains/LanternPass.terrain"
 if p.step=="material" then
     local d=m.open{preset="vertex-toon",compact=true}
     local patch=m.patch{revision=d.revision,edits={

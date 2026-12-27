@@ -65,6 +65,7 @@ func describeOperation(op session.Operation) session.Schema {
 		case "terrain.patch":
 			d.Example = "local t=kaiju.terrain local d=t.create() return t.patch{revision=d.revision,edits={{op='tool',tool='heightSculpt',center={0,0,0},radius=10,strength=3,falloff=1}}}"
 		case "terrain.current", "terrain.open", "terrain.inspect", "terrain.review", "terrain.trial":
+			d.ResultFields = append(d.ResultFields, opt("assetId", "string"))
 			if op.Name == "terrain.current" || op.Name == "terrain.review" || op.Name == "terrain.trial" {
 				d.RequiredWorkspace = "mesh-terrain"
 			}
@@ -265,6 +266,10 @@ func describeOperation(op session.Operation) session.Schema {
 		}
 	case "assets.list":
 		d.Parameters = []luaField{query, limit, opt("kind", "string")}
+	case "assets.move":
+		d.Example = "kaiju.assets.move{id=kaiju.params().id,folder='Content/World'}"
+	case "assets.rename":
+		d.Example = "kaiju.assets.rename{id=kaiju.params().id,name='Cliffs'}"
 	case "assets.import":
 		d.Parameters = classes["KaijuImport"]
 		d.Returns = "boolean"

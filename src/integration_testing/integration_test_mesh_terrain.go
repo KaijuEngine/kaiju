@@ -108,7 +108,7 @@ func integrationMeshTerrain(host *engine.Host, weights bool) {
 					if r, err := w.TerrainSnapshot(); err != nil || len(r.Mesh.Indices) != 8192*3 {
 						panic("terrain redo failed")
 					}
-					checkTerrainRoundTrip(w)
+					checkTerrainRoundTrip(ed, w)
 					deadline := time.Now().Add(30 * time.Second)
 					var waitForShaded func()
 					waitForShaded = func() {
@@ -383,7 +383,7 @@ func checkTerrainStageCapture(ed *editor.Editor) {
 
 // Exercise the workspace controls, including the actual document switch.
 // A stale form value or a change that never reaches replay must fail.
-func checkTerrainRoundTrip(w *mesh_terrain_workspace.Workspace) {
+func checkTerrainRoundTrip(ed *editor.Editor, w *mesh_terrain_workspace.Workspace) {
 	control := func(id string) *ui.UI {
 		el, ok := w.Doc.GetElementById(id)
 		if !ok {
@@ -391,6 +391,7 @@ func checkTerrainRoundTrip(w *mesh_terrain_workspace.Workspace) {
 		}
 		return el.UI
 	}
+	var assetID string
 	for _, want := range []matrix.Float{.5, 1} {
 		field := control("layerOpacity")
 		field.ToInput().SetTextWithoutEvent(fmt.Sprint(want))
@@ -408,9 +409,13 @@ func checkTerrainRoundTrip(w *mesh_terrain_workspace.Workspace) {
 		if empty, err := w.TerrainSnapshot(); err != nil || len(empty.Mesh.Indices) != 0 {
 			panic("Mesh Terrain New failed")
 		}
-		pickTerrainSource(control("open"), saved.Path)
+		id := pickTerrainSource(ed, control("open"), saved.Path)
+		if assetID != "" && id != assetID {
+			panic("terrain save changed the Content asset ID")
+		}
+		assetID = id
 		s, err = w.TerrainSnapshot()
-		if err != nil || s.Path != saved.Path || s.Dirty || len(s.Layers()) != 3 || s.Layer(s.Active).Opacity != want || control("layerOpacity").ToInput().Text() != fmt.Sprint(want) {
+		if err != nil || s.Path != saved.Path || s.Doc.ID != saved.Doc.ID || s.Dirty || len(s.Layers()) != 3 || s.Layer(s.Active).Opacity != want || control("layerOpacity").ToInput().Text() != fmt.Sprint(want) {
 			panic("Mesh Terrain reopen lost layer opacity")
 		}
 		var peak matrix.Float
@@ -424,7 +429,11 @@ func checkTerrainRoundTrip(w *mesh_terrain_workspace.Workspace) {
 	}
 }
 
-func pickTerrainSource(open *ui.UI, path string) {
+func pickTerrainSource(ed *editor.Editor, open *ui.UI, path string) string {
+	asset, err := ed.Cache().Resolve(path)
+	if err != nil || asset.Missing || asset.Config.Type != "Terrain" || asset.Id() == "" {
+		panic(fmt.Sprintf("missing terrain asset %s: %v", path, err))
+	}
 	var picker *document.Document
 	previous := markup.InspectDocument
 	defer func() { markup.InspectDocument = previous }()
@@ -438,9 +447,12 @@ func pickTerrainSource(open *ui.UI, path string) {
 		panic("Open Terrain did not show the content picker")
 	}
 	for _, entry := range picker.GetElementsByClass("entry") {
-		if entry.Attribute("data-id") == path {
+		if entry.Attribute("data-id") == asset.Id() {
+			if _, ok := picker.GetElementById("preview-" + asset.Id()); !ok {
+				panic("terrain picker entry missing thumbnail: " + path)
+			}
 			entry.UI.ExecuteEvent(ui.EventTypeClick)
-			return
+			return asset.Id()
 		}
 	}
 	panic("missing terrain source in picker: " + path)

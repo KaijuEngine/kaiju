@@ -47,9 +47,7 @@ func checkCave(t *testing.T, roof, centerY, passage matrix.Float, ops ...mt.Oper
 			t.Fatal(err)
 		}
 	}
-	if err := s.Save(d.Files.Root, ""); err != nil {
-		t.Fatal(err)
-	}
+	saveTerrain(t, d, s)
 	result, err := Publish(d, &s.Doc)
 	if err != nil {
 		t.Fatal(err)

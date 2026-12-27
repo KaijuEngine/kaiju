@@ -30,6 +30,8 @@ type Workspace struct {
 	ed                         editor_workspace.WorkspaceEditorInterface
 	view                       terrainViewport
 	session                    *terrain.Session
+	assetID                    string // Content GUID, distinct from Doc.ID used by published sections.
+	stopWatchingAsset          func()
 	preview                    *terrain.Session
 	stackBuild                 *terrain.BuildMeasure
 	stackProfile               *stackProfile
@@ -99,6 +101,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		return err
 	}
 	w.view.init(w)
+	w.watchTerrainAsset()
 	w.view.cook.options = clusterOptions{edge: 1, minimum: 1000}
 	w.showClusterOptions()
 	w.tips.Init(&w.UiMan)
@@ -198,6 +201,8 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 func (w *Workspace) Open() {
 	w.CommonOpen()
 	w.opened = true
+	w.refreshFolderHint()
+	sourceErr := w.followTerrainAsset()
 	w.showTool()
 	if len(w.session.Mesh.Indices) == 0 {
 		w.status("Add a rectangle, import a heightmap or open a terrain.")
@@ -209,6 +214,9 @@ func (w *Workspace) Open() {
 	}
 	w.changed()
 	w.view.frame()
+	if sourceErr != nil {
+		w.status(sourceErr.Error())
+	}
 }
 func (w *Workspace) Blur() { w.tips.Hide(); w.view.blur(); w.CommonWorkspace.Blur() }
 func (w *Workspace) Close() {
@@ -220,6 +228,9 @@ func (w *Workspace) Close() {
 	w.CommonClose()
 }
 func (w *Workspace) Shutdown() {
+	if w.stopWatchingAsset != nil {
+		w.stopWatchingAsset()
+	}
 	if w.opened {
 		// Teardown is not an artist request to switch modes.
 		w.clearTrial()
@@ -268,6 +279,13 @@ func (w *Workspace) Redo() {
 
 func (w *Workspace) replace(s *terrain.Session) {
 	w.session = s
+	w.assetID = ""
+	if s.Path != "" {
+		if cc, err := w.ed.Cache().Resolve(s.Path); err == nil && !cc.Missing {
+			w.assetID = cc.Id()
+		}
+	}
+	w.resetFolder()
 	w.resetInspector()
 	if w.opened {
 		w.changed()
