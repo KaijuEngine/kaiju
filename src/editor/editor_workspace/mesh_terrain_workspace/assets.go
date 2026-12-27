@@ -234,6 +234,12 @@ func (w *Workspace) assetLabel(button, id, fallback string) {
 	}
 	w.label(button, text)
 	title := "Choose a project material from Material Studio."
+	if strings.HasPrefix(button, "terrainRVT") {
+		title = "Write published sections to this runtime virtual texture. Fit its Stage volume to the terrain root."
+	}
+	if strings.HasPrefix(button, "plantRVT") {
+		title = "Choose a runtime virtual texture for published placements of this species. Clear the first target to remove all outputs."
+	}
 	if button == "plantMesh" {
 		title = "Choose a foliage mesh from Content."
 	}
@@ -253,7 +259,9 @@ func (w *Workspace) applyAsset(field, id string) {
 	if id != "" {
 		var err error
 		switch field {
-		case "material", "plantMaterial":
+		case "terrainRVT", "terrainRVT2", "terrainRVT3", "terrainRVT4", "plantRVT", "plantRVT2", "plantRVT3", "plantRVT4":
+			_, err = doc.OpenRVT("", id)
+		case "material", "plantMaterial", "waterMaterial":
 			id, err = doc.TerrainMaterial(id)
 		case "plantMesh", "addPlant":
 			id, name, err = doc.TerrainMesh(id)
@@ -264,8 +272,24 @@ func (w *Workspace) applyAsset(field, id string) {
 		}
 	}
 	switch field {
+	case "terrainRVT":
+		w.outcome(w.session.Edit(func(d *terrain.Document) error {
+			d.RuntimeVirtualTexture = id
+			if id == "" {
+				d.AdditionalVirtualTextures = [3]string{}
+			}
+			return nil
+		}), "Terrain virtual texture updated. Publish to refresh the Stage.")
+	case "terrainRVT2", "terrainRVT3", "terrainRVT4":
+		w.outcome(w.session.Edit(func(d *terrain.Document) error { d.AdditionalVirtualTextures[field[len(field)-1]-'2'] = id; return nil }), "Additional virtual texture updated.")
 	case "material":
 		w.outcome(w.session.Edit(func(d *terrain.Document) error { d.Material = id; return nil }), "Terrain material updated.")
+	case "waterMaterial":
+		op := w.op
+		op.WaterMaterial = id
+		if err := w.installToolInput(op); err != nil {
+			w.status(err.Error())
+		}
 	case "texture":
 		w.loadTexture(id)
 	case "source":
@@ -282,6 +306,19 @@ func (w *Workspace) applyAsset(field, id string) {
 		if err := w.installToolInput(op); err != nil {
 			w.status(err.Error())
 		}
+	case "plantRVT", "plantRVT2", "plantRVT3", "plantRVT4":
+		w.editSpecies(func(v any) error {
+			f := v.(*terrain.Foliage)
+			if field == "plantRVT" {
+				f.RuntimeVirtualTexture = id
+				if id == "" {
+					f.AdditionalVirtualTextures = [3]string{}
+				}
+			} else {
+				f.AdditionalVirtualTextures[field[len(field)-1]-'2'] = id
+			}
+			return nil
+		})
 	case "plantMesh", "plantMaterial":
 		w.editSpecies(func(v any) error {
 			f := v.(*terrain.Foliage)
@@ -298,7 +335,7 @@ func (w *Workspace) applyAsset(field, id string) {
 			name = "Species"
 		}
 		err := w.session.Edit(func(d *terrain.Document) error {
-			f := terrain.Foliage{Name: name, Mesh: id, Density: .05, Spacing: 1, MaxSlope: 45, MinScale: .8, MaxScale: 1.2, AlignNormal: true, RandomYaw: true, Seed: len(d.Foliage) + 1}
+			f := terrain.Foliage{Name: name, Mesh: id, Density: .05, DensityAdjustmentFactor: 1, Spacing: 1, MaxSlope: 45, MinScale: .8, MaxScale: 1.2, AlignNormal: true, RandomYaw: true, Seed: len(d.Foliage) + 1}
 			d.Foliage = append(d.Foliage, f)
 			return nil
 		})
@@ -319,8 +356,10 @@ func (w *Workspace) asset(field string, clear bool) {
 		return
 	}
 	kind := "Mesh"
-	if field == "material" || field == "plantMaterial" {
+	if field == "material" || field == "plantMaterial" || field == "waterMaterial" {
 		kind = "Material"
+	} else if strings.HasPrefix(field, "terrainRVT") || strings.HasPrefix(field, "plantRVT") {
+		kind = "RVT"
 	} else if field == "texture" {
 		kind = "Texture"
 	}

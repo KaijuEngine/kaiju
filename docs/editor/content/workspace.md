@@ -52,6 +52,10 @@ converter for projects with the former paired content and configuration folders.
   model and reappear when it is processed. Generated editable materials are
   ordinary project files.
 
+## Streaming virtual textures
+
+Select a raster texture and choose **Streaming virtual texture** to build a page pyramid. For a numbered set, select its `.1001` image and choose a UDIM mode. See [Streaming virtual textures](../streaming_virtual_textures.md) for encoding choices, tile numbering and fallback behavior.
+
 ## SVG source assets
 
 Drop a self-contained `.svg` into **Content** or save it under `Content/`.

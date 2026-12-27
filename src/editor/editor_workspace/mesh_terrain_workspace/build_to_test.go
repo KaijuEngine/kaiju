@@ -42,6 +42,12 @@ func TestTerrainBuildStageFilter(t *testing.T) {
 	if w.stackProfile == nil || w.stackProfile.Total != 1 || w.stackProfile.Bounds == nil || w.stackProfile.Bounds.Max.X() > 1 {
 		t.Fatal(w.stackProfile, w.el("status").InnerLabel().Text())
 	}
+	click("regionStage")
+	region := w.view.activeRegion()
+	if region == nil || region.bounds == nil || *region.bounds != *w.stackProfile.Bounds || len(region.faces) != 8 {
+		t.Fatal("Stage selection did not focus the four central cells", w.el("status").InnerLabel().Text())
+	}
+	click("regionClear")
 	marker.Transform.SetPosition(point.Scale(2))
 	run := inspectorMCP(w)
 	inspectorRun(t, run, `t.tool_action{revision=t.inspector().revision,action="profileSelection"}`)

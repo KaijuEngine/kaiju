@@ -293,6 +293,7 @@ func TestTerrainBooleanTunnel(t *testing.T) {
 	w, click, submit := inspectorControls(t)
 	click("tabShapes")
 	click("toolbox")
+	w.el("opShapePivot").UI.ToSelect().PickOptionByLabel("center")
 	submit("opSize0", "12")
 	submit("opSize1", "8")
 	submit("opSize2", "12")
@@ -439,6 +440,10 @@ func TestTerrainCaveGuide(t *testing.T) {
 		t.Fatal("missing tunnel ceiling")
 	}
 	click("toolremesh")
+	w.el("opMode").UI.ToSelect().PickOptionByLabel("tessellate")
+	for _, axis := range []string{"opSize0", "opSize1", "opSize2"} {
+		submit(axis, "0")
+	}
 	submit("opRadius", "1.2")
 	w.place(h.point, h.normal)
 	submit("opFrequency", "0.25")
@@ -464,6 +469,13 @@ func TestTerrainSparseSubdivision(t *testing.T) {
 	base := len(w.session.Mesh.Positions)
 	click("tabModifiers")
 	click("toolremesh")
+	if w.el("opMode").UI.ToSelect().Value() != "remesh" {
+		t.Fatal("expected adaptive remeshing by default")
+	}
+	w.el("opMode").UI.ToSelect().PickOptionByLabel("tessellate")
+	for _, axis := range []string{"opSize0", "opSize1", "opSize2"} {
+		submit(axis, "0")
+	}
 	if w.el("opMode").UI.ToSelect().Value() != "tessellate" || w.el("labelopFrequency").InnerLabel().Text() != "Target edge" {
 		t.Fatal("missing subdivision controls")
 	}
@@ -812,7 +824,7 @@ func TestArtistTerrainHandoff(t *testing.T) {
 	click("channelLayer")
 	click("toollattice")
 	click("pointAdd")
-	if len(w.op.Points) != 8 || w.op.Points[2] != matrix.Vec3Up() || !w.el("pointOrder").HasClass("hidden") {
+	if len(w.op.Points) != 125 || w.op.Points[20] != matrix.Vec3Up() || !w.el("pointOrder").HasClass("hidden") {
 		t.Fatal("incorrect lattice initialization")
 	}
 	submit("pointIndex", "7")

@@ -14,17 +14,19 @@ import (
 	"kaijuengine.com/tinybvh"
 )
 
-// Picking uses the full editable surface, including vertical faces and
-// overhangs. The BVH borrows these arrays, so keep them independent of undo.
+// The BVH borrows these arrays, so keep them independent of undo. A
+// regional BVH maps compact triangles to original editable face IDs.
 type terrainPicker struct {
-	tree      tinybvh.BVH
-	points    []matrix.Vec3
-	indices   []uint32
-	snapLines [][2]matrix.Vec3
-	snapAngle matrix.Float
+	sourceFaces []int
+	tree        tinybvh.BVH
+	points      []matrix.Vec3
+	indices     []uint32
+	snapLines   [][2]matrix.Vec3
+	snapAngle   matrix.Float
 }
 
 func (p *terrainPicker) sync(m *mesh_terrain.Mesh) error {
+	p.sourceFaces = nil
 	if len(m.Indices) == 0 {
 		*p = terrainPicker{}
 		return nil
@@ -66,11 +68,15 @@ func (p *terrainPicker) pickSurface(ray geometry.Ray, limit matrix.Float, backfa
 		return terrainHit{}, false
 	}
 	ids := p.indices[hit.Prim*3:][:3]
+	face := int(hit.Prim)
+	if len(p.sourceFaces) > 0 {
+		face = p.sourceFaces[face]
+	}
 	a, b, c := p.points[ids[0]], p.points[ids[1]], p.points[ids[2]]
 	return terrainHit{
 		point:   ray.Point(hit.T),
 		normal:  b.Subtract(a).Cross(c.Subtract(a)).Normal(),
-		face:    int(hit.Prim),
+		face:    face,
 		weights: matrix.Vec3{1 - hit.U - hit.V, hit.U, hit.V},
 	}, true
 }
@@ -95,17 +101,19 @@ func (h terrainHit) describe(m *mesh_terrain.Mesh, channel string) string {
 }
 
 type brushDrag struct {
-	session  *mesh_terrain.Session
-	start    terrainHit
-	last     matrix.Vec3
-	ray      geometry.Ray
-	moving   bool
-	section  int
-	stamps   int
-	labels   map[string]bool
-	suffix   int
-	elapsed  float64
-	filtered geometry.Ray
+	session     *mesh_terrain.Session
+	start       terrainHit
+	last        matrix.Vec3
+	ray         geometry.Ray
+	moving      bool
+	moveActive  bool
+	pinchCenter matrix.Vec3
+	section     int
+	stamps      int
+	labels      map[string]bool
+	suffix      int
+	elapsed     float64
+	filtered    geometry.Ray
 }
 
 // Each stamp is editable on its own. Keep a named stroke's operations
@@ -177,6 +185,9 @@ func (v *terrainViewport) editKnot(hit terrainHit, left, ctrl, shift bool) bool 
 		w.op.Points = slices.Clone(w.op.Points)
 		if shift {
 			w.op.Points = slices.Delete(w.op.Points, best, best+1)
+			if len(w.op.WaterKnots) > 0 {
+				w.op.WaterKnots = slices.Delete(slices.Clone(w.op.WaterKnots), best, best+1)
+			}
 			if len(w.op.PathTangents) > 0 {
 				w.op.PathTangents = slices.Delete(slices.Clone(w.op.PathTangents), best, best+1)
 			}
@@ -204,7 +215,7 @@ func (v *terrainViewport) editKnot(hit terrainHit, left, ctrl, shift bool) bool 
 	}
 	if w.op.Points[d.index] != hit.point {
 		w.op.Center = hit.point
-		if w.op.Mode != "lasso" && w.op.Tool != "drawSpline" {
+		if w.op.Mode != "lasso" && w.op.Tool != "drawSpline" && !w.op.UsesInstanceCenters() {
 			w.op.Normal = hit.normal
 		}
 		w.op.Points[d.index] = hit.point
@@ -234,6 +245,7 @@ func (v *terrainViewport) finishStroke(cancel bool) {
 		d.session.CancelStroke()
 	} else {
 		d.session.EndStroke()
+		v.w.rememberTool(d.session.Active, len(d.session.Layer(d.session.Active).Operations)-1, true)
 		v.w.operation = -1
 	}
 	v.w.changed()
@@ -272,7 +284,7 @@ func (v *terrainViewport) update(dt float64) {
 				v.finishGizmo(true)
 				return
 			}
-			if w.finishModePreview(w.mode.AcceptOnEscape) {
+			if w.finishModePreview(w.mode.AcceptOnEscape && !w.previewFromAutomation) {
 				return
 			}
 			w.cancelTrial()
@@ -307,6 +319,11 @@ func (v *terrainViewport) update(dt float64) {
 			case hid.KeyboardKeyDelete:
 				if len(v.elements.IDs) > 0 && w.preview == nil && (w.op.Tool == "inspect" || w.op.Tool == "transform") {
 					v.chooseEdit("delete", 0)
+					return
+				}
+			case hid.KeyboardKeyEnd:
+				if w.op.Tool == "foliage" && w.preview == nil {
+					w.pinAction("snap")
 					return
 				}
 			case hid.KeyboardKeyF:
@@ -351,21 +368,13 @@ func (v *terrainViewport) update(dt float64) {
 		v.hideCursor()
 		return
 	}
-	if d := v.drag; d != nil && w.op.Brush.Lazy > 0 {
-		ray = d.lazyRay(ray, w.op.Brush.Lazy)
-		moved = moved || d.filtered != d.ray
-	}
+	ray, moved = v.filterBrushRay(ray, moved)
 	hit, ok := v.pickBrush(ray, w.op)
 	if w.preview == nil && v.graph != nil && (w.op.Tool == "inspect" || w.op.Tool == "transform") && (left || held && v.elements.Drag == "path") {
 		v.elementInput(hit, ok, left, kb.HasShift(), kb.HasCtrlOrMeta())
 		return
 	}
-	if d := v.drag; d != nil && d.moving && !kb.HasShift() {
-		// A view-aligned plane lets the pointer drag the mesh vertically,
-		// even if the pointer has moved past its silhouette.
-		hit = d.start
-		hit.point, ok = ray.PlaneHit(d.start.point, cameras.ViewForward(v.camera.Camera()))
-	}
+	hit, ok = v.dragHit(ray, hit, ok, kb.HasShift())
 	if w.preview == nil && w.op.Tool == "drawSpline" {
 		v.hideCursor()
 		if w.op.PathTarget == "plane" || w.op.PathTarget == "ground" || !ok && len(w.session.Mesh.Indices) == 0 {
@@ -447,7 +456,7 @@ func (v *terrainViewport) update(dt float64) {
 			}
 			return
 		}
-		if (lasso || w.op.Tool == "spline" || w.op.Tool == "splineRemesh") && v.editKnot(hit, left, kb.HasCtrlOrMeta(), kb.HasShift()) {
+		if (lasso || w.op.Tool == "spline" || w.op.Tool == "splineRemesh" || w.op.UsesInstanceCenters() || w.op.Tool == "water" && w.op.Mode != "ocean" && w.op.PathLabel == "") && v.editKnot(hit, left, kb.HasCtrlOrMeta(), kb.HasShift()) {
 			return
 		}
 		if left && w.op.Tool != "inspect" {
@@ -456,23 +465,7 @@ func (v *terrainViewport) update(dt float64) {
 		return
 	}
 	if left && v.drag == nil {
-		d := &brushDrag{session: w.session, start: hit, last: hit.point, ray: ray}
-		switch w.op.Tool {
-		case "move", "pull", "pullSharp":
-			d.moving = true
-		case "split":
-			// The automatic destination is allocated once for the full
-			// stroke, even when it crosses several existing sections.
-			d.section = w.op.Section
-			if d.section == 0 {
-				d.section = 1
-				for _, id := range w.session.Mesh.Sections {
-					d.section = max(d.section, id+1)
-				}
-			}
-		}
-		w.session.BeginStroke()
-		v.drag = d
+		v.beginBrush(hit, ray)
 	}
 	oneClick := oneClickPaint(w.op) && !kb.HasShift()
 	if v.drag != nil && (left || !oneClick && v.drag.nextStamp(w.op.Brush, moved, dt)) {
@@ -486,6 +479,45 @@ func (v *terrainViewport) update(dt float64) {
 	} else {
 		v.showCursor(hit, kb.HasCtrlOrMeta())
 	}
+}
+
+func (v *terrainViewport) filterBrushRay(ray geometry.Ray, moved bool) (geometry.Ray, bool) {
+	if d := v.drag; d != nil && v.w.op.Brush.Lazy > 0 {
+		ray = d.lazyRay(ray, v.w.op.Brush.Lazy)
+		moved = moved || d.filtered != d.ray
+	}
+	return ray, moved
+}
+
+func (v *terrainViewport) dragHit(ray geometry.Ray, hit terrainHit, ok, shift bool) (terrainHit, bool) {
+	if d := v.drag; d != nil && d.moving && !shift {
+		// A view-aligned plane lets the pointer drag the mesh vertically,
+		// even if the pointer has moved past its silhouette.
+		hit = d.start
+		hit.point, ok = ray.PlaneHit(d.start.point, cameras.ViewForward(v.camera.Camera()))
+	}
+	return hit, ok
+}
+
+func (v *terrainViewport) beginBrush(hit terrainHit, ray geometry.Ray) {
+	w := v.w
+	d := &brushDrag{session: w.session, start: hit, last: hit.point, ray: ray}
+	switch w.op.Tool {
+	case "move", "pull", "pullSharp":
+		d.moving = true
+	case "split":
+		// The automatic destination is allocated once for the full
+		// stroke, even when it crosses several existing sections.
+		d.section = w.op.Section
+		if d.section == 0 {
+			d.section = 1
+			for _, id := range w.session.Mesh.Sections {
+				d.section = max(d.section, id+1)
+			}
+		}
+	}
+	w.session.BeginStroke()
+	v.drag = d
 }
 
 func oneClickPaint(op mesh_terrain.Operation) bool {
@@ -502,8 +534,10 @@ func oneClickPaint(op mesh_terrain.Operation) bool {
 }
 
 func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.Vec3, smooth, invert bool) mesh_terrain.Operation {
+	op.Brush.SculptStamp = mesh_terrain.IsSculptStamp(op.Tool)
 	op.Center = hit.point
-	if !mesh_terrain.IsHeightBrush(op.Tool) {
+	fixedPlane := op.Tool == "flatten" && op.Brush.PlaneOrigin != nil && !smooth
+	if !mesh_terrain.IsHeightBrush(op.Tool) && !fixedPlane {
 		op.Normal = hit.normal
 	}
 	op.Points = nil
@@ -533,6 +567,20 @@ func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.
 		op.Mode = "eraseColor"
 	} else if secondary && op.Brush.Secondary == "soften" {
 		op.Mode = "soften"
+	} else if invert && op.Tool == "paint" {
+		// Store the erase target directly to preserve the meaning of old
+		// negative-strength operations (restore this layer's input).
+		if op.Mode == "floodBrush" {
+			op.Strength = 0
+		} else if op.Mode != "smooth" {
+			op.Value = 0
+			op.Strength = matrix.Abs(op.Strength)
+		}
+	} else if invert && op.Tool == "vertexPaint" && op.Brush.Secondary == "erase" {
+		// Keep the picked triangle or group instead of turning a fill into
+		// a radius-limited eraseColor stamp.
+		op.Color, op.Brush.ColorBlend = op.Brush.EraseColor, "lerp"
+		op.Brush.StrengthPressure = op.Brush.ErasePressure
 	} else if invert {
 		op.Strength = -op.Strength
 	}
@@ -543,10 +591,16 @@ func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.
 	switch op.Tool {
 	case "heightFlatten":
 		if op.Brush.StrokeStart {
-			op.Value, _ = op.HeightReference(start.point)
-			op.Brush.StrokeStart = false
+			op.SetStrokeHeight(start.point)
 		}
-	case "flatten", "planeBrush":
+	case "flatten":
+		// Only the footprint follows the cursor. Re-fitting the target to
+		// each newly deformed triangle lets the plane drift during a drag.
+		if !fixedPlane {
+			op.Normal = start.normal
+			op.Brush.PlaneOrigin = &start.point
+		}
+	case "planeBrush":
 		op.Normal = start.normal
 		if op.Brush.PlaneOrigin == nil {
 			op.Brush.PlaneOrigin = &start.point
@@ -558,6 +612,15 @@ func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.
 }
 
 func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, invert bool) error {
+	revision := v.drag.session.Revision
+	err := v.stampBrush(hit, ray, smooth, invert, v.penPressure())
+	if err == nil && revision != v.drag.session.Revision {
+		v.refresh()
+	}
+	return err
+}
+
+func (v *terrainViewport) stampBrush(hit terrainHit, ray geometry.Ray, smooth, invert bool, pressure matrix.Float) error {
 	d, w := v.drag, v.w
 	settings := w.op
 	// Whole-region paint operations can legitimately have no radius. Shift
@@ -565,7 +628,6 @@ func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, inver
 	if smooth && oneClickPaint(settings) && settings.Radius <= 0 {
 		settings.Radius = mesh_terrain.DefaultOperation(settings.Tool).Radius
 	}
-	pressure := v.penPressure()
 	if settings.Brush.SizePressure {
 		settings.Radius *= pressure
 		settings.Brush.AdaptiveSize *= pressure
@@ -597,14 +659,21 @@ func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, inver
 		if op.Tool == "vertexPaint" && op.Brush.Visibility != "" && op.Brush.Visibility != "none" {
 			op.Brush.Eye = ray.Origin
 		}
-		if op.Mode == "eraseColor" && op.Brush.ErasePressure || op.Mode != "eraseColor" && op.Brush.StrengthPressure {
+		if op.Mode == "eraseColor" && op.Brush.ErasePressure || op.Mode != "eraseColor" && op.Brush.StrengthPressure && op.Tool != "move" {
 			op.Strength *= pressure
 		}
 		if op.Brush.AlphaRandom > 0 {
 			op.Seed += d.stamps
 		}
 		if op.Tool == "pinch" {
-			op.Delta = h.point.Subtract(previous)
+			if d.stamps == 0 {
+				d.pinchCenter = h.point
+			}
+			op.Center = matrix.Vec3Lerp(d.pinchCenter, h.point, .75)
+			op.Delta = op.Center.Subtract(d.pinchCenter)
+			d.pinchCenter = op.Center
+		} else if settings.Tool == "pinch" {
+			d.pinchCenter = h.point
 		}
 		previous = h.point
 		if op.Tool == "split" {
@@ -614,6 +683,15 @@ func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, inver
 			op.Center = d.last
 			op.Delta = hit.point.Subtract(d.last)
 		}
+		if d.moveActive && op.Tool == "move" {
+			// Re-evaluate the original footprint at the new pointer position.
+			// Accumulating incremental translations would pull in new vertices.
+			if err := d.session.UpdateMoveStroke(hit.point); err != nil {
+				return err
+			}
+			continue
+		}
+		d.moveActive = op.Tool == "move"
 		op.Label = d.stampLabel(op.Label)
 		if err := d.session.Apply(op); err != nil {
 			return err
@@ -621,6 +699,5 @@ func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, inver
 		d.stamps++
 	}
 	d.last, d.ray = hit.point, ray
-	v.refresh()
 	return nil
 }

@@ -32,7 +32,7 @@ func (v *terrainViewport) pickBrush(ray geometry.Ray, op terrain.Operation) (ter
 	}
 	limit := matrix.Float(v.camera.Camera().FarPlane())
 	hit, ok := picker.pickSurface(ray, limit, op.Brush.HitBackfaces)
-	if ok || len(picker.indices) == 0 || !terrain.IsHeightBrush(op.Tool) || !op.Brush.Column || op.Brush.Connected || op.Brush.Filter == "component" || op.Brush.Filter == "section" {
+	if ok || v.activeRegion() != nil || len(picker.indices) == 0 || !terrain.IsHeightBrush(op.Tool) || !op.Brush.Column || op.Brush.Connected || op.Brush.Filter == "component" || op.Brush.Filter == "section" {
 		return hit, ok
 	}
 	// Keep an unrestricted column usable along an open edge. Continue
@@ -97,6 +97,9 @@ func (v *terrainViewport) penPressure() matrix.Float {
 
 func (v *terrainViewport) brushRadius(op terrain.Operation) matrix.Float {
 	if op.Brush.AdaptiveSize > 0 {
+		if r := v.activeRegion(); r != nil && r.source != nil && len(r.source.Mesh.Positions) > 0 {
+			return op.BrushRadius(r.sourceSpan())
+		}
 		if b, ok := v.picker.tree.Bounds(); ok {
 			return op.BrushRadius(b.Max.Subtract(b.Min))
 		}

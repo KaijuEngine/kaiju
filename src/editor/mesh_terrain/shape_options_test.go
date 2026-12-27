@@ -203,3 +203,28 @@ func TestShapePatternPreservesSourceWeights(t *testing.T) {
 		}
 	}
 }
+
+func TestShapePatternTemplateAndLegacyReplay(t *testing.T) {
+	tile := DefaultOperation("plane")
+	op := DefaultOperation("pattern")
+	m := buildGeometry(t, tile, op)
+	lo, hi := shapeBounds(&m)
+	if len(Sections(&m)) != 10 || lo[0] != -5.5 || hi[0] != 5.5 {
+		t.Fatal("expected ten centered copies replacing the source", lo, hi)
+	}
+	op.Mode = "grid"
+	grid := buildGeometry(t, tile, op)
+	lo, hi = shapeBounds(&grid)
+	if len(Sections(&grid)) != 100 || lo[2] != -5.5 || hi[2] != 5.5 {
+		t.Fatal("expected ten rows on the ground plane", lo, hi)
+	}
+	legacy := Operation{Tool: "pattern", Iterations: 2, Delta: matrix.Vec3{8, 0, 0}}
+	m = buildGeometry(t, tile, legacy)
+	lo, hi = shapeBounds(&m)
+	if lo[0] != -.5 || hi[0] != 16.5 || len(m.Indices) != 18 {
+		t.Fatal("legacy translation must retain original and two additional copies", lo, hi)
+	}
+	if s := DefaultOperation("splineRemesh"); s.Radius != 5 || s.Frequency != 10 {
+		t.Fatal("spline influence radius and remesh edge length have independent defaults")
+	}
+}

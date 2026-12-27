@@ -28,7 +28,7 @@ func (checked sourceChecks) evaluatePath(m, base *Mesh, op Operation) error {
 		}
 		return nil
 	}
-	if (op.Tool == "spline" || op.Tool == "splineRemesh") && op.PathLabel != "" {
+	if (op.Tool == "spline" || op.Tool == "splineRemesh" || op.Tool == "water" && op.Mode != "ocean") && op.PathLabel != "" {
 		path, ok := checked.paths[op.PathLabel]
 		if !ok || path.ambiguous {
 			return fmt.Errorf("choose a unique earlier Draw Spline label, got %q", op.PathLabel)
@@ -38,6 +38,12 @@ func (checked sourceChecks) evaluatePath(m, base *Mesh, op Operation) error {
 			return nil
 		}
 		op.Points = path.points
+		if op.Tool == "water" {
+			if path.closed != (op.Mode == "lake") {
+				return fmt.Errorf("use an open path for a river or a closed path for a lake")
+			}
+			op.Segments = 0 // Draw Spline already tessellated this path.
+		}
 		shape := "open"
 		if path.closed {
 			shape = "closed"
@@ -47,6 +53,9 @@ func (checked sourceChecks) evaluatePath(m, base *Mesh, op Operation) error {
 		} else {
 			op.PathShape = shape
 		}
+	}
+	if op.Tool == "water" {
+		return checked.water.apply(m, op)
 	}
 	return applyOperation(m, base, op)
 }

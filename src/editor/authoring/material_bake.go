@@ -191,9 +191,9 @@ func (d *Document) bakeTexture(asset string, deps map[string]string, maxPixels i
 	// doesn't, so resizing one must preserve its replicated G and B.
 	if !textures.IsKTX(raw) {
 		format = "rgba8"
-		// Match the renderer's premultiplied PNG upload only when evaluating
-		// a graph. Independent channels in pack/resize and baked data must
-		// survive even when the alpha channel is zero.
+		// Evaluate project textures through the renderer's PNG reader.
+		// Its straight-alpha upload preserves independent mask channels
+		// even when the fourth terrain weight is zero.
 		if sampled && !baked {
 			image := textures.ImagePng{}.Read(raw)
 			if len(image.Mem) != w*h*4 {

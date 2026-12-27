@@ -23,6 +23,7 @@ var documentFields = []field{
 }
 var layerFields = []field{
 	{ID: "layerName", Label: "Name", Kind: "text", Help: "Rename the active layer."},
+	{ID: "layerPriority", Label: "Priority", Kind: "number", Help: "Replay lower numbers first within each sibling group. Equal priorities follow stack order."},
 	{ID: "layerBlend", Label: "Blend", Kind: "select", Help: "Use all displacements or keep only changes that raise or lower the surface."},
 	{ID: "layerOpacity", Label: "Opacity", Kind: "number", Help: "Blend layer edits from 0 to 1. Keep topology edits at full opacity."},
 	{ID: "layerMask", Label: "Mask", Kind: "text", Help: "Weight channel from an earlier layer. Leave blank to affect the whole mesh."},
@@ -165,6 +166,15 @@ func (w *Workspace) editField(e *document.Element) {
 			return
 		}
 		w.op.ClearIncompatiblePaintPoints(previous.Mode)
+		if strings.HasPrefix(id, "opCage") {
+			if err := w.op.ResampleCage(previous); err != nil {
+				w.op = previous
+				w.status(err.Error())
+				w.showTool()
+				return
+			}
+			w.showPoints()
+		}
 		if id == "brushIsolate" && w.op.Brush.Isolate && w.op.Selection == nil {
 			if w.view.graph != nil {
 				w.op.Selection = w.view.graph.resolve(w.view.elements)

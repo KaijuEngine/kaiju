@@ -80,6 +80,7 @@ func extensionClasses() map[string][]luaField {
 	lightingPatch := []luaField{
 		opt("preset", "'off'|'performance'|'balanced'|'ultra'|'2d'"),
 		opt("maxAnisotropy", "0|1|2|4|8|16"), opt("giTargetFPS", "integer"),
+		opt("streamingPoolMiB", "integer"), opt("streamingUploadsPerFrame", "integer"),
 		opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"),
 		opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing"),
 	}
@@ -170,6 +171,11 @@ func extensionClasses() map[string][]luaField {
 		"KaijuList":           {opt("query", "string"), opt("limit", "integer")},
 		"KaijuID":             {field("id", "string")},
 		"KaijuStageBounds":    {field("id", "string"), opt("descendants", "boolean")},
+		"KaijuRVTOpen":        {opt("id", "string"), opt("path", "string")},
+		"KaijuRVTSettings":    {field("version", "integer"), field("tileSize", "integer"), field("border", "integer"), field("virtualSide", "integer"), field("physicalSide", "integer"), field("layout", "'color-height'|'surface'|'extended'"), field("uploadsPerFrame", "integer")},
+		"KaijuRVTSource":      {opt("id", "string"), field("path", "string"), opt("revision", "string"), field("settings", "KaijuRVTSettings"), opt("bakedLevels", "integer"), opt("bakedBytes", "integer"), opt("bakeIssue", "string")},
+		"KaijuRVTBake":        {field("id", "string"), field("revision", "string"), field("levels", "integer")},
+		"KaijuRVTFit":         {field("id", "string"), opt("selection", "string[]"), opt("terrain", "string"), opt("padding", "number")},
 		"KaijuPlaytestJob":    {field("jobId", "string")},
 		"KaijuSDKSearch":      {field("query", "string"), opt("limit", "integer")},
 		"KaijuSDKSymbol":      {field("symbol", "string")},
@@ -330,6 +336,14 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.bounds":
 			options, result, optional = "KaijuStageBounds", "table", false
+		case "rvt.open":
+			options, result, optional = "KaijuRVTOpen", "KaijuRVTSource", true
+		case "rvt.save":
+			options, result, optional = "KaijuRVTSource", "boolean", false
+		case "rvt.bake":
+			options, result, optional = "KaijuRVTBake", "boolean", false
+		case "rvt.fit":
+			options, result, optional = "KaijuRVTFit", "table", false
 		case "stage.plan_collision", "stage.generate_collision":
 			options, result, optional = "KaijuCollisionFit", "table", false
 		case "input.validate":
@@ -340,6 +354,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuTerrainPick", "integer[]", false
 		case "terrain.sample":
 			options, result, optional = "KaijuTerrainSample", "table", false
+		case "terrain.trace":
+			options, result, optional = "KaijuTerrainTrace", "table", false
 		case "terrain.current", "terrain.review", "terrain.trial":
 			options, result, optional = "KaijuTerrainDetail", "table", true
 		case "terrain.set_tool":
@@ -366,12 +382,20 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result = "KaijuTerrainInspect", "table"
 		case "terrain.patch":
 			options, result, optional = "KaijuTerrainPatch", "table", false
+		case "terrain.query":
+			options, result, optional = "KaijuTerrainQuery", "table", false
+		case "terrain.write":
+			options, result, optional = "KaijuTerrainWrite", "table", false
+		case "terrain.spawn":
+			options, result, optional = "KaijuTerrainSpawn", "table", false
 		case "terrain.undo", "terrain.redo", "terrain.place":
 			options, result, optional = "KaijuTerrainRevision", "table", false
 		case "terrain.apply", "terrain.compile", "terrain.preview", "terrain.accept", "terrain.discard":
 			options, result, optional = "KaijuTerrainRevision", "boolean", false
 		case "terrain.save":
 			options, result, optional = "KaijuTerrainSave", "boolean", false
+		case "terrain.save_definition":
+			options, result, optional = "KaijuTerrainSaveDefinition", "boolean", false
 		case "input.controls", "input.current":
 			result = "table"
 		case "extensions.list", "components.list", "animation.list":

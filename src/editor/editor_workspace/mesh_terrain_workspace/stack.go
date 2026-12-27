@@ -61,7 +61,7 @@ func (w *Workspace) showLayers() {
 		row.Children[0].InnerLabel().SetText(eye)
 		row.Children[0].SetAttribute("title", eyeTip)
 		row.Children[1].InnerLabel().SetText(strings.Repeat(" · ", state.Depth) + l.Name)
-		row.Children[1].SetAttribute("title", fmt.Sprintf("%s, %d operations, %.0f%% opacity", l.Name, len(l.Operations), l.Opacity*100))
+		row.Children[1].SetAttribute("title", fmt.Sprintf("%s, priority %d, %d operations, %.0f%% opacity", l.Name, l.Priority, len(l.Operations), l.Opacity*100))
 		row.Children[2].InnerLabel().SetText(lock)
 		row.Children[2].SetAttribute("title", lockTip)
 	}
@@ -165,6 +165,7 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 	}
 	target.PickOptionWithoutEvent(w.session.Active)
 	w.el("moveRank").UI.ToInput().SetTextWithoutEvent("0")
+	w.el("operationPriority").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(layer.Operations[w.operation].Subpriority))
 	start := w.operation / pageSize * pageSize
 	for i := start; i < min(n, start+pageSize); i++ {
 		op := layer.Operations[i]
@@ -226,7 +227,21 @@ func (w *Workspace) operationAction(action string) error {
 		return fail("Select an operation first.")
 	}
 	var err error
-	if action == "move" {
+	if action == "priority" {
+		if w.preview != nil {
+			return fail("Finish the preview before changing priority.")
+		}
+		value, e := strconv.Atoi(w.el("operationPriority").UI.ToInput().Text())
+		if e != nil {
+			return fail("Enter a whole number for subpriority.")
+		}
+		op := layer.Operations[w.operation]
+		op.Subpriority = value
+		err = s.OperationAction(w.operation, "update", op)
+		if err == nil && w.loaded {
+			w.op.Subpriority = value
+		}
+	} else if action == "move" {
 		if w.preview != nil {
 			return fail("Return to the full stack before moving an operation.")
 		}
@@ -255,6 +270,9 @@ func (w *Workspace) operationAction(action string) error {
 		err = s.OperationAction(w.operation, action, w.op)
 	}
 	if err == nil {
+		if action == "update" || action == "replace" {
+			w.rememberTool(s.Active, w.operation, false)
+		}
 		switch action {
 		case "replace":
 			w.loaded = true
@@ -283,6 +301,7 @@ func (w *Workspace) writeOperation(s *terrain.Session, op terrain.Operation, ret
 		return errors.New("Load the selected operation before updating it.")
 	}
 	op.Hidden = current.Hidden
+	op.Subpriority = current.Subpriority
 	return s.OperationAction(w.operation, "update", op)
 }
 
@@ -311,6 +330,12 @@ func (w *Workspace) showSpecies() {
 	w.fillFields(speciesFields, f)
 	w.assetLabel("plantMesh", f.Mesh, "Pick mesh")
 	w.assetLabel("plantMaterial", f.Material, "Default")
+	w.assetLabel("plantRVT", f.RuntimeVirtualTexture, "None")
+	for i, id := range f.AdditionalVirtualTextures {
+		name := fmt.Sprintf("plantRVT%d", i+2)
+		w.show(name+"Row", f.RuntimeVirtualTexture != "", "propertyRow")
+		w.assetLabel(name, id, "None")
+	}
 	w.showPlacements(true)
 	w.showPins(f)
 }

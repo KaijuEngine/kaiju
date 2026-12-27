@@ -11,6 +11,13 @@ import (
 func (w *Workspace) TerrainToolCommand(args automation.Args) error {
 	rev, _ := args["revision"].(string)
 	action, _ := args["action"].(string)
+	if action == "previewStroke" {
+		if err := w.checkInspector(rev); err != nil {
+			return err
+		}
+		samples, _ := args["samples"].([]automation.TerrainPointer)
+		return w.previewStroke(samples)
+	}
 	if action != "addPreset" && action != "updatePreset" {
 		return w.TerrainToolAction(rev, action)
 	}

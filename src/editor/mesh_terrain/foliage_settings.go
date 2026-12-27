@@ -7,9 +7,27 @@ import (
 	"slices"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/terrainvt"
 )
 
+func (f *Foliage) RVTTargets() [4]string {
+	return [4]string{f.RuntimeVirtualTexture, f.AdditionalVirtualTextures[0], f.AdditionalVirtualTextures[1], f.AdditionalVirtualTextures[2]}
+}
+
 func (f *Foliage) validateSettings() error {
+	if err := validateRVTTargets(f.RVTTargets()); err != nil {
+		return err
+	}
+	if f.MainPass != "" && !slices.Contains(ToolChoices("foliage", "plantMainPass"), f.MainPass) {
+		return errors.New("unknown RVT main pass mode")
+	}
+	w := terrainvt.WriterSettings{SortPriority: f.SortPriority, SkipMips: f.SkipMips, MinCoverage: f.MinCoverage}
+	if err := w.Validate(); err != nil {
+		return err
+	}
+	if !validNumber(f.EraseDensity) || f.EraseDensity < 0 || f.EraseDensity > 1 || !validNumber(f.DensityAdjustmentFactor) || f.DensityAdjustmentFactor < 0 || f.DensityAdjustmentFactor > 1000 {
+		return errors.New("erase density must be in 0..1 and reapply density factor in 0..1000")
+	}
 	if f.SingleMode != "" && !slices.Contains(ToolChoices("foliage", "plantSingleMode"), f.SingleMode) {
 		return errors.New("unknown single placement mode")
 	}

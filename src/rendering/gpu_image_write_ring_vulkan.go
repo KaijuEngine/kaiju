@@ -70,6 +70,8 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	if totalBytes == 0 {
 		return nil
 	}
+	g.imageWriteMu.Lock()
+	defer g.imageWriteMu.Unlock()
 	if texture.rayMask != nil && bpp == 4 {
 		texture.rayMask = texture.rayMask.updated(cloned)
 	}
@@ -141,6 +143,8 @@ func (g *GPUDevice) clearPendingImageWrites() {
 
 func (g *GPUDevice) recordPendingImageWrites(frame int) {
 	defer tracing.NewRegion("GPUDevice.recordPendingImageWrites").End()
+	g.imageWriteMu.Lock()
+	defer g.imageWriteMu.Unlock()
 	if len(g.pendingImageWrites) == 0 || frame < 0 || frame >= len(g.imageWriteRing) {
 		return
 	}
@@ -171,7 +175,7 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if err != nil {
 			slog.Error("failed to allocate image write staging ring", "bytes", neededCap, "error", err)
-			g.flushPendingImageWritesSync()
+			g.flushPendingImageWritesLocked()
 			return
 		}
 		ring.buffer = buf
@@ -182,7 +186,7 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 		cmd, err := NewCommandRecorder(g)
 		if err != nil {
 			slog.Error("failed to allocate image write command recorder", "error", err)
-			g.flushPendingImageWritesSync()
+			g.flushPendingImageWritesLocked()
 			return
 		}
 		ring.cmd = cmd
@@ -193,7 +197,7 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 	var stageData unsafe.Pointer
 	if err := g.MapMemory(ring.memory, 0, totalBytes, 0, &stageData); err != nil {
 		slog.Error("failed to map image write staging ring", "error", err)
-		g.flushPendingImageWritesSync()
+		g.flushPendingImageWritesLocked()
 		return
 	}
 	g.stagePendingImageWrites(stageData)
@@ -264,6 +268,12 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 }
 
 func (g *GPUDevice) flushPendingImageWritesSync() {
+	g.imageWriteMu.Lock()
+	defer g.imageWriteMu.Unlock()
+	g.flushPendingImageWritesLocked()
+}
+
+func (g *GPUDevice) flushPendingImageWritesLocked() {
 	defer tracing.NewRegion("GPUDevice.flushPendingImageWritesSync").End()
 	if len(g.pendingImageWrites) == 0 {
 		return

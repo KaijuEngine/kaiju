@@ -1,0 +1,34 @@
+package lighting_workspace
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	stats "kaijuengine.com/editor/virtual_texture_stats"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/terrainvt"
+	vt "kaijuengine.com/rendering/virtual_texture"
+)
+
+func TestVirtualTextureReadout(t *testing.T) {
+	snapshot := stats.Read(nil)
+	if snapshot.Available || !strings.Contains(cacheDetail(snapshot, ""), "No active") {
+		t.Fatal("invalid offline readout")
+	}
+	snapshot.Streaming["moss"] = rendering.StreamingTextureStats{Stats: vt.Stats{Resident: 3, Capacity: 4}, Width: 512, Height: 256, Bytes: 1123, FeedbackID: 7, Error: "bad page"}
+	snapshot.Runtime["moss"] = terrainvt.Stats{Bytes: 571, Border: 3, Updated: 13, Dirty: 7}
+	if !slices.Equal(cacheChoices(snapshot), []string{"RVT moss", "SVT moss"}) {
+		t.Fatal("type collision")
+	}
+	for k, want := range map[string][]string{
+		"SVT moss": {"512 × 256", "3 / 4 resident", "1123 bytes", "Feedback ID 7", "bad page"},
+		"RVT moss": {"571 bytes", "13 updated", "border 3 px", "7 dirty"},
+	} {
+		for _, v := range want {
+			if !strings.Contains(cacheDetail(snapshot, k), v) {
+				t.Errorf("%s lacks %s", k, v)
+			}
+		}
+	}
+}

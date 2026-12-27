@@ -53,6 +53,35 @@ func TestVertexPaintPreviewAndInput(t *testing.T) {
 	}
 }
 
+func TestPaintDefaultsAndErase(t *testing.T) {
+	op := switchOperation("vertexPaint", terrain.DefaultOperation("offset"))
+	if !op.Brush.Connected || op.Brush.FaceAngle != 180 || op.Strength != 1 || op.Color != matrix.ColorRed() || !op.Brush.StrengthPressure || !op.Brush.ErasePressure {
+		t.Fatal("sculpt settings overwrote vertex paint defaults")
+	}
+	hit := terrainHit{face: 0}
+	stamp := func(shift bool) terrain.Operation {
+		return stampOptions(op, hit, hit, matrix.Vec3Up(), shift, !shift)
+	}
+	if stamp(true).Strength != .25 || stamp(false).Mode != "eraseColor" {
+		t.Fatal("vertex secondary action")
+	}
+	op.Mode = "section"
+	if got := stamp(false); got.Mode != "section" || got.Color != op.Brush.EraseColor {
+		t.Fatal("section erase lost scope")
+	}
+	op = terrain.DefaultOperation("paint")
+	if op.Brush.PaintView != "original" || !op.Brush.FlatShading {
+		t.Fatal("attribute paint display")
+	}
+	if got := stamp(false); got.Value != 0 || got.Strength <= 0 {
+		t.Fatal("Ctrl should target zero rather than restore the layer input")
+	}
+	op.Mode = "floodBrush"
+	if stamp(false).Strength != 0 {
+		t.Fatal("Ctrl flood should clear the island")
+	}
+}
+
 func TestVertexPaintLiveChannelRoundTrip(t *testing.T) {
 	w, click, submit := inspectorControls(t)
 	h := inspectorMCP(w)

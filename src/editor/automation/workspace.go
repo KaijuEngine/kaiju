@@ -130,6 +130,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	register(previewLayout)
 	if mode == "editor" {
+		register(table("rvt.bake", session.Save, "local a=kaiju.rvt.open{path='Content/Valley.rvt'} return kaiju.rvt.bake{id=a.id,revision=a.revision,levels=2} saves low mips from the active Stage volume. Choose 1 to 6 levels within the virtual tile resolution or 0 to clear. Run separately from Stage changes. Reopen to check bakedLevels, bakedBytes and bakeIssue.", rvtCall))
 		caps = append(caps, "terrain.live")
 		for _, m := range slices.Concat(liveTerrainMethods, terrainHandoffMethods) {
 			register(m)

@@ -168,6 +168,9 @@ func (op *Operation) SampleTexture(u, v matrix.Float) matrix.Float {
 }
 
 func (op *Operation) TextureCoverage(u, v matrix.Float) matrix.Float {
+	if op.coverageRaster != nil {
+		return matrix.Clamp(op.coverageRaster.sampleComponent(u, v, textureIndex(op.AlphaComponent)), 0, 1)
+	}
 	if !op.AlphaCoverage {
 		return 1
 	}

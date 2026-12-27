@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"unsafe"
 
@@ -46,6 +47,8 @@ type GPUDevice struct {
 	descriptorGeneration       uint64
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
 	deformUploads              deformUploadQueue
+	virtualFeedback            virtualFeedback
+	imageWriteMu               sync.Mutex
 	pendingImageWrites         []pendingImageWrite
 	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing
 	// Render-thread drawing state; see gpu_device_drawing*.go.
@@ -550,6 +553,9 @@ func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingCon
 		return true
 	}
 	defer tracing.NewRegion("Vulkan.ReadyFrame").End()
+	if g.Painter.caches != nil {
+		g.Painter.caches.TextureCache().virtual.configure(views)
+	}
 	return g.readyFrameImpl(inst, window, camera, uiCamera, lights, runtime, views)
 }
 

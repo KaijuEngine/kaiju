@@ -35,6 +35,9 @@ func layout() map[string]any {
 }
 
 func tool(id string) terrain.Tool {
+	if id == "pcgWrite" {
+		return terrain.Tool{Group: "Modifiers", ID: id, Name: "PCG Write"}
+	}
 	for _, t := range terrain.Tools() {
 		if t.ID == id {
 			return t
@@ -86,9 +89,14 @@ func switchOperation(id string, previous terrain.Operation) terrain.Operation {
 		// Whole-region paint can omit a radius. Keep the default footprint
 		// when returning to a tool that needs one.
 		if previous.Radius > 0 {
-			op.Radius, op.Falloff = previous.Radius, previous.Falloff
+			op.Radius = previous.Radius
+			if !terrain.IsSculptStamp(id) || previous.Tool == id {
+				op.Falloff = previous.Falloff
+			}
 		}
-		op.Strength = previous.Strength
+		if !terrain.IsSculptStamp(id) || previous.Tool == id {
+			op.Strength = previous.Strength
+		}
 		op.Mask, op.Brush.Profile = previous.Mask, previous.Brush.Profile
 		if !terrain.IsHeightBrush(id) || terrain.IsHeightBrush(previous.Tool) {
 			op.Brush.Connected = previous.Brush.Connected
@@ -98,8 +106,10 @@ func switchOperation(id string, previous terrain.Operation) terrain.Operation {
 		b.AdaptiveSize, b.HitBackfaces, b.StampOpacity = p.AdaptiveSize, p.HitBackfaces, p.StampOpacity
 		b.SizePressure, b.StrengthPressure = p.SizePressure, p.StrengthPressure
 		b.Filter, b.LockBoundaries = p.Filter, p.LockBoundaries
-		b.ShiftIterations, b.ShiftFalloff, b.ShiftStrength = p.ShiftIterations, p.ShiftFalloff, p.ShiftStrength
-		b.ShiftUV, b.ShiftSections = p.ShiftUV, p.ShiftSections
+		if !terrain.IsSculptStamp(id) || p.ShiftIterations > 0 {
+			b.ShiftIterations, b.ShiftFalloff, b.ShiftStrength = p.ShiftIterations, p.ShiftFalloff, p.ShiftStrength
+			b.ShiftUV, b.ShiftSections = p.ShiftUV, p.ShiftSections
+		}
 		if terrain.IsHeightBrush(id) && terrain.IsHeightBrush(previous.Tool) {
 			op.Normal = previous.Normal
 			b.Column, b.SphereCenter, b.PlaneOrigin, b.ShowReference = p.Column, p.SphereCenter, p.PlaneOrigin, p.ShowReference
@@ -107,6 +117,14 @@ func switchOperation(id string, previous terrain.Operation) terrain.Operation {
 		op.Brush.InvertMask = previous.Brush.InvertMask
 		if previous.Channel != "" && op.Channel != "" {
 			op.Channel = previous.Channel
+		}
+		// Preserve the shared footprint but keep vertex pressure, stamp
+		// strength and secondary smoothing independent from sculpt brushes.
+		if id == "vertexPaint" && previous.Tool != id {
+			defaults := defaultOperation(id)
+			op.Strength, b.Connected = defaults.Strength, defaults.Brush.Connected
+			b.StrengthPressure = defaults.Brush.StrengthPressure
+			b.ShiftIterations, b.ShiftStrength, b.ShiftFalloff = defaults.Brush.ShiftIterations, defaults.Brush.ShiftStrength, defaults.Brush.ShiftFalloff
 		}
 	}
 	return op
@@ -193,6 +211,7 @@ func (w *Workspace) showTool() {
 	}
 	w.show("foliagePanel", t.ID == "foliage", "group")
 	w.show("inspection", t.ID == "inspect", "group")
+	w.showShapeOutput()
 	w.view.syncElements()
 	w.show("applyPanel", w.stackBuild == nil && w.proposal == nil && t.ID != "inspect" && t.ID != "foliage", "propertyRow")
 	w.showRaster()
@@ -242,11 +261,13 @@ func (w *Workspace) apply() error {
 		return errors.New("select a mesh operation")
 	}
 	s := w.session
+	target := s.Active
 	initial := len(s.Mesh.Indices) == 0
 	if err := appendTool(s, w.op); err != nil {
 		w.status(err.Error())
 		return err
 	}
+	w.rememberTool(target, len(s.Layer(target).Operations)-1, false)
 	w.operation = -1
 	if initial && len(s.Mesh.Indices) > 0 {
 		w.view.frame()

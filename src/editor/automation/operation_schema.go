@@ -12,6 +12,8 @@ import (
 // only the classes reachable from this operation, including nested options.
 var className = regexp.MustCompile(`\bKaiju\w+`)
 
+const virtualTextureModes = "'off'|'srgb'|'linear'|'normal'|'udim-srgb'|'udim-linear'|'udim-normal'"
+
 func describeOperation(op session.Operation) session.Schema {
 	if strings.HasPrefix(op.Name, "navigation.") {
 		return navlab.Describe(op.Name)
@@ -54,7 +56,7 @@ func describeOperation(op session.Operation) session.Schema {
 		case "terrain.tool_action":
 			d.Example = "local t=kaiju.terrain return t.tool_action{revision=t.inspector().revision,action='preview'}"
 		}
-	case "terrain.current", "terrain.review", "terrain.trial", "terrain.create", "terrain.open", "terrain.patch", "terrain.inspect", "terrain.undo", "terrain.redo":
+	case "terrain.current", "terrain.review", "terrain.trial", "terrain.create", "terrain.open", "terrain.patch", "terrain.write", "terrain.spawn", "terrain.inspect", "terrain.undo", "terrain.redo":
 		d.ResultFields = []luaField{id, name, revision, field("path", "string"), field("active", "integer"), field("vertices", "integer"), field("triangles", "integer"), field("placements", "integer"), field("layerCount", "integer"), field("dirty", "boolean")}
 		switch op.Name {
 		case "terrain.create":
@@ -67,6 +69,10 @@ func describeOperation(op session.Operation) session.Schema {
 				d.RequiredWorkspace = "mesh-terrain"
 			}
 			metadata := field
+			d.ResultFields = append(d.ResultFields, opt("water", "table[]"))
+			d.ResultFields = append(d.ResultFields, opt("textureChannels", "string"), opt("channelTexelWidth", "number"))
+			d.ResultFields = append(d.ResultFields, opt("runtimeVirtualTexture", "string"))
+			d.ResultFields = append(d.ResultFields, opt("additionalVirtualTextures", "string[]"))
 			if op.Name != "terrain.open" {
 				// Paged inspection returns a detail page in place of the full stack.
 				metadata = opt
@@ -82,14 +88,22 @@ func describeOperation(op session.Operation) session.Schema {
 		switch op.Name {
 		case "terrain.view":
 			d.ResultFields = []luaField{id, field("mode", "string"), field("modes", "string[]"), field("channel", "string"), field("channels", "string[]"), field("eye", "number[]"), field("target", "number[]"), field("yaw", "number"), field("pitch", "number"), field("zoom", "number"), field("width", "integer"), field("height", "integer"), field("ready", "boolean"), field("busy", "boolean"), field("trial", "boolean"), field("proposal", "boolean"), field("dirty", "boolean"), opt("bounds", "table")}
+			d.ResultFields = append(d.ResultFields, field("rvtTarget", "integer"), field("rvtTargets", "string[]"), opt("runtimeVirtualTexture", "string"), opt("rvt", "table"), opt("building", "boolean"))
 		case "terrain.pick":
 			d.ResultFields = []luaField{field("hit", "boolean"), field("origin", "number[]"), field("direction", "number[]"), opt("point", "number[]"), opt("normal", "number[]"), opt("hitFace", "integer"), opt("face", "integer"), opt("section", "integer"), opt("barycentric", "number[]"), opt("weight", "number"), opt("distance", "number")}
 			d.ResultFields = append(d.ResultFields, opt("indices", "integer[]"), opt("vertexNormal", "number[]"), opt("uv", "number[]"), opt("color", "number[]"), opt("weights", "table<string, number>"))
 		}
+	case "terrain.query":
+		d.ResultFields = []luaField{revision, field("layer", "integer"), opt("subpriority", "integer"), field("min", "number[]"), field("max", "number[]"), field("points", "KaijuTerrainPoint[]")}
 	case "terrain.sample":
 		d.ResultFields = []luaField{field("position", "number[]"), field("normal", "number[]"), field("weights", "table<string, number>"), field("color", "number[]"), opt("uv", "number[]")}
+	case "terrain.trace":
+		d.ResultFields = []luaField{field("hits", "table[]"), field("count", "integer"), revision}
 	case "terrain.place":
 		d.ResultFields = []luaField{field("root", "string"), field("asset", "string"), field("assets", "string[]"), field("sections", "integer"), field("foliage", "integer")}
+		d.ResultFields = append(d.ResultFields, opt("weightMaps", "string[][]"), opt("waterAssets", "string[]"), opt("collisionAssets", "string[]"))
+	case "terrain.compile":
+		d.ResultFields = []luaField{field("ids", "string[]"), field("sections", "integer"), revision, opt("weightMaps", "string[][]"), opt("waterAssets", "string[]"), opt("collisionAssets", "string[]")}
 	case "motion.current":
 		d.Example = "return kaiju.motion.current()"
 		d.ResultFields = []luaField{id, field("path", "string"), revision, field("draftRevision", "string"), field("editorRevision", "string"),
@@ -198,6 +212,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Example = stage + "return s:get(kaiju.params().id)"
 		if op.Name == "assets.get" {
 			d.Parameters = append(d.Parameters, opt("kind", "string"))
+			d.ResultFields = append(d.ResultFields, opt("virtualTexture", virtualTextureModes), opt("udimAvailable", "boolean"), opt("udim", "table"), opt("udimError", "string"))
 			d.Example = "return kaiju.assets.get(kaiju.params().id)"
 		}
 	case "stage.components":
@@ -213,6 +228,17 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Example = "return kaiju.stage.bounds{id=kaiju.params().id}"
 	case "project.ppu":
 		d.ResultFields = []luaField{field("pixelsPerUnit", "number")}
+	case "rvt.open":
+		d.ResultFields = classes["KaijuRVTSource"]
+		d.Example = "return kaiju.rvt.open()"
+	case "rvt.save":
+		d.Example = "local a=kaiju.rvt.open() a.path='Content/Valley.rvt' return kaiju.rvt.save(a)"
+	case "rvt.bake":
+		d.Example = "local a=kaiju.rvt.open{path='Content/Valley.rvt'} return kaiju.rvt.bake{id=a.id,revision=a.revision,levels=2}"
+	case "rvt.fit":
+		d.Defaults = session.Args{"padding": 1}
+		d.Example = "return kaiju.rvt.fit{id='Valley volume',selection={'Meadow'}}"
+		d.ResultFields = []luaField{id, field("min", "number[]"), field("max", "number[]")}
 	case "project.set_ppu":
 		d.Parameters = []luaField{field("pixelsPerUnit", "number")}
 		d.Returns = "boolean"
@@ -250,10 +276,15 @@ func describeOperation(op session.Operation) session.Schema {
 	case "assets.set_texture_filter":
 		d.Parameters = []luaField{id, field("mode", "'Nearest'|'Linear'|'Inherit'")}
 		d.Returns = "boolean"
+	case "assets.set_virtual_texture":
+		d.Parameters = []luaField{id, field("mode", virtualTextureModes)}
+		d.Returns = "boolean"
+		d.Example = "kaiju.assets.set_virtual_texture{id=kaiju.params().id,mode='srgb'}"
 	case "texture.meta":
 		d.ResultFields = []luaField{
 			field("id", "string"), field("path", "string"), field("name", "string"),
 			field("width", "integer"), field("height", "integer"), field("filter", "string"), field("isSprite", "boolean"),
+			opt("virtualTexture", virtualTextureModes), opt("udimAvailable", "boolean"), opt("udim", "table"), opt("udimError", "string"),
 			field("pixelsPerUnit", "number"), field("pixelsPerUnitOverride", "number"), field("inheritsPixelsPerUnit", "boolean"),
 			field("spriteCount", "integer"), field("sprites", "table[]"), field("animations", "table[]"), opt("nineSlice", "table"), opt("borderImageSlice", "string"),
 		}
@@ -364,6 +395,8 @@ func describeOperation(op session.Operation) session.Schema {
 	case "render.settings":
 		d.Parameters = []luaField{opt("platform", "string")}
 		d.Returns = "table"
+		d.ResultFields = []luaField{field("config", "table"), field("effective", "table"), field("bake", "table"), field("slotBytes", "integer"), field("stage", "string"), field("platform", "string"), field("reservedMiB", "integer"), field("virtualTextures", "table")}
+		d.Example = "return kaiju.render.settings().virtualTextures"
 	case "render.bake":
 		d.Parameters = []luaField{opt("center", "number[]"), opt("platform", "string"), opt("remove", "boolean")}
 		d.Returns = "table"

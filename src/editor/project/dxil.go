@@ -141,6 +141,10 @@ func (out dxilProducts) shader(p *Project, raw []byte) error {
 // games resolve the original products and can load any Stage by ID.
 func (p *Project) cookDXIL(content []db.CachedContent, programs map[string][]byte) (dxilProducts, error) {
 	out := dxilProducts{}
+	streaming, err := p.cacheDatabase.VirtualTextures(&p.fileSystem)
+	if err != nil {
+		return nil, err
+	}
 	for _, cc := range content {
 		if cc.Missing || (cc.Config.Type != "Material" && cc.Config.Type != "Shader") {
 			continue
@@ -150,7 +154,7 @@ func (p *Project) cookDXIL(content []db.CachedContent, programs map[string][]byt
 		if raw == nil {
 			path := cc.ContentPath()
 			if cc.Config.Type == "Material" {
-				path, err = db.DebugMaterialPath(&p.fileSystem, cc)
+				path, err = db.DebugMaterialPath(&p.fileSystem, cc, streaming)
 				if err != nil {
 					return nil, err
 				}

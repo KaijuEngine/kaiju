@@ -23,6 +23,37 @@ func LatticeResolution(op Operation) ([3]int, error) {
 	return n, nil
 }
 
+// ResampleCage transfers authored offsets onto a different grid, preserving
+// the corners and the current interpolation kernel in normalized cage space.
+func (op *Operation) ResampleCage(previous Operation) error {
+	if op.Tool != "lattice" || len(previous.Points) == 0 ||
+		previous.CageX == op.CageX && previous.CageY == op.CageY && previous.CageZ == op.CageZ {
+		return nil
+	}
+	if _, err := LatticeResolution(previous); err != nil {
+		return err
+	}
+	next := *op
+	next.Points = nil
+	n, err := LatticeResolution(next)
+	if err != nil {
+		return err
+	}
+	previous.Size, previous.Radius = matrix.Vec3{}, 1
+	next.Points = make([]matrix.Vec3, n[0]*n[1]*n[2])
+	for i := range next.Points {
+		var p matrix.Vec3
+		k := i
+		for axis, count := range n {
+			p[axis] = 2*matrix.Float(k%count)/matrix.Float(count-1) - 1
+			k /= count
+		}
+		next.Points[i] = latticeOffset(p, previous.Normal, previous)
+	}
+	op.Points = next.Points
+	return nil
+}
+
 // LatticeHalfSize resolves the shared radius fallback for each cage axis.
 func (op Operation) LatticeHalfSize() matrix.Vec3 {
 	return matrix.Vec3{op.extent(0), op.extent(1), op.extent(2)}

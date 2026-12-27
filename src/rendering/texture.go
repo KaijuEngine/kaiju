@@ -38,6 +38,7 @@ const (
 )
 
 type Texture struct {
+	stream   *streamImages        // Immutable links on the resident proxy of a streaming material.
 	blocks   *textures.BlockChain // immutable base level for CPU readback of cooked textures
 	rayImage *rayImage
 	rayMask  *rayCoverage

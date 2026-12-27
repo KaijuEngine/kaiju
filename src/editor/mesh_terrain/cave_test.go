@@ -78,6 +78,7 @@ func TestTerrainCave(t *testing.T) {
 
 func TestTerrainOffsetTunnel(t *testing.T) {
 	box := DefaultOperation("box")
+	box.ShapePivot = "center" // The cutter passes through the middle of the box.
 	box.Size = matrix.Vec3{12, 8, 12}
 	center := matrix.Vec3{.8, -.5, 0}
 	result := modifierResult(t, Mesh{}, box, Operation{Tool: "boolean", Mode: "subtract", Center: center, Size: matrix.Vec3{3, 24, 3}, Rotation: matrix.Vec3{90, 0, 0}, Segments: 16})

@@ -25,6 +25,9 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("rvt.open", session.Read, "kaiju.rvt.open{path='Content/Valley.rvt'} reads settings and revision. Supply an ID instead of a path or omit both for defaults.", rvtCall),
+	table("rvt.save", session.Save, "local r=kaiju.rvt.open() r.path='Content/Valley.rvt' r.settings.layout='surface' return kaiju.rvt.save(r). Preserve the opened ID and revision for edits. Save separately from Stage edits.", rvtCall),
+	table("rvt.fit", session.Edit, "kaiju.rvt.fit{id='Valley volume',selection={'Meadow','Cliff'},padding=1} updates the RVTVolume component to contain selected Stage meshes and descendants. Use terrain='Terrain root' instead of selection to fit a published terrain.", rvtCall),
 	table("compression.inspect", session.Read, "kaiju.compression.inspect{target='web',id=textureID} returns inherited fields, sources, inferred usage and warnings. Use a texture ID or folder path. Supports offset and limit. Targets are web, android, windows, linux and darwin.", compressionOp),
 	table("compression.analyze", session.Read, "kaiju.compression.analyze{target='web',async=true} evaluates candidates without saving. Omit async for a synchronous report.", compressionOp),
 	table("compression.status", session.Read, "kaiju.compression.status{jobId=id} returns progress or a page of ranked results.", compressionOp),
@@ -83,6 +86,7 @@ var documentMethods = []method{
 		return true, nil
 	}),
 	table("assets.set_texture_filter", session.Save, "kaiju.assets.set_texture_filter{id=asset.id,mode='Nearest'} saves Linear, Nearest or Inherit for a texture file. assets.get reports filterMode, inheritedFilter and filter.", setTextureFilter),
+	table("assets.set_virtual_texture", session.Save, "kaiju.assets.set_virtual_texture{id=asset.id,mode='srgb'} enables streaming pages on an imported texture. Choose srgb for color, linear for data, normal for tangent normals, off to disable. For a name.1001.ext tile set choose udim-srgb, udim-linear or udim-normal. Rebuilds dependent Material Studio shaders and preserves the ordinary texture. Read assets.get(id).virtualTexture, texture.meta{id=id}.udim and action.updatedMaterials.", setVirtualTexture),
 
 	table("texture.meta", session.Read, "kaiju.texture.meta{id=asset.id} (or path='Content/hero.png') returns dimensions, isSprite, effective pixelsPerUnit, pixelsPerUnitOverride, inheritsPixelsPerUnit, nineSlice, sprites and animations.", textureOp),
 	table("texture.plan_detect", session.Read, "kaiju.texture.plan_detect{id=asset.id,mode='alpha',mergeDistance=0,minSize=2} previews auto-detected sprite boxes without saving. Use mode='color' with autoCorner=true or bgColor='#ff00ff' and tolerance=12.", textureOp),
@@ -191,6 +195,21 @@ func setTextureFilter(b *batch, _ string, a Args) (any, error) {
 			return nil, err
 		}
 		return d.SetTextureFilter(id, mode)
+	}
+	return true, nil
+}
+
+func setVirtualTexture(b *batch, _ string, a Args) (any, error) {
+	if err := b.independent(); err != nil {
+		return nil, err
+	}
+	id, _ := a["id"].(string)
+	mode, _ := a["mode"].(string)
+	if id == "" || mode == "" || len(a) != 2 {
+		return nil, errors.New("provide only a texture id and mode (off, srgb, linear, normal, udim-srgb, udim-linear, udim-normal)")
+	}
+	b.write = func(ctx context.Context, d *Document) (Args, error) {
+		return d.SetVirtualTexture(ctx, id, mode)
 	}
 	return true, nil
 }

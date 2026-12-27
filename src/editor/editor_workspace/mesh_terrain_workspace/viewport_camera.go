@@ -17,6 +17,7 @@ type cameraPanel struct {
 	eye, target, angles matrix.Vec3
 	width, height       int
 	channels            []string
+	rvtTargets          [4]string
 	exact               map[string]matrix.Float
 	sampled             *mesh_terrain.Session
 	revision            uint64
@@ -78,6 +79,7 @@ func (v *terrainViewport) syncDisplay() {
 	}
 	w.el("cameraMode").UI.ToSelect().PickOptionWithoutEvent(int(v.mode))
 	s := w.previewSession()
+	v.syncRVTPicker(s)
 	if p.sampled != nil && (p.sampled != s || p.revision != s.Revision) {
 		w.label("sampleInfo", "Surface changed. Sample again.")
 		p.sampled = nil
@@ -98,6 +100,33 @@ func (v *terrainViewport) syncDisplay() {
 		current = "Mask  " + v.weightChannel()
 	}
 	w.label("cameraHeading", current)
+}
+
+func (v *terrainViewport) syncRVTPicker(s *mesh_terrain.Session) {
+	w := v.w
+	ids := s.Doc.BuildProfile().RVTTargets()
+	show := v.mode == rvtView && ids[0] != ""
+	w.show("cameraRVTTargetRow", show, "propertyRow")
+	if !show {
+		return
+	}
+	picker := w.el("cameraRVTTarget").UI.ToSelect()
+	if v.panel.rvtTargets != ids {
+		picker.ClearOptions()
+		v.panel.rvtTargets = ids
+		for i, id := range ids {
+			if id == "" {
+				continue
+			}
+			label := id
+			if cc, err := w.ed.Cache().Read(id); err == nil && cc.Config.Name != "" {
+				label = cc.Config.Name
+			}
+			picker.AddOption(fmt.Sprintf("%d. %s", i+1, label), strconv.Itoa(i+1))
+		}
+	}
+	slot, _ := v.selectedRVT(s)
+	picker.PickOptionByLabelWithoutEvent(strconv.Itoa(slot))
 }
 
 func (v *terrainViewport) cameraControl(action string) {
@@ -144,6 +173,8 @@ func (v *terrainViewport) cameraControl(action string) {
 		args[action] = w.el("cameraMode").UI.ToSelect().Value()
 	case "channel":
 		args[action] = w.el("cameraChannel").UI.ToSelect().Value()
+	case "rvtTarget":
+		args[action], err = strconv.Atoi(w.el("cameraRVTTarget").UI.ToSelect().Value())
 	case "eye":
 		args["eye"], args["target"] = triple("cameraEye"), triple("cameraTarget")
 	case "target":

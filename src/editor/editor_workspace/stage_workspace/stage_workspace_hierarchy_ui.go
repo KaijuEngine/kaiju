@@ -252,6 +252,7 @@ func (hui *WorkspaceHierarchyUI) entityContextMenu(e *document.Element) {
 	}
 	builtins := len(options)
 	if man.IsSelected(entity) {
+		options = w.rvtFitOptions(options)
 		options = w.appendExtensionOptions(options)
 	}
 	w.ed.BlurInterface()

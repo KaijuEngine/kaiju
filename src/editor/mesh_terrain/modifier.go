@@ -39,6 +39,45 @@ func snapModifierBoundary(local matrix.Vec3, op *Operation) matrix.Vec3 {
 	return local
 }
 
+// UsesInstanceCenters identifies tools whose points are independent placements,
+// rather than spline knots or a lattice of offsets.
+func (op Operation) UsesInstanceCenters() bool {
+	return op.Mode == "instances" && (op.Tool == "patch" || op.Tool == "mesh" || op.Tool == "texture")
+}
+
+// DrawProjectionBounds emits terrain-space boxes around the shared projection
+// source, transformed once about its authored pivot and placed at each point.
+func (op Operation) DrawProjectionBounds(box func(matrix.Vec3, matrix.Vec3)) {
+	if op.Tool != "mesh" || !op.UsesInstanceCenters() || len(op.Points) == 0 ||
+		(!op.DrawAffectedBox && !op.DrawGlobalBounds) || op.Source == nil || len(op.Source.Positions) == 0 {
+		return
+	}
+	source, err := modifierSource(op)
+	if err != nil {
+		return
+	}
+	lo, hi := shapeBounds(source)
+	b := matrix.NewVec3MinMax()
+	for _, p := range op.Points {
+		a, z := p.Add(lo), p.Add(hi)
+		if op.DrawAffectedBox {
+			box(a, z)
+		}
+		if op.DrawGlobalBounds {
+			b.Min, b.Max = matrix.Vec3Min(b.Min, a), matrix.Vec3Max(b.Max, z)
+		}
+	}
+	if op.DrawGlobalBounds {
+		box(b.Min, b.Max)
+	}
+}
+
+type modifierContext struct {
+	path                modifierPath
+	projection          *tinybvh.BVH
+	sourceWeights, fade []matrix.Float
+}
+
 // applyModifier consumes snapshots, never live source meshes. A source can
 // therefore be reused by different layers without evaluation order changing it.
 func applyModifier(m *Mesh, op Operation) error {
@@ -49,15 +88,13 @@ func applyModifier(m *Mesh, op Operation) error {
 	if op.Mask != "" && len(mask) != len(m.Positions) {
 		return fmt.Errorf("missing modifier mask %q", op.Mask)
 	}
-	var path modifierPath
-	var projection *tinybvh.BVH
-	var sourceWeights []matrix.Float
+	var ctx modifierContext
 	var err error
 	switch op.Tool {
 	case "boolean":
 		return booleanModifier(m, op)
 	case "spline", "splineRemesh":
-		path, err = newModifierPath(op)
+		ctx.path, err = newModifierPath(op)
 		if err != nil {
 			return err
 		}
@@ -65,24 +102,20 @@ func applyModifier(m *Mesh, op Operation) error {
 		if op.Raster == nil || checkRasterSize(op.Raster.Width, op.Raster.Height) != nil || len(op.Raster.Values) != op.Raster.Width*op.Raster.Height {
 			return fmt.Errorf("texture modifier needs a valid height raster")
 		}
-		if op.Iterations > 0 && op.extent(0) > 0 && op.extent(2) > 0 {
-			if err := refineTexturePatch(m, op); err != nil {
-				return err
-			}
-			// Midpoints have interpolated every attribute, including this mask.
-			mask = m.Weights[op.Mask]
-		}
 	case "mesh", "brush":
 		if op.Source != nil {
+			if op.Tool == "brush" {
+				ctx.fade = projectionFade(op.Source, op.BoundaryFade)
+			}
 			op.Source, err = modifierSource(op)
 			if err != nil {
 				return err
 			}
-			projection, err = tinybvh.New(op.Source.Positions, op.Source.Indices, tinybvh.Options{})
+			ctx.projection, err = tinybvh.New(op.Source.Positions, op.Source.Indices, tinybvh.Options{})
 			if err != nil {
 				return fmt.Errorf("projection source: %w", err)
 			}
-			sourceWeights, err = readModifierChannel(&op, op.Source)
+			ctx.sourceWeights, err = readModifierChannel(&op, op.Source)
 			if err != nil {
 				return err
 			}
@@ -96,7 +129,9 @@ func applyModifier(m *Mesh, op Operation) error {
 		if op.extent(1) <= 0 {
 			return fmt.Errorf("lattice needs a positive height or radius")
 		}
-	case "remesh", "noise", "patch":
+	case "patch":
+		return applyPatch(m, &op)
+	case "remesh", "noise":
 	default:
 		return fmt.Errorf("unknown modifier %q", op.Tool)
 	}
@@ -105,8 +140,36 @@ func applyModifier(m *Mesh, op Operation) error {
 		return fmt.Errorf("%s needs a positive radius", op.Tool)
 	}
 	if op.Tool == "remesh" || op.Tool == "splineRemesh" {
-		return remeshModifier(m, op, path)
+		return remeshModifier(m, op, ctx.path)
 	}
+	if !op.UsesInstanceCenters() {
+		return ctx.applyAt(m, op)
+	}
+	if len(op.Points) == 0 || len(op.Points) > maxPointBatch {
+		return fmt.Errorf("place 1 to %d %s instances", maxPointBatch, op.Tool)
+	}
+	for i, center := range op.Points {
+		op.Center = center
+		if err := ctx.applyAt(m, op); err != nil {
+			return fmt.Errorf("%s instance %d: %w", op.Tool, i+1, err)
+		}
+	}
+	return nil
+}
+
+func (ctx *modifierContext) applyAt(m *Mesh, op Operation) error {
+	instanced := op.UsesInstanceCenters()
+	if instanced {
+		op.Mode = op.InstanceMode
+	}
+	if op.Tool == "texture" && op.Iterations > 0 && op.extent(0) > 0 && op.extent(2) > 0 {
+		if err := refineTexturePatch(m, op); err != nil {
+			return err
+		}
+	}
+	// Refinement can replace all attribute slices, including the mask.
+	mask := m.Weights[op.Mask]
+	projection, sourceWeights, fade := ctx.projection, ctx.sourceWeights, ctx.fade
 	writers, err := outputWriters(m, op.Source, &op)
 	if err != nil {
 		return err
@@ -141,7 +204,7 @@ func applyModifier(m *Mesh, op Operation) error {
 		target := op.Center.Y()
 		switch op.Tool {
 		case "spline":
-			d, target = path.sample(p)
+			d, target = ctx.path.sample(p)
 		case "texture":
 			local = snapModifierBoundary(local, &op)
 			d = max(matrix.Abs(local.X()), matrix.Abs(local.Z()))
@@ -193,15 +256,20 @@ func applyModifier(m *Mesh, op Operation) error {
 			if (op.Tool == "brush" && op.Mode == "" || op.Mode == "normal") && len(m.Normals) > i && !m.Normals[i].IsZero() {
 				direction = m.Normals[i]
 			}
+			// Query the same immutable source and BVH at every placement.
+			query := p
+			if instanced {
+				query = query.Subtract(op.Center)
+			}
 			var hit tinybvh.Hit
 			if op.Mode == "closest" {
-				pin, e := nearestPin(op.Source, projection, p, 0)
+				pin, e := nearestPin(op.Source, projection, query, 0)
 				if e != nil {
 					continue
 				}
 				q, _ := pin.Anchor(op.Source)
 				hit = tinybvh.Hit{Prim: uint32(pin.Face), U: pin.Weights[1], V: pin.Weights[2]}
-				delta := q.Subtract(p)
+				delta := q.Subtract(query)
 				if op.ClosestLimit > 0 && delta.Length() > op.ClosestLimit {
 					continue
 				}
@@ -214,16 +282,19 @@ func applyModifier(m *Mesh, op Operation) error {
 				}
 				offset = delta.Scale(op.Strength)
 			} else {
-				distance, intersection, ok := projectModifier(projection, p, direction)
+				distance, intersection, ok := projectModifier(projection, query, direction)
 				if !ok {
 					continue
 				}
 				hit = intersection
 				offset = direction.Scale(heightDelta(distance, op.HeightBlend, op.BlendSoftness) * op.Strength)
 			}
-			if len(writers) > 0 {
+			if len(writers) > 0 || fade != nil {
 				ids = [3]uint32(op.Source.Indices[3*hit.Prim : 3*hit.Prim+3])
 				bary = matrix.Vec3{1 - hit.U - hit.V, hit.U, hit.V}
+				if fade != nil {
+					weight *= fade[ids[0]]*bary[0] + fade[ids[1]]*bary[1] + fade[ids[2]]*bary[2]
+				}
 			}
 			if input := sourceWeights; weights != nil && input != nil {
 				f := op.Source.Indices[3*hit.Prim:]
@@ -257,7 +328,7 @@ func applyModifier(m *Mesh, op Operation) error {
 			offset = axis.Scale(n * op.Strength)
 		case "lattice":
 			offset = rotation.Rotate(latticeOffset(local, axis, op)).Scale(op.Strength)
-		case "patch", "spline":
+		case "spline":
 			delta := target - p.Y()
 			if carve {
 				// The path is the waterline. Preserve deeper beds and only

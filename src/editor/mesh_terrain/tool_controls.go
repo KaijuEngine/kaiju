@@ -19,74 +19,133 @@ func DefaultOperation(id string) Operation {
 		if IsHeightBrush(id) {
 			op.Brush.Column, op.Brush.Connected = true, true
 		}
-		if id == "smooth" {
-			op.Brush.PreserveUV = true
-		}
-		if id == "pinch" {
-			op.Brush.PerpDamping = true
+		if IsSculptStamp(id) {
+			op.Strength, op.Falloff = .5, .5
+			op.Brush.ShiftUV = !IsHeightBrush(id)
+			switch id {
+			case "offset":
+				op.Falloff = 1
+			case "move":
+				op.Strength = 1
+			case "smooth":
+				op.Brush.PreserveUV = true
+			case "pinch":
+				op.Falloff, op.Brush.PerpDamping = .75, true
+			case "heightSculpt", "heightFlatten":
+				op.Falloff = .85
+				op.Brush.StrokeStart = id == "heightFlatten"
+			case "slopeErode":
+				op.Iterations, op.Brush.ErosionBias = 20, .5
+				op.Brush.ShiftIterations = 1
+			}
 		}
 	}
 	if toolGroup(id) == "Shapes" {
-		op.Size = matrix.Vec3{5, 5, 5}
-		op.Segments = 24
-		op.AlignNormal = true
-		op.ShapePivot = "center"
-		op.ShapeUVScale = 1
+		setPrimitiveDefaults(&op)
 	}
 	switch id {
 	case "heightmap", "rectangle":
 		op.Size = matrix.Vec3{64, 12, 64}
 		op.Segments = 96
 	case "drawSpline":
-		op.PathSpacing = 1
+		op.DrawMode, op.OffsetAlong = "tangent", "normal"
+		op.PathSpacing = 2
 		op.MaxFitPoints = 100
 		op.FitTolerance = .01
-	case "expand", "duplicate", "pattern":
+	case "water":
+		op.Mode, op.Channel = "river", "Water"
+		op.WaterWidth, op.WaterDepth, op.WaterSpeed, op.WaterBank = 8, 2, 1, 2
+		op.Size = matrix.Vec3{256, 0, 256}
+		op.ReachUp = 4
+	case "expand":
+		op.Mode, op.Radius, op.Iterations, op.StepSize = "local", 0, 10, 1
+		op.Delta = matrix.Vec3Right()
+		op.CornerAngle, op.MinSpan = 135, 1
+		op.EvenSteps, op.MirrorCorners = true, true
+	case "duplicate":
 		op.Delta = matrix.Vec3{8, 0, 0}
 		op.Radius = 0
-		if id == "pattern" {
-			op.PatternExtent, op.PatternRowExtent = 16, 16
-			op.PatternStep, op.PatternRowStep = 4, 4
-			op.PatternRadius, op.PatternEnd, op.PatternRows = 8, 360, 3
-			op.PatternOriented, op.PatternRelative = true, true
-			op.PatternEndScale = matrix.Vec3One()
-		}
+	case "pattern":
+		op.Mode, op.Radius = "linear", 0
+		op.PatternSpacing, op.PatternRowSpacing = "count", "count"
+		op.Iterations, op.PatternRows = 10, 10
+		op.PatternExtent, op.PatternRowExtent = 10, 10
+		op.PatternStep, op.PatternRowStep = 1, 1
+		op.PatternCentered, op.PatternRowsCentered = true, true
+		op.PatternRadius, op.PatternEnd = 2.5, 360
+		op.PatternOriented, op.PatternRelative = true, true
+		op.PatternHide, op.PatternUniform = true, true
+		op.PatternEndScale = matrix.Vec3One()
 	case "split":
 		op.Normal = matrix.Vec3Right()
+	case "convert":
+		op.CutGrid = true
 	case "editAttributes":
 		op.Mode = "all"
 	case "boolean":
 		op.Segments = 16
+		op.Mode, op.Embedding = "add", "intersecting"
+		op.UseWinding, op.TargetWinding, op.ToolWinding = true, .5, .5
+		op.OperatorPadding = matrix.Vec3One()
+		op.CutterLocalBounds, op.CutterWorldBounds = true, true
 	case "merge":
+		op.Mode = "weld"
 		op.OtherSection = 1
 	case "resection":
-		op.SectionsX, op.SectionsZ = 2, 2
+		op.SectionsX, op.SectionsZ = 4, 4
 		op.WeldEdges = true
-	case "stairs":
-		op.Segments = 8
 	case "move", "pull", "pullSharp":
 		op.Delta = matrix.Vec3Up()
 	case "vertexPaint":
-		op.Color = matrix.Color{.28, .62, .22, 1}
+		op.Color, op.Strength = matrix.ColorRed(), 1
 		op.Brush.Channels = "rgba"
+		op.Brush.StrengthPressure, op.Brush.ErasePressure = true, true
+		op.Brush.Connected, op.Brush.FaceAngle = true, 180
+		op.Brush.ShiftIterations, op.Brush.ShiftStrength = 1, .25
+		op.Brush.Secondary = "erase"
 		op.Brush.EraseColor = matrix.ColorWhite()
 		op.Brush.Eye = matrix.Vec3{0, 10, 0}
 	case "paint", "paintSmooth", "paintErase", "attribute":
 		op.Channel = "Grass"
 		op.Value = 1
+		if id == "paint" {
+			op.Brush.PaintView, op.Brush.FlatShading = "original", true
+		}
+	case "mesh":
+		op.RelativeAxis, op.ReachUp, op.ReachDown = true, 100, 100
+	case "brush":
+		op.Mode = "axis"
+		op.BoundaryFade = 1
+	case "lattice":
+		op.CageX, op.CageY, op.CageZ = 5, 5, 5
+		op.Radius = 10
 	case "noise":
 		op.Iterations = 4
+		op.WorldNoise = true
+		op.Size = matrix.Vec3{20, 500, 20}
 		op.Frequency = .15
 		op.Strength = 3
 		op.Radius = 0
 	case "texture":
-		op.Strength = 5
-		op.Radius = 16
+		op.Mode, op.Value, op.Strength = "replace", .5, 10
+		op.SelfMask, op.DetailError = .001, .5
+		op.Radius = 5
 		op.Iterations = 0
-	case "remesh":
-		op.Radius = 0
+	case "remesh", "splineRemesh":
+		op.Mode, op.Frequency, op.Iterations = "remesh", 10, 15
+		op.Strength, op.Smoothing, op.Boundary = .25, "uniform", "split"
+		op.Falloff = 0
+		if id == "remesh" {
+			op.Radius, op.Size = 0, matrix.Vec3{20, 100, 20}
+		}
 	case "patch":
+		op.Mode = "height"
 		op.Center[1] = 1
+		op.Value = 1
+		// The UI uses outer radius and a fractional inner fade.
+		op.Radius, op.Falloff, op.Brush.Profile = 20, .5, "linear"
+		op.WriteSurface, op.WeightBlend = true, "max"
+		op.ReachUp, op.ReachDown = 100, 100
 	}
 	return op
 }
@@ -98,6 +157,8 @@ func ToolChoices(tool, id string) []string {
 		return []string{"uniform", "free", "lockXY", "lockXZ", "lockYZ"}
 	case "plantSingleMode":
 		return []string{"all", "cycle"}
+	case "plantMainPass":
+		return []string{"always", "never", "from-volume"}
 	case "plantRedMask", "plantGreenMask", "plantBlueMask", "plantAlphaMask":
 		return []string{"off", "above", "below"}
 	case "opShapePivot":
@@ -132,7 +193,7 @@ func ToolChoices(tool, id string) []string {
 		return []string{"set", "raise", "lower"}
 	case "opWeightBlend":
 		return []string{"set", "add", "min", "max"}
-	case "opTextureComponent":
+	case "opTextureComponent", "opAlphaComponent":
 		return []string{"height", "red", "green", "blue", "alpha"}
 	case "opEmbedding":
 		return []string{"intersecting", "inside", "outside"}
@@ -165,6 +226,8 @@ func ToolChoices(tool, id string) []string {
 		return []string{"lerp", "mix", "multiply"}
 	case "brushSecondary":
 		return []string{"restore", "erase", "soften", "smooth"}
+	case "brushSymmetry":
+		return []string{"off", "auto", "x", "y", "z"}
 	case "brushSourceComponent":
 		return []string{"r", "g", "b", "a"}
 	case "brushTargetComponent":
@@ -176,6 +239,14 @@ func ToolChoices(tool, id string) []string {
 			return []string{"unlit", "lit", "original"}
 		}
 		return []string{"shaded", "colorOnly", "original"}
+	case "opInstanceMode":
+		switch tool {
+		case "mesh":
+			return []string{"axis", "normal", "closest"}
+		case "texture":
+			return []string{"add", "min", "max", "replace"}
+		}
+		return nil
 	case "opMode":
 	default:
 		return nil
@@ -201,18 +272,20 @@ func ToolChoices(tool, id string) []string {
 		return []string{"linear", "grid", "radial"}
 	case "boolean":
 		return []string{"trim", "add", "subtract"}
+	case "patch":
+		return []string{"height", "instances", "weight"}
 	case "noise":
 		return []string{"fbm", "ridged", "billow", "sine"}
 	case "lattice":
 		return []string{"linear", "cubic"}
-	case "mesh":
-		return []string{"axis", "normal", "closest"}
+	case "mesh", "texture":
+		return append(ToolChoices(tool, "opInstanceMode"), "instances")
 	case "brush":
 		return []string{"normal", "axis", "closest"}
-	case "texture":
-		return []string{"add", "min", "max", "replace"}
 	case "drawSpline", "spline":
 		return []string{"open", "closed", "curve", "closedCurve"}
+	case "water":
+		return []string{"river", "lake", "ocean"}
 	case "splineRemesh":
 		return []string{"open", "closed", "curve", "closedCurve", "smooth", "remesh", "simplify"}
 	case "remesh":
@@ -236,6 +309,9 @@ func ToolChoices(tool, id string) []string {
 // ToolControls lists the complete set of controls for a tool, including
 // controls that appear only for certain modes, assets or brush actions.
 func ToolControls(id string) []string {
+	if id == "pcgWrite" {
+		return []string{"opLabel", "opStrength"}
+	}
 	const partition = " opSectionsX opSectionsY opSectionsZ opMaxTriangles"
 	if id == "inspect" {
 		return nil
@@ -269,7 +345,7 @@ func ToolControls(id string) []string {
 		case "move", "pull", "pullSharp":
 			fields += "opDelta"
 		case "vertexPaint":
-			fields += "opMode opColor brushChannels opIterations opNormal opChannel opValue brushColorBlend brushSecondary brushEraseColor brushErasePressure brushSourceComponent brushTargetComponent brushHardEdges brushFaceAngle brushStopUV brushStopNormals brushVisibility brushEye brushPaintView brushShowHitColor"
+			fields += "opMode opColor brushChannels opIterations opNormal opChannel opValue brushColorBlend brushSecondary brushEraseColor brushErasePressure brushSourceComponent brushTargetComponent brushHardEdges brushFaceAngle brushStopUV brushStopNormals brushVisibility brushEye brushPaintView brushShowHitColor brushGroupLayer brushSymmetry"
 		case "paint":
 			fields += "opMode opValue opChannel opIterations opNormal brushPaintView brushFlatShading"
 		case "paintSmooth":
@@ -336,6 +412,9 @@ func ToolControls(id string) []string {
 		if id == "convert" || id == "merge" {
 			fields += partition
 		}
+		if id == "convert" {
+			fields += " opCutGrid"
+		}
 		if id == "merge" {
 			fields += " opMode opValue opSection opOtherSection"
 		}
@@ -356,26 +435,33 @@ func ToolControls(id string) []string {
 		const paint = " opChannel opWeightBlend opWriteSurface outputs"
 		const limits = " opReachUp opReachDown"
 		const height = " opHeightBlend opBlendSoftness"
-		const remesh = "opIterations opFrequency opMode opBoundary opWeightThreshold opDensityScale opProjectBack opSmoothing opSharpAngle"
+		const remesh = "opIterations opFrequency opMode opBoundary opWeightThreshold opDensityScale opProjectBack opSmoothing opSharpAngle opEdgeFlips opResampleUVs opPostIterations opPostSmooth"
 		switch id {
 		case "noise":
 			fields += "opSeed opIterations opFrequency opMode opRotation opNormal opSize opDelta opFrequencyZ opWorldNoise opLacunarity opPersistence opNoiseGamma opNoiseSmooth" + paint
 		case "texture":
-			fields += "opMode opValue opRotation opIterations opFrequency raster opSize opCornerRadius opSelfMask opDetailError opMaxEdge opBlendSoftness opTextureComponent opAlphaCoverage" + paint + limits
+			fields += "opMode opInstanceMode points opValue opRotation opIterations opFrequency raster opSize opCornerRadius opSelfMask opDetailError opMaxEdge opBlendSoftness opTextureComponent opAlphaCoverage opAlphaLabel opAlphaComponent" + paint + limits
 		case "mesh", "brush":
 			fields += "opNormal opDelta opRotation opScale source opMode opWeightSource opRelativeAxis opClosestLimit opSize opCornerRadius opValue" + paint + limits + height
+			if id == "brush" {
+				fields += " opSculptLayer opDiscardUntouched opBoundaryFade"
+			} else {
+				fields += " opInstanceMode points opDrawAffectedBox opDrawGlobalBounds"
+			}
 		case "lattice":
 			fields += "opNormal opRotation points opSize opMode opCageX opCageY opCageZ"
 		case "patch":
-			fields += "opRotation" + paint + limits + height
+			fields += "opRotation opMode opValue opOuterValue opCosineWeight points" + paint + limits + height
 		case "spline":
 			fields += "points opMode opSegments opValue opPathLabel opRimOnly" + paint + limits + height
+		case "water":
+			fields = "opMode opWaterMaterial opCenter opSize opWaterWidth opWaterDepth opWaterSpeed opWaterBank opWaterAngle opWaterEdge opWaterShelf opWaterRamp points opSegments opPathLabel opChannel opMask brushInvertMask outputs" + limits
 		case "splineRemesh":
 			fields += remesh + " points opSegments opPathShape opPathLabel opRimOnly" + limits
 		case "remesh":
 			fields += remesh + " opSize opRotation"
 		case "boolean":
-			fields = "opCenter opSize opRotation opRadius opMode opCutter opDelta opScale opSegments source opEmbedding opSplitCaps opOperatorPadding opCutterLocalBounds opCutterWorldBounds opHideCutterWire opCutterSolid opWeightSource opChannel opValue outputs"
+			fields = "opCenter opSize opRotation opRadius opMode opCutter opDelta opScale opSegments source opEmbedding opSplitCaps opOperatorPadding opPreSimplify opUseWinding opTargetWinding opToolWinding opCutterLocalBounds opCutterWorldBounds opHideCutterWire opCutterSolid opWeightSource opChannel opValue outputs"
 		}
 	}
 	return strings.Fields("opLabel " + fields)
@@ -394,6 +480,20 @@ func VisibleToolControls(op Operation) []string {
 // its condition for terrain.tools. An empty description means always visible.
 func ToolControlVisibility(op Operation, field string) (bool, string) {
 	mode := op.Mode
+	if op.Tool == "mesh" || op.Tool == "texture" {
+		switch field {
+		case "points", "opInstanceMode", "opDrawAffectedBox", "opDrawGlobalBounds":
+			return op.UsesInstanceCenters(), "Instance mode"
+		}
+	}
+	if op.Selection != nil {
+		switch op.Tool {
+		case "split":
+			return field == "opLabel" || field == "opSection", "Clear face IDs to use brush selection"
+		case "merge":
+			return field == "opLabel" || field == "opMode" || field == "opValue" && mode == "weld", "Clear group IDs to use a mesh source or pair mode"
+		}
+	}
 	if op.ColorUtility() {
 		switch field {
 		case "opLabel", "opMode", "brushShowHitColor", "brushPaintView", "brushIsolate":
@@ -451,6 +551,10 @@ func ToolControlVisibility(op Operation, field string) (bool, string) {
 		stamp := mode == "" || mode == "brush" || mode == "smooth" || mode == "soften" || mode == "eraseColor" || mode == "erase"
 		if op.Tool == "vertexPaint" {
 			switch field {
+			case "brushGroupLayer":
+				return mode == "section", "Section fill"
+			case "brushSymmetry":
+				return stamp, "Brush modes"
 			case "opChannel":
 				return false, "Copy weight"
 			case "opValue":
@@ -493,6 +597,10 @@ func ToolControlVisibility(op Operation, field string) (bool, string) {
 		}
 	case "boolean":
 		switch field {
+		case "opTargetWinding":
+			return op.UseWinding && (mode == "add" || mode == "subtract"), "Winding test in add or subtract mode"
+		case "opToolWinding":
+			return op.UseWinding, "Winding test"
 		case "opEmbedding", "opSplitCaps", "opChannel", "opWeightSource", "opValue", "outputs":
 			return mode == "add" || mode == "subtract", "Add or subtract generates cutter faces"
 		case "opCenter", "opSize", "opCutter":
@@ -503,6 +611,15 @@ func ToolControlVisibility(op Operation, field string) (bool, string) {
 			return op.Source == nil && op.Cutter != "" && op.Cutter != "box", "Built-in cylinder, sphere or capsule"
 		case "opDelta", "opScale":
 			return op.Source != nil, "Mesh source"
+		}
+	case "patch":
+		switch field {
+		case "points":
+			return mode == "instances", "Instance mode"
+		case "opValue", "opOuterValue", "opCosineWeight":
+			return mode == "weight", "Weight mode"
+		case "opWriteSurface", "opHeightBlend", "opBlendSoftness":
+			return mode != "weight", "Height or instance mode"
 		}
 	case "brush", "merge", "stitch":
 		pair := mode == "pair" || mode == "pairWeld"
@@ -602,6 +719,17 @@ func ToolControlVisibility(op Operation, field string) (bool, string) {
 		if field == "opSection" {
 			return mode == "section", "Section mode"
 		}
+	case "water":
+		switch field {
+		case "opSize":
+			return mode == "ocean", "Ocean size in XZ"
+		case "opWaterWidth", "opWaterSpeed":
+			return mode == "" || mode == "river", "River"
+		case "opWaterBank", "opWaterAngle", "opWaterEdge", "opWaterShelf", "opWaterRamp", "opChannel", "opMask", "brushInvertMask", "opReachUp", "opReachDown", "opPathLabel", "outputs":
+			return mode != "ocean", "River or lake"
+		case "points", "opSegments":
+			return mode != "ocean" && op.PathLabel == "", "Local river or lake path"
+		}
 	case "spline", "splineRemesh", "remesh":
 		switch field {
 		case "opSegments":
@@ -622,10 +750,12 @@ func ToolControlVisibility(op Operation, field string) (bool, string) {
 		}
 	case "texture":
 		switch field {
+		case "opAlphaComponent":
+			return op.AlphaLabel != "", "Linked coverage image"
+		case "opAlphaCoverage":
+			return op.AlphaLabel == "", "Embedded coverage image"
 		case "opFrequency", "opDetailError", "opMaxEdge":
 			return op.Iterations > 0, "Positive refinement iterations"
-		case "opMode":
-			return op.Channel == "" || op.WriteSurface, "Displacement enabled"
 		case "opValue":
 			return op.Channel == "" || op.WriteSurface || op.Iterations > 0 || op.SelfMask > 0, "Displacement, self mask or adaptive refinement"
 		}
@@ -636,6 +766,8 @@ func ToolControlVisibility(op Operation, field string) (bool, string) {
 // ToolInstruction supplies guidance next to the selected workspace tool.
 func ToolInstruction(id string) string {
 	switch id {
+	case "pcgWrite":
+		return "Adjust influence here. Open PCG points below Preview region to edit positions and weights, or query the layer again after changing its input."
 	case "rectangle":
 		return "Set width and depth with X and Z. Quads per section multiplies resolution by layout. Snap boundary joins adjacent edges within the distance and angle limits."
 	case "drawSpline":
@@ -660,18 +792,26 @@ func ToolInstruction(id string) string {
 		return "Smooth normals across coincident vertices while keeping split UVs and paint. Click a face to limit smoothing to its section."
 	case "spline":
 		return "Click to add, Ctrl-drag to move, Shift-click to remove. Target sets depth. Radius and falloff shape banks. Channel paints submerged areas."
+	case "water":
+		return "Click to add river or lake knots. Set Segments above 1 for curves. Lakes use the first knot height. Ocean uses Center and Size XZ without carving."
 	case "splineRemesh":
 		return "Click to add points, Ctrl-drag to move and Shift-click to remove. Enter coordinates with Center and Add point."
 	case "lattice":
 		return "Set 2–32 points per axis. Click a grid point and drag a colored axis, or use Edit cage for numeric offsets. Clear restores the default bend."
+	case "mesh", "texture":
+		return "Select instances to share the source across points. Click to place a center, Ctrl-drag to move it or Shift-click to remove it."
+	case "patch":
+		return "Height stamps one level. Instances share settings across placed points. Weight writes the inner Target and outer values without moving vertices."
+	case "brush":
+		return "Link a sculpt layer to project its edits from the source mesh. Hide the source layer to keep the original terrain unchanged outside this brush."
 	case "noise":
-		return "Radius 0 affects the whole mesh. Click the surface for a local center."
+		return "Size controls the box. Clear Size to use a circular radius. Zero Size and Radius affect the whole mesh."
 	case "remesh":
-		return "Click for center. Radius 0 covers the mesh. Tessellate splits edges longer than Target edge. Remesh also collapses short edges."
+		return "Click for center. Clear Size for a spherical radius. Zero Size and Radius cover the mesh. Post passes improve triangles without changing their count."
 	case "attribute":
 		return "Manage weight channels. Height and Slope start at Target. Strength sets the transition width. Pack writes into vertex colors."
 	case "paint":
-		return "Paint a named weight channel for masking, modifiers and foliage."
+		return "Paint a weight channel for masks, materials or foliage. Ctrl erases toward zero. Shift smooths. Use Erase Paint to restore the layer input."
 	case "vertexPaint":
 		return "Paint RGBA. Ctrl uses the selected secondary action. Apply whole-mesh utilities once. Hard edges split shared corners and need a full-opacity layer."
 	case "foliage":

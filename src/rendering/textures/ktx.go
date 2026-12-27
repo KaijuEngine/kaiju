@@ -60,6 +60,20 @@ func BakedPixelBytes(format string) int {
 // BakedChannels returns the number of stored channels, or zero for an unknown format.
 func BakedChannels(format string) int { return bakedLayout(format).channels }
 
+// EncodeLinearRGBA8 stores four independent data channels without gamma
+// conversion or alpha premultiplication, even in a standard Stage texture slot.
+func EncodeLinearRGBA8(w, h int, pixels []byte) ([]byte, error) {
+	if err := checkDimensions(w, h); err != nil {
+		return nil, err
+	}
+	if len(pixels) != w*h*4 {
+		return nil, errors.New("expected four bytes per texel")
+	}
+	data := bakedLayout("rgba8").newKTX(w, h)
+	copy(data[68:], pixels)
+	return data, nil
+}
+
 func checkDimensions(w, h int) error {
 	if w <= 0 || h <= 0 || w > 8192 || h > 8192 || w*h > 16<<20 {
 		return errors.New("baked texture dimensions must be 1..8192 and at most 16 megapixels")

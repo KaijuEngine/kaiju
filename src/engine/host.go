@@ -232,6 +232,12 @@ func (host *Host) Initialize(width, height, x, y int, platformState any) error {
 	if err != nil {
 		return err
 	}
+	// Android opens game.dat in PostWindowCreate. Read the project scale
+	// only after that succeeds and before creating any sprite controllers.
+	if err := host.loadProjectPixelScale(); err != nil {
+		win.Destroy()
+		return err
+	}
 	host.Window = win
 	width, height = win.GameWidth(), win.GameHeight()
 	host.entitiesById = make(map[EntityId]*Entity)

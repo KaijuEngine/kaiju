@@ -5,6 +5,7 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,6 +74,35 @@ func (v *terrainViewport) chooseEdit(action string, amount matrix.Float) {
 	}
 }
 
+func (v *terrainViewport) chooseSectionEdit(tool string) {
+	w := v.w
+	if !mt.IsSectionEdit(tool) || w.preview != nil || w.stackBuild != nil || w.proposal != nil || v.graph == nil || len(v.elements.IDs) == 0 {
+		w.status("Select faces or groups on the full stack first.")
+		return
+	}
+	op := mt.DefaultOperation(tool)
+	switch {
+	case tool == "split" && v.elements.Mode == "face":
+		op.Selection = &mt.ElementEdit{Faces: slices.Clone(v.elements.IDs)}
+	case tool != "split" && v.elements.Mode == "group":
+		op.Selection = &mt.ElementEdit{Groups: slices.Clone(v.elements.IDs)}
+		if tool == "merge" {
+			op.Mode = "weld"
+		}
+	default:
+		w.status("Use Face selection to split or Group selection to merge and resection.")
+		return
+	}
+	if err := op.ValidateSelection(&w.session.Mesh); err != nil {
+		w.status(err.Error())
+		return
+	}
+	w.selectTool(tool)
+	w.op = op
+	w.showTool()
+	_ = w.tryTool(false)
+}
+
 func (w *Workspace) viewSelect(id string, choices []string, current string) {
 	sel := w.el(id).UI.ToSelect()
 	sel.ClearOptions()
@@ -110,6 +140,10 @@ func (v *terrainViewport) syncElements() {
 		return
 	}
 	w.show("elementActionRow", w.op.Tool == "transform", "propertyRow")
+	w.show("editVertexRow", !mt.IsSectionEdit(w.op.Tool), "propertyRow")
+	w.show("editFaceRow", len(edit.Groups) == 0, "propertyRow")
+	w.show("editGroupRow", len(edit.Groups) != 0, "propertyRow")
+	w.el("editGroups").UI.ToInput().SetTextWithoutEvent(idList(edit.Groups))
 	w.show("elementTransformFields", w.op.Tool == "transform", "group")
 	w.viewSelect("elementAction", elementEdits, edit.Action)
 	w.el("editGeometry").UI.ToCheckbox().SetCheckedWithoutEvent(edit.Geometry)
@@ -156,6 +190,8 @@ func (v *terrainViewport) changeEdit(key string, e *document.Element) error {
 		edit.Vertices, err = parseElementIDs(input())
 	case "editFaces":
 		edit.Faces, err = parseElementIDs(input())
+	case "editGroups":
+		edit.Groups, err = parseElementIDs(input())
 	case "editGeometry":
 		edit.Geometry = e.UI.ToCheckbox().IsChecked()
 	case "editAmount":
@@ -182,7 +218,7 @@ func (v *terrainViewport) changeEdit(key string, e *document.Element) error {
 		return err
 	}
 	if op.Selection != nil && !w.loaded {
-		if _, _, _, err = edit.ElementFrame(&w.session.Mesh); err != nil {
+		if err = op.ValidateSelection(&w.session.Mesh); err != nil {
 			return err
 		}
 	}
@@ -217,6 +253,9 @@ func (v *terrainViewport) elementControl(e *document.Element) {
 		if strings.TrimSpace(e.UI.ToInput().Text()) == "" {
 			opts = map[string]any{"action": "clear"}
 		}
+	case "sectionEdit":
+		v.chooseSectionEdit(e.Attribute("data-value"))
+		return
 	case "choose":
 		amount, err := strconv.ParseFloat(w.el("elementAmount").UI.ToInput().Text(), 32)
 		if err != nil {

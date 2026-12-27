@@ -5,6 +5,7 @@ package mesh_terrain
 import "kaijuengine.com/matrix"
 
 type Mesh struct {
+	Water        []WaterSurface            `json:"-"` // evaluated separately from solid geometry
 	Positions    []matrix.Vec3             `json:"positions"`
 	Indices      []uint32                  `json:"indices"`
 	Normals      []matrix.Vec3             `json:"normals,omitempty"`
@@ -24,9 +25,14 @@ type Raster struct {
 }
 
 type Operation struct {
+	PCGGroup               string           `json:"pcgGroup,omitempty"`
+	PointWrites            []TerrainPoint   `json:"pointWrites,omitempty"`
+	PointBounds            *PointBounds     `json:"pointBounds,omitempty"`
+	Subpriority            int              `json:"subpriority,omitempty"`
 	Selection              *ElementEdit     `json:"selection,omitempty"`
 	Tool                   string           `json:"tool"`
 	SegmentsY              int              `json:"segmentsY,omitempty"`
+	ShapeVersion           uint8            `json:"shapeVersion,omitempty"` // Preserve topology and vertex order of existing shape operations.
 	ShapePivot             string           `json:"shapePivot,omitempty"`
 	ShapeGroups            string           `json:"shapeGroups,omitempty"`
 	ShapeUVScale           matrix.Float     `json:"shapeUVScale,omitempty"`
@@ -94,6 +100,7 @@ type Operation struct {
 	SegmentsZ              int              `json:"segmentsZ,omitempty"`
 	Section                int              `json:"section,omitempty"`
 	OtherSection           int              `json:"otherSection,omitempty"`
+	CutGrid                bool             `json:"cutGrid,omitempty"`
 	SectionsX              int              `json:"sectionsX,omitempty"`
 	SectionsY              int              `json:"sectionsY,omitempty"`
 	SectionsZ              int              `json:"sectionsZ,omitempty"`
@@ -115,6 +122,17 @@ type Operation struct {
 	SkipRotation           bool             `json:"skipRotation,omitempty"`
 	RecenterPivot          bool             `json:"recenterPivot,omitempty"`
 	PathLabel              string           `json:"pathLabel,omitempty"`
+	WaterID                string           `json:"waterID,omitempty"`
+	WaterMaterial          string           `json:"waterMaterial,omitempty"`
+	WaterWidth             matrix.Float     `json:"waterWidth,omitempty"`
+	WaterDepth             matrix.Float     `json:"waterDepth,omitempty"`
+	WaterSpeed             matrix.Float     `json:"waterSpeed,omitempty"`
+	WaterBank              matrix.Float     `json:"waterBank,omitempty"`
+	WaterAngle             matrix.Float     `json:"waterAngle,omitempty"`
+	WaterEdge              matrix.Float     `json:"waterEdge,omitempty"`
+	WaterRamp              matrix.Float     `json:"waterRamp,omitempty"`
+	WaterShelf             matrix.Float     `json:"waterShelf,omitempty"`
+	WaterKnots             []matrix.Vec3    `json:"waterKnots,omitempty"`
 	DrawMode               string           `json:"drawMode,omitempty"`
 	PathSpacing            matrix.Float     `json:"pathSpacing,omitempty"`
 	PathTarget             string           `json:"pathTarget,omitempty"`
@@ -125,6 +143,9 @@ type Operation struct {
 	FrameWidth             matrix.Float     `json:"frameWidth,omitempty"`
 	FrameUp                string           `json:"frameUp,omitempty"`
 	Mode                   string           `json:"mode,omitempty"`
+	InstanceMode           string           `json:"instanceMode,omitempty"`
+	DrawAffectedBox        bool             `json:"drawAffectedBox,omitempty"`
+	DrawGlobalBounds       bool             `json:"drawGlobalBounds,omitempty"`
 	Cutter                 string           `json:"cutter,omitempty"` // built-in Boolean shape when Source is nil
 	HeightBlend            string           `json:"heightBlend,omitempty"`
 	BlendSoftness          matrix.Float     `json:"blendSoftness,omitempty"`
@@ -140,6 +161,9 @@ type Operation struct {
 	SelfMask               matrix.Float     `json:"selfMask,omitempty"`
 	TextureComponent       string           `json:"textureComponent,omitempty"`
 	AlphaCoverage          bool             `json:"alphaCoverage,omitempty"`
+	AlphaLabel             string           `json:"alphaLabel,omitempty"`
+	AlphaComponent         string           `json:"alphaComponent,omitempty"`
+	coverageRaster         *Raster          // Resolved for one replay only.
 	DetailError            matrix.Float     `json:"detailError,omitempty"`
 	MaxEdge                matrix.Float     `json:"maxEdge,omitempty"`
 	FrequencyZ             matrix.Float     `json:"frequencyZ,omitempty"`
@@ -154,6 +178,15 @@ type Operation struct {
 	Embedding              string           `json:"embedding,omitempty"`
 	SplitCaps              bool             `json:"splitCaps,omitempty"`
 	OperatorPadding        matrix.Vec3      `json:"operatorPadding,omitzero"`
+	PreSimplify            matrix.Float     `json:"preSimplify,omitempty"`
+	OuterValue             matrix.Float     `json:"outerValue,omitempty"`
+	CosineWeight           bool             `json:"cosineWeight,omitempty"`
+	SculptLayer            string           `json:"sculptLayer,omitempty"`
+	DiscardUntouched       bool             `json:"discardUntouched,omitempty"`
+	BoundaryFade           int              `json:"boundaryFade,omitempty"`
+	UseWinding             bool             `json:"useWinding,omitempty"`
+	TargetWinding          matrix.Float     `json:"targetWinding,omitempty"`
+	ToolWinding            matrix.Float     `json:"toolWinding,omitempty"`
 	CutterLocalBounds      bool             `json:"cutterLocalBounds,omitempty"`
 	CutterWorldBounds      bool             `json:"cutterWorldBounds,omitempty"`
 	HideCutterWire         bool             `json:"hideCutterWire,omitempty"`
@@ -164,6 +197,10 @@ type Operation struct {
 	WeightThreshold        matrix.Float     `json:"weightThreshold,omitempty"`
 	DensityScale           matrix.Float     `json:"densityScale,omitempty"`
 	ProjectBack            bool             `json:"projectBack,omitempty"`
+	ResampleUVs            bool             `json:"resampleUVs,omitempty"`
+	EdgeFlips              bool             `json:"edgeFlips,omitempty"`
+	PostIterations         int              `json:"postIterations,omitempty"`
+	PostSmooth             matrix.Float     `json:"postSmooth,omitempty"`
 	Smoothing              string           `json:"smoothing,omitempty"`
 	SharpAngle             matrix.Float     `json:"sharpAngle,omitempty"`
 	Mask                   string           `json:"mask,omitempty"`
@@ -178,6 +215,7 @@ type Operation struct {
 }
 
 type Layer struct {
+	Priority   int          `json:"priority,omitempty"`
 	Blend      string       `json:"blend,omitempty"`
 	InvertMask bool         `json:"invertMask,omitempty"`
 	Name       string       `json:"name"`
@@ -190,19 +228,28 @@ type Layer struct {
 }
 
 type Document struct {
-	Profiles             []BuildProfile `json:"profiles,omitempty"`
-	GridSize             matrix.Float   `json:"gridSize,omitempty"`
-	OutputChannels       string         `json:"outputChannels,omitempty"`
-	Presets              []ToolPreset   `json:"presets,omitempty"`
-	ID                   string         `json:"id"`
-	Version              int            `json:"version"`
-	Name                 string         `json:"name"`
-	Material             string         `json:"material,omitempty"`
-	Collision            bool           `json:"collision,omitempty"`
-	SectionTriangleLimit int            `json:"sectionTriangleLimit,omitempty"`
-	Base                 Mesh           `json:"base"`
-	Layers               []Layer        `json:"layers"`
-	Foliage              []Foliage      `json:"foliage,omitempty"`
+	CollisionSurfaces         string         `json:"collisionSurfaces,omitempty"`
+	StreamDistance            matrix.Float   `json:"streamDistance,omitempty"`
+	Definition                string         `json:"definition,omitempty"`
+	DefinitionHash            string         `json:"definitionHash,omitempty"`
+	Variants                  []BuildVariant `json:"variants,omitempty"`
+	Profiles                  []BuildProfile `json:"profiles,omitempty"`
+	GridSize                  matrix.Float   `json:"gridSize,omitempty"`
+	OutputChannels            string         `json:"outputChannels,omitempty"`
+	TextureChannels           string         `json:"textureChannels,omitempty"`
+	RuntimeVirtualTexture     string         `json:"runtimeVirtualTexture,omitempty"`
+	AdditionalVirtualTextures [3]string      `json:"additionalVirtualTextures,omitzero"`
+	ChannelTexelWidth         matrix.Float   `json:"channelTexelWidth,omitempty"`
+	Presets                   []ToolPreset   `json:"presets,omitempty"`
+	ID                        string         `json:"id"`
+	Version                   int            `json:"version"`
+	Name                      string         `json:"name"`
+	Material                  string         `json:"material,omitempty"`
+	Collision                 bool           `json:"collision,omitempty"`
+	SectionTriangleLimit      int            `json:"sectionTriangleLimit,omitempty"`
+	Base                      Mesh           `json:"base"`
+	Layers                    []Layer        `json:"layers"`
+	Foliage                   []Foliage      `json:"foliage,omitempty"`
 }
 
 type Session struct {

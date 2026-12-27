@@ -41,6 +41,7 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 	ready, dirty := w.AutomationPreviewStatus()
 	channels := slices.AppendSeq(make([]string, 0, len(s.Mesh.Weights)), maps.Keys(s.Mesh.Weights))
 	slices.Sort(channels)
+	slot, asset := v.selectedRVT(s)
 	result := map[string]any{
 		"id": s.Doc.ID, "revision": s.Revision, "trial": w.preview != nil, "dirty": dirty,
 		"ready": ready, "busy": w.checkInteraction() != nil, "proposal": w.proposal != nil, "width": width, "height": height,
@@ -48,6 +49,7 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 		"yaw": matrix.Rad2Deg(c.Yaw()), "pitch": matrix.Rad2Deg(c.Pitch()),
 		"mode": displayNames[v.mode], "surfaceMode": displayNames[v.surfaceMode()], "modes": slices.Clone(displayNames[:]),
 		"channel": v.weightChannel(), "channels": channels,
+		"rvtTarget": slot, "rvtTargets": s.Doc.BuildProfile().RVTTargets(),
 		"selection":   v.elementState(),
 		"diagnostics": v.diagnostics, "diagnosticsActive": w.op.Tool == "inspect",
 		"uvSets":             inspectorUVSets(&s.Mesh),
@@ -58,12 +60,31 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 	if b, ok := v.picker.tree.Bounds(); ok {
 		result["bounds"] = map[string]any{"min": b.Min, "max": b.Max}
 	}
+	result["previewTriangles"] = len(v.picker.indices) / 3
+	result["previewVertices"] = len(v.picker.points)
+	if r := v.region; r != nil {
+		info := map[string]any{"active": v.activeRegion() != nil}
+		if r.bounds != nil {
+			info["min"], info["max"] = r.bounds.Min, r.bounds.Max
+		}
+		if r.section != nil {
+			info["section"] = *r.section
+		}
+		result["region"] = info
+	}
 	if v.mode == clusters {
 		stats := v.view.GeometryStats()
 		result["sectionTimes"] = v.cook.stats
 		result["clusters"], result["renderedTriangles"] = stats.Clusters, stats.Triangles
 		result["residentPages"], result["totalPages"] = stats.ResidentPages, stats.TotalPages
 		result["building"] = v.cook.pending != nil
+	}
+	if v.mode == rvtView {
+		result["runtimeVirtualTexture"] = asset
+		result["building"] = v.cook.pending != nil
+		if stats, ok := v.cook.rvt.stats(w.Host); ok {
+			result["rvt"] = stats
+		}
 	}
 	return result, nil
 }
@@ -118,9 +139,12 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 	}
 	v := &w.view
 	mode, channel := v.mode, v.channel
+	s := w.previewSession()
+	_, rvtTarget := v.selectedRVT(s)
 	elements, graph := v.elements, v.graph
 	diagnostics := v.diagnostics
 	options := v.cook.options
+	region := v.region
 	target, zoom := c.LookAt(), c.Zoom()
 	yaw, pitch := matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch())
 	var eye matrix.Vec3
@@ -128,6 +152,8 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 	var frame bool
 	for k, raw := range args {
 		switch k {
+		case "region":
+			region, err = v.parseRegion(raw)
 		case "previewSimplify", "previewEdgeLength", "previewMinVertices":
 			err = options.set(k, raw)
 		case "mode":
@@ -139,6 +165,14 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 			mode = displayMode(idx)
 		case "channel":
 			channel, err = w.viewChannel(raw)
+		case "rvtTarget":
+			ids := s.Doc.BuildProfile().RVTTargets()
+			data, e := json.Marshal(raw)
+			var slot int
+			if e != nil || json.Unmarshal(data, &slot) != nil || slot < 1 || slot > len(ids) || ids[slot-1] == "" {
+				return nil, errors.New("rvtTarget must be a configured terrain writer slot from 1 to 4")
+			}
+			rvtTarget = ids[slot-1]
 		case "selection":
 			elements, graph, err = v.elementOptions(raw)
 		case "diagnostics":
@@ -179,6 +213,16 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 		return nil, errors.New("frame sets target and zoom, omit eye, target and zoom")
 	}
 	bounds, ok := v.picker.tree.Bounds()
+	if region != v.region {
+		var extent matrix.Vec3MinMax
+		if region != nil && v.regionAllowed() {
+			extent, ok = region.extent, len(region.faces) > 0
+		} else {
+			m := &w.previewSession().Mesh
+			extent, ok = regionExtent(m), len(m.Indices) > 0
+		}
+		bounds.Min, bounds.Max = extent.Min, extent.Max
+	}
 	if frame && !ok {
 		return nil, errors.New("nothing to frame in the terrain preview")
 	}
@@ -211,12 +255,14 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 			c.SetFarPlane(max(c.FarPlane(), float32(c.Position().Distance(box.Center)+2*box.Extent.Length())))
 		}
 	}
-	if args["mode"] != nil || args["channel"] != nil || options != v.cook.options || args["selection"] != nil || args["diagnostics"] != nil {
+	if region != v.region || args["mode"] != nil || args["channel"] != nil || rvtTarget != v.rvtTarget || options != v.cook.options || args["selection"] != nil || args["diagnostics"] != nil {
+		v.region = region
 		v.diagnostics = diagnostics
 		v.elements, v.graph = elements, graph
 		v.overlayRevision++
 		w.setClusterOptions(options)
 		v.mode, v.channel = mode, channel
+		v.rvtDoc, v.rvtTarget = s.Doc.ID, rvtTarget
 		if args["mode"] != nil && mode == shaded {
 			// An explicit Shaded request overrides tool-specific displays
 			// until the next manual tool or display choice.

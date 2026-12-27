@@ -47,6 +47,9 @@ func documentBytes(kind, id string, data []byte) ([]byte, error) {
 	if kind == (Motion{}).TypeName() {
 		return data, validateMotion(data)
 	}
+	if kind == (RVT{}).TypeName() {
+		return data, validateRVT(data)
+	}
 	key := documentKey(kind)
 	if key == "" {
 		return data, nil

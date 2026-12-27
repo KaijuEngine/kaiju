@@ -26,6 +26,18 @@ func SplinePoints(op Operation) (points []matrix.Vec3, closed bool, err error) {
 }
 
 func modifierPathMode(op Operation) string {
+	if op.Tool == "water" {
+		if op.Mode == "lake" {
+			if op.Segments > 1 {
+				return "closedCurve"
+			}
+			return "closed"
+		}
+		if op.Segments > 1 {
+			return "curve"
+		}
+		return "open"
+	}
 	if op.Tool == "splineRemesh" && op.PathShape != "" && op.PathShape != "inherit" {
 		return op.PathShape
 	}
@@ -110,6 +122,15 @@ func newModifierPath(op Operation) (modifierPath, error) {
 // sample returns the distance to the stroke and the interpolated target
 // elevation. An even-odd test fills the interior of closed paths.
 func (path modifierPath) sample(p matrix.Vec3) (matrix.Float, matrix.Float) {
+	dist, height, _, _, inside := path.closest(p)
+	if inside && !path.rimOnly {
+		return 0, height
+	}
+	return dist, height
+}
+
+func (path modifierPath) closest(p matrix.Vec3) (matrix.Float, matrix.Float, int, matrix.Float, bool) {
+	segment, along := 0, matrix.Float(0)
 	inside := false
 	d2, height := matrix.Float(matrix.FloatMax), p.Y()
 	n := len(path.points) - 1
@@ -140,10 +161,8 @@ func (path modifierPath) sample(p matrix.Vec3) (matrix.Float, matrix.Float) {
 		r := delta.Subtract(edge.Scale(t))
 		if dist := matrix.Vec2Dot(r, r); dist < d2 {
 			d2, height = dist, matrix.Lerp(a.Y(), b.Y(), t)
+			segment, along = i, t
 		}
 	}
-	if inside && !path.rimOnly {
-		return 0, height
-	}
-	return matrix.Sqrt(d2), height
+	return matrix.Sqrt(d2), height, segment, along, inside
 }

@@ -35,7 +35,7 @@ func TestTerrainLatticeCage(t *testing.T) {
 func TestTerrainLatticeGizmoMCP(t *testing.T) {
 	w := terrainCameraFixture(t)
 	h := inspectorMCP(w)
-	inspectorRun(t, h, `t.set_tool{revision=t.inspector().revision,tool="lattice",settings={size={8,8,8},rotation={0,90,0},cageX=3,strength=1}}`)
+	inspectorRun(t, h, `t.set_tool{revision=t.inspector().revision,tool="lattice",settings={size={8,8,8},rotation={0,90,0},cageX=3,cageY=2,cageZ=2,strength=1}}`)
 	v := &w.view
 	c, err := newLatticeCage(w.op)
 	if err != nil {
@@ -87,5 +87,8 @@ func TestTerrainLatticeGizmoMCP(t *testing.T) {
 		assert(d.layers[d.active].operations[1].points[11][1]==1)
 		t.set_tool{revision=t.inspector().revision,tool="lattice",point=4}`)
 	inspectorRun(t, h, `local i=t.inspector()
-		assert(i.point==4 and i.settings.points[4][2]==1 and i.cage.count==8)`)
+		assert(i.point==4 and i.settings.points[4][2]==0 and i.cage.count==125)`)
+	inspectorRun(t, h, `t.set_tool{revision=t.inspector().revision,settings={cageX=3,cageY=3,cageZ=3}}`)
+	inspectorRun(t, h, `local i=t.inspector()
+		assert(i.cage.count==27 and i.settings.points[14][2]==.5 and i.settings.points[27][2]==1)`)
 }

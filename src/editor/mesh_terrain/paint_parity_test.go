@@ -69,6 +69,52 @@ func TestVertexPaintColorUtilities(t *testing.T) {
 	}
 }
 
+func TestVertexPaintMirrorAndGroupLayer(t *testing.T) {
+	m, err := Grid(4, 2, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New("Symmetry", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := DefaultOperation("vertexPaint")
+	op.Center, op.Radius, op.Strength = m.Positions[5], .5, .5
+	op.Brush.Symmetry = "auto"
+	paintApply(t, s, op)
+	for i, c := range s.Mesh.Colors {
+		wanted := matrix.ColorWhite()
+		if i == 5 || i == 9 {
+			wanted = matrix.Color{1, .5, .5, 1}
+		}
+		if c != wanted {
+			t.Fatalf("vertex %d got %v", i, c)
+		}
+	}
+	op.Center = m.Positions[7]
+	paintApply(t, s, op)
+	if got := s.Mesh.Colors[7][1]; got != .5 {
+		t.Fatalf("center stamped twice: %v", got)
+	}
+	s = paintFixture(t)
+	paintApply(t, s, Operation{Tool: "attribute", Channel: "Saved", Brush: BrushOptions{Action: "captureGroups"}})
+	m = s.Mesh.Clone()
+	m.Sections = []int{3, 3}
+	op = DefaultOperation("vertexPaint")
+	op.Mode, op.Brush.HitFace, op.Brush.GroupLayer = "section", 1, "Saved"
+	if err := applyBrush(&m, &s.Mesh, op); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.Sections, []int{3, 3}) {
+		t.Fatal("changed active groups")
+	}
+	for k, id := range m.Indices {
+		if (k < 3) != (m.Colors[id] == op.Color) {
+			t.Fatalf("wrong group at %d", k)
+		}
+	}
+}
+
 func TestPaintSelectionIsolationAndErase(t *testing.T) {
 	s := paintFixture(t)
 	op := DefaultOperation("paint")
@@ -99,6 +145,16 @@ func TestPaintSelectionIsolationAndErase(t *testing.T) {
 	op.Selection = &ElementEdit{Faces: []int{9}}
 	if s.Apply(op) == nil {
 		t.Fatal("stale isolation accepted")
+	}
+}
+
+func TestPaintLegacyNegativeRestoresLayer(t *testing.T) {
+	s := paintFixture(t)
+	before := slices.Clone(s.Mesh.Weights["Snow"])
+	paintApply(t, s, Operation{Tool: "paint", Channel: "Snow", Mode: "fill", Strength: 1, Value: 1})
+	paintApply(t, s, Operation{Tool: "paint", Channel: "Snow", Mode: "fill", Strength: -1})
+	if !slices.Equal(before, s.Mesh.Weights["Snow"]) {
+		t.Fatal("negative-strength operation lost its saved layer restore semantics")
 	}
 }
 

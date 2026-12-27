@@ -20,6 +20,17 @@ const MaterialProgramVersion = 1
 // view-local light buffers.
 const MaterialLightingVersion = 1
 
+// VirtualTextureBinding preserves the public sampler index while the compiler
+// appends private page table and physical cache bindings.
+type VirtualTextureBinding struct {
+	Slot, Table, Atlas int
+	Width, Height      int
+	UDIMCols, UDIMRows int
+	Resident           bool `json:",omitempty"` // merged UDIM fallback for vertex reads and WebGPU
+	Linear             bool
+	TextureID          uint32
+}
+
 // MaterialProgram is the portable document's cooked Vulkan payload. One
 // material asset contains just the mesh variant it requests. The three CSM
 // pipelines share one shadow program and the surface's instance record.
@@ -27,13 +38,16 @@ type MaterialProgram struct {
 	Version         int
 	LightingVersion int `json:",omitempty"`
 	Surface         MaterialModule
-	RaySurface      *materials.RaySurface `json:",omitempty"`
-	Shadow          *MaterialModule       `json:",omitempty"`
-	Picking         *MaterialModule       `json:",omitempty"`
-	Motion          *MaterialModule       `json:",omitempty"`
-	MotionTime      bool                  `json:",omitempty"`
-	MotionView      bool                  `json:",omitempty"`
-	MotionLight     bool                  `json:",omitempty"`
+	VirtualFeedback *MaterialModule         `json:",omitempty"`
+	VirtualTextures []VirtualTextureBinding `json:",omitempty"`
+	RaySurface      *materials.RaySurface   `json:",omitempty"`
+	RVTWriter       *materials.RVTProgram   `json:",omitempty"`
+	Shadow          *MaterialModule         `json:",omitempty"`
+	Picking         *MaterialModule         `json:",omitempty"`
+	Motion          *MaterialModule         `json:",omitempty"`
+	MotionTime      bool                    `json:",omitempty"`
+	MotionView      bool                    `json:",omitempty"`
+	MotionLight     bool                    `json:",omitempty"`
 }
 
 type MaterialModule struct {
@@ -44,6 +58,7 @@ type MaterialModule struct {
 type materialModules struct {
 	vertex, fragment []byte
 	ray              *materials.RaySurface
+	rvt              *materials.RVTProgram
 }
 
 func (s *Shader) loadStudioDXIL(vs, fs []byte) error {
@@ -112,6 +127,10 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 	if err != nil {
 		return empty, empty, err
 	}
+	if err := p.RVTWriter.Validate(len(d.Textures)); err != nil {
+		return empty, empty, err
+	}
+	surface.modules.rvt = p.RVTWriter
 	if p.RaySurface != nil {
 		if !d.validRaySurface(&surface) {
 			return empty, empty, fmt.Errorf("%s: invalid ray surface bindings", surface.Name)
@@ -120,6 +139,9 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 	}
 	data := surface.Compile()
 	n := data.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
+	if err := d.validateVirtualTextures(surface); err != nil {
+		return empty, empty, err
+	}
 	// An opaque variant can optimize away its only sample (e.g. opacity).
 	if (n != 0 && n != len(d.Textures)) || len(surface.SamplerLabels) != len(d.Textures) {
 		return empty, empty, fmt.Errorf("%s: shader expects %d texture bindings, got %d", surface.Name, n, len(d.Textures))
@@ -220,6 +242,13 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 	if err != nil {
 		return nil, err
 	}
+	feedback := d.Program.VirtualFeedback != nil && device.SupportsVirtualTextureFeedback()
+	if feedback {
+		surface, err = d.feedbackSurface()
+		if err != nil {
+			return nil, err
+		}
+	}
 	root, err := d.CompileShader(db, device, surface, copyShader)
 	if err != nil {
 		return nil, err
@@ -312,6 +341,12 @@ func (m *Material) reloadBatch(d MaterialData) ([]ShaderDataCompiled, error) {
 		return nil, err
 	}
 	root := m.SelectRoot()
+	if root.programConfig != nil && root.programConfig.feedback {
+		surface, err = d.feedbackSurface()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if root.Shader == nil || !root.matchesProgram(d) || root.shaderInfo.Name != surface.Name ||
 		root.IsLit != d.IsLit || root.CastsShadows != d.CastsShadows || root.ReceivesShadows != d.ReceivesShadows ||
 		!slices.Equal(root.shaderInfo.SamplerLabels, surface.SamplerLabels) {

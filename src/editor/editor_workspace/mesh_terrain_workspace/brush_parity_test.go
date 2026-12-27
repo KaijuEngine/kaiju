@@ -137,6 +137,9 @@ func TestTerrainBrushGestureMCP(t *testing.T) {
 	submit("opLabel", "Trail")
 	submit("opChannel", "Ash")
 	submit("opStrength", "1")
+	// Keep the tested vertex in the solid center of both stamps regardless
+	// of the previous sculpt tool's inherited falloff.
+	submit("opFalloff", "0.5")
 	submit("opValue", "0.75")
 	w.op.Brush.Connected = true
 	// The viewport inserts a new stamp per hit, even for a reused tool.
@@ -154,7 +157,7 @@ func TestTerrainBrushGestureMCP(t *testing.T) {
 	inspectorRun(t, h, `local d=t.current()
 local ops=d.layers[d.active].operations
 assert(#ops==2 and ops[1].label=="Trail" and ops[2].label=="Trail 2")
-assert(ops[1].brush.hitFace==11 and ops[2].strength==-1 and ops[2].center[1]==1.5)
+assert(ops[1].brush.hitFace==11 and ops[2].strength==1 and (ops[2].value or 0)==0 and ops[2].center[1]==1.5)
 assert(t.sample{vertex=13}.weights.Ash==0)
 local r=t.patch{revision=d.revision,edits={{op="remove",targetLabel="Trail 2"}}}
 assert(t.sample{vertex=13}.weights.Ash==.75)

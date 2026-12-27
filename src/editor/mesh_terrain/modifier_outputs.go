@@ -12,14 +12,16 @@ import (
 // texture sample as the surface displacement. Zero scale means identity.
 // Optional opacity distinguishes a muted channel from the default full mix.
 type ModifierOutput struct {
-	Channel string        `json:"channel"`
-	Source  string        `json:"source,omitempty"`
-	Value   matrix.Float  `json:"value,omitempty"`
-	Scale   matrix.Float  `json:"scale,omitempty"`
-	Bias    matrix.Float  `json:"bias,omitempty"`
-	Blend   string        `json:"blend,omitempty"`
-	Opacity *matrix.Float `json:"opacity,omitempty"`
-	Invert  bool          `json:"invert,omitempty"`
+	WaterBank matrix.Float  `json:"waterBank,omitempty"`
+	WaterEdge matrix.Float  `json:"waterEdge,omitempty"`
+	Channel   string        `json:"channel"`
+	Source    string        `json:"source,omitempty"`
+	Value     matrix.Float  `json:"value,omitempty"`
+	Scale     matrix.Float  `json:"scale,omitempty"`
+	Bias      matrix.Float  `json:"bias,omitempty"`
+	Blend     string        `json:"blend,omitempty"`
+	Opacity   *matrix.Float `json:"opacity,omitempty"`
+	Invert    bool          `json:"invert,omitempty"`
 }
 
 func (op *Operation) CheckOutputs() error {
@@ -30,7 +32,15 @@ func (op *Operation) CheckOutputs() error {
 		return fmt.Errorf("choose a modifier supporting up to 128 output channels")
 	}
 	names := map[string]bool{op.Channel: true}
+	if op.Tool == "water" {
+		names[waterChannel(*op)] = true
+	}
 	for i, out := range op.Outputs {
+		if out.WaterBank != 0 || out.WaterEdge != 0 {
+			if op.Tool != "water" || !validNumber(out.WaterBank) || !validNumber(out.WaterEdge) || min(out.WaterBank, out.WaterEdge) < 0 {
+				return fmt.Errorf("output %d requires Water with nonnegative bank width and offset", i+1)
+			}
+		}
 		if strings.TrimSpace(out.Channel) == "" || names[out.Channel] {
 			return fmt.Errorf("output %d needs a unique channel name", i+1)
 		}

@@ -75,7 +75,7 @@ func (m Module) RendererInputs() RendererInputs {
 	inputs := RendererInputs{Frame: m.Stage == Vertex}
 	for _, ins := range m.Instructions {
 		switch ins.Op {
-		case "light", "view", "time":
+		case "light", "view", "time", "world_position":
 			inputs.Frame = true
 		case "scene_color":
 			inputs.SceneColor = true

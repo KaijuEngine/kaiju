@@ -46,6 +46,8 @@ func (v *RenderView) applyLightingLocked(p lighting.Profile) {
 	// Editor budgets and display-only edits never feed temporal reconstruction,
 	// exposure metering or shadows. Preserve those histories while tuning them.
 	v.options.Lighting.GITargetFPS = p.GITargetFPS
+	v.options.Lighting.StreamingPoolMiB = p.StreamingPoolMiB
+	v.options.Lighting.StreamingUploadsPerFrame = p.StreamingUploadsPerFrame
 	v.options.Lighting.Post.Passes = p.Post.Passes
 	v.options.Lighting.Post.BypassPasses = p.Post.BypassPasses
 	if v.options.Lighting == p {

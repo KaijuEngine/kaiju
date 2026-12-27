@@ -19,15 +19,23 @@ func CookWebMaterial(program *MaterialProgram, graph materials.Program, opt mate
 	if err != nil {
 		return err
 	}
-	if len(layout.Samplers) > webMaxTextures {
-		return fmt.Errorf("material uses %d textures, WebGPU layout supports %d", len(layout.Samplers), webMaxTextures)
+	count := len(layout.Samplers) + 2*len(program.VirtualTextures)
+	if count > webMaxTextures {
+		return fmt.Errorf("material uses %d texture slots including %d UDIM helper slots, WebGPU layout supports %d", count, 2*len(program.VirtualTextures), webMaxTextures)
+	}
+	opt.UDIM = nil
+	for i, b := range program.VirtualTextures {
+		if b.UDIMCols < 1 || b.UDIMRows < 1 || b.Slot < 0 || b.Slot >= len(layout.Samplers) || b.Table != len(layout.Samplers)+2*i || b.Atlas != b.Table+1 {
+			return fmt.Errorf("invalid WebGPU UDIM binding %d", i)
+		}
+		opt.UDIM = append(opt.UDIM, materials.VirtualSample{Slot: b.Slot, UDIMCols: b.UDIMCols, UDIMRows: b.UDIMRows})
 	}
 	for _, module := range []*MaterialModule{&program.Surface, program.Shadow} {
 		if module == nil {
 			continue
 		}
 		sd := &module.Shader
-		if sd.InstanceLayout == nil || len(sd.InstanceLayout.Attributes) != 4+len(layout.Attributes) || len(sd.SamplerLabels) != len(layout.Samplers) {
+		if sd.InstanceLayout == nil || len(sd.InstanceLayout.Attributes) != 4+len(layout.Attributes) || len(sd.SamplerLabels) != count {
 			return fmt.Errorf("%s: stale material layout, save in Material Studio", sd.Name)
 		}
 		offsets := make([]uint32, len(layout.Attributes))
@@ -43,7 +51,11 @@ func CookWebMaterial(program *MaterialProgram, graph materials.Program, opt mate
 		if err != nil {
 			return err
 		}
-		sd.WGSL = webLinkMesh(body, sd.InstanceLayout.Stride, len(layout.Samplers), shadow, opt.Skinned, opt.PBR)
+		sd.WGSL = webLinkMesh(body, sd.InstanceLayout.Stride, count, shadow, opt.Skinned, opt.PBR)
+	}
+	program.VirtualFeedback = nil
+	for i := range program.VirtualTextures {
+		program.VirtualTextures[i].Resident = true
 	}
 	return nil
 }

@@ -35,9 +35,6 @@ func (edge refinementEdge) oriented(m *Mesh) (uint32, uint32) {
 }
 
 func remeshModifier(m *Mesh, op Operation, path modifierPath) error {
-	if op.Iterations > 8 {
-		return fmt.Errorf("remesh supports up to 8 passes")
-	}
 	inv := matrix.QuaternionFromEuler(op.Rotation)
 	inv.Conjugate()
 	density := func(p matrix.Vec3) matrix.Float {
@@ -71,7 +68,7 @@ func remeshModifier(m *Mesh, op Operation, path modifierPath) error {
 		region = boxRegion(&op, inv)
 	}
 	var tree *tinybvh.BVH
-	if op.ProjectBack && len(m.Indices) > 0 {
+	if (op.ProjectBack || op.ResampleUVs && len(m.UVs) > 0) && len(m.Indices) > 0 {
 		input = m.Clone()
 		var err error
 		tree, err = tinybvh.New(input.Positions, input.Indices, tinybvh.Options{})
@@ -79,26 +76,54 @@ func remeshModifier(m *Mesh, op Operation, path modifierPath) error {
 			return err
 		}
 	}
-	for range max(1, op.Iterations) {
-		if op.Mode == "remesh" || op.Mode == "simplify" {
+	passes := max(1, op.Iterations)
+	for pass := range passes + op.PostIterations {
+		post := pass >= passes
+		if post && !op.EdgeFlips && op.PostSmooth == 0 {
+			break
+		}
+		if !post && (op.Mode == "remesh" || op.Mode == "simplify") {
 			coarsenTriangles(m, op, density)
 		}
-		if op.Mode != "simplify" {
+		if !post && op.Mode != "simplify" {
 			if err := refineRegion(m, refine, density, region); err != nil {
 				return err
 			}
 		}
-		if op.Mode == "smooth" || op.Mode == "remesh" {
+		if op.EdgeFlips && (post || op.PostIterations == 0) {
+			flipRemeshEdges(m, &op, density)
+		}
+		if post && op.PostSmooth > 0 {
+			smooth := op
+			smooth.Strength = op.PostSmooth
+			relaxInterior(m, smooth, density)
+		} else if !post && (op.Mode == "smooth" || op.Mode == "remesh") {
 			relaxInterior(m, op, density)
 		}
 		if tree != nil {
+			var seam []bool
+			if op.ResampleUVs && len(input.UVs) > 0 {
+				// A point on an island boundary can have several equally
+				// close source UVs. Keep its own edge interpolation there.
+				seam = make([]bool, len(m.Positions))
+				for edge := range protectedEdges(m, true, op.SharpAngle) {
+					seam[edge[0]], seam[edge[1]] = true, true
+				}
+			}
 			for i, p := range m.Positions {
 				if density(p) <= 0 || op.Mask != "" && op.maskFactor(m.Weights[op.Mask][i]) <= 0 {
 					continue
 				}
 				if pin, err := nearestPin(&input, tree, p, 0); err == nil {
-					if q, ok := pin.Anchor(&input); ok {
+					if q, ok := pin.Anchor(&input); op.ProjectBack && ok {
 						m.Positions[i] = q
+					}
+					if seam != nil && !seam[i] {
+						var uv matrix.Vec2
+						for j, id := range pin.Corners {
+							uv = uv.Add(input.UVs[id].Scale(pin.Weights[j]))
+						}
+						m.UVs[i] = uv
 					}
 				}
 			}
@@ -272,13 +297,14 @@ func coarsenTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Fl
 	m.Sections = sections
 }
 
-// A small 3D brush can fall between every midpoint of a coarse mesh. For
-// edges longer than its diameter, bisect the interval inside the sphere
-// instead. Keep the usual midpoint for larger brushes and projected tools.
+// A sphere can graze even a short edge between its endpoints and midpoint.
+// Bisect the intersected interval when no regular sample covers the edge.
+// On short edges with an existing sample, retain regular subdivision.
 func localEdgeFraction(a, b matrix.Vec3, op *Operation) matrix.Float {
 	edge := b.Subtract(a)
 	l2, r2 := edge.LengthSquared(), op.Radius*op.Radius
-	if l2 <= 4*r2 || matrix.Vec3Lerp(a, b, .5).SquareDistance(op.Center) <= r2 {
+	if l2 == 0 || matrix.Vec3Lerp(a, b, .5).SquareDistance(op.Center) < r2 ||
+		l2 <= 4*r2 && min(a.SquareDistance(op.Center), b.SquareDistance(op.Center)) < r2 {
 		return .5
 	}
 	t := op.Center.Subtract(a).Dot(edge) / l2
@@ -304,10 +330,6 @@ type faceSeed struct {
 func interiorSeed(m *Mesh, tri []uint32, op *Operation) (matrix.Vec3, bool) {
 	a, b, c := m.Positions[tri[0]], m.Positions[tri[1]], m.Positions[tri[2]]
 	ab, ac := b.Subtract(a), c.Subtract(a)
-	length := max(ab.LengthSquared(), ac.LengthSquared(), b.SquareDistance(c))
-	if length <= 4*op.Radius*op.Radius {
-		return matrix.Vec3{}, false
-	}
 	n := ab.Cross(ac)
 	area := n.LengthSquared()
 	if area == 0 {

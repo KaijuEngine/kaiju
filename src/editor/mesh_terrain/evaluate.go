@@ -1,8 +1,10 @@
 package mesh_terrain
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -12,6 +14,9 @@ import (
 // An imported alpha stamp can be shared by thousands of samples. Validate
 // immutable input buffers only once during a full document replay.
 type sourceChecks struct {
+	sculptLayers   []Layer
+	images         map[string]*Raster
+	water          *waterBodies
 	rasters        map[*Raster]bool
 	meshes         map[*Mesh]bool
 	hiddenChannels map[string]bool
@@ -33,6 +38,16 @@ func ValidateToolSettings(op Operation) error {
 }
 
 func (checked sourceChecks) check(op Operation) error {
+	if op.Tool == "pcgWrite" || len(op.PointWrites) != 0 || op.PointBounds != nil {
+		if err := checkPointWrites(op); err != nil {
+			return err
+		}
+	}
+	if op.Tool == "water" {
+		if err := checkWater(op); err != nil {
+			return err
+		}
+	}
 	if len(op.Outputs) > 0 {
 		if err := op.CheckOutputs(); err != nil {
 			return err
@@ -48,12 +63,33 @@ func (checked sourceChecks) check(op Operation) error {
 			return err
 		}
 	}
+	if op.Tool == "brush" && (op.BoundaryFade < 0 || op.BoundaryFade > 256) {
+		return errors.New("projection boundary fade needs 0 to 256 rings")
+	}
+	if op.Tool == "patch" && (!validNumber(op.OuterValue) || op.OuterValue < 0 || op.OuterValue > 1 ||
+		op.Mode == "weight" && (op.Value < 0 || op.Value > 1)) {
+		return errors.New("patch weights must be between 0 and 1")
+	}
 	if op.Tool == "boolean" {
+		if !validNumber(op.PreSimplify) || op.PreSimplify < 0 {
+			return errors.New("Boolean pre-simplification edge length must be finite and nonnegative")
+		}
+		if !validNumber(op.TargetWinding) || !validNumber(op.ToolWinding) || min(op.TargetWinding, op.ToolWinding) < 0 || max(op.TargetWinding, op.ToolWinding) > 1 {
+			return errors.New("Boolean winding thresholds must be between 0 and 1")
+		}
 		if !validVector(op.OperatorPadding) || min(op.OperatorPadding.X(), op.OperatorPadding.Y(), op.OperatorPadding.Z()) < 0 {
 			return errors.New("Boolean operator padding must be finite and nonnegative")
 		}
 		if op.CutterSolid != "" && !slices.Contains(ToolChoices("boolean", "opCutterSolid"), op.CutterSolid) {
 			return errors.New("invalid Boolean solid preview")
+		}
+	}
+	if op.Tool == "remesh" || op.Tool == "splineRemesh" {
+		if op.Iterations > 40 || op.PostIterations < 0 || op.PostIterations > 40 {
+			return errors.New("remesh supports up to 40 main and 40 post-processing passes")
+		}
+		if !validNumber(op.PostSmooth) || op.PostSmooth < 0 || op.PostSmooth > 1 {
+			return errors.New("post-processing smoothing strength must be between 0 and 1")
 		}
 	}
 	if err := validateCreationSettings(op); err != nil {
@@ -108,11 +144,20 @@ func (checked sourceChecks) check(op Operation) error {
 	if op.Segments < 0 || op.Segments > MaxVertices || op.Iterations < 0 || op.Iterations > MaxVertices || op.Falloff < 0 || op.Falloff > 1 {
 		return errors.New("invalid segments, iterations or falloff")
 	}
-	if op.Tool != "texture" && (op.TextureComponent != "" || op.AlphaCoverage) {
+	if op.InstanceMode != "" && !slices.Contains(ToolChoices(op.Tool, "opInstanceMode"), op.InstanceMode) {
+		return fmt.Errorf("invalid %s instance mode %q", op.Tool, op.InstanceMode)
+	}
+	if op.Tool != "mesh" && (op.DrawAffectedBox || op.DrawGlobalBounds) {
+		return errors.New("instance bounds require a mesh projection")
+	}
+	if op.Tool != "texture" && (op.TextureComponent != "" || op.AlphaCoverage || op.AlphaLabel != "" || op.AlphaComponent != "") {
 		return errors.New("texture component and alpha coverage need a texture modifier")
 	}
 	if op.TextureComponent != "" && !slices.Contains(ToolChoices("texture", "opTextureComponent"), op.TextureComponent) {
 		return errors.New("choose height, red, green, blue or alpha on a texture modifier")
+	}
+	if op.AlphaComponent != "" && !slices.Contains(ToolChoices("texture", "opAlphaComponent"), op.AlphaComponent) {
+		return errors.New("choose height, red, green, blue or alpha for texture coverage")
 	}
 	if r := op.Raster; r != nil && !checked.rasters[r] {
 		if checkRasterSize(r.Width, r.Height) != nil || len(r.Values) != r.Width*r.Height {
@@ -164,6 +209,9 @@ func evaluate(doc *Document, trace *buildTrace) (Mesh, error) {
 	if err := doc.checkBuildProfiles(); err != nil {
 		return Mesh{}, err
 	}
+	if err := doc.checkDefinition(); err != nil {
+		return Mesh{}, err
+	}
 	if err := ValidateMesh(&doc.Base); err != nil {
 		return Mesh{}, fmt.Errorf("base: %w", err)
 	}
@@ -174,9 +222,13 @@ func evaluate(doc *Document, trace *buildTrace) (Mesh, error) {
 		return Mesh{}, errors.New("terrain needs at least one layer")
 	}
 	m := doc.Base.Clone()
+	m.Water = nil
 	m.RecalculateNormals()
 	checks := sourceChecks{
-		rasters: make(map[*Raster]bool), meshes: make(map[*Mesh]bool),
+		sculptLayers: doc.Layers,
+		images:       make(map[string]*Raster),
+		water:        &waterBodies{ids: make(map[string]int)},
+		rasters:      make(map[*Raster]bool), meshes: make(map[*Mesh]bool),
 		hiddenChannels: make(map[string]bool), paths: make(map[string]drawnSpline), trace: trace,
 	}
 	if err := checks.checkPresets(doc.Presets); err != nil {
@@ -185,6 +237,7 @@ func evaluate(doc *Document, trace *buildTrace) (Mesh, error) {
 	if err := checks.evaluateLayers(&m, doc.Layers, 0, true); err != nil {
 		return Mesh{}, err
 	}
+	m.Water = checks.water.surfaces
 	return m, nil
 }
 
@@ -208,10 +261,19 @@ func (checked sourceChecks) maskInput(m *Mesh, name string) error {
 }
 
 func (checked sourceChecks) recordHidden(op Operation) {
+	for _, row := range op.PointWrites {
+		for channel := range row.Weights {
+			checked.hiddenChannels[channel] = true
+		}
+	}
 	for _, output := range op.Outputs {
 		checked.hiddenChannels[output.Channel] = true
 	}
 	switch op.Tool {
+	case "water":
+		if op.Mode != "ocean" {
+			checked.hiddenChannels[waterChannel(op)] = true
+		}
 	case "drawSpline":
 		if _, exists := checked.paths[op.Label]; op.Label != "" && !exists {
 			checked.paths[op.Label] = drawnSpline{hidden: true}
@@ -237,11 +299,53 @@ func (checked sourceChecks) recordHidden(op Operation) {
 	}
 }
 
+// Replay in stable priority order without changing source indices, labels or
+// editor selections. The common already-ordered case needs no index buffer.
+func priorityOrder[T any](rows []T, rank func(*T) int) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		ordered := true
+		for i := 1; i < len(rows); i++ {
+			if rank(&rows[i-1]) > rank(&rows[i]) {
+				ordered = false
+				break
+			}
+		}
+		if ordered {
+			for i := range rows {
+				if !yield(i) {
+					return
+				}
+			}
+			return
+		}
+		order := make([]int, len(rows))
+		for i := range order {
+			order[i] = i
+		}
+		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(rank(&rows[a]), rank(&rows[b])) })
+		for _, i := range order {
+			if !yield(i) {
+				return
+			}
+		}
+	}
+}
+
+// LayerOrder yields source indices in the replay order of a sibling group.
+func LayerOrder(layers []Layer) iter.Seq[int] {
+	return priorityOrder(layers, func(l *Layer) int { return l.Priority })
+}
+
+// OperationOrder yields source indices in the replay order of one layer.
+func OperationOrder(ops []Operation) iter.Seq[int] {
+	return priorityOrder(ops, func(op *Operation) int { return op.Subpriority })
+}
+
 func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, visible bool) error {
 	if depth > 32 {
 		return errors.New("too many nested terrain layers")
 	}
-	for i := range layers {
+	for i := range LayerOrder(layers) {
 		layer := &layers[i]
 		tracing := checked.trace != nil && checked.trace.target == layer
 		if tracing && checked.trace.operation < 0 {
@@ -267,7 +371,14 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 		if active && (blend || slices.ContainsFunc(layer.Operations, needsLayerInput)) {
 			before = m.Clone()
 		}
-		for j, op := range layer.Operations {
+		through := tracing && checked.trace.operation >= 0
+		done := false
+		for j := range OperationOrder(layer.Operations) {
+			if done {
+				break
+			}
+			done = through && j == checked.trace.operation
+			op := layer.Operations[j]
 			profile := checked.trace != nil && checked.trace.profile != nil
 			if profile {
 				checked.trace.measure = BuildMeasure{Layer: checked.trace.profile.layerIDs[layer], Operation: j + 1}
@@ -277,6 +388,21 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 				checked.trace.begin(m)
 			}
 			err := checked.check(op)
+			// Reference the immutable image even if its displacement is
+			// hidden. A second label of the same name makes a link ambiguous.
+			if err == nil && active && !op.Hidden && op.AlphaLabel != "" {
+				op.coverageRaster = checked.images[op.AlphaLabel]
+				if op.coverageRaster == nil {
+					err = fmt.Errorf("choose a unique earlier image label for coverage, got %q", op.AlphaLabel)
+				}
+			}
+			if err == nil && op.Raster != nil && op.Label != "" && checked.images != nil {
+				if _, exists := checked.images[op.Label]; exists {
+					checked.images[op.Label] = nil
+				} else {
+					checked.images[op.Label] = op.Raster
+				}
+			}
 			if err == nil && (!active || op.Hidden) {
 				checked.recordHidden(op)
 				if measure {
@@ -290,7 +416,9 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 			if err == nil && (op.Tool == "paintSmooth" || op.Tool == "paint" && op.Mode == "smooth" || op.Tool == "attribute" && op.Brush.Action != "add") {
 				err = checked.maskInput(m, op.Channel)
 			}
-			if err == nil {
+			if err == nil && op.Tool == "brush" && op.SculptLayer != "" {
+				err = checked.projectSculptLayer(m, &before, op)
+			} else if err == nil {
 				err = checked.evaluatePath(m, &before, op)
 			}
 			if err != nil {
@@ -300,8 +428,10 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 				checked.trace.finish(m)
 			}
 		}
-		if err := checked.evaluateLayers(m, layer.Children, depth+1, active); err != nil {
-			return err
+		if !through {
+			if err := checked.evaluateLayers(m, layer.Children, depth+1, active); err != nil {
+				return err
+			}
 		}
 		if active && blend {
 			if err := blendLayer(m, &before, layer); err != nil {
@@ -311,6 +441,9 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 		}
 		if tracing && checked.trace.operation < 0 {
 			checked.trace.finish(m)
+		}
+		if checked.trace != nil && checked.trace.stops[layer] {
+			break
 		}
 	}
 	return nil
@@ -328,7 +461,11 @@ func applyOperation(m, base *Mesh, op Operation) error {
 	case "Sculpt", "Paint":
 		err = applyBrush(m, base, op)
 	case "Modifiers":
-		err = applyModifier(m, op)
+		if op.Tool == "pcgWrite" {
+			err = applyPointWrites(m, op)
+		} else {
+			err = applyModifier(m, op)
+		}
 	default:
 		err = applyGeometry(m, op)
 	}

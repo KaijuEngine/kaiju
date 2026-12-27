@@ -298,6 +298,7 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 	}
 	var bindings engine.ComponentLoad
 	var models kaiju_mesh.MeshReader
+	var spatial []spatialDrawing
 	// Older stages can omit newly added fields. Start with the same defaults
 	// used by release packaging, computed once per Go type for this load.
 	type layout struct {
@@ -328,7 +329,11 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 		e.Transform.SetRotation(se.Rotation)
 		e.Transform.SetScale(se.Scale)
 		var dynamic bool
-		if build.Debug {
+		var writer bool
+		var bounds spatialBounds
+		// Android debug builds load the packaged Stage, whose components
+		// are already typed. Only source bindings need schema migration.
+		if build.Debug && len(se.RawDataBinding) == 0 {
 		bindings:
 			for _, binding := range se.DataBinding {
 				b, ok := engine.DebugEntityDataRegistry[binding.RegistraionKey]
@@ -379,6 +384,11 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 					slog.Error("invalid component registration", "key", binding.RegistraionKey)
 				} else if cfg, ok := nb.Interface().(dynamicSurface); ok {
 					dynamic = dynamic || cfg.UsesDynamicTextures()
+					if vt, ok := cfg.(terrainWriter); ok {
+						writer = writer || vt.WritesTerrainVT()
+					}
+				} else if cfg, ok := nb.Interface().(spatialBounds); ok {
+					bounds = cfg
 				}
 			}
 		} else {
@@ -388,11 +398,21 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 						"type", reflect.TypeOf(se.RawDataBinding[i]))
 				} else if cfg, ok := se.RawDataBinding[i].(dynamicSurface); ok {
 					dynamic = dynamic || cfg.UsesDynamicTextures()
+					if vt, ok := cfg.(terrainWriter); ok {
+						writer = writer || vt.WritesTerrainVT()
+					}
+				} else if cfg, ok := se.RawDataBinding[i].(spatialBounds); ok {
+					bounds = cfg
 				}
 			}
 		}
 		if se.Mesh != "" {
-			if _, err := setupEntityFromDescription(e, host, se, &models, dynamic); err != nil {
+			if writer {
+				e.AddNamedData(engine.TextureWriterMeshKey, se.Mesh)
+			}
+			if item, ok := deferSpatialDrawing(e, se, bounds); ok && !dynamic {
+				spatial = append(spatial, item)
+			} else if _, err := setupEntityFromDescription(e, host, se, &models, dynamic); err != nil {
 				slog.Error("failed to load entity drawing", "entity", se.Id, "error", err)
 			}
 		}
@@ -403,6 +423,7 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 	for i := range s.Entities {
 		proc(&s.Entities[i], nil)
 	}
+	watchSpatialDrawings(host, spatial)
 	bindings.Finish(host)
 	res.Navigation = host.Navigation()
 	return res
@@ -423,8 +444,9 @@ func ResolveTextures(mat *rendering.Material, overrides []*rendering.Texture) []
 // Choose a private sampler table before queuing the draw. Component Init can
 // be deferred until after its first frame when a Stage loads during gameplay.
 type dynamicSurface interface{ UsesDynamicTextures() bool }
+type terrainWriter interface{ WritesTerrainVT() bool }
 
-const dynamicMaterialKey = "stages.dynamicMaterial"
+const dynamicMaterialKey = engine.DynamicMaterialKey
 
 // BindTextureSlot connects a component opting into UsesDynamicTextures to a
 // sampler on its own Stage surface. Pass nil to restore the original texture.
@@ -445,10 +467,16 @@ func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 // parts of a model. Use one reader per synchronous load of a Stage snapshot.
 // A nil reader loads just this entity.
 func SetupEntityFromDescriptionWithReader(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader) (*engine.Entity, error) {
+	return SetupMeshWithTextures(e, host, se, models, false)
+}
+
+// SetupMeshWithTextures lets a production capture opt in to the same
+// private texture bindings a runtime Stage uses for dynamic surfaces.
+func SetupMeshWithTextures(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader, dynamic bool) (*engine.Entity, error) {
 	if models == nil {
 		models = new(kaiju_mesh.MeshReader)
 	}
-	return setupEntityFromDescription(e, host, se, models, false)
+	return setupEntityFromDescription(e, host, se, models, dynamic)
 }
 
 func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader, dynamic bool) (*engine.Entity, error) {
@@ -497,6 +525,12 @@ func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 	}
 	texs := make([]*rendering.Texture, 0, len(textureIds))
 	for i := range textureIds {
+		if def, err := mat.VirtualOverride(host.TextureCache(), i, textureIds[i]); err != nil {
+			return nil, err
+		} else if def != nil {
+			texs = append(texs, def)
+			continue
+		}
 		texData, err := ad.Read(textureIds[i])
 		if err != nil {
 			slog.Error("failed to read the texture file", "id", textureIds[i], "error", err)
@@ -544,7 +578,7 @@ func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 		Transform:  &e.Transform,
 		ViewCuller: &host.Cameras.Primary,
 	}
-	if dynamic {
+	if dynamic || len(e.NamedData(engine.TextureWriterMeshKey)) != 0 {
 		e.AddNamedData(dynamicMaterialKey, mat)
 	}
 	e.StoreShaderData(sd)

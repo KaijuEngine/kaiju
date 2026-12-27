@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<style>
+		body { z-index: 100; }
+		#dialog { width: 450px; height: 440px; }
+		.modalFields { flex: 1; min-height: 0; }
+		#file, #help, #error { width: 100%; margin-bottom: 8px; color: var(--subtle); }
+		#file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		#error { color: var(--hot); }
+		.propertyRow label { width: 210px; }
+		.propertyRow input, .propertyRow select { flex: 1; min-width: 0; }
+	</style>
+</head>
+<body>
+	<div class="backdrop"></div>
+	<div id="dialog" class="modal">
+		<div class="edPanelTitle modalHeader"><div class="modalTitle">Runtime Virtual Texture</div><button class="icon" onclick="cancel" title="Close">&#xE5CD;</button></div>
+		<div class="modalFields">
+			<div id="file" title="{{.Path}}">{{.Path}}</div>
+			<div class="propertyRow"><label for="layout">Layout</label><select id="layout"><option value="color-height" selected>Color and height</option><option value="surface">Surface</option><option value="extended">Extended</option></select></div>
+			<div class="propertyRow"><label for="tileSize">Tile size in texels</label><input id="tileSize" type="text" value="{{.Settings.TileSize}}" title="Power of two from 8 to 256"/></div>
+			<div class="propertyRow"><label for="border">Border in texels</label><input id="border" type="text" value="{{.Settings.Border}}" title="Extra texels on each edge, from 1 to 8"/></div>
+			<div class="propertyRow"><label for="virtualSide">Virtual tiles per side</label><input id="virtualSide" type="text" value="{{.Settings.VirtualSide}}" title="Power of two from 8 to 256"/></div>
+			<div class="propertyRow"><label for="physicalSide">Resident tiles per side</label><input id="physicalSide" type="text" value="{{.Settings.PhysicalSide}}" title="2 to 32, up to a 4096 texel physical atlas"/></div>
+			<div class="propertyRow"><label for="uploads">Uploads per frame</label><input id="uploads" type="text" value="{{.Settings.UploadsPerFrame}}" title="1 to 1024 tiles"/></div>
+			<div id="help">Drop this asset into Stage, then right-click the ground to fit the volume. Assign the same asset to each TerrainVT component.</div>
+			<div id="bake">{{if .BakeIssue}}Invalid bake.{{else}}Saved low mips · {{.BakedLevels}} levels · {{.BakedBytes}} bytes.{{end}} Right-click the selected volume in Stage to bake or clear.</div>
+			<div id="error">Invalid settings</div>
+		</div>
+		<div class="modalFooter"><button onclick="cancel">Cancel</button><button class="primary" onclick="save">Save</button></div>
+	</div>
+</body>
+</html>

@@ -338,6 +338,12 @@ func (c *Cache) Build(root *pfs.FileSystem) error {
 		fp.Conversion = conversionRecord(root, processed, fp.Hash, byPath, next.cache[start:])
 		next.history[cc.Id()] = fp
 	}
+	for i := range next.cache {
+		cc := &next.cache[i]
+		if cc.Config.VirtualTexture != "" && !cc.Missing && cc.conversionErr == nil {
+			cc.VirtualTextureProduct, cc.conversionErr = virtualTextureProduct(root, cc, next.history[cc.Id()].Hash)
+		}
+	}
 	if err := next.generateGo(root); err != nil {
 		return err
 	}

@@ -15,7 +15,7 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-func newProject(t *testing.T) string {
+func newProject(t testing.TB) string {
 	t.Helper()
 	root := t.TempDir()
 	for _, dir := range []string{"Content", "database"} {
@@ -73,7 +73,7 @@ func TestMeshTerrainMaterialAssignment(t *testing.T) {
 	}
 }
 
-func openProject(t *testing.T, root string) *authoring.Document {
+func openProject(t testing.TB, root string) *authoring.Document {
 	t.Helper()
 	d, err := authoring.Open(root, "")
 	if err != nil {

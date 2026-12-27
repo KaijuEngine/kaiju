@@ -24,12 +24,12 @@ var palette = []Tool{
 	{"Edit", "transform", "Bake Transform"},
 	{"Edit", "editAttributes", "Edit Attributes"},
 	{"Edit", "duplicate", "Duplicate"},
-	{"Sculpt", "offset", "Offset"},
+	{"Sculpt", "offset", "SculptN"},
 	{"Sculpt", "move", "Move"},
 	{"Sculpt", "smooth", "Smooth"},
 	{"Sculpt", "pinch", "Pinch"},
 	{"Sculpt", "flatten", "Flatten"},
-	{"Sculpt", "erase", "Erase Layer"},
+	{"Sculpt", "erase", "Erase"},
 	{"Sculpt", "heightSculpt", "Height Sculpt"},
 	{"Sculpt", "heightSmooth", "Height Smooth"},
 	{"Sculpt", "heightFlatten", "Height Flatten"},
@@ -51,6 +51,7 @@ var palette = []Tool{
 	{"Modifiers", "mesh", "Mesh"},
 	{"Modifiers", "texture", "Texture"},
 	{"Modifiers", "spline", "Spline"},
+	{"Modifiers", "water", "Water"},
 	{"Modifiers", "brush", "Brush"},
 	{"Modifiers", "noise", "Noise"},
 	{"Modifiers", "boolean", "Boolean"},
@@ -73,6 +74,9 @@ var palette = []Tool{
 func Tools() []Tool { return slices.Clone(palette) }
 
 func toolGroup(id string) string {
+	if id == "pcgWrite" {
+		return "Modifiers"
+	}
 	for _, t := range palette {
 		if t.ID == id {
 			return t.Group

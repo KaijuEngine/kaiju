@@ -37,6 +37,7 @@ func TestTerrainControlCoverage(t *testing.T) {
 	add("plane", grid+common+" opMode opShapeRadius opShapeExpand opShapeSlices")
 	add("drawSpline", "points opCenter opMode opSegments opNormal opDrawMode opPathSpacing opPathTarget opValue opOffsetAlong opDelta opFitSurface opMaxFitPoints opFitTolerance opFrameWidth opFrameUp")
 	add("heightmap", grid+" raster")
+	add("water", "opMode opWaterMaterial opCenter opSize opWaterWidth opWaterDepth opWaterSpeed opWaterBank opWaterAngle opWaterEdge opWaterShelf opWaterRamp points opSegments opPathLabel opChannel opMask brushInvertMask outputs opReachUp opReachDown")
 	add("box", solid+" opSegmentsX opSegmentsY opSegmentsZ")
 	add("sphere", lathe+" opMode opShapeSlices")
 	add("cylinder cone", lathe+" opSegmentsY")
@@ -46,7 +47,7 @@ func TestTerrainControlCoverage(t *testing.T) {
 	add("arrow", lathe+" opShapeMinorRadius opSegmentsY opShapeLength opShapeHeadLength")
 	add("stairs", solid+" opSegments opMode opShapeStep opShapeAngle opShapeRadius")
 	add("transform", transform+" opMode opSkipRotation opRecenterPivot")
-	add("convert", transform+" source"+partition)
+	add("convert", transform+" source opCutGrid"+partition)
 	add("pattern", transform+" source opMode opCenter opSegments opIterations opSeed opPatternSpacing opPatternAxis opPatternPlane opPatternRows opPatternRowSpacing opPatternExtent opPatternStep opPatternCentered opPatternRowExtent opPatternRowStep opPatternRowsCentered opPatternRadius opPatternStart opPatternEnd opPatternShift opPatternOriented opPatternPadding opPatternIgnoreTransform opPatternShowBounds opPatternProject opPatternOffset opPatternHide opPatternElements opPatternRelative opPatternOutput opPatternRotate opPatternEndRotation opPatternMove opPatternEndDelta opPatternResize opPatternEndScale opPatternUniform opPatternJitterRotation opPatternJitterDelta opPatternJitterScale")
 	add("duplicate", transform+" source")
 	add("merge", transform+" source opMode opValue opSection opOtherSection"+partition)
@@ -74,25 +75,28 @@ func TestTerrainControlCoverage(t *testing.T) {
 	add("flatten", sculpt+"opNormal brushPlaneOrigin brushSide")
 	add("planeBrush", sculpt+"opNormal brushPlaneOrigin brushSide opValue brushSnap")
 	add("paint", stamp+"opMode opNormal opChannel opIterations opValue brushPaintView brushFlatShading")
-	add("vertexPaint", stamp+"opMode opNormal opColor opIterations brushChannels opChannel opValue brushColorBlend brushSecondary brushEraseColor brushErasePressure brushSourceComponent brushTargetComponent brushHardEdges brushFaceAngle brushStopUV brushStopNormals brushVisibility brushEye brushPaintView brushShowHitColor")
+	add("vertexPaint", stamp+"opMode opNormal opColor opIterations brushChannels opChannel opValue brushColorBlend brushSecondary brushEraseColor brushErasePressure brushSourceComponent brushTargetComponent brushHardEdges brushFaceAngle brushStopUV brushStopNormals brushVisibility brushEye brushPaintView brushShowHitColor brushGroupLayer brushSymmetry")
 	add("paintErase", stamp+"opChannel brushPaintView brushFlatShading")
 	add("paintSmooth", stamp+"opChannel opIterations brushPaintView brushFlatShading")
 	add("attribute", "opChannel opValue opStrength brushAction brushName brushChannels brushSourceComponent")
 
 	const outputs = " opChannel opWriteSurface opWeightBlend outputs"
 	const projection = " opReachUp opReachDown opHeightBlend opBlendSoftness"
-	const density = "opIterations opFrequency opMode opBoundary opWeightThreshold opDensityScale opSmoothing opSharpAngle opProjectBack"
-	add("mesh brush", modifier+transform+" opNormal source opValue opWeightSource opSize opCornerRadius opMode opClosestLimit opRelativeAxis"+outputs+projection)
+	const density = "opIterations opFrequency opMode opBoundary opWeightThreshold opDensityScale opSmoothing opSharpAngle opProjectBack opEdgeFlips opResampleUVs opPostIterations opPostSmooth"
+	const project = modifier + transform + " opNormal source opValue opWeightSource opSize opCornerRadius opMode opClosestLimit opRelativeAxis" + outputs + projection
+	add("mesh", project+" opInstanceMode points opDrawAffectedBox opDrawGlobalBounds")
+	add("brush", project+" opSculptLayer opDiscardUntouched opBoundaryFade")
 	add("noise", modifier+"opSeed opIterations opFrequency opMode opRotation opNormal opWorldNoise opDelta opFrequencyZ opLacunarity opPersistence opNoiseGamma opNoiseSmooth opSize"+outputs)
-	add("texture", modifier+"opMode opValue opRotation opFrequency opIterations raster opCornerRadius opSize opSelfMask opDetailError opMaxEdge opReachUp opReachDown opBlendSoftness opTextureComponent opAlphaCoverage"+outputs)
+	add("texture", modifier+"opMode opInstanceMode points opValue opRotation opFrequency opIterations raster opCornerRadius opSize opSelfMask opDetailError opMaxEdge opReachUp opReachDown opBlendSoftness opTextureComponent opAlphaCoverage opAlphaLabel opAlphaComponent"+outputs)
 	add("spline", modifier+"opValue opMode opSegments points opPathLabel opRimOnly"+outputs+projection)
 	add("splineRemesh", modifier+density+" opSegments points opPathLabel opRimOnly opPathShape opReachUp opReachDown")
 	add("remesh", modifier+density+" opSize opRotation")
-	add("patch", modifier+"opRotation"+outputs+projection)
+	add("patch", modifier+"opRotation opMode opValue opOuterValue opCosineWeight points"+outputs+projection)
 	add("lattice", modifier+"opNormal opRotation points opSize opCageX opCageY opCageZ opMode")
-	add("boolean", transform+" opCenter opSize opRadius opMode opCutter opSegments source opEmbedding opSplitCaps opOperatorPadding opCutterLocalBounds opCutterWorldBounds opHideCutterWire opCutterSolid opWeightSource opChannel opValue outputs")
+	add("boolean", transform+" opCenter opSize opRadius opMode opCutter opSegments source opEmbedding opSplitCaps opOperatorPadding opPreSimplify opUseWinding opTargetWinding opToolWinding opCutterLocalBounds opCutterWorldBounds opHideCutterWire opCutterSolid opWeightSource opChannel opValue outputs")
 
 	modes := map[string]string{
+		"water":  "river lake ocean",
 		"sphere": "latLong box", "plane": "rectangle rounded", "disc": "disc punctured", "stairs": "linear floating curved spiral",
 		"paint":          "brush smooth triangle flood section fill lasso erase floodBrush",
 		"vertexPaint":    "brush smooth triangle flood section fill lasso soften eraseColor paintAll eraseAll fillBlack fillWhite blendSeams fillChannels invertChannels copyChannels swapChannels copyWeight",
@@ -103,10 +107,10 @@ func TestTerrainControlCoverage(t *testing.T) {
 		"split":      "brush triangle component section invert",
 		"pivot":      "custom center bottom top left right front back origin",
 		"transform":  "full nonuniform none",
-		"texture":    "add min max replace", "noise": "fbm ridged billow sine",
-		"mesh": "axis normal closest", "brush": "normal axis closest", "lattice": "linear cubic",
+		"texture":    "add min max replace instances", "noise": "fbm ridged billow sine",
+		"mesh": "axis normal closest instances", "brush": "normal axis closest", "lattice": "linear cubic",
 		"spline": "open closed curve closedCurve", "splineRemesh": "open closed curve closedCurve smooth remesh simplify",
-		"remesh": "tessellate smooth remesh simplify",
+		"remesh": "tessellate smooth remesh simplify", "patch": "height instances weight",
 	}
 	var controls, choices int
 	for _, tool := range Tools() {
@@ -147,6 +151,7 @@ func TestTerrainConditionalControls(t *testing.T) {
 		"opPatternOutput":      "sections combined",
 		"brushAction":          "fill add rename copy delete invert normalize pack height slope unpack addUV duplicateUV restoreUV deleteUV clearUV captureGroups restoreGroups",
 		"brushSecondary":       "restore erase soften smooth",
+		"brushSymmetry":        "off auto x y z",
 		"brushColorBlend":      "lerp mix multiply",
 		"brushVisibility":      "none frontFacing unoccluded",
 		"brushSourceComponent": "r g b a",
@@ -206,6 +211,8 @@ func TestTerrainConditionalControls(t *testing.T) {
 				check(op)
 				op.PatternSpacing = "packed"
 				check(op)
+				op.PatternSpacing = "delta"
+				check(op)
 			}
 		}
 		if tool.ID == "vertexPaint" {
@@ -216,6 +223,7 @@ func TestTerrainConditionalControls(t *testing.T) {
 		aux := base
 		aux.AlignNormal, aux.SnapBoundary, aux.FitSurface = true, true, true
 		aux.PathTarget, aux.DrawMode, aux.OffsetAlong = "plane", "freehand", "direction"
+		aux.AlphaLabel = "Coverage"
 		check(aux)
 		for _, mode := range append(ToolChoices(tool.ID, "opMode"), "") {
 			op := base
@@ -250,8 +258,8 @@ func TestTerrainConditionalControls(t *testing.T) {
 		{Operation{Tool: "merge", Mode: "pair", Source: &Mesh{}}, "opSectionsX opOtherSection", "opValue"},
 		{Operation{Tool: "lattice", Points: make([]matrix.Vec3, 8)}, "points", "opNormal"},
 		{Operation{Tool: "noise", Channel: "grass"}, "opChannel", "opNormal"},
-		{Operation{Tool: "texture", Channel: "grass"}, "opIterations", "opValue opMode opFrequency"},
-		{Operation{Tool: "texture", Channel: "grass", Iterations: 1}, "opFrequency opValue", "opMode"},
+		{Operation{Tool: "texture", Channel: "grass"}, "opIterations opMode", "opValue opFrequency"},
+		{Operation{Tool: "texture", Channel: "grass", Iterations: 1}, "opFrequency opValue opMode", "points opInstanceMode"},
 	} {
 		visible := VisibleToolControls(tc.op)
 		for _, field := range strings.Fields(tc.show + " " + tc.hide) {

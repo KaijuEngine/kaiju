@@ -9,14 +9,16 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
+	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/stages"
+	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/matrix"
 )
 
 type entity = stages.EntityDescription
 
-// Only the two generated ID formats belong to terrain. Artists can attach
+// Only the generated ID formats belong to terrain. Artists can attach
 // their own children and give them IDs under the same root.
 func generatedChild(prefix, id string) bool {
 	key, found := strings.CutPrefix(id, prefix)
@@ -26,6 +28,9 @@ func generatedChild(prefix, id string) bool {
 	if section, ok := strings.CutPrefix(key, "section/"); ok {
 		_, err := strconv.ParseUint(section, 10, 32)
 		return err == nil
+	}
+	if hash, ok := strings.CutPrefix(key, "water/"); ok {
+		return len(hash) == 24 && strings.Trim(hash, "0123456789abcdef") == ""
 	}
 	if plant, ok := strings.CutPrefix(key, "foliage/"); ok {
 		hash, rest, _ := strings.Cut(plant, "/")
@@ -44,12 +49,49 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 	next := d.Clone()
 	prefix := s.Root + "/"
 	var root *entity
+	// One projection per distinct output across sections and visible
+	// placements. Hidden or empty species do not create unused volumes.
+	targets := make([]string, 0, 4)
+	unique := map[string]bool{}
+	addTargets := func(ids [4]string) {
+		for _, id := range ids {
+			if id != "" && !unique[id] {
+				targets = append(targets, id)
+				unique[id] = true
+			}
+		}
+	}
+	addTargets(s.rvt)
+	used := make([]bool, len(s.species))
+	for _, p := range s.placements {
+		if !used[p.Species] {
+			addTargets(s.species[p.Species].RVTTargets())
+			used[p.Species] = true
+		}
+	}
+	hasVolume, volumeConflict := map[string]bool{}, map[string]bool{}
 	count := 0
 	var visit func([]entity, string) error
 	visit = func(list []entity, parent string) error {
 		for i := range list {
 			e := &list[i]
 			count++
+			if id, ok := strings.CutPrefix(e.Id, "rvt-"); ok && unique[id] {
+				volumeConflict[id] = true
+			}
+			for _, b := range e.DataBinding {
+				if b.RegistraionKey != response.RVTVolumeKey() || b.Fields["Enabled"] == false {
+					continue
+				}
+				id := fmt.Sprint(b.Fields["Asset"])
+				if !unique[id] {
+					continue
+				}
+				if hasVolume[id] {
+					return fmt.Errorf("multiple enabled Stage volumes for RVT %q", id)
+				}
+				hasVolume[id] = true
+			}
 			if e.Id == s.Root {
 				if root != nil || e.Locked || e.Mesh != "" || e.TemplateId != "" {
 					return fmt.Errorf("terrain root %q conflicts with an existing object or is locked", e.Name)
@@ -86,12 +128,23 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 			children = append(children, e)
 		}
 	}
-	if count+s.Sections+s.Foliage > 100_000 {
+	var newVolumes []string
+	for _, id := range targets {
+		if hasVolume[id] {
+			continue
+		}
+		if volumeConflict[id] {
+			return s.Result, fmt.Errorf("enable or retarget existing RVT volume %q", id)
+		}
+		newVolumes = append(newVolumes, id)
+		count++
+	}
+	if count+s.Sections+s.Foliage+len(s.water) > 100_000 {
 		return s.Result, errors.New("terrain exceeds Stage entity limit (100000)")
 	}
 	// Pivot changes shift local vertex coordinates in the GLB. Apply just
 	// that delta to the section placement, preserving artist adjustments.
-	colliders := map[string]any{}
+	components := map[string]map[string]any{}
 	for i, id := range s.sectionIDs {
 		key := fmt.Sprintf("%ssection/%d", prefix, id)
 		e, found := old[key]
@@ -102,19 +155,72 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 			e.Position.AddAssign(matrix.QuaternionFromEuler(e.Rotation).MultiplyVec3(delta.Multiply(e.Scale)))
 		}
 		delete(old, key)
+		changes := map[string]any{}
+		if err := terrainWriterChanges(e, s.rvt, changes); err != nil {
+			return s.Result, err
+		}
 		if s.collision {
 			if !generatedCollider(e) && slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool {
 				return b.RegistraionKey == physics.BindingKey()
 			}) {
 				return s.Result, fmt.Errorf("section %q already has a custom rigidbody, disable terrain collision or remove the conflicting component", e.Name)
 			}
-			colliders[key] = map[string]any{"Shape": int(physics.ShapeMesh), "BodyType": int(physics.BodyStatic), "AssetKey": s.Assets[i]}
+			mesh, source := s.Assets[i], ""
+			if len(s.CollisionAssets) > 0 {
+				mesh = s.CollisionAssets[i]
+				source = key + "@" + mesh
+			}
+			changes["rigidbody"] = map[string]any{"Shape": int(physics.ShapeMesh), "BodyType": int(physics.BodyStatic),
+				"AssetKey": mesh, "MeshSurfaces": s.meshSurfaces, "GeneratedMeshSource": source}
 		} else if generatedCollider(e) {
-			colliders[key] = false
+			changes["rigidbody"] = false
+		}
+		if len(s.spatial) > 0 {
+			if !generatedSpatial(e) && slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool { return b.RegistraionKey == response.SpatialMeshKey() }) {
+				return s.Result, fmt.Errorf("section %q already has custom spatial bounds", e.Name)
+			}
+			b := s.spatial[i]
+			changes["spatialMesh"] = map[string]any{"Center": b.Center, "Radius": b.Radius, "Distance": b.Distance, "Source": e.Id}
+		} else if generatedSpatial(e) {
+			changes["spatialMesh"] = false
+		}
+		if len(changes) > 0 {
+			components[key] = changes
+		}
+		// An artist-assigned terrain receiver owns its material, including
+		// the first two sampler slots, even while disabled for comparison.
+		if hasTerrainReceiver(e) {
+			e.Mesh = s.Assets[i]
+			children = append(children, e)
+			continue
 		}
 		setSurface(&e, s.Assets[i], s.material)
+		// Texture overrides are positional. When a profile drops an atlas
+		// page, do not let a stale generated ID override the next sampler.
+		var pages []string
+		if i < len(s.WeightMaps) {
+			pages = s.WeightMaps[i]
+		}
+		for slot := range e.Textures {
+			if slot < len(pages) {
+				continue
+			}
+			if isGeneratedWeight(d, e.Textures[slot]) {
+				for _, id := range e.Textures[slot+1:] {
+					if !isGeneratedWeight(d, id) {
+						return s.Result, fmt.Errorf("section %q has a texture override after a removed weight page, reassign the override before republishing", e.Name)
+					}
+				}
+				e.Textures = e.Textures[:slot]
+				break
+			}
+		}
+		if len(pages) > 0 {
+			e.Textures = append(slices.Clone(pages), e.Textures[min(len(pages), len(e.Textures)):]...)
+		}
 		children = append(children, e)
 	}
+	children = s.appendWater(children, old, prefix)
 	// Inserting or deleting a different species must not transfer a child's
 	// attached components or references to a different kind of plant.
 	keys := make([]string, len(s.species))
@@ -125,7 +231,7 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		ordinals[f.Mesh]++
 	}
 	for _, p := range s.placements {
-		f := s.species[p.Species]
+		f := &s.species[p.Species]
 		key := fmt.Sprintf("%s%x", keys[p.Species], p.Candidate)
 		e, found := old[key]
 		if !found {
@@ -133,12 +239,36 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		}
 		delete(old, key)
 		e.Position, e.Rotation, e.Scale = p.Position, p.Rotation, p.Scale
-		setSurface(&e, f.Mesh, f.Material)
+		changes, err := foliageWriterChanges(e, f)
+		if err != nil {
+			return s.Result, err
+		}
+		if writer, ok := changes["terrainVT"]; ok {
+			if err := next.SetTerrainWriter(&e, writer); err != nil {
+				return s.Result, fmt.Errorf("foliage %q: %w", f.Name, err)
+			}
+		}
+		if hasTerrainReceiver(e) {
+			e.Mesh = f.Mesh
+		} else {
+			setSurface(&e, f.Mesh, f.Material)
+		}
 		children = append(children, e)
 	}
 	for _, e := range old {
-		ownsCollider := strings.HasPrefix(e.Id, prefix+"section/") && len(e.DataBinding) == 1 && generatedCollider(e)
-		if len(e.Children) != 0 || len(e.DataBinding) > 0 && !ownsCollider {
+		owned := 0
+		if strings.HasPrefix(e.Id, prefix+"section/") {
+			if generatedCollider(e) {
+				owned++
+			}
+			if generatedSpatial(e) {
+				owned++
+			}
+		}
+		if (strings.HasPrefix(e.Id, prefix+"section/") || strings.HasPrefix(e.Id, prefix+"foliage/")) && slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool { return generatedWriter(e, b) }) {
+			owned++
+		}
+		if len(e.Children) != 0 || len(e.DataBinding) > owned {
 			return s.Result, fmt.Errorf("cannot remove terrain child %q with attached children or components", e.Name)
 		}
 	}
@@ -148,11 +278,27 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 			return s.Result, err
 		}
 	}
+	for i, id := range newVolumes {
+		next.Stage.Entities = append(next.Stage.Entities, entity{Id: "rvt-" + id, Name: fmt.Sprintf("%s RVT Volume %d", s.name, i+1), Scale: matrix.Vec3One()})
+	}
 	// Use the existing authoring schema for inspector defaults, typed mesh
 	// references, field validation and preservation of tuned physics values.
-	for id, change := range colliders {
-		_, err := next.Call("stage.set", map[string]any{"id": id, "components": map[string]any{"rigidbody": change}})
+	for id, change := range components {
+		_, err := next.Call("stage.set", map[string]any{"id": id, "components": change})
 		if err != nil {
+			return s.Result, err
+		}
+	}
+	// Volumes can serve several terrains, meshes and receivers. Create a
+	// fitted, editable Stage volume once. Never resize or remove a shared
+	// projection when the originating profile changes.
+	for _, id := range newVolumes {
+		volumeID := "rvt-" + id
+		_, err := next.Call("stage.set", map[string]any{"id": volumeID, "components": map[string]any{"rvtVolume": map[string]any{"Asset": id, "Enabled": true}}})
+		if err != nil {
+			return s.Result, err
+		}
+		if _, err = next.FitRVT(volumeID, nil, s.Root, 1); err != nil {
 			return s.Result, err
 		}
 	}
@@ -160,11 +306,124 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 	return s.Result, nil
 }
 
+func generatedSpatial(e entity) bool {
+	return slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool {
+		return b.RegistraionKey == response.SpatialMeshKey() && b.Fields["Source"] == e.Id
+	})
+}
+
+var writerAssetKeys = [4]string{"Asset", "WriterAsset2", "WriterAsset3", "WriterAsset4"}
+
+func writerTargets(b stages.EntityDataBinding) (ids [4]string) {
+	for i, name := range writerAssetKeys {
+		if value := b.Fields[name]; value != nil {
+			ids[i] = fmt.Sprint(value)
+		}
+	}
+	return
+}
+
+func writerSource(e entity, ids [4]string) string {
+	return e.Id + "@" + strings.TrimRight(strings.Join(ids[:], ","), ",")
+}
+
+func generatedWriter(e entity, b stages.EntityDataBinding) bool {
+	return b.RegistraionKey == response.TerrainVTKey() && b.Fields["GeneratedSource"] == writerSource(e, writerTargets(b)) && b.Fields["Receiver"] == false && b.Fields["Writer"] == true
+}
+
+// A retargeted component or a receiver becomes artist-owned. Republish
+// cannot silently remove it, change its material or redirect other readers.
+func terrainWriterChanges(e entity, assets [4]string, changes map[string]any) error {
+	for _, b := range e.DataBinding {
+		if b.RegistraionKey != response.TerrainVTKey() {
+			continue
+		}
+		ids := writerTargets(b)
+		if !generatedWriter(e, b) {
+			if assets[0] == "" || (assets == ids && b.Fields["Writer"] == true) {
+				return nil
+			}
+			return fmt.Errorf("terrain child %q already has a custom virtual texture component", e.Name)
+		}
+		if assets[0] == "" {
+			changes["terrainVT"] = false
+			return nil
+		}
+		if assets == ids {
+			return nil
+		}
+	}
+	if assets[0] != "" {
+		fields := map[string]any{"GeneratedSource": writerSource(e, assets), "Writer": true, "Receiver": false, "Enabled": true}
+		for i, key := range writerAssetKeys {
+			fields[key] = assets[i]
+		}
+		changes["terrainVT"] = fields
+	}
+	return nil
+}
+
+func foliageWriterChanges(e entity, f *mt.Foliage) (map[string]any, error) {
+	if f.RuntimeVirtualTexture == "" && len(e.DataBinding) == 0 {
+		return nil, nil
+	}
+	changes := map[string]any{}
+	if err := terrainWriterChanges(e, f.RVTTargets(), changes); err != nil {
+		return nil, err
+	}
+	if f.RuntimeVirtualTexture == "" {
+		return changes, nil
+	}
+	fields, _ := changes["terrainVT"].(map[string]any)
+	if fields == nil {
+		// An existing matching custom binding is not owned by this species.
+		if !slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool { return generatedWriter(e, b) }) {
+			return nil, nil
+		}
+		fields = map[string]any{}
+		changes["terrainVT"] = fields
+	}
+	mode := f.MainPass
+	if mode == "" {
+		mode = "always"
+	}
+	fields["MainPass"], fields["SortPriority"], fields["SkipMips"], fields["MinCoverage"] = mode, f.SortPriority, f.SkipMips, f.MinCoverage
+	return changes, nil
+}
+
+func isGeneratedWeight(d *authoring.Document, id string) bool {
+	cc, err := d.Cache.Read(id)
+	if err != nil {
+		return false
+	}
+	suffix, ok := strings.CutPrefix(cc.Path, "Content/MeshTerrain/Weights-")
+	hash, ktx := strings.CutSuffix(suffix, ".ktx")
+	return ok && ktx && len(hash) == 32 && strings.Trim(hash, "0123456789abcdef") == ""
+}
+
+func hasTerrainReceiver(e entity) bool {
+	for _, binding := range e.DataBinding {
+		if binding.RegistraionKey == response.TerrainVTKey() {
+			recv, explicit := binding.Fields["Receiver"].(bool)
+			return recv || !explicit
+		}
+	}
+	return false
+}
+
 func generatedCollider(e entity) bool {
 	return slices.ContainsFunc(e.DataBinding, func(binding stages.EntityDataBinding) bool {
-		return binding.RegistraionKey == physics.BindingKey() && fmt.Sprint(binding.Fields["AssetKey"]) == e.Mesh &&
-			fmt.Sprint(binding.Fields["Shape"]) == fmt.Sprint(physics.ShapeMesh) &&
-			fmt.Sprint(binding.Fields["BodyType"]) == fmt.Sprint(physics.BodyStatic)
+		if binding.RegistraionKey != physics.BindingKey() ||
+			fmt.Sprint(binding.Fields["Shape"]) != fmt.Sprint(physics.ShapeMesh) ||
+			fmt.Sprint(binding.Fields["BodyType"]) != fmt.Sprint(physics.BodyStatic) {
+			return false
+		}
+		mesh := fmt.Sprint(binding.Fields["AssetKey"])
+		if source, _ := binding.Fields["GeneratedMeshSource"].(string); source != "" {
+			// Retargeting a generated collider in Stage makes it custom.
+			return source == e.Id+"@"+mesh
+		}
+		return mesh == e.Mesh
 	})
 }
 

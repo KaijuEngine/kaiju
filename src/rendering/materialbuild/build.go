@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,8 +26,9 @@ type Options struct {
 	Picking                   bool                        // include a coverage-aware editor selection pass
 	Diagnostic                *materials.DiagnosticOutput // private Studio replay only
 	AlphaCutoff               matrix.Float
-	Textures                  map[string]string // texture parameter ID -> asset
-	Filters                   map[string]string // sampler ID -> Linear or Nearest
+	Textures                  map[string]string                   // texture parameter ID -> asset
+	Filters                   map[string]string                   // sampler ID -> Linear or Nearest
+	VirtualTextures           map[string]materials.VirtualTexture // texture asset ID -> streaming product
 }
 
 // Build returns a self-contained, JSON-serializable MaterialData with no
@@ -146,10 +148,36 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	payload := &rendering.MaterialProgram{
 		Version: rendering.MaterialProgramVersion, LightingVersion: rendering.MaterialLightingVersion,
 	}
+	payload.VirtualTextures, err = VirtualBindings(data.Textures, layout, opt.VirtualTextures)
+	if err != nil {
+		return empty, err
+	}
+	for _, binding := range payload.VirtualTextures {
+		src := data.Textures[binding.Slot]
+		target.VirtualSamples = append(target.VirtualSamples, materials.VirtualSample{Slot: binding.Slot, Nearest: src.Filter == "Nearest", UDIMCols: binding.UDIMCols, UDIMRows: binding.UDIMRows})
+		table := rendering.MaterialTextureData{Label: src.Label + ":vtTable", Texture: src.Texture, Filter: "Nearest"}
+		atlas := rendering.MaterialTextureData{Label: src.Label + ":vtAtlas", Texture: src.Texture, Filter: "Linear"}
+		data.Textures = append(data.Textures, table, atlas)
+		sd.SamplerLabels = append(sd.SamplerLabels, table.Label, atlas.Label)
+	}
 	payload.RaySurface = program.RaySurface(layout, target)
+	payload.RVTWriter, err = program.RVTWriter(layout)
+	if err != nil {
+		return empty, err
+	}
 	payload.Surface, err = compile(ctx, program, target, sd, opt.IncludeDir)
 	if err != nil {
 		return empty, err
+	}
+	streams := slices.ContainsFunc(payload.VirtualTextures, func(b rendering.VirtualTextureBinding) bool { return !b.Resident })
+	if (streams || program.Modules[1].SamplesRVT()) && opt.Diagnostic == nil {
+		feedback := target
+		feedback.VirtualFeedback = true
+		module, err := compile(ctx, program, feedback, sd, opt.IncludeDir)
+		if err != nil {
+			return empty, err
+		}
+		payload.VirtualFeedback = &module
 	}
 	if opt.Diagnostic == nil && !materials.IsBlended(opt.Blend) {
 		if ok, usesTime, usesView, usesLight := program.VertexMotionInputs(); ok {

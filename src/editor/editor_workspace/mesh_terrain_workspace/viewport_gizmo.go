@@ -67,7 +67,7 @@ func (v *terrainViewport) gizmoPose() (p gizmoPose) {
 			}
 		}
 		p.target = "delta"
-	case (op.Tool == "spline" || op.Tool == "splineRemesh" || op.Tool == "drawSpline") && w.pointIndex >= 0 && w.pointIndex < len(op.Points):
+	case (op.Tool == "spline" || op.Tool == "splineRemesh" || op.Tool == "drawSpline" || op.UsesInstanceCenters() || op.Tool == "water" && op.Mode != "ocean" && op.PathLabel == "") && w.pointIndex >= 0 && w.pointIndex < len(op.Points):
 		p.center, p.target = op.Points[w.pointIndex], "point"
 	case op.Tool == "pattern" && op.PatternSpacing != "" && op.PatternSpacing != "delta":
 		p.center, p.target = op.Center, "center"

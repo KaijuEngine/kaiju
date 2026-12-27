@@ -14,12 +14,75 @@ comparison of definition, transformer, collision and editor settings.
 
 | Area | Kaiju workspace and Lua | Limits |
 | --- | --- | --- |
-| Active layer and priority | Select a layer, add, rename, duplicate, delete, reorder, nest, unnest, group, merge and ungroup. **Move** sends an operation to a destination layer and final rank. Use `op="operation", action="move", index=1, destination=3, rank=2`. Omit rank or use zero to append. | Explicit order replaces numeric sub-priorities. Merge retains both children. Operations belong to the terrain source and have no separate Stage actor. |
+| Active layer and priority | Select a layer, add, rename, duplicate, delete, reorder, nest, unnest, group, merge and ungroup. Set integer **Priority** for sibling layers and **Set subpriority** for an operation within a layer. Lower values replay first. **Move** sets the destination layer and stored rank. Use `op="operation", action="move", index=1, destination=3, rank=2`. Omit rank or use zero to append. | Equal values follow stack order. The inspector retains source indices even when replay order differs. Merge retains both children. Operations belong to the terrain source and have no separate Stage actor. |
 | Replay | Visibility, inherited locks, masks, inverted masks, opacity, normal, raise and lower blends. Load, preview, update, replace, duplicate, toggle and remove operations. Undo and redo restore the applied source. | Topology changes require unmasked, full-strength layers. The global replay has no per-axis partition growth flags. |
 | Build To | **Build to layer** includes its descendants. **Build to operation** stops at the selected row. **Preview without operation** temporarily disables one row and runs later rows. **Bounds** shows the affected triangles. **Full stack** restores the accepted view. | These previews cannot be accepted, saved, compiled or published. If a later row supplies a required foliage mask, the preview reports missing scatter. |
 | Cost and filtering | **Profile stack** lists operation times and affected section counts. **Stage bounds** filters against the selected objects, accounting for the published root transform. Load a result to edit it. | Bounds enclose changed indexed triangles before and after the operation. Reindexing may broaden them. A profile measures CPU replay before parent blending. It can be expensive on long stacks. |
-| Virtualized sections | **Faces per section** limits output triangles after replay. Zero preserves authored sections. **Simplify preview** applies target edge length and minimum vertex count to Clusters only. Picking still uses the full surface. Clusters reports total, shortest and longest section build times. | Timing covers section conversion, optional simplification and virtualized geometry construction. Global operations have no independent per-section timings. Simplification protects section borders and can stop before reaching the target. |
-| Compile and publish | Save the source, compile immutable mesh assets, then publish individually editable sections and foliage under the terrain root. Collision uses section triangles. Save Stage separately. Build profiles store material, collision, grid size, triangle limit and channel packing. | Kaiju uses its own virtualized geometry and Stage hierarchy. Unreal World Partition streaming, automatic per-platform variant selection, transformer pipelines, per-channel physical materials and forced rebuild of identical assets remain outside this implementation. |
+| Virtualized sections | **Face budget** limits output triangles after replay. Zero preserves authored sections. **Simplify preview** applies target edge length and minimum vertex count to Clusters only. Picking still uses the full surface. Clusters reuses the previous successful virtual geometry for unchanged sections and reports the count in `sectionTimes.reused`. | Profile or simplification changes invalidate the cache. Timings include reuse checks, conversion, simplification and hierarchy construction. Full replay and partitioning still precede section comparison. Simplification protects borders and can stop before reaching the target. |
+| Compile and publish | Save the source, compile immutable mesh assets, then publish individually editable sections and foliage under the terrain root. Save Stage separately. Profiles store material, collision, spatial loading distance, grid size, triangle limit and channel packing. | Kaiju uses its own virtualized geometry and Stage hierarchy. World Partition data layers, automatic build-target selection during packaging, configurable transformer pipelines and forced rebuilds of identical assets remain outside this implementation. |
+
+## Shared definitions and build targets
+
+In Build profiles, save named profiles such as High, Mid and Low. Choose a
+profile, enter a target such as `android` and press **Map**. **Use** loads
+that target's settings. Unmapped targets use the first profile. **Unmap**
+before deleting a referenced profile. Save and compile the selected settings
+for each intended target.
+
+**Shared definition → Save** writes the current settings, named profiles,
+target assignments and root layer priorities to
+`database/terrain/definitions/<name>.json`. **Bind** replaces those settings,
+matches root layers by name and appends any missing layers. It keeps local
+geometry, operations, nested layers and foliage. Root names must be unique.
+**Refresh** explicitly reloads external changes. Locked priority changes,
+failed replays and writes from stale snapshots are rejected. **Unlink**
+retains the applied settings. Save the terrain separately to persist its
+snapshot. Undo restores local edits only. It leaves the shared file intact.
+
+Use a separate Lua save request for `terrain.save_definition`. In another
+request, link an existing terrain and choose the target before saving.
+
+```lua
+local t = kaiju.terrain
+local d = t.open{path="database/terrain/Valley.terrain.json"}
+d = t.patch{revision=d.revision, edits={
+  {op="definition",action="bind",name="Alpine"},
+  {op="variant",action="map",buildTarget="android",name="Low"},
+  {op="variant",action="resolve",buildTarget="android"},
+  {op="layer",priority=10},
+  {op="update",index=1,subpriority=-2}
+}}
+t.save{revision=d.revision}
+```
+
+This example assumes the active layer has an operation and Alpine includes
+Low. Use `terrain.inspect()` to see `definition`, `definitionHash`, `variants`
+and the active stack. Build To and Profile stack follow numeric priorities.
+
+## Physics and spatial drawing
+
+With collision enabled, set **RGBA weights** to `rock,ice` and **Physics
+surfaces** to `rock:1:0.8:0,ice:2:0.1:0:0.4`. Each entry gives a channel,
+positive surface ID, friction, restitution and optional minimum weight.
+Box3D selects the strongest eligible mean weight across the three triangle
+corners. The first entry wins ties. Unpainted or below-threshold faces use
+the section rigidbody's friction and restitution with ID zero. Inspect
+`MeshSurfaces` on the published rigidbody. Ray hits expose `UserMaterialId`.
+Choose up to four names from `outputChannels` or `textureChannels` in Lua
+`collisionSurfaces` settings. With `collision` enabled, any texture-only name
+causes the publisher to pack all selected weights into a separate collider
+per section. The visible mesh keeps its tint. `collisionAssets` lists those
+meshes in section order. Changing an alternate collider's asset in Stage
+stops automatic replacement. If every name comes from RGBA, the static
+rigidbody reuses the section mesh as before.
+
+Set **Stream distance** (`streamDistance`) above zero to attach a SpatialMesh
+component to each published section. The game loads up to four new section
+drawings per Stage per frame within that distance of their bounding spheres.
+Moving 10% beyond the range hides those draws. Shared coarse geometry and
+material caches stay available. Existing virtual geometry manages finer
+pages. Physics, entities and component logic remain resident, and dynamic
+texture consumers load eagerly. Zero restores immediate drawing creation.
 
 ## Automation and verification
 
@@ -43,5 +106,115 @@ transformed Stage bounds, read-only preview guards, editor and MCP handoff,
 source reopening, Clusters reduction and published collision. Run from `src`.
 
 ```sh
-go test -tags=debug,editor,filedrop,rawsrc -count=1 -run 'TestTerrain(Build|Compact|Controls|AutomationView|Clusters|Schema|Compile|Layer|Stack)' ./editor/mesh_terrain ./editor/editor_workspace/mesh_terrain_workspace ./editor/mesh_terrain/publish ./editor/automation
+go test -p 2 -tags=debug,editor,filedrop,rawsrc -count=1 -run 'TestTerrain(Build|Compact|Controls|AutomationView|Clusters|Schema|Compile|Layer|Stack|Priority|Definition|Spatial|MeshSurface)' ./editor/mesh_terrain ./editor/editor_workspace/mesh_terrain_workspace ./editor/mesh_terrain/publish ./editor/automation ./engine/stages ./engine_entity_data/engine_entity_data_physics
 ```
+
+## Regional editing preview
+
+Use **Preview region** to reduce the cost of drawing and picking while
+editing a large terrain. **Near target** uses a cube around the camera
+target with the entered half-size. **Stage area** takes the selection
+bounds back through the published terrain root transform. **Section**
+uses an authored face section ID. ID zero includes unpartitioned faces.
+**Show all** clears the filter. The filter belongs to the viewport and
+is never saved in Stage, the document or a build profile.
+
+Set the region in the attached editor. The view changes when the script
+ends.
+
+```lua
+kaiju.terrain.set_view{region={min={-500,-100,-500}, max={500,100,500}}, frame=true}
+```
+
+Read `kaiju.terrain.view()` in another script. Compare
+`previewTriangles` and `previewVertices` with the source
+`triangles` and `vertices` counts. Check `region.active` when using a tool
+that needs the full surface. Run
+`kaiju.terrain.set_view{region={clear=true}, frame=true}` to restore the
+full view.
+
+Use `region={section=7}` alone or include `section=7` with the bounds
+to require both. Empty and reversed requests leave the view unchanged.
+If a later edit empties the region, use **Show all**. Mesh Inspector,
+frozen targets, isolated paint and boundary snapping suspend the filter
+so no artificial cut edge becomes an editing boundary.
+
+Each changed mesh revision or trial scans the entire evaluated triangle
+list once, keeping whole triangles whose boxes intersect or touch the
+requested bounds. This deliberately includes some triangles outside
+the box. The compact preview preserves surface attributes, backs both
+the picker and section preview, and maps hits to original face IDs.
+Source edits retain normal tool reach across borders. Adaptive brush
+radius uses the full mesh extent. A column brush requires a visible
+surface hit when the filter is active. For explicit brush restrictions
+use a section filter or isolated paint.
+
+The accepted mesh, history, connected selections, replay, scatter,
+publishing and water sheets still use the full document. Foliage drawing
+tests placement centers against the box or section extent. This is
+conservative for irregular sections. The preview does not unload
+authoring data, and it can temporarily increase memory for a large
+region. Use smaller boxes to reduce the preview geometry.
+
+Run from `src` to check original face IDs, attribute preservation,
+transformed Stage bounds, crossing brush reach, undo, inspector suspension,
+the UI and Lua controls, and cold preview preparation.
+
+```powershell
+go test -p 2 -count=1 -tags="debug,editor,filedrop,rawsrc" ./editor/mesh_terrain ./editor/editor_workspace/mesh_terrain_workspace -run "^TestTerrain(Region|BuildStageFilter)" -bench "^BenchmarkTerrainRegion" -benchtime=10x -benchmem
+```
+
+On Windows amd64 with a Ryzen 9 7900X, one ten-iteration run on a flat
+16 km square grid with 256 cells per axis gave the following averages.
+Each iteration built a new pick BVH and prepared shaded vertices. The
+box timing includes scanning and compaction. Memory is allocated bytes
+per operation. This test excludes rendering, upload, frame pacing, the
+layer stack and any incremental BVH refit.
+
+| Preview | Faces | CPU time | Allocated bytes |
+| --- | ---: | ---: | ---: |
+| Full | 131,072 | 31.76 ms | 31,793,635 |
+| Central 1 km cube, inclusive boundaries | 648 | 1.48 ms | 249,392 |
+
+## 16 km section and route check
+
+From `src`, run the benchmark once for each profile.
+
+```sh
+go test -p 2 -count=1 -tags=debug,editor,filedrop,rawsrc ./editor/mesh_terrain/publish -run '^$' -bench '^BenchmarkTerrainRoute' -benchtime=1x -timeout=10m -v
+```
+
+`publish/route_benchmark_test.go` creates a temporary project for each
+profile. It saves a 16 × 16 km terrain, imports 256 one-kilometer cells,
+saves Stage, reopens and validates the project, then loads the Stage with
+its real collision meshes and spatial bounds. The source has 132,210
+triangles, including a boolean tunnel in place of the central quad. A
+coarse 257 × 257 grid covers the rest of the area. The profiles vary only
+the distance used for admitting section drawings.
+
+After warmup the camera follows the centerline at 100 m/s for 160 simulated
+seconds. Each of 9,600 samples tests the floor with Box3D and checks that
+the hit section has an active draw. The verifier then inspects all 256
+virtual geometry hierarchies outside the timed route. Full-detail cuts
+and collision must agree within 1 mm on the floor, ceiling, roof and
+unobstructed bore. A separate local navigation bake from the tunnel
+triangles checks a 16 m passage on each level and rejects a direct step
+between levels.
+
+One Windows amd64 run on an AMD Ryzen 9 7900X gave the following results.
+
+| Profile | Distance | Publish | Stage load | Warmup ticks | Peak active draws | Distinct draws loaded | Route wall time | Floor or draw misses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| High | 2,000 m | 10.906 s | 158 ms | 4 | 28 | 96 | 195 ms | 0 |
+| Mid | 1,000 m | 8.757 s | 150 ms | 2 | 12 | 64 | 183 ms | 0 |
+| Low | 500 m | 10.277 s | 193 ms | 1 | 6 | 32 | 181 ms | 0 |
+
+All three reported zero floor-height error. Publish measures the combined
+import and Stage placement call. Stage load includes creation of all
+256 static colliders. The timed route runs drawing admission, ray tests and
+draw counting without sleeping. Its wall time cannot predict frame rate.
+Single-tick measurements on this machine often fell below timer resolution.
+The benchmark uses a stand-in runtime material without Vulkan, retains
+the shared coarse geometry cache, and omits GPU uploads, shading, foliage,
+AI movement and full-world navigation. These results verify the regional
+drawing policy and local geometry checks at this source density.

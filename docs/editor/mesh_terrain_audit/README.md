@@ -30,6 +30,28 @@ axis locks need conversion when transferring a reference setup.
 
 ## Property comparisons
 
+### Artist and MCP workflow checks
+
+These checks cover Kaiju's editor and automation interfaces. Compare the
+same asset IDs, exposed values and rendered result after reopening a file.
+
+| Artist action | Corresponding Lua operation through MCP | Regression coverage |
+| --- | --- | --- |
+| Content texture inspector | `texture.meta`, `assets.set_virtual_texture` | `TestVirtualTextureContentInspector`, `streaming-texture` |
+| Content RVT dialog and Stage volume | `rvt.open`, `rvt.save`, `rvt.fit`, `rvt.bake` | `TestRVTContentDialog`, `rvt-bake` |
+| Studio output and sampling nodes | `material.patch` with `rvt.output` or `rvt.sample` | `TestMaterialRVTWorkflow`, `mesh-rvt-material` |
+| Mesh Terrain build targets and RVT view | `terrain.patch` settings, `terrain.set_view`, `terrain.view` | `TestRuntimeVirtualTexturePublication`, `TestRuntimeVirtualTextureTerrainSettings`, `TestTerrainRVTTargetCameraAndMCP`, `TestTerrainRVTTargetProfileAndDocument`, `mesh-terrain-rvt-preview` |
+| Lighting profile, page budgets and counters | `render.configure`, `render.save`, `render.settings` | `virtual-texture-stats` |
+| Terrain tool inspector and stroke preview | `terrain.set_tool`, `terrain.inspector`, `terrain.tool_action` | `TestInspectorMCPAllTools` and [brush handoff](../../engine/automation_mcp.md#hand-an-unfinished-tool-to-an-artist) |
+| Terrain point editing and regeneration | `terrain.query`, `terrain.write`, `terrain.spawn` | [PCG points](pcg.md) |
+
+Viewport checks, live pointer replay and low-mip baking require an
+attached editor. The headless session can edit the saved source and
+submit resolved stamps. A live operation has access to the current camera,
+unsaved drafts and resident pages. A fresh headless session reads from disk.
+
+### Reference properties
+
 Use the [terrain tools](tool_settings.md), [modifier settings](modifier_settings.md)
 and [build settings](build_settings.md) tables for properties from MeshPartition.
 See [Shapes and Pattern](shapes.md), [Paint](paint.md) and [Foliage](foliage.md)
@@ -42,9 +64,9 @@ Edit Pivot, Bake Transform, Duplicate and Mesh Inspector.
 | Reference | Unreal properties | Kaiju controls and gaps |
 | --- | --- | --- |
 | Settings widget | `BoundsFilterActor` | **Stage bounds** filters the stack profile by the current Stage selection. It does not bind a persistent actor. |
-| Instanced Projection | `bDrawAffectedBox`, `bDrawGlobalBounds`, `BlendMode`, `HeightFalloff`, `WeightChannels` | Build previews show affected triangles. Each projection has separate blending, falloff and output channels. There is no shared instance array or global instance bounds overlay. |
-| Instanced Texture Patch | `Instances` | Reuse an image via a preset on individual operations. There is no instanced texture modifier. |
-| Weight Utility | `Radius`, `Falloff`, `InnerValue`, `OuterValue`, `bCosineWeighted`, `MaxZDistance`, `WeightChannelName` | Paint a named weight with brush radius and falloff. No matching radial utility with independent endpoints, cosine weighting and a separate height limit. |
+| Instanced Projection | `bDrawAffectedBox`, `bDrawGlobalBounds`, `BlendMode`, `HeightFalloff`, `WeightChannels` | [Mesh instances](modifiers.md#shared-mesh-and-texture-instances) share a projection source, blending, falloff and outputs. Optional boxes enclose each transformed source and the full group. Use the stack preview to see affected terrain triangles. |
+| Instanced Texture Patch | `Instances` | [Texture instances](modifiers.md#shared-mesh-and-texture-instances) share one image, footprint, adaptive refinement and channel settings at ordered XYZ centers. |
+| Weight Utility | `Radius`, `Falloff`, `InnerValue`, `OuterValue`, `bCosineWeighted`, `MaxZDistance`, `WeightChannelName` | [Patch weight mode](modifiers.md#patch-modes) uses radial falloff, independent endpoints, cosine weighting and vertical reach in the stamp frame. |
 
 ## Shared settings
 
@@ -52,12 +74,22 @@ Edit Pivot, Bake Transform, Duplicate and Mesh Inspector.
 | --- | --- | --- |
 | Palette | Choose a category, show all tool palettes, shorten labels, hide optional experimental tools. | Kaiju keeps its docked panels. Overlay position, tab docking and selection theme preferences are editor-specific. |
 | Presets | Name, describe, order, load, overwrite and remove captured tool settings with embedded inputs. The artist and MCP share the same collection. | Presets live on each terrain. Kaiju does not read Unreal asset collections, user favorites or tool preset assets. |
-| Interaction | Optional terrain grid snap on placement, configurable Escape and exit behavior for tool trials. | Escape and exit default to discard. Agent proposals require explicit acceptance. Workspace options last for the editor session. |
-| Build | Named profiles select material, collision, section complexity, spatial partition and four vertex weight outputs. Clusters and Stage use the same output preparation. | Grid ownership uses triangle centroids. There is no automatic per-platform profile selection or concurrent set of runtime variants. |
-| Material and collision | Material Studio surface, vertex color packing, compiled collision and editable Stage entities. | Per-channel physical materials, arbitrary channel texture baking, runtime virtual textures, HLOD and Unreal material cache settings have no equivalent here. |
+| Interaction | Optional terrain grid snap on placement, configurable Escape and exit behavior for tool trials. | Escape and exit default to accepting artist previews. Automation trials and agent proposals require explicit acceptance. Workspace options last for the editor session. |
+| Build | [Profiles and target mappings](layers.md) select material, collision, section complexity, drawing distance, spatial partition, four vertex weight outputs and up to 24 named texture weights. Shaded, Clusters and Stage share the output color mapping. | Build grid ownership uses centroids. Use Resection for geometric cuts. Resolve a target before publishing. Automatic packaging of multiple variants remains open. |
+| Material and collision | Material Studio surfaces, [named weight sampling](../material_studio.md#sample-terrain-weights), baked section textures, vertex color packing, [runtime projections](paint.md#cross-mesh-materials), [streaming textures](../streaming_virtual_textures.md), Vulkan feedback, [collision materials](build_settings.md) and editable Stage entities. | One output UV stream. Each RVT stores a single projected surface. CPU writer graphs support a subset of Material Studio. HLOD and tag-based shared shading caches remain open. |
 | Asset creation | Terrain source, explicit save, compile, publish, Stage save. Compiled assets reuse identical content. | Unreal project and per-user autogeneration folders, actor output types, World Partition, Level instances, PCG and Blueprint are not emulated. |
 
 ## Reproduce the comparison
+
+Start with the [live Unreal defaults and plane cuts](create_edit.md),
+[procedural editing checks](pcg.md), [water](water.md),
+[16 km route](layers.md) and [scene comparison](../mesh_terrain_comparison.md).
+Run `-integrationtest=mesh-terrain-weights` for the shaded section and
+published atlas, and `-integrationtest=mesh-terrain-vt` and
+`-integrationtest=mesh-terrain-vt-editor` for writer and receiver activation.
+The latter tests count contact pixels on a sphere. The
+[Mossbank example](../mesh_terrain.md#blend-ground-color-onto-nearby-rocks)
+uses the same receiver graph on five editable boulders.
 
 From `src` set `KAIJU_UE_ENGINE` to the local **Engine** directory of a
 licensed installation with plugin source. The palette test reads registration

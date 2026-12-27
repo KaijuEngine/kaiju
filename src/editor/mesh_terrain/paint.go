@@ -138,6 +138,16 @@ func attributeRamp(value, start, width matrix.Float) matrix.Float {
 }
 
 func paintBrush(m, base *Mesh, op Operation, region []brushVertex) error {
+	var mirror *Operation
+	if op.Tool == "vertexPaint" && op.Brush.Symmetry != "" && op.Brush.Symmetry != "off" {
+		switch op.Mode {
+		case "", "brush", "eraseColor", "soften", "smooth":
+			var err error
+			if region, mirror, err = mirrorPaintRegion(m, op, region); err != nil {
+				return err
+			}
+		}
+	}
 	vertices, faces, err := op.paintScope(m)
 	if err != nil {
 		return err
@@ -153,7 +163,7 @@ func paintBrush(m, base *Mesh, op Operation, region []brushVertex) error {
 		return fmt.Errorf("paint erase requires unchanged layer topology, start a new paint layer after topology edits")
 	}
 	if op.Tool == "vertexPaint" {
-		return paintColors(m, base, op, region, restore, faces)
+		return paintColors(m, base, op, region, restore, faces, mirror)
 	}
 	if strings.TrimSpace(op.Channel) == "" {
 		return fmt.Errorf("attribute paint needs a channel name")
@@ -231,7 +241,7 @@ func ensureVertexColors(m *Mesh) {
 	}
 }
 
-func paintColors(m, base *Mesh, op Operation, region []brushVertex, restore bool, faces []bool) error {
+func paintColors(m, base *Mesh, op Operation, region []brushVertex, restore bool, faces []bool, mirror *Operation) error {
 	component, err := colorComponents(op.Brush.Channels, "rgba")
 	if err != nil {
 		return err
@@ -239,7 +249,7 @@ func paintColors(m, base *Mesh, op Operation, region []brushVertex, restore bool
 	if len(region) == 0 {
 		return nil
 	}
-	region, err = filterPaintRegion(m, op, region, restore, faces)
+	region, err = filterPaintRegion(m, op, region, restore, faces, mirror)
 	if err != nil || len(region) == 0 {
 		return err
 	}

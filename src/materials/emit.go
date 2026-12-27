@@ -43,6 +43,8 @@ type emitter struct {
 	line         int
 	values       []string
 	params       map[string]string
+	rvtLookups   map[[5]string]string
+	rvtFeedback  bool
 }
 
 func emitModules(p Program, wgsl bool) ([]Source, error) {

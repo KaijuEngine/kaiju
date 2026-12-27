@@ -14,6 +14,32 @@ import (
 // BooleanCutter returns the read-only, transformed tool surface used by the
 // viewport and the modifier. An imported source overrides the primitive.
 func BooleanCutter(op Operation) (*Mesh, error) {
+	source, err := rawCutter(op)
+	if err != nil || op.PreSimplify <= 0 {
+		return source, err
+	}
+	// Collapse only well-formed interior fans. The indexed borders of
+	// UV islands and hard section edges remain locked. Never mutate a
+	// reusable imported source, including when the transform is identity.
+	if _, err := checkCutter(source); err != nil {
+		return nil, err
+	}
+	cutter := source.Clone()
+	simplify := Operation{Frequency: op.PreSimplify, SharpAngle: 60}
+	for range 15 {
+		before := len(cutter.Indices)
+		coarsenTriangles(&cutter, simplify, func(matrix.Vec3) matrix.Float { return 1 })
+		if before == len(cutter.Indices) {
+			break
+		}
+	}
+	if _, err := checkCutter(&cutter); err != nil {
+		return nil, fmt.Errorf("reduce cutter simplification: %w", err)
+	}
+	return &cutter, nil
+}
+
+func rawCutter(op Operation) (*Mesh, error) {
 	if op.Source != nil {
 		return modifierSource(op)
 	}
@@ -126,12 +152,27 @@ func booleanModifier(m *Mesh, op Operation) error {
 			region = append(region, face)
 		}
 	}
+	if op.UseWinding {
+		cut.winding = &cutWinding{faces: tool, threshold: float64(op.ToolWinding)}
+	}
 	if err := cut.clip(region, tool, false, 0); err != nil {
 		return err
 	}
 	if op.Mode == "add" || op.Mode == "subtract" {
 		start := len(cut.faces)
 		cut.capping = true
+		if op.UseWinding {
+			threshold := float64(op.TargetWinding)
+			// Estimate the portion of the enclosing surface omitted from
+			// this local query. Leave a small margin for empty space.
+			switch op.Embedding {
+			case "inside":
+				threshold -= 1
+			case "", "intersecting":
+				threshold -= .49
+			}
+			cut.winding = &cutWinding{faces: region, threshold: threshold}
+		}
 		if err := cut.clip(tool, region, op.Mode == "subtract", 0); err != nil {
 			return err
 		}
@@ -303,6 +344,7 @@ type surfaceCut struct {
 	faces     []cutFace
 	capping   bool
 	work      int
+	winding   *cutWinding
 }
 
 // Recursively partition two sets of polygons with the same planes. A leaf
@@ -313,10 +355,7 @@ func (c *surfaceCut) clip(subject, boundary []cutFace, inside bool, depth int) e
 		return nil
 	}
 	if len(boundary) == 0 {
-		if !inside {
-			c.faces = append(c.faces, subject...)
-		}
-		return nil
+		return c.keepFragments(subject, inside, false)
 	}
 	c.work += len(subject) + len(boundary)
 	if depth > 2048 || c.work > 16_000_000 {
@@ -387,8 +426,8 @@ func (c *surfaceCut) clip(subject, boundary []cutFace, inside bool, depth int) e
 	}
 	for side, pair := range parts {
 		if len(pair[1]) == 0 {
-			if (side == 1) == inside {
-				c.faces = append(c.faces, pair[0]...)
+			if err := c.keepFragments(pair[0], inside, side == 1); err != nil {
+				return err
 			}
 		} else if err := c.clip(pair[0], pair[1], inside, depth+1); err != nil {
 			return err

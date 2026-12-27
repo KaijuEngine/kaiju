@@ -34,7 +34,28 @@ type StageEntity struct {
 	// Component previews share the mesh's selection flags, including the
 	// group of a selected ancestor. Zero turns the outline off.
 	OnSelectionOutline events.EventWithArg[uint32]
+	// A Stage mesh may be replaced before or after its components load.
+	OnSurfaceChanged               events.Event
+	terrainSource, terrainReceiver *rendering.Material
 }
+
+// StageMaterial prepares the actual drawing. Keep the artist's bindings
+// separate from the temporary textures of a TerrainVT receiver. The component
+// can be attached later, without replacing the inspector's live draw record.
+func (e *StageEntity) StageMaterial(mat *rendering.Material) *rendering.Material {
+	e.terrainSource, e.terrainReceiver = mat, nil
+	if mat.HasTexturePair("vt0Table", "vt1Atlas") {
+		e.terrainReceiver = mat.DynamicInstance(mat.Textures)
+		mat = e.terrainReceiver
+	}
+	if !e.OnSurfaceChanged.IsEmpty() {
+		e.OnSurfaceChanged.Execute()
+	}
+	return mat
+}
+
+func (e *StageEntity) TerrainReceiver() *rendering.Material { return e.terrainReceiver }
+func (e *StageEntity) TerrainSource() *rendering.Material   { return e.terrainSource }
 
 func EntityToStageEntity(e *engine.Entity) *StageEntity {
 	if e == nil {
@@ -149,7 +170,7 @@ func (e *StageEntity) SetMaterial(mat *rendering.Material, manager *StageManager
 	e.StageData.Description.Textures = stageEntityMaterialTextureOverrides(mat)
 	e.StageData.ShaderData = next
 	draw := rendering.Drawing{
-		Material:   mat,
+		Material:   e.StageMaterial(mat),
 		Mesh:       e.StageData.Mesh,
 		ShaderData: e.StageData.ShaderData,
 		Transform:  &e.Transform,
@@ -188,7 +209,11 @@ func (m *StageManager) SyncMaterialBindings(id string) {
 		if !ok || draw.IsDestroyed() || draw.BoundMaterial() == nil {
 			continue
 		}
-		desc.Textures = stageEntityMaterialTextureOverrides(draw.BoundMaterial())
+		mat := draw.BoundMaterial()
+		if mat == e.terrainReceiver {
+			mat = e.terrainSource
+		}
+		desc.Textures = stageEntityMaterialTextureOverrides(mat)
 		desc.ShaderData = stages.DescribeShaderData(draw)
 	}
 }
@@ -201,13 +226,7 @@ func stageEntityMaterialTextureOverrides(mat *rendering.Material) []string {
 	if root == nil || materialTextureKeysEqual(mat.Textures, root.Textures) {
 		return nil
 	}
-	textures := make([]string, len(mat.Textures))
-	for i := range mat.Textures {
-		if mat.Textures[i] != nil {
-			textures[i] = mat.Textures[i].Key
-		}
-	}
-	return textures
+	return mat.PublicTextureIDs()
 }
 
 func materialTextureKeysEqual(a, b []*rendering.Texture) bool {

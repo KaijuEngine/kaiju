@@ -81,13 +81,20 @@ for _,mask in ipairs({"rock","shore"}) do
     add{op="tool", tool="paint", label="Clear grass on "..mask,
         mode="fill", channel="grass", mask=mask, strength=1, value=0}
 end
-tint("Soil color",    nil,      {.19,.131,.086})
-tint("Meadow color",  "grass",  {.145,.245,.046})
-tint("Heather color", "heather",{.024,.068,.032},.9)
-tint("Rock color",    "rock",   {.107,.118,.143})
-tint("Snow color",    "snow",   {.82,.9,.97})
-tint("Shore color",   "shore",  {.35,.235,.114},.84)
-tint("River color",   "river",  {.005,.175,.226})
+if params.weights then
+    -- Pass the asset ID of a saved terrain-weights Material Studio preset.
+    -- Keep vertex tint independent of the two per-section data textures.
+    add{op="settings", material=params.weights, textureChannels="uplands,shore,grass,heather,snow,river",
+        channelTexelWidth=.15}
+else
+    tint("Soil color",    nil,      {.19,.131,.086})
+    tint("Meadow color",  "grass",  {.145,.245,.046})
+    tint("Heather color", "heather",{.024,.068,.032},.9)
+    tint("Rock color",    "rock",   {.107,.118,.143})
+    tint("Snow color",    "snow",   {.82,.9,.97})
+    tint("Shore color",   "shore",  {.35,.235,.114},.84)
+    tint("River color",   "river",  {.005,.175,.226})
+end
 -- Pass an imported mesh ID to populate the painted meadow.
 if params.tree then
     edits[#edits+1] = {op="foliage", species={name="Trees", mesh=params.tree, mask="grass",

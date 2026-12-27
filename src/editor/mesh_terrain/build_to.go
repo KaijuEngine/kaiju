@@ -25,6 +25,7 @@ type BuildMeasure struct {
 }
 
 type buildTrace struct {
+	stops     map[*Layer]bool
 	target    *Layer
 	operation int
 	before    Mesh
@@ -120,12 +121,10 @@ func (s *Session) previewBuild(layer, operation int, mute bool) (*Session, Build
 			trace.finish(&m)
 		}
 	} else {
-		if operation >= 0 {
-			ref.layer.Operations = ref.layer.Operations[:operation+1]
-			ref.layer.Children = nil
-		}
+		// Preserve source indices, including later rows with lower priorities.
+		trace.stops = make(map[*Layer]bool)
 		for r := ref; r != nil; r = r.parent {
-			*r.siblings = (*r.siblings)[:r.index+1]
+			trace.stops[r.layer] = true
 		}
 		m, err = evaluate(&plan, &trace)
 	}

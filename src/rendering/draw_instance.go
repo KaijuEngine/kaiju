@@ -121,6 +121,7 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	base := dupe.Base()
 	// The receiving entity will supply its own activity and linked passes.
 	base.entityInactive = false
+	base.rvtHidden = 0
 	base.shadows = nil
 	base.viewCullStates = nil
 	// The copy reports to the group it is added to, not the original's.
@@ -147,6 +148,7 @@ type ShaderDataBase struct {
 	destroyed       bool
 	deactivated     bool
 	entityInactive  bool
+	rvtHidden       int // One suppression per virtual texture writer binding.
 	viewCulled      bool
 	sprite          bool
 	uiPaintReplaced bool // The ordered UI pass owns the visible copy.
@@ -198,7 +200,9 @@ func (s *ShaderDataBase) CancelDestroy() {
 	}
 }
 
-func (s *ShaderDataBase) isActive() bool { return !s.deactivated && !s.entityInactive }
+func (s *ShaderDataBase) isActive() bool {
+	return !s.deactivated && !s.entityInactive && s.rvtHidden == 0
+}
 func (s *ShaderDataBase) IsInView() bool { return s.isActive() && !s.viewCulled }
 func (s *ShaderDataBase) IsInViewForView(view *RenderView) bool {
 	if s.viewCullStates != nil {
@@ -280,6 +284,28 @@ func (s *ShaderDataBase) SetEntityActive(active bool) {
 	}
 }
 
+// HideForVirtualTexture suppresses this drawing and its linked passes
+// independently of entity activity and spatial drawing admission. Each
+// writer releases only its own suppression when its projection changes.
+func (s *ShaderDataBase) HideForVirtualTexture() func() {
+	s.changeRVTVisibility(1)
+	held := true
+	return func() {
+		if held {
+			held = false
+			s.changeRVTVisibility(-1)
+		}
+	}
+}
+
+func (s *ShaderDataBase) changeRVTVisibility(delta int) {
+	s.rvtHidden += delta
+	s.noteMembershipChange()
+	for _, shadow := range s.shadows {
+		shadow.Base().changeRVTVisibility(delta)
+	}
+}
+
 // noteMembershipChange tells a group retaining this instance that the
 // instances it draws may have changed.
 func (s *ShaderDataBase) noteMembershipChange() {
@@ -298,6 +324,9 @@ func (s *ShaderDataBase) setTransform(transform *matrix.Transform) {
 
 func (s *ShaderDataBase) addShadow(shadow DrawInstance) {
 	s.shadows = append(s.shadows, shadow)
+	if s.rvtHidden > 0 {
+		shadow.Base().changeRVTVisibility(s.rvtHidden)
+	}
 	shadow.Base().SetEntityActive(!s.entityInactive)
 	if s.deactivated {
 		shadow.Deactivate()

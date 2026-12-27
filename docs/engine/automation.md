@@ -598,6 +598,10 @@ persist to disk. Gameplay callbacks run when the game loads the stage.
 | Task | Start here | How changes persist |
 | --- | --- | --- |
 | [Import assets](automation_assets.md) | Review `kaiju.assets.plan_import`. Use the revision when calling `kaiju.assets.import`. | Read `action.id` after a successful import. In the next script create a mesh with `s:create("mesh",{mesh=id})`. |
+| [Stream a texture](../editor/streaming_virtual_textures.md) | Read `kaiju.texture.meta{id=id}.virtualTexture`. | Run `kaiju.assets.set_virtual_texture{id=id,mode="srgb"}` with save permission. Inspect `action.updatedMaterials`. |
+| [Create a runtime virtual texture](../editor/runtime_virtual_texture.md) | Use `kaiju.rvt.open()` for defaults. Set the path under Content, then use `kaiju.rvt.save`. | Save each asset separately. Fit the Stage volume with `kaiju.rvt.fit`, save Stage and use `kaiju.rvt.bake` in an attached editor for low mips. |
+| [Write and receive material attributes](../editor/material_studio.md#write-and-sample-a-runtime-virtual-texture) | Use the `rvt-writer` and `rvt-receiver` Studio presets or the `rvt.output` and `rvt.sample` edits. | Save the Studio graphs. Link the Stage mesh components to the RVT asset or publish a [terrain build profile](../editor/mesh_terrain.md#project-the-surface-onto-other-meshes). |
+| [Check page residency](streaming_virtual_textures.md) | Inspect `kaiju.render.settings().virtualTextures` in the live editor. | Preview `streamingPoolMiB` and `streamingUploadsPerFrame` with `kaiju.render.configure`. Use `kaiju.render.save` to keep them. |
 | [Mesh Terrain](#author-editable-terrain) | Use `terrain.list()`, `terrain.tools()` and `terrain.current()` or `terrain.open{path=...}`. | [Review in the editor](automation_mcp.md#review-mesh-terrain-with-an-artist) or save the editable source, then compile and place it in separate requests. |
 | [Create a HUD](automation_ui.md) | Create and patch native `.kui` documents with revision checks and typed bindings. | Use `ui.preview{}` then `ui.resume()` across calls, `ui.apply` to update unsaved work, or `ui.save` for disk. |
 | [Draw and animate screen graphics](motion.md) | Compose paths, text, images and groups with `motion.draw`. Add tracks with `motion.animate` and adjust parameters with `motion.set`. | Inspect poses with `motion.sample` or capture target `motion` at a given `time` in headless or editor sessions. |
@@ -782,7 +786,12 @@ on `terrain.set_tool` to reuse only a compatible image or mesh. This also
 works for a palette of brush alphas. The other parameters stay independent.
 
 Build profiles capture the current material, collision, triangle budget,
-grid size and `outputChannels` mapping. Use `op="profile"` with `name`
+grid size, `outputChannels`, `textureChannels` and `channelTexelWidth`.
+For example, use the saved ID of a `terrain-weights` graph as `material`
+in a settings edit with `textureChannels="soil,gravel,grass,moss,snow,wet"`
+and `channelTexelWidth=.25`. The compile result contains `weightMaps`
+grouped by section, with texture IDs in sampler order.
+Use `op="profile"` with `name`
 and action `add`, `update`, `load` or `delete`. Load copies those values
 onto the document. Save the resulting source before compiling.
 See [Build profiles](../editor/mesh_terrain.md#build-profiles) for grid

@@ -141,6 +141,14 @@ func (d *folderSettingsDialog) removeTag(e *document.Element) {
 }
 
 func (w *ContentWorkspace) PrepareForClose() func() {
+	if d := w.rvt; d != nil {
+		d.doc.Deactivate()
+		return func() {
+			if w.rvt == d {
+				d.doc.Activate()
+			}
+		}
+	}
 	if d := w.compression; d != nil && d.active {
 		d.paused = true
 		d.doc.Deactivate()
@@ -165,6 +173,9 @@ func (w *ContentWorkspace) PrepareForClose() func() {
 }
 
 func (w *ContentWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if d := w.rvt; d != nil && d.dirty() {
+		return []editor_workspace.PendingChange{{Name: "Runtime virtual texture " + d.src.Path, Save: func(done func(error)) { done(d.save()) }}}
+	}
 	if d := w.compression; d != nil && len(d.changes) > 0 {
 		return []editor_workspace.PendingChange{{Name: "Texture compression", Save: func(done func(error)) { done(d.apply()) }}}
 	}

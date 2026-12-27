@@ -14,6 +14,10 @@ const (
 )
 
 func (m Mesh) Clone() Mesh {
+	m.Water = slices.Clone(m.Water)
+	for i := range m.Water {
+		m.Water[i].Mesh = m.Water[i].Mesh.Clone()
+	}
 	m.Positions = slices.Clone(m.Positions)
 	m.Normals = slices.Clone(m.Normals)
 	m.NormalGroups = slices.Clone(m.NormalGroups)

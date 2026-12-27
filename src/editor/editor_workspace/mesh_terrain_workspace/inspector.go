@@ -55,6 +55,8 @@ func (w *Workspace) showPoints() {
 	w.show("pointControls", n > 0, "group")
 	handles := w.op.Tool == "drawSpline" && (w.op.DrawMode == "tangent" || w.op.Mode == "curve" || w.op.Mode == "closedCurve")
 	w.show("pointTangent", handles, "propertyRow")
+	river := w.op.Tool == "water" && (w.op.Mode == "river" || w.op.Mode == "")
+	w.show("pointWater", river, "propertyRow")
 	w.show("pointOrder", !lattice, "propertyRow")
 	w.show("pointAdd", !lattice || n == 0)
 	w.pointIndex = max(0, min(w.pointIndex, n-1))
@@ -72,6 +74,15 @@ func (w *Workspace) showPoints() {
 	}
 	if n != 0 {
 		w.writeCoordinates("point", i, w.op.Points[i])
+		if river {
+			profile := w.op.WaterProfile()
+			if i < len(w.op.WaterKnots) {
+				profile = w.op.WaterKnots[i]
+			}
+			for axis, value := range profile {
+				w.el("waterKnot" + strconv.Itoa(axis)).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(value)))
+			}
+		}
 		if handles {
 			var tangent matrix.Vec3
 			if i < len(w.op.PathTangents) {
@@ -107,11 +118,30 @@ func (w *Workspace) point(action string) {
 			c.materialize(op)
 		} else {
 			op.Points = append(op.Points, op.Center)
+			if len(op.WaterKnots) > 0 {
+				op.WaterKnots = append(op.WaterKnots, op.WaterProfile())
+			}
 			if len(op.PathTangents) > 0 {
 				op.PathTangents = append(op.PathTangents, matrix.Vec3{})
 			}
 			w.pointIndex = n
 		}
+	case "waterReset":
+		op.WaterKnots = nil
+	case "waterKnot":
+		p, err := w.readCoordinates("waterKnot")
+		if err != nil || p.X() <= 0 || p.Y() < 0 {
+			w.status("Enter positive width, nonnegative depth and signed speed.")
+			w.showPoints()
+			return
+		}
+		if len(op.WaterKnots) == 0 {
+			op.WaterKnots = make([]matrix.Vec3, n)
+			for j := range op.WaterKnots {
+				op.WaterKnots[j] = op.WaterProfile()
+			}
+		}
+		op.WaterKnots[i] = p
 	case "tangent":
 		p, err := w.readCoordinates("tangent")
 		if err != nil {
@@ -133,12 +163,18 @@ func (w *Workspace) point(action string) {
 		op.Points[i] = p
 	case "insert":
 		op.Points = slices.Insert(op.Points, i+1, op.Center)
+		if len(op.WaterKnots) > 0 {
+			op.WaterKnots = slices.Insert(op.WaterKnots, i+1, op.WaterProfile())
+		}
 		if len(op.PathTangents) > 0 {
 			op.PathTangents = slices.Insert(op.PathTangents, i+1, matrix.Vec3{})
 		}
 		w.pointIndex++
 	case "remove":
 		op.Points = slices.Delete(op.Points, i, i+1)
+		if len(op.WaterKnots) > 0 {
+			op.WaterKnots = slices.Delete(op.WaterKnots, i, i+1)
+		}
 		if len(op.PathTangents) > 0 {
 			op.PathTangents = slices.Delete(op.PathTangents, i, i+1)
 		}
@@ -151,6 +187,9 @@ func (w *Workspace) point(action string) {
 			return
 		}
 		op.Points[i], op.Points[next] = op.Points[next], op.Points[i]
+		if len(op.WaterKnots) > 0 {
+			op.WaterKnots[i], op.WaterKnots[next] = op.WaterKnots[next], op.WaterKnots[i]
+		}
 		if len(op.PathTangents) > 0 {
 			op.PathTangents[i], op.PathTangents[next] = op.PathTangents[next], op.PathTangents[i]
 		}
@@ -158,6 +197,7 @@ func (w *Workspace) point(action string) {
 	case "clear":
 		op.Points = nil
 		op.PathTangents = nil
+		op.WaterKnots = nil
 	}
 	w.showTool()
 	if w.preview != nil {
@@ -178,6 +218,9 @@ func (w *Workspace) showPins(f *terrain.Foliage) {
 	w.pinIndex = min(max(0, w.pinIndex), n-1)
 	pin := f.Pins[w.pinIndex]
 	p, attached := pin.Anchor(&w.session.Mesh)
+	if !attached && pin.HasAnchor {
+		p = pin.LastAnchor
+	}
 	status := "Detached"
 	if attached {
 		status = fmt.Sprintf("Face %d", pin.Face+1)
@@ -201,6 +244,10 @@ func (w *Workspace) pinAction(action string) {
 		return
 	}
 	f := &w.session.Doc.Foliage[w.species]
+	if action == "invalid" || action == "snap" {
+		w.repairPlants(action)
+		return
+	}
 	if w.navigate("pin", action, &w.pinIndex, len(f.Pins)) {
 		w.showPins(f)
 		return

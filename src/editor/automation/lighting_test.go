@@ -216,7 +216,8 @@ func TestLightingGIControls(t *testing.T) {
 local r=kaiju.render
 local p=r.settings().effective
 assert(p.maxAnisotropy==0 and p.giTargetFPS==0)
-r.configure{stage=true,maxAnisotropy=8,giTargetFPS=120,
+assert(p.streamingPoolMiB==0 and p.streamingUploadsPerFrame==0)
+r.configure{stage=true,maxAnisotropy=8,giTargetFPS=120,streamingPoolMiB=48,streamingUploadsPerFrame=7,
   rayTracing={quality="advanced",giQuality="custom",indirectSamples=3,giDistance=9,giStrength=.5,
               backend="query",maxDistance=45,denoise=false,historyWeight=.25}}
 r.configure{stage=true,rayTracing={quality="low"}}
@@ -233,6 +234,7 @@ r.save{}`)
 	for _, patch := range []string{
 		"maxAnisotropy=3", "maxAnisotropy=1.5", "giTargetFPS=-1", "giTargetFPS=1001",
 		"shadows={maxAnisotropy=2}", "rayTracing={giTargetFPS=60}",
+		"streamingPoolMiB=-1", "streamingPoolMiB=4097", "streamingUploadsPerFrame=1025", "shadows={streamingPoolMiB=1}",
 		`rayTracing={globalIllumination=false,debug="coverage"}`,
 	} {
 		raw, _ := json.Marshal(Args{"script": "kaiju.render.configure{stage=true," + patch + "}"})
@@ -246,6 +248,7 @@ local settings=r.settings()
 assert(settings.config.default.maxAnisotropy==0 and settings.config.default.giTargetFPS==0)
 local p=settings.effective
 assert(p.maxAnisotropy==8 and p.giTargetFPS==120)
+assert(p.streamingPoolMiB==48 and p.streamingUploadsPerFrame==7)
 local t=p.rayTracing
 assert(t.enabled and t.quality=="low" and t.samples==1 and t.debug=="off")
 assert(t.globalIllumination and t.giQuality=="custom" and t.indirectSamples==3)

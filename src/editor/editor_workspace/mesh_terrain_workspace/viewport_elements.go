@@ -387,8 +387,18 @@ func (v *terrainViewport) syncGraph() {
 	if s == v.graphSession && s.Revision == v.graphRevision {
 		return
 	}
-	if v.graphSession != nil && (s.Doc.ID != v.graphSession.Doc.ID || s == v.w.session && v.graphSession == s) {
+	if s != v.w.session && v.graphSession == v.w.session {
+		// Trial geometry may reuse a face ID for a different triangle.
+		// Keep the artist's selection on the accepted mesh until the trial ends.
+		before := v.elements
+		v.savedSelection, v.savedRevision = &before, v.graphRevision
 		v.elements.IDs = nil
+	} else if s == v.w.session {
+		v.elements.IDs = nil
+		if before := v.savedSelection; before != nil && s.Revision == v.savedRevision {
+			v.elements.Mode, v.elements.IDs = before.Mode, before.IDs
+		}
+		v.savedSelection = nil
 	}
 	v.graphSession, v.graphRevision = s, s.Revision
 	v.graph = nil

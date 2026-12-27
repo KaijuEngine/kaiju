@@ -175,6 +175,27 @@ func (w *Workspace) chooseFoliage(mode string) {
 	}
 }
 
+func (w *Workspace) repairPlants(action string) {
+	if w.preview != nil || w.session.Stroking() || w.session.Doc.Foliage[w.species].Hidden {
+		w.status("Finish the current edit and select a visible species.")
+		return
+	}
+	if action == "invalid" {
+		ids := w.session.InvalidFoliageCandidates(w.species)
+		w.plants.selected = make(map[uint64]bool, len(ids))
+		for _, id := range ids {
+			w.plants.selected[id] = true
+		}
+		w.showPlacements(true)
+		w.view.showSelection()
+		w.status(fmt.Sprintf("%d invalid plants selected. Use Snap selected or press End.", len(ids)))
+		return
+	}
+	ids := slices.Sorted(maps.Keys(w.plants.selected))
+	err := w.session.EditFoliage(w.species, terrain.FoliageEdit{Action: "snap", Candidates: ids})
+	w.outcome(err, fmt.Sprintf("Snapped %d plants to the mesh.", len(ids)))
+}
+
 func (v *terrainViewport) endFoliageStroke(cancel bool) {
 	e := &v.w.plants
 	if e.stroke == nil {

@@ -10,6 +10,9 @@ import (
 // BrushOptions extends the common operation controls. Omitted options select
 // a spherical footprint, smooth falloff, and a horizontal height reference.
 type BrushOptions struct {
+	// SculptStamp records the viewport's radius-relative sculpt behavior.
+	// Older documents and direct numeric instructions use terrain units.
+	SculptStamp      bool          `json:"sculptStamp,omitempty"`
 	Stroke           string        `json:"stroke,omitempty"`
 	Spacing          matrix.Float  `json:"spacing,omitempty"`
 	RayDensity       matrix.Float  `json:"rayDensity,omitempty"`
@@ -54,6 +57,8 @@ type BrushOptions struct {
 	Name             string        `json:"name,omitempty"`     // destination of copy or rename
 	ColorBlend       string        `json:"colorBlend,omitempty"`
 	Secondary        string        `json:"secondary,omitempty"`
+	Symmetry         string        `json:"symmetry,omitempty"`
+	GroupLayer       string        `json:"groupLayer,omitempty"`
 	EraseColor       matrix.Color  `json:"eraseColor,omitzero"`
 	ErasePressure    bool          `json:"erasePressure,omitempty"`
 	SourceComponent  string        `json:"sourceComponent,omitempty"`
@@ -114,6 +119,9 @@ type brushVertex struct {
 	weight    matrix.Float
 	normal    matrix.Vec3
 	neighbors []int
+	// Index of this vertex's corner in each incident triangle. Only needed
+	// by the cotangent smoothers, which recalculate weights on each pass.
+	corners []int
 }
 
 func brushMask(mask []matrix.Float, id int, invert bool) matrix.Float {
@@ -148,12 +156,16 @@ func pickedFace(m *Mesh, op Operation) []uint32 {
 // Only build one-rings for vertices under the brush. Include neighbors outside
 // the footprint so a small smoothing stamp can sample the surrounding surface.
 func brushRegion(m *Mesh, op Operation) []brushVertex {
+	return brushRegionFrame(m, op, frameForStamp(op))
+}
+
+func brushRegionFrame(m *Mesh, op Operation, frame stampFrame) []brushVertex {
 	mask := m.Weights[op.Mask]
-	frame := frameForStamp(op)
 	filter := filterSurface(m, op)
 	var region []brushVertex
 	nearest, closest := 0, matrix.Inf(1)
 	radius2 := op.Radius * op.Radius
+	stamp := op.Brush.SculptStamp && IsSculptStamp(op.Tool)
 	for i, p := range m.Positions {
 		if filter != nil && !filter[i] {
 			continue
@@ -169,7 +181,11 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 		if d2 > radius2 {
 			continue
 		}
-		w := brushWeight(matrix.Sqrt(d2)/op.Radius, op.Falloff, op.Brush.Profile)
+		r := matrix.Sqrt(d2) / op.Radius
+		w := brushWeight(r, op.Falloff, op.Brush.Profile)
+		if stamp {
+			w = sculptInfluence(op, r)
+		}
 		w *= brushMask(mask, i, op.Brush.InvertMask)
 		if op.Raster != nil {
 			w *= matrix.Clamp(op.Raster.Sample(.5+.5*d.Dot(frame.x)/op.Radius, .5+.5*d.Dot(frame.z)/op.Radius), 0, 1)
@@ -187,6 +203,7 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 	trackEdges := op.Brush.LockBoundaries || op.Brush.FavorSections && len(m.Sections) > 0
 	ring = ring || trackEdges
 	normals := op.Tool == "inflate" || op.Tool == "smoothFill"
+	normals = normals || stamp && op.Tool == "flatten" && op.Brush.PlaneOrigin == nil
 	if op.Normal == (matrix.Vec3{}) {
 		switch op.Tool {
 		case "offset", "flatten", "sculptMax", "pinch", "twist", "planeBrush":
@@ -216,6 +233,10 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 		return int(local[offset]) - 1
 	}
 	var neighbors []int
+	var corners []int
+	if stamp && (op.Tool == "heightSmooth" || op.Tool == "smooth" && op.Brush.PreserveUV) {
+		corners = make([]int, 6*len(region))
+	}
 	if ring {
 		// Eight slots cover both valences on a grid. Arbitrary input meshes
 		// can still grow individual lists without touching their neighbors.
@@ -223,6 +244,9 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 	}
 	for i, v := range region {
 		local[v.id-first] = uint32(i + 1)
+		if corners != nil {
+			region[i].corners = corners[i*6 : i*6 : i*6+6]
+		}
 		if ring {
 			region[i].neighbors = neighbors[i*8 : i*8 : i*8+8]
 		}
@@ -239,6 +263,9 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 				continue
 			}
 			v := &region[k]
+			if corners != nil {
+				v.corners = append(v.corners, i+j)
+			}
 			a, b := int(tri[(j+1)%3]), int(tri[(j+2)%3])
 			if normals {
 				p := m.Positions[id]
@@ -315,6 +342,15 @@ func applyBrush(m, base *Mesh, op Operation) error {
 		if op.ColorUtility() {
 			return applyColorUtility(m, op)
 		}
+		if op.Tool == "vertexPaint" && op.Mode == "section" && op.Brush.GroupLayer != "" {
+			// A fill can read an alternate group layer without changing
+			// publication boundaries, including when hard edges split corners.
+			sections := m.Sections
+			if err := restoreGroups(m, m.Weights[op.Brush.GroupLayer]); err != nil {
+				return fmt.Errorf("group layer %q: %w", op.Brush.GroupLayer, err)
+			}
+			defer func() { m.Sections = sections }()
+		}
 		switch op.Mode {
 		case "", "brush":
 		case "erase":
@@ -383,9 +419,9 @@ func applyBrush(m, base *Mesh, op Operation) error {
 		points = []matrix.Vec3{op.Center}
 	}
 	if op.Tool == "heightFlatten" && op.Brush.StrokeStart {
-		op.Value, _ = op.HeightReference(points[0])
+		op.SetStrokeHeight(points[0])
 	}
-	if (op.Tool == "flatten" || op.Tool == "planeBrush") && op.Brush.PlaneOrigin == nil {
+	if (op.Tool == "flatten" && !op.Brush.SculptStamp || op.Tool == "planeBrush") && op.Brush.PlaneOrigin == nil {
 		op.Brush.PlaneOrigin = &points[0]
 	}
 	for i, p := range points {
@@ -405,6 +441,12 @@ func applyBrush(m, base *Mesh, op Operation) error {
 				return err
 			}
 		default:
+			if op.Brush.SculptStamp && IsSculptStamp(op.Tool) {
+				if err := applySculptStamp(m, base, op, region); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := sculptBrush(m, base, op, region); err != nil {
 				return err
 			}

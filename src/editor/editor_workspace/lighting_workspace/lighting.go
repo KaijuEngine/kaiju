@@ -35,6 +35,7 @@ type Workspace struct {
 	slots        [3]int
 	passIndex    int
 	giExpanded   bool
+	vtChoices    []string
 	tooltips     common_workspace.RowTooltips
 	DisplayPanel viewport_display.Panel
 }
@@ -86,6 +87,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"toggleDisplay": func(*document.Element) { w.DisplayPanel.Toggle(false) },
 		"preset":        func(e *document.Element) { p, _ := lighting.Preset(e.Attribute("data-preset")); w.change(p, false) },
 		"edit":          func(*document.Element) { w.edit() },
+		"streamingEdit": func(*document.Element) { w.editStreaming() },
 		"scope":         func(*document.Element) { w.resetGIView(); w.refresh() },
 		"undo":          func(*document.Element) { w.restore(&w.undo, &w.redo) },
 		"redo":          func(*document.Element) { w.restore(&w.redo, &w.undo) },
@@ -366,6 +368,8 @@ func (w *Workspace) refresh() {
 	w.Host.LightingProfiles = w.config
 	stage, platform := w.scope()
 	p := w.config.Resolve(stage, platform)
+	w.refreshNumber("streamingPoolMiB", matrix.Float(p.StreamingPoolMiB))
+	w.refreshNumber("streamingUploadsPerFrame", matrix.Float(p.StreamingUploadsPerFrame))
 	w.refreshSky(p.Skylight)
 	w.refreshEnvironment(p)
 	w.refreshPasses(p.Post)
@@ -382,6 +386,25 @@ func (w *Workspace) refresh() {
 		w.status("Save the stage before adding an override.")
 	}
 }
+func (w *Workspace) editStreaming() {
+	w.invalid = true
+	p := w.config.Resolve(w.scope())
+	for _, f := range []field{
+		{ID: "streamingPoolMiB", Label: "Atlas target", value: &p.StreamingPoolMiB},
+		{ID: "streamingUploadsPerFrame", Label: "Pages per frame", value: &p.StreamingUploadsPerFrame},
+	} {
+		if err := w.readField(f); err != nil {
+			w.status(err.Error())
+			return
+		}
+	}
+	if err := p.Validate(); err != nil {
+		w.status(err.Error())
+		return
+	}
+	w.change(p, false)
+}
+
 func (w *Workspace) edit() {
 	w.invalid = true
 	stage, platform := w.scope()
@@ -502,6 +525,9 @@ func (w *Workspace) Update(dt float64) {
 	w.delay -= dt
 	if w.delay <= 0 {
 		w.delay = .3
+		if w.el("profileTab").HasClass("active") {
+			w.updateVirtualTextures()
+		}
 		device := w.Host.Window.GpuInstance.PrimaryDevice()
 		t := device.GPUTiming()
 		_, platform := w.scope()

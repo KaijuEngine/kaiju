@@ -85,6 +85,47 @@ func (d *Document) TerrainMaterial(key string) (string, error) {
 	return id, nil
 }
 
+// TerrainProfileMaterial checks the actual sampled graph slots. Stage texture
+// overrides are positional, so accepting a color texture here would replace
+// unrelated artwork with a linear weight map.
+func (d *Document) TerrainProfileMaterial(p terrain.BuildProfile) (string, error) {
+	for _, id := range p.RVTTargets() {
+		if id == "" {
+			continue
+		}
+		if _, err := d.OpenRVT("", id); err != nil {
+			return "", fmt.Errorf("terrain runtime virtual texture: %w", err)
+		}
+	}
+	if p.TextureChannels == "" {
+		return d.TerrainMaterial(p.Material)
+	}
+	pages := (len(p.ChannelNames()) + 3) / 4
+	state, id, _, err := d.OpenStudio(p.Material)
+	if err != nil {
+		return "", fmt.Errorf("terrain weight maps require a Material Studio surface with %d data texture slots: %w", pages, err)
+	}
+	if state.Doc.Domain == materials.DomainCamera {
+		return "", errors.New("a camera effect cannot shade terrain")
+	}
+	program, err := materials.Compile(state.Doc)
+	if err != nil {
+		return "", err
+	}
+	layout, err := program.RendererLayout()
+	if err != nil {
+		return "", err
+	}
+	for i := range pages {
+		if i >= len(layout.Samplers) || layout.Samplers[i].Texture.Type != materials.Texture2D ||
+			layout.Samplers[i].Texture.Name != fmt.Sprintf("atlas%d", i) ||
+			(i+1 < len(layout.Samplers) && layout.Samplers[i+1].Texture.Name == layout.Samplers[i].Texture.Name) {
+			return "", fmt.Errorf("terrain weight page %d needs the sampled data texture atlas%d at slot %d in Material Studio", i+1, i, i)
+		}
+	}
+	return id, nil
+}
+
 // Validate editable sources even before their first publish. The Stage
 // checks independently validate the compiled sections and plant entities.
 func (v *projectCheck) terrains(ctx context.Context) error {
@@ -119,20 +160,47 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 			seen[loc.Asset] = loc.Path
 		}
 		loc.Field = "material"
-		if _, err := v.doc.TerrainMaterial(s.Doc.Material); err != nil {
+		if _, err := v.doc.TerrainProfileMaterial(s.Doc.BuildProfile()); err != nil {
 			v.issue(loc, "terrain.material", "%v", err)
 		}
 		for i, p := range s.Doc.Profiles {
 			loc.Field = fmt.Sprintf("profiles[%d].material", i)
-			if _, err := v.doc.TerrainMaterial(p.Material); err != nil {
+			if _, err := v.doc.TerrainProfileMaterial(p); err != nil {
 				v.issue(loc, "terrain.material", "Build profile %q: %v", p.Name, err)
 			}
 		}
+		var checkWater func([]terrain.Layer, string)
+		checkWater = func(layers []terrain.Layer, base string) {
+			for i, l := range layers {
+				id := fmt.Sprintf("%s[%d]", base, i)
+				for j, op := range l.Operations {
+					if op.Tool == "water" {
+						loc.Field = fmt.Sprintf("%s.operations[%d].waterMaterial", id, j)
+						if _, err := v.doc.TerrainMaterial(op.WaterMaterial); err != nil {
+							v.issue(loc, "terrain.material", "Water %q: %v", op.Label, err)
+						}
+					}
+				}
+				checkWater(l.Children, id+".children")
+			}
+		}
+		checkWater(s.Doc.Layers, "layers")
 		loc.Field = "outputChannels"
 		if _, err := s.Doc.BuildProfile().Prepare(s.Mesh); err != nil {
 			v.issue(loc, "terrain.output", "%v", err)
 		}
 		for i, f := range s.Doc.Foliage {
+			for slot, id := range f.RVTTargets() {
+				if id != "" {
+					loc.Field = fmt.Sprintf("foliage[%d].runtimeVirtualTexture", i)
+					if slot > 0 {
+						loc.Field = fmt.Sprintf("foliage[%d].additionalVirtualTextures[%d]", i, slot-1)
+					}
+					if _, err := v.doc.OpenRVT("", id); err != nil {
+						v.issue(loc, "terrain.rvt", "Foliage %q references an unavailable runtime virtual texture %q: %v", f.Name, id, err)
+					}
+				}
+			}
 			loc.Field = fmt.Sprintf("foliage[%d].mesh", i)
 			if _, _, err := v.doc.terrainMesh(f.Mesh, v.meshes); err != nil {
 				v.issue(loc, "terrain.mesh", "Foliage %q references an unavailable mesh %q: %v", f.Name, f.Mesh, err)

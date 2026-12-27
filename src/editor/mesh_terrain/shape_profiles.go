@@ -24,11 +24,11 @@ func shapeOfRevolution(op Operation, size matrix.Vec3, n int) (Mesh, matrix.Vec3
 		if op.Segments == 0 {
 			k = 8
 		}
-		m, err := subdividedBox([3]int{k, k, k}, true, op.ShapeGroups)
+		m, err := subdividedBox([3]int{k, k, k}, op)
 		return m, size, err
 	}
 	slices, height := op.ShapeSlices, max(1, op.SegmentsY)
-	if slices == 0 && height == 1 && op.Mode != "punctured" && r == 0 && minor == 0 && op.ShapeLength == 0 && op.ShapeHeadLength == 0 {
+	if op.ShapeVersion == 0 && slices == 0 && height == 1 && op.Mode != "punctured" && r == 0 && minor == 0 && op.ShapeLength == 0 && op.ShapeHeadLength == 0 {
 		return latheMesh(op.Tool, n, op.ShapeGroups), size, nil
 	}
 	var profile []matrix.Vec2
@@ -41,6 +41,15 @@ func shapeOfRevolution(op Operation, size matrix.Vec3, n int) (Mesh, matrix.Vec3
 		}
 		point(radius, y)
 	}
+	// A 0.01 cm tip ring keeps the end cap separate from the tapered side.
+	closeTip := func() {
+		if op.ShapeVersion == 0 {
+			line(0, .5, height)
+			return
+		}
+		line(.0001/size.X(), .5, height)
+		point(0, .5)
+	}
 	switch op.Tool {
 	case "disc":
 		var inner matrix.Float
@@ -49,7 +58,11 @@ func shapeOfRevolution(op Operation, size matrix.Vec3, n int) (Mesh, matrix.Vec3
 				minor = size.X() / 4
 			}
 			inner = minor / size.X()
-			if inner >= .5 {
+			if op.ShapeVersion == 1 {
+				inner = min(inner, .4995)
+				// Radial samples include both boundaries of the annulus.
+				slices = max(1, slices-1)
+			} else if inner >= .5 {
 				return Mesh{}, size, fmt.Errorf("hole radius must be smaller than disc radius")
 			}
 		}
@@ -59,7 +72,7 @@ func shapeOfRevolution(op Operation, size matrix.Vec3, n int) (Mesh, matrix.Vec3
 		point(0, -.5)
 		point(.5, -.5)
 		if op.Tool == "cone" {
-			line(0, .5, height)
+			closeTip()
 		} else {
 			line(.5, .5, height)
 			point(0, .5)
@@ -80,6 +93,12 @@ func shapeOfRevolution(op Operation, size matrix.Vec3, n int) (Mesh, matrix.Vec3
 	case "capsule":
 		if slices == 0 {
 			slices = max(2, n/4)
+		}
+		if op.ShapeVersion == 1 {
+			// The pole and equator are included in the cap sample count.
+			// Cylinder subdivisions count extra rings between equators.
+			slices = max(1, slices-1)
+			height = op.SegmentsY + 1
 		}
 		cap := matrix.Float(.25)
 		if r != 0 || op.ShapeLength != 0 {
@@ -152,9 +171,13 @@ func shapeOfRevolution(op Operation, size matrix.Vec3, n int) (Mesh, matrix.Vec3
 		point(r/size.X(), -.5)
 		line(r/size.X(), joint, height)
 		if r != minor {
-			point(minor/size.X(), joint)
+			steps := 1
+			if op.ShapeVersion == 1 {
+				steps = height
+			}
+			line(minor/size.X(), joint, steps)
 		}
-		line(0, .5, height)
+		closeTip()
 	}
-	return revolveProfile(op.Tool, n, profile, op.ShapeGroups), size, nil
+	return revolveProfile(op.Tool, n, profile, op.ShapeGroups, op.ShapeVersion), size, nil
 }

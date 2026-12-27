@@ -73,8 +73,10 @@ type ContentWorkspace struct {
 	rightBody          *document.Element
 	tooltip            EntryTooltip
 	settings           *folderSettingsDialog
+	rvt                *rvtDialog
 	compression        *compressionDialog
 	compressionUndo    *compression.Policy
+	cancelTextureBuild func()
 	packaging          project.AlwaysPackageReview
 	pageData           WorkspaceUIData
 	isListMode         bool
@@ -120,6 +122,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"reverseSort":           w.reverseSort,
 			"moreActions":           w.moreActions,
 			"newFolder":             w.newFolder,
+			"newRVT":                w.newRVT,
 			"folderSettings":        w.folderSettings,
 			"showFolderHint":        func(*document.Element) { w.el("folderHint").UI.Show() },
 			"hideFolderHint":        func(*document.Element) { w.el("folderHint").UI.Hide() },
@@ -135,6 +138,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"clickReimport":         w.clickReimport,
 			"changeGeometry":        w.changeVirtualizedGeometry,
 			"changeTextureFilter":   w.changeTextureFilter,
+			"changeVirtualTexture":  w.changeVirtualTexture,
 			"toggleTextureIsSprite": w.toggleTextureIsSprite,
 			"openSpriteEditor":      w.openSpriteEditor,
 			"entryMouseEnter": func(e *document.Element) {
@@ -199,6 +203,13 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 // disabling/re-enabling within a session becomes a hot path.)
 func (w *ContentWorkspace) Shutdown() {
 	defer tracing.NewRegion("ContentWorkspace.Shutdown").End()
+	if w.cancelTextureBuild != nil {
+		w.cancelTextureBuild()
+		w.cancelTextureBuild = nil
+	}
+	if w.rvt != nil {
+		w.rvt.close(nil)
+	}
 	if w.settings != nil {
 		w.settings.close(nil)
 	}
@@ -239,6 +250,9 @@ func (w *ContentWorkspace) Open() {
 
 func (w *ContentWorkspace) Close() {
 	defer tracing.NewRegion("ContentWorkspace.Close").End()
+	if w.rvt != nil {
+		w.rvt.close(nil)
+	}
 	if w.settings != nil {
 		w.settings.close(nil)
 	}
@@ -1165,6 +1179,9 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 				animator.OpenAsset(cc.Id())
 			}
 		}
+		return
+	case content_database.RVT{}.TypeName():
+		w.editRVT(cc.Id(), "")
 		return
 	case content_database.Effect{}.TypeName():
 		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())

@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_overlay/texture_preview"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
@@ -149,6 +150,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		ed.SelectWorkspace(ID)
 	})
 	w.effectSavedSubID = ed.Events().OnContentChangesSaved.Add(func(id string) {
+		data_binding_renderer.ReloadRVT(w.Host, w.stageView.Manager(), id)
 		w.refreshModel(id)
 		w.refreshEffect(id)
 		w.refreshMotion(id)

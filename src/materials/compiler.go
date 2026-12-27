@@ -41,7 +41,7 @@ func Compile(d Document) (Program, error) {
 		}
 		b.stages[stage].Outputs[name] = id
 	}
-	if b.stages[Vertex] != nil {
+	if b.stages[Vertex] != nil && !hasRVTOutput(d) {
 		planUV(b.stages[Vertex], b.stages[Fragment])
 	}
 	p := Program{Domain: d.Domain}

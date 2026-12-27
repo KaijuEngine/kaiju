@@ -10,10 +10,12 @@ import (
 	"image/png"
 	"os"
 	"time"
+	"uuid"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor"
 	"kaijuengine.com/editor/authoring"
+	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace/mesh_terrain_workspace"
 	mt "kaijuengine.com/editor/mesh_terrain"
@@ -24,9 +26,12 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-func init() { tests["mesh-terrain"] = integrationMeshTerrain }
+func init() {
+	tests["mesh-terrain"] = func(host *engine.Host) { integrationMeshTerrain(host, false) }
+	tests["mesh-terrain-weights"] = func(host *engine.Host) { integrationMeshTerrain(host, true) }
+}
 
-func integrationMeshTerrain(host *engine.Host) {
+func integrationMeshTerrain(host *engine.Host, weights bool) {
 	root := automationEditorFixture()
 	ed, w, h, cleanup, err := editor.IntegrationMeshTerrain(host, root)
 	if err != nil {
@@ -37,7 +42,25 @@ func integrationMeshTerrain(host *engine.Host) {
 		panic(err)
 	}
 	tree := terrainTestPlant(ed)
-	req, err := json.Marshal(map[string]any{"script": string(script), "params": map[string]string{"step": "apply", "tree": tree}})
+	params := map[string]string{"step": "apply", "tree": tree}
+	if weights {
+		state, err := ms.FromPreset("terrain-weights")
+		if err != nil {
+			panic(err)
+		}
+		id := uuid.NewV7().String()
+		raw, err := authoring.CookStudio(context.Background(), state, id)
+		if err != nil {
+			panic(err)
+		}
+		d := &authoring.Document{Files: ed.ProjectFileSystem(), Cache: ed.Cache()}
+		if err := d.WriteStudio(context.Background(), "Content/Slopes.material", id, "", raw); err != nil {
+			panic(err)
+		}
+		ed.Events().OnContentAdded.Execute([]string{id})
+		params["weights"] = id
+	}
+	req, err := json.Marshal(map[string]any{"script": string(script), "params": params})
 	if err != nil {
 		panic(err)
 	}
@@ -48,7 +71,26 @@ func integrationMeshTerrain(host *engine.Host) {
 			if _, err := h(ctx, "execute", req); err != nil {
 				panic(err)
 			}
-			captureTerrainPreview(ctx, h, "Shaded", "integration_test_mesh_terrain_view.png")
+			path := "integration_test_mesh_terrain_view.png"
+			if weights {
+				path = "integration_test_mesh_terrain_weights.png"
+				host.RunAfterTime(5*time.Second, func() {
+					if ready, _ := w.AutomationPreviewStatus(); !ready {
+						status, _ := w.Doc.GetElementById("status")
+						fmt.Println("Waiting for Shaded section cook:", status.Attribute("title"))
+					}
+				})
+				for {
+					if _, err := h(ctx, "execute", json.RawMessage(`{"script":"assert(kaiju.capture.targets().terrain.ready)"}`)); err == nil {
+						break
+					}
+					if ctx.Err() != nil {
+						panic("timed out waiting for terrain weight textures")
+					}
+					time.Sleep(25 * time.Millisecond)
+				}
+			}
+			captureTerrainPreview(ctx, h, "Shaded", path)
 			host.RunOnMainThread(func() {
 				host.RunAfterFrames(4, func() {
 					s, err := w.TerrainSnapshot()
@@ -64,7 +106,16 @@ func integrationMeshTerrain(host *engine.Host) {
 						panic("terrain redo failed")
 					}
 					checkTerrainRoundTrip(w)
-					host.RunAfterFrames(10, func() {
+					deadline := time.Now().Add(30 * time.Second)
+					var waitForShaded func()
+					waitForShaded = func() {
+						if weights && time.Now().Before(deadline) {
+							ready, _ := w.AutomationPreviewStatus()
+							if !ready || w.PreviewRenderView().GeometryStats().SourceTriangles < 8192 {
+								host.RunAfterFrames(1, waitForShaded)
+								return
+							}
+						}
 						checkTerrainFoliage(host, w, tree)
 						shot, err := captureScreenshotImage(host)
 						if err != nil {
@@ -83,7 +134,8 @@ func integrationMeshTerrain(host *engine.Host) {
 								os.Exit(0)
 							})
 						})
-					})
+					}
+					host.RunAfterFrames(10, waitForShaded)
 				})
 			})
 		}()
@@ -95,10 +147,13 @@ func checkTerrainFoliage(host *engine.Host, w *mesh_terrain_workspace.Workspace,
 	if !ok || !mesh.IsReady() {
 		panic("shaded terrain preview did not load the compiled fir mesh")
 	}
-	// Only foliage can contribute static placements or virtualized geometry
-	// in Shaded. The editable ground uses a dynamic vertex buffer.
+	// With weight maps the ground also contributes virtualized geometry.
 	stats := w.PreviewRenderView().GeometryStats()
-	if stats.Static.Placements == 0 && stats.SourceTriangles == 0 {
+	s, err := w.TerrainSnapshot()
+	if err != nil {
+		panic(err)
+	}
+	if stats.Static.Placements == 0 && (stats.SourceTriangles == 0 || s.Doc.TextureChannels != "" && stats.SourceTriangles <= 8192) {
 		panic(fmt.Sprintf("no rendered foliage in shaded terrain preview: %+v", stats))
 	}
 	fmt.Printf("Mesh Terrain foliage submitted %d static placements, %d virtualized source triangles\n", stats.Static.Placements, stats.SourceTriangles)
@@ -222,7 +277,12 @@ func checkTerrainClusters(host *engine.Host, w *mesh_terrain_workspace.Workspace
 			var advance func()
 			advance = func() {
 				display.UI.ExecuteEvent(ui.EventTypeClick)
-				host.RunAfterFrames(3, func() {
+				var waitFrame func()
+				waitFrame = func() {
+					if ready, _ := w.AutomationPreviewStatus(); !ready && time.Now().Before(deadline) {
+						host.RunAfterFrames(1, waitFrame)
+						return
+					}
 					frame, err := w.TerrainCaptureFrame()
 					if err != nil || frame.Mode != modes[0] {
 						panic(fmt.Sprintf("terrain display %s, got %q: %v", modes[0], frame.Mode, err))
@@ -233,7 +293,8 @@ func checkTerrainClusters(host *engine.Host, w *mesh_terrain_workspace.Workspace
 					} else {
 						next()
 					}
-				})
+				}
+				host.RunAfterFrames(3, waitFrame)
 			}
 			advance()
 		})
@@ -288,6 +349,9 @@ func checkTerrainStage(ed *editor.Editor, w *mesh_terrain_workspace.Workspace, r
 	defer d.Close()
 	d.Bindings = ed.Project().EntityData()
 	report, err := d.ValidateProject(context.Background())
+	if s.Doc.TextureChannels != "" && (report.Materials != 1 || report.EditableMaterials != 1) {
+		panic(fmt.Sprintf("missing editable terrain material: %+v %v", report, err))
+	}
 	if err != nil || !report.Valid || report.Entities != expected || report.Terrains != 1 || report.Components != 1 {
 		panic(fmt.Sprintf("invalid published terrain: %+v %v", report, err))
 	}

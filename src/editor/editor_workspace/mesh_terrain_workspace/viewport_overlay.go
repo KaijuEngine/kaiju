@@ -238,7 +238,17 @@ func (v *terrainViewport) showSelection() {
 		l.box(w.stackBuild.Min, w.stackBuild.Max)
 	}
 	if w.op.Tool == "foliage" && len(w.plants.selected) > 0 {
-		for _, p := range w.previewSession().Placements {
+		s := w.previewSession()
+		if w.species >= 0 && w.species < len(s.Doc.Foliage) {
+			for _, pin := range s.Doc.Foliage[w.species].Pins {
+				if pin.HasAnchor && w.plants.selected[pin.Candidate] {
+					if _, ok := pin.Anchor(&s.Mesh); !ok {
+						l.marker(pin.LastAnchor, .4)
+					}
+				}
+			}
+		}
+		for _, p := range s.Placements {
 			if p.Species == w.species && w.plants.selected[p.Candidate] {
 				height := max(.1, p.Scale.Y())
 				l.marker(p.Position.Add(matrix.Vec3Up().Scale(.2*height)), .4*height)
@@ -319,7 +329,10 @@ func (v *terrainViewport) showPath() {
 	case "inspect":
 		w := v.w
 		l.inspection(&w.previewSession().Mesh, w.inspectVertex, w.inspectFace, scale)
-	case "drawSpline", "spline", "splineRemesh", "paint", "vertexPaint":
+	case "drawSpline", "spline", "splineRemesh", "water", "paint", "vertexPaint":
+		if op.Tool == "water" && (op.Mode == "ocean" || op.PathLabel != "") {
+			break
+		}
 		if op.Tool == "paint" || op.Tool == "vertexPaint" {
 			if op.Mode != "lasso" {
 				break
@@ -370,6 +383,16 @@ func (v *terrainViewport) showPath() {
 			cage.draw(&l, v.w.pointIndex, scale)
 		}
 	case "pivot", "stitch", "remesh", "mesh", "noise", "brush", "patch", "texture":
+		if op.UsesInstanceCenters() {
+			op.DrawProjectionBounds(l.box)
+			for _, p := range op.Points {
+				l.marker(p, scale)
+				if op.Radius > 0 {
+					v.picker.ring(&l, terrainHit{point: p, normal: matrix.Vec3Up()}, op.Radius, scale*.1)
+				}
+			}
+			break
+		}
 		l.marker(op.Center, scale)
 		if op.Tool == "stitch" && op.Mode == "weldSpan" {
 			l.marker(op.SpanTarget, scale)

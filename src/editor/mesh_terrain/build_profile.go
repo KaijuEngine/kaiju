@@ -12,19 +12,68 @@ import (
 // BuildProfile captures output choices separately from the authored mesh.
 // Loading copies the settings. Changing the active build never changes a saved profile.
 type BuildProfile struct {
-	Name                 string       `json:"name"`
-	Material             string       `json:"material,omitempty"`
-	Collision            bool         `json:"collision,omitempty"`
-	SectionTriangleLimit int          `json:"sectionTriangleLimit,omitempty"`
-	GridSize             matrix.Float `json:"gridSize,omitempty"`
-	OutputChannels       string       `json:"outputChannels,omitempty"`
+	RuntimeVirtualTexture     string       `json:"runtimeVirtualTexture,omitempty"`
+	AdditionalVirtualTextures [3]string    `json:"additionalVirtualTextures,omitzero"`
+	CollisionSurfaces         string       `json:"collisionSurfaces,omitempty"`
+	StreamDistance            matrix.Float `json:"streamDistance,omitempty"`
+	Name                      string       `json:"name"`
+	Material                  string       `json:"material,omitempty"`
+	Collision                 bool         `json:"collision,omitempty"`
+	SectionTriangleLimit      int          `json:"sectionTriangleLimit,omitempty"`
+	GridSize                  matrix.Float `json:"gridSize,omitempty"`
+	OutputChannels            string       `json:"outputChannels,omitempty"`
+	TextureChannels           string       `json:"textureChannels,omitempty"`
+	ChannelTexelWidth         matrix.Float `json:"channelTexelWidth,omitempty"`
 }
 
 func (d *Document) BuildProfile() BuildProfile {
-	return BuildProfile{Material: d.Material, Collision: d.Collision, SectionTriangleLimit: d.SectionTriangleLimit, GridSize: d.GridSize, OutputChannels: d.OutputChannels}
+	return BuildProfile{AdditionalVirtualTextures: d.AdditionalVirtualTextures, RuntimeVirtualTexture: d.RuntimeVirtualTexture, Material: d.Material, Collision: d.Collision, SectionTriangleLimit: d.SectionTriangleLimit, GridSize: d.GridSize, OutputChannels: d.OutputChannels,
+		TextureChannels: d.TextureChannels, ChannelTexelWidth: d.ChannelTexelWidth, CollisionSurfaces: d.CollisionSurfaces, StreamDistance: d.StreamDistance}
+}
+
+// Apply loads output options without changing the source or saved profiles.
+func (p BuildProfile) Apply(d *Document) {
+	d.RuntimeVirtualTexture = p.RuntimeVirtualTexture
+	d.AdditionalVirtualTextures = p.AdditionalVirtualTextures
+	d.CollisionSurfaces, d.StreamDistance = p.CollisionSurfaces, p.StreamDistance
+	d.SectionTriangleLimit, d.Material, d.Collision = p.SectionTriangleLimit, p.Material, p.Collision
+	d.GridSize, d.OutputChannels = p.GridSize, p.OutputChannels
+	d.TextureChannels, d.ChannelTexelWidth = p.TextureChannels, p.ChannelTexelWidth
+}
+
+// ChannelNames is the material slot order. Do not sort by the channels that
+// happen to be present on a section. Absent channels must read as zero.
+func (p BuildProfile) ChannelNames() []string {
+	if p.TextureChannels == "" {
+		return nil
+	}
+	names := strings.Split(p.TextureChannels, ",")
+	for i := range names {
+		names[i] = strings.TrimSpace(names[i])
+	}
+	return names
+}
+
+func (p BuildProfile) RVTTargets() [4]string {
+	return [4]string{p.RuntimeVirtualTexture, p.AdditionalVirtualTextures[0], p.AdditionalVirtualTextures[1], p.AdditionalVirtualTextures[2]}
+}
+
+func validateRVTTargets(ids [4]string) error {
+	for i, id := range ids {
+		if id != "" && (len(id) > 256 || strings.ContainsAny(id, ",@") || ids[0] == "" || slices.Contains(ids[:i], id)) {
+			return errors.New("select a primary runtime virtual texture and unique additional RVT assets")
+		}
+	}
+	return nil
 }
 
 func (p BuildProfile) validate() error {
+	if err := validateRVTTargets(p.RVTTargets()); err != nil {
+		return err
+	}
+	if !validNumber(p.StreamDistance) || p.StreamDistance < 0 {
+		return errors.New("stream distance must be finite and non-negative")
+	}
 	if !validNumber(p.GridSize) || p.GridSize < 0 || p.GridSize > 1e9 || (p.GridSize > 0 && p.GridSize < .00001) {
 		return errors.New("build grid must be zero or between 0.00001 and 1000000000")
 	}
@@ -33,6 +82,21 @@ func (p BuildProfile) validate() error {
 	}
 	if strings.Count(p.OutputChannels, ",") > 3 {
 		return errors.New("output channels take up to four comma-separated names for RGBA")
+	}
+	if _, err := p.MeshSurfaces(); err != nil {
+		return err
+	}
+	if !validNumber(p.ChannelTexelWidth) || p.ChannelTexelWidth < 0 {
+		return errors.New("channel texel width must be non-negative")
+	}
+	if strings.Count(p.TextureChannels, ",") >= 24 {
+		return errors.New("terrain weight textures support up to 24 channels")
+	}
+	names := p.ChannelNames()
+	for i, name := range names {
+		if name == "" || len(name) > 128 || slices.Contains(names[:i], name) {
+			return fmt.Errorf("expected unique nonempty texture channel names up to 128 bytes, got %q", name)
+		}
 	}
 	return nil
 }
@@ -71,9 +135,7 @@ func (s *Session) EditBuildProfile(action, name string) error {
 		case "update":
 			d.Profiles[i] = p
 		case "load":
-			p = d.Profiles[i]
-			d.SectionTriangleLimit, d.Material, d.Collision = p.SectionTriangleLimit, p.Material, p.Collision
-			d.GridSize, d.OutputChannels = p.GridSize, p.OutputChannels
+			d.Profiles[i].Apply(d)
 		case "delete":
 			d.Profiles = slices.Delete(d.Profiles, i, i+1)
 		default:
@@ -87,6 +149,19 @@ func (s *Session) EditBuildProfile(action, name string) error {
 // geometry. Faces are assigned to cells by centroid so edges stay exactly
 // coincident, with authored section IDs preserved on each first cell.
 func (p BuildProfile) Prepare(m Mesh) (Mesh, error) {
+	m, err := p.PrepareColors(m)
+	if err != nil {
+		return Mesh{}, err
+	}
+	if p.TextureChannels == "" {
+		m.Weights = nil
+	}
+	return p.partition(m)
+}
+
+// PrepareColors shares compiled vertex colors with the shaded preview.
+// Diagnostic views and the editable source retain their original colors.
+func (p BuildProfile) PrepareColors(m Mesh) (Mesh, error) {
 	if err := p.validate(); err != nil {
 		return Mesh{}, err
 	}
@@ -112,7 +187,10 @@ func (p BuildProfile) Prepare(m Mesh) (Mesh, error) {
 			}
 		}
 	}
-	m.Weights = nil
+	return m, nil
+}
+
+func (p BuildProfile) partition(m Mesh) (Mesh, error) {
 	if p.GridSize == 0 || len(m.Indices) == 0 {
 		return m, nil
 	}

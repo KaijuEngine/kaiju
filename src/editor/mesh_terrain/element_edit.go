@@ -17,6 +17,7 @@ import (
 type ElementEdit struct {
 	Vertices []int        `json:"vertices,omitempty"`
 	Faces    []int        `json:"faces,omitempty"`
+	Groups   []int        `json:"groups,omitempty"` // one-based section IDs from Mesh Inspector
 	Action   string       `json:"action,omitempty"`
 	Geometry bool         `json:"geometry,omitempty"`
 	Pivot    *matrix.Vec3 `json:"pivot,omitempty"`
@@ -24,6 +25,12 @@ type ElementEdit struct {
 }
 
 func (e ElementEdit) check(tool string, n, f int) error {
+	if IsSectionEdit(tool) {
+		return e.checkSectionSelection(tool, f)
+	}
+	if len(e.Groups) != 0 {
+		return errors.New("group IDs require Merge or Resection")
+	}
 	if (tool != "transform" && !IsPaintTool(tool)) || len(e.Vertices)+len(e.Faces) == 0 {
 		return errors.New("selection requires transform or paint with vertex or face IDs")
 	}

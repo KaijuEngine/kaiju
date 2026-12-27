@@ -103,11 +103,12 @@ func main(){ profiler.StartTrace() }`)
 	if err := p.fileSystem.MkdirAll("build", 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, withConsole := range []bool{false, true} {
-		if withConsole {
+	for _, mode := range []string{"release", "android-debug", "explicit"} {
+		if mode == "explicit" {
 			guidWrite(t, p, "src/main.go", "package main\nimport \"kaijuengine.com/engine/systems/console\"")
 		}
-		if err := p.Package(nil); err != nil {
+		target := archiveTarget{platform: "android", debugConsole: mode == "android-debug"}
+		if err := p.packageTarget(nil, nil, p.packagePath(), target); err != nil {
 			t.Fatal(err)
 		}
 		ar, err := assets.NewArchiveDatabase(p.packagePath(), nil)
@@ -115,8 +116,8 @@ func main(){ profiler.StartTrace() }`)
 			t.Fatal(err)
 		}
 		for _, key := range []string{"OpenSans-Regular.bin", "OpenSans-Regular.css.strikes.zip", "OpenSans-Bold.bin", "console.html"} {
-			if ar.Exists(key) != withConsole {
-				t.Errorf("console %v: %s", withConsole, key)
+			if ar.Exists(key) != (mode != "release") {
+				t.Errorf("%s: unexpected inclusion or omission of %s", mode, key)
 			}
 		}
 		ar.Close()

@@ -7,7 +7,9 @@ Reviewed UE 5.9 Mesh Terrain mode actions and manager actions, selection interac
 | Area | Kaiju controls and behavior |
 | --- | --- |
 | Camera | Orbit, pan, fly, zoom, target, eye, yaw, pitch and frame. F fits the mesh. C centers the orbit at the surface under the pointer. |
-| Tool lifecycle | Enter accepts an active artist preview. Escape uses the mode preference. Proposal review and Build To remain separate actions. |
+| Tool lifecycle | Enter accepts a valid preview. Escape and workspace exit default to accepting artist previews. Both preferences can be disabled. Active drags cancel on Escape. An automation trial requires explicit application. Proposal review and Build To remain separate actions. |
+| Relaunch last tool | In Workspace, select **Relaunch last tool**. A committed operation reopens its saved settings on the original layer. A stroke restores the active brush, including settings temporarily overridden by Shift or Ctrl. A new document revision invalidates the target. |
+| Palette visibility | Pattern, Duplicate, Arrow, Stairs, Lattice and Patch are hidden by default. Clear **Hide extras** to display them. Previously authored operations remain editable while hidden. |
 | Surface | Shaded, Paint, Mask with channel, Wireframe, Sections, Clusters, Diffuse, Grey, Soft and Normals. Picking always uses the editable mesh. |
 | Element selection | Mesh Inspector and Transform support object, face, vertex, edge, group, corner and border. Click replaces, Shift adds, Ctrl toggles, path drag paints the selection and U toggles the selection lock. |
 | Selection actions | All, clear, invert, connected, invert connected, expand and contract by one ring. Delete opens a preview. Clean retriangulates a single open patch. Disconnect splits the shared boundary. Offset displaces along normals. Extrude adds a skirt. Inset and outset use a fraction of the distance to the pivot. |
@@ -17,6 +19,8 @@ Reviewed UE 5.9 Mesh Terrain mode actions and manager actions, selection interac
 | Inspector UV set | Choose Active UV0 or a saved UV set from the Attribute Editor. Materials, UV seam and bowtie detection, missing UVs, tangents, vertex readouts and surface samples use the selected coordinates. This preview keeps the authored UVs intact. |
 
 ## Automation and indexing
+
+Read `terrain.inspector().lastTool` to identify the last committed tool in this revision. Use `terrain.tool_action{revision=terrain.inspector().revision,action="relaunch"}` to restore it without creating a new history entry. Finish the current preview or stroke first. An `automationTrial` requires explicit acceptance even when Escape or mode exit normally accepts a preview.
 
 Read `terrain.view().uvSets` for complete named sets. With Mesh Inspector active, run `terrain.set_view{diagnostics={uvSet="Rock"}}` to preview the pair `UV.Rock.U` and `UV.Rock.V`. The next `terrain.view().diagnostics.uvSet` reports the selection. `terrain.pick` returns the selected `uv`, the original `activeUV` and the name in `uvSet`. Use an empty name for active UV0. Missing or incomplete sets are rejected. Removing the selected pair returns the preview to active UV0.
 
@@ -52,6 +56,9 @@ t.tool_action{revision=t.inspector().revision, action="preview"}
 A live selection resolves to stored vertex or face IDs for a repeatable operation. The same selection table works on a Transform operation in a headless `terrain.patch`. Use `clear={"selection"}` to restore a whole-object transform.
 
 ## Limits and tests
+
+- Kaiju tracks an accepted layer operation or a completed stroke in one terrain. Unreal can reselect an actor or component and resume the tool across target changes. Cancelled operations in Kaiju leave the preceding committed target intact.
+- A trial suspends the current element selection. Discarding restores the original IDs. Accepting clears the selection so a topology change cannot assign it to other triangles. See `TestTerrainSelectionSurvivesDiscardOnly`, `TestTerrainLifecycle*` and `TestTerrainRelaunchLastTool`.
 
 - Kaiju maps polygon groups to terrain sections. Corners are section junctions, endpoints and sharp bends. Topology changes earlier in the stack can invalidate stored IDs or change what they reference.
 - The inspector derives tangent frames from the selected UV set. The tangent diagnostic encodes the face normal in each corner's tangent frame. Only the active UV stream is published. Overlay geometry is capped at 180,000 segments per category, and IDs are thinned for readability from the first 8,192 labels.

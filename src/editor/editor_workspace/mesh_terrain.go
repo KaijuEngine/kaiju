@@ -13,11 +13,17 @@ import (
 func CompileMeshTerrain(ed WorkspaceEditorInterface, doc *mesh_terrain.Document) (publish.Result, error) {
 	d := &authoring.Document{Files: ed.ProjectFileSystem(), Cache: ed.Cache()}
 	result, err := publish.Compile(d, doc)
-	notifyTerrainAssets(ed, result.Assets)
+	notifyTerrainAssets(ed, result)
 	return result, err
 }
 
-func notifyTerrainAssets(ed WorkspaceEditorInterface, ids []string) {
+func notifyTerrainAssets(ed WorkspaceEditorInterface, result publish.Result) {
+	ids := append([]string(nil), result.Assets...)
+	ids = append(ids, result.WaterAssets...)
+	ids = append(ids, result.CollisionAssets...)
+	for _, pages := range result.WeightMaps {
+		ids = append(ids, pages...)
+	}
 	if len(ids) > 0 {
 		ed.Events().OnContentAdded.Execute(ids)
 	}
@@ -36,7 +42,7 @@ func PublishMeshTerrain(ed WorkspaceEditorInterface, doc *mesh_terrain.Document)
 	}
 	d := &authoring.Document{Files: ed.ProjectFileSystem(), Cache: ed.Cache(), Stage: m.Snapshot(), Bindings: ed.Project().EntityData()}
 	result, err := publish.Publish(d, doc)
-	notifyTerrainAssets(ed, result.Assets)
+	notifyTerrainAssets(ed, result)
 	if err != nil {
 		return result, err
 	}

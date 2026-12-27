@@ -24,6 +24,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
+	"kaijuengine.com/editor/virtual_texture_stats"
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -346,6 +347,14 @@ func (l *liveAdapter) checkProjectWrite(before *authoring.Document) error {
 	return nil
 }
 
+// Called inside WriteContent on the editor thread after checking save grants.
+func (l *liveAdapter) BakeRVT(ctx context.Context, before *authoring.Document, id, revision string, levels int) (session.Args, error) {
+	if !reflect.DeepEqual(l.document().Stage, before.Stage) {
+		return nil, errors.New("Stage changed while script ran, inspect and retry")
+	}
+	return before.BakeRVT(ctx, l.ed.host, id, revision, levels)
+}
+
 func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Document, write automation.ContentWrite) (session.Args, error) {
 	v, err := l.main(ctx, func() (any, error) {
 		ed := l.ed
@@ -387,6 +396,11 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 				}
 			}
 			ed.events.OnContentChangesSaved.Execute(id)
+			if materials, ok := result["updatedMaterials"].([]string); ok {
+				if err := editor_workspace.RefreshStreamingMaterials(ed, materials); err != nil {
+					result["warning"] = err.Error()
+				}
+			}
 		}
 		if result["packaging"] == true {
 			ed.events.OnContentRefreshed.Execute(nil)
@@ -431,6 +445,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return nil, errors.New("invalid viewport display")
 			}
 			return true, view.SetViewportDisplay(display)
+		case "render.virtualTextures":
+			return virtual_texture_stats.Read(ed.host), nil
 		case "render.capabilities":
 			if len(args) != 0 {
 				return nil, errors.New("render.capabilities takes no options")

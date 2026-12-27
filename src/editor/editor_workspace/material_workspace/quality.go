@@ -607,7 +607,7 @@ func (w *Workspace) publishAlternative() {
 	ctx := q.startJob()
 	w.refresh()
 	go func() {
-		p, err := authoring.PrepareStudioPublication(ctx, candidate, file)
+		p, err := doc.PrepareStudioPublication(ctx, candidate, file)
 		host.RunOnMainThread(func() {
 			if q.job != ctx {
 				return

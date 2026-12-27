@@ -160,7 +160,7 @@ func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]Import
 			data, err = readSVGSource(os.Open, path)
 		}
 		meta, err = inspectSVG(data, err)
-	case Animation, Motion:
+	case Animation, Motion, RVT:
 		if local {
 			data, err = root.ReadFile(rel)
 		} else {
@@ -375,10 +375,11 @@ func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error) {
 	if !root.FileExists(cc.Path) {
 		return ImportResult{}, ReimportSourceMissingError{id}
 	}
-	if _, ok := cat.(Motion); ok {
+	switch cat.(type) {
+	case Motion, RVT:
 		data, err := root.ReadFile(cc.Path)
 		if err == nil {
-			err = validateMotion(data)
+			err = validateImport(cc.Path, data)
 		}
 		if err != nil {
 			cc.conversionErr = err

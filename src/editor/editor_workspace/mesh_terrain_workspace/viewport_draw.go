@@ -22,6 +22,7 @@ import (
 // Only topology changes need a new index buffer. Brush updates reuse the
 // engine's streaming vertex upload, independent of the published mesh cache.
 type previewDrawing struct {
+	pages         []string
 	data          rendering.DrawInstance
 	material, key string
 	indices       []uint32
@@ -37,8 +38,12 @@ func (d *previewDrawing) clear(h *engine.Host) {
 	d.data.Destroy()
 	// A render snapshot may still reference this mesh until the next swap.
 	cache, key := h.MeshCache(), d.key
+	pages, texCache := d.pages, h.TextureCache()
 	h.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) {
 		cache.RemoveMesh(key)
+		for _, page := range pages {
+			texCache.ForceRemoveTexture(page, textures.TextureFilterLinear)
+		}
 	})
 	*d = previewDrawing{}
 }
@@ -158,10 +163,23 @@ func (v *terrainViewport) weightChannel() string {
 
 func (v *terrainViewport) showSurface(preview *mesh_terrain.Mesh) {
 	s, mode := v.w.previewSession(), v.surfaceMode()
+	if mode == shaded || mode == wireframe {
+		v.showWater(s.Mesh.Water)
+	} else {
+		v.showWater(nil)
+	}
 	material := assets.MaterialDefinitionBasic
 	switch mode {
 	case shaded:
 		material = cmp.Or(s.Doc.Material, assets.MaterialDefinitionPBROpaque)
+		if s.Doc.OutputChannels != "" {
+			compiled, err := s.Doc.BuildProfile().PrepareColors(*preview)
+			if err != nil {
+				v.w.status(err.Error())
+			} else {
+				preview = &compiled
+			}
+		}
 	case diffuse, grey, soft, normals, paint:
 		material = assets.MaterialDefinitionUnlit
 	}
@@ -186,6 +204,25 @@ func (v *terrainViewport) showSurface(preview *mesh_terrain.Mesh) {
 		v.w.status(err.Error())
 		if err := v.surface.upload(v.w.Host, verts, indices, assets.MaterialDefinitionBasic); err != nil {
 			v.surface.clear(v.w.Host)
+		}
+	}
+}
+
+func (v *terrainViewport) showWater(bodies []mesh_terrain.WaterSurface) {
+	h := v.w.Host
+	for len(v.waters) > len(bodies) {
+		i := len(v.waters) - 1
+		v.waters[i].clear(h)
+		v.waters = v.waters[:i]
+	}
+	for i := range bodies {
+		if i == len(v.waters) {
+			v.waters = append(v.waters, previewDrawing{})
+		}
+		b := &bodies[i]
+		if err := v.waters[i].upload(h, publish.Vertices(&b.Mesh), b.Mesh.Indices, cmp.Or(b.Material, assets.MaterialDefinitionPBROpaque)); err != nil {
+			v.waters[i].clear(h)
+			v.w.status(err.Error())
 		}
 	}
 }
@@ -284,7 +321,11 @@ func (v *terrainViewport) showPlants() {
 		return
 	}
 	models := make([][]matrix.Mat4, len(s.Doc.Foliage))
+	region := v.activeRegion()
 	for _, plant := range s.Placements {
+		if region != nil && !region.includes(plant.Position) {
+			continue
+		}
 		m := matrix.QuaternionFromEuler(plant.Rotation).ToMat4()
 		m.Scale(plant.Scale)
 		m.SetTranslation(plant.Position)

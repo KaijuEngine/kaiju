@@ -3,9 +3,11 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
-	"kaijuengine.com/editor/automation"
-	"kaijuengine.com/matrix"
 	"strconv"
+
+	"kaijuengine.com/editor/automation"
+	terrain "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/matrix"
 )
 
 // Workspace preferences follow the editor instance across terrain documents.
@@ -109,4 +111,59 @@ func (w *Workspace) finishModePreview(accept bool) bool {
 		w.status(err.Error())
 	}
 	return true
+}
+
+// A layer and operation index only identify a target within one source
+// revision. A replay, deletion or undo must never silently retarget the tool.
+type toolTarget struct {
+	revision   uint64
+	layer, row int
+	brush      *terrain.Operation
+}
+
+func (w *Workspace) rememberTool(layer, row int, stroke bool) {
+	w.lastTool = toolTarget{revision: w.session.Revision, layer: layer, row: row}
+	if stroke {
+		// A stroke may finish with an inverted stamp or temporary smoothing.
+		// Restore the brush controls rather than loading that individual stamp.
+		op := w.op.CloneSettings()
+		w.lastTool.brush = &op
+	}
+}
+
+func (w *Workspace) lastToolID() string {
+	last := w.lastTool
+	if last.revision == 0 || last.revision != w.session.Revision {
+		return ""
+	}
+	layer := w.session.Layer(last.layer)
+	if layer == nil || last.row < 0 || last.row >= len(layer.Operations) {
+		return ""
+	}
+	if last.brush != nil {
+		return last.brush.Tool
+	}
+	return layer.Operations[last.row].Tool
+}
+
+func (w *Workspace) relaunchTool() error {
+	if err := w.canChangeTerrain(); err != nil {
+		return err
+	}
+	if w.lastToolID() == "" {
+		return errors.New("no previous tool target in this terrain revision")
+	}
+	last := w.lastTool
+	w.session.Active, w.operation = last.layer, last.row
+	w.showLayers()
+	if last.brush == nil {
+		return w.operationAction("load")
+	}
+	w.op, w.loaded, w.pointIndex = last.brush.CloneSettings(), false, 0
+	w.view.channel = ""
+	w.showTool()
+	w.view.refresh()
+	w.el("tools").UI.ToPanel().SetScrollY(0)
+	w.status("Resumed " + tool(w.op.Tool).Name + ". Drag to continue.")
+	return nil
 }

@@ -40,7 +40,7 @@ func TestTerrainCutterMutedMCP(t *testing.T) {
 	click("apply")
 	h := inspectorMCP(w)
 	run := func(script string) { t.Helper(); inspectorRun(t, h, script) }
-	run(`t.set_tool{revision=t.inspector().revision,tool="boolean",settings={mode="subtract",size={3,2,3},operatorPadding={1,2,3},cutterSolid="muted",hideCutterWire=true}}`)
+	run(`t.set_tool{revision=t.inspector().revision,tool="boolean",settings={mode="subtract",size={3,2,3},operatorPadding={1,2,3},cutterSolid="muted",hideCutterWire=true,cutterLocalBounds=false,cutterWorldBounds=false}}`)
 	var l previewLines
 	if w.cutterPreview(&l) != nil || len(l.indices) != 0 {
 		t.Fatal("muted-only cutter visible while editing")

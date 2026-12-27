@@ -155,6 +155,15 @@ func partitionMesh(m *Mesh, op Operation) error {
 	for _, p := range m.Positions[1:] {
 		lo, hi = matrix.Vec3Min(lo, p), matrix.Vec3Max(hi, p)
 	}
+	if op.Tool == "convert" && op.CutGrid && nx*ny*nz > 1 {
+		if err := cutSectionGrid(m, lo, hi, [3]int{nx, ny, nz}); err != nil {
+			return err
+		}
+		if op.MaxTriangles > 0 && op.MaxTriangles < len(m.Sections) {
+			return subdivideSections(m.Sections, nx*ny*nz, op.MaxTriangles, centroid)
+		}
+		return nil
+	}
 	cell := func(val matrix.Float, axis, n int) int {
 		if hi[axis] == lo[axis] {
 			return 0
@@ -433,6 +442,10 @@ func weldBoundary(m *Mesh, tolerance matrix.Float) error {
 }
 
 func weldBorders(m *Mesh, tolerance matrix.Float, from, to int) error {
+	return weldSelectedBorders(m, tolerance, from, to, nil)
+}
+
+func weldSelectedBorders(m *Mesh, tolerance matrix.Float, from, to int, selected map[int]bool) error {
 	if tolerance == 0 {
 		tolerance = matrix.Tiny
 	}
@@ -454,7 +467,21 @@ func weldBorders(m *Mesh, tolerance matrix.Float, from, to int) error {
 	}
 	bins := make(map[cell][]uint32)
 	pair := from >= 0
+	if selected != nil {
+		// Keep shared vertices of untouched sections fixed, including their
+		// UV island and weight data. Never move an unselected face.
+		for face, section := range m.Sections {
+			if !selected[section] {
+				for _, v := range m.Indices[face*3 : face*3+3] {
+					boundary[v] |= fixed
+				}
+			}
+		}
+	}
 	for _, e := range borderEdges(m) {
+		if selected != nil && !selected[m.Sections[e.face]] {
+			continue
+		}
 		if !pair || m.Sections[e.face] == from {
 			boundary[e.a] |= movable
 			boundary[e.b] |= movable

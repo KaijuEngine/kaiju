@@ -9,7 +9,7 @@ func TestModifierOutputsArtistMCP(t *testing.T) {
 	h := inspectorMCP(w)
 	run := func(script string) { t.Helper(); inspectorRun(t, h, script) }
 	run(`t.set_tool{revision=t.inspector().revision,tool="texture",settings={
-  radius=8,strength=2,raster={width=2,height=2,values={0,.5,0,.5}},
+  radius=8,strength=2,mode="add",value=0,selfMask=0,raster={width=2,height=2,values={0,.5,0,.5}},
   outputs={{channel="grass",scale=2},{channel="rock",invert=true,opacity=.5}}
  }}`)
 	run(`assert(#t.inspector().settings.outputs==2)

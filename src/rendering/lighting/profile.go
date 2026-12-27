@@ -22,6 +22,10 @@ type Profile struct {
 	// MaxAnisotropy limits mipmapped material filtering in this view.
 	// Zero preserves the device default. One selects trilinear filtering.
 	MaxAnisotropy int `json:"maxAnisotropy,omitempty"`
+	// The streaming atlas target and page issue rate are shared by active
+	// views on a device. Zero selects the platform default.
+	StreamingPoolMiB         int `json:"streamingPoolMiB,omitempty"`
+	StreamingUploadsPerFrame int `json:"streamingUploadsPerFrame,omitempty"`
 	// GITargetFPS sets the editor's frame budget. Zero selects auto.
 	GITargetFPS int `json:"giTargetFPS,omitempty"`
 	// Deprecated: Local lighting is automatic. Retain the field for callers
@@ -88,6 +92,12 @@ func (p Profile) Validate() error {
 	}
 	if p.GITargetFPS < 0 || p.GITargetFPS > 1000 {
 		return fmt.Errorf("giTargetFPS must be 0 for auto or 1 to 1000")
+	}
+	if p.StreamingPoolMiB < 0 || p.StreamingPoolMiB > 4096 {
+		return fmt.Errorf("streamingPoolMiB must be 0 for auto or 1 to 4096")
+	}
+	if p.StreamingUploadsPerFrame < 0 || p.StreamingUploadsPerFrame > 1024 {
+		return fmt.Errorf("streamingUploadsPerFrame must be 0 for auto or 1 to 1024")
 	}
 	if err := p.RayTracing.Validate(); err != nil {
 		return err

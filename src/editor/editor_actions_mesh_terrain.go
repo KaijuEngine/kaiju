@@ -111,6 +111,7 @@ func (ed *Editor) runMeshTerrainAction(_ editor_action.Context, req editor_actio
 		r := editor_action.Success("Mesh Terrain sections compiled. Stage unchanged.")
 		r.Data = w.TerrainSourceState()
 		r.Data["asset"], r.Data["assets"], r.Data["sections"] = out.Asset, out.Assets, out.Sections
+		r.Data["weightMaps"], r.Data["waterAssets"], r.Data["collisionAssets"] = out.WeightMaps, out.WaterAssets, out.CollisionAssets
 		return r
 	}
 	if req.ID == ActionMeshTerrainPublish {
@@ -122,6 +123,7 @@ func (ed *Editor) runMeshTerrainAction(_ editor_action.Context, req editor_actio
 		r.Data = w.TerrainSourceState()
 		r.Data["root"], r.Data["asset"], r.Data["assets"] = out.Root, out.Asset, out.Assets
 		r.Data["sections"], r.Data["foliage"] = out.Sections, out.Foliage
+		r.Data["weightMaps"], r.Data["waterAssets"], r.Data["collisionAssets"] = out.WeightMaps, out.WaterAssets, out.CollisionAssets
 		r.SelectedEntityIDs = []string{out.Root}
 		return r
 	}

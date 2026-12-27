@@ -1,0 +1,572 @@
+package engine_entity_data_material
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+	"kaijuengine.com/rendering/terrainvt"
+	"kaijuengine.com/rendering/textures"
+	vt "kaijuengine.com/rendering/virtual_texture"
+)
+
+// The volume is shared by its Stage participants on one host. All cache
+// changes run before drawing, on that host's main thread.
+type volumeKey struct {
+	host  *engine.Host
+	name  string
+	asset bool
+}
+
+var terrainVolumes sync.Map
+var pairID atomic.Uint64
+
+// RVTAllStats and RVTStats are queried on the owning host's main thread.
+func RVTAllStats(host *engine.Host) map[string]terrainvt.Stats {
+	out := make(map[string]terrainvt.Stats)
+	terrainVolumes.Range(func(k, value any) bool {
+		key := k.(volumeKey)
+		if key.host == host {
+			if v := value.(*terrainVolume); v.cache != nil {
+				out[key.name] = v.cache.Stats()
+			}
+		}
+		return true
+	})
+	return out
+}
+
+func RVTStats(host *engine.Host, assetOrVolume string) (terrainvt.Stats, bool) {
+	for _, asset := range []bool{true, false} {
+		if entry, ok := terrainVolumes.Load(volumeKey{host, assetOrVolume, asset}); ok {
+			if v := entry.(*terrainVolume); v.cache != nil {
+				return v.cache.Stats(), true
+			}
+		}
+	}
+	return terrainvt.Stats{}, false
+}
+
+type volumeParticipant struct {
+	settings terrainvt.WriterSettings
+	mainPass string
+	surface  rendering.DrawInstance
+	show     func()
+	id       uint64
+	mat      *rendering.Material
+	draw     *rendering.PropertyDrawInstance
+	version  uint64
+	textures []*rendering.Texture
+	writer   terrainvt.Writer
+	owner    *engine.Entity
+	bind     func(*rendering.Texture, *rendering.Texture)
+	source   []terrainvt.Triangle
+	world    matrix.Mat4
+	active   bool
+}
+type terrainVolume struct {
+	hidePrimitives bool
+	key            volumeKey
+	volume         *engine.Entity
+	config         vt.Asset
+	feedback       uint16
+	device         *rendering.GPUDevice
+	lo, hi         matrix.Vec3
+	members        []*volumeParticipant
+	cache          *terrainvt.Cache
+	dirty          bool
+	current        volumePair
+	stop           func()
+}
+
+func (v *terrainVolume) start() {
+	key, host := v.key, v.key.host
+	terrainVolumes.Store(key, v)
+	tick := host.OnFrameEnd.Add(v.update)
+	closeID := host.OnClose.Add(func() { v.stopFeedback(); terrainVolumes.Delete(key) })
+	v.stop = func() { host.OnFrameEnd.Remove(tick); host.OnClose.Remove(closeID) }
+}
+
+func (v *terrainVolume) stopFeedback() {
+	if v.feedback != 0 {
+		v.device.UnregisterVirtualTexture(v.feedback)
+		v.feedback, v.device = 0, nil
+	}
+}
+
+func (v *terrainVolume) closeIfEmpty() {
+	if len(v.members) > 0 {
+		return
+	}
+	v.stopFeedback()
+	v.cache = nil
+	v.current.release(v.key.host)
+	v.current = volumePair{}
+	if v.volume == nil {
+		v.stop()
+		terrainVolumes.Delete(v.key)
+	}
+}
+
+// AttachRVTVolume allows receiver and writer components to be loaded before
+// the projection entity. An asset key is distinct from legacy named volumes.
+func AttachRVTVolume(host *engine.Host, e *engine.Entity, c RVTVolume) (func(), error) {
+	return AttachRVTPreviewVolume(host, e, c, string(c.Asset))
+}
+
+// AttachRVTPreviewVolume reads the actual asset but binds it to a
+// viewport-local name. Use that name as TerrainVT.Asset on preview meshes.
+func AttachRVTPreviewVolume(host *engine.Host, e *engine.Entity, c RVTVolume, previewName string) (func(), error) {
+	if !c.Enabled {
+		return func() {}, nil
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if previewName == "" {
+		return nil, errors.New("missing RVT preview name")
+	}
+	key := volumeKey{host, previewName, true}
+	config, err := vt.ReadRVT(string(c.Asset), host.AssetDatabase())
+	if err != nil {
+		return nil, err
+	}
+	v := &terrainVolume{key: key}
+	if existing, ok := terrainVolumes.Load(key); ok {
+		v = existing.(*terrainVolume)
+		if v.volume != nil {
+			return nil, errors.New("RVT asset already has a Stage volume")
+		}
+	} else {
+		v.start()
+	}
+	v.volume, v.config, v.lo, v.hi, v.dirty = e, config, c.Minimum, c.Maximum, true
+	v.hidePrimitives = c.HidePrimitives
+	v.syncVisibility()
+	detach := sync.OnceFunc(func() {
+		v.stopFeedback()
+		v.volume, v.cache = nil, nil
+		v.syncVisibility()
+		v.swap(volumePair{})
+		v.closeIfEmpty()
+	})
+	handle := e.OnDestroy.Add(detach)
+	return func() { e.OnDestroy.Remove(handle); detach() }, nil
+}
+
+type volumePair struct{ table, atlas *rendering.Texture }
+
+func (p volumePair) release(h *engine.Host) {
+	if p.table == nil {
+		return
+	}
+	h.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) {
+		h.TextureCache().ForceRemoveTexture(p.table.Key, textures.TextureFilterNearest)
+		h.TextureCache().ForceRemoveTexture(p.atlas.Key, textures.TextureFilterLinear)
+	})
+}
+
+func readWriter(h *engine.Host, e *engine.Entity) ([]terrainvt.Triangle, error) {
+	keys := e.NamedData(engine.TextureWriterMeshKey)
+	if len(keys) != 1 {
+		return nil, errors.New("terrain VT writer needs a Stage mesh")
+	}
+	key, ok := keys[0].(string)
+	if !ok || key == "" {
+		return nil, errors.New("invalid terrain VT writer mesh")
+	}
+	verts, idx, builtin := rendering.BuiltInMeshData(key)
+	if !builtin {
+		m, err := kaiju_mesh.ReadMesh(key, h)
+		if err != nil {
+			return nil, err
+		}
+		verts, idx = m.Verts, m.Indexes
+	}
+	return writerTriangles(verts, idx)
+}
+
+func writerTriangles(verts []rendering.Vertex, idx []uint32) ([]terrainvt.Triangle, error) {
+	if len(idx) == 0 || len(idx)%3 != 0 {
+		return nil, errors.New("expected triangles on terrain VT writer")
+	}
+	out := make([]terrainvt.Triangle, len(idx)/3)
+	for i, id := range idx {
+		if uint64(id) >= uint64(len(verts)) {
+			return nil, errors.New("invalid terrain VT writer vertex")
+		}
+		out[i/3].P[i%3] = verts[id].Position
+		out[i/3].Color[i%3] = verts[id].Color
+		out[i/3].UV[i%3] = verts[id].UV0
+		out[i/3].Normal[i%3] = verts[id].Normal
+	}
+	return out, nil
+}
+
+func BindTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT) error {
+	_, err := AttachTerrainVT(host, e, c)
+	return err
+}
+
+// AttachTerrainVT returns a main-thread detach function for editor changes.
+// Destroying the entity also releases the binding.
+func AttachTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT) (func(), error) {
+	return AttachTerrainVTMesh(host, e, c, nil, nil, nil)
+}
+
+// AttachTerrainVTMesh accepts transient editor geometry before upload.
+// Passing nil slices reads the writer mesh from the Stage asset instead.
+func AttachTerrainVTMesh(host *engine.Host, e *engine.Entity, c TerrainVT, verts []rendering.Vertex, indices []uint32, mat *rendering.Material) (func(), error) {
+	return attachTerrainVT(host, e, c, verts, indices, mat, e.ShaderData())
+}
+
+// AttachTerrainVTDraw uses the editor's live property instance and mesh asset.
+func AttachTerrainVTDraw(host *engine.Host, e *engine.Entity, c TerrainVT, mat *rendering.Material, draw rendering.DrawInstance) (func(), error) {
+	return attachTerrainVT(host, e, c, nil, nil, mat, draw)
+}
+
+func attachTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT, verts []rendering.Vertex, indices []uint32, mat *rendering.Material, draw rendering.DrawInstance) (func(), error) {
+	if !c.Enabled {
+		return func() {}, nil
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	// All outputs project the same immutable input mesh. Do not read the
+	// source asset or retain another copy of it for each additional target.
+	var source []terrainvt.Triangle
+	if c.Writer {
+		var err error
+		if verts != nil || indices != nil {
+			source, err = writerTriangles(verts, indices)
+		} else {
+			source, err = readWriter(host, e)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	assets := c.WriterAssets()
+	c.WriterAsset2, c.WriterAsset3, c.WriterAsset4 = "", "", ""
+	var releases []func()
+	closeAll := sync.OnceFunc(func() {
+		for i := len(releases) - 1; i >= 0; i-- {
+			releases[i]()
+		}
+	})
+	for i, id := range assets {
+		if i > 0 && id == "" {
+			continue
+		}
+		c.Asset = id
+		if i > 0 {
+			c.Receiver = false
+		}
+		release, err := attachOneTerrainVT(host, e, c, source, mat, draw)
+		if err != nil {
+			closeAll()
+			return nil, err
+		}
+		releases = append(releases, release)
+	}
+	return closeAll, nil
+}
+
+func attachOneTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT, source []terrainvt.Triangle, mat *rendering.Material, draw rendering.DrawInstance) (func(), error) {
+	key := volumeKey{host, c.Volume, false}
+	if c.Asset != "" {
+		key = volumeKey{host, string(c.Asset), true}
+	}
+	member := &volumeParticipant{owner: e, source: source}
+	existing, found := terrainVolumes.Load(key)
+	v := &terrainVolume{key: key, config: vt.DefaultAsset(), lo: c.Minimum, hi: c.Maximum, dirty: true}
+	if found {
+		v = existing.(*terrainVolume)
+		if !key.asset && (v.lo != c.Minimum || v.hi != c.Maximum) {
+			return nil, errors.New("terrain VT bounds differ within the named volume")
+		}
+	}
+	var err error
+	var release func()
+	if mat == nil {
+		for _, record := range e.NamedData(engine.DynamicMaterialKey) {
+			if m, ok := record.(*rendering.Material); ok {
+				mat = m
+				break
+			}
+		}
+	}
+	if c.Writer {
+		member.settings, member.mainPass, member.surface = c.WriterSettings(), c.MainPass, draw
+		member.id = pairID.Add(1)
+		member.mat = mat
+		member.draw, _ = draw.(*rendering.PropertyDrawInstance)
+		if err := member.compile(host); err != nil {
+			return nil, err
+		}
+	}
+	if c.Receiver {
+		member.bind, release, err = host.Drawings.BindTexturePair(mat, "vt0Table", "vt1Atlas")
+		if err != nil {
+			return nil, err
+		}
+		if v.current.table != nil {
+			member.bind(v.current.table, v.current.atlas)
+		}
+	}
+	if !found {
+		v.start()
+	}
+	v.members = append(v.members, member)
+	member.visibility(v.hidePrimitives && v.volume != nil && v.volume.IsActive())
+	detach := sync.OnceFunc(func() {
+		if member.show != nil {
+			member.show()
+			member.show = nil
+		}
+		if release != nil {
+			release()
+		}
+		v.members = slices.DeleteFunc(v.members, func(m *volumeParticipant) bool { return m == member })
+		if len(member.source) > 0 && v.cache != nil {
+			_ = v.cache.SetWriter(member.id, nil)
+		}
+		v.closeIfEmpty()
+	})
+	handle := e.OnDestroy.Add(detach)
+	return func() { e.OnDestroy.Remove(handle); detach() }, nil
+}
+
+func (m *volumeParticipant) propertyVersion() uint64 {
+	if m.draw != nil {
+		return m.draw.PropertyValueVersion()
+	}
+	return 0
+}
+
+func (m *volumeParticipant) compile(host *engine.Host) error {
+	if m.mat == nil {
+		return nil
+	}
+	writer, err := m.mat.RVTWriter(host.AssetDatabase(), m.draw)
+	if err != nil {
+		return err
+	}
+	m.writer = writer
+	m.version = m.propertyVersion()
+	m.textures = slices.Clone(m.mat.Textures)
+	return nil
+}
+
+// Writer-only meshes can be admitted by Stage spatial loading after Init.
+// Recompile when the live draw arrives, or when its inputs change.
+func (m *volumeParticipant) refreshMaterial(host *engine.Host) (bool, error) {
+	attached := false
+	if m.mat == nil {
+		for _, record := range m.owner.NamedData(engine.DynamicMaterialKey) {
+			if mat, ok := record.(*rendering.Material); ok && mat != nil {
+				m.mat = mat
+				m.draw, _ = m.owner.ShaderData().(*rendering.PropertyDrawInstance)
+				attached = true
+				break
+			}
+		}
+	}
+	if m.mat == nil || !attached && m.propertyVersion() == m.version && slices.Equal(m.mat.Textures, m.textures) {
+		return false, nil
+	}
+	return true, m.compile(host)
+}
+
+func (m *volumeParticipant) project(c *terrainvt.Cache) error {
+	if !m.active {
+		return c.SetWriter(m.id, nil)
+	}
+	out := slices.Clone(m.source)
+	normal := m.world.Inverted().Transpose()
+	for i := range out {
+		t := &out[i]
+		t.Writer = m.writer
+		for j, p := range t.P {
+			t.P[j] = m.world.TransformPoint(p)
+			n := t.Normal[j]
+			n = matrix.Mat4MultiplyVec4(normal, matrix.Vec4{n[0], n[1], n[2], 0}).AsVec3()
+			if n.LengthSquared() > 0 && !n.IsInf(0) {
+				t.Normal[j] = n.Normal()
+			} else {
+				t.Normal[j] = matrix.Vec3{}
+			}
+		}
+	}
+	return c.TakeWriterWithSettings(m.id, out, m.settings)
+}
+
+func (m *volumeParticipant) visibility(hide bool) {
+	if m.mainPass != "never" && m.mainPass != "from-volume" {
+		return
+	}
+	if m.surface == nil {
+		m.surface = m.owner.ShaderData()
+	}
+	if m.surface == nil {
+		return
+	}
+	if m.mainPass == "never" || hide {
+		if m.show == nil {
+			m.show = m.surface.Base().HideForVirtualTexture()
+		}
+	} else if m.show != nil {
+		m.show()
+		m.show = nil
+	}
+}
+
+func (v *terrainVolume) syncVisibility() {
+	hide := v.hidePrimitives && v.volume != nil && v.volume.IsActive()
+	for _, member := range v.members {
+		member.visibility(hide)
+	}
+}
+
+func (v *terrainVolume) update() {
+	v.prepare(false)
+}
+
+// A manual bake needs the current projection even without a receiver.
+func (v *terrainVolume) prepare(baking bool) {
+	v.syncVisibility()
+	if v.key.asset && (v.volume == nil || !v.volume.IsActive()) {
+		v.stopFeedback()
+		if v.current.table != nil {
+			v.swap(volumePair{})
+			v.dirty = true
+		}
+		return
+	}
+	h := v.key.host
+	if !baking && !slices.ContainsFunc(v.members, func(m *volumeParticipant) bool { return m.bind != nil && m.owner.IsActive() }) {
+		return
+	}
+	rebuilt := v.dirty || v.cache == nil
+	if rebuilt {
+		var err error
+		if v.key.asset {
+			v.cache, err = terrainvt.NewRVT(v.lo, v.hi, nil, v.config)
+		} else {
+			v.cache, err = terrainvt.New(v.lo, v.hi, nil)
+		}
+		if err != nil {
+			slog.Error("building terrain VT", "error", err)
+			v.swap(volumePair{})
+			return
+		}
+		if v.key.asset {
+			if v.feedback == 0 {
+				h.RunOnRenderThread(func(device *rendering.GPUDevice) {
+					v.device, v.feedback = device, device.RegisterVirtualTexture()
+				})
+			}
+			v.cache.SetFeedbackID(v.feedback)
+		}
+		v.dirty = false
+	}
+	if v.feedback != 0 {
+		for _, p := range v.device.VirtualTextureRequests(v.feedback) {
+			v.cache.RequestPage(p.Mip, p.X, p.Y)
+		}
+	}
+	for _, m := range v.members {
+		active := m.owner.IsActive()
+		if m.bind != nil && active {
+			v.cache.Request(m.owner.Transform.WorldPosition())
+		}
+		if len(m.source) == 0 {
+			continue
+		}
+		model := m.owner.Transform.WorldMatrix()
+		changed, err := m.refreshMaterial(h)
+		if err != nil {
+			slog.Error("updating RVT writer", "error", err)
+			continue
+		}
+		if rebuilt || changed || active != m.active || model != m.world {
+			m.active, m.world = active, model
+			if err := m.project(v.cache); err != nil {
+				_ = v.cache.SetWriter(m.id, nil)
+				slog.Error("projecting RVT writer", "error", err)
+			}
+		}
+	}
+	if baking {
+		return
+	}
+	if rebuilt && v.key.asset {
+		v.loadBake()
+	}
+	if !v.cache.Update(h.PrimaryCamera().Position(), v.config.UploadsPerFrame) && !rebuilt {
+		return
+	}
+	if !rebuilt && v.current.table != nil {
+		var err error
+		h.RunOnRenderThread(func(device *rendering.GPUDevice) {
+			err = v.current.atlas.WriteRegions(device, v.cache.Atlas, v.cache.AtlasChanges)
+			if err == nil {
+				err = v.current.table.WriteRegions(device, v.cache.Table, v.cache.TableChanges)
+			}
+		})
+		if err == nil {
+			return
+		}
+		slog.Warn("RVT patch failed, replacing texture pair", "error", err)
+	}
+	p, err := uploadVolume(h, v.cache)
+	if err != nil {
+		slog.Error("uploading terrain VT", "error", err)
+		v.dirty = true
+		return
+	}
+	v.swap(p)
+}
+
+func (v *terrainVolume) swap(p volumePair) {
+	for _, m := range v.members {
+		if m.bind != nil {
+			m.bind(p.table, p.atlas)
+			// Receiver slots are runtime outputs. Rebinding the table must
+			// not invalidate the same mesh's writer at every atlas refresh.
+			if m.writer != nil && len(m.textures) >= 2 {
+				copy(m.textures[:2], m.mat.Textures[:2])
+			}
+		}
+	}
+	v.current.release(v.key.host)
+	v.current = p
+}
+
+// Upload the complete pair in one render-thread transaction. A later update
+// can reuse the CPU image memory without changing in-flight texels.
+func uploadVolume(h *engine.Host, c *terrainvt.Cache) (volumePair, error) {
+	key := fmt.Sprintf("terrain-vt-%d", pairID.Add(1))
+	table, err := h.TextureCache().InsertRawLinearTextureWithPriority(key+"-table", slices.Clone(c.Table.Pix), c.Table.Rect.Dx(), c.Table.Rect.Dy(), textures.TextureFilterNearest, rendering.TextureUploadPriorityHigh)
+	if err != nil {
+		return volumePair{}, err
+	}
+	atlas, err := h.TextureCache().InsertRawLinearTextureWithPriority(key+"-atlas", slices.Clone(c.Atlas.Pix), c.Atlas.Rect.Dx(), c.Atlas.Rect.Dy(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
+	if err != nil {
+		h.TextureCache().ForceRemoveTexture(table.Key, textures.TextureFilterNearest)
+		return volumePair{}, err
+	}
+	table.MipLevels, atlas.MipLevels = 1, 1
+	h.RunOnRenderThread(func(device *rendering.GPUDevice) {
+		table.DelayedCreate(device)
+		atlas.DelayedCreate(device)
+	})
+	return volumePair{table, atlas}, nil
+}

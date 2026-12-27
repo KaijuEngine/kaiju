@@ -1,5 +1,48 @@
 package mesh_terrain
 
+import "kaijuengine.com/matrix"
+
+// Set explicit dimensions only when starting a new primitive. Serialized
+// operations with zero fields still use their original automatic proportions.
+// Distances are in metres and the vertical axis is Y.
+func setPrimitiveDefaults(op *Operation) {
+	op.ShapeVersion = 1
+	op.Size = matrix.Vec3One()
+	op.Placement, op.AlignNormal = "scene", true
+	op.ShapeUVScale, op.ShapeGroups = 1, "quad"
+	if op.Tool != "plane" && op.Tool != "disc" {
+		op.ShapePivot = "base"
+	}
+	op.Segments = 16
+	switch op.Tool {
+	case "box":
+		op.SegmentsX, op.SegmentsY, op.SegmentsZ = 1, 1, 1
+	case "sphere":
+		op.Mode, op.ShapeGroups = "box", "face"
+		op.ShapeRadius, op.ShapeSlices = .5, 16
+	case "cylinder", "cone":
+		op.ShapeRadius, op.Size[1], op.SegmentsY = .5, 2, 1
+	case "capsule":
+		op.ShapeRadius, op.ShapeLength = .25, .5
+		op.ShapeSlices, op.SegmentsY = 8, 1
+	case "torus":
+		op.ShapeRadius, op.ShapeMinorRadius, op.ShapeSlices = .5, .25, 16
+	case "plane":
+		op.Mode, op.Segments = "rectangle", 1
+		op.ShapeRadius, op.ShapeSlices = .25, 16
+	case "disc":
+		op.Mode, op.ShapeRadius = "disc", .5
+		op.ShapeMinorRadius, op.ShapeSlices = .25, 1
+	case "arrow":
+		op.ShapeRadius, op.ShapeLength = .2, 2
+		op.ShapeMinorRadius, op.ShapeHeadLength, op.SegmentsY = .6, 1.2, 1
+	case "stairs":
+		op.Mode, op.Segments = "linear", 8
+		op.ShapeStep = matrix.Vec3{1.5, .2, .3}
+		op.ShapeRadius, op.ShapeAngle = 1.5, 90
+	}
+}
+
 // ShapeLabel disambiguates shared values without changing the serialized keys.
 func (f ToolField) ShapeLabel(tool string) string {
 	switch f.ID {

@@ -27,6 +27,7 @@ func checkVertexPaint(b BrushOptions) error {
 	}
 	for _, field := range []struct{ id, value string }{
 		{"brushColorBlend", b.ColorBlend}, {"brushSecondary", b.Secondary}, {"brushSourceComponent", b.SourceComponent},
+		{"brushSymmetry", b.Symmetry},
 		{"brushTargetComponent", b.TargetComponent}, {"brushVisibility", b.Visibility}, {"brushPaintView", b.PaintView},
 	} {
 		if field.value != "" && !slices.Contains(ToolChoices("vertexPaint", field.id), field.value) {

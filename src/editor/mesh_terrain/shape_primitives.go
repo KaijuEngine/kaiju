@@ -8,6 +8,9 @@ import (
 )
 
 func validateShapeOptions(op Operation) error {
+	if op.ShapeVersion > 1 {
+		return fmt.Errorf("unsupported primitive generator version %d", op.ShapeVersion)
+	}
 	for _, n := range []int{op.SegmentsY, op.ShapeSlices} {
 		if n < 0 || n > 1024 {
 			return fmt.Errorf("height subdivisions and slices must be between 0 and 1024")
@@ -52,19 +55,23 @@ func finishPrimitive(m *Mesh, op Operation) error {
 	if op.SectionsX == 0 && op.SectionsY == 0 && op.SectionsZ == 0 && op.MaxTriangles == 0 && len(m.Sections) > 0 && slices.Max(m.Sections) >= MaxSections {
 		return fmt.Errorf("shape exceeds %d groups, reduce subdivisions or use shape grouping", MaxSections)
 	}
-	if op.ShapePivot == "top" || op.ShapePivot == "base" || op.ShapeWorldUV {
+	centerStairs := op.ShapeVersion == 1 && op.Tool == "stairs" && (op.Mode == "curved" || op.Mode == "spiral")
+	if op.ShapePivot == "top" || op.ShapePivot == "base" || op.ShapeWorldUV || centerStairs {
 		lo, hi := shapeBounds(m)
-		offset := matrix.Float(0)
+		var offset matrix.Vec3
+		if centerStairs {
+			offset = lo.Add(hi).Scale(.5)
+		}
 		if op.ShapePivot == "top" {
-			offset = hi.Y()
+			offset[1] = hi.Y()
 		} else if op.ShapePivot == "base" {
-			offset = lo.Y()
+			offset[1] = lo.Y()
 		}
 		for i, p := range m.Positions {
 			if op.ShapeWorldUV {
 				m.UVs[i] = matrix.Vec2{p.X() - lo.X(), p.Z() - lo.Z()}
 			}
-			m.Positions[i][1] -= offset
+			m.Positions[i] = p.Subtract(offset)
 		}
 	}
 	if op.ShapeUVScale != 0 && op.ShapeUVScale != 1 {
@@ -77,7 +84,7 @@ func finishPrimitive(m *Mesh, op Operation) error {
 
 // Emit the six boundary grids of an integer lattice. Matching edge and
 // corner coordinates reuse vertices, including on a normalized cube sphere.
-func subdividedBox(d [3]int, sphere bool, groups string) (Mesh, error) {
+func subdividedBox(d [3]int, op Operation) (Mesh, error) {
 	quads := 2 * (d[0]*d[1] + d[1]*d[2] + d[2]*d[0])
 	if quads+2 > MaxVertices || quads > MaxTriangles/2 {
 		return Mesh{}, fmt.Errorf("box exceeds mesh limits")
@@ -92,7 +99,16 @@ func subdividedBox(d [3]int, sphere bool, groups string) (Mesh, error) {
 		for a, v := range key {
 			p[a] = matrix.Float(v)/matrix.Float(d[a]) - .5
 		}
-		if sphere {
+		if op.Tool == "sphere" {
+			if op.ShapeVersion == 1 {
+				// Spherified cube mapping reduces the diagonal stretching of
+				// a radial projection, while sharing points across face edges.
+				squared := p.Multiply(p).Scale(4)
+				for axis := range p {
+					u, v := squared[(axis+1)%3], squared[(axis+2)%3]
+					p[axis] *= matrix.Sqrt(1 - (u+v)/2 + u*v/3)
+				}
+			}
 			p = p.Normal().Scale(.5)
 		}
 		idx := uint32(len(m.Positions))
@@ -116,7 +132,7 @@ func subdividedBox(d [3]int, sphere bool, groups string) (Mesh, error) {
 						b, e = e, b
 					}
 					m.Indices = append(m.Indices, a, b, c, a, c, e)
-					if groups == "face" {
+					if op.ShapeGroups == "face" {
 						id := axis*2 + side
 						m.Sections = append(m.Sections, id, id)
 					}

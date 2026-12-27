@@ -179,7 +179,7 @@ func (s *Session) LayerActionAt(index int, action string) error {
 			*group = slices.Delete(*group, i, i+1)
 			i--
 		}
-		(*group)[i] = Layer{Name: l.Name + " group", Opacity: 1, Children: children}
+		(*group)[i] = Layer{Name: l.Name + " group", Priority: l.Priority, Opacity: 1, Children: children}
 		selected = &(*group)[i]
 	case "ungroup":
 		if len(l.Children) == 0 || len(l.Operations) != 0 || l.blends() || l.Hidden {
@@ -194,6 +194,7 @@ func (s *Session) LayerActionAt(index int, action string) error {
 		l.Name += " copy"
 		l.Children = cloneLayers(l.Children, false)
 		l.Operations = slices.Clone(l.Operations)
+		resetWaterIDs(&l)
 		*group = slices.Insert(*group, i+1, l)
 		selected = &(*group)[i+1]
 	case "up", "down":

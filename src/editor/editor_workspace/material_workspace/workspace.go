@@ -214,10 +214,19 @@ func (w *Workspace) requestPreview() {
 	if !w.active {
 		return
 	}
+	var project *authoring.Document
+	if w.ed != nil {
+		project = &authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
+	}
 	if w.soloID != "" && w.state.Doc.Domain != materials.DomainCamera {
 		node, err := previewNode(w.state.Doc, w.soloScope, w.soloID)
 		if err == nil {
-			w.preview.request(node, materialbuild.Options{Blend: "transparent", TwoSided: w.state.TwoSided || w.state.Blend == "masked", Skinned: w.preview.motion.palette != nil})
+			virtual, err := project.StudioVirtualTextures(node)
+			if err != nil {
+				w.report(err)
+				return
+			}
+			w.preview.request(node, materialbuild.Options{Blend: "transparent", TwoSided: w.state.TwoSided || w.state.Blend == "masked", Skinned: w.preview.motion.palette != nil, VirtualTextures: virtual})
 			w.status("Solo preview · " + w.soloID + " · Appearance restores the full material")
 			return
 		}
@@ -225,6 +234,12 @@ func (w *Workspace) requestPreview() {
 	}
 	s := w.previewSource()
 	opt := authoring.StudioOptions(s, "studio")
+	virtual, err := project.StudioVirtualTextures(s.Doc)
+	if err != nil {
+		w.report(err)
+		return
+	}
+	opt.VirtualTextures = virtual
 	opt.Skinned = w.preview.motion.palette != nil
 	opt.CastShadows = w.preview.shadows && !materials.IsBlended(opt.Blend)
 	w.preview.request(s.Doc, opt, w.exploration.painter.Updates()...)

@@ -56,7 +56,7 @@ func previewPlan(doc materials.Document, opt materialbuild.Options, slot int) (p
 	if opt.Blend == "" {
 		opt.Blend = "opaque"
 	}
-	abi, err := json.Marshal([]any{program.Domain, layout, opt.Textures, opt.Filters, opt.CastShadows})
+	abi, err := json.Marshal([]any{program.Domain, layout, opt.Textures, opt.Filters, opt.CastShadows, opt.VirtualTextures})
 	if err != nil {
 		r.err = err
 		return r, opt
@@ -101,6 +101,7 @@ func (p *studioPreview) request(doc materials.Document, opt materialbuild.Option
 	}
 	opt.Textures = maps.Clone(opt.Textures)
 	opt.Filters = maps.Clone(opt.Filters)
+	opt.VirtualTextures = maps.Clone(opt.VirtualTextures)
 	ctx, cancel := context.WithCancel(context.Background())
 	reply := make(chan previewResult, 1)
 	p.cancel, p.pending = cancel, reply

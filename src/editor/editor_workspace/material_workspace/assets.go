@@ -214,8 +214,9 @@ func (w *Workspace) Save(asCopy bool) error {
 	w.header()
 	w.status("Building " + snapshot.Doc.Name)
 	host := w.Host
+	doc := &authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
 	go func() {
-		raw, err := authoring.CookStudio(ctx, snapshot, id)
+		raw, err := doc.CookStudio(ctx, snapshot, id)
 		if ctx.Err() != nil {
 			return
 		}

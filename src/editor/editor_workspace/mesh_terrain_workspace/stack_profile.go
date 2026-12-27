@@ -17,6 +17,19 @@ type stackProfile struct {
 	Rows   []mt.BuildMeasure  `json:"rows"`
 }
 
+func (w *Workspace) stageSelectionBounds() (*matrix.Vec3MinMax, error) {
+	stage := w.ed.StageView()
+	if stage == nil || stage.Manager() == nil || len(stage.Manager().Selection()) == 0 {
+		return nil, errors.New("select one or more Stage objects first")
+	}
+	manager := stage.Manager()
+	b := manager.SelectionBounds()
+	if root, ok := manager.EntityById(publish.RootID(w.session.Doc.ID)); ok {
+		b = b.Transform(root.Transform.InverseWorldMatrix())
+	}
+	return &matrix.Vec3MinMax{Min: b.Min(), Max: b.Max()}, nil
+}
+
 func (w *Workspace) profileStack(action string) error {
 	if w.preview != nil || w.terrainInteracting() {
 		return errors.New("finish the active preview or interaction before profiling")
@@ -50,16 +63,11 @@ func (w *Workspace) profileStack(action string) error {
 			return errors.New("no further profile page")
 		}
 	case "profileSelection":
-		stage := w.ed.StageView()
-		if stage == nil || stage.Manager() == nil || len(stage.Manager().Selection()) == 0 {
-			return errors.New("select one or more Stage objects first")
+		var err error
+		bounds, err = w.stageSelectionBounds()
+		if err != nil {
+			return err
 		}
-		manager := stage.Manager()
-		b := manager.SelectionBounds()
-		if root, ok := manager.EntityById(publish.RootID(w.session.Doc.ID)); ok {
-			b = b.Transform(root.Transform.InverseWorldMatrix())
-		}
-		bounds = &matrix.Vec3MinMax{Min: b.Min(), Max: b.Max()}
 	case "profileStack":
 	default:
 		return errors.New("unknown profile action")

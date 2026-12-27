@@ -16,20 +16,20 @@ preview, compiled section and editor component headers, and
 
 | Unreal property | Kaiju mapping |
 | --- | --- |
-| `DefaultDefinition`, `MegaMeshDefinition`, `MeshPartitionDefinition` | **Partial**. Source documents contain settings and named profiles. No project-wide reusable definition asset. |
-| `ModifierTypePriorities`, `Type`, `Priority` | **Partial**. Layer order and operation rank control replay. **Move** changes both. No fractional priorities. |
+| `DefaultDefinition`, `MegaMeshDefinition`, `MeshPartitionDefinition` | **Partial**. Shared project definitions supply root priorities, build defaults, profiles and targets. Bind and Refresh update a local snapshot explicitly. No implicit project default. |
+| `ModifierTypePriorities`, `Type`, `Priority` | **Partial**. Integer priority orders siblings. Integer subpriority orders operations within a layer. Stack order breaks ties. No fractional priorities. |
 | `AffectedMegaMesh`, `BaseGrowth` with `X`, `Y`, `Z` | **Gap**. Operations belong to the open source. There is no independent actor retargeting or grouping by directional partition growth. |
 | `bIsDisabled`, `bIsTemporarilyDisabledInEditor` | **Toggle** persists visibility. **Preview without operation** temporarily mutes one row. |
 | `CompiledSectionBuildVariants`, variant `Name`, `PreviewSectionBuildVariant` | **Partial**. Load a named build profile. Clusters uses the active profile plus preview-only simplification. No independently assigned preview profile. |
 | `MaxSectionComplexity`, `bSplitSectionsToMatchWorldPartitionRuntimeGrid` | **Partial**. `sectionTriangleLimit` caps faces and `gridSize` partitions by XZ centroid. No streaming grid binding. |
-| `PerPlatformRuntimeSettings`, `Default`, `PerPlatform`, `BuildVariantNames` | **Gap**. Profiles are selected manually. |
+| `PerPlatformRuntimeSettings`, `Default`, `PerPlatform`, `BuildVariantNames` | **Partial**. Map a platform or quality target to a profile. Use resolves it with first-profile fallback. Compile the chosen settings explicitly. |
 | `Layers`, `PerDefinitionBuildVariantDataLayers` | **Gap**. No association of runtime data layers with build profiles. |
 | Definition `Material` | `material` selects a Material Studio asset for the published terrain. |
 | `EditorMaterialOverride`, `MaterialInstance` | **Partial**. Material preview uses the source material. No separately editable preview instance. |
-| `ChannelMap`, `ChannelDescs`, channel `Name`, `Channel`, `ConstChannelIndex` | **Partial**. Named vertex weights, channel inspection and RGBA routing via `outputChannels`. No dedicated terrain sampling node. |
-| `bBuildChannelResources`, `ChannelTexture` on preview and compiled sections | **Partial**. Optional RGBA vertex packing. No generated channel texture resource. |
-| `ChannelTexelSize`, `MaterialCacheTexelSize`, `ChannelUVLayoutMethod`, `ChannelVEUVSamplesPerSquareMeter`, `ChannelVEUVVoxelCount`, `ChannelPlaneProjectionNormalSource`, `ChannelPlaneProjectionFixedNormal` | **Gap**. No channel texture atlas, material cache or projection controls. |
-| `PhysicalMaterialChannels`, `ChannelName`, physical `Material`, `MinimumCollisionRelevanceWeight`, `DefaultPhysicalMaterial` | **Gap**. Published rigidbody properties apply to whole sections. |
+| `ChannelMap`, `ChannelDescs`, channel `Name`, `Channel`, `ConstChannelIndex` | **Partial**. Ordered names in the build profile route to a Material Studio sample by page and channel. Reinsert samples when reordering the names. |
+| `bBuildChannelResources`, `ChannelTexture` on preview and compiled sections | **Partial**. Shaded, Clusters and publication share a per-section bake of up to 24 weights. Stage uses linear RGBA8 KTX assets. Vertex color packing remains independent. |
+| `ChannelTexelSize`, `MaterialCacheTexelSize`, `ChannelUVLayoutMethod`, `ChannelVEUVSamplesPerSquareMeter`, `ChannelVEUVVoxelCount`, `ChannelPlaneProjectionNormalSource`, `ChannelPlaneProjectionFixedNormal` | **Partial**. Weight texel size sets target terrain units per texel. UV0 charts use a fitted layout or disjoint face tiles. Unreal's projection controls and shared shading cache remain open. |
+| `PhysicalMaterialChannels`, `ChannelName`, physical `Material`, `MinimumCollisionRelevanceWeight`, `DefaultPhysicalMaterial` | **Partial**. Up to four packed weight channels supply per-face Box3D material IDs, friction, restitution and minimum weights. Unmatched faces use the rigidbody default. |
 
 ## Transformers, simplification and collision
 
@@ -43,8 +43,9 @@ fields in their own headers.
 | --- | --- |
 | `TransformerPipeline`, `Transformers` | **Gap**. The output pipeline has a fixed order. |
 | `SubSectionSize` | **Partial**. `gridSize` sets output cell spacing in terrain units. |
-| `bIsSpatiallyLoaded`, `RuntimeGrid`, `DataLayerAssets`, `HLODLayer`, `bIncludeActorInHLOD` | **Gap**. No World Partition actor or HLOD policies. |
-| `FarFieldMeshEdgeLength`, `RuntimeVirtualTextures` | **Gap**. No far-field mesh or virtual texture transformer. |
+| `bIsSpatiallyLoaded`, `RuntimeGrid`, `DataLayerAssets`, `HLODLayer`, `bIncludeActorInHLOD` | **Partial**. SpatialMesh defers section drawings by camera distance. Entities and collision stay resident. No World Partition actor, runtime data layers or HLOD policies. |
+| `RuntimeVirtualTextures` | **Partial**. [Build profiles](../mesh_terrain.md#project-the-surface-onto-other-meshes) route each generated section to up to four shared RVT assets. Camera and MCP can preview any one configured projection at a time. Publishing fits missing volumes. Stage and Play evaluate writer graph attributes on the CPU and collect page feedback on supported Vulkan devices. |
+| `FarFieldMeshEdgeLength` | A separate far-field mesh is unavailable. |
 | `bApplyMeshSkirt`, `MeshSkirtSettings`, `Width`, `PushDown`, `PushMethod`, `PushDirection`, `VertexSnapTolerance`, `BoundaryMinPerimeter` | **Gap**. Section splitting preserves shared boundaries. No skirt generation. |
 | `bUseNanite` | **Partial**. Published sections always use Kaiju virtualized geometry. No per-profile switch. |
 | `NaniteFallbackMode`, `NaniteFallbackTarget`, `NaniteFallbackPercentTriangles`, `NaniteFallbackRelativeError` | **Gap**. No configurable fallback mesh budget. |

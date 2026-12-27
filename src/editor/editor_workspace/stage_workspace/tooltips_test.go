@@ -49,6 +49,8 @@ func TestStagePropertyHelp(t *testing.T) {
 	check(tween.TimelineEntityData{})
 	check(skin.SkinAnimationEntityData{})
 	check(material.MaterialResponse{})
+	check(material.TerrainVT{})
+	check(material.RVTVolume{})
 	check(gameplay.StageReference{})
 	for _, page := range stageViewPages() {
 		for _, row := range page.Rows {

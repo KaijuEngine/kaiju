@@ -72,7 +72,7 @@
   <button id="redo" class="icon" onclick="redo" title="Redo terrain edit (Ctrl+Y)">&#xE15A;</button>
   <div class="grow"></div>
   <button id="camera" onclick="camera" data-action="toggle" title="Toggle exact camera settings and surface sampling.">Camera</button>
-  <button id="display" onclick="display" title="Cycle Shaded, Paint, Mask, Wireframe, Sections, Clusters, Diffuse, Grey, Soft and Normals.">Shaded</button>
+  <button id="display" onclick="display" title="Cycle Shaded, Paint, Mask, Wireframe, Sections, Clusters, Diffuse, Grey, Soft, Normals and configured RVT. Choose the RVT target under Camera.">Shaded</button>
   <button onclick="frame" title="Frame the whole terrain (F).">Frame</button>
   <button id="publish" class="primary" onclick="publish" title="Save the terrain, build virtualized sections and update the current Stage. Save the Stage separately.">Publish to Stage</button>
  </div>
@@ -87,7 +87,6 @@
   {{range .Groups}}
   <div id="palette{{.Name}}" class="group hidden">
    {{range .Rows}}<div class="propertyRow">{{range .}}<button id="tool{{.ID}}" data-tool="{{.ID}}" onclick="tool"{{if eq .ID "editAttributes"}} title="Smooth normals across seams on the whole mesh or in one section."{{end}}>{{.Name}}</button>{{end}}</div>{{end}}
-   {{if eq .Name "Create"}}<div class="propertyRow"><button data-tool="spline" onclick="tool">Draw Spline</button><button data-tool="convert" onclick="tool">Convert Mesh</button></div>{{end}}
    {{if eq .Name "Edit"}}<div class="propertyRow"><button data-tool="attribute" onclick="tool" title="Open the Attribute Editor to manage painted weight channels.">Weight Channels</button><button id="toolinspect" data-tool="inspect" onclick="tool">Mesh Inspector</button></div>{{end}}
    {{if eq .Name "Foliage"}}
     <div class="propertyRow"><label>Tool</label><select id="foliageMode" onchange="foliageMode">
@@ -101,6 +100,7 @@
   <div class="propertyHeading" id="toolName">Rectangle</div>
   <div class="propertyRow"><button id="presetToggle" onclick="preset" data-action="toggle" title="Save the current tool and its embedded inputs in a reusable palette with this terrain.">Tool presets</button><button id="modeToggle" onclick="modeSetting" data-action="toggle" title="Configure palette, snapping and preview behavior for this session.">Workspace</button></div>
   <div id="modePanel" class="group hidden">
+   <div class="propertyRow"><button id="relaunchTool" onclick="relaunchTool" title="Return to the most recently used operation or brush and its target layer without adding an edit.">Relaunch last tool</button></div>
    <div class="propertyRow" title="Display the tools from all groups above the inspector."><label>All palettes</label><input id="modeallTools" type="checkbox" data-action="allTools" onchange="modeSetting"/></div>
    <div class="propertyRow" title="Abbreviate tool group names."><label>Short labels</label><input id="modeshortLabels" type="checkbox" data-action="shortLabels" onchange="modeSetting"/></div>
    <div class="propertyRow" title="Hide experimental Pattern, Duplicate, Arrow, Stairs, Lattice and Patch unless active."><label>Hide extras</label><input id="modehideExperimental" type="checkbox" data-action="hideExperimental" onchange="modeSetting"/></div>
@@ -118,6 +118,7 @@
   </div>
   <div id="help">Tool settings</div>
   <div id="applyPanel" class="propertyRow"><button id="preview" onclick="preview" title="Preview an additional operation without changing the document.">Preview</button><button id="apply" class="primary" onclick="apply" title="Accept the preview or append this tool to the active layer.">Apply</button></div>
+  <div id="shapeOutput" class="propertyRow hidden"><button id="shapeDocument" onclick="shapeDocument" title="Start a separate editable terrain from this shape. Save the current document first. Set the new material and publish to Stage separately.">New from shape</button></div>
   <div id="trialPanel" class="propertyRow hidden"><span id="trialLabel">Preview active</span><button id="acceptProposal" onclick="acceptProposal" class="hidden" title="Keep the proposed terrain changes as one undoable edit.">Accept</button><button id="cancel" onclick="cancel" title="Return to the last accepted terrain.">Discard preview</button></div>
   <div id="sourcePanel" class="group hidden">
    <div class="propertyRow" title="Capture an indexed mesh from Content. The saved snapshot is independent of later source edits."><label>Source mesh</label><button id="source" data-asset="source" onclick="asset">Pick mesh</button><button class="clear" onclick="asset" data-asset="source" data-clear="1">Clear</button></div>
@@ -181,6 +182,7 @@
     <div class="propertyRow" title="Destination paint channel. Each output needs a unique name."><label>Channel</label><input type="text" id="outputChannel" onsubmit="modifierOutput" data-action="Channel" /></div>
     <div class="propertyRow" title="Use sample, constant or coverage. For textures and meshes use red, green, blue or alpha. Textures also support height. Meshes accept named weights."><label>Source</label><input type="text" id="outputSource" onsubmit="modifierOutput" data-action="Source" /></div>
     <div class="propertyRow"><label>Constant</label><input type="number" id="outputValue" onsubmit="modifierOutput" data-action="Value" /></div>
+    <div id="outputWater" class="propertyRow" title="Bank width and edge offset for this weight channel. Leave both at zero to inherit the water settings."><label>Width, offset</label><div class="edVector"><input type="number" id="outputWaterBank" onsubmit="modifierOutput" data-action="WaterBank" /><input type="number" id="outputWaterEdge" onsubmit="modifierOutput" data-action="WaterEdge" /></div></div>
     <div class="propertyRow" title="Apply scale and bias to the sampled value. Zero scale uses 1."><label>Scale, bias</label><div class="edVector"><input type="number" id="outputScale" onsubmit="modifierOutput" data-action="Scale" /><input type="number" id="outputBias" onsubmit="modifierOutput" data-action="Bias" /></div></div>
     <div class="propertyRow"><label>Invert</label><input type="checkbox" id="outputInvert" onchange="modifierOutput" data-action="Invert" /></div>
     <div class="propertyRow"><label>Blend</label><select id="outputBlend" onchange="modifierOutput" data-action="Blend"></select></div>
@@ -196,6 +198,9 @@
     </div></div>
     <div class="propertyRow" id="pointTangent" title="Set the tangent at this knot. Enter all zeros for automatic interpolation."><label>Tangent</label><div class="edVector axes">
      <input type="number" id="tangent0" data-action="tangent" onsubmit="point" /><input type="number" id="tangent1" data-action="tangent" onsubmit="point" /><input type="number" id="tangent2" data-action="tangent" onsubmit="point" />
+    </div></div>
+    <div class="propertyRow" id="pointWater" title="Width, depth and signed speed for this river knot. Reset all knots to use the river settings."><button id="waterReset" onclick="point" data-action="waterReset">Reset knots</button><div class="edVector">
+     <input type="number" title="Width" id="waterKnot0" data-action="waterKnot" onsubmit="point" /><input type="number" title="Depth" id="waterKnot1" data-action="waterKnot" onsubmit="point" /><input type="number" title="Speed" id="waterKnot2" data-action="waterKnot" onsubmit="point" />
     </div></div>
     <div class="propertyRow" id="pointOrder"><button id="pointEarlier" onclick="point" data-action="earlier">Earlier</button><button onclick="point" data-action="later">Later</button><button id="pointInsert" onclick="point" data-action="insert" title="Insert Center after the selected point.">Insert</button><button id="pointRemove" onclick="point" data-action="remove">Remove</button></div>
    </div>
@@ -213,6 +218,11 @@
     <div class="propertyRow"><button onclick="elements" data-action="expand">Expand ring</button><button onclick="elements" data-action="contract">Contract ring</button></div>
     <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="transform">Transform</button><button onclick="elements" data-action="choose" data-value="delete">Delete</button></div>
     <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="disconnect">Disconnect</button><button onclick="elements" data-action="choose" data-value="clean">Clean</button></div>
+    <div class="propertyRow" title="Split selected faces, or merge and repartition selected groups. Group IDs are section numbers plus one.">
+     <button onclick="elements" data-action="sectionEdit" data-value="split">Split faces</button>
+     <button onclick="elements" data-action="sectionEdit" data-value="merge">Merge groups</button>
+     <button onclick="elements" data-action="sectionEdit" data-value="resection">Resection</button>
+    </div>
     <div class="propertyRow" title="Extrude and Offset use a signed distance. Inset and Outset take a fraction between 0 and 1."><label>Amount</label><input type="number" id="elementAmount" value="0.25" /></div>
     <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="extrude">Extrude</button><button onclick="elements" data-action="choose" data-value="offset">Offset</button></div>
     <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="inset">Inset</button><button onclick="elements" data-action="choose" data-value="outset">Outset</button></div>
@@ -221,8 +231,9 @@
   <div id="elementEdit" class="group hidden">
    <div class="propertyHeading">Stored selection</div>
    <div id="elementActionRow" class="propertyRow"><label>Operation</label><select id="elementAction" onchange="elements" data-action="editAction"></select></div>
-   <div class="propertyRow"><label>Vertex IDs</label><input id="editVertices" type="text" onsubmit="elements" data-action="editVertices" /></div>
-   <div class="propertyRow"><label>Face IDs</label><input id="editFaces" type="text" onsubmit="elements" data-action="editFaces" /></div>
+   <div id="editVertexRow" class="propertyRow"><label>Vertex IDs</label><input id="editVertices" type="text" onsubmit="elements" data-action="editVertices" /></div>
+   <div id="editFaceRow" class="propertyRow"><label>Face IDs</label><input id="editFaces" type="text" onsubmit="elements" data-action="editFaces" /></div>
+   <div id="editGroupRow" class="propertyRow" title="One-based group IDs. Merge keeps the first group's section ID."><label>Group IDs</label><input id="editGroups" type="text" onsubmit="elements" data-action="editGroups" /></div>
    <div id="elementTransformFields" class="group">
    <div class="propertyRow"><label>Amount</label><input id="editAmount" type="number" onsubmit="elements" data-action="editAmount" /></div>
    <div class="propertyRow"><label>Pivot</label><input id="editPivot" type="text" placeholder="Centroid" onsubmit="elements" data-action="editPivot" /></div>
@@ -267,6 +278,10 @@
     <div class="propertyRow"><button id="speciesCopy" onclick="species" data-action="copy" title="Copy settings and pins, keep the same painted channel and increment the scatter seed.">Duplicate</button><button id="speciesDelete" onclick="species" data-action="delete">Remove</button></div>
     <div class="propertyRow"><label>Mesh</label><button id="plantMesh" onclick="asset" data-asset="plantMesh">Pick mesh</button></div>
     <div class="propertyRow"><label>Material</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">Default</button><button id="plantMaterialClear" class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">Clear</button></div>
+    <div class="propertyRow" id="plantRVTRow"><label>RVT target</label><button id="plantRVT" onclick="asset" data-asset="plantRVT">None</button><button id="plantRVTClear" class="clear" onclick="asset" data-asset="plantRVT" data-clear="1">Clear</button></div>
+    <div class="propertyRow" id="plantRVT2Row"><label>RVT target 2</label><button id="plantRVT2" onclick="asset" data-asset="plantRVT2">None</button><button id="plantRVT2Clear" class="clear" onclick="asset" data-asset="plantRVT2" data-clear="1">Clear</button></div>
+    <div class="propertyRow" id="plantRVT3Row"><label>RVT target 3</label><button id="plantRVT3" onclick="asset" data-asset="plantRVT3">None</button><button id="plantRVT3Clear" class="clear" onclick="asset" data-asset="plantRVT3" data-clear="1">Clear</button></div>
+    <div class="propertyRow" id="plantRVT4Row"><label>RVT target 4</label><button id="plantRVT4" onclick="asset" data-asset="plantRVT4">None</button><button id="plantRVT4Clear" class="clear" onclick="asset" data-asset="plantRVT4" data-clear="1">Clear</button></div>
     {{template "fields" .Species}}
     <div id="placementCount" class="propertyHeading">No placements</div>
     <div id="placementPanel" class="group hidden">
@@ -305,6 +320,10 @@
      <div class="propertyRow"><button id="placementAll" onclick="placement" data-action="all" title="Select every visible plant of this species for Move, Erase or Reapply.">Select all of species</button></div>
     </div>
     <div id="pinCount" class="propertyHeading">No pins</div>
+    <div class="propertyRow">
+     <button id="pinInvalid" onclick="pin" data-action="invalid" title="Select detached pins and floating plants of this species.">Select invalid</button>
+     <button id="pinSnap" onclick="pin" data-action="snap" title="Snap selected plants to the nearest mesh surface. Shortcut End.">Snap selected</button>
+    </div>
     <div id="pinPanel" class="group hidden">
      <div class="propertyRow"><button onclick="pin" data-action="prev">Previous</button><input id="pinIndex" type="number" onsubmit="pin" data-action="jump" /><button onclick="pin" data-action="next">Next</button></div>
      <div class="propertyRow" title="Enter local XYZ and choose Move to snap to the nearest surface."><label>Pin target</label><div class="edVector axes">
@@ -320,6 +339,7 @@
   <div id="cameraPanel" class="group hidden">
    <div id="cameraHeading" class="propertyHeading">Preview camera</div>
    <div class="propertyRow"><label>Display</label><select id="cameraMode" onchange="camera" data-action="mode"></select></div>
+   <div class="propertyRow hidden" id="cameraRVTTargetRow" title="Preview one configured terrain writer output. Publishing still uses all targets."><label>RVT target</label><select id="cameraRVTTarget" onchange="camera" data-action="rvtTarget"></select></div>
    <div class="propertyRow" title="Inspect a weight channel without changing the current tool."><label>Channel</label><select id="cameraChannel" onchange="camera" data-action="channel"></select></div>
    <div class="propertyRow" title="Camera XYZ in terrain coordinates. The camera keeps looking at Target."><label>Eye</label><div class="edVector">
     <input id="cameraEye0" type="number" onsubmit="camera" data-action="eye" /><input id="cameraEye1" type="number" onsubmit="camera" data-action="eye" /><input id="cameraEye2" type="number" onsubmit="camera" data-action="eye" />
@@ -358,12 +378,23 @@
   <div class="propertyHeading">Terrain</div>
   {{template "fields" .Document}}
   <div class="propertyRow" title="Choose a project surface material from Material Studio."><label>Material</label><button id="material" onclick="asset" data-asset="material">Default</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">Clear</button></div>
+  <div class="propertyRow"><label>Write to RVT</label><button id="terrainRVT" onclick="asset" data-asset="terrainRVT">None</button><button class="clear" onclick="asset" data-asset="terrainRVT" data-clear="1">Clear</button></div>
   <div class="propertyRow"><button id="profileToggle" data-action="toggle" onclick="profile" title="Capture material, collision, face budget, grid and vertex weights. Load a profile before compiling or publishing.">Build profiles</button></div>
   <div id="buildProfilePanel" class="group hidden">
+   <div class="propertyRow"><label>RVT output 2</label><button id="terrainRVT2" onclick="asset" data-asset="terrainRVT2">None</button><button class="clear" onclick="asset" data-asset="terrainRVT2" data-clear="1">Clear</button></div>
+   <div class="propertyRow"><label>RVT output 3</label><button id="terrainRVT3" onclick="asset" data-asset="terrainRVT3">None</button><button class="clear" onclick="asset" data-asset="terrainRVT3" data-clear="1">Clear</button></div>
+   <div class="propertyRow"><label>RVT output 4</label><button id="terrainRVT4" onclick="asset" data-asset="terrainRVT4">None</button><button class="clear" onclick="asset" data-asset="terrainRVT4" data-clear="1">Clear</button></div>
    {{template "fields" .Profile}}
    <div id="profilePicker" class="propertyRow"><select id="profileList" onchange="profile" data-action="select"></select><button id="buildProfileLoad" onclick="profile" data-action="load">Load</button></div>
    <div class="propertyRow"><input type="text" id="profileName" placeholder="Profile name"/><button id="profileAdd" onclick="profile" data-action="add">Add</button></div>
    <div class="propertyRow" id="profileActions"><button id="profileUpdate" onclick="profile" data-action="update" title="Replace the selected profile with current build settings.">Update</button><button id="profileDelete" onclick="profile" data-action="delete">Delete</button></div>
+   <div id="targetControls" class="group">
+    <div class="propertyRow" title="Map the selected profile to a platform or quality name. Use loads its settings. Unknown targets use the first profile."><input type="text" id="buildTarget" placeholder="Target name"/><button id="mapTarget" onclick="profile" data-action="map">Map</button><button id="unmapTarget" onclick="profile" data-action="unmap">Unmap</button><button id="resolveTarget" onclick="profile" data-action="resolve">Use</button></div>
+    <div id="targetAssignments" class="hint">Target profiles</div>
+   </div>
+   <div class="propertyHeading">Shared definition</div>
+   <div class="propertyRow"><input type="text" id="definitionName" placeholder="Definition name"/><button id="saveDefinition" onclick="profile" data-action="saveDefinition" title="Write the active settings, profiles, targets and root priorities to the project. Updates the linked definition on disk.">Save</button><button id="bindDefinition" onclick="profile" data-action="bind" title="Replace settings, profiles and targets from this project definition. Match root layers by name.">Bind</button></div>
+   <div class="propertyRow" id="linkedDefinition"><button id="refreshDefinition" onclick="profile" data-action="refresh" title="Reload the linked definition. Replaces local build settings and profiles.">Refresh</button><button id="unlinkDefinition" onclick="profile" data-action="unlink" title="Keep settings and stop tracking the definition.">Unlink</button></div>
   </div>
   <div class="propertyRow"><button id="compile" onclick="compile" title="Build virtualized meshes from the saved terrain in Content/MeshTerrain. Leave the Stage unchanged.">Compile sections</button></div>
   <div class="propertyRow" title="Simplify only the Clusters display. Picking, collision, and compiled sections retain full resolution.">
@@ -375,15 +406,6 @@
   </div>
   <div class="hint hidden" id="clusterTimes">Section build time</div>
   <div class="propertyHeading">Layers</div>
-  <div class="propertyRow">
-   <button id="profileStack" onclick="profileStack" data-action="profileStack" title="Measure the time and affected faces of each operation in the full stack.">Profile stack</button>
-   <button id="profileSelection" onclick="profileStack" data-action="profileSelection" title="List operations whose affected triangle bounds intersect the Stage selection.">Stage bounds</button>
-  </div>
-  <div id="profilePanel" class="group hidden">
-   <div id="profileCount" class="hint">Operations</div>
-   <div class="propertyRow"><select id="profileRows"></select></div>
-   <div class="propertyRow"><button id="profilePrevious" onclick="profileStack" data-action="profilePrevious">Previous</button><button id="profileNext" onclick="profileStack" data-action="profileNext">Next</button><button id="profileLoad" onclick="profileStack" data-action="profileLoad">Load</button><button id="clearProfile" onclick="profileStack" data-action="clearProfile">Close</button></div>
-  </div>
   <div id="layers">
    <div id="layerTemplate" class="layerLine">
     <button class="icon" onclick="layerRow" data-action="hide" title="Show or hide this layer and its children.">&#xE8F4;</button>
@@ -395,6 +417,15 @@
   <div class="propertyRow"><button onclick="layer" data-action="up">Up</button><button onclick="layer" data-action="down">Down</button><button onclick="layer" data-action="nest" title="Make this layer a child of the preceding sibling.">Nest</button><button onclick="layer" data-action="unnest">Unnest</button></div>
   <div class="propertyRow"><button onclick="layer" data-action="group" title="Wrap this layer in a group.">Group</button><button onclick="layer" data-action="merge" title="Group this layer with the preceding sibling. Both remain editable.">Merge</button><button onclick="layer" data-action="ungroup" title="Promote all children of this group to its parent.">Ungroup</button></div>
   {{template "fields" .Layer}}
+  <div class="propertyRow">
+   <button id="profileStack" onclick="profileStack" data-action="profileStack" title="Measure the time and affected faces of each operation in the full stack.">Profile stack</button>
+   <button id="profileSelection" onclick="profileStack" data-action="profileSelection" title="List operations whose affected triangle bounds intersect the Stage selection.">Stage bounds</button>
+  </div>
+  <div id="profilePanel" class="group hidden">
+   <div id="profileCount" class="hint">Operations</div>
+   <div class="propertyRow"><select id="profileRows"></select></div>
+   <div class="propertyRow"><button id="profilePrevious" onclick="profileStack" data-action="profilePrevious">Previous</button><button id="profileNext" onclick="profileStack" data-action="profileNext">Next</button><button id="profileLoad" onclick="profileStack" data-action="profileLoad">Load</button><button id="clearProfile" onclick="profileStack" data-action="clearProfile">Close</button></div>
+  </div>
   <div class="propertyRow" title="Preview through this layer including children, or stop at a single operation. Timings exclude earlier rows and foliage.">
    <button id="buildLayer" onclick="buildTo" data-action="buildLayer">Build to layer</button><button id="buildOperation" onclick="buildTo" data-action="buildOperation">Build to operation</button>
   </div>
@@ -406,6 +437,7 @@
   <div id="operationActions" class="group hidden">
    <div class="propertyRow" title="Choose an operation to load its parameters into the tool panel."><select id="operations" onchange="operation" data-action="select"></select></div>
    <div class="propertyRow" id="pageActions"><button onclick="operation" data-action="prev">Previous page</button><button onclick="operation" data-action="next">Next page</button></div>
+   <div class="propertyRow" title="Lower subpriorities replay earlier within this layer. Equal values follow stack order."><input type="number" id="operationPriority"/><button id="setSubpriority" onclick="operation" data-action="priority">Set subpriority</button></div>
    <div class="propertyRow"><button id="loadOperation" onclick="operation" data-action="load" title="Load current operation settings.">Load</button><button id="tryUpdate" onclick="tryUpdate" title="Preview edits to the loaded operation.">Preview</button><button id="updateOperation" onclick="operation" data-action="update" title="Update the settings of the loaded operation.">Update</button><button onclick="operation" data-action="hide">Toggle</button></div>
    <div class="propertyRow"><button id="tryReplace" onclick="tryReplace" title="Preview the current tool in place of the selected operation, including all later edits.">Preview replacement</button><button id="replaceOperation" onclick="operation" data-action="replace" title="Replace this row with the current tool and its settings. Keep the row's visibility.">Replace</button></div>
    <div class="propertyRow"><button onclick="operation" data-action="up">Up</button><button onclick="operation" data-action="down">Down</button><button onclick="operation" data-action="duplicate">Copy</button><button onclick="operation" data-action="delete">Delete</button></div>
@@ -413,6 +445,41 @@
     <select id="moveTarget"></select><input type="number" id="moveRank" /><button id="moveOperation" onclick="operation" data-action="move">Move</button>
    </div>
    <div class="propertyRow"><button id="muteOperation" onclick="buildTo" data-action="muteOperation" title="Temporarily disable this operation in the editor. Inspect timing for full replay and all downstream changes. Choose Full stack to restore.">Preview without operation</button></div>
+  </div>
+  <div class="propertyHeading">Preview region</div>
+  <div class="propertyRow" title="Enter a half-size in terrain units to limit drawing and picking to a box around the camera target. Crossing triangles remain whole. Brushes and operations keep their normal reach."><input type="number" id="regionRadius" value="100"/><button id="regionNear" onclick="region" data-action="near">Near target</button><button id="regionStage" onclick="region" data-action="stage" title="Use the selected Stage bounds in terrain coordinates.">Stage area</button></div>
+  <div class="propertyRow" title="Use an authored section ID from the face readout."><input type="number" id="regionSection" value="0"/><button id="regionByID" onclick="region" data-action="section">Section</button><button id="regionClear" onclick="region" data-action="clear">Show all</button></div>
+  <div class="hint hidden" id="regionStatus">Preview region</div>
+  <div class="propertyRow"><button id="pcgToggle" onclick="pcg" data-action="toggle" title="Read terrain vertices, edit positions and weights, or create a named group of patches or mesh projections.">PCG points</button></div>
+  <div id="pcgPanel" class="group hidden">
+   <div class="propertyHeading">PCG points</div>
+   <div class="propertyRow"><button id="pcgLoad" onclick="pcg" data-action="load" title="Read the selected operation into this panel. Replaces staged points.">Load group</button><button id="pcgReset" onclick="pcg" data-action="reset">Reset draft</button></div>
+   <div class="propertyRow" title="Writes and spawns replace this named group in the active layer as one undo step."><label>Group</label><input type="text" id="pcgLabel" onsubmit="pcg" data-action="label"/></div>
+   <div class="propertyRow" title="Query input reads the active layer before writers at this subpriority."><label>Subpriority</label><input type="number" id="pcgPriority" onsubmit="pcg" data-action="priority"/></div>
+   <div class="propertyRow" title="Three terrain coordinates separated by spaces. Both corners are inclusive."><label>Min XYZ</label><input type="text" id="pcgMin" onsubmit="pcg" data-action="min"/></div>
+   <div class="propertyRow"><label>Max XYZ</label><input type="text" id="pcgMax" onsubmit="pcg" data-action="max"/></div>
+   <div class="propertyRow"><button id="pcgRegion" onclick="pcg" data-action="region" title="Copy the current box bounds without changing any vertices.">Use preview box</button></div>
+   <div class="propertyRow" title="Comma-separated weight channel names to include. Missing weights read as zero."><label>Channels</label><input type="text" id="pcgChannels" onsubmit="pcg" data-action="channels"/></div>
+   <div class="propertyRow"><button id="pcgQuery" onclick="pcg" data-action="query" title="Stage up to 4096 vertices before the write. Replace staged values with fresh inputs.">Query input</button><button id="pcgQueryLayer" onclick="pcg" data-action="queryLayer" title="Read through the active layer including its children.">Layer</button><button id="pcgQueryFinal" onclick="pcg" data-action="queryFinal" title="Read the completed terrain.">Final</button></div>
+   <div id="pcgCount" class="propertyHeading">No points</div>
+   <div class="propertyRow"><button id="pcgAdd" onclick="pcg" data-action="add" title="Append a spawn point at the current tool center.">Add at center</button><button id="pcgRemove" onclick="pcg" data-action="remove">Remove point</button></div>
+   <div class="group hidden" id="pcgRow">
+    <div class="propertyRow"><button id="pcgPrevious" onclick="pcg" data-action="previous">Previous</button><input type="number" id="pcgIndex" data-action="index" onsubmit="pcg"/><button id="pcgNext" onclick="pcg" data-action="next">Next</button></div>
+    <div class="hint" id="pcgSource">Source</div>
+    <div class="propertyRow"><label>Position XYZ</label><input type="text" id="pcgPosition" onsubmit="pcg" data-action="position"/></div>
+    <div class="propertyRow" title="Enter XYZ offsets and press Enter to move every staged point once."><label>Offset all</label><input type="text" id="pcgOffset" onsubmit="pcg" data-action="offset"/></div>
+    <div class="propertyRow"><select id="pcgNames" onchange="pcg" data-action="channelList"></select><button id="pcgDropWeight" onclick="pcg" data-action="dropWeight">Drop weight</button></div>
+    <div class="propertyRow"><label>Weight name</label><input type="text" id="pcgChannel" onsubmit="pcg" data-action="channel"/></div>
+    <div class="propertyRow" title="Enter a value between zero and one for the selected channel."><label>Weight</label><input type="number" id="pcgWeight" onsubmit="pcg" data-action="weight"/></div>
+    <div class="propertyRow"><button id="pcgWeightAll" onclick="pcg" data-action="weightAll">Copy weight to all points</button></div>
+    <div class="propertyRow" title="Blend written positions and weights from zero to one."><label>Influence</label><input type="number" id="pcgStrength" onsubmit="pcg" data-action="strength"/></div>
+    <div class="propertyRow"><button id="pcgWrite" onclick="pcg" data-action="writePoints" title="Commit every queried vertex as one named operation. Requires the complete current input.">Write positions and weights</button></div>
+    <div class="propertyHeading">Spawn from Patch, Texture or Mesh</div>
+    <div class="propertyRow" title="Mesh projection only. Enter Euler angles in degrees."><label>Rotation XYZ</label><input type="text" id="pcgRotation" onsubmit="pcg" data-action="rotation"/></div>
+    <div class="propertyRow" title="Mesh projection only. Enter three nonzero scale values."><label>Scale XYZ</label><input type="text" id="pcgScale" onsubmit="pcg" data-action="scale"/></div>
+    <div class="propertyRow"><button id="pcgInherit" onclick="pcg" data-action="inherit" title="Clear this row’s rotation and scale to use the active tool settings.">Inherit transform</button><button id="pcgSpawn" onclick="pcg" data-action="spawnPoints" title="Use the current Patch, Texture or Mesh settings and the staged points. Replaces the named group.">Spawn group</button></div>
+   </div>
+   <div class="propertyRow"><button id="pcgClear" onclick="pcg" data-action="clearGroup" title="Remove all generated operations in this group from the active layer. Undo restores the group.">Delete named group</button></div>
   </div>
   <div class="propertyHeading">Weight channels</div>
   <div id="channels" class="hint muted">No painted channels</div>
@@ -439,6 +506,9 @@
  <select id="{{.ID}}" data-field="{{.ID}}" data-kind="{{.Kind}}" onchange="field"></select>
  {{else if eq .Kind "check"}}
  <input id="{{.ID}}" type="checkbox" data-field="{{.ID}}" data-kind="{{.Kind}}" onchange="field" />
+ {{else if eq .ID "opWaterMaterial"}}
+ <input id="{{.ID}}" type="{{.Kind}}" data-field="{{.ID}}" data-kind="{{.Kind}}" onsubmit="field" style="width:40%;" />
+ <button id="waterPick" class="clear" onclick="asset" data-asset="waterMaterial">Pick</button>
  {{else}}
  <input id="{{.ID}}" type="{{.Kind}}" data-field="{{.ID}}" data-kind="{{.Kind}}" onsubmit="field" />
  {{end}}

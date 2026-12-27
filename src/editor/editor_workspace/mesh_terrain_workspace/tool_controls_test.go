@@ -51,7 +51,7 @@ if edit.tool=="heightmap" or edit.tool=="texture" then
  edit.raster={width=2,height=2,values={0,1,0,1}}
 elseif edit.tool=="convert" or edit.tool=="mesh" then
  edit.source={positions={{-2,1,-1},{0,1,2},{2,1,-1}},indices={0,1,2}}
-elseif edit.tool=="spline" or edit.tool=="splineRemesh" or edit.tool=="drawSpline" then
+elseif edit.tool=="spline" or edit.tool=="splineRemesh" or edit.tool=="drawSpline" or edit.tool=="water" then
  edit.points={{-3,1,-3},{3,1,3}}
 end
 local r=t.patch{revision=s.revision,edits={edit}}
@@ -67,6 +67,9 @@ t.apply{revision=r.revision}`, entry.ID))
 			// The second pass below covers the rest of the inspector.
 			before.Label = "Artist " + entry.ID
 			switch {
+			case entry.ID == "water":
+				submit("opWaterWidth", "6")
+				before.WaterWidth = 6
 			case !w.el("rowopStrength").HasClass("hidden"):
 				submit("opStrength", "0.625")
 				before.Strength = .625
@@ -227,6 +230,9 @@ func exerciseToolControls(t *testing.T, w *Workspace, h mcp.Handler, click func(
 			seen[field] = true
 			editVisible()
 		}
+		choose("opPatternSpacing", "delta")
+		choose("opMode", "grid")
+		choose("opMode", "linear")
 		choose("opPatternSpacing", "count")
 		choose("opPatternElements", "random")
 		choose("opPatternAxis", "z")
@@ -274,6 +280,21 @@ func exerciseToolControls(t *testing.T, w *Workspace, h mcp.Handler, click func(
 		editVisible()
 	}
 	if slices.Contains(all, "points") {
+		if w.op.Tool == "patch" || w.op.Tool == "texture" || w.op.Tool == "mesh" {
+			w.el("opMode").UI.ToSelect().PickOptionByLabel("instances")
+			if opts := choices(w.op.Tool, "opInstanceMode"); len(opts) > 0 {
+				for _, opt := range opts {
+					w.el("opInstanceMode").UI.ToSelect().PickOptionByLabel(opt)
+					if w.op.InstanceMode != opt {
+						t.Fatalf("failed to set instance mode %s", opt)
+					}
+				}
+				seen["opInstanceMode"] = true
+			}
+		}
+		if w.op.Tool == "water" {
+			submit("opPathLabel", "")
+		}
 		if w.op.Tool == "vertexPaint" {
 			w.el("opMode").UI.ToSelect().PickOptionByLabel("brush")
 		}

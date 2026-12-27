@@ -372,6 +372,7 @@ func TestTerrainSplitDragTargetsOneSection(t *testing.T) {
 
 func TestTerrainPreviewIsReadOnly(t *testing.T) {
 	w := viewportWorkspace(t)
+	w.mode.AcceptOnEscape = false
 	w.Open()
 	w.op = defaultOperation("rectangle")
 	w.op.Segments = 10

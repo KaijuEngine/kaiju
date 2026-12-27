@@ -3,6 +3,7 @@ package mesh_terrain_workspace
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 
 	"kaijuengine.com/editor/editor_workspace"
@@ -19,10 +20,12 @@ const page = "editor/ui/workspace/mesh_terrain_workspace.go.html"
 func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
+	pcg         pointDraft
 	profileOpen bool
 	profileName string
 	mode        modeSettings
 	modeOpen    bool
+	lastTool    toolTarget
 	common_workspace.CommonWorkspace
 	ed                         editor_workspace.WorkspaceEditorInterface
 	view                       terrainViewport
@@ -33,6 +36,7 @@ type Workspace struct {
 	buildBounds                bool
 	proposal                   *terrain.Session
 	previewReplace             bool
+	previewFromAutomation      bool
 	previewRetool              bool // Explicit Replace also permits a different tool.
 	tips                       common_workspace.RowTooltips
 	opened                     bool
@@ -83,6 +87,7 @@ func (w *Workspace) highlight(id string, active bool) {
 }
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
+	w.mode = modeSettings{HideExperimental: true, AcceptOnEscape: true, AcceptOnExit: true}
 	s, err := w.fresh()
 	if err != nil {
 		return err
@@ -107,10 +112,20 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 }
 func (w *Workspace) callbacks() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
-		"new":         func(*document.Element) { w.newDocument() },
+		"new": func(*document.Element) { w.newDocument() },
+		"shapeDocument": func(*document.Element) {
+			if err := w.newShapeDocument(); err != nil {
+				w.status(err.Error())
+			}
+		},
 		"profile":     func(e *document.Element) { w.profileControl(e.Attribute("data-action")) },
 		"modeSetting": func(e *document.Element) { w.modeControl(e.Attribute("data-action")) },
-		"preset":      func(e *document.Element) { w.presetControl(e.Attribute("data-action")) },
+		"relaunchTool": func(*document.Element) {
+			if err := w.relaunchTool(); err != nil {
+				w.status(err.Error())
+			}
+		},
+		"preset": func(e *document.Element) { w.presetControl(e.Attribute("data-action")) },
 		"open": func(e *document.Element) {
 			w.openDocument(e.UI.ToSelect().Value())
 			e.UI.ToSelect().PickOptionWithoutEvent(0)
@@ -125,6 +140,17 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 			}
 		},
 		"clusterOption": func(e *document.Element) { w.clusterOption(e.Attribute("id")) },
+		"pcg": func(e *document.Element) {
+			if err := w.pcgControl(e); err != nil {
+				w.showPCG()
+				w.status(err.Error())
+			}
+		},
+		"region": func(e *document.Element) {
+			if err := w.regionControl(e.Attribute("data-action")); err != nil {
+				w.status(err.Error())
+			}
+		},
 		"buildTo": func(e *document.Element) {
 			if err := w.buildTo(e.Attribute("data-action")); err != nil {
 				w.status(err.Error())
@@ -189,7 +215,7 @@ func (w *Workspace) Open() {
 }
 func (w *Workspace) Blur() { w.tips.Hide(); w.view.blur(); w.CommonWorkspace.Blur() }
 func (w *Workspace) Close() {
-	w.finishModePreview(w.mode.AcceptOnExit)
+	w.finishModePreview(w.mode.AcceptOnExit && !w.previewFromAutomation)
 	w.opened = false
 	w.clearTrial()
 	w.tips.Hide()
@@ -198,6 +224,8 @@ func (w *Workspace) Close() {
 }
 func (w *Workspace) Shutdown() {
 	if w.opened {
+		// Teardown is not an artist request to switch modes.
+		w.clearTrial()
 		w.Close()
 	}
 	w.CommonShutdown()
@@ -253,6 +281,10 @@ func (w *Workspace) replace(s *terrain.Session) {
 // Drop draft controls that still refer to the previous document or revision.
 // The viewport camera stays in place on an external edit.
 func (w *Workspace) resetInspector() {
+	w.pcg = pointDraft{}
+	w.lastTool = toolTarget{}
+	w.view.savedSelection = nil
+	w.view.elements.IDs = nil
 	w.profileName = ""
 	w.presetName = ""
 	w.clearTrial()
@@ -308,7 +340,12 @@ func (w *Workspace) showDocument() {
 	w.label("title", caption)
 	w.fillFields(documentFields, &s.Doc)
 	w.assetLabel("material", s.Doc.Material, "Default")
+	w.assetLabel("terrainRVT", s.Doc.RuntimeVirtualTexture, "None")
+	for i, asset := range s.Doc.AdditionalVirtualTextures {
+		w.assetLabel(fmt.Sprintf("terrainRVT%d", i+2), asset, "None")
+	}
 	w.showLayers()
+	w.showPCG()
 	w.showSpecies()
 	w.showChannels()
 	w.el("counts").SetAttribute("title", s.Path)
@@ -335,10 +372,10 @@ func (w *Workspace) place(p, n matrix.Vec3) {
 		return
 	}
 	w.op.Center = p
-	if w.op.Tool != "split" && w.op.Tool != "drawSpline" && w.op.Mode != "lasso" {
+	if w.op.Tool != "split" && w.op.Tool != "drawSpline" && w.op.Mode != "lasso" && !w.op.UsesInstanceCenters() {
 		w.op.Normal = n
 	}
-	if w.op.Tool == "drawSpline" || w.op.Tool == "spline" || w.op.Tool == "splineRemesh" || w.op.Mode == "lasso" {
+	if w.op.Tool == "drawSpline" || w.op.Tool == "spline" || w.op.Tool == "splineRemesh" || w.op.Mode == "lasso" || w.op.UsesInstanceCenters() || w.op.Tool == "water" && w.op.Mode != "ocean" && w.op.PathLabel == "" {
 		w.point("add")
 		return
 	}
@@ -364,6 +401,7 @@ func (w *Workspace) trialControls() {
 	w.label("counts", terrainCount(len(s.Mesh.Positions), "vertex", "vertices")+"    "+
 		terrainCount(len(s.Mesh.Indices)/3, "face", "faces")+"    "+terrainCount(len(s.Placements), "plant", "plants"))
 	w.show("trialPanel", w.preview != nil, "propertyRow")
+	w.showShapeOutput()
 	w.show("acceptProposal", w.proposal != nil)
 	w.show("applyPanel", w.stackBuild == nil && w.proposal == nil && w.op.Tool != "inspect" && w.op.Tool != "foliage", "propertyRow")
 	w.show("buildStats", w.stackBuild != nil, "group")
@@ -390,6 +428,7 @@ func (w *Workspace) trialControls() {
 func (w *Workspace) clearTrial() {
 	w.stackBuild = nil
 	w.preview, w.proposal = nil, nil
+	w.previewFromAutomation = false
 	w.previewReplace, w.previewRetool = false, false
 }
 

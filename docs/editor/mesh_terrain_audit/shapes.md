@@ -11,19 +11,43 @@ Use `kaiju.terrain.tools{tool='stairs'}` for choices, defaults and visibility.
 Every primitive supports a label, center, rotation in degrees, scene, ground
 or origin placement, and optional scene normal alignment. Use a move or
 rotate gizmo, or enter coordinates. Solids support a base, center or top
-pivot. The editor and operations without `shapePivot` both use centered
-placement. X and Z span the ground. Y is up.
+pivot. New solids start with the base at the placement point. X and Z span
+the ground. Y is up. The workspace and `terrain.tools` templates use metres,
+scene placement and normal alignment. The active UE tool initializes groups
+per quad except for the sphere, which starts with one group per face.
+
+**Apply** appends the shape to the terrain. **New from shape** opens a
+separate editable document with that shape as its base, with independent
+material assignment and Stage publication. Save the current terrain first.
+Use `terrain.tool_action{revision=terrain.inspector().revision, action="shapeDocument"}`
+for the same operation in a live editor. This creates an unsaved draft.
+
+New shapes carry `shapeVersion=1` in their operation. Operations without
+that field keep the old topology, and an omitted pivot still means center.
+Use the tool template to get the following initial dimensions.
+
+| Primitive | New tool defaults in metres |
+| --- | --- |
+| Box | 1 × 1 × 1, one cell per axis |
+| Sphere | Radius 0.5, 16 cube subdivisions, 16 slices in latitude/longitude mode |
+| Cylinder and cone | Radius 0.5, height 2, 16 sides and one height cell |
+| Capsule | Radius 0.25, length 0.5 between hemispheres, 8 cap samples and 16 sides |
+| Torus | Radii 0.5 and 0.25, 16 × 16 slices |
+| Rectangle | 1 × 1, one cell. Rounded mode starts with a 0.25 radius and 16 corner slices. |
+| Disc | Radius 0.5, 16 sides, one radial cell. Punctured mode starts with a 0.25 hole radius. |
+| Arrow | Shaft radius 0.2 and length 2. Head radius 0.6 and length 1.2. |
+| Stairs | Eight steps, width 1.5, rise 0.2 and run 0.3. Curved and spiral start at 90° with inner radius 1.5. |
 
 | Tool ID | Settings and behavior |
 | --- | --- |
 | Box `box` | `size` gives full width, height and depth. `segmentsX/Y/Z` set independent face subdivisions. Zero uses one cell. |
-| Sphere `sphere` | `shapeRadius` sets the radius. In `box` mode `segments` sets cells per cube edge before normalization. In `latLong` mode it sets longitude count and `shapeSlices` sets latitude intervals. |
+| Sphere `sphere` | `shapeRadius` sets the radius. In `box` mode `segments` sets cells per cube edge before spherical projection. In `latLong` mode it sets longitude count and `shapeSlices` sets latitude intervals. |
 | Cylinder `cylinder` | `shapeRadius`, height in `size[2]` in Lua, radial sides in `segments` and height cells in `segmentsY`. |
-| Capsule `capsule` | Radius and radial sides as for Cylinder. `shapeLength` sets straight length, `segmentsY` divides it, and `shapeSlices` sets intervals per hemisphere. |
-| Cone `cone` | Same dimensions and tessellation controls as Cylinder. The upper ring ends in a shared tip. |
+| Capsule `capsule` | Radius and radial sides as for Cylinder. `shapeLength` sets straight length, `segmentsY` counts interior rings, and `shapeSlices` counts samples from pole to equator. |
+| Cone `cone` | Same dimensions and tessellation controls as Cylinder. The tip ends in a capped 0.0001 m ring. |
 | Torus `torus` | `shapeRadius` and `shapeMinorRadius` set major and tube radii. `segments` and `shapeSlices` set their respective side counts. The tube must fit inside the major radius. |
 | Rectangle `plane` | `size` X and Z, `segments`, and independent `segmentsX` and `segmentsZ`. In `rounded` mode choose `shapeRadius`, `shapeSlices` per corner, and `shapeExpand` to grow beyond the given dimensions. Clear it to retain the original size. |
-| Disc `disc` | `shapeRadius`, radial sides in `segments`, radial intervals in `shapeSlices`. In `punctured` mode `shapeMinorRadius` opens the center. |
+| Disc `disc` | `shapeRadius`, radial sides in `segments`, radial intervals in `shapeSlices`. In `punctured` mode the samples include both boundary rings. `shapeMinorRadius` opens the center, clamped to 99.9% of the outer radius. |
 | Arrow `arrow` | Shaft radius and length use `shapeRadius` and `shapeLength`. Head radius and length use `shapeMinorRadius` and `shapeHeadLength`. `segments` sets sides and `segmentsY` subdivides the shaft and tip. |
 | Stairs `stairs` | `segments` counts steps. `shapeStep` sets width, rise and run for `linear` and `floating`. In `curved` and `spiral`, use width, rise, inner `shapeRadius` and signed `shapeAngle`. Spiral supports multiple turns. Keep each step below 180°. |
 
@@ -35,9 +59,16 @@ Use Wireframe or Sections to inspect the result before applying it.
 
 ## Pattern
 
-Use `pattern` on a source mesh snapshot or the evaluated terrain. The
-default `patternSpacing='delta'` keeps legacy cumulative transforms. For
-other spacing choices, `center` places the layout and `delta` offsets copies.
+Use `pattern` on a source mesh snapshot or the evaluated terrain. A new
+tool starts with ten copies centered along X over 10 m. It replaces the
+input terrain in the preview, with proportional scale enabled. Grid adds
+ten centered rows over 10 m. Circle starts at radius 2.5 m. Line and grid
+step spacing starts at 1 m. Circle reuses the step field in degrees, so
+switching to radial step spacing retains its numeric value.
+
+Saved operations and raw scripts with omitted spacing or
+`patternSpacing='delta'` keep legacy cumulative transforms. For other
+spacing choices, `center` places the layout and `delta` offsets copies.
 Clear Translation to place the first uncentered copy exactly at Center.
 
 | Group | Settings and behavior |
@@ -54,6 +85,8 @@ Clear Translation to place the first uncentered copy exactly at Center.
 
 ## Verification and differences
 
+`TestShapeMetricDefaults` checks new sizes, topology and replay.
+`TestTerrainShapeDocument` checks standalone output and source protection.
 `TestShapeOptionsRoundTrip` covers all ten primitives and stair variants,
 including edit, save, reopen, restore, undo and winding checks.
 `TestShapePlacementAndLimits` checks pivots, normals, UV scale and budgets.

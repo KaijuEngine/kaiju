@@ -1,9 +1,31 @@
 package engine
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/textures"
 )
+
+func (h *Host) loadProjectPixelScale() error {
+	if !h.assetDatabase.Exists(textures.ProjectPPUKey) {
+		return nil
+	}
+	raw, err := h.assetDatabase.Read(textures.ProjectPPUKey)
+	if err != nil {
+		return err
+	}
+	var ppu float32
+	if err := json.Unmarshal(raw, &ppu); err != nil {
+		return err
+	}
+	if !textures.ValidPPU(ppu) {
+		return fmt.Errorf("invalid project pixels per unit: %v", ppu)
+	}
+	h.SetPixelsPerUnit(ppu)
+	return nil
+}
 
 // PixelsPerUnit is the project art scale, independent of display resolution.
 func (h *Host) PixelsPerUnit() float32 {

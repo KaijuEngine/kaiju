@@ -285,8 +285,15 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		// regardless of workspace order or whether Content is open.
 		ed.events.OnContentChangesSaved.Add(func(id string) {
 			cc, err := ed.Cache().Read(id)
-			if err == nil && cc.CanSetTextureFilter() && (editorContent.ContentFilter(id) != cc.Filter() || editorContent.TextureMeta(id) != cc.TextureMetaJSON()) {
+			if err != nil || !cc.CanSetTextureFilter() {
+				return
+			}
+			streamingChanged := editorContent.VirtualTextureProduct(id) != cc.VirtualTextureProduct
+			if streamingChanged || editorContent.ContentFilter(id) != cc.Filter() || editorContent.TextureMeta(id) != cc.TextureMetaJSON() {
 				editorContent.SetProjectContentIndex(ed.Cache().List())
+			}
+			if streamingChanged {
+				editor_workspace.RefreshTexture(ed.host, cc)
 			}
 		})
 		ed.events.OnContentRenamed.Add(func(string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })

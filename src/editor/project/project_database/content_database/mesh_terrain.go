@@ -19,17 +19,33 @@ import (
 // sculpt reuse untouched products. Only compile may write, with the project
 // lock held. Placement checks the exact saved source even in a fresh session.
 func TerrainAssets(root *pfs.FileSystem, cache *Cache, sections []km.KaijuMesh, compile bool) ([]string, error) {
+	return TerrainProducts(root, cache, sections, nil, compile)
+}
+
+// TerrainProducts commits meshes and their linear weight maps together. IDs
+// follow the input order, all meshes first and then all texture pages.
+func TerrainProducts(root *pfs.FileSystem, cache *Cache, sections []km.KaijuMesh, pages [][]byte, compile bool) ([]string, error) {
 	const dir = pfs.ContentFolder + "/MeshTerrain"
-	ids := make([]string, len(sections))
+	ids := make([]string, len(sections)+len(pages))
 	plan := ProjectImport{root: root, Kind: "Mesh", inputs: map[string][]byte{}, manifests: map[string][]byte{}}
 	pending := map[string]string{}
-	for i, section := range sections {
-		data, err := section.Serialize()
-		if err != nil {
-			return nil, err
+	for i := range ids {
+		var data []byte
+		var name string
+		texture := i >= len(sections)
+		if texture {
+			data = pages[i-len(sections)]
+			digest := sha256.Sum256(data)
+			name = fmt.Sprintf("%s/Weights-%x.ktx", dir, digest[:16])
+		} else {
+			var err error
+			data, err = sections[i].Serialize()
+			if err != nil {
+				return nil, err
+			}
+			digest := sha256.Sum256(data)
+			name = fmt.Sprintf("%s/Section-%x.glb", dir, digest[:16])
 		}
-		digest := sha256.Sum256(data)
-		name := fmt.Sprintf("%s/Section-%x.glb", dir, digest[:16])
 		if id := pending[name]; id != "" {
 			ids[i] = id
 			continue
@@ -43,13 +59,16 @@ func TerrainAssets(root *pfs.FileSystem, cache *Cache, sections []km.KaijuMesh, 
 		}
 		if current != nil {
 			cc, err := cache.Resolve(name)
-			if err != nil || cc.Missing || cc.Path != name || cc.Config.Mesh == nil || !bytes.Equal(current, data) {
+			if err != nil || cc.Missing || cc.Path != name || (texture && !cc.IsTexture()) || (!texture && cc.Config.Mesh == nil) || !bytes.Equal(current, data) {
 				return nil, fmt.Errorf("terrain source missing from index or modified: %s", name)
 			}
 			ids[i] = cc.Id()
 			continue
 		}
 		if !compile {
+			if texture {
+				return nil, fmt.Errorf("compile the latest terrain before placing weight map %d", i-len(sections)+1)
+			}
 			return nil, fmt.Errorf("compile the latest terrain before placing section %d", i+1)
 		}
 		ids[i] = newID()
@@ -96,6 +115,10 @@ func TerrainAssets(root *pfs.FileSystem, cache *Cache, sections []km.KaijuMesh, 
 		}
 		if err := writeNew(tmp, name, plan.inputs[name]); err != nil {
 			return nil, err
+		}
+		if path.Ext(name) == ".ktx" {
+			manifest.Files[path.Base(name)] = ContentConfig{ID: id}
+			continue
 		}
 		// Seed an existing material binding. Otherwise model import auto-
 		// generates a native material without a Material Studio graph.

@@ -89,7 +89,7 @@ func shapeMesh(op Operation) (Mesh, error) {
 			if op.SegmentsX == 0 && op.SegmentsY == 0 && op.SegmentsZ == 0 && op.ShapeGroups != "face" && op.ShapeGroups != "quad" {
 				m = stairMesh(1)
 			} else {
-				m, err = subdividedBox([3]int{max(op.SegmentsX, 1), max(op.SegmentsY, 1), max(op.SegmentsZ, 1)}, false, op.ShapeGroups)
+				m, err = subdividedBox([3]int{max(op.SegmentsX, 1), max(op.SegmentsY, 1), max(op.SegmentsZ, 1)}, op)
 			}
 		case "stairs":
 			m, err = buildStairs(op, size, n)
@@ -156,10 +156,10 @@ func latheMesh(kind string, n int, groups string) Mesh {
 		}
 		profile = append(profile, matrix.Vec2{0, .5})
 	}
-	return revolveProfile(kind, n, profile, groups)
+	return revolveProfile(kind, n, profile, groups, 0)
 }
 
-func revolveProfile(kind string, n int, profile []matrix.Vec2, groups string) Mesh {
+func revolveProfile(kind string, n int, profile []matrix.Vec2, groups string, version uint8) Mesh {
 	var m Mesh
 	start := make([]uint32, len(profile))
 	for j, r := range profile {
@@ -180,6 +180,7 @@ func revolveProfile(kind string, n int, profile []matrix.Vec2, groups string) Me
 		}
 		return start[j] + uint32(i%n)
 	}
+	capped := kind == "cylinder" || kind == "cone" || kind == "arrow"
 	group := 0
 	for j := range profile {
 		k := (j + 1) % len(profile)
@@ -189,9 +190,23 @@ func revolveProfile(kind string, n int, profile []matrix.Vec2, groups string) Me
 		for i := range n {
 			a, b, c, d := vertex(j, i), vertex(k, i), vertex(j, i+1), vertex(k, i+1)
 			face := group
-			if groups == "face" && kind != "sphere" {
+			if version == 1 && capped {
+				// Every cap fan is one group, including in per-quad mode.
+				if groups == "face" {
+					face = j
+				} else if j == 0 {
+					face = 0
+				} else {
+					face = 1 + (j-1)*n
+					if k != len(profile)-1 {
+						face += i
+					}
+				}
+			} else if version == 1 && kind == "torus" && groups == "face" {
+				face = i
+			} else if groups == "face" && kind != "sphere" {
 				face = 0
-				if kind == "cylinder" || kind == "cone" || kind == "arrow" {
+				if capped {
 					switch {
 					case j == 0:
 						face = 1

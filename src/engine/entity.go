@@ -396,6 +396,13 @@ func (e *Entity) IndexOfChild(child *Entity) int {
 	return -1
 }
 
+// Only Stage components that request private textures or a source mesh
+// receive these named records when their drawing is created.
+const (
+	DynamicMaterialKey   = "stages.dynamicMaterial"
+	TextureWriterMeshKey = "stages.virtualTextureMesh"
+)
+
 // StoreShaderData associates a drawing with this entity. All stored draws
 // follow entity activity, including activation inherited from a parent.
 // A draw hidden independently with DrawInstance.Deactivate stays hidden when

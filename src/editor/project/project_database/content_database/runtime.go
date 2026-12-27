@@ -16,10 +16,12 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/display"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
+	vt "kaijuengine.com/rendering/virtual_texture"
 )
 
 // RefreshDebugIndex rebuilds only the derived debug files. A source-only
@@ -73,19 +75,56 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 	return c.WriteDebugIndexWithProducts(root, entryKey, stage, nil)
 }
 
+// StreamingMaterialSettings reads texture metadata for a single Studio graph.
+func StreamingMaterialSettings(root *pfs.FileSystem, raw []byte, entries []CachedContent) (map[string]materials.VirtualTexture, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	var header struct {
+		Textures []rendering.MaterialTextureData
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return nil, err
+	}
+	if len(header.Textures) == 0 {
+		return nil, nil
+	}
+	ids := map[string]bool{}
+	for _, slot := range header.Textures {
+		ids[slot.Texture] = true
+	}
+	return virtualTextures(root, entries, ids)
+}
+
 // DebugMaterialPath keeps old Studio graphs editable while Play and D3D12
 // translation both read the same current, derived program.
-func DebugMaterialPath(root *pfs.FileSystem, cc CachedContent) (string, error) {
+func DebugMaterialPath(root *pfs.FileSystem, cc CachedContent, streaming map[string]materials.VirtualTexture) (string, error) {
 	path := cc.ContentPath()
 	raw, err := root.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	product := fmt.Sprintf("%s/materials/%d-%s.material", pfs.DebugFolder, rendering.MaterialLightingVersion, ms.Digest(raw))
+	// Source bytes need not change when a texture switches streaming mode.
+	// Include the effective settings for the referenced textures in the key.
+	key := raw
+	if len(streaming) > 0 {
+		var header struct {
+			Textures []rendering.MaterialTextureData
+		}
+		if err := json.Unmarshal(raw, &header); err != nil {
+			return "", err
+		}
+		for _, slot := range header.Textures {
+			if v, ok := streaming[slot.Texture]; ok {
+				key = fmt.Appendf(key, "|%d,%d,%d,%t,%d,%d", v.TextureID, v.Width, v.Height, v.Linear, v.UDIMCols, v.UDIMRows)
+			}
+		}
+	}
+	product := fmt.Sprintf("%s/materials/%d-svt3-%s.material", pfs.DebugFolder, rendering.MaterialLightingVersion, ms.Digest(key))
 	if root.FileExists(product) {
 		return product, nil
 	}
-	data, changed, err := materialcook.Upgrade(context.Background(), raw)
+	data, changed, err := materialcook.UpgradeVirtual(context.Background(), raw, streaming)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)
 	}
@@ -106,13 +145,35 @@ func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stag
 		return fmt.Errorf("read %s: %w", lighting.ProjectPath, err)
 	}
 	paths := map[string]string{}
+	streaming, err := c.VirtualTextures(root)
+	if err != nil {
+		return err
+	}
 	for _, cc := range c.List() {
 		if cc.Missing {
 			continue
 		}
 		paths[cc.Id()] = cc.ContentPath()
+		if cc.Config.Type == "RVT" {
+			raw, err := PackageRVTBake(root, cc.Id())
+			if err != nil {
+				return err
+			}
+			if raw != nil {
+				paths[vt.BakeKey(cc.Id())] = RVTBakePath(cc.Id())
+			}
+		}
+		if cc.Config.VirtualTexture != "" {
+			product, err := VirtualTexturePath(root, cc)
+			if err != nil {
+				return fmt.Errorf("publish streaming virtual texture %s: %w", cc.Path, err)
+			}
+			for _, alias := range []string{cc.Id(), cc.Path, strings.TrimPrefix(cc.Path, "Content/")} {
+				paths[vt.AssetKey(alias)] = product
+			}
+		}
 		if cc.Config.Type == "Material" {
-			paths[cc.Id()], err = DebugMaterialPath(root, cc)
+			paths[cc.Id()], err = DebugMaterialPath(root, cc, streaming)
 			if err != nil {
 				return err
 			}

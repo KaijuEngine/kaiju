@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/rendering/lighting"
+	vt "kaijuengine.com/rendering/virtual_texture"
 )
 
 // Read each owner once, including code literals and nested submesh references.
@@ -30,10 +31,10 @@ func (p *Project) packageContent() ([]db.CachedContent, error) {
 }
 
 func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedContent, error) {
-	return p.collectContent(materials, map[string][]byte{}, nil)
+	return p.collectContent(materials, map[string][]byte{}, nil, false)
 }
 
-func (p *Project) collectContent(materials *archiveMaterials, motions map[string][]byte, stock map[string]bool) ([]db.CachedContent, error) {
+func (p *Project) collectContent(materials *archiveMaterials, motions map[string][]byte, stock map[string]bool, debugConsole bool) ([]db.CachedContent, error) {
 	switch p.Settings.MaterialQuality {
 	case "", "Desktop", "Handheld", "Mobile":
 	default:
@@ -62,6 +63,11 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 	if stock != nil {
 		if err := p.indexStock(&graph, ids, stock, materials.web); err != nil {
 			return nil, err
+		}
+		// The debug bootstrap opens the console even when the game's own
+		// source never imports it. Follow its font dependencies as well.
+		if debugConsole {
+			graph.roots[stockKey("console.html")] = true
 		}
 	}
 	if id := p.Settings.EntryPointStage; id != "" {
@@ -144,7 +150,7 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 			motionAssets[cc.Id()] = true
 			continue
 		// Self-contained SVG IDs and text never name other project assets.
-		case "SVG", "Sound", "Music", "Texture", "Font", "Spv", "Mesh", "Animation":
+		case "SVG", "Sound", "Music", "Texture", "Font", "Spv", "Mesh", "Animation", "RVT":
 			continue
 		}
 		data, err := p.fileSystem.ReadFile(cc.ContentPath())
@@ -285,6 +291,15 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 		}
 		if cc.Missing {
 			return nil, fmt.Errorf("required content missing or invalid: %s (%s)", cc.Path, cc.Id())
+		}
+		if cc.Config.Type == "RVT" {
+			data, err := p.fileSystem.ReadFile(cc.ContentPath())
+			if err != nil {
+				return nil, err
+			}
+			if _, err := vt.DecodeAsset(data); err != nil {
+				return nil, fmt.Errorf("package RVT %s: %w", cc.Path, err)
+			}
 		}
 		out = append(out, cc)
 	}

@@ -32,13 +32,15 @@ const (
 	grey
 	soft
 	normals
+	rvtView
 )
 
-var displayNames = [...]string{"Shaded", "Paint", "Mask", "Wireframe", "Sections", "Clusters", "Diffuse", "Grey", "Soft", "Normals"}
+var displayNames = [...]string{"Shaded", "Paint", "Mask", "Wireframe", "Sections", "Clusters", "Diffuse", "Grey", "Soft", "Normals", "RVT"}
 
 func terrainSun() matrix.Vec3 { return matrix.Vec3{-.88, .32, .34}.Normal() }
 
 type terrainViewport struct {
+	region                *workspaceRegion
 	w                     *Workspace
 	cook                  clusterPreview
 	lastCursor            brushCursor
@@ -51,11 +53,15 @@ type terrainViewport struct {
 	hovered, framePending bool
 	mode                  displayMode
 	channel               string
+	rvtDoc, rvtTarget     string
 	shadingTool           string
 	surface, cursor, path previewDrawing
+	waters                []previewDrawing
 	selection             previewDrawing
 	cutterSolid           previewDrawing
 	elements              elementSelection
+	savedSelection        *elementSelection
+	savedRevision         uint64
 	graph                 *elementGraph
 	graphSession          *mesh_terrain.Session
 	graphRevision         uint64
@@ -158,6 +164,7 @@ func (v *terrainViewport) close() {
 	v.finishKnot(true)
 	v.retireClusters()
 	v.surface.clear(h)
+	v.showWater(nil)
 	v.cursor.clear(h)
 	v.path.clear(h)
 	v.selection.clear(h)
@@ -265,6 +272,9 @@ func frameTerrain(c *cameras.TurntableCamera, bounds geometry.AABB) {
 func (v *terrainViewport) cycleDisplay() string {
 	v.channel, v.shadingTool = "", ""
 	v.mode = (v.mode + 1) % displayMode(len(displayNames))
+	if v.mode == rvtView && (v.w == nil || v.w.previewSession() == nil || v.w.previewSession().Doc.RuntimeVirtualTexture == "") {
+		v.mode = shaded
+	}
 	v.refresh()
 	return displayNames[v.mode]
 }
@@ -274,6 +284,8 @@ func (v *terrainViewport) refresh() {
 		return
 	}
 	w, s := v.w, v.w.previewSession()
+	_, v.rvtTarget = v.selectedRVT(s)
+	v.rvtDoc = s.Doc.ID
 	v.syncGraph()
 	v.syncDiagnostics()
 	if v.drag == nil {
@@ -286,14 +298,23 @@ func (v *terrainViewport) refresh() {
 		v.shadingTool = ""
 	}
 	pickMesh := w.op.PaintPreview(s.Mesh)
+	region := v.syncRegion(s)
+	if region != nil {
+		pickMesh = region.mesh
+	}
 	if err := v.picker.sync(&pickMesh); err != nil {
 		w.status(err.Error())
 		return
+	}
+	if region != nil {
+		v.picker.sourceFaces = region.faces
 	}
 	v.lastCursor = brushCursor{}
 	if bounds, ok := v.picker.tree.Bounds(); ok {
 		d := bounds.Max.Subtract(bounds.Min)
 		v.overview = fmt.Sprintf("Width %.2f    Height %.2f    Depth %.2f", d[0], d[1], d[2])
+	} else if region != nil {
+		v.overview = "No faces remain in this region. Choose Show all to reset."
 	} else {
 		v.overview = "Click the grid to place the first surface."
 	}

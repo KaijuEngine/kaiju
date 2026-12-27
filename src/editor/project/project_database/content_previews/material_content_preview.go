@@ -16,6 +16,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/materialcook"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
@@ -32,7 +33,11 @@ const (
 // The preview queue serializes draws. Keep one small target and one private
 // program slot, independent of Stage materials and the live Studio comparison.
 func (p *ContentPreviewer) renderMaterial(raw []byte) ([]byte, error) {
-	raw, _, err := materialcook.Upgrade(context.Background(), raw)
+	products, err := db.StreamingMaterialSettings(p.ed.ProjectFileSystem(), raw, p.ed.Cache().List())
+	if err != nil {
+		return nil, err
+	}
+	raw, _, err = materialcook.UpgradeVirtual(context.Background(), raw, products)
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +178,9 @@ func thumbnailMaterial(host *engine.Host, data rendering.MaterialData) (*renderi
 	if program := data.Program; program != nil {
 		const slot = "material/content-thumbnail"
 		program.Surface.Shader.Name = slot
+		if program.VirtualFeedback != nil {
+			program.VirtualFeedback.Shader.Name = slot
+		}
 		program.Shadow, program.Picking, program.Motion = nil, nil, nil
 		program.MotionTime, program.MotionView, program.MotionLight = false, false, false
 		data.CastsShadows = false

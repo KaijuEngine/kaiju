@@ -116,7 +116,7 @@ func (s *Session) EditFoliage(index int, edit FoliageEdit) error {
 		}
 	case "paint", "fill":
 		return s.paintSpecies(d, targets, edit)
-	case "single", "move", "erase", "reapply", "reset", "reattach":
+	case "single", "move", "erase", "reapply", "reset", "reattach", "snap":
 		// All members of a brush group query the same surface.
 		var tree *tinybvh.BVH
 		snap := func(point matrix.Vec3, id uint64) (FoliagePin, error) {
@@ -127,7 +127,11 @@ func (s *Session) EditFoliage(index int, edit FoliageEdit) error {
 					return FoliagePin{}, err
 				}
 			}
-			return nearestPin(&s.Mesh, tree, point, id)
+			pin, err := nearestPin(&s.Mesh, tree, point, id)
+			if err == nil {
+				pin.LastAnchor, pin.HasAnchor = pin.Anchor(&s.Mesh)
+			}
+			return pin, err
 		}
 		changed := false
 		for _, i := range targets {
@@ -137,6 +141,11 @@ func (s *Session) EditFoliage(index int, edit FoliageEdit) error {
 				return err
 			}
 			f.cleanupTransforms(s.Placements, i, edit)
+			if edit.Action == "reapply" && f.ReapplyDensity && len(edit.Candidates) == 0 {
+				if err := s.reapplyDensity(f, i, edit, snap); err != nil {
+					return err
+				}
+			}
 			changed = changed || !slices.Equal(f.Pins, s.Doc.Foliage[i].Pins) || !slices.Equal(f.Overrides, s.Doc.Foliage[i].Overrides)
 		}
 		if !changed {
@@ -198,6 +207,12 @@ func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit, snap func(ma
 	for _, id := range edit.Candidates {
 		selected[id] = true
 	}
+	if edit.Action == "snap" {
+		if len(selected) == 0 || len(selected) != len(edit.Candidates) {
+			return errors.New("select unique plant candidates to snap")
+		}
+		return s.snapFoliage(f, index, selected, snap)
+	}
 	// Reset targets the stored override directly. A detached pin, an
 	// exclusion or a hidden species has no visible placement to select.
 	if edit.Action == "reset" {
@@ -222,7 +237,8 @@ func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit, snap func(ma
 		if edit.Radius <= 0 {
 			return errors.New("erase needs a radius or selection")
 		}
-		for _, id := range s.SelectFoliage(index, edit.Center, edit.Radius, true) {
+		ids := s.SelectFoliage(index, edit.Center, edit.Radius, true)
+		for _, id := range f.eraseCandidates(ids, edit.Radius) {
 			selected[id] = true
 		}
 		if len(selected) == 0 {

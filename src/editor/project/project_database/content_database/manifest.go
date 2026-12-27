@@ -84,6 +84,9 @@ func ReadManifest(root *pfs.FileSystem, dir string) (Manifest, error) {
 		return m, fmt.Errorf("invalid Virtualized Geometry setting in %s", path)
 	}
 	for name, cfg := range m.Files {
+		if cfg.VirtualTexture != "" && !validVirtualTextureMode(cfg.VirtualTexture) {
+			return m, fmt.Errorf("invalid streaming virtual texture mode for %s in %s", name, path)
+		}
 		if cfg.Mesh != nil && !validGeometryMode(cfg.Mesh.VirtualizedGeometry) {
 			return m, fmt.Errorf("invalid Virtualized Geometry setting for %s in %s", name, path)
 		}

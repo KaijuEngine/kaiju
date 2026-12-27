@@ -23,7 +23,8 @@ func (w *Workspace) showModifierOutputs() {
 	}
 	picker.PickOptionWithoutEvent(w.outputIndex)
 	out := outputs[w.outputIndex]
-	for _, field := range []string{"Channel", "Source", "Value", "Scale", "Bias", "Opacity"} {
+	w.show("outputWater", w.op.Tool == "water", "propertyRow")
+	for _, field := range []string{"Channel", "Source", "Value", "Scale", "Bias", "Opacity", "WaterBank", "WaterEdge"} {
 		v := reflect.ValueOf(out).FieldByName(field)
 		w.el("output" + field).UI.ToInput().SetTextWithoutEvent(fieldText(v))
 	}
@@ -60,6 +61,9 @@ func (w *Workspace) modifierOutput(action string) {
 		}
 		i = len(next.Outputs)
 		next.Outputs = append(next.Outputs, terrain.ModifierOutput{Channel: name, Source: "sample", Scale: 1, Blend: "set"})
+		if next.Tool == "water" {
+			next.Outputs[i].Source, next.Outputs[i].Blend = "coverage", "max"
+		}
 	} else if i < 0 || i >= len(next.Outputs) {
 		return
 	} else {
@@ -70,7 +74,7 @@ func (w *Workspace) modifierOutput(action string) {
 			next.Outputs[i].Blend = w.el("outputBlend").UI.ToSelect().Value()
 		case "Invert":
 			next.Outputs[i].Invert = w.el("outputInvert").UI.ToCheckbox().IsChecked()
-		case "Channel", "Source", "Value", "Scale", "Bias", "Opacity":
+		case "Channel", "Source", "Value", "Scale", "Bias", "Opacity", "WaterBank", "WaterEdge":
 			v := reflect.ValueOf(&next.Outputs[i]).Elem().FieldByName(action)
 			if err := setValue(v, w.el("output"+action).UI.ToInput().Text()); err != nil {
 				w.showModifierOutputs()

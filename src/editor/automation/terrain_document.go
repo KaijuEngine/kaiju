@@ -13,7 +13,7 @@ import (
 
 const terrainInspectHelp = "kaiju.terrain.inspect() returns the current draft's revision, evaluated counts, channel names, foliageCounts, ordered layers with parent, effectiveLocked, effectiveHidden, operations and embedded input sizes in sources. Supply path to inspect a saved source independently. Use terrain.inspect{detail='topology'}.detail for Mesh Inspector counts (sections, edges, boundaryEdges, nonManifoldEdges), min, max, size and pivot without pagination. Use terrain.inspect{detail='operation',layer=1,index=1}.detail for one operation, 'source' for its mesh or 'raster' for image samples. Use 'base' for legacy base geometry or 'surface' for the evaluated mesh. 'pins', 'overrides' and 'placements' take a 1-based species index. Use detail='build',layer=1 with optional index=1 to inspect a read-only stack prefix and its build cost, changed faces, bounds and section IDs. Use detail='without',index=1 for a temporary mute, including all downstream changes and full replay time. Use detail='profile' to measure individual operations, optionally filtered by terrain-local min and max XYZ bounds. Layer defaults to active. Pages accept offset (0-based) and limit (default 128, max 1024). Mesh pages contain vertices and triangles with 1-based vertex references."
 
-const terrainPatchHelp = "kaiju.terrain.patch{revision=d.revision,edits={{op='select',name='Sculpt'},{op='update',index=1,strength=2}}} edits the draft as one undo step. Select a layer by unique name or 1-based depth-first index. Add a layer with op='add',name='Hills'. Use layer to change name/opacity/mask/invertMask/blend/hidden/locked. Move an operation using op='operation',action='move',index=1,destination=2,rank=1. Destination and final rank are 1-based. Omit rank or use 0 to append. Other actions include up/down/nest/unnest/group/ungroup/merge/duplicate/delete/lock/hide. Append with op='tool',tool='noise',label='Peaks',strength=1. Options include mesh or texture ID, image='Imports/map.r16' with r16Width and r16Height, PNG or JPEG. Use update to preserve omitted fields including nested brush controls, mesh and raster. Use inputEdits={{kind='vertex',index=1,position={1,2,3}}} on update to change embedded inputs. Vertex, face, corner and row-major sample numbers start at 1. Use kind='sample' with index and value for a raster. Optional clear={'source','raster','points','brush','brush.planeOrigin','brush.sphereCenter','brush.slope','brush.stampOpacity'}. Use replace for an entire operation. update/replace/remove and operation (action up/down/duplicate/hide/delete) take index or targetLabel. Use foliage with a species table to append, or supply name or index to update. editFoliage takes a species selector and edit={action='single',center={1,0,2}}. Use edit={action='reset',candidates={pin.candidate}} to remove a stored pin or exclusion by ID, including on hidden species. Read pins with terrain.inspect{detail='pins',index=1}.detail.pins. duplicateFoliage and removeFoliage take a species selector. Duplicate appends a copy with independent pins and seed incremented by one. settings takes name, material, collision, and sectionTriangleLimit (0 preserves authored sections), gridSize (output cell size), outputChannels (comma-separated RGBA weight names). Use op='profile',name='Desktop',action='add' to capture build settings. Actions include update, load and delete. Save a named tool preset with op='preset',action='add',name='Ridge',index=1 from an active layer operation or specify tool and settings. Select by preset='Ridge' for update, apply (optional settings), up, down or delete. For Material Studio use tool='attribute',channel='grass',brush={action='pack',channels='r'}."
+const terrainPatchHelp = "kaiju.terrain.patch{revision=d.revision,edits={{op='select',name='Sculpt'},{op='update',index=1,strength=2}}} edits the draft as one undo step. Select a layer by unique name or 1-based depth-first index. Add a layer with op='add',name='Hills'. Use layer to change name/opacity/mask/invertMask/blend/hidden/locked. Move an operation using op='operation',action='move',index=1,destination=2,rank=1. Destination and final rank are 1-based. Omit rank or use 0 to append. Other actions include up/down/nest/unnest/group/ungroup/merge/duplicate/delete/lock/hide. Append with op='tool',tool='noise',label='Peaks',strength=1. Options include mesh or texture ID, image='Imports/map.r16' with r16Width and r16Height, PNG or JPEG. Use update to preserve omitted fields including nested brush controls, mesh and raster. Use inputEdits={{kind='vertex',index=1,position={1,2,3}}} on update to change embedded inputs. Vertex, face, corner and row-major sample numbers start at 1. Use kind='sample' with index and value for a raster. Optional clear={'source','raster','points','brush','brush.planeOrigin','brush.sphereCenter','brush.slope','brush.stampOpacity'}. Use replace for an entire operation. update/replace/remove and operation (action up/down/duplicate/hide/delete) take index or targetLabel. Use foliage with a species table to append, or supply name or index to update. editFoliage takes a species selector and edit={action='single',center={1,0,2}}. Use edit={action='reset',candidates={pin.candidate}} to remove a stored pin or exclusion by ID, including on hidden species. Read pins with terrain.inspect{detail='pins',index=1}.detail.pins. duplicateFoliage and removeFoliage take a species selector. Duplicate appends a copy with independent pins and seed incremented by one. settings takes name, material, collision, and sectionTriangleLimit (0 preserves authored sections), gridSize (output cell size), outputChannels (comma-separated RGBA weight names), textureChannels (up to 24 ordered names), channelTexelWidth, collisionSurfaces, streamDistance, runtimeVirtualTexture (RVT asset ID or empty to clear) and additionalVirtualTextures (up to three more RVT IDs). Publishing fits new volumes to the root and preserves existing volumes. Use op='profile',name='Desktop',action='add' to capture build settings. Actions include update, load and delete. Save a named tool preset with op='preset',action='add',name='Ridge',index=1 from an active layer operation or specify tool and settings. Select by preset='Ridge' for update, apply (optional settings), up, down or delete. For Material Studio use tool='attribute',channel='grass',brush={action='pack',channels='r'}."
 
 func uniqueTerrainIndex(n int, get func(int) string, key, kind string) (int, error) {
 	if strings.TrimSpace(key) == "" {
@@ -215,6 +215,9 @@ func PatchTerrainOperation(d *Document, original mt.Operation, fields Args) (mt.
 			case "points":
 				prior.Points = nil
 				prior.PathTangents = nil
+				prior.WaterKnots = nil
+			case "waterKnots":
+				prior.WaterKnots = nil
 			case "pathTangents":
 				prior.PathTangents = nil
 			case "selection":
@@ -240,6 +243,11 @@ func PatchTerrainOperation(d *Document, original mt.Operation, fields Args) (mt.
 	}
 	if next.Tool != original.Tool {
 		return mt.Operation{}, errors.New("use replace to change the tool")
+	}
+	if _, explicit := fields["points"]; !explicit && len(next.Points) > 0 {
+		if err := next.ResampleCage(original); err != nil {
+			return mt.Operation{}, err
+		}
 	}
 	if next.Mode != original.Mode {
 		explicitPoints := false
@@ -434,6 +442,9 @@ func (t *terrainDraft) inspect(d *Document, a Args) (Args, error) {
 				position, attached := pin.Anchor(&s.Mesh)
 				entry := Args{"candidate": pin.Candidate, "hidden": pin.Hidden, "face": pin.Face + 1, "corners": corners, "weights": pin.Weights, "manual": pin.Manual(), "attached": attached}
 				entry["suppressed"] = pin.Suppressed
+				if !attached && pin.HasAnchor {
+					entry["lastAnchor"] = pin.LastAnchor
+				}
 				if attached {
 					entry["position"] = position
 				}
@@ -467,6 +478,10 @@ func (t *terrainDraft) inspect(d *Document, a Args) (Args, error) {
 // InspectTerrainInput reads a detached page of an inspector draft. No
 // operation has to be appended or evaluated to inspect an imported mesh.
 func InspectTerrainInput(op mt.Operation, args Args) (Args, error) {
+	return InspectTerrainPanel(op, nil, args)
+}
+
+func InspectTerrainPanel(op mt.Operation, rows []TerrainPCGRow, args Args) (Args, error) {
 	o := terrainInspection{Limit: 128}
 	if err := materialDecode(args, &o); err != nil {
 		return nil, err
@@ -480,6 +495,15 @@ func InspectTerrainInput(op mt.Operation, args Args) (Args, error) {
 		return nil, errors.New("provide nonnegative offset and limit in 1..1024")
 	}
 	page := Args{"offset": o.Offset, "limit": o.Limit}
+	if o.Detail == "pcg" {
+		start, end := o.page(len(rows))
+		points := make([]TerrainPCGRow, end-start)
+		for i, r := range rows[start:end] {
+			points[i] = r.Clone()
+		}
+		page["points"], page["total"] = points, len(rows)
+		return page, nil
+	}
 	return page, o.inputPage(op, page)
 }
 

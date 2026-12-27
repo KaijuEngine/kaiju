@@ -35,7 +35,10 @@ type Material struct {
 	Instances       map[MaterialInstanceKey]*Material
 	// A removed slot can leave multiple live objects with the same key.
 	// Keep their bindings current without retaining abandoned instances.
-	aliases                   map[weak.Pointer[Material]]MaterialInstanceKey
+	aliases map[weak.Pointer[Material]]MaterialInstanceKey
+	// Private surfaces must follow structural reloads without pinning their
+	// streamed textures in the instance cache.
+	dynamicInstances          []weak.Pointer[Material]
 	ViewModeOverrides         map[RenderViewMode]*Material
 	Root                      weak.Pointer[Material]
 	PrepassMaterial           weak.Pointer[Material]
@@ -55,6 +58,9 @@ type Material struct {
 // Keep only the external bindings. Retaining MaterialData here would also
 // keep every old copy of the inline shader modules alive after hot reload.
 type materialProgramConfig struct {
+	virtual                 []VirtualTextureBinding
+	feedback                bool
+	sentinel                *Texture
 	pass, pipeline, prepass string
 	twoSided                bool
 	textures                []MaterialTextureData
@@ -65,7 +71,8 @@ func (m *Material) matchesProgram(d MaterialData) bool {
 	c := m.programConfig
 	return c != nil && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline && c.twoSided == d.TwoSided &&
 		c.prepass == d.PrepassMaterial && slices.Equal(c.textures, d.Textures) &&
-		maps.Equal(c.overrides, d.ViewModeOverrides)
+		maps.Equal(c.overrides, d.ViewModeOverrides) && d.Program != nil &&
+		slices.Equal(c.virtual, d.Program.VirtualTextures)
 }
 
 func (m *Material) RenderPass() *RenderPass { return m.renderPass }
@@ -171,6 +178,7 @@ func (m *Material) CreateInstance(textures []*Texture) *Material {
 	m = m.SelectRoot()
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
+	textures = m.resolveVirtualSlots(textures)
 	// Panels already retain their drawing until the attachment changes.
 	// Caching it on the root would pin every retired preview and resize.
 	if len(textures) == 1 && textures[0] != nil && strings.HasPrefix(textures[0].Key, renderTargetPrefix) {
@@ -247,8 +255,15 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 			}
 		}
 		if d.Program != nil {
+			var sentinel *Texture
+			if m.programConfig != nil {
+				sentinel = m.programConfig.sentinel
+			}
 			m.programConfig = &materialProgramConfig{
-				pass: d.RenderPass, pipeline: d.ShaderPipeline, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
+				sentinel: sentinel,
+				virtual:  slices.Clone(d.Program.VirtualTextures),
+				feedback: d.Program.VirtualFeedback != nil && device.SupportsVirtualTextureFeedback(),
+				pass:     d.RenderPass, pipeline: d.ShaderPipeline, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
 				textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
 			}
 		}
@@ -315,7 +330,15 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 			return c, err
 		}
 	}
+	if d.Program != nil && len(d.Program.VirtualTextures) > 0 {
+		if err := c.bindVirtualTextures(device.Painter.caches.TextureCache(), d); err != nil {
+			return c, err
+		}
+	}
 	for i := range d.Textures {
+		if c.Textures[i] != nil {
+			continue
+		}
 		tex, err := device.Painter.caches.TextureCache().Texture(
 			d.Textures[i].Texture, d.Textures[i].FilterToVK())
 		if err != nil {
@@ -388,6 +411,7 @@ func (m *Material) Destroy(_ *GPUDevice) {
 	m.motionVariant = nil
 	clear(m.Instances)
 	clear(m.aliases)
+	m.dynamicInstances = nil
 	m.ViewModeOverrides = nil
 	clear(m.viewModePipelineMaterials)
 }

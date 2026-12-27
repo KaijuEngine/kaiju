@@ -191,7 +191,10 @@ func applyEdgeConstraints(region []brushVertex, edges map[refinementEdge]stampEd
 		}
 		// A seam slides along its two incident edges. Protect corners at
 		// endpoints and multi-section junctions from crossing a section.
-		if len(seam) == 2 {
+		if b.SculptStamp && len(seam) > 0 {
+			v.neighbors = seam
+			v.corners = nil
+		} else if len(seam) == 2 {
 			v.neighbors = seam
 		} else if len(seam) > 0 {
 			v.weight = 0

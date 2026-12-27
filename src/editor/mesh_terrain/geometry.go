@@ -68,6 +68,9 @@ func Grid(width, depth matrix.Float, nx, nz int) (Mesh, error) {
 
 func applyGeometry(m *Mesh, op Operation) error {
 	if op.Selection != nil {
+		if IsSectionEdit(op.Tool) {
+			return applySectionSelection(m, op)
+		}
 		return op.Selection.apply(m, op)
 	}
 	switch op.Tool {

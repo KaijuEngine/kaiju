@@ -96,7 +96,7 @@ func (s *Session) reapplyPins(f *Foliage, edit FoliageEdit, selected map[uint64]
 	filters := rules.colorFilters()
 	seed := rules.scatterSeed()
 	check := rules.ReapplyHeight || rules.ReapplySlope || rules.ReapplyMask || rules.ReapplyColor || rules.ReapplySpacing
-	restore := !check && !rules.ReapplyMoves && !rules.ReapplyExclusions && !rules.ReapplyScale && !rules.ReapplyRotation && !rules.ReapplyOffset
+	restore := !check && !rules.ReapplyDensity && !rules.ReapplyMoves && !rules.ReapplyExclusions && !rules.ReapplyScale && !rules.ReapplyRotation && !rules.ReapplyOffset
 	grid := make(foliageGrid)
 	within := func(pin FoliagePin, p matrix.Vec3, attached bool) bool {
 		if len(selected) > 0 {

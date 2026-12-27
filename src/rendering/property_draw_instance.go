@@ -169,6 +169,13 @@ func (d *PropertyDrawInstance) PropertyRevision() uint64 {
 	return d.revisionBase + d.source.current.Load().revision
 }
 
+// PropertyValueVersion changes with inherited or overridden values as well
+// as shader schema changes. Query it on the same thread as SetProperty.
+func (d *PropertyDrawInstance) PropertyValueVersion() uint64 {
+	d.refresh(d.source.current.Load())
+	return d.version
+}
+
 func (d *PropertyDrawInstance) Properties() []ShaderProperty {
 	return cloneProperties(d.source.current.Load().fields)
 }

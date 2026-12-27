@@ -16,6 +16,8 @@ const firstManualPlant uint64 = 1 << 44
 // FoliagePin fixes a placement to a triangle or suppresses a generated
 // candidate. Corner IDs let it follow sculpting while the topology is stable.
 type FoliagePin struct {
+	LastAnchor matrix.Vec3 `json:"lastAnchor,omitzero"`
+	HasAnchor  bool        `json:"hasAnchor,omitempty"`
 	Suppressed bool        `json:"suppressed,omitempty"` // Last selective reapply failed one or more filter checks.
 	Candidate  uint64      `json:"candidate"`
 	Hidden     bool        `json:"hidden,omitempty"`
@@ -44,7 +46,7 @@ func (f Foliage) validatePins() error {
 		}
 		seen[pin.Candidate] = true
 		w := pin.Weights
-		if pin.Face < 0 || pin.Face >= MaxTriangles || !validVector(w) || min(w[0], w[1], w[2]) < 0 || matrix.Abs(w[0]+w[1]+w[2]-1) > 1e-5 {
+		if pin.Face < 0 || pin.Face >= MaxTriangles || !validVector(w) || !validVector(pin.LastAnchor) || min(w[0], w[1], w[2]) < 0 || matrix.Abs(w[0]+w[1]+w[2]-1) > 1e-5 {
 			return errors.New("invalid foliage pin anchor")
 		}
 	}

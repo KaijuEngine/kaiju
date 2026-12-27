@@ -175,7 +175,86 @@ func remapTextures(key MaterialInstanceKey, instance, next *Material) ([]*Textur
 			defaults[j] = nil
 		}
 	}
+	textures = next.resolveVirtualSlots(textures)
 	return textures, newMaterialInstanceKey(textures, defaults)
+}
+
+type dynamicReplacement struct {
+	instance *Material
+	textures []*Texture
+	slots    []dynamicTextureSlot
+}
+
+// A live callback addresses a slot by index. Moving that slot would silently
+// redirect an atlas or a video frame to an unrelated sampler. Unbound private
+// textures (for example preview weight maps) follow their labels instead.
+func prepareDynamicReplacement(instance, next *Material) (dynamicReplacement, error) {
+	change := dynamicReplacement{
+		instance: instance, textures: slices.Clone(next.Textures),
+		slots: dynamicSlots(next.Textures, next.Textures),
+	}
+	for i, slot := range instance.dynamicTextures.slots {
+		if root := instance.SelectRoot(); root.programConfig != nil && i >= len(root.Textures)-2*len(root.programConfig.virtual) && len(root.programConfig.virtual) > 0 {
+			// Private table and atlas slots follow the public override.
+			continue
+		}
+		if i >= len(instance.shaderInfo.SamplerLabels) {
+			// Stage supplies a white fallback for a shader without samplers.
+			if slot.bound {
+				return dynamicReplacement{}, fmt.Errorf("material %q: bound dynamic sampler at slot %d has no label", instance.Id, i)
+			}
+			continue
+		}
+		label := instance.shaderInfo.SamplerLabels[i]
+		j := slices.Index(next.shaderInfo.SamplerLabels, label)
+		if slot.bound && i != j {
+			return dynamicReplacement{}, fmt.Errorf("material %q: dynamic sampler %q must stay at slot %d while bound", instance.Id, label, i)
+		}
+		if j < 0 || j >= len(change.slots) {
+			if !slot.inherited || slot.bound {
+				return dynamicReplacement{}, fmt.Errorf("material %q: cannot remove dynamic sampler %q while in use", instance.Id, label)
+			}
+			continue
+		}
+		if slot.inherited {
+			slot.fallback = next.Textures[j]
+		}
+		change.slots[j], change.textures[j] = slot, slot.fallback
+		if slot.active {
+			change.textures[j] = instance.Textures[i]
+		}
+	}
+	change.textures = next.resolveVirtualSlots(change.textures)
+	return change, nil
+}
+
+// Rebind the existing variants before swapping roots. All passes must share
+// the new private texture slice, including passes holding the old pointers.
+func (change dynamicReplacement) publish(old, next *Material) {
+	inst := change.instance
+	s := inst.dynamicTextures
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	inst.useDefinition(next)
+	inst.Textures, s.slots = change.textures, change.slots
+	rebind := func(before, after *Material) {
+		v := s.variants[before]
+		if v == nil {
+			return
+		}
+		delete(s.variants, before)
+		if after != nil {
+			v.useDefinition(after)
+			v.Root, v.Textures = weak.Make(after), inst.Textures
+			s.variants[after] = v
+		}
+	}
+	rebind(old.pickingVariant, next.pickingVariant)
+	rebind(old.selectionVariant, next.selectionVariant)
+	rebind(old.motionVariant, next.motionVariant)
+	for i, shadow := range old.shadowVariants {
+		rebind(shadow, next.shadowVariants[i])
+	}
 }
 
 func (m *Material) adoptProgram(next *Material) {

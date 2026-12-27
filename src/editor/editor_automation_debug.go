@@ -44,6 +44,26 @@ func IntegrationMeshTerrain(host *engine.Host, root string) (*Editor, *mesh_terr
 	return ed, w, ed.automationSession().Handler(), func() { cleanup(); w.Shutdown() }, nil
 }
 
+// IntegrationLighting exposes the same editor to the workspace and MCP.
+func IntegrationLighting(host *engine.Host, root string) (*Editor, *lighting_workspace.Workspace, mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	w := new(lighting_workspace.Workspace)
+	if err := w.Initialize(ed); err != nil {
+		cleanup()
+		return nil, nil, nil, nil, err
+	}
+	ed.activeWorkspaces[w.ID()] = w
+	if err := ed.SelectWorkspace(w.ID()); err != nil {
+		cleanup()
+		w.Shutdown()
+		return nil, nil, nil, nil, err
+	}
+	return ed, w, ed.automationSession().Handler(), func() { cleanup(); w.Shutdown() }, nil
+}
+
 // IntegrationMotion starts in Stage so publication also tests the tab switch.
 func IntegrationMotion(host *engine.Host, root string) (*motion_workspace.Workspace, mcp.Handler, func(), error) {
 	ed, cleanup, err := integrationEditor(host, root)

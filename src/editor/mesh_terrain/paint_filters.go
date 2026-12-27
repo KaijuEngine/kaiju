@@ -13,7 +13,7 @@ func paintSeamFilter(op Operation) bool {
 
 // Filter faces before collecting corners so a rejected face cannot leak
 // across a selected edge when hard colors are enabled.
-func filterPaintRegion(m *Mesh, op Operation, region []brushVertex, restore bool, scope []bool) ([]brushVertex, error) {
+func filterPaintRegion(m *Mesh, op Operation, region []brushVertex, restore bool, scope []bool, mirror *Operation) ([]brushVertex, error) {
 	b := op.Brush
 	hard := b.HardEdges && !restore && op.Mode != "smooth" && op.Mode != "soften"
 	visible := b.Visibility == "frontFacing" || b.Visibility == "unoccluded"
@@ -33,6 +33,10 @@ func filterPaintRegion(m *Mesh, op Operation, region []brushVertex, restore bool
 		}
 	}
 	seed := faceForBrush(m, op)
+	otherSeed := seed
+	if mirror != nil {
+		otherSeed = faceForBrush(m, *mirror)
+	}
 	touched := make([]bool, len(m.Positions))
 	for _, v := range region {
 		touched[v.id] = v.weight > 0
@@ -52,9 +56,9 @@ func filterPaintRegion(m *Mesh, op Operation, region []brushVertex, restore bool
 		if hard && op.Mode == "lasso" && !(touched[ids[0]] && touched[ids[1]] && touched[ids[2]]) {
 			continue
 		}
-		if hard && (op.Mode == "" || op.Mode == "brush" || op.Mode == "eraseColor") && f != seed {
+		if hard && (op.Mode == "" || op.Mode == "brush" || op.Mode == "eraseColor") && f != seed && f != otherSeed {
 			center := m.Positions[ids[0]].Add(m.Positions[ids[1]]).Add(m.Positions[ids[2]]).Shrink(3)
-			if center.Subtract(op.Center).LengthSquared() > op.Radius*op.Radius {
+			if center.Subtract(op.Center).LengthSquared() > op.Radius*op.Radius && (mirror == nil || center.Subtract(mirror.Center).LengthSquared() > op.Radius*op.Radius) {
 				continue
 			}
 		}
@@ -71,7 +75,7 @@ func filterPaintRegion(m *Mesh, op Operation, region []brushVertex, restore bool
 		faces[f] = true
 	}
 	if walk {
-		filterConnectedFaces(m, faces, seed, b)
+		filterConnectedFaces(m, faces, seed, otherSeed, b)
 	}
 	const inside, outside = 1, 2
 	use := make([]uint8, len(touched))
@@ -136,7 +140,7 @@ func splitPaintCorner(m *Mesh, i int) (uint32, error) {
 
 // Geometric edges connect when both endpoints match. Optional attributes
 // become part of the key, creating barriers at UV or shading discontinuities.
-func filterConnectedFaces(m *Mesh, faces []bool, seed int, b BrushOptions) {
+func filterConnectedFaces(m *Mesh, faces []bool, seed, otherSeed int, b BrushOptions) {
 	type corner struct {
 		p, n matrix.Vec3
 		uv   matrix.Vec2
@@ -193,8 +197,8 @@ func filterConnectedFaces(m *Mesh, faces []bool, seed int, b BrushOptions) {
 			}
 		}
 	}
-	group := root(seed)
+	group, otherGroup := root(seed), root(otherSeed)
 	for f := range faces {
-		faces[f] = faces[f] && root(f) == group
+		faces[f] = faces[f] && (root(f) == group || root(f) == otherGroup)
 	}
 }

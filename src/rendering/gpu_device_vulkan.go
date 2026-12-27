@@ -368,6 +368,7 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	if t != nil && t.active != nil {
 		t.active.cpu.Record = t.checkpoint()
 	}
+	g.queueVirtualFeedbackBarrier(g.Painter.currentFrame)
 	if !g.queuedCommandSubmitter().SubmitForPresent(scratch.wait[:], scratch.stages[:], scratch.signal[:], fence) {
 		return false
 	}
@@ -467,7 +468,12 @@ func (g *GPUDevice) invalidateSwapChain() {
 func (g *GPUDevice) flushQueuedCommandsImpl() bool {
 	defer tracing.NewRegion("Vulkan.flushQueuedCommandsImpl").End()
 	g.flushPendingImageWritesSync()
-	return g.queuedCommandSubmitter().SubmitAndWaitForReadback()
+	g.queueVirtualFeedbackBarrier(g.Painter.currentFrame)
+	if !g.queuedCommandSubmitter().SubmitAndWaitForReadback() {
+		return false
+	}
+	g.collectVirtualFeedback(g.Painter.currentFrame)
+	return true
 }
 
 func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window RenderingContainer, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32, views []RenderViewFrame) bool {
@@ -499,6 +505,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		return false
 	}
 	cpu.Fence = t.checkpoint()
+	g.collectVirtualFeedback(painter.currentFrame)
 	painter.resetTargetBlitCommands(painter.currentFrame)
 	for _, renderPass := range ld.renderPassCache {
 		renderPass.resetViewCommandSets(painter.currentFrame)

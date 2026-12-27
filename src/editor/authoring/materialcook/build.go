@@ -17,7 +17,15 @@ import (
 
 // Options keeps previews and published programs on the same mesh ABI.
 func Options(s ms.State, id string) materialbuild.Options {
-	return materialbuild.Options{ID: id, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned, CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true}
+	// Match the native opaque PBR shadow filter on surfaces whose alpha is
+	// always one. A graph can still carry alpha through either opacity or
+	// a combined surface. Keep its existing pipeline and blend behaviour.
+	receiver := s.PBR && s.Blend == "opaque" && s.Doc.Domain == materials.DomainSurface &&
+		s.Doc.Outputs["color"] != "" && s.Doc.Outputs["opacity"] == "" && s.Doc.Outputs["surface"] == ""
+	return materialbuild.Options{
+		ID: id, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned,
+		CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true, ReceiverPlane: receiver,
+	}
 }
 
 // Build builds previews and published assets with the matching SDK headers.

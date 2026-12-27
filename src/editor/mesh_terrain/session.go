@@ -15,9 +15,10 @@ type snapshot struct {
 	serial uint64
 }
 type history struct {
-	undo, redo    []snapshot
-	stroke        *snapshot
-	serial, saved uint64
+	strokePlacements []Placement
+	undo, redo       []snapshot
+	stroke           *snapshot
+	serial, saved    uint64
 }
 
 func New(name string, base Mesh) (*Session, error) {
@@ -54,8 +55,11 @@ func clonePtr[T any](p *T) *T {
 // CloneSettings isolates editable controls for a preview or partial update.
 // Embedded raster and mesh snapshots remain shared and immutable.
 func (op Operation) CloneSettings() Operation {
+	op.PointWrites = clonePointWrites(op.PointWrites)
+	op.PointBounds = clonePtr(op.PointBounds)
 	op.Points = slices.Clone(op.Points)
 	op.PathTangents = slices.Clone(op.PathTangents)
+	op.WaterKnots = slices.Clone(op.WaterKnots)
 	op.Outputs = slices.Clone(op.Outputs)
 	for i := range op.Outputs {
 		op.Outputs[i].Opacity = clonePtr(op.Outputs[i].Opacity)
@@ -64,6 +68,7 @@ func (op Operation) CloneSettings() Operation {
 		op.Selection = clonePtr(op.Selection)
 		op.Selection.Vertices = slices.Clone(op.Selection.Vertices)
 		op.Selection.Faces = slices.Clone(op.Selection.Faces)
+		op.Selection.Groups = slices.Clone(op.Selection.Groups)
 		op.Selection.Pivot = clonePtr(op.Selection.Pivot)
 	}
 	op.Brush.Slope = clonePtr(op.Brush.Slope)
@@ -100,6 +105,7 @@ func (d Document) clone(deep bool) Document {
 	d.Layers = copies.layers(d.Layers, deep)
 	d.Presets = slices.Clone(d.Presets)
 	d.Profiles = slices.Clone(d.Profiles)
+	d.Variants = slices.Clone(d.Variants)
 	if deep {
 		for i := range d.Presets {
 			op := d.Presets[i].Settings.CloneSettings()
@@ -158,9 +164,11 @@ func (s *Session) Edit(change func(*Document) error) error {
 
 func (s *Session) replace(d Document, active int) error {
 	prior := s.current()
+	before := s.Mesh
 	if err := s.install(d); err != nil {
 		return err
 	}
+	s.rememberDetached(&before)
 	s.Active = min(max(0, active), len(s.Layers())-1)
 	s.record(prior)
 	return nil
@@ -196,6 +204,9 @@ func (s *Session) appendOperation(op Operation, createBase bool) error {
 		return errors.New("select a visible, unlocked layer")
 	}
 	l := ref.layer
+	if op.Tool == "water" {
+		op.WaterID = uuid.NewV4().String()
+	}
 	op = s.captureOperation(op)
 	l.Operations = append(l.Operations, op)
 	if createBase {
@@ -220,7 +231,9 @@ func (s *Session) appendOperation(op Operation, createBase bool) error {
 	if op.Tool == "attribute" || op.Tool == "paintSmooth" || op.Tool == "paint" && op.Mode == "smooth" {
 		canAppend = canAppend && s.Mesh.Weights[op.Channel] != nil
 	}
-	if canAppend && ref.parent == nil && s.Active == len(refs)-1 && !l.blends() && !op.Hidden && IsBrush(op.Tool) && !needsLayerInput(op) {
+	if canAppend && ref.parent == nil && s.Active == len(refs)-1 && !l.blends() && !op.Hidden && IsBrush(op.Tool) && !needsLayerInput(op) &&
+		!slices.ContainsFunc(d.Layers, func(other Layer) bool { return other.Priority > l.Priority }) &&
+		!slices.ContainsFunc(l.Operations, func(other Operation) bool { return other.Subpriority > op.Subpriority }) {
 		// Hard paint duplicates shared corners. Other stamps only edit
 		// one set of attributes, so isolate just those for fast replay.
 		m := s.Mesh
@@ -252,12 +265,14 @@ func (s *Session) Stroking() bool { return s.history.stroke != nil }
 
 func (s *Session) BeginStroke() {
 	if !s.Stroking() {
+		s.history.strokePlacements = s.Placements
 		state := s.current()
 		s.history.stroke = &state
 	}
 }
 
 func (s *Session) EndStroke() {
+	s.history.strokePlacements = nil
 	if start := s.history.stroke; start != nil && start.serial != s.history.serial {
 		s.history.undo = push(s.history.undo, *start)
 		s.history.redo = nil
@@ -266,6 +281,7 @@ func (s *Session) EndStroke() {
 }
 
 func (s *Session) CancelStroke() {
+	s.history.strokePlacements = nil
 	if start := s.history.stroke; start != nil && start.serial != s.history.serial {
 		s.restore(*start)
 	}
@@ -320,9 +336,17 @@ func (s *Session) OperationAction(index int, action string, op Operation) error 
 		if err := checkGeometryMode(op, ops[index]); err != nil {
 			return err
 		}
+		if op.Tool == "water" {
+			op.WaterID = ops[index].WaterID
+		}
 		ops[index] = s.captureOperation(op)
 	case "duplicate":
 		ops = slices.Insert(ops, index+1, ops[index])
+		// The artist's copy must survive the next generator refresh.
+		ops[index+1].PCGGroup = ""
+		if ops[index].Tool == "water" {
+			ops[index+1].WaterID = uuid.NewV4().String()
+		}
 	case "delete":
 		ops = slices.Delete(ops, index, index+1)
 	case "hide":
