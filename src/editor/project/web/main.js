@@ -15,6 +15,13 @@ function showError(error) {
     console.error(error);
 }
 
+globalThis.kaijuWebDeviceLost = info => {
+    if (info.reason === "destroyed") return;
+    console.error("WebGPU device lost", info.message);
+    document.exitPointerLock?.();
+    showError(new Error("The browser lost its graphics device. Reload the page to restart."));
+};
+
 async function download(name, advance) {
     const response = await fetch(name, { signal: controller.signal });
     if (!response.ok) throw new Error(name + " (HTTP " + response.status + ")");
@@ -94,6 +101,7 @@ async function startGame() {
     canvas.focus();
     message.textContent = "Starting…";
     window.addEventListener("kaiju-ready", () => {
+        if (controller.signal.aborted) return;
         message.textContent = "";
         loader.hidden = true;
     }, { once: true });

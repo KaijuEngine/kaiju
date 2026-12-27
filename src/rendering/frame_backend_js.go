@@ -45,6 +45,7 @@ type webGPU struct {
 	packed                              []byte
 	geometryScratch                     []byte
 	draws                               webDrawList
+	inFlight                            [2]js.Value
 	deform                              deformUploadQueue
 }
 
@@ -118,6 +119,9 @@ func newWebGPU(window RenderingContainer) (frameBackend, error) {
 		return nil
 	})
 	device.Call("addEventListener", "uncapturederror", b.errors)
+	if lost := js.Global().Get("kaijuWebDeviceLost"); lost.Type() == js.TypeFunction {
+		device.Get("lost").Call("then", lost)
+	}
 	// Present from a retained texture. Canvas textures expire when the
 	// event loop resumes, including while an asynchronous readback waits.
 	ctx.Call("configure", webDict{"device": device, "format": b.format, "usage": 0x10 | 0x02, "alphaMode": "opaque"})
@@ -203,6 +207,13 @@ func (b *webGPU) End() error {
 	b.encoder.Call("copyTextureToTexture", webDict{"texture": b.screen.handle}, webDict{"texture": canvas}, []any{b.width, b.height, 1})
 	b.queue.Call("submit", []any{b.encoder.Call("finish")})
 	b.encoder = js.Undefined()
+	// Bound the backlog on slower GPUs. Once Chromium's command buffer
+	// fills, even a small synchronous write can otherwise block input and
+	// audio for hundreds of milliseconds. A promise yields to the browser
+	// and lets the mixer run while the GPU catches up. Never wait on the
+	// current frame or serialize individual passes.
+	oldest := b.inFlight[0]
+	b.inFlight[0], b.inFlight[1] = b.inFlight[1], b.queue.Call("onSubmittedWorkDone")
 	keep := b.spares[:0]
 	for _, a := range b.spares {
 		if a.frame == b.bindingFrame {
@@ -213,6 +224,10 @@ func (b *webGPU) End() error {
 	}
 	clear(b.spares[len(keep):])
 	b.spares = keep
+	if oldest.Truthy() {
+		_, err := webAwait(oldest)
+		return err
+	}
 	return nil
 }
 
