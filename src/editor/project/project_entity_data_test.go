@@ -40,6 +40,10 @@ func TestWalkedLightEntityDataAppliesVectorDefaults(t *testing.T) {
 func TestWalkedLightEntityDataSurvivesStageJSONRoundTrip(t *testing.T) {
 	g := walkedLightEntityData(t)
 	spawned := (&entity_data_binding.EntityDataEntry{}).ReadEntityDataBindingType(g)
+	if got := spawned.FieldValueByName("CastsShadows"); got != true {
+		t.Fatalf("CastsShadows on a new light = %v, want true", got)
+	}
+	spawned.SetFieldByName("CastsShadows", false)
 	fields := make(map[string]any, len(spawned.Fields))
 	for i := range spawned.Fields {
 		fields[spawned.Fields[i].Name] = spawned.FieldValue(i)
@@ -63,6 +67,9 @@ func TestWalkedLightEntityDataSurvivesStageJSONRoundTrip(t *testing.T) {
 	reloaded := (&entity_data_binding.EntityDataEntry{}).ReadEntityDataBindingType(g)
 	for name, value := range reloadedStage.Entities[0].DataBinding[0].Fields {
 		reloaded.SetFieldByName(name, value)
+	}
+	if got := reloaded.FieldValueByName("CastsShadows"); got != false {
+		t.Fatalf("CastsShadows after disabling and reloading = %v, want false", got)
 	}
 	if got, want := reloaded.FieldValueByName("Ambient"), matrix.NewVec3(0.1, 0.1, 0.1); got != want {
 		t.Fatalf("Ambient after stage round trip = %v, want %v", got, want)
