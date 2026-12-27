@@ -437,12 +437,12 @@ func (o *SpriteEditorOverlay) update(deltaTime float64) {
 	}
 }
 
-func (o *SpriteEditorOverlay) viewportLocalMouse(m *hid.Mouse) (matrix.Vec2, bool) {
+func (o *SpriteEditorOverlay) viewportLocalPointer() (matrix.Vec2, bool) {
 	vp := o.el("canvasViewport")
 	if vp == nil {
 		return matrix.Vec2Zero(), false
 	}
-	mp := m.ScreenPosition()
+	mp := o.host.Window.NavigationPosition()
 	vx, vy, vw, vh := vp.UI.ScreenBounds()
 	local := matrix.NewVec2(mp.X()-matrix.Float(vx), mp.Y()-matrix.Float(vy))
 	inside := local.X() >= 0 && local.Y() >= 0 && local.X() <= matrix.Float(vw) && local.Y() <= matrix.Float(vh)
@@ -458,7 +458,7 @@ func (o *SpriteEditorOverlay) screenToTexPixel(local matrix.Vec2) (int, int) {
 
 func (o *SpriteEditorOverlay) handleCanvasPointer() {
 	m := &o.host.Window.Mouse
-	local, inside := o.viewportLocalMouse(m)
+	local, inside := o.viewportLocalPointer()
 
 	if o.sliceDrag != nil {
 		if m.Held(hid.MouseButtonLeft) || m.Released(hid.MouseButtonLeft) {
@@ -473,7 +473,7 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 	if o.dragMode == "" {
 		if g, ok := o.host.Window.Navigation.Take(o, inside); ok {
 			if g.Scale != 1 {
-				o.setZoomAt(o.zoom*float32(g.Scale), local)
+				o.setZoomAt(o.zoom*float32(g.Scale), g.BeforePan(local))
 			}
 			o.pan.AddAssign(g.Pan)
 			o.layoutCanvas()

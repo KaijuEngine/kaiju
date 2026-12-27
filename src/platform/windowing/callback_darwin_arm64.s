@@ -6,6 +6,12 @@ TEXT kaijuShouldClose(SB),NOSPLIT|NOFRAME,$0
  MOVD R0,·closedView(SB)
  MOVD $0,R0
  RET
+// touches*WithEvent: tail-call [touchEvents addObject:event]. R2 holds event.
+TEXT kaijuTouchEvent(SB),NOSPLIT|NOFRAME,$0
+ MOVD ·touchEvents(SB),R0
+ MOVD ·addObjectSEL(SB),R1
+ MOVD ·objcSend(SB),R9
+ JMP (R9)
 TEXT kaijuDragYes(SB),NOSPLIT|NOFRAME,$0
  MOVD $1,R0
  RET

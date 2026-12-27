@@ -387,6 +387,11 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 	if w.IsFocusedOnInput() && w.stageView.IsCameraDragStarting() {
 		w.UiMan.Group.ClearFocus()
 	} else if w.UiMan.Group.HasRequests() {
+		// Moving the UI cursor from another panel to the gesture midpoint
+		// can queue hover/exit events on the same frame as touch capture.
+		if w.Host.Window.Navigation.DirectPending() {
+			w.stageView.Camera().ApplyNavigation(w.Host)
+		}
 		return
 	}
 	if !w.IsFocusedOnInput() {

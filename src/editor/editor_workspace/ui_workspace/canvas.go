@@ -136,7 +136,7 @@ func (w *UIWorkspace) canvasPath() string {
 func (w *UIWorkspace) canvasPointer() (matrix.Vec2, bool) {
 	e := w.element("canvas").UI
 	p, ok := e.CursorPositionInBox()
-	inside := ok && !w.IsBlurred && e.IsActive() && e.PaintContainsPoint(w.Host.Window.Mouse.CenteredPosition())
+	inside := ok && !w.IsBlurred && e.IsActive() && e.PaintContainsPoint(w.Host.Window.NavigationCenteredPosition())
 	return p.Multiply(e.Layout().PixelSize()), inside
 }
 
@@ -203,7 +203,7 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 	if !w.playing && c.drag.mode == "" {
 		if g, ok := w.Host.Window.Navigation.Take(c, inside); ok {
 			if g.Scale != 1 {
-				c.zoomAt(p, c.scale*g.Scale)
+				c.zoomAt(g.BeforePan(p), c.scale*g.Scale)
 			}
 			c.pan.AddAssign(g.Pan)
 			c.manual = true

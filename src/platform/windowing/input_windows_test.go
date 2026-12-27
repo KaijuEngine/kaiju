@@ -9,6 +9,28 @@ import (
 	"kaijuengine.com/platform/windowing/internal/win32"
 )
 
+func TestWin32DirectContacts(t *testing.T) {
+	w := NewHeadless(640, 480)
+	for _, id := range []uint16{42, 81} {
+		w.processWin32Event(win32.Event{Kind: win32.Touch, ContactID: id, ContactState: hid.TouchActionDown, X: 50, Y: 75})
+	}
+	w.Poll()
+	if len(w.Touch.Pointers) != 2 || w.Touch.Pointer(0).Y != 405 || w.Mouse.Pressed(hid.MouseButtonLeft) {
+		t.Fatal("direct contacts did not reach the window independently")
+	}
+	w.EndUpdate()
+	w.processWin32Event(win32.Event{Kind: win32.Touch, ContactID: 81, ContactState: hid.TouchActionCancel})
+	w.Poll()
+	if !w.Touch.Held() || w.Touch.Pointer(1).State != hid.TouchActionCancel {
+		t.Fatal("partial cancellation")
+	}
+	w.EndUpdate()
+	w.processWin32Event(win32.Event{Kind: win32.Blur})
+	if !w.Cursor.Cancelled() || w.Cursor.Released() {
+		t.Fatal("blur synthesized a click")
+	}
+}
+
 func TestScriptedInputSurvivesBlur(t *testing.T) {
 	w := Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard(), width: 800, height: 600}
 	w.processWin32Event(win32.Event{Kind: win32.Focus})

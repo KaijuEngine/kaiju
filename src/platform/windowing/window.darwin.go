@@ -67,6 +67,9 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 		send(view, "setLayer:", send(class("CAMetalLayer"), "layer"))
 		send(view, "setWantsLayer:", 1)
 		send(win, "setContentView:", view)
+		if send(view, "respondsToSelector:", dynlib.Selector("setAllowedTouchTypes:")) != 0 {
+			send(view, "setAllowedTouchTypes:", 1<<nsTouchTypeDirect) // NSTouchTypeMaskDirect
+		}
 		send(win, "setDelegate:", view)
 		if x < 0 || y < 0 {
 			send(win, "center")
@@ -97,6 +100,7 @@ func destroyWindow(ptr unsafe.Pointer) {
 		if s == nil {
 			return
 		}
+		s.clearTouches()
 		delete(windowsByID, s.win)
 		send(s.win, "setDelegate:", 0)
 		send(s.win, "close")
@@ -125,6 +129,9 @@ func (w *Window) poll() {
 		focus = byte(send(s.win, "isKeyWindow")) != 0
 		changed = s.focused != focus
 		s.focused = focus
+		if !focus {
+			s.clearTouches()
+		}
 	})
 	if changed {
 		if focus {
@@ -147,6 +154,10 @@ func (w *Window) poll() {
 			action = windowEventButtonTypeDown
 		}
 		switch e.kind {
+		case cocoaTouch:
+			if focus {
+				w.directTouch(e.touchID, e.touchPhase, e.dx, e.dy)
+			}
 		case cocoaClose:
 			w.RequestClose()
 		case cocoaDrop:

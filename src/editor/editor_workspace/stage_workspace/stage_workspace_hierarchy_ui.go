@@ -664,8 +664,7 @@ type HierarchyEntityDragData struct {
 
 func (d HierarchyEntityDragData) DragUpdate() {
 	defer tracing.NewRegion("HierarchyEntityDragData.DragUpdate").End()
-	m := &d.hui.workspace.Value().Host.Window.Mouse
-	mp := m.ScreenPosition()
+	mp := d.hui.workspace.Value().Host.Window.NavigationPosition()
 	d.hui.hierarchyDragPreview.UI.Layout().SetOffset(float32(mp.X()+12), float32(mp.Y()+12))
 }
 
@@ -706,7 +705,7 @@ const (
 
 // Use the header's height, since the outer row includes its entire subtree.
 func (hui *WorkspaceHierarchyUI) dropZone(header *document.Element) string {
-	y := hui.workspace.Value().Host.Window.Mouse.CenteredPosition().Y()
+	y := hui.workspace.Value().Host.Window.NavigationCenteredPosition().Y()
 	dy := y - header.UI.Entity().Transform.WorldPosition().Y()
 	middle := header.UI.Layout().PixelSize().Y() * 0.3
 	if dy > middle {

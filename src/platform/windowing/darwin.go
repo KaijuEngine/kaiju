@@ -21,9 +21,13 @@ type cocoaWindow struct {
 	win, view     uintptr
 	events        []cocoaEvent
 	focused       bool
+	touchIDs      map[int64]uintptr
+	nextTouch     int64
 }
 type cocoaEvent struct {
 	gesture      hid.GestureEvent
+	touchID      int64
+	touchPhase   hid.TouchAction
 	kind         uintptr
 	x, y, button int32
 	dx, dy       float32
@@ -62,6 +66,9 @@ func CocoaRunApp() {
 	app = send(class("NSApplication"), "sharedApplication")
 	send(app, "setActivationPolicy:", 0)
 	registerView()
+	touchEvents = send(class("NSMutableArray"), "new")
+	defer send(touchEvents, "release")
+	addObjectSEL = dynlib.Selector("addObject:")
 	send(app, "finishLaunching")
 	send(app, "activateIgnoringOtherApps:", 1)
 	mode := *(*uintptr)(unsafe.Pointer(dynlib.Framework("Foundation").MustLookup("NSDefaultRunLoopMode")))
@@ -221,6 +228,11 @@ func scalar(obj uintptr, sel string) float64 {
 //go:linkname shouldCloseIMP kaijuShouldClose
 var shouldCloseIMP byte
 
+//go:linkname touchEventIMP kaijuTouchEvent
+var touchEventIMP byte
+
+var touchEvents, addObjectSEL uintptr
+
 //go:linkname dragYesIMP kaijuDragYes
 var dragYesIMP byte
 
@@ -247,6 +259,9 @@ func registerView() {
 		flag = "B@:@"
 	}
 	method("windowShouldClose:", flag, &shouldCloseIMP)
+	for _, sel := range []string{"touchesBeganWithEvent:", "touchesMovedWithEvent:", "touchesEndedWithEvent:", "touchesCancelledWithEvent:"} {
+		method(sel, "v@:@", &touchEventIMP)
+	}
 	method("draggingEntered:", "Q@:@", &dragYesIMP)
 	method("draggingUpdated:", "Q@:@", &dragYesIMP)
 	method("prepareForDragOperation:", flag, &dragYesIMP)
@@ -259,6 +274,17 @@ func registerView() {
 	urlClasses = send(send(class("NSArray"), "arrayWithObject:", class("NSURL")), "retain")
 }
 func collectCallbacks() {
+	// AppKit may call several methods during a nested tracking loop. The
+	// array keeps events alive until we are back on the Go main thread.
+	if count := send(touchEvents, "count"); count != 0 {
+		for i := range count {
+			e := send(touchEvents, "objectAtIndex:", i)
+			if s := windowsByID[send(e, "window")]; s != nil {
+				s.captureTouches(e)
+			}
+		}
+		send(touchEvents, "removeAllObjects")
+	}
 	if closedView == 0 && dropView == 0 {
 		return
 	}
@@ -286,4 +312,5 @@ func collectCallbacks() {
 const (
 	cocoaClose = 1000 + iota
 	cocoaDrop
+	cocoaTouch
 )

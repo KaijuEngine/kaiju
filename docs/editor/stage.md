@@ -48,6 +48,13 @@ and camera effects from the same viewpoint.
 
 Slide two fingers to pan. In 3D, hold Alt (Option on macOS) as you start the slide to orbit. Pinch to zoom toward the pointer. One finger still moves the pointer. The same pan and pinch controls work on 2D canvases, the material graph and image previews. Slide over a timeline to move through time or tracks, and pinch to change its time scale. Slide over a list to scroll it.
 
+On a touchscreen, tap controls or drag with one finger. Place two fingers
+over the view you want to navigate. Slide to pan, pinch to zoom around
+their midpoint, or hold Alt (Option on macOS) when starting a slide to
+orbit in 3D. The gesture stays with that view even if you cross a panel
+boundary. A second finger cancels a pending tap but leaves an active drag
+with its original finger. Lift both fingers before starting another action.
+
 Under **Settings → Editor → Interface → Touchpad detection**, Automatic uses native gestures and keeps wheel zoom when the system reports wheel input alone. Prefer touchpad maps unidentified wheel movement to pan. Prefer mouse also keeps wheel zoom for precise scrolling from an unknown source. When a driver combines devices the override applies to both. It cannot restore missing gestures. These editor choices do not change a game's input map.
 
 - **Mouse Controls**:

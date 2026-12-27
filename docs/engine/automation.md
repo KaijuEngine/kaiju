@@ -902,6 +902,24 @@ drift and rescales the remaining travel. Values add and clamp to [-1, 1].
 A positive `repeatInterval` enables repeat in simulation seconds. The first
 repeat occurs after `repeatDelay`, or one interval when the delay is zero.
 
+### Desktop touchscreens
+
+Read `host.Window.Touch.Pointers` during an update. Track each contact by
+`Id` because removing a finger can change the other fingers’ slice indices.
+`SX` and `SY` use the top left of the client area. `X` and `Y` use the bottom
+left. A quick tap keeps its down position for one frame before release.
+Handle `hid.TouchActionCancel` by abandoning the interaction without clicking.
+
+The UI cursor follows the initiating finger. A game can read all contacts
+even when the editor uses two fingers to navigate. Touchscreen gestures do
+not generate extra `Window.Touchpad` bindings or mouse wheel events.
+
+Windows uses direct Win32 pointer messages. On X11 and XWayland, the server
+must expose a direct device through XInput 2.2 or later. On macOS, the view
+accepts standard AppKit direct touches. A driver that exposes only a mouse
+provides no individual contacts. Test direct delivery on the target display
+separately from trackpad gestures.
+
 ### Touchpad gestures
 
 In **Settings → Input actions**, choose **+ Gesture**. Bind a second device for controls the operating system might reserve. Save and rebuild as usual. For example, the following map accepts a pinch or a controller axis.
