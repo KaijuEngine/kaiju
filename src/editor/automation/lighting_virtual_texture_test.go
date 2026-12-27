@@ -21,6 +21,7 @@ func (e *liveTextureStats) Invoke(_ context.Context, name string, _ Args) (any, 
 		Available: true, Feedback: true, Bytes: 2000,
 		Streaming: map[string]rendering.StreamingTextureStats{"tiles": {Stats: vt.Stats{Loaded: 9, Resident: 3, Evicted: 6}, Bytes: 1500, FeedbackID: 18, Reading: true}},
 		Runtime: map[string]terrainvt.Stats{"volume": {Pending: 3, Dirty: 2, Bytes: 500, Format: "bc3", AtlasBytes: 256,
+			DirectPages: 1, DirectResident: 3, DirectBytes: 1024,
 			Adaptive: true, Regions: 3, RegionCapacity: 5, GPULoaded: 11, GPUFallbacks: 1, GPUError: "unsupported graph"}},
 	}, nil
 }
@@ -40,5 +41,6 @@ local r=v.runtime.volume
 assert(r.pending==3 and r.dirty==2 and r.bytes==500)
 assert(r.format=="bc3" and r.atlasBytes==256)
 assert(r.adaptive and r.regions==3 and r.regionCapacity==5)
+assert(r.directPages==1 and r.directResident==3 and r.directBytes==1024)
 assert(r.gpuLoaded==11 and r.gpuFallbacks==1 and r.gpuError=="unsupported graph")`)
 }

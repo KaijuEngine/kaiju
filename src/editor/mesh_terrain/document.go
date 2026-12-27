@@ -233,6 +233,7 @@ type Document struct {
 	HLODDistance              matrix.Float   `json:"hlodDistance,omitempty"`
 	HLODCellSize              matrix.Float   `json:"hlodCellSize,omitempty"`
 	HLODEdgeLength            matrix.Float   `json:"hlodEdgeLength,omitempty"`
+	HLODLevels                []HLODLevel    `json:"hlodLevels,omitempty"`
 	Definition                string         `json:"definition,omitempty"`
 	DefinitionHash            string         `json:"definitionHash,omitempty"`
 	Variants                  []BuildVariant `json:"variants,omitempty"`

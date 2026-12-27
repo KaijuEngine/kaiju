@@ -7,16 +7,22 @@ import (
 	vt "kaijuengine.com/rendering/virtual_texture"
 )
 
-// RenderPage holds one full tile, including its border. Triangle pointers
-// remain valid until RenderRVTPages returns. Output images are tightly packed.
+// RenderPage describes one full physical tile, including its border. The
+// images supply dimensions only, never storage for the GPU result. Successive
+// enabled layers occupy the same slot one LayerHeight farther down the atlas.
 type RenderPage struct {
 	Lo, Hi                  matrix.Vec3
 	Triangles               []*Triangle
+	AtlasOffset             image.Point
+	LayerHeight             int
 	Tile, Surface, Extended *image.NRGBA
 }
 
-// BatchRenderer must complete synchronously. A failed batch is discarded
-// entirely and the CPU rasterizer renders its pages with the same inputs.
+// BatchRenderer consumes borrowed slices and triangle pointers synchronously.
+// Before returning it must own all resources needed by queued GPU work and
+// make direct writes visible before receiver reads. If a later CPU patch
+// reclaims a queued slot in the same frame, the later patch must win.
+// On error the CPU replaces the batch in the same physical slots.
 type BatchRenderer interface {
 	RenderRVTPages([]RenderPage) error
 }
@@ -27,15 +33,21 @@ func (c *Cache) SetBatchRenderer(backend BatchRenderer) {
 	if c.config.EffectiveWriterMode() == vt.WriterCPU {
 		backend = nil
 	}
+	// A newly bound destination has no copy of the old GPU atlas. These
+	// slots must be regenerated even if their inputs haven't changed.
+	if c.stats.DirectResident != 0 {
+		for id := range c.pages {
+			if c.pages[id].direct {
+				c.invalidate(id)
+			}
+		}
+	}
 	c.raster = rasterBatch{backend: backend}
+	c.stats.GPUError = ""
 }
 
-// UsesGPUWriter reports whether this cache attempts accelerated rasterization.
-// Individual pages can still require the CPU evaluator.
 func (c *Cache) UsesGPUWriter() bool { return c.raster.backend != nil }
 
-// Bound temporary images and indexed geometry independently from the
-// physical pool. In particular a volume-wide mip can touch every triangle.
 const (
 	maxBatchPages       = 64
 	maxBatchPixelsBytes = 8 << 20
@@ -43,32 +55,24 @@ const (
 )
 
 type rasterBatch struct {
-	backend     BatchRenderer
-	jobs        []RenderPage
-	refs        []*Triangle
-	pages       [maxBatchPages]*virtualPage
-	until, next int
+	backend   BatchRenderer
+	jobs      []RenderPage
+	refs      []*Triangle
+	pages     [maxBatchPages]*virtualPage
+	tileBytes int
 }
 
-func (b *rasterBatch) begin(s *Stats) {
+func (b *rasterBatch) begin(c *Cache) {
+	s := &c.stats
 	s.CPUPages, s.BakedPages, s.GPUPages, s.GPUBatches, s.GPUFallbacks = 0, 0, 0, 0, 0
-	b.next, b.until = 0, 0
-	b.jobs = b.jobs[:0]
-}
-
-func (b *rasterBatch) take(c *Cache, p *virtualPage) bool {
-	if b.next >= len(b.jobs) || b.pages[b.next] != p {
-		return false
+	s.DirectPages, s.DirectBytes = 0, 0
+	b.tileBytes = len(c.tile.Pix)
+	if c.surface != nil {
+		b.tileBytes += len(c.surface.Pix)
 	}
-	job := &b.jobs[b.next]
-	b.pages[b.next] = nil
-	b.next++
-	// Swap the scratch buffers into the normal publish path. Upload,
-	// compression and eviction are identical to the CPU path.
-	c.tile, job.Tile = job.Tile, c.tile
-	c.surface, job.Surface = job.Surface, c.surface
-	c.extended, job.Extended = job.Extended, c.extended
-	return true
+	if c.extended != nil {
+		b.tileBytes += len(c.extended.Pix)
+	}
 }
 
 func (b *rasterBatch) appendRefs(c *Cache, p *virtualPage) string {
@@ -96,84 +100,74 @@ func (b *rasterBatch) appendRefs(c *Cache, p *virtualPage) string {
 	return ""
 }
 
-// Look ahead only as far as this update could publish. Empty pages don't
-// consume publication budget, so the caller can schedule another batch
-// when more candidates are needed. Already resident pages count toward
-// capacity but never consume raster or upload budget.
-func (b *rasterBatch) schedule(c *Cache, rank, capacity, budget int) {
-	b.next, b.until = 0, rank
-	b.jobs = b.jobs[:0]
-	b.refs = b.refs[:0]
-	bytes := len(c.tile.Pix)
-	if c.surface != nil {
-		bytes += len(c.surface.Pix)
+// Prepare one candidate in priority order. The caller assigns a unique slot
+// before another call can submit this job. Baked and unsupported pages take
+// the normal CPU path, including the tighter per-texel coverage check.
+func (b *rasterBatch) prepare(c *Cache, p *virtualPage) bool {
+	if b.backend == nil || c.bake != nil && p.mip >= len(c.levels)-c.stats.BakedLevels {
+		return false
 	}
-	if c.extended != nil {
-		bytes += len(c.extended.Pix)
+	if len(p.refs) > maxBatchRefs {
+		c.stats.GPUFallbacks++
+		c.stats.GPUError = "page exceeds GPU triangle budget"
+		return false
 	}
-	limit := min(maxBatchPages, maxBatchPixelsBytes/bytes)
-	for b.until < len(c.order) && capacity > 0 && budget > 0 && len(b.jobs) < limit {
-		p := &c.pages[c.order[b.until]]
-		if !p.empty && p.slot == 0 && len(p.refs) <= maxBatchRefs && len(p.refs)+len(b.refs) > maxBatchRefs {
-			break
-		}
-		b.until++
-		if p.empty || len(p.refs) == 0 {
-			continue
-		}
-		capacity--
-		if p.slot != 0 {
-			continue
-		}
-		budget--
-		if c.bake != nil && p.mip >= len(c.levels)-c.stats.BakedLevels {
-			continue
-		}
-		if len(p.refs) > maxBatchRefs {
-			c.stats.GPUFallbacks++
-			c.stats.GPUError = "page exceeds GPU triangle budget"
-			continue
-		}
-		first := len(b.refs)
-		if reason := b.appendRefs(c, p); reason != "" {
-			c.stats.GPUFallbacks++
-			c.stats.GPUError = reason
-			continue
-		}
-		i := len(b.jobs)
-		if i < cap(b.jobs) {
-			b.jobs = b.jobs[:i+1]
-		} else {
-			b.jobs = append(b.jobs, RenderPage{})
-		}
-		job := &b.jobs[i]
-		if job.Tile == nil {
-			job.Tile = image.NewNRGBA(c.tile.Rect)
-			if c.surface != nil {
-				job.Surface = image.NewNRGBA(c.surface.Rect)
-			}
-			if c.extended != nil {
-				job.Extended = image.NewNRGBA(c.extended.Rect)
-			}
-		}
-		job.Lo, job.Hi = c.tileBounds(p)
-		job.Triangles = b.refs[first:]
-		b.pages[i] = p
+	if len(b.jobs) == maxBatchPages || (len(b.jobs)+1)*b.tileBytes > maxBatchPixelsBytes || len(b.refs)+len(p.refs) > maxBatchRefs {
+		b.flush(c)
 	}
+	first := len(b.refs)
+	if reason := b.appendRefs(c, p); reason != "" {
+		c.stats.GPUFallbacks++
+		c.stats.GPUError = reason
+		return false
+	}
+	lo, hi := c.tileBounds(p)
+	b.pages[len(b.jobs)] = p
+	b.jobs = append(b.jobs, RenderPage{
+		Lo: lo, Hi: hi, Triangles: b.refs[first:len(b.refs):len(b.refs)],
+		Tile: c.tile, Surface: c.surface, Extended: c.extended,
+		LayerHeight: c.Atlas.Rect.Dx(),
+	})
+	return true
+}
+
+func (b *rasterBatch) flush(c *Cache) {
 	if len(b.jobs) == 0 {
 		return
 	}
-	c.stats.GPUBatches++
-	err := b.backend.RenderRVTPages(b.jobs)
-	// The backend is synchronous. Avoid retaining meshes after removal.
-	clear(b.refs)
+	s := &c.stats
 	for i := range b.jobs {
-		b.jobs[i].Triangles = nil
+		b.jobs[i].AtlasOffset = c.slotOrigin(b.pages[i])
 	}
-	if err != nil {
-		c.stats.GPUFallbacks += len(b.jobs)
-		c.stats.GPUError = err.Error()
-		clear(b.pages[:len(b.jobs)])
-		b.jobs = b.jobs[:0]
+	s.GPUBatches++
+	if err := b.backend.RenderRVTPages(b.jobs); err != nil {
+		s.GPUFallbacks += len(b.jobs)
+		s.GPUError = err.Error()
+		for i := range b.jobs {
+			p := b.pages[i]
+			if c.renderCPU(p) {
+				c.writeCPU(p)
+			} else {
+				c.free = append(c.free, p.slot)
+				p.slot = 0
+				s.Updated--
+			}
+		}
+	} else {
+		// No readback. Conservative geometry bins can cover a page whose
+		// texels all miss. The writer clears those texels to transparent.
+		for i := range b.jobs {
+			b.pages[i].direct = true
+		}
+		s.DirectResident += len(b.jobs)
+		s.DirectPages += len(b.jobs)
+		s.DirectBytes += len(b.jobs) * b.tileBytes
+		s.GPUPages += len(b.jobs)
+		s.GPULoaded += len(b.jobs)
 	}
+	clear(b.pages[:len(b.jobs)])
+	clear(b.jobs)
+	clear(b.refs)
+	b.jobs = b.jobs[:0]
+	b.refs = b.refs[:0]
 }

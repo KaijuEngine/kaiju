@@ -101,35 +101,72 @@ sphere. Four detailed draws give way to one regional draw. Move back within
 | **HLOD cell size** (`hlodCellSize`) | Group section bounds centers on a terrain-local XZ grid centered at the origin. Zero uses twice the build grid size. When both are zero each section is its own region. |
 | **HLOD edge length** (`hlodEdgeLength`) | Larger targets remove more interior edges. Zero targets three times the region's mean source edge length. Section seams stay fixed. A lone section with no collapsible edges keeps its original drawing. |
 
-The same settings work on an open draft in Lua.
+### Add more distant levels
+
+Choose **Add HLOD level** after setting a positive first distance.
+Use **Distance**, **Cell size** and **Edge length** within each new group.
+The inspector starts with twice the previous distance, or halfway to
+the stream cutoff if doubling would reach it. Adjust the values to suit
+your camera. Distances and cell sizes must increase at each step. Enter a
+positive edge length for levels 2 through 4. A longer edge target permits
+more simplification. **Remove last level** drops the farthest added level.
+Setting the first distance to zero clears all added levels. Use **Undo**
+to restore them. Update the selected profile if you want to keep these
+changes in it, save the terrain, then publish and save Stage.
+
+The publisher builds each level by grouping whole regions from the preceding
+level by the center of their bounds. A child that cannot be simplified or
+merged carries forward without a duplicate mesh. For example, a flat 16 × 16
+terrain centered at the origin with 64 subdivisions on each side and a build
+grid of 4 produces 16 sections. These settings produce 16, 9, 4 and 1 proxy
+meshes at levels 1 through 4 on that terrain.
 
 ```lua
 local t = kaiju.terrain
 local d = t.inspect()
 d = t.patch{revision=d.revision, edits={{
-    op="settings", gridSize=8, hlodDistance=20,
-    hlodCellSize=20, hlodEdgeLength=2, streamDistance=0
+    op="settings", gridSize=4, hlodDistance=20,
+    hlodCellSize=4, hlodEdgeLength=0.45, streamDistance=150,
+    hlodLevels={
+        {distance=40, cellSize=8,  edgeLength=0.7},
+        {distance=60, cellSize=12, edgeLength=1.1},
+        {distance=80, cellSize=24, edgeLength=2}
+    }
 }}}
 ```
 
-The publisher cooks virtualized geometry for both levels. It reports
-`hlodAssets` and, for materials with named weight channels, `hlodWeightMaps`.
-Each generated **SpatialMesh** component references its proxy and weight
-pages. The region uses the same material and compatible sampler overrides.
+The `hlodLevels` array replaces the additional levels together. Omit it to
+preserve them, send `hlodLevels={}` to keep only level 1, or set
+`hlodDistance=0` alone to disable proxies. Existing single-level terrain
+sources keep their original settings.
+
+`terrain.compile` and `terrain.place` report `hlodAssets` in ascending
+level order. Read `hlodAssetLevels[i]` for the one-based level of each
+asset and `hlodWeightMaps[i]` for its pages when using named weight
+channels. Each generated **SpatialMesh** component references the proxies
+and weight pages that cover its section. The region uses the same material
+and compatible sampler overrides.
 The original sections keep their IDs, collision surfaces and RVT writers.
 Even when Play starts far away, an HLOD writer keeps the original material
 and its live parameters while the detail drawing waits for the camera.
 RVT main pass visibility still applies.
 Water and foliage remain separate. Stage editing shows the detail meshes.
 
-When returning from a distance, Play keeps the proxy visible until the
-whole region's detail draws are ready. The loader shares its four-drawing
-frame budget with regular spatial meshes. Moving the terrain root moves
-both levels. If sections move independently, use different materials,
-become hidden by an RVT volume or lose a group member, Play falls back to
-the original section drawings. Republish to regenerate proxies after
-changing source geometry or weights. This is one aggregate level. Finer
-detail within either mesh follows virtual geometry residency.
+Each level uses a 10% margin when moving away. When returning, Play keeps
+the proxy visible until its replacements are ready. The loader shares its
+four-drawing frame budget with regular spatial meshes. Moving the terrain
+root moves every level. If sections move independently, use different
+materials, become hidden by an RVT volume or lose a group member, Play
+falls back to valid child regions or the original section drawings.
+Republish to regenerate proxies after changing source geometry or weights.
+Virtual geometry residency controls finer detail within each mesh.
+
+`TestLiveTerrainHLODLevels` checks inspector edits, MCP and undo.
+`TestHLODLevelsSaveEditReopen` edits a saved hierarchy and restores it
+before publishing. `TestTerrainHLODNestedRegions` and
+`TestTerrainHLODHierarchyPublish` check all four levels.
+`TestTerrainHLODTreeTransitions` and `TestTerrainHLODTreeFallback` check
+camera movement and missing regions.
 
 `TestTerrainHLODSectionSeams` checks seam positions, normals and reduction.
 `TestTerrainHLODPublish` checks compiled virtual geometry, Stage reload,
@@ -141,6 +178,11 @@ rendered receiver pixels as the far writer's parameters change.
 Run `-integrationtest=mesh-terrain-hlod` to publish
 four sections with one shared streaming material, reopen the saved Stage
 and check rendered coverage at near, far and near camera positions.
+Use `-integrationtest=mesh-terrain-hlod-levels` to cross all four
+thresholds in both directions. The test checks the visible draws against
+the published count at each level. It saves nine views in
+`.cache/mesh-terrain-hlod-levels-*.png` and compares surface coverage
+when the camera returns.
 
 ## Automation and verification
 

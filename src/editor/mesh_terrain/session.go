@@ -105,6 +105,10 @@ func (d Document) clone(deep bool) Document {
 	d.Layers = copies.layers(d.Layers, deep)
 	d.Presets = slices.Clone(d.Presets)
 	d.Profiles = slices.Clone(d.Profiles)
+	d.HLODLevels = slices.Clone(d.HLODLevels)
+	for i := range d.Profiles {
+		d.Profiles[i] = d.Profiles[i].clone()
+	}
 	d.Variants = slices.Clone(d.Variants)
 	if deep {
 		for i := range d.Presets {

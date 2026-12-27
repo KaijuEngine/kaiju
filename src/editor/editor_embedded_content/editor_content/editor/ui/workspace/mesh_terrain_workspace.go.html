@@ -385,6 +385,14 @@
    <div class="propertyRow"><label>RVT output 3</label><button id="terrainRVT3" onclick="asset" data-asset="terrainRVT3">None</button><button class="clear" onclick="asset" data-asset="terrainRVT3" data-clear="1">Clear</button></div>
    <div class="propertyRow"><label>RVT output 4</label><button id="terrainRVT4" onclick="asset" data-asset="terrainRVT4">None</button><button class="clear" onclick="asset" data-asset="terrainRVT4" data-clear="1">Clear</button></div>
    {{template "fields" .Profile}}
+   {{range .HLOD}}
+   <div id="{{.ID}}" class="group hidden">
+    <div class="propertyHeading">{{.Label}}</div>
+    {{template "fields" .Fields}}
+   </div>
+   {{end}}
+   <div id="hlodAddRow" class="propertyRow hidden"><button id="hlodAdd" onclick="profile" data-action="addHLOD" title="Add a farther proxy level with larger cells. Up to four levels are available.">Add HLOD level</button></div>
+   <div id="hlodRemoveRow" class="propertyRow hidden"><button id="hlodRemove" onclick="profile" data-action="removeHLOD" title="Remove the farthest proxy level.">Remove last level</button></div>
    <div id="profilePicker" class="propertyRow"><select id="profileList" onchange="profile" data-action="select"></select><button id="buildProfileLoad" onclick="profile" data-action="load">Load</button></div>
    <div class="propertyRow"><input type="text" id="profileName" placeholder="Profile name"/><button id="profileAdd" onclick="profile" data-action="add">Add</button></div>
    <div class="propertyRow" id="profileActions"><button id="profileUpdate" onclick="profile" data-action="update" title="Replace the selected profile with current build settings.">Update</button><button id="profileDelete" onclick="profile" data-action="delete">Delete</button></div>

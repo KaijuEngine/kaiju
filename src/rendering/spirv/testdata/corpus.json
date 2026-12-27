@@ -999,6 +999,12 @@
     "push [0,128) {0:mat4/m16 64:mat4/m16}",
     "vert main 0x0x0"
   ],
+  "rvt_compress.comp.spv": [
+    "comp main 8x8x1",
+    "set 0 binding 0 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 1 storage buffer x1 read=false write=true [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 2 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
+  ],
   "rvt_raster.comp.spv": [
     "comp main 8x8x1",
     "set 0 binding 0 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",

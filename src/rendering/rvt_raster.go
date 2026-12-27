@@ -128,8 +128,7 @@ func (b *rvtRasterBatch) page(index int, p terrainvt.RenderPage) error {
 		if dst == nil {
 			break
 		}
-		if dst.Rect.Dx() != w || dst.Rect.Dy() != h || dst.Stride < w*4 ||
-			len(dst.Pix) < w*4 || (len(dst.Pix)-w*4)/dst.Stride < h-1 {
+		if dst.Rect.Dx() != w || dst.Rect.Dy() != h {
 			return errors.New("incompatible RVT output plane")
 		}
 		layers++
@@ -211,19 +210,4 @@ func (b *rvtRasterBatch) page(index int, p terrainvt.RenderPage) error {
 		b.input = append(b.input, list...)
 	}
 	return nil
-}
-
-func unpackRVTPages(pages []terrainvt.RenderPage, pixels []byte) {
-	for _, p := range pages {
-		for _, dst := range []*image.NRGBA{p.Tile, p.Surface, p.Extended} {
-			if dst == nil {
-				break
-			}
-			row := dst.Rect.Dx() * 4
-			for y := range dst.Rect.Dy() {
-				copy(dst.Pix[y*dst.Stride:], pixels[:row])
-				pixels = pixels[row:]
-			}
-		}
-	}
 }

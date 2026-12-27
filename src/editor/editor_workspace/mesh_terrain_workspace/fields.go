@@ -36,6 +36,9 @@ func key(id string) string { return strings.TrimLeft(id, "abcdefghijklmnopqrstuv
 
 func fieldValue(model any, id string) reflect.Value {
 	value := reflect.ValueOf(model).Elem()
+	if strings.HasPrefix(id, "hlod") {
+		return value.FieldByName(id[len("hlod2"):])
+	}
 	if strings.HasPrefix(id, "brush") {
 		value = value.FieldByName("Brush")
 	}
@@ -202,7 +205,23 @@ func (w *Workspace) editField(e *document.Element) {
 		w.editSpecies(edit)
 	case strings.HasPrefix(id, "layer"):
 		w.editLayer(edit)
+	case strings.HasPrefix(id, "hlod"):
+		i := int(id[len("hlod")]) - '2'
+		w.outcome(w.session.Edit(func(d *terrain.Document) error {
+			if i < 0 || i >= len(d.HLODLevels) {
+				return fmt.Errorf("HLOD level %d is unavailable", i+2)
+			}
+			return edit(&d.HLODLevels[i])
+		}), "HLOD level updated.")
 	case strings.HasPrefix(id, "doc"):
-		w.outcome(w.session.Edit(func(d *terrain.Document) error { return edit(d) }), "Terrain settings updated.")
+		w.outcome(w.session.Edit(func(d *terrain.Document) error {
+			if err := edit(d); err != nil {
+				return err
+			}
+			if id == "docHLODDistance" && d.HLODDistance == 0 {
+				d.HLODLevels = nil
+			}
+			return nil
+		}), "Terrain settings updated.")
 	}
 }

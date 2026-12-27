@@ -3,6 +3,7 @@
 package mesh_terrain_workspace
 
 import (
+	"reflect"
 	"testing"
 
 	"kaijuengine.com/editor/mesh_terrain"
@@ -59,7 +60,7 @@ func TestTerrainRVTTargetCameraAndMCP(t *testing.T) {
 	if err != nil || after["mode"] != "RVT" || after["rvtTarget"] != 4 || before["zoom"] != after["zoom"] {
 		t.Fatalf("invalid target changed the view %+v, %v", after, err)
 	}
-	if profile != w.session.Doc.BuildProfile() || revision != w.session.Revision {
+	if !reflect.DeepEqual(profile, w.session.Doc.BuildProfile()) || revision != w.session.Revision {
 		t.Fatal("changing preview target edited the terrain")
 	}
 }

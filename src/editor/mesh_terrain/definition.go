@@ -75,13 +75,13 @@ func (d *Document) ResolveVariant(target string) BuildProfile {
 		if strings.EqualFold(v.Target, strings.TrimSpace(target)) {
 			for _, p := range d.Profiles {
 				if strings.EqualFold(p.Name, v.Profile) {
-					return p
+					return p.clone()
 				}
 			}
 		}
 	}
 	if len(d.Profiles) > 0 {
-		return d.Profiles[0]
+		return d.Profiles[0].clone()
 	}
 	return d.BuildProfile()
 }

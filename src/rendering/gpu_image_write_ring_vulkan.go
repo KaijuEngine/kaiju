@@ -83,6 +83,7 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	}
 	g.imageWriteMu.Lock()
 	defer g.imageWriteMu.Unlock()
+	g.rvtRaster.supersede(texture, cloned)
 	if texture.rayMask != nil && bpp == 4 && !packed {
 		texture.rayMask = texture.rayMask.updated(cloned)
 	}

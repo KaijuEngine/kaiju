@@ -3,6 +3,7 @@ package mesh_terrain
 import (
 	"bytes"
 	"os"
+	"reflect"
 	"testing"
 )
 
@@ -102,7 +103,7 @@ func TestTerrainDefinitionSnapshot(t *testing.T) {
 		t.Fatal("replaced unbound definition")
 	}
 	check(dst.BindDefinition(root, "Alpine"))
-	if dst.Doc.BuildProfile() != src.Doc.BuildProfile() || dst.Layer(0).Priority != 5 || dst.Layer(1).Name != "Tunnels" {
+	if !reflect.DeepEqual(dst.Doc.BuildProfile(), src.Doc.BuildProfile()) || dst.Layer(0).Priority != 5 || dst.Layer(1).Name != "Tunnels" {
 		t.Fatal("wrong snapshot", dst.Doc)
 	}
 	if !dst.Undo() || dst.Doc.Definition != "" || !dst.Redo() {

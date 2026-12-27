@@ -42,9 +42,9 @@ same asset IDs, exposed values and rendered result after reopening a file.
 | Studio output and sampling nodes | `material.patch` with `rvt.output` or `rvt.sample` | `TestMaterialRVTWorkflow`, `mesh-rvt-material` |
 | Mesh Terrain build targets and RVT view | `terrain.patch` settings, `terrain.set_view`, `terrain.view` | `TestRuntimeVirtualTexturePublication`, `TestRuntimeVirtualTextureTerrainSettings`, `TestTerrainRVTTargetCameraAndMCP`, `TestTerrainRVTTargetProfileAndDocument`, `mesh-terrain-rvt-preview` |
 | Foliage RVT writers and main-pass preview | `terrain.patch` species, `terrain.set_view`, `terrain.view` | `TestTerrainFoliageRVTPreviewTargets`, `TestRVTPreviewInstanceCoverageAndIsolation`, `mesh-terrain-rvt-foliage` |
-| RVT writer, compression and adaptive tables | `rvt.open`, `rvt.save`, `render.settings` | `mesh-rvt-material-gpu`, `mesh-rvt-material-cpu`, `virtual-texture-pools` |
+| RVT writer, compression and adaptive tables | `rvt.open`, `rvt.save`, `render.settings` | `mesh-rvt-material-gpu`, `mesh-rvt-material-cpu`, `mesh-rvt-material-gpu-blocks`, `mesh-rvt-material-cpu-blocks`, `virtual-texture-pools` |
 | Lighting profile, page budgets and counters | `render.configure`, `render.save`, `render.settings` | `virtual-texture-stats`, `streaming-texture-blocks` |
-| [Regional HLOD](layers.md#regional-hlod) and build profiles | `terrain.current`, `terrain.patch` settings and profile edits | `TestLiveTerrainBuildProfile`, `TestTerrainHLODPublish`, `mesh-terrain-hlod` |
+| [Regional HLOD](layers.md#regional-hlod) and build profiles | `terrain.current`, `terrain.patch` settings and profile edits, `terrain.compile`, `terrain.place` | `TestLiveTerrainHLODLevels`, `TestHLODLevelsSaveEditReopen`, `TestTerrainHLODHierarchyPublish`, `TestTerrainHLODTreeTransitions`, `TestTerrainHLODTreeFallback`, `mesh-terrain-hlod-levels` |
 | Terrain tool inspector and stroke preview | `terrain.set_tool`, `terrain.inspector`, `terrain.tool_action` | `TestInspectorMCPAllTools` and [brush handoff](../../engine/automation_mcp.md#hand-an-unfinished-tool-to-an-artist) |
 | Terrain point editing and regeneration | `terrain.query`, `terrain.write`, `terrain.spawn` | [PCG points](pcg.md) |
 

@@ -10,6 +10,9 @@ type Stats struct {
 	RegionCapacity   int    `json:"regionCapacity"`
 	RegionEvictions  int    `json:"regionEvictions"`
 	GPUPages         int    `json:"gpuPages"`
+	DirectPages      int    `json:"directPages"`
+	DirectResident   int    `json:"directResident"`
+	DirectBytes      int    `json:"directBytes"` // uncompressed texel bytes written directly this update
 	CPUPages         int    `json:"cpuPages"`
 	BakedPages       int    `json:"bakedPages"`
 	GPUBatches       int    `json:"gpuBatches"`

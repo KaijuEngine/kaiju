@@ -28,12 +28,59 @@ func TestHLODProfile(t *testing.T) {
 	if err = json.Unmarshal(raw, &reopened); err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.BuildProfile(); got != p || got.validate() != nil {
+	if got := reopened.BuildProfile(); !reflect.DeepEqual(got, p) || got.validate() != nil {
 		t.Fatalf("lost proxy settings %+v", got)
 	}
 	BuildProfile{}.Apply(&reopened)
-	if reopened.BuildProfile() != (BuildProfile{}) {
+	if !reflect.DeepEqual(reopened.BuildProfile(), BuildProfile{}) {
 		t.Fatal("loading a legacy profile left a proxy active")
+	}
+}
+
+func TestHLODLevelsValidationAndIsolation(t *testing.T) {
+	p := BuildProfile{Name: "High", GridSize: 4, HLODDistance: 10, StreamDistance: 100, HLODLevels: []HLODLevel{
+		{CellSize: 16, Distance: 20, EdgeLength: 1},
+		{CellSize: 32, Distance: 40, EdgeLength: 2},
+		{CellSize: 64, Distance: 80, EdgeLength: 4},
+	}}
+	d := Document{Profiles: []BuildProfile{p}}
+	p.Apply(&d)
+	requireEdit(t, d.checkBuildProfiles())
+	if all := d.BuildProfile().AllHLODLevels(); len(all) != 4 || all[0].CellSize != 8 || all[3].Distance != 80 {
+		t.Fatal(all)
+	}
+	copy := d.clone(false)
+	copy.HLODLevels[1].Distance = 45
+	copy.Profiles[0].HLODLevels[1].Distance = 50
+	d.ResolveVariant("").HLODLevels[1].Distance = 55
+	d.BuildProfile().HLODLevels[1].Distance = 60
+	if d.HLODLevels[1].Distance != 40 || p.HLODLevels[1].Distance != 40 {
+		t.Fatal("profile or history shares editable levels")
+	}
+	for i, mutate := range []func(*BuildProfile){
+		func(q *BuildProfile) { q.HLODDistance = 0 },
+		func(q *BuildProfile) { q.HLODLevels[0].CellSize = 8 },
+		func(q *BuildProfile) { q.HLODLevels[1].CellSize = 15 },
+		func(q *BuildProfile) { q.HLODLevels[0].Distance = 10 },
+		func(q *BuildProfile) { q.HLODLevels[1].Distance = 15 },
+		func(q *BuildProfile) { q.StreamDistance = 80 },
+		func(q *BuildProfile) { q.HLODLevels[0].EdgeLength = 0 },
+		func(q *BuildProfile) { q.HLODLevels[2].EdgeLength = -1 },
+		func(q *BuildProfile) {
+			q.HLODLevels = append(q.HLODLevels, HLODLevel{Distance: 90, CellSize: 128, EdgeLength: 8})
+		},
+	} {
+		q := p.clone()
+		mutate(&q)
+		bad := Document{Profiles: []BuildProfile{q}}
+		if bad.checkBuildProfiles() == nil {
+			t.Fatalf("accepted invalid saved profile %d: %+v", i, q)
+		}
+		bad.Profiles = nil
+		q.Apply(&bad)
+		if bad.checkBuildProfiles() == nil {
+			t.Fatalf("accepted invalid current settings %d: %+v", i, q)
+		}
 	}
 }
 

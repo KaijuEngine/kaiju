@@ -123,6 +123,7 @@ func terrainInspect(s *mt.Session) Args {
 	out["additionalVirtualTextures"] = s.Doc.AdditionalVirtualTextures
 	out["collisionSurfaces"], out["streamDistance"] = s.Doc.CollisionSurfaces, s.Doc.StreamDistance
 	out["hlodDistance"], out["hlodCellSize"], out["hlodEdgeLength"] = s.Doc.HLODDistance, s.Doc.HLODCellSize, s.Doc.HLODEdgeLength
+	out["hlodLevels"] = append([]mt.HLODLevel{}, s.Doc.HLODLevels...)
 	out["profiles"] = append([]mt.BuildProfile{}, s.Doc.Profiles...)
 	out["definition"], out["definitionHash"] = s.Doc.Definition, s.Doc.DefinitionHash
 	out["variants"] = append([]mt.BuildVariant{}, s.Doc.Variants...)
@@ -522,6 +523,7 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		}
 		if len(result.HLODAssets) != 0 {
 			out["hlodAssets"] = result.HLODAssets
+			out["hlodAssetLevels"] = result.HLODAssetLevels
 		}
 		if len(result.HLODWeightMaps) != 0 {
 			out["hlodWeightMaps"] = result.HLODWeightMaps
@@ -768,10 +770,27 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 		} else if a["runtimeVirtualTexture"] == "" {
 			a["additionalVirtualTextures"] = []string{}
 		}
-		if err := materialOptions(op, a, "name", "material", "collision", "sectionTriangleLimit", "gridSize", "outputChannels", "textureChannels", "channelTexelWidth", "collisionSurfaces", "streamDistance", "hlodDistance", "hlodCellSize", "hlodEdgeLength", "runtimeVirtualTexture", "additionalVirtualTextures"); err != nil {
+		if err := materialOptions(op, a, "name", "material", "collision", "sectionTriangleLimit", "gridSize", "outputChannels", "textureChannels", "channelTexelWidth", "collisionSurfaces", "streamDistance", "hlodDistance", "hlodCellSize", "hlodEdgeLength", "hlodLevels", "runtimeVirtualTexture", "additionalVirtualTextures"); err != nil {
 			return err
 		}
-		return s.Edit(func(doc *mt.Document) error { return materialDecode(a, doc) })
+		return s.Edit(func(doc *mt.Document) error {
+			// Replace levels atomically. A partial entry must not inherit an
+			// earlier value from the backing array during JSON decoding.
+			levels, replace := a["hlodLevels"]
+			if replace {
+				doc.HLODLevels = nil
+				if table, ok := levels.(Args); ok && len(table) == 0 {
+					a["hlodLevels"] = []mt.HLODLevel{}
+				}
+			}
+			if err := materialDecode(a, doc); err != nil {
+				return err
+			}
+			if doc.HLODDistance == 0 && !replace {
+				doc.HLODLevels = nil
+			}
+			return nil
+		})
 	default:
 		return fmt.Errorf("unknown terrain edit %q", op)
 	}

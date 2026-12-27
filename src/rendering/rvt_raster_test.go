@@ -12,6 +12,41 @@ import (
 	"kaijuengine.com/rendering/terrainvt"
 )
 
+func TestRVTComputeDestinations(t *testing.T) {
+	// No CPU output allocation is required. Each layer has the same slot
+	// origin, translated vertically by the physical atlas layer height.
+	tile := &image.NRGBA{Rect: image.Rect(0, 0, 8, 8)}
+	p := terrainvt.RenderPage{Hi: matrix.Vec3{1, 1, 1}, Tile: tile, Surface: tile, LayerHeight: 16}
+	pages := []terrainvt.RenderPage{p, p}
+	b, err := packRVTPages(pages, rvtMaxStorage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	atlas := &Texture{}
+	atlas.Width, atlas.Height = 16, 32
+	job := &rvtDispatch{atlas: atlas}
+	if job.destinations(pages, b, nil) == nil {
+		t.Fatal("accepted duplicate GPU destinations")
+	}
+	pages[1].AtlasOffset = image.Pt(8, 9)
+	if job.destinations(pages, b, nil) == nil {
+		t.Fatal("accepted out-of-range surface layer")
+	}
+	pages[1].AtlasOffset = image.Pt(8, 8)
+	if err := job.destinations(pages, b, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(job.regions) != 4 || job.regions[3].BufferOffset != 3*8*8*4 ||
+		rvtRegion(job.regions[3]) != image.Rect(8, 24, 16, 32) {
+		t.Fatal(job.regions)
+	}
+	k := rvtRasterGPU{pending: []*rvtDispatch{job}}
+	k.supersede(atlas, []stagedImageWrite{{GPUImageWriteRequest: GPUImageWriteRequest{Region: matrix.Vec4i{0, 16, 16, 16}}}})
+	if len(job.regions) != 2 || job.regions[1].BufferOffset != 2*8*8*4 {
+		t.Fatal("CPU overwrite removed the wrong layers", job.regions)
+	}
+}
+
 func TestRVTComputeBatchLimits(t *testing.T) {
 	tri := &terrainvt.Triangle{P: [3]matrix.Vec3{{0, 0, 0}, {0, 0, 1}, {1, 0, 0}}}
 	page := terrainvt.RenderPage{

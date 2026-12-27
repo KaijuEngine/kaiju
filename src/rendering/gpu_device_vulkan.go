@@ -468,11 +468,18 @@ func (g *GPUDevice) invalidateSwapChain() {
 func (g *GPUDevice) flushQueuedCommandsImpl() bool {
 	defer tracing.NewRegion("Vulkan.flushQueuedCommandsImpl").End()
 	g.flushPendingImageWritesSync()
+	g.rvtRaster.enqueue(g, g.Painter.currentFrame)
 	g.queueVirtualFeedbackBarrier(g.Painter.currentFrame)
+	// A superseded RVT upload can leave this flush with nothing to submit.
+	// In that case no fence has retired the previous use of this frame slot.
+	if len(g.Painter.writtenCommands) == 0 {
+		return true
+	}
 	if !g.queuedCommandSubmitter().SubmitAndWaitForReadback() {
 		return false
 	}
 	g.collectVirtualFeedback(g.Painter.currentFrame)
+	g.rvtRaster.retire(g, g.Painter.currentFrame)
 	return true
 }
 
@@ -505,6 +512,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		return false
 	}
 	cpu.Fence = t.checkpoint()
+	g.rvtRaster.retire(g, painter.currentFrame)
 	g.collectVirtualFeedback(painter.currentFrame)
 	painter.resetTargetBlitCommands(painter.currentFrame)
 	for _, renderPass := range ld.renderPassCache {
@@ -562,6 +570,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	painter.combinedTargets.beginFrame(g)
 	g.recordPendingImageWrites(frame)
+	g.rvtRaster.enqueue(g, frame)
 	for _, r := range painter.takePreRuns() {
 		r()
 	}

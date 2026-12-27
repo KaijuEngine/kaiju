@@ -15,14 +15,14 @@ type spatialBounds interface {
 }
 
 type spatialDrawing struct {
-	owner                    *engine.Entity
-	source                   EntityDescription
-	center                   matrix.Vec3
-	radius, distance         matrix.Float
-	draw                     rendering.DrawInstance
-	pending                  *rendering.Drawing
-	visible, failed, grouped bool
-	lod                      *spatialLOD
+	owner                            *engine.Entity
+	source                           EntityDescription
+	center                           matrix.Vec3
+	radius, distance                 matrix.Float
+	draw                             rendering.DrawInstance
+	pending                          *rendering.Drawing
+	visible, failed, grouped, wanted bool
+	lod                              []spatialLOD
 }
 
 func deferSpatialDrawing(e *engine.Entity, se *EntityDescription, bounds spatialBounds) (spatialDrawing, bool) {
@@ -30,13 +30,7 @@ func deferSpatialDrawing(e *engine.Entity, se *EntityDescription, bounds spatial
 		return spatialDrawing{}, false
 	}
 	c, r, d := bounds.SpatialMeshBounds()
-	var lod *spatialLOD
-	if provider, ok := bounds.(spatialLODProvider); ok {
-		mesh, distance, members, pages := provider.SpatialMeshLOD(se.Mesh, se.Textures)
-		if mesh != "" && distance > 0 && members > 0 && len(pages) <= len(se.Textures) {
-			lod = &spatialLOD{mesh: mesh, distance: distance, members: members, pages: pages}
-		}
-	}
+	lod := spatialLevels(bounds, se)
 	if r < 0 || !(d > 0 || lod != nil) {
 		return spatialDrawing{}, false
 	}
@@ -122,7 +116,8 @@ func watchSpatialDrawings(host *engine.Host, list []spatialDrawing) {
 		var models kaiju_mesh.MeshReader
 		budget := 4
 		for i := range groups {
-			groups[i].update(host, &models, eye, &budget)
+			groups[i].plan(host, &models, eye, &budget)
+			groups[i].commit()
 		}
 		for i := range list {
 			s := &list[i]

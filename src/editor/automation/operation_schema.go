@@ -74,6 +74,7 @@ func describeOperation(op session.Operation) session.Schema {
 			d.ResultFields = append(d.ResultFields, opt("runtimeVirtualTexture", "string"))
 			d.ResultFields = append(d.ResultFields, opt("additionalVirtualTextures", "string[]"))
 			d.ResultFields = append(d.ResultFields, opt("streamDistance", "number"), opt("hlodDistance", "number"), opt("hlodCellSize", "number"), opt("hlodEdgeLength", "number"))
+			d.ResultFields = append(d.ResultFields, opt("hlodLevels", "KaijuTerrainHLODLevel[]"))
 			if op.Name != "terrain.open" {
 				// Paged inspection returns a detail page in place of the full stack.
 				metadata = opt
@@ -104,10 +105,10 @@ func describeOperation(op session.Operation) session.Schema {
 	case "terrain.place":
 		d.ResultFields = []luaField{field("root", "string"), field("asset", "string"), field("assets", "string[]"), field("sections", "integer"), field("foliage", "integer")}
 		d.ResultFields = append(d.ResultFields, opt("weightMaps", "string[][]"), opt("waterAssets", "string[]"), opt("collisionAssets", "string[]"))
-		d.ResultFields = append(d.ResultFields, opt("hlodAssets", "string[]"), opt("hlodWeightMaps", "string[][]"))
+		d.ResultFields = append(d.ResultFields, opt("hlodAssets", "string[]"), opt("hlodAssetLevels", "integer[]"), opt("hlodWeightMaps", "string[][]"))
 	case "terrain.compile":
 		d.ResultFields = []luaField{field("ids", "string[]"), field("sections", "integer"), revision, opt("weightMaps", "string[][]"), opt("waterAssets", "string[]"), opt("collisionAssets", "string[]")}
-		d.ResultFields = append(d.ResultFields, opt("hlodAssets", "string[]"), opt("hlodWeightMaps", "string[][]"))
+		d.ResultFields = append(d.ResultFields, opt("hlodAssets", "string[]"), opt("hlodAssetLevels", "integer[]"), opt("hlodWeightMaps", "string[][]"))
 	case "motion.current":
 		d.Example = "return kaiju.motion.current()"
 		d.ResultFields = []luaField{id, field("path", "string"), revision, field("draftRevision", "string"), field("editorRevision", "string"),

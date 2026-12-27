@@ -91,6 +91,49 @@ func TestLiveTerrainModeSettings(t *testing.T) {
 	}
 }
 
+func TestLiveTerrainHLODLevels(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	h := inspectorMCP(w)
+	click("profileToggle")
+	submit("docGridSize", "4")
+	submit("docStreamDistance", "100")
+	submit("docHLODDistance", "20")
+	click("hlodAdd")
+	submit("hlod2CellSize", "12")
+	submit("hlod2EdgeLength", "1.5")
+	click("hlodAdd")
+	click("hlodAdd")
+	if w.el("hlod4Distance").UI.ToInput().Text() != "90" {
+		t.Fatal(w.session.Doc.HLODLevels)
+	}
+	submit("hlod3Distance", "40")
+	if w.el("hlod3Distance").UI.ToInput().Text() != "80" {
+		t.Fatal("rejected edit left invalid HLOD distances")
+	}
+	submit("hlod4Distance", "95")
+	inspectorRun(t, h, `local d=t.current()
+ assert(#d.hlodLevels==3 and d.hlodLevels[1].cellSize==12 and d.hlodLevels[1].edgeLength==1.5)
+ assert(d.hlodLevels[3].distance==95)
+ local e=t.patch{revision=d.revision,edits={{op="settings",hlodLevels={{distance=50,cellSize=16,edgeLength=2}}}}}
+ t.apply{revision=e.revision}`)
+	if len(w.session.Doc.HLODLevels) != 1 || w.el("hlod2Distance").UI.ToInput().Text() != "50" {
+		t.Fatal("MCP did not replace and refresh the hierarchy")
+	}
+	click("hlodRemove")
+	if len(w.session.Doc.HLODLevels) != 0 || w.session.Doc.HLODDistance != 20 {
+		t.Fatal("remove must preserve level one")
+	}
+	click("undo")
+	submit("docHLODDistance", "0")
+	if len(w.session.Doc.HLODLevels) != 0 || w.session.Doc.HLODDistance != 0 {
+		t.Fatal("failed to disable HLOD")
+	}
+	click("undo")
+	if len(w.session.Doc.HLODLevels) != 1 || w.session.Doc.HLODLevels[0].Distance != 50 {
+		t.Fatal("undo did not restore levels")
+	}
+}
+
 func TestLiveTerrainBuildProfile(t *testing.T) {
 	w, click, submit := inspectorControls(t)
 	h := inspectorMCP(w)

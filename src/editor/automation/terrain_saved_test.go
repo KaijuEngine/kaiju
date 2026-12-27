@@ -13,6 +13,41 @@ const (
 	placeRidge = `t.place{revision=d.revision}`
 )
 
+func TestHLODLevelsSaveEditReopen(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `local t=kaiju.terrain
+local d=t.create{name="Ridge",width=16,depth=16,columns=64,rows=64}
+d=t.patch{revision=d.revision,edits={
+ {op="settings",gridSize=4,hlodDistance=20,hlodCellSize=4,hlodEdgeLength=.45,streamDistance=150,
+  hlodLevels={{distance=40,cellSize=8,edgeLength=.7},{distance=60,cellSize=12,edgeLength=1.1},{distance=80,cellSize=24,edgeLength=2}}},
+ {op="profile",action="add",name="High"}}}
+t.save{revision=d.revision}`)
+	run(t, h, openRidge+`
+assert(#d.hlodLevels==3 and d.profiles[1].hlodLevels[3].distance==80)
+for _,bad in ipairs({{distance=35,cellSize=6},{distance=20,cellSize=10,edgeLength=1},{distance=150,cellSize=12,edgeLength=1},{distance=60,cellSize=20,edgeLength=1,unknown=1}}) do
+ local ok=pcall(t.patch,{revision=d.revision,edits={{op="settings",hlodLevels={bad}}}})
+ assert(not ok and t.inspect().revision==d.revision)
+end
+d=t.patch{revision=d.revision,edits={{op="settings",hlodLevels={{distance=45,cellSize=10,edgeLength=1.5}}}}}
+t.save{revision=d.revision}`)
+	run(t, h, openRidge+`
+assert(#d.hlodLevels==1 and d.hlodLevels[1].distance==45 and d.hlodLevels[1].edgeLength==1.5)
+assert(#d.profiles[1].hlodLevels==3 and d.profiles[1].hlodLevels[1].distance==40)
+d=t.patch{revision=d.revision,edits={{op="settings",hlodLevels={}}}}
+assert(#t.inspect().hlodLevels==0 and t.inspect().hlodDistance==20)
+d=t.patch{revision=d.revision,edits={{op="profile",action="load",name="High"},{op="settings",hlodDistance=0}}}
+assert(#t.inspect().hlodLevels==0 and t.inspect().hlodDistance==0)
+d=t.patch{revision=d.revision,edits={{op="profile",action="load",name="High"}}}
+t.save{revision=d.revision}`)
+	run(t, h, openRidge+buildRidge)
+	run(t, h, openRidge+`
+assert(#d.hlodLevels==3 and d.hlodLevels[1].cellSize==8 and d.hlodLevels[3].distance==80)
+local result=t.place{revision=d.revision}
+assert(#result.hlodAssets==30 and #result.hlodAssetLevels==30)
+assert(result.hlodAssetLevels[1]==1 and result.hlodAssetLevels[17]==2 and result.hlodAssetLevels[26]==3 and result.hlodAssetLevels[30]==4)`)
+}
+
 func TestHLODProfileCompileAndPlace(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()
@@ -27,11 +62,12 @@ t.save{revision=d.revision}`)
 	}
 	var reply struct {
 		Action struct {
-			HLODAssets []string `json:"hlodAssets"`
-			Sections   int      `json:"sections"`
+			HLODAssets      []string `json:"hlodAssets"`
+			HLODAssetLevels []int    `json:"hlodAssetLevels"`
+			Sections        int      `json:"sections"`
 		} `json:"action"`
 	}
-	if err = json.Unmarshal(data, &reply); err != nil || len(reply.Action.HLODAssets) != 1 || reply.Action.Sections != 4 {
+	if err = json.Unmarshal(data, &reply); err != nil || len(reply.Action.HLODAssets) != 1 || len(reply.Action.HLODAssetLevels) != 1 || reply.Action.HLODAssetLevels[0] != 1 || reply.Action.Sections != 4 {
 		t.Fatalf("unexpected HLOD compilation response %s (%v)", data, err)
 	}
 	id, _ := json.Marshal(reply.Action.HLODAssets[0])

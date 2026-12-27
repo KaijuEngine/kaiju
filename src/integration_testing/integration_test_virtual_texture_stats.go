@@ -188,6 +188,7 @@ func testVirtualTextureStats(host *engine.Host, accelerated bool) {
 				r, s, format := expected.Runtime[asset], expected.Streaming[texture], expected.PreferredFormat
 				if format == "" || r.Format != format || s.Format != format || s.AtlasBytes <= 0 || r.AtlasBytes <= 0 ||
 					expected.AtlasBytes[format] != int64(s.AtlasBytes+r.AtlasBytes) || !r.Adaptive || r.Regions == 0 || r.GPULoaded == 0 ||
+					r.DirectResident == 0 || r.DirectResident > r.Resident ||
 					!strings.Contains(el("vtPools").InnerLabel().Text(), strings.ToUpper(format)) {
 					panic(fmt.Sprintf("accelerated pool mismatch %+v", expected))
 				}
@@ -216,7 +217,7 @@ func testVirtualTextureStats(host *engine.Host, accelerated bool) {
 				got := settings.Result.VirtualTextures
 				if accelerated && (!settings.Result.Effective.Compression || settings.Result.Effective.CompressedPool != 3 ||
 					got.PreferredFormat != expected.PreferredFormat || got.AtlasBytes[got.PreferredFormat] != expected.AtlasBytes[expected.PreferredFormat] ||
-					!got.Runtime[asset].Adaptive || got.Runtime[asset].GPULoaded == 0) {
+					!got.Runtime[asset].Adaptive || got.Runtime[asset].GPULoaded == 0 || got.Runtime[asset].DirectResident == 0) {
 					panic(fmt.Sprintf("MCP lost live pool settings or writer stats %+v", settings.Result))
 				}
 				if settings.Result.Effective.Pool != 2 || settings.Result.Effective.Pages != 6 {

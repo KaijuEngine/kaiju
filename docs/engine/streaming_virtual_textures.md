@@ -34,12 +34,35 @@ viewport is attached.
 
 Each entry reports its actual `format` and `atlasBytes`. Use these to
 check whether the device honored a compression request. On an RVT,
-`gpuLoaded` counts pages rasterized on the GPU since the cache was
+`gpuLoaded` counts pages submitted for GPU rasterization since the cache was
 created. `gpuPages`, `cpuPages`, `bakedPages`, `gpuBatches` and
 `gpuFallbacks` describe the latest update. A settled view may show
 zero for all five. Inspect `gpuError` for a fallback reason. With
 `adaptive` enabled, compare `regions` with `regionCapacity` and watch
 `regionEvictions` when moving the camera.
+
+For a hardware check of full and partial ASTC uploads, run the
+[Android Vulkan sampling fixture](../../src/rendering/textures/testdata/astc_android/README.md).
+The fixture compares the Go and compute encoders and verifies all four
+sampled channels, including unchanged neighboring pages.
+
+The Vulkan RVT writer passes per-frame compute output directly to the
+atlas. With compression enabled the GPU packs BC3 or ASTC blocks before
+the copy. The CPU tracks ownership of physical slots without reading their
+pixel values. Only baked or software-rendered pages need CPU atlas patches.
+The separate feedback buffer still reports which virtual pages were sampled.
+
+Use `directResident` for the number of GPU-only resident slots,
+`directPages` for the last update's direct submissions and `directBytes`
+for their logical RGBA8 size across all layers, including borders.
+`directBytes` measures work before compression. Use `atlasBytes` for
+the allocated image size. Freshly submitted writes are counted before the
+frame completes, so verify visible results in the viewport as well.
+
+Run the [offscreen Android ASTC test](../../src/rendering/textures/testdata/astc_android/README.md)
+to check full uploads, nonzero page offsets, neighboring page integrity
+and RGBA sampling. The test reads back sampled values and compressed
+blocks for comparison. Production page writes stay on the device.
 
 A runtime bake captures the coarsest levels of a projected writer set.
 The cache checks the volume bounds, settings, transformed triangles,

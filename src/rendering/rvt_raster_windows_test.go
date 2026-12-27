@@ -57,9 +57,10 @@ func TestRVTComputeDriver(t *testing.T) {
 		return p
 	}
 	stock := assets.NewMockDB(map[string][]byte{
-		assets.TextureSquare:  read("textures/square.png"),
-		assets.TextureCube:    read("textures/cube.png"),
-		"rvt_raster.comp.spv": read("renderer/spv/rvt_raster.comp.spv"),
+		assets.TextureSquare:    read("textures/square.png"),
+		assets.TextureCube:      read("textures/cube.png"),
+		"rvt_raster.comp.spv":   read("renderer/spv/rvt_raster.comp.spv"),
+		"rvt_compress.comp.spv": read("renderer/spv/rvt_compress.comp.spv"),
 	})
 	caches := &rvtTestCaches{db: stock, textures: rendering.NewTextureCache(g, stock)}
 	defer caches.textures.Destroy()
@@ -91,31 +92,84 @@ func TestRVTComputeDriver(t *testing.T) {
 	p := terrainvt.RenderPage{Lo: matrix.Vec3{0, -1, 0}, Hi: matrix.Vec3{1, 1, 1}, Triangles: []*terrainvt.Triangle{&base, &paint}, Tile: large()}
 	q := p
 	q.Tile, q.Surface, q.Extended = large(), large(), large()
-	empty := terrainvt.RenderPage{Lo: p.Lo, Hi: p.Hi, Tile: image.NewNRGBA(image.Rect(0, 0, 3, 5))}
+	q.AtlasOffset, q.LayerHeight = image.Pt(20, 0), 128
+	empty := terrainvt.RenderPage{Lo: p.Lo, Hi: p.Hi, AtlasOffset: image.Pt(40, 0), Tile: image.NewNRGBA(image.Rect(0, 0, 3, 5))}
 	empty.Tile.Pix[1] = 77
-	if err := g.RenderRVTPages([]terrainvt.RenderPage{p, q, empty}); err != nil {
+	backing := image.NewNRGBA(image.Rect(0, 0, 128, 384))
+	backing.Pix[40*4] = 88
+	newAtlas := func(key string, compressed bool) *rendering.Texture {
+		t.Helper()
+		a, err := caches.textures.InsertVirtualAtlas(key, backing, compressed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		caches.textures.ProcessPending()
+		return a
+	}
+	atlas := newAtlas("test-physical", false)
+	if err := g.RenderRVTPages([]terrainvt.RenderPage{p, q, empty}, atlas); err != nil {
 		t.Fatal(err)
 	}
+	// Explicitly inspect the destination in this driver test only. No job
+	// output is mapped, waited for or copied into CPU tiles by the renderer.
+	readAtlas := func() *image.NRGBA {
+		t.Helper()
+		pixels, err := g.TextureRead(atlas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &image.NRGBA{Rect: backing.Rect, Stride: backing.Stride, Pix: pixels}
+	}
+	got := readAtlas()
 	want := large()
 	terrainvt.Rasterize([]terrainvt.Triangle{base, paint}, p.Lo, p.Hi, want)
-	if !bytes.Equal(want.Pix, p.Tile.Pix) {
-		for i, v := range want.Pix {
-			if v != p.Tile.Pix[i] {
-				t.Fatalf("raster mismatch at byte %d: CPU %d GPU %d", i, v, p.Tile.Pix[i])
-			}
+	for i, v := range want.Pix {
+		if pixel := got.Pix[(i/want.Stride)*got.Stride+i%want.Stride]; pixel != v {
+			t.Fatalf("raster mismatch at byte %d: CPU %d GPU %d", i, v, pixel)
 		}
 	}
-	if !bytes.Equal(q.Tile.Pix[:4], []byte{51, 102, 153, 255}) ||
-		!bytes.Equal(q.Surface.Pix[:4], []byte{128, 128, 64, 191}) ||
-		!bytes.Equal(q.Extended.Pix[:4], []byte{80, 0, 204, 32}) ||
-		!bytes.Equal(empty.Tile.Pix, make([]byte, len(empty.Tile.Pix))) {
-		t.Fatalf("bad output planes %v %v %v", q.Tile.Pix[:4], q.Surface.Pix[:4], q.Extended.Pix[:4])
+	pixel := func(x, y int) []byte { at := got.PixOffset(x, y); return got.Pix[at : at+4] }
+	if !bytes.Equal(pixel(20, 0), []byte{51, 102, 153, 255}) ||
+		!bytes.Equal(pixel(20, 128), []byte{128, 128, 64, 191}) ||
+		!bytes.Equal(pixel(20, 256), []byte{80, 0, 204, 32}) ||
+		!bytes.Equal(pixel(40, 0), make([]byte, 4)) || empty.Tile.Pix[1] != 77 || q.Tile.Pix[0] != 0 {
+		t.Fatalf("bad output planes %v %v %v", pixel(20, 0), pixel(20, 128), pixel(20, 256))
 	}
 	// Exercise a larger second dispatch and its descriptor updates.
 	q.Tile = image.NewNRGBA(image.Rect(0, 0, 128, 128))
 	q.Surface, q.Extended = nil, nil
 	q.Triangles = []*terrainvt.Triangle{&base}
-	if err := g.RenderRVTPages([]terrainvt.RenderPage{q}); err != nil || q.Tile.Pix[3] != 128 {
-		t.Fatal("RVT raster reuse failed", err, q.Tile.Pix[:4])
+	q.AtlasOffset = image.Point{}
+	if err := g.RenderRVTPages([]terrainvt.RenderPage{q}, atlas); err != nil {
+		t.Fatal(err)
+	}
+	got = readAtlas()
+	if got.Pix[3] != 128 {
+		t.Fatal("RVT raster reuse failed", got.Pix[:4])
+	}
+	// Reclaim a GPU slot for CPU data before submission. Its neighbor must
+	// still receive the queued GPU dispatch.
+	if err := g.RenderRVTPages([]terrainvt.RenderPage{p, empty}, atlas); err != nil {
+		t.Fatal(err)
+	}
+	backing.Pix[0] = 121
+	if err := atlas.WriteRegions(g, backing, []image.Rectangle{p.Tile.Rect}); err != nil {
+		t.Fatal(err)
+	}
+	got = readAtlas()
+	if got.Pix[0] != 121 || got.Pix[40*4] != 0 {
+		t.Fatal("RVT stale copy won over CPU replacement")
+	}
+	if err := g.RenderRVTPages([]terrainvt.RenderPage{p}, atlas); err != nil {
+		t.Fatal(err)
+	}
+	g.DiscardRVTPages(atlas)
+	if got := readAtlas(); got.Pix[0] != 121 {
+		t.Fatal("discarded dispatch reached the atlas")
+	}
+	compressed := newAtlas("test-packed", true)
+	t.Log("compressed test format", compressed.PhysicalFormat())
+	if err := g.RenderRVTPages([]terrainvt.RenderPage{q}, compressed); err != nil || !g.FlushQueuedCommands() {
+		t.Fatal("RVT block compression failed", err)
 	}
 }

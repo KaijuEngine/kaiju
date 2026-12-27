@@ -175,24 +175,20 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		} else if generatedCollider(e) {
 			changes["rigidbody"] = false
 		}
-		if len(s.spatial) > 0 && (s.spatial[i].Distance > 0 || s.spatial[i].HLODMesh != "") {
+		if len(s.spatial) > 0 && (s.spatial[i].Distance > 0 || s.spatial[i].HasHLOD()) {
 			if !generatedSpatial(e) && slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool { return b.RegistraionKey == response.SpatialMeshKey() }) {
 				return s.Result, fmt.Errorf("section %q already has custom spatial bounds", e.Name)
 			}
 			b := s.spatial[i]
-			if b.HLODMesh != "" {
+			b.Source = e.Id
+			if b.HasHLOD() {
 				var pages []string
 				if i < len(s.WeightMaps) {
 					pages = s.WeightMaps[i]
 				}
 				b.HLODSource = response.HLODSourceKey(s.Assets[i], pages)
 			}
-			fields := map[string]any{"Center": b.Center, "Radius": b.Radius, "Distance": b.Distance, "Source": e.Id,
-				"HLODMesh": string(b.HLODMesh), "HLODDistance": b.HLODDistance, "HLODMembers": b.HLODMembers, "HLODSource": b.HLODSource}
-			for j, page := range b.HLODPages() {
-				fields[fmt.Sprintf("HLODWeight%d", j+1)] = page
-			}
-			changes["spatialMesh"] = fields
+			changes["spatialMesh"] = b.HLODFields()
 		} else if generatedSpatial(e) {
 			changes["spatialMesh"] = false
 		}

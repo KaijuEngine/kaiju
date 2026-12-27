@@ -368,7 +368,8 @@ fit in the GPU writer. The camera keeps its own resident pages.
 
 After moving a writer in Stage, check
 `kaiju.render.settings().virtualTextures.runtime[assetID]` in the live
-editor. `gpuLoaded` counts pages drawn on the GPU since the cache opened.
+editor. `gpuLoaded` counts GPU page submissions since the cache opened.
+`directResident` counts resident pages written directly by the GPU.
 `gpuPages`, `cpuPages`, `bakedPages` and `gpuFallbacks` describe the last
 update. Inspect `gpuError` for the fallback reason. A graph exceeding
 the 512-instruction limit or using an unsupported operation fails

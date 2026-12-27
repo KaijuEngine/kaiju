@@ -24,6 +24,7 @@ type virtualPage struct {
 	x, z, mip int
 	distance  float64
 	empty     bool
+	direct    bool // contents live only on the bound GPU atlas
 }
 
 type writerBin struct {
@@ -34,8 +35,9 @@ type writerBin struct {
 	levels    int
 }
 
-// Cache owns a fixed-size physical pool. Atlas patches must be submitted
-// before the corresponding page-table changes, in the same render job.
+// Cache owns a fixed-size physical pool. With a BatchRenderer the CPU Atlas
+// only stages CPU and baked pages. Upload exactly AtlasChanges and publish
+// TableChanges after both those patches and all direct GPU writes.
 type Cache struct {
 	Table, Atlas               *image.NRGBA
 	AtlasChanges, TableChanges []image.Rectangle
@@ -157,6 +159,10 @@ func newCache(lo, hi matrix.Vec3, triangles []Triangle, config vt.Asset, mip boo
 
 func (c *Cache) invalidate(id int) {
 	p := &c.pages[id]
+	if p.direct {
+		p.direct = false
+		c.stats.DirectResident--
+	}
 	if p.slot > 0 {
 		c.free = append(c.free, p.slot)
 		p.slot = 0
@@ -373,13 +379,10 @@ func (c *Cache) RequestPage(mip, x, z int) {
 	}
 }
 
-func (c *Cache) render(p *virtualPage) bool {
+func (c *Cache) renderCPU(p *virtualPage) bool {
 	switch {
 	case c.restoreTile(p):
 		c.stats.BakedPages++
-	case c.raster.take(c, p):
-		c.stats.GPUPages++
-		c.stats.GPULoaded++
 	default:
 		c.rasterTile(p)
 		c.stats.CPUPages++
@@ -493,13 +496,30 @@ func (c *Cache) mapTable() {
 	}
 }
 
+func (c *Cache) slotOrigin(p *virtualPage) image.Point {
+	pool, stride := c.config.PhysicalSide, c.tile.Rect.Dx()
+	return image.Pt((p.slot-1)%pool*stride, (p.slot-1)/pool*stride)
+}
+
+func (c *Cache) writeCPU(p *virtualPage) {
+	rect := c.tile.Rect.Add(c.slotOrigin(p))
+	for _, layer := range [...]*image.NRGBA{c.tile, c.surface, c.extended} {
+		if layer == nil {
+			break
+		}
+		draw.Draw(c.Atlas, rect, layer, image.Point{}, draw.Src)
+		c.AtlasChanges = append(c.AtlasChanges, rect)
+		rect = rect.Add(image.Pt(0, c.Atlas.Rect.Dx()))
+	}
+}
+
 // Update admits up to budget successful page renders. Dirty entries whose
 // turn has not arrived fall back to a resident parent or clear immediately.
 func (c *Cache) Update(eye matrix.Vec3, budget int) bool {
 	c.TableChanges = c.TableChanges[:0]
 	c.AtlasChanges = c.AtlasChanges[:0]
 	s := &c.stats
-	c.raster.begin(s)
+	c.raster.begin(c)
 	s.Updated, s.Evicted, s.Pending = 0, 0, 0
 	s.FeedbackRequests, c.feedbackRequests = c.feedbackRequests, 0
 	if eye.IsNaN() || eye.IsInf(0) {
@@ -534,7 +554,7 @@ func (c *Cache) Update(eye matrix.Vec3, budget int) bool {
 	changed := c.dirty != 0
 	c.dirty = 0
 	back, needed := len(c.order)-1, s.Capacity
-	for rank, id := range c.order {
+	for _, id := range c.order {
 		if needed == 0 {
 			break
 		}
@@ -551,10 +571,8 @@ func (c *Cache) Update(eye matrix.Vec3, budget int) bool {
 			needed--
 			continue
 		}
-		if c.raster.backend != nil && rank >= c.raster.until {
-			c.raster.schedule(c, rank, needed, budget)
-		}
-		if !c.render(p) {
+		gpu := c.raster.prepare(c, p)
+		if !gpu && !c.renderCPU(p) {
 			continue
 		}
 		if count := len(c.free); count > 0 {
@@ -570,28 +588,21 @@ func (c *Cache) Update(eye matrix.Vec3, budget int) bool {
 			old := &c.pages[c.order[back]]
 			back--
 			p.slot, old.slot = old.slot, 0
+			if old.direct {
+				old.direct = false
+				s.DirectResident--
+			}
 			s.Evicted++
 		}
-		pool, stride := c.config.PhysicalSide, c.tile.Rect.Dx()
-		x, z := (p.slot-1)%pool, (p.slot-1)/pool
-		rect := c.tile.Rect.Add(image.Pt(x*stride, z*stride))
-		draw.Draw(c.Atlas, rect, c.tile, image.Point{}, draw.Src)
-		c.AtlasChanges = append(c.AtlasChanges, rect)
-		if c.surface != nil {
-			rect = rect.Add(image.Pt(0, pool*stride))
-			draw.Draw(c.Atlas, rect, c.surface, image.Point{}, draw.Src)
-			c.AtlasChanges = append(c.AtlasChanges, rect)
-		}
-		if c.extended != nil {
-			rect = rect.Add(image.Pt(0, pool*stride))
-			draw.Draw(c.Atlas, rect, c.extended, image.Point{}, draw.Src)
-			c.AtlasChanges = append(c.AtlasChanges, rect)
+		if !gpu {
+			c.writeCPU(p)
 		}
 		budget--
 		needed--
 		s.Updated++
 		changed = true
 	}
+	c.raster.flush(c)
 	if changed {
 		c.mapTable()
 		s.Resident, s.MipPages = c.used-len(c.free), 0

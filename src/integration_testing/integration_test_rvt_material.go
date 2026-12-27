@@ -24,16 +24,18 @@ import (
 )
 
 func init() {
-	tests["mesh-rvt-material-hlod"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterAuto, true) }
-	tests["mesh-rvt-material"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterAuto, false) }
-	tests["mesh-rvt-material-gpu"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterGPU, false) }
-	tests["mesh-rvt-material-cpu"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterCPU, false) }
+	tests["mesh-rvt-material-hlod"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterAuto, true, false) }
+	tests["mesh-rvt-material"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterAuto, false, false) }
+	for _, mode := range []string{vt.WriterGPU, vt.WriterCPU} {
+		tests["mesh-rvt-material-"+mode] = func(h *engine.Host) { testRVTMaterial(h, mode, false, false) }
+		tests["mesh-rvt-material-"+mode+"-blocks"] = func(h *engine.Host) { testRVTMaterial(h, mode, false, true) }
+	}
 }
 
 // A neutral mesh covers the writer. Only its virtual texture can change the
 // receiver. The projection lies entirely outside the legacy volume and has a
 // non-default tile size, border, physical pool and virtual extent.
-func testRVTMaterial(h *engine.Host, mode string, hlod bool) {
+func testRVTMaterial(h *engine.Host, mode string, hlod, compressed bool) {
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -55,6 +57,10 @@ func testRVTMaterial(h *engine.Host, mode string, hlod bool) {
 	cfg := vt.DefaultAsset()
 	cfg.WriterMode = mode
 	cfg.Layout, cfg.VirtualSide, cfg.TileSize, cfg.PhysicalSide, cfg.Border = vt.LayoutExtended, 16, 32, 3, 3
+	if compressed {
+		cfg.Adaptive, cfg.Compression = true, true
+		cfg.AlignBorder()
+	}
 	result, err := d.SaveRVT(ctx, authoring.RVTSource{Path: "Content/Surface.rvt", Settings: cfg})
 	must(err)
 	asset := result["id"].(string)
@@ -140,7 +146,13 @@ func testRVTMaterial(h *engine.Host, mode string, hlod bool) {
 	mesh := func(writer bool) []stages.EntityDataBinding {
 		return []stages.EntityDataBinding{{RegistraionKey: component.TerrainVTKey(), Fields: map[string]any{"Asset": asset, "Writer": writer, "Receiver": !writer, "Enabled": true}}}
 	}
-	volume := stages.EntityDescription{Id: "volume", Scale: matrix.Vec3One(), DataBinding: []stages.EntityDataBinding{{RegistraionKey: component.RVTVolumeKey(), Fields: map[string]any{"Asset": asset, "Minimum": matrix.Vec3{39, 1, -4}, "Maximum": matrix.Vec3{47, 9, 4}, "Enabled": true}}}}
+	minY := matrix.Float(1)
+	if compressed {
+		// BC3 stores the high height byte in five red bits. Use a representable
+		// high byte (132) so the precision probe still isolates the low byte.
+		minY = 5 - 8*matrix.Float(132*256)/65535
+	}
+	volume := stages.EntityDescription{Id: "volume", Scale: matrix.Vec3One(), DataBinding: []stages.EntityDataBinding{{RegistraionKey: component.RVTVolumeKey(), Fields: map[string]any{"Asset": asset, "Minimum": matrix.Vec3{39, minY, -4}, "Maximum": matrix.Vec3{47, minY + 8, 4}, "Enabled": true}}}}
 	writer := stages.EntityDescription{Id: "writer", Mesh: "plane", Material: output, Scale: matrix.Vec3{8, 1, 8}, Position: matrix.Vec3{43, 5, 0}, DataBinding: mesh(true)}
 	if hlod {
 		// Keep this writer entirely in the far range. A receiver must
@@ -180,11 +192,14 @@ func testRVTMaterial(h *engine.Host, mode string, hlod bool) {
 				panic(fmt.Sprintf("missing RVT feedback: %+v", stats))
 			}
 			received = false
-			if mode == vt.WriterGPU && (stats.GPULoaded <= previousLoads || stats.GPUError != "") {
+			if mode == vt.WriterGPU && (stats.GPULoaded <= previousLoads || stats.GPUError != "" || stats.DirectResident != stats.Resident) {
 				panic(fmt.Sprintf("GPU RVT writer failed to rasterize %s: %+v", steps[i], stats))
 			}
-			if mode == vt.WriterCPU && (stats.GPULoaded != 0 || stats.GPUError != "") {
+			if mode == vt.WriterCPU && (stats.GPULoaded != 0 || stats.GPUError != "" || stats.DirectResident != 0) {
 				panic(fmt.Sprintf("CPU writer unexpectedly used GPU: %+v", stats))
+			}
+			if compressed && (!stats.Adaptive || stats.Format != h.Window.GpuInstance.PrimaryDevice().VirtualTextureFormat()) {
+				panic(fmt.Sprintf("wrong adaptive atlas format: %+v", stats))
 			}
 			previousLoads = stats.GPULoaded
 			shot, err := captureScreenshotImage(h)
@@ -199,6 +214,9 @@ func testRVTMaterial(h *engine.Host, mode string, hlod bool) {
 			}
 			if mode != vt.WriterAuto {
 				name += "-" + mode
+			}
+			if compressed {
+				name += "-blocks"
 			}
 			must(writeScreenshotImage(shot, ".cache/"+name+"-"+steps[i]+".png"))
 			w, hgt := shot.Bounds().Dx(), shot.Bounds().Dy()
@@ -217,7 +235,7 @@ func testRVTMaterial(h *engine.Host, mode string, hlod bool) {
 					}
 				}
 			}
-			fmt.Println("RVT", steps[i], "pixels red", red, "green", green, "blue", blue, "resident", stats.Resident, "mip", stats.MipPages, "feedback", stats.FeedbackID, stats.FeedbackRequests, "writer", mode, "gpuLoaded", stats.GPULoaded, "GPUError", stats.GPUError)
+			fmt.Println("RVT", steps[i], "pixels red", red, "green", green, "blue", blue, "resident", stats.Resident, "mip", stats.MipPages, "feedback", stats.FeedbackID, stats.FeedbackRequests, "writer", mode, "format", stats.Format, "direct", stats.DirectResident, "gpuLoaded", stats.GPULoaded, "GPUError", stats.GPUError)
 			switch i {
 			case 0:
 				if green < 500 {

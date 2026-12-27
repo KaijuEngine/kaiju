@@ -16,6 +16,7 @@ import (
 
 type Result struct {
 	HLODAssets      []string   `json:"hlodAssets,omitempty"`
+	HLODAssetLevels []int      `json:"hlodAssetLevels,omitempty"` // One-based tier for each entry in HLODAssets.
 	HLODWeightMaps  [][]string `json:"hlodWeightMaps,omitempty"`
 	CollisionAssets []string   `json:"collisionAssets,omitempty"` // Per section when physics needs its own packed channels.
 	WaterAssets     []string   `json:"waterAssets,omitempty"`
@@ -239,12 +240,13 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 	if len(regions) > 0 {
 		s.HLODAssets = ids[hlodStart:waterStart:waterStart]
 		for g, region := range regions {
+			s.HLODAssetLevels = append(s.HLODAssetLevels, region.Level)
 			var pages []string
 			if g < len(s.HLODWeightMaps) {
 				pages = s.HLODWeightMaps[g]
 			}
 			for _, i := range region.Members {
-				s.spatial[i].SetHLOD(s.HLODAssets[g], profile.HLODDistance, len(region.Members), pages)
+				s.spatial[i].SetHLODLevel(region.Level, s.HLODAssets[g], region.Distance, len(region.Members), pages)
 			}
 		}
 	}

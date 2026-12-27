@@ -56,12 +56,16 @@ compression off preserves the current border. Compression is lossy.
 Leave it off for precise height or mask comparisons. Check the actual
 format in **Lighting → Profile → Live virtual textures**.
 
-Select a volume in that same panel to inspect the writer. The GPU total
-increases when the renderer runs a compute batch. Baked pages and CPU
-fallbacks are counted separately. A stationary camera can show zero new
-pages even while the projected material is visible. The Vulkan path bins
-triangles on the CPU and reads each completed batch back before atlas
-publication. This synchronization can limit throughput on large updates.
+Select a volume in that same panel to inspect the writer. **GPU-only
+slots** shows how many resident pages were written directly to the atlas.
+**Direct writes** counts newly submitted pages and their uncompressed size
+in the last update. Check **GPU total** for the lifetime count. A stationary
+camera can show zero new writes while the projected material remains visible.
+
+Vulkan bins triangles on the CPU, then renders and optionally compresses
+pages on the GPU. The renderer copies those blocks directly into the
+physical atlas. Baked pages and CPU fallbacks can occupy other slots in
+the same atlas. Saving a low-mip bake evaluates the writers separately.
 Use the [live counters](../engine/streaming_virtual_textures.md#read-live-cache-statistics)
 to check the active path in an attached MCP session.
 

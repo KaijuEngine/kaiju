@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
@@ -108,7 +109,7 @@ func cookClustersCached(ctx context.Context, mesh mesh_terrain.Mesh, profile mes
 	result := clusterResult{parts: make([]kaiju_mesh.KaijuMesh, len(parts))}
 	result.pages = make([][]*image.NRGBA, len(parts))
 	result.cache = clusterCache{profile, opts, make(map[int]cachedSection, len(parts))}
-	if previous.profile != profile || previous.options != opts {
+	if !reflect.DeepEqual(previous.profile, profile) || previous.options != opts {
 		previous = clusterCache{}
 	}
 	for i := range parts {

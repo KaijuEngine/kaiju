@@ -20,7 +20,11 @@ func hlodStage(t *testing.T, count int, proxy string) (*engine.Host, stages.Stag
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := assets.NewMockDB(map[string][]byte{"detail": raw, "far": raw})
+	files := map[string][]byte{"detail": raw, "far": raw}
+	for i := range count {
+		files[fmt.Sprintf("region%d", i)] = raw
+	}
+	db := assets.NewMockDB(files)
 	h := engine.NewHost("hlod", nil, db)
 	*h.MeshCache() = rendering.NewMeshCache(nil, db)
 	*h.MaterialCache() = rendering.NewMaterialCache(nil, db)

@@ -3,6 +3,7 @@ package automation
 var terrainDetailFields = []luaField{opt("preset", "string"), opt("detail", "'operation'|'source'|'raster'|'surface'|'base'|'pins'|'placements'|'overrides'|'topology'|'build'|'without'|'profile'"), opt("min", "number[]"), opt("max", "number[]"), opt("layer", "integer"), opt("index", "integer"), opt("offset", "integer"), opt("limit", "integer")}
 
 var terrainClasses = map[string][]luaField{
+	"KaijuTerrainHLODLevel":  {field("distance", "number"), field("cellSize", "number"), field("edgeLength", "number")},
 	"KaijuTerrainQuery":      {field("min", "number[]"), field("max", "number[]"), opt("path", "string"), opt("layer", "integer"), opt("subpriority", "integer"), opt("channels", "string[]")},
 	"KaijuTerrainPoint":      {field("vertex", "integer"), field("source", "number[]"), field("position", "number[]"), opt("normal", "number[]"), opt("weights", "table<string, number>")},
 	"KaijuTerrainWrite":      {field("revision", "string"), field("layer", "integer"), field("subpriority", "integer"), field("min", "number[]"), field("max", "number[]"), field("label", "string"), opt("strength", "number"), field("points", "KaijuTerrainPoint[]")},
@@ -97,6 +98,7 @@ var terrainClasses = map[string][]luaField{
 		opt("additionalVirtualTextures", "string[]"),
 		opt("collisionSurfaces", "string"), opt("streamDistance", "number"),
 		opt("hlodDistance", "number"), opt("hlodCellSize", "number"), opt("hlodEdgeLength", "number"),
+		opt("hlodLevels", "KaijuTerrainHLODLevel[]"),
 		opt("maxFitPoints", "integer"), opt("fitTolerance", "number"), opt("offsetAlong", "string"), opt("frameWidth", "number"),
 		opt("material", "string"), opt("collision", "boolean"), opt("sectionTriangleLimit", "integer"), opt("gridSize", "number"), opt("outputChannels", "string"), opt("species", "KaijuTerrainSpecies"), opt("tool", "string"), opt("mesh", "string"), opt("texture", "string"),
 		opt("center", "number[]"), opt("normal", "number[]"), opt("delta", "number[]"), opt("size", "number[]"), opt("rotation", "number[]"), opt("scale", "number[]"),

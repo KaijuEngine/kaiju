@@ -53,6 +53,8 @@ func cacheDetail(s stats.Snapshot, choice string) string {
 			}
 			detail += fmt.Sprintf("\nPages · GPU %d · CPU %d · baked %d\nGPU total %d · %d batches · %d fallbacks",
 				v.GPUPages, v.CPUPages, v.BakedPages, v.GPULoaded, v.GPUBatches, v.GPUFallbacks)
+			detail += fmt.Sprintf("\nGPU-only slots %d / %d\nDirect writes %d · %d raw bytes",
+				v.DirectResident, v.Resident, v.DirectPages, v.DirectBytes)
 			if v.GPUError != "" {
 				detail += "\n" + v.GPUError
 			}

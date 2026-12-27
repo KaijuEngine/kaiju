@@ -96,6 +96,7 @@ type terrainVolume struct {
 	cache          *terrainvt.Cache
 	dirty          bool
 	current        volumePair
+	renderTarget   *rendering.Texture // valid only during cache.Update
 	stop           func()
 }
 
@@ -178,16 +179,29 @@ func AttachRVTPreviewVolume(host *engine.Host, e *engine.Entity, c RVTVolume, pr
 	return func() { e.OnDestroy.Remove(handle); detach() }, nil
 }
 
-type volumePair struct{ table, atlas *rendering.Texture }
+type volumePair struct {
+	table, atlas *rendering.Texture
+	source       *terrainvt.Cache
+}
 
 func (p volumePair) release(h *engine.Host) {
 	if p.table == nil {
 		return
 	}
-	h.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) {
-		h.TextureCache().ForceRemoveTexture(p.table.Key, textures.TextureFilterNearest)
-		h.TextureCache().ForceRemoveTexture(p.atlas.Key, textures.TextureFilterLinear)
-	})
+	table, atlas := p.table, p.atlas
+	release := func(device *rendering.GPUDevice, _ engine.RenderFrame) {
+		if device != nil {
+			device.DiscardRVTPages(atlas)
+			device.DiscardRVTPages(table)
+		}
+		h.TextureCache().ForceRemoveTexture(table.Key, textures.TextureFilterNearest)
+		h.TextureCache().ForceRemoveTexture(atlas.Key, textures.TextureFilterLinear)
+	}
+	if h.HasRenderer() {
+		h.RunAfterRender(release)
+	} else {
+		release(nil, engine.RenderFrame{})
+	}
 }
 
 func readWriter(h *engine.Host, e *engine.Entity) ([]terrainvt.Triangle, error) {
@@ -477,9 +491,9 @@ func (v *terrainVolume) prepare(baking bool) {
 	v.syncVisibility()
 	if v.key.asset && (v.volume == nil || !v.volume.IsActive()) {
 		v.stopFeedback()
+		v.cache = nil
 		if v.current.table != nil {
 			v.swap(volumePair{})
-			v.dirty = true
 		}
 		return
 	}
@@ -550,29 +564,13 @@ func (v *terrainVolume) prepare(baking bool) {
 			slog.Error("projecting RVT preview instances", "error", err)
 		}
 	}
-	if !v.cache.Update(h.PrimaryCamera().Position(), v.config.UploadsPerFrame) && !rebuilt {
-		return
+	if err := v.publish(); err != nil {
+		// GPU tiles have no CPU mirror. A partial transfer invalidates the
+		// entire generation. Reproject from the writers on the next update.
+		slog.Error("publishing terrain VT", "error", err)
+		v.swap(volumePair{})
+		v.cache = nil
 	}
-	if !rebuilt && v.current.table != nil {
-		var err error
-		h.RunOnRenderThread(func(device *rendering.GPUDevice) {
-			err = v.current.atlas.WriteRegions(device, v.cache.Atlas, v.cache.AtlasChanges)
-			if err == nil {
-				err = v.current.table.WriteRegions(device, v.cache.Table, v.cache.TableChanges)
-			}
-		})
-		if err == nil {
-			return
-		}
-		slog.Warn("RVT patch failed, replacing texture pair", "error", err)
-	}
-	p, err := uploadVolume(h, v.cache, v.config.Compression)
-	if err != nil {
-		slog.Error("uploading terrain VT", "error", err)
-		v.dirty = true
-		return
-	}
-	v.swap(p)
 }
 
 func (v *terrainVolume) swap(p volumePair) {
@@ -590,23 +588,56 @@ func (v *terrainVolume) swap(p volumePair) {
 	v.current = p
 }
 
-// Upload the complete pair in one render-thread transaction. A later update
-// can reuse the CPU image memory without changing in-flight texels.
-func uploadVolume(h *engine.Host, c *terrainvt.Cache, compression bool) (volumePair, error) {
-	key := fmt.Sprintf("terrain-vt-%d", pairID.Add(1))
-	table, err := h.TextureCache().InsertRawLinearTextureWithPriority(key+"-table", slices.Clone(c.Table.Pix), c.Table.Rect.Dx(), c.Table.Rect.Dy(), textures.TextureFilterNearest, rendering.TextureUploadPriorityHigh)
-	if err != nil {
-		return volumePair{}, err
+// A cache generation owns a single persistent atlas. A manual bake may
+// create a new cache before the first receiver requests it, so identity,
+// not a per-frame rebuild flag, determines when to allocate the images.
+func (v *terrainVolume) publish() error {
+	h, c := v.key.host, v.cache
+	p := v.current
+	fresh := p.source != c
+	if fresh {
+		key := fmt.Sprintf("terrain-vt-%d", pairID.Add(1))
+		p = volumePair{source: c}
+		if err := volumeTransfer(h, func(device *rendering.GPUDevice) error {
+			var err error
+			p.table, p.atlas, err = h.TextureCache().CreateVirtualPair(device, key, c.Table, c.Atlas, v.config.Compression)
+			return err
+		}); err != nil {
+			return err
+		}
 	}
-	atlas, err := h.TextureCache().InsertVirtualAtlas(key+"-atlas", c.Atlas, compression)
-	if err != nil {
-		h.TextureCache().ForceRemoveTexture(table.Key, textures.TextureFilterNearest)
-		return volumePair{}, err
+	v.renderTarget = p.atlas
+	changed := c.Update(h.PrimaryCamera().Position(), v.config.UploadsPerFrame)
+	v.renderTarget = nil
+	if changed {
+		if err := volumeTransfer(h, p.patch); err != nil {
+			if fresh {
+				p.release(h)
+			}
+			return err
+		}
 	}
-	table.MipLevels, atlas.MipLevels = 1, 1
-	h.RunOnRenderThread(func(device *rendering.GPUDevice) {
-		table.DelayedCreate(device)
-		atlas.DelayedCreate(device)
-	})
-	return volumePair{table, atlas}, nil
+	if fresh {
+		v.swap(p)
+	}
+	return nil
+}
+
+func volumeTransfer(h *engine.Host, transfer func(*rendering.GPUDevice) error) error {
+	if !h.HasRenderer() {
+		return transfer(nil)
+	}
+	err := errors.New("RVT render thread unavailable")
+	h.RunOnRenderThread(func(device *rendering.GPUDevice) { err = transfer(device) })
+	return err
+}
+
+// Only CPU-rendered and baked tiles have valid bytes in c.Atlas. Submit
+// their individual rectangles before exposing any new table mappings.
+func (p volumePair) patch(device *rendering.GPUDevice) error {
+	c := p.source
+	if err := p.atlas.WriteRegions(device, c.Atlas, c.AtlasChanges); err != nil {
+		return err
+	}
+	return p.table.WriteRegions(device, c.Table, c.TableChanges)
 }

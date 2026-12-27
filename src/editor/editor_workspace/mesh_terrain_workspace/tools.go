@@ -31,7 +31,7 @@ func layout() map[string]any {
 		}
 		palettes = append(palettes, p)
 	}
-	return map[string]any{"Groups": palettes, "Document": documentFields, "Profile": profileFields, "Layer": layerFields, "Species": speciesFields, "Tool": toolFields}
+	return map[string]any{"Groups": palettes, "Document": documentFields, "Profile": profileFields, "HLOD": hlodGroups, "Layer": layerFields, "Species": speciesFields, "Tool": toolFields}
 }
 
 func tool(id string) terrain.Tool {

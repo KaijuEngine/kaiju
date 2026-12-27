@@ -9,6 +9,15 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// HLODLevel groups the previous level's meshes and reduces their detail.
+type HLODLevel struct {
+	CellSize   matrix.Float `json:"cellSize"`
+	Distance   matrix.Float `json:"distance"`
+	EdgeLength matrix.Float `json:"edgeLength"`
+}
+
+const MaxHLODLevels = 4
+
 // BuildProfile captures output choices separately from the authored mesh.
 // Loading copies the settings. Changing the active build never changes a saved profile.
 type BuildProfile struct {
@@ -19,6 +28,7 @@ type BuildProfile struct {
 	HLODDistance              matrix.Float `json:"hlodDistance,omitempty"`
 	HLODCellSize              matrix.Float `json:"hlodCellSize,omitempty"`
 	HLODEdgeLength            matrix.Float `json:"hlodEdgeLength,omitempty"`
+	HLODLevels                []HLODLevel  `json:"hlodLevels,omitempty"`
 	Name                      string       `json:"name"`
 	Material                  string       `json:"material,omitempty"`
 	Collision                 bool         `json:"collision,omitempty"`
@@ -32,7 +42,25 @@ type BuildProfile struct {
 func (d *Document) BuildProfile() BuildProfile {
 	return BuildProfile{AdditionalVirtualTextures: d.AdditionalVirtualTextures, RuntimeVirtualTexture: d.RuntimeVirtualTexture, Material: d.Material, Collision: d.Collision, SectionTriangleLimit: d.SectionTriangleLimit, GridSize: d.GridSize, OutputChannels: d.OutputChannels,
 		TextureChannels: d.TextureChannels, ChannelTexelWidth: d.ChannelTexelWidth, CollisionSurfaces: d.CollisionSurfaces, StreamDistance: d.StreamDistance,
-		HLODDistance: d.HLODDistance, HLODCellSize: d.HLODCellSize, HLODEdgeLength: d.HLODEdgeLength}
+		HLODDistance: d.HLODDistance, HLODCellSize: d.HLODCellSize, HLODEdgeLength: d.HLODEdgeLength, HLODLevels: slices.Clone(d.HLODLevels)}
+}
+
+func (p BuildProfile) clone() BuildProfile {
+	p.HLODLevels = slices.Clone(p.HLODLevels)
+	return p
+}
+
+// AllHLODLevels includes the original level-one fields and resolves the
+// automatic first cell size. Without a grid, zero groups by section.
+func (p BuildProfile) AllHLODLevels() []HLODLevel {
+	if p.HLODDistance == 0 {
+		return nil
+	}
+	first := HLODLevel{CellSize: p.HLODCellSize, Distance: p.HLODDistance, EdgeLength: p.HLODEdgeLength}
+	if first.CellSize == 0 {
+		first.CellSize = 2 * p.GridSize
+	}
+	return append([]HLODLevel{first}, p.HLODLevels...)
 }
 
 // Apply loads output options without changing the source or saved profiles.
@@ -41,6 +69,7 @@ func (p BuildProfile) Apply(d *Document) {
 	d.AdditionalVirtualTextures = p.AdditionalVirtualTextures
 	d.CollisionSurfaces, d.StreamDistance = p.CollisionSurfaces, p.StreamDistance
 	d.HLODDistance, d.HLODCellSize, d.HLODEdgeLength = p.HLODDistance, p.HLODCellSize, p.HLODEdgeLength
+	d.HLODLevels = slices.Clone(p.HLODLevels)
 	d.SectionTriangleLimit, d.Material, d.Collision = p.SectionTriangleLimit, p.Material, p.Collision
 	d.GridSize, d.OutputChannels = p.GridSize, p.OutputChannels
 	d.TextureChannels, d.ChannelTexelWidth = p.TextureChannels, p.ChannelTexelWidth
@@ -88,6 +117,26 @@ func (p BuildProfile) validate() error {
 	}
 	if !validNumber(p.GridSize) || p.GridSize < 0 || p.GridSize > 1e9 || (p.GridSize > 0 && p.GridSize < .00001) {
 		return errors.New("build grid must be zero or between 0.00001 and 1000000000")
+	}
+	if len(p.HLODLevels) >= MaxHLODLevels {
+		return fmt.Errorf("at most %d HLOD levels are supported including level 1", MaxHLODLevels)
+	}
+	if len(p.HLODLevels) > 0 {
+		if p.HLODDistance == 0 {
+			return errors.New("set HLOD distance above zero before adding more levels")
+		}
+		levels := p.AllHLODLevels()
+		for i, level := range levels[1:] {
+			if !validNumber(level.Distance) || level.Distance <= levels[i].Distance || (p.StreamDistance > 0 && level.Distance >= p.StreamDistance) {
+				return fmt.Errorf("HLOD level %d distance must exceed level %d and stay below any stream distance", i+2, i+1)
+			}
+			if !validNumber(level.CellSize) || level.CellSize <= levels[i].CellSize {
+				return fmt.Errorf("HLOD level %d cell size must exceed %g", i+2, levels[i].CellSize)
+			}
+			if !validNumber(level.EdgeLength) || level.EdgeLength <= 0 {
+				return fmt.Errorf("HLOD level %d needs a positive edge length", i+2)
+			}
+		}
 	}
 	if p.SectionTriangleLimit < 0 || p.SectionTriangleLimit > MaxTriangles {
 		return errors.New("invalid profile triangle budget")

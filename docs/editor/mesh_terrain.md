@@ -449,8 +449,12 @@ active. Loading a different profile and publishing updates the same Stage root.
 
 Use **HLOD distance** to combine distant sections into a shared, simplified
 mesh in Play. **HLOD cell size** controls the area grouped together and
-**HLOD edge length** controls how much detail to retain. Leave distance at
-zero to disable proxies. See [Regional HLOD](mesh_terrain_audit/layers.md#regional-hlod)
+**HLOD edge length** controls how much detail to retain. After setting a
+positive distance, use **Add HLOD level** to build up to four proxy levels.
+Increase the distance and cell size at each step. Keep every switch below
+**Stream distance** when streaming is enabled. **Remove last level** drops
+the farthest added level. Setting the first distance to zero removes all
+levels. See [Regional HLOD](mesh_terrain_audit/layers.md#regional-hlod)
 for a worked example, automatic defaults and runtime limits.
 
 ### Project the surface onto other meshes

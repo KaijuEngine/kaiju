@@ -1,0 +1,102 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+
+// Each invocation encodes one complete 4x4 block. Page borders are
+// block-aligned, so neighboring atlas slots can be updated independently.
+layout(local_size_x=8, local_size_y=8, local_size_z=1) in;
+layout(std430, set=0, binding=0) readonly buffer PageInput { uint rgba[]; };
+layout(std430, set=0, binding=1) writeonly buffer BlockOutput { uint blocks[]; };
+layout(std430, set=0, binding=2) readonly buffer PageLayout { uint meta[]; };
+
+int product(ivec4 a, ivec4 b) {
+    ivec4 v = a*b;
+    return v.r + v.g + v.b + v.a;
+}
+
+uint color565(ivec4 c) {
+    uvec3 v = (uvec3(c.rgb) * uvec3(31u,63u,31u) + 127u) / 255u;
+    return (v.r << 11u) | (v.g << 5u) | v.b;
+}
+
+void main() {
+    uint header = gl_GlobalInvocationID.z * 4u;
+    uint w = meta[header+2u], h = meta[header+3u];
+    bool astc = (h & 0x80000000u) != 0u;
+    h &= 0x7fffffffu;
+    uvec2 p = gl_GlobalInvocationID.xy * 4u;
+    if (p.x>=w || p.y>=h) return;
+    uint first = meta[header] + p.y*w + p.x;
+    uint dst = meta[header+1u] + (p.y/4u)*w + p.x;
+
+    ivec4 pixel[16];
+    uint lo=255u, hi=0u;
+    for (uint i=0u; i<16u; ++i) {
+        uint word = rgba[first + (i>>2u)*w + (i&3u)];
+        pixel[i] = ivec4((uvec4(word) >> uvec4(0u,8u,16u,24u)) & 255u);
+        lo = min(lo,word>>24u);
+        hi = max(hi,word>>24u);
+    }
+
+    // Keep the endpoint tie break, projection and rounding identical to
+    // textures.EncodeAtlasRegion. Do not include alpha on the BC3 RGB axis.
+    ivec4 a=pixel[0], b=a;
+    for (int pass=0; pass<2; ++pass) {
+        int best=-1;
+        b=a;
+        for (int i=0; i<16; ++i) {
+            ivec4 d=pixel[i]-b;
+            if (!astc) d.a=0;
+            int score=product(d,d);
+            if (score>best) {
+                best=score;
+                a=pixel[i];
+            }
+        }
+    }
+    if (astc && a.r+a.g+a.b>b.r+b.g+b.b) {
+        ivec4 swap=a; a=b; b=swap;
+    }
+    ivec4 axis=b-a;
+    if (!astc) axis.a=0;
+    int scale=product(axis,axis);
+    int bias=scale/2-3*product(a,axis);
+    uint weights=0u;
+    if (scale>0) {
+        for (uint i=0u; i<16u; ++i) {
+            int v=(3*product(pixel[i],axis)+bias)/scale;
+            uint d=uint(clamp(v,0,3));
+            if (!astc) d=(0x78u>>(d*2u))&3u;
+            weights |= d<<(i*2u);
+        }
+    }
+
+    // Use pairs of 32-bit words. Neither encoding needs shaderInt64.
+    if (astc) {
+        // ASTC mode 0x42, one partition, direct RGBA pairs (CEM 12).
+        uvec4 pairs=uvec4(a) | (uvec4(b)<<8u);
+        uint x=pairs.r | (pairs.g<<16u), y=pairs.b | (pairs.a<<16u);
+        blocks[dst]=0x18042u | (x<<17u);
+        blocks[dst+1u]=(x>>15u) | (y<<17u);
+        blocks[dst+2u]=y>>15u;
+        blocks[dst+3u]=bitfieldReverse(weights);
+    } else {
+        uvec2 alpha=uvec2(hi | (lo<<8u),0u);
+        if (hi!=lo) {
+            for (uint i=0u; i<16u; ++i) {
+                uint q=((hi-uint(pixel[i].a))*7u+(hi-lo)/2u)/(hi-lo);
+                uint index=q==0u ? 0u : (q==7u ? 1u : q+1u);
+                uint shift=16u+i*3u;
+                if (shift<32u) {
+                    alpha.x |= index<<shift;
+                    alpha.y |= index>>(32u-shift);
+                } else {
+                    alpha.y |= index<<(shift-32u);
+                }
+            }
+        }
+        blocks[dst]=alpha.x;
+        blocks[dst+1u]=alpha.y;
+        blocks[dst+2u]=color565(a) | (color565(b)<<16u);
+        blocks[dst+3u]=weights;
+    }
+}

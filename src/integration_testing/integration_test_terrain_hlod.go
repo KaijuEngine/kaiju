@@ -17,11 +17,14 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func init() { tests["mesh-terrain-hlod"] = testTerrainHLOD }
+func init() {
+	tests["mesh-terrain-hlod"] = func(host *engine.Host) { testTerrainHLOD(host, false) }
+	tests["mesh-terrain-hlod-levels"] = func(host *engine.Host) { testTerrainHLOD(host, true) }
+}
 
 // A published proxy must retain the editable source material and its SVT.
 // Check actual pixels as well as the residency state of each member.
-func testTerrainHLOD(host *engine.Host) {
+func testTerrainHLOD(host *engine.Host, multilevel bool) {
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -36,7 +39,13 @@ func testTerrainHLOD(host *engine.Host) {
 		}
 	}
 	validate()
-	grid, err := mt.Grid(16, 16, 32, 32)
+	segments, sections := 32, 4
+	name := "mesh-terrain-hlod"
+	if multilevel {
+		segments, sections = 64, 16
+		name += "-levels"
+	}
+	grid, err := mt.Grid(16, 16, segments, segments)
 	must(err)
 	terrain, err := mt.New("Ridge", grid)
 	must(err)
@@ -45,9 +54,25 @@ func testTerrainHLOD(host *engine.Host) {
 	terrain.Doc.HLODCellSize = 20
 	terrain.Doc.HLODDistance = 20
 	terrain.Doc.HLODEdgeLength = 2
+	if multilevel {
+		terrain.Doc.GridSize = 4
+		terrain.Doc.HLODCellSize = 4
+		terrain.Doc.HLODEdgeLength = .45
+		terrain.Doc.HLODLevels = []mt.HLODLevel{
+			{Distance: 52, CellSize: 8, EdgeLength: .7},
+			{Distance: 88, CellSize: 12, EdgeLength: 1.1},
+			{Distance: 128, CellSize: 24, EdgeLength: 2},
+		}
+	}
 	result, err := publish.Publish(d, &terrain.Doc)
 	must(err)
-	if len(result.HLODAssets) != 1 || len(result.Assets) != 4 {
+	var counts [5]int
+	counts[0] = sections
+	for _, level := range result.HLODAssetLevels {
+		counts[level]++
+	}
+	if len(result.HLODAssets) != len(result.HLODAssetLevels) || len(result.Assets) != sections ||
+		(!multilevel && counts[1] != 1) || (multilevel && (counts[1] == 0 || counts[2] == 0 || counts[3] == 0 || counts[4] != 1)) {
 		panic(fmt.Sprintf("incorrect proxy group %+v", result))
 	}
 	must(d.Save())
@@ -59,40 +84,41 @@ func testTerrainHLOD(host *engine.Host) {
 	content := host.AssetDatabase().(*editor_embedded_content.EditorContent)
 	content.Pfs = d.Files
 	content.SetProjectContentIndex(d.Cache.List())
-	near := matrix.Vec3{0, 11, 10}
-	far := matrix.Vec3{0, 34, 32}
+	eyes := [...]matrix.Vec3{{0, 11, 10}, {0, 30, 28}, {0, 54, 50}, {0, 83, 79}, {0, 122, 118}}
+	route := []int{0, 1, 0}
+	if multilevel {
+		route = []int{0, 1, 2, 3, 4, 3, 2, 1, 0}
+	}
 	look := func(v matrix.Vec3) { host.PrimaryCamera().SetPositionAndLookAt(v, matrix.Vec3Zero()) }
-	look(near)
+	look(eyes[0])
 	loaded := d.Stage.Load(host)
-	if len(loaded.Roots) != 1 || len(loaded.Roots[0].Children) != 4 {
-		panic("expected four editable detail sections")
+	if len(loaded.Roots) != 1 || len(loaded.Roots[0].Children) != sections {
+		panic("lost editable detail sections")
 	}
 	parts := loaded.Roots[0].Children
 	must(os.MkdirAll(".cache", 0755))
-	var first int
+	var previous [5]int
 	var step func(int)
 	step = func(i int) {
-		distant := i == 1
-		if distant {
-			look(far)
-		} else {
-			look(near)
-		}
+		level := route[i]
+		look(eyes[level])
 		host.RunAfterFrames(30, func() {
-			details, proxies := 0, 0
+			var visible [5]int
 			for _, part := range parts {
 				if sd := part.ShaderData(); sd != nil && sd.IsInView() {
-					details++
+					visible[0]++
 				}
-				for _, p := range part.NamedData(stages.HLODProxyKey) {
-					if p.(rendering.DrawInstance).IsInView() {
-						proxies++
+				for tier := 1; tier < len(visible); tier++ {
+					for _, p := range part.NamedData(stages.HLODProxyLevelKey(tier)) {
+						if p.(rendering.DrawInstance).IsInView() {
+							visible[tier]++
+						}
 					}
 				}
 			}
 			frame, err := captureScreenshotImage(host)
 			must(err)
-			must(writeScreenshotImage(frame, fmt.Sprintf(".cache/hlod-%d.png", i)))
+			must(writeScreenshotImage(frame, fmt.Sprintf(".cache/%s-%d.png", name, i)))
 			pixels := 0
 			for y := range frame.Bounds().Dy() {
 				for x := range frame.Bounds().Dx() {
@@ -102,23 +128,23 @@ func testTerrainHLOD(host *engine.Host) {
 					}
 				}
 			}
-			fmt.Printf("HLOD camera %d, detail %d, proxy %d, surface pixels %d\n", i, details, proxies, pixels)
-			if pixels < 500 || (distant && (details != 0 || proxies != 1)) || (!distant && (details != 4 || proxies != 0)) {
-				panic("inconsistent HLOD frame")
+			fmt.Printf("HLOD level %d, visible draws %v, surface pixels %d\n", level, visible, pixels)
+			var want [5]int
+			want[level] = counts[level]
+			if pixels < 500 || visible != want {
+				panic(fmt.Sprintf("inconsistent HLOD frame, expected %v", want))
 			}
-			if i == 0 {
-				first = pixels
+			if first := previous[level]; first != 0 && (pixels < first*99/100 || pixels > first*101/100) {
+				panic("coverage changed after HLOD return")
 			}
-			if i < 2 {
+			previous[level] = pixels
+			if i+1 < len(route) {
 				step(i + 1)
 				return
 			}
-			if pixels < first*99/100 || pixels > first*101/100 {
-				panic("detail coverage changed after HLOD return")
-			}
 			d.Close()
 			must(os.RemoveAll(root))
-			fmt.Println("mesh-terrain-hlod passed")
+			fmt.Println(name, "passed")
 			os.Exit(0)
 		})
 	}
