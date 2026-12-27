@@ -528,6 +528,7 @@ func (host *Host) Update(deltaTime float64) {
 	host.Window.Poll()
 	host.runFrameCallbacks()
 	host.runTimeCallbacks()
+	host.Window.PrepareNavigation()
 	host.UIUpdater.Update(deltaTime)
 	host.UILateUpdater.Update(deltaTime)
 	host.flushAfterUI()
@@ -619,7 +620,7 @@ func (host *Host) updateSimulation(deltaTime float64) {
 		deltaTime = host.FixedClock().FixedTimeStep()
 	}
 	if host.Input != nil && host.Window != nil {
-		host.Input.Update(&host.Window.Keyboard, &host.Window.Gamepad, deltaTime)
+		host.Input.UpdateWithTouchpad(&host.Window.Keyboard, &host.Window.Gamepad, &host.Window.Touchpad, deltaTime)
 	}
 	host.beginComponents()
 	tweening.Update(deltaTime)

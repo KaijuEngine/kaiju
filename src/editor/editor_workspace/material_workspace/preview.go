@@ -343,6 +343,18 @@ func (p *studioPreview) update(dt float64, allowCamera bool) {
 	mouse := &p.ed.Host().Window.Mouse
 	_, hover := stage.HoveredViewportKind()
 	p.control(mouse, hover && allowCamera, matrix.Float(dt))
+	if allowCamera && !p.dragging {
+		if g, ok := p.ed.Host().Window.Navigation.Take(p, hover); ok {
+			c := p.camera
+			if g.Alt {
+				c.Orbit(matrix.Vec3{-g.Pan[1] * .005, -g.Pan[0] * .005, 0})
+			} else {
+				k := c.Zoom() / matrix.Float(max(1, c.Height()))
+				c.SetLookAt(c.LookAt().Add(c.Right().Scale(-g.Pan[0] * k)).Add(c.Up().Scale(g.Pan[1] * k)))
+			}
+			c.SetZoom(matrix.Clamp(c.Zoom()/g.Scale, 1.25, 18))
+		}
+	}
 	view.SetCamera(p.camera)
 	p.position()
 	if p.spin {
@@ -392,8 +404,9 @@ func (p *studioPreview) control(m *hid.Mouse, hover bool, dt matrix.Float) {
 			yaw -= matrix.Float(m.DX * .4)
 			pitch = max(-86, min(pitch+matrix.Float(m.DY*.4), 86))
 		}
+		pivot := c.LookAt()
 		c.SetYawAndPitch(yaw, pitch)
-		c.SetLookAt(matrix.Vec3Zero())
+		c.SetLookAt(pivot)
 	}
 	if hover && m.ScrollY != 0 {
 		c.SetZoom(max(1.25, min(c.Zoom()*matrix.Float((1-.1*m.ScrollY)), 18)))

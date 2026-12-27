@@ -36,7 +36,7 @@ func (f inspectorField) Kind() string {
 	switch f.Path {
 	case "EntryPointStage":
 		return "stage"
-	case "Renderer", "CrashReporting.Destination":
+	case "Renderer", "CrashReporting.Destination", "TouchpadMode":
 		return "select"
 	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
@@ -106,6 +106,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"BatteryRefreshRate", "Battery refresh rate", "Caps the editor frame rate on battery power when the override is enabled. Zero removes the cap. The maximum is 320 fps.", e.BatteryRefreshRate, "fps"},
 		}},
 		{"interface", "Interface", []inspectorField{
+			{"TouchpadMode", "Touchpad detection", "Automatic uses native gestures. Prefer touchpad to pan on unidentified scrolling, or prefer mouse for wheel zoom.", e.TouchpadMode, ""},
 			{"UIScrollSpeed", "UI scroll speed", "Multiplies mouse wheel movement when scrolling editor panels. Larger values scroll farther per step. Zero uses 1.", e.UIScrollSpeed, ""},
 			{"ShowGrid", "Show viewport grid", "Shows or hides the placement grid in the editor viewport. Snapping works independently.", e.ShowGrid, ""},
 			{"UseSystemFileBrowser", "Use system file browser", "Uses the operating system’s file and folder picker where available. Turn off to use Kaiju’s built-in browser.", e.UseSystemFileBrowser, ""},
@@ -159,7 +160,12 @@ func (w *SettingsWorkspace) element(id string) *document.Element {
 }
 
 func (w *SettingsWorkspace) setupProjectSelectors() {
-	sel := w.element("Renderer").UI.ToSelect()
+	sel := w.element("TouchpadMode").UI.ToSelect()
+	sel.AddOption("Automatic", "")
+	sel.AddOption("Prefer touchpad", "touchpad")
+	sel.AddOption("Prefer mouse", "mouse")
+	sel.PickOptionWithoutEvent(max(0, slices.Index([]string{"", "touchpad", "mouse"}, w.editorSettings.TouchpadMode)))
+	sel = w.element("Renderer").UI.ToSelect()
 	sel.AddOption("Vulkan", rendering.BackendVulkan)
 	sel.AddOption("D3D12", rendering.BackendD3D12)
 	sel.PickOptionWithoutEvent(0)

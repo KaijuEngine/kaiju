@@ -327,6 +327,16 @@ func (o *Overlay) handlePointer() {
 	m := &o.host.Window.Mouse
 	local, inside := o.viewportLocalMouse(m)
 
+	if !o.dragging {
+		if g, ok := o.host.Window.Navigation.Take(o, inside); ok {
+			if g.Scale != 1 {
+				o.view.ZoomAt(o.view.zoom*float32(g.Scale), local)
+			}
+			o.view.PanBy(g.Pan)
+			o.updateZoomLabel()
+			o.layoutCanvas()
+		}
+	}
 	if inside && m.Scrolled() {
 		if o.view.ZoomWheel(float32(m.Scroll().Y()), local) {
 			o.updateZoomLabel()

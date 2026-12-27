@@ -620,6 +620,15 @@ func (v *StageView) routeStageViewportInput() {
 		stageMouseHeld(mouse),
 		stageMouseReleased(mouse),
 	)
+	if v.host.Window.Navigation.Pending() {
+		for i := range v.stageViewports {
+			vp := &v.stageViewports[i]
+			if vp.acceptsInput() && vp.camera != nil && v.host.Window.Navigation.Owns(vp.camera) {
+				active = i
+				break
+			}
+		}
+	}
 	if active != v.activeViewport {
 		v.activeCamera().StopFlyCamera()
 	}

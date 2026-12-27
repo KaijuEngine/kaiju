@@ -9,7 +9,9 @@ import (
 	"time"
 	"unsafe"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/dynlib"
+	"kaijuengine.com/platform/hid"
 )
 
 // AppKit owns these objects on the process main thread. Only scalar event
@@ -21,6 +23,7 @@ type cocoaWindow struct {
 	focused       bool
 }
 type cocoaEvent struct {
+	gesture      hid.GestureEvent
 	kind         uintptr
 	x, y, button int32
 	dx, dy       float32
@@ -125,11 +128,58 @@ func (s *cocoaWindow) capture(e uintptr) {
 			event.button = [5]int32{nativeMouseButtonLeft, nativeMouseButtonRight, nativeMouseButtonMiddle, nativeMouseButtonX1, nativeMouseButtonX2}[btn]
 			event.down = kind == 1 || kind == 3 || kind == 25
 		}
-	case 22:
-		event.dx = float32(scalar(e, "scrollingDeltaX"))
-		event.dy = float32(scalar(e, "scrollingDeltaY"))
-		if byte(send(e, "isDirectionInvertedFromDevice")) != 0 {
-			event.dy = -event.dy
+	case 22, 18, 30, 31: // scrollWheel, rotate, magnify, swipe
+		pos := dynlib.FloatMessage(e, "locationInWindow", [4]float64{}).Returned
+		g := &event.gesture
+		g.ID = uint64(kind)
+		g.Position = matrix.Vec2{matrix.Float(pos[0]), matrix.Float(dynlib.Rect(s.view, "bounds")[3] - pos[1])}
+		g.Fields = hid.GesturePosition
+		g.Source = hid.SourceTouchpad
+		phase := send(e, "phase")
+		switch kind {
+		case 22:
+			event.dx = float32(scalar(e, "scrollingDeltaX"))
+			event.dy = float32(scalar(e, "scrollingDeltaY"))
+			// AppKit already applies the user's scrolling direction. Only the
+			// historical mouse projection undoes vertical natural scrolling.
+			if send(e, "hasPreciseScrollingDeltas") != 0 {
+				g.Source = hid.SourceUnknown
+				g.Fields |= hid.GesturePan
+				g.Pan = matrix.NewVec2(event.dx, event.dy)
+				if momentum := send(e, "momentumPhase"); momentum != 0 {
+					phase = momentum
+					g.Momentum = true
+				}
+			} else {
+				g.Fields = 0
+			}
+			if byte(send(e, "isDirectionInvertedFromDevice")) != 0 {
+				event.dy = -event.dy
+			}
+		case 30:
+			g.Fields |= hid.GesturePinch
+			g.Scale = 1 + matrix.Float(scalar(e, "magnification"))
+		case 18:
+			// NSEvent.rotation returns float, unlike CGFloat magnification.
+			bits := scalar(e, "rotation")
+			g.Fields |= hid.GestureRotate
+			g.Rotation = matrix.Deg2Rad(*(*float32)(unsafe.Pointer(&bits)))
+		case 31:
+			g.Fields |= hid.GestureSwipe
+			g.Swipe = matrix.Vec2{-matrix.Float(scalar(e, "deltaX")), matrix.Float(scalar(e, "deltaY"))}
+			phase = 0
+		}
+		switch {
+		case phase&16 != 0:
+			g.Phase = hid.GestureCancel
+		case phase&8 != 0:
+			g.Phase = hid.GestureEnd
+		case phase&1 != 0:
+			g.Phase = hid.GestureBegin
+		case phase&6 != 0:
+			g.Phase = hid.GestureUpdate
+		case phase&32 != 0:
+			return
 		}
 	case 10, 11, 12:
 		event.button = int32(uint16(send(e, "keyCode")))

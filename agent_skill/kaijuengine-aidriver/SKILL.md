@@ -126,6 +126,7 @@ only for coordinates measured in logical window points.
 |---|---|
 | `mouse_move` | `x`, `y` |
 | `mouse_down`, `mouse_up`, `mouse_click` | `button`, optional `x` and `y`, optional `hold_frames` for clicks |
+| `gesture` | `gesture` is `pan` or `swipe` with `dx`, `dy`, or `pinch` or `rotate` with `value` (positive ratio or radians). Optional `phase` (discrete, begin, update, end, cancel), `sequence`, `momentum`, and paired `x`, `y`. |
 | `scroll` | `dx`, `dy`, optional `x` and `y` |
 | `key_down`, `key_up`, `key_press` | `key`, optional `hold_frames` for presses |
 | `type_text` | `text` |

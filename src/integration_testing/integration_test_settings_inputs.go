@@ -263,6 +263,18 @@ func testSettingsInputs(host *engine.Host) {
 		})
 	}
 	clickNav(20, "navEditor")
+	host.RunAfterFrames(23, func() {
+		picker := element("TouchpadMode").UI.ToSelect()
+		if picker.Name() != "Automatic" {
+			panic("wrong initial touchpad mode")
+		}
+		for i, want := range []string{"touchpad", "mouse", ""} {
+			picker.PickOption((i + 1) % 3)
+			if ed.settings.TouchpadMode != want {
+				panic("touchpad preference did not follow picker")
+			}
+		}
+	})
 	snapshot := func(file string) {
 		img, err := captureScreenshotImage(host)
 		if err != nil {

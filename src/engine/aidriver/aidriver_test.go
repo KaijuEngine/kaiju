@@ -244,3 +244,21 @@ func TestResizeLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateGestureSamples(t *testing.T) {
+	for _, tc := range []struct {
+		sample inputAction
+		valid  bool
+	}{
+		{inputAction{Type: actionGesture, Gesture: "pinch", Value: 1.2, Phase: "begin"}, true},
+		{inputAction{Type: actionGesture, Gesture: "pan", DX: 3, DY: -5, Momentum: true}, true},
+		{inputAction{Type: actionGesture, Gesture: "pinch", Value: 0}, false},
+		{inputAction{Type: actionGesture, Gesture: "pan", Phase: "lost"}, false},
+		{inputAction{Type: actionGesture, Gesture: "unknown"}, false},
+	} {
+		err := validateInput(&inputRequest{Actions: []inputAction{tc.sample}})
+		if (err == nil) != tc.valid {
+			t.Errorf("sample %+v returned %v", tc.sample, err)
+		}
+	}
+}

@@ -115,6 +115,11 @@ func (w *Window) processWin32Event(e win32.Event) {
 		if w.cursorLocked && !w.scriptedInput {
 			w.Mouse.SetMoveDelta(float32(e.X), -float32(e.Y))
 		}
+	case win32.TouchpadReady:
+		w.Touchpad.SetCapabilities(hid.GestureCapabilities{Available: hid.GesturePan | hid.GesturePinch | hid.GestureMomentum | hid.GestureLifecycle})
+	case win32.Touchpad:
+		g := e.Gesture
+		w.nativeGesture(g, matrix.Vec2{g.Pan[0] / 40, g.Pan[1] / 40})
 	case win32.MouseScroll:
 		if !w.scriptedInput {
 			w.Mouse.SetScroll(w.Mouse.ScrollX+e.DeltaX, w.Mouse.ScrollY+e.DeltaY)

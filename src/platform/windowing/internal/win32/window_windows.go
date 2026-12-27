@@ -371,6 +371,7 @@ type xinputState struct {
 type MonitorResolution struct{ Width, Height int }
 
 type Window struct {
+	pad manipulation
 	// Client aspect constraint for interactive resizing. A fixed window can
 	// still be resized by the game or maximized by the window manager.
 	AspectWidth, AspectHeight int32
@@ -526,6 +527,10 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return defWindowProc(hwnd, msg, wParam, lParam)
 	}
 	switch msg {
+	case 0x0250: // DM_POINTERHITTEST
+		if s.contact(wParam & 0xffff) {
+			return 0
+		}
 	case 0x0214: // WM_SIZING
 		if s.FixedSize {
 			if getWindowRect(hwnd, (*rect)(nativePointer(lParam))) {
@@ -571,6 +576,7 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			if s.lockCursor.active {
 				syscall.SyscallN(procClipCursor.Addr(), 0)
 			}
+			s.stopPad()
 			s.push(Event{Kind: Blur})
 		}
 		s.flushEvents()
@@ -589,6 +595,7 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		s.push(Event{Kind: Move, X: int32(s.left), Y: int32(s.top)})
 		s.flushEvents()
 	case wmSize:
+		s.resizePad()
 		var clientArea rect
 		if !getClientRect(hwnd, &clientArea) {
 			break
@@ -996,6 +1003,7 @@ func newSurface(name string, clientWidth, clientHeight, x, y int, style uintptr)
 
 func (s *Window) Show(handler func(Event)) {
 	s.dispatch = handler
+	s.initPad()
 	s.flushEvents()
 	procShowWindow.Call(s.hwnd, swShow)
 	var windowRect rect
@@ -1020,6 +1028,7 @@ func (s *Window) Destroy() {
 		return
 	}
 	s.dispatch = nil
+	s.closePad()
 	s.disableRawMouse()
 	if s.lockCursor.active {
 		s.UnlockCursor()
@@ -1115,6 +1124,7 @@ func (s *Window) Poll() {
 			syscall.Syscall(addrDispatchMessageW(), 1, uintptr(unsafe.Pointer(&m)), 0, 0)
 		}
 	}
+	s.pollPad()
 	s.confineCursor()
 	s.flushMotion()
 	s.flushEvents()

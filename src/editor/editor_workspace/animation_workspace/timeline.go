@@ -22,16 +22,17 @@ type timelineSelection struct {
 }
 
 type timelineState struct {
-	model        *animationdoc.Document
-	view         string
-	free, linked bool
-	start, span  float64
-	duration     float64
-	collapsed    map[timelineGroup]bool
-	scroll       int
-	sel          timelineSelection
-	drag         timelineDrag
-	canvas       timelineCanvas
+	scrollFraction float64
+	model          *animationdoc.Document
+	view           string
+	free, linked   bool
+	start, span    float64
+	duration       float64
+	collapsed      map[timelineGroup]bool
+	scroll         int
+	sel            timelineSelection
+	drag           timelineDrag
+	canvas         timelineCanvas
 }
 
 func (w *Workspace) closeTimeline() {

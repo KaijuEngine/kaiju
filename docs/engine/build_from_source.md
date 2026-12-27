@@ -55,6 +55,8 @@ already scale. Mouse positions and `Window.SetSize` use client pixels.
 
 Linux and SteamOS require glibc, pthreads, an X11 display (or XWayland),
 `libX11.so.6`, `libXcursor.so.1`, `libXrandr.so.2` with RandR 1.5, and the Vulkan loader.
+The optional `libXi.so.6` library enables XInput 2.1 smooth scroll axes and XInput 2.4 pinch, rotation and swipes when the server delivers them. XWayland may combine device sources. The editor keeps core mouse events available without libXi.
+
 For a headless window test use `KAIJU_TEST_WINDOW=1 xvfb-run -a go test ./platform/windowing`.
 
 ### Linux editor display scaling

@@ -199,6 +199,12 @@ func TestStudioPreviewCameraAndBounds(t *testing.T) {
 	if p.camera.Yaw() == 0 {
 		t.Fatal("orbit failed")
 	}
+	pivot := matrix.Vec3{1, 2, 0}
+	p.camera.SetLookAt(pivot)
+	p.control(&mouse, false, .1)
+	if p.camera.LookAt() != pivot {
+		t.Fatal("orbit discarded the pan offset")
+	}
 	p.lighting(1, 2)
 	a, _ := authoring.StudioEnvironment(rigs[p.rig], p.exposure, 0)
 	b, _ := authoring.StudioEnvironment(rigs[p.rig], p.exposure, 1)

@@ -65,7 +65,7 @@ func describeOperation(op session.Operation) session.Schema {
 	case "game.input", "game.gamepad":
 		d.Parameters = []session.Field{req("actions", "KaijuInputEvent[]"), opt("coordinate_space", "'framebuffer'|'window'"), opt("settle_frames", "integer")}
 		d.Defaults = session.Args{"coordinate_space": spaceFramebuffer, "settle_frames": 0}
-		d.Classes = map[string][]session.Field{"KaijuInputEvent": {req("type", "string"), opt("x", "number"), opt("y", "number"), opt("dx", "number"), opt("dy", "number"), opt("button", "string"), opt("key", "string"), opt("text", "string"), opt("hold_frames", "integer"), opt("frames", "integer"), opt("device", "integer"), opt("axis", "string"), opt("value", "number")}}
+		d.Classes = map[string][]session.Field{"KaijuInputEvent": {req("type", "string"), opt("gesture", "string"), opt("sequence", "integer"), opt("momentum", "boolean"), opt("phase", "string"), opt("x", "number"), opt("y", "number"), opt("dx", "number"), opt("dy", "number"), opt("button", "string"), opt("key", "string"), opt("text", "string"), opt("hold_frames", "integer"), opt("frames", "integer"), opt("device", "integer"), opt("axis", "string"), opt("value", "number")}}
 		d.ResultFields = []session.Field{frame, req("actions", "integer"), opt("warnings", "string[]")}
 		d.Example = `return kaiju.game.input{actions={{type="key_press",key="Space"}}}`
 		if op.Name == "game.gamepad" {

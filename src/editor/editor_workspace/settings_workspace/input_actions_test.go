@@ -31,7 +31,7 @@ func TestPendingSettingsAndReverts(t *testing.T) {
 
 func TestInputActionDraft(t *testing.T) {
 	want := hid.ActionConfig{
-		{Name: "Move", Bindings: []hid.Binding{{Key: "a", Scale: -1}, {Key: "D"}, {Axis: "left_x", Deadzone: .15}}},
+		{Name: "Move", Bindings: []hid.Binding{{Key: "a", Scale: -1}, {Key: "D"}, {Axis: "left_x", Deadzone: .15}, {Gesture: "pan_x", Momentum: true, Scale: -2}}},
 		{Name: "Jump", Bindings: []hid.Binding{{Key: "Space"}, {Button: "bottom", Device: 1}}, RepeatInterval: .07, RepeatDelay: .35},
 	}
 	d := inputFields(want, "revision")

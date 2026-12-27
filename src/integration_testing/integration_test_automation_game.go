@@ -26,6 +26,7 @@ func init() {
 
 func integrationAutomationGame(host *engine.Host) {
 	input, err := hid.NewActionMap(hid.ActionConfig{
+		{Name: "zoom", Bindings: []hid.Binding{{Gesture: "pinch", Scale: 2}}},
 		{Name: "lift", Bindings: []hid.Binding{{Key: "W"}}},
 		{Name: "jump", Bindings: []hid.Binding{{Key: "Space"}, {Button: "bottom"}}},
 		{Name: "move", Bindings: []hid.Binding{{Axis: "left_x", Deadzone: .2}}},
@@ -44,6 +45,11 @@ func integrationAutomationGame(host *engine.Host) {
 	host.SetEntityId(sphere, "player-1")
 	sphere.Transform.SetPosition(matrix.Vec3{0, 0.5, 0})
 	host.Updater.AddUpdate(func(float64) {
+		if host.Input.Pressed("zoom") {
+			if matrix.Abs(host.Window.Touchpad.Pinch()-1.1) > .0001 || matrix.Abs(host.Input.Value("zoom")-.275007) > .0001 {
+				panic("pinch and action samples disagree")
+			}
+		}
 		if host.Input.Held("lift") || host.Input.Held("move") {
 			pos := sphere.Transform.Position()
 			pos[0] += host.Input.Value("move") * .125
@@ -82,7 +88,11 @@ func integrationAutomationGame(host *engine.Host) {
 			assert(g.actions().actions.move.released)
 			g.input{actions={{type="gamepad_press",button="bottom",device=0}}}
 			assert(g.actions().actions.jump.released)
-			local inspected=g.inspect_entity{name="Player"}
+			g.input{actions={{type="gesture",gesture="pinch",value=1.1,phase="begin",sequence=1}}}
+ assert(g.actions().actions.zoom.pressed)
+ g.input{actions={{type="gesture",gesture="pinch",value=1,phase="cancel",sequence=1}}}
+ assert(g.actions().actions.zoom.released)
+ local inspected=g.inspect_entity{name="Player"}
 			assert(inspected.id=="player-1" and inspected.activeDrawings>=1)
 			g.assert_entity{id="player-1",active=true,rendered=true}
 			local pixels=g.assert_visible{name="Player",minimumPixels=100}

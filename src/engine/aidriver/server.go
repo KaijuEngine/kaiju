@@ -83,6 +83,7 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.list", Effect: session.Read, Usage: "kaiju.game.list({query='Player',limit=100}) lists registered entities by name or ID substring"},
 		{Name: "game.input", Effect: session.Command, Usage: "kaiju.game.input({actions={{type='key_press',key='Space'}}}) or kaiju.game.press(key), hold(key,frames). While paused each input frame advances the simulation one fixed tick."},
 		{Name: "game.record", Effect: session.Command, Usage: "local tape=kaiju.game.record(function() kaiju.game.press('W') end) records input, navigation commands, step and checkpoint calls. Use kaiju.game.replay(tape) in a fresh script to repeat them."},
+		{Name: "game.gesture", Usage: "kaiju.game.input({actions={{type='gesture',gesture='pinch',value=1.1}}})"},
 		{Name: "game.gamepad", Usage: "kaiju.game.input({actions={{type='gamepad_press',button='bottom',device=0},{type='gamepad_axis',axis='left_x',value=1}}})"},
 		{Name: "game.resize", Effect: session.Command, Usage: "kaiju.game.resize({width=1280,height=720}) optionally takes preview=true to simulate an adaptive device without the PC lock."},
 		{Name: "game.quit", Effect: session.Command, Usage: "kaiju.game.quit() closes this game"},

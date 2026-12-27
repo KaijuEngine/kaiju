@@ -79,6 +79,18 @@ func (w *Workspace) timelineWheel(e *document.Element) {
 	if !ok || t.drag.active || t.canvas.img == nil {
 		return
 	}
+	if g, ok := w.Host.Window.Navigation.Take(e.UI, true); ok {
+		width := max(1, t.canvas.right-t.canvas.left)
+		t.start = max(0, min(w.model.Clip().Duration-t.span, t.start-float64(g.Pan[0])*t.span/float64(width)))
+		t.scrollFraction -= float64(g.Pan[1]) / float64(max(1, t.canvas.row))
+		rows := int(t.scrollFraction)
+		t.scroll += rows
+		t.scrollFraction -= float64(rows)
+		if g.Scale != 1 {
+			w.timelineZoom(1/float64(g.Scale), t.seconds(p.X))
+		}
+		t.canvas.dirty = true
+	}
 	amount := w.Host.Window.Mouse.Scroll().Y()
 	if amount == 0 {
 		return

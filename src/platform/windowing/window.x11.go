@@ -24,7 +24,7 @@ var loadX11 = sync.OnceValue(func() error {
 		"libX11.so.6": `XInitThreads XGrabServer XUngrabServer XOpenDisplay XCloseDisplay XDefaultScreen XDefaultRootWindow XDisplayWidth
             XDisplayHeight XDisplayWidthMM XDisplayHeightMM XCreateSimpleWindow XDestroyWindow
             XMapRaised XRaiseWindow XSelectInput XInternAtom XSetWMProtocols XStoreName XPending
-            XNextEvent XNextRequest XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
+            XQueryExtension XGetEventData XFreeEventData XNextEvent XNextRequest XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
             XMoveWindow XMoveResizeWindow XResizeWindow XWarpPointer XGrabPointer XUngrabPointer XFlush XSendEvent XDefineCursor XFreeCursor
             XCreateBitmapFromData XCreatePixmapCursor XFreePixmap XChangeProperty XGetWindowProperty
             XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus XDeleteProperty`,
@@ -50,6 +50,7 @@ var loadX11 = sync.OnceValue(func() error {
 })
 
 type xWindow struct {
+	xi                                         xiState
 	width, height                              int32
 	d, id, root, screen, wmDelete, wmProtocols uintptr
 	// UI workers can change the same window's cursor concurrently.
@@ -139,6 +140,7 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	dynlib.Call4(xlib["XSetWMProtocols"], s.d, s.id, uintptr(unsafe.Pointer(&s.wmDelete)), 1)
 	// Key and button transitions, motion, exposure, structure, focus, property changes.
 	dynlib.Call3(xlib["XSelectInput"], s.d, s.id, 15|1<<6|1<<15|1<<17|1<<21|1<<22)
+	s.initGestures(w)
 	s.initClipboard()
 	s.setWindowHints(name, x, y, explicitPosition, w.game.Config)
 	if w.game.Config.Restricted || w.game.Config.Locked {
@@ -223,6 +225,9 @@ func destroyWindow(p unsafe.Pointer) {
 		s.id = 0
 	}
 	dynlib.Call1(xlib["XCloseDisplay"], s.d)
+	if s.xi.library != 0 {
+		s.xi.library.Close()
+	}
 }
 func (w *Window) cHandle() unsafe.Pointer   { return unsafe.Pointer(&w.x11().id) }
 func (w *Window) cInstance() unsafe.Pointer { return unsafe.Pointer(w.x11().d) }
@@ -475,7 +480,7 @@ func (w *Window) poll() {
 	var e xEvent
 	for !w.isDestroyed && dynlib.Call1(xlib["XPending"], s.d) > 0 {
 		dynlib.Call2(xlib["XNextEvent"], s.d, uintptr(unsafe.Pointer(&e)))
-		if w.dropEvent(&e) || s.scaleEvent(&e) || s.clipEvent(&e) {
+		if s.xi.handle(w, s, &e) || w.dropEvent(&e) || s.scaleEvent(&e) || s.clipEvent(&e) {
 			continue
 		}
 		fields := (*[48]int32)(unsafe.Pointer(&e))
@@ -486,6 +491,12 @@ func (w *Window) poll() {
 			w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{buttonId: int32(key), action: WindowEventButtonType(fields[0] - 1)})
 		case 4, 5:
 			if code >= 4 && code <= 7 {
+				// Core wheel buttons synthesized for a smooth XI2 scroll
+				// carry the same X timestamp and axis as the slave event.
+				axis := 1 - int(code-4)/2
+				if e[7] != 0 && s.xi.scrollTime[axis] == e[7] {
+					continue
+				}
 				if fields[0] == 4 {
 					d := [4][2]int32{{0, 1}, {0, -1}, {-1, 0}, {1, 0}}[code-4]
 					w.processMouseScrollEvent(&MouseScrollWindowEvent{d[0], d[1], x, y})
@@ -521,6 +532,11 @@ func (w *Window) poll() {
 				w.processMouseMoveEvent(&MouseMoveWindowEvent{x, y})
 			}
 		case 9:
+			// Scroll axes are cumulative. Ignore travel while another application
+			// owned focus and reestablish the device baselines.
+			if s.xi.opcode != 0 {
+				s.xi.refresh(s, w)
+			}
 			w.becameActive()
 		case 10:
 			// Moving focus from PointerRoot to this window can send a
