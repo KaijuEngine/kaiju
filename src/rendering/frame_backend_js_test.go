@@ -132,11 +132,27 @@ func TestWebGPUFrame(t *testing.T) {
 	if err != nil || !bytes.Equal(offscreen, pixel) {
 		t.Fatalf("offscreen color: %v %v", offscreen, err)
 	}
-	// A retained binding should see the rewritten stream on the next frame.
-	old := b.bindings[0].group
+	// Shift all the offsets on the next frame, as happens when an earlier
+	// draw enters the frustum. The same binding must see the new stream.
+	if len(b.bindings) != 1 {
+		t.Fatalf("expected one draw binding, got %d", len(b.bindings))
+	}
+	var old *webBinding
+	for _, binding := range b.bindings {
+		old = binding
+	}
 	record[16] = 0
 	if err = b.Begin(32, 32, [4]float32{}, nil); err != nil {
 		t.Fatal(err)
+	}
+	b.upload(make([]byte, 256))
+	large := b.resize(&b.world, 32, 32, "rgba16float", 8)
+	small := b.resize(&b.world, 16, 16, "rgba16float", 8)
+	if large == small || b.resize(&b.world, 32, 32, "rgba16float", 8) != large {
+		t.Fatal("alternating view sizes discarded a compatible attachment")
+	}
+	if b.resize(&b.opaqueColor, 16, 16, "rgba16float", 8) == small {
+		t.Fatal("sampled color aliased a render attachment")
 	}
 	b.sky.prepare(b, RenderViewFrame{}, g)
 	pass = b.beginPass(color.(*webTexture), depth.(*webTexture), b.upload(b.packed), -1, [4]float32{}, false)
@@ -145,7 +161,7 @@ func TestWebGPUFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !old.Equal(b.bindings[0].group) {
+	if len(b.bindings) != 1 || old.used != b.bindingFrame {
 		t.Fatal("discarded a compatible WebGPU bind group")
 	}
 	shadow := b.resize(&b.shadows[0], 32, 32, "depth16unorm", 2)

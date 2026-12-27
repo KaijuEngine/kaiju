@@ -28,7 +28,7 @@ type webGPU struct {
 	filters                             [2]*webTexture
 	bloom                               *webTexture
 	sceneSampler                        js.Value
-	retired                             []*webTexture
+	spares                              []webAttachment
 	shadows                             [MaxCascades]*webTexture
 	emptyShadow                         *webTexture
 	comparison                          js.Value
@@ -37,8 +37,10 @@ type webGPU struct {
 	blits                               map[string]js.Value
 	arena                               []webUpload
 	page                                int
-	bindings                            []webBinding
-	draw                                int
+	bindings                            map[webBindingKey]*webBinding
+	bindingFrame                        uint64
+	primedOpaque                        bool
+	offsets                             js.Value
 	packed                              []byte
 	geometryScratch                     []byte
 	deform                              deformUploadQueue
@@ -164,30 +166,44 @@ func (b *webGPU) Begin(width, height int, clear [4]float32, _ *gpuTimer) error {
 	}
 	b.clear = clear
 	b.page = 0
-	b.draw = 0
+	b.bindingFrame++
 	b.encoder = b.device.Call("createCommandEncoder")
 	return nil
 }
 
 func (b *webGPU) End() error {
-	clear(b.bindings[b.draw:])
-	b.bindings = b.bindings[:b.draw]
+	// Keep one frame of slack for alternating visibility. Drop old texture,
+	// target and buffer references once they leave the working set.
+	for key, binding := range b.bindings {
+		if b.bindingFrame-binding.used > 1 {
+			delete(b.bindings, key)
+		}
+	}
 	for i := range b.arena {
 		p := &b.arena[i]
 		if len(p.data) == 0 {
 			continue
 		}
-		b.writeBuffer(p.buffer, p.data)
+		// writeBuffer snapshots the source on the content timeline. Keep
+		// the staging array, instead of allocating megabytes of JS garbage.
+		js.CopyBytesToJS(p.staging, p.data)
+		b.queue.Call("writeBuffer", p.buffer, 0, p.staging, 0, len(p.data))
 		p.data = p.data[:0]
 	}
 	canvas := b.context.Call("getCurrentTexture")
 	b.encoder.Call("copyTextureToTexture", webDict{"texture": b.screen.handle}, webDict{"texture": canvas}, []any{b.width, b.height, 1})
 	b.queue.Call("submit", []any{b.encoder.Call("finish")})
 	b.encoder = js.Undefined()
-	for _, t := range b.retired {
-		t.Close()
+	keep := b.spares[:0]
+	for _, a := range b.spares {
+		if a.frame == b.bindingFrame {
+			keep = append(keep, a)
+		} else {
+			a.texture.Close()
+		}
 	}
-	b.retired = b.retired[:0]
+	clear(b.spares[len(keep):])
+	b.spares = keep
 	return nil
 }
 
@@ -198,6 +214,10 @@ func (b *webGPU) WaitIdle() error {
 func (b *webGPU) Close() {
 	b.sky.close()
 	b.locals.close()
+	for _, a := range b.spares {
+		a.texture.Close()
+	}
+	b.spares = nil
 	b.screen.Close()
 	b.depth.Close()
 	b.world.Close()
@@ -244,8 +264,9 @@ func (b *webGPU) buffer(data []byte, usage int) js.Value {
 // Pack dynamic uniforms, instance streams and bound buffers into a few
 // queue writes per frame. Queue ordering protects reuse on the next frame.
 type webUpload struct {
-	buffer js.Value
-	data   []byte
+	buffer  js.Value
+	staging js.Value
+	data    []byte
 }
 
 type webRange struct{ page, offset, size int }
@@ -265,7 +286,8 @@ func (b *webGPU) upload(data []byte) webRange {
 				n *= 2
 			}
 			buf := b.device.Call("createBuffer", webDict{"size": n, "usage": 8 | 64 | 128})
-			b.arena = append(b.arena, webUpload{buf, make([]byte, 0, n)})
+			staging := js.Global().Get("Uint8Array").New(n)
+			b.arena = append(b.arena, webUpload{buffer: buf, staging: staging, data: make([]byte, 0, n)})
 		}
 		p := &b.arena[b.page]
 		off := (len(p.data) + 255) &^ 255

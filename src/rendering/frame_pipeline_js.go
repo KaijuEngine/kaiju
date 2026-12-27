@@ -62,9 +62,9 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	bind := func(i int, kind string, desc webDict) {
 		bindings = append(bindings, webDict{"binding": i, "visibility": 3, kind: desc})
 	}
-	bind(0, "buffer", webDict{})
-	bind(1, "buffer", webDict{"type": "read-only-storage"})
-	bind(2, "buffer", webDict{})
+	bind(0, "buffer", webDict{"hasDynamicOffset": true})
+	bind(1, "buffer", webDict{"type": "read-only-storage", "hasDynamicOffset": true})
+	bind(2, "buffer", webDict{"hasDynamicOffset": true})
 	for i := range key.textures {
 		bind(3+i, "texture", webDict{})
 		bind(11+i, "sampler", webDict{})
@@ -80,7 +80,7 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 		// particle light selection alongside all six deformation slots.
 		bindings = append(bindings, webDict{"binding": 26, "visibility": 2, "buffer": webDict{"type": "read-only-storage"}})
 		if p.localLighting {
-			bind(27, "buffer", webDict{"type": "read-only-storage"})
+			bind(27, "buffer", webDict{"type": "read-only-storage", "hasDynamicOffset": true})
 			bindings = append(bindings, webDict{"binding": 28, "visibility": 2, "texture": webDict{"sampleType": "depth"}})
 		}
 		if isVFXVertex(key.shader.data.Vertex) || key.shader.data.samplesScene {
@@ -214,6 +214,44 @@ func (p *webPass) resume(readOnly bool) {
 	p.active, p.mesh = nil, nil
 }
 
+func (p *webPass) pipelineKey(mat *Material, debug bool) webPipelineKey {
+	pipe := &mat.pipelineInfo
+	key := webPipelineKey{shader: mat.Shader, pass: mat.renderPass.construction.Name, format: p.format, textures: len(mat.Textures),
+		geometryDebug: debug,
+		raster:        pipe.Rasterization, topology: pipe.InputAssembly.Topology, compare: pipe.DepthStencil.DepthCompareOp,
+		test: pipe.DepthStencil.DepthTestEnable, write: pipe.DepthStencil.DepthWriteEnable,
+		src: "src-alpha", dst: "one-minus-src-alpha", alphaSrc: "one", alphaDst: "one-minus-src-alpha"}
+	switch {
+	case p.cascade >= 0:
+		key.pass = "shadow"
+	case key.pass == "ui_css":
+		key.blend = true
+		if len(pipe.ColorBlendAttachments) == 1 {
+			a := pipe.ColorBlendAttachments[0]
+			if a.DstColorBlendFactor == gpu_enums.BlendFactorOne {
+				key.dst = "one"
+			}
+			if a.SrcColorBlendFactor == gpu_enums.BlendFactorDstColor {
+				key.src = "dst"
+			}
+			if a.SrcAlphaBlendFactor == gpu_enums.BlendFactorZero {
+				key.alphaSrc = "zero"
+			}
+			if a.DstAlphaBlendFactor == gpu_enums.BlendFactorOne {
+				key.alphaDst = "one"
+			}
+		}
+	case key.pass == "vfx_additive":
+		key.blend = true
+		key.dst = "one"
+		key.alphaSrc = "zero"
+		key.alphaDst = "one"
+	default:
+		key.blend = mat.IsTransparent() || key.pass == "transparent" || key.pass == "ui_transparent" || key.pass == "vfx_reduced" || key.pass == "gizmo_overlay" || key.pass == "vfx_transparent"
+	}
+	return key
+}
+
 func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, start, count int) error {
 	b := p.b
 	mesh, _ := group.Mesh.MeshId.native.(*webMesh)
@@ -263,40 +301,7 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 		}
 		instances = records
 	}
-	pipe := &mat.pipelineInfo
-	key := webPipelineKey{shader: mat.Shader, pass: mat.renderPass.construction.Name, format: p.format, textures: len(mat.Textures),
-		geometryDebug: len(ranges) != 0 && state.geometry.debug,
-		raster:        pipe.Rasterization, topology: pipe.InputAssembly.Topology, compare: pipe.DepthStencil.DepthCompareOp,
-		test: pipe.DepthStencil.DepthTestEnable, write: pipe.DepthStencil.DepthWriteEnable,
-		src: "src-alpha", dst: "one-minus-src-alpha", alphaSrc: "one", alphaDst: "one-minus-src-alpha"}
-	switch {
-	case p.cascade >= 0:
-		key.pass = "shadow"
-	case key.pass == "ui_css":
-		key.blend = true
-		if len(pipe.ColorBlendAttachments) == 1 {
-			a := pipe.ColorBlendAttachments[0]
-			if a.DstColorBlendFactor == gpu_enums.BlendFactorOne {
-				key.dst = "one"
-			}
-			if a.SrcColorBlendFactor == gpu_enums.BlendFactorDstColor {
-				key.src = "dst"
-			}
-			if a.SrcAlphaBlendFactor == gpu_enums.BlendFactorZero {
-				key.alphaSrc = "zero"
-			}
-			if a.DstAlphaBlendFactor == gpu_enums.BlendFactorOne {
-				key.alphaDst = "one"
-			}
-		}
-	case key.pass == "vfx_additive":
-		key.blend = true
-		key.dst = "one"
-		key.alphaSrc = "zero"
-		key.alphaDst = "one"
-	default:
-		key.blend = mat.IsTransparent() || key.pass == "transparent" || key.pass == "ui_transparent" || key.pass == "vfx_reduced" || key.pass == "gizmo_overlay" || key.pass == "vfx_transparent"
-	}
+	key := p.pipelineKey(mat, len(ranges) != 0 && state.geometry.debug)
 	for i, data := range f.bound {
 		if len(data) == 0 {
 			continue
@@ -379,7 +384,7 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	}
 	p.bindMesh(mesh)
 	emit := func() {
-		p.encoder.Call("setBindGroup", 0, b.bindGroup(k))
+		p.setBindings(k)
 		if num > 0 {
 			p.encoder.Call("drawIndexed", num, count, first)
 		} else {
@@ -404,19 +409,20 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	return nil
 }
 
+// Converting the same string at every mesh switch allocates a Go finalizer
+// per draw in syscall/js. Retain one handle for the life of the WASM module.
+var webIndexFormat = js.ValueOf("uint32")
+
 func (p *webPass) bindMesh(mesh *webMesh) {
 	if p.mesh != mesh {
 		p.encoder.Call("setVertexBuffer", 0, mesh.vertices)
 		if mesh.indices.Truthy() {
-			p.encoder.Call("setIndexBuffer", mesh.indices, "uint32")
+			p.encoder.Call("setIndexBuffer", mesh.indices, webIndexFormat)
 		}
 		p.mesh = mesh
 	}
 }
 
-// Draw order is stable for most frames. Reuse native bind groups while all
-// resources and byte ranges still match, even when their contents changed.
-// Keep only one frame of references and drop unused slots on presentation.
 type webStorage struct {
 	binding int
 	data    webRange
@@ -434,20 +440,38 @@ type webBindingKey struct {
 	depth, scene             *webTexture
 }
 type webBinding struct {
-	key   webBindingKey
+	used  uint64
 	group js.Value
 }
 
-func (b *webGPU) bindGroup(k webBindingKey) js.Value {
-	i := b.draw
-	b.draw++
-	if i == len(b.bindings) {
-		b.bindings = append(b.bindings, webBinding{})
+// The upload arena is repacked every frame. Inserting one visible object
+// shifts later offsets without changing their GPU resources. Supply those
+// offsets in binding-number order, keeping pages and exact sizes in the key.
+func (p *webPass) setBindings(k webBindingKey) {
+	b := p.b
+	if b.bindings == nil {
+		b.bindings = make(map[webBindingKey]*webBinding)
+		b.offsets = js.Global().Get("Uint32Array").New(4)
 	}
-	slot := &b.bindings[i]
-	if slot.key == k {
-		return slot.group
+	b.offsets.SetIndex(0, k.globals.offset)
+	b.offsets.SetIndex(1, k.instances.offset)
+	b.offsets.SetIndex(2, k.push.offset)
+	n := 3
+	if k.localDepth != nil {
+		b.offsets.SetIndex(3, k.lightGrid.offset)
+		n++
 	}
+	k.globals.offset, k.instances.offset, k.push.offset, k.lightGrid.offset = 0, 0, 0, 0
+	slot := b.bindings[k]
+	if slot == nil {
+		slot = &webBinding{group: b.createBindings(k)}
+		b.bindings[k] = slot
+	}
+	slot.used = b.bindingFrame
+	p.encoder.Call("setBindGroup", 0, slot.group, b.offsets, 0, n)
+}
+
+func (b *webGPU) createBindings(k webBindingKey) js.Value {
 	entries := []any{webEntry(0, k.globals.resource(b)), webEntry(1, k.instances.resource(b)), webEntry(2, k.push.resource(b))}
 	for i, t := range k.textures {
 		if t == nil {
@@ -477,7 +501,5 @@ func (b *webGPU) bindGroup(k webBindingKey) js.Value {
 		}
 		entries = append(entries, webEntry(32+extra.binding, extra.data.resource(b)))
 	}
-	slot.key = k
-	slot.group = b.device.Call("createBindGroup", webDict{"layout": k.pipeline.layout, "entries": entries})
-	return slot.group
+	return b.device.Call("createBindGroup", webDict{"layout": k.pipeline.layout, "entries": entries})
 }

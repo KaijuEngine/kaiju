@@ -8,14 +8,28 @@ import (
 	"unsafe"
 )
 
-// Temporary scene attachments can be shared across sequential views. Delay
-// destruction across resizes until every command referencing them is submitted.
+// Sequential offscreen and canvas views alternate sizes every frame.
+// Keep displaced attachments until the next submission. Match by slot
+// so a sampled input can never alias another pass's render target.
+type webAttachment struct {
+	slot    **webTexture
+	texture *webTexture
+	frame   uint64
+}
+
 func (b *webGPU) resize(slot **webTexture, w, h int, format string, bpp int) *webTexture {
 	if t := *slot; t != nil {
 		if t.width == w && t.height == h && t.format == format {
 			return t
 		}
-		b.retired = append(b.retired, t)
+		old := webAttachment{slot, t, b.bindingFrame}
+		for i, a := range b.spares {
+			if a.slot == slot && a.texture.width == w && a.texture.height == h && a.texture.format == format {
+				*slot, b.spares[i] = a.texture, old
+				return *slot
+			}
+		}
+		b.spares = append(b.spares, old)
 	}
 	*slot = b.texture(w, h, 1, format, bpp)
 	return *slot
@@ -229,6 +243,27 @@ func webUIGroup(p *RenderPassGroup) bool {
 }
 
 func (p *webPass) groups(pass *RenderPassGroup, view RenderViewFrame) error {
+	// A browser can defer shader compilation until submission and stall
+	// presentation for hundreds of milliseconds on the first visible draw.
+	// Prime the initial scene's ordinary opaque pipelines together, including
+	// materials outside the starting frustum. Deformation bindings need the
+	// captured instance stream and are still resolved at draw time.
+	if !p.b.primedOpaque && p.cascade < 0 && pass.renderPass.construction.Name == "opaque" && len(pass.draws) > 0 {
+		for i := range pass.draws {
+			groups := pass.draws[i].instanceGroups
+			for j := range groups {
+				g := &groups[j]
+				m := g.MaterialInstance
+				if g.destroyed || m == nil || m.Shader == nil || len(g.boundInstanceData) != 0 ||
+					m.Shader.data.samplesScene || isVFXVertex(m.Shader.data.Vertex) {
+					continue
+				}
+				// Cache any compilation error for the draw that needs it.
+				_, _ = p.b.pipeline(p.pipelineKey(m, false))
+			}
+		}
+		p.b.primedOpaque = true
+	}
 	// Capture the opaque result once, before the first transparent draw.
 	// Reading from the current color attachment would create a feedback loop.
 	if pass.renderPass.construction.Name == "transparent" {

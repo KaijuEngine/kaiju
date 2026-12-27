@@ -3,7 +3,7 @@
 /******************************************************************************/
 /* webaudio.go                                                                */
 /******************************************************************************/
-/* Pure-Go WebAudio backend for js/wasm — Phase 13 of the SoLoud port plan.   */
+/* Pure-Go WebAudio backend for js/wasm â€” Phase 13 of the SoLoud port plan.   */
 /*                                                                            */
 /* The C++ 20200207 snapshot has no WebAudio backend (its emscripten builds   */
 /* drove SDL2 audio); this file is therefore a Go-native backend, not a 1:1   */
@@ -12,41 +12,10 @@
 /* a new WEBAUDIO BACKENDS id (Go-port extension appended after the C++ enum) */
 /* and is AUTO-capable: on js/wasm builds Soloud::AUTO resolves to WebAudio.  */
 /*                                                                            */
-/* Mechanism (plan Phase 13): an AudioContext + ScriptProcessorNode feeds     */
-/* soloud.Mix() on the audio callback thread. Every buffer is preallocated    */
-/* at init (mix buffer + deinterleave scratch); the per-callback path does    */
-/* no Go heap allocation beyond the unavoidable small js.Value wrappers the   */
-/* syscall/js bridge creates, keeping wasm memory flat over long runs. The    */
-/* plan's single documented alignment-free buffer helper lives here too       */
-/* (copyChannelToJS: []float32 → []byte reinterpretation computed once).      */
-/*                                                                            */
-/* Device-reported sample rate: the AudioContext rate is authoritative        */
-/* (WebAudio cannot renegotiate it), so postinit always receives              */
-/* ctx.sampleRate regardless of the requested rate — mixing at any other      */
-/* rate would shift playback pitch, since the ScriptProcessor consumes at     */
-/* the context rate. This mirrors the C++ SDL2 backend, which mixes at the    */
-/* device-obtained freq.                                                      */
-/*                                                                            */
-/* Buffer size: ScriptProcessorNode requires a power-of-two callback size in  */
-/* [256, 16384]; the resolved aBufferSize is rounded up to the next power of  */
-/* two and clamped.                                                           */
-/*                                                                            */
-/* Autoplay policy: browsers start the context suspended until a user         */
-/* gesture. The backend wires one-time pointerdown/keydown/touchstart         */
-/* listeners that resume() the context (fire-and-forget), and the mix         */
-/* callback also resumes a suspended context when it observes one. The        */
-/* webdev test harness additionally launches Brave with                       */
-/* --autoplay-policy=no-user-gesture-required so automated runs play.         */
-/*                                                                            */
-/* Mix health hook: a persistent window.__kaijuSoloudStatus object (created   */
-/* once at init, fields updated in-place from the callback — no per-callback  */
-/* JS object allocation) exposes {backend, state, sampleRate, bufferSize,     */
-/* channels, mixes, peak} for the __kaijuTestStatus-style smoke harness.      */
-/*                                                                            */
-/* Failure paths release every JS resource they created before returning an   */
-/* error (unlike the raw-fd backends, a leaked AudioContext cannot be         */
-/* closed by a later Deinit), so mBackendData/mBackendCleanupFunc are only    */
-/* installed once init is guaranteed to succeed.                             */
+/* Mixing runs on the browser main thread alongside the WASM renderer.      */
+/* Schedule short, contiguous, one-shot blocks on the AudioContext clock.     */
+/* Already scheduled audio keeps playing while the renderer is busy.         */
+/* The device sample rate drives both mixing and block timestamps.           */
 /******************************************************************************/
 
 package backend
@@ -54,7 +23,6 @@ package backend
 import (
 	"fmt"
 	"math"
-	"sync/atomic"
 	"syscall/js"
 	"unsafe"
 
@@ -73,30 +41,29 @@ type webAudioData struct {
 	soloud *soloud.Soloud
 	// ctx is the AudioContext.
 	ctx js.Value
-	// node is the ScriptProcessorNode.
-	node js.Value
-	// mixBuffer is the preallocated interleaved mix target
-	// (samples*channels floats), the counterpart of the C++ backends'
-	// `float *buffer` / AlignedFloatBuffer. Allocated once; the callback
-	// path must not allocate.
+	// The context owns each scheduled source until its block has played.
+	timer     js.Value
+	frame     js.Value
+	rate      int
+	next      float64
+	underruns int
+	// mixBuffer holds samples*channels interleaved floats.
 	mixBuffer []float32
 	// channelBuffer is the preallocated per-channel deinterleave scratch.
 	channelBuffer []float32
 	// channelBytes reinterprets channelBuffer as bytes (computed once at
-	// init; see copyChannelToJS) so the callback path performs no unsafe
-	// reinterpretation and no allocation.
+	// init) so the channel copy needs no further conversion or allocation.
 	channelBytes []byte
 	// jsU8 is a preallocated Uint8Array (samples*4) receiving the channel
 	// bytes; jsF32 is a Float32Array view over the same ArrayBuffer.
-	// Float32Array.set(jsF32) then bulk-copies into the output channel.
+	// copyToChannel then bulk-copies into the output channel.
 	jsU8  js.Value
 	jsF32 js.Value
-	// samples is the per-callback sample count (the ScriptProcessor
-	// buffer size).
+	// samples is the frame count in one scheduled block.
 	samples int
 	// channels is the output channel count (1 or 2).
 	channels int
-	// onaudio is the onaudioprocess handler (released on cleanup).
+	// onaudio is the queue refill callback (released on cleanup).
 	onaudio js.Func
 	// gestureFuncs are the autoplay-policy resume listeners (released and
 	// removed on cleanup).
@@ -104,19 +71,13 @@ type webAudioData struct {
 	// noopCatch swallows promise rejections from fire-and-forget resume()
 	// calls (browsers surface unhandled rejections as console errors).
 	noopCatch js.Func
-	// mixes counts onaudioprocess invocations (health hook).
-	mixes atomic.Uint64
-	// peak is the max |sample| of the most recent mix (callback-thread
-	// only; published to the status object throttled).
-	peak float64
+	// mixes counts scheduled blocks (health hook).
+	mixes uint64
 	// status is the persistent window.__kaijuSoloudStatus object.
 	status js.Value
 }
 
-// webaudioRoundBufferSize clamps aBufferSize into the ScriptProcessorNode
-// range and rounds up to the next power of two (the node rejects other
-// sizes). 256..16384 are the spec's valid AudioBuffer sizes for
-// createScriptProcessor.
+// Keep the same power-of-two mixing sizes as the legacy callback backend.
 func webaudioRoundBufferSize(aBuffer uint) int {
 	b := int(aBuffer)
 	if b < 256 {
@@ -197,60 +158,66 @@ func webaudioWireGestureListeners(data *webAudioData) {
 	}
 }
 
-// copyChannelToJS bulk-copies one deinterleaved channel into the
-// ScriptProcessor's output Float32Array for that channel.
-//
-// This is the plan §1's one documented alignment-free buffer helper: the
-// Go float32 scratch is reinterpreted as bytes (computed ONCE at init into
-// webAudioData.channelBytes — the callback path performs no unsafe
-// reinterpretation), bounced through a preallocated Uint8Array with
-// CopyBytesToJS, and handed to Float32Array.set via a preallocated
-// Float32Array view of the same ArrayBuffer. No per-callback allocation.
-func copyChannelToJS(data *webAudioData, outBuffer js.Value, channel int) {
-	js.CopyBytesToJS(data.jsU8, data.channelBytes)
-	outBuffer.Call("getChannelData", channel).Call("set", data.jsF32)
+// Keep the channel scratch on both sides of the WASM boundary. Copy into
+// fresh browser-owned audio so later mixes cannot alter a queued block.
+func (data *webAudioData) schedule() {
+	out := data.ctx.Call("createBuffer", data.channels, data.samples, data.rate)
+	data.soloud.Mix(data.mixBuffer, uint(data.samples))
+	peak := 0.0
+	for ch := 0; ch < data.channels; ch++ {
+		for i := 0; i < data.samples; i++ {
+			s := data.mixBuffer[i*data.channels+ch]
+			data.channelBuffer[i] = s
+			peak = max(peak, math.Abs(float64(s)))
+		}
+		js.CopyBytesToJS(data.jsU8, data.channelBytes)
+		out.Call("copyToChannel", data.jsF32, ch)
+	}
+
+	source := data.ctx.Call("createBufferSource")
+	source.Set("buffer", out)
+	source.Call("connect", data.ctx.Get("destination"))
+	start, drained := data.blockStart(data.ctx.Get("currentTime").Float())
+	if drained {
+		data.underruns++
+		data.status.Set("underruns", data.underruns)
+	}
+	source.Call("start", start)
+	data.mixes++
+	data.status.Set("mixes", int(data.mixes))
+	data.status.Set("peak", peak)
 }
 
-// webaudioOnAudioProcess is the ScriptProcessorNode callback: mix one buffer
-// on the audio thread and hand it to the output channels. This runs on the
-// browser's audio path — no allocation, no blocking calls.
-func webaudioOnAudioProcess(data *webAudioData) js.Func {
+func (data *webAudioData) blockStart(now float64) (float64, bool) {
+	drained := data.next != 0 && data.next < now
+	if data.next == 0 || data.next < now {
+		// A long stall or a throttled background tab can drain the queue.
+		// Restart at the current clock, never replay an expired block.
+		data.next = now + 128/float64(data.rate)
+	}
+	start := data.next
+	data.next += float64(data.samples) / float64(data.rate)
+	return start, drained
+}
+
+// Service the queue before rendering, with a timer for missed animation
+// frames. The audio clock alone determines whether work is due. Snapshot
+// the deadline so a slow mixer cannot get caught in a catch-up loop.
+func webaudioRefill(data *webAudioData) js.Func {
 	return js.FuncOf(func(this js.Value, args []js.Value) any {
-		event := args[0]
-		out := event.Get("outputBuffer")
-
-		data.soloud.Mix(data.mixBuffer, uint(data.samples))
-
-		// Deinterleave 1212.. into 1111./2222. per channel and track the
-		// peak magnitude for the health hook, in the same pass.
-		peak := 0.0
-		for ch := 0; ch < data.channels; ch++ {
-			for i := 0; i < data.samples; i++ {
-				s := data.mixBuffer[i*data.channels+ch]
-				data.channelBuffer[i] = s
-				a := math.Abs(float64(s))
-				if a > peak {
-					peak = a
-				}
-			}
-			copyChannelToJS(data, out, ch)
+		if len(args) > 0 {
+			data.frame = js.Global().Call("requestAnimationFrame", data.onaudio)
 		}
-		data.peak = peak
-		mixes := data.mixes.Add(1)
-
-		// A suspended context stops scheduling callbacks; if we ever see
-		// one (policy change, tab restore), ask for a resume.
-		webaudioResume(data)
-
-		// Publish health throttled (every 8 mixes) — the status object is
-		// updated in place, so this allocates nothing on the JS heap.
-		if mixes%8 == 0 {
-			data.status.Set("mixes", int(mixes))
-			data.status.Set("peak", peak)
-			state := data.ctx.Get("state")
-			if state.Type() == js.TypeString {
-				data.status.Set("state", state.String())
-			}
+		state := data.ctx.Get("state")
+		data.status.Set("state", state)
+		if state.String() != "running" {
+			return nil
+		}
+		now := data.ctx.Get("currentTime").Float()
+		seconds := float64(data.samples) / float64(data.rate)
+		until := now + max(.115, seconds)
+		for n := 0; n < 32 && data.next < until; n++ {
+			data.schedule()
 		}
 		return nil
 	})
@@ -263,11 +230,10 @@ func webaudioCleanup(aSoloud *soloud.Soloud) {
 	}
 	data := aSoloud.BackendData().(*webAudioData)
 
-	// Stop scheduling callbacks first, then release the handler.
-	func() {
-		defer func() { _ = recover() }() // disconnect throws if already gone
-		data.node.Call("disconnect")
-	}()
+	js.Global().Call("clearInterval", data.timer)
+	if data.frame.Truthy() {
+		js.Global().Call("cancelAnimationFrame", data.frame)
+	}
 	data.onaudio.Release()
 
 	// Remove and release the autoplay-policy gesture listeners.
@@ -287,11 +253,11 @@ func webaudioCleanup(aSoloud *soloud.Soloud) {
 		defer func() { _ = recover() }()
 		p := data.ctx.Call("close")
 		if p.Type() == js.TypeObject {
-			p.Call("catch", js.FuncOf(func(this js.Value, args []js.Value) any { return nil }))
+			p.Call("catch", js.Global().Get("Boolean"))
 		}
 	}()
 
-	// delete data — GC no-op; drop the references 1:1 with the C++ delete
+	// delete data â€” GC no-op; drop the references 1:1 with the C++ delete
 	// order (the slices die with the backend data).
 	data.mixBuffer = nil
 	data.channelBuffer = nil
@@ -302,9 +268,8 @@ func webaudioCleanup(aSoloud *soloud.Soloud) {
 // aChannels) entry point contract.
 //
 // aSamplerate is intentionally ignored: the AudioContext's device-reported
-// rate is authoritative (see the file header). aChannels accepts AUTO (0 →
-// 2), 1 or 2; anything else is INVALID_PARAMETER (the ScriptProcessor
-// destination is stereo, and the null driver's guard style is kept).
+// rate is authoritative (see the file header). aChannels accepts AUTO (0 â†’
+// 2), 1 or 2.
 func webaudioInit(aSoloud *soloud.Soloud, aFlags uint, aSamplerate uint, aBuffer uint, aChannels uint) soloud.Result {
 	channels := int(aChannels)
 	if channels == 0 { // AUTO
@@ -334,13 +299,11 @@ func webaudioInit(aSoloud *soloud.Soloud, aFlags uint, aSamplerate uint, aBuffer
 		deviceRate = 44100
 	}
 
-	// Create the ScriptProcessorNode and preallocate every buffer.
-	node := ctx.Call("createScriptProcessor", samples, 0, channels)
-	data.node = node
+	data.rate = deviceRate
 	data.mixBuffer = make([]float32, samples*channels)
 	data.channelBuffer = make([]float32, samples)
 	// The one documented alignment-free reinterpretation (see
-	// copyChannelToJS): channelBuffer viewed as bytes, computed once.
+	// schedule): channelBuffer viewed as bytes, computed once.
 	data.channelBytes = unsafe.Slice((*byte)(unsafe.Pointer(&data.channelBuffer[0])), len(data.channelBuffer)*4)
 	data.jsU8 = js.Global().Get("Uint8Array").New(len(data.channelBytes))
 	data.jsF32 = js.Global().Get("Float32Array").New(data.jsU8.Get("buffer"), 0, samples)
@@ -356,14 +319,12 @@ func webaudioInit(aSoloud *soloud.Soloud, aFlags uint, aSamplerate uint, aBuffer
 	status.Set("bufferSize", samples)
 	status.Set("channels", channels)
 	status.Set("mixes", 0)
+	status.Set("underruns", 0)
 	status.Set("peak", 0)
 	data.status = status
 	js.Global().Set("__kaijuSoloudStatus", status)
 
-	// Init is now guaranteed to succeed: install the backend contract and
-	// run postinit BEFORE wiring the callback — once the node is connected
-	// the audio callback can fire immediately, and it needs the scratch
-	// buffers postinit allocates.
+	// Finish mixer initialization before starting the refill timer.
 	aSoloud.SetBackendData(data)
 	aSoloud.SetBackendCleanupFunc(webaudioCleanup)
 	// postinit with the device-reported sample rate; the buffer size is
@@ -371,10 +332,11 @@ func webaudioInit(aSoloud *soloud.Soloud, aFlags uint, aSamplerate uint, aBuffer
 	aSoloud.BackendPostInit(uint(deviceRate), uint(samples), aFlags, uint(channels))
 	aSoloud.SetBackendString("WebAudio")
 
-	// Wire the callback, connect to the destination, and start mixing.
-	data.onaudio = webaudioOnAudioProcess(data)
-	node.Set("onaudioprocess", data.onaudio)
-	node.Call("connect", ctx.Get("destination"))
+	data.onaudio = webaudioRefill(data)
+	data.timer = js.Global().Call("setInterval", data.onaudio, 40)
+	if js.Global().Get("requestAnimationFrame").Truthy() {
+		data.frame = js.Global().Call("requestAnimationFrame", data.onaudio)
+	}
 	webaudioWireGestureListeners(data)
 	webaudioResume(data)
 	return soloud.SO_NO_ERROR

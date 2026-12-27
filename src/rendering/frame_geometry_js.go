@@ -53,7 +53,7 @@ func (b *webGPU) beginGeometry(device *GPUDevice, settings vg.Settings) {
 
 func (p *webPass) drawGeometry(roots *webMesh, ranges []geometryRange, k webBindingKey, debug bool) {
 	if !debug {
-		p.encoder.Call("setBindGroup", 0, p.b.bindGroup(k))
+		p.setBindings(k)
 	}
 	for _, r := range ranges {
 		mesh := roots
@@ -65,7 +65,7 @@ func (p *webPass) drawGeometry(roots *webMesh, ranges []geometryRange, k webBind
 			var push [128]byte
 			copy(push[:], webBytes(r.color[:]))
 			k.push = p.b.upload(push[:])
-			p.encoder.Call("setBindGroup", 0, p.b.bindGroup(k))
+			p.setBindings(k)
 		}
 		p.encoder.Call("drawIndexed", r.count, r.instances, r.first, 0, r.instance)
 	}
