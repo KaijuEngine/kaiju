@@ -244,19 +244,16 @@ func (w *Workspace) refreshEnvironment(p lighting.Profile) {
 	if p.Post == (lighting.Post{}) {
 		p.Post = lighting.PostPreset("off")
 	}
-	set := func(id string, x matrix.Float) {
-		w.el(id).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
-	}
 	for _, panel := range w.environmentForms(&p) {
 		for _, f := range panel.Fields {
 			switch v := f.value.(type) {
 			case *matrix.Float:
-				set(f.ID, *v)
+				w.refreshNumber(f.ID, *v)
 			case *int:
 				w.el(f.ID).UI.ToInput().SetTextWithoutEvent(strconv.Itoa(*v))
 			case *matrix.Vec3:
 				for i, x := range v {
-					set(f.ID+strconv.Itoa(i), x)
+					w.refreshNumber(f.ID+strconv.Itoa(i), x)
 				}
 			case *bool:
 				w.el(f.ID).UI.ToCheckbox().SetCheckedWithoutEvent(*v)

@@ -51,14 +51,16 @@ func init() {
 		lights.LightEntityData{Intensity: 5, CastsShadows: true}.Init(sun, host)
 		ed.stageView.Camera().FrameBounds(geometry.AABB{Extent: matrix.Vec3{2, 2, 2}})
 		host.Updater.AddUpdate(w.Update)
-		host.RunAfterFrames(12, func() {
-			click := func(id string) {
-				el, ok := w.Doc.GetElementById(id)
-				if !ok {
-					panic(id)
-				}
-				el.UI.ExecuteEvent(ui.EventTypeClick)
+		click := func(id string) {
+			el, ok := w.Doc.GetElementById(id)
+			if !ok {
+				panic(id)
 			}
+			el.UI.ExecuteEvent(ui.EventTypeClick)
+		}
+		intensity, _ := w.Doc.GetElementById("skyIntensity")
+		input := intensity.UI.ToInput()
+		host.RunAfterFrames(12, func() {
 			click("profileTab")
 			click("ultra")
 			click("performance")
@@ -79,14 +81,37 @@ func init() {
 			}
 			click("shadowTab")
 			click("skyTab")
+			input.Focus()
+			input.SelectAll()
+		})
+		// Let the live preview process each change before typing the next digit.
+		const decimal = "1.05"
+		for i, ch := range decimal {
+			host.RunAfterFrames(13+i, func() {
+				if i > 0 && input.Text() != decimal[:i] {
+					panic(fmt.Sprintf("skylight intensity changed from %q to %q while typing", decimal[:i], input.Text()))
+				}
+				input.InsertText(string(ch))
+			})
+		}
+		host.RunAfterFrames(13+len(decimal), func() {
+			if input.Text() != decimal || host.LightingProfiles.Default.Skylight.Intensity != 1.05 {
+				panic("skylight decimal did not update the live preview")
+			}
+			click("undo")
+			if input.Text() != "1" {
+				panic("skylight undo did not refresh the focused input")
+			}
+			click("redo")
+			input.RemoveFocus()
 			strength, _ := w.Doc.GetElementById("skyStrength")
 			strength.UI.ToInput().SetTextWithoutEvent("0.42")
 			strength.UI.ExecuteEvent(ui.EventTypeChange)
 			click("undo")
 			click("redo")
 			click("save")
-			cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
-			if err != nil || cfg.Default.Skylight.Strength != .42 {
+			cfg, err := lighting.ReadProject(ed.ProjectFileSystem())
+			if err != nil || cfg.Default.Skylight.Strength != .42 || cfg.Default.Skylight.Intensity != 1.05 {
 				panic("skylight undo/redo failed")
 			}
 			edit := func(id, value string) {

@@ -219,6 +219,19 @@ func (w *Workspace) editSky() {
 	}
 	w.change(p, false)
 }
+
+func (w *Workspace) refreshNumber(id string, value matrix.Float) {
+	input := w.el(id).UI.ToInput()
+	// Live preview refreshes the form on every keystroke. Preserve the caret
+	// and edits like "1." and "1.0" only where the field accepts decimals.
+	if input.IsFocused() && id != "skyInterval" && id != "pages" {
+		if x, err := strconv.ParseFloat(input.Text(), 32); err == nil && matrix.Float(x) == value {
+			return
+		}
+	}
+	input.SetTextWithoutEvent(strconv.FormatFloat(float64(value), 'f', -1, 32))
+}
+
 func (w *Workspace) refreshSky(s lighting.Skylight) {
 	if s.Resolution == 0 {
 		s = lighting.SkyPreset("off")
@@ -227,7 +240,7 @@ func (w *Workspace) refreshSky(s lighting.Skylight) {
 	w.el("skyDebug").UI.ToSelect().PickOptionWithoutEvent(slices.Index(skyDebugModes, s.Debug))
 	w.el("skyResolution").UI.ToSelect().PickOptionWithoutEvent(s.Resolution/8 - 2)
 	for i, x := range []float32{s.Intensity, s.Strength, s.Distance, s.Indoor, s.Outdoor, s.Transmission, float32(s.Color[0]), float32(s.Color[1]), float32(s.Color[2]), float32(s.Interval), s.ScreenRadius, s.ScreenStrength} {
-		w.el(skyNumbers[i].ID).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
+		w.refreshNumber(skyNumbers[i].ID, matrix.Float(x))
 	}
 	msg := fmt.Sprintf("%d KiB per frame slot", s.SlotBytes()/1024)
 	stage, platform := w.scope()
@@ -329,7 +342,7 @@ func (w *Workspace) refresh() {
 	w.refreshEnvironment(p)
 	w.refreshPasses(p.Post)
 	for i, val := range []matrix.Float{p.Near, p.Distance, p.Blend, p.Contact, p.Detail, p.MinRadius, matrix.Float(p.Pages), p.Azimuth, p.Elevation} {
-		w.el(numbers[i].ID).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(val), 'f', -1, 32))
+		w.refreshNumber(numbers[i].ID, val)
 	}
 	for id, val := range map[string]bool{"enabled": p.Enabled, "stable": p.Stable, "cache": p.Cache, "sun": p.OverrideSun} {
 		w.el(id).UI.ToCheckbox().SetCheckedWithoutEvent(val)
