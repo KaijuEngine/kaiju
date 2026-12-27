@@ -47,6 +47,8 @@ type terrainViewport struct {
 	placeholder           *rendering.Texture
 	hovered, framePending bool
 	mode                  displayMode
+	channel               string
+	shadingTool           string
 	surface, cursor, path previewDrawing
 	selection             previewDrawing
 	plants                []rendering.DrawInstance
@@ -177,6 +179,13 @@ func (v *terrainViewport) layout() bool {
 	} else if tex, err := target.Texture(rendering.RenderTargetOutputColor); err == nil {
 		v.bind(tex)
 	}
+	v.applyPendingFrame()
+	return true
+}
+
+// An automation query can follow Apply before the next UI layout. Resolve
+// the queued fit first so picking and asynchronous capture agree.
+func (v *terrainViewport) applyPendingFrame() {
 	if v.framePending {
 		if bounds, ok := v.picker.tree.Bounds(); ok {
 			aabb := geometry.AABBFromMinMax(bounds.Min, bounds.Max)
@@ -184,7 +193,6 @@ func (v *terrainViewport) layout() bool {
 			v.framePending = false
 		}
 	}
-	return true
 }
 
 func (v *terrainViewport) frame() { v.framePending = true }
@@ -213,6 +221,7 @@ func frameTerrain(c *cameras.TurntableCamera, bounds geometry.AABB) {
 }
 
 func (v *terrainViewport) cycleDisplay() string {
+	v.channel, v.shadingTool = "", ""
 	v.mode = (v.mode + 1) % displayMode(len(displayNames))
 	v.refresh()
 	return displayNames[v.mode]
@@ -223,6 +232,9 @@ func (v *terrainViewport) refresh() {
 		return
 	}
 	w, s := v.w, v.w.previewSession()
+	if w.op.Tool != v.shadingTool {
+		v.shadingTool = ""
+	}
 	if err := v.picker.sync(&s.Mesh); err != nil {
 		w.status(err.Error())
 		return

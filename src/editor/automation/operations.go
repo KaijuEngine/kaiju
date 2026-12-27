@@ -290,6 +290,13 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 	if m.Effect == session.Save && !b.p.Save {
 		return nil, errors.New("save permission required")
 	}
+	// These operations need only the live terrain. In particular, reading
+	// its revision before actions.run must not start a Stage transaction.
+	switch name {
+	case "terrain.current", "terrain.view", "terrain.pick", "terrain.review",
+		"terrain.show", "terrain.preview", "terrain.accept", "terrain.discard", "terrain.set_view":
+		return m.run(b, name, a)
+	}
 	// Project reads and effect edits don't need to clone the Stage.
 	if strings.HasPrefix(name, "sdk.") || strings.HasPrefix(name, "motion.") {
 		return m.run(b, name, a)

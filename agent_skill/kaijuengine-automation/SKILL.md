@@ -2,7 +2,7 @@
 name: kaijuengine-automation
 description: >-
   Use Kaiju MCP or the editor's headless Lua CLI to inspect projects, edit
-  stages, import assets, author Material Studio shaders, UI and transform animations, and verify changes
+  stages, import assets, author Mesh Terrain, Material Studio shaders, UI and transform animations, and verify changes
   with screenshots. Use for Kaiju editor and saved-project automation.
 ---
 
@@ -136,6 +136,35 @@ return {id=box.id, summary=stage:summary()}
   then inspect `history.list`. Accept or discard in a separate call.
 
 ## Choose a workflow
+
+For [Mesh Terrain](../../docs/engine/automation.md#author-editable-terrain),
+start with `terrain.list`, `terrain.tools`, the current workspace and
+the target source path. Use `terrain.current()` for the artist's open
+document, including unsaved edits. Use `terrain.open{path=...}` for a saved
+source. Each script gets a fresh draft. Follow the
+[attached workflow](../../docs/engine/automation_mcp.md#review-mesh-terrain-with-an-artist)
+to open a document visibly, check for a pending proposal and capture the
+`terrain` preview. Keep saves, publishing and Stage persistence explicit.
+
+For new terrain, keep an editable rectangle, heightmap or mesh conversion
+in a named base layer. Separate changes to topology, large forms, paths,
+paint and dressing. Use descriptive operation labels, a small number
+of adjustable splines or modifiers, and named weights such as `river`
+and `grass` for downstream materials and species. Leave manual finishing
+layers editable. Use project meshes and Material Studio surfaces. Keep
+`database/terrain/*.terrain.json` as the source. Generated section GLBs
+and flattened geometry alone lose the editable stack.
+
+On a return visit, inspect layer parents, effective locks, hidden state,
+operation labels, masks and foliage pins. Resolve names against this
+revision. Stop on ambiguity or a changed revision. Prefer
+`op="update"` with just the requested fields. Preserve hand-placed points,
+paint strokes, locks and selection. See [Foothills](../../docs/examples/automation/mesh_terrain.lua)
+and [deepening an artist's river](../../docs/examples/automation/mesh_terrain_followup.lua).
+Preview, compare matching camera views and check the saved source after
+approval. Report the source path, layer and control names, Stage root if
+published and any remaining unsaved changes. Test that the artist can
+edit, save and reopen a representative operation in Mesh Terrain.
 
 For [navigation](../../docs/engine/automation_navigation.md#inspect-the-stage-overlay),
 inspect `navigation.stage`, then execute `kaiju.navigation.overlay{start=a,goal=b}`

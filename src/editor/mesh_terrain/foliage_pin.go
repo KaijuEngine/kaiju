@@ -49,6 +49,19 @@ func (f Foliage) validatePins() error {
 	return nil
 }
 
+// Manual distinguishes a planted instance from a procedural override.
+func (pin FoliagePin) Manual() bool { return pin.Candidate >= firstManualPlant }
+
+// Anchor reports the surface point before species offset, even for hidden
+// plants. Topology edits can detach a pin without deleting its saved anchor.
+func (pin FoliagePin) Anchor(m *Mesh) (matrix.Vec3, bool) {
+	if m == nil || pin.Face < 0 || pin.Face >= len(m.Indices)/3 {
+		return matrix.Vec3{}, false
+	}
+	p, _, attached := pin.sample(m)
+	return p, attached
+}
+
 func (pin FoliagePin) sample(m *Mesh) (matrix.Vec3, matrix.Vec3, bool) {
 	t := pin.Face * 3
 	if t+3 > len(m.Indices) || pin.Corners != [3]uint32(m.Indices[t:t+3]) {

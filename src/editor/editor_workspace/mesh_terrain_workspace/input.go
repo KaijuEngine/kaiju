@@ -124,6 +124,7 @@ func (v *terrainViewport) editKnot(hit terrainHit, left, ctrl, shift bool) bool 
 				best = i
 			}
 		}
+		w.pointIndex = best
 		v.knot = &knotDrag{index: best, session: w.session, original: w.op}
 		w.op.Points = slices.Clone(w.op.Points)
 		if shift {

@@ -55,7 +55,9 @@ heightmap is one way to create the starting geometry.
    whole mesh. Use a new sculpt layer for further brush work.
 
 The [arched tunnel example](../examples/automation/mesh_terrain_cave.lua)
-uses a custom closed cutter and spline refinement along a ridge. These
+uses a custom closed cutter and spline refinement along a ridge. Load
+**Tunnel arch** in **Cave passage** to adjust the cutter transform.
+Load **Ridge detail** in **Sandstone ridge** to adjust refinement. These
 two workspace captures show the same geometry.
 
 ![Arched passage under a sculpted ridge](../img/mesh-terrain-cave.png)
@@ -103,8 +105,15 @@ Use **Preview** in the left panel to try a new operation. To try a change
 to an existing one, select it in the right panel, choose **Load**, adjust
 the settings and choose **Preview** beside **Update**. Both previews update
 as you change the settings. Choose **Apply** or **Update** to keep the
-result. **Discard** or Escape returns to the last accepted version. Accept
+result. **Discard preview** or Escape returns to the last accepted version. Accept
 or discard a preview before saving or publishing.
+
+Use **Label** to name a specific operation, especially if a layer has
+several operations of the same type. To make a precise change to a path,
+enter a point number starting at 1 and edit **Position**. **Insert** adds
+the current **Center** after that point. **Earlier** and **Later** reorder
+the path. On a lattice, **Edit corners** exposes eight XYZ offsets. The
+signs identify the selected corner relative to the center.
 
 Opacity blends the result of a layer and its children with the surface
 entering that layer. A layer mask multiplies that opacity per vertex.
@@ -120,6 +129,41 @@ Keep operations that change topology or section membership on a separate,
 unmasked layer at full opacity with **Normal** blending. Start a fresh layer for sculpting or
 painting afterwards. **Erase Layer** restores the positions entering the
 current layer and requires the same vertex and triangle layout.
+
+## Continue an agent's terrain
+
+Ask the agent for the source path and which layers drive the area you want
+to change. For example, try the [Foothills walkthrough](../engine/automation.md#author-editable-terrain).
+
+1. In **Mesh Terrain**, choose **Open terrain** and select **Foothills**.
+   Use **Refresh list** if a recently saved file is missing. If the agent
+   worked in your open document, check for a pending preview first.
+2. Select **Glacial river** in **Layers**. Select **River bed** in
+   **Operations**, choose **Load** and check that **Channel** is `river`.
+   The **River banks** and **Shore mask** splines have independent paths.
+3. Ctrl-drag a point slightly to move a bend. Choose **Preview** beside
+   **Update**, then **Update** to keep the changed course. **Apply** adds
+   another operation. For larger changes, adjust the same point on the
+   bank and shoreline paths too.
+4. Save, reopen and check the new point positions and label. If the next
+   agent will attach to the same editor, it can also read unsaved changes.
+   Tell it which document you are editing and what should stay fixed.
+
+For example, ask “Deepen the River bed spline in Glacial river to 0.48.
+Keep the points, bank width and my meadow painting. Show me a preview
+before updating the terrain.” The [follow-up script](../examples/automation/mesh_terrain_followup.lua)
+checks the layer and operation against your latest work and changes only
+the depth. The viewport previews the proposal while the tool controls
+still show your current values. Choose **Accept** to
+keep the changes in one undo step, or **Discard** to return to
+your version. Saving the terrain records the editable source.
+**Publish to Stage** updates the game scene.
+
+![Reviewing a proposed depth change for the River bed operation](../img/mesh-terrain-proposal.png)
+
+When sharing a project, include the terrain source and referenced Content
+assets with their manifests. A standalone rendered image or section GLB
+does not carry the layer stack.
 
 ## Tool reference
 
@@ -196,6 +240,12 @@ Strength sets the signed transition width. For example, a slope target of
 15 and strength of 25 produces zero on slopes up to 15° and full weight
 at 40° and above. Set strength to zero for a hard threshold.
 
+In **Weight channels**, select a name to check the range and number of
+vertices with positive weights. **View** displays the mask. **Paint**
+selects it for painting and **Mask** assigns it to the active tool.
+**Mask layer** and **Mask species** change the selected layer or species
+directly. Choose a channel produced before the layer that uses it.
+
 To drive a material from `grass`, add a final layer, choose **Attribute
 Editor**, enter `grass` in **Channel**, choose **pack** and enter `r` in
 **Components**. Apply the operation. The material can now read the weight
@@ -223,6 +273,11 @@ Choose a foliage tool and work on the selected species.
 Single and Move anchor each plant to the corners of a triangle. A sculpt
 keeps it attached. A topology edit that replaces those corners can hide
 the pin. Establish topology before manually arranging foliage.
+
+Use **Previous** and **Next** under the species settings to check pins
+and exclusions. Enter a local **Pin target** and choose **Move** to snap
+a pin to the nearest surface. **Remove pin** deletes a manual placement
+or restores the procedural rule for a moved or excluded plant.
 
 The scatter samples triangle area, so a vertical wall and a horizontal
 surface of the same area receive the same expected number of candidates
@@ -290,9 +345,12 @@ species. It checks compiled entities as part of Stage validation.
 Run the [Foothills script](../examples/automation/mesh_terrain.lua) to
 preview a private draft. It creates a ridge, paints a meadow and reports
 the evaluated mesh. Pass `tree` as a project mesh ID to add foliage.
+In a blank Mesh Terrain workspace, run either example with `--attach`
+and `step="preview"` to review the result before choosing **Accept**.
 
 ```sh
 kaiju run docs/examples/automation/mesh_terrain.lua --project DIR
+kaiju run docs/examples/automation/mesh_terrain_cave.lua --attach --params '{"step":"preview"}'
 kaiju help terrain
 ```
 
@@ -300,8 +358,9 @@ kaiju help terrain
 `create` or `open`. In an attached editor, `current` starts from the active
 workspace. Pass the latest revision to each `patch`. Layer indices are
 one-based, with each parent followed by its descendants. Inspect the
-result with `inspect`, then use `apply` for an undoable update to the original
-workspace. The example also demonstrates separate `save`, `compile` and
+result with `inspect`, then [propose a preview for review](../engine/automation_mcp.md#review-mesh-terrain-with-an-artist)
+or use `apply` for an undoable update to the original workspace.
+The example also demonstrates separate `save`, `compile` and
 `place` requests with `--allow-save`. Placement changes the Stage. Save the
 Stage to keep those changes.
 
@@ -336,7 +395,11 @@ for layer settings and section counts. To edit individual plants, select
 candidate IDs with `terrain.select_foliage{index=1,center={0,0,0},radius=2}`.
 Use `lasso=true` for all candidates under the brush. Pass those IDs in
 `edit={action="move",candidates=ids,center={4,0,1}}` on a patch with
-`op="editFoliage",index=1`.
+`op="editFoliage",index=1`. To clear specific overrides, read
+`terrain.inspect{detail="pins",index=1}.detail.pins` and pass the chosen
+candidate IDs in `edit={action="reset",candidates=ids}`. Reset removes
+manual pins and restores procedural placement for moved or excluded plants.
+Pins with `attached=false` no longer match a triangle in the current mesh.
 
 ## Scope
 

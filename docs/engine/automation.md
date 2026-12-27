@@ -58,6 +58,9 @@ Built-in engine materials are outside the project material count.
 The check also covers missing manifest sources, unindexed Stage, template
 and material files, mesh keys, material and texture IDs, component
 discovery, saved field conversion, migrations and typed references.
+For [Mesh Terrain](#author-editable-terrain), validation replays saved
+sources and checks duplicate IDs, foliage meshes and material references.
+Inspect the open workspace separately for edits that have yet to be saved.
 Set the **Component** field on a Stage reference to require a specific
 attachment. An ordinary static mesh does not imply a missing behavior.
 
@@ -595,6 +598,7 @@ persist to disk. Gameplay callbacks run when the game loads the stage.
 | Task | Start here | How changes persist |
 | --- | --- | --- |
 | [Import assets](automation_assets.md) | Review `kaiju.assets.plan_import`. Use the revision when calling `kaiju.assets.import`. | Read `action.id` after a successful import. In the next script create a mesh with `s:create("mesh",{mesh=id})`. |
+| [Mesh Terrain](#author-editable-terrain) | Use `terrain.list()`, `terrain.tools()` and `terrain.current()` or `terrain.open{path=...}`. | [Review in the editor](automation_mcp.md#review-mesh-terrain-with-an-artist) or save the editable source, then compile and place it in separate requests. |
 | [Create a HUD](automation_ui.md) | Create and patch native `.kui` documents with revision checks and typed bindings. | Use `ui.preview{}` then `ui.resume()` across calls, `ui.apply` to update unsaved work, or `ui.save` for disk. |
 | [Draw and animate screen graphics](motion.md) | Compose paths, text, images and groups with `motion.draw`. Add tracks with `motion.animate` and adjust parameters with `motion.set`. | Inspect poses with `motion.sample` or capture target `motion` at a given `time` in headless or editor sessions. |
 | [Produce Motion graphics](motion_automation.md) | Reopen and save compositions with `motion.open` and `motion.save`. Use `motion.export` for stills, sequences or video. | Check `motion.validate` and capture target `motion` with `times` and `columns` for a contact sheet. |
@@ -610,6 +614,133 @@ Pass structured inputs to `inspect`, `run`, `eval` or `test` with `--params`. Sc
 & $kaiju eval 'return kaiju.animation.sample(kaiju.params())' --project $project --stage Lift --params '{"id":"Lift","time":0.5}'
 & $kaiju render --project $project --stage Lift --target material --time 0.5 --out lift.png
 ```
+
+## Author editable terrain
+
+Start with the [Mesh Terrain workspace guide](../editor/mesh_terrain.md).
+Use `kaiju.terrain` for the source and the Stage API for the published
+hierarchy. A terrain source retains the operation settings, embedded mesh
+and height inputs, layers, masks, foliage rules and manual placements.
+The renderer consumes the compiled sections. Reopen the source when the
+artist requests a change to a slope, road, biome or clearing.
+
+### Design for the next edit
+
+* Inspect `terrain.list()`, `terrain.tools()` and the existing Stage first.
+  Ask for `terrain.tools{tool="spline"}` to see the editor controls for a
+  specific tool. Inspect its `template`, fields, modes and constraints. A
+  template can be used directly as a patch edit after setting its label
+  and relevant controls. Check the project's coordinates, materials and mesh IDs.
+* Give the terrain and each layer distinctive names. Keep the base and
+  topology changes on opaque, unmasked layers. Separate broad landforms,
+  paths, derived weights, hand painting and finishing touches. Label
+  operations by purpose, such as **Summit** or **River bed**. A short
+  editable spline lets an artist move a bend directly.
+* Put producers before consumers. For example, derive `rock` from slope,
+  paint exclusions into `grass`, then use `grass` for a species and pack
+  it into a vertex color component for a [Studio material](#author-materials-through-mcp).
+  Leave room for the artist to paint corrections after procedural edits.
+  Confirm each mask in the preview. Keep pinned plants and manual edits.
+
+### Create and reopen a saved source
+
+In a fresh project, run the [Foothills example](../examples/automation/mesh_terrain.lua).
+The first `run` only evaluates a draft. The second writes a source to
+`database/terrain/Foothills.terrain.json`. Check `terrain.list` first and
+choose an unused name for new work. If the artist already has a document
+open, use the [live workflow](automation_mcp.md#review-mesh-terrain-with-an-artist).
+
+```sh
+kaiju inspect terrain.list --project DIR
+kaiju run docs/examples/automation/mesh_terrain.lua --project DIR
+kaiju run docs/examples/automation/mesh_terrain.lua --project DIR --allow-save --params '{"step":"save"}'
+kaiju inspect terrain.inspect --project DIR --params '{"path":"database/terrain/Foothills.terrain.json"}'
+```
+
+To start a custom draft, use `terrain.create{name="Divide",width=40,depth=32,columns=80,rows=64}`
+for a grid or `mesh=assetID` for a converted source. Both put the source
+operation on **Base** and select **Sculpt**. Use `empty=true` to specify
+every layer. This example builds a private draft with a labeled ridge.
+Uncomment the save in the same script to persist it.
+
+```lua
+local t = kaiju.terrain
+local d = t.create{name="Divide", empty=true}
+d = t.patch{revision=d.revision, edits={
+    {op="layer", name="Base"},
+    {op="tool", tool="rectangle", label="Valley floor", size={40,1,32}, segments=64},
+    {op="add", name="Ridge"},
+    {op="tool", tool="spline", label="Western crest", mode="curve",
+     points={{-10,2,-12},{-8,6,-4},{-12,3,7}}, radius=7, falloff=1, strength=1},
+    {op="add", name="Cliff masks"},
+    {op="tool", tool="attribute", label="Exposed rock", channel="rock",
+     brush={action="slope"}, value=28, strength=20},
+    {op="add", name="Hand painting"}
+}}
+-- t.save{revision=d.revision, path="database/terrain/Divide.terrain.json"}
+return t.inspect()
+```
+
+Each script starts with a fresh draft. `terrain.inspect{path=...}` reads a
+saved source without changing the draft. `terrain.open{path=...}` starts
+an editable draft from disk. `terrain.current()` starts from the live
+document including unsaved changes. Pass the newest draft revision to
+`patch`, `undo`, `redo` and write operations. A patch is one private undo
+step. The active layer is part of the revision.
+
+### Return after an artist edit
+
+Have the artist [move a river bend](../editor/mesh_terrain.md#continue-an-agents-terrain)
+and save. Run the [follow-up script](../examples/automation/mesh_terrain_followup.lua)
+against the saved path. It finds the **Glacial river** layer and its
+**River bed** spline on the `river` channel, checks inherited locks and visibility, adjusts
+only the carve depth and checks every control point. It restores the
+artist's selected layer. Pass `layer`, `channel` or `label` to distinguish
+a renamed or ambiguous target.
+
+```sh
+kaiju run docs/examples/automation/mesh_terrain_followup.lua --project DIR --params '{"depth":0.48}'
+```
+
+The default check reports `value.sourceRevision`, old and proposed values and
+counts without writing. To save an approved change while the editor is
+closed, repeat with the same inputs, `--allow-save` and
+`"step":"save","expectedRevision":"<sourceRevision>"` added to the params
+object. Read back `terrain.inspect{path=...}` in a fresh request. Recheck
+the operation, downstream masks and any plants the artist adjusted. If
+the revision differs, review the current source before changing it.
+
+| Task | Lua controls |
+| --- | --- |
+| Find a source | `list{query="hill",offset=0,limit=25}` matches filenames without regard to case. Lua lists all matches by default. MCP inspection defaults to 100. |
+| Inspect the stack | `inspect()` includes layer indices, parent indices, effective locks and visibility, operation lists, sources, channels and species counts. Layer indices are one-based in depth-first order. Parent zero means the root level. |
+| Target a layer | Use `{op="select",name="Glacial river"}` for a unique name, or a verified `index`. Use `op="layer"` to edit its properties. Honor parent locks and hidden state. |
+| Adjust an operation | Use `{op="update",targetLabel="River bed",value=0.48}` or a verified one-based operation `index`. Omitted fields and nested brush settings survive. `replace` replaces the whole operation. |
+| Read embedded data | Use `inspect{detail="operation",layer=2,index=1}.detail` or request `source`, `raster`, `base`, `surface`, `pins` or `placements` pages. For pins and placements, `index` selects the species. Use zero-based `offset` and a `limit` of 1–1024 (default 128). Avoid reconstructing source data from a summary. |
+| Check weights | `sample{vertex=1}` reads the evaluated position, normal, color and weights. Vertex queries and triangle references in inspection pages are one-based. Raw mesh input indices are zero-based. |
+| Check mesh quality | `inspect{detail="topology"}.detail` gives the Mesh Inspector's sections, edge, boundary and non-manifold counts, bounds, dimensions and pivot. |
+| Edit foliage | Use a named species or a verified index. Pick candidates with `select_foliage` and use `op="editFoliage"` for placement edits. See [foliage and heightmaps](../editor/mesh_terrain.md#automation). |
+
+### Publish the saved result
+
+After the source is saved, compile in a new request. Open that same
+source again and place it on the intended Stage. For the Foothills
+example, run the following commands with a fresh Stage name.
+
+```sh
+kaiju run docs/examples/automation/mesh_terrain.lua --project DIR --allow-save --params '{"step":"compile"}'
+kaiju run docs/examples/automation/mesh_terrain.lua --project DIR --allow-save --params '{"step":"place","stage":"Foothills"}'
+kaiju validate --project DIR
+```
+
+For an **existing Stage**, explicitly select it with `--stage NAME` or
+check the connected session's Stage. In a separate script after compile,
+use `local d=kaiju.terrain.open{path=path}`, then
+`kaiju.terrain.place{revision=d.revision}` and
+`kaiju.stage.current():save()` to update it in place. Check the returned
+root and the regenerated children. Placement restores generated foliage
+transforms from the source. Record intended placement edits with the
+foliage tools before republishing. Review Stage and Play captures.
 
 ## Compare variations
 

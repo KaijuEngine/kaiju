@@ -9,7 +9,6 @@ import (
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 )
 
 func (w *Workspace) showLayers() {
@@ -123,11 +122,13 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 	picker.ClearOptions()
 	w.show("operationActions", n != 0, "group")
 	if n == 0 {
+		w.loaded = false
 		w.label("opHeading", "No operations")
 		w.operation = -1
 		return
 	}
 	if w.operation < 0 || w.operation >= n {
+		w.loaded = false
 		w.operation = n - 1
 	}
 	w.label("opHeading", fmt.Sprintf("Operation %d of %d", w.operation+1, n))
@@ -135,6 +136,11 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 	for i := start; i < min(n, start+pageSize); i++ {
 		op := layer.Operations[i]
 		label := fmt.Sprintf("%d   %s", i+1, tool(op.Tool).Name)
+		if op.Label != "" {
+			label = fmt.Sprintf("%d   %s (%s)", i+1, op.Label, tool(op.Tool).Name)
+		} else if op.Channel != "" {
+			label += " · " + op.Channel
+		}
 		if op.Hidden {
 			label += "  (hidden)"
 		}
@@ -168,6 +174,8 @@ func (w *Workspace) operationAction(action string) {
 		w.op = layer.Operations[w.operation]
 		w.op.Points = slices.Clone(w.op.Points)
 		w.op.Hidden = false
+		w.pointIndex, w.loaded = 0, true
+		w.view.channel = ""
 		w.showTool()
 		w.showOperations(layer)
 		w.el("tools").UI.ToPanel().SetScrollY(0)
@@ -180,6 +188,10 @@ func (w *Workspace) operationAction(action string) {
 	}
 	var err error
 	if action == "update" {
+		if w.proposal != nil {
+			w.status("Accept or discard the AI proposal first.")
+			return
+		}
 		if w.preview != nil && !w.previewReplace {
 			w.status("Apply or discard the new operation before updating.")
 			return
@@ -190,6 +202,8 @@ func (w *Workspace) operationAction(action string) {
 	}
 	if err == nil {
 		switch action {
+		case "delete":
+			w.loaded = false
 		case "up":
 			w.operation--
 		case "down", "duplicate":
@@ -206,7 +220,7 @@ func (w *Workspace) updateOperation(s *terrain.Session) error {
 	}
 	op := w.op
 	current := layer.Operations[w.operation]
-	if op.Tool != current.Tool {
+	if !w.loaded || op.Tool != current.Tool {
 		return errors.New("Load the selected operation before updating it.")
 	}
 	op.Hidden = current.Hidden
@@ -235,6 +249,7 @@ func (w *Workspace) showSpecies() {
 	w.fillFields(speciesFields, f)
 	w.assetLabel("plantMesh", f.Mesh, "Pick mesh")
 	w.assetLabel("plantMaterial", f.Material, "Default")
+	w.showPins(f)
 }
 func (w *Workspace) editSpecies(edit func(any) error) {
 	err := w.session.Edit(func(d *terrain.Document) error {
@@ -247,6 +262,7 @@ func (w *Workspace) editSpecies(edit func(any) error) {
 }
 func (w *Workspace) speciesAction(action string) {
 	w.plants.selected = nil
+	w.pinIndex = 0
 	if action == "select" {
 		w.species = selected(w.el("species"))
 		w.showSpecies()
@@ -278,28 +294,7 @@ func (w *Workspace) inspectMesh() {
 		w.label("inspectionText", "Empty mesh")
 		return
 	}
-	bounds := matrix.NewVec3MinMax()
-	for _, p := range m.Positions {
-		bounds.Min = matrix.Vec3Min(bounds.Min, p)
-		bounds.Max = matrix.Vec3Max(bounds.Max, p)
-	}
-	edges := make(map[[2]uint32]int)
-	parts := make(map[int]bool)
-	for i, index := range m.Indices {
-		next := m.Indices[i/3*3+(i+1)%3]
-		edges[[2]uint32{min(index, next), max(index, next)}]++
-	}
-	for _, id := range m.Sections {
-		parts[id] = true
-	}
-	boundary, nonmanifold := 0, 0
-	for _, count := range edges {
-		if count == 1 {
-			boundary++
-		} else if count > 2 {
-			nonmanifold++
-		}
-	}
-	size := bounds.Max.Subtract(bounds.Min)
-	w.label("inspectionText", fmt.Sprintf("%d sections\n%d edges\n%d boundary edges\n%d non-manifold edges\nSize %.2f × %.2f × %.2f\nPivot %.2f, %.2f, %.2f", max(1, len(parts)), len(edges), boundary, nonmanifold, size[0], size[1], size[2], m.Pivot[0], m.Pivot[1], m.Pivot[2]))
+	r := terrain.InspectMesh(m)
+	w.label("inspectionText", fmt.Sprintf("%d sections\n%d edges\n%d boundary edges\n%d non-manifold edges\nSize %.2f × %.2f × %.2f\nPivot %.2f, %.2f, %.2f",
+		r.Sections, r.Edges, r.BoundaryEdges, r.NonManifoldEdges, r.Size[0], r.Size[1], r.Size[2], r.Pivot[0], r.Pivot[1], r.Pivot[2]))
 }

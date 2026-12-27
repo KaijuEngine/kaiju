@@ -11,7 +11,6 @@ import (
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	aw "kaijuengine.com/editor/editor_workspace/animation_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
-	"kaijuengine.com/editor/editor_workspace/mesh_terrain_workspace"
 	mw "kaijuengine.com/editor/editor_workspace/motion_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
@@ -24,7 +23,6 @@ const (
 	ActionEditorSaveStage   editor_action.ActionID = "editor.saveStage"
 	ActionVFXSave           editor_action.ActionID = "vfx.save"
 	ActionMaterialSave      editor_action.ActionID = "material.save"
-	ActionMeshTerrainSave   editor_action.ActionID = "meshTerrain.save"
 	ActionEditorUndo        editor_action.ActionID = "editor.undo"
 	ActionEditorRedo        editor_action.ActionID = "editor.redo"
 	ActionEditorOpenPalette editor_action.ActionID = "editor.openActionPalette"
@@ -35,25 +33,6 @@ func init() {
 }
 
 func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
-	mustRegister(editor_action.Definition{
-		ID: ActionMeshTerrainSave, Label: "Save Mesh Terrain", Category: "Mesh Terrain",
-		Description:       "Save the editable terrain layers and foliage in this project.",
-		RequiredWorkspace: mesh_terrain_workspace.ID, Visible: true,
-		UndoPolicy: editor_action.UndoPolicyNone,
-		DefaultBindings: []editor_action.ActionBinding{{
-			Action: ActionMeshTerrainSave, Enabled: true,
-			Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true},
-		}},
-	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
-		w, ok := ed.currentWorkspace.(*mesh_terrain_workspace.Workspace)
-		if !ok {
-			return editor_action.Failure("Open Mesh Terrain first")
-		}
-		if err := w.Save(); err != nil {
-			return editor_action.Failure(err.Error())
-		}
-		return editor_action.Success("Mesh Terrain saved")
-	}, nil)
 	mustRegister(editor_action.Definition{
 		ID: "motion.saveAsset", Label: "Save Motion", Category: "Motion FX", Visible: true,
 		Description:       "Save the current Motion composition in Content.",
@@ -171,7 +150,7 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		}},
 		UndoPolicy: editor_action.UndoPolicyNone,
 		Visible:    true,
-	}, ed.actionUndo, nil)
+	}, ed.actionUndo, ed.canRunWorkspaceAction)
 	mustRegister(editor_action.Definition{
 		ID:          ActionEditorRedo,
 		Label:       "Redo",
@@ -192,7 +171,7 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		},
 		UndoPolicy: editor_action.UndoPolicyNone,
 		Visible:    true,
-	}, ed.actionRedo, nil)
+	}, ed.actionRedo, ed.canRunWorkspaceAction)
 	mustRegister(editor_action.Definition{
 		ID:          ActionEditorOpenPalette,
 		Label:       "Open Action Palette",
@@ -243,6 +222,19 @@ func (ed *Editor) actionSaveEffect(editor_action.Context, editor_action.Request)
 type workspaceHistory interface {
 	Undo()
 	Redo()
+}
+
+// A local undo can intentionally dismiss a tool trial. MCP history aliases
+// and actions.run both reach this check before invoking workspace commands.
+func (ed *Editor) canRunWorkspaceAction(_ editor_action.Context, req editor_action.Request) editor_action.Result {
+	if req.Source == editor_action.SourceMCP {
+		if w, ok := ed.currentWorkspace.(interface{ CheckAutomationAction() error }); ok {
+			if err := w.CheckAutomationAction(); err != nil {
+				return editor_action.Failure(err.Error())
+			}
+		}
+	}
+	return editor_action.Success("")
 }
 
 // A workspace with document history owns both directions even when its

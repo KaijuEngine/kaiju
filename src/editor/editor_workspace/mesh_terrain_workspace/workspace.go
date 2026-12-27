@@ -3,10 +3,7 @@ package mesh_terrain_workspace
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
-	"strings"
 
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
@@ -23,17 +20,20 @@ func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
 	common_workspace.CommonWorkspace
-	ed                 editor_workspace.WorkspaceEditorInterface
-	view               terrainViewport
-	session            *terrain.Session
-	preview            *terrain.Session
-	previewReplace     bool
-	tips               common_workspace.RowTooltips
-	opened             bool
-	revealLayer        bool
-	op                 terrain.Operation
-	operation, species int
-	plants             foliageEditing
+	ed                   editor_workspace.WorkspaceEditorInterface
+	view                 terrainViewport
+	session              *terrain.Session
+	preview              *terrain.Session
+	proposal             *terrain.Session
+	previewReplace       bool
+	tips                 common_workspace.RowTooltips
+	opened               bool
+	revealLayer          bool
+	op                   terrain.Operation
+	operation, species   int
+	pointIndex, pinIndex int
+	loaded               bool
+	plants               foliageEditing
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -96,7 +96,7 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 			e.UI.ToSelect().PickOptionWithoutEvent(0)
 		},
 		"save":        func(*document.Element) { w.Save() },
-		"saveAs":      func(*document.Element) { w.saveAs() },
+		"saveAs":      func(*document.Element) { w.SaveAs() },
 		"foliageMode": func(e *document.Element) { w.chooseFoliage(e.UI.ToSelect().Value()) },
 		"publish":     func(*document.Element) { w.publish() },
 		"undo":        func(*document.Element) { w.Undo() },
@@ -110,10 +110,17 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 		"preview":     func(*document.Element) { w.tryTool(false) },
 		"tryUpdate":   func(*document.Element) { w.tryTool(true) },
 		"cancel":      func(*document.Element) { w.cancelTrial() },
+		"acceptProposal": func(*document.Element) {
+			if err := w.AcceptTerrain(); err != nil {
+				w.status(err.Error())
+			}
+		},
 		"asset":       func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") != "") },
 		"raster":      func(*document.Element) { w.readRaster() },
 		"clearRaster": func(*document.Element) { w.op.Raster = nil; w.showTool(); w.refreshTrial() },
 		"point":       func(e *document.Element) { w.point(e.Attribute("data-action")) },
+		"channel":     func(e *document.Element) { w.channelAction(e.Attribute("data-action")) },
+		"pin":         func(e *document.Element) { w.pinAction(e.Attribute("data-action")) },
 		"layer":       func(e *document.Element) { w.layerAction(e.Attribute("data-action")) },
 		"layerRow":    w.layerRow,
 		"operation":   func(e *document.Element) { w.operationAction(e.Attribute("data-action")) },
@@ -139,7 +146,7 @@ func (w *Workspace) Open() {
 func (w *Workspace) Blur() { w.tips.Hide(); w.view.blur(); w.CommonWorkspace.Blur() }
 func (w *Workspace) Close() {
 	w.opened = false
-	w.preview = nil
+	w.preview, w.proposal = nil, nil
 	w.tips.Hide()
 	w.view.close()
 	w.CommonClose()
@@ -190,23 +197,33 @@ func (w *Workspace) Redo() {
 }
 
 func (w *Workspace) replace(s *terrain.Session) {
-	w.preview = nil
-	w.plants.selected = nil
 	w.session = s
-	w.operation, w.species = -1, 0
-	w.op = defaultOperation("rectangle")
-	if len(s.Mesh.Indices) > 0 {
-		w.op = defaultOperation("offset")
-	}
+	w.resetInspector()
 	if w.opened {
-		w.showTool()
 		w.changed()
 		w.view.frame()
 	}
 }
 
+// Drop draft controls that still refer to the previous document or revision.
+// The viewport camera stays in place on an external edit.
+func (w *Workspace) resetInspector() {
+	w.preview, w.proposal = nil, nil
+	w.plants.selected = nil
+	w.view.channel = ""
+	w.operation, w.species = -1, 0
+	w.pointIndex, w.pinIndex, w.loaded = 0, 0, false
+	w.op = defaultOperation("rectangle")
+	if len(w.session.Mesh.Indices) > 0 {
+		w.op = defaultOperation("offset")
+	}
+	if w.opened {
+		w.showTool()
+	}
+}
+
 func (w *Workspace) changed() {
-	w.preview = nil
+	w.preview, w.proposal = nil, nil
 	if !w.opened {
 		return
 	}
@@ -235,13 +252,7 @@ func (w *Workspace) showDocument() {
 	w.assetLabel("material", s.Doc.Material, "Default")
 	w.showLayers()
 	w.showSpecies()
-	channels := slices.Sorted(maps.Keys(s.Mesh.Weights))
-	msg := "No painted channels"
-	if len(channels) > 0 {
-		msg = strings.Join(channels, ", ")
-	}
-	w.label("channels", msg)
-	w.el("channels").SetAttribute("title", msg)
+	w.showChannels()
 	w.el("counts").SetAttribute("title", s.Path)
 	if w.op.Tool == "inspect" {
 		w.inspectMesh()
@@ -293,6 +304,16 @@ func (w *Workspace) trialControls() {
 	s := w.previewSession()
 	w.label("counts", fmt.Sprintf("%d vertices    %d faces    %d plants", len(s.Mesh.Positions), len(s.Mesh.Indices)/3, len(s.Placements)))
 	w.show("trialPanel", w.preview != nil, "propertyRow")
+	w.show("acceptProposal", w.proposal != nil)
+	w.show("applyPanel", w.proposal == nil && w.op.Tool != "inspect" && w.op.Tool != "foliage", "propertyRow")
+	if w.proposal != nil {
+		w.el("tools").UI.ToPanel().SetScrollY(0)
+		w.label("trialLabel", "AI proposal")
+		w.label("cancel", "Discard")
+	} else {
+		w.label("trialLabel", "Preview active")
+		w.label("cancel", "Discard preview")
+	}
 	if w.preview != nil && w.previewReplace {
 		w.label("apply", "Update")
 	} else {
@@ -304,19 +325,23 @@ func (w *Workspace) cancelTrial() {
 	if w.preview == nil {
 		return
 	}
-	w.preview = nil
+	w.preview, w.proposal = nil, nil
 	w.trialControls()
 	w.view.refresh()
 	w.status("Preview discarded.")
 }
 
 func (w *Workspace) refreshTrial() {
-	if w.preview != nil {
+	if w.preview != nil && w.proposal == nil {
 		w.tryTool(w.previewReplace)
 	}
 }
 
 func (w *Workspace) tryTool(replace bool) {
+	if w.proposal != nil {
+		w.status("Accept or discard the AI proposal first.")
+		return
+	}
 	if w.session.Stroking() {
 		w.status("Finish the active stroke first.")
 		return

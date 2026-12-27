@@ -43,7 +43,10 @@ func (s *Session) SelectFoliage(index int, center matrix.Vec3, radius matrix.Flo
 // undoable layer stack as Attribute Paint. Pin and exclusion edits don't
 // modify geometry, so they can reuse the evaluated surface.
 func (s *Session) EditFoliage(index int, edit FoliageEdit) error {
-	if index < 0 || index >= len(s.Doc.Foliage) || s.Doc.Foliage[index].Hidden {
+	if edit.Action == "reset" && s.Stroking() {
+		return errors.New("finish the active stroke before resetting pins")
+	}
+	if index < 0 || index >= len(s.Doc.Foliage) || (s.Doc.Foliage[index].Hidden && edit.Action != "reset") {
 		return errors.New("select a visible foliage species")
 	}
 	if !validVector(edit.Center) || !validNumber(edit.Radius) || edit.Radius < 0 || !validNumber(edit.Strength) {
@@ -91,7 +94,7 @@ func (s *Session) EditFoliage(index int, edit FoliageEdit) error {
 		l := layerRefs(&d)[s.Active].layer
 		l.Operations = append(l.Operations, op)
 		return s.replace(d, s.Active)
-	case "single", "move", "erase", "reapply":
+	case "single", "move", "erase", "reapply", "reset":
 		if err := s.editPins(f, index, edit); err != nil {
 			return err
 		}
@@ -128,6 +131,19 @@ func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit) error {
 	selected := make(map[uint64]bool)
 	for _, id := range edit.Candidates {
 		selected[id] = true
+	}
+	// Reset targets the stored override directly. A detached pin, an
+	// exclusion or a hidden species has no visible placement to select.
+	if edit.Action == "reset" {
+		if len(selected) == 0 || len(selected) != len(edit.Candidates) {
+			return errors.New("reset needs unique pin candidate IDs")
+		}
+		before := len(f.Pins)
+		f.Pins = slices.DeleteFunc(f.Pins, func(pin FoliagePin) bool { return selected[pin.Candidate] })
+		if before-len(f.Pins) != len(selected) {
+			return errors.New("foliage pins changed, inspect pins again")
+		}
+		return nil
 	}
 	if edit.Action == "reapply" {
 		f.Pins = slices.DeleteFunc(f.Pins, func(pin FoliagePin) bool {

@@ -92,11 +92,10 @@ func (d *previewDrawing) upload(h *engine.Host, vertices []rendering.Vertex, ind
 	return nil
 }
 
-func (v *terrainViewport) showSurface() {
-	s, op := v.w.previewSession(), v.w.op
+func (v *terrainViewport) surfaceMode() displayMode {
 	mode := v.mode
-	if mode == shaded {
-		switch op.Tool {
+	if mode == shaded && v.shadingTool == "" {
+		switch v.w.op.Tool {
 		case "paint", "paintSmooth", "paintErase":
 			mode = mask
 		case "vertexPaint":
@@ -105,6 +104,30 @@ func (v *terrainViewport) showSurface() {
 			mode = sections
 		}
 	}
+	return mode
+}
+
+func (v *terrainViewport) weightChannel() string {
+	m := &v.w.previewSession().Mesh
+	for _, key := range []string{v.channel, v.w.op.Channel, v.w.op.Mask} {
+		if _, ok := m.Weights[key]; ok {
+			return key
+		}
+	}
+	if v.mode == mask {
+		var first string
+		for key := range m.Weights {
+			if first == "" || key < first {
+				first = key
+			}
+		}
+		return first
+	}
+	return ""
+}
+
+func (v *terrainViewport) showSurface() {
+	s, mode := v.w.previewSession(), v.surfaceMode()
 	material := assets.MaterialDefinitionBasic
 	switch mode {
 	case shaded:
@@ -116,7 +139,7 @@ func (v *terrainViewport) showSurface() {
 	if mode == wireframe {
 		v.view.SetViewMode(rendering.RenderViewModeWireframe)
 	}
-	verts, indices := previewGeometry(&s.Mesh, mode, cmp.Or(op.Channel, op.Mask))
+	verts, indices := previewGeometry(&s.Mesh, mode, v.weightChannel())
 	if err := v.surface.upload(v.w.Host, verts, indices, material); err != nil {
 		// Keep invalid asset references visible to the artist while preserving
 		// access to the shape and the tools needed to repair the document.

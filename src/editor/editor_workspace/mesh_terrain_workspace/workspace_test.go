@@ -3,6 +3,8 @@ package mesh_terrain_workspace
 import (
 	"bytes"
 	"html/template"
+	"image"
+	"image/png"
 	"reflect"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"golang.org/x/net/html"
 	terrain "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -140,23 +143,33 @@ func TestTerrainCompactWindow(t *testing.T) {
 	t.Cleanup(w.Shutdown)
 	w.Open()
 	w.apply()
-	for range 6 {
-		h.Window.Cursor.Poll()
-		h.UIUpdater.Update(1.0 / 60)
-		h.UILateUpdater.Update(1.0 / 60)
-		h.WorkGroup().Execute(matrix.TransformWorkGroup, h.Threads())
-		h.WorkGroup().Execute(matrix.TransformResetWorkGroup, h.Threads())
-		h.Window.Mouse.EndUpdate()
-		w.Update(1.0 / 60)
-	}
-	for _, id := range []string{"tabCreate", "tabFoliage", "publish", "layers", "apply", "viewport", "layerOpacity"} {
-		el := w.el(id)
-		size := el.UI.Layout().PixelSize()
-		pos := el.UI.Entity().Transform.WorldPosition()
-		if !el.UI.IsActive() || size[0] <= 0 || size[1] <= 0 || matrix.Abs(pos[0])+size[0]/2 > width/2+1 || matrix.Abs(pos[1])+size[1]/2 > height/2+1 {
-			t.Errorf("%s at %v with size %v out of compact bounds", id, pos, size)
+	checkLayout := func(ids ...string) {
+		t.Helper()
+		for range 6 {
+			h.Window.Cursor.Poll()
+			h.UIUpdater.Update(1.0 / 60)
+			h.UILateUpdater.Update(1.0 / 60)
+			h.WorkGroup().Execute(matrix.TransformWorkGroup, h.Threads())
+			h.WorkGroup().Execute(matrix.TransformResetWorkGroup, h.Threads())
+			h.Window.Mouse.EndUpdate()
+			w.Update(1.0 / 60)
+		}
+		for _, id := range ids {
+			el := w.el(id)
+			size := el.UI.Layout().PixelSize()
+			pos := el.UI.Entity().Transform.WorldPosition()
+			if !el.UI.IsActive() || size[0] <= 0 || size[1] <= 0 || matrix.Abs(pos[0])+size[0]/2 > width/2+1 || matrix.Abs(pos[1])+size[1]/2 > height/2+1 {
+				t.Errorf("%s at %v with size %v out of compact bounds", id, pos, size)
+			}
 		}
 	}
+	checkLayout("tabCreate", "tabFoliage", "publish", "layers", "apply", "viewport", "layerOpacity")
+	w.selectTool("foliage")
+	w.el("tools").UI.ToPanel().SetScrollY(600)
+	if err := w.PreviewTerrain(w.session.Clone()); err != nil {
+		t.Fatal(err)
+	}
+	checkLayout("trialLabel", "acceptProposal", "cancel")
 }
 
 func inspectorControls(t *testing.T) (w *Workspace, click func(string), submit func(string, string)) {
@@ -595,5 +608,325 @@ func TestWorkspaceDraftChanges(t *testing.T) {
 	w.Redo()
 	if len(w.UnsavedChanges()) != 1 {
 		t.Fatal("redo lost pending source")
+	}
+}
+
+func TestArtistTextureInput(t *testing.T) {
+	w, click, _ := inspectorControls(t)
+	click("toolheightmap")
+	files := w.ed.ProjectFileSystem()
+	if err := files.MkdirAll("Content", 0755); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	img := image.NewGray(image.Rect(0, 0, 2, 2))
+	img.Pix[1] = 255
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	cc := content_database.CachedContent{Path: "Content/Hill.png", Config: content_database.ContentConfig{ID: "hill", Type: "Texture"}}
+	if err := files.WriteFile(cc.Path, buf.Bytes(), 0644); err != nil {
+		t.Fatal(err)
+	}
+	w.ed.Cache().IndexCachedContent(cc)
+	if w.el("rasterPanel").HasClass("hidden") || w.el("pickTexture").Attribute("data-asset") != "texture" {
+		t.Fatal("project texture picker unavailable")
+	}
+	// Simulate the Content picker returning the project's texture ID.
+	w.loadTexture(cc.Id())
+	if w.op.Raster == nil || w.op.Raster.Values[1] != 1 {
+		t.Fatal(w.el("status").InnerLabel().Text())
+	}
+	cc.Missing = true
+	w.ed.Cache().IndexCachedContent(cc)
+	w.loadTexture(cc.Id())
+	if w.op.Raster == nil || !strings.Contains(w.el("status").InnerLabel().Text(), "project texture") {
+		t.Fatal("missing texture did not report an error and preserve the snapshot")
+	}
+	click("apply")
+	if len(w.session.Mesh.Indices) == 0 || w.session.Layer(0).Operations[0].Raster.Values[1] != 1 {
+		t.Fatal("texture snapshot did not reach the terrain layer")
+	}
+}
+
+func TestArtistConditionalOperationControls(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	submit("opSegments", "6")
+	submit("opSectionsX", "2")
+	click("apply")
+	check := func(op terrain.Operation, field, value string) {
+		t.Helper()
+		draft, err := w.TerrainSnapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = draft.Apply(op); err != nil {
+			t.Fatal(err)
+		}
+		if err = w.ApplyTerrain(draft); err != nil {
+			t.Fatal(err)
+		}
+		click("loadOperation")
+		if w.el("row" + field).HasClass("hidden") {
+			t.Fatalf("%s lacks %s in mode %q", op.Tool, field, op.Mode)
+		}
+		id := field
+		if field == "opNormal" || field == "opDelta" || field == "opScale" {
+			id += "0"
+		}
+		submit(id, value)
+		click("updateOperation")
+		readback, err := w.TerrainSnapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := readback.Layer(readback.Active).Operations[w.operation]
+		property := fieldValue(&got, field)
+		if property.Kind() == reflect.Array {
+			property = property.Index(0)
+		}
+		if fieldText(property) != value {
+			t.Fatalf("%s.%s edit lost, got %s, status %s", op.Tool, field, fieldText(property), w.el("status").InnerLabel().Text())
+		}
+		click("undo")
+		click("undo")
+	}
+	for _, name := range []string{"paint", "vertexPaint"} {
+		op := terrain.DefaultOperation(name)
+		op.Mode = "lasso"
+		op.Points = []matrix.Vec3{{-5, 0, -5}, {6, 0, 1}, {-5, 0, 6}}
+		check(op, "opNormal", "0.375")
+	}
+	check(terrain.Operation{Tool: "editAttributes", Mode: "section", Section: 0}, "opSection", "1")
+	cutter, err := terrain.New("Cutter", terrain.Mesh{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cutter.Apply(terrain.Operation{Tool: "box", Size: matrix.Vec3{4, 4, 4}}); err != nil {
+		t.Fatal(err)
+	}
+	op := terrain.DefaultOperation("boolean")
+	op.Mode, op.Cutter = "subtract", "cylinder"
+	check(op, "opSegments", "12")
+	op.Source = &cutter.Mesh
+	check(op, "opDelta", "0.375")
+	check(op, "opScale", "0.75")
+}
+
+func TestArtistProposalControls(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	draft, err := w.TerrainSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = draft.ApplyBase(terrain.Operation{Tool: "rectangle", Size: matrix.Vec3{10, 1, 10}, Segments: 8}); err != nil {
+		t.Fatal(err)
+	}
+	submit("opSegments", "6")
+	click("preview")
+	artist := w.preview
+	if artist == nil || w.PreviewTerrain(draft) == nil || w.ApplyTerrain(draft) == nil || w.ShowTerrain("", "New") == nil {
+		t.Fatal("automation replaced an artist preview")
+	}
+	if w.preview != artist || w.proposal != nil || len(w.preview.Mesh.Positions) != 49 || w.session.Dirty {
+		t.Fatal("automation modified the document or the artist preview")
+	}
+	click("cancel")
+	click("tabFoliage")
+	if err = w.PreviewTerrain(draft); err != nil {
+		t.Fatal(err)
+	}
+	if w.el("trialPanel").HasClass("hidden") || w.el("acceptProposal").HasClass("hidden") || !w.el("applyPanel").HasClass("hidden") {
+		t.Fatal("missing proposal controls in the foliage palette")
+	}
+	click("tabCreate")
+	submit("opSegments", "2")
+	click("preview")
+	click("apply")
+	if w.preview != draft || w.proposal != draft || w.session.Dirty || len(w.session.Mesh.Positions) != 0 {
+		t.Fatal("tool actions replaced or accepted the proposal")
+	}
+	click("cancel")
+	if w.proposal != nil || w.preview != nil || w.session.Undo() {
+		t.Fatal("discarding a proposal left history")
+	}
+	if err = w.PreviewTerrain(draft); err != nil {
+		t.Fatal(err)
+	}
+	click("acceptProposal")
+	if w.proposal != nil || w.preview != nil || len(w.session.Mesh.Positions) != 81 || !w.session.Dirty || w.session.Active != 1 {
+		t.Fatal("proposal acceptance failed")
+	}
+	click("undo")
+	if w.session.Dirty || len(w.session.Mesh.Positions) != 0 {
+		t.Fatal("acceptance should be undoable as one edit")
+	}
+}
+
+func TestArtistTerrainHandoff(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	draft, err := w.TerrainSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(draft.ApplyBase(terrain.Operation{Tool: "rectangle", Size: matrix.Vec3{16, 1, 16}, Segments: 16}))
+	must(draft.Apply(terrain.Operation{Tool: "attribute", Channel: "Pine", Value: .75}))
+	must(draft.AddLayer("Watershed"))
+	must(draft.Apply(terrain.Operation{
+		Tool: "spline", Label: "River", Radius: 3, Strength: 1,
+		Points: []matrix.Vec3{{-5, 0, 0}, {0, 1, 0}, {5, 0, 0}},
+	}))
+	must(w.ApplyTerrain(draft))
+	click("loadOperation")
+	if w.el("opLabel").UI.ToInput().Text() != "River" || w.el("pointsPanel").HasClass("hidden") {
+		t.Fatal("could not load named spline")
+	}
+	submit("pointIndex", "2")
+	if w.el("point1").UI.ToInput().Text() != "1" {
+		t.Fatal("did not load selected point")
+	}
+	submit("opLabel", "North fork")
+	submit("point1", "2.5")
+	click("pointInsert")
+	click("pointEarlier")
+	click("pointRemove")
+	click("tryUpdate")
+	if w.preview == nil || w.preview.Layer(2).Operations[0].Points[1].Y() != 2.5 || w.session.Layer(2).Operations[0].Points[1].Y() != 1 {
+		t.Fatal("spline draft was lost or leaked into live terrain")
+	}
+	click("updateOperation")
+	click("channelView")
+	if w.view.mode != mask || w.view.channel != "Pine" {
+		t.Fatal("missing named channel inspection")
+	}
+	click("channelMask")
+	if w.op.Mask != "Pine" {
+		t.Fatal("active tool mask not set")
+	}
+	click("channelLayer")
+	click("toollattice")
+	click("pointAdd")
+	if len(w.op.Points) != 8 || w.op.Points[2] != matrix.Vec3Up() || !w.el("pointOrder").HasClass("hidden") {
+		t.Fatal("incorrect lattice initialization")
+	}
+	submit("pointIndex", "7")
+	submit("point0", "-0.875")
+	click("apply")
+	click("save")
+	if w.session.Path == "" || w.session.Dirty {
+		t.Fatal(w.el("status").InnerLabel().Text())
+	}
+	click("new")
+	w.el("sources").UI.ToSelect().PickOption(1)
+	readback, err := w.TerrainSnapshot()
+	must(err)
+	if readback.Active != 2 || readback.Layer(2).Mask != "Pine" || len(readback.Layer(2).Operations) != 2 {
+		t.Fatal("layer settings did not survive save and reopen")
+	}
+	ops := readback.Layer(2).Operations
+	if ops[0].Label != "North fork" || ops[0].Points[1].Y() != 2.5 || len(ops[0].Points) != 3 || ops[1].Points[6].X() != -.875 {
+		t.Fatal("saved artist edits not visible in automation readback")
+	}
+	click("loadOperation")
+	submit("point0", "1.25")
+	readback.Layer(2).Operations[1].Label = "New lattice"
+	must(w.ApplyTerrain(readback))
+	click("toollattice")
+	click("updateOperation")
+	if w.session.Layer(2).Operations[1].Label != "New lattice" {
+		t.Fatal("stale selection replaced an updated operation")
+	}
+}
+
+func TestArtistPinHandoff(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	draft, err := w.TerrainSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = draft.ApplyBase(terrain.Operation{Tool: "rectangle", Size: matrix.Vec3{16, 1, 16}, Segments: 8}); err != nil {
+		t.Fatal(err)
+	}
+	if err = draft.Apply(terrain.Operation{Tool: "attribute", Channel: "Pine", Value: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err = draft.Edit(func(d *terrain.Document) error {
+		d.Foliage = []terrain.Foliage{{Name: "Spruce", Mesh: "test-mesh"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = draft.EditFoliage(0, terrain.FoliageEdit{Action: "single", Center: matrix.Vec3Right()}); err != nil {
+		t.Fatal(err)
+	}
+	if err = w.ApplyTerrain(draft); err != nil {
+		t.Fatal(err)
+	}
+	click("tabFoliage")
+	click("channelPlant")
+	submit("plantName", "Cedar")
+	click("pinSelect")
+	if !w.plants.selected[w.session.Placements[0].Candidate] || w.el("pinPanel").HasClass("hidden") {
+		t.Fatal("pin was not selectable")
+	}
+	w.el("pin0").UI.ToInput().SetTextWithoutEvent("-3.25")
+	click("pinMove")
+	readback, err := w.TerrainSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := readback.Doc.Foliage[0]
+	if f.Name != "Cedar" || f.Mask != "Pine" || len(f.Pins) != 1 || readback.Placements[0].Position.X() != -3.25 {
+		t.Fatal("species and pin edits missing in automation readback")
+	}
+	click("pinReset")
+	if len(w.session.Placements) != 0 {
+		t.Fatal("manual pin not removed")
+	}
+	click("undo")
+	if len(w.session.Placements) != 1 {
+		t.Fatal("pin removal not undoable")
+	}
+}
+
+func TestArtistRefreshTerrainSources(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	// Another author saved a new terrain after the workspace was opened.
+	draft, err := terrain.New("Plateau", terrain.Mesh{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = draft.ApplyBase(terrain.Operation{Tool: "heightmap", Label: "Survey", Size: matrix.Vec3{2, 1, 2}, Segments: 2,
+		Raster: &terrain.Raster{Width: 2, Height: 2, Values: []matrix.Float{0, 1, 1, 0}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	draft.Active = 0
+	if err = draft.Save(w.ed.ProjectFileSystem().Root, ""); err != nil {
+		t.Fatal(err)
+	}
+	sel := w.el("sources").UI.ToSelect()
+	sel.PickOptionByLabel("Refresh list")
+	sel.PickOptionByLabel("Plateau")
+	click("loadOperation")
+	if w.session.Path != draft.Path || w.op.Raster == nil || w.el("raster").InnerLabel().Text() != "2 × 2" {
+		t.Fatal("missing source or raster metadata")
+	}
+	submit("opSize1", "8")
+	click("updateOperation")
+	click("save")
+	saved, err := terrain.Open(w.ed.ProjectFileSystem().Root, draft.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := saved.Layer(0).Operations[0]
+	if op.Size.Y() != 8 || !reflect.DeepEqual(op.Raster, draft.Layer(0).Operations[0].Raster) {
+		t.Fatal("round trip lost the height source or artist edits")
 	}
 }

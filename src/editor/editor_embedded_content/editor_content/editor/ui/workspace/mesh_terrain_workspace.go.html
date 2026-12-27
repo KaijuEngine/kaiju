@@ -95,18 +95,26 @@
   <div class="propertyHeading" id="toolName">Rectangle</div>
   <div id="help">Tool settings</div>
   <div id="applyPanel" class="propertyRow"><button id="preview" onclick="preview" title="Preview an additional operation without changing the document.">Preview</button><button id="apply" class="primary" onclick="apply" title="Accept the preview or append this tool to the active layer.">Apply</button></div>
-  <div id="trialPanel" class="propertyRow hidden"><span>Preview active</span><button id="cancel" onclick="cancel" title="Return to the last accepted terrain.">Discard preview</button></div>
+  <div id="trialPanel" class="propertyRow hidden"><span id="trialLabel">Preview active</span><button id="acceptProposal" onclick="acceptProposal" class="hidden" title="Keep the proposed terrain changes as one undoable edit.">Accept</button><button id="cancel" onclick="cancel" title="Return to the last accepted terrain.">Discard preview</button></div>
   <div id="sourcePanel" class="group hidden">
    <div class="propertyRow" title="Capture an indexed mesh from Content. The saved snapshot is independent of later source edits."><label>Source mesh</label><button id="source" data-asset="source" onclick="asset">Pick mesh</button><button class="clear" onclick="asset" data-asset="source" data-clear="1">Clear</button></div>
   </div>
   {{template "fields" .Tool}}
   <div id="rasterPanel" class="group hidden">
+   <div class="propertyRow"><label>Content</label><button id="pickTexture" onclick="asset" data-asset="texture" title="Capture a PNG or JPEG from a project texture.">Pick texture</button></div>
    <div class="propertyRow" title="Load a PNG, JPEG or unsigned 16-bit little-endian R16 image. A brush uses it as a stamp."><label>Height / alpha</label><button id="raster" onclick="raster">Load image</button><button class="clear" onclick="clearRaster">Clear</button></div>
    <div class="propertyRow" title="For raw R16 images, set pixel dimensions before opening."><label>R16 pixels</label><div class="edVector"><input id="rawWidth" type="number" value="1024" /><input id="rawHeight" type="number" value="1024" /></div></div>
   </div>
   <div id="pointsPanel" class="group hidden">
    <div class="propertyHeading" id="pointCount">0 points</div>
-   <div class="propertyRow"><button onclick="point" data-action="add" title="Append the current Center.">Add point</button><button onclick="point" data-action="remove">Drop last</button><button onclick="point" data-action="clear">Clear</button></div>
+   <div id="pointControls" class="group">
+    <div class="propertyRow"><button onclick="point" data-action="prev">Previous</button><input type="number" id="pointIndex" data-action="jump" onsubmit="point" /><button onclick="point" data-action="next">Next</button></div>
+    <div class="propertyRow" title="Edit XYZ coordinates or local lattice offsets."><label id="pointLabel">XYZ</label><div class="edVector axes">
+     <input type="number" id="point0" data-action="edit" onsubmit="point" /><input type="number" id="point1" data-action="edit" onsubmit="point" /><input type="number" id="point2" data-action="edit" onsubmit="point" />
+    </div></div>
+    <div class="propertyRow" id="pointOrder"><button id="pointEarlier" onclick="point" data-action="earlier">Earlier</button><button onclick="point" data-action="later">Later</button><button id="pointInsert" onclick="point" data-action="insert" title="Insert Center after the selected point.">Insert</button><button id="pointRemove" onclick="point" data-action="remove">Remove</button></div>
+   </div>
+   <div class="propertyRow"><button id="pointAdd" onclick="point" data-action="add" title="Append Center or initialize the eight corners of a lattice.">Add point</button><button id="pointClear" onclick="point" data-action="clear">Clear</button></div>
   </div>
   <div id="inspection" class="group hidden"><div id="inspectionText">Empty mesh</div></div>
   <div id="foliagePanel" class="group hidden">
@@ -117,6 +125,15 @@
     <div class="propertyRow"><label>Mesh</label><button id="plantMesh" onclick="asset" data-asset="plantMesh">Pick mesh</button></div>
     <div class="propertyRow"><label>Material</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">Default</button><button class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">Clear</button></div>
     {{template "fields" .Species}}
+    <div id="pinCount" class="propertyHeading">No pins</div>
+    <div id="pinPanel" class="group hidden">
+     <div class="propertyRow"><button onclick="pin" data-action="prev">Previous</button><input id="pinIndex" type="number" onsubmit="pin" data-action="jump" /><button onclick="pin" data-action="next">Next</button></div>
+     <div class="propertyRow" title="Enter local XYZ and choose Move to snap to the nearest surface."><label>Pin target</label><div class="edVector axes">
+      <input id="pin0" type="number" /><input id="pin1" type="number" /><input id="pin2" type="number" />
+     </div></div>
+     <div id="pinInfo" class="hint muted">Pin details</div>
+     <div class="propertyRow"><button id="pinSelect" onclick="pin" data-action="select">Select</button><button id="pinMove" onclick="pin" data-action="move">Move</button><button id="pinReset" onclick="pin" data-action="reset" title="Remove a manual placement or restore a generated plant to its original scatter rules.">Remove pin</button></div>
+    </div>
    </div>
   </div>
  </div>
@@ -140,11 +157,16 @@
   <div id="operationActions" class="group hidden">
    <div class="propertyRow" title="Choose an operation to load its parameters into the tool panel."><select id="operations" onchange="operation" data-action="select"></select></div>
    <div class="propertyRow" id="pageActions"><button onclick="operation" data-action="prev">Previous page</button><button onclick="operation" data-action="next">Next page</button></div>
-   <div class="propertyRow"><button onclick="operation" data-action="load" title="Load current operation settings.">Load</button><button id="tryUpdate" onclick="tryUpdate" title="Preview replacing this operation with the tool settings.">Preview</button><button onclick="operation" data-action="update" title="Replace this operation with the tool settings and evaluate the stack.">Update</button><button onclick="operation" data-action="hide">Toggle</button></div>
+   <div class="propertyRow"><button id="loadOperation" onclick="operation" data-action="load" title="Load current operation settings.">Load</button><button id="tryUpdate" onclick="tryUpdate" title="Preview replacing this operation with the tool settings.">Preview</button><button id="updateOperation" onclick="operation" data-action="update" title="Replace this operation with the tool settings and evaluate the stack.">Update</button><button onclick="operation" data-action="hide">Toggle</button></div>
    <div class="propertyRow"><button onclick="operation" data-action="up">Up</button><button onclick="operation" data-action="down">Down</button><button onclick="operation" data-action="duplicate">Copy</button><button onclick="operation" data-action="delete">Delete</button></div>
   </div>
   <div class="propertyHeading">Weight channels</div>
   <div id="channels" class="hint muted">No painted channels</div>
+  <div id="channelPanel" class="group hidden">
+   <div class="propertyRow"><select id="channelList" onchange="channel" data-action="select"></select></div>
+   <div class="propertyRow"><button id="channelView" onclick="channel" data-action="view">View</button><button id="channelPaint" onclick="channel" data-action="paint">Paint</button><button id="channelMask" onclick="channel" data-action="mask" title="Use this channel as the active tool mask.">Mask</button></div>
+   <div class="propertyRow"><button id="channelLayer" onclick="channel" data-action="layer" title="Set the active layer mask. The channel must already exist before that layer runs.">Mask layer</button><button id="channelPlant" onclick="channel" data-action="species" title="Use the selected channel to distribute the current foliage species.">Mask species</button></div>
+  </div>
  </div>
  <div id="footer">
   <div class="readout muted"><div class="grow" id="inspect">Terrain preview</div><div id="counts" class="hint">Mesh statistics</div></div>

@@ -41,23 +41,37 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
-	case "terrain.current", "terrain.create", "terrain.open", "terrain.patch", "terrain.inspect", "terrain.undo", "terrain.redo":
-		d.ResultFields = []luaField{name, revision, field("path", "string"), field("active", "integer"), field("vertices", "integer"), field("triangles", "integer"), field("placements", "integer"), field("layerCount", "integer"), field("dirty", "boolean")}
+	case "terrain.current", "terrain.review", "terrain.create", "terrain.open", "terrain.patch", "terrain.inspect", "terrain.undo", "terrain.redo":
+		d.ResultFields = []luaField{id, name, revision, field("path", "string"), field("active", "integer"), field("vertices", "integer"), field("triangles", "integer"), field("placements", "integer"), field("layerCount", "integer"), field("dirty", "boolean")}
 		switch op.Name {
 		case "terrain.create":
 			d.Example = "return kaiju.terrain.create{name='Ridge'}"
 			d.Defaults = session.Args{"name": "Terrain", "width": 64, "depth": 64, "rows": 64, "columns": 64}
 		case "terrain.patch":
 			d.Example = "local t=kaiju.terrain local d=t.create() return t.patch{revision=d.revision,edits={{op='tool',tool='heightSculpt',center={0,0,0},radius=10,strength=3,falloff=1}}}"
-		case "terrain.current", "terrain.open", "terrain.inspect":
-			if op.Name == "terrain.current" {
+		case "terrain.current", "terrain.open", "terrain.inspect", "terrain.review":
+			if op.Name == "terrain.current" || op.Name == "terrain.review" {
 				d.RequiredWorkspace = "mesh-terrain"
 			}
-			d.ResultFields = append(d.ResultFields, field("material", "string"), field("collision", "boolean"), field("foliage", "KaijuTerrainSpecies[]"), field("layers", "table[]"), field("channels", "string[]"), field("sections", "table[]"), field("pivot", "number[]"))
+			metadata := field
+			if op.Name != "terrain.open" {
+				// Paged inspection returns a detail page in place of the full stack.
+				metadata = opt
+			}
+			d.ResultFields = append(d.ResultFields, metadata("base", "table"), metadata("material", "string"), metadata("collision", "boolean"), metadata("foliage", "KaijuTerrainSpecies[]"), metadata("foliageCounts", "table[]"), metadata("layers", "table[]"), metadata("channels", "string[]"), metadata("sections", "table[]"), metadata("pivot", "number[]"))
+			if op.Name != "terrain.open" {
+				d.ResultFields = append(d.ResultFields, opt("detail", "table"))
+			}
 		}
-	case "terrain.apply":
+	case "terrain.apply", "terrain.accept", "terrain.discard", "terrain.preview", "terrain.show", "terrain.view", "terrain.pick", "terrain.set_view":
 		d.RequiredWorkspace = "mesh-terrain"
-		d.Undoable = true
+		d.Undoable = op.Name == "terrain.apply" || op.Name == "terrain.accept"
+		switch op.Name {
+		case "terrain.view":
+			d.ResultFields = []luaField{id, field("mode", "string"), field("modes", "string[]"), field("channel", "string"), field("channels", "string[]"), field("eye", "number[]"), field("target", "number[]"), field("yaw", "number"), field("pitch", "number"), field("zoom", "number"), field("width", "integer"), field("height", "integer"), field("ready", "boolean"), field("busy", "boolean"), field("trial", "boolean"), field("proposal", "boolean"), field("dirty", "boolean"), opt("bounds", "table")}
+		case "terrain.pick":
+			d.ResultFields = []luaField{field("hit", "boolean"), field("origin", "number[]"), field("direction", "number[]"), opt("point", "number[]"), opt("normal", "number[]"), opt("hitFace", "integer"), opt("face", "integer"), opt("section", "integer"), opt("barycentric", "number[]"), opt("weight", "number"), opt("distance", "number")}
+		}
 	case "terrain.sample":
 		d.ResultFields = []luaField{field("position", "number[]"), field("normal", "number[]"), field("weights", "table<string, number>"), field("color", "number[]"), opt("uv", "number[]")}
 	case "terrain.place":

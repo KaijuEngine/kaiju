@@ -131,7 +131,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	register(previewLayout)
 	if mode == "editor" {
 		caps = append(caps, "terrain.live")
-		for _, m := range liveTerrainMethods {
+		for _, m := range slices.Concat(liveTerrainMethods, terrainHandoffMethods) {
 			register(m)
 		}
 		caps = append(caps, "motion.live")
@@ -251,6 +251,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 type variation struct {
 	base, doc       *Document
 	source, version string
+	terrainSources  terrainSources
 }
 type workspace struct {
 	compressionJob    *textureJob
@@ -274,12 +275,13 @@ type workspace struct {
 	methods           map[string]method
 }
 type batch struct {
-	terrain     terrainDraft
-	motionDraft *motionPreview
-	longCommit  bool
-	navDraft    *navlab.Simulation
-	sdk         *sdkdoc.Index
-	material    materialDraft
+	terrain        terrainDraft
+	terrainSources terrainSources
+	motionDraft    *motionPreview
+	longCommit     bool
+	navDraft       *navlab.Simulation
+	sdk            *sdkdoc.Index
+	material       materialDraft
 	// A draft can queue one publication, executed only after a successful script.
 	publish          func() (any, error)
 	viewport         *viewportDraft
@@ -464,6 +466,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			}
 			b.accept = k
 			b.doc = merged
+			b.terrainSources = v.terrainSources.selected(only)
 			b.dirty = true
 		}
 		return true, nil
@@ -566,8 +569,13 @@ func (b *batch) commitChanges() error {
 		delete(b.variants, b.discard)
 		return nil
 	}
+	// A script can place several terrains or accept a much older preview.
+	// Compare each source at the point the Stage edit leaves the batch.
+	if err := b.terrainSources.check(b.doc); err != nil {
+		return err
+	}
 	if b.preview != "" {
-		b.variants[b.preview] = variation{b.base, b.doc, b.source, rand.Text()}
+		b.variants[b.preview] = variation{b.base, b.doc, b.source, rand.Text(), b.terrainSources}
 		return nil
 	}
 	if b.dirty || b.save || b.frame {

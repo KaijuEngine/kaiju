@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -214,12 +215,14 @@ func TestTerrainCutterOverlay(t *testing.T) {
 
 type viewportTestEditor struct {
 	editor_workspace.WorkspaceEditorInterface
+	cache    content_database.Cache
 	host     *engine.Host
 	settings editor_settings.Settings
 	files    *pfs.FileSystem
 }
 
 func (e *viewportTestEditor) Host() *engine.Host                  { return e.host }
+func (e *viewportTestEditor) Cache() *content_database.Cache      { return &e.cache }
 func (e *viewportTestEditor) Settings() *editor_settings.Settings { return &e.settings }
 func (e *viewportTestEditor) ProjectFileSystem() *pfs.FileSystem  { return e.files }
 

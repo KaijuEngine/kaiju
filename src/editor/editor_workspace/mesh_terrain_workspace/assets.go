@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/editor_overlay/file_browser"
@@ -32,6 +33,7 @@ func (w *Workspace) sources() {
 			choices.AddOption(name, path.Join(dir, file.Name()))
 		}
 	}
+	choices.AddOption("Refresh list", "refresh")
 	choices.PickOptionWithoutEvent(0)
 }
 func (w *Workspace) confirmReplace(apply func()) {
@@ -76,6 +78,10 @@ func (w *Workspace) newDocument() {
 	})
 }
 func (w *Workspace) openDocument(p string) {
+	if p == "refresh" {
+		w.sources()
+		return
+	}
 	if p == "" {
 		return
 	}
@@ -90,12 +96,39 @@ func (w *Workspace) openDocument(p string) {
 	})
 }
 
-func (w *Workspace) Save() error { return w.save("") }
-func (w *Workspace) save(p string) error {
+// TerrainSourceState identifies the applied source without copying its meshes
+// or exposing the live session to an automation script.
+func (w *Workspace) TerrainSourceState() map[string]any {
+	s := w.session
+	return map[string]any{"id": s.Doc.ID, "path": s.Path, "dirty": s.Dirty, "revision": automation.TerrainRevision(s)}
+}
+
+func (w *Workspace) CheckSave(asCopy bool) error {
+	if w.session == nil {
+		return errors.New("Open Mesh Terrain first.")
+	}
+	if w.session.Stroking() {
+		return errors.New("Finish the active Mesh Terrain stroke first.")
+	}
 	if w.preview != nil {
-		err := errors.New("Apply or discard the tool preview before saving.")
+		return errors.New("Apply or discard the tool preview before saving.")
+	}
+	if asCopy && strings.EqualFold(terrain.DefaultPath(w.session.Doc.Name), w.session.Path) {
+		return errors.New("Change the terrain name before saving a copy.")
+	}
+	return nil
+}
+
+func (w *Workspace) Save() error   { return w.save(false) }
+func (w *Workspace) SaveAs() error { return w.save(true) }
+func (w *Workspace) save(asCopy bool) error {
+	if err := w.CheckSave(asCopy); err != nil {
 		w.status(err.Error())
 		return err
+	}
+	p := ""
+	if asCopy {
+		p = terrain.DefaultPath(w.session.Doc.Name)
 	}
 	if err := w.session.Save(w.ed.ProjectFileSystem().Root, p); err != nil {
 		w.status(err.Error())
@@ -108,14 +141,6 @@ func (w *Workspace) save(p string) error {
 	w.status("Saved " + w.session.Path)
 	return nil
 }
-func (w *Workspace) saveAs() {
-	p := terrain.DefaultPath(w.session.Doc.Name)
-	if strings.EqualFold(p, w.session.Path) {
-		w.status("Change the terrain name before saving a copy.")
-		return
-	}
-	w.save(p)
-}
 func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 	if w.session == nil || !w.session.Dirty {
 		return nil
@@ -123,26 +148,49 @@ func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 	return []editor_workspace.PendingChange{{Name: "Mesh Terrain · " + w.session.Doc.Name, Save: func(done func(error)) { done(w.Save()) }}}
 }
 
-func (w *Workspace) publish() {
-	if w.preview != nil {
-		w.status("Apply or discard the tool preview before publishing.")
-		return
+func (w *Workspace) CheckPublish() error {
+	if err := w.CheckSave(false); err != nil {
+		return err
 	}
 	if len(w.session.Mesh.Indices) == 0 {
-		w.status("Add a surface before publishing.")
-		return
+		return errors.New("Add a surface before publishing.")
 	}
 	if w.session.Dirty || w.session.Path == "" {
+		return errors.New("Save the current Mesh Terrain edits before publishing.")
+	}
+	if w.ed.History().IsInTransaction() {
+		return errors.New("Finish the current Stage edit before publishing.")
+	}
+	return w.ed.StageView().Manager().CheckStageReady()
+}
+
+// The artist's Publish button also saves the source. Automation uses separate
+// actions so a request to publish cannot silently commit unsaved artist edits.
+func (w *Workspace) publish() {
+	if len(w.session.Mesh.Indices) > 0 && (w.session.Dirty || w.session.Path == "") {
 		if err := w.Save(); err != nil {
 			return
 		}
 	}
+	w.Publish()
+}
+
+func (w *Workspace) Publish() (publish.Result, error) {
+	err := w.CheckPublish()
+	if err == nil {
+		err = w.session.CheckSaved(w.ed.ProjectFileSystem().Root)
+	}
+	if err != nil {
+		w.status(err.Error())
+		return publish.Result{}, err
+	}
 	result, err := editor_workspace.PublishMeshTerrain(w.ed, &w.session.Doc)
 	if err != nil {
 		w.status(err.Error())
-		return
+		return result, err
 	}
 	w.status(fmt.Sprintf("Published %d sections and %d plants. Save the Stage to keep the changes.", result.Sections, result.Foliage))
+	return result, nil
 }
 
 func (w *Workspace) assetLabel(button, id, fallback string) {
@@ -154,6 +202,14 @@ func (w *Workspace) assetLabel(button, id, fallback string) {
 		}
 	}
 	w.label(button, text)
+	title := "Choose a project material from Material Studio."
+	if button == "plantMesh" {
+		title = "Choose a foliage mesh from Content."
+	}
+	if id != "" {
+		title += " " + id
+	}
+	w.el(button).Parent.Value().SetAttribute("title", title)
 }
 
 func (w *Workspace) asset(field string, clear bool) {
@@ -161,6 +217,8 @@ func (w *Workspace) asset(field string, clear bool) {
 		switch field {
 		case "material":
 			w.outcome(w.session.Edit(func(d *terrain.Document) error { d.Material = id; return nil }), "Terrain material updated.")
+		case "texture":
+			w.loadTexture(id)
 		case "source":
 			if id == "" {
 				w.op.Source = nil
@@ -209,6 +267,8 @@ func (w *Workspace) asset(field string, clear bool) {
 	kind := "Mesh"
 	if field == "material" || field == "plantMaterial" {
 		kind = "Material"
+	} else if field == "texture" {
+		kind = "Texture"
 	}
 	w.ed.BlurInterface()
 	_, err := content_selector.Show(w.ed, kind, func(id string) {
@@ -221,6 +281,17 @@ func (w *Workspace) asset(field string, clear bool) {
 		w.ed.FocusInterface()
 		w.status(err.Error())
 	}
+}
+
+func (w *Workspace) loadTexture(id string) {
+	raster, err := publish.ReadRaster(w.ed.ProjectFileSystem(), w.ed.Cache(), "", id, 0, 0)
+	if err != nil {
+		w.status(err.Error())
+		return
+	}
+	w.op.Raster = raster
+	w.showTool()
+	w.refreshTrial()
 }
 
 func loadImage(file string, width, height int) (*terrain.Raster, error) {

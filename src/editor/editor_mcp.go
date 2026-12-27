@@ -24,7 +24,6 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
-	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -451,27 +450,9 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return l.invokeAnimation(name, args)
 		case "motion.current", "motion.preview", "motion.workspace":
 			return l.invokeMotion(name, args)
-		case "terrain.current", "terrain.apply":
-			w, ok := ed.Workspace("mesh-terrain")
-			terrain, available := w.(interface {
-				TerrainSnapshot() (*mt.Session, error)
-				ApplyTerrain(*mt.Session) error
-			})
-			if !ok || !available || ed.currentWorkspace != w {
-				return nil, errors.New("open Mesh Terrain first")
-			}
-			current, err := terrain.TerrainSnapshot()
-			if err != nil || name == "terrain.current" {
-				return current, err
-			}
-			draft, _ := args["draft"].(*mt.Session)
-			if draft == nil || args["base"] != automation.TerrainRevision(current) {
-				return nil, errors.New("Mesh Terrain changed while the script ran, inspect and retry")
-			}
-			if err := terrain.ApplyTerrain(draft); err != nil {
-				return nil, err
-			}
-			return session.Args{"revision": automation.TerrainRevision(draft)}, nil
+		case "terrain.current", "terrain.apply", "terrain.show", "terrain.preview", "terrain.review",
+			"terrain.accept", "terrain.discard", "terrain.view", "terrain.pick", "terrain.set_view":
+			return l.invokeTerrain(ctx, name, args)
 		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
 		case "material.current", "material.preview", "material.snapshot":
@@ -644,6 +625,12 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			if name == "actions.can_run" {
 				return ed.Actions().CanRun(req), nil
 			}
+			switch req.ID {
+			case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainPublish:
+				if err := mcp.BeginCommit(ctx); err != nil {
+					return nil, err
+				}
+			}
 			r := ed.Actions().Run(req)
 			if !r.OK {
 				return nil, errors.New(r.Error)
@@ -692,7 +679,8 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		return automation.Permissions{Build: true, Save: true}, true
-	case ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
+	case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainPublish,
+		ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		return automation.Permissions{Save: true}, true
 	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStagePlayNavigation, ActionStageAudioMonitor, ActionStageCloseAudioMonitor, ActionStagePreviewTexture, ActionStageCloseTexturePreview:
 		return automation.Permissions{}, true

@@ -216,20 +216,31 @@ func TestTerrainSourceRoundTrip(t *testing.T) {
 	defer root.Close()
 	s := editSession(t)
 	path := DefaultPath(s.Doc.Name)
+	if s.CheckSaved(root) == nil {
+		t.Fatal("publish allowed before first save")
+	}
+	originalID := s.Doc.ID
 	for _, p := range []string{"database/project.json", "database/terrain/../other.terrain.json", "../x.terrain.json", "database/terrain/not.json"} {
 		if s.Save(root, p) == nil {
 			t.Fatalf("accepted path %q", p)
 		}
 	}
 	requireEdit(t, s.Save(root, path))
-	if s.Dirty {
-		t.Fatal("save left document dirty")
+	requireEdit(t, s.CheckSaved(root))
+	if s.Dirty || s.Doc.ID != originalID {
+		t.Fatal("save left document dirty or changed source ID")
 	}
 	stale, err := Open(root, path)
 	requireEdit(t, err)
 	op := Operation{Tool: "heightSculpt", Radius: 1, Strength: 2}
 	requireEdit(t, s.Apply(op))
+	if s.CheckSaved(root) == nil {
+		t.Fatal("publish allowed with unsaved edits")
+	}
 	requireEdit(t, s.Save(root, path))
+	if stale.CheckSaved(root) == nil {
+		t.Fatal("publish allowed after an external source change")
+	}
 	if stale.Save(root, path) == nil || editSession(t).Save(root, path) == nil {
 		t.Fatal("overwrote different source")
 	}
@@ -247,6 +258,7 @@ func TestTerrainSourceRoundTrip(t *testing.T) {
 	}
 	first := s.Doc.ID
 	requireEdit(t, s.Save(root, DefaultPath("Copy")))
+	requireEdit(t, s.CheckSaved(root))
 	if !s.Undo() || s.Doc.ID == first {
 		t.Fatal("save as retained original Stage identity")
 	}

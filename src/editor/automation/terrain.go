@@ -17,34 +17,63 @@ import (
 	"kaijuengine.com/editor/authoring"
 	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/mesh_terrain/publish"
-	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/matrix"
 )
 
 var terrainMethods = []method{
-	table("terrain.list", session.Read, "kaiju.terrain.list() lists editable terrain source paths saved in this project.", terrainCall),
-	table("terrain.select_foliage", session.Read, "kaiju.terrain.select_foliage{index=1,center={0,0,0},radius=2,lasso=true} returns candidate IDs for the given 1-based species index on a draft or saved path. Omit lasso to pick only the nearest. Supply IDs to an editFoliage action in terrain.patch.", terrainCall),
+	table("terrain.list", session.Read, "kaiju.terrain.list() lists saved terrain paths in filename order. Use {query='hill',offset=0,limit=25} to match part of a name without regard to case and page through matches. Inspect defaults to 100 results.", terrainCall),
+	table("terrain.select_foliage", session.Read, "kaiju.terrain.select_foliage{index=1,center={0,0,0},radius=2,lasso=true} returns candidate IDs for a 1-based species index or unique name on a draft or saved path. Omit lasso to pick only the nearest. Supply IDs to an editFoliage action in terrain.patch.", terrainCall),
 	table("terrain.sample", session.Read, "kaiju.terrain.sample{vertex=1} returns the evaluated local position, normal, color, UV and weights at a 1-based vertex index. Pass path to sample a saved source.", terrainCall),
-	table("terrain.tools", session.Read, "kaiju.terrain.tools() lists Mesh Terrain tool IDs by group. Supply the id as tool in a terrain.patch edit.", terrainCall),
-	table("terrain.create", session.Draft, "kaiju.terrain.create{name='Ridge',width=64,depth=64,columns=64,rows=64} creates a script-local grid. Use mesh=meshID to convert a project mesh or empty=true to begin with a shape or heightmap.", terrainCall),
+	table("terrain.tools", session.Read, "kaiju.terrain.tools() lists Mesh Terrain tool IDs by group. Use terrain.tools{tool='heightSculpt'} to inspect controls before patching.", terrainCall),
+	table("terrain.create", session.Draft, "kaiju.terrain.create{name='Ridge',width=64,depth=64,columns=64,rows=64} creates a private draft with an editable Base rectangle and an active Sculpt layer. Use mesh=meshID for a converted Base or empty=true for a blank document.", terrainCall),
 	table("terrain.open", session.Draft, "kaiju.terrain.open{path='database/terrain/Ridge.terrain.json'} opens the saved source as a private draft.", terrainCall),
-	table("terrain.inspect", session.Read, "kaiju.terrain.inspect{path='database/terrain/Ridge.terrain.json'} reports evaluated counts, channels, ordered layers and operations, omitting embedded mesh and raster data. Omit path for the script draft.", terrainCall),
-	table("terrain.patch", session.Draft, "kaiju.terrain.patch{revision=d.revision,edits={{op='add',name='Hills'},{op='tool',tool='noise',radius=32,strength=1}}} edits a draft as one step. Use op=select with index (1-based depth first), add, layer (name/opacity/mask/invertMask/blend/hidden/locked), up/down/nest/unnest/group/ungroup/merge/duplicate/delete/lock/hide, tool (optional mesh or texture ID, image='Imports/map.r16' with r16Width and r16Height, PNG or JPEG), replace/remove (operation index), operation (index and action up/down/duplicate/hide/delete), foliage (species table, optional index to update), editFoliage (index and edit={action='single',center={1,0,2}}), removeFoliage (index), settings (material and collision). For Material Studio use tool='attribute',channel='grass',brush={action='pack',channels='r'}.", terrainCall),
+	table("terrain.inspect", session.Read, terrainInspectHelp, terrainCall),
+	table("terrain.patch", session.Draft, terrainPatchHelp, terrainCall),
 	table("terrain.undo", session.Draft, "kaiju.terrain.undo{revision=d.revision} undoes one private patch.", terrainCall),
 	table("terrain.redo", session.Draft, "kaiju.terrain.redo{revision=d.revision} redoes one private patch.", terrainCall),
 	table("terrain.save", session.Save, "kaiju.terrain.save{revision=d.revision} saves the editable draft after script success. Optional path under database/terrain/ ending in .terrain.json. Read action.path after commit. Separate from compile and Stage edits.", terrainCall),
-	table("terrain.compile", session.Save, "kaiju.terrain.compile{revision=d.revision} writes immutable section meshes through the project import and virtual geometry pipeline. Run separately from terrain.save and terrain.place.", terrainCall),
-	table("terrain.place", session.Edit, "kaiju.terrain.place{revision=d.revision} places or updates compiled sections and foliage on the current Stage. Use stage:save() for persistence. Compile first in a separate request.", terrainCall),
+	table("terrain.compile", session.Save, "kaiju.terrain.compile{revision=d.revision} writes immutable section meshes from an unchanged saved terrain through the project import and virtual geometry pipeline. Run separately from terrain.save and terrain.place.", terrainCall),
+	table("terrain.place", session.Edit, "kaiju.terrain.place{revision=d.revision} places or updates compiled sections and foliage from an unchanged saved terrain on the current Stage. Use stage:save() for persistence. Compile first in a separate request.", terrainCall),
 }
 
 var liveTerrainMethods = []method{
-	table("terrain.current", session.Read, "kaiju.terrain.current() copies the active Mesh Terrain workspace including unsaved edits into this script.", terrainCall),
+	table("terrain.current", session.Read, "kaiju.terrain.current() copies the active Mesh Terrain workspace including unsaved edits into this script. Use terrain.inspect detail options such as {detail='topology'} to request only a summary and detail.", terrainHandoff),
 	table("terrain.apply", session.Command, "kaiju.terrain.apply{revision=d.revision} applies a terrain.current draft to the unchanged workspace as one undoable edit. No disk write.", terrainCall),
 }
 
 type terrainDraft struct {
 	s        *mt.Session
 	liveBase string
+}
+
+type terrainSources map[string]mt.SavedSource
+
+func (sources terrainSources) selected(ids []string) terrainSources {
+	if len(sources) == 0 || ids == nil {
+		return maps.Clone(sources)
+	}
+	// Generated section and foliage IDs start with the root ID and a slash.
+	// Accepting unrelated entities from a mixed preview remains independent.
+	out := terrainSources{}
+	for _, id := range ids {
+		root, _, _ := strings.Cut(id, "/")
+		if source, ok := sources[root]; ok {
+			out[root] = source
+		}
+	}
+	return out
+}
+
+func (sources terrainSources) check(d *Document) error {
+	for _, source := range sources {
+		if d.Files == nil {
+			return errors.New("terrain placement requires an open project")
+		}
+		if err := source.Check(d.Files.Root); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // A private revision must also distinguish documents reopened with the same
@@ -59,7 +88,7 @@ func TerrainRevision(s *mt.Session) string {
 }
 
 func terrainSummary(s *mt.Session) Args {
-	return Args{"name": s.Doc.Name, "path": s.Path, "revision": TerrainRevision(s), "active": s.Active + 1,
+	return Args{"id": s.Doc.ID, "name": s.Doc.Name, "path": s.Path, "revision": TerrainRevision(s), "active": s.Active + 1,
 		"vertices": len(s.Mesh.Positions), "triangles": len(s.Mesh.Indices) / 3,
 		"placements": len(s.Placements), "layerCount": len(s.Layers()), "dirty": s.Dirty}
 }
@@ -67,10 +96,18 @@ func terrainSummary(s *mt.Session) Args {
 func terrainInspect(s *mt.Session) Args {
 	out := terrainSummary(s)
 	species := append([]mt.Foliage{}, s.Doc.Foliage...)
+	placements := make([]int, len(species))
+	for _, plant := range s.Placements {
+		placements[plant.Species]++
+	}
+	countsBySpecies := make([]Args, len(species))
 	for i := range species {
+		countsBySpecies[i] = Args{"index": i + 1, "pins": len(species[i].Pins), "placements": placements[i]}
 		species[i].Pins = nil
 		species[i].NextPin = 0
 	}
+	out["foliageCounts"] = countsBySpecies
+	out["base"] = meshDescription(&s.Doc.Base)
 	out["material"], out["collision"], out["foliage"] = s.Doc.Material, s.Doc.Collision, species
 	channels := slices.AppendSeq([]string{}, maps.Keys(s.Mesh.Weights))
 	slices.Sort(channels)
@@ -89,26 +126,32 @@ func terrainInspect(s *mt.Session) Args {
 	}
 	out["sections"] = counts
 	layers := []Args{}
-	var walk func([]mt.Layer, int)
-	walk = func(ls []mt.Layer, depth int) {
+	var walk func([]mt.Layer, int, int, bool, bool)
+	walk = func(ls []mt.Layer, depth, parent int, locked, hidden bool) {
 		for _, l := range ls {
+			index := len(layers) + 1
+			effectiveLocked, effectiveHidden := locked || l.Locked, hidden || l.Hidden || l.Opacity == 0
+			sources := []Args{}
 			ops := append([]mt.Operation{}, l.Operations...)
 			for i := range ops {
+				if ops[i].Source != nil || ops[i].Raster != nil {
+					sources = append(sources, terrainInput(i+1, ops[i]))
+				}
 				ops[i].Source = nil
 				ops[i].Raster = nil
 			}
-			layers = append(layers, Args{"name": l.Name, "depth": depth, "opacity": l.Opacity, "hidden": l.Hidden, "locked": l.Locked, "mask": l.Mask, "blend": l.Blend, "invertMask": l.InvertMask, "operations": ops})
-			walk(l.Children, depth+1)
+			layers = append(layers, Args{"index": index, "parent": parent, "name": l.Name, "depth": depth, "opacity": l.Opacity, "hidden": l.Hidden, "locked": l.Locked, "effectiveLocked": effectiveLocked, "effectiveHidden": effectiveHidden, "mask": l.Mask, "blend": l.Blend, "invertMask": l.InvertMask, "operations": ops, "operationCount": len(ops), "sources": sources})
+			walk(l.Children, depth+1, index, effectiveLocked, effectiveHidden)
 		}
 	}
-	walk(s.Doc.Layers, 0)
+	walk(s.Doc.Layers, 0, 0, false, false)
 	out["layers"] = layers
 	return out
 }
 
 // Reading an explicit source does not replace the script draft.
 func (t *terrainDraft) read(d *Document, p string) (*mt.Session, error) {
-	if p != "" && d.Files != nil {
+	if p != "" && d != nil && d.Files != nil {
 		return mt.Open(d.Files.Root, p)
 	}
 	if t.s == nil || p != "" {
@@ -121,40 +164,52 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 	t := &b.terrain
 	switch name {
 	case "terrain.list":
-		if len(a) != 0 || b.doc.Files == nil {
-			return nil, errors.New("terrain.list requires an open project and no options")
+		if b.doc.Files == nil {
+			return nil, errors.New("terrain.list requires an open project")
+		}
+		var opts struct {
+			Query  string
+			Offset int
+			Limit  *int
+		}
+		if err := materialDecode(a, &opts); err != nil {
+			return nil, err
+		}
+		if opts.Offset < 0 || (opts.Limit != nil && *opts.Limit < 1) {
+			return nil, errors.New("terrain.list requires a nonnegative offset and a positive limit")
 		}
 		dir := path.Dir(mt.DefaultPath("Terrain"))
 		files, err := fs.ReadDir(b.doc.Files.Root.FS(), dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
+		query := strings.ToLower(opts.Query)
 		paths := []string{}
 		for _, entry := range files {
-			if n, ok := strings.CutSuffix(entry.Name(), ".terrain.json"); ok && entry.Type().IsRegular() && mt.DefaultPath(n) == path.Join(dir, entry.Name()) {
-				paths = append(paths, mt.DefaultPath(n))
+			n, ok := strings.CutSuffix(entry.Name(), ".terrain.json")
+			if !ok || !entry.Type().IsRegular() || !strings.Contains(strings.ToLower(n), query) {
+				continue
+			}
+			p := mt.DefaultPath(n)
+			if p != path.Join(dir, entry.Name()) {
+				continue
+			}
+			if opts.Offset > 0 {
+				opts.Offset--
+				continue
+			}
+			paths = append(paths, p)
+			if opts.Limit != nil && len(paths) >= *opts.Limit {
+				break
 			}
 		}
 		return paths, nil
 	case "terrain.tools":
-		if len(a) != 0 {
-			return nil, errors.New("terrain.tools takes no options")
-		}
-		return mt.Tools(), nil
-	case "terrain.current":
-		if len(a) != 0 {
-			return nil, errors.New("terrain.current takes no options")
-		}
-		v, err := b.a.Invoke(b.ctx, name, nil)
-		if err != nil {
+		var opts struct{ Tool string }
+		if err := materialDecode(a, &opts); err != nil {
 			return nil, err
 		}
-		s, ok := v.(*mt.Session)
-		if !ok || s == nil {
-			return nil, errors.New("no active Mesh Terrain document")
-		}
-		*t = terrainDraft{s, TerrainRevision(s)}
-		return terrainInspect(s), nil
+		return terrainToolDiscovery(opts.Tool)
 	case "terrain.create":
 		opts := struct {
 			Name, Mesh    string
@@ -165,8 +220,11 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		if err := materialDecode(a, &opts); err != nil {
 			return nil, err
 		}
-		var base mt.Mesh
-		var err error
+		s, err := mt.New(opts.Name, mt.Mesh{})
+		if err != nil {
+			return nil, err
+		}
+		var base mt.Operation
 		if opts.Empty {
 			if err := materialOptions(name, a, "name", "empty"); err != nil {
 				return nil, err
@@ -175,20 +233,29 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 			if err := materialOptions(name, a, "name", "mesh"); err != nil {
 				return nil, err
 			}
-			base, err = publish.Convert(b.doc.Files, b.doc.Cache, opts.Mesh)
+			input, err := publish.Convert(b.doc.Files, b.doc.Cache, opts.Mesh)
+			if err != nil {
+				return nil, err
+			}
+			base = mt.Operation{Tool: "convert", Source: &input}
 		} else {
-			base, err = mt.Grid(opts.Width, opts.Depth, opts.Columns, opts.Rows)
+			if opts.Width <= 0 || opts.Depth <= 0 || opts.Columns <= 0 || opts.Rows <= 0 {
+				return nil, errors.New("width, depth, columns and rows must be positive")
+			}
+			base = mt.Operation{Tool: "rectangle", Size: matrix.Vec3{opts.Width, 1, opts.Depth}, SegmentsX: opts.Columns, SegmentsZ: opts.Rows}
 		}
-		if err != nil {
-			return nil, err
-		}
-		s, err := mt.New(opts.Name, base)
-		if err != nil {
-			return nil, err
+		if !opts.Empty {
+			s.Doc.Layers[0].Name = "Base"
+			if err := s.ApplyBase(base); err != nil {
+				return nil, err
+			}
+			s = s.Clone() // Creation is the baseline for private undo.
 		}
 		*t = terrainDraft{s: s}
 		return terrainSummary(s), nil
-	case "terrain.inspect", "terrain.open", "terrain.sample":
+	case "terrain.inspect":
+		return t.inspect(b.doc, a)
+	case "terrain.open", "terrain.sample":
 		var opts struct {
 			Path   string
 			Vertex int
@@ -230,8 +297,12 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		}
 		return terrainInspect(s), nil
 	case "terrain.select_foliage":
+		if err := validateTerrainVectors(a); err != nil {
+			return nil, err
+		}
 		var opts struct {
 			Path   string
+			Name   string
 			Index  int
 			Center matrix.Vec3
 			Radius matrix.Float
@@ -243,6 +314,16 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		s, err := t.read(b.doc, opts.Path)
 		if err != nil {
 			return nil, err
+		}
+		if _, named := a["name"]; named {
+			if _, indexed := a["index"]; indexed {
+				return nil, errors.New("choose index or name")
+			}
+			i, err := speciesIndex(s.Doc.Foliage, opts.Name)
+			if err != nil {
+				return nil, err
+			}
+			opts.Index = i + 1
 		}
 		if opts.Index < 1 || opts.Index > len(s.Doc.Foliage) || opts.Radius <= 0 {
 			return nil, errors.New("provide a valid species index and positive pick radius")
@@ -298,7 +379,22 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		if err := materialOptions(name, a); err != nil {
 			return nil, err
 		}
-		return publish.Place(b.doc, &s.Doc)
+		if b.doc.Files == nil {
+			return nil, errors.New("terrain placement requires an open project")
+		}
+		source, err := s.SavedSource()
+		if err != nil {
+			return nil, err
+		}
+		result, err := publish.Place(b.doc, &s.Doc)
+		if err != nil {
+			return nil, err
+		}
+		if b.terrainSources == nil {
+			b.terrainSources = terrainSources{}
+		}
+		b.terrainSources[result.Root] = source
+		return result, nil
 	}
 	if err := b.independent(); err != nil {
 		return nil, err
@@ -333,6 +429,8 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		}
 	} else if opts.Path != "" {
 		return nil, errors.New("terrain.compile takes only revision")
+	} else if _, err := s.SavedSource(); err != nil {
+		return nil, err
 	}
 	b.write = func(ctx context.Context, d *Document) (Args, error) {
 		if !b.live {
@@ -341,6 +439,11 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 				return nil, err
 			}
 			defer release()
+		}
+		if name == "terrain.compile" {
+			if err := s.CheckSaved(d.Files.Root); err != nil {
+				return nil, err
+			}
 		}
 		if err := mcp.BeginCommit(ctx); err != nil {
 			return nil, err
@@ -369,6 +472,9 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 	op, _ := a["op"].(string)
 	a = maps.Clone(a)
 	delete(a, "op")
+	if err := resolveTerrainIndex(s, op, a); err != nil {
+		return err
+	}
 	index := func() (int, error) {
 		var i int
 		if err := materialDecode(a["index"], &i); err != nil || i < 1 {
@@ -422,7 +528,7 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			}
 			return materialDecode(a, l)
 		})
-	case "replace", "remove", "operation":
+	case "replace", "update", "remove", "operation":
 		i, err := index()
 		if err != nil {
 			return err
@@ -434,6 +540,9 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			}
 			return s.OperationAction(i, "update", tool)
 		}
+		if op == "update" {
+			return updateTerrainOperation(d, s, i, a)
+		}
 		var e struct{ Action string }
 		if err := materialDecode(a, &e); err != nil {
 			return err
@@ -442,7 +551,7 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			e.Action = "delete"
 		}
 		if e.Action == "update" {
-			return errors.New("use replace to update an operation")
+			return errors.New("use op='update' to change individual fields or op='replace' to replace the entire operation")
 		}
 		return s.OperationAction(i, e.Action, mt.Operation{})
 	case "editFoliage":
@@ -451,6 +560,11 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			return err
 		}
 		var e struct{ Edit mt.FoliageEdit }
+		if raw, ok := a["edit"].(Args); ok {
+			if err := validateTerrainVectors(raw); err != nil {
+				return err
+			}
+		}
 		if err := materialDecode(a, &e); err != nil {
 			return err
 		}
@@ -471,6 +585,9 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 				}
 				doc.Foliage = slices.Delete(doc.Foliage, i, i+1)
 				return nil
+			}
+			if len(a) != 1 {
+				return errors.New("provide only species settings and an optional selector")
 			}
 			var e struct{ Species mt.Foliage }
 			raw, ok := a["species"].(Args)
@@ -496,7 +613,7 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			return nil
 		})
 	case "settings":
-		if err := materialOptions(op, a, "material", "collision"); err != nil {
+		if err := materialOptions(op, a, "name", "material", "collision"); err != nil {
 			return err
 		}
 		return s.Edit(func(doc *mt.Document) error { return materialDecode(a, doc) })
@@ -506,11 +623,19 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 }
 
 func terrainTool(d *Document, a Args) (mt.Operation, error) {
+	return decodeTerrainTool(d, a, mt.Operation{})
+}
+
+func decodeTerrainTool(d *Document, a Args, prior mt.Operation) (mt.Operation, error) {
+	if err := validateTerrainVectors(a); err != nil {
+		return mt.Operation{}, err
+	}
 	var opts struct {
 		mt.Operation
 		Mesh, Texture, Image string
 		R16Width, R16Height  int
 	}
+	opts.Operation = prior
 	if err := materialDecode(a, &opts); err != nil {
 		return mt.Operation{}, err
 	}
@@ -525,39 +650,15 @@ func terrainTool(d *Document, a Args) (mt.Operation, error) {
 		}
 		op.Source = &src
 	}
-	if opts.Texture != "" && opts.Image != "" || op.Raster != nil && (opts.Texture != "" || opts.Image != "") {
+	if op.Raster != nil && (opts.Texture != "" || opts.Image != "") {
 		return op, errors.New("choose one of image, texture or raster")
 	}
-	if opts.Texture != "" {
-		if d.Cache == nil {
-			return op, errors.New("select a texture in an open project")
-		}
-		cc, err := d.Cache.Read(opts.Texture)
-		if err != nil || !cc.IsTexture() || cc.Missing || !strings.HasPrefix(cc.Path, "Content/") {
-			return op, errors.New("expected a project texture ID")
-		}
-		opts.Image = cc.Path
-	}
-	ext := strings.ToLower(path.Ext(opts.Image))
-	if ext != ".r16" && (opts.R16Width != 0 || opts.R16Height != 0) {
-		return op, errors.New("raw dimensions require an R16 image")
-	}
-	if opts.Image != "" {
-		if d.Files == nil || !(strings.HasPrefix(opts.Image, "Content/") || strings.HasPrefix(opts.Image, "Imports/")) || !slices.Contains([]string{".r16", ".png", ".jpg", ".jpeg"}, ext) {
-			return op, errors.New("use a project-relative PNG, JPEG or R16 image under Content/ or Imports/")
-		}
-		if err := db.ValidateSourcePath(d.Files, opts.Image); err != nil {
-			return op, err
-		}
-		f, err := d.Files.Open(opts.Image)
+	if opts.Texture != "" || opts.Image != "" || opts.R16Width != 0 || opts.R16Height != 0 {
+		raster, err := publish.ReadRaster(d.Files, d.Cache, opts.Image, opts.Texture, opts.R16Width, opts.R16Height)
 		if err != nil {
 			return op, err
 		}
-		defer f.Close()
-		op.Raster, err = mt.ReadRaster(f, ext, opts.R16Width, opts.R16Height)
-		if err != nil {
-			return op, err
-		}
+		op.Raster = raster
 	}
 	return op, nil
 }

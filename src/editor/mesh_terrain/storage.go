@@ -42,7 +42,7 @@ func checkPath(root *os.Root, p string) error {
 
 // Hash the same stream that was decoded. A stale-write check needs only
 // the digest, not a second full-size JSON buffer or another mesh replay.
-func readSource(root *os.Root, p string, doc *Document) ([32]byte, error) {
+func readSource(root *os.Root, p string, file *sourceFile) ([32]byte, error) {
 	var digest [32]byte
 	f, err := root.Open(p)
 	if err != nil {
@@ -51,18 +51,16 @@ func readSource(root *os.Root, p string, doc *Document) ([32]byte, error) {
 	defer f.Close()
 	input := &io.LimitedReader{R: f, N: maxSourceBytes + 1}
 	h := sha256.New()
-	if doc == nil {
+	if file == nil {
 		_, err = io.Copy(h, input)
 	} else {
 		decoder := json.NewDecoder(io.TeeReader(input, h))
 		decoder.DisallowUnknownFields()
-		var file sourceFile
-		if err = decoder.Decode(&file); err == nil {
+		if err = decoder.Decode(file); err == nil {
 			if decoder.Decode(new(any)) != io.EOF {
 				return digest, errors.New("unexpected trailing terrain data")
 			}
 			err = file.resolve()
-			*doc = file.Document
 		}
 	}
 	if input.N == 0 {
@@ -76,16 +74,23 @@ func Open(root *os.Root, p string) (*Session, error) {
 	if err := checkPath(root, p); err != nil {
 		return nil, err
 	}
-	var doc Document
-	digest, err := readSource(root, p, &doc)
+	var file sourceFile
+	digest, err := readSource(root, p, &file)
 	if err != nil {
 		return nil, err
 	}
 	s := &Session{Path: p, Revision: 1, saved: digest}
-	if err = s.install(doc); err != nil {
+	if err = s.install(file.Document); err != nil {
 		return nil, err
 	}
-	s.Active = len(s.Layers()) - 1
+	count := len(layerRefs(&s.Doc))
+	if file.ActiveLayer < 0 || file.ActiveLayer > count {
+		return nil, errors.New("invalid active terrain layer")
+	}
+	s.Active = file.ActiveLayer - 1
+	if file.ActiveLayer == 0 {
+		s.Active = count - 1
+	}
 	s.MarkClean()
 	return s, nil
 }
@@ -100,6 +105,44 @@ func (s *Session) MarkClean() {
 // the original bytes before atomically replacing an existing document.
 var saveMu sync.Mutex
 
+// SavedSource lets a deferred Stage edit verify its source at commit without
+// retaining the entire terrain, undo history or a mutable draft.
+type SavedSource struct {
+	path   string
+	digest [32]byte
+}
+
+func (s *Session) SavedSource() (SavedSource, error) {
+	if s.Dirty || s.Path == "" || s.Stroking() {
+		return SavedSource{}, errors.New("save the current Mesh Terrain edits before publishing")
+	}
+	return SavedSource{s.Path, s.saved}, nil
+}
+
+// CheckSaved verifies that the live source still matches the last successful
+// save or open. Publishing must not quietly replace a newer artist edit.
+func (s *Session) CheckSaved(root *os.Root) error {
+	source, err := s.SavedSource()
+	if err != nil {
+		return err
+	}
+	return source.Check(root)
+}
+
+func (s SavedSource) Check(root *os.Root) error {
+	if err := checkPath(root, s.path); err != nil {
+		return err
+	}
+	old, err := readSource(root, s.path, nil)
+	if err != nil {
+		return err
+	}
+	if old != s.digest {
+		return fmt.Errorf("%s changed on disk, reopen before saving or publishing", s.path)
+	}
+	return nil
+}
+
 func (s *Session) Save(root *os.Root, p string) error {
 	if s.Stroking() {
 		return errors.New("finish the active stroke before saving")
@@ -113,9 +156,16 @@ func (s *Session) Save(root *os.Root, p string) error {
 	if err := checkPath(root, p); err != nil {
 		return err
 	}
-	doc := s.Doc
+	file := sourceFile{Document: s.Doc}
+	count := len(layerRefs(&s.Doc))
+	if s.Active < 0 || s.Active >= count {
+		return errors.New("select a terrain layer before saving")
+	}
+	if s.Active != count-1 {
+		file.ActiveLayer = s.Active + 1
+	}
 	if s.Path != "" && s.Path != p {
-		doc.ID = uuid.NewV4().String()
+		file.ID = uuid.NewV4().String()
 	}
 	saveMu.Lock()
 	defer saveMu.Unlock()
@@ -129,7 +179,7 @@ func (s *Session) Save(root *os.Root, p string) error {
 	}
 	defer root.Remove(tmp)
 	h := sha256.New()
-	err = EncodeSource(io.MultiWriter(f, h), &doc)
+	err = file.encode(io.MultiWriter(f, h))
 	if err == nil {
 		if stat, e := f.Stat(); e != nil {
 			err = e
@@ -147,12 +197,9 @@ func (s *Session) Save(root *os.Root, p string) error {
 		return err
 	}
 	if s.Path == p {
-		old, err := readSource(root, p, nil)
-		if err != nil {
+		source := SavedSource{s.Path, s.saved}
+		if err = source.Check(root); err != nil {
 			return err
-		}
-		if old != s.saved {
-			return fmt.Errorf("%s changed on disk, reopen before saving", p)
 		}
 		if err = root.Rename(tmp, p); err != nil {
 			return err
@@ -176,13 +223,13 @@ func (s *Session) Save(root *os.Root, p string) error {
 			}
 		}
 	}
-	if doc.ID != s.Doc.ID {
-		s.Doc.ID = doc.ID
+	if file.ID != s.Doc.ID {
+		s.Doc.ID = file.ID
 		for i := range s.history.undo {
-			s.history.undo[i].doc.ID = doc.ID
+			s.history.undo[i].doc.ID = file.ID
 		}
 		for i := range s.history.redo {
-			s.history.redo[i].doc.ID = doc.ID
+			s.history.redo[i].doc.ID = file.ID
 		}
 	}
 	s.Path = p

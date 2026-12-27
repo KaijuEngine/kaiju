@@ -10,6 +10,42 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestTerrainSavedLayerSelection(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	requireEdit(t, err)
+	defer root.Close()
+	s := editSession(t)
+	requireEdit(t, s.AddLayer("Understory"))
+	requireEdit(t, s.LayerAction("nest"))
+	requireEdit(t, s.AddLayer("Canopy"))
+	for _, active := range []int{0, 1, 2} {
+		s.Active = active
+		requireEdit(t, s.Save(root, ""))
+		fresh, err := Open(root, s.Path)
+		requireEdit(t, err)
+		if fresh.Active != active || fresh.Dirty || fresh.Layer(fresh.Active).Name != s.Layer(active).Name {
+			t.Fatalf("saved layer %d, reopened layer %d (dirty=%t)", active, fresh.Active, fresh.Dirty)
+		}
+		requireEdit(t, fresh.CheckSaved(root))
+		if active == 2 {
+			// Old files had no selection. Keep the original default and encoding.
+			data, err := root.ReadFile(s.Path)
+			requireEdit(t, err)
+			if bytes.Contains(data, []byte(`"activeLayer"`)) {
+				t.Fatal("default selection should be omitted")
+			}
+		}
+	}
+	for _, bad := range []int{-1, 4} {
+		raw, err := json.Marshal(sourceFile{Document: s.Doc, ActiveLayer: bad})
+		requireEdit(t, err)
+		requireEdit(t, root.WriteFile(s.Path, raw, 0644))
+		if _, err := Open(root, s.Path); err == nil {
+			t.Fatalf("accepted invalid selection %d", bad)
+		}
+	}
+}
+
 func TestTerrainFrozenBrushSources(t *testing.T) {
 	s := editSession(t)
 	r := &Raster{Width: 64, Height: 64, Values: make([]matrix.Float, 64*64)}

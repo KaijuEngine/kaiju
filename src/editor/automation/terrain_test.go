@@ -30,7 +30,9 @@ func TestTerrainSession(t *testing.T) {
     assert(kaiju.supports("terrain"))
     assert(#t.tools()>=40 and t.tools()[1].id=="rectangle")
     local a=t.create{name="Hill",columns=8,rows=4}
-    assert(a.vertices==45 and a.triangles==64)
+    assert(a.vertices==45 and a.triangles==64 and a.active==2)
+    local layers=t.inspect().layers
+    assert(layers[1].name=="Base" and layers[1].operations[1].tool=="rectangle" and layers[2].name=="Sculpt")
     local b=t.patch{revision=a.revision,edits={
       {op="add",name="Grass"}, {op="nest"},
       {op="layer",opacity=.5},
@@ -38,7 +40,7 @@ func TestTerrainSession(t *testing.T) {
       {op="foliage",species={mesh="test-mesh",name="Plants",density=.2,mask="mask"}},
       {op="settings",collision=true}
     }}
-    assert(t.inspect().layers[2].depth==1 and b.placements>0)
+    assert(t.inspect().layers[3].depth==1 and b.placements>0)
     local c=t.undo{revision=b.revision}
     assert(c.revision==a.revision and c.placements==0)
     local d=t.redo{revision=c.revision}
@@ -49,7 +51,7 @@ func TestTerrainSession(t *testing.T) {
 			reject(read, start+`t.compile{revision=d.revision}`, "permission")
 			reject(h, start+`t.save{path="../bad.terrain.json",revision=d.revision}`, "terrain source")
 			reject(h, start+`t.patch{revision=a.revision,edits={{op="delete"}}}`, "stale")
-			reject(h, start+`t.patch{revision=d.revision,edits={{op="select",index=1},{op="lock"},{op="select",index=2},{op="layer",opacity=.4}}}`, "unlock")
+			reject(h, start+`t.patch{revision=d.revision,edits={{op="select",index=2},{op="lock"},{op="select",index=3},{op="layer",opacity=.4}}}`, "unlock")
 			reject(h, start+`kaiju.stage.current():create("cube");`+save, "separately")
 			reject(h, start+save+`;error("abort terrain")`, "abort terrain")
 			if o.Current.Files.Exists("database/terrain/Hill.terrain.json") {
@@ -70,7 +72,7 @@ func TestTerrainSession(t *testing.T) {
 			run(t, Session("headless", &Offline{Current: doc}, Permissions{}).Handler(), `
     local t=kaiju.terrain
     local r=t.open{path="database/terrain/Hill.terrain.json"}
-    assert(r.layers[2].name=="Grass" and r.layers[2].opacity==.5)
+    assert(r.layers[3].name=="Grass" and r.layers[3].opacity==.5)
     assert(r.collision and r.placements>0 and r.channels[1]=="mask" and not r.dirty)
     local u=t.patch{revision=r.revision,edits={
        {op="removeFoliage",index=1},
@@ -78,7 +80,7 @@ func TestTerrainSession(t *testing.T) {
        {op="operation",index=1,action="duplicate"},
        {op="remove",index=1}
     }}
-    assert(t.inspect().layers[2].operations[1].strength==2 and u.placements==0)`)
+    assert(t.inspect().layers[3].operations[1].strength==2 and u.placements==0)`)
 		})
 	}
 }
@@ -110,6 +112,27 @@ func TestTerrainExample(t *testing.T) {
 	defer d.Close()
 	if len(d.Stage.Entities) != 1 || len(d.Stage.Entities[0].Children) == 0 {
 		t.Fatalf("missing terrain sections")
+	}
+	followup, err := os.ReadFile("../../../docs/examples/automation/mesh_terrain_followup.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Session("headless", &Offline{Current: d}, Permissions{}).Handler()
+	run(t, h, string(followup))
+	// Convert a real compiled Stage section. The imported mesh must remain
+	// available after resizing its editable Base operation.
+	req, _ := json.Marshal(Args{"params": Args{"mesh": d.Stage.Entities[0].Children[0].Mesh}, "script": `
+ local t=kaiju.terrain
+ local base=t.create{mesh=kaiju.params().mesh}
+ assert(base.active==2 and t.inspect().layers[1].operations[1].tool=="convert")
+ local src=t.inspect{detail="source",layer=1,index=1,limit=1}.detail
+ local resized=t.patch{revision=base.revision,edits={
+   {op="select",name="Base"},{op="update",index=1,scale={2,1,1}}
+ }}
+ assert(resized.triangles==src.mesh.triangles and t.inspect().layers[1].sources[1].source.vertices==base.vertices)
+ assert(t.sample{vertex=1}.position[1]==src.vertices[1].position[1]*2)`})
+	if _, err := h(t.Context(), "execute", req); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -212,7 +235,7 @@ func TestTerrainFoliageAndLayers(t *testing.T) {
   {op="editFoliage",index=1,edit={action="single",center={3,0,3}}}
  }}
  assert(t.sample{vertex=13}.position[2]==-3)
- assert(t.inspect().layers[3].blend=="lower" and t.inspect().layers[3].invertMask)
+ assert(t.inspect().layers[4].blend=="lower" and t.inspect().layers[4].invertMask)
  local ids=t.select_foliage{index=1,center={-3,0,3},radius=1}
  assert(#ids==1 and ids[1]==2^44)
  local moved=t.patch{revision=d.revision,edits={

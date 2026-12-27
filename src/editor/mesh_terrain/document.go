@@ -24,6 +24,7 @@ type Raster struct {
 
 type Operation struct {
 	Tool         string        `json:"tool"`
+	Label        string        `json:"label,omitempty"`
 	Hidden       bool          `json:"hidden,omitempty"`
 	Center       matrix.Vec3   `json:"center,omitzero"`
 	Normal       matrix.Vec3   `json:"normal,omitzero"`

@@ -39,7 +39,7 @@ func registerWorkspaceActions(ed *Editor, mustRegister editorActionRegistrar) {
 		UndoPolicy: editor_action.UndoPolicyNone,
 		Visible:    false,
 		Unbindable: true,
-	}, ed.actionOpenWorkspace, nil)
+	}, ed.actionOpenWorkspace, ed.canRunWorkspaceAction)
 	ed.registerRegisteredWorkspaceActions()
 }
 
@@ -80,11 +80,11 @@ func openWorkspaceActionID(workspaceID string) editor_action.ActionID {
 }
 
 func (ed *Editor) workspaceCanRun(workspaceID string) editor_action.CanRunFunc {
-	return func(editor_action.Context, editor_action.Request) editor_action.Result {
+	return func(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
 		if _, ok := ed.Workspace(workspaceID); !ok {
 			return editor_action.Failure("workspace is not available")
 		}
-		return editor_action.Success("")
+		return ed.canRunWorkspaceAction(ctx, req)
 	}
 }
 

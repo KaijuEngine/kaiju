@@ -113,7 +113,8 @@ func (s *Session) reuseSources(d *Document) {
 // so reordering an operation or deleting the first stamp is safe.
 type sourceFile struct {
 	Document
-	References []sourceReference `json:"references,omitempty"`
+	ActiveLayer int               `json:"activeLayer,omitempty"` // one-based depth-first index, absent selects the last layer
+	References  []sourceReference `json:"references,omitempty"`
 }
 
 type sourceReference struct {
@@ -137,8 +138,11 @@ func reference[T any](seen map[*T]int, p **T, ordinal int) int {
 // EncodeSource is shared by disk persistence and the automation revision
 // calculation. Never materialize a full image per brush stamp.
 func EncodeSource(w io.Writer, d *Document) error {
-	file := sourceFile{Document: *d}
-	file.Layers = cloneLayers(d.Layers, false)
+	return sourceFile{Document: *d}.encode(w)
+}
+
+func (file sourceFile) encode(w io.Writer) error {
+	file.Layers = cloneLayers(file.Layers, false)
 	meshes, rasters := make(map[*Mesh]int), make(map[*Raster]int)
 	ordinal := 0
 	visitOperations(file.Layers, func(op *Operation) {
