@@ -39,12 +39,24 @@ type IndirectLighting struct {
 	Radius, Strength, Bounce matrix.Float
 }
 
+// SetWorldVisibility installs an optional extra bounds test for normal
+// camera draws. Publish changes before capture. A nil culler removes it.
+// Shadow candidates, sprites, UI and indirect placements are unaffected.
+func (v *RenderView) SetWorldVisibility(test ViewCuller) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.worldVisibility = test
+	v.options.visibilityVersion++
+}
+
 type RenderViewOptions struct {
-	viewport    *viewportState
-	skyBake     *lighting.Bake
-	skyVersion  uint64
-	Lighting    lighting.Profile
-	UIIsolation bool // Render only CSS instances owned by this offscreen view.
+	worldVisibility   ViewCuller
+	visibilityVersion uint64
+	viewport          *viewportState
+	skyBake           *lighting.Bake
+	skyVersion        uint64
+	Lighting          lighting.Profile
+	UIIsolation       bool // Render only CSS instances owned by this offscreen view.
 	// NativeUI uses the view's camera for UI and rasterizes directly at
 	// target resolution on creation and after each InvalidateUI call.
 	// Ordinary isolation layers use the window UI camera every frame.
@@ -70,6 +82,7 @@ type RenderViewOptions struct {
 	TemporalAA          bool
 	TemporalAAPaused    bool
 	TemporalScale       matrix.Float // Per-axis raster scale for TAA. Zero uses native resolution.
+	webWorldScale       matrix.Float
 	ShaderTime          matrix.Float
 	OverrideShaderTime  bool
 	temporalRevision    uint64
@@ -293,6 +306,19 @@ func (v *RenderView) SetTemporalAA(enabled bool) {
 		v.options.TemporalAA = enabled
 		v.options.temporalRevision++
 	}
+}
+
+// SetWebWorldScale changes WebGPU's window scene resolution without
+// resampling the HUD, game area or offscreen render targets. Zero resets
+// to native pixels. Other backends ignore this setting.
+func (v *RenderView) SetWebWorldScale(scale matrix.Float) error {
+	if scale != 0 && !(scale >= .5 && scale <= 1) {
+		return errors.New("web world scale must be zero or between 0.5 and 1")
+	}
+	v.mutex.Lock()
+	v.options.webWorldScale = scale
+	v.mutex.Unlock()
+	return nil
 }
 
 // SetTemporalScale chooses an internal resolution for temporal reconstruction.

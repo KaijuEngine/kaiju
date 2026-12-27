@@ -61,7 +61,8 @@ async function startGame() {
     const parts = manifest.filter(p => !p.Name.startsWith("textures-"));
     let textures = [];
     if (manifest.length !== parts.length) {
-        const adapter = await navigator.gpu.requestAdapter();
+        const adapter = await navigator.gpu.requestAdapter({powerPreference: "high-performance"}).catch(() => null)
+            ?? await navigator.gpu.requestAdapter();
         const family = adapter?.features.has("texture-compression-bc") ? "bc7"
             : adapter?.features.has("texture-compression-astc") ? "astc" : "fallback";
         textures = manifest.filter(p => p.Name.startsWith("textures-" + family + "."));
@@ -105,3 +106,38 @@ async function startGame() {
 }
 
 startGame().catch(showError);
+
+// Kaiju WebGPU command stream v1
+// Synchronously replay one draw list. The caller reuses the words immediately
+// after this function returns. Keep opcodes in sync with frame_commands_js.go.
+globalThis.kaijuWebDrawsV1 = function (pass, refs, words, length) {
+    let i = 0;
+    while (i < length) {
+        switch (words[i++]) {
+        case 1:
+            pass.setPipeline(refs[words[i++]]);
+            break;
+        case 2: {
+            const mesh = words[i++];
+            pass.setVertexBuffer(0, refs[mesh]);
+            if (refs[mesh + 1]) pass.setIndexBuffer(refs[mesh + 1], "uint32");
+            break;
+        }
+        case 3: {
+            const bindGroup = refs[words[i++]];
+            const n = words[i++];
+            pass.setBindGroup(0, bindGroup, words, i, n);
+            i += n;
+            break;
+        }
+        case 4:
+            pass.drawIndexed(words[i++], words[i++], words[i++], 0, words[i++]);
+            break;
+        case 5:
+            pass.draw(words[i++], words[i++]);
+            break;
+        default:
+            throw new Error("Unknown Kaiju WebGPU command");
+        }
+    }
+};

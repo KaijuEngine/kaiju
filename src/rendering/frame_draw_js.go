@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"unsafe"
+
+	"kaijuengine.com/matrix"
 )
 
 // Sequential offscreen and canvas views alternate sizes every frame.
@@ -84,6 +86,10 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	color := b.screen
 	var depth *webTexture
 	if target := view.Target(); target != nil {
+		if view.Options.shadowReceivers && webShadowLimit(view.Options.Lighting.Detail) == 1024 {
+			b.swapSunTargets()
+			defer b.swapSunTargets()
+		}
 		if err := device.PrepareRenderTarget(target); err != nil {
 			return err
 		}
@@ -99,7 +105,12 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		if r := view.GameArea; !r.Empty() && (r.Dx() != b.width || r.Dy() != b.height) {
 			color = b.resize(&b.area, r.Dx(), r.Dy(), b.format, 4)
 		}
-		depth = b.resize(&b.depth, color.width, color.height, "depth32float", 4)
+		w, h := color.width, color.height
+		if scale := view.Options.webWorldScale; !view.Options.NativeUI && scale > 0 && scale < 1 {
+			w = max(1, int(float64(w)*float64(scale)+.5))
+			h = max(1, int(float64(h)*float64(scale)+.5))
+		}
+		depth = b.resize(&b.depth, w, h, "depth32float", 4)
 	}
 	u := (*GlobalShaderData)(state.mapped[0])
 	b.sky.prepare(b, view, u)
@@ -146,6 +157,12 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		}
 	}
 	u.CascadeCount = min(u.CascadeCount, int32(n))
+	nativeSize := u.ScreenSize
+	scaled := depth.width != color.width || depth.height != color.height
+	if scaled {
+		u.ScreenSize[0], u.ScreenSize[1] = matrix.Float(depth.width), matrix.Float(depth.height)
+		defer func() { u.ScreenSize = nativeSize }()
+	}
 	viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), state.mapped[0])
 	globals := b.upload(b.packed)
 	localDepth, err := b.locals.prepare(b, state, view, d.localShadowCasters(view), u, globals)
@@ -160,18 +177,9 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		if !group.activeForView(&view) {
 			continue
 		}
-		rp := &group.renderPass.construction
-		w, h := min(rp.Width, lightDepthMapWidth), min(rp.Height, lightDepthMapHeight)
-		// The native shadow memory budget assumes 16-bit depth per texel.
-		shadow := b.resize(&b.shadows[step.cascade], w, h, "depth16unorm", 2)
-		p := b.beginPass(nil, shadow, globals, step.cascade, [4]float32{}, false)
-		p.device, p.view, p.lights = device, &view, lights
-		err := p.groups(group, view)
-		p.encoder.Call("end")
-		if err != nil {
+		if err := b.drawSun(device, view, lights, &state.lights, step.cascade, globals, group); err != nil {
 			return err
 		}
-		device.passes.geometry.FullCascades++
 	}
 	bg := b.clear
 	if view.Target() != nil || view.Options.WorldBackground[3] > 0 {
@@ -180,7 +188,7 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	if u.SceneSky[3] > 0 {
 		bg = [4]float32{}
 	}
-	world := b.resize(&b.world, color.width, color.height, "rgba16float", 8)
+	world := b.resize(&b.world, depth.width, depth.height, "rgba16float", 8)
 	p := b.beginPass(world, depth, globals, -1, bg, false)
 	p.device, p.view, p.lights = device, &view, lights
 	p.lightGrid = b.upload(webBytes(state.localGrid.Words))
@@ -200,6 +208,11 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	}
 	p.encoder.Call("end")
 	b.display(world, color, u, &state.camera)
+	if scaled {
+		u.ScreenSize = nativeSize
+		viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), state.mapped[0])
+		globals = b.upload(b.packed)
+	}
 	// UI has its own depth buffer. Do not invalidate a sampled scene depth target.
 	var ui *webPass
 	for _, step := range d.plan {
@@ -259,7 +272,9 @@ func (p *webPass) groups(pass *RenderPassGroup, view RenderViewFrame) error {
 					continue
 				}
 				// Cache any compilation error for the draw that needs it.
-				_, _ = p.b.pipeline(p.pipelineKey(m, false))
+				key := p.pipelineKey(m, false)
+				key.compact = g.Mesh != nil && g.Mesh.virtual != nil
+				_, _ = p.b.pipeline(key)
 			}
 		}
 		p.b.primedOpaque = true
@@ -280,6 +295,17 @@ func (p *webPass) groups(pass *RenderPassGroup, view RenderViewFrame) error {
 			break
 		}
 	}
+	p.startBatch()
+	defer p.finishBatch()
+	sun := p.cascade >= 0 && p.device != nil && len(p.localFaces) == 0
+	var frusta casterFrusta
+	if sun {
+		if i := p.lights.directionalShadowLightIndex(); i >= 0 {
+			frusta.shadowFrusta(p.lights.Lights[i].lightSpaceMatrix[p.cascade], p.device.passes.shadowUpdate)
+		} else {
+			sun = false
+		}
+	}
 	for i := range pass.draws {
 		groups := pass.draws[i].instanceGroups
 		for j := range groups {
@@ -289,6 +315,9 @@ func (p *webPass) groups(pass *RenderPassGroup, view RenderViewFrame) error {
 			}
 			state := group.viewStates[view.Key()]
 			if state == nil || state.frameData.visibleCount == 0 {
+				continue
+			}
+			if sun && !state.localShadowVisible(group, frusta.frustum) {
 				continue
 			}
 			if surface := group.spriteSurface; surface != nil {

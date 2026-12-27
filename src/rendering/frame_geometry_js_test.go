@@ -3,13 +3,58 @@
 package rendering
 
 import (
+	"bytes"
 	"encoding/binary"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
 )
+
+func TestWebStaticGeometryLayout(t *testing.T) {
+	var b webGPU
+	v := []Vertex{{
+		Position: matrix.Vec3{4.3, -12.52, 37.02}, Normal: matrix.Vec3{.125, -.25, .75},
+		Tangent: matrix.Vec4{1, 2, 3, 4}, UV0: matrix.Vec2{2.2, -1.4},
+		Color: matrix.Color{.000001, -.3, .865, 2},
+	}}
+	full := webBytes(b.deform.packVertices(v))
+	want := append(append([]byte{}, full[:24]...), full[40:64]...)
+	if got := b.staticVertices(v, nil, 0); !bytes.Equal(got, want) {
+		t.Fatalf("position, normal, UV or color lost precision: %x", got)
+	}
+	indices := []uint32{0, 0, 0}
+	for offset := 0; offset < 8*geometryStride; offset += geometryStride {
+		base := (offset + webStaticStride - 1) / webStaticStride
+		packed := b.staticVertices(v, indices, base)
+		start := base * webStaticStride
+		if start < offset || start+len(packed) > offset+geometryPageSize(len(v), len(indices)) {
+			t.Fatalf("page at %d escaped its allocation", offset)
+		}
+		for i := range indices {
+			if binary.LittleEndian.Uint32(packed[webStaticStride+i*4:]) != uint32(base) {
+				t.Fatal("incorrect page index rebase")
+			}
+		}
+	}
+}
+
+func TestWebStaticShader(t *testing.T) {
+	const varying = "struct Output { @location(2) uv: vec2f, }"
+	code := webMeshBindings + varying
+	packed, ok := webStaticShader(code)
+	if !ok || !strings.Contains(packed, varying) || strings.Contains(packed, "@location(5)") ||
+		!strings.Contains(packed, "@location(4) color: vec4f") {
+		t.Fatal("unexpected packed shader layout")
+	}
+	for _, original := range []string{code + webSkin, code + "mesh. tangent", code + "mesh.morph.z", code + "m.weights", "struct Mesh {custom: vec4f}"} {
+		if got, ok := webStaticShader(original); ok || got != original {
+			t.Fatal("changed shader with incompatible vertex inputs")
+		}
+	}
+}
 
 // The root covers half a square. Only the detail page covers the lower left.
 // Draw two placements with distinct tints and projected errors to exercise

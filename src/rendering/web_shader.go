@@ -75,7 +75,7 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 	if !shadow && (strings.Contains(name, "text") || strings.HasPrefix(name, "ui") || name == "css_ui" || strings.HasPrefix(name, "sprite")) {
 		return webUIShader(name, stride, textureCount)
 	}
-	body := materials.MeshCode{Vertex: "    vout.objPos = meshPosition; vout.uv0 = meshUV;"}
+	body := materials.MeshCode{Vertex: "    let vertexPosition = meshPosition; let vertexUV = meshUV;"}
 	lit := strings.HasPrefix(name, "pbr") || strings.HasPrefix(name, "basic")
 	if shadow {
 		if name == "light_depth_masked" && textureCount > 0 {
@@ -83,7 +83,7 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 		}
 	} else {
 		if strings.HasPrefix(name, "unlit") {
-			body.Vertex += "\n    vout.uv0 = atlasUV(meshUV, read4(base+20u));"
+			body.Vertex = "    let vertexPosition = meshPosition; let vertexUV = atlasUV(meshUV, read4(base+20u));"
 		}
 		sample := "vec4f(1.0)"
 		if textureCount > 0 {
@@ -99,6 +99,7 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 			if strings.Contains(d.Name, "masked") {
 				body.Fragment += "\n    if (pixel.a * tint.a < 0.5) { discard; }"
 			}
+			body.Fragment += "\n    let rgb = shade(fin.worldPos,n,linearColor(pixel.rgb)*tint.rgb,orm.b*info.x,orm.g*info.y,orm.r,emission,0.0);"
 			if strings.Contains(d.Name, "transparent") {
 				body.Fragment += "\n    return vec4f(rgb, pixel.a * tint.a);"
 			} else {
@@ -109,7 +110,7 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 		default:
 			body.Fragment += "\n    let col = select(pixel.rgb, linearColor(pixel.rgb), g[680].w > 0.0);"
 			if strings.HasPrefix(name, "unlit") && !strings.Contains(name, "transparent") {
-				body.Fragment += "\n    if ((instances[base+24u] & 4u)==0u && pixel.a*tint.a<0.5) { discard; }"
+				body.Fragment += "\n    if ((instanceWord(base+24u) & 4u)==0u && pixel.a*tint.a<0.5) { discard; }"
 			}
 			body.Fragment += "\n    return vec4f(col,pixel.a)*tint;"
 		}
@@ -120,7 +121,23 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 // Material texture/sampler pairs use distinct slots. Array declarations of
 // opaque resources would require optional bindless capabilities.
 func webBindings(textures int) string {
+	return webBindingsForStride(textures, 0)
+}
+
+func webBindingsForStride(textures int, stride uint32) string {
 	var b strings.Builder
+	// The model starts at the first word of every record. Use the widest
+	// aligned storage load shared by all records in this draw; an 88-byte
+	// stride, for example, starts alternate matrices halfway into a vec4.
+	// Scalar parameter offsets still follow the unpadded native layout.
+	switch {
+	case stride > 0 && stride%16 == 0:
+		b.WriteString(webQuadInstances)
+	case stride > 0 && stride%8 == 0:
+		b.WriteString(webPairInstances)
+	default:
+		b.WriteString(webWordInstances)
+	}
 	b.WriteString(webMeshBindings)
 	for i := 0; i < textures; i++ {
 		fmt.Fprintf(&b, "@group(0) @binding(%d) var tex%d: texture_2d<f32>;\n@group(0) @binding(%d) var smp%d: sampler;\n", 3+i, i, 11+i, i)
@@ -130,7 +147,7 @@ func webBindings(textures int) string {
 
 func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, skinned, lit bool) string {
 	var b strings.Builder
-	b.WriteString(webBindings(textures))
+	b.WriteString(webBindingsForStride(textures, stride))
 	b.WriteString(webLightingInputs)
 	if body.Scene {
 		b.WriteString(webSceneInputs)
@@ -143,10 +160,24 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
 		b.WriteString(webSkin)
 	}
 	b.WriteString(body.Helpers)
-	b.WriteString(webMeshVertex)
+	// Keep graph vertex temporaries separate from the values exported to
+	// the rasterizer. In particular an opaque depth pass needs only clip
+	// position, even when the graph displaces vertices along the normal.
+	b.WriteString("struct Varyings {\n    @builtin(position) clip: vec4f,\n")
+	var outputs strings.Builder
+	for _, field := range webMeshFields {
+		ref := "fin." + field.name
+		if field.name == "base" {
+			ref = "base"
+		}
+		if strings.Contains(body.Fragment, ref) {
+			b.WriteString(field.decl)
+			fmt.Fprintf(&outputs, "    vout.%s = %s;\n", field.name, field.value)
+		}
+	}
 	b.WriteString(body.Varyings)
+	b.WriteString("}\n")
 	b.WriteString(`
-}
 @vertex fn vsMain(mesh: Mesh, @builtin(instance_index) index: u32) -> Varyings {
     var vout: Varyings;
     let meshPosition = mesh.position;
@@ -160,17 +191,14 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
 	} else {
 		b.WriteString("    let world = modelMatrix(base);\n")
 	}
-	b.WriteString(`    vout.base = base;
-    vout.meshTint = meshColor;
-    vout.objNormal = meshNormal;
-    let cofactor = mat3x3f(cross(world[1].xyz, world[2].xyz), cross(world[2].xyz, world[0].xyz), cross(world[0].xyz, world[1].xyz));
-    vout.worldNormal = unit(cofactor * meshNormal * sign(dot(world[0].xyz, cofactor[0])), vec3f(0,1,0));
+	if strings.Contains(body.Vertex, "vertexNormal") || strings.Contains(body.Fragment, "fin.worldNormal") {
+		b.WriteString(`    let cofactor = mat3x3f(cross(world[1].xyz, world[2].xyz), cross(world[2].xyz, world[0].xyz), cross(world[0].xyz, world[1].xyz));
+    let vertexNormal = unit(cofactor * meshNormal * sign(dot(world[0].xyz, cofactor[0])), vec3f(0,1,0));
 `)
+	}
 	b.WriteString(body.Vertex)
-	b.WriteString(`
-    let point = world * vec4f(vout.objPos, 1.0);
-    vout.worldPos = point.xyz;
-`)
+	b.WriteString("\n    let point = world * vec4f(vertexPosition, 1.0);\n")
+	b.WriteString(outputs.String())
 	if shadow {
 		b.WriteString(`    vout.clip = vec4f(2,2,2,1);
     if(bitcast<i32>(pushData[0].x)<0) {
@@ -188,24 +216,56 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
     }
 `)
 	} else {
-		b.WriteString("    vout.clip = toClip(globalsMatrix(4u) * globalsMatrix(0u) * point);\n")
+		b.WriteString("    vout.clip = toClip(globalsMatrix(4u) * (globalsMatrix(0u) * point));\n")
 	}
-	b.WriteString("    return vout;\n}\n@fragment fn fsMain(fin: Varyings, @builtin(front_facing) front: bool)")
+	b.WriteString("    return vout;\n}\n")
+	if shadow && strings.TrimSpace(body.Fragment) == "" {
+		return b.String()
+	}
+	b.WriteString("@fragment fn fsMain(fin: Varyings, @builtin(front_facing) front: bool)")
 	if !shadow {
 		b.WriteString(" -> @location(0) vec4f")
 	}
-	b.WriteString(" {\n    let base = fin.base;\n")
+	b.WriteString(" {\n")
+	if strings.Contains(body.Fragment, "base") {
+		b.WriteString("    let base = fin.base;\n")
+	}
 	b.WriteString(body.Fragment)
 	b.WriteString("\n}\n")
 	return b.String()
 }
+
+const webWordInstances = `
+@group(0) @binding(1) var<storage,read> instances: array<u32>;
+fn instanceWord(i:u32)->u32 {return instances[i];}
+fn modelMatrix(i:u32)->mat4x4f {return mat4x4f(read4(i),read4(i+4u),read4(i+8u),read4(i+12u));}
+`
+
+const webPairInstances = `
+@group(0) @binding(1) var<storage,read> instances: array<vec2u>;
+fn instanceWord(i:u32)->u32 {return instances[i/2u][i%2u];}
+fn modelColumn(k:u32)->vec4f {return bitcast<vec4f>(vec4u(instances[k],instances[k+1u]));}
+fn modelMatrix(i:u32)->mat4x4f {
+    let k=i/2u;
+    return mat4x4f(modelColumn(k),modelColumn(k+2u),modelColumn(k+4u),modelColumn(k+6u));
+}
+`
+
+const webQuadInstances = `
+@group(0) @binding(1) var<storage,read> instances: array<vec4u>;
+fn instanceWord(i:u32)->u32 {return instances[i/4u][i%4u];}
+fn modelMatrix(i:u32)->mat4x4f {
+    let k=i/4u;
+    return mat4x4f(bitcast<vec4f>(instances[k]),bitcast<vec4f>(instances[k+1u]),
+        bitcast<vec4f>(instances[k+2u]),bitcast<vec4f>(instances[k+3u]));
+}
+`
 
 // The first 892 vec4s of GlobalShaderData are common to game and editor.
 // Keep explicit vec4 indexing to match the packed float32 ABI (including
 // vec3 + scalar and integer fields), independent of host precision.
 const webMeshBindings = `
 @group(0) @binding(0) var<uniform> g: array<vec4f,892>;
-@group(0) @binding(1) var<storage,read> instances: array<u32>;
 @group(0) @binding(2) var<uniform> pushData: array<vec4f,8>;
 struct Mesh {
     @location(0) position: vec3f,
@@ -217,11 +277,10 @@ struct Mesh {
     @location(6) weights: vec4f,
     @location(7) morph: vec3f,
 }
-fn read1(i:u32)->f32 {return bitcast<f32>(instances[i]);}
+fn read1(i:u32)->f32 {return bitcast<f32>(instanceWord(i));}
 fn read2(i:u32)->vec2f {return vec2f(read1(i),read1(i+1u));}
 fn read3(i:u32)->vec3f {return vec3f(read2(i),read1(i+2u));}
 fn read4(i:u32)->vec4f {return vec4f(read2(i),read2(i+2u));}
-fn modelMatrix(i:u32)->mat4x4f {return mat4x4f(read4(i),read4(i+4u),read4(i+8u),read4(i+12u));}
 fn globalsMatrix(i:u32)->mat4x4f {return mat4x4f(g[i],g[i+1u],g[i+2u],g[i+3u]);}
 fn toClip(p:vec4f)->vec4f {return vec4f(p.x,-p.y,p.zw);}
 fn atlasUV(uv:vec2f, r:vec4f)->vec2f {return uv*r.zw + vec2f(r.x,1.0-r.w-r.y);}
@@ -255,17 +314,15 @@ fn skinMatrix(m:Mesh, index:u32)->mat4x4f {
 }
 `
 
-const webMeshVertex = `
-struct Varyings {
-    @builtin(position) clip: vec4f,
-    @location(0) objPos: vec3f,
-    @location(1) worldNormal: vec3f,
-    @location(2) uv0: vec2f,
-    @location(3) worldPos: vec3f,
-    @location(4) meshTint: vec4f,
-    @location(5) objNormal: vec3f,
-    @location(6) @interpolate(flat) base: u32,
-`
+var webMeshFields = [...]struct{ name, value, decl string }{
+	{"objPos", "vertexPosition", "    @location(0) objPos: vec3f,\n"},
+	{"worldNormal", "vertexNormal", "    @location(1) worldNormal: vec3f,\n"},
+	{"uv0", "vertexUV", "    @location(2) uv0: vec2f,\n"},
+	{"worldPos", "point.xyz", "    @location(3) worldPos: vec3f,\n"},
+	{"meshTint", "meshColor", "    @location(4) meshTint: vec4f,\n"},
+	{"objNormal", "meshNormal", "    @location(5) objNormal: vec3f,\n"},
+	{"base", "base", "    @location(6) @interpolate(flat) base: u32,\n"},
+}
 
 const webStockPBR = `
     let info = read4(base+20u);
@@ -273,5 +330,4 @@ const webStockPBR = `
     let orm = textureSample(tex2,smp2,fin.uv0);
     let emission = linearColor(textureSample(tex3,smp3,fin.uv0).rgb) * info.z;
     let n = materialNormal(normalMap.rgb, normalize(fin.worldNormal), fin.worldPos, fin.uv0);
-    let rgb = shade(fin.worldPos,n,linearColor(pixel.rgb)*tint.rgb,orm.b*info.x,orm.g*info.y,orm.r,emission,0.0);
 `

@@ -39,17 +39,27 @@ type renderViewFrustumCamera interface {
 }
 
 type renderViewCameraCuller struct {
+	extra   ViewCuller
+	version uint64
 	frustum geometry.Frustum
 	valid   bool
 	changed bool
 }
 
 func (c *renderViewCameraCuller) IsInView(box geometry.AABB) bool {
-	return box.IntersectsFrustum(c.frustum)
+	return box.IntersectsFrustum(c.frustum) && (c.extra == nil || c.extra.IsInView(box))
 }
 
 func (c *renderViewCameraCuller) ViewChanged() bool {
 	return c.changed
+}
+
+func (c *renderViewCameraCuller) forView(o *RenderViewOptions, fallback ViewCuller) ViewCuller {
+	changed := c.version != o.visibilityVersion || (o.worldVisibility != nil && o.worldVisibility.ViewChanged())
+	c.extra, c.version = o.worldVisibility, o.visibilityVersion
+	test := c.forCamera(o.Camera, fallback)
+	c.changed = c.changed || changed
+	return test
 }
 
 func (c *renderViewCameraCuller) forCamera(camera any, fallback ViewCuller) ViewCuller {
@@ -732,7 +742,8 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	if d.bypassCameraCulling() {
 		viewCuller = nil
 	} else if view != nil && d.EffectiveLayer() != RenderLayerUI {
-		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
+		opts := view.Options()
+		viewCuller = state.culler.forView(&opts, d.viewCuller)
 	}
 	// The mapped buffers no longer match a captured copy.
 	state.upload.invalidate()
@@ -822,7 +833,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	if d.bypassCameraCulling() {
 		viewCuller = nil
 	} else if d.EffectiveLayer() != RenderLayerUI {
-		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
+		viewCuller = state.culler.forView(&view.Options, d.viewCuller)
 	}
 	isolated := d.hasOrderedUI && view.Key() != nil && view.Options.UIIsolation
 	var pixels cameras.PixelLayout

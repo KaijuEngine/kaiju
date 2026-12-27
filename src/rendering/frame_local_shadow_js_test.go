@@ -246,6 +246,14 @@ func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
 	}
 	t.Logf("%s: lamp 512 open %d, shadowed %d; point seam %v", b.AdapterName(), open, closed, seam)
 
+	t.Run("directional cache", func(t *testing.T) {
+		moving := group("light_depth", .25, .07)
+		defer moving.Mesh.MeshId.native.Close()
+		fixed := group("light_depth", .25, .07)
+		defer fixed.Mesh.MeshId.native.Close()
+		testWebSunDepth(t, b, device, view, moving, fixed)
+	})
+
 	t.Run("particle ranking", func(t *testing.T) {
 		// A billboard smaller than a tile straddles x=0. The strongest
 		// light reaches pixel (15,16), but not the sprite's center cell.

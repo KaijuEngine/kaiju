@@ -184,8 +184,6 @@ fn mapLighting(start:u32,settings:vec4f,n:vec3f,ray:vec3f,rough:f32,transmission
     return Environment(diff,spec);
 }
 fn localEnvironment(p:vec3f,n:vec3f,ray:vec3f,rough:f32,transmission:f32,sky:Environment)->Environment {
-    var env=sky;
-    if(g[700].w>0.0){env=mapLighting(0u,g[700],n,ray,rough,transmission);}
     var total=Environment(vec3f(0),vec3f(0));
     var weight=0.0;
     for(var i=0u; i<min(2u,u32(g[699].w));i++) {
@@ -199,6 +197,10 @@ fn localEnvironment(p:vec3f,n:vec3f,ray:vec3f,rough:f32,transmission:f32,sky:Env
         total.specular+=sample.specular*(w*settings.x);
         weight+=w;
     }
+    // A fully covering local probe replaces the environment map, including
+    // its twelve packed RGB9E5 fetches for diffuse and roughness levels.
+    var env=sky;
+    if(weight<1.0 && g[700].w>0.0){env=mapLighting(0u,g[700],n,ray,rough,transmission);}
     let scale=max(0.0,1.0-weight)*g[700].x;
     let gain=g[700].x/max(1.0,weight);
     return Environment(scale*env.diffuse+gain*total.diffuse,scale*env.specular+gain*total.specular);
@@ -249,14 +251,16 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         let front=irradiance(n.y);
         let y=reflect(-v,n).y;
         let reflected=mix(mix(g[681].rgb,select(g[682].rgb,g[680].rgb,y>0.0),abs(y)),front,rough*rough);
-        let r=rough*vec4f(-1,-.0275,-.572,.022)+vec4f(1,.0425,1.04,-.04);
-        let a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
-        let ab=vec2f(-1.04,1.04)*a+r.zw;
-        var spec=saturate(f0*ab.x+ab.y);
+        var spec:vec3f;
         var env=Environment(mix(front,irradiance(-n.y),transmission),reflected);
         if(g[699].x>0.0) {
             spec=envFresnel(f0,nv,rough);
             env=localEnvironment(p,n,reflect(-v,n),rough,transmission,env);
+        } else {
+            let r=rough*vec4f(-1,-.0275,-.572,.022)+vec4f(1,.0425,1.04,-.04);
+            let a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+            let ab=vec2f(-1.04,1.04)*a+r.zw;
+            spec=saturate(f0*ab.x+ab.y);
         }
         ambient=(1.0-spec)*(1.0-metal)*albedo*env.diffuse+spec*env.specular;
     }
@@ -275,6 +279,7 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
     }
     var radiance = ambient+emission;
     let a2=rough*rough*rough*rough;
+    let viewMask=sqrt(nv*nv*(1.0-a2)+a2);
     let region=gridRange(p);
     var suns=lightGrid[8];
     var cursor=0u;
@@ -297,6 +302,7 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         if(!sky) {radiance+=max(info.ambient.rgb,vec3f(0))*albedo*(ao*fade);}
         if(info.pos.w<=0.0) {continue;}
         let light=readLight(p,info,fade);
+        if(all(light.intensity==vec3f(0))){continue;}
         let l=light.direction;
         let nl=dot(n,l);
         if(nl<=0.0 && transmission<=0.0){continue;}
@@ -306,6 +312,7 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         } else {
             visibility=localVisibility(p,info,abs(nl));
         }
+        if(visibility==0.0){continue;}
         if (nl<=0.0) {
             radiance+=albedo*light.intensity*(visibility*transmission*(1.0-metal)*.96*(-nl)/3.14159265);
             continue;
@@ -313,10 +320,12 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         let h=unit(v+l,n);
         let nh=saturate(dot(n,h));
         let d=1.0-nh*nh+nh*nh*a2;
-        let lambdaV=nl*sqrt(nv*nv*(1.0-a2)+a2);
+        let lambdaV=nl*viewMask;
         let lambdaL=nv*sqrt(nl*nl*(1.0-a2)+a2);
         let ggx=(.5*a2)/(3.14159265*d*d*max(lambdaV+lambdaL,1e-6));
-        let fresnel=f0+(1.0-f0)*pow(1.0-saturate(dot(h,v)),5.0);
+        let f=1.0-saturate(dot(h,v));
+        let f2=f*f;
+        let fresnel=f0+(1.0-f0)*(f2*f2*f);
         let diffuse=(1.0-fresnel)*(1.0-metal)*(1.0-transmission)*albedo/3.14159265;
         radiance+=(diffuse+ggx*fresnel)*light.intensity*(nl*visibility);
     }

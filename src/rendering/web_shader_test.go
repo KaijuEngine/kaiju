@@ -23,6 +23,14 @@ func checkWebModule(t *testing.T, source string) {
 	checkWebSyntax(t, source)
 }
 
+func checkWebOpaqueDepth(t *testing.T, source string) {
+	t.Helper()
+	if !strings.Contains(source, "@vertex fn vsMain") || strings.Contains(source, "@fragment") {
+		t.Fatal("opaque shadow pipeline should be vertex-only")
+	}
+	checkWebSyntax(t, source)
+}
+
 func checkWebSyntax(t *testing.T, source string) {
 	t.Helper()
 	if _, err := exec.LookPath("tint"); err == nil {
@@ -73,8 +81,56 @@ func TestWebStockShaders(t *testing.T) {
 			if name == "motion" && !strings.Contains(source, "shapeDistance(") {
 				t.Fatal("motion shader fell back to default mesh shader")
 			}
+			if name == "light_depth" {
+				checkWebOpaqueDepth(t, source)
+				if strings.Contains(source, "cofactor") {
+					t.Fatal("ordinary depth-only draws should not need a normal matrix")
+				}
+				return
+			}
 			checkWebModule(t, source)
 		})
+	}
+}
+
+func TestWebMeshVaryings(t *testing.T) {
+	body := materials.MeshCode{
+		Vertex: "    let vertexPosition = meshPosition + .01 * vertexNormal; let vertexUV = meshUV;",
+	}
+	source := webLinkMesh(body, 64, 0, true, false, false)
+	checkWebOpaqueDepth(t, source)
+	if !strings.Contains(source, "let vertexNormal") || strings.Contains(source, "vout.worldNormal") {
+		t.Fatal("displacement needs the normal locally, not as an interpolated output")
+	}
+	body.Fragment = "    if (textureSample(tex0, smp0, fin.uv0).a < read1(base+16u)) { discard; }"
+	source = webLinkMesh(body, 80, 1, true, false, false)
+	checkWebModule(t, source)
+	for _, required := range []string{"vout.uv0 = vertexUV", "vout.base = base", "let base = fin.base;", "discard;"} {
+		if !strings.Contains(source, required) {
+			t.Fatalf("masked shadow lost %q", required)
+		}
+	}
+	for _, field := range []string{"objPos", "worldPos", "meshTint", "worldNormal", "objNormal"} {
+		if strings.Contains(source, "vout."+field) {
+			t.Errorf("unused %s interpolated", field)
+		}
+	}
+}
+
+func TestWebMeshInstanceAlignment(t *testing.T) {
+	body := materials.MeshCode{
+		Vertex:   "    let vertexPosition = meshPosition; let vertexUV = meshUV;",
+		Fragment: "    return vec4f(read3(base+16u),f32(instanceWord(base+19u)));",
+	}
+	for _, tc := range []struct {
+		stride  uint32
+		storage string
+	}{{80, "vec4u"}, {84, "u32"}, {88, "vec2u"}, {92, "u32"}, {96, "vec4u"}} {
+		source := webLinkMesh(body, tc.stride, 0, false, false, false)
+		checkWebModule(t, source)
+		if !strings.Contains(source, "instances: array<"+tc.storage+">;") {
+			t.Errorf("stride %d needs %s storage", tc.stride, tc.storage)
+		}
 	}
 }
 
@@ -184,7 +240,11 @@ func TestWebProjectMaterials(t *testing.T) {
 			}
 			checkWebModule(t, src.Program.Surface.Shader.WGSL)
 			if src.Program.Shadow != nil {
-				checkWebModule(t, src.Program.Shadow.Shader.WGSL)
+				if s.Blend == "masked" {
+					checkWebModule(t, src.Program.Shadow.Shader.WGSL)
+				} else {
+					checkWebOpaqueDepth(t, src.Program.Shadow.Shader.WGSL)
+				}
 			}
 		})
 		return nil

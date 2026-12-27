@@ -97,6 +97,43 @@ func TestCaptureBypassesCameraForShadowAndStaticGroups(t *testing.T) {
 	}
 }
 
+type rejectWorldBounds struct{}
+
+func (rejectWorldBounds) IsInView(geometry.AABB) bool { return false }
+func (rejectWorldBounds) ViewChanged() bool           { return false }
+
+func TestViewVisibilityAndWebScale(t *testing.T) {
+	camera := cameras.NewStandardCamera(320, 240, 320, 240, matrix.Vec3Backward())
+	v := newRenderView(RenderViewOptions{Camera: camera}, 0)
+	if err := v.SetWebWorldScale(.75); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []matrix.Float{-.2, .25, 1.1} {
+		if v.SetWebWorldScale(bad) == nil {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	var c renderViewCameraCuller
+	box := geometry.AABBFromWidth(matrix.Vec3Zero(), .1)
+	for i, filter := range []ViewCuller{nil, rejectWorldBounds{}, nil} {
+		v.SetWorldVisibility(filter)
+		frame := newRenderViewFrame(v)
+		if frame.Options.webWorldScale != .75 {
+			t.Fatal("lost scale")
+		}
+		test := c.forView(&frame.Options, nil)
+		if !test.ViewChanged() || test.IsInView(box) != (filter == nil) {
+			t.Fatalf("filter change %d", i)
+		}
+		if c.forView(&frame.Options, nil).ViewChanged() {
+			t.Fatal("stationary filter invalidated bounds")
+		}
+	}
+	if err := v.SetWebWorldScale(0); err != nil || v.Options().webWorldScale != 0 {
+		t.Fatal("reset scale")
+	}
+}
+
 func TestViewCullerUsesCapturedPlanes(t *testing.T) {
 	camera := cameras.NewStandardCamera(320, 240, 320, 240, matrix.Vec3Backward())
 	snapshot := cameras.NewSnapshotCamera(camera)

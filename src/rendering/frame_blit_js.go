@@ -43,7 +43,7 @@ fn plane(i:u32,t:vec2f)->vec3f{
     var c=max(vec3f(0.),scene.rgb + (1.-scene.a)*mix(camera.sky.rgb,camera.horizon.rgb,in.uv.y));
     let g=camera.grade;
     if(camera.lens.x>0.){
-        c+=textureSampleLevel(bloom,samp,in.pos.xy*.25/vec2f(textureDimensions(bloom)),0.).rgb*camera.lens.x;
+        c+=textureSampleLevel(bloom,samp,in.uv*vec2f(textureDimensions(src))*.25/vec2f(textureDimensions(bloom)),0.).rgb*camera.lens.x;
     }
     c*=camera.horizon.w;
     if(g.w>0.){

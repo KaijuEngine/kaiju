@@ -156,7 +156,24 @@ func TestWebGPUFrame(t *testing.T) {
 	}
 	b.sky.prepare(b, RenderViewFrame{}, g)
 	pass = b.beginPass(color.(*webTexture), depth.(*webTexture), b.upload(b.packed), -1, [4]float32{}, false)
+	// The first draw used direct calls. Exercise the production loader's
+	// replay path with the same binding and a deliberately short command
+	// buffer, ensuring encoder state survives an intermediate flush.
+	pass.startBatch()
+	if pass.batch == nil {
+		t.Fatal("WebGPU test loader did not supply the command replay helper")
+	}
+	scratch := b.draws.data
+	b.draws.data = scratch[:0:16]
 	err = pass.draw(group, &state, 0, 1)
+	if err == nil && len(b.draws.data) != 0 {
+		t.Fatal("short command buffer did not flush")
+	}
+	b.draws.data = scratch
+	if err == nil {
+		err = pass.draw(group, &state, 0, 1)
+	}
+	pass.finishBatch()
 	pass.encoder.Call("end")
 	if err != nil {
 		t.Fatal(err)

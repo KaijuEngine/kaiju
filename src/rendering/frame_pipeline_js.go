@@ -23,13 +23,16 @@ type webPipelineKey struct {
 	compare            gpu_enums.CompareOp
 	test, write, blend bool
 	geometryDebug      bool
+	compact            bool
 	src, dst           string
 	alphaSrc, alphaDst string
 }
 type webPipeline struct {
+	ref              webDrawRef
 	pipeline, layout js.Value
 	err              error
 	localLighting    bool
+	compact          bool
 }
 
 func webVertexLayout() webDict {
@@ -56,6 +59,15 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	if err != nil {
 		p.err = err
 		return nil, err
+	}
+	var vertexLayout webDict
+	if key.compact {
+		code, p.compact = webStaticShader(code)
+	}
+	if p.compact {
+		vertexLayout = webStaticLayout()
+	} else {
+		vertexLayout = webVertexLayout()
 	}
 
 	bindings := []any{}
@@ -163,15 +175,21 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 		}
 		targets = append(targets, target)
 	}
-	p.pipeline = b.device.Call("createRenderPipeline", webDict{"label": label, "layout": layout,
-		"vertex":    webDict{"module": module, "entryPoint": "vsMain", "buffers": []any{webVertexLayout()}},
-		"fragment":  webDict{"module": module, "entryPoint": fragment, "targets": targets},
-		"primitive": primitive, "depthStencil": depth})
+	desc := webDict{"label": label, "layout": layout,
+		"vertex":    webDict{"module": module, "entryPoint": "vsMain", "buffers": []any{vertexLayout}},
+		"primitive": primitive, "depthStencil": depth}
+	// Opaque casters output only clip position. Alpha-tested casters and
+	// older cooked shaders still provide their original fragment stage.
+	if !shadow || strings.Contains(code, "@fragment") {
+		desc["fragment"] = webDict{"module": module, "entryPoint": fragment, "targets": targets}
+	}
+	p.pipeline = b.device.Call("createRenderPipeline", desc)
 	return p, nil
 }
 
 type webPass struct {
 	b             *webGPU
+	batch         *webDrawList
 	device        *GPUDevice
 	view          *RenderViewFrame
 	lights        LightsForRender
@@ -196,6 +214,7 @@ func (p *webPass) depthMode(readOnly bool) {
 	if p.readOnly == readOnly {
 		return
 	}
+	p.flushBatch()
 	p.encoder.Call("end")
 	p.resume(readOnly)
 }
@@ -302,6 +321,7 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 		instances = records
 	}
 	key := p.pipelineKey(mat, len(ranges) != 0 && state.geometry.debug)
+	key.compact = mesh.compact
 	for i, data := range f.bound {
 		if len(data) == 0 {
 			continue
@@ -319,6 +339,26 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	pipeline, err := b.pipeline(key)
 	if err != nil {
 		return err
+	}
+	if mesh.compact && !pipeline.compact {
+		full, err := b.originalMesh(group.Mesh)
+		if err != nil {
+			return err
+		}
+		mesh = full.MeshId.native.(*webMesh)
+		num = full.MeshId.indexCount
+		if key.geometryDebug {
+			key.geometryDebug = false
+			key.compact = false
+			pipeline, err = b.pipeline(key)
+			if err != nil {
+				return err
+			}
+		}
+		if group.static != nil {
+			num = group.static.drawIndexCount(full)
+		}
+		ranges = nil
 	}
 	k := webBindingKey{pipeline: pipeline, globals: p.globals}
 	for i, t := range mat.Textures {
@@ -375,7 +415,11 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	}
 	p.depthMode(sampleDepth)
 	if p.active != pipeline {
-		p.encoder.Call("setPipeline", pipeline.pipeline)
+		if l := p.batch; l != nil {
+			l.data = append(l.data, webCmdPipeline, l.ref(&pipeline.ref, pipeline.pipeline))
+		} else {
+			p.encoder.Call("setPipeline", pipeline.pipeline)
+		}
 		p.active = pipeline
 	}
 	if len(ranges) != 0 {
@@ -386,9 +430,9 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	emit := func() {
 		p.setBindings(k)
 		if num > 0 {
-			p.encoder.Call("drawIndexed", num, count, first)
+			p.drawIndexed(num, uint32(count), first, 0)
 		} else {
-			p.encoder.Call("draw", group.Mesh.MeshId.vertexCount, count)
+			p.drawVertices(group.Mesh.MeshId.vertexCount, uint32(count))
 		}
 	}
 	if len(p.localFaces) == 0 {
@@ -415,6 +459,11 @@ var webIndexFormat = js.ValueOf("uint32")
 
 func (p *webPass) bindMesh(mesh *webMesh) {
 	if p.mesh != mesh {
+		if p.batch != nil {
+			p.batch.mesh(mesh)
+			p.mesh = mesh
+			return
+		}
 		p.encoder.Call("setVertexBuffer", 0, mesh.vertices)
 		if mesh.indices.Truthy() {
 			p.encoder.Call("setIndexBuffer", mesh.indices, webIndexFormat)
@@ -440,6 +489,7 @@ type webBindingKey struct {
 	depth, scene             *webTexture
 }
 type webBinding struct {
+	ref   webDrawRef
 	used  uint64
 	group js.Value
 }
@@ -453,12 +503,9 @@ func (p *webPass) setBindings(k webBindingKey) {
 		b.bindings = make(map[webBindingKey]*webBinding)
 		b.offsets = js.Global().Get("Uint32Array").New(4)
 	}
-	b.offsets.SetIndex(0, k.globals.offset)
-	b.offsets.SetIndex(1, k.instances.offset)
-	b.offsets.SetIndex(2, k.push.offset)
+	offsets := [4]uint32{uint32(k.globals.offset), uint32(k.instances.offset), uint32(k.push.offset), uint32(k.lightGrid.offset)}
 	n := 3
 	if k.localDepth != nil {
-		b.offsets.SetIndex(3, k.lightGrid.offset)
 		n++
 	}
 	k.globals.offset, k.instances.offset, k.push.offset, k.lightGrid.offset = 0, 0, 0, 0
@@ -468,6 +515,14 @@ func (p *webPass) setBindings(k webBindingKey) {
 		b.bindings[k] = slot
 	}
 	slot.used = b.bindingFrame
+	if l := p.batch; l != nil {
+		l.data = append(l.data, webCmdBindings, l.ref(&slot.ref, slot.group), uint32(n))
+		l.data = append(l.data, offsets[:n]...)
+		return
+	}
+	for i := range n {
+		b.offsets.SetIndex(i, offsets[i])
+	}
 	p.encoder.Call("setBindGroup", 0, slot.group, b.offsets, 0, n)
 }
 

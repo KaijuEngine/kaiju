@@ -18,6 +18,7 @@ type webDict = map[string]any
 type webGPU struct {
 	sky                                 webSkylight
 	locals                              webLocalShadows
+	sun                                 webSunShadows
 	device, queue, context, encoder     js.Value
 	format, name                        string
 	width, height                       int
@@ -43,6 +44,7 @@ type webGPU struct {
 	offsets                             js.Value
 	packed                              []byte
 	geometryScratch                     []byte
+	draws                               webDrawList
 	deform                              deformUploadQueue
 }
 
@@ -76,7 +78,12 @@ func newWebGPU(window RenderingContainer) (frameBackend, error) {
 	if !gpu.Truthy() {
 		return nil, errors.New("WebGPU unavailable: use HTTPS or localhost and a supported browser")
 	}
-	adapter, err := webAwait(gpu.Call("requestAdapter"))
+	// The browser may still select an integrated GPU. Keep the texture
+	// feature probe in the export loader on the same preference.
+	adapter, err := webAwait(gpu.Call("requestAdapter", webDict{"powerPreference": "high-performance"}))
+	if err != nil || !adapter.Truthy() {
+		adapter, err = webAwait(gpu.Call("requestAdapter"))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -157,8 +164,10 @@ func (*webGPU) loadProgram(s *Shader, db assets.Database) error {
 }
 
 func (b *webGPU) Begin(width, height int, clear [4]float32, _ *gpuTimer) error {
+	b.draws.begin()
 	b.sky.begin()
 	b.locals.begin()
+	b.sun.begin()
 	if b.width != width || b.height != height {
 		b.screen.Close()
 		b.screen = b.texture(width, height, 1, b.format, 4)
@@ -232,6 +241,9 @@ func (b *webGPU) Close() {
 	for _, s := range b.shadows {
 		s.Close()
 	}
+	for _, s := range b.sun.secondary {
+		s.Close()
+	}
 	for _, p := range b.arena {
 		p.buffer.Call("destroy")
 	}
@@ -301,7 +313,11 @@ func (b *webGPU) upload(data []byte) webRange {
 	}
 }
 
-type webMesh struct{ vertices, indices js.Value }
+type webMesh struct {
+	vertices, indices js.Value
+	ref               webDrawRef
+	compact           bool
+}
 
 func (m *webMesh) Close() {
 	m.vertices.Call("destroy")
@@ -313,14 +329,20 @@ func (b *webGPU) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) error 
 	if len(verts) == 0 {
 		return errors.New("WebGPU: empty vertex buffer")
 	}
-	data := webBytes(b.deform.packVertices(verts))
+	compact := mesh.virtual != nil
+	var data []byte
+	if compact {
+		data = b.staticVertices(verts, nil, 0)
+	} else {
+		data = webBytes(b.deform.packVertices(verts))
+	}
 	old, _ := mesh.MeshId.native.(*webMesh)
 	if old != nil && len(indices) == 0 && uint32(len(verts)) == mesh.MeshId.vertexCount {
 		b.writeBuffer(old.vertices, data)
 		mesh.captureVertexUpdate(verts)
 		return nil
 	}
-	m := &webMesh{vertices: b.buffer(data, 32)}
+	m := &webMesh{vertices: b.buffer(data, 32), compact: compact}
 	if len(indices) > 0 {
 		m.indices = b.buffer(webBytes(indices), 16)
 	}

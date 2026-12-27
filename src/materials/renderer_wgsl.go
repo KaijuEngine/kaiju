@@ -69,9 +69,9 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 				index++
 				switch f.Type {
 				case Int:
-					parts[i] = "bitcast<i32>(instances[" + word + "])"
+					parts[i] = "bitcast<i32>(instanceWord(" + word + "))"
 				case Bool:
-					parts[i] = "(instances[" + word + "] != 0u)"
+					parts[i] = "(instanceWord(" + word + ") != 0u)"
 				default:
 					parts[i] = fmt.Sprintf("read%d(%s)", width, word)
 				}
@@ -101,7 +101,7 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 			switch ins.Op {
 			case "normal":
 				if m.Stage == Vertex {
-					return "vout.worldNormal", nil
+					return "vertexNormal", nil
 				}
 			case "view":
 				return "normalize(g[16].xyz - " + pos + ")", nil
@@ -139,8 +139,8 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 			return out, err
 		}
 		if m.Stage == Vertex {
-			e.write("    vout.objPos = %s;", e.output("position", "meshPosition"))
-			e.write("    vout.uv0 = %s;", e.output("uv", "meshUV"))
+			e.write("    let vertexPosition = %s;", e.output("position", "meshPosition"))
+			e.write("    let vertexUV = %s;", e.output("uv", "meshUV"))
 			if err := e.emitVaryings("vout."); err != nil {
 				return out, err
 			}
