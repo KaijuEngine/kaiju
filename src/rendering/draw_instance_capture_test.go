@@ -105,10 +105,13 @@ func (rejectWorldBounds) ViewChanged() bool           { return false }
 func TestViewVisibilityAndWebScale(t *testing.T) {
 	camera := cameras.NewStandardCamera(320, 240, 320, 240, matrix.Vec3Backward())
 	v := newRenderView(RenderViewOptions{Camera: camera}, 0)
+	if err := v.SetWebWorldScale(.25); err != nil {
+		t.Fatal(err)
+	}
 	if err := v.SetWebWorldScale(.75); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []matrix.Float{-.2, .25, 1.1} {
+	for _, bad := range []matrix.Float{-.2, .249, 1.1} {
 		if v.SetWebWorldScale(bad) == nil {
 			t.Fatalf("accepted %v", bad)
 		}

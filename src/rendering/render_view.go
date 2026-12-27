@@ -310,10 +310,11 @@ func (v *RenderView) SetTemporalAA(enabled bool) {
 
 // SetWebWorldScale changes WebGPU's window scene resolution without
 // resampling the HUD, game area or offscreen render targets. Zero resets
-// to native pixels. Other backends ignore this setting.
+// to native pixels. The range is 0.25 to 1 for large browser windows on
+// low-power adapters. Other backends ignore this setting.
 func (v *RenderView) SetWebWorldScale(scale matrix.Float) error {
-	if scale != 0 && !(scale >= .5 && scale <= 1) {
-		return errors.New("web world scale must be zero or between 0.5 and 1")
+	if scale != 0 && !(scale >= .25 && scale <= 1) {
+		return errors.New("web world scale must be zero or between 0.25 and 1")
 	}
 	v.mutex.Lock()
 	v.options.webWorldScale = scale
