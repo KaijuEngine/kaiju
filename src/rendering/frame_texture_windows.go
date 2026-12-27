@@ -133,6 +133,7 @@ type directTextureWrites struct {
 
 func (b *direct3D) Begin(width, height int, clear [4]float32, timer *gpuTimer) error {
 	between := timer.checkpoint()
+	b.Device.MeasureWaits(timer != nil && timer.requested())
 	if err := b.flushWrites(); err != nil {
 		return err
 	}

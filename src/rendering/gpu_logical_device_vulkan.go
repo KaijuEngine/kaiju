@@ -70,7 +70,7 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		ShaderDrawParameters: vulkan_const.True,
 	}
 	extensions := requiredDeviceExtensions()
-	if physicalDevice.supportsDrawIndirectCount() {
+	if physicalDevice.useDrawIndirectCount() {
 		extensions = append(extensions, vulkan_const.KhrDrawIndirectCountExtensionName)
 	}
 	updateAfterBind := false
@@ -137,9 +137,17 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	return nil
 }
 
-func (g *GPUPhysicalDevice) supportsDrawIndirectCount() bool {
-	return g.Features.MultiDrawIndirect && g.Features.DrawIndirectFirstInstance &&
-		g.IsExtensionSupported(vulkan_const.KhrDrawIndirectCountExtensionName) &&
+// Some Vulkan 1.1 devices advertise the KHR extension but lose the device
+// when consuming GPU-written counts. Use the promotion boundary as a
+// conservative policy. Fixed-length GPU indirect draws remain available.
+func (g *GPUPhysicalDevice) drawCountEligible() bool {
+	return g.Properties.ApiVersion >= vulkan_const.ApiVersion12 &&
+		g.Features.MultiDrawIndirect && g.Features.DrawIndirectFirstInstance &&
+		g.IsExtensionSupported(vulkan_const.KhrDrawIndirectCountExtensionName)
+}
+
+func (g *GPUPhysicalDevice) useDrawIndirectCount() bool {
+	return g.drawCountEligible() &&
 		vk.HasDrawIndexedIndirectCountKHR(vk.PhysicalDevice(g.handle))
 }
 

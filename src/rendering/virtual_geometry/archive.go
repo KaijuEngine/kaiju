@@ -73,7 +73,35 @@ func readFloat(data []byte) matrix.Float {
 // The content archive applies obfuscation and CRC independently to each page.
 const archiveVertexSize = 64
 
+// PageCounts allows a streaming backend to check its remaining budget
+// before reading a page. Missing or invalid metadata must still take
+// the normal read path so the caller gets the original diagnostic.
+func (m *ArchiveMesh) PageCounts(group int) (vertices, indices int, ok bool) {
+	index, indexed := m.db.(interface{ AssetSize(string) (int, bool) })
+	if !indexed || group < 0 || group >= len(m.Hierarchy.Groups) {
+		return 0, 0, false
+	}
+	size, found := index.AssetSize(m.prefix + strconv.Itoa(group))
+	if !found {
+		return 0, 0, false
+	}
+	return m.pageCounts(group, size)
+}
+
+func (m *ArchiveMesh) pageCounts(group, size int) (int, int, bool) {
+	n := groupIndices(m.Hierarchy.Groups[group])
+	payload := size - n*2
+	count := payload / archiveVertexSize
+	return count, n, payload > 0 && payload%archiveVertexSize == 0 && count <= n
+}
+
 func (m *ArchiveMesh) ReadPage(group int) ([]Vertex, []uint32, error) {
+	return m.ReadPageInto(group, nil, nil)
+}
+
+// ReadPageInto reuses caller-owned storage for synchronous uploads.
+// Returned slices may alias the inputs until the next decode into them.
+func (m *ArchiveMesh) ReadPageInto(group int, vertices []Vertex, indices []uint32) ([]Vertex, []uint32, error) {
 	if group < 0 || group >= len(m.Hierarchy.Groups) {
 		return nil, nil, errors.New("invalid Virtualized Geometry page")
 	}
@@ -81,12 +109,16 @@ func (m *ArchiveMesh) ReadPage(group int) ([]Vertex, []uint32, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	n := groupIndices(m.Hierarchy.Groups[group])
-	payload := len(page) - n*2
-	if payload <= 0 || payload%archiveVertexSize != 0 || payload/archiveVertexSize > n {
+	count, n, ok := m.pageCounts(group, len(page))
+	if !ok {
 		return nil, nil, errors.New("invalid Virtualized Geometry page length")
 	}
-	vertices := make([]Vertex, payload/archiveVertexSize)
+	if cap(vertices) < count {
+		vertices = make([]Vertex, count)
+	} else {
+		vertices = vertices[:count]
+		clear(vertices) // Static pages omit skin and morph fields.
+	}
 	for i := range vertices {
 		var a [16]matrix.Float
 		for j := range a {
@@ -105,7 +137,11 @@ func (m *ArchiveMesh) ReadPage(group int) ([]Vertex, []uint32, error) {
 			v.Color[j] = float32(a[12+j])
 		}
 	}
-	indices := make([]uint32, n)
+	if cap(indices) < n {
+		indices = make([]uint32, n)
+	} else {
+		indices = indices[:n]
+	}
 	for i := range indices {
 		index := binary.LittleEndian.Uint16(page)
 		if int(index) >= len(vertices) {

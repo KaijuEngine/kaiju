@@ -32,6 +32,12 @@ func TestReadArchivePayloadsOnDemand(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, arc := range []*Archive{desktop, memory} {
+		if n, ok := arc.AssetSize("mesh"); !ok || n != len(payload) {
+			t.Fatalf("wrong indexed size: %d, %t", n, ok)
+		}
+		if _, ok := arc.AssetSize("missing"); ok {
+			t.Fatal("unknown asset has a size")
+		}
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {

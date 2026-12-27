@@ -43,6 +43,9 @@ type GPUFrameTiming struct {
 // and SwapFrame. Pacing and Fence are both included in host wall time.
 type RenderCPUTiming struct {
 	Between, Fence, Acquire, Setup, Record, Submit, Present, Pacing time.Duration
+	// TLASRecord is part of Record. This measures time inside the Vulkan
+	// command recording call, distinct from execution on the GPU.
+	TLASRecord time.Duration
 }
 
 type gpuTimer struct {

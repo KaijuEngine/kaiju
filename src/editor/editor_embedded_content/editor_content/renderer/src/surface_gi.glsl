@@ -38,6 +38,30 @@ vec3 surfaceDirection(vec3 n, vec2 samplePair) {
         (cos(angle)*t + sin(angle)*cross(n,t));
 }
 
+// The two directions have separate disk areas and azimuths. Stagger
+// their four coordinates using only the raster address and frame phase.
+vec4 surfaceRotation(ivec2 address) {
+    uvec2 p = uvec2(address)+1u;
+    uvec2 r = p*uvec2(13579,41843) + p.yx*uvec2(37663,17981);
+    r = (r ^ (r >> 9u)) * uvec2(76367,51949);
+    r = (r ^ (r >> 16u)) * uvec2(92821,49787);
+    return vec4(uvec4(r & 65535u,r >> 16u)) / 65536.0;
+}
+
+// For P paths, phase + 8*i runs through all 8*P residues over one
+// jitter cycle. Each stride is coprime to 8*P and spreads nearby phases
+// apart on both disks. Odd cycle increments subdivide each interval
+// 1024 ways. Reduce them before adding the finer raster offset.
+vec4 surfaceSequence(int paths, out vec4 pathStep) {
+    vec4 stride = paths == 1 ? vec4(3,1,1,3) :
+                  paths == 2 ? vec4(3,7,5,1) :
+                  paths == 3 ? vec4(7,11,5,1) : vec4(7,15,11,13);
+    float cycle = floor(gi.z/8.0);
+    vec4 advance = mod(cycle*vec4(7601,4313,1939,2949),8192.0*float(paths));
+    pathStep = fract(stride/float(paths));
+    return fract((stride*mod(gi.z,8.0) + advance/1024.0)/(8.0*float(paths)));
+}
+
 // Fresh paths at every solve. The receiver already gets direct sky from
 // raster lighting. A first miss therefore adds nothing. The last surface
 // uses the environment term, never adding it twice at intermediate hits.
@@ -50,20 +74,16 @@ vec3 solveSurface(ivec2 address, vec4 pos, vec3 normal, float metal, vec3 base) 
     int segments = gi.w == 1.0 ? 1 : 2;
     // Keep indirect detail at the outer edge with one full-length path.
     if (gi.w == 2.0 && length(directionToEye) > camera.w*0.7) paths = 1;
-    // Scramble the two angular coordinates independently. The seed is a
-    // raster index only. No scene lookup or history is involved.
-    uvec2 r = uvec2(address)*uvec2(13579,41843) + uvec2(address.yx)*uvec2(37663,17981);
-    r = (r ^ (r >> 9u)) * uvec2(76367,51949);
-    vec2 shift = fract(vec2((r ^ (r >> 16u)) & 65535u) / 65536.0 +
-                       gi.z * vec2(0.375,0.125));
+    vec4 pathStep;
+    vec4 shift = surfaceRotation(address) + surfaceSequence(paths,pathStep);
     vec3 result = vec3(0);
     for (int i=0; i<paths; ++i) {
-        vec2 xi = fract(shift + vec2(0.5,0.38197)*float(i) + vec2(0.03125,0.09375));
+        vec4 xi = fract(shift + pathStep*float(i));
         vec3 p = pos.xyz;
         vec3 axis = n;
         vec3 throughput = rho;
         for (int bounce=0; bounce<segments; ++bounce) {
-            vec3 omega = surfaceDirection(axis,xi);
+            vec3 omega = surfaceDirection(axis,bounce == 0 ? xi.xy : xi.zw);
             vec3 start = p + axis*bias(p);
             IndirectHit h = queryIndirect(start,omega,gi.x);
             if (h.distanceToHit <= 0.0) {
@@ -72,14 +92,11 @@ vec3 solveSurface(ivec2 address, vec4 pos, vec3 normal, float metal, vec3 base) 
             }
             p = start + omega*h.distanceToHit;
             RayMaterial m = h.surface;
-            vec3 light = shadeHit(m,p,-omega,true);
+            vec3 light = shadeHit(m,p,-omega,true,bounce+1 == segments);
             vec3 reflectance = m.albedo * ((1.0-m.metallic)*m.ao);
-            if (bounce+1 < segments) light = max(vec3(0), light-reflectance*ambient.rgb);
             result += throughput * light;
             throughput *= reflectance*0.96;
             axis = m.normal;
-            xi = fract(xi.yx + vec2(0.42703,0.79179) +
-                       vec2(address.y,address.x)*vec2(0.17623,0.35471));
         }
     }
     return clamp(result*(gi.y/float(paths)),vec3(0),vec3(512));

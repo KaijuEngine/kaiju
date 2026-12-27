@@ -12,10 +12,12 @@ import (
 	"math"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"kaijuengine.com/engine/display"
+	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/rendering/internal/gpuid"
 )
@@ -32,6 +34,10 @@ const (
 // A single ordered direct queue owns the render targets. Each in-flight
 // frame has its own allocator and shader-visible descriptor and upload pages.
 type Device struct {
+	// Only sampled during a profiled frame. The caller owns all recording.
+	measureWaits            bool
+	waitClock               chrono.HighResolutionTimer
+	fenceTime, presentTime  time.Duration
 	visibility              *visibilityPage
 	visibilityMemory        visibilityBudget
 	paged                   visibilityBatch
@@ -48,6 +54,7 @@ type Device struct {
 	preparing               bool
 	uploadBytes             int
 	fence, serial           uintptr
+	fenceEvent              windows.Handle
 	swap, dsv               uintptr
 	swapFlags, presentFlags uintptr
 	syncInterval            uintptr
@@ -70,6 +77,16 @@ type Device struct {
 	particleVelocity          screenPass
 	particleMotion            *Texture
 }
+
+// MeasureWaits starts a new CPU timing interval before queued uploads can
+// reclaim the next frame slot. Leave the normal recording path clock-free.
+func (d *Device) MeasureWaits(enabled bool) {
+	d.measureWaits = enabled
+	d.fenceTime, d.presentTime = 0, 0
+}
+
+func (d *Device) FenceTime() time.Duration   { return d.fenceTime }
+func (d *Device) PresentTime() time.Duration { return d.presentTime }
 
 func (d *Device) AdapterName() string { return d.adapterName }
 
@@ -215,6 +232,11 @@ func (d *Device) createCommands() error {
 	if err := check(scalarCall(d.list, 9), "CommandList.Close"); err != nil {
 		return err
 	}
+	event, err := windows.CreateEvent(nil, 0, 0, nil)
+	if err != nil {
+		return fmt.Errorf("create fence event: %w", err)
+	}
+	d.fenceEvent = event
 	hr = call(d.device, 36, 0, 0, uintptr(unsafe.Pointer(iidFence)), uintptr(unsafe.Pointer(&d.fence)))
 	return check(hr, "CreateFence")
 }
@@ -440,7 +462,14 @@ func (d *Device) End() error {
 		return err
 	}
 	d.slots[d.current].serial = d.serial
-	if err := check(scalarCall(d.swap, 8, d.syncInterval, d.presentFlags), "SwapChain.Present"); err != nil {
+	if d.measureWaits {
+		d.waitClock.Start()
+	}
+	result := scalarCall(d.swap, 8, d.syncInterval, d.presentFlags)
+	if d.measureWaits {
+		d.presentTime = d.waitClock.Elapsed()
+	}
+	if err := check(result, "SwapChain.Present"); err != nil {
 		return err
 	}
 	d.presented = true
@@ -477,6 +506,9 @@ func (d *Device) Close() {
 	release(d.dsv)
 	release(d.swap)
 	release(d.fence)
+	if d.fenceEvent != 0 {
+		windows.CloseHandle(d.fenceEvent)
+	}
 	release(d.queue)
 	release(d.device)
 	if d.d3d12 != 0 {

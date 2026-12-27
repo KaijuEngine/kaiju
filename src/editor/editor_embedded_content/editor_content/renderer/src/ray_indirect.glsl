@@ -55,10 +55,13 @@ bool blocked(vec3 origin, vec3 direction, float limit) {
 
 float bias(vec3 pos) { return max(0.002, length(pos) * 0.000002); }
 
-vec3 shadeHit(RayMaterial m, vec3 pos, vec3 V, bool diffuseOnly) {
+vec3 shadeHit(RayMaterial m, vec3 pos, vec3 V, bool diffuseOnly, bool terminal) {
     vec3 N = m.normal;
     vec3 diffuse = m.albedo * (1.0 - m.metallic);
-    vec3 outgoing = m.emission + diffuse * m.ao * ambient.rgb;
+    // A continuation accounts for the environment itself. Subtracting
+    // ambient after the radiance clamp would also erase direct light.
+    vec3 outgoing = m.emission;
+    if (terminal) outgoing += diffuse * m.ao * ambient.rgb;
     // GGX with a minimum width for a single sample of the secondary lobe.
     float a2 = pow(max(m.roughness, 0.2), 4.0);
     float NV = max(dot(N,V), 0.001);
@@ -146,7 +149,7 @@ vec3 incident(vec3 origin, vec3 direction, float limit) {
     float d = hit.distanceToHit;
     if (d <= 0.0) return vec3(0);
     RayMaterial m = hit.surface;
-    return shadeHit(m,origin+direction*d,-direction,false) * (1.0-smoothstep(0.8*limit,limit,d));
+    return shadeHit(m,origin+direction*d,-direction,false,true) * (1.0-smoothstep(0.8*limit,limit,d));
 }
 
 #endif
@@ -169,10 +172,11 @@ vec3 integrateReflection(ivec2 pixel, vec3 pos, vec3 N, vec2 factors, vec3 base)
     vec3 tint = clamp((base + 0.04) / (max(max(base.r,base.g),base.b) + 0.04),0.0,1.0);
     vec3 F = mix(mix(vec3(0.04),tint,metal),vec3(1.0),pow(1.0-clamp(dot(N,V),0.0,1.0),5.0));
     float noise = fract(52.982 * fract(dot(vec2(pixel),vec2(0.06711056,0.00583715))));
+    float phase = mod(gi.z,8.0);
     vec3 result = vec3(0);
     for (int i=0; i<int(reflection.w); ++i) {
-        float u = fract(noise + 0.375*gi.z + float(i)*0.618034);
-        float v = fract(noise*17.71 + 0.625*gi.z + float(i)*0.414214);
+        float u = fract(noise + 0.375*phase + float(i)*0.618034);
+        float v = fract(noise*17.71 + 0.625*phase + float(i)*0.414214);
         vec3 axis = T*cos(u*2.0*pi)+B*sin(u*2.0*pi);
         if (reflection.x > 0.0 && rough <= reflection.z) {
             // GGX half-vector sample for a perceptually rough mirror.
@@ -192,6 +196,10 @@ vec3 integrateReflection(ivec2 pixel, vec3 pos, vec3 N, vec2 factors, vec3 base)
 uint packF2x11_1x10(vec3 value) {
     uint rg=packHalf2x16(value.xy);
     uint b=packHalf2x16(vec2(value.z,0));
+    // Round each positive half to nearest, breaking ties toward even.
+    // Truncating on each history write biases the image toward black.
+    rg += 0x00070007u + ((rg>>4u)&0x00010001u);
+    b += 15u + ((b>>5u)&1u);
     return ((rg>>4u)&2047u) | ((rg>>9u)&0x3ff800u) | ((b&0x7fe0u)<<17u);
 }
 

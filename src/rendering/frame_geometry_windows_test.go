@@ -8,12 +8,56 @@ import (
 	"testing"
 	"unsafe"
 
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/internal/d3d12"
 	"kaijuengine.com/rendering/scene_visibility"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
+
+type indexedPageDB struct {
+	*assets.MockDatabase
+	files map[string][]byte
+	reads int
+}
+
+func (d *indexedPageDB) AssetSize(key string) (int, bool) {
+	data, ok := d.files[key]
+	return len(data), ok
+}
+
+func (d *indexedPageDB) Read(key string) ([]byte, error) {
+	d.reads++
+	return d.MockDatabase.Read(key)
+}
+
+func TestDirectGeometryPreflight(t *testing.T) {
+	a := selectionFixture(t).virtual
+	files := map[string][]byte{}
+	a.h.ArchiveEntries("test", 0, a.vertices, func(key string, page []byte) { files[key] = page })
+	db := &indexedPageDB{MockDatabase: assets.NewMockDB(files), files: files}
+	archive, err := vg.OpenArchiveMesh(db, "test")
+	if err != nil || archive == nil {
+		t.Fatal("opening test mesh", err)
+	}
+	a.archive = archive
+	var g directGeometry
+	g.begin(new(GPUDevice), 0, vg.DefaultSettings())
+	payload := 4*int(unsafe.Sizeof(d3d12.Vertex{})) + 6*4
+	g.remaining = payload - 1
+	db.reads = 0
+	if page, err := g.page(nil, a, 0); err != nil || page != nil || db.reads != 0 || g.blocked {
+		t.Fatal("read an over-budget page or blocked later uploads")
+	}
+	// Once a page fits, a bad index must be reported by the decoder.
+	data := files[".vg/test/0/0"]
+	data[len(data)-1] = 255
+	g.remaining = payload
+	if page, err := g.page(nil, a, 0); err == nil || page != nil || db.reads != 1 {
+		t.Fatal("payload validation was skipped for an eligible page")
+	}
+}
 
 func TestDirectCutReuse(t *testing.T) {
 	key := directCutKey{asset: &virtualMesh{}, roots: &d3d12.Mesh{}, stride: mat4Size + vec4Size, limit: 1, instance: true}

@@ -93,15 +93,16 @@ type rayFrame struct {
 }
 
 type rayAccel struct {
-	retirement rayRetirement
-	compact    bool
-	warm       rayWarmCache
-	cache      map[rayMeshKey]*rayBLAS
-	frames     [maxFramesInFlight]rayFrame
-	pending    []rayBuild
-	packed     []vk.AccelerationStructureInstanceKHR
-	stats      rayAccelStats
-	skin       *Shader
+	retirement  rayRetirement
+	refitPrimed bool
+	compact     bool
+	warm        rayWarmCache
+	cache       map[rayMeshKey]*rayBLAS
+	frames      [maxFramesInFlight]rayFrame
+	pending     []rayBuild
+	packed      []vk.AccelerationStructureInstanceKHR
+	stats       rayAccelStats
+	skin        *Shader
 }
 
 // Vulkan consumes a row-major 3x4 affine matrix. Kaiju stores the columns
@@ -479,12 +480,37 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 	}
 	// Also covers BLAS built by an earlier submission and TLAS refits.
 	f.sync(cmd, rayBuildStage, rayBuildStage, rayWrite, rayRead|rayWrite)
-	f.record(cmd, top, count, f.top.handle, rayScratch(f.scratch.address, alignment))
+	scratch := rayScratch(f.scratch.address, alignment)
+	f.recordTop(g, cmd, top, count, scratch)
+	s.stats.TLASBuilds = 1
+	// The first native UPDATE command can take hundreds of milliseconds
+	// to record, even on a small scene. Pay that first-use cost with the
+	// initial build, before interactive motion. The input is unchanged,
+	// and prepareTop reserves scratch for the larger of both operations.
+	if !s.refitPrimed {
+		if top.Mode == vc.BuildAccelerationStructureModeBuildKHR {
+			f.sync(cmd, rayBuildStage, rayBuildStage, rayWrite, rayRead|rayWrite)
+			top.Mode = vc.BuildAccelerationStructureModeUpdateKHR
+			top.SrcAccelerationStructure = f.top.handle
+			f.recordTop(g, cmd, top, count, scratch)
+			s.stats.TLASBuilds++
+		}
+		s.refitPrimed = true
+	}
 	trace := vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit | vc.PipelineStageFragmentShaderBit)
 	if g.LogicalDevice.RayPipelineEnabled() {
 		trace |= vc.PipelineStageRayTracingShaderBitKHR
 	}
 	f.sync(cmd, rayBuildStage, trace, rayWrite, rayRead)
-	s.stats.TLASBuilds = 1
 	return f.top.handle, nil
+}
+
+func (f *rayFrame) recordTop(g *GPUDevice, cmd vk.CommandBuffer, top *vk.AccelerationStructureBuildGeometryInfoKHR, count uint32, scratch vk.DeviceAddress) {
+	if t := g.timing.Load(); t != nil && t.active != nil {
+		start := t.clock.Elapsed()
+		f.record(cmd, top, count, f.top.handle, scratch)
+		t.active.cpu.TLASRecord += t.clock.Elapsed() - start
+	} else {
+		f.record(cmd, top, count, f.top.handle, scratch)
+	}
 }

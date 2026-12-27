@@ -143,7 +143,13 @@ The surface cache has two parts. Persistent texture-space records describe how a
 
 Unfiltered captures and shared reflection passes use a 1 × 1 footprint. `IndirectSamples` also controls reflections. The filter rejects cross-plane and normal discontinuities. Narrow features can miss a footprint center, and small bright sources may flicker. `SurfaceWidth` and `SurfaceHeight` report actual GI grid dimensions. `TraceWidth` and `TraceHeight` report the active raster. `SoftwareGI` identifies compute traversal.
 
+For each diffuse segment, the solver samples disk area and azimuth separately and projects the disk onto the hemisphere. With a fixed path count, each coordinate covers evenly spaced intervals over eight frames. Filtered GI shifts the pattern for 1,024 such cycles before repeating. This changes the directions tested over time without increasing the per-frame path count. The display filter keeps a short, weighted history of colors. It does not accumulate all 8,192 frames.
+
+For matched captures, start both runs from the same history reset and count submitted frames. Matching only the eight-frame camera jitter can leave the GI phases different. Unfiltered GI without temporal AA keeps a fixed pattern. Reflections retain their eight-phase sequence.
+
 Diffuse-only hits use interpolated vertex normals and a repeating UV0 response tile capped at 128 texels per axis. One 32-bit word holds square-root RGB, occlusion and metallic response. Material and vertex factors remain live. Emission is evaluated separately. Shared reflections use the full bilinear material tiles and reconstructed tangent frame. Direct illumination and emission are evaluated at the hit, with visibility limited by shadow reach. Reflections retain the GGX lobe. A primary miss leaves the raster environment in place. Receiver tint uses packed reflectance when available, otherwise an estimate from HDR color.
+
+At intermediate diffuse hits the solver limits the sum of direct light and emission before tracing the next segment. Only a final hit or a continuation that misses adds ambient light. The renderer rounds the positive half-float channels to the nearest packed HDR values with ties to even, avoiding repeated downward rounding in the history buffer.
 
 In diffuse-only filtered views, the display filter works on a neutral matte image. It applies the primary material's color and metallic response at each final pixel, preserving fine details such as painted stripes. Medium runs spatial and temporal filtering on the visible grid before expanding it with four depth- and normal-aware taps. Other coarse presets filter a larger stencil in the display pass. History can briefly trail an abrupt lighting change. Opaque lighting resolves before transparent layers blend. Transparent geometry does not participate in secondary transport.
 
@@ -178,6 +184,14 @@ The worker starts on the first eligible release. It accepts up to 32 queued allo
 `RayTracingStats.WarmHits` counts restored structures and `BLASCompactions` counts copies recorded this frame. `AccelerationBytes` includes the idle cache (`WarmBytes`), temporary storage awaiting copy fences (`CompactionBytes`) and detached storage awaiting driver release (`RetirementBytes`). Lua exposes these counters as `rayTracing.warmHits`, `blasCompactions`, `accelerationBytes`, `warmBytes`, `compactionBytes` and `retirementBytes` in the render profile.
 
 For newly visible geometry, the renderer builds up to 32 independent static BLAS per Vulkan call. Each batch uses separate aligned regions of shared input and scratch buffers, with up to 8 MiB per buffer or the largest single mesh's requirement. The renderer can fall back to smaller groups if the preferred allocations fail. A new area with many distinct meshes can still take longer than a return to a cached view. Raster-only launches never create the cache or the batch buffers.
+
+## First motion and streaming diagnostics
+
+The first Vulkan top-level build also performs one in-place update with the same inputs. Some drivers spend substantial CPU time recording the first update. Paying this once during scene initialization avoids introducing that cost on the first rigid motion. It can increase first-frame latency. The two operations share the scratch allocation behind a build-to-build barrier. Expect two TLAS operations on this first frame, zero on unchanged frames with a valid slot and one on a normal refit. The profiled CPU field `TLASRecord` is included in `Record`. Use the separate GPU build timestamp to check execution cost.
+
+On Direct3D 12, use `Fence` and `Present` to distinguish waiting from CPU setup and submission work. The device owns one auto-reset event. A slot waiting for a submission registers the event once and checks the completed serial after each wake or 16 ms timeout. A stale wake or elapsed interval alone cannot authorize buffer reuse. Completion can still take longer if the GPU or driver has outstanding work.
+
+The virtual geometry streamer can reject an archived page whose decoded payload would exceed the remaining frame or residency budget before fetching it. It still considers smaller pages and validates the decoded size. The renderer reuses its own CPU decode storage after each synchronous upload. Neither the residency limit nor the copy budget changes.
 
 ## Test and benchmark
 

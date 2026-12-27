@@ -240,6 +240,13 @@ Run the [viewport example](../examples/automation/viewport.lua) with a fresh PNG
 & $kaiju render --project $project --target production --out clean.png
 ```
 
+For a large Stage, pass `--camera NAME` or a camera ID to skip automatic
+mesh framing. The production worker shares the last decoded model across
+adjacent parts, including children in the Stage hierarchy. Each capture
+uses a fresh worker so a subsequent capture picks up reimported geometry
+even when the model ID stays the same. A missing part fails the capture
+and identifies the affected entity.
+
 ### Custom shader properties
 
 For a mesh using a [custom shader](../editor/shading.md), `e:describe()`

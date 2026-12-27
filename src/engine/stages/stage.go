@@ -438,7 +438,17 @@ func BindTextureSlot(e *engine.Entity, host *engine.Host, slot int) (func(*rende
 }
 
 func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription) (*engine.Entity, error) {
-	return setupEntityFromDescription(e, host, se, new(kaiju_mesh.MeshReader), false)
+	return SetupEntityFromDescriptionWithReader(e, host, se, nil)
+}
+
+// SetupEntityFromDescriptionWithReader shares decoded geometry across adjacent
+// parts of a model. Use one reader per synchronous load of a Stage snapshot.
+// A nil reader loads just this entity.
+func SetupEntityFromDescriptionWithReader(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader) (*engine.Entity, error) {
+	if models == nil {
+		models = new(kaiju_mesh.MeshReader)
+	}
+	return setupEntityFromDescription(e, host, se, models, false)
 }
 
 func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader, dynamic bool) (*engine.Entity, error) {

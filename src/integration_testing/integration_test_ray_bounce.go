@@ -138,6 +138,18 @@ func testRayBounce(host *engine.Host) {
 		{"green wall", "high", "green", 20, func() { paint.VertColors = matrix.ColorGreen() }},
 		{"shutter closed", "high", "dark", 6, func() { shutter.SetPosition(closed) }},
 		{"shutter open", "high", "green", 16, func() { shutter.SetPosition(open) }},
+		// Change the relay and cut to a view of the same receiver. Its
+		// depth is nearly unchanged but the previous color is invalid.
+		{"cut to red", "high", "red", 3, func() {
+			paint.VertColors = matrix.ColorRed()
+			camera.SetPositionAndLookAt(matrix.Vec3{.04, 0, .6}, matrix.Vec3Zero())
+			view.ResetTemporalHistory()
+		}},
+		{"cut back", "high", "green", 16, func() {
+			paint.VertColors = matrix.ColorGreen()
+			camera.SetPositionAndLookAt(matrix.Vec3{0, 0, .6}, matrix.Vec3Zero())
+			view.ResetTemporalHistory()
+		}},
 		{"emission off", "high", "dark", 16, func() { lamp.MeRoEmAo[2] = 0 }},
 		{"emission restored", "high", "green", 16, func() { lamp.MeRoEmAo[2] = 2 }},
 		{"black wall", "high", "dark", 16, func() { paint.VertColors = matrix.ColorBlack() }},
@@ -172,6 +184,13 @@ func testRayBounce(host *engine.Host) {
 		{"raw coverage", "high", "coverage", 3, func() {
 			p.RayTracing.Reflections, p.RayTracing.Denoise = false, false
 		}},
+		{"custom single", "custom", "white", 8, func() {
+			bounce()
+			receiver.MeRoEmAo = matrix.Vec4{0, 1, 0, 1}
+			p.RayTracing.Denoise, p.RayTracing.IndirectSamples = true, 1
+		}},
+		{"custom four", "custom", "white", 8, func() { p.RayTracing.IndirectSamples = 4 }},
+		{"reference", "ultra", "white", 8, nil},
 	}
 	var failures []string
 	read := func(step exposure, frames int) [3]int {
@@ -271,7 +290,11 @@ func testRayBounce(host *engine.Host) {
 				s.Instances != instances || s.SurfaceWidth == 0 || s.SurfaceHeight == 0 || changeQuality && s.SurfaceWidth <= previousWidth {
 				panic(fmt.Sprintf("unexpected %s GI configuration %+v", step.quality, s))
 			}
-			previousWidth = s.SurfaceWidth
+			// Compare successive diffuse presets independently of the
+			// full-raster reflection and unfiltered controls.
+			if !wantReflections && s.Denoised {
+				previousWidth = s.SurfaceWidth
+			}
 			if step.name == "uncovered" {
 				uncovered = rgb[1]
 			}

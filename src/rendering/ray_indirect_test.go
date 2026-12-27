@@ -175,6 +175,50 @@ func TestSurfaceDispatch(t *testing.T) {
 	}
 }
 
+func TestSurfaceSequenceSubmission(t *testing.T) {
+	var e rayEffects
+	var state globalUniformBufferSet
+	var data rayLighting
+	u := GlobalShaderData{Projection: matrix.Mat4Identity()}
+	s := RayTracingSettings{GlobalIllumination: true, Denoise: true, Reflections: true}
+	next := func() int {
+		phase := e.samplePhase(&u, state.temporal, s.Denoise)
+		e.prepareReceiver(&u, &state, s, &data, phase, true)
+		e.prepareFilter(&u, s, &data)
+		return int(e.push.shadows[2])
+	}
+	// Cross the wrap and start another cycle before switching modes.
+	for i := range 8192 + 9 {
+		if got := next(); got != i%8192 {
+			t.Fatalf("submission %d, GI phase %d", i, got)
+		}
+		e.submitted()
+	}
+	s.GlobalIllumination = false
+	if got := next(); got != 1 {
+		t.Fatalf("reflection-only phase %d", got)
+	}
+	s.GlobalIllumination, s.Denoise = true, false
+	if got := next(); got != 0 {
+		t.Fatalf("raw phase %d", got)
+	}
+	s.Denoise = true
+	taa := &gpuTemporal{active: true}
+	state.temporal = taa
+	for i := range 17 {
+		taa.phase = (i + 3) % 8
+		if got := next(); got != (i&^7)+taa.phase {
+			t.Fatalf("TAA frame %d, phase %d", i, got)
+		}
+		e.submitted()
+		taa.push.valid = 2
+	}
+	taa.push.valid, taa.phase = 0, 0
+	if got := next(); got != 0 {
+		t.Fatalf("cut retained phase %d", got)
+	}
+}
+
 func TestRayIndirectLighting(t *testing.T) {
 	s := RayTracingSettings{Reflections: true, MaxDistance: 32, ReflectionDistance: 11, ReflectionStrength: .8, MaxRoughness: .6, IndirectSamples: 8, MaxLights: 1, ShadowDistance: 12}
 	u := GlobalShaderData{CameraPosition: matrix.Vec4{1, 2, 3, 0}, SceneSky: matrix.Vec4{1, .5, 0, 1}, SceneHorizon: matrix.Vec4{0, 0, 0, 2}}

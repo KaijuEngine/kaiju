@@ -272,7 +272,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 			t.Fatalf("expected %d BLAS, %d TLAS builds for %d instances, got %+v", blas, tlas, len(instances), accel.stats)
 		}
 	}
-	record(scene, 1, 1) // two instances share one BLAS
+	record(scene, 1, 2) // one shared BLAS, initial TLAS and one priming refit
 	record(scene, 0, 0)
 	scene[1].model[12] = 2
 	record(scene, 0, 1) // rigid motion refits the TLAS
@@ -366,7 +366,8 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		batch[i] = rayInstance{mesh: &Mesh{MeshId: mesh.MeshId}, model: matrix.Mat4Identity()}
 		batch[i].model[12] = matrix.Float(i)
 	}
-	record(batch, len(batch), 1)
+	// Each fresh acceleration cache primes its first top-level update.
+	record(batch, len(batch), 2)
 	record(batch, 0, 0)
 	record(nil, 0, 0)
 	if frame.top.handle != reserved || frame.input.handle != nil || frame.scratch.handle != nil {
@@ -409,7 +410,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		m := &Mesh{MeshId: MeshId{vertexCount: 3 * n, indexCount: 3 * n}}
 		m.MeshId.vertexBuffer.Handle, m.MeshId.indexBuffer.Handle = unsafe.Pointer(v.handle), unsafe.Pointer(idx.handle)
 		large := []rayInstance{{mesh: m, model: matrix.Mat4Identity()}}
-		record(large, 1, 1)
+		record(large, 1, 2)
 		b := accel.cache[large[0].meshKey(slot)]
 		initial := b.structure.backing.allocated
 		if c := accel.frames[slot].compaction; c == nil || c.queries != 1 {
@@ -449,7 +450,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		for i := range many {
 			many[i] = rayInstance{mesh: &Mesh{MeshId: small}, model: matrix.Mat4Identity()}
 		}
-		record(many, len(many), 1)
+		record(many, len(many), 2)
 		record(scene, 2, 1)
 		if accel.stats.BLASCompactions != 0 {
 			t.Fatal("compaction overlapped new BLAS builds")
@@ -485,7 +486,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	}
 	scene = scene[:1]
 	mesh.dynamic = true
-	record(scene, 1, 1)
+	record(scene, 1, 2)
 	vertices[1].Position[0] = 2
 	mesh.geometryRevision++
 	record(scene, 0, 1)

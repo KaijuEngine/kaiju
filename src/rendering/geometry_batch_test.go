@@ -7,7 +7,33 @@ import (
 
 	"kaijuengine.com/matrix"
 	vg "kaijuengine.com/rendering/virtual_geometry"
+	"kaijuengine.com/rendering/vulkan_const"
 )
+
+func TestGeometryIndirectCountPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		version                          uint32
+		multi, first, extension, compact bool
+	}{
+		{vulkan_const.ApiVersion12 - 1, true, true, true, false},
+		{vulkan_const.ApiVersion12, true, true, true, true},
+		{vulkan_const.ApiVersion12 + 1, true, true, true, true},
+		{vulkan_const.ApiVersion12, false, true, true, false},
+		{vulkan_const.ApiVersion12, true, false, true, false},
+		{vulkan_const.ApiVersion12, true, true, false, false},
+	} {
+		var device GPUPhysicalDevice
+		device.Properties.ApiVersion = tc.version
+		device.Features.MultiDrawIndirect = tc.multi
+		device.Features.DrawIndirectFirstInstance = tc.first
+		if tc.extension {
+			device.Extensions = []GPUPhysicalDeviceExtension{{Name: vulkan_const.KhrDrawIndirectCountExtensionName}}
+		}
+		if device.drawCountEligible() != tc.compact {
+			t.Fatalf("wrong count draw eligibility for %+v", tc)
+		}
+	}
+}
 
 func TestGeometryBlockRelativeIndices(t *testing.T) {
 	verts := []Vertex{{}, {}, {}}

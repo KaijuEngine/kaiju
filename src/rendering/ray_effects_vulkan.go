@@ -88,7 +88,7 @@ func (h *rayHistory) samplePhase(u *GlobalShaderData, temporal *gpuTemporal, den
 			h.raster, h.projection = temporal.push.raster, u.Projection
 		}
 		h.spatial = true
-		return h.phase
+		return h.phase % 8
 	}
 	if temporal != nil && (temporal.active || temporal.paused) {
 		if temporal.push.valid&3 == 0 || h.raster != temporal.push.raster {
@@ -104,7 +104,7 @@ func (h *rayHistory) samplePhase(u *GlobalShaderData, temporal *gpuTemporal, den
 		h.resetHistory()
 		h.projection = u.Projection
 	}
-	return h.phase
+	return h.phase % 8
 }
 
 // History follows graphics queue submission order, not swapchain image order.
@@ -117,7 +117,9 @@ func (h *rayHistory) submitted() {
 	h.ready, h.recorded = true, false
 	h.previous = h.next
 	h.dst ^= 1
-	h.phase = (h.phase + 1) % 8
+	// GI shifts its eight-frame pattern over 1024 cycles. Other effects
+	// still use the low three bits or the view's TAA phase.
+	h.phase = (h.phase + 1) % (8 * 1024)
 }
 
 // The ordinary descriptor pools must work on devices without acceleration
@@ -377,6 +379,9 @@ func (e *rayEffects) prepareLights(u *GlobalShaderData, lights *viewLights, sett
 // only the raster lighting terms actually replaced by ray tracing.
 func (e *rayEffects) prepareReceiver(u *GlobalShaderData, state *globalUniformBufferSet, settings RayTracingSettings, data *rayLighting, phase int, indirect bool) bool {
 	if indirect {
+		if settings.GlobalIllumination && settings.Denoise {
+			phase += e.phase &^ 7
+		}
 		e.push = indirectPush(u, &state.lights, settings, data, phase)
 		prepareIndirectReceiver(u, settings)
 	} else {
