@@ -58,6 +58,7 @@ type StageWorkspace struct {
 	hierarchyUI      WorkspaceHierarchyUI
 	detailsUI        WorkspaceDetailsUI
 	stageViewport    stageWorkspaceStageViewport
+	panels           stagePanels
 	viewMenu         stageViewMenu
 	DisplayPanel     viewport_display.Panel
 	NavigationPanel  navigationPanel
@@ -138,6 +139,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.contentUI.setup(w, w.ed.Events())
 	w.hierarchyUI.setup(w)
 	w.detailsUI.setup(w)
+	w.initPanelResize()
 	// Subscribe to cross-workspace requests. The content workspace publishes
 	// OnRequestOpenStage when the user picks a stage asset; we open it and
 	// switch ourselves active.
@@ -234,6 +236,10 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 }
 
 func (w *StageWorkspace) Shutdown() {
+	if w.panels.deactivateID != 0 {
+		w.Host.Window.OnDeactivate.Remove(w.panels.deactivateID)
+		w.panels = stagePanels{}
+	}
 	w.detailsUI.motionPreview.close()
 	w.tooltips.Hide()
 	w.tooltips = common_workspace.RowTooltips{}
@@ -294,12 +300,14 @@ func (w *StageWorkspace) Open() {
 }
 
 func (w *StageWorkspace) Blur() {
+	w.panels.drag.Cancel()
 	w.tooltips.Hide()
 	w.contentUI.tooltip.Hide()
 	w.CommonWorkspace.Blur()
 }
 
 func (w *StageWorkspace) Close() {
+	w.panels.drag.Cancel()
 	w.detailsUI.motionPreview.close()
 	w.tooltips.Hide()
 	w.StopLiveGame()
@@ -344,6 +352,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.updateToolbar()
+	resizing := w.updatePanelSizes()
 	// Styles (including responsive media queries) settle in the UI update,
 	// after the window's resize notification.
 	if area := w.viewportArea(); area != w.stageViewport.area {
@@ -351,6 +360,11 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		w.cameraPreview.updatePlacement(w)
 	}
 	w.UpdateLiveGame()
+	if resizing {
+		w.tooltips.Hide()
+		w.stageView.SyncStageViewport()
+		return
+	}
 	w.NavigationPanel.update()
 	if w.UiMan.IsUpdateDisabled() || windowing.HasDragData() || w.IsBlurred {
 		w.tooltips.Hide()
@@ -488,6 +502,8 @@ func (w *StageWorkspace) toggleDisplay() {
 }
 
 func (w *StageWorkspace) layoutPanels() {
+	w.panels.drag.Cancel()
+	w.updatePanelSizes()
 	w.DisplayPanel.Close()
 	w.closeViewMenu()
 	tree, details := !w.hideTree && !w.maximized, !w.hideDetails && !w.maximized
@@ -500,14 +516,6 @@ func (w *StageWorkspace) layoutPanels() {
 	} else {
 		w.hierarchyUI.standardHeight()
 	}
-	var classes []string
-	if !tree {
-		classes = append(classes, "noTree")
-	}
-	if !details {
-		classes = append(classes, "noDetails")
-	}
-	w.Doc.SetElementClasses(w.toolbar, classes...)
 	w.applyViewportLayout()
 }
 

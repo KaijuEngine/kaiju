@@ -17,6 +17,15 @@ The Stage Workspace consists of several integrated panels and tools that work to
 - **Transform Tools**: Gizmos for moving, rotating, and scaling entities
 - **Camera Controls**: Navigation tools for viewing the scene from different angles
 
+## Resize Stage panels
+
+Drag the right edge of **Hierarchy**, the left edge of **Details**, or the
+top edge of **Content**. The viewport adjusts as you drag. Release the
+mouse to save that panel's size in your editor preferences across projects.
+
+If the window gets too small, Stage temporarily reduces panel sizes to
+keep the viewport usable. Enlarge the window to restore your preferred sizes.
+
 ## Closing the editor
 
 The window close button, Alt+F4 and **Close Editor** in the Kaiju logo menu

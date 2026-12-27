@@ -45,6 +45,7 @@ type Settings struct {
 	ShowGrid              bool                      `default:"true" label:"Show Viewport Grid"`
 	ViewportGrid          rendering.ViewportGrid    `visible:"false"`
 	ViewportMarkers       rendering.ViewportMarkers `visible:"false"`
+	StagePanels           StagePanelSizes           `visible:"false"`
 	UseSystemFileBrowser  bool                      `default:"false" label:"Use System File Browser"`
 	// ShowFirstTimePopups toggles the first-time developer experience prompts
 	// (ftde) shown in the stage and content workspaces for new projects.
@@ -68,6 +69,14 @@ type Settings struct {
 // EffectiveSVGEditor keeps source editing available before a vector tool is configured.
 func (s *Settings) EffectiveSVGEditor() string {
 	return cmp.Or(strings.TrimSpace(s.SVGEditor), s.CodeEditor)
+}
+
+// StagePanelSizes stores preferred logical pixels. Zero keeps the responsive
+// default for a panel the user has never resized.
+type StagePanelSizes struct {
+	HierarchyWidth int
+	DetailsWidth   int
+	ContentHeight  int
 }
 
 // WorkspaceConfig is a single workspace's persisted state.
@@ -137,6 +146,7 @@ func (s *Settings) setDefaults() {
 	s.ShowGrid = true
 	s.ViewportGrid = rendering.DefaultViewportDisplay().Grid
 	s.ViewportMarkers = rendering.DefaultViewportDisplay().Markers
+	s.StagePanels = StagePanelSizes{}
 	s.UseSystemFileBrowser = false
 	s.ShowFirstTimePopups = true
 	s.EditorCamera.ViewDistance = rendering.DefaultViewportDistance

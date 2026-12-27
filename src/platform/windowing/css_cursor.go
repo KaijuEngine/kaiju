@@ -63,6 +63,10 @@ func (w *Window) ApplyCSSCursor(c *CSSCursor) {
 		w.cursorIbeam()
 	case "move":
 		w.cursorSizeAll()
+	case "ew-resize", "col-resize":
+		w.cursorSizeWE()
+	case "ns-resize", "row-resize":
+		w.cursorSizeNS()
 	default:
 		w.cursorStandard()
 	}

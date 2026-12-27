@@ -13,4 +13,10 @@
 #hierarchyArea, #detailsArea { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); }
 #hierarchyArea.sideBarStandard { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--stage-shelf)); }
 #hierarchyArea.sideBarClosed { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--bar)); }
+.stageResize { position: absolute; top: 0; width: 5px; height: 100%; z-index: 6; cursor: ew-resize; }
+.stageResize:hover { background-color: var(--red); }
+#hierarchyResize { right: 0; }
+#detailsResize { left: 0; }
+#contentResize { left: 0; width: 100%; height: 5px; cursor: ns-resize; }
+#contentArea.closed #contentResize { display: none; }
 .edPanelTitle .heading { flex: 1; }

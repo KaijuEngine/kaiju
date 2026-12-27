@@ -40,6 +40,7 @@
 	border-bottom: 1px solid var(--line); margin-bottom: 4px;
 }
 #viewMain-Reset { border-bottom: none; border-top: 1px solid var(--line); margin: 4px 0 0; color: var(--subtle); font-size: 12px; }
+#stageToolbar.compact .stageTitle { display: none; }
 @media (max-width: 1190px) {
 	#stageToolbar .stageTitle { display: none; }
 }
