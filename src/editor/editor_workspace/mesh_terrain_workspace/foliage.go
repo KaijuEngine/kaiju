@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/matrix"
@@ -48,7 +49,71 @@ func (w *Workspace) showPlacements(follow bool) {
 	p := rows[w.plants.placement]
 	w.el("placementIndex").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.plants.placement + 1))
 	vec := func(v matrix.Vec3) string { return fieldText(reflect.ValueOf(v)) }
-	w.label("placementInfo", fmt.Sprintf("Species %d · ID %d\nPosition  %s\nRotation °  %s\nScale  %s", p.Species+1, p.Candidate, vec(p.Position), vec(p.Rotation), vec(p.Scale)))
+	tr, _ := w.session.Doc.Foliage[p.Species].Transform(p.Candidate)
+	fields := []string{}
+	write := func(name string, value matrix.Vec3, override *matrix.Vec3) {
+		if override != nil {
+			value = *override
+			fields = append(fields, name)
+		}
+		for i, x := range value {
+			w.el("plant" + name + strconv.Itoa(i)).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(x)))
+		}
+	}
+	write("Rotation", p.Rotation, tr.Rotation)
+	write("Scale", p.Scale, tr.Scale)
+	write("Offset", matrix.Vec3Zero(), tr.Offset)
+	state := "Generated transform"
+	if len(fields) > 0 {
+		state = "Edited " + strings.Join(fields, ", ")
+	}
+	w.label("placementInfo", fmt.Sprintf("Species %d · ID %d\nPosition  %s\nRotation °  %s\nScale  %s\n%s", p.Species+1, p.Candidate, vec(p.Position), vec(p.Rotation), vec(p.Scale), state))
+}
+
+func (w *Workspace) editPlantTransform(action string, p terrain.Placement) {
+	edit := terrain.FoliageEdit{Action: "resetTransform", Candidates: []uint64{p.Candidate}}
+	tr, ok := w.session.Doc.Foliage[p.Species].Transform(p.Candidate)
+	switch action {
+	case "transform":
+		edit.Action = action
+		var offset matrix.Vec3
+		if tr.Offset != nil {
+			offset = *tr.Offset
+		}
+		for _, field := range []struct {
+			name   string
+			value  matrix.Vec3
+			target **matrix.Vec3
+		}{
+			{"plantRotation", p.Rotation, &edit.Rotation}, {"plantScale", p.Scale, &edit.Scale}, {"plantOffset", offset, &edit.Offset},
+		} {
+			v, err := w.readCoordinates(field.name)
+			if err != nil {
+				w.status(err.Error())
+				return
+			}
+			if v != field.value {
+				*field.target = &v
+			}
+		}
+		if edit.Rotation == nil && edit.Scale == nil && edit.Offset == nil {
+			return
+		}
+	case "rotation", "scale", "offset":
+		edit.Reset = []string{action}
+	case "resetTransform":
+	default:
+		return
+	}
+	if edit.Action == "resetTransform" && !ok {
+		w.showPlacements(false)
+		return
+	}
+	err := w.session.EditFoliage(p.Species, edit)
+	if err == nil {
+		w.plants.selected = map[uint64]bool{p.Candidate: true}
+	}
+	w.outcome(err, "Plant transform updated.")
 }
 
 func (w *Workspace) placementAction(action string) {
@@ -60,10 +125,23 @@ func (w *Workspace) placementAction(action string) {
 		w.showPlacements(false)
 		return
 	}
-	if action != "select" || w.plants.placement < 0 || w.plants.placement >= len(rows) {
+	if action == "all" {
+		w.plants.selected = make(map[uint64]bool, len(rows))
+		for _, id := range w.session.AllFoliageCandidates(w.species) {
+			w.plants.selected[id] = true
+		}
+		w.view.showSelection()
+		w.status(fmt.Sprintf("%d plants selected", len(rows)))
+		return
+	}
+	if w.plants.placement < 0 || w.plants.placement >= len(rows) {
 		return
 	}
 	p := rows[w.plants.placement]
+	if action != "select" {
+		w.editPlantTransform(action, p)
+		return
+	}
 	w.plants.selected = map[uint64]bool{p.Candidate: true}
 	w.view.showSelection()
 	w.status("Placement selected. Choose Move or Erase and click the surface.")
@@ -73,11 +151,11 @@ func (w *Workspace) chooseFoliage(mode string) {
 	w.plants.mode = mode
 	switch mode {
 	case "single":
-		w.status("Click to pin one plant to the surface.")
+		w.status("Click to pin a plant. Groups use Single mode to place all or cycle.")
 	case "paint":
 		w.status("Drag to paint density on this layer. Hold Ctrl to remove density.")
 	case "fill":
-		w.status("Click to fill the species channel across the mesh and reset exclusions.")
+		w.status("Click to fill the species channel and reset exclusions. Ctrl-click to clear the channel.")
 	case "select":
 		w.status("Click near a plant to select. Ctrl-click to toggle.")
 	case "lasso":
@@ -143,7 +221,7 @@ func (v *terrainViewport) foliageInput(hit terrainHit, left, held, inverse bool)
 		return
 	}
 	edit := terrain.FoliageEdit{Action: e.mode, Center: hit.point, Radius: w.op.Radius, Strength: w.op.Strength}
-	if inverse && e.mode == "paint" {
+	if inverse && (e.mode == "paint" || e.mode == "fill") {
 		edit.Strength = -matrix.Abs(edit.Strength)
 		if edit.Strength == 0 {
 			edit.Strength = -1

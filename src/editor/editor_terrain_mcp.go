@@ -76,9 +76,7 @@ func (l *liveAdapter) invokeTerrain(ctx context.Context, name string, args sessi
 		}
 		return w.TerrainInspector(), nil
 	case "terrain.tool_action":
-		revision, _ := args["revision"].(string)
-		action, _ := args["action"].(string)
-		if err := w.TerrainToolAction(revision, action); err != nil {
+		if err := w.TerrainToolCommand(args); err != nil {
 			return nil, err
 		}
 		return w.TerrainInspector(), nil

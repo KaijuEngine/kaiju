@@ -21,7 +21,7 @@ import (
 
 var terrainMethods = []method{
 	table("terrain.list", session.Read, "kaiju.terrain.list() lists saved terrain paths in filename order. Use {query='hill',offset=0,limit=25} to match part of a name without regard to case and page through matches. Inspect defaults to 100 results.", terrainCall),
-	table("terrain.select_foliage", session.Read, "kaiju.terrain.select_foliage{index=1,center={0,0,0},radius=2,lasso=true} returns candidate IDs for a 1-based species index or unique name on a draft or saved path. Omit lasso to pick only the nearest. Supply IDs to an editFoliage action in terrain.patch.", terrainCall),
+	table("terrain.select_foliage", session.Read, "kaiju.terrain.select_foliage{index=1,center={0,0,0},radius=2,lasso=true} returns candidate IDs for a 1-based species index or unique name on a draft or saved path. Omit lasso to pick only the nearest. Use {index=1,all=true} to select the entire species. Supply IDs to an editFoliage action in terrain.patch.", terrainCall),
 	table("terrain.sample", session.Read, "kaiju.terrain.sample{vertex=1} returns the evaluated local position, normal, color, UV and weights at a 1-based vertex index. Pass path to sample a saved source.", terrainCall),
 	table("terrain.tools", session.Read, "kaiju.terrain.tools() lists Mesh Terrain tool IDs by group. Use terrain.tools{tool='heightSculpt'} to inspect controls before patching.", terrainCall),
 	table("terrain.create", session.Draft, "kaiju.terrain.create{name='Ridge',width=64,depth=64,columns=64,rows=64} creates a private draft with an editable Base rectangle and an active Sculpt layer. Use mesh=meshID for a converted Base or empty=true for a blank document.", terrainCall),
@@ -103,11 +103,17 @@ func terrainInspect(s *mt.Session) Args {
 	for i := range species {
 		countsBySpecies[i] = Args{"index": i + 1, "pins": len(species[i].Pins), "placements": placements[i]}
 		species[i].Pins = nil
+		countsBySpecies[i]["overrides"] = len(species[i].Overrides)
+		species[i].Overrides = nil
 		species[i].NextPin = 0
 	}
 	out["foliageCounts"] = countsBySpecies
+	out["presets"] = TerrainPresets(&s.Doc)
 	out["base"] = meshDescription(&s.Doc.Base)
 	out["material"], out["collision"], out["foliage"] = s.Doc.Material, s.Doc.Collision, species
+	out["sectionTriangleLimit"] = s.Doc.SectionTriangleLimit
+	out["gridSize"], out["outputChannels"] = s.Doc.GridSize, s.Doc.OutputChannels
+	out["profiles"] = append([]mt.BuildProfile{}, s.Doc.Profiles...)
 	channels := slices.AppendSeq([]string{}, maps.Keys(s.Mesh.Weights))
 	slices.Sort(channels)
 	out["channels"] = channels
@@ -296,6 +302,7 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 			Center matrix.Vec3
 			Radius matrix.Float
 			Lasso  bool
+			All    bool
 		}
 		if err := materialDecode(a, &opts); err != nil {
 			return nil, err
@@ -314,8 +321,17 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 			}
 			opts.Index = i + 1
 		}
-		if opts.Index < 1 || opts.Index > len(s.Doc.Foliage) || opts.Radius <= 0 {
-			return nil, errors.New("provide a valid species index and positive pick radius")
+		if opts.Index < 1 || opts.Index > len(s.Doc.Foliage) {
+			return nil, errors.New("provide a valid species index")
+		}
+		if opts.All {
+			if a["radius"] != nil || a["center"] != nil || opts.Lasso {
+				return nil, errors.New("choose all or a spatial selection")
+			}
+			return s.AllFoliageCandidates(opts.Index - 1), nil
+		}
+		if opts.Radius <= 0 {
+			return nil, errors.New("provide a positive pick radius or all=true")
 		}
 		ids := s.SelectFoliage(opts.Index-1, opts.Center, opts.Radius, opts.Lasso)
 		if ids == nil {
@@ -461,6 +477,12 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 	op, _ := a["op"].(string)
 	a = maps.Clone(a)
 	delete(a, "op")
+	if raw, ok := a["inputPreset"]; ok {
+		name, _ := raw.(string)
+		if name == "" || (op != "tool" && op != "update" && op != "replace") {
+			return errors.New("inputPreset requires a name on a tool, update or replace edit")
+		}
+	}
 	if err := resolveTerrainIndex(s, op, a); err != nil {
 		return err
 	}
@@ -494,8 +516,16 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			return fmt.Errorf("%s takes no options", op)
 		}
 		return s.LayerAction(op)
+	case "profile":
+		var p struct{ Action, Name string }
+		if err := materialDecode(a, &p); err != nil {
+			return err
+		}
+		return s.EditBuildProfile(p.Action, p.Name)
+	case "preset":
+		return terrainPresetEdit(d, s, a)
 	case "tool":
-		tool, err := terrainTool(d, a)
+		tool, err := toolWithInput(d, s, a)
 		if err != nil {
 			return err
 		}
@@ -526,7 +556,7 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			return err
 		}
 		if op == "replace" {
-			tool, err := terrainTool(d, a)
+			tool, err := toolWithInput(d, s, a)
 			if err != nil {
 				return err
 			}
@@ -540,6 +570,16 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 				return errors.New("remove takes only index or targetLabel")
 			}
 			return s.OperationAction(i, "delete", mt.Operation{})
+		}
+		if a["action"] == "move" {
+			var to struct {
+				Action            string
+				Destination, Rank int
+			}
+			if err := materialDecode(a, &to); err != nil {
+				return err
+			}
+			return s.MoveOperation(i, to.Destination-1, to.Rank-1)
 		}
 		var e struct{ Action string }
 		if err := materialDecode(a, &e); err != nil {
@@ -556,6 +596,13 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 		}
 		var e struct{ Edit mt.FoliageEdit }
 		if raw, ok := a["edit"].(Args); ok {
+			for key, value := range raw {
+				if strings.EqualFold(key, "offset") {
+					if values, ok := value.([]any); !ok || len(values) != 3 || values[0] == nil || values[1] == nil || values[2] == nil {
+						return errors.New("plant offset needs three coordinates")
+					}
+				}
+			}
 			if err := validateTerrainVectors(raw); err != nil {
 				return err
 			}
@@ -596,7 +643,7 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 				return errors.New("provide foliage species settings")
 			}
 			for k := range raw {
-				if strings.EqualFold(k, "pins") || strings.EqualFold(k, "nextPin") {
+				if strings.EqualFold(k, "pins") || strings.EqualFold(k, "nextPin") || strings.EqualFold(k, "overrides") {
 					return errors.New("use editFoliage for plant placement")
 				}
 			}
@@ -617,7 +664,7 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 		if len(a) == 0 {
 			return errors.New("provide terrain settings to update")
 		}
-		if err := materialOptions(op, a, "name", "material", "collision"); err != nil {
+		if err := materialOptions(op, a, "name", "material", "collision", "sectionTriangleLimit", "gridSize", "outputChannels"); err != nil {
 			return err
 		}
 		return s.Edit(func(doc *mt.Document) error { return materialDecode(a, doc) })

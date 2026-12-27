@@ -44,6 +44,10 @@ func (d *previewDrawing) clear(h *engine.Host) {
 }
 
 func terrainMaterial(h *engine.Host, id string) (*rendering.Material, rendering.DrawInstance, error) {
+	checker := id == inspectorChecker
+	if checker {
+		id = assets.MaterialDefinitionUnlit
+	}
 	mat, err := h.MaterialCache().Material(id)
 	if err != nil {
 		return nil, nil, err
@@ -52,6 +56,16 @@ func terrainMaterial(h *engine.Host, id string) (*rendering.Material, rendering.
 		return mat, shader_data_registry.Create("ed_transform_wire"), nil
 	}
 	tex := mat.Textures
+	if checker {
+		t, ok := h.TextureCache().Find(inspectorChecker, textures.TextureFilterNearest)
+		if !ok {
+			t, err = h.TextureCache().InsertRawTexture(inspectorChecker, []byte{56, 56, 56, 255, 207, 207, 207, 255, 207, 207, 207, 255, 56, 56, 56, 255}, 2, 2, textures.TextureFilterNearest)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		tex = []*rendering.Texture{t}
+	}
 	if len(tex) == 0 {
 		white, err := h.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
 		if err != nil {
@@ -61,6 +75,13 @@ func terrainMaterial(h *engine.Host, id string) (*rendering.Material, rendering.
 	}
 	mat = mat.CreateInstance(tex)
 	data := shader_data_registry.CreateForShader(mat.Shader)
+	if checker {
+		// A preview material bypasses the editor's property-default pass.
+		// Set the full texture region before the shader scales UV0.
+		if unlit, ok := data.(*shader_data_registry.ShaderDataUnlit); ok {
+			unlit.UVs = matrix.Vec4{0, 0, 1, 1}
+		}
+	}
 	if data == nil || data.SkinningHeader() != nil {
 		return nil, nil, fmt.Errorf("terrain needs a static material, got %q", id)
 	}
@@ -97,8 +118,17 @@ func (v *terrainViewport) surfaceMode() displayMode {
 	if mode == shaded && v.shadingTool == "" {
 		switch v.w.op.Tool {
 		case "paint", "paintSmooth", "paintErase":
+			if v.w.op.Brush.PaintView == "original" {
+				return shaded
+			}
 			mode = mask
 		case "vertexPaint":
+			switch v.w.op.Brush.PaintView {
+			case "original":
+				return shaded
+			case "lit":
+				return diffuse
+			}
 			mode = paint
 		case "split", "resection":
 			mode = sections
@@ -126,7 +156,7 @@ func (v *terrainViewport) weightChannel() string {
 	return ""
 }
 
-func (v *terrainViewport) showSurface() {
+func (v *terrainViewport) showSurface(preview *mesh_terrain.Mesh) {
 	s, mode := v.w.previewSession(), v.surfaceMode()
 	material := assets.MaterialDefinitionBasic
 	switch mode {
@@ -139,7 +169,17 @@ func (v *terrainViewport) showSurface() {
 	if mode == wireframe {
 		v.view.SetViewMode(rendering.RenderViewModeWireframe)
 	}
-	verts, indices := previewGeometry(&s.Mesh, mode, v.weightChannel())
+	verts, indices := previewGeometry(preview, mode, v.weightChannel())
+	if v.w.op.Tool == "inspect" && mode == shaded {
+		verts, indices, material = v.diagnostics.surface(preview, verts, indices, material)
+	}
+	if mode == mask && v.mode == shaded {
+		if v.w.op.Brush.PaintView == "colorOnly" {
+			material = assets.MaterialDefinitionUnlit
+		} else if v.w.op.Brush.FlatShading {
+			verts, indices = flatPaintPreview(verts, indices)
+		}
+	}
 	if err := v.surface.upload(v.w.Host, verts, indices, material); err != nil {
 		// Keep invalid asset references visible to the artist while preserving
 		// access to the shape and the tools needed to repair the document.

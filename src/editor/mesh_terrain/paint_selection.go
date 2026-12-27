@@ -16,6 +16,25 @@ func (op *Operation) ClearIncompatiblePaintPoints(previousMode string) {
 	}
 }
 
+// Numeric placements may not have a pick ray. In that case use the nearest
+// triangle center in terrain coordinates.
+func faceForBrush(m *Mesh, op Operation) int {
+	face := op.Brush.HitFace - 1
+	if face >= 0 && face < len(m.Indices)/3 {
+		return face
+	}
+	dist := matrix.Inf(1)
+	face = 0
+	for i := 0; i < len(m.Indices); i += 3 {
+		tri := m.Indices[i : i+3]
+		p := m.Positions[tri[0]].Add(m.Positions[tri[1]]).Add(m.Positions[tri[2]]).Shrink(3)
+		if d := p.Subtract(op.Center).LengthSquared(); d < dist {
+			dist, face = d, i/3
+		}
+	}
+	return face
+}
+
 // Whole-region paint tools use the same channel, opacity and layer restore
 // rules as a stamp. Touch each selected vertex once, including shared edges.
 func paintSelection(m *Mesh, op Operation) ([]brushVertex, error) {
@@ -24,6 +43,15 @@ func paintSelection(m *Mesh, op Operation) ([]brushVertex, error) {
 	}
 	selected := make([]bool, len(m.Positions))
 	switch op.Mode {
+	case "floodBrush":
+		vertices, faces, err := op.paintScope(m)
+		if err != nil {
+			return nil, err
+		}
+		for i, p := range m.Positions {
+			selected[i] = (vertices == nil || vertices[i]) && p.Subtract(op.Center).LengthSquared() <= op.Radius*op.Radius
+		}
+		fillPaintIslands(m, selected, faces)
 	case "fill":
 		for i := range selected {
 			selected[i] = true
@@ -33,20 +61,7 @@ func paintSelection(m *Mesh, op Operation) ([]brushVertex, error) {
 			return nil, err
 		}
 	default:
-		face := op.Brush.HitFace - 1
-		if face < 0 || face >= len(m.Indices)/3 {
-			// Scripts and placements entered numerically have no pick ray.
-			// Select the closest triangle center in terrain coordinates.
-			dist := matrix.Inf(1)
-			face = 0
-			for i := 0; i < len(m.Indices); i += 3 {
-				tri := m.Indices[i : i+3]
-				p := m.Positions[tri[0]].Add(m.Positions[tri[1]]).Add(m.Positions[tri[2]]).Shrink(3)
-				if d := p.Subtract(op.Center).LengthSquared(); d < dist {
-					dist, face = d, i/3
-				}
-			}
-		}
+		face := faceForBrush(m, op)
 		switch op.Mode {
 		case "triangle":
 			for _, id := range m.Indices[face*3 : face*3+3] {
@@ -59,7 +74,15 @@ func paintSelection(m *Mesh, op Operation) ([]brushVertex, error) {
 				}
 			}
 		case "flood":
-			paintIsland(m, m.Indices[face*3], selected)
+			if op.Tool == "vertexPaint" && paintSeamFilter(op) {
+				// The face walk in filterPaintRegion can cross matching split
+				// corners. Include those candidates before resolving seams.
+				for i := range selected {
+					selected[i] = true
+				}
+			} else {
+				paintIsland(m, m.Indices[face*3], selected)
+			}
 		}
 	}
 	count := 0
@@ -82,6 +105,11 @@ func paintSelection(m *Mesh, op Operation) ([]brushVertex, error) {
 
 // Union edges directly rather than allocating adjacency for the whole mesh.
 func paintIsland(m *Mesh, seed uint32, selected []bool) {
+	selected[seed] = true
+	fillPaintIslands(m, selected, nil)
+}
+
+func fillPaintIslands(m *Mesh, selected, faces []bool) {
 	parent := make([]uint32, len(m.Positions))
 	for i := range parent {
 		parent[i] = uint32(i)
@@ -94,13 +122,20 @@ func paintIsland(m *Mesh, seed uint32, selected []bool) {
 		return id
 	}
 	for i := 0; i < len(m.Indices); i += 3 {
+		if faces != nil && !faces[i/3] {
+			continue
+		}
 		a := root(m.Indices[i])
 		parent[root(m.Indices[i+1])] = a
 		parent[root(m.Indices[i+2])] = a
 	}
-	component := root(seed)
+	for i, on := range selected {
+		if on {
+			selected[root(uint32(i))] = true
+		}
+	}
 	for i := range selected {
-		selected[i] = root(uint32(i)) == component
+		selected[i] = selected[root(uint32(i))]
 	}
 }
 

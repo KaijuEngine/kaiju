@@ -106,6 +106,40 @@ func (s *Session) LayerAction(action string) error {
 	return s.LayerActionAt(s.Active, action)
 }
 
+// MoveOperation changes the priority layer and final rank in a single replay.
+// Indices are zero-based. Rank -1 appends after the last operation.
+func (s *Session) MoveOperation(index, destination, rank int) error {
+	if s.Stroking() {
+		return errors.New("finish the active stroke first")
+	}
+	d := s.Doc.clone(false)
+	refs := layerRefs(&d)
+	if s.Active < 0 || s.Active >= len(refs) || destination < 0 || destination >= len(refs) {
+		return errors.New("select a valid source and destination layer")
+	}
+	src, dst := refs[s.Active], refs[destination]
+	if src.locked || dst.locked {
+		return errors.New("unlock the source and destination layers first")
+	}
+	if index < 0 || index >= len(src.layer.Operations) {
+		return errors.New("select an operation to move")
+	}
+	op := src.layer.Operations[index]
+	src.layer.Operations = slices.Delete(src.layer.Operations, index, index+1)
+	ops := dst.layer.Operations
+	if rank == -1 {
+		rank = len(ops)
+	}
+	if rank < 0 || rank > len(ops) {
+		return errors.New("choose a valid destination rank or zero to append")
+	}
+	if dst == src && rank == index {
+		return nil
+	}
+	dst.layer.Operations = slices.Insert(ops, rank, op)
+	return s.replace(d, destination)
+}
+
 // LayerActionAt applies a row button directly. A refused edit leaves the
 // previous selection intact, and undo restores the previously active layer.
 func (s *Session) LayerActionAt(index int, action string) error {

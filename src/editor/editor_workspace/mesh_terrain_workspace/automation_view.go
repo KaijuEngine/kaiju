@@ -28,7 +28,7 @@ func (w *Workspace) terrainCamera() (*cameras.TurntableCamera, error) {
 
 func (w *Workspace) terrainInteracting() bool {
 	v := &w.view
-	return w.session.Stroking() || v.drag != nil || v.knot != nil || w.plants.stroke != nil || v.camera.IsFlyCameraActive()
+	return w.session.Stroking() || v.drag != nil || v.knot != nil || v.gizmo != nil || w.plants.stroke != nil || v.camera.IsFlyCameraActive()
 }
 
 func (w *Workspace) TerrainView() (map[string]any, error) {
@@ -48,6 +48,11 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 		"yaw": matrix.Rad2Deg(c.Yaw()), "pitch": matrix.Rad2Deg(c.Pitch()),
 		"mode": displayNames[v.mode], "surfaceMode": displayNames[v.surfaceMode()], "modes": slices.Clone(displayNames[:]),
 		"channel": v.weightChannel(), "channels": channels,
+		"selection":   v.elementState(),
+		"diagnostics": v.diagnostics, "diagnosticsActive": w.op.Tool == "inspect",
+		"uvSets":             inspectorUVSets(&s.Mesh),
+		"inspectorMaterials": slices.Clone(inspectorMaterials), "inspectorIndices": slices.Clone(inspectorIndices),
+		"previewSimplify": v.cook.options.enabled, "previewEdgeLength": v.cook.options.edge, "previewMinVertices": v.cook.options.minimum,
 		"vertices": len(s.Mesh.Positions), "triangles": len(s.Mesh.Indices) / 3,
 	}
 	if b, ok := v.picker.tree.Bounds(); ok {
@@ -55,6 +60,7 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 	}
 	if v.mode == clusters {
 		stats := v.view.GeometryStats()
+		result["sectionTimes"] = v.cook.stats
 		result["clusters"], result["renderedTriangles"] = stats.Clusters, stats.Triangles
 		result["residentPages"], result["totalPages"] = stats.ResidentPages, stats.TotalPages
 		result["building"] = v.cook.pending != nil
@@ -112,6 +118,9 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 	}
 	v := &w.view
 	mode, channel := v.mode, v.channel
+	elements, graph := v.elements, v.graph
+	diagnostics := v.diagnostics
+	options := v.cook.options
 	target, zoom := c.LookAt(), c.Zoom()
 	yaw, pitch := matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch())
 	var eye matrix.Vec3
@@ -119,6 +128,8 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 	var frame bool
 	for k, raw := range args {
 		switch k {
+		case "previewSimplify", "previewEdgeLength", "previewMinVertices":
+			err = options.set(k, raw)
 		case "mode":
 			name, _ := raw.(string)
 			idx := slices.IndexFunc(displayNames[:], func(s string) bool { return strings.EqualFold(s, name) })
@@ -128,6 +139,13 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 			mode = displayMode(idx)
 		case "channel":
 			channel, err = w.viewChannel(raw)
+		case "selection":
+			elements, graph, err = v.elementOptions(raw)
+		case "diagnostics":
+			diagnostics, err = diagnostics.patch(raw)
+			if err == nil {
+				err = diagnostics.checkUVSet(&w.previewSession().Mesh)
+			}
 		case "frame":
 			var ok bool
 			if frame, ok = raw.(bool); !ok {
@@ -193,7 +211,11 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 			c.SetFarPlane(max(c.FarPlane(), float32(c.Position().Distance(box.Center)+2*box.Extent.Length())))
 		}
 	}
-	if args["mode"] != nil || args["channel"] != nil {
+	if args["mode"] != nil || args["channel"] != nil || options != v.cook.options || args["selection"] != nil || args["diagnostics"] != nil {
+		v.diagnostics = diagnostics
+		v.elements, v.graph = elements, graph
+		v.overlayRevision++
+		w.setClusterOptions(options)
 		v.mode, v.channel = mode, channel
 		if args["mode"] != nil && mode == shaded {
 			// An explicit Shaded request overrides tool-specific displays
@@ -204,6 +226,7 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 		v.refresh()
 	}
 	v.syncCamera()
+	v.drawDiagnostics(false)
 	return w.TerrainView()
 }
 
@@ -268,6 +291,10 @@ func (w *Workspace) PickTerrain(args map[string]any) (map[string]any, error) {
 		part = m.Sections[hit.face]
 	}
 	result["point"], result["normal"] = hit.point, hit.normal
+	if v.graph != nil {
+		result["elementMode"] = v.elements.Mode
+		result["elementID"] = v.graph.hitID(m, v.elements.Mode, hit)
+	}
 	result["distance"], result["barycentric"] = ray.Origin.Distance(hit.point), hit.weights
 	result["face"], result["hitFace"], result["section"] = hit.face, hit.face+1, part
 	var uv matrix.Vec2
@@ -300,6 +327,13 @@ func (w *Workspace) PickTerrain(args map[string]any) (map[string]any, error) {
 	}
 	result["indices"], result["vertexNormal"] = slices.Clone(ids), normal.Normal()
 	result["uv"], result["color"], result["weights"] = uv, color, weights
+	if name := v.diagnostics.UVSet; w.op.Tool == "inspect" && name != "" {
+		if _, _, ok := inspectorUVPair(m, name); ok {
+			result["activeUV"] = uv
+			result["uvSet"] = name
+			result["uv"] = matrix.Vec2{weights["UV."+name+".U"], weights["UV."+name+".V"]}
+		}
+	}
 	if weight, ok := weights[channel]; ok {
 		result["channel"], result["weight"] = channel, weight
 	}

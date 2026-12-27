@@ -124,8 +124,9 @@ Use **Label** to name a specific operation, especially if a layer has
 several operations of the same type. To make a precise change to a path,
 enter a point number starting at 1 and edit **Position**. **Insert** adds
 the current **Center** after that point. **Earlier** and **Later** reorder
-the path. On a lattice, **Edit corners** exposes eight XYZ offsets. The
-signs identify the selected corner relative to the center.
+the path. On a lattice, **Edit cage** exposes XYZ offsets. Click a grid
+intersection to select it and drag a colored axis to change the offset.
+Each release refreshes the same preview until you apply or discard it.
 
 Opacity blends the result of a layer and its children with the surface
 entering that layer. A layer mask multiplies that opacity per vertex.
@@ -177,7 +178,30 @@ When sharing a project, include the terrain source and referenced Content
 assets with their manifests. A standalone rendered image or section GLB
 does not carry the layer stack.
 
+## Tool presets and workspace options
+
+To hand off a brush, custom Boolean cutter or other mesh operation, choose
+**Tool presets**, enter a name and optional notes, and choose **Add current
+settings**. Save the terrain. Anyone opening it can select **Load** to
+adjust a copy, then preview and apply it. The palette includes captured
+mesh and image data. Loading a preset leaves existing operations alone.
+Use **Update** to overwrite a preset and **Up** or **Down** to order
+frequent tools. Undo and redo include palette edits.
+To reuse a brush alpha, height image or cutter on another compatible
+tool, select the preset and choose **Use image or mesh only**. The active
+tool keeps its other settings.
+
+**Workspace** controls the current editor session. You can show the other
+palettes, shorten tab names, hide optional tools and snap placement clicks
+to an absolute grid in terrain units. Set **Grid step** to zero to disable
+snapping. Escape normally discards a preview. You can opt into accepting
+tool previews on Escape or when exiting the workspace. Agent proposals
+still require explicit acceptance.
+
 ## Tool reference
+
+The [Unreal 5.9 comparison](mesh_terrain_audit/README.md) maps each
+reference palette to its controls and lists implementation differences.
 
 Coordinates are local to the terrain. Rotation fields use degrees. Mesh
 and raster inputs are snapshots. To pick up changes to a source, update
@@ -192,6 +216,16 @@ recomputes shading normals from the geometry and normal groups.
 For an image, choose **Edit pixels** or start with **New raster**, set
 the dimensions and choose **Create blank raster**. Pixel coordinates and
 sample numbers start at 1 in the upper left. Samples run across each row.
+**Value** edits scalar height. **Pixel RGBA** accepts four numbers in
+red, green, blue, alpha order. Grayscale inputs start with RGB equal to
+height and alpha one. Editing RGBA stores colors independently of height.
+Use **Height source** on Texture to choose the displacement component.
+For example, choose green for elevation and write red and blue into
+separate **Weight outputs**. **Alpha coverage** multiplies displacement
+and output influence by alpha. Leave it off when copying raw alpha.
+Lua accepts `raster={width=1,height=1,values={.5},colors={{1,0,.25,1}}}`.
+Read `detail.colors` with `detail="raster"` and change a pixel with
+`inputEdits={{kind="sample",index=1,color={1,.5,0,1}}}`.
 Preview the changes, then use **Update** to revise the loaded operation
 or **Apply** to add another. Editing a snapshot leaves the original asset
 and other operations using it unchanged.
@@ -220,40 +254,55 @@ Raster values run left to right by row and can include signed heights.
 
 | Tool | Usage |
 | --- | --- |
-| Rectangle | Add a flat XZ grid. Segments sets the cell count along each axis. Override X and Z separately for a rectangular grid. |
+| Rectangle | Add a flat XZ grid. Set the total segments along each axis or enable **Quads per section** to set the resolution of each tile. Use **Snap boundary** to line up a neighboring edge. |
+| Draw Spline | Draw a path without modifying the terrain. Click to add points, use **tangent** to drag handles, or **freehand** for continuous drawing. Enable **Fit to surface** for terrain-following paths. Give the path a unique label to use it in Spline or Spline Remesh. |
 | Import Heightmap | Set XZ extents and Y amplitude. The first row maps to the negative Z edge. Choose PNG, JPEG, BMP, WebP, SVG, KTX or unsigned little-endian R16. For R16, set pixel dimensions before loading. Set segments to zero to use the image resolution. |
 | Convert Mesh | Add the source triangles. Source sections retain their IDs where possible. Choose a partition to divide the mesh spatially. |
-| Expand | Extend the boundary along a translation, mirror the mesh or extend a selected span. |
+| Expand | Extend along Translation, mirror the mesh or extrude along local outward directions. Use **localSpan** and pick a boundary between two corners. **Even extrusion** keeps perpendicular spacing at bends. |
 | Split | Drag to assign triangles to a new section, or supply a destination section ID. Use zero radius for a plane split. |
 | Merge | Combine all sections or select a pair. Use weld mode to join nearby boundary vertices. |
-| Stitch | Weld boundaries within a tolerance, close a boundary loop, or bridge loops or spans. |
-| Resection | Divide the terrain spatially. Inspect the result in **Sections** view. |
-| Edit Pivot, Bake Transform | Set the pivot, then apply scale, rotation and translation to the mesh around it. |
+| Stitch | Weld boundaries within a tolerance, fill a hole or bridge borders. In **weldSpan** mode, click near the first edge and Shift-click near the second. Both borders can have different vertex counts. |
+| Resection | Divide the terrain spatially. Enable **Weld edges** to join coincident borders first. Inspect the result in **Sections** view. |
+| Edit Pivot, Bake Transform | Choose a bounds preset or enter a custom location. Apply scale, rotation and translation around this pivot. Optionally omit rotation or the uniform part of scale and recenter the pivot. |
 | Edit Attributes | Smooth hard shading at coincident split vertices while keeping UVs, colors and weights separate. Choose **all** to smooth across sections or **section** and enter a section ID to affect only that section's vertices. Indices shared with another section keep their existing shading in section mode. |
-| Duplicate, Pattern | Copy with a transform. Choose a line, grid or radial pattern. Iterations sets the number of copies. |
-| Shapes | Add a box, sphere, cylinder, capsule, cone, torus, rectangle, disc, arrow or stairs. Size specifies full dimensions. |
+| Duplicate, Pattern | Repeat a transform, or choose Count, Step or Packed spacing for a line, grid or circle. For placement at Center, clear Translation. Count uses Iterations for copies or columns. See [Pattern](mesh_terrain_audit/shapes.md#pattern). |
+| Shapes | Add a box, sphere, cylinder, capsule, cone, torus, rectangle, disc, arrow or stairs. Size specifies full dimensions. Explicit radii, lengths and step sizes override automatic sizing. See [primitive controls](mesh_terrain_audit/shapes.md#primitives). |
 
 For a rectangle, heightmap, converted mesh or resection, choose the number
 of sections along each axis or set a maximum triangle count per section.
+See the [Create and Edit checklist](mesh_terrain_audit/create_edit.md) for
+the corresponding MCP settings and differences from Unreal Engine.
 
 ### Modifiers
 
 | Tool | Usage |
 | --- | --- |
-| Mesh | Project onto the source mesh along the normal axis. The closest hit in either direction wins. |
-| Texture | Displace using a sampled height raster. Target sets the neutral level. Use add, min, max or replace. Raise iterations for adaptive refinement before displacement. |
-| Draw Spline | Supply points in order. Height follows the Y coordinates and radius sets the corridor width on either side. Closed paths fill their interior. Use a positive target to carve a channel or lake bed below the path. |
-| Brush | Apply displacement within a sphere, or project onto a source along local surface normals. |
-| Noise | Adjust frequency, strength, octaves and seed. Choose fractal, ridged or billow noise. |
+| Mesh | Project onto a source mesh along a fixed axis, along vertex normals or toward the nearest point. Limit reach and choose how to blend heights. |
+| Texture | Displace using a sampled height raster. Target sets the neutral level. Use add, min, max or replace. Raise iterations to refine edges before displacement. Set detail error and maximum edge length to control the refinement. |
+| Spline | Supply points in order or reference a Draw Spline operation by label (`pathLabel`). Height follows the Y coordinates and radius sets the corridor width on either side. Closed paths fill their interior unless **Outline only** is enabled. Use a positive target to carve a channel or lake bed below the path. |
+| Brush | Apply displacement within a sphere or project onto a source with the same options as Mesh. |
+| Noise | Choose fractal, ridged, billow or sine noise. Adjust strength, seed, octaves, frequency on each axis, lacunarity, persistence, smoothing and gamma. |
 | Patch | Pull the ground toward the height of the center. |
-| Lattice | Deform a volume by interpolating offsets at eight corners. The X coordinate varies fastest, then Y, then Z. |
-| Boolean | **Trim** leaves an open boundary. **Subtract** builds the exposed interior of a cavity. **Add** joins geometry. Choose a box, cylinder, sphere or capsule, or supply a closed mesh with consistent winding. This operation requires an unmasked layer. |
-| Remesh, Spline Remesh | **Target edge** (`frequency` in Lua) controls edge length. Tessellate splits long edges, with zero splitting every affected edge. Smooth also relaxes interior vertices. Remesh requires a positive target and can collapse short edges. Remesh uses a 3D radius. Spline Remesh follows a path projected onto XZ, so it can affect both the roof and floor. |
+| Lattice | Set 2–32 cage points per axis. Use **Edit cage** to enter linear or cubic offsets. The X coordinate varies fastest, then Y, then Z. Clear the offsets before changing dimensions. |
+| Boolean | **Trim** leaves an open boundary. **Subtract** builds the exposed interior of a cavity. **Add** joins geometry. Choose a box, cylinder, sphere or capsule, or supply a closed mesh with consistent winding. This operation requires an unmasked layer. Use **Solid preview** to inspect the cutter while editing or muting its operation. |
+| Remesh, Spline Remesh | **Target edge** (`frequency` in Lua) controls edge length. Tessellate splits long edges, with zero splitting every affected edge. Smooth also relaxes interior vertices. Remesh requires a positive target and can collapse short edges. Simplify collapses short edges only. Remesh uses a 3D radius or oriented box. Spline Remesh follows an XZ path from local points or `pathLabel`. Limit reach above and below a path to avoid affecting both the roof and floor. |
 
-Use a named mask to limit a displacement or refinement. Mesh, Texture, Draw Spline, Brush,
-Noise and Patch can write a named weight channel in place of displacement.
+Use a named mask to limit a displacement or refinement. Mesh, Texture, Spline, Brush,
+Noise and Patch can write a named weight channel in place of displacement. Enable
+**Move and paint** to do both. Spline carving always moves the bed and can
+paint the submerged area. Use **Weight outputs → Add output** for additional
+channels in the same pass. Boolean writes those channels to its cap faces.
 For example, stamp a path into `road`, then use `road` to concentrate
 refinement along the route.
+
+For a Boolean near stacked surfaces, enable **World bounds**. All-zero
+**Operator padding** searches the full height column. Enter a positive
+value on any axis to restrict the search to the expanded box. Increase Y
+to include more surface above or below the cutter. Use **Embedding → inside**
+for a fully buried cavity when the box excludes the ground.
+
+See the [modifier settings audit](mesh_terrain_audit/modifiers.md) for output
+options, tests and differences from the Unreal tools.
 
 ### Sculpt and paint
 
@@ -262,10 +311,22 @@ radius fades to zero. A falloff of 0 gives a hard edge. A falloff of 1
 starts the fade at the center. Use **Connected only** to avoid editing a second
 surface behind the one under the brush.
 
+Choose **Spacing** for distance-based stamps, **Airbrush** for timed
+stamps or **Dots** for one stamp per frame. **Relative size** sets the
+radius as a fraction of the longest terrain dimension. A zero value
+uses the radius in terrain units. **Filter** limits stamps to a section
+or a connected component. **Lock borders** protects open mesh edges.
+
+For height tools, **T** places the reference at the cursor. **Shift+T**
+also aligns the plane to the surface normal. **Ctrl+Shift+T** aligns it
+to the view. Enable **Show guide** to see and manipulate the reference.
+See the [Sculpt settings checklist](mesh_terrain_audit/sculpt.md) for the
+complete control mapping and the remaining differences from UE.
+
 | Tools | Effect |
 | --- | --- |
 | Offset, Move, Smooth, Pinch, Flatten, Erase Layer | Displace along an axis, translate, relax neighbors, tighten a ridge, project to a plane or restore the layer input. |
-| Height Sculpt, Height Smooth, Height Flatten | Work along Y, or radially from a sphere center. Height Flatten uses the value as a height or radius. |
+| Height Sculpt, Height Smooth, Height Flatten | Work along the plane normal or radially from a sphere center. Height Flatten uses Target as a height or radius. From stroke uses the first hit instead. |
 | Slope Erode | Move material on slopes above a threshold in degrees. Bias ranges from deposition at −1 to removal at 1. |
 | Inflate, Pull, Pull Sharp, Twist, Scale | Push along vertex normals, drag with a soft or sharp center, rotate or resize the affected region. |
 | Smooth Fill, Plane, Sculpt View, Sculpt Max | Smooth depressions, offset a flattening plane, displace along a view direction or limit displacement from the layer input. |
@@ -349,6 +410,26 @@ before filtering. Each species has its own controls.
 One document accepts up to 128 species, one million candidates and
 100,000 placements. Reduce density if the candidate budget is exceeded.
 More spacing reduces the number of survivors.
+
+## Build profiles
+
+Use **Build profiles** in the terrain panel to save different output
+settings on the same source. Set the material, collision, face budget,
+cell size and optional RGBA weights, enter a profile name and choose
+**Add**. **Load** copies a profile into the current build settings.
+**Update** overwrites the selected profile. Save the terrain before
+compiling or publishing. A profile has no effect until its settings are
+active. Loading a different profile and publishing updates the same Stage root.
+
+- **Cell size** groups triangles into terrain-local XZ cells by centroid.
+  The compiler preserves the geometry of triangles crossing cell edges.
+  Zero keeps the authored spatial grouping.
+- **Face budget** subdivides large output sections after grid grouping.
+  Set both values to zero to retain the authored sections.
+- **RGBA weights** writes up to four named weight channels into compiled
+  vertex colors. For example, `grass,,rock` writes red and blue, preserving
+  green and alpha. The source retains its painted colors and original
+  weights. Inspect the result with a material that reads vertex colors.
 
 ## Authoring and runtime
 

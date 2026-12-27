@@ -158,6 +158,13 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 		w.operation = n - 1
 	}
 	w.label("opHeading", fmt.Sprintf("Operation %d of %d", w.operation+1, n))
+	target := w.el("moveTarget").UI.ToSelect()
+	target.ClearOptions()
+	for i, row := range w.session.LayerStack() {
+		target.AddOption(fmt.Sprintf("%d   %s", i+1, row.Layer.Name), strconv.Itoa(i))
+	}
+	target.PickOptionWithoutEvent(w.session.Active)
+	w.el("moveRank").UI.ToInput().SetTextWithoutEvent("0")
 	start := w.operation / pageSize * pageSize
 	for i := start; i < min(n, start+pageSize); i++ {
 		op := layer.Operations[i]
@@ -219,7 +226,23 @@ func (w *Workspace) operationAction(action string) error {
 		return fail("Select an operation first.")
 	}
 	var err error
-	if action == "update" || action == "replace" {
+	if action == "move" {
+		if w.preview != nil {
+			return fail("Return to the full stack before moving an operation.")
+		}
+		destination := selected(w.el("moveTarget"))
+		rank, parseErr := strconv.Atoi(w.el("moveRank").UI.ToInput().Text())
+		if parseErr != nil || rank < 0 {
+			return fail("Use a positive rank or zero to append.")
+		}
+		err = s.MoveOperation(w.operation, destination, rank-1)
+		if err == nil {
+			if rank == 0 {
+				rank = len(s.Layer(s.Active).Operations)
+			}
+			w.operation = rank - 1
+		}
+	} else if action == "update" || action == "replace" {
 		if w.preview != nil && !w.previewReplace {
 			return fail("Apply or discard the new operation before updating.")
 		}

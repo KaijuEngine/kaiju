@@ -17,9 +17,11 @@ import (
 // Picking uses the full editable surface, including vertical faces and
 // overhangs. The BVH borrows these arrays, so keep them independent of undo.
 type terrainPicker struct {
-	tree    tinybvh.BVH
-	points  []matrix.Vec3
-	indices []uint32
+	tree      tinybvh.BVH
+	points    []matrix.Vec3
+	indices   []uint32
+	snapLines [][2]matrix.Vec3
+	snapAngle matrix.Float
 }
 
 func (p *terrainPicker) sync(m *mesh_terrain.Mesh) error {
@@ -32,8 +34,10 @@ func (p *terrainPicker) sync(m *mesh_terrain.Mesh) error {
 			return nil
 		}
 		copy(p.points, m.Positions)
+		p.snapLines = nil
 		return p.tree.Refit()
 	}
+	p.snapLines = nil
 	p.points = slices.Clone(m.Positions)
 	p.indices = slices.Clone(m.Indices)
 	return p.tree.Build(p.points, p.indices, tinybvh.Options{Builder: tinybvh.Quick})
@@ -46,7 +50,18 @@ type terrainHit struct {
 }
 
 func (p *terrainPicker) pick(ray geometry.Ray, limit matrix.Float) (terrainHit, bool) {
-	hit, ok := p.tree.IntersectFront(tinybvh.Ray{Origin: ray.Origin, Direction: ray.Direction, Limit: limit}, false)
+	return p.pickSurface(ray, limit, false)
+}
+
+func (p *terrainPicker) pickSurface(ray geometry.Ray, limit matrix.Float, backfaces bool) (terrainHit, bool) {
+	query := tinybvh.Ray{Origin: ray.Origin, Direction: ray.Direction, Limit: limit}
+	var hit tinybvh.Hit
+	var ok bool
+	if backfaces {
+		hit, ok = p.tree.Intersect(query)
+	} else {
+		hit, ok = p.tree.IntersectFront(query, false)
+	}
 	if !ok {
 		return terrainHit{}, false
 	}
@@ -61,6 +76,9 @@ func (p *terrainPicker) pick(ray geometry.Ray, limit matrix.Float) (terrainHit, 
 }
 
 func (h terrainHit) describe(m *mesh_terrain.Mesh, channel string) string {
+	if h.face < 0 {
+		return fmt.Sprintf("X %.2f   Y %.2f   Z %.2f    Reference plane", h.point[0], h.point[1], h.point[2])
+	}
 	part := 0
 	if h.face < len(m.Sections) {
 		part = m.Sections[h.face]
@@ -77,15 +95,17 @@ func (h terrainHit) describe(m *mesh_terrain.Mesh, channel string) string {
 }
 
 type brushDrag struct {
-	session *mesh_terrain.Session
-	start   terrainHit
-	last    matrix.Vec3
-	ray     geometry.Ray
-	moving  bool
-	section int
-	stamps  int
-	labels  map[string]bool
-	suffix  int
+	session  *mesh_terrain.Session
+	start    terrainHit
+	last     matrix.Vec3
+	ray      geometry.Ray
+	moving   bool
+	section  int
+	stamps   int
+	labels   map[string]bool
+	suffix   int
+	elapsed  float64
+	filtered geometry.Ray
 }
 
 // Each stamp is editable on its own. Keep a named stroke's operations
@@ -117,6 +137,7 @@ func (d *brushDrag) stampLabel(label string) string {
 // Knots belong to the current tool draft. Updating a saved modifier still
 // goes through the normal Apply or Update action.
 type knotDrag struct {
+	tangent  bool
 	index    int
 	session  *mesh_terrain.Session
 	original mesh_terrain.Operation
@@ -156,6 +177,9 @@ func (v *terrainViewport) editKnot(hit terrainHit, left, ctrl, shift bool) bool 
 		w.op.Points = slices.Clone(w.op.Points)
 		if shift {
 			w.op.Points = slices.Delete(w.op.Points, best, best+1)
+			if len(w.op.PathTangents) > 0 {
+				w.op.PathTangents = slices.Delete(slices.Clone(w.op.PathTangents), best, best+1)
+			}
 			v.finishKnot(false)
 			return true
 		}
@@ -168,9 +192,19 @@ func (v *terrainViewport) editKnot(hit terrainHit, left, ctrl, shift bool) bool 
 		v.knot = nil
 		return false
 	}
+	if d.tangent {
+		if len(w.op.PathTangents) == 0 {
+			w.op.PathTangents = make([]matrix.Vec3, len(w.op.Points))
+		}
+		w.op.PathTangents[d.index] = hit.point.Subtract(w.op.Points[d.index]).Scale(3)
+		if w.Host.HasRenderer() {
+			v.showPath()
+		}
+		return true
+	}
 	if w.op.Points[d.index] != hit.point {
 		w.op.Center = hit.point
-		if w.op.Mode != "lasso" {
+		if w.op.Mode != "lasso" && w.op.Tool != "drawSpline" {
 			w.op.Normal = hit.normal
 		}
 		w.op.Points[d.index] = hit.point
@@ -187,6 +221,7 @@ func (v *terrainViewport) blur() {
 	v.finishStroke(true)
 	v.endFoliageStroke(true)
 	v.finishKnot(true)
+	v.finishGizmo(true)
 }
 
 func (v *terrainViewport) finishStroke(cancel bool) {
@@ -216,8 +251,30 @@ func (v *terrainViewport) update(dt float64) {
 	}
 	mouse, kb := &w.Host.Window.Mouse, &w.Host.Window.Keyboard
 	left := mouse.Pressed(hid.MouseButtonLeft)
+	held, moved := mouse.Held(hid.MouseButtonLeft), mouse.Moved()
+	pen := &w.Host.Window.Stylus
+	if mesh_terrain.IsBrush(w.op.Tool) {
+		if pen.Cancelled {
+			v.finishStroke(true)
+			return
+		}
+		if pen.Pressed() || pen.Held() {
+			tip := hid.NewMouse()
+			tip.SetPosition(pen.SX, pen.SY, float32(w.Host.Window.Width()), float32(w.Host.Window.Height()))
+			mouse = &tip
+			left, held, moved = pen.Pressed(), pen.Held(), pen.Moved()
+		}
+	}
+	setReference := false
 	for _, key := range kb.KeyPresses() {
 		if key.Key == hid.KeyboardKeyEscape {
+			if v.gizmo != nil {
+				v.finishGizmo(true)
+				return
+			}
+			if w.finishModePreview(w.mode.AcceptOnEscape) {
+				return
+			}
 			w.cancelTrial()
 			v.finishStroke(true)
 			v.endFoliageStroke(true)
@@ -225,8 +282,33 @@ func (v *terrainViewport) update(dt float64) {
 			v.hideCursor()
 			return
 		}
+		if v.hovered && v.drag == nil && w.preview == nil && key.Key == hid.KeyboardKeyT && mesh_terrain.IsHeightBrush(w.op.Tool) {
+			setReference = true
+		}
 		if v.hovered && v.drag == nil && !key.Ctrl && !key.Alt && !key.Meta {
 			switch key.Key {
+			case hid.KeyboardKeyEnter, hid.KeyboardKeyReturn:
+				if w.finishModePreview(true) {
+					return
+				}
+			case hid.KeyboardKeyC:
+				if hit, ok := v.picker.pick(v.camera.RayCast(mouse), matrix.Float(v.camera.Camera().FarPlane())); ok {
+					v.camera.Camera().SetLookAt(hit.point)
+					v.framePending = false
+				}
+			case hid.KeyboardKeyU:
+				v.elements.Locked = !v.elements.Locked
+				v.syncElements()
+				if v.elements.Locked {
+					w.status("Selection locked. Press U to unlock.")
+				} else {
+					w.status("Selection unlocked.")
+				}
+			case hid.KeyboardKeyDelete:
+				if len(v.elements.IDs) > 0 && w.preview == nil && (w.op.Tool == "inspect" || w.op.Tool == "transform") {
+					v.chooseEdit("delete", 0)
+					return
+				}
 			case hid.KeyboardKeyF:
 				v.frame()
 			case hid.KeyboardKeyOpenBracket, hid.KeyboardKeyCloseBracket:
@@ -237,19 +319,25 @@ func (v *terrainViewport) update(dt float64) {
 				if key.Key == hid.KeyboardKeyOpenBracket {
 					scale = 1 / scale
 				}
-				w.op.Radius = matrix.Clamp(w.op.Radius*scale, .001, 1e6)
+				if w.op.Brush.AdaptiveSize > 0 {
+					w.op.Brush.AdaptiveSize = matrix.Clamp(w.op.Brush.AdaptiveSize*scale, .00001, 10)
+				} else {
+					w.op.Radius = matrix.Clamp(w.op.Radius*scale, .001, 1e6)
+				}
 				w.showTool()
 			}
 		}
 	}
-	if !left && !mouse.Held(hid.MouseButtonLeft) {
+	if !left && !held {
+		v.finishGizmo(false)
+		v.lastElement = 0
 		v.endFoliageStroke(false)
 		v.finishKnot(false)
 	}
 	if v.drag != nil {
 		if v.drag.session != w.session {
 			v.finishStroke(true)
-		} else if !left && !mouse.Held(hid.MouseButtonLeft) {
+		} else if !left && !held {
 			v.finishStroke(false)
 		}
 	}
@@ -259,12 +347,48 @@ func (v *terrainViewport) update(dt float64) {
 		return
 	}
 	ray := v.camera.RayCast(mouse)
-	hit, ok := v.picker.pick(ray, matrix.Float(v.camera.Camera().FarPlane()))
+	if v.drag == nil && (v.gizmoInput(ray, left) || left && v.selectLatticePoint(ray)) {
+		v.hideCursor()
+		return
+	}
+	if d := v.drag; d != nil && w.op.Brush.Lazy > 0 {
+		ray = d.lazyRay(ray, w.op.Brush.Lazy)
+		moved = moved || d.filtered != d.ray
+	}
+	hit, ok := v.pickBrush(ray, w.op)
+	if w.preview == nil && v.graph != nil && (w.op.Tool == "inspect" || w.op.Tool == "transform") && (left || held && v.elements.Drag == "path") {
+		v.elementInput(hit, ok, left, kb.HasShift(), kb.HasCtrlOrMeta())
+		return
+	}
 	if d := v.drag; d != nil && d.moving && !kb.HasShift() {
 		// A view-aligned plane lets the pointer drag the mesh vertically,
 		// even if the pointer has moved past its silhouette.
 		hit = d.start
 		hit.point, ok = ray.PlaneHit(d.start.point, cameras.ViewForward(v.camera.Camera()))
+	}
+	if w.preview == nil && w.op.Tool == "drawSpline" {
+		v.hideCursor()
+		if w.op.PathTarget == "plane" || w.op.PathTarget == "ground" || !ok && len(w.session.Mesh.Indices) == 0 {
+			origin, normal := matrix.Vec3{}, matrix.Vec3Up()
+			if w.op.PathTarget == "plane" {
+				origin, normal = w.op.Center, w.op.Normal
+			}
+			hit.point, ok = ray.PlaneHit(origin, normal)
+			hit.normal = normal
+		}
+		if ok && !v.editKnot(hit, left, kb.HasCtrlOrMeta(), kb.HasShift()) {
+			n, step := len(w.op.Points), w.op.PathSpacing
+			if step <= 0 {
+				step = 1
+			}
+			if left && w.op.DrawMode == "tangent" {
+				v.knot = &knotDrag{tangent: true, original: w.op.CloneSettings(), index: n, session: w.session}
+				w.place(hit.point, hit.normal)
+			} else if left || held && moved && w.op.DrawMode == "freehand" && n > 0 && w.op.Points[n-1].Distance(hit.point) >= step {
+				w.place(hit.point, hit.normal)
+			}
+		}
+		return
 	}
 	brush := mesh_terrain.IsBrush(w.op.Tool) && w.op.Tool != "attribute"
 	brush = brush || w.op.Tool == "split" && w.op.Radius > 0
@@ -280,7 +404,19 @@ func (v *terrainViewport) update(dt float64) {
 		}
 		return
 	}
-	v.inspect(hit.describe(&w.previewSession().Mesh, v.weightChannel()))
+	if setReference {
+		w.setHeightReference(hit, kb.HasShift(), kb.HasCtrlOrMeta())
+		return
+	}
+	description := hit.describe(&w.previewSession().Mesh, v.weightChannel())
+	if w.op.Tool == "vertexPaint" && w.op.Brush.ShowHitColor {
+		description += hit.paintColor(&w.previewSession().Mesh)
+	}
+	v.inspect(description)
+	if w.op.ColorUtility() {
+		v.hideCursor()
+		return
+	}
 	if left && w.op.Tool == "inspect" {
 		w.inspectHit(hit)
 	}
@@ -294,6 +430,12 @@ func (v *terrainViewport) update(dt float64) {
 	}
 	if !brush {
 		v.hideCursor()
+		if left && w.op.Tool == "stitch" && w.op.Mode == "weldSpan" && kb.HasShift() {
+			w.op.SpanTarget = hit.point
+			w.showTool()
+			v.showPath()
+			return
+		}
 		if w.op.Tool == "editAttributes" {
 			if left {
 				w.op.Mode, w.op.Section = "section", 0
@@ -333,7 +475,7 @@ func (v *terrainViewport) update(dt float64) {
 		v.drag = d
 	}
 	oneClick := oneClickPaint(w.op) && !kb.HasShift()
-	if v.drag != nil && (left || mouse.Moved() && !oneClick) {
+	if v.drag != nil && (left || !oneClick && v.drag.nextStamp(w.op.Brush, moved, dt)) {
 		if err := v.stroke(hit, ray, kb.HasShift(), kb.HasCtrlOrMeta()); err != nil {
 			v.finishStroke(true)
 			w.status(err.Error())
@@ -347,9 +489,12 @@ func (v *terrainViewport) update(dt float64) {
 }
 
 func oneClickPaint(op mesh_terrain.Operation) bool {
+	if op.Tool == "split" {
+		return op.Mode == "triangle" || op.Mode == "section" || op.Mode == "component"
+	}
 	if op.Tool == "paint" || op.Tool == "vertexPaint" {
 		switch op.Mode {
-		case "triangle", "flood", "section", "fill":
+		case "triangle", "flood", "section", "fill", "floodBrush":
 			return true
 		}
 	}
@@ -357,12 +502,23 @@ func oneClickPaint(op mesh_terrain.Operation) bool {
 }
 
 func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.Vec3, smooth, invert bool) mesh_terrain.Operation {
-	op.Center, op.Normal = hit.point, hit.normal
+	op.Center = hit.point
+	if !mesh_terrain.IsHeightBrush(op.Tool) {
+		op.Normal = hit.normal
+	}
 	op.Points = nil
 	if op.Tool == "split" {
+		if oneClickPaint(op) {
+			op.Brush.HitFace = hit.face + 1
+		}
 		return op
 	}
-	if smooth {
+	secondary := invert && op.Tool == "vertexPaint" && !oneClickPaint(op)
+	if smooth || secondary && op.Brush.Secondary == "smooth" {
+		if op.Brush.ShiftIterations > 0 {
+			op.Iterations, op.Strength, op.Falloff = op.Brush.ShiftIterations, op.Brush.ShiftStrength, op.Brush.ShiftFalloff
+			op.Brush.PreserveUV, op.Brush.FavorSections = op.Brush.ShiftUV, op.Brush.ShiftSections
+		}
 		switch op.Tool {
 		case "paint", "paintErase", "paintSmooth":
 			op.Tool, op.Mode = "paintSmooth", ""
@@ -373,14 +529,23 @@ func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.
 		default:
 			op.Tool = "smooth"
 		}
+	} else if secondary && op.Brush.Secondary == "erase" {
+		op.Mode = "eraseColor"
+	} else if secondary && op.Brush.Secondary == "soften" {
+		op.Mode = "soften"
 	} else if invert {
 		op.Strength = -op.Strength
 	}
 	op.Brush.HitFace = 0
-	if op.Mode != "fill" && (op.Brush.Connected || oneClickPaint(op)) {
+	if op.Mode != "fill" && (op.Brush.Connected || op.Brush.Filter == "component" || op.Brush.Filter == "section" || oneClickPaint(op) || op.Tool == "vertexPaint" && (op.Brush.StopUV || op.Brush.StopNormals || op.Brush.FaceAngle > 0)) {
 		op.Brush.HitFace = hit.face + 1
 	}
 	switch op.Tool {
+	case "heightFlatten":
+		if op.Brush.StrokeStart {
+			op.Value, _ = op.HeightReference(start.point)
+			op.Brush.StrokeStart = false
+		}
 	case "flatten", "planeBrush":
 		op.Normal = start.normal
 		if op.Brush.PlaneOrigin == nil {
@@ -400,7 +565,12 @@ func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, inver
 	if smooth && oneClickPaint(settings) && settings.Radius <= 0 {
 		settings.Radius = mesh_terrain.DefaultOperation(settings.Tool).Radius
 	}
-	step := max(.0001, settings.Radius*.24)
+	pressure := v.penPressure()
+	if settings.Brush.SizePressure {
+		settings.Radius *= pressure
+		settings.Brush.AdaptiveSize *= pressure
+	}
+	step := v.stampDistance(settings)
 	distance := hit.point.Distance(d.last)
 	moving := d.moving && !smooth
 	if moving && distance < .00001 || !moving && d.stamps > 0 && distance < step {
@@ -409,20 +579,34 @@ func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, inver
 	// Fill gaps on fast pointer motion by tracing intermediate rays, never
 	// stamping a straight line through the space between separate surfaces.
 	count := 1
-	if !moving && d.stamps > 0 {
-		count = int(min(12, matrix.Ceil(distance/step)))
+	if !moving && d.stamps > 0 && step > 0 {
+		count = max(1, int(min(64, matrix.Ceil(distance/step*settings.Brush.RayDensity))))
 	}
+	previous := d.last
 	for i := 1; i <= count; i++ {
 		h := hit
 		if i < count {
 			t := matrix.Float(i) / matrix.Float(count)
 			r := geometry.Ray{Origin: matrix.Vec3Lerp(d.ray.Origin, ray.Origin, t), Direction: matrix.Vec3Lerp(d.ray.Direction, ray.Direction, t).Normal()}
 			var ok bool
-			if h, ok = v.picker.pick(r, matrix.Float(v.camera.Camera().FarPlane())); !ok {
+			if h, ok = v.pickBrush(r, settings); !ok || h.point.Distance(previous) < step {
 				continue
 			}
 		}
 		op := stampOptions(settings, h, d.start, cameras.ViewForward(v.camera.Camera()), smooth, invert)
+		if op.Tool == "vertexPaint" && op.Brush.Visibility != "" && op.Brush.Visibility != "none" {
+			op.Brush.Eye = ray.Origin
+		}
+		if op.Mode == "eraseColor" && op.Brush.ErasePressure || op.Mode != "eraseColor" && op.Brush.StrengthPressure {
+			op.Strength *= pressure
+		}
+		if op.Brush.AlphaRandom > 0 {
+			op.Seed += d.stamps
+		}
+		if op.Tool == "pinch" {
+			op.Delta = h.point.Subtract(previous)
+		}
+		previous = h.point
 		if op.Tool == "split" {
 			op.Section = d.section
 		}

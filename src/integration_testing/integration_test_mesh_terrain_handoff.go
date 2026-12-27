@@ -337,6 +337,24 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 					}
 				})
 			})
+			// Save an uncommitted cutter in the shared palette, then load it
+			// from the editor after a disk round trip. No geometry is applied.
+			run(`t.set_tool{revision=t.inspector().revision,layer=2,operation=1,workspace={grid=.25}}`)
+			run(`t.tool_action{revision=t.inspector().revision,action="addPreset",name="Tunnel",description="Cut sandstone"}`)
+			run(`local d=t.current()
+				local p=t.patch{revision=d.revision,edits={{op="settings",gridSize=10,sectionTriangleLimit=1024},
+					{op="profile",action="add",name="Streaming"}}}
+				t.apply{revision=p.revision}`)
+			artist("save", "")
+			run(`t.show{path=t.current().path}`)
+			artist("presetToggle", "")
+			artist("presetLoad", "")
+			run(`local d=t.current()
+				local i=t.inspector{detail="source",limit=1}
+				assert(i.workspace.grid==.25 and i.tool=="boolean" and i.source.vertices==16 and not i.loaded)
+				assert(d.profiles[1].name=="Streaming" and d.gridSize==10 and d.presets[1].name=="Tunnel")
+				assert(not d.dirty and #d.layers[2].operations==1 and t.inspect{detail="topology"}.detail.nonManifoldEdges==0)`)
+			action("meshTerrain.compile")
 			cancel()
 			host.RunOnMainThread(func() {
 				cleanup()

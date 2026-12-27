@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 )
@@ -30,7 +31,7 @@ func layout() map[string]any {
 		}
 		palettes = append(palettes, p)
 	}
-	return map[string]any{"Groups": palettes, "Document": documentFields, "Layer": layerFields, "Species": speciesFields, "Tool": toolFields}
+	return map[string]any{"Groups": palettes, "Document": documentFields, "Profile": profileFields, "Layer": layerFields, "Species": speciesFields, "Tool": toolFields}
 }
 
 func tool(id string) terrain.Tool {
@@ -88,7 +89,21 @@ func switchOperation(id string, previous terrain.Operation) terrain.Operation {
 			op.Radius, op.Falloff = previous.Radius, previous.Falloff
 		}
 		op.Strength = previous.Strength
-		op.Mask, op.Brush.Profile, op.Brush.Connected = previous.Mask, previous.Brush.Profile, previous.Brush.Connected
+		op.Mask, op.Brush.Profile = previous.Mask, previous.Brush.Profile
+		if !terrain.IsHeightBrush(id) || terrain.IsHeightBrush(previous.Tool) {
+			op.Brush.Connected = previous.Brush.Connected
+		}
+		b, p := &op.Brush, previous.Brush
+		b.Stroke, b.Spacing, b.Flow, b.RayDensity, b.Lazy = p.Stroke, p.Spacing, p.Flow, p.RayDensity, p.Lazy
+		b.AdaptiveSize, b.HitBackfaces, b.StampOpacity = p.AdaptiveSize, p.HitBackfaces, p.StampOpacity
+		b.SizePressure, b.StrengthPressure = p.SizePressure, p.StrengthPressure
+		b.Filter, b.LockBoundaries = p.Filter, p.LockBoundaries
+		b.ShiftIterations, b.ShiftFalloff, b.ShiftStrength = p.ShiftIterations, p.ShiftFalloff, p.ShiftStrength
+		b.ShiftUV, b.ShiftSections = p.ShiftUV, p.ShiftSections
+		if terrain.IsHeightBrush(id) && terrain.IsHeightBrush(previous.Tool) {
+			op.Normal = previous.Normal
+			b.Column, b.SphereCenter, b.PlaneOrigin, b.ShowReference = p.Column, p.SphereCenter, p.PlaneOrigin, p.ShowReference
+		}
 		op.Brush.InvertMask = previous.Brush.InvertMask
 		if previous.Channel != "" && op.Channel != "" {
 			op.Channel = previous.Channel
@@ -107,19 +122,51 @@ func terrainCount(n int, singular, plural string) string {
 }
 
 func (w *Workspace) showTool() {
+	w.showModeSettings()
 	t := tool(w.op.Tool)
 	for _, name := range groups {
 		w.highlight("tab"+name, name == t.Group)
-		w.show("palette"+name, name == t.Group, "group")
+		w.show("palette"+name, name == t.Group || w.mode.AllTools && name != "Foliage", "group")
+		label := name
+		if w.mode.ShortLabels {
+			label = name[:min(3, len(name))]
+		}
+		w.label("tab"+name, label)
 	}
 	for _, entry := range terrain.Tools() {
-		w.highlight("tool"+entry.ID, entry.ID == t.ID)
+		if w.toolVisible(entry.ID) {
+			w.highlight("tool"+entry.ID, entry.ID == t.ID)
+		} else {
+			w.show("tool"+entry.ID, false)
+		}
 	}
 	w.highlight("toolinspect", t.ID == "inspect")
 	w.label("toolName", t.Name)
 	w.label("help", instruction(t.ID))
 	visible := terrain.VisibleToolControls(w.op)
 	switch t.ID {
+	case "paint":
+		if w.op.Mode == "floodBrush" {
+			w.label("help", "Set each island touching Radius to Strength. Ctrl clears touched islands. Use flood to affect only the picked island.")
+		}
+		if w.op.Mode == "erase" {
+			w.label("help", "Paint toward zero. Choose Erase Paint to restore the layer input.")
+		}
+	case "attribute":
+		switch w.op.Brush.Action {
+		case "addUV", "duplicateUV", "restoreUV", "deleteUV":
+			w.label("help", "Channel names a UV set stored in UV.<name>.U and UV.<name>.V. Duplicate saves active UVs. Restore makes the set active.")
+		case "clearUV":
+			w.label("help", "Clear the active UV coordinates. Saved UV sets remain available.")
+		case "captureGroups", "restoreGroups":
+			w.label("help", "Capture saves section IDs to a new channel and splits shared corners. Restore assigns sections from this channel. Use a full-opacity layer.")
+		case "unpack":
+			w.label("help", "Copy the selected RGBA component into a new named weight channel.")
+		}
+	case "vertexPaint":
+		if w.op.ColorUtility() {
+			w.label("help", "Apply to the whole mesh or isolated selection. Choose components from rgba. Swap exchanges source and target directly.")
+		}
 	case "boolean":
 		if w.op.Source != nil {
 			w.label("help", "Use a closed mesh. Click to place its pivot. Clear the source to use a built-in cutter.")
@@ -134,17 +181,24 @@ func (w *Workspace) showTool() {
 		show := slices.Contains(visible, f.ID)
 		w.show("row"+f.ID, show, "propertyRow")
 		if show {
+			if f.ID == "opSegments" || strings.HasPrefix(f.ID, "opShape") {
+				w.label("label"+f.ID, f.ShapeLabel(t.ID))
+			}
 			active = append(active, f)
 		}
 	}
 	w.fillFields(active, &w.op)
-	for _, id := range []string{"source", "raster", "points"} {
+	for _, id := range []string{"source", "raster", "points", "outputs"} {
 		w.show(id+"Panel", slices.Contains(visible, id), "group")
 	}
 	w.show("foliagePanel", t.ID == "foliage", "group")
 	w.show("inspection", t.ID == "inspect", "group")
-	w.show("applyPanel", w.proposal == nil && t.ID != "inspect" && t.ID != "foliage", "propertyRow")
+	w.view.syncElements()
+	w.show("applyPanel", w.stackBuild == nil && w.proposal == nil && t.ID != "inspect" && t.ID != "foliage", "propertyRow")
 	w.showRaster()
+	if slices.Contains(visible, "outputs") {
+		w.showModifierOutputs()
+	}
 	src := "Pick mesh"
 	if m := w.op.Source; m != nil {
 		src = terrainCount(len(m.Indices)/3, "face", "faces")
@@ -163,13 +217,17 @@ func (w *Workspace) showTool() {
 }
 
 func appendTool(s *terrain.Session, op terrain.Operation) error {
-	if len(s.Mesh.Indices) == 0 {
+	if len(s.Mesh.Indices) == 0 && op.Tool != "drawSpline" {
 		return s.ApplyBase(op)
 	}
 	return s.Apply(op)
 }
 
 func (w *Workspace) apply() error {
+	if w.stackBuild != nil {
+		w.status("Return to the full stack before applying edits.")
+		return errors.New("build preview is read-only")
+	}
 	if w.proposal != nil {
 		w.status("Accept or discard the AI proposal first.")
 		return errors.New("pending Mesh Terrain proposal")

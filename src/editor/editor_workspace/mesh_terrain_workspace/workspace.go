@@ -19,11 +19,18 @@ const page = "editor/ui/workspace/mesh_terrain_workspace.go.html"
 func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
+	profileOpen bool
+	profileName string
+	mode        modeSettings
+	modeOpen    bool
 	common_workspace.CommonWorkspace
 	ed                         editor_workspace.WorkspaceEditorInterface
 	view                       terrainViewport
 	session                    *terrain.Session
 	preview                    *terrain.Session
+	stackBuild                 *terrain.BuildMeasure
+	stackProfile               *stackProfile
+	buildBounds                bool
 	proposal                   *terrain.Session
 	previewReplace             bool
 	previewRetool              bool // Explicit Replace also permits a different tool.
@@ -33,12 +40,15 @@ type Workspace struct {
 	op                         terrain.Operation
 	operation, species         int
 	pointIndex, pinIndex       int
+	outputIndex                int
 	inspectVertex, inspectFace int
 	rasterOpen                 bool
 	rasterSample               int
 	loaded                     bool
 	plants                     foliageEditing
 	snapshot                   snapshotSelection
+	presetName                 string
+	presetsOpen                bool
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -84,6 +94,8 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		return err
 	}
 	w.view.init(w)
+	w.view.cook.options = clusterOptions{edge: 1, minimum: 1000}
+	w.showClusterOptions()
 	w.tips.Init(&w.UiMan)
 	w.tips.Bind(w.Doc, "propertyRow", "hint")
 	for _, e := range w.Doc.GetElementsByTagName("button") {
@@ -95,21 +107,37 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 }
 func (w *Workspace) callbacks() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
-		"new": func(*document.Element) { w.newDocument() },
+		"new":         func(*document.Element) { w.newDocument() },
+		"profile":     func(e *document.Element) { w.profileControl(e.Attribute("data-action")) },
+		"modeSetting": func(e *document.Element) { w.modeControl(e.Attribute("data-action")) },
+		"preset":      func(e *document.Element) { w.presetControl(e.Attribute("data-action")) },
 		"open": func(e *document.Element) {
 			w.openDocument(e.UI.ToSelect().Value())
 			e.UI.ToSelect().PickOptionWithoutEvent(0)
 		},
-		"save":           func(*document.Element) { w.Save() },
-		"saveAs":         func(*document.Element) { w.SaveAs() },
-		"foliageMode":    func(e *document.Element) { w.chooseFoliage(e.UI.ToSelect().Value()) },
-		"compile":        func(*document.Element) { w.Compile() },
+		"save":        func(*document.Element) { w.Save() },
+		"saveAs":      func(*document.Element) { w.SaveAs() },
+		"foliageMode": func(e *document.Element) { w.chooseFoliage(e.UI.ToSelect().Value()) },
+		"compile":     func(*document.Element) { w.Compile() },
+		"profileStack": func(e *document.Element) {
+			if err := w.profileStack(e.Attribute("data-action")); err != nil {
+				w.status(err.Error())
+			}
+		},
+		"clusterOption": func(e *document.Element) { w.clusterOption(e.Attribute("id")) },
+		"buildTo": func(e *document.Element) {
+			if err := w.buildTo(e.Attribute("data-action")); err != nil {
+				w.status(err.Error())
+			}
+		},
 		"publish":        func(*document.Element) { w.publish() },
 		"undo":           func(*document.Element) { w.Undo() },
 		"redo":           func(*document.Element) { w.Redo() },
 		"frame":          func(*document.Element) { w.view.frame() },
 		"display":        func(*document.Element) { w.label("display", w.view.cycleDisplay()) },
 		"camera":         func(e *document.Element) { w.view.cameraControl(e.Attribute("data-action")) },
+		"elements":       func(e *document.Element) { w.view.elementControl(e) },
+		"diagnostics":    func(e *document.Element) { w.view.diagnosticControl(e) },
 		"snapshot":       func(e *document.Element) { w.snapshotControl(e.Attribute("data-action")) },
 		"group":          func(e *document.Element) { w.selectGroup(e.Attribute("data-group")) },
 		"tool":           func(e *document.Element) { w.selectTool(e.Attribute("data-tool")) },
@@ -129,17 +157,18 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 		"snapshotFile": func(e *document.Element) {
 			w.snapshotFile(e.Attribute("data-kind"), e.Attribute("data-action") == "save")
 		},
-		"raster":      func(*document.Element) { w.readRaster() },
-		"clearRaster": func(*document.Element) { w.op.Raster = nil; w.showTool(); w.refreshTrial() },
-		"rasterValue": func(e *document.Element) { w.rasterValue(e.Attribute("data-action")) },
-		"point":       func(e *document.Element) { w.point(e.Attribute("data-action")) },
-		"channel":     func(e *document.Element) { w.channelAction(e.Attribute("data-action")) },
-		"pin":         func(e *document.Element) { w.pinAction(e.Attribute("data-action")) },
-		"placement":   func(e *document.Element) { w.placementAction(e.Attribute("data-action")) },
-		"layer":       func(e *document.Element) { w.layerAction(e.Attribute("data-action")) },
-		"layerRow":    w.layerRow,
-		"operation":   func(e *document.Element) { w.operationAction(e.Attribute("data-action")) },
-		"species":     func(e *document.Element) { w.speciesAction(e.Attribute("data-action")) },
+		"raster":         func(*document.Element) { w.readRaster() },
+		"clearRaster":    func(*document.Element) { w.op.Raster = nil; w.showTool(); w.refreshTrial() },
+		"rasterValue":    func(e *document.Element) { w.rasterValue(e.Attribute("data-action")) },
+		"point":          func(e *document.Element) { w.point(e.Attribute("data-action")) },
+		"modifierOutput": func(e *document.Element) { w.modifierOutput(e.Attribute("data-action")) },
+		"channel":        func(e *document.Element) { w.channelAction(e.Attribute("data-action")) },
+		"pin":            func(e *document.Element) { w.pinAction(e.Attribute("data-action")) },
+		"placement":      func(e *document.Element) { w.placementAction(e.Attribute("data-action")) },
+		"layer":          func(e *document.Element) { w.layerAction(e.Attribute("data-action")) },
+		"layerRow":       w.layerRow,
+		"operation":      func(e *document.Element) { w.operationAction(e.Attribute("data-action")) },
+		"species":        func(e *document.Element) { w.speciesAction(e.Attribute("data-action")) },
 	}
 }
 func (w *Workspace) Open() {
@@ -160,6 +189,7 @@ func (w *Workspace) Open() {
 }
 func (w *Workspace) Blur() { w.tips.Hide(); w.view.blur(); w.CommonWorkspace.Blur() }
 func (w *Workspace) Close() {
+	w.finishModePreview(w.mode.AcceptOnExit)
 	w.opened = false
 	w.clearTrial()
 	w.tips.Hide()
@@ -223,6 +253,8 @@ func (w *Workspace) replace(s *terrain.Session) {
 // Drop draft controls that still refer to the previous document or revision.
 // The viewport camera stays in place on an external edit.
 func (w *Workspace) resetInspector() {
+	w.profileName = ""
+	w.presetName = ""
 	w.clearTrial()
 	w.plants.selected = nil
 	w.view.channel = ""
@@ -241,6 +273,12 @@ func (w *Workspace) resetInspector() {
 }
 
 func (w *Workspace) changed() {
+	if w.stackProfile != nil {
+		w.stackProfile = nil
+		if w.opened {
+			w.show("profilePanel", false)
+		}
+	}
 	w.clearTrial()
 	if !w.opened {
 		return
@@ -260,6 +298,8 @@ func (w *Workspace) outcome(err error, success string) {
 }
 
 func (w *Workspace) showDocument() {
+	w.showProfiles()
+	w.showPresets()
 	s := w.session
 	caption := "Mesh Terrain"
 	if s.Dirty {
@@ -283,6 +323,7 @@ func selected(e *document.Element) int {
 }
 
 func (w *Workspace) place(p, n matrix.Vec3) {
+	p = w.mode.snap(p)
 	if w.op.Tool == "inspect" || w.op.Tool == "foliage" || w.op.Tool == "attribute" || w.op.Tool == "editAttributes" {
 		return
 	}
@@ -294,10 +335,10 @@ func (w *Workspace) place(p, n matrix.Vec3) {
 		return
 	}
 	w.op.Center = p
-	if w.op.Tool != "split" && w.op.Mode != "lasso" {
+	if w.op.Tool != "split" && w.op.Tool != "drawSpline" && w.op.Mode != "lasso" {
 		w.op.Normal = n
 	}
-	if w.op.Tool == "spline" || w.op.Tool == "splineRemesh" || w.op.Mode == "lasso" {
+	if w.op.Tool == "drawSpline" || w.op.Tool == "spline" || w.op.Tool == "splineRemesh" || w.op.Mode == "lasso" {
 		w.point("add")
 		return
 	}
@@ -324,8 +365,12 @@ func (w *Workspace) trialControls() {
 		terrainCount(len(s.Mesh.Indices)/3, "face", "faces")+"    "+terrainCount(len(s.Placements), "plant", "plants"))
 	w.show("trialPanel", w.preview != nil, "propertyRow")
 	w.show("acceptProposal", w.proposal != nil)
-	w.show("applyPanel", w.proposal == nil && w.op.Tool != "inspect" && w.op.Tool != "foliage", "propertyRow")
-	if w.proposal != nil {
+	w.show("applyPanel", w.stackBuild == nil && w.proposal == nil && w.op.Tool != "inspect" && w.op.Tool != "foliage", "propertyRow")
+	w.show("buildStats", w.stackBuild != nil, "group")
+	if w.stackBuild != nil {
+		w.label("trialLabel", "Build To")
+		w.label("cancel", "Full stack")
+	} else if w.proposal != nil {
 		w.el("tools").UI.ToPanel().SetScrollY(0)
 		w.label("trialLabel", "AI proposal")
 		w.label("cancel", "Discard")
@@ -343,6 +388,7 @@ func (w *Workspace) trialControls() {
 }
 
 func (w *Workspace) clearTrial() {
+	w.stackBuild = nil
 	w.preview, w.proposal = nil, nil
 	w.previewReplace, w.previewRetool = false, false
 }
@@ -358,7 +404,7 @@ func (w *Workspace) cancelTrial() {
 }
 
 func (w *Workspace) refreshTrial() {
-	if w.preview != nil && w.proposal == nil {
+	if w.preview != nil && w.proposal == nil && w.stackBuild == nil {
 		w.tryToolMode(w.previewReplace, w.previewRetool)
 	}
 }
@@ -374,6 +420,9 @@ func (w *Workspace) tryReplacement() error {
 // Evaluate the complete downstream stack before installing a new trial.
 // This also lets an inspector edit fail without losing the existing trial.
 func (w *Workspace) evaluateTrial(op terrain.Operation, replace, retool bool) (*terrain.Session, error) {
+	if w.stackBuild != nil {
+		return nil, errors.New("return to the full stack before previewing edits")
+	}
 	if op.Tool == "inspect" || op.Tool == "foliage" {
 		return nil, errors.New("select a mesh operation")
 	}

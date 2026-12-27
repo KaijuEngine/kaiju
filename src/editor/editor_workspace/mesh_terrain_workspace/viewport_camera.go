@@ -213,7 +213,11 @@ func sampleText(s map[string]any) string {
 	line("XYZ", point[:]...)
 	line("Face normal", n[:]...)
 	line("Shading", normal[:]...)
-	line("UV", uv[:]...)
+	uvLabel := "UV"
+	if name, ok := s["uvSet"].(string); ok {
+		uvLabel += " " + name
+	}
+	line(uvLabel, uv[:]...)
 	line("RGBA", matrix.Float(color[0]), matrix.Float(color[1]), matrix.Float(color[2]), matrix.Float(color[3]))
 	fmt.Fprintf(&out, "\nVertex IDs  %v", s["indices"])
 	b := s["barycentric"].(matrix.Vec3)

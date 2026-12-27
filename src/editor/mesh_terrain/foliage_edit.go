@@ -11,6 +11,10 @@ import (
 )
 
 type FoliageEdit struct {
+	Rotation   *matrix.Vec3 `json:"rotation,omitempty"`
+	Scale      *matrix.Vec3 `json:"scale,omitempty"`
+	Offset     *matrix.Vec3 `json:"offset,omitempty"`
+	Reset      []string     `json:"reset,omitempty"`
 	Action     string       `json:"action"`
 	Center     matrix.Vec3  `json:"center"`
 	Radius     matrix.Float `json:"radius,omitempty"`
@@ -40,6 +44,7 @@ func (s *Session) SpeciesAction(index int, action string) error {
 			dup.Name += " copy"
 			dup.Seed++
 			dup.Pins = slices.Clone(dup.Pins)
+			dup.Overrides = cloneTransforms(dup.Overrides)
 			d.Foliage = append(d.Foliage, dup)
 		case "delete":
 			d.Foliage = slices.Delete(d.Foliage, index, index+1)
@@ -71,6 +76,17 @@ func (s *Session) SelectFoliage(index int, center matrix.Vec3, radius matrix.Flo
 	return ids
 }
 
+// AllFoliageCandidates returns visible placements in the inspector order.
+func (s *Session) AllFoliageCandidates(index int) []uint64 {
+	ids := []uint64{}
+	for _, p := range s.Placements {
+		if p.Species == index {
+			ids = append(ids, p.Candidate)
+		}
+	}
+	return ids
+}
+
 // EditFoliage edits the species, with density paint stored in the same
 // undoable layer stack as Attribute Paint. Pin and exclusion edits don't
 // modify geometry, so they can reuse the evaluated surface.
@@ -78,59 +94,52 @@ func (s *Session) EditFoliage(index int, edit FoliageEdit) error {
 	if edit.Action == "reset" && s.Stroking() {
 		return errors.New("finish the active stroke before resetting pins")
 	}
-	if index < 0 || index >= len(s.Doc.Foliage) || (s.Doc.Foliage[index].Hidden && edit.Action != "reset") {
+	if index < 0 || index >= len(s.Doc.Foliage) || (s.Doc.Foliage[index].Hidden && edit.Action != "reset" && edit.Action != "resetTransform") {
 		return errors.New("select a visible foliage species")
 	}
 	if !validVector(edit.Center) || !validNumber(edit.Radius) || edit.Radius < 0 || !validNumber(edit.Strength) {
 		return errors.New("invalid foliage edit")
 	}
+	if edit.Action != "transform" && (edit.Rotation != nil || edit.Scale != nil || edit.Offset != nil) || edit.Action != "resetTransform" && len(edit.Reset) != 0 {
+		return errors.New("use transform or resetTransform for per-plant settings")
+	}
 	d := s.Doc
 	d.Foliage = slices.Clone(d.Foliage)
-	f := &d.Foliage[index]
-	f.Pins = slices.Clone(f.Pins)
+	targets := s.foliageBrushTargets(index, edit)
 	switch edit.Action {
-	case "paint", "fill":
-		refs := layerRefs(&d)
-		if s.Active < 0 || s.Active >= len(refs) || refs[s.Active].hidden || refs[s.Active].locked {
-			return errors.New("choose a visible, unlocked layer for density paint")
+	case "transform", "resetTransform":
+		if s.Stroking() {
+			return errors.New("finish the active foliage stroke first")
 		}
-		if f.Mask == "" {
-			for i := 1; ; i++ {
-				channel := fmt.Sprintf("Foliage%d", i)
-				if _, exists := s.Mesh.Weights[channel]; !exists && !slices.ContainsFunc(d.Foliage, func(other Foliage) bool { return other.Mask == channel }) {
-					f.Mask = channel
-					break
-				}
-			}
-		}
-		if f.Density == 0 {
-			f.Density = 1
-		}
-		op := Operation{Tool: "paint", Channel: f.Mask, Center: edit.Center, Radius: edit.Radius, Falloff: .5, Value: 1, Strength: matrix.Abs(edit.Strength)}
-		if edit.Strength < 0 {
-			op.Value = 0
-		}
-		if edit.Strength == 0 {
-			op.Strength = 1
-		}
-		if edit.Action == "paint" && f.Mask == s.Doc.Foliage[index].Mask && f.Density == s.Doc.Foliage[index].Density {
-			// Once the species has a mask, ordinary brush updates can use
-			// the incremental path instead of replaying every earlier stroke.
-			return s.Apply(op)
-		}
-		if edit.Action == "fill" {
-			op.Tool = "attribute"
-			f.Pins = slices.DeleteFunc(f.Pins, func(pin FoliagePin) bool { return pin.Hidden })
-		}
-		d.Layers = cloneLayers(d.Layers, false)
-		l := layerRefs(&d)[s.Active].layer
-		l.Operations = append(l.Operations, op)
-		return s.replace(d, s.Active)
-	case "single", "move", "erase", "reapply", "reset":
-		if err := s.editPins(f, index, edit); err != nil {
+		if err := s.editTransforms(&d.Foliage[index], index, edit); err != nil {
 			return err
 		}
-		if slices.Equal(f.Pins, s.Doc.Foliage[index].Pins) {
+	case "paint", "fill":
+		return s.paintSpecies(d, targets, edit)
+	case "single", "move", "erase", "reapply", "reset", "reattach":
+		// All members of a brush group query the same surface.
+		var tree *tinybvh.BVH
+		snap := func(point matrix.Vec3, id uint64) (FoliagePin, error) {
+			if tree == nil {
+				var err error
+				tree, err = tinybvh.New(s.Mesh.Positions, s.Mesh.Indices, tinybvh.Options{Builder: tinybvh.Quick})
+				if err != nil {
+					return FoliagePin{}, err
+				}
+			}
+			return nearestPin(&s.Mesh, tree, point, id)
+		}
+		changed := false
+		for _, i := range targets {
+			f := &d.Foliage[i]
+			f.Pins = slices.Clone(f.Pins)
+			if err := s.editPins(f, i, edit, snap); err != nil {
+				return err
+			}
+			f.cleanupTransforms(s.Placements, i, edit)
+			changed = changed || !slices.Equal(f.Pins, s.Doc.Foliage[i].Pins) || !slices.Equal(f.Overrides, s.Doc.Foliage[i].Overrides)
+		}
+		if !changed {
 			return nil
 		}
 	default:
@@ -146,15 +155,40 @@ func (s *Session) EditFoliage(index int, edit FoliageEdit) error {
 	return nil
 }
 
-func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit) error {
-	if edit.Action == "single" {
-		tree, err := tinybvh.New(s.Mesh.Positions, s.Mesh.Indices, tinybvh.Options{Builder: tinybvh.Quick})
+func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit, snap func(matrix.Vec3, uint64) (FoliagePin, error)) error {
+	if edit.Action == "single" || edit.Action == "reattach" {
+		id := firstManualPlant + f.NextPin
+		target := -1
+		if edit.Action == "reattach" {
+			if len(edit.Candidates) != 1 {
+				return errors.New("reattach needs one pin ID")
+			}
+			id = edit.Candidates[0]
+			target = slices.IndexFunc(f.Pins, func(p FoliagePin) bool { return p.Candidate == id && !p.Hidden })
+			if target < 0 {
+				return errors.New("choose a pin other than an exclusion")
+			}
+		}
+		pin, err := snap(edit.Center, id)
 		if err != nil {
 			return err
 		}
-		pin, err := nearestPin(&s.Mesh, tree, edit.Center, firstManualPlant+f.NextPin)
-		if err != nil {
-			return err
+		if target >= 0 {
+			f.Pins[target] = pin
+			return nil
+		}
+		if f.SingleRadius > 0 {
+			pos, normal, ok := pin.sample(&s.Mesh)
+			if !ok {
+				return errors.New("single foliage needs a valid surface")
+			}
+			normal = f.surfaceNormal(&s.Mesh, normal, pin.Corners, pin.Weights)
+			pos.AddAssign(normal.Scale(f.offset(f.scatterSeed(), pin.Candidate)))
+			for _, p := range s.Placements {
+				if p.Species == index && pos.SquareDistance(p.Position) < f.SingleRadius*f.SingleRadius {
+					return errors.New("another plant lies within the single placement radius")
+				}
+			}
 		}
 		f.NextPin++
 		f.Pins = append(f.Pins, pin)
@@ -178,16 +212,7 @@ func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit) error {
 		return nil
 	}
 	if edit.Action == "reapply" {
-		f.Pins = slices.DeleteFunc(f.Pins, func(pin FoliagePin) bool {
-			if pin.Candidate >= firstManualPlant {
-				return false
-			}
-			if len(selected) > 0 {
-				return selected[pin.Candidate]
-			}
-			p, _, ok := pin.sample(&s.Mesh)
-			return edit.Radius == 0 || ok && p.Distance(edit.Center) <= edit.Radius
-		})
+		s.reapplyPins(f, edit, selected)
 		return nil
 	}
 	if len(selected) == 0 {
@@ -208,6 +233,9 @@ func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit) error {
 	var center matrix.Vec3
 	for _, p := range s.Placements {
 		if p.Species == index && selected[p.Candidate] {
+			if tr, ok := f.Transform(p.Candidate); ok && tr.Offset != nil {
+				p.Position = p.Position.Subtract(*tr.Offset)
+			}
 			current = append(current, p)
 			center.AddAssign(p.Position)
 		}
@@ -217,10 +245,6 @@ func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit) error {
 	}
 	delta := edit.Center.Subtract(center.Shrink(matrix.Float(len(current))))
 	f.Pins = slices.DeleteFunc(f.Pins, func(pin FoliagePin) bool { return selected[pin.Candidate] })
-	tree, err := tinybvh.New(s.Mesh.Positions, s.Mesh.Indices, tinybvh.Options{Builder: tinybvh.Quick})
-	if err != nil {
-		return err
-	}
 	for _, p := range current {
 		if edit.Action == "erase" && p.Candidate >= firstManualPlant {
 			continue
@@ -229,7 +253,7 @@ func (s *Session) editPins(f *Foliage, index int, edit FoliageEdit) error {
 		if edit.Action == "move" {
 			target.AddAssign(delta)
 		}
-		pin, err := nearestPin(&s.Mesh, tree, target, p.Candidate)
+		pin, err := snap(target, p.Candidate)
 		if err != nil {
 			return err
 		}

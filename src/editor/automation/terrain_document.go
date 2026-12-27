@@ -8,11 +8,12 @@ import (
 	"strings"
 
 	mt "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/matrix"
 )
 
-const terrainInspectHelp = "kaiju.terrain.inspect() returns the current draft's revision, evaluated counts, channel names, foliageCounts, ordered layers with parent, effectiveLocked, effectiveHidden, operations and embedded input sizes in sources. Supply path to inspect a saved source independently. Use terrain.inspect{detail='topology'}.detail for Mesh Inspector counts (sections, edges, boundaryEdges, nonManifoldEdges), min, max, size and pivot without pagination. Use terrain.inspect{detail='operation',layer=1,index=1}.detail for one operation, 'source' for its mesh or 'raster' for image samples. Use 'base' for legacy base geometry or 'surface' for the evaluated mesh. 'pins' and 'placements' take a 1-based species index. Layer defaults to active. Pages accept offset (0-based) and limit (default 128, max 1024). Mesh pages contain vertices and triangles with 1-based vertex references."
+const terrainInspectHelp = "kaiju.terrain.inspect() returns the current draft's revision, evaluated counts, channel names, foliageCounts, ordered layers with parent, effectiveLocked, effectiveHidden, operations and embedded input sizes in sources. Supply path to inspect a saved source independently. Use terrain.inspect{detail='topology'}.detail for Mesh Inspector counts (sections, edges, boundaryEdges, nonManifoldEdges), min, max, size and pivot without pagination. Use terrain.inspect{detail='operation',layer=1,index=1}.detail for one operation, 'source' for its mesh or 'raster' for image samples. Use 'base' for legacy base geometry or 'surface' for the evaluated mesh. 'pins', 'overrides' and 'placements' take a 1-based species index. Use detail='build',layer=1 with optional index=1 to inspect a read-only stack prefix and its build cost, changed faces, bounds and section IDs. Use detail='without',index=1 for a temporary mute, including all downstream changes and full replay time. Use detail='profile' to measure individual operations, optionally filtered by terrain-local min and max XYZ bounds. Layer defaults to active. Pages accept offset (0-based) and limit (default 128, max 1024). Mesh pages contain vertices and triangles with 1-based vertex references."
 
-const terrainPatchHelp = "kaiju.terrain.patch{revision=d.revision,edits={{op='select',name='Sculpt'},{op='update',index=1,strength=2}}} edits the draft as one undo step. Select a layer by unique name or 1-based depth-first index. Add a layer with op='add',name='Hills'. Use layer to change name/opacity/mask/invertMask/blend/hidden/locked. Other actions include up/down/nest/unnest/group/ungroup/merge/duplicate/delete/lock/hide. Append with op='tool',tool='noise',label='Peaks',strength=1. Options include mesh or texture ID, image='Imports/map.r16' with r16Width and r16Height, PNG or JPEG. Use update to preserve omitted fields including nested brush controls, mesh and raster. Use inputEdits={{kind='vertex',index=1,position={1,2,3}}} on update to change embedded inputs. Vertex, face, corner and row-major sample numbers start at 1. Use kind='sample' with index and value for a raster. Optional clear={'source','raster','points','brush','brush.planeOrigin','brush.sphereCenter','brush.slope'}. Use replace for an entire operation. update/replace/remove and operation (action up/down/duplicate/hide/delete) take index or targetLabel. Use foliage with a species table to append, or supply name or index to update. editFoliage takes a species selector and edit={action='single',center={1,0,2}}. Use edit={action='reset',candidates={pin.candidate}} to remove a stored pin or exclusion by ID, including on hidden species. Read pins with terrain.inspect{detail='pins',index=1}.detail.pins. duplicateFoliage and removeFoliage take a species selector. Duplicate appends a copy with independent pins and seed incremented by one. settings takes name, material and collision. For Material Studio use tool='attribute',channel='grass',brush={action='pack',channels='r'}."
+const terrainPatchHelp = "kaiju.terrain.patch{revision=d.revision,edits={{op='select',name='Sculpt'},{op='update',index=1,strength=2}}} edits the draft as one undo step. Select a layer by unique name or 1-based depth-first index. Add a layer with op='add',name='Hills'. Use layer to change name/opacity/mask/invertMask/blend/hidden/locked. Move an operation using op='operation',action='move',index=1,destination=2,rank=1. Destination and final rank are 1-based. Omit rank or use 0 to append. Other actions include up/down/nest/unnest/group/ungroup/merge/duplicate/delete/lock/hide. Append with op='tool',tool='noise',label='Peaks',strength=1. Options include mesh or texture ID, image='Imports/map.r16' with r16Width and r16Height, PNG or JPEG. Use update to preserve omitted fields including nested brush controls, mesh and raster. Use inputEdits={{kind='vertex',index=1,position={1,2,3}}} on update to change embedded inputs. Vertex, face, corner and row-major sample numbers start at 1. Use kind='sample' with index and value for a raster. Optional clear={'source','raster','points','brush','brush.planeOrigin','brush.sphereCenter','brush.slope','brush.stampOpacity'}. Use replace for an entire operation. update/replace/remove and operation (action up/down/duplicate/hide/delete) take index or targetLabel. Use foliage with a species table to append, or supply name or index to update. editFoliage takes a species selector and edit={action='single',center={1,0,2}}. Use edit={action='reset',candidates={pin.candidate}} to remove a stored pin or exclusion by ID, including on hidden species. Read pins with terrain.inspect{detail='pins',index=1}.detail.pins. duplicateFoliage and removeFoliage take a species selector. Duplicate appends a copy with independent pins and seed incremented by one. settings takes name, material, collision, and sectionTriangleLimit (0 preserves authored sections), gridSize (output cell size), outputChannels (comma-separated RGBA weight names). Use op='profile',name='Desktop',action='add' to capture build settings. Actions include update, load and delete. Save a named tool preset with op='preset',action='add',name='Ridge',index=1 from an active layer operation or specify tool and settings. Select by preset='Ridge' for update, apply (optional settings), up, down or delete. For Material Studio use tool='attribute',channel='grass',brush={action='pack',channels='r'}."
 
 func uniqueTerrainIndex(n int, get func(int) string, key, kind string) (int, error) {
 	if strings.TrimSpace(key) == "" {
@@ -55,7 +56,7 @@ func validateTerrainVectors(a Args) error {
 	}
 	for key, value := range a {
 		switch strings.ToLower(key) {
-		case "center", "position", "corners", "normal", "size", "rotation", "scale", "delta", "pivot", "planeorigin", "spherecenter":
+		case "center", "position", "corners", "normal", "size", "rotation", "scale", "delta", "pivot", "planeorigin", "spherecenter", "eye", "spantarget":
 			if err := check(key, value, 3); err != nil {
 				return err
 			}
@@ -63,11 +64,11 @@ func validateTerrainVectors(a Args) error {
 			if err := check(key, value, 2); err != nil {
 				return err
 			}
-		case "color":
+		case "color", "erasecolor":
 			if err := check(key, value, 4); err != nil {
 				return err
 			}
-		case "points", "positions", "normals", "colors", "uvs":
+		case "points", "pathtangents", "positions", "normals", "colors", "uvs":
 			n := 3
 			if strings.EqualFold(key, "colors") {
 				n = 4
@@ -81,7 +82,7 @@ func validateTerrainVectors(a Args) error {
 					return err
 				}
 			}
-		case "source", "brush":
+		case "source", "brush", "selection", "raster":
 			if nested, ok := value.(Args); ok {
 				if err := validateTerrainVectors(nested); err != nil {
 					return err
@@ -142,7 +143,19 @@ func updateTerrainOperation(d *Document, s *mt.Session, index int, a Args) error
 	if index < 0 || index >= len(layer.Operations) {
 		return errors.New("select an operation")
 	}
-	next, err := PatchTerrainOperation(d, layer.Operations[index], a)
+	prior := layer.Operations[index]
+	if name, _ := a["inputPreset"].(string); name != "" {
+		delete(a, "inputPreset")
+		var err error
+		prior, err = WithPresetInput(&s.Doc, prior, name, a)
+		if err != nil {
+			return err
+		}
+		if len(a) == 0 {
+			return s.OperationAction(index, "update", prior)
+		}
+	}
+	next, err := PatchTerrainOperation(d, prior, a)
 	if err != nil {
 		return err
 	}
@@ -156,6 +169,11 @@ func PatchTerrainOperation(d *Document, original mt.Operation, fields Args) (mt.
 		return mt.Operation{}, errors.New("provide operation fields to update")
 	}
 	prior := original.CloneSettings()
+	// A supplied output list replaces all rows. Omitting it preserves the
+	// existing list and all source references during a partial patch.
+	if _, ok := fields["outputs"]; ok {
+		prior.Outputs = nil
+	}
 	mesh, raster := prior.Source, prior.Raster
 	prior.Source, prior.Raster = nil, nil
 	var edits []mt.InputEdit
@@ -192,8 +210,15 @@ func PatchTerrainOperation(d *Document, original mt.Operation, fields Args) (mt.
 				mesh = nil
 			case "raster":
 				raster = nil
+			case "outputs":
+				prior.Outputs = nil
 			case "points":
 				prior.Points = nil
+				prior.PathTangents = nil
+			case "pathTangents":
+				prior.PathTangents = nil
+			case "selection":
+				prior.Selection = nil
 			case "brush":
 				prior.Brush = mt.BrushOptions{}
 			case "brush.planeOrigin":
@@ -202,6 +227,8 @@ func PatchTerrainOperation(d *Document, original mt.Operation, fields Args) (mt.
 				prior.Brush.SphereCenter = nil
 			case "brush.slope":
 				prior.Brush.Slope = nil
+			case "brush.stampOpacity":
+				prior.Brush.StampOpacity = nil
 			default:
 				return mt.Operation{}, fmt.Errorf("unsupported clear field %q", key)
 			}
@@ -235,6 +262,9 @@ func PatchTerrainOperation(d *Document, original mt.Operation, fields Args) (mt.
 	if len(edits) > 0 {
 		return mt.EditOperationInputs(next, edits)
 	}
+	if err := next.CheckOutputs(); err != nil {
+		return mt.Operation{}, err
+	}
 	return next, nil
 }
 
@@ -248,14 +278,15 @@ func terrainInput(index int, op mt.Operation) Args {
 		a["source"] = meshDescription(op.Source)
 	}
 	if r := op.Raster; r != nil {
-		a["raster"] = Args{"width": r.Width, "height": r.Height, "samples": len(r.Values)}
+		a["raster"] = Args{"width": r.Width, "height": r.Height, "samples": len(r.Values), "hasColors": len(r.Colors) > 0}
 	}
 	return a
 }
 
 type terrainInspection struct {
-	Path, Detail                string
+	Path, Detail, Preset        string
 	Layer, Index, Offset, Limit int
+	Min, Max                    []matrix.Float
 }
 
 func (o terrainInspection) page(n int) (int, int) {
@@ -267,6 +298,11 @@ func (t *terrainDraft) inspect(d *Document, a Args) (Args, error) {
 	o := terrainInspection{Limit: 128}
 	if err := materialDecode(a, &o); err != nil {
 		return nil, err
+	}
+	if o.Min != nil || o.Max != nil {
+		if o.Detail != "profile" || len(o.Min) != 3 || len(o.Max) != 3 {
+			return nil, errors.New("profile bounds require min and max with three coordinates each")
+		}
 	}
 	s, err := t.read(d, o.Path)
 	if err != nil {
@@ -292,7 +328,57 @@ func (t *terrainDraft) inspect(d *Document, a Args) (Args, error) {
 	out := terrainSummary(s)
 	page := Args{"offset": o.Offset, "limit": o.Limit}
 	out["detail"] = page
+	if _, given := a["preset"]; given {
+		if err := materialOptions("terrain.inspect", a, "path", "detail", "preset", "limit", "offset"); err != nil {
+			return nil, err
+		}
+		p, ok := s.Doc.Preset(o.Preset)
+		if !ok {
+			return nil, fmt.Errorf("unknown preset %q", o.Preset)
+		}
+		page["preset"] = p.Name
+		if o.Detail == "operation" {
+			p.Settings.Source, p.Settings.Raster = nil, nil
+			page["operation"] = p.Settings
+			return out, nil
+		}
+		if err := o.inputPage(p.Settings, page); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
 	switch o.Detail {
+	case "profile":
+		if err := materialOptions("terrain.inspect", a, "path", "detail", "offset", "limit", "min", "max"); err != nil {
+			return nil, err
+		}
+		var bounds *matrix.Vec3MinMax
+		if len(o.Min) > 0 {
+			bounds = &matrix.Vec3MinMax{Min: matrix.Vec3(o.Min), Max: matrix.Vec3(o.Max)}
+		}
+		rows, total, err := s.ProfileOperations(bounds, o.Offset, o.Limit)
+		if err != nil {
+			return nil, err
+		}
+		page["rows"], page["total"] = rows, total
+	case "build", "without":
+		if _, given := a["layer"]; !given {
+			o.Layer = s.Active + 1
+		}
+		if _, given := a["index"]; given && o.Index < 1 {
+			return nil, errors.New("use a positive 1-based operation index or omit index for a layer")
+		}
+		replay := s.BuildTo
+		if o.Detail == "without" {
+			replay = s.BuildWithout
+		}
+		preview, measure, err := replay(o.Layer-1, o.Index-1)
+		if err != nil {
+			return nil, err
+		}
+		page["build"] = measure
+		page["vertices"], page["triangles"] = len(preview.Mesh.Positions), len(preview.Mesh.Indices)/3
+		o.meshPage(&preview.Mesh, page)
 	case "surface", "base":
 		if o.Layer != 0 || o.Index != 0 {
 			return nil, errors.New("surface and base take no layer or index")
@@ -327,12 +413,16 @@ func (t *terrainDraft) inspect(d *Document, a Args) (Args, error) {
 				return nil, err
 			}
 		}
-	case "pins", "placements":
+	case "pins", "placements", "overrides":
 		if o.Layer != 0 || o.Index < 1 || o.Index > len(s.Doc.Foliage) {
 			return nil, errors.New("choose a valid 1-based species index without a layer")
 		}
 		page["index"] = o.Index
-		if o.Detail == "pins" {
+		if o.Detail == "overrides" {
+			all := s.Doc.Foliage[o.Index-1].Overrides
+			start, end := o.page(len(all))
+			page["overrides"], page["total"] = append([]mt.FoliageTransform{}, all[start:end]...), len(all)
+		} else if o.Detail == "pins" {
 			pins := s.Doc.Foliage[o.Index-1].Pins
 			start, end := o.page(len(pins))
 			list := make([]Args, 0, end-start)
@@ -343,6 +433,7 @@ func (t *terrainDraft) inspect(d *Document, a Args) (Args, error) {
 				}
 				position, attached := pin.Anchor(&s.Mesh)
 				entry := Args{"candidate": pin.Candidate, "hidden": pin.Hidden, "face": pin.Face + 1, "corners": corners, "weights": pin.Weights, "manual": pin.Manual(), "attached": attached}
+				entry["suppressed"] = pin.Suppressed
 				if attached {
 					entry["position"] = position
 				}
@@ -350,15 +441,18 @@ func (t *terrainDraft) inspect(d *Document, a Args) (Args, error) {
 			}
 			page["pins"], page["total"] = list, len(pins)
 		} else {
-			list := []mt.Placement{}
+			list := []Args{}
 			total := 0
 			for _, p := range s.Placements {
 				if p.Species != o.Index-1 {
 					continue
 				}
 				if total >= o.Offset && len(list) < o.Limit {
-					p.Species++
-					list = append(list, p)
+					row := Args{"species": p.Species + 1, "candidate": p.Candidate, "position": p.Position, "rotation": p.Rotation, "scale": p.Scale}
+					if tr, ok := s.Doc.Foliage[p.Species].Transform(p.Candidate); ok {
+						row["override"] = tr
+					}
+					list = append(list, row)
 				}
 				total++
 			}
@@ -402,6 +496,9 @@ func (o terrainInspection) inputPage(op mt.Operation, page Args) error {
 		}
 		start, end := o.page(len(op.Raster.Values))
 		page["values"] = slices.Clone(op.Raster.Values[start:end])
+		if len(op.Raster.Colors) > 0 {
+			page["colors"] = slices.Clone(op.Raster.Colors[start:end])
+		}
 		page["total"] = len(op.Raster.Values)
 	default:
 		return errors.New("choose source or raster detail for the inspector")

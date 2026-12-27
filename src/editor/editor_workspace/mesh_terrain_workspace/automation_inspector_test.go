@@ -125,6 +125,7 @@ assert(t.trial{detail="topology"}.detail.boundaryEdges==16 and t.inspect().verti
 	submit("point1", "4")
 	run(`local i=t.inspector() assert(i.point==2 and i.settings.points[2][2]==4)`)
 	reject(`t.set_tool{revision=i.revision,point=3}`, "invalid control point")
+	reject(`t.set_tool{revision=i.revision,output=2,settings={outputs={{channel="road"}}}}`, "invalid weight output")
 	run(`t.set_tool{revision=t.inspector().revision,tool="texture",settings={raster={width=2,height=2,values={1,0,.25,.75}}}}`)
 	run(`local r=t.inspector{detail="raster",offset=2,limit=1}
 	assert(r.detail.total==4 and #r.detail.values==1 and r.detail.values[1]==.25 and r.raster.width==2)`)

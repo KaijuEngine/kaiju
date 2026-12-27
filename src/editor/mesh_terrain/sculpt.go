@@ -56,7 +56,7 @@ func sculptBrush(m, base *Mesh, op Operation, region []brushVertex) error {
 		var change matrix.Vec3
 		switch op.Tool {
 		case "heightSculpt":
-			_, up := heightReference(p, op.Brush.SphereCenter)
+			_, up := op.HeightReference(p)
 			change = up.Scale(w)
 		case "offset", "sculptView":
 			change = axis.Scale(w)
@@ -71,7 +71,7 @@ func sculptBrush(m, base *Mesh, op Operation, region []brushVertex) error {
 		case "inflate":
 			change = brushAxis(v.normal).Scale(w)
 		case "move":
-			change = op.Delta.Scale(w)
+			change = op.Brush.constrainMotion(op.Delta).Scale(w)
 		case "pull", "pullSharp":
 			// An inverse-distance core with compact support gives a sharper
 			// drag than Move while leaving the footprint edge stationary.
@@ -80,9 +80,15 @@ func sculptBrush(m, base *Mesh, op Operation, region []brushVertex) error {
 			if op.Tool == "pullSharp" {
 				core *= core
 			}
-			change = op.Delta.Scale(w * core)
+			change = op.Brush.constrainMotion(op.Delta).Scale(w * core)
 		case "pinch":
 			tangent := d.Subtract(axis.Scale(d.Dot(axis)))
+			if op.Brush.PerpDamping && op.Delta.LengthSquared() > 1e-12 && tangent.LengthSquared() > 1e-12 {
+				// Suppress along-stroke dragging near the edge of the stamp.
+				motion := op.Delta.Normal()
+				tangent = tangent.Subtract(motion.Scale(tangent.Dot(motion) * min(1, d.Length()/op.Radius)))
+			}
+			tangent.AddAssign(axis.Scale(op.Radius * op.Brush.Depth))
 			change = tangent.Scale(-matrix.Clamp(w, -1, 1))
 		case "scale":
 			change = d.Scale(max(-1, w))
@@ -96,7 +102,7 @@ func sculptBrush(m, base *Mesh, op Operation, region []brushVertex) error {
 			}
 			change = axis.Scale(planeStep(distance, op.Brush.Side) * alpha)
 		case "heightFlatten":
-			h, up := heightReference(p, op.Brush.SphereCenter)
+			h, up := op.HeightReference(p)
 			change = up.Scale(planeStep(target-h, op.Brush.Side) * alpha)
 		case "erase":
 			change = base.Positions[v.id].Subtract(p).Scale(alpha)
@@ -118,14 +124,6 @@ func planeStep(delta matrix.Float, side string) matrix.Float {
 	return delta
 }
 
-func heightReference(p matrix.Vec3, center *matrix.Vec3) (matrix.Float, matrix.Vec3) {
-	if center == nil {
-		return p.Y(), matrix.Vec3Up()
-	}
-	d := p.Subtract(*center)
-	return d.Length(), brushAxis(d)
-}
-
 // Compute all changes from the same iteration before applying them. This
 // keeps results independent of the order of the selected vertices.
 func smoothBrush(m *Mesh, op Operation, region []brushVertex) {
@@ -141,15 +139,22 @@ func smoothBrush(m *Mesh, op Operation, region []brushVertex) {
 				continue
 			}
 			p := m.Positions[v.id]
-			h, up := heightReference(p, op.Brush.SphereCenter)
+			h, up := op.HeightReference(p)
 			var delta matrix.Vec3
-			var height, erosion matrix.Float
+			var height, erosion, total matrix.Float
 			for _, j := range v.neighbors {
 				q := m.Positions[j]
 				edge := q.Subtract(p)
-				delta.AddAssign(edge)
+				weight := matrix.Float(1)
+				if op.Brush.PreserveUV && len(m.UVs) > 0 && (op.Tool == "smooth" || op.Tool == "smoothFill") {
+					// Inverse UV length keeps a linear surface stationary
+					// across unequal texel spacing along an edge chain.
+					weight = 1 / max(.00001, m.UVs[j].Subtract(m.UVs[v.id]).Length())
+				}
+				total += weight
+				delta.AddAssign(edge.Scale(weight))
 				if op.Tool == "heightSmooth" || op.Tool == "slopeErode" {
-					other, _ := heightReference(q, op.Brush.SphereCenter)
+					other, _ := op.HeightReference(q)
 					dh := other - h
 					height += dh
 					if op.Tool == "slopeErode" {
@@ -169,7 +174,7 @@ func smoothBrush(m *Mesh, op Operation, region []brushVertex) {
 			case "slopeErode":
 				delta = up.Scale(matrix.Lerp(erosion, height, op.Brush.SmoothingBlend))
 			}
-			changes[i] = delta.Scale(min(1, matrix.Abs(op.Strength)*v.weight) / matrix.Float(len(v.neighbors)))
+			changes[i] = delta.Scale(min(1, matrix.Abs(op.Strength)*v.weight) / total)
 		}
 		for i, v := range region {
 			m.Positions[v.id].AddAssign(changes[i])

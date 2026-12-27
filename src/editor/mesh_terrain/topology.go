@@ -90,6 +90,36 @@ func partitionMesh(m *Mesh, op Operation) error {
 		if id < 0 || id > MaxTriangles {
 			return fmt.Errorf("invalid section ID %d", id)
 		}
+		if op.Mode == "triangle" || op.Mode == "section" || op.Mode == "component" {
+			face := op.Brush.HitFace - 1
+			if op.Brush.HitFace == 0 {
+				nearest := matrix.Inf(1)
+				for i := range m.Sections {
+					if d := centroid(i).SquareDistance(op.Center); d < nearest {
+						face, nearest = i, d
+					}
+				}
+			}
+			if face < 0 || face >= len(m.Sections) {
+				return fmt.Errorf("pick a valid face to split")
+			}
+			if op.Mode == "triangle" {
+				m.Sections[face] = id
+				return nil
+			}
+			from := m.Sections[face]
+			var island []bool
+			if op.Mode == "component" {
+				island = make([]bool, len(m.Positions))
+				paintIsland(m, m.Indices[3*face], island)
+			}
+			for i, section := range m.Sections {
+				if island == nil && section == from || island != nil && island[m.Indices[3*i]] {
+					m.Sections[i] = id
+				}
+			}
+			return nil
+		}
 		normal := op.Normal
 		if normal == (matrix.Vec3{}) {
 			normal = matrix.Vec3Right()
@@ -100,7 +130,7 @@ func partitionMesh(m *Mesh, op Operation) error {
 			if op.Radius > 0 {
 				in = d.LengthSquared() <= op.Radius*op.Radius
 			}
-			if in {
+			if in != (op.Mode == "invert") {
 				m.Sections[i] = id
 			}
 		}
@@ -238,6 +268,20 @@ func expandMesh(m *Mesh, op Operation) error {
 	}
 	id := nextSection(m)
 	if op.Mode == "mirror" {
+		if op.MirrorCorners {
+			op.MirrorCorners = false
+			for _, axis := range []int{0, 2} {
+				op.Delta = matrix.Vec3{}
+				op.Delta[axis] = 1
+				if delta[axis] < 0 {
+					op.Delta[axis] = -1
+				}
+				if err := expandMesh(m, op); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		normal := delta.Normal()
 		plane := m.Positions[0].Dot(normal)
 		for _, p := range m.Positions {
@@ -256,7 +300,15 @@ func expandMesh(m *Mesh, op Operation) error {
 		return weldBoundary(m, op.Value)
 	}
 	edges := borderEdges(m)
+	local := op.Mode == "local" || op.Mode == "localSpan"
 	var selection map[refinementEdge]bool
+	if op.Mode == "localSpan" {
+		var err error
+		selection, err = selectLocalSpan(m, op)
+		if err != nil {
+			return err
+		}
+	}
 	if op.Mode == "span" {
 		loops, err := nearestBorders(m, edges, op.Center, 1)
 		if err != nil {
@@ -277,6 +329,9 @@ func expandMesh(m *Mesh, op Operation) error {
 		if op.Radius > 0 && a.Add(b).Scale(.5).Distance(op.Center) > op.Radius {
 			return true
 		}
+		if local {
+			return selection != nil && !selection[refinementKey(e.a, e.b)]
+		}
 		if selection != nil {
 			return !selection[refinementKey(e.a, e.b)] || axis.Cross(delta).LengthSquared() == 0
 		}
@@ -295,11 +350,22 @@ func expandMesh(m *Mesh, op Operation) error {
 	}
 	m.Normals = nil
 	step := delta.Shrink(matrix.Float(steps))
+	if op.StepSize > 0 {
+		step = delta.Normal().Scale(op.StepSize)
+	}
+	var frames map[uint32]matrix.Vec3
+	if local {
+		var err error
+		frames, err = extrusionFrames(m, edges, op, step.Length())
+		if err != nil {
+			return err
+		}
+	}
 	// Extrapolate the adjacent triangle's UV gradient across the new strip.
 	// A vertical wall uses the outward direction in the original face.
-	uvStep := make([]matrix.Vec2, len(edges))
+	uvStep := make(map[uint32]matrix.Vec2)
 	if len(m.UVs) > 0 {
-		for i, e := range edges {
+		for _, e := range edges {
 			ab := m.Positions[e.b].Subtract(m.Positions[e.a])
 			ac := m.Positions[e.c].Subtract(m.Positions[e.a])
 			l2 := ab.LengthSquared()
@@ -311,11 +377,20 @@ func expandMesh(m *Mesh, op Operation) error {
 			if in.LengthSquared() == 0 {
 				continue
 			}
-			u, v := ab.Dot(step)/l2, in.Dot(step)/in.LengthSquared()
-			if u == 0 && v == 0 {
-				v = -step.Length() / in.Length()
+			for _, vertex := range [2]uint32{e.a, e.b} {
+				if _, exists := uvStep[vertex]; exists {
+					continue
+				}
+				move := step
+				if local {
+					move = frames[vertex]
+				}
+				u, v := ab.Dot(move)/l2, in.Dot(move)/in.LengthSquared()
+				if u == 0 && v == 0 {
+					v = -move.Length() / in.Length()
+				}
+				uvStep[vertex] = m.UVs[e.b].Subtract(m.UVs[e.a]).Scale(u - v*t).Add(m.UVs[e.c].Subtract(m.UVs[e.a]).Scale(v))
 			}
-			uvStep[i] = m.UVs[e.b].Subtract(m.UVs[e.a]).Scale(u - v*t).Add(m.UVs[e.c].Subtract(m.UVs[e.a]).Scale(v))
 		}
 	}
 	for range steps {
@@ -329,9 +404,17 @@ func expandMesh(m *Mesh, op Operation) error {
 					return fmt.Errorf("expansion exceeds vertex limit")
 				}
 				layer[v] = interpolateEdge(m, v, v, 0)
-				m.Positions[layer[v]].AddAssign(step)
+				move := step
+				if local {
+					move = frames[v]
+					frames[layer[v]] = move
+					delete(frames, v)
+				}
+				m.Positions[layer[v]].AddAssign(move)
 				if len(m.UVs) > 0 {
-					m.UVs[layer[v]] = m.UVs[layer[v]].Add(uvStep[i])
+					m.UVs[layer[v]] = m.UVs[layer[v]].Add(uvStep[v])
+					uvStep[layer[v]] = uvStep[v]
+					delete(uvStep, v)
 				}
 			}
 			a, b := layer[e.a], layer[e.b]
@@ -609,7 +692,10 @@ func fillBoundary(m *Mesh, center matrix.Vec3) error {
 	if err != nil {
 		return err
 	}
-	loop := loops[0]
+	return fillLoop(m, loops[0])
+}
+
+func fillLoop(m *Mesh, loop []uint32) error {
 	if len(loop) > 4096 {
 		return fmt.Errorf("fill supports at most 4096 edges")
 	}

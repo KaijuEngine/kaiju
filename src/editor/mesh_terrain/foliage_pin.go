@@ -16,17 +16,19 @@ const firstManualPlant uint64 = 1 << 44
 // FoliagePin fixes a placement to a triangle or suppresses a generated
 // candidate. Corner IDs let it follow sculpting while the topology is stable.
 type FoliagePin struct {
-	Candidate uint64      `json:"candidate"`
-	Hidden    bool        `json:"hidden,omitempty"`
-	Face      int         `json:"face"`
-	Corners   [3]uint32   `json:"corners"`
-	Weights   matrix.Vec3 `json:"weights"`
+	Suppressed bool        `json:"suppressed,omitempty"` // Last selective reapply failed one or more filter checks.
+	Candidate  uint64      `json:"candidate"`
+	Hidden     bool        `json:"hidden,omitempty"`
+	Face       int         `json:"face"`
+	Corners    [3]uint32   `json:"corners"`
+	Weights    matrix.Vec3 `json:"weights"`
 }
 
 func cloneFoliage(in []Foliage) []Foliage {
 	out := slices.Clone(in)
 	for i := range out {
 		out[i].Pins = slices.Clone(out[i].Pins)
+		out[i].Overrides = cloneTransforms(in[i].Overrides)
 	}
 	return out
 }

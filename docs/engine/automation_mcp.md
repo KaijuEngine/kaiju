@@ -119,6 +119,20 @@ the preview. A failed request leaves the previous trial available.
 | Change the type of the selected row | Load the row first, select another tool, then use `previewReplace` followed by `replace`. |
 | Abandon a tool trial | Use `tool_action` with `discard` and the reviewed inspector revision. |
 
+To leave the current editable mesh tool for another artist, use
+`tool_action{revision=i.revision,action="addPreset",name="Tunnel",description="East passage"}`.
+Read `inspector().presets` or `current().presets` to discover the ordered
+palette. Load a copy using `set_tool{revision=i.revision,preset="Tunnel"}`.
+Use `action="updatePreset"` with `preset` identifying the old entry,
+plus the desired `name` and `description`, to replace its settings.
+Finish any trial first. Save the document to persist presets.
+
+Read session preferences in `inspector().workspace`. Set individual keys
+with `set_tool{revision=i.revision,workspace={grid=0.5}}`. `grid` affects
+placement clicks. The other keys are `allTools`, `shortLabels`,
+`hideExperimental`, `acceptOnEscape` and `acceptOnExit`. Preserve these
+artist preferences unless asked to change them.
+
 After a stale revision error, read the current inspector again and review
 the changes. For a proposal spanning several operations, use the separate
 document workflow below.

@@ -13,25 +13,59 @@ import (
 // Foliage describes a species scattered on the evaluated mesh. Density is
 // candidates per square unit of surface, before the mask and spacing tests.
 type Foliage struct {
-	Name        string       `json:"name"`
-	Mesh        string       `json:"mesh"`
-	Material    string       `json:"material,omitempty"`
-	Mask        string       `json:"mask,omitempty"`
-	Density     matrix.Float `json:"density"`
-	Spacing     matrix.Float `json:"spacing,omitempty"`
-	MinSlope    matrix.Float `json:"minSlope,omitempty"`
-	MaxSlope    matrix.Float `json:"maxSlope,omitempty"`
-	MinHeight   matrix.Float `json:"minHeight,omitempty"`
-	MaxHeight   matrix.Float `json:"maxHeight,omitempty"`
-	MinScale    matrix.Float `json:"minScale,omitempty"`
-	MaxScale    matrix.Float `json:"maxScale,omitempty"`
-	Offset      matrix.Float `json:"offset,omitempty"`
-	Seed        int          `json:"seed,omitempty"`
-	AlignNormal bool         `json:"alignNormal,omitempty"`
-	RandomYaw   bool         `json:"randomYaw,omitempty"`
-	Hidden      bool         `json:"hidden,omitempty"`
-	Pins        []FoliagePin `json:"pins,omitempty"`
-	NextPin     uint64       `json:"nextPin,omitempty"`
+	Overrides         []FoliageTransform `json:"overrides,omitempty"`
+	ReapplyRotation   bool               `json:"reapplyRotation,omitempty"`
+	ReapplyScale      bool               `json:"reapplyScale,omitempty"`
+	ReapplyOffset     bool               `json:"reapplyOffset,omitempty"`
+	BrushGroup        string             `json:"brushGroup,omitempty"`
+	SingleMode        string             `json:"singleMode,omitempty"`
+	ReapplyMoves      bool               `json:"reapplyMoves,omitempty"`
+	ReapplyExclusions bool               `json:"reapplyExclusions,omitempty"`
+	ReapplySlope      bool               `json:"reapplySlope,omitempty"`
+	ReapplyHeight     bool               `json:"reapplyHeight,omitempty"`
+	ReapplyMask       bool               `json:"reapplyMask,omitempty"`
+	ReapplyColor      bool               `json:"reapplyColor,omitempty"`
+	ReapplySpacing    bool               `json:"reapplySpacing,omitempty"`
+	Name              string             `json:"name"`
+	Mesh              string             `json:"mesh"`
+	Material          string             `json:"material,omitempty"`
+	Mask              string             `json:"mask,omitempty"`
+	MinWeight         matrix.Float       `json:"minWeight,omitempty"`
+	ExcludeMask       string             `json:"excludeMask,omitempty"`
+	ExcludeWeight     matrix.Float       `json:"excludeWeight,omitempty"`
+	SingleRadius      matrix.Float       `json:"singleRadius,omitempty"`
+	RedMask           string             `json:"redMask,omitempty"`
+	RedThreshold      matrix.Float       `json:"redThreshold,omitempty"`
+	GreenMask         string             `json:"greenMask,omitempty"`
+	GreenThreshold    matrix.Float       `json:"greenThreshold,omitempty"`
+	BlueMask          string             `json:"blueMask,omitempty"`
+	BlueThreshold     matrix.Float       `json:"blueThreshold,omitempty"`
+	AlphaMask         string             `json:"alphaMask,omitempty"`
+	AlphaThreshold    matrix.Float       `json:"alphaThreshold,omitempty"`
+	Scaling           string             `json:"scaling,omitempty"`
+	MinScaleY         matrix.Float       `json:"minScaleY,omitempty"`
+	MaxScaleY         matrix.Float       `json:"maxScaleY,omitempty"`
+	MinScaleZ         matrix.Float       `json:"minScaleZ,omitempty"`
+	MaxScaleZ         matrix.Float       `json:"maxScaleZ,omitempty"`
+	OffsetRange       matrix.Float       `json:"offsetRange,omitempty"`
+	RandomPitch       matrix.Float       `json:"randomPitch,omitempty"`
+	AlignMaxAngle     matrix.Float       `json:"alignMaxAngle,omitempty"`
+	AverageNormal     bool               `json:"averageNormal,omitempty"`
+	Density           matrix.Float       `json:"density"`
+	Spacing           matrix.Float       `json:"spacing,omitempty"`
+	MinSlope          matrix.Float       `json:"minSlope,omitempty"`
+	MaxSlope          matrix.Float       `json:"maxSlope,omitempty"`
+	MinHeight         matrix.Float       `json:"minHeight,omitempty"`
+	MaxHeight         matrix.Float       `json:"maxHeight,omitempty"`
+	MinScale          matrix.Float       `json:"minScale,omitempty"`
+	MaxScale          matrix.Float       `json:"maxScale,omitempty"`
+	Offset            matrix.Float       `json:"offset,omitempty"`
+	Seed              int                `json:"seed,omitempty"`
+	AlignNormal       bool               `json:"alignNormal,omitempty"`
+	RandomYaw         bool               `json:"randomYaw,omitempty"`
+	Hidden            bool               `json:"hidden,omitempty"`
+	Pins              []FoliagePin       `json:"pins,omitempty"`
+	NextPin           uint64             `json:"nextPin,omitempty"`
 }
 
 // Placement is in the same local space as the source mesh. Species indexes
@@ -57,6 +91,15 @@ func (f Foliage) defaults() Foliage {
 	if f.MaxScale == 0 {
 		f.MaxScale = f.MinScale
 	}
+	for _, axis := range [][2]*matrix.Float{{&f.MinScaleY, &f.MaxScaleY}, {&f.MinScaleZ, &f.MaxScaleZ}} {
+		if *axis[0] == 0 && *axis[1] == 0 {
+			*axis[0], *axis[1] = f.MinScale, f.MaxScale
+		} else if *axis[1] == 0 {
+			*axis[1] = *axis[0]
+		} else if *axis[0] == 0 {
+			*axis[0] = 1
+		}
+	}
 	return f
 }
 
@@ -68,7 +111,13 @@ func ValidateFoliage(species []Foliage) error {
 		if err := s.validatePins(); err != nil {
 			return fmt.Errorf("foliage %d: %w", i, err)
 		}
+		if err := s.validateOverrides(); err != nil {
+			return fmt.Errorf("foliage %d: %w", i, err)
+		}
 		f := s.defaults()
+		if err := f.validateSettings(); err != nil {
+			return fmt.Errorf("foliage %d: %w", i, err)
+		}
 		for _, v := range []matrix.Float{f.Density, f.Spacing, f.MinSlope, f.MaxSlope,
 			f.MinHeight, f.MaxHeight, f.MinScale, f.MaxScale, f.Offset} {
 			if !validNumber(v) {
@@ -109,9 +158,7 @@ func Scatter(m *Mesh, species []Foliage) ([]Placement, error) {
 		}
 		f := s.defaults()
 		// Distinct mesh assets shouldn't coincide even with the same seed.
-		hash := fnv.New64a()
-		hash.Write([]byte(f.Mesh))
-		seed := hash.Sum64() ^ uint64(f.Seed)
+		seed := f.scatterSeed()
 		grid := make(foliageGrid)
 		overrides := make(map[uint64]bool, len(f.Pins))
 		for _, pin := range f.Pins {
@@ -120,20 +167,26 @@ func Scatter(m *Mesh, species []Foliage) ([]Placement, error) {
 				continue
 			}
 			overrides[pin.Candidate] = !pin.Hidden
-			if pin.Hidden {
+			if pin.Hidden || pin.Suppressed {
 				continue
 			}
-			pos.AddAssign(normal.Scale(f.Offset))
+			normal = f.surfaceNormal(m, normal, pin.Corners, pin.Weights)
+			pos.AddAssign(normal.Scale(f.offset(seed, pin.Candidate)))
 			if !validVector(pos) || len(result) >= 100_000 {
 				return nil, fmt.Errorf("foliage pin outside placement limits")
 			}
 			if f.Spacing > 0 {
-				grid.insert(pos, f.Spacing)
+				grid.reserve(pos, f.Spacing)
 			}
 			result = append(result, f.place(i, pos, normal, seed, pin.Candidate))
 		}
 		if f.Density == 0 {
 			continue
+		}
+		filters := f.colorFilters()
+		var exclusion []matrix.Float
+		if f.ExcludeMask != "" {
+			exclusion = m.Weights[f.ExcludeMask]
 		}
 		var mask []matrix.Float
 		if f.Mask != "" {
@@ -188,14 +241,25 @@ func Scatter(m *Mesh, species []Foliage) ([]Placement, error) {
 				if x+y > 1 {
 					x, y = 1-x, 1-y
 				}
-				if mask != nil && chance >= mask[a]*(1-x-y)+mask[b]*x+mask[c]*y {
+				if mask != nil {
+					weight := mask[a]*(1-x-y) + mask[b]*x + mask[c]*y
+					if mask[a]+(mask[b]-mask[a])*x+(mask[c]-mask[a])*y < f.MinWeight || chance >= weight {
+						continue
+					}
+				}
+				if exclusion != nil && exclusion[a]+(exclusion[b]-exclusion[a])*x+(exclusion[c]-exclusion[a])*y > f.ExcludeWeight {
+					continue
+				}
+				corners, weights := [3]uint32{a, b, c}, matrix.Vec3{1 - x - y, x, y}
+				if !filters.accepts(m, corners, weights) {
 					continue
 				}
 				pos := p.Add(u.Scale(x)).Add(v.Scale(y))
 				if pos.Y() < f.MinHeight || pos.Y() > f.MaxHeight {
 					continue
 				}
-				pos.AddAssign(n.Scale(f.Offset))
+				normal := f.surfaceNormal(m, n, corners, weights)
+				pos.AddAssign(normal.Scale(f.offset(seed, candidate)))
 				if !validVector(pos) {
 					return nil, fmt.Errorf("foliage %d offset exceeds coordinate range", i)
 				}
@@ -210,27 +274,59 @@ func Scatter(m *Mesh, species []Foliage) ([]Placement, error) {
 				if len(result) >= 100_000 {
 					return nil, fmt.Errorf("foliage exceeds 100000 placements, increase spacing or reduce density")
 				}
-				result = append(result, f.place(i, pos, n, seed, candidate))
+				result = append(result, f.place(i, pos, normal, seed, candidate))
+			}
+		}
+	}
+	// Artist transforms are applied after distribution and spacing. Moving
+	// one plant a few centimeters must not regenerate its neighbors.
+	for i := range result {
+		p := &result[i]
+		if tr, ok := species[p.Species].Transform(p.Candidate); ok {
+			if tr.Rotation != nil {
+				p.Rotation = *tr.Rotation
+			}
+			if tr.Scale != nil {
+				p.Scale = *tr.Scale
+			}
+			if tr.Offset != nil {
+				p.Position.AddAssign(*tr.Offset)
+				if !validVector(p.Position) {
+					return nil, fmt.Errorf("foliage %d offset exceeds coordinate range", p.Species)
+				}
 			}
 		}
 	}
 	return result, nil
 }
 
-func (f Foliage) place(species int, pos, normal matrix.Vec3, seed, candidate uint64) Placement {
+func (f *Foliage) scatterSeed() uint64 {
+	hash := fnv.New64a()
+	hash.Write([]byte(f.Mesh))
+	return hash.Sum64() ^ uint64(f.Seed)
+}
+
+func (f *Foliage) place(species int, pos, normal matrix.Vec3, seed, candidate uint64) Placement {
 	rng := rand.New(rand.NewPCG(candidate, seed))
 	yaw, scale := matrix.Float(rng.Float32()), matrix.Float(rng.Float32())
 	rotation := matrix.Vec3Zero()
 	if f.RandomYaw {
 		rotation[1] = yaw * 360
 	}
+	rotation[0] = matrix.Float(rng.Float32()) * f.RandomPitch
 	if f.AlignNormal {
 		align := matrix.QuatAngleBetween(matrix.Vec3Up(), normal)
+		if f.AlignMaxAngle > 0 {
+			limit := matrix.Deg2Rad(f.AlignMaxAngle)
+			if angle := matrix.Acos(matrix.Clamp(normal.Y(), -1, 1)); angle > limit {
+				align = matrix.QuaternionSlerp(matrix.QuaternionIdentity(), align, limit/angle)
+			}
+		}
 		rotation = align.Multiply(matrix.QuaternionFromEuler(rotation)).ToEuler()
 	}
 	return Placement{
 		Species: species, Candidate: candidate, Position: pos, Rotation: rotation,
-		Scale: matrix.NewVec3XYZ(f.MinScale + scale*(f.MaxScale-f.MinScale)),
+		Scale: f.instanceScale(scale, rng),
 	}
 }
 
@@ -238,11 +334,21 @@ func (f Foliage) place(species int, pos, normal matrix.Vec3, seed, candidate uin
 // while limiting distance tests to the 27 adjacent cells of this species.
 type foliageGrid map[[3]int][]matrix.Vec3
 
-func (g foliageGrid) insert(pos matrix.Vec3, spacing matrix.Float) bool {
+func foliageCell(pos matrix.Vec3, spacing matrix.Float) [3]int {
 	var key [3]int
 	for axis, x := range pos {
 		key[axis] = int(matrix.Floor(x / spacing))
 	}
+	return key
+}
+
+func (g foliageGrid) reserve(pos matrix.Vec3, spacing matrix.Float) {
+	key := foliageCell(pos, spacing)
+	g[key] = append(g[key], pos)
+}
+
+func (g foliageGrid) insert(pos matrix.Vec3, spacing matrix.Float) bool {
+	key := foliageCell(pos, spacing)
 	for x := -1; x <= 1; x++ {
 		for y := -1; y <= 1; y++ {
 			for z := -1; z <= 1; z++ {

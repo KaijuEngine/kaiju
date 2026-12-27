@@ -122,6 +122,16 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 		if _, err := v.doc.TerrainMaterial(s.Doc.Material); err != nil {
 			v.issue(loc, "terrain.material", "%v", err)
 		}
+		for i, p := range s.Doc.Profiles {
+			loc.Field = fmt.Sprintf("profiles[%d].material", i)
+			if _, err := v.doc.TerrainMaterial(p.Material); err != nil {
+				v.issue(loc, "terrain.material", "Build profile %q: %v", p.Name, err)
+			}
+		}
+		loc.Field = "outputChannels"
+		if _, err := s.Doc.BuildProfile().Prepare(s.Mesh); err != nil {
+			v.issue(loc, "terrain.output", "%v", err)
+		}
 		for i, f := range s.Doc.Foliage {
 			loc.Field = fmt.Sprintf("foliage[%d].mesh", i)
 			if _, _, err := v.doc.terrainMesh(f.Mesh, v.meshes); err != nil {

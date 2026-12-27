@@ -36,7 +36,10 @@ type TerrainFrame struct {
 	eye, target   matrix.Vec3
 	yaw, pitch    matrix.Float
 	surface       displayMode
+	overlays      uint64
 	width, height int
+	clusters      clusterOptions
+	buildBounds   bool
 }
 
 func (w *Workspace) TerrainCaptureFrame() (TerrainFrame, error) {
@@ -49,8 +52,9 @@ func (w *Workspace) TerrainCaptureFrame() (TerrainFrame, error) {
 	c := v.view.Camera().(*cameras.TurntableCamera)
 	width, height := v.view.Target().Size()
 	return TerrainFrame{
-		View: v.view, ID: s.Doc.ID, Revision: s.Revision, Mode: displayNames[v.mode], Trial: w.preview != nil,
-		session: s, channel: v.weightChannel(), surface: v.surfaceMode(),
+		overlays: v.overlayRevision,
+		View:     v.view, ID: s.Doc.ID, Revision: s.Revision, Mode: displayNames[v.mode], Trial: w.preview != nil,
+		session: s, channel: v.weightChannel(), surface: v.surfaceMode(), clusters: v.cook.options, buildBounds: w.buildBounds,
 		eye: c.Position(), target: c.LookAt(), yaw: c.Yaw(), pitch: c.Pitch(), width: width, height: height,
 	}, nil
 }

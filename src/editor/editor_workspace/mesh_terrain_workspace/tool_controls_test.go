@@ -51,7 +51,7 @@ if edit.tool=="heightmap" or edit.tool=="texture" then
  edit.raster={width=2,height=2,values={0,1,0,1}}
 elseif edit.tool=="convert" or edit.tool=="mesh" then
  edit.source={positions={{-2,1,-1},{0,1,2},{2,1,-1}},indices={0,1,2}}
-elseif edit.tool=="spline" or edit.tool=="splineRemesh" then
+elseif edit.tool=="spline" or edit.tool=="splineRemesh" or edit.tool=="drawSpline" then
  edit.points={{-3,1,-3},{3,1,3}}
 end
 local r=t.patch{revision=s.revision,edits={edit}}
@@ -110,7 +110,7 @@ t.apply{revision=r.revision}`, entry.ID))
 func verifyInspectorFields(t *testing.T, w *Workspace) {
 	t.Helper()
 	visible := terrain.VisibleToolControls(w.op)
-	for _, id := range []string{"source", "raster", "points"} {
+	for _, id := range []string{"source", "raster", "points", "outputs"} {
 		if w.el(id+"Panel").HasClass("hidden") == slices.Contains(visible, id) {
 			t.Fatalf("incorrect %s panel visibility for %s", id, w.op.Mode)
 		}
@@ -170,6 +170,12 @@ func exerciseToolControls(t *testing.T, w *Workspace, h mcp.Handler, click func(
 				continue
 			}
 			// Change a driver only after its dependent settings are exercised.
+			if f.ID == "opSkipRotation" && !seen["opRotation"] || f.ID == "opWeldEdges" && !seen["opValue"] {
+				continue
+			}
+			if f.ID == "opAlignNormal" && w.op.AlignNormal && !seen["opNormal"] {
+				continue
+			}
 			if f.ID == "opChannel" || f.ID == "opSize" && w.op.Tool == "boolean" {
 				continue
 			}
@@ -200,6 +206,35 @@ func exerciseToolControls(t *testing.T, w *Workspace, h mcp.Handler, click func(
 	editVisible()
 	cycleChoices()
 	switch w.op.Tool {
+	case "vertexPaint":
+		w.el("opMode").UI.ToSelect().PickOptionByLabel("swapChannels")
+		for _, id := range []string{"brushSourceComponent", "brushTargetComponent"} {
+			if w.el("row" + id).HasClass("hidden") {
+				t.Fatalf("missing swap control %s", id)
+			}
+			w.el(id).UI.ToSelect().PickOptionByLabel("b")
+			seen[id] = true
+		}
+		w.el("opMode").UI.ToSelect().PickOptionByLabel("copyWeight")
+	case "attribute":
+		w.el("brushAction").UI.ToSelect().PickOptionByLabel("unpack")
+		w.el("brushSourceComponent").UI.ToSelect().PickOptionByLabel("a")
+		seen["brushSourceComponent"] = true
+		w.el("brushAction").UI.ToSelect().PickOptionByLabel("fill")
+	case "pattern":
+		choose := func(field, value string) {
+			w.el(field).UI.ToSelect().PickOptionByLabel(value)
+			seen[field] = true
+			editVisible()
+		}
+		choose("opPatternSpacing", "count")
+		choose("opPatternElements", "random")
+		choose("opPatternAxis", "z")
+		choose("opPatternOutput", "combined")
+		choose("opMode", "grid")
+		choose("opPatternPlane", "xy")
+		choose("opPatternRowSpacing", "step")
+		choose("opMode", "radial")
 	case "split":
 		submit("opRadius", "0")
 	case "resection":
@@ -207,6 +242,9 @@ func exerciseToolControls(t *testing.T, w *Workspace, h mcp.Handler, click func(
 			submit(key, "0")
 		}
 	case "boolean":
+		w.el("opMode").UI.ToSelect().PickOptionByLabel("subtract")
+		w.el("opEmbedding").UI.ToSelect().PickOptionByLabel("inside")
+		seen["opEmbedding"] = true
 		submit("opSize0", "2")
 		submit("opSize1", "3")
 		submit("opSize2", "4")
@@ -215,6 +253,18 @@ func exerciseToolControls(t *testing.T, w *Workspace, h mcp.Handler, click func(
 		submit("opIterations", "0")
 	}
 	editVisible()
+	if slices.Contains(all, "outputs") {
+		click("modifierAddOutput")
+		submit("outputChannel", "Secondary")
+		submit("outputSource", "constant")
+		submit("outputValue", "0.75")
+		submit("outputOpacity", "0.5")
+		w.el("outputBlend").UI.ToSelect().PickOptionByLabel("max")
+		if len(w.op.Outputs) != 1 || w.op.Outputs[0].Channel != "Secondary" || w.op.Outputs[0].Opacity == nil || *w.op.Outputs[0].Opacity != .5 || w.op.Outputs[0].Blend != "max" {
+			t.Fatal("modifier output settings lost")
+		}
+		seen["outputs"] = true
+	}
 	if slices.Contains(all, "opChannel") {
 		submit("opChannel", "Snow")
 		if w.op.Channel != "Snow" {
@@ -224,6 +274,9 @@ func exerciseToolControls(t *testing.T, w *Workspace, h mcp.Handler, click func(
 		editVisible()
 	}
 	if slices.Contains(all, "points") {
+		if w.op.Tool == "vertexPaint" {
+			w.el("opMode").UI.ToSelect().PickOptionByLabel("brush")
+		}
 		if w.el("pointsPanel").HasClass("hidden") {
 			t.Fatal("points not editable")
 		}
@@ -357,6 +410,12 @@ func editInspectorValue(t *testing.T, w *Workspace, f field, submit func(string,
 
 func (a inspectorAdapter) Invoke(ctx context.Context, name string, args automation.Args) (any, error) {
 	switch name {
+	case "terrain.view":
+		return a.w.TerrainView()
+	case "terrain.set_view":
+		return a.w.SetTerrainView(args)
+	case "terrain.pick":
+		return a.w.PickTerrain(args)
 	case "terrain.current":
 		return a.w.TerrainSnapshot()
 	case "terrain.trial":
@@ -369,7 +428,7 @@ func (a inspectorAdapter) Invoke(ctx context.Context, name string, args automati
 		}
 		return a.w.TerrainInspector(), nil
 	case "terrain.tool_action":
-		if err := a.w.TerrainToolAction(args["revision"].(string), args["action"].(string)); err != nil {
+		if err := a.w.TerrainToolCommand(args); err != nil {
 			return nil, err
 		}
 		return a.w.TerrainInspector(), nil

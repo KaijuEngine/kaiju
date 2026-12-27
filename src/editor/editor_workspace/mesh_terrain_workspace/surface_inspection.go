@@ -68,7 +68,11 @@ func (w *Workspace) showSurfaceSelection() {
 	if len(m.NormalGroups) > 0 {
 		fmt.Fprintf(&b, "\nNormal group  %d", v.NormalGroup)
 	}
-	if len(m.UVs) > 0 {
+	if name := w.view.diagnostics.UVSet; name != "" {
+		if u, v, ok := inspectorUVPair(m, name); ok {
+			fmt.Fprintf(&b, "\nUV %s  %g, %g", name, u[w.inspectVertex-1], v[w.inspectVertex-1])
+		}
+	} else if len(m.UVs) > 0 {
 		fmt.Fprintf(&b, "\nUV  %g, %g", v.UV[0], v.UV[1])
 	}
 	fmt.Fprintf(&b, "\nRGBA  %g, %g, %g, %g", v.Color[0], v.Color[1], v.Color[2], v.Color[3])

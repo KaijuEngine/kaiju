@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/tinybvh"
 )
 
 // Edges are keyed by vertex IDs, not positions. This preserves deliberate
@@ -37,78 +38,70 @@ func remeshModifier(m *Mesh, op Operation, path modifierPath) error {
 	if op.Iterations > 8 {
 		return fmt.Errorf("remesh supports up to 8 passes")
 	}
+	inv := matrix.QuaternionFromEuler(op.Rotation)
+	inv.Conjugate()
 	density := func(p matrix.Vec3) matrix.Float {
 		var d matrix.Float
 		if op.Tool == "splineRemesh" {
-			d, _ = path.sample(p)
+			r, h := path.sample(p)
+			if !op.inReach(p.Y() - h) {
+				return 0
+			}
+			d = r
+		} else if !op.Size.IsZero() {
+			return op.boxWeight(inv.Rotate(p.Subtract(op.Center)))
 		} else {
 			d = p.Distance(op.Center)
 		}
 		return modifierFalloff(d, op)
 	}
 	refine := op
-	if op.Mode == "remesh" {
+	if op.Mode == "remesh" || op.Mode == "simplify" {
 		if op.Frequency <= 0 {
 			return fmt.Errorf("adaptive remesh needs a positive target edge length")
 		}
 		// A dead band prevents oscillation between refinement and collapse.
 		refine.Frequency *= 4.0 / 3.0
 	}
+	var input Mesh
+	var region *refinementRegion
+	if op.Tool == "splineRemesh" && op.Radius > 0 {
+		region = splineRegion(&op, path)
+	} else if op.Tool == "remesh" && !op.Size.IsZero() {
+		region = boxRegion(&op, inv)
+	}
+	var tree *tinybvh.BVH
+	if op.ProjectBack && len(m.Indices) > 0 {
+		input = m.Clone()
+		var err error
+		tree, err = tinybvh.New(input.Positions, input.Indices, tinybvh.Options{})
+		if err != nil {
+			return err
+		}
+	}
 	for range max(1, op.Iterations) {
-		if op.Mode == "remesh" {
+		if op.Mode == "remesh" || op.Mode == "simplify" {
 			coarsenTriangles(m, op, density)
 		}
-		if err := refineTriangles(m, refine, density, nil); err != nil {
-			return err
+		if op.Mode != "simplify" {
+			if err := refineRegion(m, refine, density, region); err != nil {
+				return err
+			}
 		}
 		if op.Mode == "smooth" || op.Mode == "remesh" {
 			relaxInterior(m, op, density)
 		}
-	}
-	return nil
-}
-
-// Compare terrain-edge interpolation to the projected raster before
-// displacement. Linear patches need no extra geometry. Each split still
-// propagates to both neighboring triangles through refineTriangles.
-func refineTexturePatch(m *Mesh, op Operation) error {
-	if op.Iterations > 8 {
-		return fmt.Errorf("texture supports up to 8 refinement passes")
-	}
-	inv := matrix.QuaternionFromEuler(op.Rotation)
-	inv.Conjugate()
-	sample := func(p matrix.Vec3) matrix.Float {
-		d := max(matrix.Abs(p.X()), matrix.Abs(p.Z()))
-		if d > op.Radius {
-			return 0
-		}
-		h := op.Raster.Sample(.5+.5*p.X()/op.Radius, .5+.5*p.Z()/op.Radius)
-		return (h - op.Value) * modifierFalloff(d, op)
-	}
-	refine := func(a, b matrix.Vec3) bool {
-		x := snapModifierBoundary(inv.Rotate(a.Subtract(op.Center)), &op)
-		y := snapModifierBoundary(inv.Rotate(b.Subtract(op.Center)), &op)
-		for _, axis := range [...]int{0, 2} {
-			if min(x[axis], y[axis]) > op.Radius || max(x[axis], y[axis]) < -op.Radius {
-				return false
+		if tree != nil {
+			for i, p := range m.Positions {
+				if density(p) <= 0 || op.Mask != "" && op.maskFactor(m.Weights[op.Mask][i]) <= 0 {
+					continue
+				}
+				if pin, err := nearestPin(&input, tree, p, 0); err == nil {
+					if q, ok := pin.Anchor(&input); ok {
+						m.Positions[i] = q
+					}
+				}
 			}
-		}
-		u, v := sample(x), sample(y)
-		for _, t := range [...]matrix.Float{.25, .5, .75} {
-			h := sample(matrix.Vec3Lerp(x, y, t))
-			if matrix.Abs(h-matrix.Lerp(u, v, t)) > .01 {
-				return true
-			}
-		}
-		return false
-	}
-	for range op.Iterations {
-		count := len(m.Positions)
-		if err := refineTriangles(m, op, nil, refine); err != nil {
-			return err
-		}
-		if count == len(m.Positions) {
-			break
 		}
 	}
 	return nil
@@ -125,7 +118,10 @@ func coarsenTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Fl
 	frozen := make([]bool, n)
 	mask := m.Weights[op.Mask]
 	for i, p := range m.Positions {
-		frozen[i] = density(p) <= 0 || (op.Mask != "" && mask[i] <= 0)
+		frozen[i] = density(p) <= 0 || (op.Mask != "" && op.maskFactor(mask[i]) <= 0)
+	}
+	for edge := range protectedEdges(m, false, op.SharpAngle) {
+		frozen[edge[0]], frozen[edge[1]] = true, true
 	}
 	// Store incident triangle corners in a single flat array.
 	ranges := make([]int, n+1)
@@ -180,7 +176,10 @@ func coarsenTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Fl
 		}
 		weight := density(matrix.Vec3Lerp(m.Positions[a], m.Positions[b], .5))
 		if op.Mask != "" {
-			weight *= matrix.Clamp(min(mask[a], mask[b]), 0, 1)
+			weight *= min(op.maskFactor(mask[a]), op.maskFactor(mask[b]))
+			if op.DensityScale > 0 {
+				weight /= op.DensityScale * op.DensityScale
+			}
 		}
 		l := m.Positions[a].Distance(m.Positions[b])
 		if l < op.Frequency*.8*weight {
@@ -302,7 +301,7 @@ type faceSeed struct {
 
 // Project onto the actual triangle plane, including vertical and downward
 // faces. Inserting an interior point preserves all three boundary edges.
-func interiorSeed(m *Mesh, tri []uint32, op *Operation, density func(matrix.Vec3) matrix.Float) (matrix.Vec3, bool) {
+func interiorSeed(m *Mesh, tri []uint32, op *Operation) (matrix.Vec3, bool) {
 	a, b, c := m.Positions[tri[0]], m.Positions[tri[1]], m.Positions[tri[2]]
 	ab, ac := b.Subtract(a), c.Subtract(a)
 	length := max(ab.LengthSquared(), ac.LengthSquared(), b.SquareDistance(c))
@@ -320,12 +319,26 @@ func interiorSeed(m *Mesh, tri []uint32, op *Operation, density func(matrix.Vec3
 	if min(u, v, w) <= matrix.FloatEpsilon {
 		return matrix.Vec3{}, false
 	}
-	weight := density(a.Add(ab.Scale(u)).Add(ac.Scale(v)))
+	return matrix.Vec3{w, u, v}, true
+}
+
+func allowInteriorSeed(m *Mesh, tri []uint32, op *Operation, w matrix.Vec3, density func(matrix.Vec3) matrix.Float) bool {
+	a, b, c := m.Positions[tri[0]], m.Positions[tri[1]], m.Positions[tri[2]]
+	ab, ac := b.Subtract(a), c.Subtract(a)
+	if ab.Cross(ac).LengthSquared() == 0 {
+		return false
+	}
+	p := a.Add(ab.Scale(w[1])).Add(ac.Scale(w[2]))
+	weight := matrix.Float(1)
+	if density != nil {
+		weight = density(p)
+	}
 	if op.Mask != "" {
 		mask := m.Weights[op.Mask]
-		weight *= matrix.Clamp(w*mask[tri[0]]+u*mask[tri[1]]+v*mask[tri[2]], 0, 1)
+		weight *= op.maskFactor(w[0]*mask[tri[0]] + w[1]*mask[tri[1]] + w[2]*mask[tri[2]])
 	}
-	return matrix.Vec3{w, u, v}, weight > 0 && (op.Frequency <= 0 || matrix.Sqrt(length)*weight > op.Frequency)
+	length := max(ab.LengthSquared(), ac.LengthSquared(), b.SquareDistance(c))
+	return weight > 0 && (op.Frequency <= 0 || matrix.Sqrt(length)*weight > op.Frequency)
 }
 
 func interpolateFace(m *Mesh, a, b, c uint32, w matrix.Vec3) uint32 {
@@ -357,9 +370,13 @@ func interpolateFace(m *Mesh, a, b, c uint32, w matrix.Vec3) uint32 {
 
 // A single split decision is shared by both incident triangles. Each face
 // then uses one of four templates depending on its number of split edges.
-func refineTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Float, detail func(matrix.Vec3, matrix.Vec3) bool) error {
+func refineRegion(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Float, region *refinementRegion) error {
 	splits := make(map[refinementEdge]uint32)
-	local := op.Tool == "remesh" && op.Radius > 0 && density != nil
+	local := op.Tool == "remesh" && op.Size.IsZero() && op.Radius > 0 && density != nil
+	var fixed map[refinementEdge]bool
+	if op.Boundary == "fixed" {
+		fixed = protectedEdges(m, true, 0)
+	}
 	fractions := make(map[refinementEdge]matrix.Float)
 	var seeds []faceSeed
 	mask := m.Weights[op.Mask]
@@ -367,6 +384,9 @@ func refineTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Flo
 faces:
 	for i := 0; i < len(m.Indices); i += 3 {
 		tri := m.Indices[i : i+3]
+		if region != nil && region.overlaps != nil && !region.overlaps(m.Positions[tri[0]], m.Positions[tri[1]], m.Positions[tri[2]]) {
+			continue
+		}
 		if local {
 			// Sparse brushes miss most triangles. Reject them before any
 			// edge lookups, projections or mask sampling.
@@ -381,12 +401,15 @@ faces:
 		for j, a := range tri {
 			b := tri[(j+1)%3]
 			edge := refinementKey(a, b)
+			if fixed[edge] {
+				continue
+			}
 			if _, ok := splits[edge]; ok {
 				total++
 				continue
 			}
 			first, last := edge[0], edge[1]
-			if local {
+			if local || region != nil {
 				first, last = edge.oriented(m)
 			}
 			x, y := m.Positions[first], m.Positions[last]
@@ -405,13 +428,24 @@ faces:
 				}
 				weight = density(p)
 			}
+			if region != nil && region.edge != nil && (density == nil || weight <= 0) {
+				var ok bool
+				t, ok = region.edge(x, y)
+				if !ok || t <= 0 || t >= 1 {
+					continue
+				}
+				p := matrix.Vec3Lerp(x, y, t)
+				if p == x || p == y {
+					continue
+				}
+				if density != nil {
+					weight = density(p)
+				}
+			}
 			if op.Mask != "" {
-				weight *= matrix.Clamp(matrix.Lerp(mask[first], mask[last], t), 0, 1)
+				weight *= op.maskFactor(matrix.Lerp(mask[first], mask[last], t))
 			}
 			if weight <= 0 || (op.Frequency > 0 && x.Distance(y)*weight <= op.Frequency) {
-				continue
-			}
-			if detail != nil && !detail(x, y) {
 				continue
 			}
 			if len(m.Positions)+len(splits)+len(seeds) >= MaxVertices {
@@ -423,8 +457,15 @@ faces:
 			}
 			total++
 		}
-		if local && total == before {
-			if w, ok := interiorSeed(m, tri, &op, density); ok {
+		if total == before && (local || region != nil && region.face != nil) {
+			var w matrix.Vec3
+			var ok bool
+			if local {
+				w, ok = interiorSeed(m, tri, &op)
+			} else {
+				w, ok = region.face(m.Positions[tri[0]], m.Positions[tri[1]], m.Positions[tri[2]])
+			}
+			if ok && allowInteriorSeed(m, tri, &op, w, density) {
 				if len(m.Positions)+len(splits)+len(seeds) >= MaxVertices {
 					return fmt.Errorf("remesh would exceed %d vertices", MaxVertices)
 				}
@@ -450,7 +491,7 @@ faces:
 			t = .5
 		}
 		a, b := key[0], key[1]
-		if local {
+		if local || region != nil {
 			a, b = key.oriented(m)
 		}
 		interpolateEdge(m, a, b, t)
@@ -526,32 +567,70 @@ func interpolateEdge(m *Mesh, a, b uint32, t matrix.Float) uint32 {
 	return id
 }
 
-// Tangential relaxation improves distribution without smoothing down
-// height detail. Reject movement on open borders and section boundaries.
+// Classify by indexed adjacency, retaining separate UV or normal islands.
+func protectedEdges(m *Mesh, borders bool, sharpAngle matrix.Float) map[refinementEdge]bool {
+	if !borders && sharpAngle <= 0 && len(m.Sections) == 0 {
+		return nil
+	}
+	type incident struct {
+		normal  matrix.Vec3
+		section int
+	}
+	faces := make(map[refinementEdge]incident)
+	out := make(map[refinementEdge]bool)
+	threshold := matrix.Cos(matrix.Deg2Rad(sharpAngle))
+	for i := 0; i < len(m.Indices); i += 3 {
+		tri := m.Indices[i : i+3]
+		current := incident{}
+		if len(m.Sections) > 0 {
+			current.section = m.Sections[i/3]
+		}
+		if sharpAngle > 0 {
+			a, b, c := m.Positions[tri[0]], m.Positions[tri[1]], m.Positions[tri[2]]
+			current.normal = b.Subtract(a).Cross(c.Subtract(a)).Normal()
+		}
+		for j, a := range tri {
+			edge := refinementKey(a, tri[(j+1)%3])
+			if other, ok := faces[edge]; ok {
+				if other.section != current.section || sharpAngle > 0 && other.normal.Dot(current.normal) < threshold {
+					out[edge] = true
+				}
+				delete(faces, edge)
+			} else {
+				faces[edge] = current
+			}
+		}
+	}
+	if borders {
+		for edge := range faces {
+			out[edge] = true
+		}
+	}
+	return out
+}
+
+// Tangential relaxation preserves local height detail. The averaging modes
+// optionally allow open borders to move, while section borders stay fixed.
 func relaxInterior(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Float) {
 	m.RecalculateNormals()
 	type ring struct {
 		sum    matrix.Vec3
-		count  int
+		count  matrix.Float
 		locked bool
 	}
 	rings := make([]ring, len(m.Positions))
-	borders := make(map[refinementEdge]int)
+	borders := protectedEdges(m, op.Boundary != "free", op.SharpAngle)
 	for i := 0; i < len(m.Indices); i += 3 {
-		section := 0
-		if len(m.Sections) > 0 {
-			section = m.Sections[i/3]
-		}
 		for j := range 3 {
 			a, b := m.Indices[i+j], m.Indices[i+(j+1)%3]
-			key := refinementKey(a, b)
-			if id, ok := borders[key]; ok && id == section {
-				delete(borders, key)
-			} else {
-				borders[key] = section
+			w := matrix.Float(1)
+			if op.Smoothing == "inverseLength" {
+				w = 1 / max(matrix.FloatEpsilon, m.Positions[a].Distance(m.Positions[b]))
 			}
-			rings[a].sum.AddAssign(m.Positions[b])
-			rings[a].count++
+			rings[a].sum.AddAssign(m.Positions[b].Scale(w))
+			rings[a].count += w
+			rings[b].sum.AddAssign(m.Positions[a].Scale(w))
+			rings[b].count += w
 		}
 	}
 	for key := range borders {
@@ -559,17 +638,20 @@ func relaxInterior(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Float
 		rings[key[1]].locked = true
 	}
 	for i, r := range rings {
-		if r.locked || r.count < 3 {
+		if r.locked || r.count <= 0 {
 			continue
 		}
 		p, n := m.Positions[i], m.Normals[i]
 		weight := density(p) * matrix.Clamp(op.Strength, 0, 1)
 		if op.Mask != "" {
-			weight *= matrix.Clamp(m.Weights[op.Mask][i], 0, 1)
+			weight *= op.maskFactor(m.Weights[op.Mask][i])
 		}
-		delta := r.sum.Shrink(matrix.Float(r.count)).Subtract(p)
-		target := p.Add(delta.Subtract(n.Scale(n.Dot(delta))).Scale(weight))
-		if op.Tool != "remesh" || op.Radius <= 0 || target.SquareDistance(op.Center) <= op.Radius*op.Radius {
+		delta := r.sum.Shrink(r.count).Subtract(p)
+		if op.Smoothing == "" || op.Smoothing == "tangent" {
+			delta = delta.Subtract(n.Scale(n.Dot(delta)))
+		}
+		target := p.Add(delta.Scale(min(weight, 1)))
+		if density(target) > 0 {
 			m.Positions[i] = target
 		}
 	}

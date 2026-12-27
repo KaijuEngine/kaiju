@@ -10,20 +10,64 @@ import (
 // BrushOptions extends the common operation controls. Omitted options select
 // a spherical footprint, smooth falloff, and a horizontal height reference.
 type BrushOptions struct {
-	Connected      bool          `json:"connected,omitempty"` // limit to the island at the hit
-	HitFace        int           `json:"hitFace,omitempty"`   // one-based picked face, 0 to use nearest vertex
-	Profile        string        `json:"profile,omitempty"`   // smooth, linear, sphere or tip
-	InvertMask     bool          `json:"invertMask,omitempty"`
-	PlaneOrigin    *matrix.Vec3  `json:"planeOrigin,omitempty"`  // lock across a stroke
-	SphereCenter   *matrix.Vec3  `json:"sphereCenter,omitempty"` // radial height
-	Snap           matrix.Float  `json:"snap,omitempty"`         // quantize the height target
-	Side           string        `json:"side,omitempty"`         // both, raise or lower
-	Slope          *matrix.Float `json:"slope,omitempty"`        // degrees, defaults to 30
-	ErosionBias    matrix.Float  `json:"erosionBias,omitempty"`  // -1 deposits, +1 removes
-	SmoothingBlend matrix.Float  `json:"smoothingBlend,omitempty"`
-	Channels       string        `json:"channels,omitempty"` // vertex color components (rgba)
-	Action         string        `json:"action,omitempty"`   // attribute editor command
-	Name           string        `json:"name,omitempty"`     // destination of copy or rename
+	Stroke           string        `json:"stroke,omitempty"`
+	Spacing          matrix.Float  `json:"spacing,omitempty"`
+	RayDensity       matrix.Float  `json:"rayDensity,omitempty"`
+	Flow             matrix.Float  `json:"flow,omitempty"`
+	Lazy             matrix.Float  `json:"lazy,omitempty"`
+	AdaptiveSize     matrix.Float  `json:"adaptiveSize,omitempty"`
+	HitBackfaces     bool          `json:"hitBackfaces,omitempty"`
+	StrengthPressure bool          `json:"strengthPressure,omitempty"`
+	SizePressure     bool          `json:"sizePressure,omitempty"`
+	StampOpacity     *matrix.Float `json:"stampOpacity,omitempty"`
+	Filter           string        `json:"filter,omitempty"`
+	LockBoundaries   bool          `json:"lockBoundaries,omitempty"`
+	AlphaAngle       matrix.Float  `json:"alphaAngle,omitempty"`
+	AlphaRandom      matrix.Float  `json:"alphaRandom,omitempty"`
+	ShiftIterations  int           `json:"shiftIterations,omitempty"`
+	ShiftStrength    matrix.Float  `json:"shiftStrength,omitempty"`
+	ShiftFalloff     matrix.Float  `json:"shiftFalloff,omitempty"`
+	ShiftUV          bool          `json:"shiftUV,omitempty"`
+	ShiftSections    bool          `json:"shiftSections,omitempty"`
+	MoveAxis         string        `json:"moveAxis,omitempty"`
+	Depth            matrix.Float  `json:"depth,omitempty"`
+	PerpDamping      bool          `json:"perpDamping,omitempty"`
+	PreserveUV       bool          `json:"preserveUV,omitempty"`
+	FavorSections    bool          `json:"favorSections,omitempty"`
+	FreezeTarget     bool          `json:"freezeTarget,omitempty"`
+	Column           bool          `json:"column,omitempty"`
+	StrokeStart      bool          `json:"strokeStart,omitempty"`
+	ShowReference    bool          `json:"showReference,omitempty"`
+	Connected        bool          `json:"connected,omitempty"` // limit to the island at the hit
+	HitFace          int           `json:"hitFace,omitempty"`   // one-based picked face, 0 to use nearest vertex
+	Profile          string        `json:"profile,omitempty"`   // smooth, linear, sphere or tip
+	InvertMask       bool          `json:"invertMask,omitempty"`
+	PlaneOrigin      *matrix.Vec3  `json:"planeOrigin,omitempty"`  // lock across a stroke
+	SphereCenter     *matrix.Vec3  `json:"sphereCenter,omitempty"` // radial height
+	Snap             matrix.Float  `json:"snap,omitempty"`         // quantize the height target
+	Side             string        `json:"side,omitempty"`         // both, raise or lower
+	Slope            *matrix.Float `json:"slope,omitempty"`        // degrees, defaults to 30
+	ErosionBias      matrix.Float  `json:"erosionBias,omitempty"`  // -1 deposits, +1 removes
+	SmoothingBlend   matrix.Float  `json:"smoothingBlend,omitempty"`
+	Channels         string        `json:"channels,omitempty"` // vertex color components (rgba)
+	Action           string        `json:"action,omitempty"`   // attribute editor command
+	Name             string        `json:"name,omitempty"`     // destination of copy or rename
+	ColorBlend       string        `json:"colorBlend,omitempty"`
+	Secondary        string        `json:"secondary,omitempty"`
+	EraseColor       matrix.Color  `json:"eraseColor,omitzero"`
+	ErasePressure    bool          `json:"erasePressure,omitempty"`
+	SourceComponent  string        `json:"sourceComponent,omitempty"`
+	TargetComponent  string        `json:"targetComponent,omitempty"`
+	HardEdges        bool          `json:"hardEdges,omitempty"`
+	FaceAngle        matrix.Float  `json:"faceAngle,omitempty"`
+	StopUV           bool          `json:"stopUV,omitempty"`
+	StopNormals      bool          `json:"stopNormals,omitempty"`
+	Visibility       string        `json:"visibility,omitempty"`
+	Eye              matrix.Vec3   `json:"eye,omitzero"`
+	PaintView        string        `json:"paintView,omitempty"`
+	FlatShading      bool          `json:"flatShading,omitempty"`
+	ShowHitColor     bool          `json:"showHitColor,omitempty"`
+	Isolate          bool          `json:"isolate,omitempty"`
 }
 
 func BrushTools() []string {
@@ -52,11 +96,13 @@ func brushWeight(distance, falloff matrix.Float, profile string) matrix.Float {
 	}
 	x := (1 - distance) / falloff
 	switch profile {
-	case "linear":
+	case "linear", "boxLinear":
 		return x
 	case "tip":
 		return x * x
-	case "sphere":
+	case "inverse", "boxInverse":
+		return x * x * x
+	case "sphere", "round", "boxRound":
 		return matrix.Sqrt(x * (2 - x))
 	default:
 		return x * x * (3 - 2*x)
@@ -103,25 +149,33 @@ func pickedFace(m *Mesh, op Operation) []uint32 {
 // the footprint so a small smoothing stamp can sample the surrounding surface.
 func brushRegion(m *Mesh, op Operation) []brushVertex {
 	mask := m.Weights[op.Mask]
+	frame := frameForStamp(op)
+	filter := filterSurface(m, op)
 	var region []brushVertex
 	nearest, closest := 0, matrix.Inf(1)
 	radius2 := op.Radius * op.Radius
 	for i, p := range m.Positions {
-		if dx := p.X() - op.Center.X(); dx*dx > radius2 {
+		if filter != nil && !filter[i] {
+			continue
+		}
+		if dx := p.X() - op.Center.X(); !frame.column && !frame.box && dx*dx > radius2 {
+			continue
+		}
+		if frame.radial != nil && p.Subtract(*frame.radial).Dot(frame.axis) < 0 {
 			continue
 		}
 		d := p.Subtract(op.Center)
-		d2 := d.LengthSquared()
+		d2 := frame.distanceSquared(d)
 		if d2 > radius2 {
 			continue
 		}
 		w := brushWeight(matrix.Sqrt(d2)/op.Radius, op.Falloff, op.Brush.Profile)
 		w *= brushMask(mask, i, op.Brush.InvertMask)
 		if op.Raster != nil {
-			w *= matrix.Clamp(op.Raster.Sample(.5+.5*d.X()/op.Radius, .5+.5*d.Z()/op.Radius), 0, 1)
+			w *= matrix.Clamp(op.Raster.Sample(.5+.5*d.Dot(frame.x)/op.Radius, .5+.5*d.Dot(frame.z)/op.Radius), 0, 1)
 		}
-		if d2 < closest {
-			nearest, closest = len(region), d2
+		if distance := d.LengthSquared(); distance < closest {
+			nearest, closest = len(region), distance
 		}
 		region = append(region, brushVertex{id: i, weight: w})
 	}
@@ -130,6 +184,8 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 	case "smooth", "smoothFill", "heightSmooth", "slopeErode", "paintSmooth":
 		ring = true
 	}
+	trackEdges := op.Brush.LockBoundaries || op.Brush.FavorSections && len(m.Sections) > 0
+	ring = ring || trackEdges
 	normals := op.Tool == "inflate" || op.Tool == "smoothFill"
 	if op.Normal == (matrix.Vec3{}) {
 		switch op.Tool {
@@ -171,6 +227,10 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 			region[i].neighbors = neighbors[i*8 : i*8 : i*8+8]
 		}
 	}
+	var edges map[refinementEdge]stampEdge
+	if trackEdges {
+		edges = make(map[refinementEdge]stampEdge, len(region)*3)
+	}
 	for i := 0; i < len(m.Indices); i += 3 {
 		tri := m.Indices[i : i+3]
 		for j, id := range tri {
@@ -188,6 +248,17 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 				for _, n := range [2]int{a, b} {
 					if n != v.id && !slices.Contains(v.neighbors, n) {
 						v.neighbors = append(v.neighbors, n)
+					}
+					if trackEdges && (v.id < n || lookup(n) < 0) {
+						key := refinementKey(id, uint32(n))
+						edge := edges[key]
+						if len(m.Sections) > 0 {
+							section := m.Sections[i/3]
+							edge.seam = edge.seam || edge.count > 0 && section != edge.section
+							edge.section = section
+						}
+						edge.count++
+						edges[key] = edge
 					}
 				}
 			}
@@ -224,6 +295,9 @@ func brushRegion(m *Mesh, op Operation) []brushVertex {
 			return lookup(v.id) >= 0
 		})
 	}
+	if trackEdges {
+		applyEdgeConstraints(region, edges, op.Brush)
+	}
 	return region
 }
 
@@ -238,13 +312,32 @@ func applyBrush(m, base *Mesh, op Operation) error {
 		return fmt.Errorf("negative brush hit face")
 	}
 	if op.Tool == "vertexPaint" || op.Tool == "paint" {
+		if op.ColorUtility() {
+			return applyColorUtility(m, op)
+		}
 		switch op.Mode {
 		case "", "brush":
+		case "erase":
+			if op.Tool != "paint" {
+				return fmt.Errorf("use eraseColor for vertex paint")
+			}
+			op.Value = 0
+		case "soften", "eraseColor":
+			if op.Tool != "vertexPaint" {
+				return fmt.Errorf("invalid weight paint mode %q", op.Mode)
+			}
 		case "smooth":
 			if op.Tool == "paint" {
 				op.Tool = "paintSmooth"
 			}
-		case "fill", "triangle", "flood", "section", "lasso":
+		case "fill", "triangle", "flood", "section", "lasso", "floodBrush":
+			if op.Mode == "floodBrush" {
+				if op.Tool != "paint" || op.Radius <= 0 {
+					return fmt.Errorf("flood brush requires attribute paint and a positive radius")
+				}
+				// Flood assigns the strength itself to every touched island.
+				op.Value, op.Strength = matrix.Clamp(op.Strength, 0, 1), 1
+			}
 			region, err := paintSelection(m, op)
 			if err != nil {
 				return err
@@ -254,11 +347,18 @@ func applyBrush(m, base *Mesh, op Operation) error {
 			return fmt.Errorf("unknown paint mode %q", op.Mode)
 		}
 	}
+	if op.Brush.AdaptiveSize > 0 && len(m.Positions) > 0 {
+		lo, hi := m.Positions[0], m.Positions[0]
+		for _, p := range m.Positions[1:] {
+			lo, hi = matrix.Vec3Min(lo, p), matrix.Vec3Max(hi, p)
+		}
+		op.Radius = op.BrushRadius(hi.Subtract(lo))
+	}
 	if op.Radius <= 0 || op.Falloff < 0 || op.Falloff > 1 || op.Iterations < 0 || op.Iterations > 100 {
 		return fmt.Errorf("brush requires positive radius, falloff in [0,1] and at most 100 iterations")
 	}
 	switch op.Brush.Profile {
-	case "", "smooth", "linear", "tip", "sphere":
+	case "", "smooth", "linear", "tip", "sphere", "inverse", "round", "boxSmooth", "boxLinear", "boxInverse", "boxRound":
 	default:
 		return fmt.Errorf("unknown brush profile %q", op.Brush.Profile)
 	}
@@ -282,7 +382,22 @@ func applyBrush(m, base *Mesh, op Operation) error {
 	if len(points) == 0 {
 		points = []matrix.Vec3{op.Center}
 	}
-	for _, op.Center = range points {
+	if op.Tool == "heightFlatten" && op.Brush.StrokeStart {
+		op.Value, _ = op.HeightReference(points[0])
+	}
+	if (op.Tool == "flatten" || op.Tool == "planeBrush") && op.Brush.PlaneOrigin == nil {
+		op.Brush.PlaneOrigin = &points[0]
+	}
+	for i, p := range points {
+		op.Center = p
+		if i > 0 {
+			if op.Tool == "pinch" {
+				op.Delta = p.Subtract(points[i-1])
+			}
+			if op.Brush.AlphaRandom > 0 {
+				op.Seed++
+			}
+		}
 		region := brushRegion(m, op)
 		switch op.Tool {
 		case "paint", "paintSmooth", "paintErase", "vertexPaint":

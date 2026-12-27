@@ -12,6 +12,7 @@ type Tool struct {
 var palette = []Tool{
 	{"Create", "rectangle", "Rectangle"},
 	{"Create", "heightmap", "Import Heightmap"},
+	{"Create", "drawSpline", "Draw Spline"},
 	{"Create", "pattern", "Pattern"},
 	{"Edit", "convert", "Convert Mesh"},
 	{"Edit", "expand", "Expand"},
@@ -49,7 +50,7 @@ var palette = []Tool{
 	{"Paint", "attribute", "Attribute Editor"},
 	{"Modifiers", "mesh", "Mesh"},
 	{"Modifiers", "texture", "Texture"},
-	{"Modifiers", "spline", "Draw Spline"},
+	{"Modifiers", "spline", "Spline"},
 	{"Modifiers", "brush", "Brush"},
 	{"Modifiers", "noise", "Noise"},
 	{"Modifiers", "boolean", "Boolean"},

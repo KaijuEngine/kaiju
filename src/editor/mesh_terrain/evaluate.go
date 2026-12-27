@@ -15,6 +15,8 @@ type sourceChecks struct {
 	rasters        map[*Raster]bool
 	meshes         map[*Mesh]bool
 	hiddenChannels map[string]bool
+	paths          map[string]drawnSpline
+	trace          *buildTrace
 }
 
 func checkOperation(op Operation) error {
@@ -31,6 +33,47 @@ func ValidateToolSettings(op Operation) error {
 }
 
 func (checked sourceChecks) check(op Operation) error {
+	if len(op.Outputs) > 0 {
+		if err := op.CheckOutputs(); err != nil {
+			return err
+		}
+	}
+	if toolGroup(op.Tool) == "Shapes" {
+		if err := validateShapeOptions(op); err != nil {
+			return err
+		}
+	}
+	if op.Tool == "pattern" {
+		if err := validatePattern(op); err != nil {
+			return err
+		}
+	}
+	if op.Tool == "boolean" {
+		if !validVector(op.OperatorPadding) || min(op.OperatorPadding.X(), op.OperatorPadding.Y(), op.OperatorPadding.Z()) < 0 {
+			return errors.New("Boolean operator padding must be finite and nonnegative")
+		}
+		if op.CutterSolid != "" && !slices.Contains(ToolChoices("boolean", "opCutterSolid"), op.CutterSolid) {
+			return errors.New("invalid Boolean solid preview")
+		}
+	}
+	if err := validateCreationSettings(op); err != nil {
+		return err
+	}
+	if IsBrush(op.Tool) {
+		if err := op.Brush.validateStroke(); err != nil {
+			return err
+		}
+	}
+	if op.Selection != nil {
+		if err := op.Selection.check(op.Tool, MaxVertices, MaxTriangles); err != nil {
+			return err
+		}
+	}
+	if op.Tool == "vertexPaint" {
+		if err := checkVertexPaint(op.Brush); err != nil {
+			return err
+		}
+	}
 	if toolGroup(op.Tool) == "" {
 		return fmt.Errorf("unknown terrain tool %q", op.Tool)
 	}
@@ -65,6 +108,12 @@ func (checked sourceChecks) check(op Operation) error {
 	if op.Segments < 0 || op.Segments > MaxVertices || op.Iterations < 0 || op.Iterations > MaxVertices || op.Falloff < 0 || op.Falloff > 1 {
 		return errors.New("invalid segments, iterations or falloff")
 	}
+	if op.Tool != "texture" && (op.TextureComponent != "" || op.AlphaCoverage) {
+		return errors.New("texture component and alpha coverage need a texture modifier")
+	}
+	if op.TextureComponent != "" && !slices.Contains(ToolChoices("texture", "opTextureComponent"), op.TextureComponent) {
+		return errors.New("choose height, red, green, blue or alpha on a texture modifier")
+	}
 	if r := op.Raster; r != nil && !checked.rasters[r] {
 		if checkRasterSize(r.Width, r.Height) != nil || len(r.Values) != r.Width*r.Height {
 			return errors.New("invalid raster dimensions")
@@ -72,6 +121,16 @@ func (checked sourceChecks) check(op Operation) error {
 		for _, x := range r.Values {
 			if !validNumber(x) {
 				return errors.New("invalid raster value")
+			}
+		}
+		if len(r.Colors) > 0 && len(r.Colors) != len(r.Values) {
+			return errors.New("expected one RGBA color per raster sample")
+		}
+		for _, c := range r.Colors {
+			for _, v := range c {
+				if !validNumber(v) {
+					return errors.New("invalid raster color")
+				}
 			}
 		}
 		if checked.rasters != nil {
@@ -95,8 +154,15 @@ func (checked sourceChecks) check(op Operation) error {
 // Evaluate regenerates the entire surface from immutable source data.
 // Bound layer depth even for hidden branches before recursing through the tree.
 func Evaluate(doc *Document) (Mesh, error) {
+	return evaluate(doc, nil)
+}
+
+func evaluate(doc *Document, trace *buildTrace) (Mesh, error) {
 	if doc == nil || doc.Version != 1 || doc.ID == "" || strings.TrimSpace(doc.Name) == "" {
 		return Mesh{}, errors.New("invalid mesh terrain document or version")
+	}
+	if err := doc.checkBuildProfiles(); err != nil {
+		return Mesh{}, err
 	}
 	if err := ValidateMesh(&doc.Base); err != nil {
 		return Mesh{}, fmt.Errorf("base: %w", err)
@@ -109,7 +175,13 @@ func Evaluate(doc *Document) (Mesh, error) {
 	}
 	m := doc.Base.Clone()
 	m.RecalculateNormals()
-	checks := sourceChecks{make(map[*Raster]bool), make(map[*Mesh]bool), make(map[string]bool)}
+	checks := sourceChecks{
+		rasters: make(map[*Raster]bool), meshes: make(map[*Mesh]bool),
+		hiddenChannels: make(map[string]bool), paths: make(map[string]drawnSpline), trace: trace,
+	}
+	if err := checks.checkPresets(doc.Presets); err != nil {
+		return Mesh{}, err
+	}
 	if err := checks.evaluateLayers(&m, doc.Layers, 0, true); err != nil {
 		return Mesh{}, err
 	}
@@ -136,15 +208,25 @@ func (checked sourceChecks) maskInput(m *Mesh, name string) error {
 }
 
 func (checked sourceChecks) recordHidden(op Operation) {
+	for _, output := range op.Outputs {
+		checked.hiddenChannels[output.Channel] = true
+	}
 	switch op.Tool {
+	case "drawSpline":
+		if _, exists := checked.paths[op.Label]; op.Label != "" && !exists {
+			checked.paths[op.Label] = drawnSpline{hidden: true}
+		}
 	case "attribute":
 		switch op.Brush.Action {
 		case "copy", "rename":
 			checked.hiddenChannels[op.Brush.Name] = true
-		case "", "add", "fill", "height", "slope":
+		case "", "add", "fill", "height", "slope", "unpack", "captureGroups":
 			checked.hiddenChannels[op.Channel] = true
+		case "duplicateUV", "addUV":
+			checked.hiddenChannels["UV."+op.Channel+".U"] = true
+			checked.hiddenChannels["UV."+op.Channel+".V"] = true
 		}
-	case "paint", "paintErase", "texture", "spline", "patch", "noise", "brush", "mesh":
+	case "paint", "paintErase", "texture", "spline", "patch", "noise", "brush", "mesh", "boolean":
 		checked.hiddenChannels[op.Channel] = true
 	case "convert", "merge", "stitch", "duplicate", "pattern":
 		if op.Source != nil {
@@ -161,6 +243,10 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 	}
 	for i := range layers {
 		layer := &layers[i]
+		tracing := checked.trace != nil && checked.trace.target == layer
+		if tracing && checked.trace.operation < 0 {
+			checked.trace.begin(m)
+		}
 		if strings.TrimSpace(layer.Name) == "" || !validNumber(layer.Opacity) || layer.Opacity < 0 || layer.Opacity > 1 {
 			return errors.New("layers require a name and opacity in [0,1]")
 		}
@@ -182,9 +268,20 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 			before = m.Clone()
 		}
 		for j, op := range layer.Operations {
+			profile := checked.trace != nil && checked.trace.profile != nil
+			if profile {
+				checked.trace.measure = BuildMeasure{Layer: checked.trace.profile.layerIDs[layer], Operation: j + 1}
+			}
+			measure := profile || tracing && j == checked.trace.operation
+			if measure {
+				checked.trace.begin(m)
+			}
 			err := checked.check(op)
 			if err == nil && (!active || op.Hidden) {
 				checked.recordHidden(op)
+				if measure {
+					checked.trace.finish(m)
+				}
 				continue
 			}
 			if err == nil {
@@ -194,10 +291,13 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 				err = checked.maskInput(m, op.Channel)
 			}
 			if err == nil {
-				err = applyOperation(m, &before, op)
+				err = checked.evaluatePath(m, &before, op)
 			}
 			if err != nil {
 				return fmt.Errorf("%s / %s %d: %w", layer.Name, op.Tool, j+1, err)
+			}
+			if measure {
+				checked.trace.finish(m)
 			}
 		}
 		if err := checked.evaluateLayers(m, layer.Children, depth+1, active); err != nil {
@@ -208,6 +308,9 @@ func (checked sourceChecks) evaluateLayers(m *Mesh, layers []Layer, depth int, v
 				return fmt.Errorf("%s: %w", layer.Name, err)
 			}
 			m.RecalculateNormals()
+		}
+		if tracing && checked.trace.operation < 0 {
+			checked.trace.finish(m)
 		}
 	}
 	return nil

@@ -752,6 +752,42 @@ edit appends a copy. Use `addFace` with three corners or `removeFace` with
 an index. Only unused vertices can be removed with `removeVertex`.
 Removing a vertex or face renumbers subsequent entries.
 
+### Reuse terrain tools and build settings
+
+Presets store a mesh operation with all of its input data on the terrain
+source. Use a unique name. In the following example the loaded document
+already has at least one operation on layer 1 and no preset named
+`Foundation`. The patch prepares a draft. Review the draft before saving.
+
+```lua
+local t = kaiju.terrain
+local d = t.open{path="database/terrain/Foothills.terrain.json"}
+local edit = t.patch{revision=d.revision, edits={
+  {op="select", index=1},
+  {op="preset", action="add", name="Foundation", index=1},
+  {op="settings", gridSize=32, sectionTriangleLimit=8192},
+  {op="profile", action="add", name="Desktop"}
+}}
+local preset = t.inspect{detail="operation", preset="Foundation"}
+return {draft=edit, settings=preset.detail.operation, profiles=t.inspect().profiles}
+```
+
+For a preset, use `index` on the active layer or specify `tool` for a
+fresh template. Supply sparse overrides in `settings`. Select an existing
+entry with `preset="Foundation"` for `update`, `delete`, `up`, `down` or
+`apply`. Applying appends a copy. The `source` and `raster` inspection
+pages accept `preset` in place of the layer and operation selectors.
+Set `inputPreset="Foundation"` on a `tool`, `update` or `replace` edit or
+on `terrain.set_tool` to reuse only a compatible image or mesh. This also
+works for a palette of brush alphas. The other parameters stay independent.
+
+Build profiles capture the current material, collision, triangle budget,
+grid size and `outputChannels` mapping. Use `op="profile"` with `name`
+and action `add`, `update`, `load` or `delete`. Load copies those values
+onto the document. Save the resulting source before compiling.
+See [Build profiles](../editor/mesh_terrain.md#build-profiles) for grid
+and channel packing behavior.
+
 ### Publish the saved result
 
 After the source is saved, compile in a new request. Open that same

@@ -54,6 +54,7 @@ func (w *Workspace) showRaster() {
 	w.el("rasterX").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(1 + i%r.Width))
 	w.el("rasterY").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(1 + i/r.Width))
 	w.el("rasterSample").UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(r.Values[i])))
+	w.el("rasterColor").UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(r.Pixel(i))))
 }
 
 func (w *Workspace) rasterValue(action string) {
@@ -103,17 +104,28 @@ func (w *Workspace) rasterValue(action string) {
 			return
 		}
 		w.selectRaster((y-1)*r.Width + x)
-	case "edit":
-		var value matrix.Float
-		if err := setValue(reflect.ValueOf(&value).Elem(), w.el("rasterSample").UI.ToInput().Text()); err != nil {
+	case "edit", "color":
+		edit := terrain.InputEdit{Kind: "sample", Index: i + 1}
+		var err error
+		if action == "color" {
+			edit.Color = new(matrix.Color)
+			err = setValue(reflect.ValueOf(edit.Color).Elem(), w.el("rasterColor").UI.ToInput().Text())
+			if err == nil && *edit.Color == r.Pixel(i) {
+				return
+			}
+		} else {
+			edit.Value = new(matrix.Float)
+			err = setValue(reflect.ValueOf(edit.Value).Elem(), w.el("rasterSample").UI.ToInput().Text())
+			if err == nil && *edit.Value == r.Values[i] {
+				return
+			}
+		}
+		if err != nil {
 			w.status(err.Error())
 			w.showRaster()
 			return
 		}
-		if value == r.Values[i] {
-			return
-		}
-		op, err := terrain.EditOperationInputs(w.op, []terrain.InputEdit{{Kind: "sample", Index: i + 1, Value: &value}})
+		op, err := terrain.EditOperationInputs(w.op, []terrain.InputEdit{edit})
 		if err == nil {
 			err = w.installToolInput(op)
 		}

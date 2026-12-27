@@ -93,7 +93,10 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 	}
 	// Bound expansion before splitting. A resection may have assigned a
 	// unique ID to every face. Weight channels have already driven scatter.
-	m.Weights = nil
+	m, err = doc.BuildProfile().Prepare(m)
+	if err != nil {
+		return s, err
+	}
 	maxSections := 100_000 - len(s.placements) - 1
 	unique := make(map[int]struct{})
 	for _, id := range m.Sections {
@@ -105,7 +108,13 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 	if max(1, len(unique)) > maxSections {
 		return s, errors.New("terrain exceeds Stage entity limit, reduce sections or foliage density")
 	}
-	parts := mt.Sections(&m)
+	parts, err := mt.BuildSections(&m, doc.SectionTriangleLimit)
+	if err != nil {
+		return s, err
+	}
+	if len(parts) > maxSections {
+		return s, errors.New("section triangle budget exceeds Stage entity limit, increase the budget or reduce foliage density")
+	}
 	meshes := make([]km.KaijuMesh, len(parts))
 	s.sectionIDs = make([]int, len(parts))
 	for i := range parts {
@@ -119,7 +128,12 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 		return s, err
 	}
 	s.Result = Result{Asset: ids[0], Assets: ids, Sections: len(parts), Foliage: len(s.placements)}
-	digest := sha256.Sum256([]byte(doc.ID))
-	s.Root = fmt.Sprintf("terrain-%x", digest[:16])
+	s.Root = RootID(doc.ID)
 	return s, nil
+}
+
+// RootID is shared by Stage publishing and editor-space bounds queries.
+func RootID(documentID string) string {
+	digest := sha256.Sum256([]byte(documentID))
+	return fmt.Sprintf("terrain-%x", digest[:16])
 }

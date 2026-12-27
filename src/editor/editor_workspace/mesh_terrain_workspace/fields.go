@@ -19,6 +19,7 @@ type field = terrain.ToolField
 var documentFields = []field{
 	{ID: "docName", Label: "Name", Kind: "text", Help: "The terrain name determines the file name on first save."},
 	{ID: "docCollision", Label: "Collision", Kind: "check", Help: "Generate collision when publishing the terrain to Stage."},
+	{ID: "docSectionTriangleLimit", Label: "Face budget", Kind: "number", Help: "Split oversized sections for Clusters, Compile and Publish after the complete layer stack. Zero keeps authored sections."},
 }
 var layerFields = []field{
 	{ID: "layerName", Label: "Name", Kind: "text", Help: "Rename the active layer."},
@@ -164,9 +165,17 @@ func (w *Workspace) editField(e *document.Element) {
 			return
 		}
 		w.op.ClearIncompatiblePaintPoints(previous.Mode)
+		if id == "brushIsolate" && w.op.Brush.Isolate && w.op.Selection == nil {
+			if w.view.graph != nil {
+				w.op.Selection = w.view.graph.resolve(w.view.elements)
+			}
+			if w.op.Selection == nil {
+				w.status("Choose vertices or faces in Mesh Inspector, then enable Isolate selection.")
+			}
+		}
 		// A numeric value (for instance the split radius) can expose a
 		// different set of controls just as a mode selection can.
-		if !slices.Equal(terrain.VisibleToolControls(previous), terrain.VisibleToolControls(w.op)) {
+		if id == "brushAction" || id == "opMode" && terrain.IsPaintTool(w.op.Tool) || !slices.Equal(terrain.VisibleToolControls(previous), terrain.VisibleToolControls(w.op)) {
 			w.showTool()
 		}
 		if id == "opChannel" || id == "opMask" {
@@ -174,7 +183,7 @@ func (w *Workspace) editField(e *document.Element) {
 		}
 		if w.preview != nil {
 			w.refreshTrial()
-		} else if id == "opChannel" || id == "opMask" || id == "opMode" {
+		} else if id == "opChannel" || id == "opMask" || id == "opMode" || id == "brushPaintView" || id == "brushFlatShading" || id == "brushIsolate" {
 			w.view.refresh()
 		} else {
 			w.view.showPath()

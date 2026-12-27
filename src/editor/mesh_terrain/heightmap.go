@@ -56,8 +56,15 @@ func DecodeHeightmap(data []byte) (*Raster, error) {
 		}
 		r := &Raster{Width: w, Height: h, Values: make([]matrix.Float, w*h)}
 		stride := textures.BakedPixelBytes(format)
+		if img.Format != textures.TextureColorFormatLuminance {
+			r.Colors = make([]matrix.Color, w*h)
+		}
 		for i := range r.Values {
-			r.Values[i] = matrix.Float(textures.BakedPixel(format, img.Mem[i*stride:])[0])
+			p := textures.BakedPixel(format, img.Mem[i*stride:])
+			r.Values[i] = matrix.Float(p[0])
+			if len(r.Colors) > 0 {
+				r.Colors[i] = matrix.Color(p)
+			}
 		}
 		return r, nil
 	}
@@ -73,10 +80,24 @@ func DecodeHeightmap(data []byte) (*Raster, error) {
 		return nil, fmt.Errorf("heightmap: %w", err)
 	}
 	r := &Raster{Width: config.Width, Height: config.Height, Values: make([]matrix.Float, config.Width*config.Height)}
+	if config.ColorModel != color.GrayModel && config.ColorModel != color.Gray16Model {
+		r.Colors = make([]matrix.Color, len(r.Values))
+	}
 	for y := range r.Height {
 		for x := range r.Width {
-			gray := color.Gray16Model.Convert(img.At(x, y)).(color.Gray16)
-			r.Values[y*r.Width+x] = matrix.Float(gray.Y) / 65535
+			pixel := img.At(x, y)
+			gray := color.Gray16Model.Convert(pixel).(color.Gray16)
+			i := y*r.Width + x
+			r.Values[i] = matrix.Float(gray.Y) / 65535
+			if len(r.Colors) > 0 {
+				// Preserve hidden RGB in fully transparent PNG texels.
+				if p, ok := pixel.(color.NRGBA); ok {
+					r.Colors[i] = matrix.Color{float32(p.R) / 255, float32(p.G) / 255, float32(p.B) / 255, float32(p.A) / 255}
+				} else {
+					p := color.NRGBA64Model.Convert(pixel).(color.NRGBA64)
+					r.Colors[i] = matrix.Color{float32(p.R) / 65535, float32(p.G) / 65535, float32(p.B) / 65535, float32(p.A) / 65535}
+				}
+			}
 		}
 	}
 	return r, nil
@@ -115,6 +136,45 @@ func DecodeR16(data []byte, width, height int) (*Raster, error) {
 
 // Sample bilinearly filters a raster with clamp-to-edge addressing.
 func (r *Raster) Sample(u, v matrix.Float) matrix.Float {
+	return r.sampleComponent(u, v, -1)
+}
+
+// Pixel supplies the natural grayscale fallback for older scalar-only
+// snapshots and R16 input. The index is zero-based.
+func (r *Raster) Pixel(i int) matrix.Color {
+	if len(r.Colors) > 0 {
+		return r.Colors[i]
+	}
+	h := float32(r.Values[i])
+	return matrix.Color{h, h, h, 1}
+}
+
+func textureIndex(component string) int {
+	switch component {
+	case "red":
+		return 0
+	case "green":
+		return 1
+	case "blue":
+		return 2
+	case "alpha":
+		return 3
+	}
+	return -1
+}
+
+func (op *Operation) SampleTexture(u, v matrix.Float) matrix.Float {
+	return op.Raster.sampleComponent(u, v, textureIndex(op.TextureComponent))
+}
+
+func (op *Operation) TextureCoverage(u, v matrix.Float) matrix.Float {
+	if !op.AlphaCoverage {
+		return 1
+	}
+	return matrix.Clamp(op.Raster.sampleComponent(u, v, 3), 0, 1)
+}
+
+func (r *Raster) sampleComponent(u, v matrix.Float, component int) matrix.Float {
 	if matrix.IsNaN(u) || matrix.IsNaN(v) {
 		return 0
 	}
@@ -123,6 +183,15 @@ func (r *Raster) Sample(u, v matrix.Float) matrix.Float {
 	i, j := int(x), int(y)
 	k, l := min(i+1, r.Width-1), min(j+1, r.Height-1)
 	fx, fy := x-matrix.Float(i), y-matrix.Float(j)
+	if component >= 0 {
+		if len(r.Colors) > 0 {
+			at := func(index int) matrix.Float { return matrix.Float(r.Colors[index][component]) }
+			return matrix.Lerp(matrix.Lerp(at(j*r.Width+i), at(j*r.Width+k), fx), matrix.Lerp(at(l*r.Width+i), at(l*r.Width+k), fx), fy)
+		}
+		if component == 3 {
+			return 1
+		}
+	}
 	return matrix.Lerp(
 		matrix.Lerp(r.Values[j*r.Width+i], r.Values[j*r.Width+k], fx),
 		matrix.Lerp(r.Values[l*r.Width+i], r.Values[l*r.Width+k], fx), fy)

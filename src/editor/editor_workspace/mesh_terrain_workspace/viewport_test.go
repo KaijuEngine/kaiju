@@ -56,7 +56,7 @@ func TestTerrainClusters(t *testing.T) {
 	for i := range m.Sections {
 		m.Sections[i] = i / (len(m.Sections) / 2)
 	}
-	cooked := cookClusters(t.Context(), m)
+	cooked := cookClusters(t.Context(), m, 0, clusterOptions{})
 	if cooked.err != nil || len(cooked.parts) != 2 {
 		t.Fatalf("section cook failed: %v", cooked.err)
 	}
@@ -73,7 +73,7 @@ func TestTerrainClusters(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if !errors.Is(cookClusters(ctx, m).err, context.Canceled) {
+	if !errors.Is(cookClusters(ctx, m, 0, clusterOptions{}).err, context.Canceled) {
 		t.Fatal("canceled preview cooked more sections")
 	}
 }

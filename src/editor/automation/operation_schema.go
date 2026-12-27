@@ -48,7 +48,7 @@ func describeOperation(op session.Operation) session.Schema {
 			d.Example = "return kaiju.terrain.inspector()"
 			d.ResultFields = []luaField{id, revision, field("documentRevision", "string"), field("tool", "string"), field("layer", "integer"), field("operation", "integer"), field("loaded", "boolean"), field("trial", "boolean"), field("replace", "boolean"), field("proposal", "boolean"), field("busy", "boolean"), field("controls", "string[]"), field("settings", "table"), opt("source", "table"), opt("raster", "table"), opt("point", "integer"), opt("species", "integer"), opt("pin", "integer"), field("foliageMode", "string"), field("candidates", "integer[]")}
 			d.ResultFields = append(d.ResultFields, opt("speciesSettings", "KaijuTerrainSpecies"), field("path", "string"), field("dirty", "boolean"), opt("detail", "table"), opt("previewAction", "string"), opt("placement", "integer"), opt("vertex", "integer"), opt("face", "integer"), opt("sample", "integer"))
-			d.ResultFields = append(d.ResultFields, opt("sourceChannel", "string"))
+			d.ResultFields = append(d.ResultFields, opt("output", "integer"), opt("sourceChannel", "string"), field("workspace", "KaijuTerrainWorkspace"), field("presets", "table[]"))
 		case "terrain.set_tool":
 			d.Example = "local t=kaiju.terrain return t.set_tool{revision=t.inspector().revision,tool='heightSculpt',settings={radius=4}}"
 		case "terrain.tool_action":
@@ -71,7 +71,7 @@ func describeOperation(op session.Operation) session.Schema {
 				// Paged inspection returns a detail page in place of the full stack.
 				metadata = opt
 			}
-			d.ResultFields = append(d.ResultFields, metadata("base", "table"), metadata("material", "string"), metadata("collision", "boolean"), metadata("foliage", "KaijuTerrainSpecies[]"), metadata("foliageCounts", "table[]"), metadata("layers", "table[]"), metadata("channels", "string[]"), metadata("sections", "table[]"), metadata("pivot", "number[]"))
+			d.ResultFields = append(d.ResultFields, metadata("presets", "table[]"), metadata("profiles", "table[]"), metadata("gridSize", "number"), metadata("outputChannels", "string"), metadata("base", "table"), metadata("material", "string"), metadata("collision", "boolean"), metadata("foliage", "KaijuTerrainSpecies[]"), metadata("foliageCounts", "table[]"), metadata("layers", "table[]"), metadata("channels", "string[]"), metadata("sections", "table[]"), metadata("pivot", "number[]"))
 			if op.Name != "terrain.open" {
 				d.ResultFields = append(d.ResultFields, opt("detail", "table"))
 			}

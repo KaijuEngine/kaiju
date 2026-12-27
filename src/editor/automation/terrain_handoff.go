@@ -10,8 +10,8 @@ import (
 
 var terrainHandoffMethods = []method{
 	table("terrain.inspector", session.Read, "kaiju.terrain.inspector() reads the active editor tool, uncommitted settings, selected indices, foliage candidates, trial status and inspector revision. Use this revision for set_tool and tool_action. Use {detail='source' or 'raster',offset=0,limit=128} to inspect an uncommitted mesh or image. Use terrain.current for accepted layers.", terrainHandoff),
-	table("terrain.set_tool", session.Command, "kaiju.terrain.set_tool{revision=t.inspector().revision,tool='heightSculpt',settings={radius=4}} prepares editable controls without applying. Omit tool to patch current settings, or use layer and operation to load an existing entry. Indices start at 1. Use terrain.tools for fields. Use foliageMode and candidates for the Foliage palette. Run separately.", terrainHandoff),
-	table("terrain.tool_action", session.Command, "kaiju.terrain.tool_action{revision=t.inspector().revision,action='preview'} operates the inspector. preview and apply append, previewUpdate and update edit a loaded operation, previewReplace and replace substitute a different tool. Inspect the visible trial before explicitly applying, updating or discarding it. Use terrain.accept or discard for agent proposals.", terrainHandoff),
+	table("terrain.set_tool", session.Command, "kaiju.terrain.set_tool{revision=t.inspector().revision,tool='heightSculpt',settings={radius=4}} prepares editable controls without applying. Omit tool to patch current settings, or use layer and operation to load an existing entry. Select a weight output row with output. Indices start at 1. Select a saved tool preset by name with preset instead of tool. Use terrain.tools for fields. Use foliageMode and candidates for the Foliage palette. Run separately.", terrainHandoff),
+	table("terrain.tool_action", session.Command, "kaiju.terrain.tool_action{revision=t.inspector().revision,action='preview'} operates the inspector. preview and apply append, previewUpdate and update edit a loaded operation, previewReplace and replace substitute a different tool. Inspect the visible trial before explicitly applying, updating or discarding it. Use addPreset with name and optional description to save the current tool. Use updatePreset with preset (old name), name and description to overwrite. buildLayer and buildOperation preview the stack through the selected row. muteOperation previews the whole stack without that operation. Toggle its bounds with buildBounds and return with discard. Use profileStack or profileSelection to populate terrain.inspector().stackProfile for all rows or rows intersecting the Stage selection. Page with profileNext and profilePrevious. Use clearProfile to dismiss. Use terrain.accept or discard for agent proposals.", terrainHandoff),
 	table("terrain.trial", session.Read, "kaiju.terrain.trial() inspects an artist's uncommitted tool preview with terrain.inspect detail options. Leaves the current draft unchanged. Use terrain.review for an AI proposal.", terrainHandoff),
 	table("terrain.show", session.Command, "kaiju.terrain.show{path='database/terrain/Ridge.terrain.json'} opens a saved editable source in the active Mesh Terrain workspace. Use {new=true,name='Ridge'} to start a blank document. Refuses unsaved changes, strokes and trials. Run separately. Use terrain.current() after opening.", terrainHandoff),
 	table("terrain.preview", session.Command, "kaiju.terrain.preview{revision=d.revision} proposes a patched terrain.current draft in the live viewport for artist review. No save or history entry. Use capture target terrain, then terrain.review().", terrainHandoff),
@@ -19,17 +19,24 @@ var terrainHandoffMethods = []method{
 	table("terrain.accept", session.Command, "kaiju.terrain.accept{revision=kaiju.terrain.review().revision} accepts the reviewed proposal in one undo step. The artist can also accept it in the workspace. Save separately.", terrainHandoff),
 	table("terrain.discard", session.Command, "kaiju.terrain.discard{revision=kaiju.terrain.review().revision} removes only an agent proposal. Leaves the artist's accepted source and history unchanged.", terrainHandoff),
 	table("terrain.view", session.Read, "kaiju.terrain.view() reports the live camera, framing, display modes, mask channel, visible bounds and preview status.", terrainHandoff),
-	table("terrain.set_view", session.Command, "kaiju.terrain.set_view{mode='Mask',channel='grass',frame=true} adjusts the live preview only. Use yaw and pitch in degrees, zoom in scene units, target, eye, relative orbit or pan. Capture terrain separately.", terrainHandoff),
+	table("terrain.set_view", session.Command, "kaiju.terrain.set_view{mode='Mask',channel='grass',frame=true} adjusts the live preview only. Use yaw and pitch in degrees, zoom in scene units, target, eye, relative orbit or pan. In Clusters mode, previewSimplify=true enables preview-only reduction with previewEdgeLength and previewMinVertices. Capture terrain separately.", terrainHandoff),
 	table("terrain.pick", session.Read, "kaiju.terrain.pick{screen={320,180},channel='grass'} intersects the preview at a pixel from the top left. Omit screen for center or use origin and direction in terrain coordinates. Use point as center and hitFace as brush.hitFace.", terrainHandoff),
 }
 
 var terrainHandoffClasses = map[string][]luaField{
-	"KaijuTerrainSetTool":    {field("revision", "string"), opt("tool", "string"), opt("layer", "integer"), opt("operation", "integer"), opt("point", "integer"), opt("settings", "table"), opt("species", "integer"), opt("pin", "integer"), opt("placement", "integer"), opt("vertex", "integer"), opt("face", "integer"), opt("sourceChannel", "string"), opt("sample", "integer"), opt("foliageMode", "'scatter'|'paint'|'single'|'select'|'lasso'|'move'|'reapply'|'erase'|'fill'|'deselect'"), opt("candidates", "integer[]")},
+	"KaijuTerrainWorkspace":  {opt("allTools", "boolean"), opt("shortLabels", "boolean"), opt("hideExperimental", "boolean"), opt("acceptOnEscape", "boolean"), opt("acceptOnExit", "boolean"), opt("grid", "number")},
+	"KaijuTerrainSetTool":    {field("revision", "string"), opt("tool", "string"), opt("preset", "string"), opt("inputPreset", "string"), opt("workspace", "KaijuTerrainWorkspace"), opt("layer", "integer"), opt("operation", "integer"), opt("point", "integer"), opt("output", "integer"), opt("settings", "table"), opt("species", "integer"), opt("pin", "integer"), opt("placement", "integer"), opt("vertex", "integer"), opt("face", "integer"), opt("sourceChannel", "string"), opt("sample", "integer"), opt("foliageMode", "'scatter'|'paint'|'single'|'select'|'lasso'|'move'|'reapply'|'erase'|'fill'|'deselect'"), opt("candidates", "integer[]")},
 	"KaijuTerrainInspector":  {opt("detail", "'source'|'raster'"), opt("offset", "integer"), opt("limit", "integer")},
-	"KaijuTerrainToolAction": {field("revision", "string"), field("action", "'preview'|'previewUpdate'|'previewReplace'|'apply'|'update'|'replace'|'discard'")},
+	"KaijuTerrainToolAction": {field("revision", "string"), field("action", "'preview'|'previewUpdate'|'previewReplace'|'buildLayer'|'buildOperation'|'buildBounds'|'muteOperation'|'profileStack'|'profileSelection'|'profilePrevious'|'profileNext'|'clearProfile'|'apply'|'update'|'replace'|'discard'|'addPreset'|'updatePreset'"), opt("preset", "string"), opt("name", "string"), opt("description", "string")},
 	"KaijuTerrainShow":       {opt("path", "string"), opt("new", "boolean"), opt("name", "string")},
-	"KaijuTerrainView":       {opt("mode", "string"), opt("channel", "string"), opt("frame", "boolean"), opt("target", "number[]"), opt("eye", "number[]"), opt("yaw", "number"), opt("pitch", "number"), opt("zoom", "number"), opt("orbit", "number[]"), opt("pan", "number[]")},
-	"KaijuTerrainRay":        {opt("origin", "number[]"), opt("direction", "number[]"), opt("screen", "number[]"), opt("channel", "string"), opt("limit", "number")},
+	"KaijuTerrainView": {opt("mode", "string"), opt("channel", "string"), opt("frame", "boolean"), opt("target", "number[]"), opt("eye", "number[]"), opt("yaw", "number"), opt("pitch", "number"), opt("zoom", "number"), opt("orbit", "number[]"), opt("pan", "number[]"), opt("previewSimplify", "boolean"), opt("previewEdgeLength", "number"), opt("previewMinVertices", "integer"),
+		opt("selection", "KaijuTerrainSelection"), opt("diagnostics", "KaijuTerrainDiagnostics")},
+	"KaijuTerrainDiagnostics": {opt("wireframe", "boolean"), opt("boundaryEdges", "boolean"), opt("bowtieVertices", "boolean"), opt("polygonBorders", "boolean"), opt("uvSeams", "boolean"), opt("uvBowties", "boolean"), opt("missingUVs", "boolean"), opt("normalSeams", "boolean"), opt("tangentSeams", "boolean"), opt("normalVectors", "boolean"), opt("tangentVectors", "boolean"), opt("drawHidden", "boolean"), opt("flatShading", "boolean"), opt("twoSided", "boolean"),
+		opt("uvSet", "string"),
+		opt("material", "'original'|'flatShaded'|'grey'|'transparent'|'tangentNormal'|'vertexColor'|'groupColor'|'checkerboard'|'override'"), opt("indices", "'none'|'vertex'|'triangle'|'group'|'edge'"),
+		opt("normalLength", "number"), opt("tangentLength", "number"), opt("checkerDensity", "number"), opt("tint", "number[]"), opt("opacity", "number"), opt("override", "string")},
+	"KaijuTerrainSelection": {opt("mode", "'object'|'face'|'vertex'|'edge'|'group'|'corner'|'border'"), opt("ids", "integer[]"), opt("action", "'replace'|'all'|'clear'|'invert'|'connected'|'invertConnected'|'expand'|'contract'|'add'|'remove'|'toggle'"), opt("drag", "'click'|'path'"), opt("frame", "'object'|'geometry'"), opt("gizmo", "'off'|'move'|'rotate'|'scale'"), opt("locked", "boolean"), opt("snap", "number")},
+	"KaijuTerrainRay":       {opt("origin", "number[]"), opt("direction", "number[]"), opt("screen", "number[]"), opt("channel", "string"), opt("limit", "number")},
 }
 
 func terrainHandoff(b *batch, name string, a Args) (any, error) {
@@ -71,7 +78,15 @@ func terrainHandoff(b *batch, name string, a Args) (any, error) {
 			return nil, errors.New("provide the revision from terrain.inspector")
 		}
 		if name == "terrain.tool_action" {
-			if action, _ := a["action"].(string); action == "" || len(a) != 2 {
+			if action, _ := a["action"].(string); action == "addPreset" || action == "updatePreset" {
+				var p struct{ Revision, Action, Name, Description, Preset string }
+				if err := materialDecode(a, &p); err != nil {
+					return nil, err
+				}
+				if p.Name == "" || (p.Action == "updatePreset") != (p.Preset != "") {
+					return nil, errors.New("provide name, plus preset for updatePreset")
+				}
+			} else if action == "" || len(a) != 2 {
 				return nil, errors.New("provide an inspector action and revision")
 			}
 		} else {
@@ -114,8 +129,11 @@ func terrainHandoff(b *batch, name string, a Args) (any, error) {
 
 // Optional indices distinguish "keep my selection" from an invalid zero.
 type TerrainToolInput struct {
+	InputPreset                                      string
+	Workspace                                        Args
+	Preset                                           string
 	SourceChannel                                    string
-	Vertex, Face, Sample                             *int
+	Vertex, Face, Sample, Output                     *int
 	Revision, Tool, FoliageMode                      string
 	Layer, Operation, Point, Species, Pin, Placement *int
 	Settings                                         Args

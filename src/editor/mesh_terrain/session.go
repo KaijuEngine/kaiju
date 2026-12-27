@@ -55,7 +55,19 @@ func clonePtr[T any](p *T) *T {
 // Embedded raster and mesh snapshots remain shared and immutable.
 func (op Operation) CloneSettings() Operation {
 	op.Points = slices.Clone(op.Points)
+	op.PathTangents = slices.Clone(op.PathTangents)
+	op.Outputs = slices.Clone(op.Outputs)
+	for i := range op.Outputs {
+		op.Outputs[i].Opacity = clonePtr(op.Outputs[i].Opacity)
+	}
+	if op.Selection != nil {
+		op.Selection = clonePtr(op.Selection)
+		op.Selection.Vertices = slices.Clone(op.Selection.Vertices)
+		op.Selection.Faces = slices.Clone(op.Selection.Faces)
+		op.Selection.Pivot = clonePtr(op.Selection.Pivot)
+	}
 	op.Brush.Slope = clonePtr(op.Brush.Slope)
+	op.Brush.StampOpacity = clonePtr(op.Brush.StampOpacity)
 	op.Brush.SphereCenter = clonePtr(op.Brush.SphereCenter)
 	op.Brush.PlaneOrigin = clonePtr(op.Brush.PlaneOrigin)
 	return op
@@ -84,7 +96,18 @@ func (copies *sourceCopies) layers(layers []Layer, deep bool) []Layer {
 }
 
 func (d Document) clone(deep bool) Document {
-	d.Layers = cloneLayers(d.Layers, deep)
+	var copies sourceCopies
+	d.Layers = copies.layers(d.Layers, deep)
+	d.Presets = slices.Clone(d.Presets)
+	d.Profiles = slices.Clone(d.Profiles)
+	if deep {
+		for i := range d.Presets {
+			op := d.Presets[i].Settings.CloneSettings()
+			op.Source = capture(&copies.meshes, op.Source, copyMesh, nil)
+			op.Raster = capture(&copies.rasters, op.Raster, copyRaster, nil)
+			d.Presets[i].Settings = op
+		}
+	}
 	d.Foliage = cloneFoliage(d.Foliage)
 	if deep {
 		d.Base = d.Base.Clone()
@@ -198,9 +221,12 @@ func (s *Session) appendOperation(op Operation, createBase bool) error {
 		canAppend = canAppend && s.Mesh.Weights[op.Channel] != nil
 	}
 	if canAppend && ref.parent == nil && s.Active == len(refs)-1 && !l.blends() && !op.Hidden && IsBrush(op.Tool) && !needsLayerInput(op) {
-		// Brush edits preserve indexing. Isolate only the mutable attributes.
+		// Hard paint duplicates shared corners. Other stamps only edit
+		// one set of attributes, so isolate just those for fast replay.
 		m := s.Mesh
-		if toolGroup(op.Tool) == "Paint" {
+		if op.Tool == "vertexPaint" && op.Brush.HardEdges {
+			m = m.Clone()
+		} else if toolGroup(op.Tool) == "Paint" {
 			m.Colors = slices.Clone(m.Colors)
 			m.Weights = cloneWeights(m.Weights)
 		} else {

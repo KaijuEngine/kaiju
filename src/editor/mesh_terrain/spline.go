@@ -10,9 +10,10 @@ import (
 // the closing segment. Distances are measured in the terrain's local XZ
 // plane so a second pass follows the first after changing elevation.
 type modifierPath struct {
-	points []matrix.Vec3
-	closed bool
-	groups []matrix.Vec3MinMax
+	points  []matrix.Vec3
+	closed  bool
+	rimOnly bool
+	groups  []matrix.Vec3MinMax
 }
 
 const splineGroupSize = 12
@@ -24,7 +25,15 @@ func SplinePoints(op Operation) (points []matrix.Vec3, closed bool, err error) {
 	return path.points, path.closed, err
 }
 
+func modifierPathMode(op Operation) string {
+	if op.Tool == "splineRemesh" && op.PathShape != "" && op.PathShape != "inherit" {
+		return op.PathShape
+	}
+	return op.Mode
+}
+
 func newModifierPath(op Operation) (modifierPath, error) {
+	op.Mode = modifierPathMode(op)
 	closed := op.Mode == "closed" || op.Mode == "closedCurve"
 	points := op.Points
 	if closed && len(points) > 1 && points[0] == points[len(points)-1] {
@@ -33,7 +42,7 @@ func newModifierPath(op Operation) (modifierPath, error) {
 	if len(points) < 2 || (closed && len(points) < 3) {
 		return modifierPath{}, fmt.Errorf("%s needs two path points or three for a closed loop", op.Tool)
 	}
-	if op.Mode == "curve" || op.Mode == "closedCurve" {
+	if op.Mode == "curve" || op.Mode == "closedCurve" || op.Tool == "drawSpline" && op.DrawMode == "tangent" {
 		// Interpolating cubic Hermite segments with centered tangents.
 		// Repeat end knots on open strokes and wrap them on closed ones.
 		knot := func(i int) matrix.Vec3 {
@@ -57,6 +66,14 @@ func newModifierPath(op Operation) (modifierPath, error) {
 		for i := range n {
 			a, b := knot(i), knot(i+1)
 			m0, m1 := b.Subtract(knot(i-1)).Scale(.5), knot(i+2).Subtract(a).Scale(.5)
+			if op.Tool == "drawSpline" && len(op.PathTangents) >= len(points) {
+				if t := op.PathTangents[i]; !t.IsZero() {
+					m0 = t
+				}
+				if t := op.PathTangents[(i+1)%len(points)]; !t.IsZero() {
+					m1 = t
+				}
+			}
 			for j := range steps {
 				t := matrix.Float(j) / matrix.Float(steps)
 				u := 1 - t
@@ -69,7 +86,7 @@ func newModifierPath(op Operation) (modifierPath, error) {
 		}
 		points = samples
 	}
-	path := modifierPath{points: points, closed: closed}
+	path := modifierPath{points: points, closed: closed, rimOnly: op.RimOnly}
 	// Consecutive segments are spatially coherent in a drawn spline.
 	// Cache their bounds once, keeping sample queries allocation-free.
 	n := len(points) - 1
@@ -125,7 +142,7 @@ func (path modifierPath) sample(p matrix.Vec3) (matrix.Float, matrix.Float) {
 			d2, height = dist, matrix.Lerp(a.Y(), b.Y(), t)
 		}
 	}
-	if inside {
+	if inside && !path.rimOnly {
 		return 0, height
 	}
 	return matrix.Sqrt(d2), height

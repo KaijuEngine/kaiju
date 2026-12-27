@@ -76,6 +76,25 @@ func TestTerrainCave(t *testing.T) {
 	}
 }
 
+func TestTerrainOffsetTunnel(t *testing.T) {
+	box := DefaultOperation("box")
+	box.Size = matrix.Vec3{12, 8, 12}
+	center := matrix.Vec3{.8, -.5, 0}
+	result := modifierResult(t, Mesh{}, box, Operation{Tool: "boolean", Mode: "subtract", Center: center, Size: matrix.Vec3{3, 24, 3}, Rotation: matrix.Vec3{90, 0, 0}, Segments: 16})
+	checkCaveEdges(t, result, false)
+	tree, err := tinybvh.New(result.Positions, result.Indices, tinybvh.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []matrix.Float{0, .00001, -.00001} {
+		query := tinybvh.Ray{Origin: center.Add(matrix.Vec3{v, 0, 0}), Direction: matrix.Vec3Down(), Limit: 20}
+		h, ok := tree.IntersectFront(query, false)
+		if !ok || matrix.Abs(h.T-1.5) > .001 {
+			t.Errorf("ray from %v should hit the tunnel floor at distance 1.5, got %v %t", query.Origin, h, ok)
+		}
+	}
+}
+
 func checkCaveEdges(t *testing.T, m Mesh, open bool) {
 	t.Helper()
 	edges := make(map[refinementEdge][2]int)

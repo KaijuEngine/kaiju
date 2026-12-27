@@ -9,11 +9,44 @@ import (
 )
 
 func editAttribute(m *Mesh, op Operation) error {
+	if op.Brush.Action == "clearUV" {
+		m.UVs = nil
+		return nil
+	}
 	if strings.TrimSpace(op.Channel) == "" {
 		return fmt.Errorf("attribute editor needs a channel name")
 	}
 	src, exists := m.Weights[op.Channel]
 	switch op.Brush.Action {
+	case "addUV", "duplicateUV", "restoreUV", "deleteUV":
+		return editUVSet(m, op.Channel, op.Brush.Action)
+	case "captureGroups":
+		if exists {
+			return fmt.Errorf("group channel %q already exists", op.Channel)
+		}
+		return captureGroups(m, op.Channel)
+	case "restoreGroups":
+		return restoreGroups(m, src)
+	case "unpack":
+		if exists {
+			return fmt.Errorf("destination channel %q already exists", op.Channel)
+		}
+		if len(m.Colors) == 0 {
+			return fmt.Errorf("no vertex colors to unpack")
+		}
+		component := strings.Index("rgba", op.Brush.SourceComponent)
+		if component < 0 || len(op.Brush.SourceComponent) > 1 {
+			return fmt.Errorf("choose a single RGBA component")
+		}
+		values := make([]matrix.Float, len(m.Colors))
+		for i, c := range m.Colors {
+			values[i] = matrix.Float(c[component])
+		}
+		if m.Weights == nil {
+			m.Weights = make(map[string][]matrix.Float)
+		}
+		m.Weights[op.Channel] = values
+		return nil
 	case "add", "", "fill", "height", "slope":
 		if exists && op.Brush.Action == "add" {
 			return fmt.Errorf("channel %q already exists", op.Channel)
@@ -105,12 +138,22 @@ func attributeRamp(value, start, width matrix.Float) matrix.Float {
 }
 
 func paintBrush(m, base *Mesh, op Operation, region []brushVertex) error {
-	restore := op.Tool == "paintErase" || op.Strength < 0 && op.Tool != "paintSmooth" && op.Mode != "smooth"
+	vertices, faces, err := op.paintScope(m)
+	if err != nil {
+		return err
+	}
+	if vertices != nil {
+		region = slices.DeleteFunc(region, func(v brushVertex) bool { return !vertices[v.id] })
+		for i := range region {
+			region[i].neighbors = slices.DeleteFunc(region[i].neighbors, func(v int) bool { return !vertices[v] })
+		}
+	}
+	restore := op.Tool == "paintErase" || op.Strength < 0 && op.Tool != "paintSmooth" && op.Mode != "smooth" && op.Mode != "soften" && op.Mode != "eraseColor"
 	if restore && !sameBrushTopology(m, base) {
 		return fmt.Errorf("paint erase requires unchanged layer topology, start a new paint layer after topology edits")
 	}
 	if op.Tool == "vertexPaint" {
-		return paintColors(m, base, op, region, restore)
+		return paintColors(m, base, op, region, restore, faces)
 	}
 	if strings.TrimSpace(op.Channel) == "" {
 		return fmt.Errorf("attribute paint needs a channel name")
@@ -188,12 +231,23 @@ func ensureVertexColors(m *Mesh) {
 	}
 }
 
-func paintColors(m, base *Mesh, op Operation, region []brushVertex, restore bool) error {
+func paintColors(m, base *Mesh, op Operation, region []brushVertex, restore bool, faces []bool) error {
 	component, err := colorComponents(op.Brush.Channels, "rgba")
 	if err != nil {
 		return err
 	}
+	if len(region) == 0 {
+		return nil
+	}
+	region, err = filterPaintRegion(m, op, region, restore, faces)
+	if err != nil || len(region) == 0 {
+		return err
+	}
 	ensureVertexColors(m)
+	if op.Mode == "soften" {
+		softenColors(m, region, component, matrix.Abs(op.Strength))
+		return nil
+	}
 	if op.Mode == "smooth" {
 		for j, on := range component {
 			if on {
@@ -204,16 +258,21 @@ func paintColors(m, base *Mesh, op Operation, region []brushVertex, restore bool
 	}
 	for _, v := range region {
 		target := op.Color
+		blend := op.Brush.ColorBlend
+		if op.Mode == "eraseColor" {
+			target, blend = op.Brush.EraseColor, "lerp"
+		}
 		if restore {
+			blend = "lerp"
 			target = matrix.ColorWhite()
 			if len(base.Colors) > 0 {
 				target = base.Colors[v.id]
 			}
 		}
+		result := paintBlend(m.Colors[v.id], target, float32(min(1, v.weight*matrix.Abs(op.Strength))), blend)
 		for j, on := range component {
 			if on {
-				c := &m.Colors[v.id][j]
-				*c = matrix.Lerp(*c, target[j], float32(min(1, v.weight*matrix.Abs(op.Strength))))
+				m.Colors[v.id][j] = result[j]
 			}
 		}
 	}

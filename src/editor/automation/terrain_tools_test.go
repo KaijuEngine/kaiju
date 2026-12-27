@@ -101,7 +101,7 @@ func checkTerrainTemplate(t *testing.T, id string, fields Args, op mt.Operation)
 	}
 	for _, control := range append(mt.ToolControls(id), "opHidden") {
 		switch control {
-		case "source", "raster", "points":
+		case "source", "raster", "points", "outputs":
 			spec, ok := fields[control].(Args)
 			if !ok {
 				t.Errorf("missing field %s", control)

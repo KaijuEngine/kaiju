@@ -12,6 +12,69 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestTerrainFoliageTransformHandoff(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	h := inspectorMCP(w)
+	inspectorRun(t, h, `local d=t.current()
+ local r=t.patch{revision=d.revision,edits={
+  {op="tool",tool="rectangle",size={8,1,8},segments=4},
+  {op="foliage",species={name="Pine",mesh="tree",density=.5,randomYaw=true,offset=.25}}
+ }}
+ local p=t.inspect{detail="placements",index=1,limit=1}.detail.placements[1]
+ local function update(edit)
+    edit.candidates={p.candidate}
+    return t.patch{revision=r.revision,edits={{op="editFoliage",name="Pine",edit=edit}}}
+ end
+ assert(not pcall(update,{action="transform",rotation={1,2}}))
+ assert(not pcall(update,{action="transform",offset={1,2}}))
+ assert(not pcall(update,{action="transform",scale={1,0,1}}))
+ r=update{action="transform",rotation={0,45,0},scale={1,2,1},offset={0,.5,0}}
+ assert(t.inspect().foliageCounts[1].overrides==1)
+ t.apply{revision=r.revision}`)
+	click("tabFoliage")
+	val := func(id string) string { return w.el(id).UI.ToInput().Text() }
+	if val("plantRotation1") != "45" || val("plantScale1") != "2" || val("plantOffset1") != "0.5" {
+		t.Fatal("scripted overrides missing")
+	}
+	w.el("plantRotation0").UI.ToInput().SetTextWithoutEvent("-7")
+	w.el("plantScale2").UI.ToInput().SetTextWithoutEvent("1.5")
+	click("plantTransform")
+	submit("plantOffset1", "0.125")
+	err := w.Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := terrain.Open(w.ed.ProjectFileSystem().Root, w.session.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.replace(s)
+	click("tabFoliage")
+	inspectorRun(t, h, `local p=t.current{detail="placements",index=1,limit=1}.detail.placements[1]
+ local overrides=t.inspect{detail="overrides",index=1}.detail
+ assert(p.rotation[1]==-7 and p.rotation[2]==45 and p.position[2]==.375 and p.scale[3]==1.5)
+ assert(p.override.offset[2]==.125 and overrides.total==1 and overrides.overrides[1].candidate==p.candidate)`)
+	click("plantResetRotation")
+	inspectorRun(t, h, `local d=t.current()
+ local p=t.inspect{detail="placements",index=1,limit=1}.detail.placements[1]
+ assert(not p.override.rotation and p.override.scale[3]==1.5 and p.override.offset[2]==.125)
+ local r=t.patch{revision=d.revision,edits={{op="editFoliage",index=1,edit={
+    action="resetTransform",candidates={p.candidate},reset={"scale"}}}}}
+ t.apply{revision=r.revision}`)
+	click("tabFoliage")
+	if val("plantScale1") != "1" || val("plantOffset1") != "0.125" {
+		t.Fatal("partial reset failed")
+	}
+	click("plantAuto")
+	if len(w.session.Doc.Foliage[0].Overrides) != 0 || w.session.Placements[0].Position.Y() != .25 {
+		t.Fatal("reset did not return to generated values")
+	}
+	click("undo")
+	if len(w.session.Doc.Foliage[0].Overrides) != 1 {
+		t.Fatal("reset not reversible")
+	}
+}
+
 func TestTerrainFoliagePlacementReadout(t *testing.T) {
 	w, click, submit := inspectorControls(t)
 	h := inspectorMCP(w)
@@ -63,6 +126,38 @@ func TestTerrainFoliagePlacementReadout(t *testing.T) {
  local p=t.current{detail="placements",index=2,limit=1}.detail.placements[1]
  assert(s.placement==1 and s.candidates[1]==p.candidate)
  assert(math.abs(p.position[1]-1)<.00001 and math.abs(p.position[3]-1)<.00001)`)
+}
+
+func TestTerrainFoliageReattach(t *testing.T) {
+	w, click, _ := inspectorControls(t)
+	h := inspectorMCP(w)
+	inspectorRun(t, h, `local d=t.current()
+ local r=t.patch{revision=d.revision,edits={
+  {op="tool",tool="rectangle",size={8,1,8},segments=8},
+  {op="foliage",species={name="Birch",mesh="tree"}},
+  {op="editFoliage",index=1,edit={action="single",center={3,0,3}}},
+  {op="update",index=1,segments=1}
+ }}
+ assert(r.placements==0 and not t.inspect{detail="pins",index=1}.detail.pins[1].attached)
+ t.apply{revision=r.revision}`)
+	click("tabFoliage")
+	w.el("pin0").UI.ToInput().SetTextWithoutEvent("2")
+	click("pinMove")
+	inspectorRun(t, h, `local d=t.current{detail="pins",index=1}
+ local p=d.detail.pins[1]
+ assert(p.attached and p.manual and p.position[1]==2 and d.placements==1)
+ local r=t.patch{revision=d.revision,edits={{op="editFoliage",index=1,
+   edit={action="reattach",center={-2,3,2},candidates={p.candidate}}}}}
+ t.apply{revision=r.revision}`)
+	click("tabFoliage")
+	if w.el("pin0").UI.ToInput().Text() != "-2" || w.el("pin1").UI.ToInput().Text() != "0" {
+		t.Fatal("pin did not snap back to the surface")
+	}
+	click("undo")
+	click("undo")
+	if len(w.session.Placements) != 0 || len(w.session.Doc.Foliage[0].Pins) != 1 {
+		t.Fatal("undo lost detached pin")
+	}
 }
 
 func TestTerrainFoliageInspectorSelection(t *testing.T) {
@@ -123,6 +218,7 @@ func TestTerrainFoliageInspectorSelection(t *testing.T) {
 	inspectorRun(t, h, `local s=t.inspector()
  local pins=t.current{detail="pins",index=2}.detail.pins
  assert(s.speciesSettings.seed==37 and s.speciesSettings.hidden==false and s.speciesSettings.density==0)
+ assert(s.speciesSettings.scaling=="uniform" and s.speciesSettings.redMask=="off")
  t.set_tool{revision=s.revision,tool="foliage",species=2,pin=1,foliageMode="move",
             candidates={pins[1].candidate},settings={radius=3,strength=.25}}`)
 	if w.el("pin0").UI.ToInput().Text() != "-2" || !w.plants.selected[first] || len(w.plants.selected) != 1 {
@@ -142,12 +238,19 @@ func TestTerrainFoliageSpeciesHandoff(t *testing.T) {
 	inspectorRun(t, h, `local d=t.current()
  local f=t.tools{tool="foliage"}
  assert(f.duplicateTemplate.op=="duplicateFoliage")
+ local fields=f.fields.species.fields
+ assert(fields.scaling.choices[4]=="lockXZ" and fields.redMask.choices[3]=="below")
  local r=t.patch{revision=d.revision,edits={
   {op="tool",tool="rectangle",size={8,1,8},segments=8},
   {op="tool",tool="attribute",channel="Forest",value=1},
   {op="tool",tool="attribute",channel="Valley",value=.75},
   {op="foliage",species={name="Oak",mesh="tree",material="bark",density=.75,spacing=.5,
    mask="Forest",minSlope=0,maxSlope=60,minHeight=-1,maxHeight=2,minScale=.75,maxScale=1.5,
+   scaling="lockXZ",minScaleY=.75,maxScaleY=2,minScaleZ=1,maxScaleZ=2,
+   singleRadius=.001,minWeight=.25,excludeMask="Water",excludeWeight=.5,
+   redMask="above",redThreshold=.25,greenMask="below",greenThreshold=1,
+   blueMask="above",blueThreshold=.5,alphaMask="above",alphaThreshold=.75,
+   averageNormal=true,alignMaxAngle=15,randomPitch=5,offsetRange=.125,
    offset=.125,seed=-49,randomYaw=true,alignNormal=true}},
   {op="editFoliage",name="Oak",edit={action="single",center={2,0,1}}}
  }}
@@ -163,6 +266,11 @@ func TestTerrainFoliageSpeciesHandoff(t *testing.T) {
 			var got string
 			if field.Kind == "check" {
 				got = strconv.FormatBool(control.ToCheckbox().IsChecked())
+			} else if field.Kind == "select" {
+				got = control.ToSelect().Value()
+				if want == "" {
+					want = terrain.ToolChoices("foliage", field.ID)[0]
+				}
 			} else {
 				got = control.ToInput().Text()
 			}
@@ -207,6 +315,12 @@ func TestTerrainFoliageSpeciesHandoff(t *testing.T) {
 	submit("plantMinScale", "0.5")
 	submit("plantMaxScale", "1.25")
 	submit("plantOffset", "-0.25")
+	w.el("plantScaling").UI.ToSelect().PickOptionByLabel("lockXY")
+	w.el("plantRedMask").UI.ToSelect().PickOptionByLabel("off")
+	submit("plantMinScaleY", "0.5")
+	submit("plantGreenThreshold", "0.375")
+	submit("plantAlignMaxAngle", "40")
+	submit("plantOffsetRange", "0.25")
 	submit("plantSeed", "213")
 	for _, id := range []string{"plantRandomYaw", "plantAlignNormal", "plantHidden"} {
 		c := w.el(id).UI
@@ -221,6 +335,9 @@ func TestTerrainFoliageSpeciesHandoff(t *testing.T) {
  assert(b.density==.5 and b.spacing==.75 and b.minSlope==5 and b.maxSlope==55)
  assert(b.minHeight==-2 and b.maxHeight==3 and b.minScale==.5 and b.maxScale==1.25)
  assert(b.offset==-.25 and b.seed==213 and not b.randomYaw and not b.alignNormal and b.hidden)
+ assert(b.scaling=="lockXY" and b.redMask=="off" and b.greenThreshold==.375)
+ assert(b.minScaleY==.5 and b.alignMaxAngle==40 and b.offsetRange==.25 and b.averageNormal)
+ assert(t.inspector().speciesSettings.scaling=="lockXY")
  local r=t.patch{revision=d.revision,edits={
   {op="duplicateFoliage",name="Oak"},
   {op="removeFoliage",name="Pine"},
@@ -249,6 +366,55 @@ func TestTerrainFoliageSpeciesHandoff(t *testing.T) {
 	click("speciesDelete")
 	inspectorRun(t, h, `local d=t.current()
  assert(#d.foliage==1 and d.foliage[1].name=="Oak" and d.foliageCounts[1].pins==1)`)
+}
+
+func TestTerrainFoliageGroupedReapply(t *testing.T) {
+	w, click, submit := inspectorControls(t)
+	h := inspectorMCP(w)
+	inspectorRun(t, h, `local d=t.current()
+ local r=t.patch{revision=d.revision,edits={
+  {op="tool",tool="rectangle",size={8,1,8},segments=4},
+  {op="foliage",species={name="Aspen",mesh="tree",minHeight=1,maxHeight=2}},
+  {op="foliage",species={name="Pine",mesh="fir",brushGroup="Forest",reapplyColor=true}}
+ }}
+ t.apply{revision=r.revision}`)
+	click("tabFoliage")
+	submit("plantBrushGroup", "Forest")
+	for _, id := range []string{"plantReapplyMoves", "plantReapplyExclusions", "plantReapplyHeight", "plantReapplySlope", "plantReapplyMask", "plantReapplyColor", "plantReapplySpacing"} {
+		control := w.el(id).UI
+		control.ToCheckbox().SetCheckedWithoutEvent(true)
+		control.ExecuteEvent(ui.EventTypeChange)
+	}
+	dab := func(mode string) {
+		w.el("foliageMode").UI.ToSelect().PickOptionByLabel(mode)
+		w.view.foliageInput(terrainHit{normal: matrix.Vec3Up()}, true, false, false)
+		w.view.endFoliageStroke(false)
+	}
+	dab("Single")
+	if len(w.session.Placements) != 2 {
+		t.Fatal("single missed a species")
+	}
+	dab("Reapply")
+	if len(w.session.Placements) != 1 || !strings.Contains(w.el("pinInfo").InnerLabel().Text(), "Filtered") {
+		t.Fatal("per-species pin check failed")
+	}
+	w.el("plantSingleMode").UI.ToSelect().PickOptionByLabel("cycle")
+	inspectorRun(t, h, `local d=t.current{detail="pins",index=1}
+ local a=t.inspect().foliage[1]
+ assert(a.brushGroup=="Forest" and a.singleMode=="cycle" and d.detail.pins[1].suppressed)
+ assert(a.reapplyMoves and a.reapplyExclusions and a.reapplyHeight and a.reapplySlope and a.reapplyMask and a.reapplyColor and a.reapplySpacing)
+ local r=t.patch{revision=d.revision,edits={
+  {op="foliage",index=1,species={minHeight=-1}},
+  {op="editFoliage",index=1,edit={action="reapply",radius=2}},
+  {op="editFoliage",index=1,edit={action="single",center={2,0,2}}}
+ }}
+ assert(r.placements==3 and t.inspect().foliageCounts[1].placements==2)
+ t.apply{revision=r.revision}`)
+	click("tabFoliage")
+	dab("Single")
+	if len(w.speciesPlacements(1)) != 2 {
+		t.Fatal("single cycle did not advance across handoff")
+	}
 }
 
 func TestTerrainFoliageBrushHandoff(t *testing.T) {
@@ -287,6 +453,18 @@ func TestTerrainFoliageBrushHandoff(t *testing.T) {
 	if n < 2 {
 		t.Fatal("fill did not scatter plants")
 	}
+	click("placementAll")
+	if len(w.plants.selected) != n {
+		t.Fatal("select all missed plants")
+	}
+	inspectorRun(t, h, `local d=t.current()
+ local ids=t.select_foliage{index=1,all=true}
+ assert(#ids==d.placements and #t.inspector().candidates==#ids)`)
+	dab("Fill", center, true)
+	if len(w.session.Placements) != 0 {
+		t.Fatal("inverse fill left procedural plants")
+	}
+	dab("Fill", center, false)
 	point := w.session.Placements[0]
 	dab("Lasso", point.Position, false)
 	if len(w.plants.selected) < 2 {

@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/tinybvh"
 )
 
 // BooleanCutter returns the read-only, transformed tool surface used by the
@@ -38,6 +39,19 @@ func BooleanCutter(op Operation) (*Mesh, error) {
 	return &shape, nil
 }
 
+// BooleanBounds computes the same terrain-space box for the operator and
+// the editor overlay. A zero padding vector keeps legacy vertical queries.
+func BooleanBounds(source *Mesh, padding matrix.Vec3) matrix.Vec3MinMax {
+	bounds := matrix.NewVec3MinMax()
+	for _, p := range source.Positions {
+		bounds.Min = matrix.Vec3Min(bounds.Min, p)
+		bounds.Max = matrix.Vec3Max(bounds.Max, p)
+	}
+	bounds.Min = bounds.Min.Subtract(padding)
+	bounds.Max = bounds.Max.Add(padding)
+	return bounds
+}
+
 // Boolean surfaces use outward winding. The back of an open terrain patch
 // is treated as solid. Trim emits just the exterior fragments of the input.
 // Add and subtract also clip the tool against the terrain to produce caps.
@@ -56,13 +70,36 @@ func booleanModifier(m *Mesh, op Operation) error {
 	if err != nil {
 		return err
 	}
-	bounds := matrix.NewVec3MinMax()
-	for _, p := range source.Positions {
-		bounds.Min = matrix.Vec3Min(bounds.Min, p)
-		bounds.Max = matrix.Vec3Max(bounds.Max, p)
+	bounds := BooleanBounds(source, matrix.Vec3{})
+	query := bounds
+	bounded := op.OperatorPadding != (matrix.Vec3{})
+	if bounded {
+		query.Min = query.Min.Subtract(op.OperatorPadding)
+		query.Max = query.Max.Add(op.OperatorPadding)
+		if !validVector(query.Min) || !validVector(query.Max) {
+			return errors.New("Boolean operator bounds overflow")
+		}
 	}
 	count := len(m.Indices)
-	if err := appendPart(m, source, nextSection(m)); err != nil {
+	capSection := nextSection(m)
+	// A buried tool without contact has no local terrain face to classify
+	// against. Explicit embedding supplies that missing outside context.
+	if (op.Embedding == "inside" || op.Embedding == "outside") && !booleanContact(m, query) {
+		cavity := op.Embedding == "inside" && op.Mode == "subtract"
+		if !cavity && !(op.Embedding == "outside" && op.Mode == "add") {
+			return nil
+		}
+		if err := appendPart(m, source, capSection); err != nil {
+			return err
+		}
+		if reverse != cavity {
+			for i := count; i < len(m.Indices); i += 3 {
+				m.Indices[i], m.Indices[i+2] = m.Indices[i+2], m.Indices[i]
+			}
+		}
+		return finishCaps(m, source, capSection, &op)
+	}
+	if err := appendPart(m, source, capSection); err != nil {
 		return err
 	}
 	cut := surfaceCut{mesh: m, tolerance: max(1e-6, bounds.Max.Subtract(bounds.Min).Length()*2e-7)}
@@ -81,7 +118,8 @@ func booleanModifier(m *Mesh, op Operation) error {
 		}
 		a, b, c := m.Positions[face.ring[0]], m.Positions[face.ring[1]], m.Positions[face.ring[2]]
 		lo, hi := matrix.Vec3Min(a, b, c), matrix.Vec3Max(a, b, c)
-		if hi.X() < bounds.Min.X() || hi.Z() < bounds.Min.Z() || lo.X() > bounds.Max.X() || lo.Z() > bounds.Max.Z() {
+		if hi.X() < query.Min.X() || hi.Z() < query.Min.Z() || lo.X() > query.Max.X() || lo.Z() > query.Max.Z() ||
+			bounded && (hi.Y() < query.Min.Y() || lo.Y() > query.Max.Y()) {
 			keep = append(keep, face.ring...)
 			sections = append(sections, face.section)
 		} else {
@@ -103,7 +141,109 @@ func booleanModifier(m *Mesh, op Operation) error {
 			}
 		}
 	}
-	return cut.finish(keep, sections)
+	if err := cut.finish(keep, sections); err != nil {
+		return err
+	}
+	return finishCaps(m, source, capSection, &op)
+}
+
+func booleanContact(m *Mesh, bounds matrix.Vec3MinMax) bool {
+	for i := 0; i < len(m.Indices); i += 3 {
+		a, b, c := m.Positions[m.Indices[i]], m.Positions[m.Indices[i+1]], m.Positions[m.Indices[i+2]]
+		lo, hi := matrix.Vec3Min(a, b, c), matrix.Vec3Max(a, b, c)
+		if hi.X() >= bounds.Min.X() && hi.Y() >= bounds.Min.Y() && hi.Z() >= bounds.Min.Z() && lo.X() <= bounds.Max.X() && lo.Y() <= bounds.Max.Y() && lo.Z() <= bounds.Max.Z() {
+			return true
+		}
+	}
+	return false
+}
+
+// Clipping welds both sides to eliminate T-junctions first. Duplicate only
+// boundary vertices when requested, never every triangle of the cap.
+func finishCaps(m, source *Mesh, section int, op *Operation) error {
+	if op.Mode != "add" && op.Mode != "subtract" || (!op.SplitCaps && op.Channel == "" && len(op.Outputs) == 0) {
+		return nil
+	}
+	var values []matrix.Float
+	var tree *tinybvh.BVH
+	writers, err := outputWriters(m, source, op)
+	if err != nil {
+		return err
+	}
+	if op.Channel != "" {
+		values, err = readModifierChannel(op, source)
+		if err != nil {
+			return err
+		}
+		if m.Weights == nil {
+			m.Weights = map[string][]matrix.Float{}
+		}
+		if m.Weights[op.Channel] == nil {
+			m.Weights[op.Channel] = make([]matrix.Float, len(m.Positions))
+		}
+	}
+	if values != nil && op.WeightSource != "constant" || slices.ContainsFunc(writers, func(w outputWriter) bool { return w.input != nil }) {
+		tree, err = tinybvh.New(source.Positions, source.Indices, tinybvh.Options{})
+		if err != nil {
+			return err
+		}
+	}
+	shared := make([]bool, len(m.Positions))
+	if op.SplitCaps {
+		for i, id := range m.Indices {
+			if m.Sections[i/3] != section {
+				shared[id] = true
+			}
+		}
+	}
+	remap := map[uint32]uint32{}
+	for i, id := range m.Indices {
+		if m.Sections[i/3] != section {
+			continue
+		}
+		if v, ok := remap[id]; ok {
+			m.Indices[i] = v
+			continue
+		}
+		v := id
+		if shared[id] {
+			if len(m.Positions) >= MaxVertices {
+				return errors.New("separating Boolean caps exceeds the vertex limit")
+			}
+			v = interpolateEdge(m, id, id, 0)
+			if len(m.NormalGroups) > 0 {
+				m.NormalGroups[v] = 0
+			}
+		}
+		m.Indices[i], remap[id] = v, v
+		if op.Channel == "" && len(writers) == 0 {
+			continue
+		}
+		value := matrix.Float(1)
+		if op.WeightSource == "constant" {
+			value = op.Value
+		}
+		var pin FoliagePin
+		if tree != nil {
+			pin, err = nearestPin(source, tree, m.Positions[v], 0)
+			if err != nil {
+				return err
+			}
+		}
+		if values != nil && op.WeightSource != "constant" {
+			value = 0
+			for j, k := range pin.Corners {
+				value += pin.Weights[j] * values[k]
+			}
+		}
+		if op.Channel != "" {
+			m.Weights[op.Channel][v] = matrix.Clamp(value, 0, 1)
+		}
+		for j := range writers {
+			writers[j].write(m, int(v), value, 1, pin.Corners, pin.Weights)
+		}
+	}
+	return nil
 }
 
 // Imported meshes often duplicate positions at UV seams. Test closure

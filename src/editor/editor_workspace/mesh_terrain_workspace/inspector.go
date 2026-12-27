@@ -53,14 +53,18 @@ func (w *Workspace) showPoints() {
 	n := len(w.op.Points)
 	lattice := w.op.Tool == "lattice"
 	w.show("pointControls", n > 0, "group")
+	handles := w.op.Tool == "drawSpline" && (w.op.DrawMode == "tangent" || w.op.Mode == "curve" || w.op.Mode == "closedCurve")
+	w.show("pointTangent", handles, "propertyRow")
 	w.show("pointOrder", !lattice, "propertyRow")
 	w.show("pointAdd", !lattice || n == 0)
 	w.pointIndex = max(0, min(w.pointIndex, n-1))
 	i := w.pointIndex
 	if lattice {
-		w.label("pointAdd", "Edit corners")
-		w.label("pointCount", "Lattice offsets")
-		w.label("pointLabel", fmt.Sprintf("%cX %cY %cZ", "-+"[i&1], "-+"[i>>1&1], "-+"[i>>2&1]))
+		w.label("pointAdd", "Edit cage")
+		w.label("pointCount", fmt.Sprintf("%d cage offsets", n))
+		if dims, err := terrain.LatticeResolution(w.op); err == nil {
+			w.label("pointLabel", fmt.Sprintf("X%d Y%d Z%d", i%dims[0]+1, i/dims[0]%dims[1]+1, i/(dims[0]*dims[1])+1))
+		}
 	} else {
 		w.label("pointAdd", "Add point")
 		w.label("pointCount", fmt.Sprintf("%d points", n))
@@ -68,6 +72,15 @@ func (w *Workspace) showPoints() {
 	}
 	if n != 0 {
 		w.writeCoordinates("point", i, w.op.Points[i])
+		if handles {
+			var tangent matrix.Vec3
+			if i < len(w.op.PathTangents) {
+				tangent = w.op.PathTangents[i]
+			}
+			for axis, value := range tangent {
+				w.el("tangent" + strconv.Itoa(axis)).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(value)))
+			}
+		}
 	}
 }
 
@@ -76,6 +89,7 @@ func (w *Workspace) point(action string) {
 	n, i := len(op.Points), w.pointIndex
 	if w.navigate("point", action, &w.pointIndex, n) {
 		w.showPoints()
+		w.view.showPath()
 		return
 	}
 	if action != "add" && action != "clear" && (i < 0 || i >= n) {
@@ -85,18 +99,30 @@ func (w *Workspace) point(action string) {
 	case "add":
 		if op.Tool == "lattice" {
 			// Materialize the implicit bend without changing the surface.
-			axis := op.Normal
-			if axis.IsZero() {
-				axis = matrix.Vec3Up()
+			c, err := newLatticeCage(*op)
+			if err != nil {
+				w.status(err.Error())
+				return
 			}
-			op.Points = make([]matrix.Vec3, 8)
-			for _, j := range []int{2, 3, 6, 7} {
-				op.Points[j] = axis.Normal()
-			}
+			c.materialize(op)
 		} else {
 			op.Points = append(op.Points, op.Center)
+			if len(op.PathTangents) > 0 {
+				op.PathTangents = append(op.PathTangents, matrix.Vec3{})
+			}
 			w.pointIndex = n
 		}
+	case "tangent":
+		p, err := w.readCoordinates("tangent")
+		if err != nil {
+			w.status(err.Error())
+			w.showPoints()
+			return
+		}
+		if len(op.PathTangents) == 0 {
+			op.PathTangents = make([]matrix.Vec3, n)
+		}
+		op.PathTangents[i] = p
 	case "edit":
 		p, err := w.readCoordinates("point")
 		if err != nil {
@@ -107,9 +133,15 @@ func (w *Workspace) point(action string) {
 		op.Points[i] = p
 	case "insert":
 		op.Points = slices.Insert(op.Points, i+1, op.Center)
+		if len(op.PathTangents) > 0 {
+			op.PathTangents = slices.Insert(op.PathTangents, i+1, matrix.Vec3{})
+		}
 		w.pointIndex++
 	case "remove":
 		op.Points = slices.Delete(op.Points, i, i+1)
+		if len(op.PathTangents) > 0 {
+			op.PathTangents = slices.Delete(op.PathTangents, i, i+1)
+		}
 	case "earlier", "later":
 		next := i - 1
 		if action == "later" {
@@ -119,9 +151,13 @@ func (w *Workspace) point(action string) {
 			return
 		}
 		op.Points[i], op.Points[next] = op.Points[next], op.Points[i]
+		if len(op.PathTangents) > 0 {
+			op.PathTangents[i], op.PathTangents[next] = op.PathTangents[next], op.PathTangents[i]
+		}
 		w.pointIndex = next
 	case "clear":
 		op.Points = nil
+		op.PathTangents = nil
 	}
 	w.showTool()
 	if w.preview != nil {
@@ -148,6 +184,8 @@ func (w *Workspace) showPins(f *terrain.Foliage) {
 	}
 	if pin.Hidden {
 		status = "Excluded"
+	} else if pin.Suppressed {
+		status = "Filtered"
 	}
 	w.writeCoordinates("pin", w.pinIndex, p)
 	w.label("pinInfo", fmt.Sprintf("%s · ID %d", status, pin.Candidate))
@@ -181,11 +219,15 @@ func (w *Workspace) pinAction(action string) {
 		w.status("Show the species or remove its exclusion first.")
 		return
 	}
-	if _, attached := pin.Anchor(&w.session.Mesh); !attached {
-		w.status("Restore the original surface or remove this detached pin.")
-		return
-	}
 	if action == "select" {
+		if pin.Suppressed {
+			w.status("Reapply the filters or move the pin to restore it.")
+			return
+		}
+		if _, attached := pin.Anchor(&w.session.Mesh); !attached {
+			w.status("Enter a target and click Move to reattach the pin.")
+			return
+		}
 		w.plants.selected = map[uint64]bool{pin.Candidate: true}
 		w.showPlacements(true)
 		w.view.showSelection()
@@ -194,10 +236,7 @@ func (w *Workspace) pinAction(action string) {
 	}
 	p, err := w.readCoordinates("pin")
 	if err == nil {
-		err = w.session.EditFoliage(w.species, terrain.FoliageEdit{Action: "move", Center: p, Candidates: []uint64{pin.Candidate}})
-		if err == nil {
-			w.pinIndex = slices.IndexFunc(w.session.Doc.Foliage[w.species].Pins, func(other terrain.FoliagePin) bool { return other.Candidate == pin.Candidate })
-		}
+		err = w.session.EditFoliage(w.species, terrain.FoliageEdit{Action: "reattach", Center: p, Candidates: []uint64{pin.Candidate}})
 	}
 	w.outcome(err, "Moved pin to the nearest surface.")
 }

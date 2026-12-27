@@ -25,6 +25,11 @@ func shapeMesh(op Operation) (Mesh, error) {
 		return Mesh{}, fmt.Errorf("invalid segment count %d", n)
 	}
 	var m Mesh
+	if toolGroup(op.Tool) == "Shapes" {
+		if err := validateShapeOptions(op); err != nil {
+			return Mesh{}, err
+		}
+	}
 	switch op.Tool {
 	case "rectangle", "plane", "heightmap":
 		nx, nz := n, n
@@ -43,10 +48,28 @@ func shapeMesh(op Operation) (Mesh, error) {
 		if op.SegmentsZ != 0 {
 			nz = op.SegmentsZ
 		}
+		if op.Tool == "rectangle" && op.SectionQuads {
+			if nx > MaxVertices/max(1, op.SectionsX) || nz > MaxVertices/max(1, op.SectionsZ) || nx < 1 || nz < 1 {
+				return Mesh{}, fmt.Errorf("invalid quads per section")
+			}
+			nx *= max(1, op.SectionsX)
+			nz *= max(1, op.SectionsZ)
+		}
 		var err error
-		m, err = Grid(size[0], size[2], nx, nz)
+		if op.Tool == "plane" && op.Mode == "rounded" {
+			m, err = roundedPlane(op, size, nx, nz)
+		} else {
+			m, err = Grid(size[0], size[2], nx, nz)
+		}
 		if err != nil {
 			return Mesh{}, err
+		}
+		if op.Tool == "rectangle" && op.SectionQuads {
+			// Assign in grid coordinates, before rotation, normal alignment
+			// or snapping can displace a face across a world grid boundary.
+			if err := partitionMesh(&m, op); err != nil {
+				return Mesh{}, err
+			}
 		}
 		if op.Tool == "heightmap" {
 			for i, uv := range m.UVs {
@@ -60,27 +83,41 @@ func shapeMesh(op Operation) (Mesh, error) {
 		if size[1] <= 0 || n > 1024 {
 			return Mesh{}, fmt.Errorf("shape needs positive height and at most 1024 segments")
 		}
+		var err error
 		switch op.Tool {
 		case "box":
-			m = stairMesh(1)
+			if op.SegmentsX == 0 && op.SegmentsY == 0 && op.SegmentsZ == 0 && op.ShapeGroups != "face" && op.ShapeGroups != "quad" {
+				m = stairMesh(1)
+			} else {
+				m, err = subdividedBox([3]int{max(op.SegmentsX, 1), max(op.SegmentsY, 1), max(op.SegmentsZ, 1)}, false, op.ShapeGroups)
+			}
 		case "stairs":
-			m = stairMesh(n)
+			m, err = buildStairs(op, size, n)
+			size = matrix.Vec3One()
 		case "disc", "sphere", "cylinder", "capsule", "cone", "torus", "arrow":
-			m = latheMesh(op.Tool, max(n, 3))
+			m, size, err = shapeOfRevolution(op, size, max(n, 3))
 		default:
 			return Mesh{}, fmt.Errorf("unknown shape %q", op.Tool)
+		}
+		if err != nil {
+			return Mesh{}, err
 		}
 		for i, p := range m.Positions {
 			m.Positions[i] = p.Multiply(size)
 		}
 	}
-	err := transformMesh(&m, Operation{Delta: op.Center, Rotation: op.Rotation})
+	if toolGroup(op.Tool) == "Shapes" {
+		if err := finishPrimitive(&m, op); err != nil {
+			return Mesh{}, err
+		}
+	}
+	err := placeSurface(&m, op)
 	return m, err
 }
 
 // Revolve an ordered radius/height profile around +Y. A pole is shared by
 // every adjacent triangle. The torus joins the last ring back to the first.
-func latheMesh(kind string, n int) Mesh {
+func latheMesh(kind string, n int, groups string) Mesh {
 	var profile []matrix.Vec2
 	bands := max(4, n/2)
 	switch kind {
@@ -119,6 +156,10 @@ func latheMesh(kind string, n int) Mesh {
 		}
 		profile = append(profile, matrix.Vec2{0, .5})
 	}
+	return revolveProfile(kind, n, profile, groups)
+}
+
+func revolveProfile(kind string, n int, profile []matrix.Vec2, groups string) Mesh {
 	var m Mesh
 	start := make([]uint32, len(profile))
 	for j, r := range profile {
@@ -139,6 +180,7 @@ func latheMesh(kind string, n int) Mesh {
 		}
 		return start[j] + uint32(i%n)
 	}
+	group := 0
 	for j := range profile {
 		k := (j + 1) % len(profile)
 		if k == 0 && kind != "torus" {
@@ -146,12 +188,35 @@ func latheMesh(kind string, n int) Mesh {
 		}
 		for i := range n {
 			a, b, c, d := vertex(j, i), vertex(k, i), vertex(j, i+1), vertex(k, i+1)
+			face := group
+			if groups == "face" && kind != "sphere" {
+				face = 0
+				if kind == "cylinder" || kind == "cone" || kind == "arrow" {
+					switch {
+					case j == 0:
+						face = 1
+					case kind == "cylinder" && k == len(profile)-1:
+						face = 2
+					case kind == "arrow" && profile[j][1] == profile[k][1]:
+						face = 2
+					case kind == "arrow" && profile[j][0] != profile[k][0]:
+						face = 3
+					}
+				}
+			}
 			if a != c {
 				m.Indices = append(m.Indices, a, b, c)
+				if groups == "quad" || groups == "face" {
+					m.Sections = append(m.Sections, face)
+				}
 			}
 			if b != d {
 				m.Indices = append(m.Indices, c, b, d)
+				if groups == "quad" || groups == "face" {
+					m.Sections = append(m.Sections, face)
+				}
 			}
+			group++
 		}
 	}
 	return m

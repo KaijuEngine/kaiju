@@ -67,6 +67,9 @@ func Grid(width, depth matrix.Float, nx, nz int) (Mesh, error) {
 }
 
 func applyGeometry(m *Mesh, op Operation) error {
+	if op.Selection != nil {
+		return op.Selection.apply(m, op)
+	}
 	switch op.Tool {
 	case "editAttributes":
 		return resetHardNormals(m, op)
@@ -85,6 +88,8 @@ func applyGeometry(m *Mesh, op Operation) error {
 		switch op.Tool {
 		case "stitch":
 			switch op.Mode {
+			case "weldSpan":
+				return weldSpans(m, op)
 			case "fill":
 				return fillBoundary(m, op.Center)
 			case "bridge", "span":
@@ -117,17 +122,33 @@ func applyGeometry(m *Mesh, op Operation) error {
 	case "expand":
 		return expandMesh(m, op)
 	case "split", "resection":
+		if op.Tool == "resection" && op.WeldEdges {
+			if err := weldBoundary(m, op.Value); err != nil {
+				return err
+			}
+		}
 		return partitionMesh(m, op)
 	case "pivot":
-		m.Pivot = op.Center
+		return positionPivot(m, op)
 	case "transform":
-		return transformMesh(m, op)
+		return bakeSurface(m, op)
+	case "drawSpline":
+		_, _, err := DrawnPath(m, op)
+		return err
 	case "duplicate", "pattern":
 		return patternMesh(m, op)
 	default:
 		part, err := shapeMesh(op)
 		if err != nil {
 			return err
+		}
+		if op.Tool == "rectangle" && op.SnapBoundary && len(m.Indices) > 0 {
+			if err := snapRectangle(m, &part, op); err != nil {
+				return err
+			}
+		}
+		if op.Tool == "rectangle" && op.SectionQuads {
+			op.SectionsX, op.SectionsY, op.SectionsZ, op.MaxTriangles = 0, 0, 0, 0
 		}
 		return appendGeometry(m, &part, op)
 	}
@@ -139,6 +160,9 @@ func applyGeometry(m *Mesh, op Operation) error {
 func patternMesh(m *Mesh, op Operation) error {
 	count := 1
 	if op.Tool == "pattern" {
+		if op.PatternSpacing != "" && op.PatternSpacing != "delta" {
+			return placePattern(m, op)
+		}
 		count = max(op.Iterations, 1)
 	} else {
 		op.Mode = "linear"

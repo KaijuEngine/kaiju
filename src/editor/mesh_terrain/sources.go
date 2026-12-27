@@ -23,11 +23,11 @@ func copyMesh(m *Mesh) *Mesh {
 }
 
 func copyRaster(r *Raster) *Raster {
-	return &Raster{Width: r.Width, Height: r.Height, Values: slices.Clone(r.Values)}
+	return &Raster{Width: r.Width, Height: r.Height, Values: slices.Clone(r.Values), Colors: slices.Clone(r.Colors)}
 }
 
 func sameRaster(a, b *Raster) bool {
-	return a.Width == b.Width && a.Height == b.Height && slices.Equal(a.Values, b.Values)
+	return a.Width == b.Width && a.Height == b.Height && slices.Equal(a.Values, b.Values) && slices.Equal(a.Colors, b.Colors)
 }
 
 func sameMesh(a, b *Mesh) bool {
@@ -72,9 +72,17 @@ func visitOperations(layers []Layer, visit func(*Operation)) {
 	}
 }
 
+// List presets last to preserve existing layer operation ordinals.
+func (d *Document) visitSources(visit func(*Operation)) {
+	visitOperations(d.Layers, visit)
+	for i := range d.Presets {
+		visit(&d.Presets[i].Settings)
+	}
+}
+
 func existingSources(d *Document) sourceCopies {
 	var pool sourceCopies
-	visitOperations(d.Layers, func(op *Operation) {
+	d.visitSources(func(op *Operation) {
 		capture(&pool.meshes, op.Source, nil, nil)
 		capture(&pool.rasters, op.Raster, nil, nil)
 	})
@@ -101,7 +109,7 @@ func (s *Session) reuseSources(d *Document) {
 		d.Base = s.Doc.Base
 	}
 	pool := existingSources(&s.Doc)
-	visitOperations(d.Layers, func(op *Operation) {
+	d.visitSources(func(op *Operation) {
 		op.Source = capture(&pool.meshes, op.Source, nil, sameMesh)
 		op.Raster = capture(&pool.rasters, op.Raster, nil, sameRaster)
 	})
@@ -143,9 +151,10 @@ func EncodeSource(w io.Writer, d *Document) error {
 
 func (file sourceFile) encode(w io.Writer) error {
 	file.Layers = cloneLayers(file.Layers, false)
+	file.Presets = slices.Clone(file.Presets)
 	meshes, rasters := make(map[*Mesh]int), make(map[*Raster]int)
 	ordinal := 0
-	visitOperations(file.Layers, func(op *Operation) {
+	file.visitSources(func(op *Operation) {
 		ordinal++
 		ref := sourceReference{Operation: ordinal, Mesh: reference(meshes, &op.Source, ordinal), Raster: reference(rasters, &op.Raster, ordinal)}
 		if ref.Mesh != 0 || ref.Raster != 0 {
@@ -157,7 +166,7 @@ func (file sourceFile) encode(w io.Writer) error {
 
 func (f *sourceFile) resolve() error {
 	var ops []*Operation
-	visitOperations(f.Layers, func(op *Operation) { ops = append(ops, op) })
+	f.visitSources(func(op *Operation) { ops = append(ops, op) })
 	last := 0
 	for _, r := range f.References {
 		if r.Operation <= last || r.Operation > len(ops) || r.Mesh < 0 || r.Raster < 0 || r.Mesh >= r.Operation || r.Raster >= r.Operation || (r.Mesh == 0 && r.Raster == 0) {

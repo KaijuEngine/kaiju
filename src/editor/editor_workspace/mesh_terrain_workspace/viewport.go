@@ -5,9 +5,11 @@ package mesh_terrain_workspace
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/ui"
@@ -52,8 +54,20 @@ type terrainViewport struct {
 	shadingTool           string
 	surface, cursor, path previewDrawing
 	selection             previewDrawing
+	cutterSolid           previewDrawing
+	elements              elementSelection
+	graph                 *elementGraph
+	graphSession          *mesh_terrain.Session
+	graphRevision         uint64
+	lastElement           int
+	handles               [3]previewDrawing
+	gizmo                 *gizmoDrag
+	overlayRevision       uint64
+	diagnostics           inspectorOptions
+	diag                  inspectorDraw
 	plants                []rendering.DrawInstance
 	picker                terrainPicker
+	frozen                *frozenBrush
 	drag                  *brushDrag
 	knot                  *knotDrag
 	readout, overview     string
@@ -61,7 +75,18 @@ type terrainViewport struct {
 
 func (w *Workspace) PreviewRenderView() *rendering.RenderView { return w.view.view }
 
-func (v *terrainViewport) init(w *Workspace) { v.w = w }
+func (v *terrainViewport) init(w *Workspace) {
+	v.w = w
+	v.elements = elementSelection{Mode: "object", Frame: "object", Drag: "click", Gizmo: "off"}
+	v.diagnostics = defaultDiagnostics()
+}
+
+func (w *Workspace) acceptToolPreview() error {
+	if w.preview == nil || w.proposal != nil || w.stackBuild != nil {
+		return fmt.Errorf("start a tool preview first")
+	}
+	return w.apply()
+}
 
 func targetSize(size matrix.Vec2) (int, int) {
 	return max(1, int(matrix.Ceil(size.X()))), max(1, int(matrix.Ceil(size.Y())))
@@ -136,6 +161,14 @@ func (v *terrainViewport) close() {
 	v.cursor.clear(h)
 	v.path.clear(h)
 	v.selection.clear(h)
+	v.cutterSolid.clear(h)
+	for i := range v.diag.drawings {
+		v.diag.drawings[i].clear(h)
+	}
+	for i := range v.handles {
+		v.handles[i].clear(h)
+	}
+	v.graph, v.graphSession, v.elements.IDs = nil, nil, nil
 	v.clearPlants()
 	v.bind(v.placeholder)
 	if v.window != nil {
@@ -147,7 +180,7 @@ func (v *terrainViewport) close() {
 	if err := h.RenderTargets.Destroy(terrainViewName); err != nil {
 		slog.Error("Closing terrain render target", "error", err)
 	}
-	*v = terrainViewport{w: v.w, mode: v.mode}
+	*v = terrainViewport{w: v.w, mode: v.mode, elements: v.elements, diagnostics: v.diagnostics}
 }
 
 func (v *terrainViewport) bind(tex *rendering.Texture) {
@@ -174,6 +207,9 @@ func (v *terrainViewport) layout() bool {
 	top := (matrix.Float(win.Height())-size[1])*.5 - pos[1]
 	v.camera.SetViewportBounds(float32(left), float32(top), float32(size[0]), float32(size[1]))
 	mouse := win.Mouse.ScreenPosition()
+	if mesh_terrain.IsBrush(v.w.op.Tool) && (win.Stylus.Pressed() || win.Stylus.Held()) {
+		mouse = matrix.Vec2{matrix.Float(win.Stylus.SX), matrix.Float(win.Stylus.SY)}
+	}
 	v.hovered = matrix.Vec4{left, top, size[0], size[1]}.BoxContains(mouse.X(), mouse.Y())
 	target := v.view.Target()
 	target.Resize(targetSize(size))
@@ -185,6 +221,7 @@ func (v *terrainViewport) layout() bool {
 	}
 	v.applyPendingFrame()
 	v.syncCamera()
+	v.drawDiagnostics(false)
 	return true
 }
 
@@ -237,10 +274,19 @@ func (v *terrainViewport) refresh() {
 		return
 	}
 	w, s := v.w, v.w.previewSession()
+	v.syncGraph()
+	v.syncDiagnostics()
+	if v.drag == nil {
+		v.syncElements()
+	}
+	if v.frozen != nil && (!w.op.Brush.FreezeTarget || v.frozen.session != s || v.frozen.tool != w.op.Tool || !slices.Equal(v.frozen.picker.indices, s.Mesh.Indices)) {
+		v.frozen = nil
+	}
 	if w.op.Tool != v.shadingTool {
 		v.shadingTool = ""
 	}
-	if err := v.picker.sync(&s.Mesh); err != nil {
+	pickMesh := w.op.PaintPreview(s.Mesh)
+	if err := v.picker.sync(&pickMesh); err != nil {
 		w.status(err.Error())
 		return
 	}
@@ -267,7 +313,11 @@ func (v *terrainViewport) refresh() {
 			w.status(err.Error())
 		}
 	}
-	v.showSurface()
+	if w.op.Tool == "inspect" {
+		pickMesh = v.diagnostics.uvPreview(pickMesh)
+	}
+	v.showSurface(&pickMesh)
+	v.rebuildDiagnostics(&pickMesh)
 	v.syncClusters()
 	if v.drag == nil {
 		v.showPath()

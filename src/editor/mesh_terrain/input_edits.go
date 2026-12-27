@@ -37,14 +37,31 @@ func EditOperationInputs(op Operation, edits []InputEdit) (Operation, error) {
 		if edit.Kind == "sample" {
 			r := next.Raster
 			if r == nil || checkRasterSize(r.Width, r.Height) != nil || len(r.Values) != r.Width*r.Height ||
-				edit.Index < 1 || edit.Index > len(r.Values) || edit.Value == nil || !validNumber(*edit.Value) ||
-				edit != (InputEdit{Kind: "sample", Index: edit.Index, Value: edit.Value}) {
-				return op, fmt.Errorf("input edit %d needs a valid raster sample index and value", i+1)
+				edit.Index < 1 || edit.Index > len(r.Values) || edit.Value == nil && edit.Color == nil || edit.Value != nil && !validNumber(*edit.Value) ||
+				len(r.Colors) > 0 && len(r.Colors) != len(r.Values) || edit != (InputEdit{Kind: "sample", Index: edit.Index, Value: edit.Value, Color: edit.Color}) {
+				return op, fmt.Errorf("input edit %d needs a valid raster sample index and value or RGBA color", i+1)
 			}
 			if r == op.Raster {
 				next.Raster = copyRaster(r)
 			}
-			next.Raster.Values[edit.Index-1] = *edit.Value
+			if edit.Color != nil {
+				for _, v := range *edit.Color {
+					if !validNumber(v) {
+						return op, fmt.Errorf("input edit %d needs finite RGBA components", i+1)
+					}
+				}
+				if len(next.Raster.Colors) == 0 {
+					colors := make([]matrix.Color, len(r.Values))
+					for j := range colors {
+						colors[j] = r.Pixel(j)
+					}
+					next.Raster.Colors = colors
+				}
+				next.Raster.Colors[edit.Index-1] = *edit.Color
+			}
+			if edit.Value != nil {
+				next.Raster.Values[edit.Index-1] = *edit.Value
+			}
 			continue
 		}
 		if next.Source == op.Source {

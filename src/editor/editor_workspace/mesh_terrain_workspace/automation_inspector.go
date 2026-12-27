@@ -38,11 +38,24 @@ func (w *Workspace) InspectTerrainTool(args automation.Args) (automation.Args, e
 func (w *Workspace) inspectorState() automation.Args {
 	state := w.TerrainSourceState()
 	state["documentRevision"] = state["revision"]
+	state["workspace"] = w.mode
 	state["layer"], state["operation"] = w.session.Active+1, w.operation+1
+	if w.stackProfile != nil {
+		state["stackProfile"] = *w.stackProfile
+	}
 	state["tool"], state["loaded"] = w.op.Tool, w.loaded
 	state["trial"], state["proposal"] = w.preview != nil, w.proposal != nil
 	state["replace"] = w.preview != nil && w.previewReplace
-	if w.preview != nil && w.proposal == nil {
+	if w.stackBuild != nil {
+		state["build"], state["buildBounds"] = *w.stackBuild, w.buildBounds
+		state["previewAction"] = "buildLayer"
+		if w.stackBuild.Operation != 0 {
+			state["previewAction"] = "buildOperation"
+		}
+		if w.stackBuild.Muted {
+			state["previewAction"] = "muteOperation"
+		}
+	} else if w.preview != nil && w.proposal == nil {
 		switch {
 		case w.previewRetool:
 			state["previewAction"] = "previewReplace"
@@ -54,6 +67,18 @@ func (w *Workspace) inspectorState() automation.Args {
 	}
 	if len(w.op.Points) > 0 {
 		state["point"] = w.pointIndex + 1
+	}
+	if w.op.Tool == "lattice" {
+		if c, err := newLatticeCage(w.op); err == nil {
+			grid := automation.Args{"dimensions": c.dims, "halfSize": c.extent, "count": c.count}
+			if w.pointIndex >= 0 && w.pointIndex < len(c.offsets) {
+				grid["position"] = c.position(w.pointIndex)
+			}
+			state["cage"] = grid
+		}
+	}
+	if len(w.op.Outputs) > 0 {
+		state["output"] = w.outputIndex + 1
 	}
 	if w.op.Tool == "inspect" {
 		state["vertex"], state["face"] = w.inspectVertex, w.inspectFace
@@ -95,7 +120,11 @@ func (w *Workspace) TerrainInspector() automation.Args {
 		fields := automation.Args{"mesh": f.Mesh, "material": f.Material}
 		for _, control := range speciesFields {
 			id := key(control.ID)
-			fields[strings.ToLower(id[:1])+id[1:]] = fieldValue(f, control.ID).Interface()
+			value := fieldValue(f, control.ID).Interface()
+			if control.Kind == "select" && value == "" {
+				value = mt.ToolChoices("foliage", control.ID)[0]
+			}
+			fields[strings.ToLower(id[:1])+id[1:]] = value
 		}
 		state["speciesSettings"] = fields
 	}
@@ -131,16 +160,26 @@ func (w *Workspace) TerrainInspector() automation.Args {
 	if len(brush) > 0 {
 		settings["brush"] = brush
 	}
+	if slices.Contains(controls, "outputs") {
+		settings["outputs"] = op.Outputs
+	}
 	if slices.Contains(controls, "points") {
 		settings["points"] = op.Points
+		if len(op.PathTangents) != 0 {
+			settings["pathTangents"] = op.PathTangents
+		}
 	}
 	if m := op.Source; m != nil {
 		state["source"] = automation.Args{"vertices": len(m.Positions), "triangles": len(m.Indices) / 3, "pivot": m.Pivot}
 	}
 	if r := op.Raster; r != nil {
-		state["raster"] = automation.Args{"width": r.Width, "height": r.Height}
+		state["raster"] = automation.Args{"width": r.Width, "height": r.Height, "hasColors": len(r.Colors) > 0}
+	}
+	if op.Selection != nil {
+		settings["selection"] = op.CloneSettings().Selection
 	}
 	state["settings"], state["controls"] = settings, controls
+	state["presets"] = automation.TerrainPresets(&w.session.Doc)
 	return state
 }
 
@@ -161,7 +200,14 @@ func (w *Workspace) TerrainToolAction(revision, action string) error {
 	if err := w.checkInspector(revision); err != nil {
 		return err
 	}
+	if w.stackBuild != nil && action != "discard" && action != "buildBounds" && action != "buildLayer" && action != "buildOperation" && action != "muteOperation" {
+		return errors.New("discard the read-only build preview first")
+	}
 	switch action {
+	case "profileStack", "profileSelection", "profilePrevious", "profileNext", "clearProfile":
+		return w.profileStack(action)
+	case "buildLayer", "buildOperation", "buildBounds", "muteOperation":
+		return w.buildTo(action)
 	case "preview", "previewUpdate", "previewReplace":
 		if w.preview != nil {
 			return errors.New("finish the current trial before previewing")
@@ -187,18 +233,25 @@ func (w *Workspace) TerrainToolAction(revision, action string) error {
 		w.cancelTrial()
 		return nil
 	default:
-		return errors.New("choose preview, previewUpdate, previewReplace, apply, update, replace or discard")
+		return errors.New("choose preview, previewUpdate, previewReplace, buildLayer, buildOperation, buildBounds, apply, update, replace or discard")
 	}
 }
 
 // Prepare everything before changing the UI. Switching the tool, loading
 // a row and selecting a point do not author an operation or add history.
 func (w *Workspace) SetTerrainTool(in automation.TerrainToolInput) error {
+	if w.stackBuild != nil {
+		return errors.New("discard the read-only build preview first")
+	}
 	if err := w.checkInspector(in.Revision); err != nil {
 		return err
 	}
-	if w.preview != nil && (in.Tool != "" || in.Layer != nil || in.Operation != nil) {
+	if w.preview != nil && (in.Tool != "" || in.Preset != "" || in.Layer != nil || in.Operation != nil) {
 		return errors.New("apply or discard the current tool preview first")
+	}
+	prefs, err := w.mode.patch(in.Workspace)
+	if err != nil {
+		return err
 	}
 	active, operation, loaded, point := w.session.Active, w.operation, w.loaded, w.pointIndex
 	op := w.op
@@ -211,7 +264,13 @@ func (w *Workspace) SetTerrainTool(in automation.TerrainToolInput) error {
 			operation, loaded = -1, false
 		}
 	}
-	if in.Operation != nil {
+	if in.Preset != "" {
+		p, ok := w.session.Doc.Preset(in.Preset)
+		if !ok || in.Operation != nil || in.Tool != "" {
+			return errors.New("choose a saved preset instead of a tool or operation")
+		}
+		op, loaded, point = p.Settings, false, 0
+	} else if in.Operation != nil {
 		if in.Tool != "" {
 			return errors.New("choose a new tool or load an operation")
 		}
@@ -227,6 +286,15 @@ func (w *Workspace) SetTerrainTool(in automation.TerrainToolInput) error {
 			return fmt.Errorf("unknown tool %q", in.Tool)
 		}
 		op, loaded, point = switchOperation(in.Tool, op), false, 0
+	}
+	if in.InputPreset != "" {
+		if in.Preset != "" {
+			return errors.New("choose a preset or just its input")
+		}
+		op, err = automation.WithPresetInput(&w.session.Doc, op, in.InputPreset, in.Settings)
+		if err != nil {
+			return err
+		}
 	}
 	if in.Settings != nil {
 		// Accept the same generated templates as terrain.patch. Visibility
@@ -254,16 +322,38 @@ func (w *Workspace) SetTerrainTool(in automation.TerrainToolInput) error {
 		if err = validateInspectorFields(op, fields); err != nil {
 			return err
 		}
+		if op.Selection != nil && !loaded {
+			if _, _, _, err := op.Selection.ElementFrame(&w.session.Mesh); err != nil {
+				return err
+			}
+		}
 	}
 	if in.Point != nil {
+		if op.Tool == "lattice" && len(op.Points) == 0 {
+			c, err := newLatticeCage(op)
+			if err != nil {
+				return err
+			}
+			c.materialize(&op)
+		}
 		point = *in.Point - 1
 		if point < 0 || point >= len(op.Points) || !slices.Contains(mt.VisibleToolControls(op), "points") {
 			return errors.New("invalid control point")
 		}
 	}
+	output := w.outputIndex
+	if in.Tool != "" || in.Operation != nil || in.Preset != "" {
+		output = 0
+	}
+	if in.Output != nil {
+		output = *in.Output - 1
+		if output < 0 || output >= len(op.Outputs) || !slices.Contains(mt.VisibleToolControls(op), "outputs") {
+			return errors.New("invalid weight output")
+		}
+	}
 	source := w.snapshot
 	if op.Source != source.mesh {
-		if source.mesh != nil && op.Source != nil && in.Settings["inputEdits"] != nil && in.Tool == "" && in.Operation == nil {
+		if source.mesh != nil && op.Source != nil && in.Settings["inputEdits"] != nil && in.Tool == "" && in.Operation == nil && in.Preset == "" {
 			source.mesh = op.Source
 			source.vertex = min(source.vertex, len(op.Source.Positions))
 			source.face = min(source.face, len(op.Source.Indices)/3)
@@ -381,7 +471,7 @@ func (w *Workspace) SetTerrainTool(in automation.TerrainToolInput) error {
 		}
 		w.el("foliageMode").UI.ToSelect().PickOptionWithoutEvent(index)
 	}
-	if w.preview != nil && in.Settings != nil {
+	if w.preview != nil && (in.Settings != nil || in.InputPreset != "" || op.Tool == "lattice" && len(w.op.Points) != len(op.Points)) {
 		// Evaluate first. A typo or an incompatible cutter must leave the
 		// existing preview, selection, controls and undo history untouched.
 		trial, err := w.evaluateTrial(op, w.previewReplace, w.previewRetool)
@@ -391,10 +481,12 @@ func (w *Workspace) SetTerrainTool(in automation.TerrainToolInput) error {
 		w.preview = trial
 	}
 	w.session.Active, w.operation, w.loaded, w.pointIndex = active, operation, loaded, point
+	w.outputIndex = output
 	if species != w.species {
 		w.plants.placement = 0
 	}
 	w.species, w.pinIndex, w.plants.selected, w.plants.mode = species, pin, selected, mode
+	w.mode = prefs
 	w.snapshot = source
 	w.inspectVertex, w.inspectFace = vertex, face
 	if in.Sample != nil {
@@ -439,7 +531,19 @@ func validateInspectorFields(op mt.Operation, fields automation.Args) error {
 	}
 	for k, v := range fields {
 		switch k {
+		case "outputs":
+			if !slices.Contains(controls, "outputs") {
+				return errors.New("this tool cannot write output channels")
+			}
 		case "clear", "inputEdits":
+		case "pathTangents":
+			if op.Tool != "drawSpline" {
+				return errors.New("only Draw Spline supports path tangents")
+			}
+		case "selection":
+			if op.Tool != "transform" && !mt.IsPaintTool(op.Tool) {
+				return errors.New("only transform and paint support element selections")
+			}
 		case "points", "mesh", "source", "raster", "image", "texture", "r16Width", "r16Height":
 			id := k
 			if id == "mesh" {

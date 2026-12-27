@@ -153,6 +153,12 @@ revision. Read `terrain.trial()` for an active tool preview and
 `terrain.review()` for a proposed document. Preserve the artist's trial
 unless they asked you to change it. See [tool handoff](../../docs/engine/automation_mcp.md#hand-an-unfinished-tool-to-an-artist).
 
+Check the terrain's named presets and build profiles before creating
+duplicates. Keep an artist's preferred workspace settings. Inspect the
+current tool schema with `terrain.tools{tool=...}` for mode-dependent
+settings. Use [the tool comparison](../../docs/editor/mesh_terrain_audit/README.md)
+for differences from the Unreal 5.9 palettes.
+
 For new terrain, keep an editable rectangle, heightmap or mesh conversion
 in a named base layer. Separate changes to topology, large forms, paths,
 paint and dressing. Use descriptive operation labels, a small number
