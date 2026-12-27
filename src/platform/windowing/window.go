@@ -59,6 +59,7 @@ type Window struct {
 	// OnSaveState runs synchronously before Android acknowledges a save-state request.
 	OnSaveState              events.Event
 	mobileMotion             mobileMotion
+	touchDrag                atomic.Bool
 	OnResize                 events.Event
 	OnDisplayScaleChanged    events.Event
 	OnMove                   events.Event
@@ -288,7 +289,13 @@ func (w *Window) Poll() {
 		w.OnResize.Execute()
 	}
 	w.isCrashed = w.isCrashed || w.fatalFromNativeAPI
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		w.mobileMotion.flush(w)
+	}
 	w.Cursor.Poll()
+	if w.touchDrag.Load() && w.Touch.Moved() && HasDragData() {
+		DragData().DragUpdate()
+	}
 }
 
 func (w *Window) EndUpdate() {
@@ -300,7 +307,21 @@ func (w *Window) EndUpdate() {
 	w.Keyboard.EndUpdate()
 	w.Mouse.EndUpdate()
 	w.Touchpad.EndUpdate()
+	if w.Touch.Released() || w.Touch.Cancelled() {
+		// Finish the drag before retiring the contact. Drop callbacks need
+		// its last position and must distinguish cancellation from release.
+		if w.touchDrag.Load() && HasDragData() {
+			SetDragData(nil)
+		}
+		w.touchDrag.Store(false)
+		w.Cursor.EndTouchPress()
+		w.Navigation.direct.wait = true
+	}
 	w.Touch.EndUpdate()
+	if len(w.Touch.Pointers) == 0 {
+		w.Cursor.ResetTouch()
+		w.Navigation.direct = directNavigation{}
+	}
 	w.Stylus.EndUpdate()
 	w.Gamepad.EndUpdate()
 	if w.resetDragDataInFrames > 0 {
@@ -1062,7 +1083,8 @@ func (w *Window) resetInput() {
 	w.Mouse.Reset()
 	w.Touchpad.Reset()
 	w.Navigation.Cancel()
-	w.Touch.Reset()
+	w.mobileMotion.queue = w.mobileMotion.queue[:0]
+	w.Touch.Cancel()
 	w.Stylus.Reset()
 	w.Gamepad.Reset()
 }

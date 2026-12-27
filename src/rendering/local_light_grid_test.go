@@ -187,6 +187,38 @@ func TestLocalLightGridLegacyViews(t *testing.T) {
 	}
 }
 
+func TestLocalLightGridVisibleShadows(t *testing.T) {
+	cam := gridTestCamera(false)
+	lights := gridTestLights(3)
+	lights.Lights[0] = NewLight(&GPUDevice{}, nil, nil, LightTypeDirectional)
+	lights.Lights[0].SetCastsShadows(true)
+	spot := &lights.Lights[1]
+	spot.SetCastsShadows(true)
+	var grid LocalLightGrid
+	subset := grid.Legacy(cam, lights)
+	u := globalShaderDataForCamera(cam, nil, subset, 0, matrix.Vec2{16, 8})
+	grid.Build(&u, cam, lights)
+	u.LightInfos[grid.LegacySlots[1]].FarPlane = -10
+	grid.SyncLegacy(&u)
+	if !grid.hasShadowCaster {
+		t.Fatal("visible ray-selected spot lost its raster fallback")
+	}
+	spot.SetPosition(matrix.Vec3{0, 0, -120})
+	grid.Build(&u, cam, lights)
+	if grid.hasShadowCaster || !slices.Equal(grid.Sources, []int{2}) {
+		t.Fatal("a sun and an offscreen spot triggered local caster tracking")
+	}
+	lights.Lights[2].SetCastsShadows(true)
+	grid.Build(&u, cam, lights)
+	if !grid.hasShadowCaster {
+		t.Fatal("visible point light did not trigger caster tracking")
+	}
+	grid.Build(&u, cam, LightsForRender{})
+	if grid.hasShadowCaster {
+		t.Fatal("empty view retained local shadow state")
+	}
+}
+
 func TestLocalLightGridDenseFallback(t *testing.T) {
 	lights := gridTestLights(localGridMaxIndices/localGridCells + 3)
 	for i := 1; i < len(lights.Lights); i++ {

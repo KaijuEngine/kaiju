@@ -36,11 +36,13 @@ uint localPointFace(vec3 v) {
     return axis*2u + uint(v[axis] < 0.0);
 }
 
-float localVisibility(uint face, LightInfo light, vec3 position, float cosine) {
-    if (face == 0u) return 1.0;
+bool localAtlasBound(uint face) {
     // Non-receivers bind a fallback texture. Its size varies by backend.
     // Validate the atlas dimensions before reading even a deferred face.
-    if (float(textureSize(localShadowAtlas,0).x) * uintBitsToFloat(localLights.words[face+27u]) != 1.0) return 1.0;
+    return float(textureSize(localShadowAtlas,0).x) * uintBitsToFloat(localLights.words[face+27u]) == 1.0;
+}
+
+float localVisibility(uint face, LightInfo light, vec3 position, float cosine) {
     // A spot cone of 180 degrees or more needs the same six faces as a point.
     if (light.type == 1 || (light.type == 2 && light.outerCutoff <= 0.001))
         face += 28u * localPointFace(position - light.position);

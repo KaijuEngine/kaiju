@@ -31,8 +31,8 @@ func TestLocalRayHandoffAfterAtlasUpload(t *testing.T) {
 		base := localLightHeaderWords + i*localLightRecordWords
 		if grid.LegacySlots[source] == 1 {
 			handedOff++
-			if words[base+22] != floatWord(-21) || words[base+27] != 0 {
-				t.Fatal("traced receiver retained a second raster shadow")
+			if words[base+22] != floatWord(-21) || words[base+27] != grid.Record(i)[27] {
+				t.Fatal("ray handoff lost the raster fallback outside ray range")
 			}
 		} else if words[base+22] != grid.Record(i)[22] || words[base+27] != grid.Record(i)[27] {
 			t.Fatal("ray selection displaced an unrelated raster shadow")

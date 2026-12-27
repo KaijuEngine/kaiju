@@ -15,11 +15,17 @@ From `src`, set `$env:CGO_ENABLED = "0"` in PowerShell or `export CGO_ENABLED=0`
 in a POSIX shell, then run the desired build.
 
 ```sh
-go run ./generators/embed_src
 go build -tags="debug,editor,filedrop" -o ../ ./
-go build -ldflags="-s -w" -tags="editor" -o ../ ./
+go run ./generators/embed_src build -ldflags="-s -w" -o ../ ./
 go build -o ../bin/ ./
 ```
+
+The first command embeds the current sources and editor assets directly.
+The second builds a smaller release editor with a fresh compressed archive
+private to that build. For a compressed debug build, use
+`go run ./generators/embed_src -tags="debug,editor,filedrop" build -o ../ ./`.
+Both ignore any old `src.zip` in the checkout. The `rawsrc` tag still reads
+files from the checkout at runtime.
 
 The last command builds the sample game. Editor-launched game and plugin builds
 default to CGO disabled. To use a plugin or game that requires CGO, launch the

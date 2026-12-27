@@ -10,7 +10,6 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 )
@@ -22,7 +21,8 @@ type terrainDrag struct {
 }
 
 func (w *ContentWorkspace) startTerrainDrag(tile *document.Element) {
-	if w.IsBlurred || !w.Host.Window.Mouse.Held(hid.MouseButtonLeft) || !tile.UI.IsActive() {
+	win := w.Host.Window
+	if w.IsBlurred || !win.Cursor.Held() || win.Cursor.Cancelled() || !tile.UI.IsActive() {
 		return
 	}
 	id := w.contentEntryId(tile)
@@ -46,7 +46,7 @@ func (w *ContentWorkspace) cancelTerrainDrag() {
 }
 
 func (d *terrainDrag) DragUpdate() {
-	pos := d.owner.Host.Window.Mouse.ScreenPosition()
+	pos := d.owner.Host.Window.NavigationPosition()
 	size := d.preview.UI.Layout().PixelSize()
 	d.preview.UI.Layout().SetOffset(float32(pos.X()-size.X()*0.5), float32(pos.Y()-size.Y()*0.5))
 }

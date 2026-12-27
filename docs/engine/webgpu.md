@@ -64,6 +64,28 @@ decompressed archive, decoded resources and GPU uploads. Test
 startup with an empty cache. Opening `index.html` directly from disk
 doesn't provide the required server environment.
 
+## Lossless geometry compression
+
+The editor and command-line web exporter automatically compare ordinary
+gzip with a geometry-optimized download. The exporter includes the extra
+launcher code and metadata in the size comparison. The build log reports
+the savings when the smaller version uses geometry compression. No external
+encoder or project configuration is required.
+
+For supported GLB meshes the exporter stores differences between successive
+16-bit or 32-bit indices. Virtualized geometry pages can also refer to
+byte-identical vertices in the original GLB. The browser restores the exact
+archive in memory after downloading all parts and before starting Go. This
+reduces transfer size while keeping the same decoded memory requirements,
+mesh detail and streaming behavior. Exporting can take longer because the
+editor measures both versions.
+
+Keyed archives keep the standard gzip path. Unsupported streams and
+unmatched vertices retain their original bytes. Native packaging is
+unchanged. Deploy the generated HTML, JavaScript and data parts together.
+Custom launchers must retain the geometry metadata and restoration step
+from the generated files when present.
+
 ## Lossless texture compression
 
 If FFmpeg with libwebp is on PATH or configured via `KAIJU_FFMPEG`, the
@@ -89,8 +111,9 @@ packaged asset retains its key even when its encoding changes.
 - Author surfaces in Material Studio. The web cook retains editable source
   graphs in the project, uses the existing instance property layout and
   links WGSL with the web mesh and lighting code. Materials can use up to
-  eight texture/sampler pairs. The browser backend uses ordinary meshes,
-  raster lighting, cascaded directional shadows and CPU particle simulation.
+  eight texture/sampler pairs. The browser backend supports ordinary and
+  virtualized meshes, raster lighting, cascaded directional shadows and
+  CPU particle simulation.
   Point and spot lights use the same per-view light lists and cached shadow
   maps as desktop. Turn on **Casts Shadows** on a lamp to let geometry block
   its light. **Range** and **Shadow priority** default to automatic.
@@ -98,12 +121,26 @@ packaged asset retains its key even when its encoding changes.
   from desktop rendering.
 - The built-in camera filters run in order. Custom graphics stages and
   custom camera shaders need separate WebGPU support. Geometry and
-  tessellation stages, hardware ray tracing, temporal upscaling and
-  virtualized geometry are outside this target.
+  tessellation stages, hardware ray tracing and temporal upscaling are
+  outside this target.
 - For standalone compute shaders, put Tint on PATH or set `KAIJU_TINT`
   to its executable. The editor translates SPIR-V to WGSL at export.
   Use a single writable storage buffer at group 0, binding 0 with no push
   constants. Read back results after the queued frame completes.
+
+## Virtualized Geometry
+
+Web builds use the same [mesh eligibility rules and detail budgets](virtualized_geometry.md)
+as desktop. If a project still uses an older WebGPU runtime, update it in
+**File → Project engine** and rebuild for Web.
+
+The browser reconstructs the full archive at startup, including the original
+mesh and independently readable geometry pages. The renderer keeps coarse
+geometry on the GPU and streams detail from browser memory. Go/WASM selects
+pages per placement for each camera and directional shadow cascade. WebGPU
+draws matching placements together with indexed instancing. Cached point
+and spot shadows use the coarse mesh. Transparent meshes use the original
+geometry.
 
 ## Browser checks
 
@@ -121,6 +158,8 @@ After a gesture, `--audio` also checks the WebAudio mixer.
 
 Run the renderer checks independently of a game to verify texture updates,
 offscreen rendering, pixel readback, bind group reuse and compute dispatch.
+The geometry test checks coarse and refined coverage, instance colors,
+directional shadow depth, cache resets and the original mesh view.
 The lighting test makes only the last of 512 lamps reach a sample point.
 It checks spot and point shadows, a point-light face boundary, cached depth
 after a brightness change and the result of removing a blocker. With a

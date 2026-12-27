@@ -1257,6 +1257,9 @@ func (ui *UI) eventUpdates() {
 	// Resizing for a software keyboard can cancel the initiating contact.
 	// Clear capture before the cursor moves back to its idle position.
 	if cursor.Cancelled() {
+		if ui.flags.isDown() && ui.IsType(ElementTypeButton) && !ui.IsDisabled() {
+			ui.ToButton().applyTempColor(0.8)
+		}
 		ui.flags.resetIsDown()
 		ui.flags.resetDrag()
 		ui.flags.resetCantMiss()
@@ -1273,6 +1276,12 @@ func (ui *UI) eventUpdates() {
 			if ui.downPos.Distance(pos) > matrix.Float(dragThreshold(host.Window)) {
 				ui.dragStartPos = ui.entity.Transform.WorldPosition()
 				ui.flags.setDrag()
+				// A passive ancestor also crosses the threshold. Only a
+				// control that actually edits or drags can reserve the finger.
+				if ui.hasEvent(EventTypeDragStart) || ui.IsType(ElementTypeInput) ||
+					ui.IsType(ElementTypeTextArea) || ui.IsType(ElementTypeLabel) {
+					host.Window.CaptureTouchDrag()
+				}
 				ui.requestEvent(EventTypeDragStart)
 			}
 		}

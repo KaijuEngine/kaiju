@@ -27,6 +27,9 @@ import (
 // therefore reject even a project with no saved lighting settings.
 func (p *Project) CheckEngineCompatibility() error {
 	fs := &p.fileSystem
+	if err := fs.CheckLightingCompatibility(); err != nil {
+		return err
+	}
 	if !fs.Exists(pfs.EngineConfigFile) {
 		return nil // Legacy projects can provide their own Go workspace.
 	}

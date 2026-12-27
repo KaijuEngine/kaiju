@@ -10,6 +10,160 @@ import (
 	pfs "kaijuengine.com/editor/project/project_file_system"
 )
 
+func TestLightingRuntimeAndStockUpgrade(t *testing.T) {
+	src := engineFixture(t)
+	const runtimeFile = "rendering/material_program.go"
+	const stock = "editor/editor_embedded_content/editor_content/renderer/shaders/"
+	const depth = pfs.StockFolder + "/light_depth.shader"
+	const previous = `{"LayoutGroups":[{"Layouts":[{"Binding":0,"Set":0}]}]}`
+	src[runtimeFile] = &fstest.MapFile{Data: []byte("package rendering\nconst MaterialProgramVersion = 1\n")}
+	src[stock+"light_depth.shader"] = &fstest.MapFile{Data: []byte(previous)}
+	p := testEngineProject(t)
+	pin, err := p.EngineConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Opening an old project must not replace the index used by its game.
+	const index = pfs.DebugFolder + "/paths.json"
+	if err := p.FileSystem().WriteFile(index, []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []func() error{p.CheckEngineCompatibility, p.PackageDebug, func() error { return p.Package(nil) }} {
+		if err := check(); err == nil || !strings.Contains(err.Error(), pin.Version) || !strings.Contains(err.Error(), "-upgradeproject=") {
+			t.Fatalf("expected upgrade guidance for old managed SDK, got %v", err)
+		}
+	}
+	if readProjectFile(t, p, index) != "{}" {
+		t.Fatal("old game's debug index was overwritten")
+	}
+
+	// An explicit SDK switch refreshes only the generated lighting assets.
+	const module = "editor/editor_embedded_content/editor_content/renderer/spv/depth.vert.spv"
+	const unrelated = "depth_pyramid.comp.spv"
+	src["editor/editor_embedded_content/editor_content/renderer/spv/"+unrelated] = &fstest.MapFile{Data: []byte("unrelated")}
+	for _, path := range []string{runtimeFile, stock + "light_depth.shader", stock + "pbr.shader", module} {
+		data, err := os.ReadFile("../../" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src[path] = &fstest.MapFile{Data: data}
+	}
+	if err := p.configureEngine(EngineConfig{Mode: "managed"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if readProjectFile(t, p, depth) != string(src[stock+"light_depth.shader"].Data) ||
+		readProjectFile(t, p, pfs.StockFolder+"/depth.vert.spv") != string(src[module].Data) ||
+		p.FileSystem().Exists(pfs.StockFolder+"/"+unrelated) {
+		t.Fatal("SDK change left old lighting shaders in the project")
+	}
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal(err)
+	}
+	// A checkout can also change under an existing project without a switch.
+	if err := p.FileSystem().WriteFile(depth, []byte(previous), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), depth) {
+		t.Fatalf("accepted outdated stock shader: %v", err)
+	}
+	current, err := p.EngineConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reopened Project
+	if err := reopened.Open(p.fileSystem.Name()); err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.FileSystem().Close()
+	if got, err := reopened.EngineConfig(); err != nil || got != current ||
+		readProjectFile(t, &reopened, depth) != string(src[stock+"light_depth.shader"].Data) {
+		t.Fatal("opening should repair stale lighting shaders without changing the SDK")
+	}
+	if err := p.FileSystem().WriteFile(depth, []byte(previous), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.TryUpgrade(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.PackageDebug(); err != nil {
+		t.Fatal(err)
+	}
+	if readProjectFile(t, p, index) == "{}" {
+		t.Fatal("upgrade did not unblock publishing the debug index")
+	}
+	// Re-selecting the older runtime must not silently change the requested pin.
+	if err := p.configureEngine(pin, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), pin.Version) {
+		t.Fatal(err)
+	}
+}
+
+func TestLightingUpgradeProtectsUserOwnedRuntime(t *testing.T) {
+	src := engineFixture(t)
+	const runtimeFile = "rendering/material_program.go"
+	const previous = "package rendering\nconst MaterialProgramVersion = 1\n"
+	src[runtimeFile] = &fstest.MapFile{Data: []byte(previous)}
+	p := testEngineProject(t)
+	if err := p.configureEngine(EngineConfig{Mode: "embedded"}, true); err != nil {
+		t.Fatal(err)
+	}
+	const stock = pfs.StockFolder + "/light_depth.shader"
+	if err := p.FileSystem().WriteFile(stock, []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	src["editor/editor_embedded_content/editor_content/renderer/shaders/light_depth.shader"] = &fstest.MapFile{Data: []byte("current")}
+	for _, cfg := range []EngineConfig{{Mode: "embedded"}, {Mode: "custom", Path: "kaiju"}} {
+		if err := p.configureEngine(cfg, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.TryUpgrade(); err == nil || !strings.Contains(err.Error(), cfg.Mode) {
+			t.Fatalf("expected %s runtime warning, got %v", cfg.Mode, err)
+		}
+		if got, err := p.EngineConfig(); err != nil || got != cfg ||
+			readProjectFile(t, p, stock) != "{}" || readProjectFile(t, p, "kaiju/"+runtimeFile) != previous {
+			t.Fatal("upgrade changed the selected engine, its sources or its stock shaders")
+		}
+	}
+}
+
+func TestLightingUpgradeLegacyEmbeddedOpen(t *testing.T) {
+	src := engineFixture(t)
+	const runtimeFile = "rendering/material_program.go"
+	const stock = "editor/editor_embedded_content/editor_content/renderer/shaders/light_depth.shader"
+	const depth = pfs.StockFolder + "/light_depth.shader"
+	for _, path := range []string{runtimeFile, stock} {
+		data, err := os.ReadFile("../../" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src[path] = &fstest.MapFile{Data: data}
+	}
+	src["editor/editor_embedded_content/editor_content/renderer/spv/depth.vert.spv"] = &fstest.MapFile{Data: []byte("module")}
+	p := testEngineProject(t)
+	if err := p.configureEngine(EngineConfig{Mode: "embedded"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.fileSystem.Remove(pfs.EngineConfigFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.fileSystem.WriteFile(depth, []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var reopened Project
+	if err := reopened.Open(p.fileSystem.Name()); err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.FileSystem().Close()
+	if reopened.fileSystem.Exists(pfs.EngineConfigFile) || readProjectFile(t, &reopened, depth) != string(src[stock].Data) {
+		t.Fatal("legacy open should repair generated shaders and retain the embedded layout")
+	}
+}
+
 func TestEngineCompatibilityRequiresExplicitUpgrade(t *testing.T) {
 	src := engineFixture(t)
 	profile, err := os.ReadFile("../../rendering/lighting/profile.go")

@@ -1,6 +1,7 @@
 package stage_workspace
 
 import (
+	"log/slog"
 	"strconv"
 
 	"kaijuengine.com/editor/editor_settings"
@@ -31,7 +32,11 @@ func (w *StageWorkspace) initPanelResize() {
 	// Window deactivation synthesizes button releases. Don't save a half drag.
 	w.panels.deactivateID = w.Host.Window.OnDeactivate.Add(w.panels.drag.Cancel)
 	bind := func(doc *document.Document, id string, edge common_workspace.PanelEdge, size *int) {
-		handle, _ := doc.GetElementById(id)
+		handle, ok := doc.GetElementById(id)
+		if !ok || handle.UI == nil {
+			slog.Warn("Stage panel resizing disabled for missing handle", "id", id)
+			return
+		}
 		handle.UI.AddEvent(ui.EventTypeDown, func() {
 			w.panels.drag.Begin(edge, &w.Host.Window.Mouse, *size)
 		})

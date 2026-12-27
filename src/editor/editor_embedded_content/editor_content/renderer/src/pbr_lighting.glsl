@@ -150,23 +150,28 @@ void pbrAccumulateLight(LightInfo light, int lightIndex, uint face, vec3 albedo,
 		return;
 	}
 #endif
+	float rayWeight = 0.0;
 #ifdef KAIJU_RAY_SHADOWS
 	// Only the primary view marks selected lights, after a successful
-	// recording. Their far plane is unused by directional CSM and by
-	// local lights without raster maps.
-	float rayWeight = light.farPlane < 0.0 ? 1.0 - smoothstep(-0.9 * light.farPlane,
+	// recording. The last tenth of the ray range fades to raster depth.
+	rayWeight = light.farPlane < 0.0 ? 1.0 - smoothstep(-0.9 * light.farPlane,
 		-light.farPlane, distance(cameraPosition.xyz, fragPos)) : 0.0;
-	float visibility = rayWeight == 1.0 ? 1.0 : mix(pbrLightVisibility(
-		light.type, lightIndex, shadowNormal, lightDirection, light), 1.0, rayWeight);
-#else
-	float visibility = pbrLightVisibility(light.type, lightIndex, shadowNormal,
-		lightDirection, light);
 #endif
+	float visibility = 1.0;
+#ifdef SHADOW_SAMPLERS
+	if (face != 0u) {
+		if (!localAtlasBound(face)) {
+			rayWeight = 0.0;
+		} else if (rayWeight < 1.0) {
+			visibility = localVisibility(face,light,fragPos,abs(nDotL));
+		}
+	} else if (rayWeight < 1.0) {
+		visibility = pbrLightVisibility(light.type, lightIndex, shadowNormal, lightDirection, light);
+	}
+#endif
+	visibility = mix(visibility, 1.0, rayWeight);
 	// Ambient light has already been accumulated. A fully occluded light
 	// contributes neither transmitted diffuse nor the direct GGX lobe.
-#ifdef SHADOW_SAMPLERS
-	if (face != 0u) visibility *= localVisibility(face,light,fragPos,abs(nDotL));
-#endif
 	if (visibility == 0.0) return;
 #ifdef MASKED
 	if (backlit) {

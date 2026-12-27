@@ -85,6 +85,7 @@ type xiAxis struct {
 type xiDeviceAxes struct {
 	axes     []xiAxis
 	touchpad bool
+	direct   bool
 }
 
 type xiState struct {
@@ -127,10 +128,24 @@ func (s *xWindow) initGestures(w *Window) {
 	x.scale = make(map[int32]float64)
 	x.swipe = make(map[int32]matrix.Vec2)
 	x.selectMask(s, s.root, 0, 11) // hierarchy changes
-	if minor >= 4 {
-		x.selectMask(s, s.id, 1, 27, 28, 29, 30, 31, 32)
+	// XISelectEvents replaces the mask for this device. Select the three
+	// touch phases together, alongside gestures. XI2 delivers a selected
+	// touch instead of promoting the same contact to a core pointer event.
+	if events := xiMasterEvents(minor); len(events) != 0 {
+		x.selectMask(s, s.id, 1, events...)
 	}
 	x.refresh(s, w)
+}
+
+func xiMasterEvents(minor int32) []int {
+	if minor < 2 {
+		return nil
+	}
+	events := []int{18, 19, 20}
+	if minor >= 4 {
+		events = append(events, 27, 28, 29, 30, 31, 32)
+	}
+	return events
 }
 
 func (x *xiState) selectMask(s *xWindow, win uintptr, id int32, events ...int) {
@@ -152,6 +167,7 @@ func (x *xiState) refresh(s *xWindow, w *Window) {
 		return
 	}
 	defer dynlib.Call1(x.free, p)
+	previous := x.devices
 	x.devices = make(map[int32]*xiDeviceAxes)
 	var caps hid.GestureCapabilities
 	for _, d := range unsafe.Slice((*xiDevice)(unsafe.Pointer(p)), n) {
@@ -178,11 +194,16 @@ func (x *xiState) refresh(s *xWindow, w *Window) {
 				if sc.increment != 0 && (sc.direction == 1 || sc.direction == 2) {
 					a.axes = append(a.axes, xiAxis{number: int(sc.number), axis: 2 - int(sc.direction), step: sc.increment})
 				}
+			case 8: // XITouchClassInfo: type, sourceid, mode, num_touches
+				a.direct = x.minor >= 2 && (*[4]int32)(class)[2] == 1 // XIDirectTouch
 			case 9:
 				if x.minor >= 4 {
 					caps.Available |= hid.GesturePinch | hid.GestureRotate | hid.GestureSwipe | hid.GestureLifecycle
 				}
 			}
+		}
+		if a.direct {
+			x.devices[d.id] = a
 		}
 		if len(a.axes) > 0 {
 			// Start from the server's valuator baseline when available.
@@ -210,8 +231,15 @@ func (x *xiState) refresh(s *xWindow, w *Window) {
 	}
 	// Slave events provide source identity without taking over the master
 	// pointer's ordinary buttons or position.
-	for id := range x.devices {
-		x.selectMask(s, s.id, id, 6)
+	for id, d := range x.devices {
+		if len(d.axes) > 0 {
+			x.selectMask(s, s.id, id, 6)
+		}
+	}
+	for id, old := range previous {
+		if old.direct && (x.devices[id] == nil || !x.devices[id].direct) && !w.scriptedInput {
+			w.cancelTouchSource(id)
+		}
 	}
 	w.Touchpad.SetCapabilities(caps)
 }
@@ -240,6 +268,10 @@ func (x *xiState) handle(w *Window, s *xWindow, event *xEvent) bool {
 	}
 	h := (*xiHeader)(c.data)
 	if h.window != s.id {
+		return true
+	}
+	if c.event >= 18 && c.event <= 20 {
+		x.touch(w, h)
 		return true
 	}
 	if c.event == 6 {
@@ -293,6 +325,30 @@ func (x *xiState) handle(w *Window, s *xWindow, event *xEvent) bool {
 	}
 	w.nativeGesture(e, matrix.Vec2{})
 	return true
+}
+
+func (x *xiState) touch(w *Window, h *xiHeader) {
+	if device := x.devices[h.source]; device != nil && device.direct {
+		id := int64(h.source)<<32 | int64(uint32(h.detail))
+		phase := [...]hid.TouchAction{hid.TouchActionDown, hid.TouchActionMove, hid.TouchActionUp}[h.event-18]
+		w.directTouch(id, phase, float32(h.x), float32(h.y))
+	}
+}
+
+// Retire only the removed device, including taps still queued for a later frame.
+func (w *Window) cancelTouchSource(source int32) {
+	queue := w.mobileMotion.queue[:0]
+	for _, p := range w.mobileMotion.queue {
+		if int32(p.id>>32) != source {
+			queue = append(queue, p)
+		}
+	}
+	w.mobileMotion.queue = queue
+	for _, p := range w.Touch.Pointers {
+		if int32(p.Id>>32) == source {
+			w.Touch.CancelPointer(p.Id)
+		}
+	}
 }
 
 func (x *xiState) motion(w *Window, m *xiMotion) {

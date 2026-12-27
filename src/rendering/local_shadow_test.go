@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
@@ -100,8 +101,8 @@ func TestLocalShadowIdentityAndCache(t *testing.T) {
 	}
 	f.grid.Record(0)[22] = floatWord(-10)
 	f.a.invalidate()
-	if n := len(f.step(d)); n != 6 || f.grid.Record(0)[27] != 0 {
-		t.Fatalf("lost atlas or duplicate ray owner: %d", n)
+	if n := len(f.step(d)); n != 12 || f.grid.Record(0)[27] == 0 {
+		t.Fatalf("ray-selected light lost its raster fallback: %d", n)
 	}
 	f.a.clear(v)
 	if v.LocalShadowStats() != (LocalShadowStats{}) {
@@ -204,6 +205,44 @@ func TestLocalShadowTilePressure(t *testing.T) {
 	}
 }
 
+func TestLocalShadowPressureWithContinuousDamage(t *testing.T) {
+	f := newLocalShadowFixture(683, LightTypePoint) // two more faces than cells
+	for range 32 {
+		f.step(localShadowDamage{})
+	}
+	d := localShadowDamage{all: true}
+	f.lights.Lights[682].SetShadowPriority(10)
+	f.step(d)
+	if f.a.stats.Evictions != 2 || f.a.stats.Draws != f.a.stats.Budget {
+		t.Fatalf("pending owners blocked more important work: %+v", f.a.stats)
+	}
+	for side := range uint8(6) {
+		if !f.a.faces[localShadowKey{683, side}].valid {
+			t.Fatalf("priority lamp still missing face %d", side)
+		}
+	}
+	// Under identical load all requests must eventually be serviced, even
+	// those displaced by the priority change above.
+	f.lights.Lights[682].SetShadowPriority(0)
+	seen := make(map[uint32]bool)
+	for range 64 {
+		jobs := f.step(d)
+		checkLocalShadowTiles(t, &f.a)
+		var drawn localShadowTiles
+		for _, job := range jobs {
+			tile := (job.Y/localShadowCellSize)*localShadowCells + job.X/localShadowCellSize
+			if drawn[tile/localShadowCells]&(1<<(tile%localShadowCells)) != 0 {
+				t.Fatalf("overwrote a scheduled tile: %+v", job)
+			}
+			drawn.occupy(tile, job.Size)
+			seen[job.Offset] = true
+		}
+	}
+	if len(seen) != f.a.stats.Faces {
+		t.Fatalf("serviced %d of %d faces under continuous damage", len(seen), f.a.stats.Faces)
+	}
+}
+
 func TestLocalShadowBudgetAdapts(t *testing.T) {
 	g := &GPUDevice{}
 	a := localShadowAtlas{tile: 256}
@@ -270,6 +309,86 @@ func TestLocalShadowDisjointCasterMotion(t *testing.T) {
 	}
 }
 
+func TestLocalShadowRegionOverflow(t *testing.T) {
+	d := shadowDamage{split: true, bounds: geometry.AABBFromWidth(matrix.Vec3{}, 1)}
+	for i := 1; i < 80; i++ {
+		d.separate(geometry.AABBFromWidth(matrix.Vec3{matrix.Float(i) * 10, 0, 0}, 1))
+	}
+	r := d.regions
+	if r == nil || r.count != len(r.boxes) {
+		t.Fatal("overflow discarded disjoint footprints")
+	}
+	for i := range 80 {
+		found := false
+		for _, b := range r.boxes {
+			found = found || b.Contains(matrix.Vec3{matrix.Float(i) * 10, 0, 0})
+			if b.Contains(matrix.Vec3{5, 0, 0}) {
+				t.Fatal("overflow merged isolated rooms")
+			}
+		}
+		if !found {
+			t.Fatalf("lost caster %d", i)
+		}
+	}
+}
+
+func TestLocalShadowEyePlaneDamage(t *testing.T) {
+	m := (localShadowProjection{direction: matrix.Vec3{0, 0, -1}, cone: .7071, far: 20}).clip(0, 512)
+	var r localShadowRect
+	r.include(m, geometry.AABB{Center: matrix.Vec3{1, 0, 0}, Extent: matrix.Vec3{.25, 1, 2}}, 512)
+	if !r.active || r.depth != 0 || r.rect[0] <= 0 || r.rect[0] > .375 ||
+		r.rect[1] > -1 || r.rect[2] < 1 || r.rect[3] < 1 {
+		t.Fatalf("wrong eye-plane footprint: %+v", r)
+	}
+	r.include(m, geometry.AABB{Center: matrix.Vec3{-1, 0, 0}, Extent: matrix.Vec3{.25, 1, 2}}, 512)
+	if r.rect[0] > -1 || r.rect[2] < 1 {
+		t.Fatalf("lost prior footprint: %+v", r)
+	}
+}
+
+func TestLocalShadowStaticDetailChanges(t *testing.T) {
+	field, pass, _ := shadowLODFixture(t, 8, 0)
+	field.SetShadowDetailScale(8)
+	field.IncludeShadowPages(0, 32)
+	camera := cameras.NewStandardCamera(800, 600, 800, 600, matrix.Vec3{.25, 0, 0})
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{Camera: camera}, 0))
+	group := &pass.draws[0].instanceGroups[0]
+	group.Mesh = field.mesh
+	group.Mesh.MeshId.native = new(countingBackendResource)
+	group.viewStateForView(view.Key()).frameData.ready = true
+	var a localShadowAtlas
+	a.damage(view, pass)
+	checkClean := func() {
+		t.Helper()
+		if d := a.damage(view, pass); d.all || len(d.boxes) != 0 {
+			t.Fatalf("unchanged caster selection invalidated local shadows: %+v", d)
+		}
+	}
+	checkClean()
+	// Rebuilding the same list advances its write version only.
+	field.ResetPages()
+	field.IncludeShadowPages(0, 32)
+	checkClean()
+	camera.SetPosition(matrix.Vec3{.75, 0, 0})
+	checkClean()
+	// Only the radius-five caster at X=6 crosses the eight-pixel threshold.
+	camera.SetPosition(matrix.Vec3{1.25, 0, 0})
+	if d := a.damage(view, pass); d.all || len(d.boxes) != 1 || d.boxes[0] != field.shadowPlacementBounds(5) {
+		t.Fatalf("expected damage at the changed placement: %+v", d)
+	}
+	checkClean()
+	field.SetShadowDetailScale(4)
+	if !a.damage(view, pass).all {
+		t.Fatal("missed a changed shadow detail scale")
+	}
+	field.ResetPages()
+	field.IncludeShadowPages(32, 32)
+	if !a.damage(view, pass).all {
+		t.Fatal("missed replacement shadow pages")
+	}
+	checkClean()
+}
+
 func TestLocalShadowDamageAndRecovery(t *testing.T) {
 	f := newLocalShadowFixture(2, LightTypePoint)
 	f.lights.Lights[1].SetShadowPriority(1)
@@ -278,6 +397,9 @@ func TestLocalShadowDamageAndRecovery(t *testing.T) {
 	box := geometry.AABB{Center: matrix.Vec3{3, 0, 0}, Extent: matrix.Vec3{.1, .4, .5}}
 	d := localShadowDamage{boxes: []geometry.AABB{box}}
 	jobs := f.step(d)
+	if len(jobs) == 0 || !jobs[0].damage.active {
+		t.Fatal("resident face lost its repair bounds")
+	}
 	if len(jobs) != 1 || jobs[0].Offset != f.grid.Record(1)[27] || f.a.stats.Deferred != 1 || f.a.stats.Cached != 10 {
 		t.Fatalf("wrong priority or unrelated damage: %+v", f.a.stats)
 	}

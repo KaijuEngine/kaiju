@@ -247,15 +247,25 @@ func (e *EditorCamera) setMode(mode EditorCameraMode, host *engine.Host, bindPri
 	e.OnModeChange.Execute(e.mode)
 }
 
-func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
-	defer tracing.NewRegion("EditorCamera.Update").End()
-
+// ApplyNavigation consumes only view navigation, without interpreting
+// keyboard shortcuts or mouse presses intended for an editor control.
+func (e *EditorCamera) ApplyNavigation(host *engine.Host) bool {
 	if !e.isMovingCamera && !e.dragging && e.camera != nil && e.mode != EditorCameraModeNone {
-		if g, ok := host.Window.Navigation.Take(e, e.mouseInViewport(host)); ok {
-			e.navigate(host, e.localPositionFromScreen(host, g.Anchor), g.Pan, g.Scale, g.Alt)
-			changed = true
+		if g, ok := host.Window.Navigation.Take(e, e.screenInViewport(host.Window.NavigationPosition())); ok {
+			anchor := g.Anchor
+			if _, perspective := e.camera.(*cameras.TurntableCamera); !perspective {
+				anchor = g.BeforePan(anchor)
+			}
+			e.navigate(host, e.localPositionFromScreen(host, anchor), g.Pan, g.Scale, g.Alt)
+			return true
 		}
 	}
+	return false
+}
+
+func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
+	defer tracing.NewRegion("EditorCamera.Update").End()
+	changed = e.ApplyNavigation(host)
 	switch e.mode {
 	case EditorCameraMode3d:
 		win := host.Window

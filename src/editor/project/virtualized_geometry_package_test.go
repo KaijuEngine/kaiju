@@ -76,7 +76,16 @@ func TestVirtualizedGeometryGamePackaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer packed.Close()
-	for _, db := range []assets.Database{debug, packed} {
+	const webPath = "build/web.dat"
+	if err := p.packageTarget(debug, p.EntityData(), webPath, archiveTarget{web: true}); err != nil {
+		t.Fatal(err)
+	}
+	web, err := assets.NewArchiveDatabase(webPath, []byte(p.Settings.ArchiveEncryptionKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer web.Close()
+	for _, db := range []assets.Database{debug, packed, web} {
 		rawLights, err := db.Read(lighting.AssetKey)
 		if err != nil {
 			t.Fatal(err)
@@ -110,8 +119,10 @@ func TestVirtualizedGeometryGamePackaging(t *testing.T) {
 			if archive == nil || archive.SourceTriangles != len(indices)/3 || archive.Hierarchy.Indices != nil {
 				t.Fatalf("invalid archive mesh %q", ref)
 			}
-			if _, _, err := archive.ReadPage(0); err != nil {
-				t.Fatal(err)
+			for i := range archive.Hierarchy.Groups {
+				if _, _, err := archive.ReadPage(i); err != nil {
+					t.Fatalf("%s page %d: %v", ref, i, err)
+				}
 			}
 		}
 		raw, err := db.Read(vg.SettingsKey)

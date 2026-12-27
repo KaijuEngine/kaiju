@@ -32,7 +32,7 @@ func TestPackagedNightlies(t *testing.T) {
 	build := func(path, tag string) {
 		const prefix = " -X kaijuengine.com/editor/internal/updater."
 		flags := "-s -w" + prefix + "Tag=" + tag + prefix + "Revision=test" + prefix + "PublicKeys=" + base64.StdEncoding.EncodeToString(pub)
-		cmd := exec.CommandContext(t.Context(), "go", "build", "-tags=debug,editor", "-ldflags="+flags, "-o", path, ".")
+		cmd := exec.CommandContext(t.Context(), "go", "run", "./generators/embed_src", "-tags=debug,editor", "build", "-ldflags="+flags, "-o", path, ".")
 		cmd.Dir = "../../.."
 		if out, e := cmd.CombinedOutput(); e != nil {
 			t.Fatalf("package %s: %s: %v", tag, out, e)

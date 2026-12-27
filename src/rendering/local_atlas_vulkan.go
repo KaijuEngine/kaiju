@@ -76,12 +76,16 @@ func (p *RenderPass) supportsLocalAtlas() bool {
 }
 
 func (a *localAtlasDepth) create(g *GPUDevice, pass *RenderPass) (err error) {
+	const size = localShadowAtlasSize
+	limits := &g.PhysicalDevice.Properties.Limits
+	if min(limits.MaxImageDimension2D, limits.MaxFramebufferWidth, limits.MaxFramebufferHeight) < size {
+		return errors.New("local shadow atlas exceeds device dimensions")
+	}
 	defer func() {
 		if err != nil {
 			a.destroy(g)
 		}
 	}()
-	const size = localShadowAtlasSize
 	if err = g.CreateImage(&a.depth, gpu_types.MemoryPropertyDeviceLocalBit, GPUImageCreateRequest{
 		ImageType: gpu_types.ImageType2d, Format: pass.construction.AttachmentDescriptions[0].Format,
 		Extent: matrix.Vec3i{size, size, 1}, MipLevels: 1, ArrayLayers: 1,
@@ -120,7 +124,7 @@ func (g *GPUDevice) drawLocalShadows(d *Drawings, view RenderViewFrame, state *g
 	var jobs []localShadowDraw
 	var pass *RenderPassGroup
 	if len(grid.Sources) != 0 {
-		if state.localSources.hasLocalShadowCaster() {
+		if grid.hasShadowCaster {
 			pass = d.localShadowCasters(view)
 		}
 		grid.SyncLegacy((*GlobalShaderData)(state.mapped[g.Painter.currentFrame]))
@@ -136,12 +140,10 @@ func (g *GPUDevice) drawLocalShadows(d *Drawings, view RenderViewFrame, state *g
 		if format == gpu_types.FormatD32Sfloat {
 			cache.texelBytes = 4
 		}
-		jobs = cache.prepare(grid, state.localSources, globals.CameraPosition.AsVec3(), cache.damage(view, pass))
-		if len(jobs) != 0 && !atlas.framebuffer.IsValid() {
-			if err := atlas.create(g, pass.renderPass); err != nil {
-				cache.invalidate()
-				return err
-			}
+		if atlas.framebuffer.IsValid() || cache.allocateDepth(view, func() error {
+			return atlas.create(g, pass.renderPass)
+		}) {
+			jobs = cache.prepare(grid, state.localSources, globals.CameraPosition.AsVec3(), cache.damage(view, pass))
 		}
 	} else {
 		cache.clear(view.Key())
@@ -199,6 +201,40 @@ func (a *localAtlasDepth) restoreStreams(key *RenderView) {
 	}
 	clear(a.streams)
 	a.streams = a.streams[:0]
+}
+
+// Round the guarded damage out to whole pixels. Crop only the CPU culling
+// frustum, leaving rasterization on the original pixel grid. A perspective
+// crop is a scale and translation in homogeneous clip coordinates.
+func (job *localShadowDraw) repair(first bool) (vk.Rect2D, geometry.Frustum) {
+	m := job.Matrix
+	x, y, w, h := 0, 0, job.Size, job.Size
+	if job.damage.active && !first {
+		d := job.damage.rect
+		half := matrix.Float(job.Size) * .5
+		for axis := range 2 {
+			lo := int(matrix.Floor((matrix.Clamp(d[axis], -1, 1) + 1) * half))
+			hi := int(matrix.Ceil((matrix.Clamp(d[axis+2], -1, 1) + 1) * half))
+			if hi <= lo || hi-lo == job.Size {
+				continue
+			}
+			if axis == 0 {
+				x, w = lo, hi-lo
+			} else {
+				y, h = lo, hi-lo
+			}
+			// One extra texel on either side for the CPU plane tests.
+			scale := matrix.Float(job.Size) / matrix.Float(hi-lo+2)
+			bias := matrix.Float(job.Size-lo-hi) / matrix.Float(hi-lo+2)
+			for col := range 4 {
+				m[4*col+axis] = scale*m[4*col+axis] + bias*m[4*col+3]
+			}
+		}
+	}
+	var frustum geometry.Frustum
+	frustum.ExtractPlanes(m)
+	return vk.Rect2D{Offset: vk.Offset2D{X: int32(job.X + x), Y: int32(job.Y + y)},
+		Extent: vk.Extent2D{Width: uint32(w), Height: uint32(h)}}, frustum
 }
 
 func (a *localAtlasDepth) record(g *GPUDevice, view RenderViewFrame, pass *RenderPassGroup, jobs []localShadowDraw) error {
@@ -263,15 +299,14 @@ func (a *localAtlasDepth) record(g *GPUDevice, view RenderViewFrame, pass *Rende
 	a.begin.ClearValueCount, a.begin.PClearValues = 0, nil
 	for i := range jobs {
 		job := &jobs[i]
-		a.rect.Rect = vk.Rect2D{Offset: vk.Offset2D{X: int32(job.X), Y: int32(job.Y)}, Extent: vk.Extent2D{Width: uint32(job.Size), Height: uint32(job.Size)}}
+		var frustum geometry.Frustum
+		a.rect.Rect, frustum = job.repair(first)
 		if !first {
 			vk.CmdClearAttachments(cmd, 1, &a.clear, 1, &a.rect)
 		}
 		a.viewport = vk.Viewport{X: float32(job.X), Y: float32(job.Y), Width: float32(job.Size), Height: float32(job.Size), MaxDepth: 1}
 		vk.CmdSetViewport(cmd, 0, 1, &a.viewport)
 		vk.CmdSetScissor(cmd, 0, 1, &a.rect.Rect)
-		var frustum geometry.Frustum
-		frustum.ExtractPlanes(job.Matrix)
 		// Negative push values address matrices in local light storage.
 		a.push = ^job.Offset
 		for j := range pass.draws {

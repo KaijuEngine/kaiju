@@ -64,6 +64,7 @@ func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
 			v[i].Position[0] *= scale
 			v[i].Position[1] *= scale
 			v[i].Normal = matrix.Vec3{0, 0, 1}
+			v[i].UV0 = matrix.Vec2{.5, .5}
 			v[i].Color = matrix.ColorWhite()
 		}
 		if err := b.uploadMesh(m, v, []uint32{0, 1, 2}); err != nil {
@@ -244,4 +245,65 @@ func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
 		}
 	}
 	t.Logf("%s: lamp 512 open %d, shadowed %d; point seam %v", b.AdapterName(), open, closed, seam)
+
+	t.Run("particle ranking", func(t *testing.T) {
+		// A billboard smaller than a tile straddles x=0. The strongest
+		// light reaches pixel (15,16), but not the sprite's center cell.
+		g.ScreenSize = matrix.Vec2{1920, 1080}
+		viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), unsafe.Pointer(u))
+		sprite := group("vfx_cinematic_transparent", 0, .5)
+		defer sprite.Mesh.MeshId.native.Close()
+		mat := sprite.MaterialInstance
+		mat.Shader.data.Vertex = "vfx_cinematic.vert.spv"
+		black := &Texture{}
+		black.native = b.texture(1, 1, 1, "rgba8unorm", 4)
+		defer black.native.Close()
+		mat.Textures = []*Texture{black, black, black, black}
+		st := sprite.viewStates[view.Key()]
+		st.frameData.raw = webBytes([]float32{.004, .03125, -2, 0, 1, 1, 1, 1, .08, .08, 0, 0, 0, 0, 0, 0})
+		lamps := lights.Lights[:5]
+		for i := range lamps {
+			lamps[i] = base
+			lamps[i].SetPosition(matrix.Vec3{-.03125, .03125, -1.984375})
+			lamps[i].SetRange(.025)
+			lamps[i].SetIntensity(0)
+		}
+		lamps[1].SetIntensity(.4)
+		lamps[1].SetRange(1)
+		lamps[4].SetIntensity(2)
+		sample := func(model matrix.Float) byte {
+			t.Helper()
+			if err := b.Begin(32, 32, [4]float32{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			b.sky.prepare(b, view, g)
+			state.localGrid.Build(g, cam, LightsForRender{Lights: lamps})
+			pass := b.beginPass(color.native.(*webTexture), depth.native.(*webTexture), b.upload(b.packed), -1, [4]float32{}, false)
+			pass.lightGrid = b.upload(webBytes(state.localGrid.Words))
+			surface := VFXSurface{Optics: matrix.Vec4{model}}
+			vfxSurfaceLayout.pack(unsafe.Pointer(&pass.push[0]), unsafe.Pointer(&surface))
+			err := pass.draw(&sprite, st, 0, 1)
+			pass.encoder.Call("end")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.End(); err != nil {
+				t.Fatal(err)
+			}
+			pixel, err := device.TextureReadRegion(color, matrix.Vec4i{15, 16, 1, 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pixel[0]
+		}
+		// 25% keeps one detailed light and adds the weaker light as fill.
+		full, reduced := sample(1), sample(13)
+		lamps[0], lamps[4] = lamps[4], lamps[0]
+		if reordered := sample(13); reduced < 175 || reduced >= full || reduced != reordered {
+			t.Fatalf("adaptive particle lighting: full=%d reduced=%d reordered=%d", full, reduced, reordered)
+		}
+		if dark := sample(14); dark > 11 {
+			t.Fatalf("black six-way maps leaked diffuse fill: %d", dark)
+		}
+	})
 }

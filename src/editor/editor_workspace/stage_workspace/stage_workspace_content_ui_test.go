@@ -82,8 +82,7 @@ func TestStageTerrainOpensSourceWithoutSpawning(t *testing.T) {
 }
 
 func TestStageTerrainDragPreview(t *testing.T) {
-	w, _ := newHierarchyWorkspace(t)
-	w.UiMan.Init(w.Host)
+	w, _ := newStagePanelWorkspace(t)
 	shelf := &w.contentUI
 	shelf.workspace = weak.Make(w)
 	doc, err := markup.DocumentFromHTMLAssetWithCSS(&w.UiMan,

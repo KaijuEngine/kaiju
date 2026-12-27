@@ -4,13 +4,68 @@ package rendering
 
 import (
 	"runtime"
+	"slices"
 	"testing"
+	"unsafe"
 	"weak"
 
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
 )
+
+func TestLocalAtlasRepair(t *testing.T) {
+	projection := localShadowProjection{direction: matrix.Vec3{0, 0, -1}, cone: .7071, far: 20}
+	job := localShadowDraw{X: 256, Y: 512, Size: 256, Matrix: projection.clip(0, 256)}
+	full, _ := job.repair(false)
+	job.damage = localShadowRect{active: true, rect: matrix.Vec4{.125, -.625, 1.3, -.241}}
+	if first, _ := job.repair(true); first != full {
+		t.Fatal("reallocated atlas retained uninitialized texels")
+	}
+	rect, f := job.repair(false)
+	if rect.Offset.X != 400 || rect.Offset.Y != 560 || rect.Extent.Width != 112 || rect.Extent.Height != 50 {
+		t.Fatalf("wrong rounded clear/scissor: %+v", rect)
+	}
+	for _, z := range []matrix.Float{1, 5, 18} {
+		inside := geometry.AABBFromWidth(matrix.Vec3{z * .5, z * .4, -z}, .01)
+		outside := geometry.AABBFromWidth(matrix.Vec3{-z * .5, z * .4, -z}, .01)
+		if !inside.IntersectsFrustum(f) || outside.IntersectsFrustum(f) {
+			t.Fatalf("incorrect perspective repair culling at z=%g", z)
+		}
+	}
+}
+
+func TestLocalAtlasVulkanFallbackUpload(t *testing.T) {
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{}, 0))
+	state := &globalUniformBufferSet{localSources: gridTestLights(1)}
+	state.localSources.Lights[0].SetCastsShadows(true)
+	cam := gridTestCamera(false)
+	u := globalShaderDataForCamera(cam, nil, state.localSources, 0, matrix.Vec2{16, 8})
+	state.mapped[0] = unsafe.Pointer(&u)
+	state.localGrid.Build(&u, cam, state.localSources)
+	expected := slices.Clone(state.localGrid.Words)
+	upload := make([]uint32, len(expected))
+	size := 4 * len(upload)
+	state.localUploads[0] = &geometryBlock{capacity: size, mapped: unsafe.Slice((*byte)(unsafe.Pointer(&upload[0])), size)}
+	device := &GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{view.Key(): state}}
+	limits := &device.PhysicalDevice.Properties.Limits
+	limits.MaxImageDimension2D, limits.MaxFramebufferWidth, limits.MaxFramebufferHeight = 4096, 4096, 2048
+	pass := &RenderPass{atlasLoad: vk.RenderPass(unsafe.Pointer(new(byte)))}
+	pass.construction.AttachmentDescriptions = []RenderPassAttachmentDescriptionCompiled{{Format: gpu_types.FormatD16Unorm}}
+	d := &Drawings{plan: []passStep{{shadow: true}}, renderPassGroups: []RenderPassGroup{{renderPass: pass, layers: RenderLayerWorld}}}
+	if err := device.drawLocalShadows(d, view, state); err != nil {
+		t.Fatal(err)
+	}
+	if state.localShadows.retryFrames == 0 || !slices.Equal(upload, expected) || device.localAtlasTexture(view.Key()) != nil {
+		t.Fatal("unsupported depth target should upload intact lighting without an atlas")
+	}
+	limits.MaxStorageBufferRange = 16
+	if err := device.drawLocalShadows(d, view, state); err == nil {
+		t.Fatal("atlas fallback hid a required grid upload error")
+	}
+}
 
 func TestLocalAtlasPassCompatibility(t *testing.T) {
 	var pass RenderPass

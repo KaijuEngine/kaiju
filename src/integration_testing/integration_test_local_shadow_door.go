@@ -13,16 +13,25 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func init() { tests["local-shadow-door"] = testLocalShadowDoor }
+func init() {
+	tests["local-shadow-door"] = func(host *engine.Host) { testLocalShadowDoor(host, false) }
+	tests["ray-local-fallback"] = func(host *engine.Host) { testLocalShadowDoor(host, true) }
+}
 
 // In a sunless room the light and closed door lie on one line through
 // the receiver's center. The camera never sees the door at that pixel.
 // Run again with the door outside the camera frustum, and with the center
 // straddling a point shadow cube seam. Both must block and release light.
-func testLocalShadowDoor(host *engine.Host) {
+func testLocalShadowDoor(host *engine.Host, distant bool) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 6}, matrix.Vec3Zero())
 	cam.SetFOV(60)
+	if distant {
+		// Keep the same patch in view beyond the medium ray preset's 24 m
+		// receiver distance but within the 34 m caster capture radius.
+		cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 28}, matrix.Vec3Zero())
+		cam.SetFOV(14.106)
+	}
 	cam.SetNumCSMCascades(0)
 	view, _ := host.RenderViews.Default()
 	wall, surface := newPBRTestSphereDrawing(host)
@@ -55,6 +64,9 @@ func testLocalShadowDoor(host *engine.Host) {
 	var check func(int)
 	check = func(index int) {
 		if index == 4 {
+			if distant {
+				os.Exit(0)
+			}
 			testDeferredShadowDoor(host, view, door.Transform, capture, at)
 			return
 		}
@@ -82,6 +94,12 @@ func testLocalShadowDoor(host *engine.Host) {
 		var lit, blocked, full *image.RGBA
 		host.RunAfterFrames(20, func() {
 			lit = capture()
+			if distant {
+				rays := host.Window.GpuInstance.PrimaryDevice().RayTracingStats()
+				if !rays.Dispatched || !rays.LocalShadows || rays.LocalLights != 1 {
+					panic(fmt.Sprintf("ray-local-fallback requires KAIJU_RAY_TRACING=medium and one traced light: %+v", rays))
+				}
+			}
 			if s := view.LocalShadowStats(); s.Faces != faces || s.Cached != faces || s.Draws != 0 {
 				panic(fmt.Sprintf("case %d expected %d cached faces, got %+v", index, faces, s))
 			}

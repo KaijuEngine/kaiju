@@ -48,6 +48,9 @@ type LocalLightGrid struct {
 
 	bounds []localGridBounds
 	legacy []Light
+	// Only visible local lights can require caster tracking. A ray-selected
+	// light still needs its raster fallback for materials without ray support.
+	hasShadowCaster bool
 }
 
 // Legacy supplies a small per-camera selection for features that still
@@ -217,6 +220,7 @@ func (p *localGridProjection) project(ubo *GlobalShaderData, l *Light) (localGri
 func (g *LocalLightGrid) Build(ubo *GlobalShaderData, camera cameras.Camera, lights LightsForRender) {
 	g.Sources = g.Sources[:0]
 	g.bounds = g.bounds[:0]
+	g.hasShadowCaster = false
 	var p localGridProjection
 	indices := 0
 	if camera != nil {
@@ -232,6 +236,7 @@ func (g *LocalLightGrid) Build(ubo *GlobalShaderData, camera cameras.Camera, lig
 			if !visible {
 				continue
 			}
+			g.hasShadowCaster = g.hasShadowCaster || l.CastsShadows()
 			g.Sources = append(g.Sources, i)
 			g.bounds = append(g.bounds, b)
 			indices += (b.right - b.left) * (b.top - b.bottom) * (b.far - b.near)

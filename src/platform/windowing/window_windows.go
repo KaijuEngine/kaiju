@@ -115,6 +115,8 @@ func (w *Window) processWin32Event(e win32.Event) {
 		if w.cursorLocked && !w.scriptedInput {
 			w.Mouse.SetMoveDelta(float32(e.X), -float32(e.Y))
 		}
+	case win32.Touch:
+		w.directTouch(int64(e.ContactID), e.ContactState, float32(e.X), float32(e.Y))
 	case win32.TouchpadReady:
 		w.Touchpad.SetCapabilities(hid.GestureCapabilities{Available: hid.GesturePan | hid.GesturePinch | hid.GestureMomentum | hid.GestureLifecycle})
 	case win32.Touchpad:

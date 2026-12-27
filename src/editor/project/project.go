@@ -230,6 +230,15 @@ func (p *Project) Open(path string) error {
 				return err
 			}
 		}
+	} else if p.fileSystem.Exists(project_file_system.KaijuSrcFolder) {
+		// Legacy embedded projects have no pin or generated workspace.
+		files, err := p.lightingStockUpgrade(p.fileSystem.FullPath(project_file_system.KaijuSrcFolder))
+		if err != nil {
+			return err
+		}
+		if err := publishEngineFiles(&p.fileSystem, files); err != nil {
+			return err
+		}
 	}
 	p.commonInit()
 	return nil
@@ -491,11 +500,15 @@ type archiveTarget struct {
 	dxil, web    bool
 	platform     string
 	variants     *[]webPart
+	geometry     *webGeometrySources
 	debugConsole bool
 }
 
 func (p *Project) packageTarget(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, target archiveTarget) error {
 	defer tracing.NewRegion("Project.Package").End()
+	if err := p.fileSystem.CheckLightingCompatibility(); err != nil {
+		return err
+	}
 	byID := bindingsByID(bindings)
 	toc := content_database.TableOfContents{}
 	materials := &archiveMaterials{web: target.web, reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
@@ -624,12 +637,19 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 		files = append(files, sc)
 		// Preserve the original product for source queries and legacy draws.
 		// Ship independently addressable groups for the streaming draw path.
-		if !target.web && allReferencedContent[i].Config.Type == (content_database.Mesh{}).TypeName() {
+		if allReferencedContent[i].Config.Type == (content_database.Mesh{}).TypeName() {
 			raw, err := p.fileSystem.ReadFile(relPath)
 			if err != nil {
 				return err
 			}
-			if !kaiju_mesh.IsGLB(raw) || !bytes.Contains(raw, []byte(vg.BlobFormat)) {
+			if !kaiju_mesh.IsGLB(raw) {
+				continue
+			}
+			var source *webMeshSource
+			if target.geometry != nil {
+				source = target.geometry.add(sc.Key)
+			}
+			if !bytes.Contains(raw, []byte(vg.BlobFormat)) {
 				continue
 			}
 			set, err := kaiju_mesh.DeserializeSet(raw)
@@ -644,7 +664,10 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 				if section == 0 && ref != sc.Key {
 					aliases[vg.ArchiveMeshKey(sc.Key)] = vg.ArchiveMeshKey(ref)
 				}
-				mesh.VirtualizedGeometry.ArchiveEntries(ref, uint32(section), mesh.Verts, func(key string, data []byte) {
+				mesh.VirtualizedGeometry.ArchiveEntriesWithRemap(ref, uint32(section), mesh.Verts, func(key string, data []byte, remap []uint32) {
+					if source != nil && len(remap) > 0 {
+						source.pages[section] = append(source.pages[section], webPageSource{key, slices.Clone(remap)})
+					}
 					files = append(files, content_archive.SourceContent{Key: key, RawData: data})
 				})
 			}
@@ -697,9 +720,6 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 		files = append(files, content_archive.SourceContent{Key: textures.ProjectPPUKey, RawData: data})
 	}
 	geometry := p.Settings.VirtualizedGeometry.Normalized()
-	if target.web {
-		geometry.Enabled = false
-	}
 	geometrySettings, err := json.Marshal(geometry)
 	if err != nil {
 		return err
@@ -913,6 +933,10 @@ func (p *Project) TryUpgrade() error {
 	}
 	if config.Mode == "managed" {
 		config.Version = ""
+	} else if err := p.fileSystem.CheckLightingRuntime(); err != nil {
+		// An upgrade preserves custom and embedded sources. Do not leave
+		// their existing games with stock shaders they cannot load.
+		return err
 	}
 	if err := p.configureEngine(config, true); err != nil {
 		return err

@@ -31,7 +31,6 @@ import (
 	"kaijuengine.com/klib"
 
 	"kaijuengine.com/platform/filesystem"
-	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -330,14 +329,14 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 // Let the drag source decide which workspaces can receive it. Wait until
 // both UI managers have processed the movement that crossed the drag threshold.
 func (b *MenuBar) hoverWorkspace(e *document.Element) {
-	mouse := &b.host.Window.Mouse
-	if !mouse.Held(hid.MouseButtonLeft) {
+	win := b.host.Window
+	if !win.Cursor.Held() || win.Cursor.Cancelled() {
 		return
 	}
 	doc := b.doc
 	b.host.RunNextFrame(func() {
 		drag, ok := windowing.DragData().(interface{ DragEnterWorkspace(string) })
-		if ok && b.doc == doc && mouse.Held(hid.MouseButtonLeft) && e.UI.PaintContainsPoint(mouse.CenteredPosition()) {
+		if ok && b.doc == doc && win.Cursor.Held() && !win.Cursor.Cancelled() && e.UI.PaintContainsPoint(win.NavigationCenteredPosition()) {
 			drag.DragEnterWorkspace(e.Attribute("data-workspace-id"))
 		}
 	})

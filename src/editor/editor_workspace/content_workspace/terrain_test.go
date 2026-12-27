@@ -9,6 +9,7 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -59,6 +60,11 @@ func (w *terrainTestWorkspace) BeginTerrainDrop(id string, preview *rendering.Te
 }
 
 func TestContentTerrainDragToStage(t *testing.T) {
+	t.Run("mouse", func(t *testing.T) { testTerrainDragToStage(t, false) })
+	t.Run("touch", func(t *testing.T) { testTerrainDragToStage(t, true) })
+}
+
+func testTerrainDragToStage(t *testing.T, touch bool) {
 	cache := db.New()
 	w := newFocusWorkspace(t, &cache)
 	ed := &terrainTestEditor{WorkspaceEditorInterface: w.editor, content: w}
@@ -80,11 +86,26 @@ func TestContentTerrainDragToStage(t *testing.T) {
 	if windowing.HasDragData() || preview.UI.IsActive() {
 		t.Fatal("started a drag with the button released")
 	}
-	w.Host.Window.Mouse.ForceHeld(hid.MouseButtonLeft)
+	win := w.Host.Window
+	if touch {
+		win.Touch.SetDown(7, 120, 140, float32(win.Height()))
+		win.Touch.EndUpdate()
+		win.CaptureTouchDrag()
+	} else {
+		win.Mouse.ForceHeld(hid.MouseButtonLeft)
+	}
 	tile.UI.ExecuteEvent(ui.EventTypeDragStart)
 	d, ok := windowing.DragData().(*terrainDrag)
 	if !ok || !preview.UI.IsActive() {
 		t.Fatal("missing Content drag or preview")
+	}
+	if touch {
+		before := preview.UI.Layout().CalcOffset()
+		win.Touch.SetMoved(7, 155, 80, float32(win.Height()))
+		d.DragUpdate()
+		if delta := preview.UI.Layout().CalcOffset().Subtract(before); !matrix.Vec2Approx(delta, matrix.Vec2{35, -60}) {
+			t.Fatalf("drag preview did not follow the contact: %v", delta)
+		}
 	}
 	d.DragEnterWorkspace("mesh-terrain")
 	if ed.view.selected || ed.stage.selected {

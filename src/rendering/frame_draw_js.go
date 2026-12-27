@@ -45,13 +45,22 @@ func (b *webGPU) beginPass(color, depth *webTexture, globals webRange, cascade i
 }
 
 func (b *webGPU) render(d *Drawings, device *GPUDevice, views []RenderViewFrame) error {
+	b.beginGeometry(device, device.Painter.caches.MeshCache().GeometrySettings())
 	for _, view := range views {
 		state := device.globalUniformsForView(view.Key())
 		if state == nil {
 			continue
 		}
+		device.passes.geometry = GeometryStats{ShadowFrame: device.geometry.frame}
+		view.updateGeometryProjection()
 		if err := b.renderView(d, device, view, state); err != nil {
 			return fmt.Errorf("%s: %w", view.Name(), err)
+		}
+		if v := view.Key(); v != nil {
+			v.mutex.Lock()
+			v.geometry.stats = device.passes.geometry
+			v.geometry.shadows.add(&device.passes.geometry)
+			v.mutex.Unlock()
 		}
 	}
 	return nil
@@ -86,6 +95,7 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		bg := [4]float32(view.Options.WorldBackground)
 		uiDepth := b.resize(&b.uiDepth, color.width, color.height, "depth32float", 4)
 		ui := b.beginPass(color, uiDepth, globals, -1, bg, !view.Clear())
+		ui.device, ui.view = device, &view
 		var first error
 		for _, step := range d.plan {
 			if step.shadow {
@@ -141,11 +151,13 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		// The native shadow memory budget assumes 16-bit depth per texel.
 		shadow := b.resize(&b.shadows[step.cascade], w, h, "depth16unorm", 2)
 		p := b.beginPass(nil, shadow, globals, step.cascade, [4]float32{}, false)
+		p.device, p.view, p.lights = device, &view, lights
 		err := p.groups(group, view)
 		p.encoder.Call("end")
 		if err != nil {
 			return err
 		}
+		device.passes.geometry.FullCascades++
 	}
 	bg := b.clear
 	if view.Target() != nil || view.Options.WorldBackground[3] > 0 {
@@ -156,6 +168,7 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	}
 	world := b.resize(&b.world, color.width, color.height, "rgba16float", 8)
 	p := b.beginPass(world, depth, globals, -1, bg, false)
+	p.device, p.view, p.lights = device, &view, lights
 	p.lightGrid = b.upload(webBytes(state.localGrid.Words))
 	p.localDepth = localDepth
 	var first error
@@ -186,6 +199,7 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		if ui == nil {
 			uiDepth := b.resize(&b.uiDepth, color.width, color.height, "depth32float", 4)
 			overlay := b.beginPass(color, uiDepth, globals, -1, bg, true)
+			overlay.device, overlay.view = device, &view
 			ui = &overlay
 		}
 		var err error

@@ -27,6 +27,13 @@ func TestLocalCasterBounds(t *testing.T) {
 	if state.localShadowVisible(&group, face) {
 		t.Fatal("distant caster survived a disjoint face")
 	}
+	other := matrix.Mat4Identity()
+	other[12] = -10
+	group.AddInstance(&maskedShadowShaderData{ShaderDataBase: NewShaderDataBase(), Opacity: 1, modelSource: &other})
+	group.CaptureDataForView(LightsForRender{}, view)
+	if state.localShadowVisible(&group, face) {
+		t.Fatal("the empty gap between two casters should not draw the group")
+	}
 	model[12] = 0
 	group.CaptureDataForView(LightsForRender{}, view)
 	if !state.localShadowVisible(&group, face) {

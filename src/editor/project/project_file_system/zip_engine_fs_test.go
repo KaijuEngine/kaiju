@@ -20,12 +20,13 @@ func TestPackagedRuntimePin(t *testing.T) {
 	// Exercise the real generator, including its walk order and exclusions.
 	src := t.TempDir()
 	for name, data := range map[string]string{
-		"go.mod":         "module kaijuengine.com\n",
+		"go.mod":         "module kaijuengine.com\n\ngo 1.27.0\n",
 		"engine/host.go": "package engine",
 		"engine.go":      "package main",
 		"editor/ui.html": "editor only",
 		"build/title.go": "project only",
-		"main.ed.go":     "editor only",
+		"main.ed.go":     "package main\nimport \"embed\"\n//go:embed *.go go.mod engine editor build\nvar files embed.FS\n",
+		"src.zip":        "obsolete archive",
 		"debug.exe123":   "debug binary",
 	} {
 		file := filepath.Join(src, name)
@@ -48,6 +49,9 @@ func TestPackagedRuntimePin(t *testing.T) {
 	archive, err := NewZipEngineFS(data)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := archive.ReadFile("src.zip"); err == nil {
+		t.Fatal("nested the old source archive")
 	}
 	_, want, err := readSDK(os.DirFS(src), runtimeSDK)
 	if err != nil || archive.runtimePin() != want {

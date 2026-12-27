@@ -435,8 +435,8 @@ func (state *globalUniformBufferSet) handoffLocalRays(slot int, u *GlobalShaderD
 			continue
 		}
 		base := localLightHeaderWords + i*localLightRecordWords
+		// Keep the raster face for distant pixels and non-ray receivers.
 		dst[base+22] = floatWord(matrix.Float(u.LightInfos[legacy].FarPlane))
-		dst[base+27] = 0
 	}
 }
 

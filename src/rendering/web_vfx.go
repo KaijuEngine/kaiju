@@ -52,6 +52,8 @@ struct Particle {
 const webParticleFields = `
     @location(4) world: vec3f,
     @location(5) @interpolate(flat) right: vec2f,
+    @location(6) @interpolate(flat) lighting: vec4f,
+    @location(7) @interpolate(flat) records: vec4u,
 `
 
 const webVFXVertex = `
@@ -100,6 +102,9 @@ const webVFXVertex = `
 const webParticlePosition = `
     out.right=vec2f(up.y,-up.x);
     out.world=transpose(mat3x3f(view[0].xyz,view[1].xyz,view[2].xyz))*(center.xyz-view[3].xyz);
+    let selection=selectParticleLights(pos.xyz,size.xy,shape);
+    out.records=selection.records;
+    out.lighting=selection.lighting;
 `
 
 const webVFXFragment = `
@@ -205,20 +210,85 @@ const webParticleResponse = `
         let uvLight=select(fin.uv,fin.sheet.zw+fin.sheet.xy*fin.uv,fin.sheet.x>0.);
 `
 
-// Web particles are billboards. Evaluate the spatial list at the fragment
-// rather than using the camera's nearest lights for the entire layer.
+// Match vfx_light_selection.glsl. For large sprites at reduced quality,
+// rank lights at the common center and interpolate the selection flat.
+// Record indices are one-based so zero means an unused detail slot.
 const webParticleLights = `
+struct ParticleSelection { records:vec4u, lighting:vec4f }
+fn selectParticleLights(center:vec3f,size:vec2f,shape:u32)->ParticleSelection {
+    var result:ParticleSelection;
+    let tier=u32(pushData[0].x)>>2u;
+    if(tier==0u){return result;}
+    let limit=4u>>(tier-1u);
+    if(lightGrid[0]<=limit){return result;}
+    let clip=globalsMatrix(4u)*(globalsMatrix(0u)*vec4f(center,1));
+    let scale=abs(vec2f(g[4].x,g[5].y))*.5;
+    let extent=scale*size*g[18].xy;
+    if(extent.x*extent.y<256.*clip.w*clip.w){return result;}
+    let radius=.5*length(size);
+    var region=vec2u(0u,lightGrid[0]);
+    if(lightGrid[1]!=0u && shape<=3u && clip.w>.00001){
+        let tiles=vec2f(f32(lightGrid[2]),f32(lightGrid[3]));
+        let uv=fract((clip.xy/clip.w*.5+.5)*tiles);
+        if(all(scale*radius*tiles<min(uv,1.-uv)*clip.w)){
+            region=gridRange(center);
+        }
+    }
+    var scores:vec4f;
+    var kept:array<vec3f,4>;
+    var fill=vec3f(0);
+    for(var i=0u;i<region.y;i++){
+        var index=i;
+        if(region.x!=0u){index=lightGrid[region.x+i];}
+        let info=gridLight(index);
+        if(info.pos.w<=0.){continue;}
+        let delta=center-info.pos.xyz;
+        let d=length(delta);
+        let range=bitcast<f32>(info.extra.y);
+        if(range>0. && d>=range+radius){continue;}
+        let denominator=info.diffuse.w+d*(info.linear+d*info.falloff.x);
+        var energy=max(info.diffuse.rgb,vec3f(0))*(info.pos.w/max(.0001,denominator)/3.14159265);
+        var score=max(energy.x,max(energy.y,energy.z));
+        energy*=lightFade(center,info);
+        if(bitcast<i32>(info.falloff.w)==2){
+            let theta=dot(info.dir.xyz,delta)*inverseSqrt(max(1e-8,dot(info.dir.xyz,info.dir.xyz)*dot(delta,delta)));
+            let cutoff=max(info.dir.w-info.ambient.w,.0001);
+            energy*=saturate((theta-info.ambient.w)/cutoff);
+            score*=saturate((theta+radius/max(d,.0001)-info.ambient.w)/cutoff);
+        }
+        var weakest=0u;
+        for(var j=1u;j<limit;j++){
+            if(scores[j]<scores[weakest]){weakest=j;}
+        }
+        if(score>scores[weakest]){
+            fill+=kept[weakest];
+            kept[weakest]=energy;
+            scores[weakest]=score;
+            result.records[weakest]=index+1u;
+        }else{fill+=energy;}
+    }
+    result.lighting=vec4f(fill,f32(limit));
+    return result;
+}
+
 fn particleLight(fin:Particle,normal:vec3f,positive:vec3f,negative:vec3f,opacity:f32)->vec3f {
     let view=mat3x3f(g[0].xyz,g[1].xyz,g[2].xyz);
     let axis=fin.right;
     let basis=transpose(view)*mat3x3f(vec3f(axis,0),vec3f(-axis.y,axis.x,0),vec3f(0,0,1));
     let n=unit(basis*normal,basis[2]);
-    let eye=unit(g[16].xyz-fin.world,basis[2]);
+    let eye=select(unit(g[16].xyz-fin.world,basis[2]),basis[2],g[16].w!=0.);
     var rgb=vec3f(.04);
     if(g[680].w>0.0){rgb+=irradiance(n.y);}
-    let region=gridRange(fin.world);
     let optics=pushData[0];
-    let tier=u32(optics.x)>>2u;
+    let sixWay=(u32(optics.x)&3u)==2u;
+    let limit=u32(fin.lighting.w);
+    var region=vec2u(0u,limit);
+    if(limit==0u){
+        region=gridRange(fin.world);
+    }else{
+        let mean=select(.5,dot(positive+negative,vec3f(1./6.)),sixWay);
+        rgb+=fin.lighting.rgb*(mean*exp(-pushData[1].x*opacity));
+    }
     var suns=lightGrid[8];
     var cursor=0u;
     while(suns!=0u || cursor<region.y){
@@ -232,22 +302,21 @@ fn particleLight(fin:Particle,normal:vec3f,positive:vec3f,negative:vec3f,opacity
             if(bitcast<i32>(info.extra.x)>=0){vis=shadowVisibility(fin.world,i,1.);}
         }else{
             var i=cursor;
-            if(region.x!=0u){i=lightGrid[region.x+cursor];}
             cursor++;
+            if(limit!=0u){
+                let record=fin.records[i];
+                if(record==0u){continue;}
+                i=record-1u;
+            }else if(region.x!=0u){i=lightGrid[region.x+i];}
             let info=gridLight(i);
             let fade=lightFade(fin.world,info);
             if(fade<=0.0||info.pos.w<=0.0){continue;}
             light=readLight(fin.world,info,fade);
             vis=localVisibility(fin.world,info,1.);
-            // Keep the diffuse fill for lights beyond the detail budget.
-            if(tier!=0u && cursor>(4u>>(tier-1u))){
-                rgb+=light.intensity*(vis*.5/3.14159265);
-                continue;
-            }
         }
         let nl=dot(n,light.direction);
         var response=.2+.8*max(0.,.75*nl+.25);
-        if((u32(optics.x)&3u)==2u){
+        if(sixWay){
             let l=light.direction*basis;
             response=dot(l*l,select(negative,positive,l>vec3f(0)));
         }

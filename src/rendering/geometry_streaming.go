@@ -175,7 +175,20 @@ func (s *geometryPageScratch) gather(a *virtualMesh, i int) ([]Vertex, []uint32)
 // Detail blocks prefer device-local memory. Only staging, command data and
 // fallback blocks are mapped. Never reuse a range still referenced by a frame.
 type geometrySpan struct{ start, size int }
+
+// Queue-backed buffers share page layout and residency with the CPU selector.
+// Their writes are ordered after earlier submissions by the backend.
+type geometryPageBuffer interface {
+	backendResource
+	upload(offset, size int, vertices []Vertex, indices []uint32) uint32
+}
+
+type geometryPageBackend interface {
+	newGeometryBuffer(size int) geometryPageBuffer
+}
+
 type geometryBlock struct {
+	native   geometryPageBuffer
 	capacity int
 	slot     int // index in the detail pool, stable for the lifetime of the block
 	buffer   gpu_types.Buffer
@@ -267,6 +280,10 @@ func allocateGeometryBlock(g *GPUDevice, size int, usage gpu_types.BufferUsageFl
 }
 
 func (b *geometryBlock) destroy(g *GPUDevice) {
+	if b.native != nil {
+		b.native.Close()
+		return
+	}
 	if b.mapped != nil {
 		g.UnmapMemory(b.memory)
 	}
@@ -423,12 +440,17 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 		if len(p.retiring) != 0 {
 			return nil, 0
 		}
-		const usage = gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndexBufferBit
-		b := allocateGeometryBlock(g, next, usage|gpu_types.BufferUsageTransferDstBit, gpu_types.MemoryPropertyDeviceLocalBit)
-		if b != nil {
-			p.deviceLocalBytes += next
+		var b *geometryBlock
+		if backend, ok := g.LogicalDevice.backend.(geometryPageBackend); ok {
+			b = &geometryBlock{native: backend.newGeometryBuffer(next), capacity: next, free: []geometrySpan{{0, next}}}
 		} else {
-			b = newGeometryBlock(g, next, usage)
+			const usage = gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndexBufferBit
+			b = allocateGeometryBlock(g, next, usage|gpu_types.BufferUsageTransferDstBit, gpu_types.MemoryPropertyDeviceLocalBit)
+			if b != nil {
+				p.deviceLocalBytes += next
+			} else {
+				b = newGeometryBlock(g, next, usage)
+			}
 		}
 		if b == nil {
 			return nil, 0
@@ -618,6 +640,12 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	if p.deviceLocalBytes > 0 && settings.UploadBudgetMiB > 0 {
 		transfer.warm(g, settings.UploadBudgetMiB<<20)
 	}
+	p.streamPages(g, transfer)
+}
+
+// Service the preceding frame's requests once, before any view records draws.
+// Only device-local Vulkan blocks need an explicit transfer command buffer.
+func (p *geometryPool) streamPages(g *GPUDevice, transfer *geometryTransfer) {
 	for page, read := range p.reads {
 		if _, wanted := p.requested[page]; wanted {
 			continue
@@ -638,7 +666,7 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 		p.resident = make(map[*geometryPage]struct{})
 	}
 	slices.SortStableFunc(p.queue, func(a, b pageRequest) int { return cmp.Compare(b.score, a.score) })
-	remaining := settings.UploadBudgetMiB << 20
+	remaining := p.settings.UploadBudgetMiB << 20
 	evictions := p.evictions
 	for _, r := range p.queue {
 		page := &r.asset.pages[r.group]
@@ -665,7 +693,9 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 			break
 		}
 		var first uint32
-		if block.mapped != nil {
+		if block.native != nil {
+			first = block.native.upload(offset, size, vertices, indices)
+		} else if block.mapped != nil {
 			first = block.upload(offset, vertices, indices)
 		} else {
 			if p.stagedBytes == 0 && !transfer.begin(g, remaining, len(p.queue)) {

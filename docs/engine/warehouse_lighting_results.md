@@ -63,6 +63,29 @@ and 0.951 ms D3D12. The opaque pass averaged 0.558 and 0.584 ms. Local
 shadow passes averaged 0.038 and 0.165 ms respectively. Timestamp coverage
 excludes presentation and some work outside passes.
 
+## Review comparison
+
+On the same RTX 4080 SUPER and Ryzen 9 7900X, six pairs of launches per
+backend compared the initial lighting commit (`1f922666e`) with the review
+fixes on top of `402f34921`. Each pair reversed the previous launch order.
+The busy route, build tags, frame counts and 1080p settings matched the
+test above. The table gives medians across launches. GPU times come from
+one additional timestamp run per build and backend.
+
+| Backend | Build | FPS | Host p95 ms | Host p99 ms | GPU p50 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Vulkan | Initial | 970.8 | 2.293 | 3.338 | 0.782 |
+| Vulkan | Reviewed | 1026.7 | 2.151 | 2.995 | 0.787 |
+| D3D12 | Initial | 818.3 | 2.135 | 3.419 | 0.944 |
+| D3D12 | Reviewed | 859.9 | 2.560 | 2.774 | 0.901 |
+
+Neither build deferred a shadow update or evicted a tile. Host timing
+varied considerably between launches. The reviewed D3D12 p95 increased
+even as its median throughput improved. The longest timed intervals in
+the reviewed runs reached 21.1 ms on Vulkan and 11.4 ms on D3D12.
+These results do not establish a speedup or a sustained 8.33 ms frame
+budget on the reference hardware.
+
 ## Scaling
 
 One run per additional workload, with the same 512 lamps at 1080p.

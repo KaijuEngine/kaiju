@@ -88,9 +88,9 @@ bool rejectsHistory(uint bits, float depth, float z, bool rigid) {
 	return reactiveHistory(bits) || (!rigid && (bits & 1u) != 0u) || abs(depth-z) > 0.02 + 0.01*z;
 }
 
-// Interior radiance on a moving object follows its pixel footprint. Remove
-// both camera offsets so integer motion can collect all subpixel phases
-// without extra bilinear blur. Keep the camera-only path unchanged.
+// Interior history is on the unjittered pixel grid. Both camera projection
+// and rigid motion return jittered sample coordinates. Leaving the offsets
+// in either path makes nearly stationary surfaces follow the jitter cycle.
 vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, vec3 lo, vec3 hi) {
 	if (previous.z <= 0.0) return current;
 	// When only objects moved, the background still collects its own pixel
@@ -120,8 +120,7 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 		vec4 prior = historyColor(i);
 		return mix(current, clamp(prior.rgb / max(prior.a, 1e-6), lo, hi), prior.a * 0.875);
 	}
-	vec2 q = previous.xy;
-	if (rigid) q += jitter.xy - jitter.zw;
+	vec2 q = previous.xy + (jitter.xy - jitter.zw);
 	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
 	ivec2 base = ivec2(floor(q));
 	vec2 f = fract(q);
