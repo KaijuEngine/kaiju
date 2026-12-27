@@ -1,69 +1,149 @@
-# Production GI roadmap
+# Kaiju real-time GI for desktop and mobile
 
-The owner approved P1 through P6 in sequence with automatic continuation after each verified exit. Adding, splitting or materially changing an outcome still needs owner approval. [CURRENT](CURRENT.md) records the active work. This replaces the former Experiment 32.
+The owner approved this seven-milestone roadmap in the
+[planning brief](https://chatgpt.com/space/page_93a56c42467c819183d76bfeced18b33).
+Check [CURRENT](CURRENT.md) for execution status. The [mission](MISSION.md),
+[acceptance checks](ACCEPTANCE.md), [protocol](RESEARCH_PROTOCOL.md) and
+[handoff](CONTINUATION.md) accompany this roadmap. Earlier research remains
+available for reference only.
 
-**Each exit is a playable result.** Use the same opt-in production path on desktop and native Android throughout. Ship a versioned demo, exact launch and replay commands, original/off/on captures, moving footage, paired timings, peak ledger, reference comparison, regressions, independent verdict and debt record at every exit. Apply [acceptance](ACCEPTANCE.md), [benchmarks](BENCHMARKS.md) and the [protocol](RESEARCH_PROTOCOL.md). A milestone can demonstrate progress before full qualification. If a miss invalidates later work, keep the current outcome open and immediately [try a different approach](RESEARCH_PROTOCOL.md#recover-from-a-failed-check). Repeat until the dependency passes, then continue automatically.
+**Correct lighting first.** Measure from the first bounce. Complete all four
+Unity-equivalent presets before dedicated optimization. Performance goals
+apply to the complete game. They do not gate the first five milestones.
 
-The owner selected the physical Microsoft Surface Duo 2 for mobile development and qualification throughout P1–P6. Preserve earlier Fold 4 evidence as historical controls. The [acceptance thresholds](ACCEPTANCE.md) are unchanged.
+**Stop and consult the owner** after three distinct attempts on the same
+unresolved problem or one hour without progress, whichever comes first. Stop
+all GI work and wait for direction. See the [stop rule](RESEARCH_PROTOCOL.md#recover-from-a-failed-check).
 
-## P1 · Bounced light in a real game
+## Renderer design
 
-Follow the [standing work order](CURRENT.md#standing-instruction-after-every-context-reset). Get the complete lamp, turn, blackout and sealed-room sequence running through ordinary materials and native presentation before fine-tuning pass costs. Preserve every exit requirement.
+Reproduce the published [Unity 6.7 Surface Cache GI method](https://docs.unity.com/en-us/engine/6000.7/manual/lighting-overview/direct-and-indirect-lighting/lightmapping/surface-cache-gi-introduction)
+and [quality settings](https://docs.unity.com/en-us/engine/6000.7/manual/lighting-overview/lighting/surface-cache-gi/volume-override-reference) in original Kaiju code and
+shaders. The [URP package](https://raw.githubusercontent.com/Unity-Technologies/Graphics/master/Packages/com.unity.render-pipelines.universal/LICENSE.md) uses the
+[Unity Companion License](https://unity.com/legal/licenses/unity-companion-license), which excludes using covered
+work to develop a competing product. Distinguish documented behavior from
+unverified implementation details.
 
-The [mobile evidence](DECISIONS.md#six-mobile-receiver-trials) triggers the P1 pivot below. Reconsider [where the lookup is resolved](ARCHITECTURE.md) while retaining the same playable exit and all targets.
+Collect transforms, geometry and material changes before camera culling.
+A door behind the camera still affects visible lighting. Check the
+integration in `src/rendering/drawing.go` and per-instance changes in
+`src/rendering/property_draw_instance.go`. Preserve diffuse reflectance
+and emission for ray hits. The opaque outputs in `kaiju.glsl` expose lit
+color, position and normal. Use the material information available in
+`pbr.frag` and apply the filtered indirect term once in material shading.
 
-**Question.** Can a stable surface lookup deliver visible off-screen bounce through Kaiju's ordinary shaders and native presentation within a plausible budget?
+Use a shared Vulkan compute implementation. Keep ray traversal independent
+of quality. Start with Kaiju's software BVH on both platforms. For capable
+desktops, use the hardware support checks in
+`src/rendering/gpu_logical_device_ray_query.go`. Construct native hardware
+acceleration structures from the same scene and preserve the software path
+when hardware queries are unavailable. Keep sampling, materials, cache
+and filtering comparable. Report which path actually ran.
 
-1. Make a saved, editable test project with a textured imported interior, colored reflector outside the camera, movable lamp, matte and metal receivers, a connected opening and sealed control. Author movement and playback in the project. Build a native game for desktop and Surface Duo 2. Verify the actual 720p or larger output, baseline appearance, frame costs and timestamp support with GI off.
-2. Add an opt-in diffuse lookup in stock and Material Studio PBR, visible diagnostics and an isolated test of the best result the proposed charts can represent. Compare unmodified, off, lookup-only and updating paths. Use diagnostic truth only to isolate representation loss.
-3. Deliver real runtime first-bounce transport on fixed opaque geometry with a moving light, accurate first-hit control and bounded GPU-resident pages. Rotate away, change the hidden source, come back and switch it off. Run through ordinary shadows, post and swapchain. No synchronous image readback for play.
-4. **Exit.** Show color transfer on the correct surface with a first-frame response, no contribution across the sealed partition, no world reset on a resident turn and no change to unrelated specular response. Pass disabled parity, authoring, lifecycle and validation checks. Provide matched moving and idle measurements, memory, reference errors, source coverage and a first sustained integrated trial. Use the physical Surface Duo 2 for the integrated mobile trial.
+## Milestone 1
 
-**Pivot.** If the truth-filled chart cannot preserve detail and isolation or the stationary lookup has no credible route to budget, change the receiver representation before expanding the solver. If the native baseline itself misses 30 FPS, identify and price ordinary renderer work separately. P1 leaves later bounces, moving occluders, general streaming and glossy transport open.
+**First visible bounce with BVH acceleration.** Build an editable doorway,
+sunlit floor and shaded white wall with opaque materials, one directional
+light and a repeatable moving camera. Use one grid of surface patches.
+Trace rays from each patch, check sun visibility at the hit and use the
+hit material's color to calculate bounced light. Accumulate samples across
+frames and apply them to the receiving surface.
 
-## P2 · Persistent multi-bounce light
+Build a bounding volume hierarchy at runtime with `src/tinybvh`. Upload
+nodes and triangle references for GPU traversal from the first bounce.
+Compare a fixed sample of GPU hits, misses, distances and primitive IDs
+with CPU `BVH.Intersect` away from shared edges.
 
-Deliver the bounded surface pool, hidden donor discovery, cached visibility, source-aware first term and stable later-bounce updates. Play the P1 interior plus a multi-room route with a small bright opening, changing sun, emissive object and lamp outside the view. Compare cold and warm visits, black reflector, high-reflectance cavity, source removal and camera cuts.
+**Check.** A red floor tints the wall red. Changing the floor to blue
+changes the tint. Turning off the sun removes its bounce. Disabling GI
+removes the reflected tint while the floor remains directly lit. Repeat on
+the physical Duo 2 as soon as this works on desktop. Check compute support,
+resource limits and timestamp availability. Save captures and timings.
+Retest the phone after each major change to the shared renderer.
 
-**Exit.** Show measured energy beyond the first bounce, stable returns and bounded stationary work. Compare exact-chart, exact-hit, production and fresh active-site controls at equal cost and error. Demonstrate recovery on switching lights with no frozen paths, feedback amplification or persistent gaps. Measure first and four/two-frame residuals and active work distribution.
+## Milestone 2
 
-**Pivot.** If exact-hit rows miss critical paths, resolve sampling before compression. If link overhead or bias dominates, try the bounded fresh-hit challenger in [architecture](ARCHITECTURE.md). Do not proceed with an unbounded graph or a failed quality ceiling. Moving geometry, large-world pressure and exceptional materials remain open.
+**Dynamic objects and lights.** Share a BVH per mesh. Update the scene tree
+with `BVH.UpdateInstance` for a moving door. Use `NewTLAS` to rebuild it
+when the instance count changes. Refresh GPU data and invalidate stale
+lighting where visibility changes.
 
-## P3 · Moving geometry and trustworthy history
+**Check.** Move the sun, switch a lamp, swing the door out of view, add an
+object, remove a wall and replace it with debris. Include a replacement
+with unchanged object count. Check CPU and GPU rays before and after edits.
+The old mesh must stop blocking light. Verify that the replacement debris
+casts and receives light. Restore each change and check that the original
+lighting returns after the cache settles.
 
-Deliver rigid and deforming receivers, blockers and emitters, insertion, removal, alpha coverage, material edits and camera reconstruction with local confidence. Play a character crossing a doorway, close it behind the player, repaint a lit surface, run outside, turn back and cut to a second view. Test the light-to-donor shadow segment independently of the donor-to-receiver path.
+## Milestone 3
 
-**Exit.** Compare selective repair to exhaustive replay and fresh references. Pass sealed and reopened paths, positive response, disappearing objects and unchanged-region survival. Show continuous footage, motion error, disocclusion age and convergence with AA on and off. Stress many simultaneous edits and overflow. Demonstrate bounded queues and safe fallback.
+**Complete Low on Bistro.** Expand to camera-centered grids with coarser
+patches at distance. Include textured materials, directional, point and
+spot lights, emissive lighting, temporal accumulation and reconstruction
+at display resolution. Use one bounce, the coarsest grid, strong temporal
+smoothing and no spatial patch filtering.
 
-**Pivot.** Switch from indexed repair to batch or region recomputation if broad changes cost more than replay. Reject history policies that conceal stale light or cause persistent holes. Resolve fundamental recovery failures before scaling. Imported world pressure and sustained tier tuning remain open.
+**Check.** Run full Bistro on desktop and the shared subsection on both
+devices using the [benchmark procedure](ACCEPTANCE.md#bistro).
+Repeat the dynamic lighting checks in motion. Look for stale illumination,
+flicker and incorrect occlusion. Save the Low build and authoring evidence.
 
-## P4 · Streamed worlds on real phones
+## Milestone 4
 
-Deliver bounded streaming, runtime geometry construction, optional import acceleration and hardware tiers. Play a detailed indoor/outdoor route through large buildings and a district, then teleport, evict and return. Increase visible content, material diversity, active sources, character count, shadows and IO together and separately. Include thin walls and procedural edits.
+**Medium and multiple bounces.** Use smaller patches and spatial filtering.
+Allow ray hits to sample previously accumulated indirect light.
 
-**Exit.** Demonstrate bounded peak residency, no invalid reuse, stable transitions and recovery under pressure. Publish cost versus quality curves, profiling and repeated 30-minute trials on the physical Surface Duo 2 and desktop. Show frame pacing, heat, memory, available power and real throughput. Account for cold preprocessing and refills. Missing target hardware blocks the target verdict.
+**Check.** Light a recessed alcove by reflection from a wall. Shield the
+alcove from the sun and directly lit floor. Toggle the extra bounce
+independently of filtering to distinguish reflected light from edge blur.
+Change and restore the light. Check for energy growth, leaks and trails.
+Capture Medium and recheck Low on both devices.
 
-**Pivot.** If churn, light selection, bandwidth or the disabled game consume the budget, isolate the cause. Change representation or present measured quality and hardware tradeoffs before promising a supported tier. Preserve the baseline and full objectives. Complete artist workflows and separate glossy qualification remain open.
+## Milestone 5
 
-## P5 · Artist controls and glossy transport
+**High and Ultra on desktop.** High adds more samples, finer patches and
+lighting beyond the cache volume. Ultra uses the finest patches, the most
+samples and denoising passes, and the least temporal smoothing. Expose
+individual controls under Custom. Compare hardware queries with software
+BVH traversal using matched inputs.
 
-Deliver versioned settings, effective tier and fallback reporting, debug views, scene overrides, automation, import/runtime parity and migration documentation. Build on the early opt-in controls. Ship separately toggled glossy transport using validated visibility and directional information. Demonstrate a polished floor, moving character, changing roughness, metal, masked foliage and mixed indoor/outdoor light.
+**Check.** On full Bistro, inspect distant surfaces at cache boundaries,
+interior detail and the response to the moving door. Verify preset changes
+affect the intended work, save and reload them, then recheck mobile Low.
+Keep runnable builds and matched evidence for all four presets. Record
+published behavior reproduced, gaps, memory and timings. Only then begin
+dedicated optimization.
 
-**Exit.** Validate disk, live Stage, Play and packaged parity. Round-trip materials, instances, tuning controls and behavior. Verify disabled projects and fallback devices. Publish diffuse-only, glossy increment and combined costs, temporal artifacts and coverage. Propose evidence-based glossy targets for owner review before scoring. No diffuse regression can be hidden by reallocating its costs.
+## Milestone 6
 
-**Pivot.** If sharing damages diffuse quality or raises mandatory resource use, decouple glossy storage or traversal. If a material cannot participate faithfully, report the missing capability and resolve it or seek explicit approval. Matched external verdicts and final release qualification remain open.
+**Optimize measured costs.** Rank CPU time, GPU time and memory traffic on
+each device. Include scene updates, BVH work, lighting and filtering. Change
+one mechanism at a time. Use hand-written SIMD where a measured CPU cost
+warrants it and verify against a portable implementation.
 
-## P6 · Matched production verdict
+**Check.** Keep reproducible wins at matched visual quality. Recheck all
+presets after shared changes. Report progress and any remaining gap to
+[the desktop and mobile targets](ACCEPTANCE.md#performance-targets).
+Keep unresolved goals visible and apply the stop rule.
 
-Deliver reproducible supported configurations, representative playable builds, comparison projects and a pass/miss matrix. Run independent unseen trajectories and repeated sustained trials against applicable [competition](PRIOR_ART.md). Include real gameplay footage, incremental and whole-game budgets, reference error, artist review, power scope and compatibility.
+## Milestone 7
 
-**Exit.** Publish per-device and per-feature verdicts, matched quality-at-time and time-at-quality curves, confidence limits, unsupported configurations, unresolved defects and handoff answers. Qualify only demonstrated combinations. A missing comparator leaves that claim open.
+**Go beyond Unity Ultra.** Use the saved Ultra build and high-sample
+reference frames to identify errors in detail, accuracy, stability,
+light leakage and response. Improve them during real-time gameplay.
+Extend geometry support to live mesh cuts and deformation.
 
-**Recovery.** If an objective fails in P6, record the failed verdict, revisit the responsible implementation and rerun the affected comparisons until they pass. Keep the original evidence and scoring criteria. This work remains within P1–P6.
+**Check.** Show each improvement in matched moving captures and report
+its cost separately. Keep the original Ultra preset accessible. Cut an
+opening into a mesh, refresh its acceleration data and verify that light
+passes through. Restore the same mesh and verify it blocks light again
+without reloading the scene. Follow [comparison rules](ACCEPTANCE.md#judging-quality)
+before making competitive claims.
 
 ## Historical evidence
 
-Use these records as controls. Their proposed follow-ups and holds have been superseded.
+These links preserve the research archive. Its work orders and thresholds are retired.
+See also the [mobile trials](DECISIONS.md#six-mobile-receiver-trials) and [prior art](PRIOR_ART.md).
 
 - [1–20 analytical reference](experiments/01-20-generation-one.md) and [21–26 mesh studies](experiments/21-26-mesh-transport.md)
 - [27 operators](experiments/27-transport-architecture.md), [fixed layer](experiments/fixed-layer.md), [split display](experiments/split.md) and [bounded response](experiments/response.md)

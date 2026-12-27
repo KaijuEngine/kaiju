@@ -1,25 +1,39 @@
-# Recovery and handoff
+# GI handoff
 
-**Read [CURRENT](CURRENT.md) first.** A handoff preserves the owner pause. An explicit request to resume starts P1 recovery with the [architecture review](ARCHITECTURE.md) and the [six rejected designs](DECISIONS.md#six-mobile-receiver-trials). The trial records preserve earlier plans for reproduction. Use the current work order when those plans conflict.
+Start with [CURRENT](CURRENT.md). Check whether implementation is authorized,
+whether work is paused and whether the [stop rule](RESEARCH_PROTOCOL.md#recover-from-a-failed-check)
+has been reached. A new session, a new agent or a context reset does not
+reset the attempt count or release a pause.
 
-Use the physical Microsoft Surface Duo 2 for mobile development and qualification. Follow the [current acceptance contract](ACCEPTANCE.md) when interpreting historical device references.
+Read the [roadmap](ROADMAP.md) and [acceptance checks](ACCEPTANCE.md).
+After authorization, work in milestone order. Preserve the last verified build
+and identify the next unverified behavior. Never resume from a historical
+prompt in an experiment log.
 
-Read [CURRENT](CURRENT.md) for scope and approval. Follow the [protocol](RESEARCH_PROTOCOL.md) including its six-record reread. Confirm branch and dirty files, approved outcome, artifact revisions, device availability, pending processes, run interruptions and last verified command. Restore missing controls from recorded revisions. Carry forward existing test splits, exploration deadlines and unresolved failures. A stale historical instruction cannot authorize a new milestone or a commit.
+## Record at handoff
 
-When recovering a failed attempt, carry forward the measured gap, rejected assumption, revised budget and next test. If the previous session ended with a failure report, start the [recovery loop](RESEARCH_PROTOCOL.md#recover-from-a-failed-check) immediately. An expired comparison closes that approach only.
+Keep [CURRENT](CURRENT.md) short enough to read in one pass. Replace
+its live summary as work progresses. Keep the two existing heading
+anchors for incoming links. Append detailed evidence to the relevant
+investigation log before replacing a summary. Preserve previous records,
+including the [handoff archive](CURRENT_ARCHIVE_2026-12-27.md).
 
-## Prompt for a fresh thread
+Use this format for the live summary.
 
-> Resume Kaiju production GI through P6 from AGENTS.md and docs/research/gi/CURRENT.md. Follow the research protocol and read the required records. P1 is open. Start with an independent architecture challenge using the six rejected designs and the Duo 2 cache6q diagnostic. Decide how the complete live game can fit moving, idle and peak memory budgets before choosing another receiver. Keep cache7 unselected unless new evidence justifies it. Preserve second1, the archived controls and the correctness regressions. Implement and test the chosen approach in the normal player. Show hidden bounce, lamp changes, blackout, return and the sealed/open partition. Compare matched GI off and on in continuous motion on Duo 2 and Windows, including Nocturne. Follow recovery on failure and continue automatically after each independently verified playable exit. Keep P1–P6 and all targets unchanged.
+1. **Status and authority.** Give the milestone, UTC time, owner direction,
+   any pause, and the next decision or authorized check.
+2. **Control.** Name the runnable build, scene, devices, actual ray path,
+   preset and resolution. Link repeatable commands and matched captures.
+3. **Evidence.** Give the measured change and limitations. Link timings,
+   memory, authoring checks and independent review. Separate phones and
+   desktops. Record any running sessions and who owns them.
+4. **Attempts.** Carry forward cumulative counts and attempts on the open
+   problem, failed hypotheses, last concrete progress and UTC time.
+   Keep the full ledger linked. State the next stop condition.
+5. **Open checks.** List pending verification, safeguards and any recovery
+   steps. When blocked, explain the alternatives and wait for direction.
 
-## Major review record
-
-State what is running, how to reproduce it, command and build IDs, device and settings, what changed, measured costs and uncertainty, failed checks, owner and next action. Link comparable motion sequences and raw data locations. Include answers with evidence even when unfavorable.
-
-1. Are we materially closer to the original mission?
-2. What looks or performs better in an actual game?
-3. Did quality improve at equal cost or cost at equal quality?
-4. Did we address the main remaining bottleneck?
-5. Would we pick this design with no existing code?
-6. Which implementation survives on merit, and which only because of prior investment?
-7. Does evidence justify another pivot? State what could overturn this answer.
+At a thread change, check the outgoing thread has released the hardware
+and working files before launching work. Resolve a discrepancy between
+the live summary and the latest evidence before proceeding. Keep retired
+research separate from the seven-milestone program.

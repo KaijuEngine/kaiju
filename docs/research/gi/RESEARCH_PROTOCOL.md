@@ -1,22 +1,44 @@
-# Production GI engineering protocol
+# Surface Cache GI engineering protocol
 
-1. Read [current](CURRENT.md), [mission](MISSION.md), [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md), [implementation status](IMPLEMENTATION_STATUS.md) and [acceptance](ACCEPTANCE.md). Repeat these six after compaction, before substantial architecture choices and before handoff. Consult [budget](BUDGET.md), [benchmarks](BENCHMARKS.md), [debt](ENGINEERING_DEBT.md), [decisions](DECISIONS.md), [rejections](REJECTED.md), [continuation](CONTINUATION.md) and the relevant evidence. Check actual git status, devices, running jobs and artifacts. Preserve unrelated work.
-2. Deliver one authorized outcome at a time on the normal renderer. Record the owner, commit, scope, commands, target machines, controls, acceptance tests, resource caps and failure conditions in CURRENT before work. Start with a runnable comparison and preserve the best working path. A reference harness belongs inside the milestone. Follow the [standing integration priority](CURRENT.md#standing-instruction-after-every-context-reset) after every restart. Build the playable path first. Isolated work must resolve a specific dependency or address a measured blocker. Avoid freestanding research detours. Owner approval is required to add, split or materially change major milestones after review.
-3. Assign distinct implementation and challenge work to subagents. One coordinator schedules measurements, one timing job per device. A verifier who did not implement the design repeats decisive cases from saved inputs, checks timing boundaries, inspects moving images and reports contrary evidence. Run an independent architecture audit at each major gate and whenever evidence rules out a core assumption.
-4. Before speculation, name the failure, changed mechanism, expected effect, control, end time or run limit, and result that ends the comparison. Default to one integrated candidate and one focused challenger for a disputed mechanism. Limit each speculative comparison to one engineering day or two matched comparison rounds, whichever comes first. Close it sooner when decisive. This limit applies per approach. There is no cap on distinct evidence-driven attempts within the approved outcome. Never restart the clock by renaming a variant. Correctness fixes and verification are ordinary engineering work.
-5. Freeze tuning and held-out sets before comparing. Charge displaced work and all maintenance. Compare at equal quality and equal time. Preserve failures. If an optimistic quality ceiling fails or a lower cost bound consumes the remaining budget, retire that design and immediately [reassess](#recover-from-a-failed-check).
-6. Apply [correctness and qualification rules](ACCEPTANCE.md). Keep an unmet requirement open. Withhold dependent claims and release decisions until the prerequisite passes. Continue recovery and any unaffected work. Once independent verification confirms a runnable exit, proceed directly to the next approved outcome through P6.
-7. Update CURRENT, implementation status, debt and the milestone report at kickoff, decisive measurements and handoff. Keep commands, build identities, reproducible inputs, compact results, moving evidence and failure reports durable. Update decisions with overturn conditions. Use primary sources and version or date for external claims. Use the [handoff questions](CONTINUATION.md) every time. Commit or publish only as authorized.
+Use the [approved roadmap](ROADMAP.md) and [acceptance checks](ACCEPTANCE.md).
+Keep game behavior in the benchmark project and rendering capabilities in
+the engine. Follow the [repository authoring requirements](../../../AGENTS.md#mandatory-authoring-requirements).
+
+## Run a milestone
+
+1. Record the intended visible change, scene, control build and test before
+   starting. Keep a runnable version that reproduces the starting point.
+2. Change one mechanism at a time. Replay the same motion and scene changes
+   with GI enabled and fully disabled. Record timings even when performance
+   is outside the goal. During milestones 1–5, focus on correctness and
+   compatibility. Begin dedicated tuning in milestone 6.
+3. Save a runnable build, evidence, commands and known gaps. Have an
+   independent subagent repeat the check and challenge the conclusion.
+   Record what was verified and what remains unverified.
+4. Update [CURRENT](CURRENT.md) following the [handoff procedure](CONTINUATION.md).
+   Advance within the authorized scope only when the milestone's required
+   behavior has been independently verified.
 
 ## Recover from a failed check
 
-**Keep working until the failed requirement passes.** A negative result, an inconclusive comparison or an exhausted time box triggers the next attempt in the same work session. Recording a failure and recommending a next step is insufficient.
+**Stop all GI work and consult the owner at the first of these limits.**
 
-1. **Diagnose.** Reproduce the failure against the saved control. Record the size of the miss, uncertainty, affected dependencies and owner. If the measurement is unreliable, repair the test and rerun it. If the implementation is wrong, fix it and add a regression check.
-2. **Recalculate.** Identify the assumption the evidence ruled out. Recompute the remaining time, memory and quality margins including shared and displaced costs. If all candidates failed, revisit the design with an independent challenger. Use a targeted measurement to distinguish plausible causes when the evidence is incomplete.
-3. **Try a different approach.** Choose a materially different mechanism justified by those findings. Record its predicted effect, control, resource bound and rejection criteria in [CURRENT](CURRENT.md). Implement and run it immediately. Changing the mechanism within the approved outcome needs no new owner approval.
-4. **Verify and repeat.** Replay the original failure and related regressions against unchanged targets. Repeat matched production measurements and independent verification. On a miss, return to diagnosis. Preserve the best runnable control and all contrary evidence. Never relax a target, tune the fixture to pass or move a required fix into optional debt.
+- Three distinct attempts on the same unresolved problem.
+- One hour without progress on that problem.
 
-If an external prerequisite is unavailable or a reserved owner decision is essential, identify the exact missing input and continue every independent task that remains authorized. Pause only when no authorized work can advance the outcome. Resume from the recorded attempt as soon as the input is available. Scope or target changes, glossy target approval and authoring exceptions remain owner decisions.
+Log the problem, start time, last progress, each hypothesis, expected
+outcome, test, result and evidence. Each attempt must test a different
+hypothesis. Progress means narrowing the cause with evidence or showing
+a repeatable improvement. Merely changing parameters, restarting a session
+or delegating the problem does not count. A narrower cause can restart
+the time interval. It does not reset the attempt count for that problem.
 
-The former fixed experiment sequence and slot counts are superseded. The archive at `db5510ed2` remains available for reproduction.
+Before either limit, use the evidence to choose the next distinct test.
+At either limit, retain the last working build and keep the check open.
+Report the blocker, evidence, failed approaches, alternatives and recommended
+next step. **Wait for the owner's reply.** Do not try another approach,
+advance to unrelated work, change targets or declare success while paused.
+
+## Historical reference
+
+The archive at `db5510ed2` remains available for reproduction.
