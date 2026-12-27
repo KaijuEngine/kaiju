@@ -39,7 +39,7 @@ func failAutoTestStartup(err error) {
 }
 
 // Poll on the editor thread so rendering and startup callbacks keep running.
-// The debug build runs after the blank project's component discovery.
+// The test explicitly requests a debug build, including component discovery.
 func (s *autoTestStartup) ready(ed *Editor) (bool, error) {
 	for _, id := range []string{stage_workspace.ID, content_workspace.ID} {
 		if _, ok := ed.initializedWorkspaces[id]; !ok {

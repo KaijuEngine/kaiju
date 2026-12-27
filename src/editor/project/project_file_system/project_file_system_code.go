@@ -24,15 +24,6 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
-var skipFiles = []string{
-	"main.ed.go",
-	"main.ed.dbg.go",
-	"main.ed.dbg_test.go",
-	"main.test.go",
-	"build/generator.go",
-	"src.zip",
-}
-
 const srcGitignoreFileData = `# Binaries for programs and plugins
 *.exe
 *.exe~

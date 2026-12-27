@@ -8,7 +8,7 @@ New projects use a shared, versioned copy of the runtime source. Choose **File â
 | Embedded | An editable copy in the project's `kaiju/` directory | `engine.json` and the complete `kaiju/` tree |
 | Custom | A local Kaiju repository or its `src/` module | `engine.json` with a project-relative path when sharing a checkout layout |
 
-Managed SDKs live in the OS user cache under `Kaiju/SDKs/<version>`. Set `KAIJU_SDK_ROOT` to choose a different parent directory, for example on a build machine. The editor installs the runtime from its own bundled sources. A raw-source editor uses its local sources. The version covers the exact file paths and bytes, so different checkouts or line endings can produce different pins.
+Managed SDKs live in the OS user cache under `Kaiju/SDKs/<version>`. Set `KAIJU_SDK_ROOT` to choose a different parent directory, for example on a build machine. A packaged editor stores the runtime version in its source archive so it can locate an installed SDK without unpacking the bundled sources again. A raw-source editor computes the version from its local sources. The version covers the exact file paths and bytes, so different checkouts or line endings can produce different pins.
 
 Keep managed SDK files unchanged. If the pin is missing, Kaiju can restore it from an editor with the same runtime. For an older pin, copy the matching SDK directory from another machine or use the matching editor. Kaiju reports a modified or unavailable SDK. Selecting managed again explicitly picks the current editor's SDK.
 
@@ -41,6 +41,8 @@ The same mode flags work with `-newproject`. Add `-engineversion=<digest>` to se
 Switching away from embedded leaves the private copy on disk. Selecting embedded again reuses it, including local modifications. When no private copy exists, switching from managed copies the pinned runtime. Switching from custom creates a copy of the editor's runtime. Keep custom changes in the checkout.
 
 ## Opening, building and upgrading
+
+When you create a blank project, the inspector starts with the built-in components. The editor skips the initial Go source scan and background build. Adding a component through the editor triggers discovery. The first Play or Build compiles the game and may take longer while Go populates its cache.
 
 After cloning, open the project or run an editor build to generate the local `go.work` and `src/kaiju_config.gen.go`. The workspace connects the game's `src/go.mod` to the selected engine for Go tools and IDEs. The editor maintains the engine's `use` entry and preserves unrelated workspace modules and replacements. The generated Go file initializes the game title and archive key. Keep it and the local workspace out of version control. An exported project template omits these files, the engine selection, project settings and embedded runtime. The new project selects its own engine.
 

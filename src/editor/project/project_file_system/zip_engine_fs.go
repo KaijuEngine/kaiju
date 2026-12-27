@@ -10,6 +10,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"io/fs"
+	"strings"
+
+	"kaijuengine.com/internal/sdkfiles"
 )
 
 // ZipEngineFS adapts an in-memory zip archive to EngineFileSystemInterface.
@@ -23,6 +26,14 @@ func NewZipEngineFS(data []byte) (ZipEngineFS, error) {
 		return ZipEngineFS{}, err
 	}
 	return ZipEngineFS{r: r}, nil
+}
+
+func (z ZipEngineFS) runtimePin() string {
+	pin, ok := strings.CutPrefix(z.r.Comment, sdkfiles.RuntimePinPrefix)
+	if !ok {
+		return ""
+	}
+	return pin
 }
 
 func (z ZipEngineFS) Open(name string) (fs.File, error) {

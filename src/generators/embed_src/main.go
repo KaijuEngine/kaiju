@@ -8,6 +8,8 @@ package main
 
 import (
 	"archive/zip"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
@@ -16,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"kaijuengine.com/internal/sdkfiles"
 )
 
 var storeExts = map[string]bool{
@@ -65,6 +69,7 @@ func main() {
 	}
 
 	zw := zip.NewWriter(f)
+	runtimeHash := sha256.New()
 	var fileCount int
 	var rawBytes int64
 
@@ -124,6 +129,12 @@ func main() {
 		if err != nil {
 			return err
 		}
+		// WalkDir uses the same lexical order as the SDK exporter. Hash
+		// exactly the bytes written to the archive, without a second read.
+		if !sdkfiles.SkipSource(relSlash, false) {
+			sdkfiles.WriteHeader(runtimeHash, relSlash, info.Size())
+			w = io.MultiWriter(w, runtimeHash)
+		}
 		n, copyErr := io.Copy(w, in)
 		closeErr := in.Close()
 		if copyErr != nil {
@@ -131,6 +142,9 @@ func main() {
 		}
 		if closeErr != nil {
 			return closeErr
+		}
+		if n != info.Size() {
+			return fmt.Errorf("%s changed size while archiving", relSlash)
 		}
 		fileCount++
 		rawBytes += n
@@ -142,6 +156,11 @@ func main() {
 		f.Close()
 		os.Remove(tmpPath)
 		fatalf("walk %s: %v", absDir, walkErr)
+	}
+	if err := zw.SetComment(sdkfiles.RuntimePinPrefix + hex.EncodeToString(runtimeHash.Sum(nil))); err != nil {
+		f.Close()
+		os.Remove(tmpPath)
+		fatalf("set runtime SDK pin: %v", err)
 	}
 	if err := zw.Close(); err != nil {
 		f.Close()

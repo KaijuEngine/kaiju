@@ -15,11 +15,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 
 	"golang.org/x/mod/modfile"
+	"kaijuengine.com/internal/sdkfiles"
 )
 
 // EditorModuleRoot supplies the editor packages that are deliberately absent
@@ -66,6 +66,14 @@ func managedSDK(version string, mode sdkMode) (root string, resolvedVersion stri
 	base, err = filepath.Abs(base)
 	if err != nil {
 		return "", "", err
+	}
+	// Only immutable packaged sources carry a precomputed runtime pin.
+	// Reuse normal pin verification, including a full read before installing
+	// a missing SDK. Raw checkouts and older archives still compute the pin.
+	if version == "" && mode == runtimeSDK {
+		if archive, ok := EngineFS.EngineFileSystemInterface.(ZipEngineFS); ok {
+			version = archive.runtimePin()
+		}
 	}
 	if version != "" {
 		if len(version) != sha256.Size*2 || strings.ToLower(version) != version {
@@ -157,13 +165,6 @@ func EmbedSDK(projectRoot, sdkRoot string) error {
 	return installSDK(root, files, "")
 }
 
-// Delve builds __debug_bin on Unix and __debug_bin.exe on Windows.
-// A running executable can also leave a copy with a numeric suffix.
-func sdkBinary(name string) bool {
-	base := strings.TrimRight(name, "0123456789")
-	return strings.EqualFold(base, "__debug_bin") || strings.EqualFold(filepath.Ext(base), ".exe")
-}
-
 type sdkFile struct {
 	name string
 	data []byte
@@ -190,21 +191,13 @@ func readSDK(source fs.FS, mode sdkMode) ([]sdkFile, string, error) {
 		if name == "." {
 			return nil
 		}
-		if mode != verifySDK {
-			// Keep all platforms, assembly, templates and embedded assets.
-			// build/raw_game.go supplies the defaults for a shared runtime.
-			if (mode == runtimeSDK && name == "editor") || strings.HasPrefix(d.Name(), ".") {
-				if d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if slices.Contains(skipFiles, name) || name == "build/title.go" || name == "editor_plugin_registry.go" ||
-				name == "go.work" || name == "go.work.sum" || name == "kaijuengine.com" || sdkBinary(d.Name()) {
-				return nil
-			}
-		}
 		if d.IsDir() {
+			if mode != verifySDK && (strings.HasPrefix(d.Name(), ".") || (mode == runtimeSDK && name == "editor")) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if mode != verifySDK && sdkfiles.SkipSource(name, mode == editorSDK) {
 			return nil
 		}
 		if !d.Type().IsRegular() {
@@ -218,7 +211,7 @@ func readSDK(source fs.FS, mode sdkMode) ([]sdkFile, string, error) {
 			module = modfile.ModulePath(data)
 		}
 		// WalkDir is lexical. Frame both variable-length inputs explicitly.
-		fmt.Fprintf(hash, "%d:%s%d:", len(name), name, len(data))
+		sdkfiles.WriteHeader(hash, name, int64(len(data)))
 		hash.Write(data)
 		if mode != verifySDK {
 			files = append(files, sdkFile{name, data})

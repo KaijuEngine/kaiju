@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"kaijuengine.com/internal/sdkfiles"
 )
 
 type EngineFileSystemInterface interface {
@@ -58,7 +60,7 @@ func (efs EngineFileSystem) CopyFolder(pfs *FileSystem, from, to string, skipExt
 					continue
 				}
 			}
-			if slices.Contains(skipFiles, entryPath) {
+			if sdkfiles.SkipProjectFile(entryPath) {
 				continue
 			}
 			f, err := efs.Open(entryPath)

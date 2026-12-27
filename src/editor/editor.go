@@ -357,16 +357,13 @@ func (ed *Editor) finishProjectLoad(blank bool) {
 	// Pre-warm the, quite large, material icons PNG file
 	ed.host.TextureCache().Texture("MaterialIcons-Regular.png", textures.TextureFilterLinear)
 
-	go func() {
-		if blank {
-			ed.project.ReadSourceCode()
-		}
-		if autoTestBuild != nil {
-			autoTestBuild <- ed.project.CompileChecked("debug")
-			return
-		}
-		ed.project.CompileDebug()
-	}()
+	// A blank project already has all its bindings. Script edits trigger
+	// discovery, and Play/Build type-check the target before compiling.
+	if autoTestBuild != nil {
+		go func() { autoTestBuild <- ed.project.CompileChecked("debug") }()
+	} else if !blank {
+		go ed.project.CompileDebug()
+	}
 }
 
 // defaultWorkspaceOrder is the canonical first-time ordering of the built-in

@@ -10,10 +10,70 @@ import (
 	"archive/zip"
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
 )
+
+func TestPackagedRuntimePin(t *testing.T) {
+	// Exercise the real generator, including its walk order and exclusions.
+	src := t.TempDir()
+	for name, data := range map[string]string{
+		"go.mod":         "module kaijuengine.com\n",
+		"engine/host.go": "package engine",
+		"engine.go":      "package main",
+		"editor/ui.html": "editor only",
+		"build/title.go": "project only",
+		"main.ed.go":     "editor only",
+		"debug.exe123":   "debug binary",
+	} {
+		file := filepath.Join(src, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "src.zip")
+	cmd := exec.Command("go", "run", "../../../generators/embed_src", "-dir", src, "-out", out)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generate archive: %v\n%s", err, output)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := NewZipEngineFS(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, want, err := readSDK(os.DirFS(src), runtimeSDK)
+	if err != nil || archive.runtimePin() != want {
+		t.Fatalf("packaged pin %q, want %q (%v)", archive.runtimePin(), want, err)
+	}
+	sdkFixture(t)
+	EngineFS.EngineFileSystemInterface = archive
+	root, pin, err := ManagedSDK("")
+	if err != nil || pin != want {
+		t.Fatalf("first installation: %s %v", pin, err)
+	}
+	// Make the source unreadable. A warm lookup must use the installed
+	// tree, but must still reject a locally modified installation.
+	for _, f := range archive.r.File {
+		f.Method = 0xffff
+	}
+	if again, version, err := ManagedSDK(""); err != nil || again != root || version != want {
+		t.Fatalf("cached lookup: %q %q %v", again, version, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "engine/host.go"), []byte("modified"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ManagedSDK(""); err == nil {
+		t.Fatal("packaged pin bypassed installed SDK verification")
+	}
+}
 
 func TestZipEngineFSMatchesSDKHash(t *testing.T) {
 	mem := fstest.MapFS{
