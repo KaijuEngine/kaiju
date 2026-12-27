@@ -1049,7 +1049,9 @@ func (hui *WorkspaceHierarchyUI) entitySelected(e *editor_stage_manager.StageEnt
 			return
 		}
 		if current, ok := hui.entityRow(e); ok && current == elm && elm.HasClass("hierarchyEntrySelected") && elm.UI.IsActive() {
-			hui.entityList.UI.ToPanel().ScrollToChild(elm.UI)
+			// The row contains its entire subtree. Reveal only the selected
+			// header so a tall group cannot scroll its own name out of view.
+			hui.entityList.UI.ToPanel().ScrollToChild(entryHeader(elm).UI)
 		}
 	})
 }
