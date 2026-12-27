@@ -238,7 +238,14 @@ func (w *Workspace) updateCanvas() {
 		}
 	} else if c.drag != nil {
 		w.canvasMove(p, k, m)
-	} else if inside {
+	} else if inside || w.Host.Window.Navigation.Owns(c) && w.Host.Window.Navigation.Pending() {
+		if g, ok := w.Host.Window.Navigation.Take(c, inside); ok {
+			if g.Scale != 1 {
+				c.zoom(p, g.Scale)
+			}
+			c.pan.AddAssign(g.Pan)
+			c.manual = true
+		}
 		if m.Scrolled() {
 			c.zoom(p, matrix.Pow(matrix.Float(1.15), matrix.Clamp(m.ScrollY, -4, 4)))
 		}

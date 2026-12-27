@@ -43,6 +43,18 @@ func (w *Workspace) timingWheel(e *element) {
 	if t.drag != nil || !ok || t.img == nil {
 		return
 	}
+	if g, ok := w.Host.Window.Navigation.Take(e.UI, true); ok {
+		width := max(1, t.right-t.left)
+		t.start = max(0, min(w.duration()-t.span, t.start-float64(g.Pan[0])*t.span/float64(width)))
+		t.scrollFraction -= float64(g.Pan[1]) / float64(max(1, t.row))
+		rows := int(t.scrollFraction)
+		t.scroll += rows
+		t.scrollFraction -= float64(rows)
+		if g.Scale != 1 {
+			w.zoomTiming(1/float64(g.Scale), t.seconds(int(pos.X()*matrix.Float(t.width))))
+		}
+		t.dirty = true
+	}
 	delta := w.Host.Window.Mouse.Scroll().Y()
 	if delta == 0 {
 		return

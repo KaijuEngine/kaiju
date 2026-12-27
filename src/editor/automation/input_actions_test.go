@@ -25,11 +25,13 @@ func TestInputActionsSession(t *testing.T) {
 			run(t, read, `local i=kaiju.input
 				assert(kaiju.supports("input.actions"))
 				local c=i.controls()
-				assert(#c.keys>0 and #c.buttons>0 and #c.axes>0)
+				assert(#c.keys>0 and #c.buttons>0 and #c.axes>0 and #c.gestures>=8)
+                assert(i.validate{actions={{name="zoom",bindings={{gesture="pinch",scale=2}}}}}.valid)
+                assert(not i.validate{actions={{name="bad",bindings={{gesture="swipe_up",momentum=true}}}}}.valid)
 				local bad=i.validate{actions={{name="jump",bindings={{key="notakey"}}}}}
 				assert(not bad.valid and bad.error)
 				assert(i.current().revision=="missing")`)
-			const save = `kaiju.input.save{revision="missing",actions={{name="move",bindings={{axis="left_x",deadzone=.15}}}}}`
+			const save = `kaiju.input.save{revision="missing",actions={{name="move",bindings={{axis="left_x",deadzone=.15},{gesture="pan_x",momentum=true}}}}}`
 			fail := func(call mcp.Handler, src, part string) {
 				t.Helper()
 				raw, _ := json.Marshal(Args{"script": src})
@@ -60,7 +62,8 @@ func TestInputActionsSession(t *testing.T) {
 			run(t, Session("headless", &Offline{Current: doc}, Permissions{}).Handler(), `
 				local m=kaiju.input.current()
 				assert(#m.actions==2 and m.actions[1].bindings[1].axis=="left_x")
-				assert(m.actions[2].name=="menuNext" and m.revision~="missing")`)
+				assert(m.actions[1].bindings[2].gesture=="pan_x" and m.actions[1].bindings[2].momentum)
+                assert(m.actions[2].name=="menuNext" and m.revision~="missing")`)
 			run(t, h, `kaiju.input.save{actions={},revision=kaiju.input.current().revision}`)
 			run(t, read, `assert(#kaiju.input.current().actions==0)`)
 		})

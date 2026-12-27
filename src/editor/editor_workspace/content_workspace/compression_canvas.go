@@ -33,8 +33,10 @@ func (w *compressionDialog) update(float64) {
 	w.size = size
 	mouse := &w.owner.Host.Window.Mouse
 	if pt, valid := el.UI.CursorPositionInBox(); valid && el.UI.PaintContainsPoint(mouse.CenteredPosition()) {
-		if mouse.Scrolled() {
-			zoom := min(32, max(1, w.zoom*matrix.Pow(1.25, matrix.Float(mouse.ScrollY))))
+		g, gesture := w.owner.Host.Window.Navigation.Take(w, true)
+		if mouse.Scrolled() || gesture {
+			w.pan.AddAssign(g.Pan.Scale(size[0] / el.UI.Layout().PixelSize()[0]))
+			zoom := min(32, max(1, w.zoom*g.Scale*matrix.Pow(1.25, matrix.Float(mouse.ScrollY))))
 			for i := range 2 {
 				v := (pt[i] - 0.5) * size[i]
 				w.pan[i] = v - (v-w.pan[i])*zoom/w.zoom

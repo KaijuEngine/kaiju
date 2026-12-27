@@ -50,6 +50,9 @@ func (ed *Editor) setWorkspaceState(state WorkspaceState) {
 			ed.currentWorkspace.Focus()
 		}
 	}
+	if ed.host != nil && ed.host.Window != nil {
+		ed.host.Window.Navigation.Cancel()
+	}
 	ed.workspaceState = state
 	crashreport.Breadcrumb("Workspace " + state)
 	ed.currentWorkspace = next

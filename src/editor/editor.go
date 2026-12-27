@@ -165,6 +165,9 @@ func (ed *Editor) FocusInterface() {
 // includes the menu bar, status bar, and whichever workspace is active.
 func (ed *Editor) BlurInterface() {
 	defer tracing.NewRegion("Editor.BlurInterface").End()
+	if ed.host != nil && ed.host.Window != nil {
+		ed.host.Window.Navigation.Cancel()
+	}
 	ed.blurred++
 	if ed.blurred > 1 {
 		return

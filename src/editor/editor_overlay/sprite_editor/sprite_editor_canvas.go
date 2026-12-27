@@ -470,6 +470,15 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 		return
 	}
 
+	if o.dragMode == "" {
+		if g, ok := o.host.Window.Navigation.Take(o, inside); ok {
+			if g.Scale != 1 {
+				o.setZoomAt(o.zoom*float32(g.Scale), local)
+			}
+			o.pan.AddAssign(g.Pan)
+			o.layoutCanvas()
+		}
+	}
 	// Scroll wheel zoom toward the mouse cursor inside canvas viewport.
 	if inside && m.Scrolled() {
 		if m.Scroll().Y() > 0 {

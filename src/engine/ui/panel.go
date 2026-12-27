@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -444,7 +445,16 @@ func (p *Panel) onScroll() {
 	delta := mouse.Scroll()
 	scroll := pd.scroll
 	base := p.Base()
-	if !mouse.Scrolled() {
+	if g, ok := host.Window.Navigation.Take(base, pd.maxScroll != (matrix.Vec2{})); ok {
+		pd.offset = pd.scroll
+		delta = matrix.Vec2{-g.Pan[0], g.Pan[1]}
+		if mouse.Scrolled() {
+			delta.AddAssign(mouse.Scroll().Scale(matrix.Float(UIScrollSpeed)))
+		}
+	} else if !mouse.Scrolled() {
+		if host.Window.Navigation.Mode != nil && !mouse.Held(hid.MouseButtonLeft) && !host.Window.Cursor.Held() {
+			return
+		}
 		pos := base.cursorPos(&host.Window.Cursor)
 		delta = pos.Subtract(p.downPos)
 		delta[matrix.Vy] *= -1.0

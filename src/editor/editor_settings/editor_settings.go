@@ -31,6 +31,7 @@ const (
 )
 
 type Settings struct {
+	TouchpadMode          string
 	LastBuildMode         string   `visible:"false"`
 	RecentProjects        []string `visible:"false"`
 	RefreshRate           int32    `clamp:"60,0,320"`

@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/engine/systems/console"
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/windowing"
 )
 
 // EditorGame satisfies [bootstrap.GameInterface] and will allow the engine to
@@ -61,6 +62,7 @@ func (EditorGame) Launch(host *engine.Host) {
 	if err := ed.settings.Load(); err != nil {
 		slog.Error("failed to load the settings for the editor", "error", err)
 	}
+	host.Window.Navigation.Mode = func() windowing.ScrollMode { return windowing.ScrollMode(ed.settings.TouchpadMode) }
 	ed.initializeActions()
 	ed.initializeMCP()
 	// goroutine

@@ -65,14 +65,21 @@ func testSettingsActions(host *engine.Host) {
 			panic("saved invalid deadzone")
 		}
 		set("bindingDeadzone", "0.2")
+		click("addGesture")
+		checkControlHelp("touchpad")
+		set("bindingScale", "2")
+		get("bindingMomentum").ToSelect().PickOption(1)
 		click("saveInputMap")
 	})
 	host.RunAfterFrames(12, func() {
 		cfg, rev, err := pfs.ReadInputActions(&ed.projectFS)
-		if err != nil || len(cfg) != 1 || cfg[0].Name != "Move" || cfg[0].RepeatDelay != .35 || cfg[0].RepeatInterval != .08 || len(cfg[0].Bindings) != 3 {
+		if err != nil || len(cfg) != 1 || cfg[0].Name != "Move" || cfg[0].RepeatDelay != .35 || cfg[0].RepeatInterval != .08 || len(cfg[0].Bindings) != 4 {
 			panic(fmt.Sprintf("saved input configuration %+v, %v", cfg, err))
 		}
 		b := cfg[0].Bindings
+		if b[3].Gesture != "pinch" || b[3].Scale != 2 || !b[3].Momentum {
+			panic(fmt.Sprintf("bad gesture binding %+v", b[3]))
+		}
 		if b[0].Key != "d" || b[1].Button != "right" || b[2].Axis != "left_x" || b[2].Deadzone != .2 || b[2].Scale != -1 || b[2].Device != 1 {
 			panic(fmt.Sprintf("saved bindings %+v", b))
 		}
@@ -81,6 +88,24 @@ func testSettingsActions(host *engine.Host) {
 		click("newInputAction")
 		click("removeAction")
 		click("reloadInputMap")
+		get("gameBindings").ToSelect().PickOption(3)
+		if get("bindingControl").ToSelect().Value() != "pinch" || get("bindingMomentum").ToSelect().Value() != "on" {
+			panic("gesture did not reopen")
+		}
+		set("bindingScale", "3")
+		click("saveInputMap")
+		click("reloadInputMap")
+		get("gameBindings").ToSelect().PickOption(3)
+		if get("bindingScale").ToInput().Text() != "3" {
+			panic("failed to reopen edited scale")
+		}
+		set("bindingScale", "2")
+		click("saveInputMap")
+		click("reloadInputMap")
+		cfg, rev, err = pfs.ReadInputActions(&ed.projectFS)
+		if err != nil || cfg[0].Bindings[3].Scale != 2 {
+			panic("failed to restore gesture")
+		}
 		get("gameBindings").ToSelect().PickOption(2)
 		if get("bindingDeadzone").ToInput().Text() != "0.2" {
 			panic("failed to restore saved bindings")

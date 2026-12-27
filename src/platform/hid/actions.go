@@ -31,10 +31,12 @@ type Action struct {
 	RepeatInterval matrix.Float `json:"repeatInterval,omitempty"`
 }
 
-// Binding selects one keyboard key, gamepad button or gamepad axis. Device
+// Binding selects one keyboard key, gamepad button, gamepad axis or touchpad gesture. Device
 // is a zero-based gamepad index. A zero scale means 1. Deadzone removes the
 // center of an axis and remaps the remaining travel to the full range.
 type Binding struct {
+	Gesture  string       `json:"gesture,omitempty"`
+	Momentum bool         `json:"momentum,omitempty"`
 	Key      string       `json:"key,omitempty"`
 	Button   string       `json:"button,omitempty"`
 	Axis     string       `json:"axis,omitempty"`
@@ -82,7 +84,7 @@ type ActionState struct {
 	Value    matrix.Float `json:"value"`
 }
 
-// ActionMap samples the keyboard and gamepads once per simulation tick.
+// ActionMap samples keys, gamepads and gestures once per simulation tick.
 // The zero value has no bindings. All queries return zero for missing names.
 type ActionMap struct {
 	actions map[string]*mappedAction
@@ -95,12 +97,14 @@ type mappedAction struct {
 }
 
 type control struct {
+	gesture      string
 	key          KeyboardKey
 	button       GamepadButton
 	axis, device int
 }
 
 type mappedBinding struct {
+	momentum bool
 	control
 	scale, deadzone matrix.Float
 }
@@ -111,15 +115,18 @@ func (b Binding) compile() (mappedBinding, error) {
 		return out, fmt.Errorf("device must be in 0..%d", GamepadMaxDevices-1)
 	}
 	sources := 0
-	for _, name := range [...]string{b.Key, b.Button, b.Axis} {
+	for _, name := range [...]string{b.Key, b.Button, b.Axis, b.Gesture} {
 		if name != "" {
 			sources++
 		}
 	}
 	if sources != 1 {
-		return out, errors.New("specify exactly one key, button or axis")
+		return out, errors.New("specify exactly one key, button, axis or gesture")
 	}
-	if b.Key != "" && b.Device != 0 {
+	if b.Momentum && (b.Gesture == "" || strings.HasPrefix(b.Gesture, "swipe_")) {
+		return out, errors.New("momentum requires a continuous gesture")
+	}
+	if (b.Key != "" || b.Gesture != "") && b.Device != 0 {
 		return out, errors.New("device applies only to gamepads")
 	}
 	if b.Axis == "" && b.Deadzone != 0 {
@@ -138,6 +145,12 @@ func (b Binding) compile() (mappedBinding, error) {
 	out.control = control{key: KeyBoardKeyInvalid, button: GamepadButtonMax, axis: -1, device: b.Device}
 	var ok bool
 	switch {
+	case b.Gesture != "":
+		if !slices.Contains(GestureControls(), b.Gesture) {
+			return out, fmt.Errorf("unknown gesture %q", b.Gesture)
+		}
+		out.gesture = b.Gesture
+		out.momentum = b.Momentum
 	case b.Key != "":
 		if out.key, ok = LookupKey(b.Key); !ok {
 			return out, fmt.Errorf("unknown key %q", b.Key)
@@ -225,6 +238,11 @@ func (m *ActionMap) Value(name string) matrix.Float { return m.State(name).Value
 // simulation delta in seconds. Nil devices are inactive. Values are summed
 // and clamped to [-1,1], so opposing directions cancel each other.
 func (m *ActionMap) Update(keys *Keyboard, pads *Gamepad, dt float64) {
+	m.UpdateWithTouchpad(keys, pads, nil, dt)
+}
+
+// UpdateWithTouchpad samples all controls once before gameplay.
+func (m *ActionMap) UpdateWithTouchpad(keys *Keyboard, pads *Gamepad, pad *Touchpad, dt float64) {
 	if dt < 0 || matrix.IsNaN(dt) || matrix.IsInf(dt, 0) {
 		dt = 0
 	}
@@ -232,7 +250,14 @@ func (m *ActionMap) Update(keys *Keyboard, pads *Gamepad, dt float64) {
 		var value matrix.Float
 		tapped := false
 		for _, b := range a.bindings {
-			v, tap := b.sample(keys, pads)
+			var v matrix.Float
+			var tap bool
+			if b.gesture != "" {
+				v, tap = pad.action(b.gesture, b.momentum)
+				v *= b.scale
+			} else {
+				v, tap = b.sample(keys, pads)
+			}
 			value += v
 			tapped = tapped || tap
 		}

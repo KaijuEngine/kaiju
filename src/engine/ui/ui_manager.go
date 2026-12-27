@@ -245,7 +245,7 @@ func (man *Manager) readPointerInput() pointerInput {
 		released:      cursor.Released() || cursor.Cancelled(),
 		rightPressed:  mouse.Pressed(hid.MouseButtonRight),
 		rightReleased: mouse.Released(hid.MouseButtonRight),
-		scrolled:      mouse.Scrolled(),
+		scrolled:      mouse.Scrolled() || w.Navigation.Pending(),
 	}
 }
 
@@ -330,6 +330,11 @@ func (man *Manager) updateAll(threads *concurrent.Threads) {
 // is the one that gets it.
 func (man *Manager) updateTargets(threads *concurrent.Threads, in pointerInput) {
 	targets := man.targets
+	if in.scrolled && man.Host.Window != nil {
+		if owner, ok := man.Host.Window.Navigation.Owner().(*UI); ok && owner.man.Value() == man {
+			targets = addTarget(targets, owner)
+		}
+	}
 	if in.pressed {
 		// First, while no element is targeted (see appendMissWatchers).
 		targets = man.appendMissWatchers(targets)

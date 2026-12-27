@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -26,6 +27,7 @@ const (
 	actionMouseDown    = "mouse_down"
 	actionMouseUp      = "mouse_up"
 	actionMouseClick   = "mouse_click"
+	actionGesture      = "gesture"
 	actionScroll       = "scroll"
 	actionKeyDown      = "key_down"
 	actionKeyUp        = "key_up"
@@ -94,6 +96,10 @@ type inputRequest struct {
 // inputAction is a single step in a batched input request. X/Y are pointers so
 // "omitted" is distinguishable from the value 0.
 type inputAction struct {
+	Gesture    string   `json:"gesture"`
+	Phase      string   `json:"phase"`
+	Momentum   bool     `json:"momentum"`
+	Sequence   uint64   `json:"sequence"`
 	Type       string   `json:"type"`
 	X          *float32 `json:"x"`
 	Y          *float32 `json:"y"`
@@ -107,6 +113,40 @@ type inputAction struct {
 	Device     int      `json:"device"`
 	Axis       string   `json:"axis"`
 	Value      float32  `json:"value"`
+}
+
+func (a *inputAction) gestureEvent() (hid.GestureEvent, bool) {
+	e := hid.GestureEvent{ID: a.Sequence, Source: hid.SourceTouchpad, Momentum: a.Momentum}
+	switch a.Phase {
+	case "", "discrete":
+	case "begin":
+		e.Phase = hid.GestureBegin
+	case "update":
+		e.Phase = hid.GestureUpdate
+	case "end":
+		e.Phase = hid.GestureEnd
+	case "cancel":
+		e.Phase = hid.GestureCancel
+	default:
+		return e, false
+	}
+	switch a.Gesture {
+	case "pan":
+		e.Fields = hid.GesturePan
+		e.Pan = matrix.NewVec2(a.DX, a.DY)
+	case "pinch":
+		e.Fields = hid.GesturePinch
+		e.Scale = matrix.Float(a.Value)
+	case "rotate":
+		e.Fields = hid.GestureRotate
+		e.Rotation = matrix.Float(a.Value)
+	case "swipe":
+		e.Fields = hid.GestureSwipe
+		e.Swipe = matrix.NewVec2(a.DX, a.DY)
+	default:
+		return e, false
+	}
+	return e, e.Valid()
 }
 
 func (r *inputRequest) space() string {
@@ -151,6 +191,10 @@ func validateInput(req *inputRequest) *apiError {
 			}
 			if (a.X == nil) != (a.Y == nil) {
 				return reqErr(a.Type + " requires both x and y, or neither")
+			}
+		case actionGesture:
+			if _, ok := a.gestureEvent(); !ok || (a.X == nil) != (a.Y == nil) {
+				return reqErr("invalid gesture, phase, coordinates or value")
 			}
 		case actionScroll:
 			if (a.X == nil) != (a.Y == nil) {
@@ -279,6 +323,20 @@ func (c *inputCommand) apply(d *driver) {
 				host.Window.Mouse.SetDown(btn)
 			}, func() { host.Window.Mouse.SetUp(btn) })
 			cursor = f + hold + 1
+		case actionGesture:
+			e, _ := a.gestureEvent()
+			lx, ly, pos := resolvePos(a, convert)
+			schedule(cursor, func() {
+				win := host.Window
+				if pos {
+					win.Mouse.MoveTo(lx, ly, fwinW, fwinH)
+				}
+				e.Position = win.Mouse.ScreenPosition()
+				e.Fields |= hid.GesturePosition
+				e.Modifiers = hid.GestureModifiers{Alt: win.Keyboard.HasAlt(), Ctrl: win.Keyboard.HasCtrl(), Shift: win.Keyboard.HasShift(), Meta: win.Keyboard.HasMeta()}
+				win.Touchpad.Push(e, matrix.Vec2{})
+			})
+			cursor++
 		case actionScroll:
 			dx, dy := a.DX, a.DY
 			lx, ly, hasPos := resolvePos(a, convert)

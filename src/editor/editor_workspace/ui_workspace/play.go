@@ -148,6 +148,10 @@ func (w *UIWorkspace) playbackInput() automation.StudioInput {
 	if w.play.pausing {
 		return input
 	}
+	if g, ok := win.Navigation.Take(&w.play, inside); ok {
+		input.ScrollX -= float32(g.Pan[0]) / 20
+		input.ScrollY += float32(g.Pan[1]) / 20
+	}
 	g := &win.Gamepad
 	if g.Available(0) {
 		switch {

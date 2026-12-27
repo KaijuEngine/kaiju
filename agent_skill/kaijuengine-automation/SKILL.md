@@ -176,6 +176,7 @@ and [Audio diagnostics](../../docs/engine/audio_diagnostics.md) for the HUD and 
 
 For [input actions](../../docs/engine/automation.md#input-actions), inspect
 `input.current` and `input.controls` in an editor or headless session.
+Check `input.controls().gestures` for touchpad bindings. Use `gesture="pinch"` or another listed control. Only continuous gestures accept optional `momentum=true`. Author an alternative for system-reserved gestures.
 New projects start with an empty map. Choose actions and bindings for the
 project's design and preserve unrelated actions. Use [input_actions.lua](../../docs/examples/automation/input_actions.lua)
 for a dry run. Validate with `kaiju.input.validate{actions=list}` before

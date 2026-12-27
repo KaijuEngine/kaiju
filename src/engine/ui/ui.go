@@ -1355,7 +1355,8 @@ func (ui *UI) eventUpdates() {
 		}
 		ui.flags.resetIsRightDown()
 	}
-	if mouse.Scrolled() && ui.flags.hovering() {
+	nav := &host.Window.Navigation
+	if mouse.Scrolled() && ui.flags.hovering() || nav.Pending() && (nav.Owns(ui) || nav.Owner() == nil && ui.flags.hovering()) {
 		if ui.IsDisabled() {
 			return
 		}

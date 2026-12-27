@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/display"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/platform/hid"
 )
@@ -22,6 +23,7 @@ func (w *Window) checkToggleKeyState() map[hid.KeyboardKey]bool {
 	return map[hid.KeyboardKey]bool{hid.KeyboardKeyCapsLock: caps}
 }
 func (w *Window) createWindow(name string, x, y int, _ any) {
+	w.Touchpad.SetCapabilities(hid.GestureCapabilities{Available: hid.GesturePan | hid.GesturePinch | hid.GestureRotate | hid.GestureSwipe | hid.GestureLifecycle | hid.GestureMomentum})
 	onMain(func() {
 		rect := [4]float64{float64(x), float64(y), float64(w.width), float64(w.height)}
 		win := dynlib.FloatMessage(send(class("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", rect, 15, 2, 0).Result
@@ -159,8 +161,10 @@ func (w *Window) poll() {
 			}
 		case 10, 11, 12:
 			w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{e.button, action})
-		case 22:
-			if !w.scriptedInput {
+		case 22, 18, 30, 31:
+			if e.gesture.Fields != 0 {
+				w.nativeGesture(e.gesture, matrix.NewVec2(e.dx, e.dy))
+			} else if !w.scriptedInput {
 				w.Mouse.SetScroll(w.Mouse.ScrollX+e.dx, w.Mouse.ScrollY+e.dy)
 			}
 		}

@@ -13,6 +13,7 @@ import (
 )
 
 type timingState struct {
+	scrollFraction float64
 	timingChart
 	times                map[string]motiondoc.TrackTiming
 	draft                *motiondoc.Composition

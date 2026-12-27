@@ -28,12 +28,13 @@ type actionFields struct {
 }
 
 type bindingFields struct {
+	momentum                                 bool
 	source, control, device, scale, deadzone string
 }
 
 func (b bindingFields) label() string {
 	name := b.source + "   /   " + b.control
-	if b.source != "Key" {
+	if b.source == "Button" || b.source == "Axis" {
 		name += "   (pad " + b.device + ")"
 	}
 	return name
@@ -45,7 +46,9 @@ func inputFields(config hid.ActionConfig, revision string) inputEditor {
 		row := actionFields{name: a.Name, delay: fmt.Sprint(a.RepeatDelay), interval: fmt.Sprint(a.RepeatInterval)}
 		for _, b := range a.Bindings {
 			item := bindingFields{source: "Key", control: b.Key, device: strconv.Itoa(b.Device), scale: fmt.Sprint(b.Scale), deadzone: fmt.Sprint(b.Deadzone)}
-			if b.Button != "" {
+			if b.Gesture != "" {
+				item.source, item.control, item.momentum = "Gesture", b.Gesture, b.Momentum
+			} else if b.Button != "" {
 				item.source, item.control = "Button", b.Button
 			} else if b.Axis != "" {
 				item.source, item.control = "Axis", b.Axis
@@ -75,6 +78,8 @@ func (d *inputEditor) config() (hid.ActionConfig, error) {
 		for j, item := range row.bindings {
 			b := hid.Binding{Scale: number("scale", item.scale)}
 			switch item.source {
+			case "Gesture":
+				b.Gesture, b.Momentum = item.control, item.momentum
 			case "Key":
 				b.Key = item.control
 			case "Button":
@@ -83,7 +88,7 @@ func (d *inputEditor) config() (hid.ActionConfig, error) {
 				b.Axis = item.control
 				b.Deadzone = number("deadzone", item.deadzone)
 			}
-			if item.source != "Key" {
+			if item.source == "Button" || item.source == "Axis" {
 				device, err := strconv.Atoi(strings.TrimSpace(item.device))
 				if err != nil {
 					return nil, fmt.Errorf("Action %d, binding %d needs a whole number for the gamepad.", i+1, j+1)
@@ -167,6 +172,9 @@ func (w *SettingsWorkspace) showInputMap() {
 		var options []string
 		row := w.element("bindingControlRow")
 		switch b.source {
+		case "Gesture":
+			options = hid.GestureControls()
+			row.SetAttribute("title", "Use a touchpad gesture when available. Add a keyboard or controller alternative for devices that lack it.")
 		case "Button":
 			options = hid.ButtonNames()
 			row.SetAttribute("title", "Chooses the button on the selected gamepad. Holding it contributes the binding’s scale to the action.")
@@ -182,7 +190,13 @@ func (w *SettingsWorkspace) showInputMap() {
 		}
 	}
 	controls.PickOptionByLabelWithoutEvent(strings.ToLower(strings.TrimSpace(b.control)))
-	w.element("padRow").UI.SetVisibility(b.source != "Key")
+	w.element("padRow").UI.SetVisibility(b.source == "Button" || b.source == "Axis")
+	w.element("momentumRow").UI.SetVisibility(b.source == "Gesture" && !strings.HasPrefix(b.control, "swipe_"))
+	momentum := w.element("bindingMomentum").UI.ToSelect()
+	momentum.PickOptionWithoutEvent(0)
+	if b.momentum {
+		momentum.PickOptionWithoutEvent(1)
+	}
 	w.element("deadzoneRow").UI.SetVisibility(b.source == "Axis")
 	set("gamepadDevice", b.device)
 	set("bindingScale", b.scale)
@@ -208,6 +222,11 @@ func (w *SettingsWorkspace) inputChanged(*document.Element) {
 			b.control = value
 		}
 		b.scale, b.device, b.deadzone = text("bindingScale"), text("gamepadDevice"), text("bindingDeadzone")
+		if b.source == "Gesture" {
+			continuous := !strings.HasPrefix(b.control, "swipe_")
+			w.element("momentumRow").UI.SetVisibility(continuous)
+			b.momentum = continuous && w.element("bindingMomentum").UI.ToSelect().Value() == "on"
+		}
 		if before != *b {
 			w.element("gameBindings").UI.ToSelect().Caption().SetText(b.label())
 			changed = true
@@ -281,6 +300,8 @@ func (w *SettingsWorkspace) editInputMap(e *document.Element) {
 				b.source, b.control = "Key", "space"
 			case "addButton":
 				b.source, b.control = "Button", "bottom"
+			case "addGesture":
+				b.source, b.control = "Gesture", "pinch"
 			case "addAxis":
 				b.source, b.control, b.deadzone = "Axis", "left_x", "0.15"
 			default:

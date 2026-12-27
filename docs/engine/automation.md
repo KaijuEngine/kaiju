@@ -884,7 +884,7 @@ conflict.
 | Operation | Use |
 | --- | --- |
 | `input.current` | Read the path, revision and complete ordered action list. An absent file returns an empty list and revision `missing`. |
-| `input.controls` | List accepted key, button and axis names and the number of gamepad devices. |
+| `input.controls` | List accepted key, button, axis and gesture names and the number of gamepad devices. |
 | `input.validate` | Check a proposed list without writing. Inspect `valid` and the optional `error`. |
 | `input.save` | Submit the complete list and current revision in a separate script with save permission. An explicit empty list clears bindings. Check `action.revision` and reopen. |
 | `game.actions` | In a running instrumented game, inspect `configured`, simulation `frame` and a table indexed by action name. |
@@ -895,12 +895,53 @@ pass `--params '{"save":true}' --allow-save`. Use `--attach` and the editor's
 save grant for an open project. The example preserves unrelated bindings.
 
 Each action has a unique case-sensitive `name` and one or more `bindings`.
-Each binding chooses one of `key`, `button` or `axis`. Controller `device`
+Each binding chooses one of `key`, `button`, `axis` or `gesture`. Controller `device`
 indices start at zero. Use a negative `scale` for the opposite direction.
 Omitted or zero scale means one. An axis `deadzone` in [0, 1) removes center
 drift and rescales the remaining travel. Values add and clamp to [-1, 1].
 A positive `repeatInterval` enables repeat in simulation seconds. The first
 repeat occurs after `repeatDelay`, or one interval when the delay is zero.
+
+### Touchpad gestures
+
+In **Settings → Input actions**, choose **+ Gesture**. Bind a second device for controls the operating system might reserve. Save and rebuild as usual. For example, the following map accepts a pinch or a controller axis.
+
+```json
+[{"name":"MapZoom","bindings":[{"gesture":"pinch","scale":2},{"axis":"left_y","scale":-1}]}]
+```
+
+| Gesture binding | Value before scale and clamping |
+| --- | --- |
+| `pan_x`, `pan_y` | Content displacement divided by 100 window units, positive right and down |
+| `pinch` | Base-2 logarithm of the incremental magnification factor. Doubling gives 1. |
+| `rotate` | Fraction of a counterclockwise turn |
+| `swipe_left`, `swipe_right`, `swipe_up`, `swipe_down` | A tap on completion along the dominant axis. Use `Pressed`. |
+
+Continuous actions are held on ticks with a nonzero combined value. Enable **Momentum** (`"momentum":true`) to include inertial updates. A cancelled gesture stops contributing. A key held for the same action can still keep it active.
+
+For precise motion read the window directly in the update callback. The following example returns a zoom factor and a rotation in radians. Idle values are 1 and 0. Apply these deltas once per input update, without multiplying by elapsed time.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine"
+    "kaijuengine.com/matrix"
+)
+
+func MapChange(host *engine.Host) (matrix.Float, matrix.Float) {
+    pad := &host.Window.Touchpad
+    return pad.Pinch(), pad.Rotation()
+}
+```
+
+`pad.Pan()` returns the summed displacement. Iterate `for e := range pad.Events()` before the end of the update for individual samples. Use `e.Fields & hid.GesturePinch != 0` to test each measurement. Combined events can include pan, scale and rotation. Position uses client coordinates from the top left. Phases are discrete, begin, update, end and cancel. Momentum is separate. Read `pad.Capabilities().Available` for backend features. Unknown sources and absent fields can occur on any system. The API reports gestures, not individual finger contacts.
+
+For hardware diagnostics, run the editor build with `-integrationtest=touchpad-trace`. During the 20-second trace, pan, pinch, rotate, swipe and use a physical wheel. Compare the gesture records with the independent wheel field. One gesture should never produce a second independent wheel movement.
+
+Existing games can keep reading `Mouse.Scroll()`. If handling gestures directly, use `pad.Wheel(&host.Window.Mouse)` for additional wheel input to avoid processing the compatibility projection twice. Use either the direct sample or the named action for the same effect.
+
+Windows uses Direct Manipulation for precision touchpad pan and pinch. macOS uses AppKit, which can report precise scrolling without identifying the device. Linux uses XInput on X11 or XWayland. Gestures depend on device, driver and OS shortcuts. An unidentified wheel event alone cannot establish a pinch.
 
 ### Read actions in Go
 

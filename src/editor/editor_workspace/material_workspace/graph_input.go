@@ -36,6 +36,15 @@ func (v *graphView) Update() {
 	win := v.w.Host.Window
 	if pt, ok := e.UI.CursorPositionInBox(); ok {
 		inside := e.UI.PaintContainsPoint(win.Mouse.CenteredPosition())
+		if v.drag == "" {
+			if g, ok := win.Navigation.Take(v, inside); ok {
+				if g.Scale != 1 {
+					v.zoomAt(pt.Multiply(v.size), g.Scale)
+				}
+				v.pan.AddAssign(g.Pan.Scale(v.size[0] / sz[0]))
+				v.dirty = true
+			}
+		}
 		if inside || v.drag != "" {
 			if inside && !v.w.IsFocusedOnInput() {
 				v.keys(&win.Keyboard)

@@ -12,7 +12,7 @@ import (
 func inputActions(b *batch, name string, args Args) (any, error) {
 	switch name {
 	case "input.controls":
-		return Args{"keys": hid.KeyboardNames(), "buttons": hid.ButtonNames(), "axes": hid.AxisNames(), "devices": hid.GamepadMaxDevices}, nil
+		return Args{"gestures": hid.GestureControls(), "keys": hid.KeyboardNames(), "buttons": hid.ButtonNames(), "axes": hid.AxisNames(), "devices": hid.GamepadMaxDevices}, nil
 	case "input.current":
 		if b.doc.Files == nil {
 			return nil, errors.New("input actions require an open project")

@@ -262,6 +262,12 @@ func (e *EditorCamera) setMode(mode EditorCameraMode, host *engine.Host, bindPri
 func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 	defer tracing.NewRegion("EditorCamera.Update").End()
 
+	if !e.isMovingCamera && !e.dragging && e.camera != nil && e.mode != EditorCameraModeNone {
+		if g, ok := host.Window.Navigation.Take(e, e.mouseInViewport(host)); ok {
+			e.navigate(host, e.localPositionFromScreen(host, g.Anchor), g.Pan, g.Scale, g.Alt)
+			changed = true
+		}
+	}
 	switch e.mode {
 	case EditorCameraMode3d:
 		win := host.Window
@@ -280,7 +286,7 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 			return true
 		}
 		if !e.isMovingCamera {
-			return e.update3d(host, delta)
+			return e.update3d(host, delta) || changed
 		}
 		if !m.Held(hid.MouseButtonRight) {
 			e.StopFlyCamera()
@@ -291,10 +297,10 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 		}
 		return true
 	case EditorCameraMode2d:
-		return e.update2d(host, delta)
+		return e.update2d(host, delta) || changed
 	case EditorCameraModeTop, EditorCameraModeFront, EditorCameraModeSide,
 		EditorCameraModeLeft, EditorCameraModeRight:
-		return e.updateFixedOrthographic(host, delta)
+		return e.updateFixedOrthographic(host, delta) || changed
 	case EditorCameraModeNone:
 		fallthrough
 	default:
@@ -349,6 +355,51 @@ func (e *EditorCamera) FrameBounds(bounds geometry.AABB) {
 	cot := max(matrix.Abs(projection[0]), matrix.Abs(projection[5]))
 	c.SetLookAt(bounds.Center)
 	c.SetZoom(1.1 * radius * matrix.Sqrt(1+cot*cot))
+}
+
+// navigate works in viewport coordinates. Preserve the point beneath the
+// anchor when resizing, even in the fixed side and top projections.
+func (e *EditorCamera) navigate(host *engine.Host, anchor, pan matrix.Vec2, scale matrix.Float, orbit bool) {
+	scale = matrix.Clamp(scale, 0.05, 20)
+	if tc, ok := e.camera.(*cameras.TurntableCamera); ok {
+		if orbit {
+			tc.Orbit(matrix.Vec3{-pan[1] * rotScale, -pan[0] * rotScale, 0})
+		} else if pan != (matrix.Vec2{}) {
+			before, a := tc.ForwardPlaneHit(anchor, tc.LookAt())
+			after, b := tc.ForwardPlaneHit(anchor.Add(matrix.Vec2{pan[0], -pan[1]}), tc.LookAt())
+			if a && b {
+				tc.SetLookAt(tc.LookAt().Add(before.Subtract(after)))
+			}
+		}
+		if scale != 1 {
+			if hit, ok := tc.ForwardPlaneHit(anchor, tc.LookAt()); ok {
+				tc.DollyTo(1/scale-1, hit)
+			} else {
+				tc.Dolly(1/scale - 1)
+			}
+		}
+		return
+	}
+	oc, ok := e.camera.(*cameras.StandardCamera)
+	if !ok {
+		return
+	}
+	vw, vh := e.viewportSize(host)
+	if vw <= 0 || vh <= 0 {
+		return
+	}
+	w, h := matrix.Float(oc.Width()), matrix.Float(oc.Height())
+	nw, nh := w/scale, h/scale
+	if nw <= matrix.FloatSmallestNonzero || nh <= matrix.FloatSmallestNonzero {
+		return
+	}
+	dx := (anchor[0]/matrix.Float(vw)-.5)*(w-nw) - pan[0]*nw/matrix.Float(vw)
+	dy := (anchor[1]/matrix.Float(vh)-.5)*(h-nh) + pan[1]*nh/matrix.Float(vh)
+	d := oc.Right().Scale(dx).Add(oc.Up().Scale(dy))
+	oc.SetPositionAndLookAt(oc.Position().Add(d), oc.LookAt().Add(d))
+	if scale != 1 {
+		oc.Resize(float32(nw), float32(nh))
+	}
 }
 
 func (e *EditorCamera) pan3d(tc *cameras.TurntableCamera, mp matrix.Vec2) {

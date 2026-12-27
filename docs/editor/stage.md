@@ -45,6 +45,11 @@ and camera effects from the same viewpoint.
 - **2D Mode**: Orthographic X/Y view for 2D game development
 
 ### Navigation
+
+Slide two fingers to pan. In 3D, hold Alt (Option on macOS) as you start the slide to orbit. Pinch to zoom toward the pointer. One finger still moves the pointer. The same pan and pinch controls work on 2D canvases, the material graph and image previews. Slide over a timeline to move through time or tracks, and pinch to change its time scale. Slide over a list to scroll it.
+
+Under **Settings → Editor → Interface → Touchpad detection**, Automatic uses native gestures and keeps wheel zoom when the system reports wheel input alone. Prefer touchpad maps unidentified wheel movement to pan. Prefer mouse also keeps wheel zoom for precise scrolling from an unknown source. When a driver combines devices the override applies to both. It cannot restore missing gestures. These editor choices do not change a game's input map.
+
 - **Mouse Controls**:
   - Hold the right mouse button in the 3D viewport to look around. The cursor hides and stays at the starting point until you release the button or the window loses focus.
   - Alt + Left-click and drag: Rotate camera (3D) or pan (2D)

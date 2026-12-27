@@ -1,5 +1,7 @@
 package win32
 
+import "kaijuengine.com/platform/hid"
+
 type Kind uint8
 
 const (
@@ -15,6 +17,8 @@ const (
 	Key
 	Gamepad
 	DPIChanged
+	TouchpadReady
+	Touchpad
 )
 
 const (
@@ -39,6 +43,7 @@ type GamepadState struct {
 }
 
 type Event struct {
+	Gesture        hid.GestureEvent
 	Kind           Kind
 	X, Y           int32
 	Bounds         Bounds

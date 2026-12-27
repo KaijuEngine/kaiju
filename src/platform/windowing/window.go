@@ -46,6 +46,8 @@ type Window struct {
 	nativeSurfaceRevision uint64
 	handle                unsafe.Pointer
 	instance              unsafe.Pointer
+	Navigation            Navigation
+	Touchpad              hid.Touchpad
 	Mouse                 hid.Mouse
 	Keyboard              hid.Keyboard
 	Touch                 hid.Touch
@@ -294,6 +296,7 @@ func (w *Window) EndUpdate() {
 	}
 	w.Keyboard.EndUpdate()
 	w.Mouse.EndUpdate()
+	w.Touchpad.EndUpdate()
 	w.Touch.EndUpdate()
 	w.Stylus.EndUpdate()
 	w.Gamepad.EndUpdate()
@@ -472,6 +475,8 @@ func (w *Window) CopyToClipboard(text string) { w.copyToClipboard(text) }
 func (w *Window) ClipboardContents() string   { return w.clipboardContents() }
 
 func (w *Window) Destroy() {
+	w.Touchpad.Reset()
+	w.Navigation.Cancel()
 	defer tracing.NewRegion("Window.Destroy").End()
 	if w.isDestroyed {
 		return
@@ -912,6 +917,21 @@ func (w *Window) processMouseButtonEvent(evt *MouseButtonWindowEvent) {
 	}
 }
 
+func (w *Window) nativeGesture(e hid.GestureEvent, wheel matrix.Vec2) {
+	if w.scriptedInput {
+		return
+	}
+	k := &w.Keyboard
+	e.Modifiers = hid.GestureModifiers{Alt: k.HasAlt(), Shift: k.HasShift(), Ctrl: k.HasCtrl(), Meta: k.HasMeta()}
+	if e.Fields&hid.GesturePosition == 0 {
+		e.Position = matrix.NewVec2(w.Mouse.SX, w.Mouse.SY)
+		e.Fields |= hid.GesturePosition
+	}
+	if w.Touchpad.Push(e, wheel) {
+		w.Mouse.SetScroll(w.Mouse.ScrollX+float32(wheel[0]), w.Mouse.ScrollY+float32(wheel[1]))
+	}
+}
+
 func (w *Window) processMouseScrollEvent(evt *MouseScrollWindowEvent) {
 	if w.scriptedInput {
 		return
@@ -1037,6 +1057,8 @@ func (w *Window) becameInactive() {
 func (w *Window) resetInput() {
 	w.Keyboard.Reset()
 	w.Mouse.Reset()
+	w.Touchpad.Reset()
+	w.Navigation.Cancel()
 	w.Touch.Reset()
 	w.Stylus.Reset()
 	w.Gamepad.Reset()

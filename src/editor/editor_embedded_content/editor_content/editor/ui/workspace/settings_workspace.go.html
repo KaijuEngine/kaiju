@@ -196,7 +196,7 @@
 					{{template "groups" .Project}}
 					{{template "groups" .Editor}}
 					<div class="page" id="inputSettingsBox">
-						<div class="toolbar listRow" title="Add a game action, reload saved actions to discard edits, or save the whole action map. Rebuild the game to use saved changes." data-search="Input actions keyboard key bindings gamepad controller button axis deadzone scale repeat gameplay">
+						<div class="toolbar listRow" title="Add a game action, reload saved actions to discard edits, or save the whole action map. Rebuild the game to use saved changes." data-search="Input actions keyboard key bindings gamepad controller button axis touchpad trackpad gesture pinch swipe deadzone scale repeat gameplay">
 							<div class="toolbarText">Game controls</div>
 							<button id="newInputAction" onclick="editInputMap">Add action</button>
 							<button id="reloadInputMap" title="Discard edits and reload saved actions" onclick="editInputMap">Reload</button>
@@ -223,11 +223,12 @@
 								<input type="text" id="repeatInterval" onchange="inputChanged" />
 							</div>
 							<div class="hint">Set both times to zero to disable repeat. A zero delay uses the interval.</div>
-							<div class="toolbar actionRow" title="Adds a keyboard key, gamepad button or analog axis to this action. The game adds their values together and limits the result to −1 through 1.">
+							<div class="toolbar actionRow" title="Adds a keyboard key, gamepad button, analog axis or touchpad gesture to this action. The game adds their values together and limits the result to −1 through 1.">
 								<div class="toolbarText">Bindings</div>
 								<button id="addKey" onclick="editInputMap">+ Key</button>
 								<button id="addButton" onclick="editInputMap">+ Button</button>
-								<button id="addAxis" onclick="editInputMap">+ Axis</button>
+								<button id="addGesture" onclick="editInputMap">+ Gesture</button>
+                                <button id="addAxis" onclick="editInputMap">+ Axis</button>
 							</div>
 							<div id="bindingForm">
 								<div class="propertyRow" title="Selects one input assigned to this action. Remove deletes only that binding. Keep at least one binding to save the action.">
@@ -239,7 +240,11 @@
 									<label id="controlLabel" for="bindingControl">Key</label>
 									<select id="bindingControl" onchange="inputChanged"></select>
 								</div>
-								<div class="propertyRow" title="Selects which gamepad supplies this binding. Use 0 for the first controller through 7 for the eighth." id="padRow">
+								<div class="propertyRow" id="momentumRow" title="Include movement reported after fingers lift.">
+                                    <label for="bindingMomentum">Momentum</label>
+                                    <select id="bindingMomentum" onchange="inputChanged"><option value="off">Ignore</option><option value="on">Include</option></select>
+                                </div>
+                                <div class="propertyRow" title="Selects which gamepad supplies this binding. Use 0 for the first controller through 7 for the eighth." id="padRow">
 									<label for="gamepadDevice">Gamepad index</label>
 									<input type="text" id="gamepadDevice" onchange="inputChanged" />
 								</div>

@@ -200,6 +200,15 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 	if c.tool != "" && (w.playing || w.brushing() || k.KeyDown(hid.KeyboardKeyEscape)) {
 		w.setCanvasTool("")
 	}
+	if !w.playing && c.drag.mode == "" {
+		if g, ok := w.Host.Window.Navigation.Take(c, inside); ok {
+			if g.Scale != 1 {
+				c.zoomAt(p, c.scale*g.Scale)
+			}
+			c.pan.AddAssign(g.Pan)
+			c.manual = true
+		}
+	}
 	if inside && c.drag.mode == "" {
 		if m.Scrolled() && !w.playing {
 			c.zoomAt(p, c.scale*matrix.Pow(matrix.Float(1.15), matrix.Clamp(m.ScrollY, -4, 4)))
