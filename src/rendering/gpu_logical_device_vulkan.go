@@ -330,6 +330,13 @@ func (g *GPULogicalDevice) destroyFenceImpl(fence *gpu_types.Fence) {
 
 func (g *GPULogicalDevice) destroyImpl() {
 	defer tracing.NewRegion("GPULogicalDevice.Destroy").End()
+	for _, sampler := range g.profileSamplers {
+		if sampler.IsValid() {
+			vk.DestroySampler(vk.Device(g.Handle), vk.Sampler(sampler.Handle), nil)
+			g.dbg.remove(sampler.Handle)
+		}
+	}
+	g.profileSamplers = nil
 	vk.DestroyDevice(vk.Device(g.Handle), nil)
 	g.rayLimits = nil
 	g.rayPipelineLimits = nil

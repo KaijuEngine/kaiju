@@ -287,6 +287,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	if err != nil {
 		return err
 	}
+	texture.profileFilter = filter == gpu_types.FilterLinear && mip > 1
 	texture.cleanup.Stop()
 	texture.cleanup = runtime.AddCleanup(texture, func(state TextureCleanup) {
 		d := state.device.Value()

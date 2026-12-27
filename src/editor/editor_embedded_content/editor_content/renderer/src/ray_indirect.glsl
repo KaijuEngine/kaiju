@@ -29,7 +29,7 @@ layout(push_constant) uniform Settings {
     vec4 reflection; // distance, strength, max roughness (or GI-only pitch), samples
     vec4 camera;     // position and receiver cutoff
     vec4 gi;         // distance, strength, sample phase, surface quality
-    vec4 tuning;     // lights, history weight, pass (0 raw, 1 trace, 2 output, 3 grid filter), isolate
+    vec4 tuning;     // lights, history weight, pass (0 raw, 1 trace, 2 output, 3 grid filter), view
 };
 
 const float pi = 3.14159265;
@@ -261,6 +261,7 @@ void main() {
     vec2 factors=receiverFactors(packed);
     float d=distance(pos.xyz,camera.xyz);
     bool receiver=(floatBitsToUint(pos.w)&0xc0000000u)==0xc0000000u && d>0.001 && d<camera.w && dot(packed,packed)>0.25;
+    bool diffuse=receiver && gi.x>0.0 && factors.y<1.0;
     vec3 n=receiver ? normalize(packed) : vec3(0,1,0);
     vec3 value=vec3(0);
 #ifdef KAIJU_SURFACE_DISPLAY
@@ -269,22 +270,25 @@ void main() {
         if (receiver) {
             if (grid) value=expandGrid(pixel,size,pos.xyz,n,pitch);
             else if (pitch > 1) value=displaySurface(pixel,size,pos.xyz,n,factors,motion,pitch);
-            else value=denoise(pixel,size,pos.xyz,n,factors,motion);
+            else if (!surfaceCoverage()) value=denoise(pixel,size,pos.xyz,n,factors,motion);
         }
-        if (!grid) nextHistory[index]=receiver ? uvec2(packF2x11_1x10(value),surfaceKey(n,dot(cameraDepth,vec4(pos.xyz,1)), motion.w != 0.0)) : uvec2(0);
-        if (matteImage()) {
+        if (!grid) nextHistory[index]=receiver && !surfaceCoverage() ? uvec2(packF2x11_1x10(value),surfaceKey(n,dot(cameraDepth,vec4(pos.xyz,1)), motion.w != 0.0)) : uvec2(0);
+        if (!surfaceCoverage() && matteImage()) {
             value *= diffuseColor(floatBitsToUint(pos.w),max(hdr.rgb,vec3(0))) * (1.0-factors.y);
         }
     } else
 #endif
     {
 #ifndef KAIJU_SURFACE_DISPLAY
-        if (receiver) {
+        // Send a unit mask through the same spatial filters as the image.
+        // An eligible black surface still has coverage, even on a ray miss.
+        if (surfaceCoverage()) value=vec3(diffuse ? 1.0 : 0.0);
+        else if (receiver) {
             vec3 base=max(hdr.rgb,vec3(0));
 #ifndef KAIJU_SOFTWARE_GI
             if (reflection.x > 0.0) value=integrateReflection(pixel,pos.xyz,n,factors,base);
 #endif
-            if (gi.x > 0.0) value+=solveSurface(address,pos,n,factors.y,base);
+            if (diffuse) value+=solveSurface(address,pos,n,factors.y,base);
         }
         if (tuning.z==1.0) {
             raw[index]=packF2x11_1x10(value);
@@ -292,10 +296,17 @@ void main() {
         }
 #endif
     }
-    // Keep the receiver tint intact through integration, then remove the
-    // lit base only for the isolated reflection or GI view.
-    if (tuning.w != 0.0) hdr.rgb=vec3(0);
-    hdr.rgb=min(hdr.rgb + value*(1.0-smoothstep(0.9*camera.w,camera.w,d)),vec3(65504.0));
+    if (surfaceCoverage()) {
+        // Center coordinates include the clamped final partial footprint.
+        bool center=all(equal(pixel,surfaceCenter(pixel/pitch,size,pitch)));
+        hdr.rgb=!diffuse ? vec3(0) : center ? vec3(0,1,1) :
+            value.x>0.0 ? vec3(0,0,1) : vec3(1,0.25,0);
+    } else {
+        // Keep the receiver tint intact through integration, then remove the
+        // lit base only for the isolated reflection or GI view.
+        if (tuning.w != 0.0) hdr.rgb=vec3(0);
+        hdr.rgb=min(hdr.rgb + value*(1.0-smoothstep(0.9*camera.w,camera.w,d)),vec3(65504.0));
+    }
 #ifdef KAIJU_DXR
     imageStore(resolved, pixel, hdr);
 #else

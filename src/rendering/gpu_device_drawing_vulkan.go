@@ -603,6 +603,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		seed := NewDescriptorWriteSignature()
 		validTextures := true
+		anisotropy := view.materialAnisotropy(material.renderPass, group)
 		for j := range texCount {
 			var tex *Texture
 			if j < len(group.MaterialInstance.Textures) {
@@ -626,7 +627,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				validTextures = false
 				break
 			}
-			state.imageInfos[j] = imageInfo(vk.ImageView(t.View.Handle), vk.Sampler(t.Sampler.Handle))
+			state.imageInfos[j] = imageInfo(vk.ImageView(t.View.Handle), vk.Sampler(g.materialSampler(t, anisotropy).Handle))
 		}
 		if !validTextures {
 			g.passes.shadowFailed = true

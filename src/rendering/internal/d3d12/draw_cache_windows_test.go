@@ -25,6 +25,11 @@ func TestDrawCacheIdentity(t *testing.T) {
 	if !s.matches(layout, b) {
 		t.Fatal("identical views missed")
 	}
+	b.MaxAnisotropy = 2
+	if s.matches(layout, b) {
+		t.Fatal("reused descriptors after a view changed its filtering")
+	}
+	b.MaxAnisotropy = 0
 	tex.firstMip++
 	if s.matches(layout, b) {
 		t.Fatal("reused prior mip view")
@@ -274,11 +279,14 @@ func TestSingleTextureViewIdentity(t *testing.T) {
 		for _, linear := range []bool{false, true} {
 			for _, levels := range []uint32{1, 2} {
 				v := descriptorView{depth: depth, linear: linear, levels: levels}
-				i := v.samplerIndex()
-				if seen[i] != (samplerDescription{}) && seen[i] != v.sampler() {
-					t.Fatal("different samplers map to same slot")
+				for _, limit := range []uint32{0, 1, 2, 4, 8, 16} {
+					i := v.samplerIndex(limit)
+					sampler := v.samplerWithLimit(limit)
+					if seen[i] != (samplerDescription{}) && seen[i] != sampler {
+						t.Fatalf("different samplers map to slot %d at limit %d", i, limit)
+					}
+					seen[i] = sampler
 				}
-				seen[i] = v.sampler()
 			}
 		}
 	}
@@ -363,7 +371,7 @@ func checkWARPTextureCache(t *testing.T, mixed bool) {
 					views[3] != d.graphics.singleView(nil) || views[4] != d.graphics.singleView(white) {
 					t.Fatal("interleaved SRV slots out of sync")
 				}
-				if p.samplerKinds[start+3] != uint8(textureView(white).samplerIndex()+1) {
+				if p.samplerKinds[start+3] != uint8(textureView(white).samplerIndex(0)+1) {
 					t.Fatal("buffer consumed a sampler slot")
 				}
 				return uintptr(p.samplerKinds[start])

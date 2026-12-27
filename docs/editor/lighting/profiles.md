@@ -40,9 +40,11 @@ performance on the target device before choosing a budget.
 
 The **2D**, **Fast**, **Balanced** and **Ultra** buttons in **Profile** replace the entire selected
 profile. This includes imported panoramas and grading tables, local volumes,
-sun overrides, camera passes and ray settings. To change just one setting,
-edit it in its own tab. Use **Undo** immediately if you replace a profile
-by mistake.
+sun overrides, camera passes, ray settings, GI quality, texture filtering
+and the preview frame budget. To change just one setting, edit it in its
+own tab. For example, select **Ultra** under [GI quality](../../engine/lighting.md#global-illumination)
+to make a reference image while keeping your shadow and camera settings.
+Use **Undo** immediately if you replace a profile by mistake.
 
 | Preset | Shadow distance | Depth budget | Sky grids | Other changes |
 | --- | ---: | ---: | --- | --- |

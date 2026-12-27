@@ -14,9 +14,10 @@ const (
 	RayDebugGI
 	RayDebugRaw
 	RayDebugFiltered
+	RayDebugCoverage
 )
 
-var rayDebugNames = [...]string{"off", "shadows", "ao", "reflections", "gi", "raw", "filtered"}
+var rayDebugNames = [...]string{"off", "shadows", "ao", "reflections", "gi", "raw", "filtered", "coverage"}
 
 func (d RayDebug) String() string {
 	if int(d) >= len(rayDebugNames) {
@@ -54,8 +55,8 @@ func (r RayTracing) validateDebug() error {
 		switch {
 		case r.Debug == RayDebugReflections && !r.Reflections:
 			return fmt.Errorf("ray debug view reflections requires reflections")
-		case r.Debug == RayDebugGI && !r.GlobalIllumination:
-			return fmt.Errorf("ray debug view gi requires globalIllumination")
+		case (r.Debug == RayDebugGI || r.Debug == RayDebugCoverage) && !r.GlobalIllumination:
+			return fmt.Errorf("ray debug view %s requires globalIllumination", r.Debug)
 		case r.Debug == RayDebugAO && !r.AmbientOcclusion:
 			return fmt.Errorf("ray debug view ao requires ambientOcclusion")
 		case r.Debug == RayDebugShadows && !r.DirectionalShadows && !r.LocalShadows && !r.ContactShadows:

@@ -7,7 +7,7 @@ import (
 
 func TestRayDebugProfile(t *testing.T) {
 	p, _ := RayTracingPreset("advanced")
-	for _, name := range []string{"off", "shadows", "ao", "reflections", "gi", "raw", "filtered"} {
+	for _, name := range []string{"off", "shadows", "ao", "reflections", "gi", "raw", "filtered", "coverage"} {
 		if err := json.Unmarshal([]byte(`{"debug":"`+name+`"}`), &p); err != nil {
 			t.Fatal(err)
 		}
@@ -19,7 +19,7 @@ func TestRayDebugProfile(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{`"gi-only"`, `1`, `true`} {
-		if err := json.Unmarshal([]byte(bad), &p.Debug); err == nil || p.Debug != RayDebugFiltered {
+		if err := json.Unmarshal([]byte(bad), &p.Debug); err == nil || p.Debug != RayDebugCoverage {
 			t.Fatal("invalid debug value accepted or changed settings", bad)
 		}
 	}
@@ -35,7 +35,7 @@ func TestRayDebugProfile(t *testing.T) {
 func TestRayDebugRequiresEffect(t *testing.T) {
 	p, _ := RayTracingPreset("medium")
 	p.DirectionalShadows, p.ContactShadows, p.LocalShadows, p.AmbientOcclusion = false, false, false, false
-	for _, debug := range []RayDebug{RayDebugShadows, RayDebugAO, RayDebugReflections, RayDebugGI} {
+	for _, debug := range []RayDebug{RayDebugShadows, RayDebugAO, RayDebugReflections, RayDebugGI, RayDebugCoverage} {
 		p.Debug = debug
 		if p.Validate() == nil {
 			t.Fatalf("missing effect accepted for %s", debug)

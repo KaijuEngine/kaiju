@@ -13,6 +13,7 @@ import (
 
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/internal/texfilter"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -82,6 +83,41 @@ func (g *GPUDevice) createImageImpl(id *TextureId, properties gpu_types.MemoryPr
 	id.MipLevels = info.MipLevels
 	id.Samples.FromVulkan(vk.SampleCountFlags(info.Samples))
 	return nil
+}
+
+type profileSamplerKey struct {
+	mips, limit uint32
+}
+
+// The render thread shares immutable samplers across materials. Never replace
+// a texture's sampler while another view or in-flight descriptor uses it.
+func (g *GPUDevice) materialSampler(t *Texture, profile int) gpu_types.Sampler {
+	if profile == 0 || !t.profileFilter {
+		return t.Sampler
+	}
+	limit := texfilter.Resolve(profile)
+	if limit == texfilter.MaxAnisotropy() {
+		return t.Sampler
+	}
+	key := profileSamplerKey{t.MipLevels, limit}
+	cache := g.LogicalDevice.profileSamplers
+	s, found := cache[key]
+	if !found {
+		if cache == nil {
+			cache = make(map[profileSamplerKey]gpu_types.Sampler)
+			g.LogicalDevice.profileSamplers = cache
+		}
+		var err error
+		s, err = g.createTextureSamplerImpl(key.mips, gpu_types.FilterLinear, key.limit)
+		if err != nil {
+			slog.Warn("Using original texture sampler for this profile", "limit", limit, "error", err)
+		}
+		cache[key] = s
+	}
+	if !s.IsValid() {
+		return t.Sampler
+	}
+	return s
 }
 
 func textureSamplerInfo(mipLevels uint32, filter gpu_types.Filter, deviceMax float32, limit uint32) vk.SamplerCreateInfo {

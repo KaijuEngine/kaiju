@@ -199,9 +199,9 @@ kaiju.render.configure{
  atmosphere={enabled=true,stageSun=false,worldSky=false,fogSquared=false,clock=true,hour=16,daySeconds=0,air=1,haze=1,strength=1,fogDensity=.002,fogHeight=0,fogFalloff=.03,fogStart=5,fogColor={.34,.43,.54},shafts=.5,samples=8,volumes={{center={0,1,0},radius=7,color={.4,.5,.6},density=.02}}},
  reflections={enabled=true,intensity=1,rotation=0,normalFilter=.5,foliage=.45,probes={{center={1,2,3},radius=4,intensity=1,rotation=0}}},
  post={enabled=true,autoExposure=false,toneMap="neutral",exposure=1,bloom=.1,threshold=1,saturation=1,contrast=1,vignette=.15,tint={1,1,1},lutStrength=1,volumes={{center={0,1,0},radius=4,exposure=1.5,saturation=.8,tint={1,.94,.85}}}}}
-Ray tracing quality (off, low, medium, high, advanced) resets ray settings before overrides. Omit quality to patch individual fields. Set rayTracing.backend to auto, query or pipeline. Set rayTracing.debug to off, shadows, ao, reflections, gi, raw or filtered. Save and relaunch to request new hardware support.
-To enable only global illumination use kaiju.render.configure{rayTracing={quality="medium",backend="auto",foliage=false,directionalShadows=false,localShadows=false,contactShadows=false,ambientOcclusion=false,globalIllumination=true,giQuality="medium",giDistance=6,giStrength=1}}.
-Set giQuality to low, medium, high, ultra or custom independently of base quality. Custom uses indirectSamples (1 to 4), which also controls reflection samples. Check render.capabilities() for softwareGI and foliageEnabled. Software GI cannot use the dedicated pipeline.
+Ray tracing quality (off, low, medium, high, advanced) sets the base preset before overrides. Omit quality to patch individual fields. Set rayTracing.backend to auto, query or pipeline. Save and relaunch to request new hardware support.
+To enable only global illumination use kaiju.render.configure{rayTracing={quality="medium",enabled=true,backend="auto",foliage=false,directionalShadows=false,localShadows=false,contactShadows=false,ambientOcclusion=false,reflections=false,globalIllumination=true,giQuality="medium",giDistance=6,giStrength=1}}.
+` + renderdiag.GIHelp + `
 Up to 4 fog volumes, 8 reflection probes (2 active per view) and 2 post volumes. Use {} to skip a slot, radius=0 to disable. Use render.environment and render.lut to import maps. Tone maps are aces, neutral, reinhard and none. With post enabled, none skips only the tone curve.`
 
 var lightMethods = []method{

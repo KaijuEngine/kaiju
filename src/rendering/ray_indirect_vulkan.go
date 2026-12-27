@@ -122,8 +122,11 @@ func prepareIndirectReceiver(u *GlobalShaderData, s RayTracingSettings) {
 // vectors as ambient light, reflection settings and GI settings respectively.
 func indirectPush(u *GlobalShaderData, lights *viewLights, s RayTracingSettings, data *rayLighting, phase int) rayEffectPush {
 	p := rayEffectPush{camera: u.CameraPosition.AsVec3().AsVec4WithW(s.MaxDistance)}
-	if s.Debug == lighting.RayDebugReflections || s.Debug == lighting.RayDebugGI {
+	switch s.Debug {
+	case lighting.RayDebugReflections, lighting.RayDebugGI:
 		p.filter[3] = 1 // Resolve the isolated lobe against black.
+	case lighting.RayDebugCoverage:
+		p.filter[3] = 2 // Keep the active footprint, including full-size combined views.
 	}
 	if s.Reflections {
 		p.ao = matrix.Vec4{s.ReflectionDistance, s.ReflectionStrength, s.MaxRoughness, 0}

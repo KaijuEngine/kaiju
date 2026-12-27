@@ -102,6 +102,13 @@ func testRayBounce(host *engine.Host) {
 		receiverTransform.SetScale(matrix.Vec3{.8, 2, 1})
 	}
 
+	// Read the live pitch so quality tuning can change the footprint.
+	gridPitch := func() int {
+		s := device.RayTracingStats()
+		return max(1, int((s.TraceWidth+s.SurfaceWidth/2)/max(s.SurfaceWidth, 1)))
+	}
+	coverage := func() { p.RayTracing.Debug = lighting.RayDebugCoverage }
+	bounce := func() { p.RayTracing.Debug = lighting.RayDebugGI }
 	type exposure struct {
 		name, quality, want string
 		frames              int
@@ -111,7 +118,20 @@ func testRayBounce(host *engine.Host) {
 		{"one segment", "low", "white", 32, nil},
 		{"red wall", "low", "dark", 20, func() { card.SetPosition(matrix.Vec3{2.6, 0, -.1}) }},
 		{"red wall", "medium", "red", 20, nil},
-		{"white stripe", "medium", "red", 16, splitReceiver},
+		{"grid coverage", "medium", "coverage", 3, coverage},
+		{"between centers", "medium", "gap", 3, func() {
+			// Place a two-pixel-wide receiver on a cell boundary. Neither
+			// adjoining center samples it, so the strip should turn orange.
+			pitch := gridPitch()
+			dx := (host.Window.Width()/2/pitch)*pitch - host.Window.Width()/2
+			pixel := 2 * camera.Position()[2] / (matrix.Abs(camera.Projection()[0]) * matrix.Float(host.Window.Width()))
+			receiverTransform.SetPosition(matrix.Vec3{matrix.Float(dx) * pixel, 0, 0})
+			receiverTransform.SetScale(matrix.Vec3{2 * pixel, 2, 1})
+		}},
+		{"white stripe", "medium", "red", 16, func() {
+			bounce()
+			splitReceiver()
+		}},
 		{"black stripe", "medium", "red", 16, func() { stripe.VertColors = matrix.ColorBlack() }},
 		{"restored stripe", "medium", "red", 16, func() { stripe.VertColors = matrix.ColorWhite() }},
 		{"red wall", "high", "red", 20, restoreReceiver},
@@ -121,7 +141,10 @@ func testRayBounce(host *engine.Host) {
 		{"emission off", "high", "dark", 16, func() { lamp.MeRoEmAo[2] = 0 }},
 		{"emission restored", "high", "green", 16, func() { lamp.MeRoEmAo[2] = 2 }},
 		{"black wall", "high", "dark", 16, func() { paint.VertColors = matrix.ColorBlack() }},
+		{"dark coverage", "high", "coverage", 3, coverage},
+		{"outside cutoff", "high", "dark", 3, func() { p.RayTracing.MaxDistance = .2 }},
 		{"uncovered", "high", "green", 16, func() {
+			p.RayTracing.MaxDistance = r.MaxDistance
 			paint.VertColors = matrix.ColorGreen()
 			// Keep raster PBR's default ambient term out of the comparison
 			// once the isolated GI view gives way to the normal composite.
@@ -140,9 +163,19 @@ func testRayBounce(host *engine.Host) {
 		{"combined diffuse", "high", "cyan", 16, func() { p.RayTracing.Reflections = true }},
 		{"combined metal", "high", "blue", 16, func() { receiver.MeRoEmAo = matrix.Vec4{1, .05, 0, 1} }},
 		{"combined reflection", "high", "white", 16, func() { card.SetPosition(matrix.Vec3{0, 0, .9}) }},
+		{"GI without reflection", "high", "dark", 3, func() {
+			pane.Transform.SetPosition(matrix.Vec3{2, 0, .3})
+			bounce()
+		}},
+		{"metal coverage", "high", "dark", 3, coverage},
+		{"combined coverage", "high", "coverage", 3, func() { receiver.MeRoEmAo[0] = 0 }},
+		{"raw coverage", "high", "coverage", 3, func() {
+			p.RayTracing.Reflections, p.RayTracing.Denoise = false, false
+		}},
 	}
 	var failures []string
-	read := func(name string, frames int) [3]int {
+	read := func(step exposure, frames int) [3]int {
+		name := step.name
 		if err := host.WaitForRenderThread(); err != nil {
 			panic(err)
 		}
@@ -152,6 +185,22 @@ func testRayBounce(host *engine.Host) {
 		}
 		var rgb [3]int
 		half := min(img.Rect.Dx(), img.Rect.Dy()) / 8
+		if step.want == "coverage" || step.want == "gap" {
+			pitch := gridPitch()
+			x, y := img.Rect.Dx()/2/pitch*pitch, img.Rect.Dy()/2/pitch*pitch
+			center := img.RGBAAt(x+pitch/2, y+pitch/2)
+			edge := img.RGBAAt(x, y)
+			fmt.Printf("ray-bounce %s pitch=%d center=%v edge=%v\n", name, pitch, center, edge)
+			if step.want == "gap" {
+				// Only the strip belongs to a surface. The uncovered center
+				// retains the normal background compositing.
+				if edge.R <= edge.G || edge.G <= 10 || edge.B > 6 {
+					failures = append(failures, "missing unsupported orange strip")
+				}
+			} else if center.R > 6 || min(center.G, center.B) < 30 || edge.R > 6 || edge.B < 30 || (edge.G > 30) != (pitch == 1) {
+				failures = append(failures, name+" did not distinguish sampled and reconstructed pixels")
+			}
+		}
 		if stripe != nil {
 			var rows [4]int
 			for i := range rows {
@@ -206,18 +255,19 @@ func testRayBounce(host *engine.Host) {
 		if step.name == "shutter closed" || step.name == "shutter open" {
 			for _, delay := range []int{1, 3, 6} {
 				if delay < step.frames {
-					host.RunAfterFrames(delay, func() { read(step.name, delay) })
+					host.RunAfterFrames(delay, func() { read(step, delay) })
 				}
 			}
 		}
 		host.RunAfterFrames(step.frames, func() {
-			rgb := read(step.name, step.frames)
+			rgb := read(step, step.frames)
 			s := device.RayTracingStats()
 			instances := 4
 			if stripe != nil {
 				instances += 2
 			}
-			if !s.Dispatched || !s.GlobalIllumination || s.Reflections != p.RayTracing.Reflections || !s.Denoised || s.GIQuality != step.quality ||
+			wantReflections := p.RayTracing.Reflections && p.RayTracing.Debug != lighting.RayDebugGI
+			if !s.Dispatched || !s.GlobalIllumination || s.Reflections != wantReflections || s.Denoised != p.RayTracing.Denoise || s.GIQuality != step.quality ||
 				s.Instances != instances || s.SurfaceWidth == 0 || s.SurfaceHeight == 0 || changeQuality && s.SurfaceWidth <= previousWidth {
 				panic(fmt.Sprintf("unexpected %s GI configuration %+v", step.quality, s))
 			}
@@ -230,6 +280,11 @@ func testRayBounce(host *engine.Host) {
 				failures = append(failures, fmt.Sprintf("%s %s RGB %v: %s", step.quality, step.name, rgb, reason))
 			}
 			switch step.want {
+			case "coverage", "gap":
+				// Individual pixels checked in read. Averaging hides missed cells.
+				if (gridPitch() == 1) != (wantReflections || !p.RayTracing.Denoise) {
+					fail("coverage changed the active sampling footprint")
+				}
 			case "white":
 				if min(rgb[0], rgb[1], rgb[2]) < 20 {
 					fail("receiver did not see the unoccluded emitter")

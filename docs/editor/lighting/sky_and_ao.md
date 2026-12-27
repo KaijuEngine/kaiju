@@ -44,7 +44,9 @@ The black background above the roof is outside the geometry.
 Use **Screen range** for the distance in meters over which visible surfaces
 can add fine detail. **Screen strength** controls the extra darkening.
 A strength of 0 removes that darkening. A range of 0 skips the whole
-screen-space pass, including any bounce light.
+screen-space pass, including its bounce light. Use the
+[GI tab](../../engine/lighting.md#global-illumination) to control traced
+diffuse bounce separately.
 
 ## Choose how the grids update
 

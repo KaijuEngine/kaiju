@@ -39,3 +39,17 @@ func TestDesktopAnisotropyLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestAnisotropyProfileCap(t *testing.T) {
+	for _, tc := range []struct {
+		profile       int
+		startup, want uint32
+	}{
+		{0, 0, 0}, {0, 4, 4}, {2, 4, 2}, {16, 4, 4}, {4, 1, 1},
+		{8, parseLimit("android", "1"), 8}, {-1, 4, 4}, {3, 0, 0},
+	} {
+		if got := resolve(tc.profile, tc.startup); got != tc.want {
+			t.Errorf("profile %d, startup %d: got %d, want %d", tc.profile, tc.startup, got, tc.want)
+		}
+	}
+}

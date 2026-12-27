@@ -201,9 +201,13 @@ func init() {
 						click("rayTracingTab")
 						pick("platform", 1)
 						pick("rayQuality", 3)
+						click("giTab")
+						gi, _ := w.Doc.GetElementById("rayGI")
+						gi.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+						gi.UI.ExecuteEvent(ui.EventTypeChange)
+						pick("rayGIQuality", 4)
 						edit("rayIndirectSamples", "2")
 						edit("rayGIDistance", "4")
-						pick("rayGIQuality", 4)
 						click("save")
 						cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
 						advanced := cfg.Resolve("", "windows").RayTracing
@@ -211,23 +215,27 @@ func init() {
 							advanced.IndirectSamples != 2 || advanced.GIDistance != 4 {
 							panic("advanced lighting profile did not persist")
 						}
-						pick("rayGIQuality", 0)
-						click("reload")
-						pick("platform", 1)
+						reloadGI := func() {
+							pick("rayGIQuality", 0)
+							click("profileTab")
+							click("reload")
+							pick("platform", 1)
+							click("giTab")
+						}
+						reloadGI()
 						quality, _ := w.Doc.GetElementById("rayGIQuality")
 						if quality.UI.ToSelect().Value() != "custom" {
 							panic("GI quality did not follow the selected profile")
 						}
 						pick("rayGIQuality", 1)
 						click("save")
-						pick("rayGIQuality", 0)
-						click("reload")
-						pick("platform", 1)
+						reloadGI()
 						cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
 						advanced.GIQuality = "medium"
 						if err != nil || quality.UI.ToSelect().Value() != "medium" || cfg.Resolve("", "windows").RayTracing != advanced {
 							panic("restoring GI quality changed unrelated ray settings")
 						}
+						click("rayTracingTab")
 						host.RunAfterFrames(16, func() {
 							takeScreenshotToFile(host, ".cache/lighting/rays.png")
 							device := host.Window.GpuInstance.PrimaryDevice()

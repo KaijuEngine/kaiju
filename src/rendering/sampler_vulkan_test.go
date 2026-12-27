@@ -4,10 +4,59 @@ package rendering
 
 import (
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/internal/texfilter"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
+
+func TestMaterialAnisotropy(t *testing.T) {
+	var view RenderViewFrame
+	var pass RenderPass
+	var group DrawInstanceGroup
+	view.Options.Lighting.MaxAnisotropy = 4
+	for _, tc := range []struct {
+		name  string
+		layer RenderLayerMask
+		want  int
+	}{
+		{"opaque", RenderLayerWorld, 4},
+		{"transparent", RenderLayerMaterialPreview, 4},
+		{"opaque", RenderLayerUI, 0},
+		{"ui_css", RenderLayerWorld, 0},
+		{"gizmo_overlay", RenderLayerEditor, 0},
+		{"editor_pick", RenderLayerEditorPicking, 0},
+		{"light_offscreen", RenderLayerWorld, 0},
+	} {
+		group.Layer, pass.construction.Name = tc.layer, tc.name
+		if got := view.materialAnisotropy(&pass, &group); got != tc.want {
+			t.Errorf("pass %q layer %d got %d, want %d", tc.name, tc.layer, got, tc.want)
+		}
+	}
+}
+
+func TestProfileSampler(t *testing.T) {
+	var g GPUDevice
+	var original, trilinear gpu_types.Sampler
+	original.Handle, trilinear.Handle = unsafe.Pointer(new(int)), unsafe.Pointer(new(int))
+	var tex Texture
+	tex.MipLevels, tex.Sampler, tex.profileFilter = 6, original, true
+	g.LogicalDevice.profileSamplers = map[profileSamplerKey]gpu_types.Sampler{
+		{mips: 6, limit: 1}: trilinear,
+	}
+	want := trilinear
+	if texfilter.MaxAnisotropy() == 1 {
+		want = original
+	}
+	if g.materialSampler(&tex, 1) != want || g.materialSampler(&tex, 0) != original || tex.Sampler != original {
+		t.Fatal("view-specific sampler selection affected a shared texture")
+	}
+	tex.profileFilter = false
+	if g.materialSampler(&tex, 1) != original {
+		t.Fatal("profile applied to an ineligible texture")
+	}
+}
 
 func TestVulkanAnisotropyLimit(t *testing.T) {
 	for _, tc := range []struct {

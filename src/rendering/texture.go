@@ -49,6 +49,7 @@ type Texture struct {
 	pendingData       *textures.TextureData
 	hasTransparency   transparencyReadState
 	grayView          bool
+	profileFilter     bool   // Vulkan upload supports linear filtering across mip levels.
 	contentRevision   uint64 // advanced when pixel writes are recorded for GPU consumption
 	cleanup           runtime.Cleanup
 }
@@ -155,6 +156,7 @@ func (t *Texture) replacePixels(d textures.TextureData) {
 	t.TextureId = TextureId{Width: d.Width, Height: d.Height}
 	t.blocks = nil
 	t.grayView = false
+	t.profileFilter = false
 	t.hasTransparency = transparencyReadStateNone
 	t.pendingData = &d
 }

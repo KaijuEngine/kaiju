@@ -43,9 +43,9 @@ type tablePage struct {
 	used           int
 }
 
-// The last six sampler slots hold the three filtering modes with wrap or
-// clamp addressing. Dynamic tables can fill the rest of the 2048-slot heap.
-const singleSamplerCount = 6
+// Reserve immutable slots for six material and three depth samplers.
+// Dynamic tables can fill the rest of the 2048-slot heap.
+const singleSamplerCount = 9
 const tableCapacity = 2048 - singleSamplerCount
 
 func (g *graphicsCache) reset() {
@@ -204,10 +204,6 @@ func (v descriptorView) srv(dimension uint32) shaderView {
 	return desc
 }
 
-func (v descriptorView) sampler() samplerDescription {
-	return v.samplerWithLimit(texfilter.MaxAnisotropy())
-}
-
 func (v descriptorView) samplerWithLimit(limit uint32) samplerDescription {
 	s := samplerDescription{u: 1, v: 1, w: 1, anisotropy: 1, compare: 8, maxLOD: math.MaxFloat32}
 	if v.linear {
@@ -229,12 +225,12 @@ func (v descriptorView) samplerWithLimit(limit uint32) samplerDescription {
 	return s
 }
 
-func (d *Device) bindSingleTexture(tex *Texture) error {
+func (d *Device) bindSingleTexture(tex *Texture, profile int) error {
 	g := &d.graphics
 	bound := &g.bound
 	snapshot := &bound.descriptors
 	key := g.singleView(tex)
-	if snapshot.valid && snapshot.single == key {
+	if snapshot.valid && snapshot.single == key && snapshot.maxAnisotropy == profile {
 		return nil
 	}
 	page, err := d.tableSpace(1)
@@ -251,10 +247,11 @@ func (d *Device) bindSingleTexture(tex *Texture) error {
 		syscall.SyscallN(method(d.device, 18), d.device, key.view.image, uintptr(unsafe.Pointer(&desc)), page.cpu[0]+uintptr(i)*page.step[0])
 		page.views[i] = key
 	}
-	kind := key.view.samplerIndex()
+	limit := texfilter.Resolve(profile)
+	kind := key.view.samplerIndex(limit)
 	samplerGPU := page.samplers[kind]
 	if samplerGPU == 0 {
-		sampler := key.view.sampler()
+		sampler := key.view.samplerWithLimit(limit)
 		offset := uintptr(tableCapacity+kind) * page.step[1]
 		syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), page.cpu[1]+offset)
 		samplerGPU = page.gpu[1] + offset
@@ -270,6 +267,7 @@ func (d *Device) bindSingleTexture(tex *Texture) error {
 		scalarCall(d.list, 32, 3, samplerGPU)
 	}
 	snapshot.single, snapshot.sampler, snapshot.valid = key, samplerGPU, true
+	snapshot.maxAnisotropy = profile
 	return nil
 }
 
@@ -278,14 +276,14 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 		return nil
 	}
 	if len(layout) == 1 && layout[0].dimension == view2D && layout[0].count == 1 {
-		return d.bindSingleTexture(b.Textures[layout[0].index][0])
+		return d.bindSingleTexture(b.Textures[layout[0].index][0], b.MaxAnisotropy)
 	}
 	bound := &d.graphics.bound
 	snapshot := &bound.descriptors
 	if snapshot.matches(layout, b) {
 		return nil
 	}
-	*snapshot = descriptorSnapshot{views: snapshot.views[:0], sky: b.bufferView(8), post: b.bufferView(9)}
+	*snapshot = descriptorSnapshot{views: snapshot.views[:0], sky: b.bufferView(8), post: b.bufferView(9), maxAnisotropy: b.MaxAnisotropy}
 	reuse := true
 	var srvs, samplers int
 	for _, entry := range layout {
@@ -311,6 +309,7 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 	// Buffer views occupy only the SRV heap, so the two offsets can diverge.
 	srvSlot, samplerSlot := p.used, p.used
 	p.used += srvs
+	limit := texfilter.Resolve(b.MaxAnisotropy)
 	for _, entry := range layout {
 		if entry.dimension == viewBuffer {
 			// SPIRV-Cross ByteAddressBuffer views use raw R32_TYPELESS elements.
@@ -349,9 +348,9 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 				syscall.SyscallN(method(d.device, 18), d.device, key.view.image, uintptr(unsafe.Pointer(&desc)), cpuSRV)
 				p.views[srvSlot] = key
 			}
-			kind := uint8(key.view.samplerIndex() + 1)
+			kind := uint8(key.view.samplerIndex(limit) + 1)
 			if p.samplerKinds[samplerSlot] != kind {
-				sampler := key.view.sampler()
+				sampler := key.view.samplerWithLimit(limit)
 				syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), cpuSampler)
 				p.samplerKinds[samplerSlot] = kind
 			}

@@ -15,16 +15,22 @@ import (
 
 type Args = map[string]any
 
+const GIHelp = `Set maxAnisotropy at the top level to 0 for device defaults, 1 for trilinear filtering or 2, 4, 8 or 16 for an anisotropy limit. Device and application limits still apply. giTargetFPS is an editor budget reference (0 for auto or 1 to 1000), with no frame cap.
+Changing rayTracing.quality on a configured profile keeps its GI settings and master switch unless quality is off. Use enabled=true to turn rays on. Set giQuality to low, medium, high, ultra or custom. Custom uses indirectSamples (1 to 4), which also controls reflection samples.
+With GI enabled, preview rayTracing={debug="gi"} or {debug="coverage"}. Restore the previous debug value after inspection. Other views are off, shadows, ao, reflections, raw and filtered. Check render.capabilities() for softwareGI and foliageEnabled. Software GI cannot use the dedicated pipeline.`
+
 // Options excludes authoring scope and persistence. Runtime overrides and
 // private comparisons use exactly the same profile edits as the editor.
 type Options struct {
-	Preset      string `json:"preset"`
-	Shadows     Args   `json:"shadows"`
-	Skylight    Args   `json:"skylight"`
-	Atmosphere  Args   `json:"atmosphere"`
-	Reflections Args   `json:"reflections"`
-	Post        Args   `json:"post"`
-	RayTracing  Args   `json:"rayTracing"`
+	Preset        string `json:"preset"`
+	MaxAnisotropy *int   `json:"maxAnisotropy"`
+	GITargetFPS   *int   `json:"giTargetFPS"`
+	Shadows       Args   `json:"shadows"`
+	Skylight      Args   `json:"skylight"`
+	Atmosphere    Args   `json:"atmosphere"`
+	Reflections   Args   `json:"reflections"`
+	Post          Args   `json:"post"`
+	RayTracing    Args   `json:"rayTracing"`
 }
 
 func Patch(p lighting.Profile, fields Args) (lighting.Profile, error) {
@@ -43,6 +49,13 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 			return lighting.Profile{}, err
 		}
 	}
+	// Omission keeps the existing value. Zero explicitly restores automatic selection.
+	if opts.MaxAnisotropy != nil {
+		p.MaxAnisotropy = *opts.MaxAnisotropy
+	}
+	if opts.GITargetFPS != nil {
+		p.GITargetFPS = *opts.GITargetFPS
+	}
 	if opts.Skylight != nil && p.Skylight.Resolution == 0 {
 		p.Skylight = lighting.SkyPreset("balanced")
 	}
@@ -54,7 +67,7 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 			return lighting.Profile{}, errors.New("giQuality cannot be empty")
 		}
 		if quality, ok := opts.RayTracing["quality"].(string); ok {
-			preset, err := lighting.RayTracingPreset(quality)
+			preset, err := p.RayTracing.WithBaseQuality(quality)
 			if err != nil {
 				return lighting.Profile{}, err
 			}
@@ -112,6 +125,9 @@ func PatchGroup(group string, patch Args, dst any) error {
 	}
 	v := reflect.ValueOf(dst).Elem()
 	for key, value := range patch {
+		if group == "shadows" && (key == "maxAnisotropy" || key == "giTargetFPS") {
+			return fmt.Errorf("%s is a top-level lighting setting", key)
+		}
 		var field reflect.Value
 		for i := range v.NumField() {
 			name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
@@ -168,7 +184,10 @@ type probeReport struct {
 }
 type profileReport struct {
 	lighting.Profile
-	Reflections struct {
+	// Report automatic settings as explicit zeros even when omitted on disk.
+	MaxAnisotropy int `json:"maxAnisotropy"`
+	GITargetFPS   int `json:"giTargetFPS"`
+	Reflections   struct {
 		lighting.Reflections
 		Map    bool          `json:"map"`
 		Probes []probeReport `json:"probes"`
@@ -180,7 +199,7 @@ type profileReport struct {
 }
 
 func Settings(p lighting.Profile) any {
-	r := profileReport{Profile: p}
+	r := profileReport{Profile: p, MaxAnisotropy: p.MaxAnisotropy, GITargetFPS: p.GITargetFPS}
 	r.Post.Post, r.Post.LUT = p.Post, p.Post.LUT != ""
 	r.Reflections.Reflections, r.Reflections.Map = p.Reflections, p.Reflections.Map != ""
 	for _, probe := range p.Reflections.Probes {

@@ -5,17 +5,24 @@ description: Preview ray-traced shadows, ambient occlusion, reflections and indi
 
 # Rays
 
-Use **Lighting → Rays** to add hardware ray tracing to the main view.
-Start with a scene that looks good using ordinary raster lighting.
-Devices without ray query support keep that lighting.
+Use **Lighting → Rays** to add traced shadows, ambient occlusion and
+reflections to the main view. For diffuse bounce, follow **Global
+illumination settings** to the [GI tab](../../engine/lighting.md#global-illumination).
+Start with a scene that looks good using ordinary raster lighting. Devices
+without ray queries keep raster lighting for shadows, AO and reflections.
+Some Vulkan devices can still run GI in software.
 
 ## Choose a starting quality
 
 Choose the [platform and stage](profiles.md), check **Enabled** and select
-**Base quality**. Changing quality replaces the ray settings below it.
-To compare with raster lighting while keeping your adjustments, toggle
-**Enabled**. **Save and relaunch the game** so it can request hardware
-support at startup.
+**Base quality**. The table shows starting values. On a configured profile,
+changing base quality preserves GI settings, including the shared view
+range, tracing path, indirect sample count, denoising and history. Check
+**Animated meshes** and **Foliage** after switching presets.
+
+Toggle **Enabled** to compare against raster lighting while keeping your
+adjustments. This master switch affects GI too. **Save and relaunch the
+game** so it can request hardware support at startup.
 
 | Base quality | View range | Shadow reach | Shadow samples | Local lights | Animated meshes and foliage |
 | --- | ---: | ---: | ---: | --- | --- |
@@ -24,8 +31,8 @@ support at startup.
 | High | 48 m | 20 m | 4 | Up to 8 | On |
 | Advanced | 24 m | 10 m | 2 | Up to 4 | On |
 
-Choose **High** for longer shadows and more samples. **Advanced** starts
-with Medium and enables reflections and one bounce of diffuse light.
+Choose **High** for longer shadows and more samples. **Advanced** adds
+reflections to Medium. Set the diffuse bounce quality separately in **GI**.
 
 ![The Windows profile with Advanced selected. The footer reports a ray pipeline running with 36 instances and 17 materials.](../../img/lighting-rays.png)
 
@@ -63,13 +70,17 @@ Lower **Max roughness** to limit tracing to glossier surfaces. If a nearby
 reflection looks too bright alongside a [local probe](materials.md), lower
 **Strength**.
 
-**Global illumination** adds one diffuse bounce. Look for color spilling
-from a bright wall onto a nearby floor. **GI reach** limits the distance
-of the bounce. Both strength controls accept values above 0 through 4.
-Use the checkboxes to turn effects off.
+Open **GI**, check **Enable GI** and look for color spilling from a bright
+wall onto a nearby floor. **GI reach** limits the distance of each bounce.
+Low traces one segment and the other qualities trace up to two. Both
+strength controls accept values greater than 0 and at most 4. Use the
+checkboxes to turn effects off.
 
-Start with **Samples (1–4)** at 1. Each enabled indirect effect uses this
-many rays per pixel, separately from the soft shadow samples.
+Start with **Samples (1–4)** at 1. Reflections and Custom GI share this
+count. Soft shadows have their own sample control. Running reflections
+alongside GI forces the indirect pass to trace at every raster pixel.
+Return to **GI → Show → Shaded** to measure the combined cost. **GI only**
+hides traced reflections and can use a coarser grid.
 
 ## Check the preview
 
@@ -82,8 +93,9 @@ Check the strip below the viewport before comparing timings.
 | Footer | What to check |
 | --- | --- |
 | Ray queries unavailable | The device is using raster lighting. Selecting another platform cannot add support to the preview GPU. |
+| Software GI idle | Check **GI → Enable GI** and visible opaque geometry. This device can trace diffuse light in software. |
 | No ray tracing pass in the latest view | Check **Enabled**, at least one active effect and nearby visible geometry. |
 | Instance counts or a backend name | The pass ran. With GPU timestamps available, compare geometry build, direct effects and indirect lighting times as you enable each feature. |
 
-See [hardware ray tracing](../../engine/ray_tracing.md#check-the-result)
+See [ray tracing and GI](../../engine/ray_tracing.md#check-the-result)
 for game diagnostics, supported geometry and material limits.

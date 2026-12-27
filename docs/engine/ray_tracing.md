@@ -4,7 +4,9 @@ Kaiju uses Vulkan ray queries or Direct3D 12 inline ray queries (DXR 1.1) for so
 
 ## Enable in a game
 
-In [Lighting → Rays](lighting.md#rays), select a platform and optionally a stage, enable the effect and choose Low, Medium, High or Advanced. Save and relaunch the game. The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade.
+For diffuse bounce, open [Lighting → GI](lighting.md#global-illumination), select the game, platform or stage profile, enable GI and choose a quality. Starting from a fresh profile enables GI alone. Use [Lighting → Rays](lighting.md#rays) for shadows, AO and reflections. **Rays → Enabled** is the master switch for all these effects. Save and relaunch the game.
+
+The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade. Leave `KAIJU_RAY_TRACING` unset for normal profile selection.
 
 For a code-only game, start with a preset and customize it before device creation.
 
@@ -62,7 +64,7 @@ For a launch override set `KAIJU_RAY_TRACING` before starting the game.
 | `low`, `medium`, `high`, `advanced` | Request a production preset from the [quality table](lighting.md#rays) |
 | `reflections` or `gi` | Enable just the named effect with denoising, animated geometry and foliage |
 
-Other nonempty values disable ray tracing. Set `KAIJU_RAY_PIPELINE=0` to force compute queries for comparison. By default a game that requests reflections or GI tries `VK_KHR_ray_tracing_pipeline` or DXR `DispatchRays` if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.
+Other nonempty values disable ray tracing. On hardware with ray queries, set `KAIJU_RAY_PIPELINE=0` to force inline queries for comparison. By default a game that requests reflections or GI tries `VK_KHR_ray_tracing_pipeline` or DXR `DispatchRays` if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.
 
 ## Check the result
 
@@ -82,12 +84,16 @@ Incompatible G-buffer layouts, shader failures and allocation errors can leave r
 
 ### Diagnostic views
 
-For [lighting diagnostics](lighting.md#lighting-diagnostics), choose `rayTracing.backend` with `render.configure`. Use `query` for compute ray queries or `pipeline` to request a dedicated pipeline for reflections and GI. The default `auto` prefers the pipeline when available. Shadows and AO always use queries. A saved pipeline preference falls back to queries when necessary. A running game rejects an explicit pipeline request if the device lacks that reservation. Check `activeBackend`, `dispatched` and `fallbackReason` after rendering. Use `render.capabilities{probe=true}` headlessly to test feature negotiation without loading the stage.
+Choose **Lighting → GI → Show advanced settings** or use `render.configure` with `rayTracing.backend`. **Auto** (`auto`) prefers a dedicated pipeline. **Ray queries** (`query`) selects inline queries on capable hardware. **Ray pipeline** (`pipeline`) requests a dedicated pipeline. GI and reflections share this choice. Traced shadows and AO always use queries. A saved pipeline preference falls back to queries when necessary. A running game rejects an explicit pipeline request if the device lacks that reservation. Check `activeBackend`, `softwareGI`, `dispatched` and `fallbackReason` after rendering. Use `render.capabilities{probe=true}` headlessly to test feature negotiation without loading the stage.
+
+For a quick comparison in the editor, use **Show** on the GI tab. These [temporary previews](lighting.md#global-illumination) reset when you change scope or leave the tab. In [automation](lighting.md#lighting-diagnostics), `rayTracing.debug` is a profile field. Restore its original value before saving.
 
 In a headless MCP session on a saved stage, check for the `lighting` capability and use `execute` to preview a ray tracing profile. Leave `KAIJU_RAY_TRACING` unset so the profile controls the preview.
 
 ```lua
-kaiju.render.configure{stage=true, rayTracing={quality="advanced", debug="gi"}}
+kaiju.render.configure{stage=true, rayTracing={
+    enabled=true, globalIllumination=true, giQuality="medium", debug="gi"
+}}
 return kaiju.render.settings().effective.rayTracing
 ```
 
@@ -100,10 +106,13 @@ Use MCP `capture` with `{"target":"production","frames":8}` for the rendered ima
 | `ao` | Grayscale ambient visibility after AO strength. White is unoccluded. |
 | `reflections` | Reflected light alone against black |
 | `gi` | Diffuse bounce alone against black |
+| `coverage` | Cyan for sampled centers, blue for reconstructed receivers, orange for receivers without spatial support and black for excluded pixels |
 | `raw` | Lit scene with the ray denoisers bypassed |
 | `filtered` | Lit scene with the ray denoisers enabled |
 
-For another view, patch only `debug` at the same scope. For example, use `kaiju.render.configure{stage=true, rayTracing={debug="off"}}` before saving. Selecting a quality again resets the ray settings. Isolated views require the corresponding effect and respect `denoise`. Changing views resets ray history. Use matching camera positions and settling frames for comparisons. Camera grading and temporal AA can still affect the displayed pixels.
+Coverage shows where the current grid can supply a diffuse estimate. A cyan center can still receive no light. Missing opaque surface data, invalid normals, fully metallic surfaces and receivers beyond the view range appear black. If a narrow surface appears orange, try a finer grid. Traced reflections or unfiltered GI use a center at every eligible raster pixel.
+
+For another view, patch only `debug` at the same scope. Use `kaiju.render.configure{stage=true, rayTracing={debug="off"}}` to return to normal composition. Isolated views require the corresponding effect and respect `denoise`. Changing views resets ray history. Use matching camera positions and settling frames for comparisons. Camera grading and temporal AA can still affect the displayed pixels.
 
 ## Scope and tradeoffs
 
@@ -120,7 +129,7 @@ Ray history advances on submission. Camera resets, view or scale changes, profil
 
 ### Reflections and global illumination
 
-Advanced adds reflections and surface GI to Medium. The default reflection reach is 12 m, with roughness up to 0.65. GI traces up to 6 m per segment. The two strengths default to 1. Control these with `ReflectionDistance`, `ReflectionStrength`, `MaxRoughness`, `GIDistance` and `GIStrength`.
+The standalone `RayTracingPreset("advanced")` adds reflections and surface GI to Medium. A base quality change on a configured profile uses `WithBaseQuality` to preserve existing GI settings. Choose `rayTracing.giQuality` independently of `rayTracing.quality`. The default reflection reach is 12 m, with roughness up to 0.65. GI traces up to 6 m per segment. The two strengths default to 1. Control these with `ReflectionDistance`, `ReflectionStrength`, `MaxRoughness`, `GIDistance` and `GIStrength`.
 
 The surface cache has two parts. Persistent texture-space records describe how a surface responds to light, including when it is outside the view. A visible grid holds the current frame's diffuse path estimates. New paths intersect actual scene geometry, so a light or blocker outside the image can still affect the result. Only the display filter reads previous image colors. A camera cut or a new profile discards incompatible history. No lighting bake is required.
 
@@ -138,9 +147,9 @@ Diffuse-only hits use interpolated vertex normals and a repeating UV0 response t
 
 In diffuse-only filtered views, the display filter works on a neutral matte image. It applies the primary material's color and metallic response at each final pixel, preserving fine details such as painted stripes. Medium runs spatial and temporal filtering on the visible grid before expanding it with four depth- and normal-aware taps. Other coarse presets filter a larger stencil in the display pass. History can briefly trail an abrupt lighting change. Opaque lighting resolves before transparent layers blend. Transparent geometry does not participate in secondary transport.
 
-On desktop, set `KAIJU_MAX_ANISOTROPY` before starting the process to cap anisotropic filtering of linear mipmapped textures. The accepted values are `1` (trilinear), `2`, `4`, `8` and `16`. Omit the setting for the normal device default. Lower values can soften textures at grazing angles. This setting is independent of GI quality.
+The [Lighting profile](lighting.md#global-illumination) stores `maxAnisotropy` and `giTargetFPS` at the top level alongside `rayTracing`. In Go these are `lighting.Profile.MaxAnisotropy` and `lighting.Profile.GITargetFPS`. A zero value selects the default for either field. On Vulkan and D3D12 the filtering limit affects mipmapped linear scene textures independently of GI quality. Desktop launches can also cap filtering with `KAIJU_MAX_ANISOTROPY` set to `1` (trilinear), `2`, `4`, `8` or `16`. The strictest device, process and profile limit applies. The FPS target only sets the reference budget in the editor.
 
-Use the engine upgrade workflow to refresh stock shaders before rebuilding an older project. Rebuild or resave existing Material Studio graphs to generate hit metadata. See [implementation provenance](surface_gi_provenance.md) for the design rationale and source review.
+Use the engine upgrade workflow to refresh stock shaders before rebuilding an older project. Rebuild or resave existing Material Studio graphs to generate hit metadata.
 
 ### Geometry
 

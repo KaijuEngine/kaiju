@@ -44,6 +44,20 @@ type frameBackend interface {
 
 type backendResource interface{ Close() }
 
+// Only scene materials use the view's filtering preference. Attachments,
+// picking, presentation and overlays keep their existing samplers.
+func (view *RenderViewFrame) materialAnisotropy(pass *RenderPass, group *DrawInstanceGroup) int {
+	limit := view.Options.Lighting.MaxAnisotropy
+	if limit == 0 || view.Options.UIIsolation || group.MatchesLayer(RenderLayerUI) || pass.IsShadowPass() {
+		return 0
+	}
+	name := pass.construction.Name
+	if name == "ui_css" || name == "gizmo_overlay" || isEditorIDPass(name) {
+		return 0
+	}
+	return limit
+}
+
 func isEditorIDPass(name string) bool {
 	return name == "editor_pick" || name == "editor_picking" || name == "editor_selection"
 }

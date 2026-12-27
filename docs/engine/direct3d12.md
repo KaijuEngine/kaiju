@@ -39,6 +39,9 @@ for custom shaders and Material Studio.
   it with `KAIJU_RENDERER=d3d12` also enables DXIL generation. Neither
   variable changes the saved setting or the packaged game's default.
 - `KAIJU_D3D12_WARP=1` selects Microsoft's software adapter for testing.
+- `KAIJU_MAX_ANISOTROPY` caps filtering at 1 (trilinear), 2, 4, 8 or 16.
+  The [Lighting profile](lighting.md#global-illumination) can lower this
+  limit for mipmapped scene textures while the game is running.
 - `KAIJU_GPU_ID` selects a hardware model for desktop Vulkan, including
   offscreen compute, and Windows x64 D3D12. Use two hexadecimal numbers
   separated by a colon, such as `1002:164e`. Each number accepts one to
@@ -99,9 +102,16 @@ Windowed and borderless fullscreen use the same rules.
 
 ## Hardware ray tracing
 
-Select **D3D12** and use the same [Lighting profiles and ray
-tests](ray_tracing.md) as Vulkan. A quick test on a DXR Tier 1.1 and
-Shader Model 6.5 adapter is
+Select **D3D12** and enable diffuse bounce in [Lighting → GI](lighting.md#global-illumination).
+Use **Lighting → Rays** for traced shadows, ambient occlusion and
+reflections. Save the profile and relaunch the game. D3D12 requires
+DXR Tier 1.1 and Shader Model 6.5 for these effects. WARP and unsupported
+adapters keep raster lighting. The [software GI fallback](ray_tracing.md#check-the-result)
+is specific to Vulkan.
+
+For an integration test, run the following commands in a separate
+PowerShell session. The launch override replaces the saved ray settings
+for processes started in that session.
 
 ```powershell
 $env:KAIJU_RENDERER = "d3d12"
@@ -110,10 +120,12 @@ $env:KAIJU_RAY_TRACING = "advanced"
 ```
 
 Shadows and ambient occlusion use inline ray queries. Reflections and GI
-use a ray generation, miss, any-hit and closest-hit library when available.
-Set `KAIJU_RAY_PIPELINE=0` to force inline queries for these effects.
+share the backend selected in the GI tab's advanced settings. **Auto**
+and **Ray pipeline** use a ray generation, miss, any-hit and closest-hit
+library when available, with inline queries as the fallback. Choose
+**Ray queries** or set `KAIJU_RAY_PIPELINE=0` to compare inline queries.
 Both paths share the scene, cutout masks, material data and temporal
-filtering. Raster lighting remains available on unsupported adapters.
+filtering.
 
 The stock DXIL pack includes the ray shaders. Regenerate it from `src`
 with `go generate ./rendering/dxil` after editing the shared GLSL or

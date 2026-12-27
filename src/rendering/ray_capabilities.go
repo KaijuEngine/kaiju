@@ -10,6 +10,9 @@ import (
 // negotiation, and actual dispatch. A raster-only instance never enables
 // the feature probe. Its extension list alone cannot prove feature support.
 type RayTracingCapabilities struct {
+	// DedicatedVideoBytes is the adapter's dedicated allocation when
+	// reported by DXGI. Zero can also mean no dedicated heap was reported.
+	DedicatedVideoBytes    uint64 `json:"dedicatedVideoBytes,omitempty"`
 	SoftwareGI             bool   `json:"softwareGI"`
 	DeviceName             string `json:"deviceName"`
 	QueryExtensions        bool   `json:"queryExtensions"`
@@ -111,6 +114,9 @@ func (g *GPUDevice) RayTracingCapabilities() RayTracingCapabilities {
 	}
 	if d.backend != nil {
 		c.QueryExtensions, c.PipelineExtension = n.queryAvailable, n.pipelineAvailable
+		if adapter, ok := d.backend.(interface{ VideoMemory() uint64 }); ok {
+			c.DedicatedVideoBytes = adapter.VideoMemory()
+		}
 	} else {
 		for _, ext := range rayQueryExtensions {
 			if !p.IsExtensionSupported(ext) {

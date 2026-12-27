@@ -7,6 +7,8 @@ int surfacePitch() {
     return max(int(reflection.z),1);
 }
 
+bool surfaceCoverage() { return tuning.w == 2.0; }
+
 vec3 diffuseColor(uint flags, vec3 base) {
     if ((flags & 0x20000000u) != 0u) {
         uint c = ((flags >> 2u) & 63u) | (((flags >> 23u) & 31u) << 6u);
@@ -40,7 +42,6 @@ vec3 surfaceDirection(vec3 n, vec2 samplePair) {
 // raster lighting. A first miss therefore adds nothing. The last surface
 // uses the environment term, never adding it twice at intermediate hits.
 vec3 solveSurface(ivec2 address, vec4 pos, vec3 normal, float metal, vec3 base) {
-    if (metal >= 1.0) return vec3(0);
     vec3 directionToEye = camera.xyz-pos.xyz;
     vec3 n = dot(normal,directionToEye) < 0.0 ? -normal : normal;
     vec3 rho = vec3(0.96);
@@ -145,6 +146,12 @@ void filterGrid(ivec2 tile, ivec2 size, int pitch) {
             peak = max(peak,sampleColor);
             total += weight;
         }
+    }
+    // In coverage mode this buffer carries support only to expandGrid.
+    // Never blend earlier frames into the current footprint.
+    if (surfaceCoverage()) {
+        nextHistory[i] = uvec2(packF2x11_1x10(vec3(sum.x>0.0 ? 1.0 : 0.0)),1u);
+        return;
     }
     vec4 motion = raster.w != 0u ? texelFetch(scene[3],pixel,0) : vec4(0);
     vec3 current = sum/total;
@@ -260,6 +267,7 @@ vec3 displaySurface(ivec2 pixel, ivec2 size, vec3 p, vec3 n, vec2 factors, vec4 
         }
     }
     if (total <= 0.0) return vec3(0);
+    if (surfaceCoverage()) return sum;
     // A dark footprint can be a missed emitter. Allow a small residual,
     // but bound old highlights even when the new light is dim and nonzero.
     vec3 current = sum/total;

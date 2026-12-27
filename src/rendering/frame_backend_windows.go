@@ -510,6 +510,9 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 	}
 	f := &draw.state.frameData
 	bindings := d3d12.Bindings{Globals: b.globals, Textures: map[uint32][]*d3d12.Texture{}, Cubes: map[uint32]int{}, Buffers: map[uint32][]byte{}}
+	if cascade < 0 {
+		bindings.MaxAnisotropy = view.materialAnisotropy(mat.renderPass, group)
+	}
 	bindings.Push = draw.push
 	if group.spriteBatch && !group.gpuSprites {
 		bindings.InstanceCapacity = cap(f.raw)

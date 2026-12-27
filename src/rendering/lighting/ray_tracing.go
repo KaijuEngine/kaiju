@@ -91,6 +91,24 @@ func RayTracingPreset(quality string) (RayTracing, error) {
 	return r.WithIndirectDefaults(), nil
 }
 
+// WithBaseQuality applies a ray preset without replacing an authored GI
+// setup. A first preset still supplies all its defaults. The master switch
+// remains independent once a profile has been configured.
+func (r RayTracing) WithBaseQuality(quality string) (RayTracing, error) {
+	next, err := RayTracingPreset(quality)
+	if err != nil || r == (RayTracing{}) {
+		return next, err
+	}
+	r = r.WithIndirectDefaults()
+	next.Enabled = quality != "off" && r.Enabled
+	next.GlobalIllumination = r.GlobalIllumination
+	next.GIQuality, next.GIDistance, next.GIStrength = r.GIQuality, r.GIDistance, r.GIStrength
+	next.IndirectSamples, next.Backend = r.IndirectSamples, r.Backend
+	next.Denoise, next.HistoryWeight = r.Denoise, r.HistoryWeight
+	next.MaxDistance = r.MaxDistance
+	return next, nil
+}
+
 func (r RayTracing) Validate() error {
 	if r.Backend > RayBackendPipeline {
 		return fmt.Errorf("invalid ray tracing backend %d", r.Backend)

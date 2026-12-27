@@ -21,6 +21,7 @@ func TestRayDebugResolve(t *testing.T) {
 		{lighting.RayDebugGI, false, true, true, 0, 1},
 		{lighting.RayDebugRaw, true, true, false, 0, 0},
 		{lighting.RayDebugFiltered, true, true, true, 0, 0},
+		{lighting.RayDebugCoverage, true, true, true, 0, 2},
 	} {
 		p := profile
 		p.Debug = tc.mode
@@ -57,7 +58,7 @@ func TestRayDebugHistoryTransitions(t *testing.T) {
 	}
 	v := RenderViewFrame{Enabled: true, Options: RenderViewOptions{Lighting: c.Default}}
 	r := rayRenderer{advanced: true}
-	for _, debug := range []lighting.RayDebug{lighting.RayDebugShadows, lighting.RayDebugAO, lighting.RayDebugReflections, lighting.RayDebugGI, lighting.RayDebugOff} {
+	for _, debug := range []lighting.RayDebug{lighting.RayDebugShadows, lighting.RayDebugAO, lighting.RayDebugReflections, lighting.RayDebugGI, lighting.RayDebugCoverage, lighting.RayDebugOff} {
 		v.Options.Lighting.RayTracing.Debug = debug
 		r.effects.ready, r.indirect.ready = true, true
 		if !r.selectSettings(&v) || r.effects.ready || r.indirect.ready {

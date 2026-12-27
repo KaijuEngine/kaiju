@@ -31,7 +31,7 @@ func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 		if testName == "present-mode" {
 			g.presentMode = display.PresentModeVSync
 		}
-		g.rayPreview = testName == "lighting-workspace" || testName == "ray-bounce"
+		g.rayPreview = testName == "lighting-workspace" || testName == "lighting-gi" || testName == "ray-bounce"
 		if testName == "bench-lighting" || testName == "bench-static" {
 			switch size := os.Getenv("KAIJU_BENCH_RESOLUTION"); size {
 			case "", "1280x720":

@@ -31,6 +31,33 @@ func TestLightingRuntimeBudget(t *testing.T) {
 	}
 }
 
+func TestLightingFilterPreviewAndBudget(t *testing.T) {
+	m := NewRenderViewManager()
+	v, _ := m.Default()
+	p := lighting.Default().Default
+	if err := v.SetLighting(p); err != nil {
+		t.Fatal(err)
+	}
+	shadow, temporal := v.geometry.shadowRevision, v.options.temporalRevision
+	p.GITargetFPS = 90
+	if err := v.SetLighting(p); err != nil {
+		t.Fatal(err)
+	}
+	if v.Lighting() != p || shadow != v.geometry.shadowRevision || temporal != v.options.temporalRevision {
+		t.Fatal("editor budget lost or invalidated world histories")
+	}
+	next := p
+	next.MaxAnisotropy = 4
+	var preview LightingPreview
+	if err := preview.Apply(v, next); err != nil || v.Lighting() != next {
+		t.Fatal("could not preview material filtering", err)
+	}
+	preview.Reset(v)
+	if v.Lighting() != p {
+		t.Fatal("original filtering lost after preview")
+	}
+}
+
 func TestLightingCloseShadowCoverage(t *testing.T) {
 	cam := cameras.NewStandardCamera(1280, 720, 1280, 720, matrix.Vec3Zero())
 	cam.SetFarPlane(2000)

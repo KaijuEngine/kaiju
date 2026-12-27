@@ -15,7 +15,7 @@ var lightingOperations = []session.Operation{
 	{Name: "render.regression", Effect: session.Read, Bind: true, Usage: renderdiag.RegressionHelp},
 	{Name: "render.settings", Effect: session.Read, Bind: true, Usage: "kaiju.render.settings{} returns the default game view's effective lighting profile, platform, preview state and latest rayTracing dispatch counters. legacy=true means the game uses camera and code defaults."},
 	{Name: "render.capabilities", Effect: session.Read, Bind: true, Usage: "kaiju.render.capabilities{} reports the running device's ray tracing support, enabled features, active backend and fallback reason."},
-	{Name: "render.configure", Effect: session.Command, Bind: true, Usage: "kaiju.render.configure{rayTracing={quality='medium',backend='auto',foliage=false,directionalShadows=false,localShadows=false,contactShadows=false,ambientOcclusion=false,globalIllumination=true,giQuality='medium'}} previews GI alone. Choose low, medium, high, ultra or custom (uses indirectSamples). Check render.capabilities() for softwareGI and foliageEnabled. Software GI cannot use the dedicated pipeline. Hardware features require startup reservations. Also accepts preset, shadows, skylight, atmosphere, reflections and post. Code-only views start from balanced. Use render.reset{} to restore."},
+	{Name: "render.configure", Effect: session.Command, Bind: true, Usage: "kaiju.render.configure{rayTracing={quality='medium',enabled=true,backend='auto',foliage=false,directionalShadows=false,localShadows=false,contactShadows=false,ambientOcclusion=false,reflections=false,globalIllumination=true,giQuality='medium'}} previews GI alone. Hardware features require startup reservations. Also accepts preset, shadows, skylight, atmosphere, reflections and post. Code-only views start from balanced. Use render.reset{} to restore. " + renderdiag.GIHelp},
 	{Name: "render.reset", Effect: session.Command, Bind: true, Usage: "kaiju.render.reset{} restores lighting from before this session's first live patch, unless the game has replaced it."},
 	{Name: "render.profile", Effect: session.Read, Bind: true, Usage: "kaiju.render.profile{frames=30,settle=4,budgets={recordMaxMS=6}} measures 1..240 successful presentations after 0..240 settle frames. Reports per-frame CPU, GPU and ray tracing counters, percentiles and budget checks. Inspect each sample's rayIndirectMS and rayTracing fields activeBackend, giQuality, surfaceWidth, surfaceHeight, traceWidth and traceHeight."},
 }
@@ -108,6 +108,11 @@ func checkGameRayEdit(base, next lighting.RayTracing, c rendering.RayTracingCapa
 		base.GlobalIllumination, base.GIQuality = next.GlobalIllumination, next.GIQuality
 		base.GIDistance, base.GIStrength = next.GIDistance, next.GIStrength
 		base.IndirectSamples = next.IndirectSamples
+		base.Denoise, base.HistoryWeight, base.MaxDistance = next.Denoise, next.HistoryWeight, next.MaxDistance
+		switch next.Debug {
+		case lighting.RayDebugOff, lighting.RayDebugGI, lighting.RayDebugCoverage, lighting.RayDebugRaw, lighting.RayDebugFiltered:
+			base.Debug = next.Debug
+		}
 		if base == next {
 			return nil
 		}
