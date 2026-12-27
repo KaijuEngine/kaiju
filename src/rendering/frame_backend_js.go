@@ -40,6 +40,7 @@ type webGPU struct {
 	bindings                            []webBinding
 	draw                                int
 	packed                              []byte
+	geometryScratch                     []byte
 	deform                              deformUploadQueue
 }
 

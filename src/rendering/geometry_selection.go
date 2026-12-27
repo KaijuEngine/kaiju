@@ -126,6 +126,17 @@ func (v RenderViewFrame) geometryProjection() geometryProjection {
 	return geometryProjection{eye: c.Position(), forward: c.Forward(), near: matrix.Float(c.NearPlane()), ortho: c.IsOrthographic(), pixelScale: matrix.Abs(c.Projection()[5]) * height * .5, casterFrusta: casterFrusta{frustum: c.Frustum()}}
 }
 
+func (view RenderViewFrame) updateGeometryProjection() {
+	if v := view.Key(); v != nil {
+		projection := view.geometryProjection()
+		v.mutex.Lock()
+		if !v.geometry.frozen || v.geometry.projection.pixelScale == 0 {
+			v.geometry.projection = projection
+		}
+		v.mutex.Unlock()
+	}
+}
+
 // Bound the largest singular value by the maximum row sum of A^T A.
 // This accounts for both nonuniform scale and shear from parent transforms.
 func geometryScale(model matrix.Mat4) matrix.Float {
@@ -371,7 +382,7 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		}
 		stats.SourceTriangles = a.sourceTriangles * state.visibleCount
 		stats.Triangles = stats.SourceTriangles
-	} else if !frozen && mode == GeometryShaded && g.geometry.compute.prepare(g, s, a, p, view, shadow) {
+	} else if g.LogicalDevice.backend == nil && !frozen && mode == GeometryShaded && g.geometry.compute.prepare(g, s, a, p, view, shadow) {
 		stats = s.gpuStats
 	} else {
 		stats = s.selectRanges(&g.geometry, a, p, mode, frozen)
@@ -388,9 +399,9 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 			// for a retained depth image.
 			return
 		}
-		if len(s.indirect) == 0 {
+		if len(s.indirect) == 0 && g.LogicalDevice.backend == nil {
 			g.geometry.compute.shadow(g, s)
-		} else {
+		} else if len(s.indirect) != 0 {
 			g.passes.geometry.ShadowGPUPlacements += len(s.models)
 		}
 		if len(s.indirect) > 0 {

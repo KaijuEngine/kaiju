@@ -652,14 +652,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			viewLights.Lights = state.lights.values[:state.lights.count]
 			device.prepareSkylight(state, view)
 		}
-		if v := view.Key(); v != nil {
-			projection := view.geometryProjection()
-			v.mutex.Lock()
-			if !v.geometry.frozen || v.geometry.projection.pixelScale == 0 {
-				v.geometry.projection = projection
-			}
-			v.mutex.Unlock()
-		}
+		view.updateGeometryProjection()
 		target := view.Target()
 		if target != nil {
 			if err := device.PrepareRenderTarget(target); err != nil {

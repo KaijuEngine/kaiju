@@ -604,7 +604,7 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 		files = append(files, sc)
 		// Preserve the original product for source queries and legacy draws.
 		// Ship independently addressable groups for the streaming draw path.
-		if !target.web && allReferencedContent[i].Config.Type == (content_database.Mesh{}).TypeName() {
+		if allReferencedContent[i].Config.Type == (content_database.Mesh{}).TypeName() {
 			raw, err := p.fileSystem.ReadFile(relPath)
 			if err != nil {
 				return err
@@ -677,9 +677,6 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 		files = append(files, content_archive.SourceContent{Key: textures.ProjectPPUKey, RawData: data})
 	}
 	geometry := p.Settings.VirtualizedGeometry.Normalized()
-	if target.web {
-		geometry.Enabled = false
-	}
 	geometrySettings, err := json.Marshal(geometry)
 	if err != nil {
 		return err

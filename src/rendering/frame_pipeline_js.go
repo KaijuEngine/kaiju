@@ -22,6 +22,7 @@ type webPipelineKey struct {
 	topology           gpu_enums.PrimitiveTopology
 	compare            gpu_enums.CompareOp
 	test, write, blend bool
+	geometryDebug      bool
 	src, dst           string
 	alphaSrc, alphaDst string
 }
@@ -102,6 +103,12 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	}
 	p.layout = b.device.Call("createBindGroupLayout", webDict{"entries": bindings})
 	layout := b.device.Call("createPipelineLayout", webDict{"bindGroupLayouts": []any{p.layout}})
+	fragment := "fsMain"
+	if key.geometryDebug {
+		// Keep the material's vertex displacement and instance layout.
+		code += "\n@fragment fn fsGeometry() -> @location(0) vec4f { return pushData[0]; }\n"
+		fragment = "fsGeometry"
+	}
 	label := key.shader.data.Name + "/" + key.pass
 	module := b.device.Call("createShaderModule", webDict{"label": label, "code": code})
 	primitive := webDict{}
@@ -157,13 +164,16 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	}
 	p.pipeline = b.device.Call("createRenderPipeline", webDict{"label": label, "layout": layout,
 		"vertex":    webDict{"module": module, "entryPoint": "vsMain", "buffers": []any{webVertexLayout()}},
-		"fragment":  webDict{"module": module, "entryPoint": "fsMain", "targets": targets},
+		"fragment":  webDict{"module": module, "entryPoint": fragment, "targets": targets},
 		"primitive": primitive, "depthStencil": depth})
 	return p, nil
 }
 
 type webPass struct {
 	b             *webGPU
+	device        *GPUDevice
+	view          *RenderViewFrame
+	lights        LightsForRender
 	encoder       js.Value
 	format        string
 	globals       webRange
@@ -220,6 +230,23 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	}
 	instances := f.raw[start*stride : (start+count)*stride]
 	first, num := uint32(0), group.Mesh.MeshId.indexCount
+	var ranges []geometryRange
+	// Cached local shadow faces have no camera cut. They draw stable roots
+	// independently of the directional cascades that reuse the same capture.
+	if p.view != nil && group.static == nil && group.Mesh.virtual != nil {
+		s := &state.geometry
+		state.visibleCount = count
+		s.models = f.models
+		p.device.prepareGeometry(group, state, *p.view, p.lights, false)
+		if s.culled {
+			return nil
+		}
+		if s.original != nil {
+			mesh = s.original.MeshId.native.(*webMesh)
+			num = s.original.MeshId.indexCount
+		}
+		ranges = s.ranges
+	}
 	if field := group.static; field != nil {
 		first, num = field.firstIndex, field.drawIndexCount(group.Mesh)
 		count = len(field.models)
@@ -237,7 +264,8 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	}
 	pipe := &mat.pipelineInfo
 	key := webPipelineKey{shader: mat.Shader, pass: mat.renderPass.construction.Name, format: p.format, textures: len(mat.Textures),
-		raster: pipe.Rasterization, topology: pipe.InputAssembly.Topology, compare: pipe.DepthStencil.DepthCompareOp,
+		geometryDebug: len(ranges) != 0 && state.geometry.debug,
+		raster:        pipe.Rasterization, topology: pipe.InputAssembly.Topology, compare: pipe.DepthStencil.DepthCompareOp,
 		test: pipe.DepthStencil.DepthTestEnable, write: pipe.DepthStencil.DepthWriteEnable,
 		src: "src-alpha", dst: "one-minus-src-alpha", alphaSrc: "one", alphaDst: "one-minus-src-alpha"}
 	switch {
@@ -301,7 +329,7 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 		}
 	}
 	k.instances = b.upload(instances)
-	if len(p.localFaces) == 0 {
+	if len(p.localFaces) == 0 && !key.geometryDebug {
 		k.push = b.upload(p.push[:])
 	}
 	if p.cascade < 0 {
@@ -344,13 +372,11 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 		p.encoder.Call("setPipeline", pipeline.pipeline)
 		p.active = pipeline
 	}
-	if p.mesh != mesh {
-		p.encoder.Call("setVertexBuffer", 0, mesh.vertices)
-		if mesh.indices.Truthy() {
-			p.encoder.Call("setIndexBuffer", mesh.indices, "uint32")
-		}
-		p.mesh = mesh
+	if len(ranges) != 0 {
+		p.drawGeometry(mesh, ranges, k, key.geometryDebug)
+		return nil
 	}
+	p.bindMesh(mesh)
 	emit := func() {
 		p.encoder.Call("setBindGroup", 0, b.bindGroup(k))
 		if num > 0 {
@@ -375,6 +401,16 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 		}
 	}
 	return nil
+}
+
+func (p *webPass) bindMesh(mesh *webMesh) {
+	if p.mesh != mesh {
+		p.encoder.Call("setVertexBuffer", 0, mesh.vertices)
+		if mesh.indices.Truthy() {
+			p.encoder.Call("setIndexBuffer", mesh.indices, "uint32")
+		}
+		p.mesh = mesh
+	}
 }
 
 // Draw order is stable for most frames. Reuse native bind groups while all
