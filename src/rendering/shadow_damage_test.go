@@ -5,6 +5,7 @@ import (
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
 )
 
 func shadowDamageGroup(s DrawInstance) DrawInstanceGroup {
@@ -13,6 +14,31 @@ func shadowDamageGroup(s DrawInstance) DrawInstanceGroup {
 	group.MaterialInstance = &Material{renderPass: &RenderPass{construction: RenderPassDataCompiled{Name: "light_offscreen"}}}
 	group.AddInstance(s)
 	return group
+}
+
+func TestStudioShadowDamage(t *testing.T) {
+	group := rigidGroup()
+	s := group.MaterialInstance.Shader
+	s.data = ShaderDataCompiled{modules: &materialModules{rigidShadow: true}}
+	s.pipelineInfo.DepthStencil.DepthCompareOp = gpu_enums.CompareOpLess
+	group.MaterialInstance.renderPass = &RenderPass{construction: RenderPassDataCompiled{Name: "light_offscreen"}}
+	instance := newTestDrawInstance()
+	group.AddInstance(instance)
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{}, 0))
+	frame := &group.viewStateForView(view.Key()).frameData
+	group.CaptureDataForView(LightsForRender{}, view)
+	instance.ModelPtr()[12] = 10
+	group.CaptureDataForView(LightsForRender{}, view)
+	old := group.Mesh.bounds
+	if !frame.damage.valid || frame.damage.bounds != geometry.AABBUnion(old, old.Transform(*instance.ModelPtr())) {
+		t.Fatalf("expected only the old and new Studio caster footprints: %+v", frame.damage)
+	}
+	s.data.modules.rigidShadow = false
+	instance.ModelPtr()[12] = 20
+	group.CaptureDataForView(LightsForRender{}, view)
+	if frame.damage.valid || s.clipsShadowDepth() {
+		t.Fatal("localized a programmable vertex displacement using unmodified mesh bounds")
+	}
 }
 
 func TestShadowDamagePackedModelsAndOpacity(t *testing.T) {

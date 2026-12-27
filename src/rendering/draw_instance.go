@@ -884,7 +884,10 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 	need := len(state.visible) * size
 	previous := state.frameData.raw
 	changed := len(previous) != need
-	track := d.shadowCaster && state.frameData.ready && d.static == nil &&
+	// Studio depth passes reuse surface instances, so their Go types alone
+	// cannot identify them as rigid casters. Check the compiled variant.
+	rigid := d.shadowCaster || (d.MaterialInstance != nil && d.MaterialInstance.Shader.clipsShadowDepth())
+	track := rigid && state.frameData.ready && d.static == nil &&
 		d.Mesh != nil && !d.Mesh.dynamic && len(state.frameData.bound) == 0
 	damage := shadowDamage{from: state.frameData.revision, regions: state.frameData.damage.regions}
 	if damage.regions != nil {

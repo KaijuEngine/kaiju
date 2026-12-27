@@ -112,6 +112,12 @@ func TestRigidMotionEligibility(t *testing.T) {
 	check(true) // Still tracks model motion before the first vertex edit.
 	s.Fragment = "pbr_masked.frag.spv"
 	check(true)
+	s.Vertex, s.Fragment = "surface.vert.spv", "surface.frag.spv"
+	check(false) // No transform contract for arbitrary native shaders.
+	group.MaterialInstance.programConfig = &materialProgramConfig{pass: "transparent.renderpass"}
+	check(false)
+	group.MaterialInstance.programConfig.pass = "opaque.renderpass"
+	check(true)
 	group.Mesh.dynamic = false
 	group.Layer = RenderLayerEditor
 	check(false)

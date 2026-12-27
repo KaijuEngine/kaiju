@@ -31,12 +31,14 @@ func (v *RenderView) LocalShadowStats() LocalShadowStats {
 	return v.localShadowStats
 }
 
-// Matrix already includes the filtering guard. Use the entire tile as
-// viewport and scissor, and clear that tile alone to depth 1.
+// Matrix already includes the filtering guard. Always use the entire tile
+// as viewport. Backends with load-preserving partial clears may restrict
+// the clear and scissor together to the dirty region of a resident tile.
 type localShadowDraw struct {
 	Matrix     matrix.Mat4
 	X, Y, Size int
 	Offset     uint32 // absolute word address of Matrix in LocalLightGrid.Words
+	damage     localShadowRect
 }
 
 type localShadowKey struct {

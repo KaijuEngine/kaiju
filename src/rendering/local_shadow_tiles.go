@@ -60,6 +60,7 @@ func (t *localShadowTiles) release(tile, size int) {
 }
 
 func (a *localShadowAtlas) redraw(f *localShadowFace, tile, size int) {
+	var damage localShadowRect
 	if f.tile != tile || f.size != size {
 		if f.tile >= 0 {
 			a.tiles.release(f.tile, f.size)
@@ -69,10 +70,12 @@ func (a *localShadowAtlas) redraw(f *localShadowFace, tile, size int) {
 		}
 		a.tiles.occupy(tile, size)
 		f.tile, f.size = tile, size
+	} else if f.valid {
+		damage = f.damage
 	}
 	f.wait, f.valid, f.damage = 0, true, localShadowRect{}
 	x, y := localShadowXY(tile)
-	a.draws = append(a.draws, localShadowDraw{f.matrix, x, y, size, f.offset})
+	a.draws = append(a.draws, localShadowDraw{f.matrix, x, y, size, f.offset, damage})
 }
 
 func (a *localShadowAtlas) evict(v *localShadowFace) int {

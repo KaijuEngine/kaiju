@@ -53,7 +53,8 @@ func (s *Shader) clipsShadowDepth() bool {
 		return false
 	}
 	d, p := &s.data, s.pipelineInfo
-	return ((d.Vertex == "depth.vert.spv" && d.Fragment == "depth.frag.spv") ||
+	return ((d.modules != nil && d.modules.rigidShadow) ||
+		(d.Vertex == "depth.vert.spv" && d.Fragment == "depth.frag.spv") ||
 		(d.Vertex == "depth_masked.vert.spv" && d.Fragment == "depth_masked.frag.spv")) &&
 		d.Geometry == "" && d.TessellationControl == "" && d.TessellationEvaluation == "" &&
 		!p.Rasterization.DepthClampEnable && !p.Rasterization.DepthBiasEnable &&

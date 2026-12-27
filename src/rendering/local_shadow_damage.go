@@ -233,14 +233,31 @@ func (r *localShadowRect) include(m matrix.Mat4, b geometry.AABB, size int) {
 	if reject != 0 || maxW <= 0 {
 		return
 	}
-	if minW <= 0 {
-		*r = localShadowRect{active: true, rect: matrix.Vec4{-1, -1, 1, 1}}
-		return
-	}
 	if !r.active {
 		*r = localShadowRect{active: true, rect: matrix.Vec4{1, 1, -1, -1}, depth: 1}
 	}
 	pad := matrix.Float(2*localShadowGuard) / matrix.Float(size)
+	if minW <= 0 {
+		// The box straddles the eye plane. For visible points 0 < w <=
+		// maxW, so a numerator entirely on one side of zero gives a
+		// conservative inner edge. The opposite edge extends to the rim.
+		r.depth = 0
+		for axis := range 2 {
+			lo, hi := corners[0][axis], corners[0][axis]
+			for _, c := range corners[1:] {
+				lo, hi = min(lo, c[axis]), max(hi, c[axis])
+			}
+			if lo <= 0 {
+				lo = -maxW
+			}
+			if hi >= 0 {
+				hi = maxW
+			}
+			r.rect[axis] = min(r.rect[axis], lo/maxW-pad)
+			r.rect[axis+2] = max(r.rect[axis+2], hi/maxW+pad)
+		}
+		return
+	}
 	for _, c := range corners {
 		w := 1 / c[3]
 		x, y := c[0]*w, c[1]*w

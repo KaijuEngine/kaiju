@@ -10,10 +10,32 @@ import (
 	"weak"
 
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 )
+
+func TestLocalAtlasRepair(t *testing.T) {
+	projection := localShadowProjection{direction: matrix.Vec3{0, 0, -1}, cone: .7071, far: 20}
+	job := localShadowDraw{X: 256, Y: 512, Size: 256, Matrix: projection.clip(0, 256)}
+	full, _ := job.repair(false)
+	job.damage = localShadowRect{active: true, rect: matrix.Vec4{.125, -.625, 1.3, -.241}}
+	if first, _ := job.repair(true); first != full {
+		t.Fatal("reallocated atlas retained uninitialized texels")
+	}
+	rect, f := job.repair(false)
+	if rect.Offset.X != 400 || rect.Offset.Y != 560 || rect.Extent.Width != 112 || rect.Extent.Height != 50 {
+		t.Fatalf("wrong rounded clear/scissor: %+v", rect)
+	}
+	for _, z := range []matrix.Float{1, 5, 18} {
+		inside := geometry.AABBFromWidth(matrix.Vec3{z * .5, z * .4, -z}, .01)
+		outside := geometry.AABBFromWidth(matrix.Vec3{-z * .5, z * .4, -z}, .01)
+		if !inside.IntersectsFrustum(f) || outside.IntersectsFrustum(f) {
+			t.Fatalf("incorrect perspective repair culling at z=%g", z)
+		}
+	}
+}
 
 func TestLocalAtlasVulkanFallbackUpload(t *testing.T) {
 	view := newRenderViewFrame(newRenderView(RenderViewOptions{}, 0))

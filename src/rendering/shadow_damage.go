@@ -19,9 +19,9 @@ type shadowDamage struct {
 
 // A group can contain moving objects in distant rooms. Keep a few disjoint
 // boxes for local lights, preserving the existing union for directional
-// cascades and for overflow. Allocate only after the first disjoint edit.
+// cascades. Allocate only after the first disjoint edit.
 type localShadowRegions struct {
-	boxes [8]geometry.AABB
+	boxes [32]geometry.AABB
 	count int
 }
 
@@ -44,8 +44,9 @@ func (d *shadowDamage) separate(box geometry.AABB) {
 		}
 	}
 	if r.count == len(r.boxes) {
-		// Keep the allocation for the next capture.
-		d.split, r.count = false, 0
+		// Bound the search even in large fields. Let only the last box
+		// absorb overflow, retaining the isolated footprints before it.
+		r.boxes[r.count-1] = geometry.AABBUnion(r.boxes[r.count-1], box)
 		return
 	}
 	r.boxes[r.count] = box

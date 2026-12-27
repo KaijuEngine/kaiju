@@ -11,6 +11,7 @@ type localCasterBounds struct {
 	revision     uint64
 	meshRevision uint32
 	valid        bool
+	regions      *localShadowRegions
 }
 
 func (s *DrawInstanceViewState) localShadowVisible(group *DrawInstanceGroup, frustum geometry.Frustum) bool {
@@ -27,14 +28,31 @@ func (s *DrawInstanceViewState) localShadowVisible(group *DrawInstanceGroup, fru
 	}
 	cache := &s.localBounds
 	if !cache.valid || cache.revision != f.revision || cache.meshRevision != group.Mesh.geometryRevision {
-		var volume shadowDamage
+		// A single mesh can repeat across several rooms. Keep the union
+		// for fast rejection, then test separated clusters before submitting
+		// the entire group to a light between them.
+		volume := shadowDamage{split: f.visibleCount <= 128, regions: cache.regions}
+		if volume.regions != nil {
+			volume.regions.count = 0
+		}
 		for i := range f.visibleCount {
 			if !volume.include(group.Mesh.bounds, f.raw[i*group.instanceSize:]) {
 				cache.valid = false
 				return true
 			}
 		}
-		*cache = localCasterBounds{box: volume.bounds, revision: f.revision, meshRevision: group.Mesh.geometryRevision, valid: true}
+		*cache = localCasterBounds{box: volume.bounds, revision: f.revision, meshRevision: group.Mesh.geometryRevision, valid: true, regions: volume.regions}
 	}
-	return cache.box.IntersectsFrustum(frustum)
+	if !cache.box.IntersectsFrustum(frustum) {
+		return false
+	}
+	if r := cache.regions; r != nil && r.count > 0 {
+		for i := range r.count {
+			if r.boxes[i].IntersectsFrustum(frustum) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }

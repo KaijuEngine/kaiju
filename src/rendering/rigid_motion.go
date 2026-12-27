@@ -1,9 +1,11 @@
 package rendering
 
 import (
+	"unsafe"
+
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
-	"unsafe"
+	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
 // Visibility compaction can change an instance's index every frame. Match by
@@ -68,11 +70,19 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	basic := (s.Vertex == "basic.vert.spv" || basicSkin) && s.Fragment == "basic.frag.spv"
 	pbr := (s.Vertex == "pbr.vert.spv" || pbrSkin) &&
 		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv" || s.Fragment == "pbr_masked.frag.spv")
+	skinned := basicSkin || pbrSkin
 	var companion *Material
 	if !basic && !pbr {
-		companion = mat.SelectRoot().motionVariant
+		root := mat.SelectRoot()
+		companion = root.motionVariant
 		if companion == nil {
-			return
+			// Studio only cooks a motion companion for a vertex position
+			// override. Ordinary opaque graphs use the stock model / skin
+			// transform even though their shader names are asset-specific.
+			if root.programConfig == nil || root.programConfig.pass != "opaque.renderpass" {
+				return
+			}
+			skinned = s.DescriptorCount(jointBinding, vc.DescriptorTypeStorageBuffer) != 0
 		}
 	}
 	if s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" {
@@ -123,7 +133,7 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 		return
 	}
 	deform := m.deform.capture(mesh, hasHistory)
-	if basicSkin || pbrSkin {
+	if skinned {
 		m.skin.capture(key, state, hasHistory, deform)
 		return
 	}

@@ -44,6 +44,7 @@ type MaterialModule struct {
 type materialModules struct {
 	vertex, fragment []byte
 	ray              *materials.RaySurface
+	rigidShadow      bool
 }
 
 func (s *Shader) loadStudioDXIL(vs, fs []byte) error {
@@ -142,6 +143,10 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 		!sameBufferRecords(data.DrawBuffers(), sc.DrawBuffers()) || sc.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler) > len(d.Textures) {
 		return empty, empty, fmt.Errorf("%s: incompatible shadow program", surface.Name)
 	}
+	// A Studio depth pass shares its surface's instance layout. Without a
+	// vertex override or skin, the leading model matrix bounds every caster,
+	// including alpha cutouts. Never infer this from a shader name.
+	shadow.modules.rigidShadow = p.Motion == nil && sc.DescriptorCount(jointBinding, vulkan_const.DescriptorTypeStorageBuffer) == 0
 	return surface, shadow, nil
 }
 

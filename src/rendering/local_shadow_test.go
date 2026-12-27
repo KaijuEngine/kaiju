@@ -309,6 +309,43 @@ func TestLocalShadowDisjointCasterMotion(t *testing.T) {
 	}
 }
 
+func TestLocalShadowRegionOverflow(t *testing.T) {
+	d := shadowDamage{split: true, bounds: geometry.AABBFromWidth(matrix.Vec3{}, 1)}
+	for i := 1; i < 80; i++ {
+		d.separate(geometry.AABBFromWidth(matrix.Vec3{matrix.Float(i) * 10, 0, 0}, 1))
+	}
+	r := d.regions
+	if r == nil || r.count != len(r.boxes) {
+		t.Fatal("overflow discarded disjoint footprints")
+	}
+	for i := range 80 {
+		found := false
+		for _, b := range r.boxes {
+			found = found || b.Contains(matrix.Vec3{matrix.Float(i) * 10, 0, 0})
+			if b.Contains(matrix.Vec3{5, 0, 0}) {
+				t.Fatal("overflow merged isolated rooms")
+			}
+		}
+		if !found {
+			t.Fatalf("lost caster %d", i)
+		}
+	}
+}
+
+func TestLocalShadowEyePlaneDamage(t *testing.T) {
+	m := (localShadowProjection{direction: matrix.Vec3{0, 0, -1}, cone: .7071, far: 20}).clip(0, 512)
+	var r localShadowRect
+	r.include(m, geometry.AABB{Center: matrix.Vec3{1, 0, 0}, Extent: matrix.Vec3{.25, 1, 2}}, 512)
+	if !r.active || r.depth != 0 || r.rect[0] <= 0 || r.rect[0] > .375 ||
+		r.rect[1] > -1 || r.rect[2] < 1 || r.rect[3] < 1 {
+		t.Fatalf("wrong eye-plane footprint: %+v", r)
+	}
+	r.include(m, geometry.AABB{Center: matrix.Vec3{-1, 0, 0}, Extent: matrix.Vec3{.25, 1, 2}}, 512)
+	if r.rect[0] > -1 || r.rect[2] < 1 {
+		t.Fatalf("lost prior footprint: %+v", r)
+	}
+}
+
 func TestLocalShadowStaticDetailChanges(t *testing.T) {
 	field, pass, _ := shadowLODFixture(t, 8, 0)
 	field.SetShadowDetailScale(8)
@@ -360,6 +397,9 @@ func TestLocalShadowDamageAndRecovery(t *testing.T) {
 	box := geometry.AABB{Center: matrix.Vec3{3, 0, 0}, Extent: matrix.Vec3{.1, .4, .5}}
 	d := localShadowDamage{boxes: []geometry.AABB{box}}
 	jobs := f.step(d)
+	if len(jobs) == 0 || !jobs[0].damage.active {
+		t.Fatal("resident face lost its repair bounds")
+	}
 	if len(jobs) != 1 || jobs[0].Offset != f.grid.Record(1)[27] || f.a.stats.Deferred != 1 || f.a.stats.Cached != 10 {
 		t.Fatalf("wrong priority or unrelated damage: %+v", f.a.stats)
 	}
