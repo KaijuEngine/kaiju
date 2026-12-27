@@ -4,13 +4,46 @@ package rendering
 
 import (
 	"runtime"
+	"slices"
 	"testing"
+	"unsafe"
 	"weak"
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
 )
+
+func TestLocalAtlasVulkanFallbackUpload(t *testing.T) {
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{}, 0))
+	state := &globalUniformBufferSet{localSources: gridTestLights(1)}
+	state.localSources.Lights[0].SetCastsShadows(true)
+	cam := gridTestCamera(false)
+	u := globalShaderDataForCamera(cam, nil, state.localSources, 0, matrix.Vec2{16, 8})
+	state.mapped[0] = unsafe.Pointer(&u)
+	state.localGrid.Build(&u, cam, state.localSources)
+	expected := slices.Clone(state.localGrid.Words)
+	upload := make([]uint32, len(expected))
+	size := 4 * len(upload)
+	state.localUploads[0] = &geometryBlock{capacity: size, mapped: unsafe.Slice((*byte)(unsafe.Pointer(&upload[0])), size)}
+	device := &GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{view.Key(): state}}
+	limits := &device.PhysicalDevice.Properties.Limits
+	limits.MaxImageDimension2D, limits.MaxFramebufferWidth, limits.MaxFramebufferHeight = 4096, 4096, 2048
+	pass := &RenderPass{atlasLoad: vk.RenderPass(unsafe.Pointer(new(byte)))}
+	pass.construction.AttachmentDescriptions = []RenderPassAttachmentDescriptionCompiled{{Format: gpu_types.FormatD16Unorm}}
+	d := &Drawings{plan: []passStep{{shadow: true}}, renderPassGroups: []RenderPassGroup{{renderPass: pass, layers: RenderLayerWorld}}}
+	if err := device.drawLocalShadows(d, view, state); err != nil {
+		t.Fatal(err)
+	}
+	if state.localShadows.retryFrames == 0 || !slices.Equal(upload, expected) || device.localAtlasTexture(view.Key()) != nil {
+		t.Fatal("unsupported depth target should upload intact lighting without an atlas")
+	}
+	limits.MaxStorageBufferRange = 16
+	if err := device.drawLocalShadows(d, view, state); err == nil {
+		t.Fatal("atlas fallback hid a required grid upload error")
+	}
+}
 
 func TestLocalAtlasPassCompatibility(t *testing.T) {
 	var pass RenderPass

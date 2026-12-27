@@ -183,6 +183,7 @@ func NewHost(name string, logStream *logging.LogStream, assetDb assets.Database)
 			LayerMask: rendering.RenderLayerAll,
 			Clear:     true,
 		}),
+		lighting:     lighting.NewLightingInformation(rendering.MaxLocalLights),
 		Localization: localization.Select(),
 		entitiesById: make(map[EntityId]*Entity),
 		CloseSignal:  make(chan struct{}, 1),

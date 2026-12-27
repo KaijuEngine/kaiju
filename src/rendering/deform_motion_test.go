@@ -64,7 +64,7 @@ func TestDeformMotionUsesSubmittedVertices(t *testing.T) {
 	}); n != 0 {
 		t.Fatalf("steady-state deformation allocated %g times", n)
 	}
-	mesh.resetVertexHistory()
+	mesh.resetVertexHistory(nil)
 	capture()
 	if len(frame.draws) != 2 || !frame.draws[0].fresh || len(frame.skin.draws) != 0 {
 		t.Fatal("replacement topology inherited deformation")

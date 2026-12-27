@@ -76,12 +76,16 @@ func (p *RenderPass) supportsLocalAtlas() bool {
 }
 
 func (a *localAtlasDepth) create(g *GPUDevice, pass *RenderPass) (err error) {
+	const size = localShadowAtlasSize
+	limits := &g.PhysicalDevice.Properties.Limits
+	if min(limits.MaxImageDimension2D, limits.MaxFramebufferWidth, limits.MaxFramebufferHeight) < size {
+		return errors.New("local shadow atlas exceeds device dimensions")
+	}
 	defer func() {
 		if err != nil {
 			a.destroy(g)
 		}
 	}()
-	const size = localShadowAtlasSize
 	if err = g.CreateImage(&a.depth, gpu_types.MemoryPropertyDeviceLocalBit, GPUImageCreateRequest{
 		ImageType: gpu_types.ImageType2d, Format: pass.construction.AttachmentDescriptions[0].Format,
 		Extent: matrix.Vec3i{size, size, 1}, MipLevels: 1, ArrayLayers: 1,
@@ -120,7 +124,7 @@ func (g *GPUDevice) drawLocalShadows(d *Drawings, view RenderViewFrame, state *g
 	var jobs []localShadowDraw
 	var pass *RenderPassGroup
 	if len(grid.Sources) != 0 {
-		if state.localSources.hasLocalShadowCaster() {
+		if grid.hasShadowCaster {
 			pass = d.localShadowCasters(view)
 		}
 		grid.SyncLegacy((*GlobalShaderData)(state.mapped[g.Painter.currentFrame]))
@@ -136,12 +140,10 @@ func (g *GPUDevice) drawLocalShadows(d *Drawings, view RenderViewFrame, state *g
 		if format == gpu_types.FormatD32Sfloat {
 			cache.texelBytes = 4
 		}
-		jobs = cache.prepare(grid, state.localSources, globals.CameraPosition.AsVec3(), cache.damage(view, pass))
-		if len(jobs) != 0 && !atlas.framebuffer.IsValid() {
-			if err := atlas.create(g, pass.renderPass); err != nil {
-				cache.invalidate()
-				return err
-			}
+		if atlas.framebuffer.IsValid() || cache.allocateDepth(view, func() error {
+			return atlas.create(g, pass.renderPass)
+		}) {
+			jobs = cache.prepare(grid, state.localSources, globals.CameraPosition.AsVec3(), cache.damage(view, pass))
 		}
 	} else {
 		cache.clear(view.Key())

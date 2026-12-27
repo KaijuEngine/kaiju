@@ -105,7 +105,7 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	id.indexCount = uint32(len(indices))
 	id.vertexBuffer, id.vertexBufferMemory, _ = g.createDynamicVertexBufferImpl(verts)
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)
-	mesh.resetVertexHistory()
+	mesh.resetVertexHistory(verts)
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.captureRayMesh(id, verts, indices)
 		if g.rays.software == nil {
@@ -215,7 +215,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 		slog.Error("failed to create mesh indices", "error", err)
 		return false
 	}
-	mesh.resetVertexHistory()
+	mesh.resetVertexHistory(verts)
 	g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.captureRayMesh(id, verts, indices)

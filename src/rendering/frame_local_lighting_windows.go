@@ -84,35 +84,23 @@ func (b *direct3D) prepareLocalLighting(d *Drawings, state *globalUniformBufferS
 		// DXR marks the selected local lights after the initial view capture.
 		// Hand off those slots before reserving any raster shadow tiles.
 		grid.SyncLegacy(globals)
-		for i, source := range grid.Sources {
-			if state.localSources.Lights[source].CastsShadows() && grid.Record(i)[22]>>31 == 0 {
-				pass = d.localShadowCasters(view)
-				break
-			}
+		if grid.hasShadowCaster {
+			pass = d.localShadowCasters(view)
 		}
 	}
 	if pass != nil {
 		atlas := l.atlases[view.Key()]
 		l.current = atlas.target
-		if l.current == nil {
-			cache.invalidate()
-		}
-		jobs = cache.prepare(grid, state.localSources, globals.CameraPosition.AsVec3(), cache.damage(view, pass))
-		if len(jobs) > 0 && l.current == nil {
-			target, err := b.NewTarget(localShadowAtlasSize, localShadowAtlasSize, true)
-			if err != nil {
-				cache.invalidate()
-				return err
-			}
+		if l.current != nil || cache.allocateDepth(view, func() error {
+			var err error
+			l.current, err = b.NewTarget(localShadowAtlasSize, localShadowAtlasSize, true)
+			return err
+		}) {
+			jobs = cache.prepare(grid, state.localSources, globals.CameraPosition.AsVec3(), cache.damage(view, pass))
 			if l.atlases == nil {
 				l.atlases = make(map[*RenderView]directLocalAtlas)
 			}
-			l.current = target
-		}
-		if l.current != nil && cache.stats.Faces != 0 {
 			l.atlases[view.Key()] = directLocalAtlas{state: state, target: l.current}
-		} else {
-			l.current = nil
 		}
 	} else {
 		cache.clear(view.Key())

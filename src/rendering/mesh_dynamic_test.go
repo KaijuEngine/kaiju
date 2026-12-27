@@ -74,7 +74,7 @@ func TestMeshDeformationReload(t *testing.T) {
 	cache.refresh = map[*Mesh]*Mesh{m: {}}
 	cache.ProcessPending()
 	// In the absence of a device, simulate creation on the retained pointer.
-	m.resetVertexHistory()
+	m.resetVertexHistory(nil)
 	if m.topologyRevision != 8 || m.trackDeformation || m.deformPositions != nil {
 		t.Fatal("reload reused the old geometry generation or pose")
 	}

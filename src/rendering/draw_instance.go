@@ -395,6 +395,7 @@ type DrawInstanceViewState struct {
 	// the local atlas. Their sun-cropped stream may be in use by the same frame.
 	localCaster *DrawInstanceViewState
 	localBounds localCasterBounds
+	localPoses  []localShadowPose
 	packer      instancePacker
 	InstanceDriverData
 	vfx               *vfxView

@@ -16,12 +16,18 @@ vec4 selectParticleLights(vec3 center, vec2 size, float clipW) {
     vec3 kept[4];
     for (int k=0; k<4; k++) kept[k] = vec3(0.);
     float radius = .5*length(size);
-    // A large volume can cover many cells or cross the eye plane. Search
-    // all visible records for these, including spots grazing their edges.
+    // A rotated billboard stays in one depth slice. Its center cell is
+    // sufficient only if the entire projected disk fits between tile edges.
+    // Other shapes can also cross depth slices, so use all visible records.
     uvec2 cell = uvec2(0u,localLights.words[0]);
-    vec2 tiles = vec2(localLights.words[2],localLights.words[3]);
-    if (!isVolume() && abs(clipW) > radius && all(lessThan(extent*tiles,screenSize*abs(clipW))))
-        cell = localCell(center);
+    if (localLights.words[1] != 0u && !isVolume() && effect.x <= 3. && abs(clipW) > .00001) {
+        vec4 clip = projection * (view * vec4(center,1.));
+        vec2 tiles = vec2(localLights.words[2],localLights.words[3]);
+        vec2 uv = fract((clip.xy/clip.w*.5+.5)*tiles);
+        vec2 reach = abs(vec2(projection[0][0],projection[1][1])) * (.5*radius) * tiles;
+        if (all(lessThan(reach,min(uv,1.-uv)*clip.w)))
+            cell = localCell(center);
+    }
     for (uint i=0u; i<cell.y; i++) {
         uint record = localRecord(cell.x,i);
         LightInfo light = readLocalLight(record);

@@ -4,6 +4,7 @@ package rendering
 
 import (
 	"cmp"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -11,9 +12,10 @@ import (
 )
 
 const (
-	localShadowAtlasSize = 4096
-	localShadowFaceWords = 28
-	localShadowGuard     = 2
+	localShadowAtlasSize   = 4096
+	localShadowFaceWords   = 28
+	localShadowGuard       = 2
+	localShadowRetryFrames = 120
 )
 
 // LocalShadowStats describes the last local shadow plan for a view.
@@ -79,6 +81,30 @@ type localShadowAtlas struct {
 	sample            uint64
 	budget            int
 	texelBytes        int
+	retryFrames       int
+	allocationWarned  bool
+}
+
+// Allocate before planning. Without a depth target the fresh grid still
+// contains all direct lights and ray markers, with zero raster face offsets.
+// Only eligible frames count toward the next attempt.
+func (a *localShadowAtlas) allocateDepth(view RenderViewFrame, create func() error) bool {
+	if a.retryFrames > 0 {
+		a.retryFrames--
+		return false
+	}
+	// An expired target may still have cached tiles in the planner.
+	a.clear(view.Key())
+	if err := create(); err != nil {
+		a.retryFrames = localShadowRetryFrames
+		if !a.allocationWarned {
+			slog.Warn("Local shadow atlas unavailable, continuing without raster local shadows", "view", view.Name(), "error", err)
+			a.allocationWarned = true
+		}
+		return false
+	}
+	a.allocationWarned = false
+	return true
 }
 
 func (a *localShadowAtlas) clear(v *RenderView) {
@@ -177,9 +203,9 @@ func (a *localShadowAtlas) drawBudget(groups int, g *GPUDevice) int {
 	return min(limit, a.budget)
 }
 
-func localShadowProjectionFor(l *Light, rec []uint32) (localShadowProjection, int) {
-	// Negative farPlane marks direct shadow ownership by ray tracing.
-	if !l.CastsShadows() || rec[22]>>31 != 0 ||
+func localShadowProjectionFor(l *Light) (localShadowProjection, int) {
+	// Ray shadows only cover near-field pixels of ray-aware materials.
+	if !l.CastsShadows() ||
 		(l.lightType != LightTypePoint && l.lightType != LightTypeSpot) {
 		return localShadowProjection{}, 0
 	}
@@ -217,7 +243,7 @@ func (a *localShadowAtlas) prepare(grid *LocalLightGrid, lights LightsForRender,
 		r := grid.Record(i)
 		r[27] = 0
 		l := &lights.Lights[src]
-		if _, n := localShadowProjectionFor(l, r); n > 0 {
+		if _, n := localShadowProjectionFor(l); n > 0 {
 			a.stats.Lights++
 			a.stats.Faces += n
 			device = l.device
@@ -250,7 +276,7 @@ func (a *localShadowAtlas) prepare(grid *LocalLightGrid, lights LightsForRender,
 	for i, src := range grid.Sources {
 		l := &lights.Lights[src]
 		rec := grid.Record(i)
-		p, n := localShadowProjectionFor(l, rec)
+		p, n := localShadowProjectionFor(l)
 		if n == 0 {
 			continue
 		}

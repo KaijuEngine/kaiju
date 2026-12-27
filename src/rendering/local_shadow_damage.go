@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/scene_visibility"
 )
 
 // The capture journal covers one transition per instance group. Transfer
@@ -15,6 +16,7 @@ import (
 // This history belongs to the atlas, never the directional cascade cache.
 type localShadowCasters struct {
 	view                     *RenderView
+	eye                      matrix.Vec3
 	revision, boundsRevision uint64
 	signature                DescriptorWriteSignature
 	revisions                []uint64
@@ -48,6 +50,9 @@ func (a *localShadowAtlas) damage(view RenderViewFrame, pass *RenderPassGroup) l
 	sig := NewDescriptorWriteSignature()
 	sig.AddUint64(uint64(view.LayerMask()))
 	sig.AddInt(int(view.Options.ViewMode))
+	var projection geometryProjection
+	detailBudget := 12000 // same bounded traversal as directional placement repairs
+	haveProjection := false
 	if pass != nil {
 		for i := range pass.draws {
 			draw := &pass.draws[i]
@@ -62,9 +67,23 @@ func (a *localShadowAtlas) damage(view RenderViewFrame, pass *RenderPassGroup) l
 					continue
 				}
 				f := &s.frameData
+				skinned := g.Mesh.shadowSkin != nil && g.MaterialInstance != nil &&
+					g.MaterialInstance.Shader != nil && g.MaterialInstance.Shader.data.Vertex == "depth_skinned.vert.spv" &&
+					len(f.bound) > jointBinding
+				if skinned {
+					// Stock skinned depth reads only the world-space palette.
+					// Changing the model record alone cannot move this caster.
+					sig.AddInt(f.visibleCount)
+					if !h.trackPoses(s, g.Mesh.shadowSkin) {
+						// A return to the last valid pose must also clear any
+						// depth written by the intervening unbounded pose.
+						sig.AddInt(-1)
+						d.all = true
+					}
+				}
 				if d.groups >= len(h.revisions) {
 					h.revisions = append(h.revisions, f.revision)
-				} else if old := h.revisions[d.groups]; old != f.revision {
+				} else if old := h.revisions[d.groups]; !skinned && old != f.revision {
 					if f.damage.valid && old == f.damage.from && old+1 == f.revision {
 						if r := f.damage.regions; r != nil && r.count > 0 {
 							h.boxes = append(h.boxes, r.boxes[:r.count]...)
@@ -83,13 +102,35 @@ func (a *localShadowAtlas) damage(view RenderViewFrame, pass *RenderPassGroup) l
 				sig.AddPointer(unsafe.Pointer(g.Mesh))
 				sig.AddUint64(uint64(g.Mesh.geometryRevision))
 				sig.AddUint64(uint64(g.Mesh.topologyRevision))
-				for _, buf := range f.bound {
+				for binding, buf := range f.bound {
+					if skinned && binding == jointBinding {
+						continue
+					}
 					sig.AddUint64(maphash.Bytes(descriptorStringSeed, buf))
 				}
 				sig.AddPointer(unsafe.Pointer(g.static))
-				if g.static != nil && g.static.pages != nil {
-					for k := range g.static.pages.chunks {
-						sig.AddUint64(g.static.pages.chunks[k].shadow.version)
+				if field := g.static; field != nil {
+					if field.pages != nil {
+						// ResetPages followed by the same selection changes the
+						// upload version but leaves the caster set untouched.
+						for k := range field.pages.chunks {
+							spans := field.pages.chunks[k].shadow.spans
+							sig.AddInt(len(spans))
+							for _, r := range spans {
+								sig.AddUint64(uint64(r.First)<<32 | uint64(r.Count))
+							}
+						}
+					}
+					if field.minPixels != 0 || field.maxPixels != 0 {
+						if !haveProjection {
+							projection = view.geometryProjection()
+							haveProjection = true
+						}
+						scale := field.shadowDetailScale(projection.pixelScale)
+						sig.AddUint64(uint64(floatWord(scale)))
+						if !d.all && projection.eye != h.eye {
+							d.all = !h.detailChanges(field, projection.eye, scale, &detailBudget)
+						}
 					}
 				}
 				if m := g.MaterialInstance; m != nil {
@@ -99,6 +140,14 @@ func (a *localShadowAtlas) damage(view RenderViewFrame, pass *RenderPassGroup) l
 					for _, t := range m.Textures {
 						sig.AddPointer(unsafe.Pointer(t))
 						if t != nil {
+							// A deferred mask can become ready or be replaced on
+							// the same Texture without an in-place pixel write.
+							if t.native != nil {
+								sig.AddUint64(maphash.Comparable(descriptorStringSeed, t.native))
+							} else {
+								sig.AddHandle(t.View.GpuHandle)
+								sig.AddHandle(t.Sampler.GpuHandle)
+							}
 							sig.AddUint64(t.contentRevision)
 						}
 					}
@@ -107,10 +156,34 @@ func (a *localShadowAtlas) damage(view RenderViewFrame, pass *RenderPassGroup) l
 		}
 	}
 	h.revisions = h.revisions[:d.groups]
+	h.eye = projection.eye
 	d.all = d.all || h.signature != sig
 	h.signature = sig
 	d.boxes = h.boxes
 	return d
+}
+
+// Static caster detail follows camera distance even when both the light
+// and placements are stationary. Include offscreen placements too. The
+// per-face damage projection below will reject unrelated lights.
+func (h *localShadowCasters) detailChanges(field *StaticInstances, eye matrix.Vec3, scale matrix.Float, budget *int) bool {
+	if field.index == nil || !field.affine || (!field.ordered && !field.bounds.ContainsAABB(field.mesh.Bounds())) {
+		return false
+	}
+	band := scene_visibility.DetailBand{Eye: eye, PixelScale: scale, MinPixels: field.minPixels, MaxPixels: field.maxPixels}
+	var changed shadowChanges
+	if !field.index.VisitDetailChanges(geometry.Frustum{}, band, h.eye, budget, func(id uint32) bool {
+		if field.pages == nil || field.shadowSelected(id) {
+			changed.include(field.shadowPlacementBounds(id))
+		}
+		return !changed.overflow
+	}) {
+		return false
+	}
+	if changed.valid {
+		h.boxes = append(h.boxes, changed.bounds)
+	}
+	return true
 }
 
 type localShadowRect struct {

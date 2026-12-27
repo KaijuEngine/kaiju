@@ -37,6 +37,20 @@ func TestRenderCallbacksIndependentOfHostTimers(t *testing.T) {
 	}
 }
 
+func TestHostLightCacheKeepsPublicSlots(t *testing.T) {
+	h := NewHost("lights", nil, nil)
+	lights := &h.Lighting().Lights
+	if len(lights.Cache) != rendering.MaxLocalLights {
+		t.Fatalf("initial public light slots = %d", len(lights.Cache))
+	}
+	if cache := lights.UpdateCache(matrix.Vec3{}); len(cache) != rendering.MaxLocalLights || cache[0].IsValid() {
+		t.Fatal("empty cache lost its compatibility slots")
+	}
+	if frame := lights.Capture(nil); len(frame.Lights) != 0 {
+		t.Fatal("public cache padding leaked into render snapshot")
+	}
+}
+
 func TestRenderFrameStorage(t *testing.T) {
 	h := NewHost("capture", nil, nil)
 	h.Window = &windowing.Window{}

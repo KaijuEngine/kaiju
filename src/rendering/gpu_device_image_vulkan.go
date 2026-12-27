@@ -73,8 +73,11 @@ func (g *GPUDevice) createImageImpl(id *TextureId, properties gpu_types.MemoryPr
 	g.LogicalDevice.dbg.track(unsafe.Pointer(tidMemory))
 
 	id.Memory.Handle = unsafe.Pointer(tidMemory)
-	vk.BindImageMemory(vk.Device(g.LogicalDevice.Handle),
-		vk.Image(id.Image.Handle), vk.DeviceMemory(id.Memory.Handle), 0)
+	if res := vk.BindImageMemory(vk.Device(g.LogicalDevice.Handle),
+		vk.Image(id.Image.Handle), vk.DeviceMemory(id.Memory.Handle), 0); res != vulkan_const.Success {
+		g.LogicalDevice.freeTextureImpl(id)
+		return fmt.Errorf("failed to bind image memory: %d", res)
+	}
 	id.Access = 0
 	id.Format.FromVulkan(info.Format)
 	id.Width = int(info.Extent.Width)

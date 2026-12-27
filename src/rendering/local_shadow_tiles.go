@@ -75,15 +75,25 @@ func (a *localShadowAtlas) redraw(f *localShadowFace, tile, size int) {
 	a.draws = append(a.draws, localShadowDraw{f.matrix, x, y, size, f.offset})
 }
 
+func (a *localShadowAtlas) evict(v *localShadowFace) int {
+	tile := v.tile
+	a.tiles.release(tile, v.size)
+	v.tile, v.valid, v.damage = -1, false, localShadowRect{}
+	a.stats.Evictions++
+	return tile
+}
+
 func (a *localShadowAtlas) schedule() {
-	if len(a.pending) > a.stats.Budget || a.stats.Faces > localShadowCells*localShadowCells {
+	overCapacity := a.stats.Faces > localShadowCells*localShadowCells
+	if len(a.pending) > a.stats.Budget || overCapacity {
 		slices.SortFunc(a.pending, localShadowOrder)
 	}
 	// Residents contains only possible split/upgrade candidates, plus
 	// eviction candidates if even the smallest tiles do not all fit.
 	slices.SortFunc(a.residents, localShadowOrder)
 	victims := a.residents
-	for _, f := range a.pending {
+	tail := len(a.pending) - 1
+	for index, f := range a.pending {
 		if len(a.draws) >= a.stats.Budget {
 			return
 		}
@@ -98,6 +108,21 @@ func (a *localShadowAtlas) schedule() {
 		for tile < 0 && size > localShadowCellSize {
 			size /= 2
 			tile = a.tiles.find(size)
+		}
+		if tile < 0 && overCapacity {
+			// Continuous motion can leave no clean residents. Consider the
+			// lowest-ranked dirty owner too, but never reclaim a tile whose
+			// draw was already scheduled. Both lists are sorted best first.
+			for tail > index && a.pending[tail].tile < 0 {
+				tail--
+			}
+			if tail > index {
+				v := a.pending[tail]
+				if len(victims) == 0 || localShadowOrder(v, victims[len(victims)-1]) > 0 {
+					tile = a.evict(v)
+					tail--
+				}
+			}
 		}
 		if tile < 0 {
 			// Split an old large tile first. Its previous owner gets a
@@ -116,10 +141,7 @@ func (a *localShadowAtlas) schedule() {
 					break
 				}
 				if localShadowOrder(f, v) < 0 {
-					tile = v.tile
-					a.tiles.release(v.tile, v.size)
-					v.tile, v.valid = -1, false
-					a.stats.Evictions++
+					tile = a.evict(v)
 					break
 				}
 			}
@@ -130,7 +152,7 @@ func (a *localShadowAtlas) schedule() {
 	}
 	// Refine only with spare work and space. Do not displace an existing
 	// tile or move a face a second time while this frame is being recorded.
-	if a.stats.Faces > localShadowCells*localShadowCells {
+	if overCapacity {
 		return
 	}
 	for _, v := range victims {

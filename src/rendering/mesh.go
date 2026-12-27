@@ -58,6 +58,7 @@ const (
 )
 
 type Mesh struct {
+	shadowSkin       *shadowSkinBounds
 	rayData          *rayMeshData
 	sky              *skySurface
 	MeshId           MeshId
@@ -77,7 +78,11 @@ type Mesh struct {
 
 // Creation can replace both buffers in place, even with the same vertex
 // count. No previously submitted pose describes this topology.
-func (m *Mesh) resetVertexHistory() {
+func (m *Mesh) resetVertexHistory(verts []Vertex) {
+	m.shadowSkin = nil
+	if !m.dynamic {
+		m.shadowSkin = newShadowSkinBounds(verts)
+	}
 	m.topologyRevision++
 	m.trackDeformation = false
 	m.deformPositions = nil
@@ -87,6 +92,8 @@ func (m *Mesh) resetVertexHistory() {
 // one mesh-local copy for all views until the next upload. The simulation
 // can already be reusing pendingVerts when motion draws are recorded.
 func (m *Mesh) captureVertexUpdate(verts []Vertex) {
+	// Deformed or replaced vertices no longer match the bind-pose envelope.
+	m.shadowSkin = nil
 	m.geometryRevision++
 	if m.sky != nil {
 		m.sky.captureSurfacePose(verts)

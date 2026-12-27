@@ -147,6 +147,26 @@ func TestWebLauncherUpgrade(t *testing.T) {
 	}
 }
 
+func TestWebLauncherUpgradeBeforeBenchmarkFlag(t *testing.T) {
+	src := engineFixture(t)
+	const old = "package main\nfunc run() { if build.Debug && engine.LaunchParams.IntegrationTest != \"\" {} }\n"
+	const native = "//go:build !js\n\npackage main\nfunc run() { if (build.Debug || build.RendererBenchmark) && engine.LaunchParams.IntegrationTest != \"\" {} }\n"
+	src["main.std.go"].Data = []byte(old)
+	p := testEngineProject(t)
+	src["main.std.go"].Data = []byte(strings.TrimPrefix(native, "//go:build !js\n\n"))
+	stripped := testEngineProject(t)
+	src["main.std.go"].Data = []byte(native)
+	src["main_js.go"] = &fstest.MapFile{Data: []byte("package main\n")}
+	for _, game := range []*Project{p, stripped} {
+		if err := game.TryUpgrade(); err != nil {
+			t.Fatal(err)
+		}
+		if readProjectFile(t, game, "src/main.std.go") != native || !game.FileSystem().Exists("src/main_js.go") {
+			t.Fatal("pre-split launcher was not migrated")
+		}
+	}
+}
+
 func TestManagedProjectsShareOnlyRuntime(t *testing.T) {
 	source := engineFixture(t)
 	one, two := testEngineProject(t), testEngineProject(t)

@@ -63,8 +63,9 @@ This check uses readbacks and does not count toward the timed results.
 `local-shadow-door` compares a moving door against a forced redraw with
 point and spot lights. It tests an offscreen blocker, a cube seam, a
 material that opts out of shadows and a delayed refresh when 129 spots
-compete for the budget. With ray queries available, also run `ray-local`
-with `KAIJU_RAY_TRACING=medium`.
+compete for the budget. With ray queries available, run `ray-local` and
+`ray-local-fallback` with `KAIJU_RAY_TRACING=medium` to check both sides
+of the ray distance cutoff.
 
 ## Build a timing executable without debug instrumentation
 

@@ -306,7 +306,7 @@ func (b *webGPU) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) error 
 		old.Close()
 		mesh.captureVertexUpdate(verts)
 	} else {
-		mesh.resetVertexHistory()
+		mesh.resetVertexHistory(verts)
 	}
 	mesh.MeshId = MeshId{native: m, vertexCount: uint32(len(verts)), indexCount: uint32(len(indices))}
 	return nil

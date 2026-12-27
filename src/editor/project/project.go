@@ -229,6 +229,15 @@ func (p *Project) Open(path string) error {
 				return err
 			}
 		}
+	} else if p.fileSystem.Exists(project_file_system.KaijuSrcFolder) {
+		// Legacy embedded projects have no pin or generated workspace.
+		files, err := p.lightingStockUpgrade(p.fileSystem.FullPath(project_file_system.KaijuSrcFolder))
+		if err != nil {
+			return err
+		}
+		if err := publishEngineFiles(&p.fileSystem, files); err != nil {
+			return err
+		}
 	}
 	p.commonInit()
 	return nil
@@ -494,6 +503,9 @@ type archiveTarget struct {
 
 func (p *Project) packageTarget(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, target archiveTarget) error {
 	defer tracing.NewRegion("Project.Package").End()
+	if err := p.fileSystem.CheckLightingCompatibility(); err != nil {
+		return err
+	}
 	byID := bindingsByID(bindings)
 	toc := content_database.TableOfContents{}
 	materials := &archiveMaterials{web: target.web, reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
@@ -887,6 +899,10 @@ func (p *Project) TryUpgrade() error {
 	}
 	if config.Mode == "managed" {
 		config.Version = ""
+	} else if err := p.fileSystem.CheckLightingRuntime(); err != nil {
+		// An upgrade preserves custom and embedded sources. Do not leave
+		// their existing games with stock shaders they cannot load.
+		return err
 	}
 	if err := p.configureEngine(config, true); err != nil {
 		return err

@@ -123,7 +123,7 @@ func (b *direct3D) uploadMesh(m *Mesh, verts []Vertex, indices []uint32) error {
 	}
 	m.MeshId = MeshId{native: &directMesh{Mesh: mesh, indices: indices, unitQuad: unitSpriteQuad(verts)}, vertexCount: uint32(len(vertices)), indexCount: uint32(len(indices))}
 	if old == nil {
-		m.resetVertexHistory()
+		m.resetVertexHistory(verts)
 	} else {
 		m.captureVertexUpdate(verts)
 	}

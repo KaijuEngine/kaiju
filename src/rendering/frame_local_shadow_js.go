@@ -56,7 +56,7 @@ func (s *webLocalShadows) close() {
 func (s *webLocalShadows) prepare(b *webGPU, state *globalUniformBufferSet, view RenderViewFrame,
 	casters *RenderPassGroup, u *GlobalShaderData, globals webRange) (*webTexture, error) {
 	planner := &state.localShadows
-	if casters == nil || len(state.localGrid.Sources) == 0 {
+	if casters == nil || !state.localGrid.hasShadowCaster {
 		planner.clear(view.Key())
 		return nil, nil
 	}

@@ -114,7 +114,9 @@ bool oceanLight(LightInfo light, vec3 normal, vec3 viewDirection, float roughnes
 	float glintStrength = mix(0.055, 0.025, roughness);
 	glint = min(max(light.specular, vec3(0.0)) * attenuation * tightHighlight * glintStrength,
 		vec3(0.075));
-	ambient = max(light.ambient, vec3(0.0));
+	// Match the grid's cone bounds. With scene sky, local ambient fill
+	// outside the cone would otherwise disappear at cell boundaries.
+	ambient = light.type != 0 && sceneSky.w > 0.0 ? vec3(0.0) : max(light.ambient, vec3(0.0));
 	return true;
 }
 

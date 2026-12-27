@@ -76,11 +76,12 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 			bind(19+i, "texture", webDict{"sampleType": "depth"})
 		}
 		bind(22, "sampler", webDict{"type": "comparison"})
-		bind(26, "buffer", webDict{"type": "read-only-storage"})
+		// Sky probes are fragment-only. This leaves room for vertex-stage
+		// particle light selection alongside all six deformation slots.
+		bindings = append(bindings, webDict{"binding": 26, "visibility": 2, "buffer": webDict{"type": "read-only-storage"}})
 		if p.localLighting {
-			bindings = append(bindings,
-				webDict{"binding": 27, "visibility": 2, "buffer": webDict{"type": "read-only-storage"}},
-				webDict{"binding": 28, "visibility": 2, "texture": webDict{"sampleType": "depth"}})
+			bind(27, "buffer", webDict{"type": "read-only-storage"})
+			bindings = append(bindings, webDict{"binding": 28, "visibility": 2, "texture": webDict{"sampleType": "depth"}})
 		}
 		if isVFXVertex(key.shader.data.Vertex) || key.shader.data.samplesScene {
 			bind(23, "texture", webDict{"sampleType": "depth"})

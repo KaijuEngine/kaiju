@@ -52,7 +52,8 @@ you back away, try increasing **View range**.
   **Contact reach** to limit those rays to nearby blockers.
 - **Local lights** traces shadows from eligible point and spot lights with
   **Casts Shadows** enabled. **Max lights** limits how many use rays.
-  Other local lights can still use [raster shadows](shadows.md#point-and-spot-lights).
+  The last 10% of the ray range fades to [raster shadows](shadows.md#point-and-spot-lights).
+  Other local lights and materials without ray support use those maps too.
   Increase **Light radius** in meters for softer edges.
 - **Ambient occlusion** darkens nearby creases. **AO radius** sets the search
   distance and **AO strength** sets the darkening. Clear the checkbox to

@@ -157,11 +157,15 @@ lamp.components = {light={Range=0, ShadowPriority=0}}
 
 In Go, use `Light.SetRange(0)` to select Automatic. `Range()` reads the override and `EffectiveRange()` reads the distance the renderer uses. `SetShadowPriority(0)` restores automatic scheduling. Older code using `SetClusterRange` keeps its convention that a nonpositive radius means unbounded reach.
 
-Inspect `kaiju.render.profile{frames=30}.samples[i].localShadows` for the default view at sample `i`. A spotlight usually requests one face. Point lights and wide spotlights with an outer cone cosine of 0.001 or less request all six cubemap faces. Compare `faces`, `draws`, `cached`, `deferred` and `maxWaitFrames` to see how much work carries over. `atlasBytes`, `budget` and `evictions` describe storage and update pressure. `tileSize` is the target resolution in pixels. Cached tiles can retain their previous resolution until refreshed. The `lights` counter covers lights requesting raster shadows. The separate `rayTracing.localLights` counter covers ray-traced lights.
+Inspect `kaiju.render.profile{frames=30}.samples[i].localShadows` for the default view at sample `i`. A spotlight usually requests one face. Point lights and wide spotlights with an outer cone cosine of 0.001 or less request all six cubemap faces. Compare `faces`, `draws`, `cached`, `deferred` and `maxWaitFrames` to see how much work carries over. `atlasBytes`, `budget` and `evictions` describe storage and update pressure. `tileSize` is the target resolution in pixels. Cached tiles can retain their previous resolution until refreshed.
+
+The `lights` counter covers lights requesting raster shadows. A light in `rayTracing.localLights` can also count here. Its raster map covers distant surfaces and materials that cannot use ray tracing.
 
 ### Upgrading an existing project
 
 Older projects pick up automatic lighting on load. The old profile key `clustered`, Lua patch `shadows.clustered` and Go method `SetClusteredLighting` remain compatible. A false value no longer selects the four-light path. Existing authored light colors, intensity, attenuation and **Casts Shadows** values remain in place. Save normally to persist the updated profile.
+
+Opening a project with a compatible runtime refreshes outdated stock lighting shaders. Kaiju preserves the [selected engine](project_engines.md) and any edits to its sources. If a managed SDK predates the new shader bindings, run `kaijuengine.com.exe -upgradeproject=DIR` before Play or export. For embedded or custom engines, update the runtime sources or switch to a compatible SDK.
 
 The editor rebuilds older Material Studio shader programs automatically from their embedded graphs for Stage, Play and export. This requires `glslc`, just like saving a graph. The original files, source revisions and quality approvals stay intact. Rebuild custom shaders that use the old lighting headers.
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 )
@@ -54,14 +55,70 @@ func (p *Project) configureEngine(config EngineConfig, install bool) error {
 	if err != nil {
 		return err
 	}
-	var launcher []engineFile
+	var upgrades []engineFile
 	if install {
-		launcher, err = p.webLauncherUpgrade(root)
+		upgrades, err = p.webLauncherUpgrade(root)
 		if err != nil {
 			return err
 		}
 	}
-	return p.useEngine(config, root, launcher...)
+	shaders, err := p.lightingStockUpgrade(root)
+	if err != nil {
+		return err
+	}
+	return p.useEngine(config, root, append(upgrades, shaders...)...)
+}
+
+// An SDK switch or an in-place engine update can change the lighting ABI.
+// Publish generated shaders and modules together, leaving other stock alone.
+func (p *Project) lightingStockUpgrade(root string) ([]engineFile, error) {
+	supported, err := pfs.SupportsLocalLighting(os.DirFS(root))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || !supported {
+		return nil, err
+	}
+	if path, err := p.fileSystem.OutdatedLightingShader(); err != nil || path == "" {
+		return nil, err
+	}
+	const base = "editor/editor_embedded_content/editor_content/renderer/"
+	if pfs.EngineFS.EngineFileSystemInterface == nil {
+		return nil, errors.New("the editor's stock lighting shaders are unavailable")
+	}
+	var files []engineFile
+	for _, dir := range []string{"shaders", "spv"} {
+		entries, err := pfs.EngineFS.ReadDir(base + dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !lightingShaderFile(name) {
+				continue
+			}
+			data, err := pfs.EngineFS.ReadFile(base + dir + "/" + name)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, engineFile{path: pfs.StockFolder + "/" + name, data: data})
+		}
+	}
+	return files, nil
+}
+
+func lightingShaderFile(name string) bool {
+	stem, kind, _ := strings.Cut(name, ".")
+	switch kind {
+	case "vert.spv":
+		return stem == "vfx_cinematic" || stem == "depth" || stem == "depth_paged" ||
+			stem == "depth_masked" || stem == "depth_masked_paged" || stem == "depth_skinned"
+	case "frag.spv", "shader":
+		return strings.HasPrefix(stem, "light_depth") || strings.HasPrefix(stem, "pbr") ||
+			strings.HasPrefix(stem, "ray_pbr") || stem == "ocean" ||
+			strings.HasPrefix(stem, "vfx_cinematic") || strings.HasPrefix(stem, "vfx_reduced")
+	}
+	return false
 }
 
 // Projects own their launcher sources. Only migrate the unchanged, pre-split
@@ -94,13 +151,19 @@ func (p *Project) webLauncherUpgrade(root string) ([]engineFile, error) {
 	}
 	lf := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
 	previous, ok := bytes.CutPrefix(lf(native), []byte("//go:build !js\n\n"))
-	if !ok || !bytes.Equal(lf(old), previous) {
+	if !ok {
+		return nil, nil
+	}
+	// The pre-split stock launcher predates the release benchmark flag.
+	// Match the entire template, preserving any project-specific edits.
+	legacy := bytes.Replace(previous, []byte("if (build.Debug || build.RendererBenchmark) && engine.LaunchParams.IntegrationTest"), []byte("if build.Debug && engine.LaunchParams.IntegrationTest"), 1)
+	if original := lf(old); !bytes.Equal(original, previous) && !bytes.Equal(original, legacy) {
 		return nil, nil
 	}
 	return []engineFile{{path: std, data: native}, {path: web, data: browser}}, nil
 }
 
-func (p *Project) useEngine(config EngineConfig, root string, launcher ...engineFile) error {
+func (p *Project) useEngine(config EngineConfig, root string, upgrades ...engineFile) error {
 	fs := &p.fileSystem
 	work, err := fs.Workspace(root)
 	if err != nil {
@@ -111,7 +174,7 @@ func (p *Project) useEngine(config EngineConfig, root string, launcher ...engine
 		return err
 	}
 	files := []engineFile{{path: pfs.ProjectWorkFile, data: work}}
-	files = append(files, launcher...)
+	files = append(files, upgrades...)
 	files = append(files, p.titleFiles(config)...)
 	files = append(files, engineFile{path: pfs.EngineConfigFile, data: append(data, '\n')})
 	if err := publishEngineFiles(fs, files); err != nil {

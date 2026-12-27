@@ -98,6 +98,11 @@ func DebugMaterialPath(root *pfs.FileSystem, cc CachedContent) (string, error) {
 // WriteDebugIndexWithProducts publishes target-specific, content-addressed
 // products before replacing the index consumed by a debug game.
 func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stage string, products map[string][]byte) error {
+	// Opening a project and saving a headless document also publish this
+	// index, without going through the build's SDK preflight.
+	if err := root.CheckLightingCompatibility(); err != nil {
+		return err
+	}
 	if err := c.CheckConversions(); err != nil {
 		return err
 	}
