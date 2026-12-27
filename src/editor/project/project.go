@@ -499,6 +499,7 @@ type archiveTarget struct {
 	dxil, web bool
 	platform  string
 	variants  *[]webPart
+	geometry  *webGeometrySources
 }
 
 func (p *Project) packageTarget(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, target archiveTarget) error {
@@ -621,7 +622,14 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 			if err != nil {
 				return err
 			}
-			if !kaiju_mesh.IsGLB(raw) || !bytes.Contains(raw, []byte(vg.BlobFormat)) {
+			if !kaiju_mesh.IsGLB(raw) {
+				continue
+			}
+			var source *webMeshSource
+			if target.geometry != nil {
+				source = target.geometry.add(sc.Key)
+			}
+			if !bytes.Contains(raw, []byte(vg.BlobFormat)) {
 				continue
 			}
 			set, err := kaiju_mesh.DeserializeSet(raw)
@@ -636,7 +644,10 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 				if section == 0 && ref != sc.Key {
 					aliases[vg.ArchiveMeshKey(sc.Key)] = vg.ArchiveMeshKey(ref)
 				}
-				mesh.VirtualizedGeometry.ArchiveEntries(ref, uint32(section), mesh.Verts, func(key string, data []byte) {
+				mesh.VirtualizedGeometry.ArchiveEntriesWithRemap(ref, uint32(section), mesh.Verts, func(key string, data []byte, remap []uint32) {
+					if source != nil && len(remap) > 0 {
+						source.pages[section] = append(source.pages[section], webPageSource{key, slices.Clone(remap)})
+					}
 					files = append(files, content_archive.SourceContent{Key: key, RawData: data})
 				})
 			}

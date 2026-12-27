@@ -86,6 +86,8 @@ async function startGame() {
         downloadArchive(parts, size, advance),
         textureSize ? downloadArchive(textures, textureSize, advance) : null
     ]);
+    const geometry = document.getElementById("geometry");
+    if (geometry) unpackGeometry(data, JSON.parse(geometry.textContent));
     globalThis.kaijuArchives = { "game.dat": data, textures: pack };
     const canvas = document.getElementById("kaiju");
     canvas.focus();

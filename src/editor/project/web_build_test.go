@@ -215,7 +215,7 @@ func TestWebPublish(t *testing.T) {
 	parts := []webPart{{"game.dat.000.gz", 8}, {"game.dat.001.gz", 3}}
 	prepare := func() {
 		t.Helper()
-		if err := writeWebPage(stage, webPageData{"a < b & c", 123, parts}, []byte("runtime")); err != nil {
+		if err := writeWebPage(stage, webPageData{Title: "a < b & c", WasmBytes: 123, Parts: parts}, []byte("runtime")); err != nil {
 			t.Fatal(err)
 		}
 		write(stage, "game.wasm.gz", "module")

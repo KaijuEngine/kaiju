@@ -16,6 +16,7 @@ progress::-webkit-progress-bar{background:#32343a}
 progress::-webkit-progress-value{background:#ff806f}
 </style>
 <script type="application/json" id="parts">{{.Parts}}</script>
+{{if .Geometry}}<script type="application/json" id="geometry">{{.Geometry}}</script>{{end}}
 <script defer src="wasm_exec.js"></script>
 <script defer src="main.js"></script>
 </head>

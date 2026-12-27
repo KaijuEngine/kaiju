@@ -64,6 +64,28 @@ decompressed archive, decoded resources and GPU uploads. Test
 startup with an empty cache. Opening `index.html` directly from disk
 doesn't provide the required server environment.
 
+## Lossless geometry compression
+
+The editor and command-line web exporter automatically compare ordinary
+gzip with a geometry-optimized download. The exporter includes the extra
+launcher code and metadata in the size comparison. The build log reports
+the savings when the smaller version uses geometry compression. No external
+encoder or project configuration is required.
+
+For supported GLB meshes the exporter stores differences between successive
+16-bit or 32-bit indices. Virtualized geometry pages can also refer to
+byte-identical vertices in the original GLB. The browser restores the exact
+archive in memory after downloading all parts and before starting Go. This
+reduces transfer size while keeping the same decoded memory requirements,
+mesh detail and streaming behavior. Exporting can take longer because the
+editor measures both versions.
+
+Keyed archives keep the standard gzip path. Unsupported streams and
+unmatched vertices retain their original bytes. Native packaging is
+unchanged. Deploy the generated HTML, JavaScript and data parts together.
+Custom launchers must retain the geometry metadata and restoration step
+from the generated files when present.
+
 ## Lossless texture compression
 
 If FFmpeg with libwebp is on PATH or configured via `KAIJU_FFMPEG`, the
@@ -112,7 +134,7 @@ Web builds use the same [mesh eligibility rules and detail budgets](virtualized_
 as desktop. If a project still uses an older WebGPU runtime, update it in
 **File → Project engine** and rebuild for Web.
 
-The browser downloads the full archive at startup, including the original
+The browser reconstructs the full archive at startup, including the original
 mesh and independently readable geometry pages. The renderer keeps coarse
 geometry on the GPU and streams detail from browser memory. Go/WASM selects
 pages per placement for each camera and directional shadow cascade. WebGPU

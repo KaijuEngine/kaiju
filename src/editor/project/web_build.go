@@ -25,6 +25,9 @@ var webPage string
 //go:embed web/main.js
 var webLoader []byte
 
+//go:embed web/geometry.js
+var webGeometryDecoder []byte
+
 // BuildWeb shares discovery, Stage validation and release packaging with desktop.
 // The browser target never changes the project's native renderer preference.
 func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, error) {
@@ -82,7 +85,15 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 		return result, err
 	}
 	var variants []webPart
-	if err = p.packageTarget(reader, bindings, filepath.Join(tmp, "game.dat"), archiveTarget{web: true, variants: &variants}); err != nil {
+	var sources webGeometrySources
+	target := archiveTarget{web: true, variants: &variants}
+	// The filter operates on exact GLB and page bytes. Do not expose or
+	// transform the contents of keyed archives in the web launcher.
+	if p.Settings.ArchiveEncryptionKey == "" {
+		target.geometry = &sources
+	}
+	archive := filepath.Join(tmp, "game.dat")
+	if err = p.packageTarget(reader, bindings, archive, target); err != nil {
 		return result, fmt.Errorf("web content: %w", err)
 	}
 	wasm, err := os.Open(filepath.Join(tmp, "game.wasm"))
@@ -94,12 +105,12 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 	if err != nil {
 		return result, fmt.Errorf("compress game.wasm: %w", err)
 	}
-	parts, err := splitWebArchive(tmp, p.Settings.EffectiveWebChunkSizeMB())
+	parts, geometry, err := sources.split(tmp, p.Settings.EffectiveWebChunkSizeMB())
 	if err != nil {
 		return result, fmt.Errorf("split game.dat: %w", err)
 	}
 	parts = append(parts, variants...)
-	if err = writeWebPage(tmp, webPageData{p.Settings.Name, wasmBytes, parts}, support); err != nil {
+	if err = writeWebPage(tmp, webPageData{Title: p.Settings.Name, WasmBytes: wasmBytes, Parts: parts, Geometry: geometry}, support); err != nil {
 		return result, err
 	}
 	if now, err := p.buildRevision(); err != nil {
@@ -119,6 +130,7 @@ type webPageData struct {
 	Title     string
 	WasmBytes int64
 	Parts     []webPart
+	Geometry  *webGeometry
 }
 
 type webPart struct {
@@ -129,7 +141,11 @@ type webPart struct {
 // Independently compressed ranges let the browser decode directly into the
 // original archive, even on hosts that automatically decode gzip responses.
 func splitWebArchive(dir string, chunkMB uint32) ([]webPart, error) {
-	src, err := os.Open(filepath.Join(dir, "game.dat"))
+	return splitWebArchiveInto(filepath.Join(dir, "game.dat"), dir, chunkMB)
+}
+
+func splitWebArchiveInto(path, dir string, chunkMB uint32) ([]webPart, error) {
+	src, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +205,11 @@ func writeWebPage(dir string, data webPageData, support []byte) error {
 	if err = page.Execute(&html, data); err != nil {
 		return err
 	}
-	for name, data := range map[string][]byte{"index.html": html.Bytes(), "main.js": webLoader, "wasm_exec.js": support} {
+	loader := webLoader
+	if data.Geometry != nil {
+		loader = bytes.Join([][]byte{webLoader, webGeometryDecoder}, []byte("\n"))
+	}
+	for name, data := range map[string][]byte{"index.html": html.Bytes(), "main.js": loader, "wasm_exec.js": support} {
 		if err = os.WriteFile(filepath.Join(dir, name), data, 0644); err != nil {
 			return err
 		}

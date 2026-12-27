@@ -156,6 +156,14 @@ func (m *ArchiveMesh) ReadPageInto(group int, vertices []Vertex, indices []uint3
 // ArchiveEntries writes a validated cooked section without interleaving
 // material sections or duplicating the full source in each group.
 func (h *Hierarchy) ArchiveEntries(ref string, section uint32, vertices []Vertex, emit func(string, []byte)) {
+	h.ArchiveEntriesWithRemap(ref, section, vertices, func(name string, data []byte, _ []uint32) {
+		emit(name, data)
+	})
+}
+
+// ArchiveEntriesWithRemap also supplies the source vertex for each local
+// page vertex. The remap is nil for metadata and valid only during emit.
+func (h *Hierarchy) ArchiveEntriesWithRemap(ref string, section uint32, vertices []Vertex, emit func(string, []byte, []uint32)) {
 	lo, hi := vertices[0].Position, vertices[0].Position
 	for i := range vertices {
 		lo = matrix.Vec3Min(lo, vertices[i].Position)
@@ -167,7 +175,7 @@ func (h *Hierarchy) ArchiveEntries(ref string, section uint32, vertices []Vertex
 			meta = binary.LittleEndian.AppendUint32(meta, math.Float32bits(float32(x)))
 		}
 	}
-	emit(ArchiveMeshKey(ref), append(meta, h.encode(false)...))
+	emit(ArchiveMeshKey(ref), append(meta, h.encode(false)...), nil)
 	prefix := pagePrefix(ref, section)
 	local := make(map[uint32]uint16)
 	var remap []uint32
@@ -197,6 +205,6 @@ func (h *Hierarchy) ArchiveEntries(ref string, section uint32, vertices []Vertex
 		for _, index := range src {
 			page = binary.LittleEndian.AppendUint16(page, local[index])
 		}
-		emit(prefix+strconv.Itoa(i), page)
+		emit(prefix+strconv.Itoa(i), page, remap)
 	}
 }

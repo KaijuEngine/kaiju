@@ -108,6 +108,13 @@ func (a *Archive) Exists(name string) bool {
 	return ok
 }
 
+// AssetInfo returns a copy of the archive index entry without reading its
+// payload. Offset is relative to the start of the archive. Data is nil.
+func (a *Archive) AssetInfo(name string) (Asset, bool) {
+	entry, ok := a.assets[name]
+	return entry, ok
+}
+
 // AssetSize reads only the immutable index. A subsequent Read still
 // checks the payload and can fail, for example after Close.
 func (a *Archive) AssetSize(name string) (int, bool) {
