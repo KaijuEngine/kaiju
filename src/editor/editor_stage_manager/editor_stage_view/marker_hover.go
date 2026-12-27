@@ -26,7 +26,7 @@ func (v *StageView) updateMarkerHover() {
 			v.manager.HoverMarker(e)
 			label := e.Name()
 			if n := len(v.manager.AudioMarkerStack(e)); n > 1 {
-				label = fmt.Sprintf("%d audio sources · Click to choose", n)
+				label = fmt.Sprintf("%d audio sources · Click to cycle · Right-click to choose", n)
 			} else if n == 1 && v.AudioMarkerLabel != nil {
 				label = v.AudioMarkerLabel(e, true)
 			}

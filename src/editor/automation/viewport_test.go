@@ -81,6 +81,11 @@ type liveDisplay struct {
 
 func (l *liveDisplay) Invoke(_ context.Context, name string, args Args) (any, error) {
 	switch name {
+	case "viewport.pick_all":
+		if fmt.Sprint(args["x"], ",", args["y"]) != "12,34" {
+			return nil, fmt.Errorf("picking target not ready")
+		}
+		return []Args{{"name": "front", "id": "a"}, {"name": "back", "id": "b"}}, nil
 	case "viewport.display":
 		return l.state, nil
 	case "viewport.configure":
@@ -136,5 +141,22 @@ func TestViewportCaptureIsolation(t *testing.T) {
 	}
 	if w.captureDisplay(Args{"target": "production", "display": w.display}) != nil {
 		t.Fatal("working aids leaked into production")
+	}
+}
+
+func TestViewportPickAllSession(t *testing.T) {
+	o, offline := testSession()
+	run(t, offline, `assert(not kaiju.supports("viewport.pick_all"))`)
+	live := Session("editor", &liveDisplay{Offline: o}, Permissions{}).Handler()
+	run(t, live, `local hits=kaiju.viewport.pick_all(12,34)
+        assert(#hits==2 and hits[1].id=="a" and hits[2].name=="back")`)
+	if _, err := live(t.Context(), "inspect", json.RawMessage(`{"query":"viewport.pick_all","params":{"x":12,"y":34}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live(t.Context(), "inspect", json.RawMessage(`{"query":"viewport.pick_all"}`)); err == nil {
+		t.Fatal("expected unavailable target error")
+	}
+	if len(o.undo) != 0 {
+		t.Fatal("picking must not edit the Stage")
 	}
 }

@@ -288,7 +288,7 @@ func (w *StageWorkspace) Open() {
 	w.stageView.OpenStage()
 	w.stageView.OnOpenDisplay = w.toggleDisplay
 	w.stageView.OnNavigationPanel = w.NavigationPanel.control
-	w.stageView.OnPickAudio = w.chooseAudioSource
+	w.stageView.OnPickEntities = w.chooseEntity
 	w.stageView.AudioMarkerLabel = w.audioMarkerLabel
 	w.stageView.AudioRadius.OnEdit = w.recordSoundRadius
 	w.updateToolbar()

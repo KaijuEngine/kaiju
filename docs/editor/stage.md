@@ -53,6 +53,27 @@ and camera effects from the same viewpoint.
 - **3D Mode**: Full 3D perspective view with turntable-style and fly camera controls
 - **2D Mode**: Orthographic X/Y view for 2D game development
 
+### Select overlapping entities
+
+Left-click a spot repeatedly to step through the entities under the pointer
+from nearest to farthest. After the last entity, the next click selects the
+first one again. You can pause between clicks. Moving to another spot or
+changing the view starts over.
+
+Right-click without moving the camera to open a scrollable list. Choose a
+row to select that entity, or press **Escape** or click outside to cancel.
+For example, if a fence hides a crate and a wall, choosing the crate makes
+the next click at the original spot select the wall.
+
+The list includes meshes, sprites and enabled markers, including sound
+sources at the same position. Each entity appears once. Locked and inactive
+entities are skipped. Stage uses the GPU for the visible hit and tests
+stored geometry for deeper hits, so hidden animated or displaced surfaces
+may differ from the current rendered pose.
+
+Shift-click adds to the selection. Ctrl-click (Cmd-click on macOS) toggles
+an entity. Drag a selection box to select visible entities.
+
 ### Navigation
 - **Mouse Controls**:
   - Hold the right mouse button in the 3D viewport to look around. The cursor hides and stays at the starting point until you release the button or the window loses focus.

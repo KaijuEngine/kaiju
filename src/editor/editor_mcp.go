@@ -564,13 +564,32 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			}
 			view.SetViewMode(m)
 			return mode, nil
-		case "viewport.pick":
+		case "viewport.pick", "viewport.pick_all":
 			var pt struct{ X, Y matrix.Float }
 			data, _ := json.Marshal(args)
 			if err := json.Unmarshal(data, &pt); err != nil {
 				return nil, err
 			}
-			id, ok := ed.stageView.PickIDAtViewportPoint(matrix.NewVec2(pt.X, pt.Y))
+			point := matrix.NewVec2(pt.X, pt.Y)
+			if name == "viewport.pick_all" {
+				if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" || ed.stageView.Camera().Camera() == nil {
+					return nil, errors.New("open the stage viewport first")
+				}
+				size := ed.stageView.ViewportSize()
+				if args["x"] == nil || args["y"] == nil || point.X() < 0 || point.Y() < 0 || point.X() >= size.X() || point.Y() >= size.Y() {
+					return nil, errors.New("provide x and y inside the active Stage viewport")
+				}
+				hits, ok := ed.stageView.PicksAtViewportPoint(point)
+				if !ok {
+					return nil, errors.New("picking target not ready, retry after a frame")
+				}
+				result := make([]session.Args, len(hits))
+				for i, e := range hits {
+					result[i] = session.Args{"name": e.Name(), "id": e.StageData.Description.Id}
+				}
+				return result, nil
+			}
+			id, ok := ed.stageView.PickIDAtViewportPoint(point)
 			if !ok {
 				return nil, errors.New("picking target not ready, retry after a frame")
 			}

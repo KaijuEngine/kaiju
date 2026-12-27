@@ -467,6 +467,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 		return []luaFunction{fn("kaiju.session", "table")}
 	case "selection":
 		return []luaFunction{fn("kaiju.viewport.selection", "string[]")}
+	case "viewport.pick_all":
+		return []luaFunction{fn("kaiju.viewport.pick_all", "table", field("x", "number"), field("y", "number"))}
 	case "viewport.pick":
 		return []luaFunction{fn("kaiju.viewport.pick", "table|nil", field("x", "number"), field("y", "number"))}
 	case "viewport.preset":

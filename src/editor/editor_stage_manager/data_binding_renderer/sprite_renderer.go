@@ -100,6 +100,7 @@ func (p *spritePreview) clear(host *engine.Host, e *editor_stage_manager.StageEn
 		p.ctrl = nil
 	}
 	p.clearOutline(e)
+	p.manager.SetSpritePick(e, rendering.Drawing{})
 }
 
 func (p *spritePreview) clearOutline(e *editor_stage_manager.StageEntity) {
@@ -117,6 +118,7 @@ func (p *spritePreview) rebuild(host *engine.Host, e *editor_stage_manager.Stage
 	}
 	p.ctrl.OnDrawingAdded.Add(func(sprite rendering.Drawing) {
 		p.clearOutline(e)
+		p.manager.SetSpritePick(e, sprite)
 		p.outlineID = e.OnSelectionOutline.Add(spriteOutline(host, sprite))
 		p.manager.RefreshSelectionOutline(e)
 		material, err := host.MaterialCache().Material(assets.MaterialDefinitionEditorPicking)

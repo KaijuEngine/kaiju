@@ -115,6 +115,7 @@ kaiju={
     viewport={camera=op("viewport.camera"),mode=function(mode) return call("viewport.mode",{mode=mode}) end,
         preset=function(name) return call("viewport.preset",{name=name}) end,
         pick=function(x,y) return call("viewport.pick",{x=x,y=y}) end,
+        pick_all=function(x,y) return call("viewport.pick_all",{x=x,y=y}) end,
         selection=op("selection"),frame_all=op("viewport.frame_all")},
     game={state=op("game.state"),input=op("game.input"),press=key,hold=key,
           find=function(k)

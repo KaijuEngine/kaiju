@@ -151,20 +151,31 @@ func (m *StageManager) AudioMarkerStack(anchor *StageEntity) []*StageEntity {
 // needs no GPU readback, and only a hit in occluded mode needs a scene ray.
 // point is local to the pane, measured from its top left.
 func (m *StageManager) MarkerAtPoint(cam cameras.Camera, point matrix.Vec2) *StageEntity {
+	var nearest *StageEntity
+	bestZ := matrix.Float(1)
+	m.visitMarkersAtPoint(cam, point, func(e *StageEntity, z matrix.Float) {
+		if nearest == nil || z < bestZ || (z == bestZ && e.PickID < nearest.PickID) {
+			nearest, bestZ = e, z
+		}
+	})
+	return nearest
+}
+
+func (m *StageManager) visitMarkersAtPoint(cam cameras.Camera, point matrix.Vec2, visit func(*StageEntity, matrix.Float)) {
 	s := &m.markers
 	d := s.display
 	if !d.Enabled || len(s.byEntity) == 0 || cam == nil {
-		return nil
+		return
 	}
 	view, proj, viewport := cam.View(), cam.Projection(), cam.Viewport()
-	var nearest *StageEntity
-	bestZ := float32(1)
+	checkOcclusion := d.Occlusion == "occluded" && m.worldBVH != nil
+	maxZ := matrix.Float(1)
 	for e, icons := range s.byEntity {
-		if !e.IsActive() || e.IsDeleted() || e.IsLocked() || e.IsDestroyed() {
+		if !pickEligible(e) {
 			continue
 		}
 		screen, ok := matrix.Mat4ToScreenSpace(e.Transform.WorldPosition(), view, proj, viewport)
-		if !ok || screen.Z() < 0 || screen.Z() > matrix.Float(bestZ) {
+		if !ok || screen.Z() < 0 || screen.Z() > maxZ {
 			continue
 		}
 		offset := point.Subtract(screen.AsVec2())
@@ -172,25 +183,25 @@ func (m *StageManager) MarkerAtPoint(cam cameras.Camera, point matrix.Vec2) *Sta
 			continue
 		}
 		for _, icon := range icons {
-			if markers.Enabled(icon.kind, d) && markers.HitSelected(icon.kind, offset, d.Size, m.IsSelected(e)) {
-				if nearest == nil || screen.Z() < matrix.Float(bestZ) || e.PickID < nearest.PickID {
-					nearest, bestZ = e, float32(screen.Z())
+			if !markers.Enabled(icon.kind, d) || !markers.HitSelected(icon.kind, offset, d.Size, m.IsSelected(e)) {
+				continue
+			}
+			if checkOcclusion {
+				checkOcclusion = false
+				cursor := point
+				if !cam.IsOrthographic() {
+					cursor[1] = viewport.W() - cursor.Y()
 				}
-				break
+				if _, hit, ok := m.worldBVH.RayIntersect(cam.RayCast(cursor), matrix.Float(cam.FarPlane())); ok {
+					if front, ok := matrix.Mat4ToScreenSpace(hit, view, proj, viewport); ok {
+						maxZ = front.Z()
+					}
+				}
 			}
+			if screen.Z() <= maxZ {
+				visit(e, screen.Z())
+			}
+			break
 		}
 	}
-	if nearest != nil && d.Occlusion == "occluded" && m.worldBVH != nil {
-		// Perspective rays use a bottom-left origin. Orthographic rays
-		// start at the cursor's position on the camera plane.
-		if !cam.IsOrthographic() {
-			point[1] = viewport.W() - point.Y()
-		}
-		if _, hit, ok := m.worldBVH.RayIntersect(cam.RayCast(point), matrix.Float(cam.FarPlane())); ok {
-			if front, ok := matrix.Mat4ToScreenSpace(hit, view, proj, viewport); ok && front.Z() < matrix.Float(bestZ) {
-				return nil
-			}
-		}
-	}
-	return nearest
 }

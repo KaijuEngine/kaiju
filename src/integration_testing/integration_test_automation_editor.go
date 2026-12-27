@@ -99,6 +99,15 @@ func integrationAutomationEditor(host *engine.Host) {
    assert(state.workspace=="stage" and state.captures.viewport.ready)
    assert(not state.captures.camera_preview.ready and not state.captures.studio.ready)
    assert(not state.captures.playtest.ready)`))
+			// The picking target renders on demand. Read back the empty Stage
+			// through the live Lua binding after the next frame.
+			if run(`kaiju.viewport.pick_all(-1,0)`) == nil {
+				panic("accepted an out-of-bounds pick")
+			}
+			if run(`kaiju.viewport.pick_all(10,10)`) == nil {
+				panic("expected a pending picking target")
+			}
+			check(run(`assert(#kaiju.viewport.pick_all(10,10)==0)`))
 			check(run(`kaiju.viewport.camera{width=320,height=180}`))
 			check(run(`local state=kaiju.editor.state()
    assert(state.camera.pinned and state.camera.width==320)

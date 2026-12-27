@@ -29,6 +29,7 @@ type stagePickingRequestKind int
 const (
 	stagePickingRequestClick stagePickingRequestKind = iota
 	stagePickingRequestBox
+	stagePickingRequestMenu
 )
 
 type stagePickingRequest struct {
@@ -38,11 +39,15 @@ type stagePickingRequest struct {
 	viewportSize matrix.Vec2
 	mode         editor_stage_manager.SelectionMode
 	ray          geometry.Ray
+	stamp        pickView
+	screen       matrix.Vec2
 }
 
 type StagePicking struct {
 	view                 *StageView
 	pending              *stagePickingRequest
+	cycle                pickCycle
+	right                *stagePickingRequest
 	target               *rendering.RenderTarget
 	renderView           *rendering.RenderView
 	gizmoTarget          *rendering.RenderTarget
@@ -57,6 +62,8 @@ func (p *StagePicking) Initialize(view *StageView) {
 
 func (p *StagePicking) Close() {
 	p.pending = nil
+	p.right = nil
+	p.cycle = pickCycle{}
 	p.destroyRenderView()
 	p.destroyGizmoRenderView()
 }
@@ -69,51 +76,36 @@ func (p *StagePicking) Update() {
 	req := *p.pending
 	p.pending = nil
 	defer p.disableRenderView()
+	if req.stamp != p.currentView() {
+		return
+	}
 	data, err := p.readPicking(req)
 	if err != nil {
 		slog.Warn("failed to read editor picking texture", "error", err)
 		p.fallback(req)
 		return
 	}
-	ids := decodePickIDs(data)
-	entities := p.view.manager.EntitiesByPickIDs(ids)
-	if req.kind == stagePickingRequestClick && len(entities) == 1 && p.pickAudioStack(req, entities[0]) {
+	if req.kind != stagePickingRequestBox && p.view.displayContext == stageDisplay {
+		p.resolvePoint(req, decodePickID(data), true)
 		return
 	}
-	p.view.manager.SelectEntities(entities, req.mode)
-}
-
-// A single picking pixel can only encode one ID. Offer all sources at
-// this anchor, without intercepting clicks elsewhere on the entity's mesh.
-func (p *StagePicking) pickAudioStack(req stagePickingRequest, e *editor_stage_manager.StageEntity) bool {
-	v := p.view
-	if v.OnPickAudio == nil {
-		return false
-	}
-	stack := v.manager.AudioMarkerStack(e)
-	if len(stack) < 2 {
-		return false
-	}
-	point := matrix.Vec2{req.point.X(), req.viewportSize.Y() - req.point.Y()}
-	hit := v.manager.MarkerAtPoint(v.activeCamera().Camera(), point)
-	for _, candidate := range stack {
-		if candidate == hit {
-			return v.OnPickAudio(stack, req.mode)
-		}
-	}
-	return false
+	p.view.manager.SelectEntities(p.view.manager.EntitiesByPickIDs(decodePickIDs(data)), req.mode)
 }
 
 func (p *StagePicking) RequestClick(point matrix.Vec2, mode editor_stage_manager.SelectionMode, ray geometry.Ray) bool {
 	defer tracing.NewRegion("StagePicking.RequestClick").End()
 	req := stagePickingRequest{
-		kind:         stagePickingRequestClick,
-		point:        point,
-		viewportSize: p.view.ViewportSize(),
-		mode:         mode,
-		ray:          ray,
+		kind: stagePickingRequestClick, point: point, viewportSize: p.view.ViewportSize(), mode: mode, ray: ray,
 	}
-	return p.request(req) || p.tryMarker(req)
+	if p.request(req) {
+		return true
+	}
+	if p.view.displayContext == stageDisplay {
+		req.stamp = p.currentView()
+		p.resolvePoint(req, 0, false)
+		return true
+	}
+	return p.tryMarker(req)
 }
 
 func (p *StagePicking) RequestBox(area matrix.Vec4, mode editor_stage_manager.SelectionMode) bool {
@@ -136,6 +128,7 @@ func (p *StagePicking) request(req stagePickingRequest) bool {
 		return false
 	}
 	p.view.manager.DirtyPickableTransforms()
+	req.stamp = p.currentView()
 	p.pending = &req
 	return true
 }
@@ -345,9 +338,7 @@ func (p *StagePicking) tryMarker(req stagePickingRequest) bool {
 	if e == nil {
 		return false
 	}
-	if !p.pickAudioStack(req, e) {
-		p.view.manager.SelectEntities([]*editor_stage_manager.StageEntity{e}, req.mode)
-	}
+	p.view.manager.SelectEntities([]*editor_stage_manager.StageEntity{e}, req.mode)
 	return true
 }
 
@@ -359,6 +350,10 @@ func (p *StagePicking) fallback(req stagePickingRequest) {
 	case stagePickingRequestBox:
 		p.view.manager.TryBoxSelectWithMode(req.area, req.mode)
 	default:
+		if p.view.displayContext == stageDisplay {
+			p.resolvePoint(req, 0, false)
+			return
+		}
 		if p.tryMarker(req) {
 			return
 		}

@@ -7,7 +7,6 @@ import (
 	"reflect"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
-	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -66,23 +65,6 @@ func (w *StageWorkspace) audioMarkerLabel(e *editor_stage_manager.StageEntity, d
 		}
 	}
 	return label
-}
-
-func (w *StageWorkspace) chooseAudioSource(stack []*editor_stage_manager.StageEntity, mode editor_stage_manager.SelectionMode) bool {
-	options := make([]context_menu.ContextMenuOption, 0, len(stack))
-	for i, e := range stack {
-		options = append(options, context_menu.ContextMenuOption{
-			Label: fmt.Sprintf("%d. %s", i+1, w.audioMarkerLabel(e, false)),
-			Call: func() {
-				if w.isOpen && !e.IsDestroyed() && !e.IsDeleted() && !e.IsLocked() && e.IsActive() {
-					w.stageView.Manager().SelectEntities([]*editor_stage_manager.StageEntity{e}, mode)
-				}
-			},
-		})
-	}
-	w.ed.BlurInterface()
-	_, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
-	return err == nil
 }
 
 func (w *StageWorkspace) CreateNewAudio(music bool) (*editor_stage_manager.StageEntity, bool) {

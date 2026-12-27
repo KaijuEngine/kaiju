@@ -39,6 +39,8 @@ type TransformationManager struct {
 	memento                  *transformHistory
 	currentTool              ToolState
 	duplicating, duplicateTx bool
+	cycleClick               bool
+	press                    matrix.Vec2
 }
 
 func (t *TransformationManager) IsBusy() bool { return t.gizmo.Busy() }
@@ -98,6 +100,8 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 	}
 	edit := t.gizmo.Update(mode, pos, true)
 	if edit.Start {
+		t.press = host.Window.Mouse.ScreenPosition()
+		t.cycleClick = !edit.Duplicate && !host.Window.Keyboard.HasModifier()
 		if edit.Duplicate && proj != nil && !t.history.IsInTransaction() {
 			t.history.BeginTransaction()
 			t.duplicateTx = true
@@ -106,6 +110,9 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 			t.duplicating = false
 		}
 		t.setupMemento()
+	}
+	if t.cycleClick && (host.Window.Mouse.ScreenPosition() != t.press || host.Window.Mouse.Scrolled() || host.Window.Keyboard.HasModifier()) {
+		t.cycleClick = false
 	}
 	if edit.Cancel {
 		t.cancel()
@@ -118,7 +125,8 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 	if edit.Commit {
 		h := t.memento
 		t.setMemento(nil)
-		if !slices.Equal(h.from, h.to) {
+		changed := !slices.Equal(h.from, h.to)
+		if changed {
 			t.history.Add(h)
 		}
 		if t.duplicateTx {
@@ -127,6 +135,13 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 		}
 		h.refit()
 		t.drawIdle()
+		// A handle can appear under the pointer after the first pick.
+		// Only a stationary, unmodified release may continue the cycle.
+		if !changed && t.cycleClick && host.Window.Cursor.Released() {
+			if v := t.view.Value(); v != nil {
+				v.stagePicking.repeatUnderGizmo()
+			}
+		}
 	}
 }
 

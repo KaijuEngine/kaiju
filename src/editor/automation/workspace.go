@@ -49,6 +49,7 @@ var editorOperations = []session.Operation{
 	{Name: "playtest.results", Effect: session.Read, Bind: true, Requires: []string{"actions", "save", "build", "launch"}, Usage: "kaiju.playtest.results{jobId=id} returns the completed editor.runPlaytest report and ready capture options in captures.final, captures.frames[name] and captures.sheet when available. Pass captures.sheet to kaiju.render.capture for labeled checkpoints. Set against to a baseline jobId for state, RMS and pixel differences."},
 	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
 	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
+	{Name: "viewport.pick_all", Effect: session.Read, Usage: "kaiju.viewport.pick_all(x,y) lists entities nearest first at a bottom-left viewport pixel without changing selection."},
 	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins Stage preview at 64..4096 px per axis. Use {preset='Phone'} for a named project preset. Follows the main camera, or the engine default if none. Pass {} to restore selection preview. Capture camera_preview for the world image, editor to include the inset."},
 	{Name: "viewport.camera_status", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.camera_status() returns pinned, source (default, main, selection or none), width, height, mainCount and optional entity and name. Stage only. Game code may override the runtime camera."},
 	{Name: "viewport.mode", Effect: session.Command, Usage: "kaiju.viewport.mode('wireframe') in its own script. Also normal, unlit or profile."},
@@ -371,7 +372,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			out = append(out, Args{"name": k, "version": v.version, "stage": info, "changes": authoring.Changes(v.base, v.doc), "script": v.source})
 		}
 		return out, nil
-	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "playtest.results", "viewport.pick", "viewport.camera_status":
+	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "playtest.results", "viewport.pick", "viewport.pick_all", "viewport.camera_status":
 		return b.a.Invoke(b.ctx, name, a)
 	case "actions.run", "history.undo", "history.redo", "viewport.camera", "viewport.mode":
 		if b.base != nil || b.frame {

@@ -66,6 +66,7 @@ type StageManager struct {
 	// these queryable during placement without scanning indexed objects.
 	unindexed    map[*StageEntity]struct{}
 	markers      stageMarkers
+	spritePicks  map[*StageEntity]spritePick
 	bindingLoad  *BindingLoad
 	stageLoadErr error
 }
@@ -465,6 +466,7 @@ func (m *StageManager) Clear() {
 	// at that point is not good.
 	m.entities = klib.WipeSlice(m.entities)
 	m.markers.clear()
+	clear(m.spritePicks)
 	clear(m.pickIDToEntity)
 	m.nextPickID = 0
 	m.worldBVH = nil

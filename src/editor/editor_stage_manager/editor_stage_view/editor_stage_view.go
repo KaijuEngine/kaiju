@@ -36,7 +36,7 @@ type StageView struct {
 	OnOpenDisplay     func()
 	Navigation        navpreview.Controller
 	OnNavigationPanel navpreview.PanelControl
-	OnPickAudio       func([]*editor_stage_manager.StageEntity, editor_stage_manager.SelectionMode) bool
+	OnPickEntities    func([]*editor_stage_manager.StageEntity, matrix.Vec2, func(*editor_stage_manager.StageEntity))
 	AudioMarkerLabel  func(*editor_stage_manager.StageEntity, bool) string
 	AudioRadius       audioRadiusTool
 	host              *engine.Host
@@ -252,7 +252,7 @@ func (v *StageView) Close() {
 	v.restoreDefaultRenderView()
 	v.displayContext = otherDisplay
 	v.OnOpenDisplay = nil
-	v.OnPickAudio = nil
+	v.OnPickEntities = nil
 	v.AudioMarkerLabel = nil
 	v.AudioRadius.cancel()
 	v.AudioRadius.OnEdit = nil
@@ -307,7 +307,13 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 		v.vertexSnap.Update(v.host)
 		return true
 	}
-	if v.activeCamera().Update(v.host, deltaTime) {
+	menu := v.stagePicking.trackRightClick()
+	moving := v.activeCamera().Update(v.host, deltaTime)
+	if menu != nil {
+		v.stagePicking.requestMenu(*menu)
+		return true
+	}
+	if moving {
 		v.transformMan.drawIdle()
 		v.transformTool.Cancel()
 		v.selectTool.Cancel()
