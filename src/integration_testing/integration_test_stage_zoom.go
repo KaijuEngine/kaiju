@@ -31,6 +31,7 @@ func testStageZoom(host *engine.Host) {
 	workspace.Open()
 	host.Updater.AddUpdate(workspace.Update)
 	window := host.Window
+	window.EnableScriptedInput()
 	window.Navigation.Mode = func() windowing.ScrollMode { return windowing.ScrollAutomatic }
 	camera := editor.StageView().Camera().Camera().(*cameras.TurntableCamera)
 	move := func(horizontalFraction float32) {
@@ -115,6 +116,35 @@ func testStageZoom(host *engine.Host) {
 	host.RunAfterFrames(60, func() {
 		if camera.Zoom() >= closer {
 			panic("wheel zoom failed after touchpad input")
+		}
+		// Start directly over Stage while the physical pointer remains over
+		// the hierarchy. Combine a rightward pan with a 2x pinch.
+		move(0.08)
+		closer, pivot = camera.Zoom(), camera.LookAt()
+	})
+	touch := func(frame int, action func(int64, float32, float32, float32), left, right float32) {
+		host.RunAfterFrames(frame, func() {
+			width, height := float32(window.Width()), float32(window.Height())
+			action(11, width*left, height*.35, height)
+			action(23, width*right, height*.35, height)
+		})
+	}
+	touch(62, window.Touch.SetDown, .45, .55)
+	touch(64, window.Touch.SetMoved, .43, .63)
+	host.RunAfterFrames(66, func() {
+		width, height := float32(window.Width()), float32(window.Height())
+		if camera.Zoom() >= closer || camera.LookAt() == pivot || window.Mouse.SX != width*.08 {
+			panic(fmt.Sprintf("direct pinch and pan missed Stage: zoom %g -> %g, pivot %v -> %v, mouse %g", closer, camera.Zoom(), pivot, camera.LookAt(), window.Mouse.SX))
+		}
+		closer, pivot = camera.Zoom(), camera.LookAt()
+		window.Touch.SetUp(11, width*.43, height*.35, height)
+	})
+	host.RunAfterFrames(67, func() {
+		window.Touch.SetUp(23, float32(window.Width())*.63, float32(window.Height())*.35, float32(window.Height()))
+	})
+	host.RunAfterFrames(69, func() {
+		if camera.Zoom() != closer || camera.LookAt() != pivot || window.Navigation.Owner() != nil {
+			panic("lifting a finger restarted navigation")
 		}
 		editor.cleanup()
 		os.Exit(0)

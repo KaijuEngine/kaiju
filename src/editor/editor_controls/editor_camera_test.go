@@ -310,6 +310,52 @@ func TestEditorCameraFocusPreservesFixedOrthographicView(t *testing.T) {
 	}
 }
 
+func TestTouchPinchFollowsMidpoint(t *testing.T) {
+	for _, mode := range []EditorCameraMode{EditorCameraMode3d, EditorCameraMode2d, EditorCameraModeTop} {
+		t.Run(cameraModeStrings[mode], func(t *testing.T) {
+			w := windowing.NewHeadless(1200, 800)
+			host := &engine.Host{Window: w}
+			w.Navigation.Mode = func() windowing.ScrollMode { return windowing.ScrollAutomatic }
+			var e EditorCamera
+			e.SetViewportBounds(100, 50, 800, 600)
+			e.SetModeForRenderView(mode, nil)
+			c := e.Camera()
+			plane := c.LookAt()
+			// Match EditorCamera.RayCast's coordinate convention for each projection.
+			hit := func(screen matrix.Vec2) (matrix.Vec3, bool) {
+				if c.IsOrthographic() {
+					return c.ForwardPlaneHit(e.localScreenPosition(screen), plane)
+				}
+				return c.ForwardPlaneHit(e.localPositionFromScreen(host, screen), plane)
+			}
+			// The mouse is outside this view. Move both fingers while doubling their span.
+			w.Touch.SetDown(1, 350, 250, 800)
+			w.Touch.SetDown(2, 450, 250, 800)
+			w.Poll()
+			w.PrepareNavigation()
+			if !e.ApplyNavigation(host) {
+				t.Fatal("did not capture contacts")
+			}
+			before, ok := hit(matrix.Vec2{400, 250})
+			if !ok {
+				t.Fatal("missing initial anchor")
+			}
+			w.EndUpdate()
+			w.Touch.SetMoved(1, 370, 280, 800)
+			w.Touch.SetMoved(2, 570, 280, 800)
+			w.Poll()
+			w.PrepareNavigation()
+			if !e.ApplyNavigation(host) {
+				t.Fatal("pinch was not routed")
+			}
+			after, ok := hit(matrix.Vec2{470, 280})
+			if !ok || !matrix.Vec3ApproxTo(before, after, .002) {
+				t.Fatalf("pinch moved anchor from %v to %v", before, after)
+			}
+		})
+	}
+}
+
 func TestEditorCameraPanMovesFixedOrthographicCamera(t *testing.T) {
 	t.Parallel()
 

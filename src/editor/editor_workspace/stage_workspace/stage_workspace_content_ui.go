@@ -68,8 +68,7 @@ func (d StageDragContent) MeshRef() string {
 func (d StageDragContent) DragUpdate() {
 	defer tracing.NewRegion("HierarchyEntityDragData.DragUpdate").End()
 	w := d.cui.workspace.Value()
-	m := &w.Host.Window.Mouse
-	mp := m.ScreenPosition()
+	mp := w.Host.Window.NavigationPosition()
 	ps := d.cui.dragPreview.UI.Layout().PixelSize()
 	d.cui.dragPreview.UI.Layout().SetOffset(float32(mp.X()-ps.X()*0.5), float32(mp.Y()-ps.Y()*0.5))
 }
@@ -585,9 +584,18 @@ func (cui *WorkspaceContentUI) entryDragStart(e *document.Element) {
 
 func (cui *WorkspaceContentUI) dropContent() {
 	w := cui.workspace.Value()
-	m := &w.Host.Window.Mouse
+	win := w.Host.Window
+	m := &win.Mouse
 	defer tracing.NewRegion("WorkspaceContentUI.dropContent").End()
-	if _, inside := w.stageView.HoveredViewportKind(); inside {
+	if _, inside := w.stageView.HoveredViewportKind(); inside && !win.Cursor.Cancelled() {
+		if win.Touch.Released() {
+			// Ray casting takes a mouse in client coordinates. Keep the
+			// physical pointer in place while placing a touchscreen drop.
+			local := win.Mouse
+			p := win.Cursor.ScreenPosition()
+			local.TeleportTo(float32(p[0]), float32(p[1]), float32(win.Width()), float32(win.Height()))
+			m = &local
+		}
 		cc, err := w.ed.Cache().Read(cui.dragContentId)
 		if err != nil {
 			slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)

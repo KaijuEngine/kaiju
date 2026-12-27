@@ -492,7 +492,7 @@ func (p *Panel) update(deltaTime float64) {
 	base.eventUpdates()
 	base.Update(deltaTime)
 	pd := p.PanelData()
-	if base.Host().Window.Cursor.Released() {
+	if base.Host().Window.Cursor.Released() || base.Host().Window.Cursor.Cancelled() {
 		pd.scrollBarDrag = matrix.Vec2Zero()
 		pd.scrollBarStart = -1
 	}
@@ -2476,6 +2476,7 @@ func (p *Panel) createScrollBar() *Panel {
 	})
 	sb.Base().AddEvent(EventTypeDown, func() {
 		pd := p.PanelData()
+		p.Base().Host().Window.CaptureTouchDrag()
 		cp := p.Base().Host().Window.Cursor.Position()
 		switch sb {
 		case pd.scrollBarX:

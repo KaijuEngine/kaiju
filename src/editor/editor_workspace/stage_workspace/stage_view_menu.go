@@ -436,7 +436,7 @@ func (w *StageWorkspace) overViewControl(el *document.Element) bool {
 		return false
 	}
 	win := w.Host.Window
-	p := win.Mouse.ScreenPosition()
+	p := win.NavigationPosition()
 	pos, size := el.UI.Entity().Transform.WorldPosition(), el.UI.Layout().PixelSize()
 	return matrix.Abs(p.X()-matrix.Float(win.Width())/2-pos.X()) <= size.X()/2 &&
 		matrix.Abs(p.Y()-matrix.Float(win.Height())/2+pos.Y()) <= size.Y()/2

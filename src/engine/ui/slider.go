@@ -161,6 +161,7 @@ func (slider *Slider) onDown() {
 	if slider.IsDisabled() {
 		return
 	}
+	slider.Base().Host().Window.CaptureTouchDrag()
 	slider.SetValue(slider.Delta())
 }
 

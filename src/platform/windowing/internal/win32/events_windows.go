@@ -17,6 +17,7 @@ const (
 	Key
 	Gamepad
 	DPIChanged
+	Touch
 	TouchpadReady
 	Touchpad
 )
@@ -44,6 +45,8 @@ type GamepadState struct {
 
 type Event struct {
 	Gesture        hid.GestureEvent
+	ContactID      uint16
+	ContactState   hid.TouchAction
 	Kind           Kind
 	X, Y           int32
 	Bounds         Bounds

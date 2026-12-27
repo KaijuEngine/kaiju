@@ -35,11 +35,15 @@ func (v *graphView) Update() {
 	}
 	win := v.w.Host.Window
 	if pt, ok := e.UI.CursorPositionInBox(); ok {
-		inside := e.UI.PaintContainsPoint(win.Mouse.CenteredPosition())
+		inside := e.UI.PaintContainsPoint(win.NavigationCenteredPosition())
 		if v.drag == "" {
 			if g, ok := win.Navigation.Take(v, inside); ok {
 				if g.Scale != 1 {
-					v.zoomAt(pt.Multiply(v.size), g.Scale)
+					anchor := pt.Multiply(v.size)
+					if g.Direct {
+						anchor.SubtractAssign(g.Pan.Scale(v.size[0] / sz[0]))
+					}
+					v.zoomAt(anchor, g.Scale)
 				}
 				v.pan.AddAssign(g.Pan.Scale(v.size[0] / sz[0]))
 				v.dirty = true

@@ -386,6 +386,7 @@ type Window struct {
 	dispatch                  func(Event)
 	events                    []Event
 	flushing                  bool
+	touches                   map[uint16]bool
 	requestedTrackSize        point
 	activeCursor              uintptr
 	hwnd                      uintptr
@@ -526,7 +527,17 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	if s == nil {
 		return defWindowProc(hwnd, msg, wParam, lParam)
 	}
+	if msg >= wmMouseMove && msg <= wmMouseHWheel && s.touches != nil {
+		extra, _, _ := getMessageExtraInfo.Call()
+		if touchMouseMessage(extra) {
+			return 0
+		}
+	}
 	switch msg {
+	case wmPointerDown, wmPointerUpdate, wmPointerUp, wmPointerCaptureChanged:
+		if s.touchMessage(msg, wParam, lParam) {
+			return 0
+		}
 	case 0x0250: // DM_POINTERHITTEST
 		if s.contact(wParam & 0xffff) {
 			return 0
@@ -577,6 +588,7 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				syscall.SyscallN(procClipCursor.Addr(), 0)
 			}
 			s.stopPad()
+			clear(s.touches)
 			s.push(Event{Kind: Blur})
 		}
 		s.flushEvents()
