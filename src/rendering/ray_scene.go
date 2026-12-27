@@ -43,17 +43,7 @@ func (r *rayRenderer) capture(d *Drawings, views []RenderViewFrame) {
 	r.shadeHits = r.settings.indirect()
 	r.pending = true
 	p := view.geometryProjection()
-	length := max(r.settings.ContactDistance, r.settings.AORadius)
-	if r.settings.DirectionalShadows || r.settings.LocalShadows {
-		length = max(length, r.settings.ShadowDistance)
-	}
-	if r.settings.Reflections {
-		length = max(length, r.settings.ReflectionDistance)
-	}
-	if r.settings.GlobalIllumination {
-		length = max(length, r.settings.GIDistance)
-	}
-	reach := r.settings.MaxDistance + length
+	reach := r.settings.captureReach()
 	for i := range d.renderPassGroups {
 		pass := &d.renderPassGroups[i]
 		if pass.renderPass.construction.Name != "opaque" || !pass.activeForView(view) {
@@ -87,10 +77,29 @@ func (m *Material) rayCaster() bool {
 	basic := s.Vertex == "basic.vert.spv" && s.Fragment == "basic.frag.spv"
 	pbr := (s.Vertex == "pbr.vert.spv" || s.Vertex == "pbr_skinned.vert.spv") &&
 		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv")
-	return (basic || pbr) &&
+	studio := s.modules != nil && s.modules.ray != nil && s.modules.ray.Mask == nil
+	return (basic || pbr || studio) &&
 		s.Geometry == "" && s.TessellationControl == "" && s.TessellationEvaluation == "" &&
 		p.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList &&
 		p.Rasterization.PolygonMode == gpu_enums.PolygonModeFill && p.DepthStencil.DepthWriteEnable
+}
+
+func (s RayTracingSettings) captureReach() matrix.Float {
+	length := max(s.ContactDistance, s.AORadius)
+	if s.DirectionalShadows || s.LocalShadows {
+		length = max(length, s.ShadowDistance)
+	}
+	if s.Reflections {
+		length = max(length, s.ReflectionDistance+s.ShadowDistance)
+	}
+	if s.GlobalIllumination {
+		d := s.GIDistance
+		if s.GIQuality != "low" {
+			d *= 2
+		}
+		length = max(length, d+s.ShadowDistance)
+	}
+	return s.MaxDistance + length
 }
 
 func (s *rayScene) add(group *DrawInstanceGroup, p *geometryProjection, reach matrix.Float) {
@@ -99,7 +108,8 @@ func (s *rayScene) add(group *DrawInstanceGroup, p *geometryProjection, reach ma
 		return
 	}
 	mat := group.MaterialInstance
-	skinned := mat != nil && mat.Shader != nil && mat.Shader.data.Vertex == "pbr_skinned.vert.spv"
+	skinned := mat != nil && mat.Shader != nil && (mat.Shader.data.Vertex == "pbr_skinned.vert.spv" ||
+		(mat.Shader.data.modules != nil && len(mat.Shader.data.DrawBuffers()) != 0))
 	for _, item := range group.Instances {
 		b := item.Base()
 		skin := item.SkinningHeader()

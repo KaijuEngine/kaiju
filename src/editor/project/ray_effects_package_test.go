@@ -17,7 +17,7 @@ func TestRayEffectsInGamePackages(t *testing.T) {
 	fixture := engineFixture(t)
 	for _, key := range []string{
 		"ray_effects.comp.spv", "ray_skin.comp.spv", "ray_pbr.frag.spv", "ray_pbr_opaque.frag.spv", "ray_pbr_masked.frag.spv",
-		"ray_indirect.comp.spv", "ray_indirect.rgen.spv", "ray_indirect.rchit.spv", "ray_indirect.rahit.spv", "ray_indirect.rmiss.spv",
+		"ray_resolve.comp.spv", "ray_software.comp.spv", "ray_indirect.comp.spv", "ray_indirect.rgen.spv", "ray_indirect.rchit.spv", "ray_indirect.rahit.spv", "ray_indirect.rmiss.spv",
 	} {
 		source := "editor/editor_embedded_content/editor_content/renderer/spv/" + key
 		data, err := os.ReadFile(filepath.Join("../..", source))
@@ -27,6 +27,20 @@ func TestRayEffectsInGamePackages(t *testing.T) {
 		modules[key] = data
 		fixture[source] = &fstest.MapFile{Data: data}
 	}
+	// Reflected layouts are coupled to their modules. Updating only the
+	// SPIR-V would leave an older project unable to composite the GI view.
+	pairs := make(map[string][]byte)
+	for _, name := range []string{"combine", "combine_distortion", "viewport_combine", "viewport_combine_distortion"} {
+		for _, file := range []string{"shaders/" + name + ".shader", "spv/" + name + ".frag.spv"} {
+			source := "editor/editor_embedded_content/editor_content/renderer/" + file
+			data, err := os.ReadFile(filepath.Join("../..", source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pairs[filepath.Base(file)] = data
+			fixture[source] = &fstest.MapFile{Data: data}
+		}
+	}
 	p := guidProject(t)
 	root := p.FileSystem()
 	t.Chdir(root.Name())
@@ -35,8 +49,19 @@ func TestRayEffectsInGamePackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for key := range pairs {
+		if err := os.WriteFile(filepath.Join("database/stock", key), []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := root.RefreshStock(); err != nil {
 		t.Fatal(err)
+	}
+	for key, expected := range pairs {
+		got, err := os.ReadFile(filepath.Join("database/stock", key))
+		if err != nil || !bytes.Equal(got, expected) {
+			t.Fatalf("stale stock asset %s after refresh (%v)", key, err)
+		}
 	}
 	p.Settings.EntryPointStage = "test"
 	guidAsset(t, p, "Stage", "test", `{"Id":"test"}`, "")

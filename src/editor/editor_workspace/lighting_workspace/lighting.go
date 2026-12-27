@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"time"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_workspace"
@@ -33,6 +34,7 @@ type Workspace struct {
 	invalid      bool
 	slots        [3]int
 	passIndex    int
+	giExpanded   bool
 	tooltips     common_workspace.RowTooltips
 	DisplayPanel viewport_display.Panel
 }
@@ -84,7 +86,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"toggleDisplay": func(*document.Element) { w.DisplayPanel.Toggle(false) },
 		"preset":        func(e *document.Element) { p, _ := lighting.Preset(e.Attribute("data-preset")); w.change(p, false) },
 		"edit":          func(*document.Element) { w.edit() },
-		"scope":         func(*document.Element) { w.refresh() },
+		"scope":         func(*document.Element) { w.resetGIView(); w.refresh() },
 		"undo":          func(*document.Element) { w.restore(&w.undo, &w.redo) },
 		"redo":          func(*document.Element) { w.restore(&w.redo, &w.undo) },
 		"save":          func(*document.Element) { w.save() },
@@ -96,15 +98,27 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 				w.change(lighting.Profile{}, true)
 			}
 		},
-		"reload":      func(*document.Element) { w.reload() },
-		"panel":       func(e *document.Element) { w.panel(e.Attribute("data-panel")) },
-		"environment": func(e *document.Element) { w.editEnvironment(e.Attribute("data-panel")) },
-		"slot":        func(e *document.Element) { w.pickSlot(e.Attribute("data-panel")) },
-		"center":      func(e *document.Element) { w.centerVolume(e.Attribute("data-panel")) },
-		"asset":       func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") == "true") },
-		"skyEdit":     func(*document.Element) { w.editSky() },
-		"bake":        func(*document.Element) { w.bake(false) },
-		"unbake":      func(*document.Element) { w.bake(true) },
+		"reload": func(*document.Element) { w.reload() },
+		"panel":  func(e *document.Element) { w.panel(e.Attribute("data-panel")) },
+		"environment": func(e *document.Element) {
+			if e.Attribute("data-panel") == "gi" {
+				w.editGI(e.Attribute("id"))
+				return
+			}
+			w.editEnvironment(e.Attribute("data-panel"))
+		},
+		"giCompare": func(*document.Element) { w.previewGI() },
+		"giExpand": func(*document.Element) {
+			w.giExpanded = !w.giExpanded
+			w.showGIOptions()
+		},
+		"giSuggest": func(*document.Element) { w.applyGIRecommendation() },
+		"slot":      func(e *document.Element) { w.pickSlot(e.Attribute("data-panel")) },
+		"center":    func(e *document.Element) { w.centerVolume(e.Attribute("data-panel")) },
+		"asset":     func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") == "true") },
+		"skyEdit":   func(*document.Element) { w.editSky() },
+		"bake":      func(*document.Element) { w.bake(false) },
+		"unbake":    func(*document.Element) { w.bake(true) },
 	}
 	forms := w.environmentForms(&lighting.Profile{})
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
@@ -132,6 +146,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	catalog.PickOptionWithoutEvent(0)
 	options("toneMap", []string{"ACES", "Reinhard", "Neutral", "None"}, toneMaps)
 	options("rayQuality", []string{"Low", "Medium", "High", "Advanced"}, rayQualities)
+	options("rayGIQuality", []string{"Low", "Medium", "High", "Ultra", "Custom"}, giQualities)
+	options("giView", []string{"Shaded", "GI only", "Coverage", "GI off"}, []string{"shaded", "gi", "coverage", "off"})
+	options("giFiltering", []string{"Device default", "Trilinear", "2× anisotropic", "4× anisotropic", "8× anisotropic", "16× anisotropic"}, giLimits)
+	options("giBackend", []string{"Auto", "Ray queries", "Ray pipeline"}, []string{"auto", "query", "pipeline"})
 	for _, form := range forms {
 		if form.Slots == 0 {
 			continue
@@ -145,7 +163,8 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	return w.DisplayPanel.Init(ed, &w.UiMan, w.el("lightingDisplay"), true)
 }
 func (w *Workspace) panel(active string) {
-	for _, name := range []string{"profile", "sky", "shadow", "atmosphere", "reflections", "post", "rayTracing"} {
+	leaveGI := w.el("giTab").HasClass("active") && active != "gi"
+	for _, name := range []string{"profile", "sky", "shadow", "atmosphere", "reflections", "post", "rayTracing", "gi"} {
 		if name == active {
 			w.Doc.SetElementClasses(w.el(name+"Panel"), "group")
 			w.Doc.SetElementClasses(w.el(name+"Tab"), "tab", "active")
@@ -155,6 +174,13 @@ func (w *Workspace) panel(active string) {
 		}
 	}
 	w.el("controls").UI.ToPanel().SetScrollY(0)
+	if leaveGI {
+		w.resetGIView()
+	}
+	if leaveGI || active == "gi" {
+		w.previewGI()
+	}
+	w.delay = 0
 	if w.invalid {
 		w.refresh()
 		w.status("Discarded invalid input.")
@@ -251,6 +277,7 @@ func (w *Workspace) refreshSky(s lighting.Skylight) {
 }
 func (w *Workspace) Open() {
 	w.CommonOpen()
+	w.resetGIView()
 	w.panel("sky")
 	v := w.ed.StageView()
 	v.SetViewportUI(w.el("view").UI)
@@ -323,6 +350,7 @@ func (w *Workspace) selectEffective(c lighting.Config) {
 	w.selectScope(s, t)
 }
 func (w *Workspace) selectScope(s, t string) {
+	w.resetGIView()
 	w.el("stage").UI.ToCheckbox().SetCheckedWithoutEvent(s != "")
 	w.el("platform").UI.ToSelect().PickOptionWithoutEvent(slices.Index([]string{"", "windows", "linux", "darwin", "android"}, t))
 }
@@ -349,7 +377,7 @@ func (w *Workspace) refresh() {
 	}
 	w.el("memory").UI.ToSelect().PickOptionWithoutEvent(p.MemoryMiB/32 - 1)
 	w.el("debug").UI.ToSelect().PickOptionWithoutEvent(slices.Index(debugModes, p.Debug))
-	w.ed.StageView().PreviewLighting(p, w.config.BakeFor(stage, platform))
+	w.previewGI()
 	if stage == "" && w.el("stage").UI.ToCheckbox().IsChecked() {
 		w.status("Save the stage before adding an override.")
 	}
@@ -481,7 +509,11 @@ func (w *Workspace) Update(dt float64) {
 			platform = runtime.GOOS
 		}
 		if w.el("rayTracingTab").HasClass("active") {
-			w.el("timing").InnerLabel().SetText(rayTiming(device.LogicalDevice.RayQueriesEnabled(), device.RayTracingStats(), t.Passes[:t.Count]))
+			w.el("timing").InnerLabel().SetText(rayTiming(device.RayTracingCapabilities(), device.RayTracingStats(), t.Passes[:t.Count]))
+			return
+		}
+		if w.el("giTab").HasClass("active") {
+			w.updateGITiming(device, t)
 			return
 		}
 		var cached, deferred int
@@ -511,31 +543,55 @@ func (w *Workspace) Update(dt float64) {
 	}
 }
 
-func rayTiming(enabled bool, stats rendering.RayTracingStats, passes []rendering.GPUPassTiming) string {
-	if !enabled {
-		return "Ray queries unavailable on this device. Preview uses raster lighting."
-	}
+func rayTiming(caps rendering.RayTracingCapabilities, stats rendering.RayTracingStats, passes []rendering.GPUPassTiming) string {
 	if !stats.Dispatched {
+		if caps.SoftwareGI {
+			return "Software GI idle. Check Enabled, Global illumination and visible geometry. Shadows, AO and reflections use raster lighting."
+		}
+		if !caps.DeviceEnabled {
+			return "Ray queries unavailable on this device. Preview uses raster lighting."
+		}
 		return "No ray tracing pass in the latest view. Check Enabled, effects and visible geometry."
 	}
-	msg := fmt.Sprintf("Ray tracing   /   %d instances   /   %d animated   /   %d masked   /   %d local lights",
-		stats.Instances, stats.AnimatedInstances, stats.MaskedInstances, stats.LocalLights)
-	if stats.Reflections || stats.GlobalIllumination {
-		backend := "Ray queries"
-		if stats.DedicatedPipeline {
-			backend = "Ray pipeline"
-		}
-		msg = fmt.Sprintf("%s   /   %d instances   /   %d materials", backend, stats.Instances, stats.Materials)
+	msg := "Ray queries"
+	if stats.DedicatedPipeline {
+		msg = "Ray pipeline"
+	} else if stats.SoftwareGI {
+		msg = "Software GI"
 	}
+	if stats.GlobalIllumination {
+		msg += fmt.Sprintf("   /   %s quality   /   %d×%d GI grid", stats.GIQuality, stats.SurfaceWidth, stats.SurfaceHeight)
+		if stats.SurfaceWidth != stats.TraceWidth || stats.SurfaceHeight != stats.TraceHeight {
+			msg += fmt.Sprintf(" for %d×%d", stats.TraceWidth, stats.TraceHeight)
+		}
+	}
+	var build, effects, indirect time.Duration
 	for _, p := range passes {
 		switch p.Name {
 		case "ray_build":
-			msg += fmt.Sprintf("   /   %.2f ms build", float64(p.Duration)/1e6)
+			build += p.Duration
 		case "ray_effects":
-			msg += fmt.Sprintf("   /   %.2f ms effects", float64(p.Duration)/1e6)
+			effects += p.Duration
 		case "ray_indirect":
-			msg += fmt.Sprintf("   /   %.2f ms indirect", float64(p.Duration)/1e6)
+			indirect += p.Duration
 		}
 	}
-	return msg
+	if stats.Reflections || stats.GlobalIllumination {
+		if indirect > 0 {
+			msg += fmt.Sprintf("   /   %.2f ms indirect", float64(indirect)/1e6)
+		} else {
+			msg += "   /   No indirect timing"
+		}
+	}
+	if build > 0 {
+		msg += fmt.Sprintf("   /   %.2f ms build", float64(build)/1e6)
+	}
+	if effects > 0 && !stats.SoftwareGI {
+		msg += fmt.Sprintf("   /   %.2f ms effects", float64(effects)/1e6)
+	}
+	if stats.Reflections || stats.GlobalIllumination {
+		return msg + fmt.Sprintf("   /   %d instances   /   %d materials", stats.Instances, stats.Materials)
+	}
+	return msg + fmt.Sprintf("   /   %d instances   /   %d animated   /   %d masked   /   %d local lights",
+		stats.Instances, stats.AnimatedInstances, stats.MaskedInstances, stats.LocalLights)
 }

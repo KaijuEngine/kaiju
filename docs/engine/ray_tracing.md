@@ -1,10 +1,12 @@
-# Optional hardware ray tracing
+# Ray tracing and surface global illumination
 
-Kaiju uses Vulkan ray queries or Direct3D 12 inline ray queries (DXR 1.1) for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Reflections and diffuse global illumination (GI) can use a dedicated ray tracing pipeline on either backend or compute ray queries. Games use raster lighting by default.
+Kaiju uses Vulkan ray queries or Direct3D 12 inline ray queries (DXR 1.1) for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Reflections and diffuse global illumination (GI) can use either hardware ray pipelines or inline queries. Vulkan also supports diffuse GI through compute traversal. Games use raster lighting by default.
 
 ## Enable in a game
 
-In [Lighting → Rays](lighting.md#rays), select a platform and optionally a stage, enable the effect and choose Low, Medium, High or Advanced. Save and relaunch the game. The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade.
+For diffuse bounce, open [Lighting → GI](lighting.md#global-illumination), select the game, platform or stage profile, enable GI and choose a quality. Starting from a fresh profile enables GI alone. Use [Lighting → Rays](lighting.md#rays) for shadows, AO and reflections. **Rays → Enabled** is the master switch for all these effects. Save and relaunch the game.
+
+The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade. Leave `KAIJU_RAY_TRACING` unset for normal profile selection.
 
 For a code-only game, start with a preset and customize it before device creation.
 
@@ -62,7 +64,7 @@ For a launch override set `KAIJU_RAY_TRACING` before starting the game.
 | `low`, `medium`, `high`, `advanced` | Request a production preset from the [quality table](lighting.md#rays) |
 | `reflections` or `gi` | Enable just the named effect with denoising, animated geometry and foliage |
 
-Other nonempty values disable ray tracing. Set `KAIJU_RAY_PIPELINE=0` to force compute queries for comparison. By default a game that requests reflections or GI tries `VK_KHR_ray_tracing_pipeline` or DXR `DispatchRays` if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.
+Other nonempty values disable ray tracing. On hardware with ray queries, set `KAIJU_RAY_PIPELINE=0` to force inline queries for comparison. By default a game that requests reflections or GI tries `VK_KHR_ray_tracing_pipeline` or DXR `DispatchRays` if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.
 
 ## Check the result
 
@@ -76,16 +78,22 @@ stats := device.RayTracingStats()
 
 On [Direct3D 12](direct3d12.md#hardware-ray-tracing), the adapter must support DXR Tier 1.1 and Shader Model 6.5. WARP and unsupported adapters retain raster lighting. Check the startup log for `Enabled DXR 1.1` and inspect the active frame statistics to confirm dispatch.
 
-On Vulkan, an opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. Unsupported adapters retain raster lighting. A failed optional device creation retries with the normal extensions. Incompatible G-buffer layouts, shader failures and allocation errors leave raster lighting in place and log a warning. The renderer retries after swapchain recreation. A launch with the feature off keeps Vulkan 1.1, skips ray-query procedure lookup, uses the original mesh buffer flags and allocates no ray scene, acceleration buffers, output buffer, descriptor pool or compute pipeline.
+On Vulkan, an opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. If hardware queries are unavailable, a GI request can use a Vulkan 1.1 compute shader and a scene hierarchy built by Kaiju. This needs a compute-capable graphics queue, at least eight storage buffers per stage and set, and sufficient storage range for the geometry and view. Other effects retain their raster paths. Set `KAIJU_GI_SOFTWARE=1` to test compute traversal on a capable Vulkan device. This override applies only to Vulkan.
+
+Incompatible G-buffer layouts, shader failures and allocation errors can leave raster lighting in place. Check the startup log and frame statistics. With the feature off, the game avoids ray scene allocation and pipeline creation. Use `KAIJU_GPU_ID=vvvv:dddd` with the hexadecimal vendor and device IDs to select a specific desktop adapter. Confirm the selected device before comparing backend results.
 
 ### Diagnostic views
 
-For [lighting diagnostics](lighting.md#lighting-diagnostics), choose `rayTracing.backend` with `render.configure`. Use `query` for compute ray queries or `pipeline` to request a dedicated pipeline for reflections and GI. The default `auto` prefers the pipeline when available. Shadows and AO always use queries. A saved pipeline preference falls back to queries when necessary. A running game rejects an explicit pipeline request if the device lacks that reservation. Check `activeBackend`, `dispatched` and `fallbackReason` after rendering. Use `render.capabilities{probe=true}` headlessly to test feature negotiation without loading the stage.
+Choose **Lighting → GI → Show advanced settings** or use `render.configure` with `rayTracing.backend`. **Auto** (`auto`) prefers a dedicated pipeline. **Ray queries** (`query`) selects inline queries on capable hardware. **Ray pipeline** (`pipeline`) requests a dedicated pipeline. GI and reflections share this choice. Traced shadows and AO always use queries. A saved pipeline preference falls back to queries when necessary. A running game rejects an explicit pipeline request if the device lacks that reservation. Check `activeBackend`, `softwareGI`, `dispatched` and `fallbackReason` after rendering. Use `render.capabilities{probe=true}` headlessly to test feature negotiation without loading the stage.
+
+For a quick comparison in the editor, use **Show** on the GI tab. These [temporary previews](lighting.md#global-illumination) reset when you change scope or leave the tab. In [automation](lighting.md#lighting-diagnostics), `rayTracing.debug` is a profile field. Restore its original value before saving.
 
 In a headless MCP session on a saved stage, check for the `lighting` capability and use `execute` to preview a ray tracing profile. Leave `KAIJU_RAY_TRACING` unset so the profile controls the preview.
 
 ```lua
-kaiju.render.configure{stage=true, rayTracing={quality="advanced", debug="gi"}}
+kaiju.render.configure{stage=true, rayTracing={
+    enabled=true, globalIllumination=true, giQuality="medium", debug="gi"
+}}
 return kaiju.render.settings().effective.rayTracing
 ```
 
@@ -98,10 +106,13 @@ Use MCP `capture` with `{"target":"production","frames":8}` for the rendered ima
 | `ao` | Grayscale ambient visibility after AO strength. White is unoccluded. |
 | `reflections` | Reflected light alone against black |
 | `gi` | Diffuse bounce alone against black |
+| `coverage` | Cyan for sampled centers, blue for reconstructed receivers, orange for receivers without spatial support and black for excluded pixels |
 | `raw` | Lit scene with the ray denoisers bypassed |
 | `filtered` | Lit scene with the ray denoisers enabled |
 
-For another view, patch only `debug` at the same scope. For example, use `kaiju.render.configure{stage=true, rayTracing={debug="off"}}` before saving. Selecting a quality again resets the ray settings. Isolated views require the corresponding effect and respect `denoise`. Changing views resets ray history. Use matching camera positions and settling frames for comparisons. Camera grading and temporal AA can still affect the displayed pixels.
+Coverage shows where the current grid can supply a diffuse estimate. A cyan center can still receive no light. Missing opaque surface data, invalid normals, fully metallic surfaces and receivers beyond the view range appear black. If a narrow surface appears orange, try a finer grid. Traced reflections or unfiltered GI use a center at every eligible raster pixel.
+
+For another view, patch only `debug` at the same scope. Use `kaiju.render.configure{stage=true, rayTracing={debug="off"}}` to return to normal composition. Isolated views require the corresponding effect and respect `denoise`. Changing views resets ray history. Use matching camera positions and settling frames for comparisons. Camera grading and temporal AA can still affect the displayed pixels.
 
 ## Scope and tradeoffs
 
@@ -118,13 +129,33 @@ Ray history advances on submission. Camera resets, view or scale changes, profil
 
 ### Reflections and global illumination
 
-Advanced starts with Medium lighting and adds both secondary effects. Each stock PBR receiver can trace a rough GGX reflection out to 12 m for roughness up to 0.65, and a cosine-weighted diffuse ray out to 6 m. Each defaults to strength 1 and one sample. Adjust `ReflectionDistance`, `ReflectionStrength`, `MaxRoughness`, `GIDistance`, `GIStrength` and `IndirectSamples` on the settings. Clear `Reflections` or `GlobalIllumination` to skip that effect.
+The standalone `RayTracingPreset("advanced")` adds reflections and surface GI to Medium. A base quality change on a configured profile uses `WithBaseQuality` to preserve existing GI settings. Choose `rayTracing.giQuality` independently of `rayTracing.quality`. The default reflection reach is 12 m, with roughness up to 0.65. GI traces up to 6 m per segment. The two strengths default to 1. Control these with `ReflectionDistance`, `ReflectionStrength`, `MaxRoughness`, `GIDistance` and `GIStrength`.
 
-At the closest accepted triangle, the shader reads indexed vertex attributes and interpolates UVs, vertex colors and normals using barycentric coordinates. It reconstructs the tangent frame, applies the material tint and factors, and samples base color, normal, occlusion/roughness/metallic and emissive maps. Secondary textures use repeating bilinear RGBA8 tiles capped at 128 texels per dimension. Missing or unsupported formats use neutral defaults. Masked geometry uses the same cutout test as direct shadows.
+The surface cache has two parts. Persistent texture-space records describe how a surface responds to light, including when it is outside the view. A visible grid holds the current frame's diffuse path estimates. New paths intersect actual scene geometry, so a light or blocker outside the image can still affect the result. Only the display filter reads previous image colors. A camera cut or a new profile discards incompatible history. No lighting bake is required.
 
-The hit contributes emission, approximate sky and ambient radiance, plus direct GGX lighting from the view's directional and selected local lights. Lights that cast shadows use inline visibility queries against the captured scene. Secondary shadows can miss blockers beyond that scene's bounds. The dedicated path uses ray generation, any-hit, closest-hit and miss shaders with one level of traversal. The compute path shares the material and lighting code.
+| GI quality | Raster footprint | Fresh paths per footprint | Maximum diffuse segments |
+| --- | --- | --- | --- |
+| Low | 20 × 20 | 1 | 1 |
+| Medium | 16 × 16 | 1 | 2 |
+| High | 4 × 4 | 2, falling to 1 beyond 70% of view range | 2 |
+| Ultra | 1 × 1 | 4 | 2 |
+| Custom | 2 × 2 | `IndirectSamples` from 1 to 4 | 2 |
 
-This is a one-bounce approximation. It adds nearby hit radiance to the raster result, so misses keep the environment and reflection probes. Bright probes can make a surface too bright when combined with a nearby hit. Reduce reflection strength in those scenes. The receiver uses five bits of roughness and four of metallic in the FP16 normal buffer and estimates its tint from resolved HDR color. Secondary radiance is capped at 64 per channel to limit bright outliers. A separate surface-aware temporal filter uses 20 bytes per pixel plus 8 bytes per pixel for the HDR output. If the indirect pass fails, direct lighting can still run.
+Unfiltered captures and shared reflection passes use a 1 × 1 footprint. `IndirectSamples` also controls reflections. The filter rejects cross-plane and normal discontinuities. Narrow features can miss a footprint center, and small bright sources may flicker. `SurfaceWidth` and `SurfaceHeight` report actual GI grid dimensions. `TraceWidth` and `TraceHeight` report the active raster. `SoftwareGI` identifies compute traversal.
+
+For each diffuse segment, the solver samples disk area and azimuth separately and projects the disk onto the hemisphere. With a fixed path count, each coordinate covers evenly spaced intervals over eight frames. Filtered GI shifts the pattern for 1,024 such cycles before repeating. This changes the directions tested over time without increasing the per-frame path count. The display filter keeps a short, weighted history of colors. It does not accumulate all 8,192 frames.
+
+For matched captures, start both runs from the same history reset and count submitted frames. Matching only the eight-frame camera jitter can leave the GI phases different. Unfiltered GI without temporal AA keeps a fixed pattern. Reflections retain their eight-phase sequence.
+
+Diffuse-only hits use interpolated vertex normals and a repeating UV0 response tile capped at 128 texels per axis. One 32-bit word holds square-root RGB, occlusion and metallic response. Material and vertex factors remain live. Emission is evaluated separately. Shared reflections use the full bilinear material tiles and reconstructed tangent frame. Direct illumination and emission are evaluated at the hit, with visibility limited by shadow reach. Reflections retain the GGX lobe. A primary miss leaves the raster environment in place. Receiver tint uses packed reflectance when available, otherwise an estimate from HDR color.
+
+At intermediate diffuse hits the solver limits the sum of direct light and emission before tracing the next segment. Only a final hit or a continuation that misses adds ambient light. The renderer rounds the positive half-float channels to the nearest packed HDR values with ties to even, avoiding repeated downward rounding in the history buffer.
+
+In diffuse-only filtered views, the display filter works on a neutral matte image. It applies the primary material's color and metallic response at each final pixel, preserving fine details such as painted stripes. Medium runs spatial and temporal filtering on the visible grid before expanding it with four depth- and normal-aware taps. Other coarse presets filter a larger stencil in the display pass. History can briefly trail an abrupt lighting change. Opaque lighting resolves before transparent layers blend. Transparent geometry does not participate in secondary transport.
+
+The [Lighting profile](lighting.md#global-illumination) stores `maxAnisotropy` and `giTargetFPS` at the top level alongside `rayTracing`. In Go these are `lighting.Profile.MaxAnisotropy` and `lighting.Profile.GITargetFPS`. A zero value selects the default for either field. On Vulkan and D3D12 the filtering limit affects mipmapped linear scene textures independently of GI quality. Desktop launches can also cap filtering with `KAIJU_MAX_ANISOTROPY` set to `1` (trilinear), `2`, `4`, `8` or `16`. The strictest device, process and profile limit applies. The FPS target only sets the reference budget in the editor.
+
+Use the engine upgrade workflow to refresh stock shaders before rebuilding an older project. Rebuild or resave existing Material Studio graphs to generate hit metadata.
 
 ### Geometry
 
@@ -154,6 +185,14 @@ The worker starts on the first eligible release. It accepts up to 32 queued allo
 
 For newly visible geometry, the renderer builds up to 32 independent static BLAS per Vulkan call. Each batch uses separate aligned regions of shared input and scratch buffers, with up to 8 MiB per buffer or the largest single mesh's requirement. The renderer can fall back to smaller groups if the preferred allocations fail. A new area with many distinct meshes can still take longer than a return to a cached view. Raster-only launches never create the cache or the batch buffers.
 
+## First motion and streaming diagnostics
+
+The first Vulkan top-level build also performs one in-place update with the same inputs. Some drivers spend substantial CPU time recording the first update. Paying this once during scene initialization avoids introducing that cost on the first rigid motion. It can increase first-frame latency. The two operations share the scratch allocation behind a build-to-build barrier. Expect two TLAS operations on this first frame, zero on unchanged frames with a valid slot and one on a normal refit. The profiled CPU field `TLASRecord` is included in `Record`. Use the separate GPU build timestamp to check execution cost.
+
+On Direct3D 12, use `Fence` and `Present` to distinguish waiting from CPU setup and submission work. The device owns one auto-reset event. A slot waiting for a submission registers the event once and checks the completed serial after each wake or 16 ms timeout. A stale wake or elapsed interval alone cannot authorize buffer reuse. Completion can still take longer if the GPU or driver has outstanding work.
+
+The virtual geometry streamer can reject an archived page whose decoded payload would exceed the remaining frame or residency budget before fetching it. It still considers smaller pages and validates the decoded size. The renderer reuses its own CPU decode storage after each synchronous upload. Neither the residency limit nor the copy budget changes.
+
 ## Test and benchmark
 
 From `src` in PowerShell, run the driver checks on a Vulkan machine and the CPU benchmarks separately.
@@ -171,6 +210,10 @@ $env:KAIJU_RAY_TRACING = ""
 .\kaijuengine.com.exe -integrationtest=lighting-workspace
 .\kaijuengine.com.exe -integrationtest=ray-basic
 .\kaijuengine.com.exe -integrationtest=ray-profile
+.\kaijuengine.com.exe -integrationtest=ray-bounce
+$env:KAIJU_GI_SOFTWARE = "1"
+.\kaijuengine.com.exe -integrationtest=ray-bounce
+Remove-Item Env:KAIJU_GI_SOFTWARE
 $env:KAIJU_RAY_TRACING = "0"
 .\kaijuengine.com.exe -integrationtest=ray-profile
 $env:KAIJU_RAY_TRACING = "medium"
@@ -196,6 +239,8 @@ $env:KAIJU_RAY_TRACING = "ao"
 ```
 
 The profile test switches between raster, Advanced and Medium stages with platform-specific overrides. The indirect test moves red and green emissive cards behind the camera and checks the receiver before, during and after each hit. The workspace test exercises the saved profile in the editor pane. The motion tests disable raster shadow casting, measure the stationary wall before and after rigid motion and check that a cutout lets light through. The animated test also checks the receiver after deforming a skinned caster. The enabled tests require a supported adapter.
+
+Run the forced software check on Vulkan. The bounce test uses an off-camera light, receiver stripe, moving shutter, painted wall and transparent pane to check color, response time and coverage. Hardware paths also test reflections in the same view.
 
 For [Jungle Ruins](jungle_ruins_gpu_profile.md), run the same executable with each mode and a distinct output directory. Compare disabled launches against a pre-change executable with `junglecheck`. Keep validation and image capture separate from timing runs.
 

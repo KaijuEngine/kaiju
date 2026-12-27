@@ -7,12 +7,14 @@
 package rendering
 
 import (
+	"fmt"
 	"log/slog"
 	"strings"
 	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/internal/gpuid"
 )
 
 type GPUPhysicalDevice struct {
@@ -342,27 +344,34 @@ func (g *GPUPhysicalDevice) isPhysicalDeviceSuitableForRendering() bool {
 		g.Features.SamplerAnisotropy
 }
 
-func selectPhysicalDeviceDefaltMethod(options []GPUPhysicalDevice) int {
-	defer tracing.NewRegion("rendering.selectPhysicalDeviceDefaltMethod").End()
+func selectVulkanDevice(options []GPUPhysicalDevice) (int, error) {
+	defer tracing.NewRegion("rendering.selectVulkanDevice").End()
+	requested, err := gpuid.Requested()
+	if err != nil {
+		return -1, err
+	}
 	slog.Info("locating suitable physical graphics device")
-	var currentPhysicalDevice GPUPhysicalDevice
-	var physicalDevice GPUPhysicalDevice
 	selectedIndex := -1
 	for i := range options {
-		g := options[i]
-		if g.isPhysicalDeviceSuitableForRendering() {
-			currentPhysicalDevice = g
+		g := &options[i]
+		p := &g.Properties
+		id := gpuid.ID{Vendor: p.VendorID, Device: p.DeviceID}
+		if requested != nil && (id != *requested || p.DeviceType == gpu_types.PhysicalDeviceTypeCpu) {
+			continue
 		}
-		pick := !physicalDevice.IsValid()
+		if !g.IsValid() || !g.isPhysicalDeviceSuitableForRendering() {
+			continue
+		}
+		if requested != nil {
+			return i, nil
+		}
+		pick := selectedIndex < 0
 		if !pick {
-			t := physicalDevice.Properties.DeviceType
-			ct := currentPhysicalDevice.Properties.DeviceType
-			m := physicalDevice.Properties.Limits.MaxComputeSharedMemorySize
-			cm := currentPhysicalDevice.Properties.Limits.MaxComputeSharedMemorySize
-			a := physicalDevice.Properties.ApiVersion
-			ca := currentPhysicalDevice.Properties.ApiVersion
-			d := physicalDevice.Properties.DriverVersion
-			cd := currentPhysicalDevice.Properties.DriverVersion
+			best := &options[selectedIndex].Properties
+			t, ct := best.DeviceType, p.DeviceType
+			m, cm := best.Limits.MaxComputeSharedMemorySize, p.Limits.MaxComputeSharedMemorySize
+			a, ca := best.ApiVersion, p.ApiVersion
+			d, cd := best.DriverVersion, p.DriverVersion
 			if isPhysicalDeviceBetterType(ct, t) {
 				pick = true
 			} else if t == ct {
@@ -372,15 +381,16 @@ func selectPhysicalDeviceDefaltMethod(options []GPUPhysicalDevice) int {
 			}
 		}
 		if pick {
-			physicalDevice = currentPhysicalDevice
 			selectedIndex = i
 		}
 	}
-	if !physicalDevice.IsValid() {
-		slog.Error("Failed to find a compatible physical device")
-		return -1
+	if requested != nil {
+		return -1, fmt.Errorf("no suitable Vulkan graphics adapter for KAIJU_GPU_ID=%s", requested)
 	}
-	return selectedIndex
+	if selectedIndex < 0 {
+		return -1, fmt.Errorf("failed to find a compatible physical device")
+	}
+	return selectedIndex, nil
 }
 
 func isPhysicalDeviceBetterType(a gpu_types.PhysicalDeviceType, b gpu_types.PhysicalDeviceType) bool {

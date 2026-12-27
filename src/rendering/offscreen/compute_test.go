@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -46,5 +47,14 @@ void main() {
 	}
 	if !slices.Equal(data, []uint32{4, 7, 10, 13, 16, 19}) {
 		t.Fatalf("got %v", data)
+	}
+	switch runtime.GOOS {
+	case "windows", "linux", "darwin":
+		for _, id := range []string{"invalid", "ffffffff:ffffffff"} {
+			t.Setenv("KAIJU_GPU_ID", id)
+			if err := Run(spirv, data, 3, 2); err == nil || !strings.Contains(err.Error(), "KAIJU_GPU_ID") {
+				t.Fatalf("expected adapter selection error for %q, got %v", id, err)
+			}
+		}
 	}
 }

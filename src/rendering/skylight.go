@@ -20,6 +20,7 @@ type skySurface struct {
 	points   []matrix.Vec3
 	indices  []uint32
 	clusters []geometry.AABB
+	rayFaded bool // UV0 coverage alone cannot represent vertex alpha
 }
 
 func (m *Mesh) setVisibilityGeometry(verts []Vertex, indices []uint32) {

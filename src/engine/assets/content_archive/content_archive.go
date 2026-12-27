@@ -108,6 +108,13 @@ func (a *Archive) Exists(name string) bool {
 	return ok
 }
 
+// AssetSize reads only the immutable index. A subsequent Read still
+// checks the payload and can fail, for example after Close.
+func (a *Archive) AssetSize(name string) (int, bool) {
+	entry, ok := a.assets[name]
+	return int(entry.Size), ok
+}
+
 func (a *Archive) Read(name string) ([]byte, error) {
 	defer tracing.NewRegion("content_archive.Read").End()
 	asset, ok := a.assets[name]

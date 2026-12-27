@@ -37,6 +37,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 type productionRequest struct {
@@ -318,6 +319,17 @@ func RunProductionWorker() error {
 			return err
 		}
 	}
+	stageCameras, count, err := r.loadStage(host, cam)
+	if err != nil {
+		return err
+	}
+	return r.renderStage(host, cam, stageCameras, count, writer)
+}
+
+// Keep the model reader local to this traversal. A later capture may see
+// reimported geometry under the same asset ID.
+func (r *productionRequest) loadStage(host *engine.Host, cam *cameras.StandardCamera) (map[string]cameras.Camera, int, error) {
+	var models kaiju_mesh.MeshReader
 	var add func([]stages.EntityDescription, *engine.Entity) error
 	var overview geometry.AABB
 	haveBounds := false
@@ -347,7 +359,7 @@ func RunProductionWorker() error {
 			e.Transform.SetRotation(s.Rotation)
 			e.Transform.SetScale(s.Scale)
 			if s.Mesh != "" {
-				if _, err := stages.SetupEntityFromDescription(e, host, s); err != nil {
+				if _, err := stages.SetupEntityFromDescriptionWithReader(e, host, s, &models); err != nil {
 					return fmt.Errorf("%s: %w", s.Name, err)
 				}
 				if r.StageThumbnail != "" && r.Camera == "" {
@@ -421,15 +433,15 @@ func RunProductionWorker() error {
 		}
 		return nil
 	}
-	if err = add(r.Stage.Entities, nil); err != nil {
-		return err
+	if err := add(r.Stage.Entities, nil); err != nil {
+		return nil, 0, err
 	}
 	if haveBounds {
 		frameStageOverview(cam, overview)
 	}
 	for key, c := range stageCameras {
 		if c == nil {
-			return fmt.Errorf("camera %s not found", key)
+			return nil, 0, fmt.Errorf("camera %s not found", key)
 		}
 	}
 	if c := stageCameras[r.Camera]; c != nil {
@@ -439,6 +451,10 @@ func RunProductionWorker() error {
 		}
 		host.Cameras.Primary.ChangeCamera(c)
 	}
+	return stageCameras, count, nil
+}
+
+func (r *productionRequest) renderStage(host *engine.Host, cam *cameras.StandardCamera, stageCameras map[string]cameras.Camera, count int, writer io.Writer) error {
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
 	var samples []rendering.GPUFrameTiming

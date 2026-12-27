@@ -49,8 +49,10 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 	if err := g.Surface.Create(&g.GPUInstance, window); err != nil {
 		return err
 	}
-	// TODO:  Allow passing in the device selection method
 	if err := g.SelectPhysicalDevice(nil); err != nil {
+		// No logical device owns the instance or its surface on this path.
+		g.Destroy()
+		g.handle = nil
 		return err
 	}
 	if err := g.SetupLogicalDevice(g.primaryDeviceIndex); err != nil {
@@ -196,10 +198,14 @@ func (g *GPUApplicationInstance) SelectPhysicalDevice(method func(options []GPUP
 	if err != nil {
 		return err
 	}
-	if method == nil {
-		method = selectPhysicalDeviceDefaltMethod
+	if method != nil {
+		g.primaryDeviceIndex = method(devices)
+	} else {
+		g.primaryDeviceIndex, err = selectVulkanDevice(devices)
+		if err != nil {
+			return err
+		}
 	}
-	g.primaryDeviceIndex = method(devices)
 	if g.primaryDeviceIndex < 0 {
 		return errors.New("invalid primary physical device index: negative")
 	} else if g.primaryDeviceIndex >= len(devices) {

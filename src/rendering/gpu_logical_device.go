@@ -33,6 +33,7 @@ type GPULogicalDevice struct {
 	instanceArenaBytes int
 	dbg                memoryDebugger
 	renderPassCache    map[string]*RenderPass
+	profileSamplers    map[profileSamplerKey]gpu_types.Sampler
 }
 
 type GPUImageCreateRequest struct {

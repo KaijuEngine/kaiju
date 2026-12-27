@@ -4,7 +4,7 @@
  <link rel="stylesheet" href="kaiju:theme" />
  <link rel="stylesheet" href="editor/ui/base.css" />
  <style>
- :root { --lighting-width: 304px; --lighting-tools: 206px; }
+ :root { --lighting-width: 336px; --lighting-tools: 206px; }
  #inspector, #controls {
     position:absolute; left:0; width:var(--lighting-width); padding:6px 8px;
     background-color:var(--panel); border-right:1px solid var(--line);
@@ -32,6 +32,17 @@
  .group { width:100%; height:auto; }
  .hidden { display:none; }
  #skyCost { height:20px; width:100%; color:var(--subtle); }
+ .giLine { width:100%; height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+ .giInfo { width:100%; height:36px; color:var(--subtle); padding:2px 0; }
+ .giReadout { width:100%; height:auto; background-color:var(--base); padding:5px 7px; }
+ #giSuggestLabel { width:196px; }
+ #giMeter { width:100%; height:5px; margin:3px 0; background-color:var(--edge); }
+ #giMeter::-webkit-progress-bar { background-color:var(--edge); }
+ #giMeter::-webkit-progress-value { background-color:var(--hot); }
+ #giScope { color:var(--subtle); font-weight:400; }
+ #giViewHelp { width:100%; color:var(--subtle); }
+ #giPanel .propertyRow > label { width:140px; }
+ #giNotice { border-left:2px solid var(--hot); padding-left:6px; }
  </style>
 </head>
 <body>
@@ -43,12 +54,13 @@
  <div id="status">Live preview</div>
  <div class="propertyRow" title="Selects which platform to preview and edit. All platforms changes the shared profile. More specific overrides take priority."><label>Platform</label><select id="platform" onchange="scope"></select></div>
  <div class="propertyRow" title="Limits edits to this saved stage on the selected platform. Clear it to edit the profile shared by stages."><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
- <div class="propertyRow" title="Profile replaces or resets lighting. Sky &amp; AO controls ambient light and occlusion. Shadows controls directional shadow maps and the sun.">
+ <div class="propertyRow" title="Choose Profile, ambient sky lighting, directional shadows or global illumination (GI) for bounced light.">
  <button id="profileTab" class="tab" onclick="panel" data-panel="profile">Profile</button>
  <button id="skyTab" class="tab active" onclick="panel" data-panel="sky">Sky &amp; AO</button>
  <button id="shadowTab" class="tab" onclick="panel" data-panel="shadow">Shadows</button>
+ <button id="giTab" class="tab" onclick="panel" data-panel="gi" title="Global illumination">GI</button>
  </div>
- <div class="propertyRow" title="Choose a group to edit atmosphere and fog, material reflections, camera processing or hardware ray tracing." id="environmentTabs">{{range .Forms}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}</div>
+ <div class="propertyRow" title="Choose a group to edit atmosphere and fog, material reflections, camera processing or ray tracing." id="environmentTabs">{{range .Forms}}{{if ne .ID "gi"}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}{{end}}</div>
  </div>
  <div id="controls">
  <div id="profilePanel" class="group hidden">
@@ -56,7 +68,7 @@
  <div class="help">Presets replace this profile, including imported maps, grading, camera passes and local volumes.</div>
  <div class="propertyRow" title="Replaces the selected profile with neutral camera settings and no tone curve, shadows, fog or reflections. To keep other settings, choose None under Camera instead."><button onclick="preset" data-preset="2d" id="preset2d">2D</button></div>
  <div class="propertyRow" title="Replaces the entire selected profile, including imports and local settings. Fast favors speed, Balanced uses the defaults and Ultra extends shadow range and detail."><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
- <div class="propertyRow" title="Reload discards unsaved edits and history. Reset removes the selected override or restores Balanced for the game default."><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
+ <div class="propertyRow" title="Reload discards unsaved edits and history. Reset removes the selected override or restores Balanced for the game default."><button onclick="reload" id="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
  <div class="help">Reload discards previews. Reset removes this override or restores the game default.</div>
  </div>
  <div id="skyPanel" class="group">
@@ -99,6 +111,31 @@
  <div class="propertyHeading">{{.Label}}</div>
  {{else if eq .Kind "help"}}
  <div class="help">{{.Label}}</div>
+ {{else if eq .Kind "giLink"}}
+ <div class="propertyRow" title="Open the GI tab to preview bounced light and adjust its quality, range and cost."><button id="openGI" onclick="panel" data-panel="gi">Global illumination settings</button></div>
+ {{else if eq .Kind "giIntro"}}
+ <div class="propertyHeading">Global illumination <span id="giScope">· Shared profile</span></div>
+ {{else if eq .Kind "giPresets"}}
+ <div id="giDescription" class="giInfo">Indirect light</div>
+ <div class="propertyRow" title="Apply the suggested GI quality to this profile. Other settings remain unchanged. The suggestion is a starting point, not a performance guarantee.">
+ <div id="giSuggestLabel">Suggested quality</div><button id="giSuggest" onclick="giSuggest">Use suggestion</button>
+ </div>
+ {{else if eq .Kind "giDiagnostics"}}
+ <div id="giNotice" class="giInfo hidden">Full resolution</div>
+ <div class="propertyHeading">Viewport preview</div>
+ <div class="propertyRow" title="Compare the shaded result, isolated indirect light, surface coverage or the scene without GI. This view is temporary and is never saved."><label for="giView">Show</label><select id="giView" onchange="giCompare"></select></div>
+ <div id="giViewHelp" class="giLine">Preview only</div>
+ <div class="giReadout">
+ <div class="giLine" id="giGrid">Waiting for the viewport</div>
+ <div class="giLine" id="giCost">Indirect lighting</div>
+ <div class="giLine" id="giFrame">GPU frame</div>
+ <progress id="giMeter" value="0" max="1"></progress>
+ <div class="giLine" id="giMemory">Ray memory</div>
+ </div>
+ {{else if eq .Kind "giAdvanced"}}
+ <div class="propertyRow" title="Adjust the tracing backend, receiver range, denoising, history and traced reflections. These settings are shared with Rays."><button id="giAdvanced" onclick="giExpand">Show advanced settings</button></div>
+ {{else if eq .Kind "giBudget"}}
+ <div class="giLine" id="giBudget">Preview budget</div>
  {{else if eq .Kind "cameraPasses"}}
  <div class="propertyHeading">Full-screen camera passes</div>
  <div class="help" id="cameraSummary">After grading, before UI. Add a pass to begin.</div>
@@ -133,8 +170,8 @@
  <input id="{{.ID}}2" type="number" data-panel="{{$panel}}" onchange="environment" />
  </div></div>
  {{else}}
- <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label>
- {{if eq .Kind "choice"}}<select id="{{.ID}}" data-panel="{{$panel}}" onchange="environment"></select>
+ <div class="propertyRow" id="{{.ID}}Row" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label>
+ {{if or (eq .Kind "choice") (eq .Kind "limit") (eq .Kind "backend")}}<select id="{{.ID}}" data-panel="{{$panel}}" onchange="environment"></select>
  {{else if eq .Kind "check"}}<input id="{{.ID}}" type="checkbox" data-panel="{{$panel}}" onchange="environment" />
  {{else}}<input id="{{.ID}}" type="number" data-panel="{{$panel}}" onchange="environment" />{{end}}
  </div>

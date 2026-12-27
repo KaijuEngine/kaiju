@@ -7,9 +7,39 @@ package d3d12
 import (
 	"bytes"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
 
 	"kaijuengine.com/engine/display"
 )
+
+func TestWARPFenceRechecksCompletion(t *testing.T) {
+	d, _ := warpWindow(t, 64, 64)
+	if err := d.WaitIdle(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a late notification, then keep the next serial incomplete
+	// across at least one timed wait. No pending GPU work uses this value.
+	if err := windows.SetEvent(d.fenceEvent); err != nil {
+		t.Fatal(err)
+	}
+	d.serial++
+	fence, serial := d.fence, d.serial
+	done := make(chan error, 1)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		done <- check(scalarCall(fence, 10, serial), "Fence.Signal")
+	}()
+	err := d.waitFor(serial)
+	completed := scalarCall(fence, 8)
+	if signalErr := <-done; signalErr != nil {
+		t.Fatal(signalErr)
+	}
+	if err != nil || completed != serial {
+		t.Fatalf("wait returned at %d, wanted %d: %v", completed, serial, err)
+	}
+}
 
 // Keep both frames in flight across draws and resize. Reading back every
 // frame would drain the queue and hide premature recycling.

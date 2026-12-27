@@ -13,6 +13,7 @@ import (
 // the swapchain image index and the number of frames in flight.
 type gpuTemporal struct {
 	tried, active, recorded, ready bool
+	rigidPrepared                  bool
 	paused                         bool
 	pool                           gpu_types.DescriptorPool
 	sets                           [maxFramesInFlight]gpu_types.DescriptorSet
@@ -190,6 +191,7 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 }
 
 func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
+	t.rigidPrepared = false
 	t.reveal = nil
 	t.backendReveal = false
 	t.glass.reset()

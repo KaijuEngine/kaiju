@@ -1,6 +1,7 @@
 package lighting
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -60,6 +61,58 @@ func TestRayTracingSnapshots(t *testing.T) {
 	}
 }
 
+func TestGIQualityMigration(t *testing.T) {
+	c := Default()
+	legacy, _ := RayTracingPreset("advanced")
+	legacy.GIQuality = ""
+	legacy.GIDistance, legacy.GIStrength, legacy.IndirectSamples = 8, .75, 3
+	c.Default.RayTracing = legacy
+	c = c.With("stage", "android", c.Default, false)
+	c = c.With("stage", "", Default().Default, false)
+	disabled := c.Default
+	disabled.RayTracing.Enabled = false
+	disabled.RayTracing.GlobalIllumination = false
+	c = c.With("", "windows", disabled, false)
+	raw, err := json.Marshal(c)
+	if err != nil || bytes.Contains(raw, []byte("giQuality")) {
+		t.Fatal("expected old profile without GI quality", err)
+	}
+	got, err := Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.GIQuality = "medium"
+	disabled.RayTracing.GIQuality = "medium"
+	if got.Default.RayTracing != legacy || got.Resolve("stage", "android").RayTracing != legacy {
+		t.Fatal("migration lost authored settings or missed a scope")
+	}
+	if got.Resolve("stage", "windows").RayTracing != (RayTracing{}) {
+		t.Fatal("migration overrode game defaults")
+	}
+	for save := range 2 {
+		raw, err = json.Marshal(got)
+		if err != nil || !bytes.Contains(raw, []byte(`"giQuality":"medium"`)) {
+			t.Fatal("missing migrated GI setting", save, err)
+		}
+		got, err = Decode(raw)
+		if err != nil || got.Resolve("", "windows").RayTracing != disabled.RayTracing ||
+			got.Resolve("stage", "android").RayTracing != legacy || got.Default.RayTracing != legacy {
+			t.Fatal("saved overrides failed to round-trip", save, err)
+		}
+	}
+	for _, quality := range []string{"low", "medium", "high", "ultra", "custom"} {
+		got.Default.RayTracing.GIQuality = quality
+		raw, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := Decode(raw)
+		if err != nil || reloaded.Default.RayTracing != got.Default.RayTracing {
+			t.Fatalf("GI quality %q failed to round-trip: %v", quality, err)
+		}
+	}
+}
+
 func BenchmarkRayTracingProfileLookup(b *testing.B) {
 	for _, quality := range []string{"unconfigured", "off", "medium", "high"} {
 		b.Run(quality, func(b *testing.B) {
@@ -97,6 +150,7 @@ func TestInvalidRayTracing(t *testing.T) {
 		"reflection strength": func(r *RayTracing) { r.ReflectionStrength = matrix.Inf(1) },
 		"GI distance":         func(r *RayTracing) { r.GIDistance = matrix.NaN() },
 		"GI strength":         func(r *RayTracing) { r.GIStrength = -1 },
+		"GI quality":          func(r *RayTracing) { r.GIQuality = "advanced" },
 		"indirect samples":    func(r *RayTracing) { r.IndirectSamples = 5 },
 		"sun":                 func(r *RayTracing) { r.SunRadius = matrix.NaN() },
 		"local":               func(r *RayTracing) { r.LocalRadius = -1 },

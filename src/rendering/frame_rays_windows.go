@@ -5,6 +5,7 @@
 package rendering
 
 import (
+	"errors"
 	"log/slog"
 	"unsafe"
 
@@ -26,11 +27,11 @@ type directRays struct {
 }
 
 type directRayPass struct {
-	pass                   d3d12.RayPass
-	lights                 rayLighting
-	data, compute, library []byte
-	push, filter           [rayPushBytes]byte
-	enabled                bool
+	pass                            d3d12.RayPass
+	lights                          rayLighting
+	data, compute, library, resolve []byte
+	push, grid, filter              [rayPushBytes]byte
+	enabled                         bool
 }
 
 func (x *directRays) close(b *direct3D) {
@@ -140,7 +141,16 @@ func (p *directRayPass) trace(b *direct3D, e *rayEffects, state *globalUniformBu
 		p.compute = dxil.LookupName(name)
 		p.data = make([]byte, rayLightingLayout.size)
 	}
-	f.Compute, f.Library = p.compute, nil
+	f.Compute, f.Library, f.Resolve = p.compute, nil, nil
+	if indirect && s.Denoise {
+		if p.resolve == nil {
+			p.resolve = dxil.LookupName("dxr_resolve")
+		}
+		if len(p.resolve) == 0 {
+			return errors.New("missing surface GI display kernel")
+		}
+		f.Resolve = p.resolve
+	}
 	if indirect && g.LogicalDevice.RayPipelineEnabled() && s.Backend != lighting.RayBackendQuery && uint64(f.Width)*uint64(f.Height) <= 1<<30 {
 		if p.library == nil {
 			p.library = dxil.LookupName("dxr_library")
@@ -148,6 +158,11 @@ func (p *directRayPass) trace(b *direct3D, e *rayEffects, state *globalUniformBu
 		f.Library = p.library
 	}
 	f.Slot = e.dst
+	f.TraceWidth, f.TraceHeight = f.Width, f.Height
+	if indirect {
+		w, h := s.surfaceExtent(uint32(f.Width), uint32(f.Height))
+		f.TraceWidth, f.TraceHeight = int(w), int(h)
+	}
 	data := &p.lights
 	data.setRaster(uint32(f.Width), uint32(f.Height), nil, state.temporal, s.Denoise)
 	if data.raster[2] != 0 && f.Textures[3] != f.Textures[1] {
@@ -157,8 +172,13 @@ func (p *directRayPass) trace(b *direct3D, e *rayEffects, state *globalUniformBu
 	rayLightingLayout.pack(unsafe.Pointer(&p.data[0]), unsafe.Pointer(data))
 	f.Lighting = p.data
 	rayPushLayout.pack(unsafe.Pointer(&p.push), unsafe.Pointer(&e.push))
-	f.Push, f.FilterPush = p.push[:], nil
+	f.Push, f.GridPush, f.FilterPush = p.push[:], nil, nil
 	if s.Denoise {
+		if indirect && s.gridFilter() {
+			e.push.filter[2] = 3
+			rayPushLayout.pack(unsafe.Pointer(&p.grid), unsafe.Pointer(&e.push))
+			f.GridPush = p.grid[:]
+		}
 		e.push.filter[2] = 2
 		rayPushLayout.pack(unsafe.Pointer(&p.filter), unsafe.Pointer(&e.push))
 		f.FilterPush = p.filter[:]
@@ -222,6 +242,7 @@ func (x *directRays) resolve(b *direct3D, g *GPUDevice, state *globalUniformBuff
 	b.FinishRays(f.Textures[0], w, h)
 	if s.Dispatched {
 		s.TraceWidth, s.TraceHeight = uint32(w), uint32(h)
+		s.surfaceStats(r.settings)
 	}
 	r.publishDirect(*s)
 	if state.temporal != nil && state.temporal.active {

@@ -19,11 +19,14 @@ type rayPipelineTestCaches struct {
 func (c rayPipelineTestCaches) AssetDatabase() assets.Database { return c.db }
 
 // Exercise the actual SPIR-V, descriptor and push constant layouts and all
-// shader groups. The driver test needs only a slot count, no window.
+// shader groups. Supply a hardware ray renderer and slots without a window.
 func testRayPipelineDriver(t *testing.T, g *GPUDevice, db assets.Database) {
+	previous := g.rays
+	g.rays = &rayRenderer{}
 	g.Painter.caches = rayPipelineTestCaches{db: db}
 	g.LogicalDevice.SwapChain.Images = make([]TextureId, 2)
 	defer func() {
+		g.rays = previous
 		g.Painter.caches = nil
 		g.LogicalDevice.SwapChain.Images = nil
 	}()

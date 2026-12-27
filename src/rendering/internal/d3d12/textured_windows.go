@@ -24,7 +24,7 @@ func (d *Device) drawTexturedRanges(layout []binding, b Bindings, indices uint32
 			return errors.New("invalid textured instance range")
 		}
 		if i != 0 {
-			if err := d.bindSingleTexture(r.Texture); err != nil {
+			if err := d.bindSingleTexture(r.Texture, b.MaxAnisotropy); err != nil {
 				return err
 			}
 		}

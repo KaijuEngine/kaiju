@@ -2,12 +2,18 @@ package rendering
 
 import (
 	"math"
+	"os"
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"unsafe"
 
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/offscreen"
 	vk "kaijuengine.com/rendering/vulkan"
 )
 
@@ -74,6 +80,39 @@ func rayMaterialFixture() (*Mesh, *Material, *testRayMaterialData) {
 	mat := &Material{Textures: []*Texture{tex, nil, tex, tex}}
 	data := &testRayMaterialData{color: matrix.Color{1, .5, 0, 1}, factors: matrix.Vec4{.25, .75, 9, 1}}
 	return mesh, mat, data
+}
+
+func TestSurfaceResponseCache(t *testing.T) {
+	mesh, mat, data := rayMaterialFixture()
+	mat.Textures[0] = &Texture{rayImage: newRayImage(2, 1, []byte{255, 0, 0, 255, 0, 128, 255, 255})}
+	mat.Textures[2] = &Texture{rayImage: newRayImage(1, 1, []byte{0, 0, 255, 255})}
+	data.factors[2] = 0
+	draws := []rayInstance{{mesh: mesh, material: raySource(mat, data)}}
+	m := rayMaterials{diffuseOnly: true}
+	m.pack(draws)
+	if !slices.Equal(m.atlas, []uint32{0, 2, 1, 127 | 63<<26, 59<<7 | 127<<14 | 63<<26}) ||
+		m.records[7] != 1 || m.records[8] != 0 || m.records[9] != 0 || m.records[16] != raySurfaceResponse {
+		t.Fatalf("response %x records %x", m.atlas, m.records)
+	}
+	prev := slices.Clone(m.atlas)
+	data.color = matrix.ColorGreen()
+	draws[0].material = raySource(mat, data)
+	m.pack(draws)
+	if !slices.Equal(prev, m.atlas) || m.records[11] != 0xff00ff00 {
+		t.Fatal("instance tint must change independently of response")
+	}
+	mat.Textures[0].rayImage = newRayImage(1, 1, []byte{0, 0, 0, 255})
+	m.pack(draws)
+	if m.records[7] != 5 || m.atlas[7] != 63<<26 || !slices.Equal(m.atlas[:5], prev) {
+		t.Fatal("new texture revision overwrote an earlier slot", m.atlas)
+	}
+	if a := testing.AllocsPerRun(100, func() { m.pack(draws) }); a != 0 {
+		t.Fatal("warm allocations", a)
+	}
+	m.resetAtlas()
+	if len(m.responses) != 0 {
+		t.Fatal("retained response snapshots after eviction")
+	}
 }
 
 func TestRayBasicMaterial(t *testing.T) {
@@ -162,6 +201,162 @@ func TestRayMaterialReflected(t *testing.T) {
 	got := raySource(nil, d)
 	if got.tint != 0xff0000ff || got.metallic != math.Float32bits(.25) || got.roughness != math.Float32bits(.75) || got.emissive != math.Float32bits(7) {
 		t.Fatal(got)
+	}
+}
+
+func TestRayMaterialStudioCapture(t *testing.T) {
+	mesh, mat, _ := rayMaterialFixture()
+	for i := range mat.Textures {
+		mat.Textures[i] = &Texture{rayImage: newRayImage(1, 1, []byte{byte(i + 1), 0, 0, 255})}
+	}
+	d := parameterShader(t)
+	surface := &materials.RaySurface{
+		Base:      materials.RayValue{Factor: matrix.Vec3One(), Tint: 3, Texture: 4, Vertex: true},
+		Emission:  materials.RayValue{Factor: matrix.Vec3{1, 2, 3}, Texture: 2, Scale: 1},
+		Occlusion: materials.RayValue{Factor: matrix.Vec3{.25}, Texture: 3},
+		Roughness: materials.RayValue{Factor: matrix.Vec3One(), Scale: 2, Texture: 3},
+		Metallic:  materials.RayValue{Factor: matrix.Vec3{.125}},
+		NormalMap: 1,
+	}
+	d.modules = &materialModules{ray: surface}
+	mat.Shader = NewShader(d.Compile())
+	pipeline := &ShaderPipelineDataCompiled{}
+	pipeline.InputAssembly.Topology = gpu_enums.PrimitiveTopologyTriangleList
+	pipeline.Rasterization.PolygonMode = gpu_enums.PolygonModeFill
+	pipeline.DepthStencil.DepthWriteEnable = true
+	mat.Shader.pipelineInfo = pipeline
+	if !mat.rayCaster() {
+		t.Fatal("compiled Studio material rejected")
+	}
+	root := mat.Shader.NewPropertyDrawInstance()
+	child := root.NewChild()
+	for _, err := range []error{
+		root.SetColor("glow.tint", matrix.Color{2, .5, .25, 1}),
+		root.SetFloat("charge", 4),
+		child.SetFloat("frost", .75),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	group := DrawInstanceGroup{Mesh: mesh, MaterialInstance: mat, Instances: []DrawInstance{child}}
+	scene := rayScene{shadeHits: true}
+	scene.add(&group, &geometryProjection{}, 10)
+	if len(scene.moving) != 1 {
+		t.Fatal("missing Studio mesh")
+	}
+	if err := root.SetFloat("charge", 0); err != nil {
+		t.Fatal(err)
+	}
+	var m rayMaterials
+	m.pack(scene.moving)
+	rec := m.records[1:]
+	if len(rec) != rayMaterialWords+5 || rec[15] != rayStudio|rayScalarMetallic {
+		t.Fatalf("wrong surface flags or size %x", rec)
+	}
+	for i, want := range []uint32{4, 1, 3, 2} {
+		tile := rec[6+i]
+		if tile == 0 || m.atlas[tile+2]&255 != want {
+			t.Fatalf("wrong texture binding %d: %x", i, rec)
+		}
+	}
+	for index, want := range map[int]float32{10: 2, 11: .125, 12: .75, 13: 4, 16: .5, 17: .25, 18: 8, 19: 12, 20: .25} {
+		if got := math.Float32frombits(rec[index]); got != want {
+			t.Fatalf("word %d = %v, want %v", index, got, want)
+		}
+	}
+	scene.moving[0].material = raySource(mat, child)
+	m.pack(scene.moving)
+	if m.records[1+9] != 0 || m.records[1+13] != 0 {
+		t.Fatal("disabled emission retained a tile or old inherited scale")
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		scene.moving[0].material = raySource(mat, child)
+		m.pack(scene.moving)
+	}); n != 0 {
+		t.Fatal("steady-state Studio capture allocated", n)
+	}
+}
+
+func TestRayMaterialStudioVulkan(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
+		t.Skip("set KAIJU_TEST_VULKAN=1 for Studio hit evaluation on a real driver")
+	}
+	compiler, err := exec.LookPath("glslc")
+	if err != nil {
+		t.Skip("glslc unavailable")
+	}
+	const shader = `#version 450
+#define KAIJU_SOFTWARE_GI
+layout(local_size_x=1) in;
+layout(std430,binding=0) buffer Probe { vec4 result[]; };
+layout(std430,binding=1) readonly buffer Mesh { uint words[]; } softTree;
+#include "ray_material.glsl"
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    RayMaterial m = rayMaterial(i, 0, vec2(.25), mat4x3(1.0), vec3(0,0,-1));
+    result[i*3] = vec4(m.albedo, m.ao);
+    result[i*3+1] = vec4(m.emission, m.metallic);
+    result[i*3+2] = vec4(m.normal, m.roughness);
+}`
+	cmd := exec.Command(compiler, "-I", "../editor/editor_embedded_content/editor_content/renderer/src", "-fshader-stage=compute", "-O", "-", "-o", "-")
+	cmd.Stdin, cmd.Stderr = strings.NewReader(shader), os.Stderr
+	spv, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tile := func(r, g, b byte) *Texture {
+		return &Texture{rayImage: newRayImage(1, 1, []byte{r, g, b, 255})}
+	}
+	mat := &Material{Textures: []*Texture{tile(255, 128, 0), tile(255, 0, 255), tile(0, 255, 255)}}
+	r := materials.RaySurface{
+		Base:      materials.RayValue{Factor: matrix.Vec3{.25, .5, 2}, Texture: 1},
+		Emission:  materials.RayValue{Factor: matrix.Vec3{2, 3, 4}, Texture: 2},
+		Metallic:  materials.RayValue{Factor: matrix.Vec3{.75}, Texture: 3},
+		Roughness: materials.RayValue{Factor: matrix.Vec3{.5}, Texture: 3},
+		Occlusion: materials.RayValue{Factor: matrix.Vec3{.625}},
+	}
+	other := r
+	other.Base.Vertex, other.Base.Linear = true, true
+	other.Emission.Texture = 0
+	a := softwareTestInstance()
+	b := a
+	a.material = studioRaySource(mat, nil, &r)
+	b.material = studioRaySource(mat, nil, &other)
+	items := []rayInstance{a, b}
+	var tree softwareRayTree
+	words, err := tree.build(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(hits *rayMaterials, item *rayInstance) uint32 {
+		v, i := tree.meshOffsets(item)
+		return hits.appendHit(item, v, i)
+	}
+	// The fixture has green vertices. Only the second surface uses them.
+	want := []float32{
+		.25, .10793025, 0, .625, 2, 0, 4, .75, 0, 0, 1, .5,
+		0, 64.0 / 255, 0, .625, 2, 3, 4, .75, 0, 0, 1, .5,
+	}
+	for _, diffuse := range []bool{false, true} {
+		hits := rayMaterials{diffuseOnly: diffuse}
+		hits.packWith(items, func(item *rayInstance) uint32 { return record(&hits, item) })
+		if diffuse {
+			// Quantized linear response to the same green input, with
+			// and without the authored sRGB transfer curve.
+			want[1] = .5 * (59.0 / 127) * (59.0 / 127)
+			want[13] = .5 * (90.0 / 127) * (90.0 / 127)
+		}
+		out := make([]uint32, len(want))
+		bindings := [][]uint32{out, words, {0}, {0}, {0}, {0}, {0}, {0}, hits.records, hits.atlas}
+		if err := offscreen.RunBindings(spv, bindings, 2, 1); err != nil {
+			t.Fatal(err)
+		}
+		for i, v := range want {
+			if got := math.Float32frombits(out[i]); !(matrix.Abs(got-v) < 1e-5) {
+				t.Errorf("Studio diffuse-only %t hit %d field %d = %g, want %g", diffuse, i/12, i%12, got, v)
+			}
+		}
 	}
 }
 

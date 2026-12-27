@@ -8,6 +8,8 @@ import (
 	"errors"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 type frameSlot struct {
@@ -78,8 +80,14 @@ func (d *Device) reclaim(slot *frameSlot) error {
 		}
 		return nil
 	}
+	if d.measureWaits {
+		d.waitClock.Start()
+	}
 	if err := d.waitFor(slot.serial); err != nil {
 		return err
+	}
+	if d.measureWaits {
+		d.fenceTime += d.waitClock.Elapsed()
 	}
 	slot.release()
 	return nil
@@ -93,11 +101,19 @@ func (d *Device) signal() error {
 func (d *Device) waitFor(serial uintptr) error {
 	completed := scalarCall(d.fence, 8)
 	if completed < serial {
-		// Passing a null event blocks the caller until the fence completes.
-		if err := check(scalarCall(d.fence, 9, serial, 0), "Fence.SetEventOnCompletion"); err != nil {
+		// Some drivers occasionally leave the synchronous null-event call
+		// blocked long after normal GPU execution. Register once, then check
+		// actual progress after each wake or timeout. A late notification
+		// for an earlier serial must never authorize recycling this slot.
+		if err := check(scalarCall(d.fence, 9, serial, uintptr(d.fenceEvent)), "Fence.SetEventOnCompletion"); err != nil {
 			return err
 		}
-		completed = scalarCall(d.fence, 8)
+		for completed < serial {
+			if _, err := windows.WaitForSingleObject(d.fenceEvent, 16); err != nil {
+				return err
+			}
+			completed = scalarCall(d.fence, 8)
+		}
 	}
 	if completed == ^uintptr(0) {
 		return check(scalarCall(d.device, 37), "GetDeviceRemovedReason")

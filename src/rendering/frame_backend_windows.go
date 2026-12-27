@@ -341,6 +341,17 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 				}
 				continue
 			}
+			// Resolve opaque receivers before the first glass draw samples
+			// the world color. Particle motion still follows transparency.
+			if world && b.rays.active && pass.renderPass.construction.Name == "transparent" {
+				b.markPass("rigid_motion")
+				if err := b.prepareRigidMotion(device, state); err != nil {
+					return errors.Join(err, b.EndWorld(b.globals))
+				}
+				if err := b.rays.resolve(b, device, state); err != nil {
+					return errors.Join(err, b.EndWorld(b.globals))
+				}
+			}
 			if err := b.prepareParticles(pass, view); err != nil {
 				return err
 			}
@@ -500,6 +511,9 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 	}
 	f := &draw.state.frameData
 	bindings := d3d12.Bindings{Globals: b.globals, Textures: map[uint32][]*d3d12.Texture{}, Cubes: map[uint32]int{}, Buffers: map[uint32][]byte{}}
+	if cascade < 0 {
+		bindings.MaxAnisotropy = view.materialAnisotropy(mat.renderPass, group)
+	}
 	bindings.Push = draw.push
 	if group.spriteBatch && !group.gpuSprites {
 		bindings.InstanceCapacity = cap(f.raw)

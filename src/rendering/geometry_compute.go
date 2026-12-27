@@ -101,7 +101,7 @@ func (c *geometryCompute) init(g *GPUDevice) {
 	c.nodes = unsafe.Slice((*uint32)(unsafe.Pointer(&c.heap.mapped[0])), hierarchyBytes/4)
 	c.pool = pool
 	c.shader = shader
-	c.compact = device.supportsDrawIndirectCount()
+	c.compact = device.useDrawIndirectCount()
 	c.sets = sets
 }
 

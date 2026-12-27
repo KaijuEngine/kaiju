@@ -19,8 +19,16 @@ func rayMeshBuffer(usage gpu_types.BufferUsageFlags) bool {
 }
 
 type rayMeshData struct {
+	softwareIndices   []uint32
 	vertices, indices vk.DeviceAddress
 	dynamic           []Vertex
+}
+
+func (g *GPUDevice) captureRayMesh(id *MeshId, verts []Vertex, indices []uint32) *rayMeshData {
+	if g.rays.software != nil {
+		return &rayMeshData{dynamic: slices.Clone(verts), softwareIndices: slices.Clone(indices)}
+	}
+	return g.rayMeshAddresses(id)
 }
 
 func (d *rayMeshData) captureDynamic(verts []Vertex) {
@@ -64,6 +72,8 @@ type rayMaterials struct {
 	slots          [maxFramesInFlight]rayMaterialSlot
 	records, atlas []uint32
 	tiles          map[*rayImage]uint32
+	diffuseOnly    bool
+	responses      map[surfaceSource]uint32
 	count          int
 	bytes          uint64
 	repackAfter    uint64
@@ -73,10 +83,7 @@ type rayMaterials struct {
 }
 
 func (m *rayMaterials) tile(mat *Material, index int) uint32 {
-	if mat == nil || index >= len(mat.Textures) || mat.Textures[index] == nil {
-		return 0
-	}
-	image := mat.Textures[index].rayImage
+	image := rayImageAt(mat, index)
 	if image == nil {
 		return 0
 	}
@@ -91,6 +98,70 @@ func (m *rayMaterials) tile(mat *Material, index int) uint32 {
 }
 
 const rayMaterialWords = 16
+
+// Bit assignments shared with ray_material.glsl. The original Basic (1)
+// and PBR (0) records and joint offsets stay unchanged.
+const (
+	rayLinearBase uint32 = 1 << iota
+	rayStudio
+	rayNoVertexTint
+	rayLinearEmission
+	rayVertexEmission
+	rayConstantEmission
+	rayScalarOcclusion
+	rayScalarRoughness
+	rayScalarMetallic
+	raySurfaceResponse
+)
+
+func (m *rayMaterials) hitTextures(s *rayMaterialSource) (base, normal, orm, emissive, flags uint32) {
+	attributes := func(b, n, o int) (uint32, uint32, uint32, uint32, uint32) {
+		if m.diffuseOnly {
+			src := surfaceSource{rayImageAt(s.material, b), rayImageAt(s.material, o), flags&rayLinearBase != 0}
+			return m.surfaceTile(src), 0, 0, emissive, flags | raySurfaceResponse
+		}
+		return m.tile(s.material, b), m.tile(s.material, n), m.tile(s.material, o), emissive, flags
+	}
+	r := s.studio
+	if r == nil {
+		if s.emissive != 0 {
+			emissive = m.tile(s.material, 3)
+		}
+		if s.material != nil && s.material.Shader != nil && s.material.Shader.data.Fragment == "basic.frag.spv" {
+			flags = rayLinearBase
+		}
+		return attributes(0, 1, 2)
+	}
+	flags = rayStudio
+	if r.Base.Linear {
+		flags |= rayLinearBase
+	}
+	if !r.Base.Vertex {
+		flags |= rayNoVertexTint
+	}
+	if r.Emission.Linear {
+		flags |= rayLinearEmission
+	}
+	if r.Emission.Vertex {
+		flags |= rayVertexEmission
+	}
+	if r.Emission.Texture == 0 {
+		flags |= rayConstantEmission
+	} else if s.emissive|s.emissionGB[0]|s.emissionGB[1] != 0 {
+		emissive = m.tile(s.material, r.Emission.Texture-1)
+	}
+	if r.Occlusion.Texture == 0 {
+		flags |= rayScalarOcclusion
+	}
+	if r.Roughness.Texture == 0 {
+		flags |= rayScalarRoughness
+	}
+	if r.Metallic.Texture == 0 {
+		flags |= rayScalarMetallic
+	}
+	ormSlot := max(r.Occlusion.Texture, r.Roughness.Texture, r.Metallic.Texture)
+	return attributes(r.Base.Texture-1, r.NormalMap-1, ormSlot-1)
+}
 
 func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
 	id, data := &item.mesh.MeshId, item.mesh.rayData
@@ -125,30 +196,26 @@ func (m *rayMaterials) appendHit(item *rayInstance, vertices, indices uint64) ui
 	if item.pose != nil && len(item.pose.world) > 0 {
 		joints = item.pose.world
 	}
-	var emissive uint32
-	if s.emissive != 0 {
-		emissive = m.tile(s.material, 3)
-	}
-	// Basic samples its diffuse texture directly. PBR decodes authored sRGB.
-	var linearDiffuse uint32
-	if s.material != nil && s.material.Shader != nil && s.material.Shader.data.Fragment == "basic.frag.spv" {
-		linearDiffuse = 1
-	}
+	base, normal, orm, emissive, flags := m.hitTextures(&s)
 	m.records = append(m.records,
 		uint32(vertices), uint32(vertices>>32), uint32(indices), uint32(indices>>32),
 		id.vertexCount, id.indexCount/3,
-		m.tile(s.material, 0), m.tile(s.material, 1), m.tile(s.material, 2), emissive,
-		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)), linearDiffuse)
+		base, normal, orm, emissive,
+		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)), flags)
 	if len(joints) != 0 {
 		at := len(m.records)
 		m.records = slices.Grow(m.records, len(joints)*16)[:at+len(joints)*16]
 		copyStaticModels(m.records[at:], joints)
+	}
+	if s.studio != nil {
+		m.records = append(m.records, s.tintGB[0], s.tintGB[1], s.emissionGB[0], s.emissionGB[1], s.occlusion)
 	}
 	m.count++
 	return offset
 }
 
 func (m *rayMaterials) resetAtlas() {
+	clear(m.responses)
 	if m.tiles == nil {
 		m.tiles = make(map[*rayImage]uint32)
 	} else {
@@ -225,11 +292,21 @@ func (m *rayMaterials) snapshotVertices(g *GPUDevice, f *rayMaterialSlot) error 
 // its budget, discard old texture references and repack just the current
 // scene. Each retired GPU slot receives only its missing suffix.
 func (m *rayMaterials) upload(g *GPUDevice, slot int, instances []rayInstance) error {
+	m.diffuseOnly = g.rays.settings.GlobalIllumination && !g.rays.settings.Reflections
 	limit := uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
-	n := m.pack(instances)
+	pack := m.appendRecord
+	if sw := g.rays.software; sw != nil {
+		pack = func(item *rayInstance) uint32 {
+			vertices, indices := sw.tree.meshOffsets(item)
+			posed := *item
+			posed.pose = nil // software geometry already includes skinning
+			return m.appendHit(&posed, vertices, indices)
+		}
+	}
+	n := m.packWith(instances, pack)
 	if uint64(len(m.atlas))*4 > min(limit, max(m.repackAfter, 64<<20)) {
 		m.resetAtlas()
-		n = m.pack(instances)
+		n = m.packWith(instances, pack)
 		// A scene with over 64 MiB of live tiles must not compact every
 		// frame. Allow 50% growth over its actual working set.
 		m.repackAfter = uint64(len(m.atlas)) * 6

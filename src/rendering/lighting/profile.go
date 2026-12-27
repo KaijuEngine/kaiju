@@ -19,6 +19,11 @@ const AssetKey = "lighting.json"
 const ProjectPath = "database/" + AssetKey
 
 type Profile struct {
+	// MaxAnisotropy limits mipmapped material filtering in this view.
+	// Zero preserves the device default. One selects trilinear filtering.
+	MaxAnisotropy int `json:"maxAnisotropy,omitempty"`
+	// GITargetFPS sets the editor's frame budget. Zero selects auto.
+	GITargetFPS int          `json:"giTargetFPS,omitempty"`
 	Clustered   bool         `json:"clustered,omitempty"`
 	Atmosphere  Atmosphere   `json:"atmosphere"`
 	Reflections Reflections  `json:"reflections"`
@@ -74,6 +79,14 @@ func Preset(name string) (Profile, error) {
 func Default() Config { p, _ := Preset("balanced"); return Config{Default: p} }
 
 func (p Profile) Validate() error {
+	switch p.MaxAnisotropy {
+	case 0, 1, 2, 4, 8, 16:
+	default:
+		return fmt.Errorf("maxAnisotropy must be 0, 1, 2, 4, 8 or 16")
+	}
+	if p.GITargetFPS < 0 || p.GITargetFPS > 1000 {
+		return fmt.Errorf("giTargetFPS must be 0 for auto or 1 to 1000")
+	}
 	if err := p.RayTracing.Validate(); err != nil {
 		return err
 	}
@@ -220,6 +233,10 @@ func Decode(data []byte) (Config, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return Config{}, fmt.Errorf("trailing lighting data")
 	}
+	// Keep an unconfigured profile at zero so the game's defaults still apply.
+	if c.Default.RayTracing != (RayTracing{}) {
+		c.Default.RayTracing = c.Default.RayTracing.WithIndirectDefaults()
+	}
 	if err := c.Default.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -242,6 +259,10 @@ func Decode(data []byte) (Config, error) {
 		}
 		if err := p.Validate(); err != nil {
 			return Config{}, fmt.Errorf("%s: %w", name, err)
+		}
+		if p.RayTracing != (RayTracing{}) {
+			p.RayTracing = p.RayTracing.WithIndirectDefaults()
+			c.Overrides[name] = p
 		}
 	}
 	return c, nil

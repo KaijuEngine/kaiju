@@ -31,6 +31,31 @@ vec3 cascadeTint(vec4 p) {
 	return vec3(0.85,0.14,0.31);
 }
 
+bool anyOutlineNearby(ivec2 texel, ivec2 size) {
+	// A scaled raster maps each output tap separately. In that case keep
+	// selectionCoverage's exact coordinate mapping.
+	vec2 extent = abs(postRuntime.xy);
+	if (outlineReach != 2 || (max(extent.x, extent.y) > 1.0 && any(notEqual(extent, vec2(size))))) {
+		return true;
+	}
+
+	// Gather the flags at texel corners. Each axis covers [-2,-1],
+	// [0,1] and [1,2]. Wrapping at a border can only add candidates.
+	vec2 scale = 1.0 / vec2(size);
+	vec3 dx = (vec3(texel.x) + vec3(-1, 1, 2)) * scale.x;
+	vec3 dy = (vec3(texel.y) + vec3(-1, 1, 2)) * scale.y;
+	uvec4 flags = floatBitsToUint(textureGather(textures[1], vec2(dx.x, dy.x), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.y, dy.x), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.z, dy.x), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.x, dy.y), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.y, dy.y), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.z, dy.y), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.x, dy.z), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.y, dy.z), 3));
+	flags |= floatBitsToUint(textureGather(textures[1], vec2(dx.z, dy.z), 3));
+	return ((flags.x | flags.y | flags.z | flags.w) & outlineFlag) != 0u;
+}
+
 void main() {
 	// Clip the world alone. Later UI layers still cover the full display.
 	if (fragColor.a > 1.5 && pixelRect.z > 0.0 &&
@@ -66,7 +91,8 @@ void main() {
 		uint sum = (pairs & 65535u) + (pairs >> 16u);
 		outlineAlpha = float((sum & 255u) + (sum >> 8u)) / (15.0 * float(samples));
 	} else {
-		outlineAlpha = selectionCoverage(texel, gBufferMax, centerPos);
+		outlineAlpha = anyOutlineNearby(texel, gBufferMax + 1)
+			? selectionCoverage(texel, gBufferMax, centerPos) : 0.0;
 	}
 #ifdef KAIJU_VIEWPORT_DISPLAY
 	if (viewportScale.w > 0.0) outlineAlpha = 0.0;

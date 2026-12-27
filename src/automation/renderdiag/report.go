@@ -18,8 +18,19 @@ func Rays(device *rendering.GPUDevice) Args {
 }
 
 func RayFrame(s rendering.RayTracingStats) Args {
+	backend := "raster"
+	switch {
+	case s.SoftwareGI:
+		backend = "software"
+	case s.DedicatedPipeline:
+		backend = "pipeline"
+	case s.Dispatched:
+		backend = "query"
+	}
 	return Args{
-		"dispatched":  s.Dispatched,
+		"dispatched": s.Dispatched, "softwareGI": s.SoftwareGI,
+		"activeBackend": backend, "traceWidth": s.TraceWidth, "traceHeight": s.TraceHeight,
+		"surfaceWidth": s.SurfaceWidth, "surfaceHeight": s.SurfaceHeight, "giQuality": s.GIQuality,
 		"reflections": s.Reflections, "globalIllumination": s.GlobalIllumination, "dedicatedPipeline": s.DedicatedPipeline,
 		"materials": s.Materials, "materialBytes": s.MaterialBytes, "indirectHistoryBytes": s.IndirectHistoryBytes, "indirectOutputBytes": s.IndirectOutputBytes,
 		"directionalShadows": s.DirectionalShadows, "localShadows": s.LocalShadows,

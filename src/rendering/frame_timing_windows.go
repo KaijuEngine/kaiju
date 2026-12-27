@@ -43,6 +43,8 @@ func (b *direct3D) beginTiming(t *gpuTimer, between time.Duration) {
 	}
 	slot.cpu.Between = between
 	slot.cpu.Setup = t.checkpoint()
+	slot.cpu.Fence = min(slot.cpu.Setup, b.Device.FenceTime())
+	slot.cpu.Setup -= slot.cpu.Fence
 	t.active = slot
 	b.timing = t
 }
@@ -82,6 +84,8 @@ func (b *direct3D) End() error {
 	slot.cpu.Record = t.checkpoint()
 	err := b.Device.End()
 	slot.cpu.Submit = t.checkpoint()
+	slot.cpu.Present = min(slot.cpu.Submit, b.Device.PresentTime())
+	slot.cpu.Submit -= slot.cpu.Present
 	if err == nil && slot.count > 0 {
 		t.submitted()
 	} else {

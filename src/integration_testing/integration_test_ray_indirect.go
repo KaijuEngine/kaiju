@@ -81,7 +81,8 @@ func testRayIndirect(host *engine.Host) {
 			s.Instances != 3 || s.BLASCount != 1 || s.BLASBuilds != 0 || s.TLASBuilds != 0 {
 			panic(fmt.Sprintf("unexpected %s scene %+v", mode, s))
 		}
-		if s.DedicatedPipeline != device.LogicalDevice.RayPipelineEnabled() ||
+		if s.SoftwareGI != (!reflection && (!device.LogicalDevice.RayQueriesEnabled() || os.Getenv("KAIJU_GI_SOFTWARE") == "1")) ||
+			s.DedicatedPipeline != (!s.SoftwareGI && device.LogicalDevice.RayPipelineEnabled()) ||
 			os.Getenv("KAIJU_RAY_PIPELINE") == "0" && s.DedicatedPipeline {
 			panic("unexpected indirect tracing backend")
 		}
@@ -125,7 +126,7 @@ func testRayIndirect(host *engine.Host) {
 		case 4:
 			green.Transform.SetPosition(side)
 		case 5:
-			fmt.Printf("%s dedicated=%t receiver RGB (miss, red, green, blocked, restored, miss) %v\n", mode, device.RayTracingStats().DedicatedPipeline, results)
+			fmt.Printf("%s software=%t dedicated=%t receiver RGB (miss, red, green, blocked, restored, miss) %v\n", mode, device.RayTracingStats().SoftwareGI, device.RayTracingStats().DedicatedPipeline, results)
 			for channel := range 2 {
 				hit := results[1+channel]
 				if hit[channel] < max(results[0][channel], hit[1-channel], hit[2])+12 || results[5][channel] > results[0][channel]+5 {

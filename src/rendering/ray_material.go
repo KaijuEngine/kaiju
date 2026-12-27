@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
 
@@ -13,6 +14,9 @@ import (
 type rayMaterialSource struct {
 	material                            *Material
 	tint, metallic, roughness, emissive uint32
+	studio                              *materials.RaySurface
+	tintGB, emissionGB                  [2]uint32
+	occlusion                           uint32
 }
 
 func raySource(mat *Material, item DrawInstance) rayMaterialSource {
@@ -23,9 +27,14 @@ func raySource(mat *Material, item DrawInstance) rayMaterialSource {
 	}:
 		tint, factors = s.RayPBRFactors()
 	case *PropertyDrawInstance:
+		s.refresh(s.source.current.Load())
+		if mat != nil && mat.Shader != nil {
+			if modules := mat.Shader.data.modules; modules != nil && modules.ray != nil {
+				return studioRaySource(mat, s, modules.ray)
+			}
+		}
 		// Reflected versions of the two stock PBR vertex shaders have
 		// the model followed by color and meRoEmAo in their raster record.
-		s.refresh(s.source.current.Load())
 		const start = int(ShaderBaseDataSize / 4)
 		if len(s.record) >= start+8 {
 			for i := range 4 {
@@ -38,7 +47,40 @@ func raySource(mat *Material, item DrawInstance) rayMaterialSource {
 	for i, c := range tint {
 		rgba |= uint32(min(1, max(0, c))*255+0.5) << (8 * i)
 	}
-	return rayMaterialSource{mat, rgba, math.Float32bits(float32(factors[0])), math.Float32bits(float32(factors[1])), math.Float32bits(float32(factors[2]))}
+	return rayMaterialSource{material: mat, tint: rgba, metallic: math.Float32bits(float32(factors[0])),
+		roughness: math.Float32bits(float32(factors[1])), emissive: math.Float32bits(float32(factors[2]))}
+}
+
+// Read the current reflected draw, including inherited overrides. Keep full
+// color factors here: Studio can multiply a dim texture by a value above one
+// before clamping the result, and emission is unbounded.
+func studioRaySource(mat *Material, d *PropertyDrawInstance, r *materials.RaySurface) rayMaterialSource {
+	scale := func(v materials.RayValue) float32 {
+		if v.Scale != 0 {
+			return math.Float32frombits(d.words(v.Scale - 1)[0])
+		}
+		return 1
+	}
+	scalar := func(v materials.RayValue) uint32 {
+		return math.Float32bits(float32(v.Factor[0]) * scale(v))
+	}
+	color := func(v materials.RayValue) (uint32, [2]uint32) {
+		var rgb [3]uint32
+		f := scale(v)
+		for i, c := range v.Factor {
+			x := float32(c) * f
+			if v.Tint != 0 {
+				x *= math.Float32frombits(d.words(v.Tint - 1)[i])
+			}
+			rgb[i] = math.Float32bits(x)
+		}
+		return rgb[0], [2]uint32{rgb[1], rgb[2]}
+	}
+	s := rayMaterialSource{material: mat, studio: r, metallic: scalar(r.Metallic),
+		roughness: scalar(r.Roughness), occlusion: scalar(r.Occlusion)}
+	s.tint, s.tintGB = color(r.Base)
+	s.emissive, s.emissionGB = color(r.Emission)
+	return s
 }
 
 // A secondary ray lacks the primary pixel derivatives needed for anisotropic

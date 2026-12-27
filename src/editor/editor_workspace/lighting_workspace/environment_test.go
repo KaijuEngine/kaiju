@@ -122,6 +122,7 @@ func TestLightingInspectorControls(t *testing.T) {
 	}
 	if bindings["rayEnabled"] != &p.RayTracing.Enabled || bindings["rayQuality"] != &p.RayTracing.Quality ||
 		bindings["rayReflections"] != &p.RayTracing.Reflections || bindings["rayGI"] != &p.RayTracing.GlobalIllumination ||
+		bindings["rayGIQuality"] != &p.RayTracing.GIQuality || bindings["rayGIDistance"] != &p.RayTracing.GIDistance ||
 		bindings["rayGIStrength"] != &p.RayTracing.GIStrength || bindings["rayIndirectSamples"] != &p.RayTracing.IndirectSamples ||
 		bindings["rayAnimated"] != &p.RayTracing.Animated || bindings["rayLocal"] != &p.RayTracing.LocalShadows ||
 		bindings["rayHistory"] != &p.RayTracing.HistoryWeight || bindings["rayMaxLights"] != &p.RayTracing.MaxLights {
@@ -142,6 +143,7 @@ func TestRayTracingInspectorDefaults(t *testing.T) {
 		t.Fatal("disabled profiles should retain custom settings")
 	}
 	legacy := high
+	legacy.GIQuality = ""
 	legacy.IndirectSamples, legacy.ReflectionDistance, legacy.ReflectionStrength = 0, 0, 0
 	legacy.GIDistance, legacy.GIStrength, legacy.MaxRoughness = 0, 0, 0
 	if legacy.Validate() != nil || editableRays(legacy) != high {
@@ -151,11 +153,15 @@ func TestRayTracingInspectorDefaults(t *testing.T) {
 
 func TestRayTracingFooter(t *testing.T) {
 	stats := rendering.RayTracingStats{}
-	if !strings.Contains(rayTiming(false, stats, nil), "raster") || !strings.Contains(rayTiming(true, stats, nil), "No ray tracing pass") {
+	hardware := rendering.RayTracingCapabilities{DeviceEnabled: true}
+	software := rendering.RayTracingCapabilities{SoftwareGI: true}
+	if !strings.Contains(rayTiming(rendering.RayTracingCapabilities{}, stats, nil), "raster") ||
+		!strings.Contains(rayTiming(hardware, stats, nil), "No ray tracing pass") ||
+		!strings.Contains(rayTiming(software, stats, nil), "Software GI idle") {
 		t.Fatal("indicate the difference between fallback and an idle device")
 	}
 	stats.Dispatched, stats.Instances, stats.LocalLights = true, 25, 2
-	label := rayTiming(true, stats, []rendering.GPUPassTiming{
+	label := rayTiming(hardware, stats, []rendering.GPUPassTiming{
 		{Name: "ray_build", Duration: time.Millisecond / 4},
 		{Name: "ray_effects", Duration: 2 * time.Millisecond},
 	})
@@ -163,5 +169,28 @@ func TestRayTracingFooter(t *testing.T) {
 		if !strings.Contains(label, expected) {
 			t.Errorf("missing %q in %q", expected, label)
 		}
+	}
+	stats.SoftwareGI, stats.GlobalIllumination = true, true
+	stats.GIQuality = "medium"
+	stats.SurfaceWidth, stats.SurfaceHeight = 160, 90
+	stats.TraceWidth, stats.TraceHeight = 1280, 720
+	label = rayTiming(software, stats, []rendering.GPUPassTiming{
+		{Name: "ray_indirect", Duration: time.Millisecond},
+		{Name: "ray_indirect", Duration: time.Millisecond / 2},
+	})
+	for _, expected := range []string{"Software GI", "medium quality", "160×90 GI grid for 1280×720", "1.50 ms indirect"} {
+		if !strings.Contains(label, expected) {
+			t.Errorf("missing %q in %q", expected, label)
+		}
+	}
+	stats.SoftwareGI, stats.DedicatedPipeline = false, true
+	stats.SurfaceWidth, stats.SurfaceHeight = stats.TraceWidth, stats.TraceHeight
+	label = rayTiming(hardware, stats, nil)
+	if !strings.Contains(label, "Ray pipeline") || !strings.Contains(label, "No indirect timing") || strings.Count(label, "1280×720") != 1 {
+		t.Fatal(label)
+	}
+	stats.DedicatedPipeline, stats.GlobalIllumination, stats.Reflections = false, false, true
+	if label := rayTiming(hardware, stats, nil); !strings.Contains(label, "Ray queries") || strings.Contains(label, "GI grid") {
+		t.Fatal("reflection-only preview", label)
 	}
 }

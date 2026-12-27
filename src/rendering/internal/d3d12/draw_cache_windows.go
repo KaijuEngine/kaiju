@@ -111,26 +111,40 @@ func (g *graphicsCache) singleView(t *Texture) singleTextureView {
 	return singleTextureView{id: t.viewID, view: textureView(t)}
 }
 
-func (v descriptorView) samplerIndex() int {
-	i := 0
+func (v descriptorView) samplerIndex(limit uint32) int {
 	if v.depth {
-		i = 3
-	}
-	if v.linear {
-		i++
-		if v.levels > 1 {
-			i++
+		if !v.linear {
+			return 6
 		}
+		if v.levels <= 1 {
+			return 7
+		}
+		return 8
 	}
-	return i
+	if !v.linear {
+		return 0
+	}
+	if v.levels <= 1 || limit == 1 {
+		return 1
+	}
+	switch limit {
+	case 2:
+		return 2
+	case 4:
+		return 3
+	case 8:
+		return 4
+	}
+	return 5 // default or 16x
 }
 
 type descriptorSnapshot struct {
-	single    singleTextureView
-	sampler   uintptr
-	views     []descriptorView
-	sky, post cameraBuffer
-	valid     bool
+	maxAnisotropy int
+	single        singleTextureView
+	sampler       uintptr
+	views         []descriptorView
+	sky, post     cameraBuffer
+	valid         bool
 }
 
 func (b Bindings) bufferView(index uint32) cameraBuffer {
@@ -148,7 +162,7 @@ func (b Bindings) bufferView(index uint32) cameraBuffer {
 }
 
 func (s *descriptorSnapshot) matches(layout []binding, b Bindings) bool {
-	if !s.valid || s.single.id != 0 || s.sky != b.bufferView(8) || s.post != b.bufferView(9) {
+	if !s.valid || s.single.id != 0 || s.maxAnisotropy != b.MaxAnisotropy || s.sky != b.bufferView(8) || s.post != b.bufferView(9) {
 		return false
 	}
 	i := 0

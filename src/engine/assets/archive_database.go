@@ -93,6 +93,17 @@ func (a *ArchiveDatabase) Exists(key string) bool {
 	return a.archive.Exists(key)
 }
 
+// AssetSize is available for indexed assets without opening their data.
+func (a *ArchiveDatabase) AssetSize(key string) (int, bool) {
+	if a.archive == nil || filepath.IsAbs(key) {
+		return 0, false
+	}
+	if id := a.paths[filepath.ToSlash(key)]; id != "" {
+		key = id
+	}
+	return a.archive.AssetSize(key)
+}
+
 func (a *ArchiveDatabase) Close() {
 	if a.archive != nil {
 		a.archive.Close()

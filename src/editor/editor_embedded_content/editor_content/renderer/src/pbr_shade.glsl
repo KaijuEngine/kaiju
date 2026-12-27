@@ -26,3 +26,15 @@ vec3 color = skyTint.w > 0.0 ? diagnostic : pbrFinalColor(ambient, Lo, emission)
 #if !defined(OIT) && !defined(KAIJU_ADDITIVE)
 outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion), localResponse);
 #endif
+#ifdef KAIJU_RAY_SHADOWS
+// Two six-bit luminance shares in spare G-buffer flag bits. Preserve
+// selection/group (0, 8..22), transmission (1) and occupancy (30).
+// Bit 31 distinguishes this encoding from custom or old materials.
+if (any(greaterThan(rayDirect, vec2(0.0)))) {
+	float total = dot(rayLuma, ambient + Lo + emission);
+	uvec2 share = uvec2(round(63.0 * clamp(rayDirect / max(total, 1e-7), 0.0, 1.0)));
+	outPosition.w = uintBitsToFloat(0xc0000000u | (fragFlags & 0x007fff03u)
+		| (share.x << 2u) | (share.y << 23u));
+}
+packRayReceiver(roughness, metallic, albedo * occlusion);
+#endif

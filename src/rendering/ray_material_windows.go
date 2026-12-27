@@ -81,6 +81,7 @@ func (h *directRayHits) upload(b *direct3D, r *rayRenderer, scene *d3d12.RayScen
 	// Texture writes publish a new snapshot while holding the queue lock.
 	// Release it before any driver calls.
 	b.writes.Lock()
+	h.materials.diffuseOnly = r.settings.GlobalIllumination && !r.settings.Reflections
 	n, keepMesh, keepTexels := h.pack(r.instances)
 	b.writes.Unlock()
 	if n != stats.Instances || n == 0 {

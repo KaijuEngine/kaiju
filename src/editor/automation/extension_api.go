@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/rendering/lighting"
 )
 
 // Lua types refer to the names in Classes or LuaLS built-in types.
@@ -76,7 +77,12 @@ func entityOptions() []luaField {
 }
 
 func extensionClasses() map[string][]luaField {
-	lightingPatch := []luaField{opt("preset", "'off'|'performance'|'balanced'|'ultra'|'2d'"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing")}
+	lightingPatch := []luaField{
+		opt("preset", "'off'|'performance'|'balanced'|'ultra'|'2d'"),
+		opt("maxAnisotropy", "0|1|2|4|8|16"), opt("giTargetFPS", "integer"),
+		opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"),
+		opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing"),
+	}
 	renderOptions := []luaField{opt("width", "integer"), opt("height", "integer"), opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("time", "number"), opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table<string, number>")}
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
 	options := entityOptions()
@@ -186,9 +192,10 @@ func extensionClasses() map[string][]luaField {
 		"KaijuRenderRoute":    append(slices.Clone(renderOptions), field("poses", "KaijuRenderPose[]")),
 		"KaijuRenderCompare":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]"), opt("before", "KaijuLightingPatch"), field("after", "KaijuLightingPatch"), opt("maxRMSE", "number")),
 		"KaijuRayTracing": {
-			opt("backend", "'auto'|'query'|'pipeline'"), opt("debug", "'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'"),
+			opt("backend", "'auto'|'query'|'pipeline'"), opt("debug", "'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'|'coverage'"),
 			opt("enabled", "boolean"), opt("quality", "'off'|'low'|'medium'|'high'|'advanced'"),
 			opt("reflections", "boolean"), opt("globalIllumination", "boolean"),
+			opt("giQuality", "'"+strings.Join(lighting.GIQualities(), "'|'")+"'"),
 			opt("reflectionDistance", "number"), opt("reflectionStrength", "number"), opt("maxRoughness", "number"),
 			opt("giDistance", "number"), opt("giStrength", "number"), opt("indirectSamples", "integer"),
 			opt("directionalShadows", "boolean"), opt("localShadows", "boolean"),

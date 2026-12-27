@@ -25,6 +25,11 @@ func TestDrawCacheIdentity(t *testing.T) {
 	if !s.matches(layout, b) {
 		t.Fatal("identical views missed")
 	}
+	b.MaxAnisotropy = 2
+	if s.matches(layout, b) {
+		t.Fatal("reused descriptors after a view changed its filtering")
+	}
+	b.MaxAnisotropy = 0
 	tex.firstMip++
 	if s.matches(layout, b) {
 		t.Fatal("reused prior mip view")
@@ -227,6 +232,28 @@ func BenchmarkWARPDrawProgram(b *testing.B) {
 	finish()
 }
 
+func TestD3D12AnisotropyLimit(t *testing.T) {
+	view := descriptorView{linear: true, levels: 6}
+	for _, limit := range []uint32{0, 1, 2, 4, 8, 16} {
+		want, filter := limit, uint32(0x55)
+		if limit == 0 {
+			want = 16
+		} else if limit == 1 {
+			filter = 0x15
+		}
+		if s := view.samplerWithLimit(limit); s.anisotropy != want || s.filter != filter {
+			t.Errorf("limit %d: %+v", limit, s)
+		}
+	}
+	for _, v := range []descriptorView{
+		{levels: 6}, {linear: true, levels: 1}, {linear: true, depth: true, levels: 6},
+	} {
+		if v.samplerWithLimit(1) != v.samplerWithLimit(0) {
+			t.Errorf("anisotropy override changed unrelated sampler %+v", v)
+		}
+	}
+}
+
 func TestSingleTextureViewIdentity(t *testing.T) {
 	var g graphicsCache
 	tex := Texture{image: 7, levels: 1}
@@ -252,22 +279,41 @@ func TestSingleTextureViewIdentity(t *testing.T) {
 		for _, linear := range []bool{false, true} {
 			for _, levels := range []uint32{1, 2} {
 				v := descriptorView{depth: depth, linear: linear, levels: levels}
-				i := v.samplerIndex()
-				if seen[i] != (samplerDescription{}) && seen[i] != v.sampler() {
-					t.Fatal("different samplers map to same slot")
+				for _, limit := range []uint32{0, 1, 2, 4, 8, 16} {
+					i := v.samplerIndex(limit)
+					sampler := v.samplerWithLimit(limit)
+					if seen[i] != (samplerDescription{}) && seen[i] != sampler {
+						t.Fatalf("different samplers map to slot %d at limit %d", i, limit)
+					}
+					seen[i] = sampler
 				}
-				seen[i] = v.sampler()
 			}
 		}
 	}
 }
 
 func TestWARPSingleTextureCache(t *testing.T) {
+	checkWARPTextureCache(t, false)
+}
+
+func TestWARPInterleavedDescriptorCache(t *testing.T) {
+	checkWARPTextureCache(t, true)
+}
+
+func checkWARPTextureCache(t *testing.T, mixed bool) {
+	t.Helper()
 	d, _ := warpWindow(t, 64, 64)
 	mesh, program, b := unlitTriangle(t, d)
 	white := b.Textures[1][0]
-	b.Buffers, b.Cubes = nil, nil
 	delete(b.Textures, 2)
+	if mixed {
+		// Five SRVs (texture, buffer, cube, null, white), four samplers.
+		b.Buffers = map[uint32][]byte{2: {1, 2, 3, 4}}
+		b.Cubes[3] = 1
+		b.Textures[4] = []*Texture{nil, white}
+	} else {
+		b.Buffers, b.Cubes = nil, nil
+	}
 	other, err := d.NewTexture([]byte{0, 255, 0, 255}, 1, 1, true)
 	if err != nil {
 		t.Fatal(err)
@@ -298,7 +344,14 @@ func TestWARPSingleTextureCache(t *testing.T) {
 				if _, err := d.tablesFor(1); err != nil {
 					t.Fatal(err)
 				}
-				if page.views[0].id != 0 || page.views[1].id == 0 {
+				if mixed && (page.samplerKinds[0] != 0 || page.samplerKinds[1] == 0) {
+					t.Fatal("incorrect transient sampler invalidation")
+				}
+				next := 1
+				if mixed {
+					next = 3
+				}
+				if page.views[0].id != 0 || page.views[next].id == 0 {
 					t.Fatal("incorrect transient table invalidation")
 				}
 			}
@@ -309,6 +362,19 @@ func TestWARPSingleTextureCache(t *testing.T) {
 			b.Textures[1][0] = tex
 			if err := d.DrawProgram(&program, mesh, raw, 100, b); err != nil {
 				t.Fatal(err)
+			}
+			if mixed {
+				p := &d.graphics.tables[0]
+				start := p.used - 5
+				views := p.views[start:p.used]
+				if views[0] != d.graphics.singleView(tex) || views[1].id != 0 || views[2].id != 0 ||
+					views[3] != d.graphics.singleView(nil) || views[4] != d.graphics.singleView(white) {
+					t.Fatal("interleaved SRV slots out of sync")
+				}
+				if p.samplerKinds[start+3] != uint8(textureView(white).samplerIndex(0)+1) {
+					t.Fatal("buffer consumed a sampler slot")
+				}
+				return uintptr(p.samplerKinds[start])
 			}
 			return d.graphics.bound.descriptors.sampler
 		}

@@ -18,7 +18,8 @@ func (g *GPUDevice) CreateImage(id *TextureId, properties gpu_types.MemoryProper
 
 func (g *GPUDevice) CreateTextureSampler(mipLevels uint32, filter gpu_types.Filter) (gpu_types.Sampler, error) {
 	defer tracing.NewRegion("GPULogicalDevice.CreateTextureSampler").End()
-	return g.createTextureSamplerImpl(mipLevels, filter)
+	// Render targets and depth attachments retain their original sampling.
+	return g.createTextureSamplerImpl(mipLevels, filter, 0)
 }
 
 func (g *GPUDevice) TransitionImageLayout(vt *TextureId, newLayout gpu_types.ImageLayout, aspectMask gpu_types.ImageAspectFlags, newAccess gpu_types.AccessFlags, cmd *CommandRecorder) {

@@ -282,6 +282,42 @@ func TestStockDocuments(t *testing.T) {
 	}
 }
 
+func TestStudioRayBindings(t *testing.T) {
+	doc := StockPBR()
+	surface := func(target RendererGLSL) *RaySurface {
+		t.Helper()
+		p := compileOK(t, doc)
+		layout, err := p.RendererLayout()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.RaySurface(layout, target)
+	}
+	target := RendererGLSL{PBR: true, Blend: "masked", TwoSided: true, AlphaCutoff: .5}
+	r := surface(target)
+	if r == nil || r.Mask == nil || r.Mask.Texture != r.Base.Texture || !r.Mask.Vertex || r.Mask.Scale == 0 {
+		t.Fatalf("missing base map alpha, mesh opacity or instance opacity on stock mask: %+v", r)
+	}
+	target.AlphaCutoff = .2
+	if surface(target) != nil {
+		t.Fatal("binary coverage accepted a nonstandard cutoff")
+	}
+	target = RendererGLSL{PBR: true}
+	doc.Nodes = append(doc.Nodes, Constant("hot", Color, 2, 3, 5), Apply("intensity", "mul", "emissive", "hot"))
+	doc.Outputs["emission"] = "intensity"
+	doc.Outputs["color"] = "tint"
+	r = surface(target)
+	if r == nil || r.Emission.Texture != 0 || r.Emission.Scale == 0 || r.Emission.Factor != [3]matrix.Float{2, 3, 5} ||
+		r.Base.Vertex || r.Base.Texture != 0 || r.Base.Tint == 0 {
+		t.Fatalf("stale texture or vertex color after rewiring: %+v", r)
+	}
+	doc.Nodes = append(doc.Nodes, Apply("mixed", "add", "intensity", "baseColor"))
+	doc.Outputs["color"] = "mixed"
+	if surface(target) != nil {
+		t.Fatal("unsupported expression must not use an unrelated fallback texture")
+	}
+}
+
 func TestRendererModules(t *testing.T) {
 	d := meshFixture()
 	d.Outputs["metallic"] = "n1"
@@ -326,6 +362,10 @@ func TestRendererModules(t *testing.T) {
 			}
 			if got := strings.Contains(src[1].Code, "#define KAIJU_MATERIAL_LIGHT_MASK"); got != (tt.opts.PBR && !tt.opts.coverageOnly()) {
 				t.Fatal("unexpected view light mask variant")
+			}
+			receiver := tt.opts.PBR && !tt.opts.coverageOnly() && !IsBlended(tt.opts.Blend)
+			if got := strings.Contains(src[1].Code, "#define KAIJU_RAY_SHADOWS"); got != receiver {
+				t.Fatal("unexpected ray receiver variant")
 			}
 			if got := strings.Contains(src[1].Code, "layout(early_fragment_tests)"); got != tt.opts.ReceiverPlane {
 				t.Fatal("early fragment tests must be restricted to opaque receiver-plane rendering")

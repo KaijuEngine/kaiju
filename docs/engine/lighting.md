@@ -5,7 +5,7 @@ For a walkthrough of the editor controls, start with the
 see [Preview and automate](#preview-and-automate) and
 [Lighting diagnostics](#lighting-diagnostics).
 
-Games can opt into [hardware ray tracing](ray_tracing.md) for shadows, ambient occlusion, reflections and one bounce of diffuse light at startup.
+Use [GI](#global-illumination) for diffuse bounce and [Rays](#rays) for traced shadows, ambient occlusion and reflections.
 
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
 
@@ -64,9 +64,36 @@ if err := view.SetTemporalScale(.75); err != nil {
 
 This saves scene shading work while retaining full-size attachments and history allocations. The full-resolution depth pyramid and extra stationary editor sample window are bypassed during upscaling. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.
 
+## Global illumination
+
+1. Open **Lighting → GI** or follow **Global illumination settings** from **Rays**. When resolving a view, Kaiju checks the stage on its platform, the stage alone, the platform alone and finally the game default. Editing inherited lighting creates a full profile at the selected scope.
+2. Check **Enable GI**. This turns on **Rays → Enabled**, the master switch. A fresh profile starts with diffuse bounce alone. An existing profile resumes any other selected ray effects. The editor requests device support at startup, so you can preview without launch flags.
+3. Select **GI quality** or click the suggested **Use Low**, **Use Medium** or **Use High** button. The button changes only the quality. Adjust **GI reach** in metres per bounce and **GI strength** for brightness. Start with strength 1. Valid values are greater than 0 and at most 4.
+4. Compare the same camera angle with **Show → GI off** and **Shaded**. **Save** writes the profiles to `database/lighting.json`. Relaunch the game to pick up saved settings and request device features. Test on the target hardware. Selecting a platform in the editor still renders on the editor's GPU.
+
+| GI quality | Starting point | Tradeoff |
+|---|---|---|
+| Low | Android or software tracing | One diffuse segment and the widest spacing between samples |
+| Medium | Integrated GPUs or an unknown desktop target | Up to two segments, with a coarse grid |
+| High | Discrete GPUs | A finer grid and extra samples near the camera |
+| Ultra | Reference images | Four paths per raster pixel, with high GPU cost |
+| Custom | Manual tuning | One to four paths per 2 × 2 footprint, sharing the sample count with reflections |
+
+**Show** changes only the viewport. **Shaded** shows the composed image. **GI only** isolates diffuse bounce. **Coverage** shows where GI is sampled or reconstructed, even on dark surfaces. **GI off** previews the result without diffuse GI. These comparisons are never saved and reset when you leave the tab or switch scope. See the [coverage colors](ray_tracing.md#diagnostic-views) to diagnose missing detail.
+
+Return to **Shaded** to measure performance. **GI only** hides traced reflections, which can change the grid and the cost. Check the grid and GPU times while moving the camera. The indirect time includes active reflections and filtering. Compare the whole GPU frame with the displayed budget. A target of 60 FPS allows about 16.7 ms for the entire frame.
+
+**Target FPS** (`giTargetFPS`) sets the editor's budget display only. Enter 1–1000 or use 0 for the suggested target. Android and software tracing use 30 FPS, integrated GPUs and unknown desktop targets use 60, and discrete GPUs use 120. Changing this value leaves game frame pacing and quality unchanged.
+
+**Show advanced settings** exposes options shared with **Rays**. Under **Tracing path**, **Auto** prefers a dedicated ray pipeline when supported. Choose **Ray queries** or **Ray pipeline** to compare hardware paths for GI and reflections. A saved pipeline request can fall back to queries. On suitable Vulkan devices without hardware queries, GI can use software traversal. Unsupported D3D12 devices retain raster lighting. Check the [active backend](ray_tracing.md#check-the-result) before comparing timings.
+
+**View range** limits the distance from the camera to receivers. With **Denoise** enabled, reduce **History** (0–0.98) to respond faster to changes in lighting. Both settings affect other ray effects too. Running **Ray reflections** alongside GI or disabling denoising makes the indirect pass run at every raster pixel. This can cost much more than GI alone, especially on Low and Medium. See [GI sampling and filtering](ray_tracing.md#reflections-and-global-illumination).
+
+**Texture filtering** applies to mipmapped, linearly sampled scene materials across the profile, even with GI off. Choose **Device default** (0), **Trilinear** (1) or 2×, 4×, 8× or 16× anisotropic filtering. Lower limits can save GPU time but soften surfaces viewed at grazing angles. The profile's `maxAnisotropy` takes effect live on Vulkan and D3D12, subject to the device limit and the desktop `KAIJU_MAX_ANISOTROPY` ceiling. UI, overlays, shadow passes, depth and nearest sampling are unaffected.
+
 ## Rays
 
-Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Changing quality resets the ray controls below it. Clearing **Enabled** preserves custom values. Preview in Lighting, then save and relaunch the game to request hardware support. Unsupported devices keep the raster path. Existing lighting profiles leave ray tracing unconfigured.
+Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Clearing **Enabled** switches off all ray effects, including GI, while preserving custom values. Preview in Lighting, then save and relaunch the game to request device support.
 
 The **Rays** footer shows the latest instance counts and local lights. When GPU timestamps are available, it also shows separate times for building geometry, direct effects and indirect lighting. The backend label identifies the indirect pass. In Lua, `kaiju.render.profile{frames=30}.rayTracing` reports whether the device enabled ray queries (`deviceEnabled`) and the latest primary view ran the effects (`dispatched`). `reflections`, `globalIllumination` and `dedicatedPipeline` show which features ran. Its counts and buffer sizes describe that recording. Use the timing report for measurements across frames.
 
@@ -77,16 +104,21 @@ The **Rays** footer shows the latest instance counts and local lights. When GPU 
 | High | 4 | 48 m | 20 m | Up to 8 | On |
 | Advanced | 2 | 24 m | 10 m | Up to 4 | On |
 
-**Advanced** adds reflections and global illumination to Medium. The other presets keep both off. Set each effect's reach and strength independently. Strength must be above zero and at most 4. Clear its checkbox to disable it. **Max roughness** skips reflections on rougher surfaces. The separate indirect sample count sets 1–4 samples per enabled effect per pixel. Start with 1 and denoising on. See [how secondary hits are shaded](ray_tracing.md#reflections-and-global-illumination) for material limits.
+The table shows starting values. **Advanced** adds reflections to Medium. Changing base quality on an existing ray profile preserves its GI switch, quality, reach, strength, indirect sample count, backend, view range, denoising and history. Check **Animated meshes** and **Foliage** after a preset change since both affect the geometry rays can hit. Follow **Global illumination settings** for [GI quality and preview](#global-illumination).
+
+Set reflection reach and strength independently of GI. Strength must be above zero and at most 4. Clear **Reflections** to disable it. **Max roughness** skips reflections on rougher surfaces.
+
+Older ray profiles load with Medium GI quality. Their enabled state, reach and strength are preserved in the default, platform and stage scopes. Saving writes the new setting. Profiles without ray settings keep their existing behavior.
 
 **View range** limits which surfaces receive the effects. **Shadow reach** controls directional ray length. Adjust **Sun radius** in radians and **Light radius** in metres to vary softness. Contact shadows and ambient occlusion have separate reach controls. Samples and maximum lights each accept 1 through 8. When denoising, higher **History** weights give previous frames more influence.
 
 With temporal AA enabled, both ray denoisers follow the motion of supported opaque and masked surfaces. A moving shadow or reflection can still change on a stationary surface. Reduce **History** if changes in lighting take too long to settle. Temporal upscaling reduces the number of traced pixels before the view returns to display resolution. See [ray tracing](ray_tracing.md) for rejection rules and memory costs.
 
-In automation, setting `quality` loads a full preset before other fields are applied. Use `"off"` to disable tracing or `"low"`, `"medium"`, `"high"` or `"advanced"` to enable it. Omit `quality` to preserve previous edits. The following draft affects only Windows.
+In automation, `rayTracing.quality` applies the base preset before individual fields. A first `"advanced"` preset includes both GI and reflections. On a configured profile, set `enabled` and `globalIllumination` explicitly to turn them on. Omit `quality` to patch individual controls. The following draft affects only Windows.
 
 ```lua
-kaiju.render.configure{platform="windows", rayTracing={quality="advanced", maxLights=2}}
+kaiju.render.configure{platform="windows", giTargetFPS=60, maxAnisotropy=4,
+    rayTracing={quality="advanced", enabled=true, globalIllumination=true, giQuality="high", maxLights=2}}
 kaiju.render.configure{platform="windows", rayTracing={historyWeight=.8, aoRadius=.75, giDistance=4, reflectionStrength=.7}}
 local settings = kaiju.render.settings{platform="windows"}
 assert(settings.config.overrides["@windows"].rayTracing.maxLights == 2)

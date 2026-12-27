@@ -195,7 +195,7 @@ void main() {
     float d = distance(pos.xyz, camera.xyz);
     uint flags = floatBitsToUint(pos.w);
     bool receiver = (flags & 0x40000000u) != 0u && dot(normal.xyz, normal.xyz) > 0.25 && d < camera.w;
-    vec2 energy = (flags & 0x80000000u) == 0u ? vec2(0) :
+    vec2 energy = (flags & 0xa0000000u) != 0x80000000u ? vec2(0) :
         vec2((flags >> 2u) & 63u, (flags >> 23u) & 63u) / 63.0;
     vec3 n = receiver ? normalize(normal.xyz) : vec3(0,1,0);
     vec4 signal = vec4(0);

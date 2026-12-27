@@ -11,6 +11,16 @@ import (
 	"kaijuengine.com/rendering/virtual_geometry/fixture"
 )
 
+type indexedDB struct {
+	assets.Database
+	files map[string][]byte
+}
+
+func (d indexedDB) AssetSize(key string) (int, bool) {
+	data, ok := d.files[key]
+	return len(data), ok
+}
+
 func TestArchivePages(t *testing.T) {
 	const ref = "arch#mesh=left"
 	verts, indices := fixture.Arch(64, 0)
@@ -29,7 +39,7 @@ func TestArchivePages(t *testing.T) {
 	const pageKey = ".vg/arch/1/0"
 	first := files[pageKey]
 	delete(files, pageKey)
-	m, err := vg.OpenArchiveMesh(db, ref)
+	m, err := vg.OpenArchiveMesh(indexedDB{db, files}, ref)
 	if err != nil || m == nil {
 		t.Fatal(err)
 	}
@@ -54,6 +64,9 @@ func TestArchivePages(t *testing.T) {
 	if m.SourceTriangles != len(indices)/3 || m.Hierarchy.Indices != nil || !reflect.DeepEqual(m.Hierarchy.Groups, h.Groups) {
 		t.Fatal("archive metadata changed")
 	}
+	if _, _, ok := m.PageCounts(0); ok {
+		t.Fatal("missing page reported a valid size")
+	}
 	if _, _, err := m.ReadPage(0); err == nil {
 		t.Fatal("accepted missing detail page")
 	}
@@ -68,10 +81,21 @@ func TestArchivePages(t *testing.T) {
 		}
 	}
 	files[pageKey] = first
+	scratch := make([]vg.Vertex, vg.ClustersPerGroup*vg.MaxClusterTriangles*3)
+	idxScratch := make([]uint32, len(scratch))
 	for i, g := range h.Groups {
 		v, idx, err := m.ReadPage(i)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if nv, ni, ok := m.PageCounts(i); !ok || nv != len(v) || ni != len(idx) {
+			t.Fatalf("page %d size mismatch (%d, %d, %t)", i, nv, ni, ok)
+		}
+		scratch[0].JointWeights[0] = 1
+		reused, local, err := m.ReadPageInto(i, scratch[:0], idxScratch[:0])
+		if err != nil || &reused[0] != &scratch[0] || &local[0] != &idxScratch[0] ||
+			!reflect.DeepEqual(reused, v) || !reflect.DeepEqual(local, idx) {
+			t.Fatalf("page %d failed scratch decode: %v", i, err)
 		}
 		for j, n := range idx {
 			source := h.Indices[int(g.Clusters[0].First)+j]

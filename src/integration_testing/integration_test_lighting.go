@@ -226,14 +226,41 @@ func init() {
 						click("rayTracingTab")
 						pick("platform", 1)
 						pick("rayQuality", 3)
+						click("giTab")
+						gi, _ := w.Doc.GetElementById("rayGI")
+						gi.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+						gi.UI.ExecuteEvent(ui.EventTypeChange)
+						pick("rayGIQuality", 4)
 						edit("rayIndirectSamples", "2")
 						edit("rayGIDistance", "4")
 						click("save")
 						cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
 						advanced := cfg.Resolve("", "windows").RayTracing
-						if err != nil || !advanced.Reflections || !advanced.GlobalIllumination || advanced.IndirectSamples != 2 || advanced.GIDistance != 4 {
+						if err != nil || !advanced.Reflections || !advanced.GlobalIllumination || advanced.GIQuality != "custom" ||
+							advanced.IndirectSamples != 2 || advanced.GIDistance != 4 {
 							panic("advanced lighting profile did not persist")
 						}
+						reloadGI := func() {
+							pick("rayGIQuality", 0)
+							click("profileTab")
+							click("reload")
+							pick("platform", 1)
+							click("giTab")
+						}
+						reloadGI()
+						quality, _ := w.Doc.GetElementById("rayGIQuality")
+						if quality.UI.ToSelect().Value() != "custom" {
+							panic("GI quality did not follow the selected profile")
+						}
+						pick("rayGIQuality", 1)
+						click("save")
+						reloadGI()
+						cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
+						advanced.GIQuality = "medium"
+						if err != nil || quality.UI.ToSelect().Value() != "medium" || cfg.Resolve("", "windows").RayTracing != advanced {
+							panic("restoring GI quality changed unrelated ray settings")
+						}
+						click("rayTracingTab")
 						host.RunAfterFrames(16, func() {
 							takeScreenshotToFile(host, ".cache/lighting/rays.png")
 							device := host.Window.GpuInstance.PrimaryDevice()
@@ -251,9 +278,15 @@ func init() {
 							}
 							stats := device.RayTracingStats()
 							fmt.Printf("Lighting preview %+v\n", stats)
-							verify := device.LogicalDevice.RayQueriesEnabled() && os.Getenv("KAIJU_RAY_TRACING") == ""
-							if verify && (!stats.Dispatched || !stats.Denoised || !stats.Reflections || !stats.GlobalIllumination || stats.Materials == 0) {
+							caps := device.RayTracingCapabilities()
+							verify := (caps.DeviceEnabled || caps.SoftwareGI) && os.Getenv("KAIJU_RAY_TRACING") == ""
+							if verify && (!stats.Dispatched || !stats.Denoised || !stats.GlobalIllumination || stats.Materials == 0 ||
+								stats.SoftwareGI != caps.SoftwareGI || stats.Reflections == caps.SoftwareGI) {
 								panic("saved advanced profile did not render in stage viewport")
+							}
+							if verify && (stats.GIQuality != advanced.GIQuality || stats.SurfaceWidth == 0 || stats.SurfaceHeight == 0 ||
+								stats.SurfaceWidth > stats.TraceWidth || stats.SurfaceHeight > stats.TraceHeight) {
+								panic("GI diagnostics do not match the saved quality and active view")
 							}
 							pick("platform", 0)
 							click("profileTab")

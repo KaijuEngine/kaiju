@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/internal/texfilter"
 	"kaijuengine.com/rendering/textures"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -282,10 +283,11 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	if err != nil {
 		return err
 	}
-	texture.Sampler, err = g.CreateTextureSampler(uint32(mip), filter)
+	texture.Sampler, err = g.createTextureSamplerImpl(mip, filter, texfilter.MaxAnisotropy())
 	if err != nil {
 		return err
 	}
+	texture.profileFilter = filter == gpu_types.FilterLinear && mip > 1
 	texture.cleanup.Stop()
 	texture.cleanup = runtime.AddCleanup(texture, func(state TextureCleanup) {
 		d := state.device.Value()

@@ -9,6 +9,8 @@ import (
 	"math"
 	"syscall"
 	"unsafe"
+
+	"kaijuengine.com/rendering/internal/texfilter"
 )
 
 // Upload and descriptor pages are recycled only after their fence retires.
@@ -34,15 +36,16 @@ type uploadPage struct {
 }
 type tablePage struct {
 	views          []singleTextureView
+	samplerKinds   []uint8 // samplerIndex + 1, zero for unknown slots
 	samplers       [singleSamplerCount]uintptr
 	heaps          [2]uintptr
 	cpu, gpu, step [2]uintptr
 	used           int
 }
 
-// The last six sampler slots hold the three filtering modes with wrap or
-// clamp addressing. Dynamic tables can fill the rest of the 2048-slot heap.
-const singleSamplerCount = 6
+// Reserve immutable slots for six material and three depth samplers.
+// Dynamic tables can fill the rest of the 2048-slot heap.
+const singleSamplerCount = 9
 const tableCapacity = 2048 - singleSamplerCount
 
 func (g *graphicsCache) reset() {
@@ -136,11 +139,14 @@ func (d *Device) stageGlobals(src []byte) (uintptr, error) {
 }
 
 // All transient table writers, including compute, overwrite the cached
-// SRV identities in their range. The sampler tail remains read-only.
+// SRV and sampler identities in their range. The sampler tail remains read-only.
 func (d *Device) tablesFor(count int) (*tablePage, error) {
 	page, err := d.tableSpace(count)
 	if err == nil && page.views != nil {
 		clear(page.views[page.used : page.used+count])
+		if page.samplerKinds != nil {
+			clear(page.samplerKinds[page.used : page.used+count])
+		}
 	}
 	return page, err
 }
@@ -198,14 +204,19 @@ func (v descriptorView) srv(dimension uint32) shaderView {
 	return desc
 }
 
-func (v descriptorView) sampler() samplerDescription {
+func (v descriptorView) samplerWithLimit(limit uint32) samplerDescription {
 	s := samplerDescription{u: 1, v: 1, w: 1, anisotropy: 1, compare: 8, maxLOD: math.MaxFloat32}
 	if v.linear {
 		s.filter = 0x15
 		// Match Vulkan's anisotropic linear texture sampler. Blits expose
 		// one level and use ordinary bilinear filtering.
 		if v.levels > 1 {
-			s.filter, s.anisotropy = 0x55, 16
+			if v.depth || limit == 0 {
+				limit = 16
+			}
+			if limit > 1 {
+				s.filter, s.anisotropy = 0x55, limit
+			}
 		}
 	}
 	if v.depth {
@@ -214,12 +225,12 @@ func (v descriptorView) sampler() samplerDescription {
 	return s
 }
 
-func (d *Device) bindSingleTexture(tex *Texture) error {
+func (d *Device) bindSingleTexture(tex *Texture, profile int) error {
 	g := &d.graphics
 	bound := &g.bound
 	snapshot := &bound.descriptors
 	key := g.singleView(tex)
-	if snapshot.valid && snapshot.single == key {
+	if snapshot.valid && snapshot.single == key && snapshot.maxAnisotropy == profile {
 		return nil
 	}
 	page, err := d.tableSpace(1)
@@ -236,10 +247,11 @@ func (d *Device) bindSingleTexture(tex *Texture) error {
 		syscall.SyscallN(method(d.device, 18), d.device, key.view.image, uintptr(unsafe.Pointer(&desc)), page.cpu[0]+uintptr(i)*page.step[0])
 		page.views[i] = key
 	}
-	kind := key.view.samplerIndex()
+	limit := texfilter.Resolve(profile)
+	kind := key.view.samplerIndex(limit)
 	samplerGPU := page.samplers[kind]
 	if samplerGPU == 0 {
-		sampler := key.view.sampler()
+		sampler := key.view.samplerWithLimit(limit)
 		offset := uintptr(tableCapacity+kind) * page.step[1]
 		syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), page.cpu[1]+offset)
 		samplerGPU = page.gpu[1] + offset
@@ -255,6 +267,7 @@ func (d *Device) bindSingleTexture(tex *Texture) error {
 		scalarCall(d.list, 32, 3, samplerGPU)
 	}
 	snapshot.single, snapshot.sampler, snapshot.valid = key, samplerGPU, true
+	snapshot.maxAnisotropy = profile
 	return nil
 }
 
@@ -263,14 +276,14 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 		return nil
 	}
 	if len(layout) == 1 && layout[0].dimension == view2D && layout[0].count == 1 {
-		return d.bindSingleTexture(b.Textures[layout[0].index][0])
+		return d.bindSingleTexture(b.Textures[layout[0].index][0], b.MaxAnisotropy)
 	}
 	bound := &d.graphics.bound
 	snapshot := &bound.descriptors
 	if snapshot.matches(layout, b) {
 		return nil
 	}
-	*snapshot = descriptorSnapshot{views: snapshot.views[:0], sky: b.bufferView(8), post: b.bufferView(9)}
+	*snapshot = descriptorSnapshot{views: snapshot.views[:0], sky: b.bufferView(8), post: b.bufferView(9), maxAnisotropy: b.MaxAnisotropy}
 	reuse := true
 	var srvs, samplers int
 	for _, entry := range layout {
@@ -279,7 +292,7 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 			samplers += int(entry.count)
 		}
 	}
-	p, err := d.tablesFor(srvs)
+	p, err := d.tableSpace(srvs)
 	if err != nil {
 		return err
 	}
@@ -287,7 +300,16 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 	offset := uintptr(p.used)
 	cpuSRV := p.cpu[0] + offset*srvStep
 	cpuSampler := p.cpu[1] + offset*samplerStep
+	if p.views == nil {
+		p.views = make([]singleTextureView, tableCapacity)
+	}
+	if p.samplerKinds == nil {
+		p.samplerKinds = make([]uint8, tableCapacity)
+	}
+	// Buffer views occupy only the SRV heap, so the two offsets can diverge.
+	srvSlot, samplerSlot := p.used, p.used
 	p.used += srvs
+	limit := texfilter.Resolve(b.MaxAnisotropy)
 	for _, entry := range layout {
 		if entry.dimension == viewBuffer {
 			// SPIRV-Cross ByteAddressBuffer views use raw R32_TYPELESS elements.
@@ -309,19 +331,31 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 				desc.data[0] = uint32(offset / 4)
 			}
 			syscall.SyscallN(method(d.device, 18), d.device, resource, uintptr(unsafe.Pointer(&desc)), cpuSRV)
+			p.views[srvSlot] = singleTextureView{}
+			srvSlot++
 			cpuSRV += srvStep
 			continue
 		}
 		for j := range entry.count {
-			var v descriptorView
+			var key singleTextureView
 			if entry.dimension == view2D {
-				v = textureView(b.Textures[entry.index][j])
-				snapshot.views = append(snapshot.views, v)
+				key = d.graphics.singleView(b.Textures[entry.index][j])
+				snapshot.views = append(snapshot.views, key.view)
 			}
-			desc := v.srv(entry.dimension)
-			sampler := v.sampler()
-			syscall.SyscallN(method(d.device, 18), d.device, v.image, uintptr(unsafe.Pointer(&desc)), cpuSRV)
-			syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), cpuSampler)
+			// Only 2D views carry a resource generation. Always rewrite cube views.
+			if key.id == 0 || p.views[srvSlot] != key {
+				desc := key.view.srv(entry.dimension)
+				syscall.SyscallN(method(d.device, 18), d.device, key.view.image, uintptr(unsafe.Pointer(&desc)), cpuSRV)
+				p.views[srvSlot] = key
+			}
+			kind := uint8(key.view.samplerIndex(limit) + 1)
+			if p.samplerKinds[samplerSlot] != kind {
+				sampler := key.view.samplerWithLimit(limit)
+				syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), cpuSampler)
+				p.samplerKinds[samplerSlot] = kind
+			}
+			srvSlot++
+			samplerSlot++
 			cpuSRV += srvStep
 			cpuSampler += samplerStep
 		}

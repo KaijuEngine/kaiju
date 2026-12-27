@@ -1,11 +1,41 @@
 package lighting
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
 	"kaijuengine.com/matrix"
 )
+
+func TestTextureFilteringAndGIBudget(t *testing.T) {
+	c := Default()
+	raw, err := json.Marshal(c)
+	if err != nil || bytes.Contains(raw, []byte("maxAnisotropy")) || bytes.Contains(raw, []byte("giTargetFPS")) {
+		t.Fatal("unconfigured profile must remain compatible with earlier SDKs", err)
+	}
+	for _, level := range []int{0, 1, 2, 4, 8, 16} {
+		for _, fps := range []int{0, 1, 60, 1000} {
+			p := c.Default
+			p.MaxAnisotropy, p.GITargetFPS = level, fps
+			raw, err := json.Marshal(c.With("Scene", "android", p, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Decode(raw)
+			if err != nil || got.Resolve("Scene", "android") != p || got.Resolve("Scene", "windows") != c.Default {
+				t.Fatalf("anisotropy %d, target %d: %v", level, fps, err)
+			}
+		}
+	}
+	for _, bad := range []struct{ level, fps int }{{-1, 0}, {3, 60}, {32, 0}, {1, -1}, {16, 1001}} {
+		p := c.Default
+		p.MaxAnisotropy, p.GITargetFPS = bad.level, bad.fps
+		if p.Validate() == nil {
+			t.Errorf("accepted anisotropy %d, target %d", bad.level, bad.fps)
+		}
+	}
+}
 
 func TestProfiles(t *testing.T) {
 	c := Default()

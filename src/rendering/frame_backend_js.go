@@ -119,10 +119,11 @@ func newWebGPU(window RenderingContainer) (frameBackend, error) {
 	return b, nil
 }
 
-func (*webGPU) backendName() string   { return BackendWebGPU }
-func (b *webGPU) AdapterName() string { return b.name }
-func (*webGPU) DXRSupported() bool    { return false }
-func (*webGPU) EnableDXR() error      { return errors.New("WebGPU requires raster lighting") }
+func (*webGPU) backendName() string         { return BackendWebGPU }
+func (b *webGPU) AdapterName() string       { return b.name }
+func (*webGPU) AdapterID() (uint32, uint32) { return 0, 0 }
+func (*webGPU) DXRSupported() bool          { return false }
+func (*webGPU) EnableDXR() error            { return errors.New("WebGPU requires raster lighting") }
 func (*webGPU) PrepareParticles(string) error {
 	return errors.New("use CPU particle simulation on WebGPU")
 }

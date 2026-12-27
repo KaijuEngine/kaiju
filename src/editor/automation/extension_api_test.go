@@ -68,7 +68,15 @@ func TestExtensionAPI(t *testing.T) {
 	if !strings.Contains(lua, "---@field quality? 'off'|'low'|'medium'|'high'|'advanced'") {
 		t.Fatal("missing ray tracing quality options")
 	}
-	for _, field := range []string{"backend? 'auto'|'query'|'pipeline'", "debug? 'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'", "poses? KaijuRenderPose[]", "budgets? table<string, number>", "maxRMSE? number"} {
+	if !strings.Contains(lua, "---@field giQuality? 'low'|'medium'|'high'|'ultra'|'custom'") {
+		t.Fatal("missing global illumination quality options")
+	}
+	for _, field := range []string{"maxAnisotropy? 0|1|2|4|8|16", "giTargetFPS? integer"} {
+		if strings.Count(lua, "---@field "+field) != 2 {
+			t.Errorf("missing lighting or comparison field %s", field)
+		}
+	}
+	for _, field := range []string{"backend? 'auto'|'query'|'pipeline'", "debug? 'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'|'coverage'", "poses? KaijuRenderPose[]", "budgets? table<string, number>", "maxRMSE? number"} {
 		if !strings.Contains(lua, "---@field "+field) {
 			t.Errorf("missing render declaration %s", field)
 		}
@@ -79,7 +87,7 @@ func TestExtensionAPI(t *testing.T) {
 		declared[field.Name] = field.Optional
 	}
 	for i := range rays.NumField() {
-		if key := rays.Field(i).Tag.Get("json"); !declared[key] {
+		if key, _, _ := strings.Cut(rays.Field(i).Tag.Get("json"), ","); !declared[key] {
 			t.Errorf("missing optional ray tracing setting %q", key)
 		}
 	}

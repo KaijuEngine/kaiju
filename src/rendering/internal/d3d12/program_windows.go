@@ -49,6 +49,7 @@ type Bindings struct {
 	Textured               []TexturedRange
 	geometry               *GeometryDraw
 	InstanceCapacity       int // reserved bytes for variable-length instance streams
+	MaxAnisotropy          int // per-view material filtering cap
 	FirstIndex, IndexCount uint32
 	InstanceCount          uint32 // storage-only draws without a slot-one vertex stream
 	Globals                []byte

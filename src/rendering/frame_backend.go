@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/internal/gpuid"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -24,6 +25,7 @@ type frameBackend interface {
 	shadowSignature(DescriptorWriteSignature, *DrawInstanceGroup) (DescriptorWriteSignature, bool)
 	PrepareParticles(string) error
 	AdapterName() string
+	AdapterID() (vendor, device uint32)
 	DXRSupported() bool
 	EnableDXR() error
 	Begin(width, height int, clear [4]float32, timer *gpuTimer) error
@@ -41,6 +43,20 @@ type frameBackend interface {
 }
 
 type backendResource interface{ Close() }
+
+// Only scene materials use the view's filtering preference. Attachments,
+// picking, presentation and overlays keep their existing samplers.
+func (view *RenderViewFrame) materialAnisotropy(pass *RenderPass, group *DrawInstanceGroup) int {
+	limit := view.Options.Lighting.MaxAnisotropy
+	if limit == 0 || view.Options.UIIsolation || group.MatchesLayer(RenderLayerUI) || pass.IsShadowPass() {
+		return 0
+	}
+	name := pass.construction.Name
+	if name == "ui_css" || name == "gizmo_overlay" || isEditorIDPass(name) {
+		return 0
+	}
+	return limit
+}
 
 func isEditorIDPass(name string) bool {
 	return name == "editor_pick" || name == "editor_picking" || name == "editor_selection"
@@ -64,22 +80,31 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 	defer tracing.NewRegion("GPUApplicationInstance.Initialize").End()
 	switch name := configuredBackend(); name {
 	case BackendVulkan:
-		return g.initializeVulkan(window, app, db)
+		if err := g.initializeVulkan(window, app, db); err != nil {
+			return err
+		}
+		p := &g.PhysicalDevice().Properties
+		id := gpuid.ID{Vendor: p.VendorID, Device: p.DeviceID}
+		slog.Info("Initialized Vulkan", "adapter", p.DeviceName, "gpuID", id.String())
+		return nil
 	case BackendD3D12, BackendWebGPU:
 		w, h := window.GetDrawableSize()
 		var backend frameBackend
 		var err error
+		warp := os.Getenv("KAIJU_D3D12_WARP") == "1"
 		if name == BackendWebGPU {
 			backend, err = newWebGPU(window)
 		} else {
-			backend, err = newD3D12(window, w, h, os.Getenv("KAIJU_D3D12_WARP") == "1")
+			backend, err = newD3D12(window, w, h, warp)
 		}
 		if err != nil {
 			return fmt.Errorf("initializing %s: %w", name, err)
 		}
 		g.Devices = make([]GPUDevice, 1)
 		device := g.PrimaryDevice()
-		device.PhysicalDevice.Properties.DeviceName = backend.AdapterName()
+		p := &device.PhysicalDevice.Properties
+		p.DeviceName = backend.AdapterName()
+		p.VendorID, p.DeviceID = backend.AdapterID()
 		device.PhysicalDevice.Features.FillModeNonSolid = name == BackendD3D12
 		device.PhysicalDevice.Properties.Limits.MaxColorAttachments = 8
 		device.LogicalDevice.backend = backend
@@ -91,7 +116,8 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 		device.LogicalDevice.renderPassCache = make(map[string]*RenderPass)
 		device.LogicalDevice.SwapChain.Extent = matrix.Vec2i{w, h}
 		if name == BackendD3D12 {
-			slog.Info("Initialized Direct3D 12", "adapter", backend.AdapterName(), "warp", os.Getenv("KAIJU_D3D12_WARP") == "1")
+			id := gpuid.ID{Vendor: p.VendorID, Device: p.DeviceID}
+			slog.Info("Initialized Direct3D 12", "adapter", p.DeviceName, "gpuID", id.String(), "warp", warp)
 		} else {
 			slog.Info("Initialized WebGPU", "adapter", backend.AdapterName())
 		}

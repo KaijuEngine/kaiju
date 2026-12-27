@@ -154,21 +154,32 @@ func (g *directGeometry) page(b *direct3D, a *virtualMesh, i int) (*directPage, 
 	}
 	// Never discard an unpinned page to chase a request that cannot fit.
 	budget := g.settings.MemoryBudgetMiB << 20
-	if g.blocked || g.remaining <= 0 || g.pinned >= budget {
+	if g.blocked || g.remaining <= 0 || budget-g.pinned < 65536 {
 		return nil, nil
+	}
+	if a.archive != nil {
+		// CutVisible can request many more pages after the upload budget
+		// is almost exhausted. Skip only pages known not to fit, so a
+		// later small refinement can still use the tail of the budget.
+		if nv, ni, ok := a.archive.PageCounts(i); ok {
+			payload := nv*int(unsafe.Sizeof(d3d12.Vertex{})) + ni*4
+			if payload > g.remaining || payload > budget-g.pinned {
+				return nil, nil
+			}
+		}
+	}
+	if g.scratch == nil {
+		g.scratch = new(geometryPageScratch)
 	}
 	var v []Vertex
 	var idx []uint32
 	if a.archive != nil {
 		var err error
-		v, idx, err = a.archive.ReadPage(i)
+		v, idx, err = a.archive.ReadPageInto(i, g.scratch.vertices[:], g.scratch.indices[:])
 		if err != nil {
 			return nil, fmt.Errorf("D3D12 geometry page %d: %w", i, err)
 		}
 	} else {
-		if g.scratch == nil {
-			g.scratch = new(geometryPageScratch)
-		}
 		v, idx = g.scratch.gather(a, i)
 	}
 	payload := len(v)*int(unsafe.Sizeof(d3d12.Vertex{})) + len(idx)*4

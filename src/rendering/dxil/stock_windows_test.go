@@ -34,7 +34,7 @@ func TestStock(t *testing.T) {
 			t.Errorf("missing or stale %s, run go generate ./rendering/dxil", name)
 		}
 	}
-	variants := []string{"vfx_event_cull.comp.spv", "dxr_skin.comp.spv", "dxr_effects", "dxr_indirect", "dxr_library"}
+	variants := []string{"vfx_event_cull.comp.spv", "dxr_skin.comp.spv", "dxr_effects", "dxr_indirect", "dxr_resolve", "dxr_library"}
 	for shape := range 4 {
 		stem := fmt.Sprintf("vfx_billboard_%d.", shape)
 		variants = append(variants, stem+"vert.spv", stem+"frag.spv")

@@ -25,6 +25,32 @@ func (b *direct3D) beginScene() error {
 	return nil
 }
 
+func (b *direct3D) prepareRigidMotion(g *GPUDevice, state *globalUniformBufferSet) error {
+	t := state.temporal
+	if t == nil || !t.active || t.recorded || t.rigidPrepared {
+		return nil
+	}
+	t.rigidPrepared = true
+	if t.push.valid == 0 || !t.rigid.hasChanges() {
+		return nil
+	}
+	if t.rigid.custom.invalid {
+		t.push.valid = 0
+		return nil
+	}
+	u := (*GlobalShaderData)(state.mapped[0])
+	if len(t.rigid.draws)+len(t.rigid.skin.draws)+len(t.rigid.custom.draws) > 0 {
+		if err := b.recordMotion(g, t, u); err != nil {
+			return err
+		}
+	}
+	t.push.valid |= 1
+	if u.SceneSky[3] > 0 {
+		u.SceneSky[3] = 2
+	}
+	return nil
+}
+
 func (b *direct3D) finishScene(g *GPUDevice, state *globalUniformBufferSet, shadows [MaxCascades]*d3d12.Texture) error {
 	t := state.temporal
 	if t != nil && t.active && !t.recorded {
@@ -41,20 +67,8 @@ func (b *direct3D) finishScene(g *GPUDevice, state *globalUniformBufferSet, shad
 			t.backendReveal = true
 		}
 		u := (*GlobalShaderData)(state.mapped[0])
-		if t.push.valid != 0 && t.rigid.hasChanges() {
-			if t.rigid.custom.invalid {
-				t.push.valid = 0
-			} else {
-				if len(t.rigid.draws)+len(t.rigid.skin.draws)+len(t.rigid.custom.draws) > 0 {
-					if err := b.recordMotion(g, t, u); err != nil {
-						return errors.Join(err, b.EndWorld(b.globals))
-					}
-				}
-				t.push.valid |= 1
-				if u.SceneSky[3] > 0 {
-					u.SceneSky[3] = 2
-				}
-			}
+		if err := b.prepareRigidMotion(g, state); err != nil {
+			return errors.Join(err, b.EndWorld(b.globals))
 		}
 		if t.push.valid != 0 && len(b.spriteMotion) > 0 {
 			if err := b.drawSpriteMotion(t); err != nil {

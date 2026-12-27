@@ -141,7 +141,7 @@ kaiju.render.configure{platform="windows",rayTracing={quality="high",samples=5}}
 kaiju.render.configure{platform="windows",rayTracing={localShadows=false}}
 kaiju.render.configure{stage=true,platform="windows",rayTracing={quality="off"}}
 kaiju.render.configure{platform="linux",rayTracing={enabled=true}}
-kaiju.render.configure{platform="darwin",rayTracing={quality="advanced",giDistance=3,indirectSamples=3,backend="query",debug="gi"}}
+kaiju.render.configure{platform="darwin",rayTracing={quality="advanced",giQuality="custom",giDistance=3,indirectSamples=3,backend="query",debug="gi"}}
 kaiju.render.configure{platform="darwin",rayTracing={reflectionStrength=1.2,maxRoughness=.4}}
 local r=kaiju.render.settings{platform="windows"}
 assert(r.config.overrides["@windows"].rayTracing.samples==5)
@@ -155,7 +155,7 @@ kaiju.render.save{}`)
 	}
 	defer d.Close()
 	h = Session("headless", &Offline{Current: d}, Permissions{}).Handler()
-	for _, patch := range []string{`backend="invalid"`, `debug="invalid"`, `samples=9`, `quality="unknown"`, `historyWeight=1`, `quality="off",enabled=true`, `maxLights=1.5`, `other=true`, `indirectSamples=0`, `giStrength=-1`, `reflectionDistance=-1`, `maxRoughness=2`} {
+	for _, patch := range []string{`backend="invalid"`, `debug="invalid"`, `samples=9`, `quality="unknown"`, `historyWeight=1`, `quality="off",enabled=true`, `maxLights=1.5`, `other=true`, `indirectSamples=0`, `giStrength=-1`, `giQuality="advanced"`, `giQuality=""`, `reflectionDistance=-1`, `maxRoughness=2`} {
 		raw, _ := json.Marshal(Args{"script": `kaiju.render.configure{platform="windows",rayTracing={` + patch + `}}`})
 		if _, err := h(t.Context(), "execute", raw); err == nil {
 			t.Errorf("accepted %s", patch)
@@ -165,16 +165,66 @@ kaiju.render.save{}`)
 local r=kaiju.render.settings{platform="windows"}.effective.rayTracing
 local advanced=kaiju.render.settings{platform="darwin"}.effective.rayTracing
 assert(advanced.backend=="query" and advanced.debug=="gi")
-assert(advanced.reflections and advanced.globalIllumination and advanced.indirectSamples==3)
+assert(advanced.reflections and advanced.globalIllumination and advanced.giQuality=="custom" and advanced.indirectSamples==3)
 assert(advanced.giDistance==3 and math.abs(advanced.reflectionStrength-1.2)<.001 and math.abs(advanced.maxRoughness-.4)<.001)
 assert(r.quality=="off" and not r.enabled)
 kaiju.render.configure{stage=true,platform="windows",remove=true}
 r=kaiju.render.settings{platform="windows"}.effective.rayTracing
-assert(r.enabled and r.quality=="high" and r.samples==5 and not r.localShadows)
+assert(r.enabled and r.quality=="high" and r.giQuality=="medium" and r.samples==5 and not r.localShadows)
 assert(not kaiju.render.settings{platform="android"}.effective.rayTracing.enabled)
 kaiju.render.configure{platform="windows",rayTracing={quality="low"}}
 r=kaiju.render.settings{platform="windows"}.effective.rayTracing
 assert(r.samples==1 and not r.animated and not r.foliage)`)
+}
+
+func TestLightingGIControls(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `kaiju.stage.current():save("GIPreview")`)
+	run(t, h, `
+local r=kaiju.render
+local p=r.settings().effective
+assert(p.maxAnisotropy==0 and p.giTargetFPS==0)
+r.configure{stage=true,maxAnisotropy=8,giTargetFPS=120,
+  rayTracing={quality="advanced",giQuality="custom",indirectSamples=3,giDistance=9,giStrength=.5,
+              backend="query",maxDistance=45,denoise=false,historyWeight=.25}}
+r.configure{stage=true,rayTracing={quality="low"}}
+local preview=r.configure{stage=true,rayTracing={debug="coverage"}}
+assert(preview.rayTracing.debug=="coverage")
+r.configure{stage=true,rayTracing={debug="off"}}
+r.save{}`)
+	d, err := authoring.Open(root, "GIPreview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	h = Session("headless", &Offline{Current: d}, Permissions{}).Handler()
+	for _, patch := range []string{
+		"maxAnisotropy=3", "maxAnisotropy=1.5", "giTargetFPS=-1", "giTargetFPS=1001",
+		"shadows={maxAnisotropy=2}", "rayTracing={giTargetFPS=60}",
+		`rayTracing={globalIllumination=false,debug="coverage"}`,
+	} {
+		raw, _ := json.Marshal(Args{"script": "kaiju.render.configure{stage=true," + patch + "}"})
+		if _, err := h(t.Context(), "execute", raw); err == nil {
+			t.Errorf("accepted %s", patch)
+		}
+	}
+	run(t, h, `
+local r=kaiju.render
+local settings=r.settings()
+assert(settings.config.default.maxAnisotropy==0 and settings.config.default.giTargetFPS==0)
+local p=settings.effective
+assert(p.maxAnisotropy==8 and p.giTargetFPS==120)
+local t=p.rayTracing
+assert(t.enabled and t.quality=="low" and t.samples==1 and t.debug=="off")
+assert(t.globalIllumination and t.giQuality=="custom" and t.indirectSamples==3)
+assert(t.giDistance==9 and t.giStrength==.5 and t.backend=="query")
+assert(t.maxDistance==45 and not t.denoise and t.historyWeight==.25)
+r.configure{stage=true,maxAnisotropy=0,rayTracing={quality="off"}}
+p=r.configure{stage=true,rayTracing={quality="medium"}}
+assert(p.maxAnisotropy==0 and p.giTargetFPS==120 and not p.rayTracing.enabled)
+p=r.configure{stage=true,giTargetFPS=0,rayTracing={enabled=true,giStrength=2}}
+assert(p.giTargetFPS==0 and p.rayTracing.enabled and p.rayTracing.giStrength==2)`)
 }
 
 func TestLightingExample(t *testing.T) {

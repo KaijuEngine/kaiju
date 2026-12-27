@@ -13,6 +13,7 @@ import (
 
 var toneMaps = []string{"aces", "reinhard", "neutral", "none"}
 var rayQualities = []string{"low", "medium", "high", "advanced"}
+var giQualities = lighting.GIQualities()
 
 // Bind the markup and edits to the same fields on a temporary profile copy.
 // Only the currently selected volume in each tab needs a set of controls.
@@ -40,11 +41,12 @@ func control(id, label string, value any, help string) field {
 	return field{ID: id, Label: label, Kind: kind, value: value, Help: help}
 }
 
-func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
+func (w *Workspace) environmentForms(p *lighting.Profile) [5]form {
 	a, r, c := &p.Atmosphere, &p.Reflections, &p.Post
 	rt := &p.RayTracing
 	fog, probe, grade := &a.Volumes[w.slots[0]], &r.Probes[w.slots[1]], &c.Volumes[w.slots[2]]
-	return [4]form{
+	return [5]form{
+		giForm(p),
 		{"atmosphere", "Air & fog", "Fog", len(a.Volumes), []field{
 			{Kind: "heading", Label: "Atmosphere"},
 			control("airEnabled", "Enabled", &a.Enabled,
@@ -164,12 +166,13 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 				"Sets the linear red, green and blue multipliers at the sphere's center. The tint fades toward its edge."),
 		}},
 		{"rayTracing", "Rays", "", 0, []field{
-			{Kind: "heading", Label: "Hardware ray tracing"},
+			{Kind: "heading", Label: "Ray tracing"},
 			control("rayEnabled", "Enabled", &rt.Enabled,
-				"Requests hardware ray tracing for this profile. Save and relaunch the game to apply. Unsupported devices keep raster lighting."),
+				"Enables the selected ray effects. Global illumination can run in software on supported devices. Save and relaunch the game to request new hardware features."),
 			control("rayQuality", "Base quality", &rt.Quality,
-				"Replaces the ray settings below with a preset. Advanced adds reflections and one bounce of diffuse light to Medium."),
-			{Kind: "help", Label: "Changing quality resets the values below. Advanced adds reflections and indirect light to Medium. Save and relaunch the game to apply."},
+				"Changes shadow and occlusion quality. Advanced also enables reflections. Keeps your configured GI settings."),
+			{Kind: "help", Label: "Base quality keeps GI tuning. Advanced adds reflections."},
+			{Kind: "giLink"},
 			control("rayMaxDistance", "View range (m)", &rt.MaxDistance,
 				"Sets how far from the camera surfaces receive ray-traced effects. The effects fade over the last 10% of this range."),
 			control("raySamples", "Samples (1–8)", &rt.Samples,
@@ -177,8 +180,8 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 			control("rayAnimated", "Animated meshes", &rt.Animated,
 				"Includes skinned meshes and meshes with changing vertices in the geometry rays can hit. Updating their shapes adds GPU work."),
 			control("rayFoliage", "Foliage", &rt.Foliage,
-				"Includes alpha-masked foliage in ray tracing. Rays pass through cutout gaps between leaves."),
-			{Kind: "heading", Label: "Reflections and indirect light"},
+				"Includes alpha-masked foliage in ray tracing. Rays pass through cutout gaps between leaves. Enable foliage at game startup to use it in a live preview."),
+			{Kind: "heading", Label: "Reflections"},
 			control("rayReflections", "Reflections", &rt.Reflections,
 				"Traces reflections against scene geometry, including objects outside the camera view, on surfaces within the roughness limit."),
 			control("rayReflectionDistance", "Reach (m)", &rt.ReflectionDistance,
@@ -187,14 +190,8 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 				"Multiplies the brightness of traced reflections. Use 1 for the original brightness or clear Reflections to turn them off."),
 			control("rayMaxRoughness", "Max roughness", &rt.MaxRoughness,
 				"Skips traced reflections on surfaces rougher than this value. Lower it to restrict reflections to glossier materials."),
-			control("rayGI", "Global illumination", &rt.GlobalIllumination,
-				"Traces one bounce of diffuse light so nearby surfaces can light and tint each other."),
-			control("rayGIDistance", "GI reach (m)", &rt.GIDistance,
-				"Limits how far a diffuse bounce ray can travel from a surface to gather indirect light."),
-			control("rayGIStrength", "GI strength (0–4)", &rt.GIStrength,
-				"Multiplies the brightness of bounced diffuse light. Use 1 for the original brightness or clear Global illumination to turn it off."),
-			control("rayIndirectSamples", "Samples (1–4)", &rt.IndirectSamples,
-				"Sets rays per pixel for each enabled indirect effect. Reflections and global illumination each use this many samples."),
+			control("rayReflectionSamples", "Samples (1–4)", &rt.IndirectSamples,
+				"Sets the sample count for reflections. Custom GI also uses this value."),
 			{Kind: "heading", Label: "Soft shadows"},
 			control("rayDirectional", "Directional lights", &rt.DirectionalShadows,
 				"Traces shadows toward the first shadow-casting directional light. Within range, these replace its shorter contact rays."),
@@ -240,11 +237,15 @@ func editableRays(r lighting.RayTracing) lighting.RayTracing {
 }
 
 func (w *Workspace) refreshEnvironment(p lighting.Profile) {
+	w.refreshGI(p)
 	p.RayTracing = editableRays(p.RayTracing)
 	if p.Post == (lighting.Post{}) {
 		p.Post = lighting.PostPreset("off")
 	}
 	for _, panel := range w.environmentForms(&p) {
+		if panel.ID == "gi" {
+			continue
+		}
 		for _, f := range panel.Fields {
 			switch v := f.value.(type) {
 			case *matrix.Float:
@@ -323,7 +324,7 @@ func (w *Workspace) editEnvironment(id string) {
 	if id == "rayTracing" {
 		r := editableRays(p.RayTracing)
 		if quality := w.el("rayQuality").UI.ToSelect().Value(); quality != r.Quality {
-			preset, err := lighting.RayTracingPreset(quality)
+			preset, err := p.RayTracing.WithBaseQuality(quality)
 			if err != nil {
 				w.status(err.Error())
 				return
@@ -333,6 +334,7 @@ func (w *Workspace) editEnvironment(id string) {
 			w.change(p, false)
 			return
 		}
+		p.RayTracing = r
 	}
 	for _, panel := range w.environmentForms(&p) {
 		if id != panel.ID {

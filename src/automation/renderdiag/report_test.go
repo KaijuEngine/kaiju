@@ -29,6 +29,11 @@ func TestReportBudgetAndPairing(t *testing.T) {
 	frames[0].Passes[0] = rendering.GPUPassTiming{Name: "ray_build", Duration: time.Millisecond}
 	frames[0].Passes[1] = frames[0].Passes[0]
 	rays[0] = rendering.RayTracingStats{BLASBuilds: 5, BLASCompactions: 3, AccelerationBytes: 101, RetirementBytes: 50}
+	rays[1].SoftwareGI, rays[1].GlobalIllumination = true, true
+	rays[1].GIQuality = "medium"
+	rays[1].SurfaceWidth, rays[1].SurfaceHeight = 160, 90
+	rays[1].TraceWidth, rays[1].TraceHeight = 1280, 720
+	rays[2].DedicatedPipeline, rays[2].Reflections = true, true
 	data, err := Report(frames, rays, Args{"recordMaxMS": 19.9999, "recordP95MS": 19, "gpuP95MS": 8, "builds": int64(5), "missedDispatches": 0, "accelerationBytes": 100})
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +50,16 @@ func TestReportBudgetAndPairing(t *testing.T) {
 	f := data["samples"].([]any)[0].(Args)
 	if f["recordMS"] != 20. || f["rayTracing"].(Args)["retirementBytes"] != uint64(50) {
 		t.Fatal("lost peak pairing", f)
+	}
+	for i, want := range []string{"raster", "software", "pipeline", "query"} {
+		r := data["samples"].([]any)[i].(Args)["rayTracing"].(Args)
+		if r["activeBackend"] != want || r["softwareGI"] != (i == 1) {
+			t.Fatal("lost per-frame traversal mode", r)
+		}
+		if i == 1 && (r["giQuality"] != "medium" || r["surfaceWidth"] != uint32(160) || r["surfaceHeight"] != uint32(90) ||
+			r["traceWidth"] != uint32(1280) || r["traceHeight"] != uint32(720)) {
+			t.Fatal("lost GI grid or view resolution", r)
+		}
 	}
 	if _, err := json.Marshal(data); err != nil {
 		t.Fatal(err)
