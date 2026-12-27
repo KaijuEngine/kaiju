@@ -80,6 +80,35 @@ func TestReportBudgetAndPairing(t *testing.T) {
 	}
 }
 
+func TestLocalShadowReportPairing(t *testing.T) {
+	frames := make([]rendering.GPUFrameTiming, 2)
+	rays := make([]rendering.RayTracingStats, len(frames))
+	for i := range frames {
+		frames[i].Sequence = uint64(i + 1)
+		frames[i].Supported = true
+		frames[i].Duration = time.Millisecond
+		frames[i].CPU.Record = time.Millisecond
+	}
+	local := []rendering.LocalShadowStats{
+		{Lights: 1, Faces: 6, Draws: 4, Budget: 4, Deferred: 2, MaxWaitFrames: 1},
+		{Lights: 1, Faces: 6, Draws: 2, Budget: 4, Cached: 4},
+	}
+	if _, err := LightingReport(frames, rays, local[:1], nil); err == nil {
+		t.Fatal("accepted mismatched local shadow samples")
+	}
+	report, err := LightingReport(frames, rays, local, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, sample := range report["samples"].([]any) {
+		s := sample.(Args)["localShadows"].(Args)
+		if s["draws"] != local[i].Draws || s["deferred"] != local[i].Deferred ||
+			s["cached"] != local[i].Cached || s["maxWaitFrames"] != local[i].MaxWaitFrames {
+			t.Fatalf("incorrect local shadow pairing at %d: %v", i, s)
+		}
+	}
+}
+
 func TestBudgetValidation(t *testing.T) {
 	for _, v := range []any{matrix.Inf(1), float64(matrix.Inf(1)), float64(matrix.NaN()), -1, int64(-1), nil, "1", true} {
 		if err := CheckBudgets(Args{"recordP99MS": v}); err == nil {

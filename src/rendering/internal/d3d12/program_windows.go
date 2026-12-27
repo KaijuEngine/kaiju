@@ -59,6 +59,7 @@ type Bindings struct {
 	Buffers                map[uint32][]byte
 	post                   *cameraBuffer
 	Sky                    *SkyField
+	LocalLights            *LocalLightBuffer
 }
 
 type binding struct {

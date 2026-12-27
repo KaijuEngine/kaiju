@@ -36,6 +36,7 @@ func (s *Shader) setFrameProgram(v, f []byte) error {
 }
 
 type direct3D struct {
+	local           directLocalLighting
 	rays            directRays
 	vertexScratch   []d3d12.Vertex
 	texturesBatch   directTextureBatch
@@ -151,6 +152,7 @@ func packDirectVertices(dst []d3d12.Vertex, verts []Vertex) []d3d12.Vertex {
 
 func (b *direct3D) Close() {
 	b.WaitIdle()
+	b.closeLocalLighting()
 	b.rays.close(b)
 	b.shadowScroll.Close()
 	b.timer.Close()
@@ -179,6 +181,7 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		if result != nil {
 			b.DiscardView()
 			clear(device.passes.shadowCache[:])
+			b.local.invalidate()
 		}
 	}()
 	b.rays.active = false
@@ -188,6 +191,7 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 	b.resetCameras()
 	b.skylight.reset()
 	b.retireHistories(device)
+	b.local.retire(device)
 	b.detail.begin(device, b.FrameSlot(), device.Painter.caches.MeshCache().GeometrySettings())
 	defer b.detail.publish(device)
 	var first error
@@ -226,6 +230,9 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		var shadows [MaxCascades]*d3d12.Texture
 		var color, depth *d3d12.Target
 		b.ResetSceneInputs()
+		if err := b.prepareLocalLighting(d, state, view, globals); err != nil {
+			return err
+		}
 		// Shadow targets own their own DSV. Finish them before binding the
 		// view, even if the first visible group is an editor or UI pass.
 		if lights.directionalShadowLightIndex() >= 0 {
@@ -430,6 +437,9 @@ func (b *direct3D) drawPass(pass *RenderPassGroup, view RenderViewFrame, shadows
 			if state == nil || state.frameData.visibleCount == 0 {
 				continue
 			}
+			if b.local.push != 0 && !state.localShadowVisible(group, b.local.frustum) {
+				continue
+			}
 			call := directDraw{group: group, state: state, count: state.frameData.visibleCount}
 			if err := b.draw(call, view, shadows, cascade); err != nil && first == nil {
 				first = fmt.Errorf("%s: %w", group.MaterialInstance.Id, err)
@@ -527,7 +537,11 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 		vfxSurfaceLayout.pack(unsafe.Pointer(&bindings.Push[0]), unsafe.Pointer(surface))
 	}
 	if cascade >= 0 {
-		b.pushData = binary.LittleEndian.AppendUint32(b.pushData[:0], uint32(cascade))
+		index := uint32(cascade)
+		if b.local.push != 0 {
+			index = b.local.push
+		}
+		b.pushData = binary.LittleEndian.AppendUint32(b.pushData[:0], index)
 		bindings.Push = b.pushData
 	}
 	for _, stage := range sd.LayoutGroups {
@@ -541,6 +555,11 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 			}
 			switch l.Kind {
 			case spirv.StorageBuffer:
+				if l.isLocalLightField() {
+					bindings.LocalLights = &b.local.lights
+					bindings.Buffers[key] = nil
+					continue
+				}
 				if l.isSkyField() || l.isPostField() {
 					if l.isSkyField() {
 						bindings.Sky = b.skylight.current
@@ -567,7 +586,11 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 				} else {
 					textures = make([]*d3d12.Texture, l.Count)
 				}
-				if (key == 10 || key == 11) && sd.samplesScene {
+				if l.isLocalShadowAtlas() {
+					if group.MaterialInstance.ReceivesShadows {
+						textures[0] = b.local.current.Sample()
+					}
+				} else if (key == 10 || key == 11) && sd.samplesScene {
 					input, err := b.SceneInput(key == 11)
 					if err != nil {
 						return err

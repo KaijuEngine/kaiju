@@ -39,6 +39,10 @@ type bufferRetirement struct {
 	mapped    [maxFramesInFlight]bool
 	setCount  int
 	count     int
+
+	// One-shot release for a group of dependent resources (e.g. framebuffer,
+	// depth image and command buffers) after the same fence delay as buffers.
+	releaseGroup func()
 }
 
 type bufferDestroyer struct {
@@ -154,6 +158,9 @@ func (b *bufferDestroyer) Cycle() {
 	for b.head < len(b.trash) {
 		r := &b.trash[b.head]
 		cost := r.count
+		if r.releaseGroup != nil {
+			cost++
+		}
 		if r.pool.IsValid() {
 			cost++
 		}
@@ -177,6 +184,9 @@ func (b *bufferDestroyer) activeReleaser() bufferTrashReleaser {
 }
 
 func (pd *bufferRetirement) release(releaser bufferTrashReleaser) {
+	if pd.releaseGroup != nil {
+		pd.releaseGroup()
+	}
 	if pd.setCount > 0 {
 		releaser.FreeDescriptorSets(pd.pool, pd.sets[:pd.setCount])
 	}

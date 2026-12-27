@@ -25,6 +25,7 @@ import (
 type RenderPass struct {
 	Handle       vk.RenderPass
 	continuation vk.RenderPass
+	atlasLoad    vk.RenderPass
 	Buffer       gpu_types.FrameBuffer
 	textures     []Texture
 	drawInputs   []vk.DescriptorImageInfo
@@ -707,6 +708,20 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 	}
 	p.Handle = handle
 	device.LogicalDevice.dbg.track(unsafe.Pointer(p.Handle))
+	if r.Name == "light_offscreen" && p.supportsLocalAtlas() {
+		// The local atlas uses the same caster pipelines as the first split.
+		// Load cached depth once and clear only the scheduled face rectangles.
+		attachments[0].LoadOp = vulkan_const.AttachmentLoadOpLoad
+		var atlas vk.RenderPass
+		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &atlas) == vulkan_const.Success {
+			p.atlasLoad = atlas
+			device.LogicalDevice.dbg.track(unsafe.Pointer(atlas))
+		} else {
+			slog.Warn("Could not create local shadow atlas pass, disabling local shadows")
+		}
+	} else if r.Name == "light_offscreen" {
+		slog.Warn("Local shadows require a persistent, single-sample D16 or D32 depth pass")
+	}
 	if r.currentDepth && r.canContinueOpaque() {
 		// Load ops do not affect render pass compatibility. Reuse the
 		// framebuffer and all pipelines, including project overrides.
@@ -796,6 +811,11 @@ func (p *RenderPass) setDrawInputs(views []gpu_types.ImageView) {
 func (p *RenderPass) Destroy(device *GPUDevice) {
 	if p.Handle == vk.NullRenderPass {
 		return
+	}
+	if p.atlasLoad != vk.NullRenderPass {
+		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.atlasLoad, nil)
+		device.LogicalDevice.dbg.remove(unsafe.Pointer(p.atlasLoad))
+		p.atlasLoad = vk.NullRenderPass
 	}
 	if p.continuation != vk.NullRenderPass {
 		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.continuation, nil)

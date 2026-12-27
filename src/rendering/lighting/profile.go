@@ -23,7 +23,9 @@ type Profile struct {
 	// Zero preserves the device default. One selects trilinear filtering.
 	MaxAnisotropy int `json:"maxAnisotropy,omitempty"`
 	// GITargetFPS sets the editor's frame budget. Zero selects auto.
-	GITargetFPS int          `json:"giTargetFPS,omitempty"`
+	GITargetFPS int `json:"giTargetFPS,omitempty"`
+	// Deprecated: Local lighting is automatic. Retain the field for callers
+	// and the strict JSON reader, including old profiles that explicitly set false.
 	Clustered   bool         `json:"clustered,omitempty"`
 	Atmosphere  Atmosphere   `json:"atmosphere"`
 	Reflections Reflections  `json:"reflections"`
@@ -56,7 +58,7 @@ type Config struct {
 }
 
 func Preset(name string) (Profile, error) {
-	p := Profile{Enabled: true, Near: 64, Distance: 320, MemoryMiB: 96, Cache: true, MinRadius: 10, Pages: 0, Blend: .1, Detail: 1, Azimuth: 45, Elevation: 40, Debug: "off"}
+	p := Profile{Enabled: true, Clustered: true, Near: 64, Distance: 320, MemoryMiB: 96, Cache: true, MinRadius: 10, Pages: 0, Blend: .1, Detail: 1, Azimuth: 45, Elevation: 40, Debug: "off"}
 	switch name {
 	case "balanced":
 		p.Near, p.MinRadius, p.Detail = 44, 18, .65
@@ -149,6 +151,7 @@ func (c Config) Resolve(stage, platform string) Profile {
 	return c.Default
 }
 func (c Config) With(stage, platform string, p Profile, remove bool) Config {
+	p.Clustered = true
 	if stage == "" && platform == "" {
 		c.Default = p
 		return c
@@ -233,7 +236,9 @@ func Decode(data []byte) (Config, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return Config{}, fmt.Errorf("trailing lighting data")
 	}
-	// Keep an unconfigured profile at zero so the game's defaults still apply.
+	// Older profiles omitted the key when false. Migrate all scopes equally.
+	c.Default.Clustered = true
+	// Keep unconfigured ray tracing at zero so the game's defaults still apply.
 	if c.Default.RayTracing != (RayTracing{}) {
 		c.Default.RayTracing = c.Default.RayTracing.WithIndirectDefaults()
 	}
@@ -262,8 +267,9 @@ func Decode(data []byte) (Config, error) {
 		}
 		if p.RayTracing != (RayTracing{}) {
 			p.RayTracing = p.RayTracing.WithIndirectDefaults()
-			c.Overrides[name] = p
 		}
+		p.Clustered = true
+		c.Overrides[name] = p
 	}
 	return c, nil
 }

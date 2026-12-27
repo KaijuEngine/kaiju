@@ -135,9 +135,21 @@ func isJointBlock(b *spirv.Block) bool {
 }
 
 const (
-	skyProbeBinding = 8
-	postDataBinding = 9
+	skyProbeBinding   = 8
+	postDataBinding   = 9
+	localLightBinding = 12
+	localAtlasBinding = 13
 )
+
+func (l *ShaderLayout) isLocalLightField() bool {
+	return l.isViewBuffer(localLightBinding, "localLights")
+}
+
+func (l *ShaderLayout) isLocalShadowAtlas() bool {
+	return l.Binding == localAtlasBinding && l.Set <= 0 && l.Count == 1 &&
+		l.Kind == spirv.CombinedImageSampler && l.Image != nil && l.Image.Dim == "2D" &&
+		!l.Image.Arrayed && !l.Image.Multisampled
+}
 
 func (l *ShaderLayout) isSkyField() bool {
 	return l.isViewBuffer(skyProbeBinding, "skyProbes")
@@ -172,7 +184,7 @@ func (l *ShaderLayout) IsBuffer() bool {
 		return l.Kind == spirv.StorageBuffer && l.Set == 0 && l.Binding == jointBinding && isJointBlock(l.Block)
 	}
 	// Preserve legacy serialized field lists.
-	if l.isSkyField() || l.isPostField() {
+	if l.isSkyField() || l.isPostField() || l.isLocalLightField() {
 		return false
 	}
 	if l.Type == "StorageBuffer" || l.Source == "buffer" {

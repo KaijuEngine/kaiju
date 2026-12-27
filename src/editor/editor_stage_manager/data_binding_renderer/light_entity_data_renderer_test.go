@@ -46,6 +46,20 @@ func TestLightBindingReplacementThenStageDelete(t *testing.T) {
 	})
 	r.Attached(host, &manager, target, &current)
 
+	current.SetFieldByName("Range", float32(7))
+	current.SetFieldByName("ShadowPriority", float32(2))
+	r.Update(host, target, &current)
+	preview := r.Lights[target].light
+	if preview.EffectiveRange() != 7 || preview.ShadowPriority() != 2 {
+		t.Fatal("Stage preview did not apply light overrides")
+	}
+	current.SetFieldByName("Range", float32(0))
+	current.SetFieldByName("ShadowPriority", float32(0))
+	r.Update(host, target, &current)
+	if preview.Range() != 0 || preview.EffectiveRange() <= 0 || preview.ShadowPriority() != 0 {
+		t.Fatal("Stage preview did not restore automatic lighting")
+	}
+
 	checkLights := func(want int) {
 		t.Helper()
 		count := 0

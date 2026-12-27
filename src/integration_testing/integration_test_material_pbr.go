@@ -42,8 +42,6 @@ func profileMaterialPBR(host *engine.Host) {
 	gpu := host.Window.GpuInstance.PrimaryDevice()
 	gpu.SetGPUTimingEnabled(true)
 	host.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{0, 0, 6}, matrix.Vec3Zero())
-	view, _ := host.RenderViews.Default()
-	view.SetClusteredLighting(true)
 	sun := engine.NewEntity(host.WorkGroup())
 	key := rendering.NewLight(gpu, host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
 	key.SetDirection(matrix.Vec3{1, -1, -1}.Normal())

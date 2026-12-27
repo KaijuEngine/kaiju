@@ -148,7 +148,14 @@ func (p *Project) cookDXIL(content []db.CachedContent, programs map[string][]byt
 		raw := programs[cc.Id()]
 		var err error
 		if raw == nil {
-			raw, err = p.fileSystem.ReadFile(cc.ContentPath())
+			path := cc.ContentPath()
+			if cc.Config.Type == "Material" {
+				path, err = db.DebugMaterialPath(&p.fileSystem, cc)
+				if err != nil {
+					return nil, err
+				}
+			}
+			raw, err = p.fileSystem.ReadFile(path)
 			if err != nil {
 				return nil, err
 			}

@@ -187,7 +187,6 @@ func NewHost(name string, logStream *logging.LogStream, assetDb assets.Database)
 		entitiesById: make(map[EntityId]*Entity),
 		CloseSignal:  make(chan struct{}, 1),
 		LogStream:    logStream,
-		lighting:     lighting.NewLightingInformation(rendering.MaxLocalLights),
 		Cameras: hostCameras{
 			Primary: cameras.NewContainer(primaryCamera),
 			UI:      cameras.NewContainer(uiCamera),

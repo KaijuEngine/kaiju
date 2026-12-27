@@ -82,6 +82,16 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (subm
 		s.device.submission.info = vk.SubmitInfo{}
 		if !submitted {
 			clear(s.device.passes.shadowCache[:])
+			// Atlas planning assumes every scheduled face reached the GPU.
+			// Recreate the depth image too: its initial transition may have
+			// been part of the command batch that never ran.
+			for _, state := range s.device.globalUniforms {
+				if state == nil {
+					continue
+				}
+				state.localShadows.invalidate()
+				state.localDepth.retire(s.device)
+			}
 		}
 		s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
 	}()

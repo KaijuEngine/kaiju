@@ -187,6 +187,7 @@ func TestWebGPUFrame(t *testing.T) {
 		t.Fatalf("compute %x: %v", buf, err)
 	}
 	testWebGPUMotion(t, b, &device, tex)
+	testWebGPULocalLights(t, b, &device)
 	js.Global().Set("webGPUFrameRan", true)
 }
 

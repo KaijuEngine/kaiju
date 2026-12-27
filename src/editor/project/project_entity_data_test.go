@@ -44,6 +44,13 @@ func TestWalkedLightEntityDataSurvivesStageJSONRoundTrip(t *testing.T) {
 		t.Fatalf("CastsShadows on a new light = %v, want true", got)
 	}
 	spawned.SetFieldByName("CastsShadows", false)
+	for _, name := range []string{"Range", "ShadowPriority"} {
+		if got := spawned.FieldValueByName(name); got != float32(0) {
+			t.Fatalf("%s on a new light = %v, want Automatic", name, got)
+		}
+	}
+	spawned.SetFieldByName("Range", float32(12.5))
+	spawned.SetFieldByName("ShadowPriority", float32(-1))
 	fields := make(map[string]any, len(spawned.Fields))
 	for i := range spawned.Fields {
 		fields[spawned.Fields[i].Name] = spawned.FieldValue(i)
@@ -70,6 +77,9 @@ func TestWalkedLightEntityDataSurvivesStageJSONRoundTrip(t *testing.T) {
 	}
 	if got := reloaded.FieldValueByName("CastsShadows"); got != false {
 		t.Fatalf("CastsShadows after disabling and reloading = %v, want false", got)
+	}
+	if reloaded.FieldValueByName("Range") != float32(12.5) || reloaded.FieldValueByName("ShadowPriority") != float32(-1) {
+		t.Fatal("light overrides changed after a Stage round trip")
 	}
 	if got, want := reloaded.FieldValueByName("Ambient"), matrix.NewVec3(0.1, 0.1, 0.1); got != want {
 		t.Fatalf("Ambient after stage round trip = %v, want %v", got, want)

@@ -15,19 +15,25 @@ import (
 
 const MaterialProgramVersion = 1
 
+// MaterialLightingVersion tracks the lighting interface compiled into Studio
+// programs independently of the serialized material format. Zero predates the
+// view-local light buffers.
+const MaterialLightingVersion = 1
+
 // MaterialProgram is the portable document's cooked Vulkan payload. One
 // material asset contains just the mesh variant it requests. The three CSM
 // pipelines share one shadow program and the surface's instance record.
 type MaterialProgram struct {
-	Version     int
-	Surface     MaterialModule
-	RaySurface  *materials.RaySurface `json:",omitempty"`
-	Shadow      *MaterialModule       `json:",omitempty"`
-	Picking     *MaterialModule       `json:",omitempty"`
-	Motion      *MaterialModule       `json:",omitempty"`
-	MotionTime  bool                  `json:",omitempty"`
-	MotionView  bool                  `json:",omitempty"`
-	MotionLight bool                  `json:",omitempty"`
+	Version         int
+	LightingVersion int `json:",omitempty"`
+	Surface         MaterialModule
+	RaySurface      *materials.RaySurface `json:",omitempty"`
+	Shadow          *MaterialModule       `json:",omitempty"`
+	Picking         *MaterialModule       `json:",omitempty"`
+	Motion          *MaterialModule       `json:",omitempty"`
+	MotionTime      bool                  `json:",omitempty"`
+	MotionView      bool                  `json:",omitempty"`
+	MotionLight     bool                  `json:",omitempty"`
 }
 
 type MaterialModule struct {

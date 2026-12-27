@@ -62,9 +62,10 @@ type RenderViewOptions struct {
 	Sky             SkyEnvironment
 	// SkyLightOnly replaces the scene lights with one directional
 	// key matching Sky. Intended for isolated, non-clustered preview views.
-	SkyLightOnly        bool
-	skyKey              *[1]Light // Immutable per-view key shared by capture and render.
-	IndirectLighting    IndirectLighting
+	SkyLightOnly     bool
+	skyKey           *[1]Light // Immutable per-view key shared by capture and render.
+	IndirectLighting IndirectLighting
+	// Deprecated: the renderer selects the light list automatically.
 	ClusteredLighting   bool
 	TemporalAA          bool
 	TemporalAAPaused    bool
@@ -79,6 +80,7 @@ type RenderViewOptions struct {
 }
 
 type RenderView struct {
+	localShadowStats       LocalShadowStats
 	uiRevision, uiRendered uint64
 	skyScene               skyScene
 	skyStats               SkylightStats
@@ -270,12 +272,12 @@ func (v *RenderView) SetIndirectLighting(lighting IndirectLighting) {
 	v.options.IndirectLighting = lighting
 }
 
-// A view may request clustering independently of its project profile. Keep
-// both requests separate so changing profiles never overwrites a view flag.
+// Preserve the global uniform layout for older shaders and ray effects.
 func (o *RenderViewOptions) clusteredLighting() bool {
-	return !o.SkyLightOnly && (o.ClusteredLighting || o.Lighting.Clustered)
+	return !o.SkyLightOnly
 }
 
+// Deprecated: light selection is automatic for every scene view.
 func (v *RenderView) SetClusteredLighting(enabled bool) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()

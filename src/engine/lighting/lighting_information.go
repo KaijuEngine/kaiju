@@ -15,10 +15,13 @@ type LightingInformation struct {
 	Lights LightCollection
 }
 
+// NewLightingInformation reserves at least lightCacheCapacity public cache
+// slots. This is a sizing hint, not a limit on registered or rendered lights.
 func NewLightingInformation(lightCacheCapacity int) LightingInformation {
 	return LightingInformation{
 		Lights: LightCollection{
-			Cache: make([]rendering.Light, lightCacheCapacity),
+			Cache:    make([]rendering.Light, lightCacheCapacity),
+			minCache: lightCacheCapacity,
 		},
 	}
 }

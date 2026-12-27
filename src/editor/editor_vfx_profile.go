@@ -47,11 +47,12 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 	var skipped uint64
 	if !vfx {
 		var rays []rendering.RayTracingStats
-		samples, rays, err = renderdiag.LiveFrames(ctx, l.ed.host, opts.Settle, n)
+		var local []rendering.LocalShadowStats
+		samples, rays, local, err = renderdiag.LiveLightingFrames(ctx, l.ed.host, opts.Settle, n)
 		if err != nil {
 			return nil, err
 		}
-		diagnostics, err = renderdiag.Report(samples, rays, opts.Budgets)
+		diagnostics, err = renderdiag.LightingReport(samples, rays, local, opts.Budgets)
 		if err != nil {
 			return nil, err
 		}

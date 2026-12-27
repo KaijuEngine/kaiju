@@ -137,9 +137,37 @@ Choose one of four local fog slots. **Place at camera** sets its world center an
 
 ## Materials
 
-Enable **Clustered lighting** for scenes with several overlapping point or spot lights. By default, graph materials use the first four active lights in the camera's sorted list. A light can drop out as the camera moves even when its illuminated surfaces remain visible. Clustered lighting selects lights per screen region and depth from up to 20 lights per view. Point and spot lights fade through the last 10% of their cluster range. The setting works independently of reflections and shadows.
+### Point and spot lights
 
-Use `kaiju.render.configure{stage=true, shadows={clustered=true}}` to preview it for the current Stage. Save the lighting profile to use it in Play. A view that explicitly requests clustering with `SetClusteredLighting(true)` keeps it when switching profiles.
+Each camera automatically selects lights by screen region and depth. Use a lit PBR material and edit the **Light** component in Stage. No Lighting profile switch is required. The [warehouse benchmark](warehouse_lighting_benchmark.md) shows how to check 512 lights on your hardware.
+
+- **Range** is a distance in world units. Zero selects Automatic, which uses 50 for point lights and 10 for spotlights. The edge softens over the last 10% of the range. Use the attenuation controls to change brightness inside it. In a dense room, set a shorter range for fixtures that only need to illuminate a small area.
+- **Casts Shadows** lets geometry block the light. Point and spot lights can use cached depth maps even without a directional light or ray tracing.
+- **Shadow priority** is zero for Automatic. Increase it for a flashlight whose shadows need frequent updates or lower it for decorative lights. This changes scheduling under load and leaves brightness alone. The renderer still manages the update budget.
+
+For example, create a spotlight in an authoring session and restore its automatic settings with a partial edit.
+
+```lua
+local s = kaiju.stage.current()
+local lamp = s:create("light", {name="Lamp", fields={
+    Type=2, CastsShadows=true, Range=8, ShadowPriority=1
+}})
+lamp.components = {light={Range=0, ShadowPriority=0}}
+```
+
+In Go, use `Light.SetRange(0)` to select Automatic. `Range()` reads the override and `EffectiveRange()` reads the distance the renderer uses. `SetShadowPriority(0)` restores automatic scheduling. Older code using `SetClusterRange` keeps its convention that a nonpositive radius means unbounded reach.
+
+Inspect `kaiju.render.profile{frames=30}.samples[i].localShadows` for the default view at sample `i`. A spotlight usually requests one face. Point lights and wide spotlights with an outer cone cosine of 0.001 or less request all six cubemap faces. Compare `faces`, `draws`, `cached`, `deferred` and `maxWaitFrames` to see how much work carries over. `atlasBytes`, `budget` and `evictions` describe storage and update pressure. `tileSize` is the target resolution in pixels. Cached tiles can retain their previous resolution until refreshed. The `lights` counter covers lights requesting raster shadows. The separate `rayTracing.localLights` counter covers ray-traced lights.
+
+### Upgrading an existing project
+
+Older projects pick up automatic lighting on load. The old profile key `clustered`, Lua patch `shadows.clustered` and Go method `SetClusteredLighting` remain compatible. A false value no longer selects the four-light path. Existing authored light colors, intensity, attenuation and **Casts Shadows** values remain in place. Save normally to persist the updated profile.
+
+The editor rebuilds older Material Studio shader programs automatically from their embedded graphs for Stage, Play and export. This requires `glslc`, just like saving a graph. The original files, source revisions and quality approvals stay intact. Rebuild custom shaders that use the old lighting headers.
+
+Check Stage and Play from the same camera. More fixtures can illuminate each surface, while range limits and local shadows can darken other areas. Check the range of individual lights before adjusting global exposure. **Rays → Max lights** limits ray-traced local shadows only.
+
+### Reflections
 
 Enable reflections and start with the procedural sky. Use **Normal filter** to reduce sparkling from fine normal maps and **Leaf scattering** for foliage. Both controls range from 0 to 1. To light materials with a panorama, put a linear Radiance RGBE latitude-longitude image under the project’s `Content/` folder, enter its path such as `Content/Sky.hdr` in **World HDR** and choose **Import**. Use **Clear** to restore the sky. Adjust intensity and rotation in degrees. The panorama supplies image-based lighting. To display its filtered 16 × 16 latitude-longitude map as the backdrop, enable **Air & fog → Show World HDR** (`worldSky`). The sky follows the world intensity and rotation. This works best for soft gradients. Reimport older World HDR maps to replace the fallback reflection lobe with the dedicated backdrop. With a mapped sky, fog colors are absolute linear RGB and height fog applies to surfaces only. Local fog can still cover the backdrop. Disabling reflections or removing the map restores the procedural sky.
 

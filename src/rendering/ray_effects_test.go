@@ -11,6 +11,38 @@ import (
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
+func TestLocalRayHandoffAfterAtlasUpload(t *testing.T) {
+	var state globalUniformBufferSet
+	cam := gridTestCamera(false)
+	lights := gridTestLights(512)
+	grid := &state.localGrid
+	subset := grid.Legacy(cam, lights)
+	u := globalShaderDataForCamera(cam, nil, subset, 0, matrix.Vec2{16, 8})
+	grid.Build(&u, cam, lights)
+	for i := range grid.Sources {
+		grid.Record(i)[27] = uint32(30000 + i)
+	}
+	words := append([]uint32(nil), grid.Words...)
+	state.localUploads[0] = &geometryBlock{mapped: unsafe.Slice((*byte)(unsafe.Pointer(&words[0])), len(words)*4)}
+	u.LightInfos[1].FarPlane = -21
+	state.handoffLocalRays(0, &u)
+	handedOff := 0
+	for i, source := range grid.Sources {
+		base := localLightHeaderWords + i*localLightRecordWords
+		if grid.LegacySlots[source] == 1 {
+			handedOff++
+			if words[base+22] != floatWord(-21) || words[base+27] != 0 {
+				t.Fatal("traced receiver retained a second raster shadow")
+			}
+		} else if words[base+22] != grid.Record(i)[22] || words[base+27] != grid.Record(i)[27] {
+			t.Fatal("ray selection displaced an unrelated raster shadow")
+		}
+	}
+	if handedOff != 1 {
+		t.Fatalf("handed off %d lights", handedOff)
+	}
+}
+
 func checkRayEffectsLayout(t *testing.T, code []byte) {
 	t.Helper()
 	m, err := spirv.Parse(code)

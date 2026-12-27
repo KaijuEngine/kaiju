@@ -391,7 +391,11 @@ func InstanceCopyDataNew(padding int) InstanceCopyData {
 }
 
 type DrawInstanceViewState struct {
-	packer instancePacker
+	// Static and virtual shadow casters use a separate visibility stream for
+	// the local atlas. Their sun-cropped stream may be in use by the same frame.
+	localCaster *DrawInstanceViewState
+	localBounds localCasterBounds
+	packer      instancePacker
 	InstanceDriverData
 	vfx               *vfxView
 	litSurface        *VFXSurface
@@ -879,9 +883,14 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 	need := len(state.visible) * size
 	previous := state.frameData.raw
 	changed := len(previous) != need
-	damage := shadowDamage{from: state.frameData.revision}
 	track := d.shadowCaster && state.frameData.ready && d.static == nil &&
 		d.Mesh != nil && !d.Mesh.dynamic && len(state.frameData.bound) == 0
+	damage := shadowDamage{from: state.frameData.revision, regions: state.frameData.damage.regions}
+	if damage.regions != nil {
+		damage.regions.count = 0
+	}
+	// No extra per-instance work in a view with only a sun.
+	damage.split = track && len(lights.Lights) != 0 && (len(lights.Lights) > 1 || lights.Lights[0].Type() != LightTypeDirectional)
 	// Capture the removed tail before resizing. A removal may also have
 	// moved another instance into the middle of the packed records.
 	for at := need; track && at < len(previous); at += size {

@@ -1,0 +1,247 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+package rendering
+
+import (
+	"testing"
+	"unsafe"
+
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
+)
+
+// Exercise real browser pipeline creation, buffer uploads, shadow rendering
+// and sampling. Only the 512th lamp can illuminate the receiver's center.
+func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
+	t.Helper()
+	// Exercise the largest material layout, including all six deformation
+	// slots, plus the cinematic sprite variant in the real WGSL compiler.
+	for _, tc := range []struct {
+		vertex string
+		n      int
+	}{
+		{"pbr_skinned.vert.spv", webMaxTextures},
+		{"vfx_cinematic.vert.spv", 4},
+	} {
+		name := "pbr_skinned"
+		if isVFXVertex(tc.vertex) {
+			name = "vfx_cinematic_transparent"
+		}
+		sd := ShaderData{Name: name, InstanceLayout: stockInstanceLayout(name)}
+		compiled := sd.Compile()
+		compiled.Vertex = tc.vertex
+		p, err := b.pipeline(webPipelineKey{shader: &Shader{data: compiled}, pass: "opaque", format: "rgba8unorm", textures: tc.n, storage: 63, topology: gpu_enums.PrimitiveTopologyTriangleList})
+		if err != nil || !p.localLighting {
+			t.Fatalf("%s lighting pipeline: %v", tc.vertex, err)
+		}
+	}
+	target := newRenderTarget(RenderTargetOptions{Name: "local lights", Width: 32, Height: 32, Depth: true}, nil)
+	if err := device.PrepareRenderTarget(target); err != nil {
+		t.Fatal(err)
+	}
+	defer target.releaseOutputsLocked(device)
+	color, _ := target.Texture(RenderTargetOutputColor)
+	depth, _ := target.Texture(RenderTargetOutputDepth)
+	view := RenderViewFrame{View: &RenderView{}}
+	cam := cameras.NewStandardCameraOrthographic(2, 2, 32, 32, matrix.Vec3{})
+	cam.SetNearPlane(.1)
+	cam.SetFarPlane(4)
+	u := new(viewportShaderData)
+	g := (*GlobalShaderData)(unsafe.Pointer(u))
+	g.View = matrix.Mat4Identity()
+	g.Projection = matrix.Mat4Identity()
+	g.Projection[10] = -.25
+	g.CameraPosition[3] = 1
+	viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), unsafe.Pointer(u))
+
+	// A triangle at z=-2 fills the screen. A smaller copy at z=-1.75
+	// blocks the middle of the light's cone, out of the camera draw list.
+	group := func(name string, z, scale matrix.Float) DrawInstanceGroup {
+		m := &Mesh{}
+		v := []Vertex{{Position: matrix.Vec3{-1, -1, z}}, {Position: matrix.Vec3{3, -1, z}}, {Position: matrix.Vec3{-1, 3, z}}}
+		for i := range v {
+			v[i].Position[0] *= scale
+			v[i].Position[1] *= scale
+			v[i].Normal = matrix.Vec3{0, 0, 1}
+			v[i].Color = matrix.ColorWhite()
+		}
+		if err := b.uploadMesh(m, v, []uint32{0, 1, 2}); err != nil {
+			t.Fatal(err)
+		}
+		sd := ShaderData{Name: name, InstanceLayout: stockInstanceLayout(name)}
+		mat := &Material{renderPass: &RenderPass{}, Shader: &Shader{data: sd.Compile()}}
+		mat.pipelineInfo.InputAssembly.Topology = gpu_enums.PrimitiveTopologyTriangleList
+		mat.pipelineInfo.DepthStencil.DepthTestEnable = true
+		mat.pipelineInfo.DepthStencil.DepthWriteEnable = true
+		mat.pipelineInfo.DepthStencil.DepthCompareOp = gpu_enums.CompareOpLess
+		n := int(sd.InstanceLayout.Stride)
+		record := make([]float32, n/4)
+		for _, i := range []int{0, 5, 10, 15, 16, 17, 18, 19} {
+			if i < len(record) {
+				record[i] = 1
+			}
+		}
+		st := new(DrawInstanceViewState)
+		st.frameData.raw = webBytes(record)
+		st.frameData.visibleCount = 1
+		st.frameData.ready = true
+		return DrawInstanceGroup{Mesh: m, MaterialInstance: mat, instanceSize: n, viewStates: map[*RenderView]*DrawInstanceViewState{view.Key(): st}}
+	}
+	receiver := group("pbr", -2, 1)
+	receiver.MaterialInstance.ReceivesShadows = true
+	defer receiver.Mesh.MeshId.native.Close()
+	caster := group("light_depth", -1.75, .35)
+	defer caster.Mesh.MeshId.native.Close()
+	casters := &RenderPassGroup{renderPass: &RenderPass{}, draws: []ShaderDraw{{instanceGroups: []DrawInstanceGroup{caster}}}}
+	blocker := caster.viewStates[view.Key()]
+	lights := LightsForRender{Lights: make([]Light, 512)}
+	base := NewLight(device, nil, nil, LightTypePoint)
+	base.SetPosition(matrix.Vec3{-.8, -.8, -1.95})
+	base.SetRange(.12)
+	base.SetAmbient(matrix.Vec3{})
+	for i := range lights.Lights {
+		lights.Lights[i] = base
+		lights.Lights[i].SetStableID(uint64(i + 1))
+	}
+	lamp := &lights.Lights[511]
+	*lamp = NewLight(device, nil, nil, LightTypeSpot)
+	lamp.SetPosition(matrix.Vec3{0, 0, -1.5})
+	lamp.SetAmbient(matrix.Vec3{})
+	lamp.SetDirection(matrix.Vec3{0, 0, -1})
+	lamp.SetRange(1.5)
+	lamp.SetStableID(512)
+	state := &globalUniformBufferSet{localSources: lights}
+	var preparePrimary func(webRange)
+	render := func() byte {
+		t.Helper()
+		if err := b.Begin(32, 32, [4]float32{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		b.sky.prepare(b, view, g)
+		state.localGrid.Build(g, cam, state.localSources)
+		n := len(state.localSources.Lights)
+		if state.localGrid.Words[0] != uint32(n) || (state.localGrid.Words[1] != 0) != (n > 4) {
+			t.Fatalf("unexpected header for %d lights: %v", n, state.localGrid.Words[:9])
+		}
+		globals := b.upload(b.packed)
+		if preparePrimary != nil {
+			preparePrimary(globals)
+		}
+		atlas, err := b.locals.prepare(b, state, view, casters, g, globals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := b.beginPass(color.native.(*webTexture), depth.native.(*webTexture), globals, -1, [4]float32{}, false)
+		p.lightGrid = b.upload(webBytes(state.localGrid.Words))
+		p.localDepth = atlas
+		err = p.draw(&receiver, receiver.viewStates[view.Key()], 0, 1)
+		p.encoder.Call("end")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = b.End(); err != nil {
+			t.Fatal(err)
+		}
+		pixel, err := device.TextureReadRegion(color, matrix.Vec4i{16, 16, 1, 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pixel[0]
+	}
+	open := render()
+	lamp.SetCastsShadows(true)
+	closed := render()
+	if int(open)-int(closed) < 50 {
+		t.Fatalf("spot shadow missing: %d -> %d", open, closed)
+	}
+	receiver.MaterialInstance.ReceivesShadows = false
+	if got := render(); got != open || state.localShadows.stats.Draws != 0 {
+		t.Fatalf("material shadow opt-out: %d, want %d, %+v", got, open, state.localShadows.stats)
+	}
+	receiver.MaterialInstance.ReceivesShadows = true
+	if got := render(); got != closed || state.localShadows.stats.Cached != 1 {
+		t.Fatalf("material did not reuse cached shadow: %d, want %d, %+v", got, closed, state.localShadows.stats)
+	}
+	lamp.SetIntensity(2)
+	if got := render(); got != closed || state.localShadows.stats.Draws != 0 {
+		t.Fatalf("flicker invalidated cached shadow: %d, %+v", got, state.localShadows.stats)
+	}
+	// A second camera sees the same spot without the blocker, using the
+	// direct loop over one record. Its tile 0 must not alter the first view.
+	original, primary := view, state
+	preparePrimary = func(globals webRange) {
+		primary.localGrid.Build(g, cam, primary.localSources)
+		if _, err := b.locals.prepare(b, primary, original, casters, g, globals); err != nil {
+			t.Fatal(err)
+		}
+	}
+	view = RenderViewFrame{View: &RenderView{}}
+	state = &globalUniformBufferSet{localSources: LightsForRender{Lights: lights.Lights[511:]}}
+	receiver.viewStates[view.Key()] = receiver.viewStates[original.Key()]
+	hidden := new(DrawInstanceViewState)
+	hidden.frameData.ready = true
+	caster.viewStates[view.Key()] = hidden
+	if got := render(); got < open {
+		t.Fatalf("secondary view inherited primary shadow: %d", got)
+	}
+	state, view = primary, original
+	preparePrimary = nil
+	if got := render(); got != closed || state.localShadows.stats.Draws != 0 {
+		t.Fatalf("secondary view damaged primary cache: %d", got)
+	}
+	// A second light updates different tiles. Cached depth must survive.
+	lights.Lights[0].SetCastsShadows(true)
+	if got := render(); got != closed || state.localShadows.stats.Cached != 1 {
+		t.Fatalf("neighbor clear lost cached depth: %d, %+v", got, state.localShadows.stats)
+	}
+	blocker.frameData.visibleCount = 0
+	blocker.frameData.revision++
+	if got := render(); got < open {
+		t.Fatalf("stale depth after opening: %d", got)
+	}
+	*lamp = base
+	lamp.SetStableID(513)
+	lamp.SetPosition(matrix.Vec3{0, 0, -1.5})
+	lamp.SetRange(1.5)
+	lamp.SetCastsShadows(true)
+	blocker.frameData.visibleCount = 1
+	blocker.frameData.revision++
+	if got := render(); got != closed {
+		t.Fatalf("point light shadow missing on -Z face: %d, want %d", got, closed)
+	}
+	lamp.SetPosition(matrix.Vec3{.5, 0, -1.5})
+	render()
+	seam, err := device.TextureReadRegion(color, matrix.Vec4i{15, 16, 2, 1})
+	if err != nil || seam[0] != closed || seam[4] != closed {
+		t.Fatalf("leak at -X/-Z seam: %v, %v", seam, err)
+	}
+	*lamp = NewLight(device, nil, nil, LightTypeSpot)
+	lamp.SetPosition(matrix.Vec3{0, 0, -1.5})
+	lamp.SetDirection(matrix.Vec3{0, 0, -1})
+	lamp.SetOuterCutoff(0)
+	lamp.SetAmbient(matrix.Vec3{})
+	lamp.SetRange(1.5)
+	lamp.SetStableID(514)
+	lamp.SetCastsShadows(true)
+	if got := render(); got != closed {
+		t.Fatalf("hemisphere spot chose incorrect face: %d", got)
+	}
+	// Force one face per frame with an empty caster stream. The receiver
+	// faces -Z, last in the planner's tie order. Never leak light from a
+	// missing face and restore it once all six faces have been rendered.
+	lights.Lights[0].SetCastsShadows(false)
+	blocker.frameData.visibleCount = 0
+	blocker.frameData.revision++
+	lamp.SetStableID(515)
+	state.localShadows.budget = 1
+	for remaining := 5; remaining >= 0; remaining-- {
+		got := render()
+		stats := state.localShadows.stats
+		if stats.Draws != 1 || stats.Deferred != remaining ||
+			(remaining > 0 && got != closed) || (remaining == 0 && int(got)-int(closed) < 50) {
+			t.Fatalf("budgeted -Z face, %d pending: pixel %d, %+v", remaining, got, stats)
+		}
+	}
+	t.Logf("%s: lamp 512 open %d, shadowed %d; point seam %v", b.AdapterName(), open, closed, seam)
+}

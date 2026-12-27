@@ -11,6 +11,22 @@ you need one. Set its **Type** to directional, enable **Casts Shadows** and
 save the stage. In Lighting, check **Shadows → Enabled** and look at a PBR
 surface with an object above it.
 
+## Point and spot lights
+
+Choose **Create → Light** in Stage and set **Type** to point or spot.
+Check **Casts Shadows**. These lights can cast shadows in a room without
+a sun. The renderer reuses shadow maps when the light and blockers stay still.
+
+**Range** and **Shadow priority** both start at 0 for Automatic. Enter a
+positive range in world units to control where the light fades out.
+Give a moving flashlight a positive priority to favor its shadow updates
+or a decorative fixture a negative priority to let other lights go first.
+Return either field to 0 to restore the default. Save the Stage to keep
+these changes in Play.
+
+See [upgrading an existing project](../../engine/lighting.md#upgrading-an-existing-project)
+for changes to older scenes.
+
 ## Set the sun direction
 
 For a fixed direction, turn off **Air & fog → Animate sun**. Check

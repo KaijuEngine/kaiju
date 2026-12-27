@@ -1,29 +1,31 @@
-// Select the strongest local lights at the particle, not per screen tile or
-// in scene registration order. The rank and the fill are identical for all
-// vertices. No CPU light lists or GPU simulation readback are needed.
+#include "local_lights.glsl"
+
+// Rank once per vertex at a common center. Keep record addresses instead of
+// a slot mask so even the last light in a crowded view can win a detail slot.
 vec4 selectParticleLights(vec3 center, vec2 size, float clipW) {
+    vfxLightRecords = uvec4(0u);
     int tier = lightingTier();
-    const uint allLights = (1u << MAX_LIGHTS) - 1u;
     // Tiny sprites cost fewer fragments than a per-vertex light selection.
     vec2 extent = abs(vec2(projection[0][0],projection[1][1]) * size * screenSize) * .5;
     if (tier == 0 || extent.x*extent.y < 256.*clipW*clipW)
-        return vec4(0.,0.,0.,float(allLights));
+        return vec4(0.);
 
     int limit = 4 >> (tier-1);
-    uint mask = 0u;
     vec4 scores = vec4(0.);
-    uvec4 slots = uvec4(0u);
     vec3 fill = vec3(0.);
     vec3 kept[4];
     for (int k=0; k<4; k++) kept[k] = vec3(0.);
     float radius = .5*length(size);
-    for (int i=0; i<MAX_LIGHTS; i++) {
-        LightInfo light = lightInfos[i];
+    // A large volume can cover many cells or cross the eye plane. Search
+    // all visible records for these, including spots grazing their edges.
+    uvec2 cell = uvec2(0u,localLights.words[0]);
+    vec2 tiles = vec2(localLights.words[2],localLights.words[3]);
+    if (!isVolume() && abs(clipW) > radius && all(lessThan(extent*tiles,screenSize*abs(clipW))))
+        cell = localCell(center);
+    for (uint i=0u; i<cell.y; i++) {
+        uint record = localRecord(cell.x,i);
+        LightInfo light = readLocalLight(record);
         if (light.intensity <= 0.) continue;
-        if (light.type == 0) {
-            mask |= 1u << i;
-            continue;
-        }
         if (light.type != 1 && light.type != 2) continue;
         vec3 delta = center-light.position;
         float d = length(delta);
@@ -47,11 +49,11 @@ vec4 selectParticleLights(vec3 center, vec2 size, float clipW) {
         if (score > scores[weakest]) {
             fill += kept[weakest];
             scores[weakest] = score;
-            slots[weakest] = 1u << i;
+            vfxLightRecords[weakest] = record;
             kept[weakest] = energy;
         } else {
             fill += energy;
         }
     }
-    return vec4(fill,float(mask | slots.x | slots.y | slots.z | slots.w));
+    return vec4(fill,float(limit));
 }

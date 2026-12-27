@@ -79,8 +79,7 @@ func (host *Host) captureRenderFrame(slot *renderFrameStorage) {
 	slot.window = renderWindowSnapshot{window: host.Window, width: width, height: height}
 	slot.primary.Capture(host.Cameras.Primary.Camera)
 	slot.ui.Capture(host.Cameras.UI.Camera)
-	host.lighting.Update(slot.primary.Position())
-	lights := host.captureRenderLights(slot.frame.Lights.Lights)
+	lights := host.lighting.Lights.Capture(slot.frame.Lights.Lights)
 	views := host.captureRenderViews(slot)
 	slot.frame = RenderFrame{
 		ID:            host.Frame(),
@@ -93,21 +92,6 @@ func (host *Host) captureRenderFrame(slot *renderFrameStorage) {
 		Width:         width,
 		Height:        height,
 	}
-}
-
-func (host *Host) captureRenderLights(dst []rendering.Light) rendering.LightsForRender {
-	src := host.lighting.Lights.Cache
-	if len(src) < len(dst) {
-		clear(dst[len(src):])
-	}
-	lights := rendering.LightsForRender{
-		Lights:     append(dst[:0], src...),
-		HasChanges: host.lighting.Lights.HasChanges(),
-	}
-	if host.lighting.Lights.ConsumeFrameDirty() {
-		lights.HasChanges = true
-	}
-	return lights
 }
 
 func (host *Host) captureRenderViews(slot *renderFrameStorage) []rendering.RenderViewFrame {

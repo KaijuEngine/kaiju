@@ -37,6 +37,34 @@ func TestTextureFilteringAndGIBudget(t *testing.T) {
 	}
 }
 
+func TestAutomaticLightingMigration(t *testing.T) {
+	c := Default()
+	p := c.Default
+	p.Azimuth = 63
+	c = c.With("Hall", "", p, false).With("", "windows", p, false).With("Hall", "windows", p, false)
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Count(raw, []byte(`"clustered":true`)) != 4 {
+		t.Fatal("new lighting scopes must use automatic lighting")
+	}
+	for _, replacement := range []string{"", `"clustered":false,`, `"clustered":true,`} {
+		old := bytes.ReplaceAll(raw, []byte(`"clustered":true,`), []byte(replacement))
+		got, err := Decode(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Default != c.Default || got.Overrides["Hall@"] != p ||
+			got.Overrides["@windows"] != p || got.Overrides["Hall@windows"] != p {
+			t.Fatalf("migration changed other settings or missed a scope with %q", replacement)
+		}
+	}
+	if _, err := Decode(bytes.ReplaceAll(raw, []byte(`"clustered":true`), []byte(`"clustered":1`))); err == nil {
+		t.Fatal("legacy lighting flags still require boolean values")
+	}
+}
+
 func TestProfiles(t *testing.T) {
 	c := Default()
 	for _, name := range []string{"performance", "balanced", "ultra", "off", "2d"} {

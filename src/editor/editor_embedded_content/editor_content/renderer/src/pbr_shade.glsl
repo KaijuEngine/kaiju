@@ -3,7 +3,7 @@
 vec3 Lo = vec3(0.0);
 vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission);
 
-pbrAccumulateLights(fragLightIds, albedo, N, V,
+pbrAccumulateLights(albedo, N, V,
 	metallic, roughness, occlusion, transmission, Lo, ambient);
 
 float localResponse = 1.0;

@@ -2,41 +2,55 @@
 
 package rendering
 
-// Offsets follow kaiju.glsl. Each GPULight occupies 26 columns, each
-// GPULightInfo seven. Keep the same support radius and falloff as native.
+// Directional and material incident-light inputs use the shared uniform
+// prefix. Local records have the same seven columns in LocalLightGrid.
 const webLightingInputs = `
 struct KaijuLight { direction: vec3f, intensity: vec3f }
-fn readLight(p:vec3f,k:u32)->KaijuLight {
-    let kind = bitcast<i32>(g[k+5u].w);
-    let delta = select(g[k].xyz-p,-g[k+1u].xyz,kind==0);
+struct LightFields {
+    pos:vec4f, dir:vec4f, ambient:vec4f, diffuse:vec4f,
+    linear:f32, falloff:vec4f, extra:vec4u,
+}
+fn uniformLight(i:u32)->LightFields {
+    let k=540u+i*7u;
+    return LightFields(g[k],g[k+1u],g[k+2u],g[k+3u],g[k+4u].w,g[k+5u],bitcast<vec4u>(g[k+6u]));
+}
+fn lightFade(p:vec3f,info:LightFields)->f32 {
+    let radius=bitcast<f32>(info.extra.y);
+    if (radius<=0.0) {return 1.0;}
+    return 1.0-smoothstep(0.9*radius,radius,distance(info.pos.xyz,p));
+}
+fn readLight(p:vec3f,info:LightFields,fade:f32)->KaijuLight {
+    let kind = bitcast<i32>(info.falloff.w);
+    let delta = select(info.pos.xyz-p,-info.dir.xyz,kind==0);
     let d = length(delta);
     let l = unit(delta,vec3f(0,1,0));
-    var power = max(g[k].w,0.0);
+    var power = max(info.pos.w,0.0)*fade;
     if (kind!=0) {
-        let radius = g[k+6u].y;
-        if (g[686].x>0.0 && radius>0.0) {power *= 1.0-smoothstep(0.9*radius,radius,d);}
-        power /= max(0.0001,g[k+3u].w+g[k+4u].w*d+g[k+5u].x*d*d);
+        power /= max(0.0001,info.diffuse.w+info.linear*d+info.falloff.x*d*d);
         if (kind==2) {
-            let theta = dot(unit(g[k+1u].xyz,-l),-l);
-            power *= saturate((theta-g[k+2u].w)/max(0.0001,g[k+1u].w-g[k+2u].w));
+            let theta = dot(unit(info.dir.xyz,-l),-l);
+            power *= saturate((theta-info.ambient.w)/max(0.0001,info.dir.w-info.ambient.w));
         }
     }
-    return KaijuLight(l,max(g[k+3u].rgb,vec3f(0))*power);
+    return KaijuLight(l,max(info.diffuse.rgb,vec3f(0))*power);
 }
 fn incidentLight(p:vec3f)->KaijuLight {
     for(var i=0u;i<20u;i++) {
-        let k=540u+i*7u;
-        if(g[k].w>0.0) {return readLight(p,k);}
+        let info=uniformLight(i);
+        if(info.pos.w>0.0) {return readLight(p,info,lightFade(p,info));}
     }
     return KaijuLight(vec3f(0,1,0),vec3f(0));
 }
 `
 
-const webLighting = `
+const webLightGridBinding = "@group(0) @binding(27) var<storage,read> lightGrid:array<u32>;"
+
+const webLighting = webLightGridBinding + `
 @group(0) @binding(19) var cascade0: texture_depth_2d;
 @group(0) @binding(20) var cascade1: texture_depth_2d;
 @group(0) @binding(21) var cascade2: texture_depth_2d;
 @group(0) @binding(22) var shadowSampler: sampler_comparison;
+@group(0) @binding(28) var localDepth:texture_depth_2d;
 
 fn shadowVisibility(p:vec3f,light:u32,ndotl:f32)->f32 {
     let depth = -(globalsMatrix(0u)*vec4f(p,1)).z;
@@ -75,19 +89,54 @@ fn irradiance(y:f32)->vec3f {
     let even=mix(0.21220659,1.0/3.0,y*y);
     return g[680].rgb*(even+y/3.0)+g[682].rgb*(even-y/3.0)+g[681].rgb*(1.0-2.0*even);
 }
-fn clusterMask(p:vec3f)->u32 {
-    let params=g[686];
-    let globalMask=u32(params.w);
-    if(params.x<2.0){return globalMask;}
+fn gridVec(k:u32)->vec4f {
+    return bitcast<vec4f>(vec4u(lightGrid[k],lightGrid[k+1u],lightGrid[k+2u],lightGrid[k+3u]));
+}
+fn gridLight(i:u32)->LightFields {
+    let k=16u+28u*i;
+    return LightFields(gridVec(k),gridVec(k+4u),gridVec(k+8u),gridVec(k+12u),
+        bitcast<f32>(lightGrid[k+19u]),gridVec(k+20u),bitcast<vec4u>(gridVec(k+24u)));
+}
+fn gridRange(p:vec3f)->vec2u {
+    let start=lightGrid[1];
+    if(start==0u){return vec2u(0u,lightGrid[0]);}
+    let dims=vec3u(lightGrid[2],lightGrid[3],lightGrid[4]);
     let eye=globalsMatrix(0u)*vec4f(p,1);
     let clip=globalsMatrix(4u)*eye;
-    let tile=vec2u(clamp((clip.xy/clip.w*0.5+0.5)*vec2f(16,8),vec2f(0),vec2f(15,7)));
+    let tile=vec2u(saturate(clip.xy/clip.w*0.5+0.5)*vec2f(dims.xy));
     let z=select(-eye.z,log2(max(-eye.z,1e-30)),g[16].w==0.0);
-    let slice=u32(clamp(z*params.y+params.z,0.0,7.0));
-    let x=bitcast<u32>(g[687u+tile.x/4u][tile.x%4u]);
-    let y=bitcast<u32>(g[691u+tile.y/4u][tile.y%4u]);
-    let d=bitcast<u32>(g[693u+slice/4u][slice%4u]);
-    return globalMask | (x&y&d);
+    let slice=u32(max(z*bitcast<f32>(lightGrid[5])+bitcast<f32>(lightGrid[6]),0.0));
+    let cell=min(vec3u(tile,slice),dims-1u);
+    let k=start+2u*(cell.x+dims.x*(cell.y+dims.y*cell.z));
+    return vec2u(lightGrid[k],lightGrid[k+1u]);
+}
+
+fn pointFace(d:vec3f)->u32 {
+    let a=abs(d);
+    if(a.x>=max(a.y,a.z)){return select(0u,1u,d.x<0.0);}
+    if(a.y>=a.z){return select(2u,3u,d.y<0.0);}
+    return select(4u,5u,d.z<0.0);
+}
+fn localVisibility(p:vec3f,info:LightFields,ndotl:f32)->f32 {
+    var k=info.extra.w;
+    if(k==0u || textureDimensions(localDepth).x<=1u){return 1.0;}
+    let kind=bitcast<i32>(info.falloff.w);
+    if(kind==1 || (kind==2 && info.ambient.w<=0.001)){k+=28u*pointFace(p-info.pos.xyz);}
+    let flags=gridVec(k+24u);
+    if(flags.y<=0.0){return 0.0;}
+    let clip=mat4x4f(gridVec(k),gridVec(k+4u),gridVec(k+8u),gridVec(k+12u))*vec4f(p,1);
+    if(clip.w<=0.0){return 1.0;}
+    let q=clip.xyz/clip.w;
+    if(any(abs(q.xy)>vec2f(1))||q.z<=0.0||q.z>1.0){return 1.0;}
+    if(flags.z>0.0 && q.z>=flags.x) {
+        let rect=gridVec(k+20u);
+        if(all(q.xy>=rect.xy)&&all(q.xy<=rect.zw)){return 0.0;}
+    }
+    let tile=gridVec(k+16u);
+    let extent=tile.xy-vec2f(flags.w);
+    let uv=clamp(q.xy*tile.xy,-extent,extent)+tile.zw;
+    let bias=max(0.000015,(1.0-q.z)*(0.6+2.0*(1.0-ndotl))*flags.w/tile.x);
+    return textureSampleCompareLevel(localDepth,shadowSampler,uv,q.z-bias);
 }
 
 // reflectionUniforms already carries RGB9E5 octahedral grids and a
@@ -226,20 +275,36 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
     }
     var radiance = ambient+emission;
     let a2=rough*rough*rough*rough;
-    var mask=clusterMask(p)&0xfffffu;
-    while(mask!=0u) {
-        let i=firstTrailingBit(mask);
-        mask &= mask-1u;
-        let k=540u+i*7u;
-        if(!sky) {radiance+=max(g[k+2u].rgb,vec3f(0))*albedo*ao;}
-        if(g[k].w<=0.0) {continue;}
-        let light=readLight(p,k);
+    let region=gridRange(p);
+    var suns=lightGrid[8];
+    var cursor=0u;
+    while(suns!=0u || cursor<region.y) {
+        var i=0u;
+        var info:LightFields;
+        var fade=1.0;
+        if(suns!=0u) {
+            i=firstTrailingBit(suns);
+            suns &= suns-1u;
+            info=uniformLight(i);
+        } else {
+            i=cursor;
+            if(region.x!=0u){i=lightGrid[region.x+cursor];}
+            cursor++;
+            info=gridLight(i);
+            fade=lightFade(p,info);
+            if(fade<=0.0){continue;}
+        }
+        if(!sky) {radiance+=max(info.ambient.rgb,vec3f(0))*albedo*(ao*fade);}
+        if(info.pos.w<=0.0) {continue;}
+        let light=readLight(p,info,fade);
         let l=light.direction;
         let nl=dot(n,l);
         if(nl<=0.0 && transmission<=0.0){continue;}
         var visibility=1.0;
-        if(bitcast<i32>(g[k+5u].w)==0 && bitcast<i32>(g[k+6u].x)>=0){
-            visibility=shadowVisibility(p,i,abs(nl));
+        if(bitcast<i32>(info.falloff.w)==0) {
+            if(bitcast<i32>(info.extra.x)>=0){visibility=shadowVisibility(p,i,abs(nl));}
+        } else {
+            visibility=localVisibility(p,info,abs(nl));
         }
         if (nl<=0.0) {
             radiance+=albedo*light.intensity*(visibility*transmission*(1.0-metal)*.96*(-nl)/3.14159265);

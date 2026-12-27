@@ -56,14 +56,19 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
-	raster   [2]int
-	temporal *gpuTemporal
-	request  postRequest
-	camera   cameraPlan
-	post     *postGPU
-	grade    gradeCache
-	sky      *skyGPU
-	lights   viewLights
+	localSources LightsForRender
+	localGrid    LocalLightGrid
+	localShadows localShadowAtlas
+	localDepth   localAtlasDepth
+	localUploads [maxFramesInFlight]*geometryBlock
+	raster       [2]int
+	temporal     *gpuTemporal
+	request      postRequest
+	camera       cameraPlan
+	post         *postGPU
+	grade        gradeCache
+	sky          *skyGPU
+	lights       viewLights
 	viewUniforms
 }
 
@@ -326,6 +331,12 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	g.releaseSky(state, false)
+	state.localDepth.destroy(g)
+	for _, b := range state.localUploads {
+		if b != nil {
+			b.destroy(g)
+		}
+	}
 	g.releaseTemporal(state, false)
 	g.releasePost(state, false)
 	g.destroyViewUniforms(&state.viewUniforms)
@@ -367,6 +378,12 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 		return
 	}
 	g.releaseSky(state, true)
+	state.localDepth.retire(g)
+	for _, b := range state.localUploads {
+		if b != nil {
+			g.LogicalDevice.retireGeometryBlock(b)
+		}
+	}
 	g.releaseTemporal(state, true)
 	g.releasePost(state, true)
 	g.retireViewUniforms(&state.viewUniforms)
@@ -393,6 +410,27 @@ func (g *GPUDevice) globalUniformsForView(view *RenderView) *globalUniformBuffer
 	if view != nil && view.Name() == DefaultRenderViewName {
 		return g.globalUniforms[nil]
 	}
+	return nil
+}
+
+// The current frame's fence has signaled. Keep the storage alive for the
+// entire submission, including local depth draws and transparent receivers.
+func (g *GPUDevice) uploadLocalGrid(view *RenderView) error {
+	state := g.globalUniformsForView(view)
+	if state == nil {
+		return fmt.Errorf("missing light grid for view")
+	}
+	words := state.localGrid.Words
+	size := max(64, len(words)*4)
+	if limit := g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange; limit > 0 && uint64(size) > uint64(limit) {
+		return fmt.Errorf("light grid needs %d bytes, storage buffer limit is %d", size, limit)
+	}
+	block := g.motionUpload(&state.localUploads, size, gpu_types.BufferUsageStorageBufferBit)
+	if block == nil {
+		return fmt.Errorf("unable to allocate %d bytes for light grid", size)
+	}
+	dst := unsafe.Slice((*uint32)(unsafe.Pointer(&block.mapped[0])), size/4)
+	clear(dst[copy(dst, words):])
 	return nil
 }
 
@@ -571,6 +609,11 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		state.lights.sunOverride = profile.Sun()
 	}
 	lights = view.Options.localLights(lights)
+	if view.Options.UIIsolation || view.Options.NativeUI {
+		lights = LightsForRender{}
+	}
+	state.localSources = lights
+	lights = state.localGrid.Legacy(viewCamera, lights)
 	state.lights.atmosphere.prepare(profile, matrix.Float(runtime), lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
@@ -706,6 +749,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		ubo.buildLightClusters(viewCamera, viewLights)
 	}
 	ubo.materialLightMask()
+	state.localGrid.Build(&ubo, viewCamera, state.localSources)
 	// Host-coherent memory remains mapped for the slot's lifetime. The
 	// frame fence has completed before this write.
 	*(*GlobalShaderData)(state.mapped[frame]) = ubo

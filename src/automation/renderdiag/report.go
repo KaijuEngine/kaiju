@@ -97,11 +97,20 @@ func summarize(metrics Args, name string, values []float64) {
 // Report is computed after capture. The RT counters correspond to the same
 // submission as the timer, even when timestamps arrive several frames later.
 func Report(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats, budgets Args) (Args, error) {
+	return LightingReport(samples, rays, nil, budgets)
+}
+
+// LightingReport includes local shadow counters when the caller captured
+// them. A missing series must not look like a measured zero cost.
+func LightingReport(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats, local []rendering.LocalShadowStats, budgets Args) (Args, error) {
 	if err := CheckBudgets(budgets); err != nil {
 		return nil, err
 	}
 	if len(samples) == 0 || len(samples) != len(rays) {
 		return nil, errors.New("expected corresponding frame timings and ray statistics")
+	}
+	if local != nil && len(samples) != len(local) {
+		return nil, errors.New("expected one local shadow sample per frame")
 	}
 	metrics := Args{}
 	frames := make([]any, len(samples))
@@ -137,6 +146,14 @@ func Report(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats
 		}
 		frame := Args{"frame": i + 1, "sequence": s.Sequence, "rayTracing": RayFrame(*r), "droppedPasses": s.Dropped,
 			"betweenMS": ms(c.Between), "acquireMS": ms(c.Acquire), "setupMS": ms(c.Setup), "pacingMS": ms(c.Pacing)}
+		if local != nil {
+			a := local[i]
+			frame["localShadows"] = Args{
+				"lights": a.Lights, "faces": a.Faces, "draws": a.Draws, "cached": a.Cached,
+				"deferred": a.Deferred, "evictions": a.Evictions, "maxWaitFrames": a.MaxWaitFrames,
+				"tileSize": a.TileSize, "atlasBytes": a.AtlasBytes, "budget": a.Budget,
+			}
+		}
 		for j, v := range d {
 			values[j] = append(values[j], ms(v))
 			frame[series[j]+"MS"] = ms(v)

@@ -139,12 +139,12 @@ func (v descriptorView) samplerIndex(limit uint32) int {
 }
 
 type descriptorSnapshot struct {
-	maxAnisotropy int
-	single        singleTextureView
-	sampler       uintptr
-	views         []descriptorView
-	sky, post     cameraBuffer
-	valid         bool
+	maxAnisotropy          int
+	single                 singleTextureView
+	sampler                uintptr
+	views                  []descriptorView
+	sky, post, localLights cameraBuffer
+	valid                  bool
 }
 
 func (b Bindings) bufferView(index uint32) cameraBuffer {
@@ -157,12 +157,17 @@ func (b Bindings) bufferView(index uint32) cameraBuffer {
 		if b.post != nil {
 			return *b.post
 		}
+	case localLightBinding:
+		if b.LocalLights != nil && b.LocalLights.data.bytes != 0 {
+			return b.LocalLights.data
+		}
 	}
 	return cameraBuffer{}
 }
 
 func (s *descriptorSnapshot) matches(layout []binding, b Bindings) bool {
-	if !s.valid || s.single.id != 0 || s.maxAnisotropy != b.MaxAnisotropy || s.sky != b.bufferView(8) || s.post != b.bufferView(9) {
+	if !s.valid || s.single.id != 0 || s.maxAnisotropy != b.MaxAnisotropy || s.sky != b.bufferView(8) || s.post != b.bufferView(9) ||
+		s.localLights != b.bufferView(localLightBinding) {
 		return false
 	}
 	i := 0

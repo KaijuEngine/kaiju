@@ -24,7 +24,6 @@ func vfxLighting(host *engine.Host) {
 	host.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{0, 0, 3}, matrix.Vec3{})
 	view, _ := host.RenderViews.Default()
 	view.SetSkyEnvironment(rendering.SkyEnvironment{Exposure: 1})
-	view.SetClusteredLighting(true)
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
 	card := vfx.Layer{Name: "Surface", Capacity: 1, Lifetime: matrix.Vec2{1, 1}, Offset: matrix.Vec3{-.85, 0, 0},

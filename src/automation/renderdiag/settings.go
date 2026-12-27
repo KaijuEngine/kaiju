@@ -101,6 +101,9 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 	if err := p.Validate(); err != nil {
 		return lighting.Profile{}, err
 	}
+	// Accept old boolean patches, but return the same automatic behavior in
+	// authoring, private comparisons and the running game's driver.
+	p.Clustered = true
 	return p, nil
 }
 
@@ -199,6 +202,7 @@ type profileReport struct {
 }
 
 func Settings(p lighting.Profile) any {
+	p.Clustered = true
 	r := profileReport{Profile: p, MaxAnisotropy: p.MaxAnisotropy, GITargetFPS: p.GITargetFPS}
 	r.Post.Post, r.Post.LUT = p.Post, p.Post.LUT != ""
 	r.Reflections.Reflections, r.Reflections.Map = p.Reflections, p.Reflections.Map != ""

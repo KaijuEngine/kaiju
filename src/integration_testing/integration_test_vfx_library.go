@@ -32,7 +32,6 @@ func vfxLibrary(host *engine.Host) {
 		}
 	}
 	view, _ := host.RenderViews.Default()
-	view.SetClusteredLighting(true)
 	view.SetSkyEnvironment(rendering.SkyEnvironment{
 		Exposure: 1, Zenith: matrix.Vec3{.014, .021, .043},
 		Horizon: matrix.Vec3{.008, .011, .024}, Ground: matrix.Vec3{.004, .006, .012},

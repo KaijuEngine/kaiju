@@ -13,11 +13,18 @@ import (
 // cancellation, any outstanding slots retain their private storage until
 // recycled. No timer or callback is installed until a request arrives.
 func LiveFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rendering.GPUFrameTiming, []rendering.RayTracingStats, error) {
+	samples, rays, _, err := LiveLightingFrames(ctx, h, settle, frames)
+	return samples, rays, err
+}
+
+// LiveLightingFrames pairs the default view's atlas counters with each
+// presentation before the timestamp ring drains or another frame overwrites them.
+func LiveLightingFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rendering.GPUFrameTiming, []rendering.RayTracingStats, []rendering.LocalShadowStats, error) {
 	if settle < 0 || settle > 240 || frames < 1 || frames > 240 {
-		return nil, nil, errors.New("expected 1..240 frames and 0..240 settle frames")
+		return nil, nil, nil, errors.New("expected 1..240 frames and 0..240 settle frames")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// Enable timing between frames, before the next ReadyFrame. Enabling it
 	// from the caller could miss the first sample when settle is zero.
@@ -26,10 +33,11 @@ func LiveFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rend
 	var device *rendering.GPUDevice
 	samples := make([]rendering.GPUFrameTiming, frames)
 	rays := make([]rendering.RayTracingStats, frames)
+	local := make([]rendering.LocalShadowStats, frames)
 	done := make(chan error, 1)
 	count, retired, drain := 0, 0, 0
 	var collect func(*rendering.GPUDevice, engine.RenderFrame)
-	collect = func(g *rendering.GPUDevice, _ engine.RenderFrame) {
+	collect = func(g *rendering.GPUDevice, frame engine.RenderFrame) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -48,6 +56,13 @@ func LiveFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rend
 				return
 			}
 			rays[count] = g.RayTracingStats()
+			for i := range frame.Views {
+				v := &frame.Views[i]
+				if v.Name() == rendering.DefaultRenderViewName && v.IsEnabled() {
+					local[count] = v.Key().LocalShadowStats()
+					break
+				}
+			}
 			count++
 		default:
 			// Each presentation advances the slot ring. A missing sample
@@ -70,11 +85,11 @@ func LiveFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rend
 	h.RunAfterRender(collect)
 	select {
 	case <-ctx.Done():
-		return nil, nil, ctx.Err()
+		return nil, nil, nil, ctx.Err()
 	case err := <-done:
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return samples, rays, nil
+		return samples, rays, local, nil
 	}
 }

@@ -68,11 +68,13 @@ vec3 illumination(ScatteringSample s) {
     if (sceneSky.w > 0.) {
         radiance += pbrSkyIrradianceOverPi(isVolume() ? 0. : s.normal.y);
     }
-    // Volumes can span many depth clusters. Test all local lights for
-    // their sparse lighting samples, using each light's actual support.
-    uint mask = uint(vfxLighting.w);
-    if (clusterParams.x > 0. && !isVolume()) mask &= pbrClusterMask();
-    if (lightingTier() != 0) {
+    // A volume can span many depth slices. At full quality each sample
+    // looks up its own cell, independent of the proxy's surface position.
+    uint limit = uint(vfxLighting.w);
+    uvec2 cell = uvec2(0u,limit);
+    if (limit == 0u) {
+        cell = localCell(s.position);
+    } else {
         // Approximate the diffuse response to unselected local lights using
         // the angular mean. Six-way sprites retain their baked occlusion.
         float mean = isVolume() ? 1. : .5;
@@ -80,30 +82,32 @@ vec3 illumination(ScatteringSample s) {
         radiance += vfxLighting.rgb * (mean * exp(-pc.surface.x*s.opacity));
     }
     bool directional = false;
+    uint mask = localLights.words[8];
     while (mask != 0u) {
         int i = findLSB(mask);
         mask &= mask-1u;
         LightInfo light = lightInfos[i];
         if (light.intensity <= 0.) continue;
-        vec3 l;
-        float attenuation;
-        if (light.type == 0) {
-            directional = true;
-            l = pbrSafeNormalize(-light.direction, s.toEye);
-            attenuation = light.intensity;
-        } else if (light.type == 1 || light.type == 2) {
-            vec3 delta = light.position - s.position;
-            float d = length(delta);
-            if (light.clusterRange > 0. && d >= light.clusterRange) continue;
-            l = pbrSafeNormalize(delta, s.toEye);
-            attenuation = pbrDistanceAttenuation(light, d);
-            if (light.clusterRange > 0.)
-                attenuation *= 1.-smoothstep(.9*light.clusterRange, light.clusterRange, d);
-            if (light.type == 2) {
-                float theta = dot(pbrSafeNormalize(light.direction,-l), -l);
-                attenuation *= clamp((theta-light.outerCutoff)/max(light.cutoff-light.outerCutoff,.0001),0.,1.);
-            }
-        } else continue;
+        directional = true;
+        vec3 l = pbrSafeNormalize(-light.direction, s.toEye);
+        radiance += max(light.diffuse,vec3(0.)) * (light.intensity * incomingLight(s,l) / PI);
+    }
+    for (uint i=0u; i<cell.y; i++) {
+        uint record = limit == 0u ? localRecord(cell.x,i) : vfxLightRecords[i];
+        if (record == 0u) continue;
+        LightInfo light = readLocalLight(record);
+        if (light.intensity <= 0.) continue;
+        vec3 delta = light.position - s.position;
+        float d = length(delta);
+        if (light.clusterRange > 0. && d >= light.clusterRange) continue;
+        vec3 l = pbrSafeNormalize(delta, s.toEye);
+        float attenuation = pbrDistanceAttenuation(light, d);
+        if (light.clusterRange > 0.)
+            attenuation *= 1.-smoothstep(.9*light.clusterRange, light.clusterRange, d);
+        if (light.type == 2) {
+            float theta = dot(pbrSafeNormalize(light.direction,-l), -l);
+            attenuation *= clamp((theta-light.outerCutoff)/max(light.cutoff-light.outerCutoff,.0001),0.,1.);
+        }
         radiance += max(light.diffuse,vec3(0.)) * (attenuation * incomingLight(s,l) / PI);
     }
     // A physical sky can provide a sun without a matching scene light.

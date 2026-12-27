@@ -5,6 +5,7 @@ package rendering
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"syscall/js"
 	"unsafe"
 
@@ -27,6 +28,7 @@ type webPipelineKey struct {
 type webPipeline struct {
 	pipeline, layout js.Value
 	err              error
+	localLighting    bool
 }
 
 func webVertexLayout() webDict {
@@ -67,12 +69,18 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 		bind(11+i, "sampler", webDict{})
 	}
 	shadow := key.pass == "shadow"
+	p.localLighting = !shadow && strings.Contains(code, webLightGridBinding)
 	if !shadow {
 		for i := range MaxCascades {
 			bind(19+i, "texture", webDict{"sampleType": "depth"})
 		}
 		bind(22, "sampler", webDict{"type": "comparison"})
 		bind(26, "buffer", webDict{"type": "read-only-storage"})
+		if p.localLighting {
+			bindings = append(bindings,
+				webDict{"binding": 27, "visibility": 2, "buffer": webDict{"type": "read-only-storage"}},
+				webDict{"binding": 28, "visibility": 2, "texture": webDict{"sampleType": "depth"}})
+		}
 		if isVFXVertex(key.shader.data.Vertex) || key.shader.data.samplesScene {
 			bind(23, "texture", webDict{"sampleType": "depth"})
 		}
@@ -83,7 +91,13 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	}
 	for i := 0; i < 32; i++ {
 		if key.storage&(1<<i) != 0 {
-			bind(32+i, "buffer", webDict{"type": "read-only-storage"})
+			// Linked lit meshes use extra storage only for vertex deformation.
+			// Keep all six slots without exceeding eight buffers per stage.
+			stages := 3
+			if p.localLighting {
+				stages = 1
+			}
+			bindings = append(bindings, webDict{"binding": 32 + i, "visibility": stages, "buffer": webDict{"type": "read-only-storage"}})
 		}
 	}
 	p.layout = b.device.Call("createBindGroupLayout", webDict{"entries": bindings})
@@ -112,6 +126,9 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	depth := webDict{"format": "depth32float", "depthWriteEnabled": key.test && key.write, "depthCompare": "always"}
 	if shadow {
 		depth["format"] = "depth16unorm"
+		if key.format != "" {
+			depth["format"] = key.format
+		}
 	}
 	if key.test {
 		depth["depthCompare"] = [...]string{"never", "less", "equal", "less-equal", "greater", "not-equal", "greater-equal", "always"}[key.compare]
@@ -150,6 +167,9 @@ type webPass struct {
 	encoder       js.Value
 	format        string
 	globals       webRange
+	lightGrid     webRange
+	localDepth    *webTexture
+	localFaces    []webLocalFace
 	cascade       int
 	width, height int
 	push          [128]byte
@@ -281,9 +301,21 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 		}
 	}
 	k.instances = b.upload(instances)
-	k.push = b.upload(p.push[:])
+	if len(p.localFaces) == 0 {
+		k.push = b.upload(p.push[:])
+	}
 	if p.cascade < 0 {
 		k.sky = b.sky.current
+		if pipeline.localLighting {
+			k.lightGrid, k.localDepth = p.lightGrid, p.localDepth
+			if k.lightGrid.size == 0 {
+				// UI-only and isolated views can have no scene light storage.
+				k.lightGrid = b.upload(make([]byte, 64))
+			}
+			if k.localDepth == nil || !mat.ReceivesShadows {
+				k.localDepth = b.emptyShadow
+			}
+		}
 		for i, t := range b.shadows {
 			if t == nil {
 				t = b.emptyShadow
@@ -307,7 +339,6 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 			n++
 		}
 	}
-	bind := b.bindGroup(k)
 	p.depthMode(sampleDepth)
 	if p.active != pipeline {
 		p.encoder.Call("setPipeline", pipeline.pipeline)
@@ -320,11 +351,28 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 		}
 		p.mesh = mesh
 	}
-	p.encoder.Call("setBindGroup", 0, bind)
-	if num > 0 {
-		p.encoder.Call("drawIndexed", num, count, first)
+	emit := func() {
+		p.encoder.Call("setBindGroup", 0, b.bindGroup(k))
+		if num > 0 {
+			p.encoder.Call("drawIndexed", num, count, first)
+		} else {
+			p.encoder.Call("draw", group.Mesh.MeshId.vertexCount, count)
+		}
+	}
+	if len(p.localFaces) == 0 {
+		emit()
 	} else {
-		p.encoder.Call("draw", group.Mesh.MeshId.vertexCount, count)
+		// Reuse the instances and any deformation data for the entire
+		// update. Only the projection and tile change between faces.
+		for i := range p.localFaces {
+			face := &p.localFaces[i]
+			if !state.localShadowVisible(group, face.frustum) {
+				continue
+			}
+			face.selectTile(p.encoder)
+			k.push = face.push
+			emit()
+		}
 	}
 	return nil
 }
@@ -339,6 +387,8 @@ type webStorage struct {
 type webBindingKey struct {
 	pipeline                 *webPipeline
 	globals, instances, push webRange
+	lightGrid                webRange
+	localDepth               *webTexture
 	sky                      *webSkyBuffer
 	extra                    [6]webStorage
 	textures                 [webMaxTextures]*webTexture
@@ -374,6 +424,9 @@ func (b *webGPU) bindGroup(k webBindingKey) js.Value {
 		}
 		entries = append(entries, webEntry(22, b.comparison))
 		entries = append(entries, webEntry(26, webDict{"buffer": k.sky.field}))
+	}
+	if k.localDepth != nil {
+		entries = append(entries, webEntry(27, k.lightGrid.resource(b)), webEntry(28, k.localDepth.view))
 	}
 	if k.depth != nil {
 		entries = append(entries, webEntry(23, k.depth.view))

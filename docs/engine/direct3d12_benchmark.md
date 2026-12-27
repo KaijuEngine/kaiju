@@ -6,6 +6,9 @@ RTX 4080 SUPER. Mesh and texture updates took 3.0% longer and particles took
 and temporal AA. In both lighting tests, D3D12 had a lower mean but its
 95th percentile host interval was about half a millisecond longer.
 
+For the separate 512-light workload, see the
+[warehouse lighting benchmark](warehouse_lighting_benchmark.md).
+
 ## Frame times in milliseconds
 
 Lower is better. The change column compares the new D3D12 mean with Vulkan.

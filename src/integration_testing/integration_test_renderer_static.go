@@ -1,4 +1,4 @@
-//go:build debug && editor
+//go:build (debug || rendererbench) && editor
 
 // Copyright (c) 2015-present Brent Farris. MIT License.
 

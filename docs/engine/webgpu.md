@@ -91,8 +91,11 @@ packaged asset retains its key even when its encoding changes.
   links WGSL with the web mesh and lighting code. Materials can use up to
   eight texture/sampler pairs. The browser backend uses ordinary meshes,
   raster lighting, cascaded directional shadows and CPU particle simulation.
-  Point and spot lights do not cast shadows. Transparent surfaces blend
-  in draw order, so overlapping layers can differ from desktop rendering.
+  Point and spot lights use the same per-view light lists and cached shadow
+  maps as desktop. Turn on **Casts Shadows** on a lamp to let geometry block
+  its light. **Range** and **Shadow priority** default to automatic.
+  Transparent surfaces blend in draw order, so overlapping layers can differ
+  from desktop rendering.
 - The built-in camera filters run in order. Custom graphics stages and
   custom camera shaders need separate WebGPU support. Geometry and
   tessellation stages, hardware ray tracing, temporal upscaling and
@@ -118,6 +121,11 @@ After a gesture, `--audio` also checks the WebAudio mixer.
 
 Run the renderer checks independently of a game to verify texture updates,
 offscreen rendering, pixel readback, bind group reuse and compute dispatch.
+The lighting test makes only the last of 512 lamps reach a sample point.
+It checks spot and point shadows, a point-light face boundary, cached depth
+after a brightness change and the result of removing a blocker. With a
+one-face update budget it also checks that a pending face stays dark and
+that direct light returns when the face is ready.
 
 ```sh
 python tools/web_renderer_test.py --channel msedge

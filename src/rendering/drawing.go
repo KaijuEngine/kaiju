@@ -116,6 +116,34 @@ func (view RenderViewFrame) shadowCascadeCount() int {
 	return MaxCascades
 }
 
+// Local shadow maps share the first depth pass's material variants and
+// uncropped caster capture. They never depend on a sun or its cascade count.
+func (d *Drawings) localShadowCasters(view RenderViewFrame) *RenderPassGroup {
+	if view.Options.NativeUI || view.Options.UIIsolation || view.Options.SkyLightOnly {
+		return nil
+	}
+	for _, step := range d.plan {
+		if step.shadow && step.cascade == 0 {
+			pass := &d.renderPassGroups[step.group]
+			if pass.activeForView(&view) {
+				return pass
+			}
+		}
+	}
+	return nil
+}
+
+func (lights LightsForRender) hasLocalShadowCaster() bool {
+	for i := range lights.Lights {
+		l := &lights.Lights[i]
+		// Flickering to zero does not change shadow geometry.
+		if l.IsValid() && l.CastsShadows() && l.Type() != LightTypeDirectional {
+			return true
+		}
+	}
+	return false
+}
+
 type Drawings struct {
 	omitNext         *matrix.Transform
 	rays             *rayRenderer
@@ -315,7 +343,7 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 	return !ok
 }
 
-func (d *Drawings) PreparePending(shadowCascades uint8) {
+func (d *Drawings) PreparePending(_ uint8) {
 	defer tracing.NewRegion("Drawings.PreparePending").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
@@ -336,7 +364,7 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 		if d.addToRenderPassGroup(drawing, rpGroup) {
 			recompile = true
 		}
-		if shadowCascades > 0 && drawing.Material.CastsShadows && !drawing.SkipShadows {
+		if drawing.Material.CastsShadows && !drawing.SkipShadows {
 			// The primary camera can change or another view can request more
 			// splits. Register all passes against one caster record. The split
 			// index is a push constant and each group owns its own view streams.
@@ -378,6 +406,7 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 		shadowLightIndex := viewLights.directionalShadowLightIndex()
 		layerMask := views[i].LayerMask()
 		cascades := views[i].shadowCascadeCount()
+		localCasters := !views[i].Options.NativeUI && !views[i].Options.UIIsolation && viewLights.hasLocalShadowCaster()
 		var scene *skyScene
 		if s := views[i].Options.Lighting.Skylight; s.Active() && s.Mode != "baked" && views[i].Key() != nil {
 			scene = &views[i].Key().skyScene
@@ -386,7 +415,7 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 			v.skyScene = skyScene{}
 		}
 		for _, step := range d.plan {
-			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) {
+			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) && !(step.cascade == 0 && localCasters) {
 				continue
 			}
 			rpGroup := &d.renderPassGroups[step.group]
@@ -578,19 +607,20 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	// The scene key is shared across normal views. An isolated preview
 	// can also need the shadow pass when the scene has no caster.
 	sceneShadow := lights.directionalShadowLightIndex()
-	hasShadows := sceneShadow >= 0
-	if !hasShadows {
+	hasSun := sceneShadow >= 0
+	if !hasSun {
 		for i := range views {
 			o := &views[i].Options
 			if o.SkyLightOnly && o.skyKey != nil && views[i].shadowCascadeCount() > 0 {
-				hasShadows = true
+				hasSun = true
 				break
 			}
 		}
 	}
+	localCasters := lights.hasLocalShadowCaster()
 	for _, step := range d.plan {
 		rp := d.renderPassGroups[step.group].renderPass
-		if step.shadow && !hasShadows {
+		if step.shadow && !hasSun && !(step.cascade == 0 && localCasters) {
 			continue
 		}
 		if !rp.Buffer.IsValid() {
@@ -638,6 +668,12 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			}
 		}
 		drawnPasses := scratch.drawn[:0]
+		if state := device.globalUniformsForView(view.Key()); state != nil {
+			if err := device.drawLocalShadows(d, view, state); err != nil {
+				slog.Error("preparing local lights", "error", err)
+				continue
+			}
+		}
 		layerMask := view.LayerMask()
 		cascades := view.shadowCascadeCount()
 		for _, step := range d.plan {

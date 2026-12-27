@@ -1,11 +1,9 @@
 # Profiling generated PBR
 
-Rebuild graph assets to pick up lighting compiler changes. The runtime
-uploads the first four luminous light slots once per legacy view. Generated
-PBR reads those bits from the same global mask used for clustered lighting.
-This removes the light search at every vertex and the four interpolated
-light IDs. The mask preserves slot order, holes, ambient-only lights and
-the Studio sky key. Native shaders keep their own instance light IDs.
+Kaiju automatically recompiles older Studio graphs for current lighting. Generated and
+native PBR surfaces use the current view's [local lighting](lighting.md#point-and-spot-lights).
+Each fragment uses the lights selected for its screen region and depth.
+Material Studio keeps its isolated preview lighting.
 
 ## Shadow quality
 
@@ -35,8 +33,8 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=material-pbr-profile
 ```
 
-* `material-lighting` draws a wall under one directional light in legacy
-  mode. Compare step 0 (native) with step 1 (compiled). Step 2 removes a
+* `material-lighting` draws a wall under one directional light.
+  Compare step 0 (native) with step 1 (compiled). Step 2 removes a
   shadow caster by changing its opacity and is a correctness check only.
 * `material-pbr-profile` draws 60 overlapping spheres with varying metallic
   and roughness values under a shadowed sun and six clustered point lights.

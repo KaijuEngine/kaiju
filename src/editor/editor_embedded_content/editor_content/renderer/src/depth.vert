@@ -2,6 +2,7 @@
 #define VERTEX_SHADER
 
 #include "kaiju.glsl"
+#include "local_light_data.glsl"
 
 layout(push_constant) uniform Push {
     int CascadeIndex;
@@ -17,11 +18,13 @@ void main() {
 #ifdef MASKED
 	uvAlpha = vec3(UV0, Color.a * opacity);
 #endif
-	if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
+	if (CascadeIndex >= 0 && (lightIndex < 0 || lightIndex >= MAX_LIGHTS)) {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
-	mat4 fragLightSpaceMatrix = vertLights[lightIndex].matrix[CascadeIndex];
+	mat4 fragLightSpaceMatrix;
+	if (CascadeIndex < 0) fragLightSpaceMatrix = localProjection(uint(-CascadeIndex-1));
+	else fragLightSpaceMatrix = vertLights[lightIndex].matrix[CascadeIndex];
 #ifdef SKINNING
 	gl_Position = fragLightSpaceMatrix * skinWorldPosition();
 #elif defined(KAIJU_PAGED_VERTEX)

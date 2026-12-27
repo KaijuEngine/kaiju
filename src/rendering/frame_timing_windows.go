@@ -68,7 +68,12 @@ func (b *direct3D) markPass(name string) {
 	slot.count++
 }
 
-func (b *direct3D) End() error {
+func (b *direct3D) End() (result error) {
+	defer func() {
+		if result != nil {
+			b.local.invalidate()
+		}
+	}()
 	t := b.timing
 	if t == nil {
 		return b.Device.End()

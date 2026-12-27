@@ -101,6 +101,25 @@ func (d *Device) BeginShadow(depth *Target, rect *[4]int32) error {
 	return d.beginTarget(nil, depth, [4]float32{}, rect)
 }
 
+// ShadowTile keeps the atlas in DEPTH_WRITE across consecutive updates.
+// BeginShadow already cleared the first tile. Later tiles clear only their
+// own rectangle, leaving unchanged faces available for reuse.
+func (d *Device) ShadowTile(rect [4]int32, clearDepth bool) error {
+	depth := d.activeDepth
+	if depth == nil || d.activeColor != nil || rect[0] < 0 || rect[1] < 0 ||
+		rect[2] <= rect[0] || rect[3] <= rect[1] || int(rect[2]) > depth.width || int(rect[3]) > depth.height {
+		return errors.New("invalid D3D12 shadow tile")
+	}
+	if clearDepth {
+		syscall.SyscallN(method(d.list, 47), d.list, d.depthDSV, 1, uintptr(math.Float32bits(1)), 0, 1, uintptr(unsafe.Pointer(&rect)))
+	}
+	viewport := coordinates.Direct3DViewport(float32(rect[2]-rect[0]), float32(rect[3]-rect[1]))
+	viewport[0], viewport[1] = float32(rect[0]), float32(rect[1])
+	syscall.SyscallN(method(d.list, 21), d.list, 1, uintptr(unsafe.Pointer(&viewport)))
+	syscall.SyscallN(method(d.list, 22), d.list, 1, uintptr(unsafe.Pointer(&rect)))
+	return nil
+}
+
 func (d *Device) beginTarget(color, depth *Target, clear [4]float32, rect *[4]int32) error {
 	if !d.recording || depth == nil || !depth.depthSRV || depth.active || depth.views == 0 ||
 		(color != nil && (color.depthSRV || color.active || color.views == 0 || color.width != depth.width || color.height != depth.height)) {

@@ -52,6 +52,37 @@ assert(not p.atmosphere.enabled and not p.reflections.enabled)
 assert(s.config.default.post.toneMap=="aces")`)
 }
 
+func TestStageLightControlsRoundTrip(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `
+local s = kaiju.stage.current()
+local lamp = s:create("light", {name="Lamp",fields={Type=2}})
+local defaults = lamp:describe().components.light
+assert(defaults.Range == 0 and defaults.ShadowPriority == 0)
+lamp.components = {light={Range=8.5, ShadowPriority=2}}
+s:save("Lights")`)
+	reopen := func(script string) {
+		t.Helper()
+		d, err := authoring.Open(root, "Lights")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		run(t, Session("headless", &Offline{Current: d}, Permissions{Save: true}).Handler(), `
+local s = kaiju.stage.current()
+local lamp = s:find("Lamp")[1]
+local controls = lamp:describe().components.light
+assert(controls.Type == 2 and controls.CastsShadows)
+`+script)
+	}
+	reopen(`
+assert(controls.Range == 8.5 and controls.ShadowPriority == 2)
+lamp.components = {light={Range=0, ShadowPriority=0}}
+s:save()`)
+	reopen(`assert(controls.Range == 0 and controls.ShadowPriority == 0)`)
+}
+
 func TestLightingEnvironmentAuthoring(t *testing.T) {
 	root, o := contentProject(t)
 	for file, data := range map[string]string{
@@ -67,7 +98,7 @@ func TestLightingEnvironmentAuthoring(t *testing.T) {
 	run(t, h, `kaiju.stage.current():save("TestLighting")`)
 	run(t, h, `
 kaiju.render.configure{stage=true,
-  shadows={clustered=true},
+  shadows={clustered=false},
   atmosphere={clock=true, hour=18, samples=12, stageSun=true, worldSky=true, fogSquared=true, volumes={{density=.01},{center={1,2,3},radius=10}}},
   reflections={normalFilter=.6, probes={{radius=7},{radius=5,rotation=50}}},
   post={toneMap="neutral", tint={.9,.97,1}, volumes={{exposure=1.5,radius=4}}}}
@@ -114,7 +145,7 @@ kaiju.render.save{}`)
 	run(t, h, `
 local p=kaiju.render.settings().effective
 assert(p.atmosphere.hour==18 and p.post.toneMap=="neutral")
-assert(p.clustered and not kaiju.render.settings().config.default.clustered)
+assert(p.clustered and kaiju.render.settings().config.default.clustered)
 assert(p.atmosphere.stageSun and p.atmosphere.worldSky and p.atmosphere.fogSquared and p.reflections.probes[8].map)
 assert(p.reflections.map and p.reflections.probes[2].map and p.post.lut)
 kaiju.render.environment{stage=true,probe=2,remove=true}

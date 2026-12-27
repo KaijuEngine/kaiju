@@ -21,8 +21,10 @@ layout(location = 7) FRAG_INOUT vec3 vfxNormal;
 #ifdef VFX_MOTION
 flat layout(location = 8) FRAG_INOUT vec2 vfxMotion;
 #else
-// RGB is low-frequency fill from secondary lights, W an exact 20-bit mask.
+// RGB is the low-frequency fill. W is the detailed light budget (zero
+// selects the spatial list at each fragment or volume sample instead).
 flat layout(location = 8) FRAG_INOUT vec4 vfxLighting;
+flat layout(location = 9) FRAG_INOUT uvec4 vfxLightRecords;
 #endif
 
 #ifdef FRAGMENT_SHADER

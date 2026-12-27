@@ -40,11 +40,16 @@ func checkWebSyntax(t *testing.T, source string) {
 func TestWebStockShaders(t *testing.T) {
 	t.Run("skylight", func(t *testing.T) { checkWebSyntax(t, webSkySolve) })
 	t.Run("vfx", func(t *testing.T) {
-		source, err := webVFXShader(uint32(spriteStride), 1)
-		if err != nil {
-			t.Fatal(err)
+		for _, n := range []int{1, 4} {
+			source, err := webVFXShader(uint32(spriteStride), n, n == 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(source, webLightGridBinding) != (n == 4) {
+				t.Fatal("only cinematic sprites should use local light storage")
+			}
+			checkWebModule(t, source)
 		}
-		checkWebModule(t, source)
 	})
 	for _, name := range []string{"ui", "text", "css_ui", "css_text", "motion", "sprite", "text3d", "unlit", "basic", "pbr", "pbr_skinned", "light_depth", "light_depth_masked"} {
 		t.Run(name, func(t *testing.T) {

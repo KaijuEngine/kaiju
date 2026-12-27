@@ -143,7 +143,9 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		target.DiagnosticOutput = opt.Diagnostic
 		data.RenderPass, data.ShaderPipeline = "studio-probe.renderpass", "studio-probe.shaderpipeline"
 	}
-	payload := &rendering.MaterialProgram{Version: rendering.MaterialProgramVersion}
+	payload := &rendering.MaterialProgram{
+		Version: rendering.MaterialProgramVersion, LightingVersion: rendering.MaterialLightingVersion,
+	}
 	payload.RaySurface = program.RaySurface(layout, target)
 	payload.Surface, err = compile(ctx, program, target, sd, opt.IncludeDir)
 	if err != nil {

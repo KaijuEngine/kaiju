@@ -19,6 +19,8 @@ import (
 )
 
 const (
+	// MaxLocalLights is the capacity of the compatibility uniform block.
+	// Per-view local lighting uses variable length LocalLightGrid records.
 	MaxLocalLights           = 20
 	cubeMapSides             = 6
 	lightWidth               = 50
@@ -79,6 +81,9 @@ type LightsForRender struct {
 }
 
 type Light struct {
+	stableID         uint64
+	rangeOverride    float32
+	shadowPriority   float32
 	device           *GPUDevice
 	camera           cameras.Camera
 	lightSpaceMatrix [cubeMapSides]matrix.Mat4
@@ -170,7 +175,8 @@ func SetupShadowCapacity(materialCache *MaterialCache, capacity int) error {
 	// Older asset packs may lack specialized depth variants.
 	hasMasked := materialCache.assetDatabase.Exists(masked[0])
 	hasSkinned := materialCache.assetDatabase.Exists(skinned[0])
-	for i := range capacity {
+	// Local projections reuse the first depth pass even in a sunless scene.
+	for i := range max(capacity, 1) {
 		if mat, err := setupMat(mats[i], materialCache); err != nil {
 			return err
 		} else {
@@ -234,15 +240,14 @@ func NewLight(device *GPUDevice, _ assets.Database, _ *MaterialCache, lightType 
 		// Make FOV exactly large enough for each face of cubemap
 		light.camera.SetFOV(90)
 		light.camera.SetFarPlane(50.0)
-		light.clusterRange = 50
 	case LightTypeSpot:
 		light.camera = cameras.NewStandardCamera(lightDepthMapWidth, lightDepthMapHeight,
 			lightDepthMapWidth, lightDepthMapHeight, v30)
 		light.camera.SetFOV(90)
 		light.camera.SetNearPlane(0.01)
 		light.camera.SetFarPlane(10.0)
-		light.clusterRange = 10
 	}
+	light.SetRange(0)
 	return light
 }
 
@@ -508,10 +513,54 @@ func (l *Light) SetQuadratic(quadratic float32) {
 	l.setDirty()
 }
 
+// StableID identifies a light across frame snapshots and view reordering.
+// Zero is reserved for unregistered lights.
+func (l *Light) StableID() uint64      { return l.stableID }
+func (l *Light) SetStableID(id uint64) { l.stableID = id }
+
+// Range is the authored override. Zero selects the type's automatic range.
+func (l *Light) Range() float32 { return l.rangeOverride }
+
+// EffectiveRange is the influence radius used for culling and shading.
+func (l *Light) EffectiveRange() float32 { return l.clusterRange }
+
+func (l *Light) SetRange(radius float32) {
+	if !(radius > 0) || matrix.IsInf(radius, 0) {
+		radius = 0
+	}
+	l.rangeOverride = radius
+	if radius == 0 {
+		switch l.lightType {
+		case LightTypePoint:
+			radius = 50
+		case LightTypeSpot:
+			radius = 10
+		}
+	}
+	l.setEffectiveRange(radius)
+}
+
+// ShadowPriority biases shadow refresh scheduling without changing intensity.
+func (l *Light) ShadowPriority() float32 { return l.shadowPriority }
+func (l *Light) SetShadowPriority(priority float32) {
+	if matrix.IsNaN(priority) || matrix.IsInf(priority, 0) {
+		priority = 0
+	}
+	if l.shadowPriority != priority {
+		l.shadowPriority = priority
+		l.setDirty()
+	}
+}
+
 // SetClusterRange sets the influence radius in world units for clustered
 // point and spot lights. Their last 10% fades to zero. A nonpositive range
-// makes the light unbounded. The shadow projection is independent.
+// makes the light unbounded. Use SetRange(0) to restore automatic reach.
 func (l *Light) SetClusterRange(radius float32) {
+	l.rangeOverride = max(0, radius)
+	l.setEffectiveRange(radius)
+}
+
+func (l *Light) setEffectiveRange(radius float32) {
 	if l.clusterRange == radius {
 		return
 	}
@@ -564,7 +613,6 @@ func (l *Light) SetCastsShadows(castsShadows bool) {
 		return
 	}
 	l.castsShadows = castsShadows
-	// TODO:  Create or remove shadow texture
 	l.setDirty()
 }
 

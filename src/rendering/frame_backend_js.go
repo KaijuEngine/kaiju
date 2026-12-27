@@ -17,6 +17,7 @@ import (
 type webDict = map[string]any
 type webGPU struct {
 	sky                                 webSkylight
+	locals                              webLocalShadows
 	device, queue, context, encoder     js.Value
 	format, name                        string
 	width, height                       int
@@ -154,6 +155,7 @@ func (*webGPU) loadProgram(s *Shader, db assets.Database) error {
 
 func (b *webGPU) Begin(width, height int, clear [4]float32, _ *gpuTimer) error {
 	b.sky.begin()
+	b.locals.begin()
 	if b.width != width || b.height != height {
 		b.screen.Close()
 		b.screen = b.texture(width, height, 1, b.format, 4)
@@ -194,6 +196,7 @@ func (b *webGPU) WaitIdle() error {
 }
 func (b *webGPU) Close() {
 	b.sky.close()
+	b.locals.close()
 	b.screen.Close()
 	b.depth.Close()
 	b.world.Close()
@@ -254,7 +257,12 @@ func (b *webGPU) upload(data []byte) webRange {
 	size := (len(data) + 3) &^ 3
 	for {
 		if b.page == len(b.arena) {
-			n := max(1<<20, size)
+			// The grid varies with camera motion. Round large uploads up
+			// so growth by a single cell doesn't retain another whole page.
+			n := 1 << 20
+			for n < size {
+				n *= 2
+			}
 			buf := b.device.Call("createBuffer", webDict{"size": n, "usage": 8 | 64 | 128})
 			b.arena = append(b.arena, webUpload{buf, make([]byte, 0, n)})
 		}

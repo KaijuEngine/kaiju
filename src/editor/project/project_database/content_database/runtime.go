@@ -2,6 +2,7 @@ package content_database
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/format"
@@ -11,8 +12,11 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/editor/authoring/materialcook"
+	ms "kaijuengine.com/editor/authoring/materialstudio"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/display"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
@@ -69,6 +73,28 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 	return c.WriteDebugIndexWithProducts(root, entryKey, stage, nil)
 }
 
+// DebugMaterialPath keeps old Studio graphs editable while Play and D3D12
+// translation both read the same current, derived program.
+func DebugMaterialPath(root *pfs.FileSystem, cc CachedContent) (string, error) {
+	path := cc.ContentPath()
+	raw, err := root.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	product := fmt.Sprintf("%s/materials/%d-%s.material", pfs.DebugFolder, rendering.MaterialLightingVersion, ms.Digest(raw))
+	if root.FileExists(product) {
+		return product, nil
+	}
+	data, changed, err := materialcook.Upgrade(context.Background(), raw)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	if !changed {
+		return path, nil
+	}
+	return product, atomicWrite(root, product, data)
+}
+
 // WriteDebugIndexWithProducts publishes target-specific, content-addressed
 // products before replacing the index consumed by a debug game.
 func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stage string, products map[string][]byte) error {
@@ -85,6 +111,12 @@ func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stag
 			continue
 		}
 		paths[cc.Id()] = cc.ContentPath()
+		if cc.Config.Type == "Material" {
+			paths[cc.Id()], err = DebugMaterialPath(root, cc)
+			if err != nil {
+				return err
+			}
+		}
 		if cc.Config.Type == "Stage" {
 			if err := c.debugNavigation(root, cc, paths); err != nil {
 				return err
@@ -98,7 +130,7 @@ func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stag
 		}
 		if !cc.Virtual {
 			for _, path := range []string{cc.Path, strings.TrimPrefix(cc.Path, "Content/")} {
-				paths[path] = cc.ContentPath()
+				paths[path] = paths[cc.Id()]
 				if cc.Filter() != "" {
 					paths["#filter/"+path] = cc.Filter()
 				}

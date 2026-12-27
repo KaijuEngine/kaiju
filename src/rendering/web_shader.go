@@ -67,7 +67,7 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 	skinned := strings.Contains(d.Name, "skinned") || strings.Contains(d.Vertex, "skinned")
 	stride := d.Stride()
 	if isVFXVertex(d.Vertex) {
-		return webVFXShader(stride, textureCount)
+		return webVFXShader(stride, textureCount, d.Vertex == "vfx_cinematic.vert.spv")
 	}
 	if !shadow && name == "motion" {
 		return webMotionShader(stride, textureCount)
@@ -173,12 +173,17 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
 `)
 	if shadow {
 		b.WriteString(`    vout.clip = vec4f(2,2,2,1);
-    for (var i = 0u; i < 20u; i++) {
-        let k = 540u + 7u*i;
-        if (bitcast<i32>(g[k+5u].w)==0 && bitcast<i32>(g[k+6u].x)>=0 && length(g[k+1u].xyz)>0.0) {
-            let layer = bitcast<u32>(pushData[0].x);
-            vout.clip = toClip(globalsMatrix(20u+i*26u+layer*4u) * point);
-            break;
+    if(bitcast<i32>(pushData[0].x)<0) {
+        let localMatrix=mat4x4f(pushData[1],pushData[2],pushData[3],pushData[4]);
+        vout.clip=toClip(localMatrix*point);
+    } else {
+        for (var i = 0u; i < 20u; i++) {
+            let k = 540u + 7u*i;
+            if (bitcast<i32>(g[k+5u].w)==0 && bitcast<i32>(g[k+6u].x)>=0 && length(g[k+1u].xyz)>0.0) {
+                let layer = bitcast<u32>(pushData[0].x);
+                vout.clip = toClip(globalsMatrix(20u+i*26u+layer*4u) * point);
+                break;
+            }
         }
     }
 `)

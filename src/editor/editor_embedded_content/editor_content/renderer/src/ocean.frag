@@ -77,12 +77,8 @@ vec3 oceanRippleNormal(vec3 geometricNormal) {
 	return normalize(geometricNormal + vec3(-rippleSlope.x, 0.0, -rippleSlope.y));
 }
 
-bool oceanLight(int lightIndex, vec3 normal, vec3 viewDirection, float roughness,
+bool oceanLight(LightInfo light, vec3 normal, vec3 viewDirection, float roughness,
 	out vec3 diffuse, out vec3 glint, out vec3 ambient) {
-	if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
-		return false;
-	}
-	LightInfo light = lightInfos[lightIndex];
 	vec3 lightDirection;
 	float attenuation;
 	if (light.type == 0) {
@@ -93,6 +89,12 @@ bool oceanLight(int lightIndex, vec3 normal, vec3 viewDirection, float roughness
 		float distanceToLight = length(toLight);
 		lightDirection = pbrSafeNormalize(toLight, normal);
 		attenuation = pbrDistanceAttenuation(light, distanceToLight);
+		if (light.clusterRange > 0.0) {
+			if (distanceToLight >= light.clusterRange) return false;
+			float weight = 1.0 - smoothstep(0.9 * light.clusterRange, light.clusterRange, distanceToLight);
+			attenuation *= weight;
+			light.ambient *= weight;
+		}
 		if (light.type == 2) {
 			vec3 lightToFragment = pbrSafeNormalize(fragPos - light.position, -lightDirection);
 			float theta = dot(pbrSafeNormalize(light.direction, -lightDirection), lightToFragment);
@@ -137,11 +139,21 @@ void main() {
 	vec3 diffuseLighting = vec3(0.0);
 	vec3 glintLighting = vec3(0.0);
 	vec3 ambientLighting = vec3(0.08) * albedo;
-	for (int i = 0; i < 4; ++i) {
+	uint mask = localLights.words[8];
+	uvec2 cell = localCell(fragPos);
+	uint cursor = 0u;
+	while (mask != 0u || cursor < cell.y) {
+		LightInfo light;
+		if (mask != 0u) {
+			light = lightInfos[findLSB(mask)];
+			mask &= mask-1u;
+		} else {
+			light = readLocalLight(localRecord(cell.x,cursor++));
+		}
 		vec3 diffuse;
 		vec3 glint;
 		vec3 ambient;
-		if (oceanLight(fragOceanLightIds[i], N, V, roughness, diffuse, glint, ambient)) {
+		if (oceanLight(light, N, V, roughness, diffuse, glint, ambient)) {
 			diffuseLighting += diffuse * albedo;
 			glintLighting += glint;
 			ambientLighting += ambient * albedo;

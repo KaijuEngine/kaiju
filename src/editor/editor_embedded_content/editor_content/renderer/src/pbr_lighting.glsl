@@ -2,6 +2,7 @@ const float PBR_MIN_ROUGHNESS = 0.045;
 const float PBR_DEFAULT_AMBIENT_STRENGTH = 0.03;
 
 #include "reflection.glsl"
+#include "local_lights.glsl"
 
 vec3 pbrSafeNormalize(vec3 value, vec3 fallback) {
 	float len2 = dot(value, value);
@@ -105,13 +106,9 @@ vec2 rayDirect = vec2(0.0);
 const vec3 rayLuma = vec3(0.2126, 0.7152, 0.0722);
 #endif
 
-void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
+void pbrAccumulateLight(LightInfo light, int lightIndex, uint face, vec3 albedo, vec3 normal,
 	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
-	if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
-		return;
-	}
-	LightInfo light = lightInfos[lightIndex];
 	vec3 lightDirection = vec3(0.0);
 	float attenuation = 0.0;
 	float influence = 1.0;
@@ -121,7 +118,7 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 	} else if (light.type == 1 || light.type == 2) {
 		vec3 toLight = light.position - fragPos;
 		float distanceToLight = length(toLight);
-		if (clusterParams.x > 0.0 && light.clusterRange > 0.0) {
+		if (light.clusterRange > 0.0) {
 			if (distanceToLight >= light.clusterRange) return;
 			influence = 1.0 - smoothstep(0.9 * light.clusterRange, light.clusterRange, distanceToLight);
 		}
@@ -167,6 +164,9 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 #endif
 	// Ambient light has already been accumulated. A fully occluded light
 	// contributes neither transmitted diffuse nor the direct GGX lobe.
+#ifdef SHADOW_SAMPLERS
+	if (face != 0u) visibility *= localVisibility(face,light,fragPos,abs(nDotL));
+#endif
 	if (visibility == 0.0) return;
 #ifdef MASKED
 	if (backlit) {
@@ -204,43 +204,20 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 #endif
 }
 
-uint pbrClusterAxis(int index) {
-	return clusterMasks[index >> 2][index & 3];
-}
-
-uint pbrClusterMask() {
-	uint globalMask = uint(clusterParams.w);
-	if (clusterParams.x < 2.0) return globalMask;
-	// Match the active projection, including jitter and offscreen views.
-	vec4 eye = view * vec4(fragPos, 1.0);
-	vec4 clip = projection * eye;
-	vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
-	ivec2 tile = clamp(ivec2(uv * vec2(16, 8)), ivec2(0), ivec2(15, 7));
-	float depth = cameraPosition.w == 0.0 ? log2(max(-eye.z, 1e-30)) : -eye.z;
-	int slice = clamp(int(depth * clusterParams.y + clusterParams.z), 0, 7);
-	return globalMask | (pbrClusterAxis(tile.x) & pbrClusterAxis(16 + tile.y)
-		& pbrClusterAxis(24 + slice));
-}
-
-void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
+void pbrAccumulateLights(vec3 albedo, vec3 normal,
 	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
-#ifdef KAIJU_MATERIAL_LIGHT_MASK
-	// The graph path has no object-specific light IDs. In legacy mode
-	// clusterParams.w already contains its first four active lights.
-	uint mask = pbrClusterMask();
-#else
-	bool clustered = clusterParams.x > 0.0;
-	// In legacy mode each bit identifies an instance slot, preserving order.
-	uint mask = clustered ? pbrClusterMask() : 15u;
-#endif
+	uint mask = localLights.words[8];
 	while (mask != 0u) {
 		int index = findLSB(mask);
 		mask &= mask - 1u;
-#ifndef KAIJU_MATERIAL_LIGHT_MASK
-		if (!clustered) index = ids[index];
-#endif
-		pbrAccumulateLight(index, albedo, normal, viewDirection,
+		pbrAccumulateLight(lightInfos[index], index, 0u, albedo, normal, viewDirection,
+			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
+	}
+	uvec2 cell = localCell(fragPos);
+	for (uint i = 0u; i < cell.y; ++i) {
+		uint record = localRecord(cell.x, i);
+		pbrAccumulateLight(readLocalLight(record), 0, localLights.words[record+27u], albedo, normal, viewDirection,
 			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
 	}
 }

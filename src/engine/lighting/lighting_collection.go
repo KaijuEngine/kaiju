@@ -7,12 +7,7 @@
 package lighting
 
 import (
-	"cmp"
-	"slices"
-
-	"kaijuengine.com/debug"
 	"kaijuengine.com/engine/pooling"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
@@ -21,47 +16,53 @@ import (
 type LightEntry struct {
 	rendering.Light
 	Transform *matrix.Transform
-	lastDist  matrix.Float
+	stableID  uint64
 	poolId    pooling.PoolGroupId
 	id        pooling.PoolIndex
 }
 
 type LightCollection struct {
+	// Cache holds all registered lights, with directional lights first. The
+	// constructor's size is a minimum for callers using fixed cache indices.
 	Cache      []rendering.Light
 	pools      pooling.PoolGroup[LightEntry]
-	lastPoint  matrix.Vec3
-	itrDists   []*LightEntry
+	minCache   int
+	nextID     uint64
 	hasChanges bool
 }
 
 func (c *LightCollection) Add(transform *matrix.Transform, target rendering.Light) *LightEntry {
 	defer tracing.NewRegion("LightCollection.Add").End()
 	entry, poolId, elmId := c.pools.Add()
+	// A pooled address can be reused before an older frame has rendered.
+	// Keep the generation counter across Clear and reserve zero for unbound lights.
+	c.nextID++
+	target.SetStableID(c.nextID)
 	*entry = LightEntry{
+		stableID:  c.nextID,
 		poolId:    poolId,
 		id:        elmId,
 		Light:     target,
 		Transform: transform,
 	}
-	c.setHasChanges()
+	c.hasChanges = true
 	return entry
 }
 
 func (c *LightCollection) Remove(light *LightEntry) {
 	defer tracing.NewRegion("LightCollection.Remove").End()
 	c.pools.Remove(light.poolId, light.id)
-	c.setHasChanges()
-}
-
-func (c *LightCollection) setHasChanges() {
-	// Hack to force the next update cache to happen
-	c.lastPoint = matrix.NewVec3(matrix.Inf(1), matrix.Inf(1), matrix.Inf(1))
+	light.Transform = nil
+	light.Light = rendering.Light{}
 	c.hasChanges = true
 }
 
 func (c *LightCollection) Clear() {
+	c.pools.Each(func(entry *LightEntry) { *entry = LightEntry{} })
 	c.pools.Clear()
-	c.setHasChanges()
+	clear(c.Cache)
+	c.Cache = c.Cache[:c.minCache]
+	c.hasChanges = true
 }
 
 func (c *LightCollection) HasChanges() bool {
@@ -86,39 +87,59 @@ func (c *LightCollection) ConsumeFrameDirty() bool {
 	return dirty
 }
 
-func (c *LightCollection) UpdateCache(point matrix.Vec3) []rendering.Light {
-	defer tracing.NewRegion("Collection[T].UpdateCache").End()
-	if len(c.Cache) > 0 {
-		c.findLocalLights(point, c.Cache)
-	}
+// UpdateCache retains the position argument for source compatibility. Every
+// camera selects lights independently from the same scene snapshot.
+func (c *LightCollection) UpdateCache(_ matrix.Vec3) []rendering.Light {
+	c.refresh(false)
 	return c.Cache
 }
 
-func (c *LightCollection) findLocalLights(point matrix.Vec3, writeTo []rendering.Light) {
-	defer tracing.NewRegion("LightCollection.FindClosest").End()
-	const moveDistanceToRecalculate = 1
-	debug.Assert(len(writeTo) > 0, "you can not use an empty slice for LightCollection.FindClosest")
-	if c.hasChanges || c.HasFrameDirty() || !matrix.Vec3ApproxTo(c.lastPoint, point, moveDistanceToRecalculate) {
-		c.itrDists = klib.WipeSlice(c.itrDists)
-		c.pools.Each(func(elm *LightEntry) {
-			if elm.Type() != rendering.LightTypeDirectional {
-				elm.lastDist = point.Subtract(elm.Transform.WorldPosition()).Length()
-			}
-			c.itrDists = append(c.itrDists, elm)
-		})
-		slices.SortStableFunc(c.itrDists, func(a, b *LightEntry) int {
-			if a.Type() == rendering.LightTypeDirectional && b.Type() != rendering.LightTypeDirectional {
-				return -1
-			}
-			if b.Type() == rendering.LightTypeDirectional && a.Type() != rendering.LightTypeDirectional {
-				return 1
-			}
-			return cmp.Compare(a.lastDist, b.lastDist)
-		})
-		c.lastPoint = point
-		clear(writeTo)
+// Capture writes an independent copy into the frame's reusable storage,
+// omitting padding. The caller owns dst separately from the public Cache.
+func (c *LightCollection) Capture(dst []rendering.Light) rendering.LightsForRender {
+	count, changed := c.refresh(true)
+	if count < len(dst) {
+		clear(dst[count:])
 	}
-	for i := range min(len(writeTo), len(c.itrDists)) {
-		writeTo[i] = c.itrDists[i].Light
+	return rendering.LightsForRender{
+		Lights:     append(dst[:0], c.Cache[:count]...),
+		HasChanges: changed,
 	}
+}
+
+func (c *LightCollection) refresh(consume bool) (int, bool) {
+	defer tracing.NewRegion("LightCollection.UpdateCache").End()
+	count := c.pools.ElementCount()
+	size := max(c.minCache, count)
+	if size > cap(c.Cache) {
+		c.Cache = make([]rendering.Light, size, max(size, 2*cap(c.Cache)))
+	} else {
+		if count < len(c.Cache) {
+			clear(c.Cache[count:])
+		}
+		c.Cache = c.Cache[:size]
+	}
+	changed := c.hasChanges
+	// Preserve directional shadow ownership in pool order. Fill local lights
+	// from the other end, avoiding sorting and a second pass over the pool.
+	front, back := 0, count
+	c.pools.Each(func(entry *LightEntry) {
+		// Replacing the embedded Light must preserve this registration's ID.
+		if entry.StableID() != entry.stableID {
+			entry.SetStableID(entry.stableID)
+			changed = true
+		}
+		if entry.Type() == rendering.LightTypeDirectional {
+			c.Cache[front] = entry.Light
+			front++
+		} else {
+			back--
+			c.Cache[back] = entry.Light
+		}
+		if consume && entry.ResetFrameDirty() {
+			changed = true
+		}
+	})
+	c.hasChanges = !consume && changed
+	return count, changed
 }

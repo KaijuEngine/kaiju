@@ -459,11 +459,14 @@ func (r *productionRequest) renderStage(host *engine.Host, cam *cameras.Standard
 	device.SetGPUTimingEnabled(true)
 	var samples []rendering.GPUFrameTiming
 	var rays []rendering.RayTracingStats
+	var local []rendering.LocalShadowStats
 	if len(r.Shots) > 0 {
 		// Submit without intermediate readbacks so cuts preserve in-flight
 		// history. Drain the timestamp ring only after the last measured pose.
 		samples = make([]rendering.GPUFrameTiming, r.Frames)
 		rays = make([]rendering.RayTracingStats, r.Frames)
+		local = make([]rendering.LocalShadowStats, r.Frames)
+		view, _ := host.RenderViews.Default()
 		for range r.Settle + 4 {
 			host.Update(1.0 / 60)
 			host.Render()
@@ -487,6 +490,9 @@ func (r *productionRequest) renderStage(host *engine.Host, cam *cameras.Standard
 				host.Update(1.0 / 60)
 				host.Render()
 				rays[index] = device.RayTracingStats()
+				if view != nil {
+					local[index] = view.LocalShadowStats()
+				}
 				index++
 			}
 		}
@@ -550,7 +556,7 @@ func (r *productionRequest) renderStage(host *engine.Host, cam *cameras.Standard
 	data["rayTracing"] = latest
 	data["capabilities"] = caps
 	if len(r.Shots) > 0 {
-		report, err := renderdiag.Report(samples, rays, r.Budgets)
+		report, err := renderdiag.LightingReport(samples, rays, local, r.Budgets)
 		if err != nil {
 			return err
 		}

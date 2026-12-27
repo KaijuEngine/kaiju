@@ -2,12 +2,14 @@
 package project
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/editor/authoring/materialcook"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets/content_archive"
@@ -68,6 +70,9 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 	if src.Studio == nil || src.Program == nil {
 		return raw, nil
 	}
+	if err := materialcook.Refresh(context.Background(), &src.MaterialData, *src.Studio); err != nil {
+		return nil, fmt.Errorf("%s: %w", cc.Path, err)
+	}
 	profile := p.Settings.MaterialQuality
 	if src.Studio.Quality != nil && profile != "" {
 		if approval, ok := src.Studio.Quality.Approved[profile]; ok {
@@ -98,6 +103,10 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 			var target rendering.MaterialData
 			if err = json.Unmarshal(data, &target); err != nil {
 				return nil, err
+			}
+			// Check approvals against the original bytes before recooking.
+			if err = materialcook.Refresh(context.Background(), &target, candidate); err != nil {
+				return nil, fmt.Errorf("%s: %w", alt.Path, err)
 			}
 			if err = target.ValidateProgram(); err != nil {
 				return nil, err

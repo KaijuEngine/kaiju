@@ -116,6 +116,9 @@ func TestLightingInspectorControls(t *testing.T) {
 			}
 		}
 	}
+	if ids["clustered"] != nil || bindings["clustered"] != nil {
+		t.Fatal("automatic lighting must not require a profile switch")
+	}
 	if bindings["localFog"] != &p.Atmosphere.Volumes[3].Center || bindings["local"] != &p.Reflections.Probes[1].Map ||
 		bindings["localTint"] != &p.Post.Volumes[1].Tint || bindings["grade"] != &p.Post.LUT || bindings["world"] != &p.Reflections.Map {
 		t.Fatal("wrong selected slot or import target")

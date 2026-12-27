@@ -360,8 +360,8 @@ func TestRendererModules(t *testing.T) {
 			if strings.Contains(src[0].Code, "fragLightIds") || strings.Contains(src[0].Code, "lightInfos") && tt.opts.PBR && !tt.opts.coverageOnly() {
 				t.Fatal("mesh vertex stage selected lights per vertex")
 			}
-			if got := strings.Contains(src[1].Code, "#define KAIJU_MATERIAL_LIGHT_MASK"); got != (tt.opts.PBR && !tt.opts.coverageOnly()) {
-				t.Fatal("unexpected view light mask variant")
+			if got := strings.Contains(src[1].Code, "#include \"pbr_lighting.glsl\""); got != (tt.opts.PBR && !tt.opts.coverageOnly()) {
+				t.Fatal("unexpected view lighting variant")
 			}
 			receiver := tt.opts.PBR && !tt.opts.coverageOnly() && !IsBlended(tt.opts.Blend)
 			if got := strings.Contains(src[1].Code, "#define KAIJU_RAY_SHADOWS"); got != receiver {

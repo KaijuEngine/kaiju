@@ -25,6 +25,30 @@ func TestNewLightDoesNotTouchRendererResources(t *testing.T) {
 	}
 }
 
+func TestAutomaticLightProperties(t *testing.T) {
+	for kind, radius := range map[LightType]float32{LightTypePoint: 50, LightTypeSpot: 10} {
+		l := NewLight(&GPUDevice{}, nil, nil, kind)
+		if l.Range() != 0 || l.EffectiveRange() != radius || l.ShadowPriority() != 0 {
+			t.Fatalf("unexpected defaults for %v", kind)
+		}
+		l.SetRange(7)
+		l.SetShadowPriority(-1)
+		l.SetIntensity(.01)
+		if l.ShadowPriority() != -1 || l.Range() != 7 || l.transformToGPULightInfo().ClusterRange != 7 {
+			t.Fatal("flicker changed the shadow settings or influence radius")
+		}
+		l.SetClusterRange(0)
+		if l.EffectiveRange() != 0 {
+			t.Fatal("legacy unbounded range became finite")
+		}
+		l.SetRange(0)
+		l.SetShadowPriority(0)
+		if l.EffectiveRange() != radius || l.ShadowPriority() != 0 {
+			t.Fatal("could not restore automatic lighting")
+		}
+	}
+}
+
 func TestDirectionalShadowLightIndex(t *testing.T) {
 	device := &GPUDevice{}
 	point := Light{device: device, lightType: LightTypePoint, castsShadows: true}

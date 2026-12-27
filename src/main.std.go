@@ -59,7 +59,7 @@ func _main(platformState any) error {
 		return nil
 	}
 	var game bootstrap.GameInterface
-	if build.Debug && engine.LaunchParams.IntegrationTest != "" {
+	if (build.Debug || build.RendererBenchmark) && engine.LaunchParams.IntegrationTest != "" {
 		var err error
 		game, err = integration_testing.IntegrationTestGame(engine.LaunchParams.IntegrationTest)
 		if err != nil {

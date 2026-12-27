@@ -376,10 +376,9 @@ func testJungleScene(host *engine.Host, traversal bool) {
 			r.IndirectLighting = rendering.IndirectLighting{Radius: 1.2, Strength: .9, Bounce: .4}
 			view.SetIndirectLighting(r.IndirectLighting)
 		}
-		r.ClusteredLighting = os.Getenv("KAIJU_JUNGLE_CLUSTERED") != "0"
+		r.ClusteredLighting = true
 		// Only the history experiment requires unjittered raster samples.
 		r.TemporalAA = os.Getenv("KAIJU_JUNGLE_TAA") != "0" && !jungleShadowCheckEnabled() && r.OcclusionMode != "static"
-		view.SetClusteredLighting(r.ClusteredLighting)
 		view.SetTemporalAA(r.TemporalAA)
 		light.SetDiffuse(r.Sky.SunRadiance)
 		light.SetIntensity(1)

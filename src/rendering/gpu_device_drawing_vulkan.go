@@ -516,6 +516,18 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		inputs = material.renderPass.sceneInputs[:]
 	}
 	hasGlobal := sd.DescriptorCount(0, vulkan_const.DescriptorTypeUniformBuffer) > 0
+	var grid *geometryBlock
+	if sd.DescriptorCount(localLightBinding, vulkan_const.DescriptorTypeStorageBuffer) > 0 {
+		uniforms := g.globalUniformsForView(view.Key())
+		if uniforms == nil || uniforms.localUploads[frame] == nil {
+			if err := g.uploadLocalGrid(view.Key()); err != nil {
+				slog.Error("local light upload", "error", err)
+				return false
+			}
+		}
+		grid = uniforms.localUploads[frame]
+	}
+	hasAtlas := sd.DescriptorCount(localAtlasBinding, vulkan_const.DescriptorTypeCombinedImageSampler) > 0
 	texCount := sd.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
 	shadowCounts := [2]int{sd.DescriptorCount(2, vulkan_const.DescriptorTypeCombinedImageSampler), sd.DescriptorCount(3, vulkan_const.DescriptorTypeCombinedImageSampler)}
 	if sd.Fragment == reducedFragment {
@@ -668,6 +680,19 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			seed.AddHandle(skyBuffer.GpuHandle)
 		}
+		var atlas *TextureId
+		if grid != nil {
+			seed.AddHandle(grid.buffer.GpuHandle)
+		}
+		if hasAtlas {
+			if group.MaterialInstance.ReceivesShadows {
+				atlas = g.localAtlasTexture(view.Key())
+			}
+			if atlas == nil {
+				atlas = &g.Painter.fallbackShadowMap.TextureId
+			}
+			addTextureIdToDescriptorSignature(&seed, atlas)
+		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
@@ -682,6 +707,13 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		ds := vk.DescriptorSet(set.Handle)
+		if grid != nil {
+			batch.addBuffer(ds, localLightBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(grid.buffer.Handle), vk.DeviceSize(grid.capacity)))
+		}
+		if atlas != nil {
+			batch.addImages(ds, localAtlasBinding, vulkan_const.DescriptorTypeCombinedImageSampler, 1)[0] =
+				imageInfoVk(vk.ImageView(atlas.View.Handle), vk.Sampler(atlas.Sampler.Handle))
+		}
 		if sd.postField {
 			batch.addBuffer(ds, postDataBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(postBuffer.Handle), vk.DeviceSize(postSize)))
 		}

@@ -94,6 +94,9 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 	}
 	switch l.Kind {
 	case spirv.StorageBuffer:
+		if (stage == "Vertex" || stage == "Fragment") && l.isLocalLightField() {
+			return nil
+		}
 		if stage == "Fragment" && (l.isSkyField() || l.isPostField()) {
 			return nil
 		}
@@ -109,6 +112,9 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 			return nil
 		}
 	case spirv.CombinedImageSampler:
+		if stage == "Fragment" && l.isLocalShadowAtlas() {
+			return nil
+		}
 		if _, ok := sceneInputIndex(l); ok && stage == "Fragment" {
 			return nil
 		}

@@ -7,10 +7,12 @@
 package editor_embedded_content
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"kaijuengine.com/editor/authoring/materialcook"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets"
@@ -129,7 +131,11 @@ func (e *EditorContent) Read(key string) ([]byte, error) {
 	}
 	if e.Pfs != nil {
 		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") && !strings.HasPrefix(key, "#texturemeta/") {
-			return e.Pfs.ReadFile(path)
+			raw, err := e.Pfs.ReadFile(path)
+			if err == nil && strings.EqualFold(filepath.Ext(path), ".material") {
+				raw, _, err = materialcook.Upgrade(context.Background(), raw)
+			}
+			return raw, err
 		}
 	}
 	return project_file_system.EngineFS.ReadFile(toEmbedPath(key))

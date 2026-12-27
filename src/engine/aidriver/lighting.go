@@ -17,7 +17,7 @@ var lightingOperations = []session.Operation{
 	{Name: "render.capabilities", Effect: session.Read, Bind: true, Usage: "kaiju.render.capabilities{} reports the running device's ray tracing support, enabled features, active backend and fallback reason."},
 	{Name: "render.configure", Effect: session.Command, Bind: true, Usage: "kaiju.render.configure{rayTracing={quality='medium',enabled=true,backend='auto',foliage=false,directionalShadows=false,localShadows=false,contactShadows=false,ambientOcclusion=false,reflections=false,globalIllumination=true,giQuality='medium'}} previews GI alone. Hardware features require startup reservations. Also accepts preset, shadows, skylight, atmosphere, reflections and post. Code-only views start from balanced. Use render.reset{} to restore. " + renderdiag.GIHelp},
 	{Name: "render.reset", Effect: session.Command, Bind: true, Usage: "kaiju.render.reset{} restores lighting from before this session's first live patch, unless the game has replaced it."},
-	{Name: "render.profile", Effect: session.Read, Bind: true, Usage: "kaiju.render.profile{frames=30,settle=4,budgets={recordMaxMS=6}} measures 1..240 successful presentations after 0..240 settle frames. Reports per-frame CPU, GPU and ray tracing counters, percentiles and budget checks. Inspect each sample's rayIndirectMS and rayTracing fields activeBackend, giQuality, surfaceWidth, surfaceHeight, traceWidth and traceHeight."},
+	{Name: "render.profile", Effect: session.Read, Bind: true, Usage: "kaiju.render.profile{frames=30,settle=4,budgets={recordMaxMS=6}} measures 1..240 successful presentations after 0..240 settle frames. Reports per-frame CPU, GPU and ray tracing counters, percentiles and budget checks. Inspect localShadows for the default view's raster lights, faces, draws, cached, deferred, evictions, maxWaitFrames, tileSize, atlasBytes and budget per frame. Inspect each sample's rayIndirectMS and rayTracing fields activeBackend, giQuality, surfaceWidth, surfaceHeight, traceWidth and traceHeight."},
 }
 
 func (b *batch) render(name string, a session.Args) (any, error) {
@@ -36,11 +36,11 @@ func (b *batch) render(name string, a session.Args) (any, error) {
 		if err := renderdiag.CheckBudgets(opts.Budgets); err != nil {
 			return nil, err
 		}
-		samples, rays, err := renderdiag.LiveFrames(b.ctx, h, opts.Settle, opts.Frames)
+		samples, rays, local, err := renderdiag.LiveLightingFrames(b.ctx, h, opts.Settle, opts.Frames)
 		if err != nil {
 			return nil, err
 		}
-		return renderdiag.Report(samples, rays, opts.Budgets)
+		return renderdiag.LightingReport(samples, rays, local, opts.Budgets)
 	}
 	if name != "render.configure" && len(a) > 0 {
 		return nil, fmt.Errorf("%s accepts no options in a game", name)

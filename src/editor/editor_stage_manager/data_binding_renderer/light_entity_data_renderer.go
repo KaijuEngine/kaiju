@@ -147,18 +147,25 @@ func (c *LightEntityDataRenderer) Update(host *engine.Host, target *editor_stage
 		l.light.Light = rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(),
 			host.AssetDatabase(), host.MaterialCache(), lightType)
 	}
-	l.light.Light.SetPosition(l.light.Transform.WorldPosition())
-	l.light.Light.SetDirection(l.light.Transform.Up().Negative())
-	l.light.Light.SetAmbient(data.FieldValueByName("Ambient").(matrix.Vec3))
-	l.light.Light.SetDiffuse(data.FieldValueByName("Diffuse").(matrix.Vec3))
-	l.light.Light.SetSpecular(data.FieldValueByName("Specular").(matrix.Vec3))
-	l.light.Light.SetIntensity(data.FieldValueByName("Intensity").(float32))
-	l.light.Light.SetConstant(data.FieldValueByName("Constant").(float32))
-	l.light.Light.SetLinear(data.FieldValueByName("Linear").(float32))
-	l.light.Light.SetQuadratic(data.FieldValueByName("Quadratic").(float32))
-	l.light.Light.SetCutoff(data.FieldValueByName("Cutoff").(float32))
-	l.light.Light.SetOuterCutoff(data.FieldValueByName("OuterCutoff").(float32))
-	l.light.Light.SetCastsShadows(data.FieldValueByName("CastsShadows").(bool))
+	engine_entity_data_light.ApplyPose(&l.light.Light, l.light.Transform)
+	// A project can still be using an older SDK when its Stage first opens.
+	// Missing optional controls have the same zero values as Automatic.
+	reach, _ := data.FieldValueByName("Range").(float32)
+	priority, _ := data.FieldValueByName("ShadowPriority").(float32)
+	engine_entity_data_light.LightEntityData{
+		Ambient:        data.FieldValueByName("Ambient").(matrix.Vec3),
+		Diffuse:        data.FieldValueByName("Diffuse").(matrix.Vec3),
+		Specular:       data.FieldValueByName("Specular").(matrix.Vec3),
+		Intensity:      data.FieldValueByName("Intensity").(float32),
+		Constant:       data.FieldValueByName("Constant").(float32),
+		Linear:         data.FieldValueByName("Linear").(float32),
+		Quadratic:      data.FieldValueByName("Quadratic").(float32),
+		Cutoff:         data.FieldValueByName("Cutoff").(float32),
+		OuterCutoff:    data.FieldValueByName("OuterCutoff").(float32),
+		CastsShadows:   data.FieldValueByName("CastsShadows").(bool),
+		Range:          reach,
+		ShadowPriority: priority,
+	}.Apply(&l.light.Light)
 }
 
 func (c *LightEntityDataRenderer) createLines(host *engine.Host, transform *matrix.Transform) rendering.DrawInstance {

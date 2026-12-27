@@ -51,8 +51,10 @@ func LoadLaunchParams() {
 	if runtime.GOOS == "windows" {
 		flag.BoolVar(&LaunchParams.Win32Test, "win32test", false, "Run the standalone Win32 window and input test")
 	}
-	if build.Debug {
+	if build.Debug || build.RendererBenchmark {
 		flag.StringVar(&LaunchParams.IntegrationTest, "integrationtest", "", "The name of an integration test that should be ran")
+	}
+	if build.Debug {
 		flag.BoolVar(&LaunchParams.Trace, "trace", false, "If supplied, the entire run will be traced")
 		flag.StringVar(&LaunchParams.StartStage, "startStage", "", "Used to force the build to start on a specific stage")
 		flag.BoolVar(&LaunchParams.AutoTest, "autotest", false, "If supplied, runs automated integration tests and exits")

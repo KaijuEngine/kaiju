@@ -1,4 +1,4 @@
-//go:build debug && editor
+//go:build (debug || rendererbench) && editor
 
 // Copyright (c) 2015-present Brent Farris. MIT License.
 
@@ -7,6 +7,7 @@ package integration_testing
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"time"
 
@@ -24,7 +25,7 @@ import (
 )
 
 func init() {
-	for _, scene := range []string{"instances", "materials", "lighting", "ui", "arch", "pan", "particles", "uploads", "static"} {
+	for _, scene := range []string{"instances", "materials", "lighting", "ui", "arch", "pan", "particles", "uploads", "static", "warehouse"} {
 		tests["bench-"+scene] = func(host *engine.Host) { rendererBenchmark(host, scene) }
 	}
 }
@@ -34,7 +35,11 @@ func init() {
 // a GPU wait between consecutive frames. Readbacks run after measurement.
 // KAIJU_BENCH_GPU=1 is a separate profiling run with timestamp queries.
 func rendererBenchmark(host *engine.Host, scene string) {
-	const warmup, n = 120, 300
+	const warmup = 120
+	n := 300
+	if scene == "warehouse" {
+		n = warehouseRoute
+	}
 	host.SetFrameRateLimit(0)
 	advance := benchmarkScene(host, scene)
 	dev := host.Window.GpuInstance.PrimaryDevice()
@@ -52,11 +57,24 @@ func rendererBenchmark(host *engine.Host, scene string) {
 	}
 	var clock chrono.HighResolutionTimer
 	var prev, total time.Duration
-	var intervals [n]time.Duration
+	intervals := make([]time.Duration, n)
+	var before, after runtime.MemStats
+	var shadowSamples warehouseShadowSamples
+	view, _ := host.RenderViews.Default()
+	var warmupPeak time.Duration
+	lastWarmup := time.Now()
 	i := -warmup
 	host.Updater.AddUpdate(func(float64) {
+		if i <= 0 && scene == "warehouse" {
+			now := time.Now()
+			warmupPeak = max(warmupPeak, now.Sub(lastWarmup))
+			lastWarmup = now
+		}
 		if i == 0 {
 			drain()
+			if scene == "warehouse" {
+				runtime.ReadMemStats(&before)
+			}
 			if gpu != nil {
 				host.RunOnRenderThread(func(d *rendering.GPUDevice) {
 					if !d.GPUTiming().Supported {
@@ -72,6 +90,12 @@ func rendererBenchmark(host *engine.Host, scene string) {
 			if i == n {
 				drain()
 				total = clock.Elapsed()
+				if scene == "warehouse" {
+					runtime.ReadMemStats(&after)
+				}
+			}
+			if scene == "warehouse" {
+				shadowSamples.add(view.LocalShadowStats())
 			}
 		}
 		if i < n {
@@ -113,10 +137,22 @@ func rendererBenchmark(host *engine.Host, scene string) {
 			}
 			fmt.Printf("BENCH RT mode=%s backend=%s instances=%d materials=%d acceleration_bytes=%d filtered=%t reflections=%t gi=%t\n", mode, caps.ActiveBackend, rays.Instances, rays.Materials, rays.AccelerationBytes, rays.Denoised, rays.Reflections, rays.GlobalIllumination)
 		}
-		slices.Sort(intervals[:])
-		fmt.Printf("BENCH scene=%s api=%s size=%dx%d frames=%d mean_ms=%.5f p50_ms=%.5f p95_ms=%.5f fps=%.2f\n", scene, dev.Backend(), extent.Width(), extent.Height(), n, float64(total)/n/1e6, float64(intervals[n/2-1])/1e6, float64(intervals[95*n/100-1])/1e6, n/total.Seconds())
+		slices.Sort(intervals)
+		if scene == "warehouse" {
+			shadowSamples.report(n)
+			host.RunOnRenderThread(func(d *rendering.GPUDevice) {
+				w, h := d.SceneRasterSize(view)
+				if w != int(extent.Width()) || h != int(extent.Height()) {
+					panic(fmt.Sprintf("warehouse requires native raster, got %dx%d for %dx%d", w, h, extent.Width(), extent.Height()))
+				}
+				fmt.Printf("BENCH warehouse raster=%dx%d present=%v warmup_peak_ms=%.5f p99_ms=%.5f max_ms=%.5f mallocs=%d bytes=%d gc=%d\n",
+					w, h, host.PresentationStatus().Active, float64(warmupPeak)/1e6, float64(intervals[99*n/100-1])/1e6, float64(intervals[n-1])/1e6,
+					after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
+			})
+		}
+		fmt.Printf("BENCH scene=%s api=%s size=%dx%d frames=%d mean_ms=%.5f p50_ms=%.5f p95_ms=%.5f fps=%.2f\n", scene, dev.Backend(), extent.Width(), extent.Height(), n, float64(total)/float64(n)/1e6, float64(intervals[n/2-1])/1e6, float64(intervals[95*n/100-1])/1e6, float64(n)/total.Seconds())
 		if gpu != nil {
-			var samples [n]time.Duration
+			samples := make([]time.Duration, n)
 			sums := map[string]time.Duration{}
 			for j := range gpu {
 				s := &gpu[j]
@@ -130,7 +166,7 @@ func rendererBenchmark(host *engine.Host, scene string) {
 			}
 			slices.Sort(samples[:])
 			for key, t := range sums {
-				sums[key] = t / n
+				sums[key] = t / time.Duration(n)
 			}
 			fmt.Printf("BENCH GPU scene=%s api=%s p50_ms=%.5f p95_ms=%.5f passes=%v\n", scene, dev.Backend(), float64(samples[n/2-1])/1e6, float64(samples[95*n/100-1])/1e6, sums)
 		}
@@ -144,6 +180,8 @@ func benchmarkScene(host *engine.Host, scene string) func(int) {
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 8}, matrix.Vec3{})
 	cam.SetFOV(60)
 	switch scene {
+	case "warehouse":
+		return benchmarkWarehouse(host)
 	case "ui":
 		t := &uiFrameCost{host: host, size: 1}
 		t.load()

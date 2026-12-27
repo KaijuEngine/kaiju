@@ -50,9 +50,10 @@ you back away, try increasing **View range**.
   light. Increase **Sun radius** in radians for softer edges. Directional
   shadows take priority over the shorter **Contact shadows** rays. Use
   **Contact reach** to limit those rays to nearby blockers.
-- **Local lights** covers point and spot lights with **Casts Shadows** and
-  no raster shadow map. The first eligible lights take priority up to
-  **Max lights**. Increase **Light radius** in meters for softer edges.
+- **Local lights** traces shadows from eligible point and spot lights with
+  **Casts Shadows** enabled. **Max lights** limits how many use rays.
+  Other local lights can still use [raster shadows](shadows.md#point-and-spot-lights).
+  Increase **Light radius** in meters for softer edges.
 - **Ambient occlusion** darkens nearby creases. **AO radius** sets the search
   distance and **AO strength** sets the darkening. Clear the checkbox to
   disable it.

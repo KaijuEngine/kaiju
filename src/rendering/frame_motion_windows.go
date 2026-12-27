@@ -56,7 +56,7 @@ func (b *direct3D) finishScene(g *GPUDevice, state *globalUniformBufferSet, shad
 	if t != nil && t.active && !t.recorded {
 		if b.rays.active {
 			b.markPass("rigid_motion")
-		} else {
+		} else if len(b.spriteMotion) == 0 {
 			b.markPass("temporal")
 		}
 		if err := b.ResolveOIT(); err != nil {
@@ -71,9 +71,13 @@ func (b *direct3D) finishScene(g *GPUDevice, state *globalUniformBufferSet, shad
 			return errors.Join(err, b.EndWorld(b.globals))
 		}
 		if t.push.valid != 0 && len(b.spriteMotion) > 0 {
+			b.markPass("vfx_motion")
 			if err := b.drawSpriteMotion(t); err != nil {
 				return errors.Join(err, b.EndWorld(b.globals))
 			}
+		}
+		if !b.rays.active && len(b.spriteMotion) > 0 {
+			b.markPass("temporal")
 		}
 		if t.upscaling() {
 			u.ScreenSize = matrix.Vec2{matrix.Float(t.width), matrix.Float(t.height)}

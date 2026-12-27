@@ -6,14 +6,34 @@ import "fmt"
 
 // Effects retain their normal CPU player, animation curves, lifetime, lighting
 // and frustum capture. Consume the packedSprite stream as four float4 rows.
-func webVFXShader(stride uint32, textures int) (string, error) {
+func webVFXShader(stride uint32, textures int, cinematic bool) (string, error) {
 	if stride != uint32(spriteStride) || textures < 1 {
 		return "", fmt.Errorf("WebGPU VFX: invalid particle layout (%d bytes, %d textures)", stride, textures)
 	}
-	return webBindings(textures) + webVFX, nil
+	if !cinematic {
+		return webBindings(textures) + webVFXStart + webVFXVertex + webVFXFragment + webVFXLast, nil
+	}
+	// Only cinematic materials have lighting push constants. Leave regular
+	// sprites independent of the light grid, including their pipeline layout.
+	code := webBindings(textures) + webLightingInputs + webSkySample + webLighting + webParticleLights +
+		webVFXStart + webParticleFields + webVFXVertex + webParticlePosition + webVFXFragment + webParticleResponse
+	if textures >= 2 {
+		code += `        if(pushData[2].z>0.0){normal=textureSampleLevel(tex1,smp1,uvLight,0.).xyz*2.-1.;}
+`
+	}
+	if textures >= 4 {
+		code += `        if((u32(pushData[0].x)&3u)==2u) {
+            positive=textureSampleLevel(tex2,smp2,uvLight,0.).rgb;
+            negative=textureSampleLevel(tex3,smp3,uvLight,0.).rgb;
+        }
+`
+	}
+	return code + `        rgb*=particleLight(fin,normal,positive,negative,alpha);
+    }
+` + webVFXLast, nil
 }
 
-const webVFX = `
+const webVFXStart = `
 @group(0) @binding(23) var sceneDepth: texture_depth_2d;
 
 // Invert the active clip transform for orthographic and perspective views.
@@ -27,6 +47,14 @@ struct Particle {
     @location(1) @interpolate(flat) color: vec4f,
     @location(2) @interpolate(flat) effect: vec4f,
     @location(3) @interpolate(flat) sheet: vec4f,
+`
+
+const webParticleFields = `
+    @location(4) world: vec3f,
+    @location(5) @interpolate(flat) right: vec2f,
+`
+
+const webVFXVertex = `
 }
 
 @vertex fn vsMain(mesh:Mesh, @builtin(instance_index) index:u32)->Particle {
@@ -51,13 +79,13 @@ struct Particle {
         out.sheet = vec4f(1.,1.,f32(frame % grid.x),f32(frame / grid.x)) / vec4f(grid.xyxy);
     }
     let offset = mesh.position.xy * size.xy;
+    var up = vec2f(0.,1.);
     if (shape == 4u || shape == 9u) {
         let angle = age * 6.283185307;
         let axis = vec2f(cos(angle),sin(angle));
         let q = mat2x2f(axis,vec2f(-axis.y,axis.x)) * offset;
         center += view * vec4f(q.x,0.,-q.y,0.);
     } else {
-        var up = vec2f(0.,1.);
         if (shape == 1u || shape == 3u) {
             let velocity = (view*vec4f(motion.xyz,0.)).xy;
             if (dot(velocity,velocity)>0.0001) { up = normalize(velocity); }
@@ -67,6 +95,14 @@ struct Particle {
         }
         center += vec4f(mat2x2f(vec2f(up.y,-up.x),up)*offset,0.,0.);
     }
+`
+
+const webParticlePosition = `
+    out.right=vec2f(up.y,-up.x);
+    out.world=transpose(mat3x3f(view[0].xyz,view[1].xyz,view[2].xyz))*(center.xyz-view[3].xyz);
+`
+
+const webVFXFragment = `
     out.clip = toClip(globalsMatrix(4u) * center);
     return out;
 }
@@ -155,6 +191,71 @@ fn stroke(d:f32, width:f32, aa:f32)->f32 {
     }
     default: {}
     }
+`
+const webVFXLast = `
     return vec4f(rgb,clamp(alpha,0.,1.));
+}
+`
+
+const webParticleResponse = `
+    if(pushData[0].x>0.0 && pushData[2].w==0.0 && alpha>0.0){
+        var normal=vec3f(p.x,-p.y,sqrt(max(0.,1.-r)));
+        var positive=vec3f(1.);
+        var negative=vec3f(1.);
+        let uvLight=select(fin.uv,fin.sheet.zw+fin.sheet.xy*fin.uv,fin.sheet.x>0.);
+`
+
+// Web particles are billboards. Evaluate the spatial list at the fragment
+// rather than using the camera's nearest lights for the entire layer.
+const webParticleLights = `
+fn particleLight(fin:Particle,normal:vec3f,positive:vec3f,negative:vec3f,opacity:f32)->vec3f {
+    let view=mat3x3f(g[0].xyz,g[1].xyz,g[2].xyz);
+    let axis=fin.right;
+    let basis=transpose(view)*mat3x3f(vec3f(axis,0),vec3f(-axis.y,axis.x,0),vec3f(0,0,1));
+    let n=unit(basis*normal,basis[2]);
+    let eye=unit(g[16].xyz-fin.world,basis[2]);
+    var rgb=vec3f(.04);
+    if(g[680].w>0.0){rgb+=irradiance(n.y);}
+    let region=gridRange(fin.world);
+    let optics=pushData[0];
+    let tier=u32(optics.x)>>2u;
+    var suns=lightGrid[8];
+    var cursor=0u;
+    while(suns!=0u || cursor<region.y){
+        var light:KaijuLight;
+        var vis=1.;
+        if(suns!=0u){
+            let i=firstTrailingBit(suns);
+            suns&=suns-1u;
+            let info=uniformLight(i);
+            light=readLight(fin.world,info,1.);
+            if(bitcast<i32>(info.extra.x)>=0){vis=shadowVisibility(fin.world,i,1.);}
+        }else{
+            var i=cursor;
+            if(region.x!=0u){i=lightGrid[region.x+cursor];}
+            cursor++;
+            let info=gridLight(i);
+            let fade=lightFade(fin.world,info);
+            if(fade<=0.0||info.pos.w<=0.0){continue;}
+            light=readLight(fin.world,info,fade);
+            vis=localVisibility(fin.world,info,1.);
+            // Keep the diffuse fill for lights beyond the detail budget.
+            if(tier!=0u && cursor>(4u>>(tier-1u))){
+                rgb+=light.intensity*(vis*.5/3.14159265);
+                continue;
+            }
+        }
+        let nl=dot(n,light.direction);
+        var response=.2+.8*max(0.,.75*nl+.25);
+        if((u32(optics.x)&3u)==2u){
+            let l=light.direction*basis;
+            response=dot(l*l,select(negative,positive,l>vec3f(0)));
+        }
+        let mu=clamp(-dot(light.direction,eye),-1.,1.);
+        let inv=inverseSqrt(max(1.+optics.w*optics.w-2.*optics.w*mu,.0025));
+        let phase=(1.-optics.w*optics.w)*inv*inv*inv;
+        rgb+=light.intensity*(vis*response*phase*exp(-pushData[1].x*opacity*(1.-nl)*2.)/3.14159265);
+    }
+    return rgb;
 }
 `

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/authoring/materialcook"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
@@ -31,6 +32,10 @@ const (
 // The preview queue serializes draws. Keep one small target and one private
 // program slot, independent of Stage materials and the live Studio comparison.
 func (p *ContentPreviewer) renderMaterial(raw []byte) ([]byte, error) {
+	raw, _, err := materialcook.Upgrade(context.Background(), raw)
+	if err != nil {
+		return nil, err
+	}
 	var data rendering.MaterialData
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return nil, err

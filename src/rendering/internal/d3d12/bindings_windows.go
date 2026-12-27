@@ -283,7 +283,8 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 	if snapshot.matches(layout, b) {
 		return nil
 	}
-	*snapshot = descriptorSnapshot{views: snapshot.views[:0], sky: b.bufferView(8), post: b.bufferView(9), maxAnisotropy: b.MaxAnisotropy}
+	*snapshot = descriptorSnapshot{views: snapshot.views[:0], sky: b.bufferView(8), post: b.bufferView(9),
+		localLights: b.bufferView(localLightBinding), maxAnisotropy: b.MaxAnisotropy}
 	reuse := true
 	var srvs, samplers int
 	for _, entry := range layout {

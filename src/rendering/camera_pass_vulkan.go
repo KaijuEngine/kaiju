@@ -203,7 +203,9 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	id := g.cameraShader.RenderId
 	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
-	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &set, 0, nil)
+	// Use the same persistent descriptor handle as the update above. Taking
+	// the address of a local handle here would allocate on every camera pass.
+	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &c.writes[0].DstSet, 0, nil)
 	c.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessMemoryWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit | vc.AccessShaderWriteBit)}
 	source := vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit)
 	for i := 0; i <= state.camera.count; i++ {

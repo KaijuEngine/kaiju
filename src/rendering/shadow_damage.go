@@ -10,9 +10,46 @@ import (
 // shadowDamage covers one transition of a group's captured instance buffer.
 // A cache older than from must redraw the entire cascade.
 type shadowDamage struct {
-	from   uint64
-	bounds geometry.AABB
-	valid  bool
+	from    uint64
+	bounds  geometry.AABB
+	valid   bool
+	split   bool
+	regions *localShadowRegions
+}
+
+// A group can contain moving objects in distant rooms. Keep a few disjoint
+// boxes for local lights, preserving the existing union for directional
+// cascades and for overflow. Allocate only after the first disjoint edit.
+type localShadowRegions struct {
+	boxes [8]geometry.AABB
+	count int
+}
+
+func (d *shadowDamage) separate(box geometry.AABB) {
+	if d.regions == nil || d.regions.count == 0 {
+		if d.bounds.AABBIntersect(box) {
+			return
+		}
+		if d.regions == nil {
+			d.regions = new(localShadowRegions)
+		}
+		d.regions.boxes[0] = d.bounds
+		d.regions.count = 1
+	}
+	r := d.regions
+	for i := range r.count {
+		if r.boxes[i].AABBIntersect(box) {
+			r.boxes[i] = geometry.AABBUnion(r.boxes[i], box)
+			return
+		}
+	}
+	if r.count == len(r.boxes) {
+		// Keep the allocation for the next capture.
+		d.split, r.count = false, 0
+		return
+	}
+	r.boxes[r.count] = box
+	r.count++
 }
 
 // compare runs before the current record overwrites the old one. Compare
@@ -51,6 +88,9 @@ func (d *shadowDamage) include(local geometry.AABB, record []byte) bool {
 	}
 	b := local.Transform(model)
 	if d.valid {
+		if d.split {
+			d.separate(b)
+		}
 		b = geometry.AABBUnion(d.bounds, b)
 	}
 	for i, extent := range b.Extent {

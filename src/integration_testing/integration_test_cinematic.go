@@ -59,7 +59,6 @@ func testCinematicLighting(host *engine.Host) {
 	host.Lighting().Lights.Add(&host.NewEntity().Transform, sun)
 	view, _ := host.RenderViews.Default()
 	view.SetSkyEnvironment(env)
-	view.SetClusteredLighting(true)
 	view.SetTemporalAA(false)
 
 	cube, sphere := rendering.NewMeshTexturableCube(host.MeshCache()), rendering.NewMeshSphere(host.MeshCache(), 1, 64, 64)

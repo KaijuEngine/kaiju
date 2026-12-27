@@ -32,8 +32,17 @@ func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 			g.presentMode = display.PresentModeVSync
 		}
 		g.rayPreview = testName == "lighting-workspace" || testName == "lighting-gi" || testName == "ray-bounce"
-		if testName == "bench-lighting" || testName == "bench-static" {
-			switch size := os.Getenv("KAIJU_BENCH_RESOLUTION"); size {
+		warehouse := testName == "bench-warehouse" || testName == "warehouse-lights"
+		if testName == "bench-warehouse" {
+			// Avoid a 60 Hz presentation cap on systems supporting tearing.
+			g.presentMode = display.PresentModeNoVSync
+		}
+		if testName == "bench-lighting" || testName == "bench-static" || warehouse {
+			size := os.Getenv("KAIJU_BENCH_RESOLUTION")
+			if warehouse && size == "" {
+				size = "1920x1080"
+			}
+			switch size {
 			case "", "1280x720":
 				g.width, g.height = 1280, 720
 			case "1920x1080":

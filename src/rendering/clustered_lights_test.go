@@ -18,7 +18,7 @@ func TestClusteredLightLayout(t *testing.T) {
 	}
 }
 
-// Mirror pbrClusterMask for points inside the visible frustum.
+// Mirror the compatibility mask for shaders using the old global uniforms.
 func clusterTestMask(ubo *GlobalShaderData, point matrix.Vec3) uint32 {
 	params := ubo.ClusterParams
 	mask := uint32(params[3])
@@ -121,8 +121,8 @@ func TestClusteredLightingViewUpdate(t *testing.T) {
 	}
 	frame = newRenderViewFrame(v)
 	update()
-	if data.ClusteredLights != (ClusteredLights{}) {
-		t.Fatal("legacy view retained the enabled grid")
+	if data.ClusteredLights != (ClusteredLights{ClusterParams: matrix.Vec4{1}}) {
+		t.Fatal("deprecated view switch disabled automatic lighting")
 	}
 }
 
@@ -144,8 +144,8 @@ func TestProfileKeepsVisibleLightAcrossCameraSort(t *testing.T) {
 	// in the host's distance-sorted list. Both still reach the origin.
 	for _, x := range []matrix.Float{-.25, .25} {
 		cam.SetPositionAndLookAt(matrix.Vec3{x, 0, 6}, matrix.Vec3Zero())
-		lights.Lights[3].SetPosition(matrix.Vec3{4*x, 1, 0})
-		lights.Lights[4].SetPosition(matrix.Vec3{-4*x, 1, 0})
+		lights.Lights[3].SetPosition(matrix.Vec3{4 * x, 1, 0})
+		lights.Lights[4].SetPosition(matrix.Vec3{-4 * x, 1, 0})
 		if err := g.updateGlobalUniformBufferForView(newRenderViewFrame(v), cam, nil, lights, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -160,8 +160,8 @@ func TestProfileKeepsVisibleLightAcrossCameraSort(t *testing.T) {
 	if err := g.updateGlobalUniformBufferForView(newRenderViewFrame(v), cam, nil, lights, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := clusterTestMask(&u, matrix.Vec3Zero()); got != 0b01111 {
-		t.Fatalf("disabling the profile option did not restore legacy selection: %05b", got)
+	if got := clusterTestMask(&u, matrix.Vec3Zero()); got != 0b11111 {
+		t.Fatalf("retired profile option dropped a visible light: %05b", got)
 	}
 }
 

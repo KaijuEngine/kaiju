@@ -249,7 +249,6 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		}
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
-			e.write("#define KAIJU_MATERIAL_LIGHT_MASK")
 			// Depth-writing Studio surfaces share the native PBR receiver contract.
 			// The view decides at runtime whether it needs the payload.
 			if !IsBlended(e.Blend) && e.DiagnosticOutput == nil {
@@ -293,6 +292,7 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("layout(set = 0, binding = 11) uniform sampler2D sceneDepth;")
 	}
 	if e.Shadow && vertex {
+		e.write("#include \"local_light_data.glsl\"")
 		e.write("layout(push_constant) uniform Push { int CascadeIndex; };")
 	}
 	if e.Picking {
@@ -311,9 +311,6 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#ifdef KAIJU_RAY_SHADOWS")
 		e.write("#include \"ray_receiver.glsl\"")
 		e.write("#endif")
-		// pbr_shade.glsl shares the native call signature. The material
-		// variant ignores its instance IDs in favor of a per-view mask.
-		e.write("const ivec4 fragLightIds = ivec4(-1);")
 		if _, ok := e.Outputs["normal_map"]; ok {
 			e.block(meshNormal)
 		}

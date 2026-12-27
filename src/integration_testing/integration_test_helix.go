@@ -41,8 +41,6 @@ func helixConduit(host *engine.Host, profile bool) {
 	draw.Transform.SetPosition(matrix.Vec3{-1.65, -.065, 0})
 	draw.Transform.SetScale(matrix.Vec3{1.45, .18, 1.45})
 	host.Drawings.AddDrawing(draw)
-	view, _ := host.RenderViews.Default()
-	view.SetClusteredLighting(true)
 	cam := host.PrimaryCamera()
 	eye, aim := matrix.Vec3{.65, 2.75, 5.15}, matrix.Vec3{0, 1, 0}
 	cam.SetFOV(42)

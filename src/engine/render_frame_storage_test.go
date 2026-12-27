@@ -111,6 +111,64 @@ func TestTurntableFrameStorage(t *testing.T) {
 	}
 }
 
+func TestRenderFrameAllLights(t *testing.T) {
+	h := NewHost("lights", nil, nil)
+	h.Window = &windowing.Window{}
+	other := cameras.NewStandardCamera(320, 240, 320, 240, matrix.Vec3{})
+	other.SetPositionAndLookAt(matrix.Vec3{-50, 0, 0}, matrix.Vec3{-60, 0, 0})
+	if _, err := h.RenderViews.Create(rendering.RenderViewOptions{Name: "opposite", Camera: other}); err != nil {
+		t.Fatal(err)
+	}
+	h.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{50, 0, 0}, matrix.Vec3{60, 0, 0})
+	const n = 512
+	point := rendering.NewLight(new(rendering.GPUDevice), nil, nil, rendering.LightTypePoint)
+	point.SetRange(2)
+	var side [n + 1]matrix.Float
+	for i := range n {
+		x := matrix.Float(60)
+		if i%2 == 0 {
+			x = -x
+		}
+		point.SetPosition(matrix.Vec3{x, 0, 0})
+		entry := h.lighting.Lights.Add(nil, point)
+		side[entry.StableID()] = x
+	}
+	old := h.CaptureRenderFrame()
+	if len(old.Lights.Lights) != n || len(old.Views) != 2 {
+		t.Fatalf("captured %d lights for %d views", len(old.Lights.Lights), len(old.Views))
+	}
+	for _, v := range old.Views {
+		camera := v.Camera().(cameras.Camera)
+		ubo := rendering.GlobalShaderData{View: camera.View(), Projection: camera.Projection()}
+		var grid rendering.LocalLightGrid
+		grid.Build(&ubo, camera, old.Lights)
+		if len(grid.Sources) != n/2 {
+			t.Fatalf("%s view selected %d of %d visible lights", v.Name(), len(grid.Sources), n/2)
+		}
+		for _, src := range grid.Sources {
+			if side[old.Lights.Lights[src].StableID()]*camera.Position()[0] <= 0 {
+				t.Fatalf("%s view selected opposite room light %d", v.Name(), src)
+			}
+		}
+	}
+	slot := &renderFrameStorage{}
+	h.PrimaryCamera().SetPositionAndLookAt(other.Position(), matrix.Vec3{-60, 0, 0})
+	h.captureRenderFrame(slot)
+	if len(slot.frame.Lights.Lights) != n || slot.frame.Lights.HasChanges {
+		t.Fatal("camera motion changed the frame light set")
+	}
+	for i := range old.Lights.Lights {
+		if old.Lights.Lights[i].StableID() != slot.frame.Lights.Lights[i].StableID() {
+			t.Fatalf("camera motion changed light %d", i)
+		}
+	}
+	h.lighting.Lights.Clear()
+	h.captureRenderFrame(slot)
+	if len(slot.frame.Lights.Lights) != 0 || !slot.frame.Lights.HasChanges || !old.Lights.Lights[0].IsValid() {
+		t.Fatal("clearing the scene must leave a retained frame intact")
+	}
+}
+
 func TestRenderThreadRejectsRequestsDuringTeardown(t *testing.T) {
 	r := NewRenderThread(nil)
 	h := Host{renderThread: r}

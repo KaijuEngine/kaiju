@@ -124,6 +124,10 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	u.CascadeCount = min(u.CascadeCount, int32(n))
 	viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), state.mapped[0])
 	globals := b.upload(b.packed)
+	localDepth, err := b.locals.prepare(b, state, view, d.localShadowCasters(view), u, globals)
+	if err != nil {
+		return err
+	}
 	for _, step := range d.plan {
 		if !step.shadow || step.cascade < 0 || step.cascade >= int(u.CascadeCount) {
 			continue
@@ -152,6 +156,8 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	}
 	world := b.resize(&b.world, color.width, color.height, "rgba16float", 8)
 	p := b.beginPass(world, depth, globals, -1, bg, false)
+	p.lightGrid = b.upload(webBytes(state.localGrid.Words))
+	p.localDepth = localDepth
 	var first error
 	for _, step := range d.plan {
 		if step.shadow {

@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"kaijuengine.com/editor/authoring/materialcook"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/editor/editor_embedded_content"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/materials"
@@ -24,12 +28,94 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
+func lightingMaterialSDK(t *testing.T) {
+	t.Helper()
+	original := pfs.EngineFS
+	t.Cleanup(func() { pfs.EngineFS = original })
+	pfs.EngineFS.EngineFileSystemInterface = os.DirFS("../..").(pfs.EngineFileSystemInterface)
+}
+
+func TestMaterialLightingUpgrade(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	lightingMaterialSDK(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := guidProject(t)
+	s, err := ms.FromPreset("metal")
+	must(err)
+	s.Shadows = true
+	data, err := materialcook.Build(t.Context(), s.Doc, materialcook.Options(s, "lens"))
+	must(err)
+	data.Program.LightingVersion = 0
+	data.Program.Surface.Fragment = []byte("obsolete")
+	raw, err := json.Marshal(struct {
+		rendering.MaterialData
+		Studio ms.State
+	}{data, s})
+	must(err)
+	path := guidAsset(t, p, "Material", "lens", string(raw), "")
+	check := func(raw []byte, archive bool) {
+		t.Helper()
+		var out rendering.MaterialData
+		must(json.Unmarshal(raw, &out))
+		must(out.ValidateProgram())
+		if out.Program.LightingVersion != rendering.MaterialLightingVersion || out.Program.Shadow == nil ||
+			archive != (out.Program.Picking == nil) || out.Program.Surface.Shader.Name != data.Program.Surface.Shader.Name {
+			t.Fatal("lost lighting, identity, picking or shadow program")
+		}
+		if !archive {
+			got, err := ms.ReadSource(raw)
+			must(err)
+			if ms.Revision(got) != ms.Revision(s) {
+				t.Fatal("source changed")
+			}
+		}
+		same, changed, err := materialcook.Upgrade(t.Context(), raw)
+		must(err)
+		if changed || !bytes.Equal(same, raw) {
+			t.Fatal("unnecessary rebuild")
+		}
+	}
+	editor := editor_embedded_content.EditorContent{Pfs: p.FileSystem()}
+	editor.SetProjectContentIndex(p.CacheDatabase().List())
+	preview, err := editor.Read("lens")
+	must(err)
+	check(preview, false)
+	must(p.CacheDatabase().WriteDebugIndex(p.FileSystem(), "entry", "main"))
+	var paths map[string]string
+	must(json.Unmarshal([]byte(guidRead(t, p, pfs.DebugFolder+"/paths.json")), &paths))
+	if paths[path] != paths["lens"] || paths[strings.TrimPrefix(path, "Content/")] != paths["lens"] || paths["lens"] == path {
+		t.Fatal("debug aliases bypassed the upgraded material")
+	}
+	check([]byte(guidRead(t, p, paths["lens"])), false)
+	cc, err := p.CacheDatabase().Read("lens")
+	must(err)
+	a := archiveMaterials{programs: map[string][]byte{}}
+	product, err := p.materialForArchive(&a, cc, raw)
+	must(err)
+	check(product, true)
+	if guidRead(t, p, path) != string(raw) {
+		t.Fatal("overwrote material source")
+	}
+	data.Program.Surface.Shader.Properties[0].ID = "different"
+	if err := materialcook.Refresh(t.Context(), &data, s); err == nil {
+		t.Fatal("accepted incompatible saved controls")
+	}
+}
+
 // Build real archives through both the graph collector and stage serializer.
 // The alternative is a source-only asset, not itself an export root.
 func TestMaterialQualityArchive(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")
 	}
+	lightingMaterialSDK(t)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -67,6 +153,10 @@ func TestMaterialQualityArchive(t *testing.T) {
 	cook := func(id string, s ms.State) []byte {
 		mat, err := materialbuild.Build(t.Context(), s.Doc, materialbuild.Options{ID: id, Picking: true, IncludeDir: "../editor_embedded_content/editor_content/renderer/src"})
 		must(err)
+		if id == "candidate" {
+			// Approval digests refer to the original, pre-upgrade candidate.
+			mat.Program.LightingVersion = 0
+		}
 		raw, err := json.Marshal(struct {
 			rendering.MaterialData
 			Studio ms.State
@@ -103,6 +193,9 @@ func TestMaterialQualityArchive(t *testing.T) {
 			var mat rendering.MaterialData
 			must(json.Unmarshal(raw, &mat))
 			must(mat.ValidateProgram())
+			if mat.Program.LightingVersion != rendering.MaterialLightingVersion {
+				t.Fatal("old lighting program shipped")
+			}
 			if mat.Program.Picking != nil {
 				t.Fatal("picking shader shipped")
 			}

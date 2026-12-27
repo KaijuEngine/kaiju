@@ -419,6 +419,27 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 	return e.recordPass(g, cmd, key, textures, tlas, settings, nil)
 }
 
+// Vulkan records ray queries after the opaque commands. The mapped upload is
+// still owned by this frame until queue submission. Hand off only successfully
+// traced lights, leaving the atlas available when ray setup fails.
+func (state *globalUniformBufferSet) handoffLocalRays(slot int, u *GlobalShaderData) {
+	block := state.localUploads[slot]
+	if block == nil || len(state.localGrid.Sources) == 0 {
+		return
+	}
+	grid := &state.localGrid
+	dst := unsafe.Slice((*uint32)(unsafe.Pointer(&block.mapped[0])), len(block.mapped)/4)
+	for i, source := range grid.Sources {
+		legacy := grid.LegacySlots[source]
+		if legacy < 0 || u.LightInfos[legacy].FarPlane >= 0 {
+			continue
+		}
+		base := localLightHeaderWords + i*localLightRecordWords
+		dst[base+22] = floatWord(matrix.Float(u.LightInfos[legacy].FarPlane))
+		dst[base+27] = 0
+	}
+}
+
 // Both passes share the same HDR resolve, history buffers, and fenced
 // descriptor lifetime. Only the indirect pass needs hit material data.
 func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView, textures []*Texture, tlas vk.AccelerationStructureKHR, settings RayTracingSettings, indirect *rayIndirect) error {
@@ -497,6 +518,9 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 	}
 	if !e.prepareReceiver(u, state, settings, data, phase, indirect != nil) {
 		return nil
+	}
+	if indirect == nil && e.local {
+		state.handoffLocalRays(slot, u)
 	}
 	if indirect != nil {
 		indirect.pipelineActive = !software && indirect.selectPipeline(g, settings.Backend, w, h)

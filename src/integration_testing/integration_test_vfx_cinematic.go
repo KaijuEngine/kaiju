@@ -43,7 +43,6 @@ func vfxCinematicAlloc(host *engine.Host, adaptive bool) {
 	must(err)
 	view, _ := host.RenderViews.Default()
 	view.SetTemporalAA(true)
-	view.SetClusteredLighting(true)
 	view.SetSkyEnvironment(rendering.SkyEnvironment{
 		Exposure: 1, Zenith: matrix.Vec3{.014, .021, .043},
 		Horizon: matrix.Vec3{.008, .011, .024}, Ground: matrix.Vec3{.004, .006, .012},
