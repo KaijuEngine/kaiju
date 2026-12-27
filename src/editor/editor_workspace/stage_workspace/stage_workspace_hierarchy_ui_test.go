@@ -17,7 +17,6 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	_ "kaijuengine.com/engine/ui/markup/css/properties"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -28,7 +27,7 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func newHierarchyWorkspace(t *testing.T) (*StageWorkspace, *propertyEditor) {
+func newStagePanelWorkspace(t *testing.T) (*StageWorkspace, *propertyEditor) {
 	t.Helper()
 	db, err := assets.NewFileDatabase("../../editor_embedded_content/editor_content")
 	if err != nil {
@@ -44,17 +43,23 @@ func newHierarchyWorkspace(t *testing.T) (*StageWorkspace, *propertyEditor) {
 	t.Cleanup(host.UIThreads().Stop)
 	t.Cleanup(host.Threads().Stop)
 	t.Cleanup(func() { windowing.SetDragData(nil) })
-	manager := &ui.Manager{}
-	manager.Init(host)
 	editor := &propertyEditor{}
 	editor.history.Initialize(20)
 	w := &StageWorkspace{ed: editor, stageView: &editor_stage_view.StageView{}}
 	t.Cleanup(func() { runtime.KeepAlive(w) })
 	w.Host = host
+	w.UiMan.Init(host)
 	man := w.stageView.Manager()
 	man.Initialize(host, editor.History(), nil)
+	return w, editor
+}
+
+func newHierarchyWorkspace(t *testing.T) (*StageWorkspace, *propertyEditor) {
+	t.Helper()
+	w, editor := newStagePanelWorkspace(t)
 	hui := &w.hierarchyUI
-	w.hierarchyDoc, err = markup.DocumentFromHTMLAssetWithCSS(manager,
+	var err error
+	w.hierarchyDoc, err = markup.DocumentFromHTMLAssetWithCSS(&w.UiMan,
 		"editor/ui/workspace/stage_workspace_hierarchy.go.html",
 		":root { --ed-menu-bar-height: 0px; --ed-status-bar-height: 0px; }", nil, hui.setupFuncs(), nil)
 	if err != nil {

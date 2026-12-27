@@ -141,8 +141,7 @@ jobs:
         working-directory: ./src
         run: |
           go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
-          go run ./generators/embed_src
-          go build -tags="debug,editor" -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=$env:NIGHTLY_KEYS" -o ../kaiju.exe ./
+          go run ./generators/embed_src -tags="debug,editor" build -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=$env:NIGHTLY_KEYS" -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
       - name: Upload build artifacts
@@ -193,8 +192,7 @@ jobs:
         working-directory: ./src
         run: |
           go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
-          go run ./generators/embed_src
-          go build -tags="debug,editor" -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=${NIGHTLY_KEYS}" -o ../kaiju-linux ./
+          go run ./generators/embed_src -tags="debug,editor" build -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=${NIGHTLY_KEYS}" -o ../kaiju-linux ./
           ls -lh ../kaiju-linux
 
       - name: Upload build artifacts
@@ -262,8 +260,7 @@ jobs:
         working-directory: ./src
         run: |
           go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
-          go run ./generators/embed_src
-          go build -v -tags="debug,editor" -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=${NIGHTLY_KEYS}" -o ../kaiju-macos ./
+          go run ./generators/embed_src -tags="debug,editor" build -v -ldflags="-s -w -X kaijuengine.com/editor/internal/updater.Tag=${{ needs.check-changes.outputs.tag }} -X kaijuengine.com/editor/internal/updater.Revision=${{ github.sha }} -X kaijuengine.com/editor/internal/updater.PublicKeys=${NIGHTLY_KEYS}" -o ../kaiju-macos ./
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

@@ -202,8 +202,7 @@ jobs:
         if: matrix.suite == 'Build and E2E Test'
         working-directory: ./src
         run: |
-          go run ./generators/embed_src
-          go build -v -tags="debug,editor" -o ../kaiju.exe ./
+          go run ./generators/embed_src -tags="debug,editor" build -v -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
       - name: Verify nightly replacement, rollback and picker startup
@@ -214,7 +213,6 @@ jobs:
           KAIJU_TEST_NIGHTLY: '1'
         run: |
           go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
-          go run ./generators/embed_src
           go test -count=1 -timeout=8m ./editor/internal/updater/...
           go test -count=1 -tags="debug,editor,filedrop,rawsrc" -run 'TestNightly' ./editor
 
@@ -362,8 +360,7 @@ jobs:
         if: matrix.suite == 'Build and E2E Test'
         working-directory: ./src
         run: |
-          go run ./generators/embed_src
-          go build -v -tags="debug,editor" -o ../kaiju ./
+          go run ./generators/embed_src -tags="debug,editor" build -v -o ../kaiju ./
           ls -lh ../kaiju
 
       - name: Verify nightly replacement, rollback and picker startup
@@ -374,7 +371,6 @@ jobs:
           KAIJU_TEST_NIGHTLY: '1'
         run: |
           go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
-          go run ./generators/embed_src
           go test -count=1 -timeout=8m ./editor/internal/updater/...
           go test -count=1 -tags="debug,editor,filedrop,rawsrc" -run 'TestNightly' ./editor
 
@@ -509,8 +505,7 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
-          go run ./generators/embed_src
-          go build -v -tags="debug,editor" -o ../kaiju ./
+          go run ./generators/embed_src -tags="debug,editor" build -v -o ../kaiju ./
           ls -lh ../kaiju
 
       - name: Upload build artifacts
@@ -562,7 +557,6 @@ jobs:
           KAIJU_TEST_NIGHTLY: '1'
         run: |
           go build -trimpath -o editor/internal/updater/helper.bin ./editor/internal/updater/cmd/kaiju-update
-          go run ./generators/embed_src
           xvfb-run -a go test -count=1 -timeout=8m ./editor/internal/updater/...
           xvfb-run -a go test -count=1 -tags="debug,editor,filedrop,rawsrc" -run 'TestNightly' ./editor
 

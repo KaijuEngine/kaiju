@@ -14,7 +14,8 @@ const RuntimePinPrefix = "kaiju-runtime-sha256-v1:"
 
 func SkipProjectFile(name string) bool {
 	switch name {
-	case "main.ed.go", "main.ed.dbg.go", "main.ed.dbg_test.go", "main.test.go", "build/generator.go", "src.zip":
+	case "main.ed.go", "main.ed.dbg.go", "main.ed.dbg_test.go", "main.ed.sources.go", "main.ed.packed.go",
+		"main.ed_test.go", "main.test.go", "build/generator.go", "src.zip", "kaiju-build.zip":
 		return true
 	}
 	return false

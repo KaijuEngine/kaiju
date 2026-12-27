@@ -433,8 +433,7 @@ func compilePlugins(plugins []editor_plugin.PluginInfo, to, output string, persi
 	// The recompile rewrites editor_plugin_registry.go from scratch on every
 	// invocation. copyEditorCodeForRecompile above just pulled a snapshot of
 	// editor_plugin_registry.go out of EngineFS — but that snapshot was
-	// produced by the previous recompile's `go build` (which captured this
-	// very file via the //go:embed * directive in main.ed.go), so it may
+	// produced by the previous recompile's embedded sources, so it may
 	// carry stale `_ "<previously-enabled-plugin>"` lines that the current
 	// `plugins` slice no longer wants. Truncate-on-open discards the polluted
 	// copy; the header below + the per-plugin loop populate the file purely
@@ -546,22 +545,11 @@ func compilePlugins(plugins []editor_plugin.PluginInfo, to, output string, persi
 		slog.Warn("go mod tidy emitted diagnostics on plugin-augmented editor build", "output", out)
 	}
 
-	tags := pluginBuildTags()
-	if !slices.Contains(tags, "rawsrc") {
-		embedCmd := gobuild.Command("run", "./generators/embed_src")
-		embedCmd.Dir = to
-		embedCmd.Env = append(embedCmd.Env, "GOWORK=off")
-		if out, embedErr := embedCmd.CombinedOutput(); embedErr != nil {
-			slog.Error("failed to generate embedded src.zip for plugin-augmented editor build", "error", embedErr, "output", string(out))
-			return fmt.Errorf("generate src.zip: %w", embedErr)
-		}
-	}
-
 	flags, err := pluginBuildFlags(plugins)
 	if err != nil {
 		return err
 	}
-	cmd := gobuild.Command("build", "-tags="+strings.Join(tags, ","), "-ldflags="+flags, "-o", output, ".")
+	cmd := gobuild.Command("run", "./generators/embed_src", "-tags="+strings.Join(pluginBuildTags(), ","), "build", "-ldflags="+flags, "-o", output, ".")
 	cmd.Dir = to
 	cmd.Env = append(cmd.Env, "GOWORK=off")
 	if out, err := cmd.CombinedOutput(); err != nil {

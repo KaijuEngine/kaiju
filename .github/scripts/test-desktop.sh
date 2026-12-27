@@ -18,7 +18,9 @@ PATH="$vulkan_path" NAGA_WASI="$RUNNER_TEMP/material-naga/node_modules/naga-wasi
   go test -count=1 -v ./materials ./rendering/materialbuild ./rendering/offscreen ./editor/authoring/materialstudio
 
 # Compile the generated starter and documented Go examples with the exported SDK.
-go test -count=1 -run '^Test(DocumentedSDKExamples|InputActionRevisions|StarterInputActions)$' ./editor/project/project_file_system
+go test -count=1 -run '^Test(DocumentedSDKExamples|InputActionRevisions|StarterInputActions|PackagedRuntimePin)$' ./editor/project/project_file_system
+go test -count=1 -tags=debug,editor -run '^Test(EditorSources|StagePanelResizeBindings)$' . ./editor/editor_workspace/stage_workspace
+go run ./generators/embed_src -tags=debug,editor test -count=1 -run '^TestEditorSources$' .
 go test -count=1 -tags=debug,editor,filedrop,rawsrc \
   -run '^Test(RawSourceRoot|InputActionDraft|InputActionsSession|HostInputTick)$' \
   . ./engine ./editor/automation ./editor/editor_workspace/settings_workspace
@@ -38,7 +40,7 @@ go test -count=1 ./engine/ui/... ./platform/concurrent
 go test -count=1 ./network/...
 go test -count=1 -tags=steam ./platform/steam
 go build -tags=steam -o "$RUNNER_TEMP/kaiju-steam" .
-# Inspect the checkout directly. The editor job generates src.zip separately.
+# Inspect the checkout directly, without packaging the editor.
 go list -deps -tags=debug,editor,filedrop,steam,rawsrc -f '{{.ImportPath}}' . > "$RUNNER_TEMP/kaiju-packages"
 if grep -Eq '^(runtime/cgo|github.com/ebitengine/purego)(/|$)' "$RUNNER_TEMP/kaiju-packages"; then
   echo "Unexpected native binding dependency" >&2
