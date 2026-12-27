@@ -48,7 +48,7 @@ func testSettingsTooltips(host *engine.Host) {
 		}
 		return e
 	}
-	if err := os.MkdirAll(".cache/settings", 0755); err != nil {
+	if err := os.MkdirAll(capturePath("settings"), 0755); err != nil {
 		panic(err)
 	}
 	check := func(path string) {
@@ -68,7 +68,7 @@ func testSettingsTooltips(host *engine.Host) {
 	host.RunAfterFrames(16, func() { moveToPaintedCenter(host, get("RefreshRate").UI) })
 	doc := w.Doc
 	host.RunAfterFrames(30, func() {
-		check(".cache/settings/tooltip.png")
+		check(capturePath("settings/tooltip.png"))
 		row := get("RefreshRate")
 		for row != nil && !row.HasClass("settingRow") {
 			row = row.Parent.Value()
@@ -86,7 +86,7 @@ func testSettingsTooltips(host *engine.Host) {
 		moveToPaintedCenter(host, get("projectLua").UI)
 	})
 	host.RunAfterFrames(52, func() {
-		check(".cache/settings/plugin-tooltip.png")
+		check(capturePath("settings/plugin-tooltip.png"))
 		w.Shutdown()
 		ed.cleanup()
 		os.Exit(0)

@@ -35,11 +35,11 @@ func testVFXTooltips(host *engine.Host) {
 		}
 		return e
 	}
-	must(os.MkdirAll(".cache/vfx", 0755))
+	must(os.MkdirAll(capturePath("vfx"), 0755))
 	check := func(name string) {
 		img, err := captureScreenshotImage(host)
 		must(err)
-		must(writeScreenshotImage(img, ".cache/vfx/"+name+".png"))
+		must(writeScreenshotImage(img, capturePath("vfx/"+name+".png")))
 		win := host.Window
 		if _, width := tooltipBorder(img, win.Mouse.ScreenPosition(), int(win.ScalePixels(20))); width == 0 {
 			ed.cleanup()

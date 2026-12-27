@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"path/filepath"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -20,7 +21,7 @@ func init() { tests["viewport-display"] = testViewportDisplay }
 // Test the actual composite against the same scene without editor shaders.
 // A cleared world with no mesh must work before the first entity is placed.
 func testViewportDisplay(host *engine.Host) {
-	const out = ".cache/viewport/"
+	out := capturePath("viewport")
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -141,7 +142,7 @@ func testViewportDisplay(host *engine.Host) {
 		host.RunAfterFrames(12, func() {
 			img, err := captureScreenshotImage(host)
 			must(err)
-			must(writeScreenshotImage(img, out+s.name+".png"))
+			must(writeScreenshotImage(img, filepath.Join(out, s.name+".png")))
 			frames[s.name] = img
 			next(index + 1)
 		})

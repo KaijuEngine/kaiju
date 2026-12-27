@@ -6,8 +6,10 @@ import subprocess
 import tarfile
 import tempfile
 
+from kaiju_cache import CACHE_ROOT
+
 ROOT = Path(__file__).resolve().parents[2]
-CACHE = ROOT / ".cache"
+CACHE = CACHE_ROOT
 SRC = CACHE / "gi-filtered-engine/src"
 GAME = CACHE / "gi-filtered-game"
 
@@ -22,7 +24,7 @@ def change(file, old, new):
 def engine(fused=False, dedicated=False, late=False, relaxed=False, point=False):
     if fused or dedicated:
         # Keep the display trial independent of concurrent transport changes.
-        SRC.parent.mkdir()
+        SRC.parent.mkdir(parents=True)
         with tempfile.TemporaryFile() as stream:
             subprocess.run(["git", "archive", "fadc0d798", "src"], cwd=ROOT,
                            stdout=stream, check=True)

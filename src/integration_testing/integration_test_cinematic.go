@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -27,7 +28,7 @@ func init() { tests["lighting-cinematic"] = testCinematicLighting }
 // toggling each subsystem on an existing view, including returning to the
 // baseline after the GPU passes and temporal histories have been active.
 func testCinematicLighting(host *engine.Host) {
-	const dir = ".cache/lighting/"
+	dir := capturePath("lighting")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		panic(err)
 	}
@@ -165,7 +166,7 @@ func testCinematicLighting(host *engine.Host) {
 			if err != nil {
 				panic(err)
 			}
-			if err := writeScreenshotImage(img, dir+"cinematic-"+s.name+".png"); err != nil {
+			if err := writeScreenshotImage(img, filepath.Join(dir, "cinematic-"+s.name+".png")); err != nil {
 				panic(err)
 			}
 			if s.compare != "" {

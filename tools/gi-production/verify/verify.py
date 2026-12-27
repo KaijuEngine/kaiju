@@ -4,12 +4,16 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import sys
 import re
 import runpy
 import subprocess
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
-CACHE = HERE.parents[2] / ".cache"
+CACHE = CACHE_ROOT
 
 
 def audit(path):

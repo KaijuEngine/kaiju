@@ -2,6 +2,10 @@
 
 Run these commands from `src` with the editor's Go and Vulkan build prerequisites, Node 24 and a local Edge or Chromium executable. The driver defaults to Edge on Windows. Pass `--browser <path>` to the reference command to select another executable. The driver uses a temporary profile, serves local fixtures on loopback, and blocks external page requests.
 
+Output defaults to `../.cache/uiconform/nes`. Setting `KAIJU_ENGINE_CACHE`
+changes the default to `<cache root>/uiconform/nes`. An explicit `--out`
+overrides either default.
+
 ## Compare the engine with a browser
 
 ```powershell
@@ -11,7 +15,7 @@ go run ./tools/uiconform capture --suite all
 go run ./tools/uiconform compare --pair --suite all
 ```
 
-The last command exits nonzero if any comparison fails. Open `../.cache/uiconform/nes/index.html` to inspect the images, overlay, pixel differences and per-element measurements. The last invocation writes the summary in `run.json`. Use the same `--out` directory for all four steps. Use a separate directory for comparisons you want to keep.
+The last command exits nonzero if any comparison fails. Open `index.html` in the output directory to inspect the images, overlay, pixel differences and per-element measurements. The last invocation writes the summary in `run.json`. Use the same `--out` directory for all four steps. Use a separate directory for comparisons you want to keep.
 
 To inspect one fixture, add `--case buttons-default` to the reference, capture and compare commands. The default suite is the NES gallery. A manifest path relative to `src` also works.
 
@@ -46,6 +50,7 @@ go test -tags="debug,editor,filedrop,rawsrc" ./engine/ui/... ./integration_testi
 node --test tools/uiconform/*.test.mjs
 
 # After a recorded build, also run the live geometry and repeatability checks.
-$env:NES_INTEGRATION_OUT = (Resolve-Path ../.cache/uiconform/nes).Path
+$cacheRoot = if ($env:KAIJU_ENGINE_CACHE) { $env:KAIJU_ENGINE_CACHE } else { '../.cache' }
+$env:NES_INTEGRATION_OUT = (Resolve-Path -LiteralPath (Join-Path $cacheRoot 'uiconform/nes')).Path
 go test -count=1 ./tools/uiconform -run 'TestNES(NativeButtonsGeometry|CaptureDeterministicTwice)'
 ```

@@ -14,6 +14,8 @@ import struct
 
 from triangles import ROOT, replace_once
 
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 SHADERS = ROOT / "src/editor/editor_embedded_content/editor_content/renderer/src"
 TESTDATA = HERE / "testdata"
@@ -308,7 +310,7 @@ def audit(gallery, packed):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("gallery", type=Path)
-    parser.add_argument("--control", type=Path, default=ROOT / ".cache/gi-bary8/gallery")
+    parser.add_argument("--control", type=Path, default=CACHE_ROOT / "gi-bary8/gallery")
     args = parser.parse_args()
     original = audit(args.control, False)
     vector = audit(args.gallery, True)

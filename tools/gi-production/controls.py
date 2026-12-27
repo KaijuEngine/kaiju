@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CASES = {"vault-off": ("vault", "off"), "vault-open": ("vault", "indirect"),
@@ -121,10 +123,10 @@ def capture(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare", "capture"])
-    parser.add_argument("--project", type=Path, default=ROOT / ".cache/gi-live")
-    parser.add_argument("--work", type=Path, default=ROOT / ".cache/gi-controls")
+    parser.add_argument("--project", type=Path, default=CACHE_ROOT / "gi-live")
+    parser.add_argument("--work", type=Path, default=CACHE_ROOT / "gi-controls")
     parser.add_argument("--editor", type=Path, default=ROOT / "kaiju-gi-live.exe")
-    parser.add_argument("--output", type=Path, default=ROOT / ".cache/gi-images")
+    parser.add_argument("--output", type=Path, default=CACHE_ROOT / "gi-images")
     parser.add_argument("--visible-black", action="store_true",
                         help="Prepare only the black instance for visible_pixels.py using the existing game.exe")
     args = parser.parse_args()

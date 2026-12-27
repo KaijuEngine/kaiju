@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 func init() { tests["world-markers"] = testWorldMarkers }
 
 func testWorldMarkers(host *engine.Host) {
-	const dir = ".cache/markers/"
+	dir := capturePath("markers")
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -165,7 +166,7 @@ func testWorldMarkers(host *engine.Host) {
 		host.RunAfterFrames(12, func() {
 			img, err := captureScreenshotImage(host)
 			must(err)
-			must(writeScreenshotImage(img, dir+s.name+".png"))
+			must(writeScreenshotImage(img, filepath.Join(dir, s.name+".png")))
 			frames[s.name] = img
 			next(i + 1)
 		})

@@ -2220,3 +2220,211 @@ gated renderer path. Even total removal of the visibility pass would
 leave roughly 29–30 ms main GPU time vs 16.67 ms. Reducing actual
 opaque, shadow and composition cost is necessary. No changes to
 quality, deadlines, safeguards or roadmap targets.
+
+### Owner release after 27 and control diagnosis, 2026-12-27 UTC
+
+00:27. Owner resumed M6, including synchronization, lifetime and visual
+discrepancies. Retain all 27 renderer and 11 desktop attempts. Outgoing
+thread completed 1d2433702, then 42498a923 checkpointed the planning
+files with the old CURRENT verified identical to the archive. Lead owns
+all launches and the combined three-attempt / one-hour stop. No phone
+activity, shader tuning, game edits or changes to quality or targets.
+Verified both #19 hashes and #26 per the plan. R: 14 GiB free, C: 74,
+D: 102. Use R:\Temp\kaijuoss\gi-261227-0028 as scratch, one capture
+at a time, allow 4 GiB for builds, working copies and captures initially.
+Build validator from src with CGO_ENABLED=0 and
+go build -tags=debug,editor,filedrop,rawsrc -o "$s/kaiju.exe" ./
+then validate --project .cache/scgi/QualityShared from root. Passed
+00:29 with 1174 entities, 24 components, 140/140 editable, zero issues.
+
+00:29. Repeat the original #19 unchanged per RENDERER_PLAN with
+SCGI_OUTPUT=$s/SunA then SunB. Expected all 456 identical to Sun9.
+00:30 SunA already differs on 1/2/5, 88/4/2 pixels turned black.
+This rules out the #26 geometry change as a necessary cause. Investigate
+the control first. Diagnostic #28 (first hypothesis since release)
+tests whether black pixels are missing opaque coverage. Expect clear
+depth and missing occupancy at the changed pixels if correct. Record
+color and alpha, depth, position, post-transparent color and final
+pixels on the same frame with visibility and draw identities. Sensor
+barriers could suppress the fault. Use separate uninstrumented replays,
+no timing claims from captures. Keep #19 and all prior rejections.
+
+#### Control and first attachment evidence
+
+SunA and SunB completed. Independent offline verification reproduced
+the raw hashes from decoded mismatches. Native Radeon driver 8388939,
+48 warmup, depth counter 50–505, 456 red GI-off samples, no GI activity.
+All 1,634 differences are to black, alpha unchanged. SunA 1/2/5/267/
+361/436/440 lost 88/4/2/61/243/1194/8 pixels. SunB 21/72/261 lost
+3/17/14. Neither set overlaps. Both draw deltas match each other,
+one fewer at 243/244 than Sun9 with no visual difference there.
+SunA 436 and 440 should have the same image, but errors occur on
+opposite sides. The historical parity evidence remains valid for the
+recorded runs only. No new clean control. Do not advance #26.
+
+00:36–00:38. TraceA caught frames 100, 202 and 214 with all 131
+changed pixels already at zero RGBA and zero position including W,
+despite nonclear depth 0.9444–0.9652. In each frame these are the
+only pixels with depth below 1 and no occupancy. Same zeros after
+transparency. This narrows the fault to opaque coverage, with depth
+written but no final material. No evidence here of a composition loss
+or a shaded surface with black texture. TraceA 23/24, 47/48 and
+71/72 matched in all four stored planes despite query spikes.
+
+Separately, independent geometry and timeline reviews traced the spikes
+to a shared camera/shadow visibility map in draw_instance.go. A shadow
+variant using the same ShaderDataBase publishes a nil-culler result,
+which a camera with unchanged frustum can reuse. Both prior traces hit
+778 groups at 24, 48, 72. Preserve public nil-culler behavior in any
+future fix. This is not an established cause of the image defect.
+Independent pass review estimates up to 49.77 MB logical traffic per
+full coverage saved by an occupancy-only path when no position or
+normal consumer exists. No bandwidth measurement or new pipeline.
+Mobile review of renderer14 off found even the minimum opaque interval
+58.839 ms. Keep Android depth disabled and renderer3 restored.
+
+#### #29 explicit opaque depth ordering
+
+00:43. #28 found a distinct missing-coverage signature. At 100, 202 and
+214 the failed TraceA depth is *closer* than occupied TraceB throughout,
+contrary to merely leaving the positive bias on the correct surface.
+TraceA has no divergent phase lists, CPU-to-mapped payload differences
+or stale traced bindings. Test depth ordering on untouched #19. Insert
+an early/late depth-write to early/late depth-read/write by-region barrier
+and its subpass self-dependency between prepass and shading. Both draw
+orders, original depth tests, all shaders, masking and scene unchanged.
+This probes driver phase ordering, not a claim that ordinary ordered
+depth tests require a barrier. Expect no holes if the dependency suffices.
+Require two full uninstrumented captures exact against Sun9, paired
+diagnostics and independent review before considering any promotion.
+Second hypothesis since release. No changes to the official control.
+
+00:45. OrderA has mismatches at 5, 185 and 298 already. Reject. The
+dependency alone is insufficient. In #28 independent verification
+confirmed 822/868 opaque holes in TraceA/B with 802/867 visible final
+changes. Of 834 paired holes 832 had nearer depth, two equal, none
+farther. TraceB 253 has a spur reaching depth 0.0753 at x1012 y531
+amid adjacent depths around 0.9386. Some shapes extend toward the
+screen center. A spurious primitive could explain these results.
+Neither erroneous vertex data nor its source is proven.
+
+#### #30 expanded prepass geometry
+
+00:46. Third and final hypothesis since release. Test whether indexed
+fetch or post-transform vertex reuse in the depth-only phase is necessary
+for the defect. Return to #19 without #29. Expand immutable index
+sequences at upload by copying complete already-packed vertex records
+in original primitive order. Draw those records linearly in phase one
+only. Keep indexed shading, private visibility, shadows, shaders, depth
+bias, camera and content unchanged. Reject missing coverage or any
+unexplained difference. Count expanded and fallback submissions and
+additional bytes. This high-memory diagnostic is desktop-only. Stop on
+failure, preserve evidence and await owner direction.
+
+#### Reproduce the post-27 diagnostics
+
+Under D:\KaijuSCGI-Evidence-261227-0028 retain pre.json, post.json,
+diagnostic executables, overlay sources and maps, reports and full
+indexed hashes. Matching final images are deduplicated against Sun9.
+Differing PNGs, binding traces, raw planes from differing poses and
+planes-audit.txt are retained. Map paths refer to volatile scratch.
+Regenerate from the preserved DepthSun overlay and the checkout.
+Use a new directory under KAIJU_ENGINE_CACHE for each run, keep the
+configured R:\Temp\gocache, use CGO_ENABLED=0 and check free space.
+The commands below are a reproduction record, not authorization.
+
+```powershell
+$d='D:\KaijuSCGI-Scratch-261226-1615'
+$e='D:\KaijuSCGI-Evidence-261227-0028'
+$w="$d/rad13"
+$a="$d/accounting/build"
+$p="$PWD/.cache/scgi/QualityShared"
+$s=Join-Path $env:KAIJU_ENGINE_CACHE ("gi-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $s
+$env:GOTMPDIR=$s
+$env:TEMP=$s
+$env:TMP=$s
+$env:CGO_ENABLED='0'
+$env:PYTHONPATH="$d/accounting/deps"
+$env:SCGI_REFERENCE="$w/off-capture-DepthSun9"
+python -B tools/scgi-quality/radeon_probe_report.py $env:SCGI_REFERENCE "$e/SunA" "$e/SunB" "$e/TraceA" "$e/TraceB"
+python -B tools/scgi-quality/radeon_probe_report.py $env:SCGI_REFERENCE "$e/OrderA" "$e/OrderB"
+# Choose one generator and a fresh name each time
+$name='PlanesB'
+python -B tools/scgi-quality/radeon_planes.py "$w/DepthSun/overlay.json" "$s/$name"
+# For DepthOrder use radeon_depth_order.py, for DepthLinear use radeon_linear.py
+Push-Location "$p/src"
+go build "-overlay=$s/$name/overlay.json" -o "$s/$name.exe" .
+Pop-Location
+Push-Location src
+go test "-overlay=$s/$name/overlay.json" -count=1 -run 'LinearDepth|Visibility|PrimaryShadow|ShadowDirect|OpaqueDepth|SurfacePipelineSharing|RasterImageReserve|CullingIsPerRenderView' ./rendering
+Pop-Location
+```
+
+Run one player at a time with the environment, storage and hash checks
+from [the plan](RENDERER_PLAN.md#reproduce-the-control). Copy verified
+game.dat adjacent to scratch executables, keep working directory $a,
+SCGI_ACTION=capture, SCGI_MODE=off, SCGI_OUTPUT a new absolute path.
+For TraceA use PlanesA with default staging. For TraceB only set
+SCGI_CACHED_READBACK=1 and SCGI_PAIRED to TraceA. The second diagnostic
+uses host cached coherent staging and retains raw counterparts. This
+changes host timing. It does not establish performance. The copy after
+opaque restores image layouts before transparency. The synchronous
+screenshot retires the copies before host access. D32 depth aspect
+only, planes 0–3 are RGBA16F, position/flags RGBA32F, depth and
+post-transparent RGBA16F. All 456 plane hashes are retained per run.
+
+#28 paired audit at 00:44. TraceA 100/202/214/304/399/417 and TraceB
+72/138/157/166/253/268/274/320/376/452 differ from Sun9. Those exact
+16 indices differed in every plane between the traces. Per run 71,376
+queries, 456 observed query completions, 76,526 depth and shading
+draws, 147,902 payload checks, 38,263 sets including 37,499 reuses.
+No unavailable queries, differing logical decisions, mismatched mapped
+instance CRCs, phase list differences or traced stale descriptors.
+Independent review confirmed the paired depth result above. These
+records cannot prove GPU vertex fetch or identify a prepass primitive.
+Control variation preempted further #26 tests. Keep it rejected.
+
+#29 independent review. OrderA lost 2,977 pixels on 5/185/298,
+OrderB 1,194 on 2/23/25/290/326/344/404. All became black. Native
+Radeon, depth frames 50–505 and GI off verified. No timing or Low
+qualification. #28–30 focused renderer tests passed with their overlays.
+Both saved-project checks passed with identical counts, no authored
+changes and no new Studio, inspector or Play round trips. Verified
+the preserved DepthSun and game.dat hashes again before #30.
+
+#### Mandatory consultation after 30, 2026-12-27 00:51 UTC
+
+**Stop all GI and renderer work.** Three distinct hypotheses since the
+owner released #27. Retain 30 renderer entries and 11 previous desktop
+attempts. Last narrowing at 00:44 with paired attachments. All players
+and reviews exited. No promotion. No new Low, Duo, RTX or timing runs.
+No measured progress toward the 60 FPS target in this diagnostic series.
+
+#30 LinearA on integrated Radeon 8388939, same native red route. Depth
+counter 50–505. Linear draw counter 18,108 to 56,008, positive increments
+every measured frame, no indexed fallback among ordinary direct prepass
+draws. 341,767,188 bytes of expanded uploads, not live residency. LinearA
+lost three pixels at 4 and one at 379, all black with unchanged alpha.
+Raw ledger SHA-256 f765e92e08013a2661c1a2b7ffc5fac60dd18016677cec199cc53c0126ff8d42.
+Rejected on the first full comparison. No second run or independent
+post-run check after the stop. Independent review covered #30 source
+before launch. The probes do not cover indirect or specialized draws.
+This does not establish a smaller failure rate. The indexed prepass
+alone cannot explain the observed discrepancy.
+
+Persistent evidence above totals 2,278,847,976 bytes. See LinearA-audit.txt
+and LinearA/report.json. Use radeon_probe_report.py with Sun9 and LinearA
+as above. The diagnostic executables use the original game.dat. The
+retained maps describe the original build paths, regenerate them before
+building. The runnable #19 and its archive remain at the original paths.
+
+**Decision for the owner.** Recommend isolating prepass output in a
+separate depth store and comparing it with an independent ordinary
+opaque pass on identical poses. Record the winning draw or primitive
+where depth exists without a surface. This would distinguish spurious
+prepass coverage from lost shading, at diagnostic bandwidth cost.
+Alternatively keep #19 frozen and establish a fresh single-pass control
+without prepass acceleration, accepting a slower diagnostic baseline.
+No shader change, threshold relaxation or further experiment authorized
+by this note. Wait for the owner.

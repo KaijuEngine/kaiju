@@ -10,6 +10,8 @@ import hashlib
 import json
 import subprocess
 
+from kaiju_cache import CACHE_ROOT
+
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = ROOT/"kaiju-gi-bands.exe"
 SOURCE = ROOT/"src/editor/editor_embedded_content/editor_content/renderer/src/pbr.frag"
@@ -105,7 +107,7 @@ def main():
     project_name = "centre2" if variant_name == "centre" else variant_name
     if options.pointplane:
         project_name = "horizon" if options.horizon else "pcf"
-    PROJECT = ROOT/(f".cache/gi-transfer-{project_name}-"+scene)
+    PROJECT = CACHE_ROOT / f"gi-transfer-{project_name}-{scene}"
     STOCK = PROJECT/"database/stock"
     if PROJECT.resolve() != PROJECT or STOCK.resolve() != STOCK:
         raise ValueError("Only the disposable project copy is permitted")
@@ -114,7 +116,7 @@ def main():
     if (before["materials"], before["editableMaterials"], before["entities"]) != totals:
         raise ValueError("Wrong project")
     shader, spv = STOCK/"pbr_opaque.shader", STOCK/"pbr_opaque.frag.spv"
-    variant = ROOT/f".cache/gi-{variant_name}-overlay"/spv.name
+    variant = CACHE_ROOT / f"gi-{variant_name}-overlay" / spv.name
     old, new = OLD, NEW
     flags = ["-O", "-DKAIJU_OPAQUE", "-DKAIJU_SURFACE_BANDS"]
     if options.fans:

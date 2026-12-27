@@ -65,9 +65,9 @@ def verify(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--kaiju",type=Path,default=audit.ROOT/".cache/gi-finite-proof")
-    parser.add_argument("--unity",type=Path,default=audit.ROOT/".cache")
-    parser.add_argument("--unreal",type=Path,default=audit.ROOT/".cache/gi-ue-full")
+    parser.add_argument("--kaiju",type=Path,default=audit.CACHE_ROOT / "gi-finite-proof")
+    parser.add_argument("--unity",type=Path,default=audit.CACHE_ROOT)
+    parser.add_argument("--unreal",type=Path,default=audit.CACHE_ROOT / "gi-ue-full")
     parser.add_argument("--verify",action="store_true")
     args = parser.parse_args()
     if not args.verify:

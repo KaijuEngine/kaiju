@@ -160,8 +160,8 @@ func (*Drive) Engage(ctx engine.Context, active bool){}
 							host.RunAfterFrames(4, func() {
 								img, err := captureScreenshotImage(host)
 								check(err)
-								check(os.MkdirAll(".cache/animation", 0755))
-								check(writeScreenshotImage(img, ".cache/animation/comparison.png"))
+								check(os.MkdirAll(capturePath("animation"), 0755))
+								check(writeScreenshotImage(img, capturePath("animation/comparison.png")))
 								button, _ := w.Doc.GetElementById("acceptVariant")
 								button.UI.ExecuteEvent(ui.EventTypeClick)
 								close(reviewed)

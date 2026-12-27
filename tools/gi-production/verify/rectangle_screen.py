@@ -20,9 +20,13 @@ from itertools import product
 import json
 import math
 from pathlib import Path
+import sys
 import struct
 
 import numpy as np
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT
 
 ROOT = Path(__file__).resolve().parents[3]
 PINS = {
@@ -548,7 +552,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--units", action="store_true", help="small synthetic cases including expected rejection")
     parser.add_argument("--repair", action="store_true", help="recover original CSR in a 0.1 mm boundary strip")
-    parser.add_argument("--assets", type=Path, default=ROOT / ".cache/gi-hints/assets")
+    parser.add_argument("--assets", type=Path, default=CACHE_ROOT / "gi-hints/assets")
     args = parser.parse_args()
     result = dict(divider=units(args.repair))
     failed = bool(result["divider"]["probes"]["different_winner"] or

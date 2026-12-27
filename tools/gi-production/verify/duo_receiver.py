@@ -12,9 +12,13 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import sys
 import re
 import statistics
 import zipfile
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT
 
 ROOT = Path(__file__).resolve().parents[3]
 P1 = ROOT / "docs/research/gi/p1"
@@ -354,7 +358,7 @@ def replay(build, source, only="all", apk=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", choices=("display", *BUILDS))
-    parser.add_argument("--source", type=Path, default=ROOT / ".cache")
+    parser.add_argument("--source", type=Path, default=CACHE_ROOT)
     parser.add_argument("--only", choices=("all", "tour", "pixels", "short"), default="all")
     parser.add_argument("--apk", type=Path)
     args = parser.parse_args()

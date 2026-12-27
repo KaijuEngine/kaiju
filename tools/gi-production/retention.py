@@ -29,9 +29,11 @@ import re
 import shutil
 import struct
 
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SOURCE = ROOT / ".cache/gi-bary8/gallery"
+SOURCE = CACHE_ROOT / "gi-bary8/gallery"
 RENDERER = "kaiju/rendering"
 GAMEPLAY = "src/gameplay"
 GAME_DATA = "0a7c918b309134dbcfe1515f943c92dd5c9b6f723f26b2453390ee05eef9b174"

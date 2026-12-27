@@ -30,7 +30,7 @@ func testStageTooltips(host *engine.Host) {
 			panic(err)
 		}
 	}
-	must(os.MkdirAll(".cache/stage", 0755))
+	must(os.MkdirAll(capturePath("stage"), 0755))
 	must(ed.contentPreview.Initialize(ed))
 	var details, hierarchy, content *document.Document
 	markup.InspectDocument = func(path string, doc *document.Document) {
@@ -71,7 +71,7 @@ func testStageTooltips(host *engine.Host) {
 	check := func(name string, visible bool) {
 		img, err := captureScreenshotImage(host)
 		must(err)
-		must(writeScreenshotImage(img, ".cache/stage/"+name+".png"))
+		must(writeScreenshotImage(img, capturePath("stage/"+name+".png")))
 		win := host.Window
 		_, width := tooltipBorder(img, win.Mouse.ScreenPosition(), int(win.ScalePixels(20)))
 		if (width > 0) != visible {

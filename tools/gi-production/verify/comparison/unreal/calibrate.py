@@ -166,7 +166,7 @@ def replay(path, disk=None, arms=ARMS):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path)
-    parser.add_argument("--cache",type=Path,default=audit.ROOT/".cache")
+    parser.add_argument("--cache",type=Path,default=audit.CACHE_ROOT)
     sources=parser.add_mutually_exclusive_group()
     sources.add_argument("--collect",type=Path,help="Gallery.txt from the U2 source")
     sources.add_argument("--verify-source",type=Path,help="Recheck archive against raw captures and Gallery.txt")

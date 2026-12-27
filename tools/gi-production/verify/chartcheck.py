@@ -9,10 +9,14 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import sys
 import struct
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT
+
 ROOT = Path(__file__).resolve().parents[3]
-CACHE = ROOT / ".cache"
+CACHE = CACHE_ROOT
 KIT = ROOT / "docs/examples/velvet/Content/models/Nocturne.glb"
 
 # Independent controls from the reference placements in gilab/meshgi/demo.go.

@@ -2,24 +2,42 @@
 
 This file provides essential information for AI agents working with the Kaiju Engine codebase.
 
+## Temporary files and retained evidence
+
+- Use the directory in `KAIJU_ENGINE_CACHE` for disposable builds, test runs,
+  captures and scratch files. If unset or empty, use the checkout's `.cache`.
+  Use a unique subdirectory for each run. Honor explicit paths and do not
+  silently switch drives if the configured directory is unavailable.
+- Before large runs, check free space on the scratch and destination volumes.
+  Estimate peak usage, including temporary copies. Split the run or stop if
+  it will not fit. Ask the owner before generating more than 5 GiB of
+  persistent artifacts in total for a task.
+- Treat scratch as volatile. Save required evidence, commands and the last
+  verified runnable build on persistent storage before cleanup. Record
+  their locations in the handoff. Preserve research retention requirements.
+- At task completion, remove only disposable files created by this task.
+  Never clear the shared cache, another run's files or retained inputs.
+  Report remaining artifacts and their sizes if cleanup is incomplete.
+
 ## GI engineering program
 
-Start with [CURRENT](docs/research/gi/CURRENT.md) and the
-[research protocol](docs/research/gi/RESEARCH_PROTOCOL.md). After compaction,
-before substantial design decisions and at handoff, reread the mission,
-roadmap, architecture, implementation status, acceptance and current state.
-Experiments 1–31 are historical controls. The old Experiment 32 is superseded.
-P1–P6 are approved. Continue automatically after each independently verified,
-runnable milestone. If a check fails or a comparison reaches its limit,
-follow the [recovery loop](docs/research/gi/RESEARCH_PROTOCOL.md#recover-from-a-failed-check)
-immediately. Reassess the cause, change the approach and retest until the
-dependency passes. Keep the milestone open and keep working. Get owner
-approval to add, split or materially change major milestones or change targets.
+For GI work, start with [CURRENT](docs/research/gi/CURRENT.md) and the
+[approved roadmap](docs/research/gi/ROADMAP.md). Read the
+[protocol](docs/research/gi/RESEARCH_PROTOCOL.md) and
+[handoff instructions](docs/research/gi/CONTINUATION.md) on resumption.
+The seven Surface Cache GI milestones replace all earlier GI work orders.
+Research records are historical evidence. Do not resume their plans or
+apply their targets.
 
-Measure GI on and off in the same production game during continuous motion.
-Keep a runnable control, time-box alternatives and use independent subagents
-for challenge and verification. Track evidence, limits and debt. Follow
-[continuation](docs/research/gi/CONTINUATION.md) for recovery and handoff.
+Verify lighting in motion. Keep a runnable build and use independent
+subagents to verify each milestone. Record performance from the first
+bounce. Start dedicated optimization only after Low through Ultra work.
+Get owner approval before changing the milestones or targets.
+
+**Stop all GI work and consult the owner** after three distinct attempts
+on the same unresolved problem or one hour without progress, whichever comes
+first. Report the evidence, alternatives and recommendation. Wait for the
+owner's direction before doing more work, including on independent tasks.
 
 ## Mandatory authoring requirements
 

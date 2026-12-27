@@ -43,11 +43,11 @@ func testMaterialTooltips(host *engine.Host) {
 		}
 		panic("missing " + class + " in " + id)
 	}
-	must(os.MkdirAll(".cache/material", 0755))
+	must(os.MkdirAll(capturePath("material"), 0755))
 	check := func(name string) {
 		img, err := captureScreenshotImage(host)
 		must(err)
-		must(writeScreenshotImage(img, ".cache/material/"+name+".png"))
+		must(writeScreenshotImage(img, capturePath("material/"+name+".png")))
 		win := host.Window
 		if _, width := tooltipBorder(img, win.Mouse.ScreenPosition(), int(win.ScalePixels(20))); width == 0 {
 			ed.cleanup()

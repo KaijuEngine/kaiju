@@ -9,10 +9,9 @@ import statistics
 import subprocess
 import sys
 
-from verify import audit
+from verify import CACHE, audit
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE.parents[2] / ".cache"
 MOBILE = ("original", "off", "lookup", "shared", "live")
 DESKTOP = ("off-spatial", "lookup-adaptive", "shared-adaptive",
            "shared-lattice6", "shared-lattice13")

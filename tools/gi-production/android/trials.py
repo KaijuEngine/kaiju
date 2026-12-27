@@ -11,6 +11,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from kaiju_cache import CACHE_ROOT
 import measure
 
 PACKAGE = "org.kaiju.afterlight"
@@ -144,5 +145,5 @@ if __name__ == "__main__":
     parser.add_argument("--serial", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--apks", type=Path, default=HERE.parents[2] / ".cache/gi-android")
+    parser.add_argument("--apks", type=Path, default=CACHE_ROOT / "gi-android")
     run(parser.parse_args())

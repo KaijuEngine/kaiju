@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import subprocess
 
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
@@ -36,8 +38,8 @@ def main():
         parser.error("Reference requires an untimed --receiver charts --route idle capture with ordinary maps")
     if args.sampler != "cosine" and (original or args.receiver != "adaptive"):
         parser.error("Area sampling requires the adaptive receiver on a current build")
-    checkout = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
-    project = (args.project or ROOT / ".cache" / ("gi-production" if original else "gi-live")).resolve()
+    checkout = (args.engine or (CACHE_ROOT / "gi-original" if original else ROOT)).resolve()
+    project = (args.project or CACHE_ROOT / ("gi-production" if original else "gi-live")).resolve()
     game = project / "build/game.exe"
     if not (project / "database/project.json").is_file():
         parser.error(f"Author a Gallery at {project} first")

@@ -125,8 +125,8 @@ func testAnimationTimeline(host *engine.Host) {
 		if duplicate {
 			name = "duplicate"
 		}
-		must(os.MkdirAll(".cache/animation", 0755))
-		must(writeScreenshotImage(img, ".cache/animation/drag-"+name+".png"))
+		must(os.MkdirAll(capturePath("animation"), 0755))
+		must(writeScreenshotImage(img, capturePath("animation/drag-"+name+".png")))
 		diamond := func(frame int) (gold, blue, cyan int) {
 			p := point(frame)
 			for y := p.Y - 7; y <= p.Y+7; y++ {

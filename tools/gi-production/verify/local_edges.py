@@ -5,6 +5,9 @@ from pathlib import Path
 import sys
 import zipfile
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT
+
 sys.path.insert(0, str(Path(__file__).resolve().parent/"comparison/unity"))
 import walks
 from walks import np, require
@@ -13,7 +16,7 @@ from gallery_replay import MODES, MASKS, door_pose, check_log
 import cv2 as cv
 
 cv.setNumThreads(1)
-CACHE = Path(__file__).resolve().parents[3]/".cache"
+CACHE = CACHE_ROOT
 SPOTS = {("door", 41): [(523, 621, 0, 1), (523, 635, 1, 0), (63, 579, 0, 1), (72, 574, 0, 1)],
          ("tour", 10): [(762, 0, 1, 0)],
          ("tour", 160): [(1030, 495, 1, 0)], ("tour", 324): [(558, 136, 1, 0)],

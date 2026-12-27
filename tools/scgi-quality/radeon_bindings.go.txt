@@ -1,0 +1,221 @@
+// Capture-only overlay for the single-view Radeon route. Visible names and
+// payload CRCs are portable. Local IDs track handle reuse within one process.
+package rendering
+
+import (
+	"encoding/json"
+	"hash/crc64"
+	"os"
+	"path/filepath"
+	"sync"
+	"unsafe"
+)
+
+var radeonTracing = os.Getenv("SCGI_ACTION") == "capture" && os.Getenv("SCGI_OUTPUT") != ""
+var radeonCRC = crc64.MakeTable(crc64.ECMA)
+
+type radeonBindingRecord struct {
+	Index   int
+	Queries []radeonQueryRecord
+	Sets    []radeonSetRecord
+	Draws   []radeonDrawRecord
+	Events  []radeonEvent
+}
+
+type radeonPayload struct {
+	Mesh, Material                 string
+	Topology, Geometry, Indices    uint32
+	Slot, Count, Size, Stride      int
+	Revision                       uint64
+	Raw, Mapped                    uint64
+	Checked                        bool
+	Vertex, IndexBuffer, Instances uint32
+	Offset                         uint64
+}
+
+type radeonQueryRecord struct {
+	radeonPayload
+	VertexOffset       uintptr
+	Samples, Available uint32
+	Hidden             bool
+}
+
+type radeonDrawRecord struct {
+	radeonPayload
+	Phase         int
+	Set, Pipeline uint32
+	Short         bool
+}
+
+type radeonSetRecord struct {
+	Draw, Group, Slot int
+	Set, Uniform, GI  uint32
+	GIOffset, GISize  int
+	Write             bool
+	Images            []radeonTexture
+}
+
+type radeonTexture struct {
+	Key                     string
+	Generation, Revision    uint64
+	Image, View, Sampler    uint32
+	BoundView, BoundSampler uint32
+	Layout                  uint16
+	Pinned                  bool
+}
+
+type radeonEvent struct {
+	Action  string
+	Fence   uint32
+	Texture *radeonTexture `json:",omitempty"`
+}
+
+// Visibility, descriptors and draws run on the recording thread. One-shot
+// submissions also occur during cache drains, so serialize event collection
+// and ID allocation. Numeric IDs avoid retaining resources in the trace.
+var radeonTrace radeonBindingRecord
+var radeonEventLock sync.Mutex
+var radeonIDLock sync.Mutex
+var radeonIDs = make(map[uintptr]uint32)
+
+func radeonID(handle unsafe.Pointer) uint32 {
+	if handle == nil {
+		return 0
+	}
+	radeonIDLock.Lock()
+	defer radeonIDLock.Unlock()
+	id := radeonIDs[uintptr(handle)]
+	if id == 0 {
+		id = uint32(len(radeonIDs) + 1)
+		radeonIDs[uintptr(handle)] = id
+	}
+	return id
+}
+
+func radeonMark(action string, fence unsafe.Pointer) {
+	radeonEventLock.Lock()
+	defer radeonEventLock.Unlock()
+	radeonTrace.Events = append(radeonTrace.Events, radeonEvent{Action: action, Fence: radeonID(fence)})
+}
+
+func radeonImageEvent(action string, texture *Texture) {
+	info := radeonTextureInfo(texture)
+	radeonEventLock.Lock()
+	defer radeonEventLock.Unlock()
+	radeonTrace.Events = append(radeonTrace.Events, radeonEvent{Action: action, Texture: &info})
+}
+
+func radeonTextureInfo(t *Texture) (info radeonTexture) {
+	if t == nil {
+		return
+	}
+	info.Key = t.Key
+	if stream := t.stream; stream != nil {
+		info.Generation, info.Pinned = stream.generation, stream.pinned
+		t = stream.raster
+		if t == nil {
+			return
+		}
+	}
+	info.Revision = t.contentRevision
+	info.Image = radeonID(t.Image.Handle)
+	info.View = radeonID(t.View.Handle)
+	info.Sampler = radeonID(t.Sampler.Handle)
+	return
+}
+
+func radeonDescriptors(group *DrawInstanceGroup, s *DrawInstanceViewState, slot, draw, groupIndex int, write bool,
+	uniform, gi unsafe.Pointer, offset, size int) {
+	record := radeonSetRecord{Draw: draw, Group: groupIndex, Slot: slot, Write: write,
+		Set: radeonID(s.descriptorSets[slot].Handle), Uniform: radeonID(uniform), GI: radeonID(gi),
+		GIOffset: offset, GISize: size, Images: make([]radeonTexture, len(s.imageInfos))}
+	textures := group.MaterialInstance.Textures
+	for i, binding := range s.imageInfos {
+		if i < len(textures) {
+			record.Images[i] = radeonTextureInfo(textures[i])
+		}
+		info := &record.Images[i]
+		info.BoundView = radeonID(binding.ImageView.Handle)
+		info.BoundSampler = radeonID(binding.Sampler.Handle)
+		info.Layout = uint16(binding.ImageLayout)
+	}
+	radeonTrace.Sets = append(radeonTrace.Sets, record)
+}
+
+func radeonInstances(group *DrawInstanceGroup, mesh *Mesh, s *DrawInstanceViewState, slot int) radeonPayload {
+	id := &mesh.MeshId
+	p := radeonPayload{
+		Mesh: mesh.Key(), Material: group.MaterialInstance.Id,
+		Topology: mesh.topologyRevision, Geometry: mesh.geometryRevision, Indices: id.indexCount,
+		Slot: slot, Count: s.visibleCount, Size: group.instanceSize, Stride: int(s.instanceBuffer.size),
+		Revision: s.frameData.revision, Vertex: radeonID(id.vertexBuffer.Handle),
+		IndexBuffer: radeonID(id.indexBuffer.Handle), Instances: radeonID(s.instanceBuffer.buffers[slot].Handle),
+		Offset: uint64(s.instanceOffset(slot)),
+	}
+	// Compare the packed capture to the actual mapped elements, excluding
+	// the alignment gap after each record. Never read a template as a slab.
+	base := s.rawData.byteMapping[slot]
+	if group.static == nil && !group.spriteBatch && s.frameData.ready && base != nil &&
+		p.Count > 0 && p.Count <= s.instanceCapacity.Capacity() && p.Size > 0 && p.Stride >= p.Size &&
+		len(s.frameData.raw)/p.Size >= p.Count {
+		p.Checked = true
+		p.Raw = crc64.Checksum(s.frameData.raw[:p.Count*p.Size], radeonCRC)
+		for i := 0; i < p.Count; i++ {
+			data := unsafe.Slice((*byte)(unsafe.Add(base, i*p.Stride)), p.Size)
+			p.Mapped = crc64.Update(p.Mapped, radeonCRC, data)
+		}
+	}
+	return p
+}
+
+func radeonVisibility(group *DrawInstanceGroup, s *DrawInstanceViewState, slot int, offset uintptr) {
+	radeonTrace.Queries = append(radeonTrace.Queries, radeonQueryRecord{
+		radeonPayload: radeonInstances(group, group.Mesh, s, slot), VertexOffset: offset,
+	})
+}
+
+func radeonResults(words []uint32) {
+	count := len(words) / 2
+	start := len(radeonTrace.Queries) - count
+	for i := range count {
+		q := &radeonTrace.Queries[start+i]
+		q.Available = words[2*i+1]
+		if q.Available != 0 {
+			q.Samples = words[2*i]
+		}
+	}
+}
+
+func radeonDraw(group *DrawInstanceGroup, s *DrawInstanceViewState, slot, phase int, pipeline unsafe.Pointer) {
+	radeonTrace.Draws = append(radeonTrace.Draws, radeonDrawRecord{
+		radeonPayload: radeonInstances(group, s.originalMesh(group.Mesh), s, slot),
+		Phase:         phase, Set: radeonID(s.descriptorSets[slot].Handle),
+		Pipeline: radeonID(pipeline), Short: s.shortSurface[slot],
+	})
+}
+
+// Called before savePNG. The screenshot's one-shot commands appear at the
+// start of the following record before that frame's slot-ready mark.
+func RadeonBindingFrame(dir string, index, frames int) {
+	if !radeonTracing {
+		return
+	}
+	radeonEventLock.Lock()
+	record := radeonTrace
+	radeonTrace = radeonBindingRecord{}
+	radeonEventLock.Unlock()
+	if index >= frames {
+		return
+	}
+	record.Index = index
+	f, err := os.OpenFile(filepath.Join(dir, "bindings.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		panic(err)
+	}
+	if err := json.NewEncoder(f).Encode(&record); err != nil {
+		panic(err)
+	}
+	if err := f.Close(); err != nil {
+		panic(err)
+	}
+}

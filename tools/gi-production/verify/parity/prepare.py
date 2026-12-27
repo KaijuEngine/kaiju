@@ -6,9 +6,12 @@ import shutil
 import subprocess
 import sys
 
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-SOURCE = ROOT / ".cache/gi-published-game2"
+SOURCE = CACHE_ROOT / "gi-published-game2"
 ARCHIVE = "4e4bd345f4ef025bc5cb471751d82423bc6a8998311b6977746f41e9553a35aa"
 GAME = HERE / "game"
 ANDROID = ROOT / "tools/gi-production/android"
@@ -87,28 +90,28 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=("prepare", "check", "apk"))
     args = parser.parse_args()
     SOURCE, ARCHIVE = args.source.resolve(), args.archive.lower()
-    work = ROOT / ".cache" / ("gi-attachment-replay" if args.attachments else "gi-barrier-replay")
+    work = CACHE_ROOT / ("gi-attachment-replay" if args.attachments else "gi-barrier-replay")
     if args.constant:
         if not args.attachments:
             parser.error("--constant requires --attachments")
-        work = ROOT / ".cache/gi-constant-replay"
+        work = CACHE_ROOT / "gi-constant-replay"
     if args.gather:
         if args.constant or not args.attachments:
             parser.error("--gather requires --attachments without --constant")
-        work = ROOT / ".cache/gi-gather-replay"
+        work = CACHE_ROOT / "gi-gather-replay"
     if args.inline:
         if args.constant or args.gather or not args.attachments:
             parser.error("--inline requires --attachments without --constant or --gather")
-        work = ROOT / ".cache/gi-inline-replay"
+        work = CACHE_ROOT / "gi-inline-replay"
     if args.active:
         if args.constant or args.gather or args.inline:
             parser.error("--active selects its own paired diagnostic")
         import specialize
         args.attachments = True
-        SOURCE = ROOT / ".cache/gi-stable"
+        SOURCE = CACHE_ROOT / "gi-stable"
         ARCHIVE = specialize.RELAXED
-        work = ROOT / ".cache/gi-active-replay"
-    work.mkdir(exist_ok=True)
+        work = CACHE_ROOT / "gi-active-replay"
+    work.mkdir(parents=True, exist_ok=True)
     GAME = work / "game"
     if args.action == "prepare":
         prepare()

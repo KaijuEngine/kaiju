@@ -165,16 +165,16 @@ func init() {
 				if t := host.Window.GpuInstance.PrimaryDevice().GPUTiming(); t.Supported && (t.Sequence == 0 || t.Duration == 0) {
 					panic("missing completed editor timing")
 				}
-				if err := os.MkdirAll(".cache/lighting", 0755); err != nil {
+				if err := os.MkdirAll(capturePath("lighting"), 0755); err != nil {
 					panic(err)
 				}
-				takeScreenshotToFile(host, ".cache/lighting/camera.png")
+				takeScreenshotToFile(host, capturePath("lighting/camera.png"))
 				click("reflectionsTab")
 				host.RunAfterFrames(8, func() {
-					takeScreenshotToFile(host, ".cache/lighting/materials.png")
+					takeScreenshotToFile(host, capturePath("lighting/materials.png"))
 					click("atmosphereTab")
 					host.RunAfterFrames(8, func() {
-						takeScreenshotToFile(host, ".cache/lighting/workspace.png")
+						takeScreenshotToFile(host, capturePath("lighting/workspace.png"))
 						click("rayTracingTab")
 						pick("platform", 1)
 						pick("rayQuality", 3)
@@ -187,7 +187,7 @@ func init() {
 							panic("advanced lighting profile did not persist")
 						}
 						host.RunAfterFrames(16, func() {
-							takeScreenshotToFile(host, ".cache/lighting/rays.png")
+							takeScreenshotToFile(host, capturePath("lighting/rays.png"))
 							device := host.Window.GpuInstance.PrimaryDevice()
 							if timing := device.GPUTiming(); timing.Supported {
 								temporal := false
@@ -237,10 +237,10 @@ func testLightingTooltips(host *engine.Host) {
 	w.Open()
 	// Advance the hover delay independently of GPU frame time.
 	host.Updater.AddUpdate(func(float64) { w.Update(.05) })
-	if err := os.MkdirAll(".cache/lighting", 0755); err != nil {
+	if err := os.MkdirAll(capturePath("lighting"), 0755); err != nil {
 		panic(err)
 	}
-	const screenshot = ".cache/lighting/tooltip.png"
+	screenshot := capturePath("lighting/tooltip.png")
 	win := host.Window
 	input, _ := w.Doc.GetElementById("skyStrength")
 	row := input.Parent.Value()

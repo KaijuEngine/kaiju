@@ -5,6 +5,9 @@ from pathlib import Path
 from statistics import mean
 import sys
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "android"))
 import passes
@@ -72,7 +75,7 @@ def report(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--images", type=Path)
-    parser.add_argument("--baseline", type=Path, default=HERE.parents[2]/".cache/gi-images")
+    parser.add_argument("--baseline", type=Path, default=CACHE_ROOT / "gi-images")
     parser.add_argument("--phone", type=Path)
     args = parser.parse_args()
     if not args.images and not args.phone:

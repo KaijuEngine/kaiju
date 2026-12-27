@@ -8,6 +8,8 @@ import argparse
 import json
 from pathlib import Path
 
+from kaiju_cache import CACHE_ROOT
+
 def main():
     source = Path("src/materials/renderer_glsl.go").resolve(strict=True)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -45,7 +47,7 @@ def main():
         mode = "polar"
     if args.pointplane:
         mode = "horizon" if args.horizon else "pointplane"
-    target = Path(f".cache/gi-{mode}-overlay").resolve()
+    target = CACHE_ROOT / f"gi-{mode}-overlay"
     target.mkdir(parents=True, exist_ok=True)
     text = source.read_text(encoding="utf-8")
     anchor = '\tif active.lattice {\n\t\te.write("layout(location = %d) FRAG_INOUT vec3 giVertexIncident;", location)'

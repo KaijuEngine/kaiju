@@ -1,5 +1,11 @@
 # Afterlight on Android
 
+The examples assume the default `.cache` directory. If you set
+`KAIJU_ENGINE_CACHE`, substitute that directory for `.cache` in explicit
+paths. The tools use it automatically for default inputs and outputs.
+Keep required evidence outside volatile storage.
+The Android debug signing key stays in the checkout under `.cache/gi-android`.
+
 For the SCF3 cost breakdown only, `--visible-requests 5` with `--cache vertex` suppresses the fragment read. Selector `6` with `--cache direct` reads an all-zero atlas without following splits. Both keep the request tree active. Never score them as mapped zero or as lighting. Use separate projects and save their own manifests.
 
 Run from the Kaiju checkout on Windows. Use Python 3.11+, Go 1.27+, a JDK,

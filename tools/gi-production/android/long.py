@@ -18,6 +18,7 @@ from toolchain import PACKAGE, build_tools
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from kaiju_cache import CACHE_ROOT
 import analyze_sustained as analysis
 
 PREFIX = "AFTERLIGHT_LONG "
@@ -321,6 +322,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--model", required=True)
-    parser.add_argument("--apks", type=Path, default=HERE.parents[2] / ".cache/gi-android")
+    parser.add_argument("--apks", type=Path, default=CACHE_ROOT / "gi-android")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
     run(parser.parse_args())

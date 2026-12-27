@@ -16,7 +16,7 @@ func init() { tests["skylight-motion"] = testSkyMotion }
 // The roof is outside the image. Nothing in the depth buffer or a sun
 // shadow map can account for the change in sky visibility on the floor.
 func testSkyMotion(host *engine.Host) {
-	if err := os.MkdirAll(".cache/lighting", 0755); err != nil {
+	if err := os.MkdirAll(capturePath("lighting"), 0755); err != nil {
 		panic(err)
 	}
 	eye := matrix.Vec3{0, 2, 4}
@@ -47,7 +47,7 @@ func testSkyMotion(host *engine.Host) {
 		if err != nil {
 			panic(err)
 		}
-		if err = writeScreenshotImage(img, ".cache/lighting/sky-"+name+".png"); err != nil {
+		if err = writeScreenshotImage(img, capturePath("lighting/sky-"+name+".png")); err != nil {
 			panic(err)
 		}
 		b := img.Bounds()

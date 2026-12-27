@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/draw"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -73,7 +74,7 @@ func testCameraStudio(host *engine.Host) {
 			fail(err.Error())
 		}
 	}
-	const dir = ".cache/lighting/camera-studio/"
+	dir := capturePath("lighting/camera-studio")
 	must(os.MkdirAll(dir, 0755))
 	db := host.AssetDatabase().(*editor_embedded_content.EditorContent)
 	db.Pfs = ed.ProjectFileSystem()
@@ -107,7 +108,7 @@ func testCameraStudio(host *engine.Host) {
 	capture := func(name string) *image.RGBA {
 		img, err := captureScreenshotImage(host)
 		must(err)
-		must(writeScreenshotImage(img, dir+name+".png"))
+		must(writeScreenshotImage(img, filepath.Join(dir, name+".png")))
 		fmt.Println("camera-studio", name)
 		return img
 	}

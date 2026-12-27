@@ -36,7 +36,7 @@ func testAnimationWorkspace(host *engine.Host) {
 			panic(err)
 		}
 	}
-	must(os.MkdirAll(".cache/animation", 0755))
+	must(os.MkdirAll(capturePath("animation"), 0755))
 	ed.settings.ShowGrid = true
 	ed.settings.Gizmo = editor_settings.DefaultGizmoSettings()
 	fs := ed.ProjectFileSystem()
@@ -69,7 +69,7 @@ func testAnimationWorkspace(host *engine.Host) {
 	capture := func(name string) int {
 		img, err := captureScreenshotImage(host)
 		must(err)
-		must(writeScreenshotImage(img, ".cache/animation/"+name+".png"))
+		must(writeScreenshotImage(img, capturePath("animation/"+name+".png")))
 		// Measure the orange selection outline, independently of the gizmo.
 		// Reading inspector values alone misses stale renderer transforms.
 		left, top, width, height := ed.StageView().ViewportRect()
@@ -250,7 +250,7 @@ func testAnimationWorkspace(host *engine.Host) {
 		}
 		img, err := captureScreenshotImage(host)
 		must(err)
-		must(writeScreenshotImage(img, ".cache/animation/review.png"))
+		must(writeScreenshotImage(img, capturePath("animation/review.png")))
 		click("checkRemove")
 		if w.Dirty() {
 			must(fmt.Errorf("motion check removal did not restore clip"))

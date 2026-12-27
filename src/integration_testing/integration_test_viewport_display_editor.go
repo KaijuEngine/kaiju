@@ -4,6 +4,7 @@ package integration_testing
 
 import (
 	"os"
+	"path/filepath"
 	"weak"
 
 	"kaijuengine.com/editor/codegen"
@@ -47,7 +48,7 @@ func testViewportDisplayEditor(host *engine.Host) {
 	stage.Open()
 	view := ed.StageView()
 	view.SetLightingProfiles(lighting.Default(), false)
-	const output = ".cache/viewport/editor/"
+	output := capturePath("viewport/editor")
 	if err := os.MkdirAll(output, 0755); err != nil {
 		panic(err)
 	}
@@ -73,7 +74,7 @@ func testViewportDisplayEditor(host *engine.Host) {
 		if err != nil {
 			panic(err)
 		}
-		if err := writeScreenshotImage(img, output+"viewport_"+name+".png"); err != nil {
+		if err := writeScreenshotImage(img, filepath.Join(output, "viewport_"+name+".png")); err != nil {
 			panic(err)
 		}
 	}

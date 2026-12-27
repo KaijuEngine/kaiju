@@ -16,6 +16,22 @@ Below are some guides on how to use the platform to contribute in this way.
 4. Give a detailed description of the change, why it was made, and what it solves
 5. Pull request title should include an issue number (e.g.: #1234)
 
+## Tool and test cache
+
+Set `KAIJU_ENGINE_CACHE` to an absolute directory dedicated to this checkout
+to redirect GI tool defaults, integration screenshots and UI conformance
+output. For example, in PowerShell you can set it for one session with
+`$env:KAIJU_ENGINE_CACHE = Join-Path $env:TEMP 'kaijuoss'`. In a POSIX
+shell, use `export KAIJU_ENGINE_CACHE="$HOME/.cache/kaijuoss"`.
+
+Unset or empty keeps the original defaults. Explicit paths such as `--out`
+take precedence. For commands that require a path, substitute the configured
+directory for the example's `.cache` prefix yourself. This setting does
+not move old files or change Go's `GOCACHE`. GI tools also look for cached
+inputs under the new root. Supply paths to existing inputs when needed.
+Keep evidence and runnable builds on persistent storage. The Android debug
+signing key stays in the checkout's `.cache/gi-android` across cache resets.
+
 ## Coding guidelines
 Every attempt is made to make the code as performant as possible as well as
 generate minimal memory garbage. All new code must be thoroughly planned and

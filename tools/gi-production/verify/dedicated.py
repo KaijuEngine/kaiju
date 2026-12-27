@@ -5,8 +5,12 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import sys
 import zipfile
 
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT
 
 def verify(project, original, apk=None):
     archive = (project / "build/game.dat").read_bytes()
@@ -55,7 +59,7 @@ def verify(project, original, apk=None):
 
 
 if __name__ == "__main__":
-    cache = Path(__file__).resolve().parents[3] / ".cache"
+    cache = CACHE_ROOT
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--project", type=Path, default=cache / "gi-dedicated-game")
     p.add_argument("--original", type=Path, default=cache / "gi-production")

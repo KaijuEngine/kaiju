@@ -7,6 +7,8 @@ from pathlib import Path
 import statistics
 import subprocess
 
+from kaiju_cache import CACHE_ROOT
+
 ROOT = Path(__file__).resolve().parents[2]
 MODES = ("original", "off", "lookup", "shared", "live")
 COLS = ("ns", "gpu_ns", "opaque_ns", "record_ns", "present_ns", "pacing_ns")
@@ -28,7 +30,7 @@ def read(path):
 
 
 def run(out, route, mode):
-    game = ROOT / ".cache" / ("gi-production" if mode == "original" else "gi-live")
+    game = CACHE_ROOT / ("gi-production" if mode == "original" else "gi-live")
     env = dict(os.environ, AFTERLIGHT_MEASURE=str(out), AFTERLIGHT_MODE=mode, AFTERLIGHT_ROUTE=route)
     with out.with_suffix(".log").open("w") as log:
         subprocess.run([game / "build/measure.exe"], cwd=game, env=env, stdout=log,

@@ -13,13 +13,17 @@ from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 import zipfile
 
 import cv2
 import numpy as np
 
+sys.path.append(str(Path(__file__).resolve().parents[3]))
+from kaiju_cache import CACHE_ROOT
+
 ROOT = Path(__file__).resolve().parents[5]
-BASE = ROOT/".cache/gi-base-images"
+BASE = CACHE_ROOT / "gi-base-images"
 ARCHIVE = ROOT/"docs/research/gi/p1/resume-contacts.zip"
 MANIFEST = "e4776e655745616ee37e3ee9d2cdc53682d6b826aca3bdd2f5ff26e9ecda9908"
 SPARSE = {"door": (10, 41, 81, 121, 160), "tour": (10, 133, 177, 221, 324, 325, 360, 361, 372)}

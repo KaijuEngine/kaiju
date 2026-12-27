@@ -1,5 +1,10 @@
 # Afterlight
 
+The examples assume the default `.cache` directory. If you set
+`KAIJU_ENGINE_CACHE`, substitute that directory for `.cache` in explicit
+paths. The tools use it automatically for default inputs and outputs.
+Keep required evidence outside volatile storage.
+
 ## Sparse transfer comparison
 
 Use a fresh copy of a validated Gallery, textured or Nocturne project

@@ -1,5 +1,10 @@
 # Afterlight desktop verification
 
+The examples assume the default `.cache` directory. If you set
+`KAIJU_ENGINE_CACHE`, substitute that directory for `.cache` in explicit
+paths. The tools use it automatically for default inputs and outputs.
+Keep required evidence outside volatile storage.
+
 For the independent linear irradiance diagnostic, see [ideal chart interpolation](ideal/README.md). Run it separately from timing trials.
 
 Run from the repository root with Python 3.11+ and Go. These commands read local capture files and use no game process or graphics device. Keep verification separate from timing trials.

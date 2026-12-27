@@ -68,7 +68,7 @@ func testUIStudioSamples(host *engine.Host) {
 	if snap.Document.Dirty() || len(snap.Data) != 2 || snap.Data["title"] != "title" || snap.Data["message"] != "message" {
 		must(fmt.Errorf("expected only required inputs, got %v", snap.Data))
 	}
-	must(os.MkdirAll(".cache/ui", 0755))
+	must(os.MkdirAll(capturePath("ui"), 0755))
 	start := time.Now()
 	var wait func()
 	retry := false
@@ -96,12 +96,12 @@ func testUIStudioSamples(host *engine.Host) {
 			os.Exit(0)
 		}
 		host.RunAfterFrames(5, func() {
-			takeScreenshotToFile(host, ".cache/ui/generated-sample.png")
+			takeScreenshotToFile(host, capturePath("ui/generated-sample.png"))
 			click("codeMode")
 			get("sample").UI.ToTextArea().SetTextWithoutEvent(`{"title":"Arrival"}`)
 			click("applyCode")
 			host.RunAfterFrames(6, func() {
-				takeScreenshotToFile(host, ".cache/ui/sample-error.png")
+				takeScreenshotToFile(host, capturePath("ui/sample-error.png"))
 				if !get("previewError").UI.IsActive() || !strings.Contains(get("previewErrorText").InnerLabel().Text(), "missing property \"message\"") {
 					must(fmt.Errorf("expected canvas error for missing message, active=%t, text=%q, footer=%q", get("previewError").UI.IsActive(), get("previewErrorText").InnerLabel().Text(), get("status").InnerLabel().Text()))
 				}

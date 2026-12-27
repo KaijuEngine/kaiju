@@ -19,6 +19,9 @@ from inputs import require, sha
 import linear
 from linear import np
 
+sys.path.append(str(Path(__file__).resolve().parents[3]))
+from kaiju_cache import CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 ANDROID = inputs.TOOLS / "android"
 CONTROL = inputs.ROOT / "docs/research/gi/p1/unity-linear.zip"
@@ -350,7 +353,7 @@ def main():
     commands = cli.add_subparsers(required=True, dest="action")
     copy = commands.add_parser("prepare")
     copy.add_argument("project", type=Path)
-    copy.add_argument("--source", type=Path, default=inputs.ROOT/".cache/gi-match-light")
+    copy.add_argument("--source", type=Path, default=CACHE_ROOT / "gi-match-light")
     device = commands.add_parser("capture")
     device.add_argument("archive", type=Path)
     device.add_argument("--apk", required=True, type=Path)

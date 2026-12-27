@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import sys
 import subprocess
 import uuid
 from tempfile import TemporaryDirectory
@@ -10,9 +11,12 @@ import zipfile
 from toolchain import BASE_PACKAGE, PACKAGE, build_tools
 
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from kaiju_cache import CACHE_ROOT, DEFAULT_CACHE_ROOT
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-CACHE = ROOT / ".cache" / "gi-android"
+CACHE = CACHE_ROOT / "gi-android"
 ABI = "arm64-v8a"
 
 
@@ -118,8 +122,8 @@ def main():
     if args.sustain and (args.mode not in ("off", "shared") or args.route != "tour"):
         parser.error("--sustain requires off or shared on the tour route")
     original = args.mode == "original"
-    engine = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
-    game = (args.project or ROOT / ".cache" / ("gi-production" if original else "gi-live")).resolve()
+    engine = (args.engine or (CACHE_ROOT / "gi-original" if original else ROOT)).resolve()
+    game = (args.project or CACHE_ROOT / ("gi-production" if original else "gi-live")).resolve()
     if args.peak:
         for name in ("session_android.go", "pressure_android.go", "pressure.go", "door.go", "surface.go"):
             src = game / "src/gameplay" / name
@@ -170,7 +174,9 @@ def main():
         parser.error(f"Missing {archive}")
 
     CACHE.mkdir(parents=True, exist_ok=True)
-    key = CACHE / "afterlight-debug.p12"
+    # Keep the signing identity stable even with a volatile build directory.
+    key = DEFAULT_CACHE_ROOT / "gi-android/afterlight-debug.p12"
+    key.parent.mkdir(parents=True, exist_ok=True)
     suffix = "-long" if args.sustain else "-log" if args.measure else ""
     output = CACHE if args.receiver == "spatial" else CACHE / "lattice"
     if args.subdivisions != "6":

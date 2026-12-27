@@ -1,0 +1,178 @@
+// Diagnostic overlay for single-view Vulkan captures. Never used for timings.
+package rendering
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"unsafe"
+
+	gt "kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// The game arms a single frame after the previous present. ScreenshotRGBA
+// waits for a later copy on this queue before the host touches this block.
+var probe struct {
+	active      bool
+	mask        int
+	pixels      int
+	depthBytes  int
+	depthFormat vc.Format
+	buffer      gt.Buffer
+	memory      gt.DeviceMemory
+	opaque      *RenderPass
+}
+
+func (g *GPUDevice) RadeonArm(start, done bool) {
+	if done {
+		if probe.active || probe.mask != 0 {
+			panic("incomplete plane sample")
+		}
+		g.DestroyBuffer(probe.buffer)
+		g.FreeMemory(probe.memory)
+		return
+	}
+	if start {
+		e := g.LogicalDevice.SwapChain.Extent
+		probe.pixels = int(e.X()) * int(e.Y())
+		var err error
+		memoryFlags := gt.MemoryPropertyFlags(gt.MemoryPropertyHostVisibleBit | gt.MemoryPropertyHostCoherentBit)
+		if os.Getenv("SCGI_CACHED_READBACK") == "1" {
+			memoryFlags |= gt.MemoryPropertyHostCachedBit
+		}
+		probe.buffer, probe.memory, err = g.CreateBuffer(uintptr(probe.pixels*36), gt.BufferUsageTransferDstBit, memoryFlags)
+		if err != nil {
+			panic(err)
+		}
+	}
+	if probe.active || probe.mask != 0 {
+		panic("overlapping plane samples")
+	}
+	probe.active = true
+}
+
+func (r *RenderPass) radeonRecord(cmd vk.CommandBuffer) {
+	if !probe.active {
+		return
+	}
+	switch r.construction.Name {
+	case "opaque":
+		if probe.mask != 0 {
+			panic("multiple opaque passes")
+		}
+		probe.opaque = r
+		probe.mask = 1
+		radeonCopy(cmd, &r.textures[0], 0, false)
+		radeonCopy(cmd, &r.textures[1], 8, false)
+		radeonCopy(cmd, &r.textures[3], 24, true)
+	case "transparent":
+		if probe.mask != 1 {
+			panic("unexpected transparent pass")
+		}
+		probe.mask = 3
+		radeonCopy(cmd, &probe.opaque.textures[0], 28, false)
+	}
+}
+
+func radeonCopy(cmd vk.CommandBuffer, t *Texture, offset int, isDepth bool) {
+	if t.Width*t.Height != probe.pixels {
+		panic("plane extent")
+	}
+	aspect := vk.ImageAspectFlags(vc.ImageAspectColorBit)
+	layout := vc.ImageLayoutColorAttachmentOptimal
+	if isDepth {
+		aspect = vk.ImageAspectFlags(vc.ImageAspectDepthBit)
+		layout = vc.ImageLayoutDepthStencilAttachmentOptimal
+		probe.depthFormat = t.Format.ToVulkan()
+		switch probe.depthFormat {
+		case vc.FormatD16Unorm, vc.FormatD16UnormS8Uint:
+			probe.depthBytes = 2
+		case vc.FormatD32Sfloat, vc.FormatD32SfloatS8Uint, vc.FormatX8D24UnormPack32, vc.FormatD24UnormS8Uint:
+			probe.depthBytes = 4
+		default:
+			panic("unsupported depth")
+		}
+	} else if offset == 8 && t.Format != gt.FormatR32g32b32a32Sfloat || offset != 8 && t.Format != gt.FormatR16g16b16a16Sfloat {
+		panic("plane format")
+	}
+	ib := vk.ImageMemoryBarrier{
+		SType: vc.StructureTypeImageMemoryBarrier, Image: vk.Image(t.Image.Handle),
+		SrcQueueFamilyIndex: vc.QueueFamilyIgnored, DstQueueFamilyIndex: vc.QueueFamilyIgnored,
+		SubresourceRange: vk.ImageSubresourceRange{AspectMask: aspect, LevelCount: 1, LayerCount: 1},
+		OldLayout:        layout, NewLayout: vc.ImageLayoutTransferSrcOptimal,
+		SrcAccessMask: vk.AccessFlags(vc.AccessMemoryReadBit | vc.AccessMemoryWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessTransferReadBit),
+	}
+	if isDepth && formatHasStencil(t.Format) {
+		ib.SubresourceRange.AspectMask |= vk.ImageAspectFlags(vc.ImageAspectStencilBit)
+	}
+	all := vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit)
+	transfer := vk.PipelineStageFlags(vc.PipelineStageTransferBit)
+	vk.CmdPipelineBarrier(cmd, all, transfer, 0, 0, nil, 0, nil, 1, &ib)
+	region := vk.BufferImageCopy{
+		BufferOffset:     vk.DeviceSize(probe.pixels * offset),
+		ImageSubresource: vk.ImageSubresourceLayers{AspectMask: aspect, LayerCount: 1},
+		ImageExtent:      vk.Extent3D{Width: uint32(t.Width), Height: uint32(t.Height), Depth: 1},
+	}
+	vk.CmdCopyImageToBuffer(cmd, ib.Image, ib.NewLayout, vk.Buffer(probe.buffer.Handle), 1, &region)
+	ib.OldLayout, ib.NewLayout = ib.NewLayout, ib.OldLayout
+	ib.SrcAccessMask, ib.DstAccessMask = ib.DstAccessMask, ib.SrcAccessMask
+	host := vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessHostReadBit)}
+	vk.CmdPipelineBarrier(cmd, transfer, all|vk.PipelineStageFlags(vc.PipelineStageHostBit), 0, 1, &host, 0, nil, 1, &ib)
+}
+
+// Keep full raw planes for the endpoint neighborhoods and mismatches.
+// Other poses retain exact per-plane digests. X8 of D24 is undefined.
+func (g *GPUDevice) RadeonPlanes(root string, index int, mismatch bool) {
+	if !probe.active || probe.mask != 3 {
+		panic("missing plane")
+	}
+	n := probe.pixels
+	var ptr unsafe.Pointer
+	if err := g.MapMemory(probe.memory, 0, uintptr(n*36), 0, &ptr); err != nil {
+		panic(err)
+	}
+	defer g.UnmapMemory(probe.memory)
+	b := unsafe.Slice((*byte)(ptr), n*36)
+	planes := [][]byte{b[:8*n], b[8*n : 24*n], b[24*n : (24+probe.depthBytes)*n], b[28*n:]}
+	if probe.depthFormat == vc.FormatD24UnormS8Uint || probe.depthFormat == vc.FormatX8D24UnormPack32 {
+		depth := append([]byte(nil), planes[2]...)
+		for k := 3; k < len(depth); k += 4 {
+			depth[k] = 0
+		}
+		planes[2] = depth
+	}
+	f, err := os.OpenFile(filepath.Join(root, "planes.txt"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		panic(err)
+	}
+	line := fmt.Sprintf("%03d %d", index, probe.depthFormat)
+	keep := mismatch || index <= 5 || index >= 23 && index <= 25 || index >= 47 && index <= 49 || index >= 71 && index <= 73
+	if paired := os.Getenv("SCGI_PAIRED"); paired != "" {
+		_, err := os.Stat(filepath.Join(paired, fmt.Sprintf("%03d-0.raw", index)))
+		if err != nil && !os.IsNotExist(err) {
+			panic(err)
+		}
+		keep = keep || err == nil
+	}
+	for j, data := range planes {
+		line += fmt.Sprintf(" %x", sha256.Sum256(data))
+		if keep {
+			path := filepath.Join(root, fmt.Sprintf("%03d-%d.raw", index, j))
+			if err := os.WriteFile(path, data, 0644); err != nil {
+				panic(err)
+			}
+		}
+	}
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		panic(err)
+	}
+	if err := f.Close(); err != nil {
+		panic(err)
+	}
+	probe.mask = 0
+	probe.active = false
+	probe.opaque = nil
+}

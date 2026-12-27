@@ -3,11 +3,13 @@ import argparse
 import json
 from pathlib import Path
 
+from kaiju_cache import CACHE_ROOT
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def overlay(scene):
-    project = ROOT/".cache"/f"gi-transfer-window-{scene}"
+    project = CACHE_ROOT/f"gi-transfer-window-{scene}"
     sdk = project/"kaiju/rendering"
     out = project/"build/window"
     out.mkdir(exist_ok=True)

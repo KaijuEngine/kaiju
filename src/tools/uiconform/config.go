@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 )
 
 type config struct {
@@ -27,7 +29,11 @@ func parseConfig(args []string) (config, error) {
 	f := flag.NewFlagSet(c.command, flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.StringVar(&c.suite, "suite", "integration_testing/html/nes/manifest.json", "suite manifest path or all")
-	f.StringVar(&c.out, "out", "../.cache/uiconform/nes", "output directory")
+	out := "../.cache/uiconform/nes"
+	if root := os.Getenv("KAIJU_ENGINE_CACHE"); root != "" {
+		out = filepath.Join(root, "uiconform", "nes")
+	}
+	f.StringVar(&c.out, "out", out, "output directory")
 	f.StringVar(&c.caseID, "case", "", "case ID, default all")
 	f.StringVar(&c.backend, "backend", "vulkan", "vulkan")
 	f.StringVar(&c.browser, "browser", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "installed browser")
