@@ -1,18 +1,24 @@
 package mesh_terrain
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
-	"image"
 	"image/color"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
 	"strings"
 
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/textures"
 )
+
+// RasterExtensions is shared by the file picker and project import scripts.
+func RasterExtensions() []string {
+	return []string{"png", "jpg", "jpeg", "bmp", "webp", "svg", "ktx", "r16"}
+}
 
 // ReadRaster imports a height or brush image. Only raw R16 images need
 // explicit dimensions. Bound the encoded input and decoded size separately.
@@ -34,14 +40,35 @@ func ReadRaster(r io.Reader, ext string, width, height int) (*Raster, error) {
 // DecodeHeightmap preserves the full range of 16-bit grayscale PNGs. Image
 // row zero maps to the -Z edge of the terrain. No display gamma is applied.
 func DecodeHeightmap(data []byte) (*Raster, error) {
-	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if textures.IsKTX(data) {
+		// Studio data textures contain independent linear channels. Use
+		// the first channel directly, preserving signed and HDR heights.
+		w, h, format, err := textures.BakedInfo(data)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkRasterSize(w, h); err != nil {
+			return nil, err
+		}
+		img, err := textures.ReadBaked(data)
+		if err != nil {
+			return nil, err
+		}
+		r := &Raster{Width: w, Height: h, Values: make([]matrix.Float, w*h)}
+		stride := textures.BakedPixelBytes(format)
+		for i := range r.Values {
+			r.Values[i] = matrix.Float(textures.BakedPixel(format, img.Mem[i*stride:])[0])
+		}
+		return r, nil
+	}
+	config, _, err := textures.DecodeConfig(data)
 	if err != nil {
 		return nil, fmt.Errorf("heightmap header: %w", err)
 	}
 	if err := checkRasterSize(config.Width, config.Height); err != nil {
 		return nil, err
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, _, err := textures.DecodeImage(data)
 	if err != nil {
 		return nil, fmt.Errorf("heightmap: %w", err)
 	}
@@ -60,6 +87,15 @@ func checkRasterSize(w, h int) error {
 		return fmt.Errorf("raster dimensions %d x %d must contain 1 to %d samples", w, h, 1<<24)
 	}
 	return nil
+}
+
+// NewRaster creates an empty height or brush image using the same size
+// bounds as imported snapshots. Check dimensions before allocating.
+func NewRaster(width, height int) (*Raster, error) {
+	if err := checkRasterSize(width, height); err != nil {
+		return nil, err
+	}
+	return &Raster{Width: width, Height: height, Values: make([]matrix.Float, width*height)}, nil
 }
 
 // DecodeR16 decodes a row-major little-endian unsigned height field.

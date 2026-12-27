@@ -41,7 +41,20 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
-	case "terrain.current", "terrain.review", "terrain.create", "terrain.open", "terrain.patch", "terrain.inspect", "terrain.undo", "terrain.redo":
+	case "terrain.inspector", "terrain.set_tool", "terrain.tool_action":
+		d.RequiredWorkspace = "mesh-terrain"
+		switch op.Name {
+		case "terrain.inspector":
+			d.Example = "return kaiju.terrain.inspector()"
+			d.ResultFields = []luaField{id, revision, field("documentRevision", "string"), field("tool", "string"), field("layer", "integer"), field("operation", "integer"), field("loaded", "boolean"), field("trial", "boolean"), field("replace", "boolean"), field("proposal", "boolean"), field("busy", "boolean"), field("controls", "string[]"), field("settings", "table"), opt("source", "table"), opt("raster", "table"), opt("point", "integer"), opt("species", "integer"), opt("pin", "integer"), field("foliageMode", "string"), field("candidates", "integer[]")}
+			d.ResultFields = append(d.ResultFields, opt("speciesSettings", "KaijuTerrainSpecies"), field("path", "string"), field("dirty", "boolean"), opt("detail", "table"), opt("previewAction", "string"), opt("placement", "integer"), opt("vertex", "integer"), opt("face", "integer"), opt("sample", "integer"))
+			d.ResultFields = append(d.ResultFields, opt("sourceChannel", "string"))
+		case "terrain.set_tool":
+			d.Example = "local t=kaiju.terrain return t.set_tool{revision=t.inspector().revision,tool='heightSculpt',settings={radius=4}}"
+		case "terrain.tool_action":
+			d.Example = "local t=kaiju.terrain return t.tool_action{revision=t.inspector().revision,action='preview'}"
+		}
+	case "terrain.current", "terrain.review", "terrain.trial", "terrain.create", "terrain.open", "terrain.patch", "terrain.inspect", "terrain.undo", "terrain.redo":
 		d.ResultFields = []luaField{id, name, revision, field("path", "string"), field("active", "integer"), field("vertices", "integer"), field("triangles", "integer"), field("placements", "integer"), field("layerCount", "integer"), field("dirty", "boolean")}
 		switch op.Name {
 		case "terrain.create":
@@ -49,8 +62,8 @@ func describeOperation(op session.Operation) session.Schema {
 			d.Defaults = session.Args{"name": "Terrain", "width": 64, "depth": 64, "rows": 64, "columns": 64}
 		case "terrain.patch":
 			d.Example = "local t=kaiju.terrain local d=t.create() return t.patch{revision=d.revision,edits={{op='tool',tool='heightSculpt',center={0,0,0},radius=10,strength=3,falloff=1}}}"
-		case "terrain.current", "terrain.open", "terrain.inspect", "terrain.review":
-			if op.Name == "terrain.current" || op.Name == "terrain.review" {
+		case "terrain.current", "terrain.open", "terrain.inspect", "terrain.review", "terrain.trial":
+			if op.Name == "terrain.current" || op.Name == "terrain.review" || op.Name == "terrain.trial" {
 				d.RequiredWorkspace = "mesh-terrain"
 			}
 			metadata := field
@@ -71,6 +84,7 @@ func describeOperation(op session.Operation) session.Schema {
 			d.ResultFields = []luaField{id, field("mode", "string"), field("modes", "string[]"), field("channel", "string"), field("channels", "string[]"), field("eye", "number[]"), field("target", "number[]"), field("yaw", "number"), field("pitch", "number"), field("zoom", "number"), field("width", "integer"), field("height", "integer"), field("ready", "boolean"), field("busy", "boolean"), field("trial", "boolean"), field("proposal", "boolean"), field("dirty", "boolean"), opt("bounds", "table")}
 		case "terrain.pick":
 			d.ResultFields = []luaField{field("hit", "boolean"), field("origin", "number[]"), field("direction", "number[]"), opt("point", "number[]"), opt("normal", "number[]"), opt("hitFace", "integer"), opt("face", "integer"), opt("section", "integer"), opt("barycentric", "number[]"), opt("weight", "number"), opt("distance", "number")}
+			d.ResultFields = append(d.ResultFields, opt("indices", "integer[]"), opt("vertexNormal", "number[]"), opt("uv", "number[]"), opt("color", "number[]"), opt("weights", "table<string, number>"))
 		}
 	case "terrain.sample":
 		d.ResultFields = []luaField{field("position", "number[]"), field("normal", "number[]"), field("weights", "table<string, number>"), field("color", "number[]"), opt("uv", "number[]")}

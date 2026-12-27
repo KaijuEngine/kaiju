@@ -19,6 +19,7 @@ import (
 // object space. Later reimports do not silently change the operation stack.
 func Convert(files *pfs.FileSystem, cache *db.Cache, meshID string) (mt.Mesh, error) {
 	d := authoring.Document{Files: files, Cache: cache}
+	meshID, _, _ = d.TerrainPrimitive(meshID)
 	verts, indices, err := d.Geometry(meshID)
 	if err != nil {
 		return mt.Mesh{}, err

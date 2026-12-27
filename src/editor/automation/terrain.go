@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"path"
 	"slices"
@@ -126,25 +125,28 @@ func terrainInspect(s *mt.Session) Args {
 	}
 	out["sections"] = counts
 	layers := []Args{}
-	var walk func([]mt.Layer, int, int, bool, bool)
-	walk = func(ls []mt.Layer, depth, parent int, locked, hidden bool) {
-		for _, l := range ls {
-			index := len(layers) + 1
-			effectiveLocked, effectiveHidden := locked || l.Locked, hidden || l.Hidden || l.Opacity == 0
-			sources := []Args{}
-			ops := append([]mt.Operation{}, l.Operations...)
-			for i := range ops {
-				if ops[i].Source != nil || ops[i].Raster != nil {
-					sources = append(sources, terrainInput(i+1, ops[i]))
-				}
-				ops[i].Source = nil
-				ops[i].Raster = nil
+	for i, state := range s.LayerStack() {
+		l := state.Layer
+		sources := []Args{}
+		ops := append([]mt.Operation{}, l.Operations...)
+		for j := range ops {
+			if ops[j].Source != nil || ops[j].Raster != nil {
+				sources = append(sources, terrainInput(j+1, ops[j]))
 			}
-			layers = append(layers, Args{"index": index, "parent": parent, "name": l.Name, "depth": depth, "opacity": l.Opacity, "hidden": l.Hidden, "locked": l.Locked, "effectiveLocked": effectiveLocked, "effectiveHidden": effectiveHidden, "mask": l.Mask, "blend": l.Blend, "invertMask": l.InvertMask, "operations": ops, "operationCount": len(ops), "sources": sources})
-			walk(l.Children, depth+1, index, effectiveLocked, effectiveHidden)
+			ops[j].Source = nil
+			ops[j].Raster = nil
 		}
+		blend := l.Blend
+		if blend == "" {
+			blend = "normal"
+		}
+		layers = append(layers, Args{
+			"index": i + 1, "parent": state.Parent + 1, "name": l.Name, "depth": state.Depth,
+			"opacity": l.Opacity, "hidden": l.Hidden, "locked": l.Locked, "effectiveLocked": state.Locked,
+			"effectiveHidden": state.Hidden, "mask": l.Mask, "blend": blend, "invertMask": l.InvertMask,
+			"operations": ops, "operationCount": len(ops), "sources": sources,
+		})
 	}
-	walk(s.Doc.Layers, 0, 0, false, false)
 	out["layers"] = layers
 	return out
 }
@@ -178,20 +180,15 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		if opts.Offset < 0 || (opts.Limit != nil && *opts.Limit < 1) {
 			return nil, errors.New("terrain.list requires a nonnegative offset and a positive limit")
 		}
-		dir := path.Dir(mt.DefaultPath("Terrain"))
-		files, err := fs.ReadDir(b.doc.Files.Root.FS(), dir)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		files, err := mt.SourcePaths(b.doc.Files.Root)
+		if err != nil {
 			return nil, err
 		}
 		query := strings.ToLower(opts.Query)
 		paths := []string{}
-		for _, entry := range files {
-			n, ok := strings.CutSuffix(entry.Name(), ".terrain.json")
-			if !ok || !entry.Type().IsRegular() || !strings.Contains(strings.ToLower(n), query) {
-				continue
-			}
-			p := mt.DefaultPath(n)
-			if p != path.Join(dir, entry.Name()) {
+		for _, p := range files {
+			n := strings.TrimSuffix(path.Base(p), ".terrain.json")
+			if !strings.Contains(strings.ToLower(n), query) {
 				continue
 			}
 			if opts.Offset > 0 {
@@ -271,21 +268,13 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 			return nil, err
 		}
 		if name == "terrain.sample" {
-			m := s.Mesh
-			i := opts.Vertex - 1
-			if i < 0 || i >= len(m.Positions) {
+			v, ok := s.Mesh.InspectVertex(opts.Vertex)
+			if !ok {
 				return nil, errors.New("provide a 1-based vertex index in range")
 			}
-			weights := map[string]matrix.Float{}
-			for name, values := range m.Weights {
-				weights[name] = values[i]
-			}
-			r := Args{"position": m.Positions[i], "normal": m.Normals[i], "weights": weights, "color": matrix.ColorWhite()}
-			if len(m.UVs) > 0 {
-				r["uv"] = m.UVs[i]
-			}
-			if len(m.Colors) > 0 {
-				r["color"] = m.Colors[i]
+			r := Args{"position": v.Position, "normal": v.Normal, "weights": v.Weights, "color": v.Color}
+			if len(s.Mesh.UVs) > 0 {
+				r["uv"] = v.UV
 			}
 			return r, nil
 		}
@@ -512,6 +501,9 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 		}
 		return s.Apply(tool)
 	case "layer":
+		if len(a) == 0 {
+			return errors.New("provide layer settings to update")
+		}
 		if s.LayerLocked(s.Active) {
 			if l := s.Layer(s.Active); l != nil && l.Locked && len(a) == 1 && a["locked"] == false {
 				return s.LayerAction("lock")
@@ -543,12 +535,15 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 		if op == "update" {
 			return updateTerrainOperation(d, s, i, a)
 		}
+		if op == "remove" {
+			if len(a) != 0 {
+				return errors.New("remove takes only index or targetLabel")
+			}
+			return s.OperationAction(i, "delete", mt.Operation{})
+		}
 		var e struct{ Action string }
 		if err := materialDecode(a, &e); err != nil {
 			return err
-		}
-		if op == "remove" {
-			e.Action = "delete"
 		}
 		if e.Action == "update" {
 			return errors.New("use op='update' to change individual fields or op='replace' to replace the entire operation")
@@ -569,22 +564,28 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			return err
 		}
 		return s.EditFoliage(i, e.Edit)
-	case "foliage", "removeFoliage":
+	case "duplicateFoliage", "removeFoliage":
+		i, err := index()
+		if err != nil {
+			return err
+		}
+		if len(a) != 0 {
+			return fmt.Errorf("%s takes only index or name", op)
+		}
+		action := "copy"
+		if op == "removeFoliage" {
+			action = "delete"
+		}
+		return s.SpeciesAction(i, action)
+	case "foliage":
 		return s.Edit(func(doc *mt.Document) error {
 			i := len(doc.Foliage)
-			if _, ok := a["index"]; ok || op == "removeFoliage" {
+			if _, ok := a["index"]; ok {
 				var err error
 				i, err = index()
 				if err != nil || i >= len(doc.Foliage) {
 					return errors.New("invalid foliage index")
 				}
-			}
-			if op == "removeFoliage" {
-				if len(a) != 0 {
-					return errors.New("removeFoliage takes only index")
-				}
-				doc.Foliage = slices.Delete(doc.Foliage, i, i+1)
-				return nil
 			}
 			if len(a) != 1 {
 				return errors.New("provide only species settings and an optional selector")
@@ -613,6 +614,9 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 			return nil
 		})
 	case "settings":
+		if len(a) == 0 {
+			return errors.New("provide terrain settings to update")
+		}
 		if err := materialOptions(op, a, "name", "material", "collision"); err != nil {
 			return err
 		}
@@ -640,6 +644,16 @@ func decodeTerrainTool(d *Document, a Args, prior mt.Operation) (mt.Operation, e
 		return mt.Operation{}, err
 	}
 	op := opts.Operation
+	controls := mt.ToolControls(op.Tool)
+	if (opts.Mesh != "" || op.Source != nil) && !slices.Contains(controls, "source") {
+		return op, fmt.Errorf("%s does not accept a source mesh", op.Tool)
+	}
+	if (opts.Texture != "" || opts.Image != "" || op.Raster != nil) && !slices.Contains(controls, "raster") {
+		return op, fmt.Errorf("%s does not accept a raster", op.Tool)
+	}
+	if d == nil && (opts.Mesh != "" || opts.Texture != "" || opts.Image != "" || opts.R16Width != 0 || opts.R16Height != 0) {
+		return op, errors.New("terrain asset inputs require an open project")
+	}
 	if opts.Mesh != "" {
 		if op.Source != nil {
 			return op, errors.New("provide mesh or source, not both")

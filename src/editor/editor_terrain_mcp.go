@@ -27,6 +27,10 @@ func (l *liveAdapter) invokeTerrain(ctx context.Context, name string, args sessi
 		return w.PickTerrain(args)
 	case "terrain.review":
 		return w.TerrainProposal()
+	case "terrain.trial":
+		return w.TerrainTrial()
+	case "terrain.inspector":
+		return w.InspectTerrainTool(args)
 	case "terrain.apply", "terrain.preview":
 		current, err := w.TerrainSnapshot()
 		if err != nil {
@@ -62,6 +66,22 @@ func (l *liveAdapter) invokeTerrain(ctx context.Context, name string, args sessi
 	}
 	var err error
 	switch name {
+	case "terrain.set_tool":
+		input, ok := args["input"].(automation.TerrainToolInput)
+		if !ok {
+			return nil, errors.New("missing tool settings")
+		}
+		if err := w.SetTerrainTool(input); err != nil {
+			return nil, err
+		}
+		return w.TerrainInspector(), nil
+	case "terrain.tool_action":
+		revision, _ := args["revision"].(string)
+		action, _ := args["action"].(string)
+		if err := w.TerrainToolAction(revision, action); err != nil {
+			return nil, err
+		}
+		return w.TerrainInspector(), nil
 	case "terrain.set_view":
 		return w.SetTerrainView(args)
 	case "terrain.show":

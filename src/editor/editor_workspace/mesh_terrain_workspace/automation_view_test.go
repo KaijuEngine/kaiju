@@ -2,9 +2,11 @@ package mesh_terrain_workspace
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 )
@@ -79,9 +81,83 @@ func TestTerrainAutomationPicking(t *testing.T) {
 		pick["face"] != 1 || pick["hitFace"] != 2 || pick["section"] != 1 || pick["distance"] != matrix.Float(4) {
 		t.Fatalf("world pick %+v: %v", pick, err)
 	}
+	if pick["weights"].(map[string]matrix.Float)["rock"] != .25 || pick["color"] != matrix.ColorWhite() ||
+		pick["vertexNormal"] != matrix.Vec3Up() || pick["uv"] != (matrix.Vec2{.75, .5}) {
+		t.Fatalf("sample interpolation failed %+v", pick)
+	}
 	args["limit"] = 3
 	if miss, err := w.PickTerrain(args); err != nil || miss["hit"] != false {
 		t.Fatalf("limit %+v: %v", miss, err)
+	}
+}
+
+func TestTerrainCameraControls(t *testing.T) {
+	w := terrainCameraFixture(t)
+	click := func(id string) { w.el(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	read := func(id string) string { return w.el(id).UI.ToInput().Text() }
+	submit := func(id, value string) {
+		u := w.el(id).UI
+		u.ToInput().SetTextWithoutEvent(value)
+		u.ExecuteEvent(ui.EventTypeSubmit)
+	}
+	revision, op := w.session.Revision, w.op
+	click("camera")
+	if w.el("cameraPanel").HasClass("hidden") || read("samplePixel0") != "250" || read("samplePixel1") != "150" {
+		t.Fatal("camera controls did not open at the preview center")
+	}
+	if _, err := w.SetTerrainView(map[string]any{"mode": "Mask", "channel": "grass", "eye": []int{0, 4, 3}, "target": []int{0, 0, 0}}); err != nil {
+		t.Fatal(err)
+	}
+	if read("cameraEye1") != "4" || read("cameraZoom") != "5" || w.el("cameraMode").UI.ToSelect().Value() != "Mask" || w.el("cameraChannel").UI.ToSelect().Value() != "grass" {
+		t.Fatal("automation did not synchronize the camera panel")
+	}
+	click("sampleScreen")
+	pixel := w.el("sampleInfo").InnerLabel().Text()
+	click("sampleCenter")
+	if !strings.Contains(pixel, "grass  0.5") || pixel != w.el("sampleInfo").InnerLabel().Text() {
+		t.Fatalf("pixel and center sample differ %q", pixel)
+	}
+	click("sampleWorld")
+	if w.el("sampleInfo").InnerLabel().Text() != pixel {
+		t.Fatal("recasting exact center ray lost the sample")
+	}
+	w.view.writeCameraNumbers("sampleOrigin", 1, 4, 0)
+	w.view.writeCameraNumbers("sampleDirection", 0, -1, 0)
+	click("sampleWorld")
+	if got := w.el("sampleInfo").InnerLabel().Text(); !strings.Contains(got, "grass  0.75") || !strings.Contains(got, "rock  0.25") {
+		t.Errorf("missing interpolated channel weights %q", got)
+	}
+	w.el("cameraMode").UI.ToSelect().PickOptionByLabel("Normals")
+	w.el("cameraChannel").UI.ToSelect().PickOptionByLabel("rock")
+	submit("cameraYaw", "0")
+	submit("cameraPitch", "-45")
+	submit("cameraZoom", "6")
+	w.view.writeCameraNumbers("cameraPan", 1, 0)
+	click("cameraPan")
+	w.view.writeCameraNumbers("cameraOrbit", 20, -5)
+	click("cameraOrbit")
+	s, err := w.TerrainView()
+	if err != nil || s["mode"] != "Normals" || s["channel"] != "rock" || matrix.Abs(s["yaw"].(matrix.Float)-20) > .001 ||
+		matrix.Abs(s["pitch"].(matrix.Float)+50) > .001 || s["zoom"] != matrix.Float(6) || !matrix.Vec3Approx(s["target"].(matrix.Vec3), matrix.Vec3Right()) {
+		t.Fatalf("panel values not reflected in view %+v %v", s, err)
+	}
+	submit("cameraZoom", "0")
+	if read("cameraZoom") != "6" || w.session.Revision != revision || !reflect.DeepEqual(op, w.op) {
+		t.Fatal("bad zoom changed camera, operation draft or undo history")
+	}
+	click("display")
+	if w.el("cameraMode").UI.ToSelect().Value() != "Shaded" {
+		t.Fatal("display cycling left stale panel controls")
+	}
+	w.preview = w.session.Clone()
+	w.view.refresh()
+	if !strings.Contains(w.el("sampleInfo").InnerLabel().Text(), "Surface changed") {
+		t.Fatal("sample from a different trial remained visible")
+	}
+	w.Close()
+	w.Open()
+	if !w.el("cameraPanel").HasClass("hidden") {
+		t.Fatal("reopening left stale camera controls")
 	}
 }
 

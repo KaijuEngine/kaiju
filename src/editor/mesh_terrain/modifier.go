@@ -22,6 +22,23 @@ func modifierSource(op Operation) (*Mesh, error) {
 	return op.Source, nil
 }
 
+// Transforming the corners of a shape into terrain space and back can
+// move a boundary by a few ULPs. Snap only that narrow outer strip, so
+// a rotated hard stamp still affects its edges and all eight cage corners.
+func snapModifierBoundary(local matrix.Vec3, op *Operation) matrix.Vec3 {
+	r := op.Radius
+	epsilon := min(r*1e-4, 8*matrix.FloatEpsilon*max(r, op.Center.Abs().LargestAxis()))
+	for axis, x := range local {
+		if axis == 1 && op.Tool == "texture" {
+			continue
+		}
+		if matrix.Abs(x) <= r+epsilon {
+			local[axis] = matrix.Clamp(x, -r, r)
+		}
+	}
+	return local
+}
+
 // applyModifier consumes snapshots, never live source meshes. A source can
 // therefore be reused by different layers without evaluation order changing it.
 func applyModifier(m *Mesh, op Operation) error {
@@ -107,8 +124,10 @@ func applyModifier(m *Mesh, op Operation) error {
 		case "spline":
 			d, target = path.sample(p)
 		case "texture":
+			local = snapModifierBoundary(local, &op)
 			d = max(matrix.Abs(local.X()), matrix.Abs(local.Z()))
 		case "lattice":
+			local = snapModifierBoundary(local, &op)
 			d = local.Abs().LargestAxis()
 		case "brush":
 			d = local.Length()

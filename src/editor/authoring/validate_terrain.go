@@ -11,7 +11,63 @@ import (
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/materials"
+	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
+
+// TerrainPrimitive maps the same short names as stage.create to the keys
+// emitted by the picker. Preserve existing project assets named e.g. "cone".
+func (d *Document) TerrainPrimitive(key string) (string, string, bool) {
+	if key == "quad" || key == "cube" {
+		return key, key, true
+	}
+	for label, primitive := range primitives {
+		if key == string(primitive) {
+			return key, label, true
+		}
+	}
+	if primitive, ok := primitives[key]; ok {
+		if d.Cache != nil {
+			for _, cc := range d.Cache.List() {
+				if cc.MatchesType("Mesh") && (cc.Id() == key || cc.Config.Name == key) {
+					return key, "", false
+				}
+			}
+		}
+		return string(primitive), key, true
+	}
+	return key, "", false
+}
+
+// TerrainMesh returns the canonical Stage key and an inspector label for a
+// foliage choice. The Content picker offers both primitives and submeshes.
+func (d *Document) TerrainMesh(key string) (string, string, error) {
+	return d.terrainMesh(key, nil)
+}
+
+func (d *Document) terrainMesh(key string, cache map[string]km.KaijuMeshSet) (string, string, error) {
+	if key, label, ok := d.TerrainPrimitive(key); ok {
+		return key, label, nil
+	}
+	ref := km.ParseMeshRef(key)
+	cc, err := d.asset(ref.Asset, "Mesh")
+	if err != nil {
+		return "", "", err
+	}
+	key = km.MeshRefString(cc.Id(), ref.Key)
+	mesh, err := d.projectMeshCached(key, cache)
+	if err != nil {
+		return "", "", err
+	}
+	name := cc.Config.Name
+	if ref.Key != "" {
+		part := mesh.Name
+		if part == "" {
+			part = ref.Key
+		}
+		name += " / " + part
+	}
+	return key, name, nil
+}
 
 // TerrainMaterial resolves surface references identically for validation
 // and publishing. Custom materials need an editable Material Studio graph.
@@ -68,8 +124,8 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 		}
 		for i, f := range s.Doc.Foliage {
 			loc.Field = fmt.Sprintf("foliage[%d].mesh", i)
-			if _, err := v.doc.projectMeshCached(f.Mesh, v.meshes); err != nil {
-				v.issue(loc, "terrain.mesh", "Foliage %q references an unavailable project mesh %q: %v", f.Name, f.Mesh, err)
+			if _, _, err := v.doc.terrainMesh(f.Mesh, v.meshes); err != nil {
+				v.issue(loc, "terrain.mesh", "Foliage %q references an unavailable mesh %q: %v", f.Name, f.Mesh, err)
 			}
 			loc.Field = fmt.Sprintf("foliage[%d].material", i)
 			if _, err := v.doc.TerrainMaterial(f.Material); err != nil {

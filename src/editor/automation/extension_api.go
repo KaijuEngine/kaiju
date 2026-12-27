@@ -340,8 +340,14 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuTerrainPick", "integer[]", false
 		case "terrain.sample":
 			options, result, optional = "KaijuTerrainSample", "table", false
-		case "terrain.current", "terrain.review":
+		case "terrain.current", "terrain.review", "terrain.trial":
 			options, result, optional = "KaijuTerrainDetail", "table", true
+		case "terrain.set_tool":
+			options, result, optional = "KaijuTerrainSetTool", "boolean", false
+		case "terrain.tool_action":
+			options, result, optional = "KaijuTerrainToolAction", "boolean", false
+		case "terrain.inspector":
+			options, result, optional = "KaijuTerrainInspector", "table", true
 		case "terrain.view":
 			return []luaFunction{fn("kaiju."+op.Name, "table")}
 		case "terrain.tools":

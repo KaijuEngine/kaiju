@@ -3,7 +3,6 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -14,7 +13,8 @@ import (
 func (w *Workspace) showLayers() {
 	s := w.session
 	list := w.el("layers")
-	n := len(s.Layers())
+	stack := s.LayerStack()
+	n := len(stack)
 	resized := len(list.Children) != n+1
 	for len(list.Children) > n+1 {
 		w.tips.Hide()
@@ -29,37 +29,42 @@ func (w *Workspace) showLayers() {
 	if resized {
 		w.Doc.ApplyStyles()
 	}
-	var visit func([]terrain.Layer, int)
-	index := 0
-	visit = func(layers []terrain.Layer, depth int) {
-		for i := range layers {
-			l := &layers[i]
-			row := list.Children[index+1]
-			row.SetAttribute("data-index", strconv.Itoa(index))
-			classes := []string{"layerLine"}
-			if index == s.Active {
-				classes = append(classes, "selected")
-			}
-			if l.Hidden {
-				classes = append(classes, "muted")
-			}
-			w.Doc.SetElementClasses(row, classes...)
-			eye, lock := "\ue8f4", "\ue898"
-			if l.Hidden {
-				eye = "\ue8f5"
-			}
-			if l.Locked {
-				lock = "\ue897"
-			}
-			row.Children[0].InnerLabel().SetText(eye)
-			row.Children[1].InnerLabel().SetText(strings.Repeat(" · ", depth) + l.Name)
-			row.Children[1].SetAttribute("title", fmt.Sprintf("%s, %d operations, %.0f%% opacity", l.Name, len(l.Operations), l.Opacity*100))
-			row.Children[2].InnerLabel().SetText(lock)
-			index++
-			visit(l.Children, depth+1)
+	for index, state := range stack {
+		l := state.Layer
+		row := list.Children[index+1]
+		row.SetAttribute("data-index", strconv.Itoa(index))
+		classes := []string{"layerLine"}
+		if index == s.Active {
+			classes = append(classes, "selected")
 		}
+		if state.Hidden {
+			classes = append(classes, "muted")
+		}
+		w.Doc.SetElementClasses(row, classes...)
+		eye, lock := "\ue8f4", "\ue898"
+		eyeTip := "Show or hide this layer and its children."
+		lockTip := "Lock or unlock this layer and its children."
+		if state.Hidden {
+			eye = "\ue8f5"
+			if state.Parent >= 0 && stack[state.Parent].Hidden {
+				eyeTip = "Hidden by a parent layer. Show the parent to see this layer."
+			} else if l.Opacity == 0 {
+				eyeTip = "This layer has zero opacity."
+			}
+		}
+		if state.Locked {
+			lock = "\ue897"
+			if state.Parent >= 0 && stack[state.Parent].Locked {
+				lockTip = "Locked by a parent layer. Unlock the parent first."
+			}
+		}
+		row.Children[0].InnerLabel().SetText(eye)
+		row.Children[0].SetAttribute("title", eyeTip)
+		row.Children[1].InnerLabel().SetText(strings.Repeat(" · ", state.Depth) + l.Name)
+		row.Children[1].SetAttribute("title", fmt.Sprintf("%s, %d operations, %.0f%% opacity", l.Name, len(l.Operations), l.Opacity*100))
+		row.Children[2].InnerLabel().SetText(lock)
+		row.Children[2].SetAttribute("title", lockTip)
 	}
-	visit(s.Doc.Layers, 0)
 	w.revealLayer = true
 	if l := s.Layer(s.Active); l != nil {
 		w.fillFields(layerFields, l)
@@ -72,18 +77,33 @@ func (w *Workspace) layerRow(e *document.Element) {
 	if err != nil || w.session.Layer(index) == nil {
 		return
 	}
-	w.cancelTrial()
-	w.session.Active = index
-	w.operation = -1
+	if w.proposal != nil {
+		w.status("Accept or discard the AI proposal first.")
+		return
+	}
+	previous := w.session.Active
 	if action := e.Attribute("data-action"); action == "select" {
+		w.cancelTrial()
+		w.session.Active = index
+		if index != previous {
+			w.operation = -1
+		}
 		w.showLayers()
 		w.status("Selected " + w.session.Layer(index).Name)
 	} else {
-		w.outcome(w.session.LayerAction(action), "Layer updated.")
+		err := w.session.LayerActionAt(index, action)
+		if err == nil && index != previous {
+			w.operation = -1
+		}
+		w.outcome(err, "Layer updated.")
 	}
 }
 
 func (w *Workspace) layerAction(action string) {
+	if w.proposal != nil {
+		w.status("Accept or discard the AI proposal first.")
+		return
+	}
 	s := w.session
 	var err error
 	switch action {
@@ -92,11 +112,17 @@ func (w *Workspace) layerAction(action string) {
 	default:
 		err = s.LayerAction(action)
 	}
-	w.operation = -1
+	if err == nil {
+		w.operation = -1
+	}
 	w.outcome(err, "Layer selected.")
 }
 
 func (w *Workspace) editLayer(edit func(any) error) {
+	if w.proposal != nil {
+		w.outcome(errors.New("Accept or discard the AI proposal first."), "")
+		return
+	}
 	s := w.session
 	if s.Layer(s.Active) == nil {
 		return
@@ -150,11 +176,18 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 	w.show("pageActions", n > pageSize, "propertyRow")
 }
 
-func (w *Workspace) operationAction(action string) {
+func (w *Workspace) operationAction(action string) error {
+	fail := func(message string) error {
+		w.status(message)
+		return errors.New(message)
+	}
+	if w.proposal != nil {
+		return fail("Accept or discard the AI proposal first.")
+	}
 	s := w.session
 	layer := s.Layer(s.Active)
 	if layer == nil || len(layer.Operations) == 0 {
-		return
+		return fail("Select an operation first.")
 	}
 	n := len(layer.Operations)
 	switch action {
@@ -169,10 +202,9 @@ func (w *Workspace) operationAction(action string) {
 			w.operation = min(n-1, w.operation+pageSize)
 		}
 		if w.operation < 0 || w.operation >= n {
-			return
+			return fail("Select an operation first.")
 		}
-		w.op = layer.Operations[w.operation]
-		w.op.Points = slices.Clone(w.op.Points)
+		w.op = layer.Operations[w.operation].CloneSettings()
 		w.op.Hidden = false
 		w.pointIndex, w.loaded = 0, true
 		w.view.channel = ""
@@ -181,27 +213,28 @@ func (w *Workspace) operationAction(action string) {
 		w.el("tools").UI.ToPanel().SetScrollY(0)
 		w.view.refresh()
 		w.status("Edit the tool and choose Update to replace this operation.")
-		return
+		return nil
 	}
 	if w.operation < 0 || w.operation >= n {
-		return
+		return fail("Select an operation first.")
 	}
 	var err error
-	if action == "update" {
-		if w.proposal != nil {
-			w.status("Accept or discard the AI proposal first.")
-			return
-		}
+	if action == "update" || action == "replace" {
 		if w.preview != nil && !w.previewReplace {
-			w.status("Apply or discard the new operation before updating.")
-			return
+			return fail("Apply or discard the new operation before updating.")
 		}
-		err = w.updateOperation(s)
+		retool := action == "replace"
+		if w.preview != nil && retool != w.previewRetool {
+			return fail("Use the preview's action or discard the preview first.")
+		}
+		err = w.writeOperation(s, w.op, retool)
 	} else {
 		err = s.OperationAction(w.operation, action, w.op)
 	}
 	if err == nil {
 		switch action {
+		case "replace":
+			w.loaded = true
 		case "delete":
 			w.loaded = false
 		case "up":
@@ -211,16 +244,19 @@ func (w *Workspace) operationAction(action string) {
 		}
 	}
 	w.outcome(err, "Operation stack updated.")
+	return err
 }
 
-func (w *Workspace) updateOperation(s *terrain.Session) error {
+func (w *Workspace) writeOperation(s *terrain.Session, op terrain.Operation, retool bool) error {
 	layer := s.Layer(s.Active)
 	if layer == nil || w.operation < 0 || w.operation >= len(layer.Operations) {
 		return errors.New("Select an operation first.")
 	}
-	op := w.op
+	if op.Tool == "inspect" || op.Tool == "foliage" {
+		return errors.New("Select a mesh operation.")
+	}
 	current := layer.Operations[w.operation]
-	if !w.loaded || op.Tool != current.Tool {
+	if !retool && (!w.loaded || op.Tool != current.Tool) {
 		return errors.New("Load the selected operation before updating it.")
 	}
 	op.Hidden = current.Hidden
@@ -233,6 +269,9 @@ func (w *Workspace) showSpecies() {
 	picker.ClearOptions()
 	for i, f := range plants {
 		label := f.Name
+		if label == "" {
+			label = f.Mesh
+		}
 		if f.Hidden {
 			label += "  (hidden)"
 		}
@@ -249,6 +288,7 @@ func (w *Workspace) showSpecies() {
 	w.fillFields(speciesFields, f)
 	w.assetLabel("plantMesh", f.Mesh, "Pick mesh")
 	w.assetLabel("plantMaterial", f.Material, "Default")
+	w.showPlacements(true)
 	w.showPins(f)
 }
 func (w *Workspace) editSpecies(edit func(any) error) {
@@ -258,30 +298,23 @@ func (w *Workspace) editSpecies(edit func(any) error) {
 		}
 		return edit(&d.Foliage[w.species])
 	})
+	if err == nil {
+		// A new seed can move a different plant under the same candidate ID.
+		w.plants.selected = nil
+	}
 	w.outcome(err, "Foliage updated.")
 }
 func (w *Workspace) speciesAction(action string) {
 	w.plants.selected = nil
+	w.plants.placement = 0
 	w.pinIndex = 0
 	if action == "select" {
 		w.species = selected(w.el("species"))
 		w.showSpecies()
+		w.view.showSelection()
 		return
 	}
-	err := w.session.Edit(func(d *terrain.Document) error {
-		if w.species < 0 || w.species >= len(d.Foliage) {
-			return errors.New("Select a species first.")
-		}
-		if action == "delete" {
-			d.Foliage = slices.Delete(d.Foliage, w.species, w.species+1)
-		} else {
-			f := d.Foliage[w.species]
-			f.Name += " copy"
-			f.Seed++
-			d.Foliage = append(d.Foliage, f)
-		}
-		return nil
-	})
+	err := w.session.SpeciesAction(w.species, action)
 	if err == nil && action == "copy" {
 		w.species = len(w.session.Doc.Foliage) - 1
 	}
@@ -289,12 +322,14 @@ func (w *Workspace) speciesAction(action string) {
 }
 
 func (w *Workspace) inspectMesh() {
-	m := &w.session.Mesh
+	m := &w.previewSession().Mesh
+	w.show("inspectionSelection", len(m.Positions) > 0, "group")
+	w.showSurfaceSelection()
 	if len(m.Positions) == 0 {
 		w.label("inspectionText", "Empty mesh")
 		return
 	}
 	r := terrain.InspectMesh(m)
-	w.label("inspectionText", fmt.Sprintf("%d sections\n%d edges\n%d boundary edges\n%d non-manifold edges\nSize %.2f × %.2f × %.2f\nPivot %.2f, %.2f, %.2f",
-		r.Sections, r.Edges, r.BoundaryEdges, r.NonManifoldEdges, r.Size[0], r.Size[1], r.Size[2], r.Pivot[0], r.Pivot[1], r.Pivot[2]))
+	w.label("inspectionText", fmt.Sprintf("%d sections    %d edges\n%d boundary edges\n%d non-manifold edges\nSize  %g × %g × %g\nPivot  %g, %g, %g\nMin  %g, %g, %g\nMax  %g, %g, %g",
+		r.Sections, r.Edges, r.BoundaryEdges, r.NonManifoldEdges, r.Size[0], r.Size[1], r.Size[2], r.Pivot[0], r.Pivot[1], r.Pivot[2], r.Min[0], r.Min[1], r.Min[2], r.Max[0], r.Max[1], r.Max[2]))
 }

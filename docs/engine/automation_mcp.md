@@ -69,6 +69,60 @@ To build a terrain from scratch in that blank workspace, start the
 save with `t.preview{revision=d.revision}`. Keep the draft and preview
 request together in one script.
 
+### Hand an unfinished tool to an artist
+
+Use `terrain.inspector` to read what is on the tool panel, including
+settings the artist has typed but has yet to apply. Its `revision` includes
+the document, controls and selection. A document revision from
+`terrain.current` cannot authorize a tool command. Check `busy`, `trial`
+and `proposal` before switching tools. Respect the artist's pending work.
+
+For example, on the Foothills source, load the river bed and select the
+third control point. Read the current document and check the label first.
+Run each snippet in a separate request. The editor applies a queued
+command only after the script succeeds.
+
+```lua
+local t = kaiju.terrain
+local i = t.inspector()
+assert(not i.busy and not i.trial)
+local d = t.current()
+assert(i.documentRevision == d.revision)
+assert(d.layers[2].operations[2].label == "River bed")
+return t.set_tool{revision=i.revision, layer=2, operation=2, point=3,
+                  settings={value=0.48}}
+```
+
+The artist can continue editing the spline in **Draw Spline**. To preview
+the replacement in place, pass the inspector revision from
+`action.revision` as `params.revision`.
+
+```lua
+return kaiju.terrain.tool_action{revision=kaiju.params().revision, action="previewUpdate"}
+```
+
+Read `terrain.trial()` for the evaluated result. The accepted stack remains
+in `terrain.current()`. With the artist's agreement, either side can keep
+tuning the same trial. Send only `settings` and the latest inspector
+revision to `set_tool`. The editor evaluates the change before replacing
+the preview. A failed request leaves the previous trial available.
+
+| Inspector task | MCP options |
+| --- | --- |
+| Start a new tool | Give `set_tool` a `tool` ID from `terrain.tools()`. Compatible brushes carry over shared settings as they do in the editor. Use `settings` to override controls or pass the matching mesh operation template. |
+| Select evaluated geometry | Call `set_tool` with `tool="inspect"` and a one-based `vertex` or `face`. In the next request, read the selection with `inspector()`, load the accepted mesh with `current()`, then use `sample{vertex=...}` or `inspect{detail="surface"}`. |
+| Inspect an image or mesh before applying | Use `inspector{detail="raster",offset=0,limit=32}` or `detail="source"`. Read the page in `detail`. |
+| Select a source element | Pass one-based `sample`, or `vertex`, `face` and an optional `sourceChannel`. Change individual values through [input edits](automation.md#author-editable-terrain) in `settings`. |
+| Select plants | Choose `tool="foliage"`, `species`, `foliageMode`, and optionally `pin`, `placement` or `candidates`. Placement indices start at 1 within each species. |
+| Append a new operation | Use `tool_action` with `preview` followed by `apply`. |
+| Adjust a loaded row | Use `previewUpdate` followed by `update`. |
+| Change the type of the selected row | Load the row first, select another tool, then use `previewReplace` followed by `replace`. |
+| Abandon a tool trial | Use `tool_action` with `discard` and the reviewed inspector revision. |
+
+After a stale revision error, read the current inspector again and review
+the changes. For a proposal spanning several operations, use the separate
+document workflow below.
+
 ### Propose a change after the artist moves a bend
 
 The [Foothills artist exercise](../editor/mesh_terrain.md#continue-an-agents-terrain)
@@ -124,6 +178,9 @@ virtualized preview. Cluster building is asynchronous. Check `building`,
 `terrain.pick{screen={320,180},channel="river"}` to inspect a pixel from
 the top left, or use `origin` and `direction` in terrain coordinates.
 Check `hit` before using `point`, `normal`, `weight` and `hitFace`.
+Use the one-based `hitFace` for brush targeting. The triangle's `indices`
+are zero-based. The pick interpolates `vertexNormal`, `uv`, `color` and
+the named `weights` at the hit using its barycentric coordinates.
 
 The artist can choose **Accept** or **Discard** in the workspace.
 For an authorized MCP decision, pass the **proposal revision you reviewed**
@@ -148,7 +205,7 @@ actions below. Each action requires save permission and a separate call.
 local p = kaiju.params()
 assert(p.id and p.revision, "Supply the reviewed document ID and revision")
 assert(p.action == "meshTerrain.save" or p.action == "meshTerrain.saveAs"
-    or p.action == "meshTerrain.publish")
+    or p.action == "meshTerrain.compile" or p.action == "meshTerrain.publish")
 local guard = {id=p.id, revision=p.revision}
 assert(actions.can_run(p.action,guard).ok)
 return actions.run(p.action,guard)
@@ -158,6 +215,7 @@ return actions.run(p.action,guard)
 | --- | --- |
 | `meshTerrain.save` | Save the applied document. Check `action.data.path` and reopen that source with `terrain.inspect`. |
 | `meshTerrain.saveAs` | After changing the document name, fork a saved terrain with an independent ID. Verify the new path and ID. |
+| `meshTerrain.compile` | Build section assets from the clean, saved source. Check `action.data.assets` and `action.data.sections`. The Stage and selection stay unchanged. |
 | `meshTerrain.publish` | Compile the clean, saved terrain and update the current Stage. Check `action.data.root`, `assets`, `sections` and `foliage`. |
 
 Check the current Stage and unrelated unsaved work **before** publishing.

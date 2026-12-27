@@ -84,7 +84,7 @@ func existingSources(d *Document) sourceCopies {
 // External callers can reuse a mutable buffer between strokes. Compare to
 // the frozen data, never to the address of the caller's buffer.
 func (s *Session) captureOperation(op Operation) Operation {
-	op = cloneOptions(op)
+	op = op.CloneSettings()
 	if op.Source == nil && op.Raster == nil {
 		return op
 	}

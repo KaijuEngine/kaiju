@@ -146,6 +146,13 @@ source. Each script gets a fresh draft. Follow the
 to open a document visibly, check for a pending proposal and capture the
 `terrain` preview. Keep saves, publishing and Stage persistence explicit.
 
+Inspect `terrain.inspector()` for uncommitted tool settings and the
+artist's selection. Check `busy`, `trial` and `proposal` before editing.
+Hand off individual tools with `terrain.set_tool` using the inspector
+revision. Read `terrain.trial()` for an active tool preview and
+`terrain.review()` for a proposed document. Preserve the artist's trial
+unless they asked you to change it. See [tool handoff](../../docs/engine/automation_mcp.md#hand-an-unfinished-tool-to-an-artist).
+
 For new terrain, keep an editable rectangle, heightmap or mesh conversion
 in a named base layer. Separate changes to topology, large forms, paths,
 paint and dressing. Use descriptive operation labels, a small number

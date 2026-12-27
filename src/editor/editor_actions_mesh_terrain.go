@@ -11,6 +11,7 @@ import (
 const (
 	ActionMeshTerrainSave    editor_action.ActionID = "meshTerrain.save"
 	ActionMeshTerrainSaveAs  editor_action.ActionID = "meshTerrain.saveAs"
+	ActionMeshTerrainCompile editor_action.ActionID = "meshTerrain.compile"
 	ActionMeshTerrainPublish editor_action.ActionID = "meshTerrain.publish"
 )
 
@@ -44,6 +45,10 @@ func registerMeshTerrainActions(ed *Editor, mustRegister editorActionRegistrar) 
 		Description: "Save under the applied terrain name without overwriting another source. Rename first with terrain.patch settings.name and terrain.apply. Copies get an independent source ID in action.data.id.",
 	})
 	register(editor_action.Definition{
+		ID: ActionMeshTerrainCompile, Label: "Compile Mesh Terrain Sections",
+		Description: "Build virtualized section meshes from the saved terrain without changing Stage. Read action.data.assets and action.data.sections.",
+	})
+	register(editor_action.Definition{
 		ID: ActionMeshTerrainPublish, Label: "Publish Mesh Terrain to Stage",
 		Description: "Import the saved terrain meshes and place editable sections and foliage. Read action.data.root and action.data.assets. Undo in Stage. Save the Stage separately.",
 		UndoPolicy:  editor_action.UndoPolicyManaged,
@@ -59,9 +64,12 @@ func (ed *Editor) canRunMeshTerrainAction(ctx editor_action.Context, req editor_
 		return editor_action.Failure("Open Mesh Terrain first")
 	}
 	var err error
-	if req.ID == ActionMeshTerrainPublish {
+	switch req.ID {
+	case ActionMeshTerrainCompile:
+		err = w.CheckCompile()
+	case ActionMeshTerrainPublish:
 		err = w.CheckPublish()
-	} else {
+	default:
 		err = w.CheckSave(req.ID == ActionMeshTerrainSaveAs)
 	}
 	if err != nil {
@@ -95,6 +103,16 @@ func (ed *Editor) runMeshTerrainAction(_ editor_action.Context, req editor_actio
 	// The action service checks the active workspace and revision on this
 	// editor thread immediately before entering the handler.
 	w := ed.currentWorkspace.(*mesh_terrain_workspace.Workspace)
+	if req.ID == ActionMeshTerrainCompile {
+		out, err := w.Compile()
+		if err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		r := editor_action.Success("Mesh Terrain sections compiled. Stage unchanged.")
+		r.Data = w.TerrainSourceState()
+		r.Data["asset"], r.Data["assets"], r.Data["sections"] = out.Asset, out.Assets, out.Sections
+		return r
+	}
 	if req.ID == ActionMeshTerrainPublish {
 		out, err := w.Publish()
 		if err != nil {

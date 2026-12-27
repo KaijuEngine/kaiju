@@ -721,6 +721,37 @@ the revision differs, review the current source before changing it.
 | Check mesh quality | `inspect{detail="topology"}.detail` gives the Mesh Inspector's sections, edge, boundary and non-manifold counts, bounds, dimensions and pivot. |
 | Edit foliage | Use a named species or a verified index. Pick candidates with `select_foliage` and use `op="editFoliage"` for placement edits. See [foliage and heightmaps](../editor/mesh_terrain.md#automation). |
 
+### Edit a terrain operation's embedded inputs
+
+Use `inputEdits` with `op="update"` or in `terrain.set_tool` settings.
+Inspect the source or raster first. Vertex, face, corner and row-major
+sample numbers start at 1. Section and normal group IDs stay unchanged.
+For example, edit a heightmap and a converted mesh in the selected layer.
+
+```lua
+local t = kaiju.terrain
+local d = t.current()
+d = t.patch{revision=d.revision, edits={
+    {op="update", targetLabel="Relief", inputEdits={
+        {kind="sample", index=2, value=.4}
+    }},
+    {op="update", targetLabel="Shelf", inputEdits={
+        {kind="vertex", index=3, position={14,1,0}, uv={1,0}},
+        {kind="face", index=1, corners={1,2,3}, section=2},
+        {kind="recalculateNormals"}
+    }}
+}}
+return t.preview{revision=d.revision}
+```
+
+The edits run in order. An invalid edit cancels the patch. Omitted
+attributes and other operations sharing the source keep their values.
+Use `vertex` with `channel` and `value` for a weight. Create or remove a
+weight channel with `addChannel` or `removeChannel`. A `duplicateVertex`
+edit appends a copy. Use `addFace` with three corners or `removeFace` with
+an index. Only unused vertices can be removed with `removeVertex`.
+Removing a vertex or face renumbers subsequent entries.
+
 ### Publish the saved result
 
 After the source is saved, compile in a new request. Open that same

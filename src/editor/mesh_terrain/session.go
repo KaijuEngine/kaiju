@@ -51,7 +51,9 @@ func clonePtr[T any](p *T) *T {
 	return &v
 }
 
-func cloneOptions(op Operation) Operation {
+// CloneSettings isolates editable controls for a preview or partial update.
+// Embedded raster and mesh snapshots remain shared and immutable.
+func (op Operation) CloneSettings() Operation {
 	op.Points = slices.Clone(op.Points)
 	op.Brush.Slope = clonePtr(op.Brush.Slope)
 	op.Brush.SphereCenter = clonePtr(op.Brush.SphereCenter)
@@ -74,7 +76,7 @@ func (copies *sourceCopies) layers(layers []Layer, deep bool) []Layer {
 			for j, op := range l.Operations {
 				op.Source = capture(&copies.meshes, op.Source, copyMesh, nil)
 				op.Raster = capture(&copies.rasters, op.Raster, copyRaster, nil)
-				l.Operations[j] = cloneOptions(op)
+				l.Operations[j] = op.CloneSettings()
 			}
 		}
 	}
@@ -155,6 +157,9 @@ func (s *Session) ApplyBase(op Operation) error {
 }
 
 func (s *Session) appendOperation(op Operation, createBase bool) error {
+	if err := checkGeometryMode(op, Operation{}); err != nil {
+		return err
+	}
 	if err := checkOperation(op); err != nil {
 		return err
 	}
@@ -286,6 +291,9 @@ func (s *Session) OperationAction(index int, action string, op Operation) error 
 	}
 	switch action {
 	case "update":
+		if err := checkGeometryMode(op, ops[index]); err != nil {
+			return err
+		}
 		ops[index] = s.captureOperation(op)
 	case "duplicate":
 		ops = slices.Insert(ops, index+1, ops[index])

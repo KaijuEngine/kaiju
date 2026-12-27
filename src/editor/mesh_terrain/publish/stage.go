@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
@@ -14,6 +15,27 @@ import (
 )
 
 type entity = stages.EntityDescription
+
+// Only the two generated ID formats belong to terrain. Artists can attach
+// their own children and give them IDs under the same root.
+func generatedChild(prefix, id string) bool {
+	key, found := strings.CutPrefix(id, prefix)
+	if !found {
+		return false
+	}
+	if section, ok := strings.CutPrefix(key, "section/"); ok {
+		_, err := strconv.ParseUint(section, 10, 32)
+		return err == nil
+	}
+	if plant, ok := strings.CutPrefix(key, "foliage/"); ok {
+		hash, rest, _ := strings.Cut(plant, "/")
+		ordinal, candidate, _ := strings.Cut(rest, "/")
+		_, e1 := strconv.ParseUint(ordinal, 10, 32)
+		_, e2 := strconv.ParseUint(candidate, 16, 64)
+		return len(hash) == 24 && strings.Trim(hash, "0123456789abcdef") == "" && e1 == nil && e2 == nil
+	}
+	return false
+}
 
 // The terrain root is the artist's placement. Its name, parent, transform,
 // components and non-generated children survive every regeneration. The
@@ -34,7 +56,7 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 				}
 				root = e
 			}
-			if strings.HasPrefix(e.Id, prefix) && (parent != s.Root || e.Locked) {
+			if generatedChild(prefix, e.Id) && (parent != s.Root || e.Locked) {
 				return fmt.Errorf("terrain child %q is reparented or locked", e.Name)
 			}
 			if err := visit(e.Children, e.Id); err != nil {
@@ -54,7 +76,7 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 	old := map[string]entity{}
 	children := make([]entity, 0, len(root.Children))
 	for _, e := range root.Children {
-		if strings.HasPrefix(e.Id, prefix) {
+		if generatedChild(prefix, e.Id) {
 			if _, duplicate := old[e.Id]; duplicate {
 				return s.Result, fmt.Errorf("duplicated terrain child ID %q", e.Id)
 			}
@@ -81,6 +103,11 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		}
 		delete(old, key)
 		if s.collision {
+			if !generatedCollider(e) && slices.ContainsFunc(e.DataBinding, func(b stages.EntityDataBinding) bool {
+				return b.RegistraionKey == physics.BindingKey()
+			}) {
+				return s.Result, fmt.Errorf("section %q already has a custom rigidbody, disable terrain collision or remove the conflicting component", e.Name)
+			}
 			colliders[key] = map[string]any{"Shape": int(physics.ShapeMesh), "BodyType": int(physics.BodyStatic), "AssetKey": s.Assets[i]}
 		} else if generatedCollider(e) {
 			colliders[key] = false
@@ -110,7 +137,8 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 		children = append(children, e)
 	}
 	for _, e := range old {
-		if len(e.Children) != 0 || len(e.DataBinding) > 0 && !(len(e.DataBinding) == 1 && generatedCollider(e)) {
+		ownsCollider := strings.HasPrefix(e.Id, prefix+"section/") && len(e.DataBinding) == 1 && generatedCollider(e)
+		if len(e.Children) != 0 || len(e.DataBinding) > 0 && !ownsCollider {
 			return s.Result, fmt.Errorf("cannot remove terrain child %q with attached children or components", e.Name)
 		}
 	}
@@ -135,7 +163,8 @@ func (s *surface) place(d *authoring.Document) (Result, error) {
 func generatedCollider(e entity) bool {
 	return slices.ContainsFunc(e.DataBinding, func(binding stages.EntityDataBinding) bool {
 		return binding.RegistraionKey == physics.BindingKey() && fmt.Sprint(binding.Fields["AssetKey"]) == e.Mesh &&
-			fmt.Sprint(binding.Fields["Shape"]) == fmt.Sprint(physics.ShapeMesh)
+			fmt.Sprint(binding.Fields["Shape"]) == fmt.Sprint(physics.ShapeMesh) &&
+			fmt.Sprint(binding.Fields["BodyType"]) == fmt.Sprint(physics.BodyStatic)
 	})
 }
 

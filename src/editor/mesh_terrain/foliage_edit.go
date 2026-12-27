@@ -18,6 +18,38 @@ type FoliageEdit struct {
 	Candidates []uint64     `json:"candidates,omitempty"`
 }
 
+// FoliageModes lists the workspace tools in palette order. Selection modes
+// belong to the live inspector and do not mutate the saved document.
+func FoliageModes() []string {
+	return []string{"scatter", "paint", "single", "select", "lasso", "move", "reapply", "erase", "fill", "deselect"}
+}
+
+// SpeciesAction keeps both authoring paths in agreement about duplication.
+// The new species shares the named paint mask, but owns its pin history.
+func (s *Session) SpeciesAction(index int, action string) error {
+	return s.Edit(func(d *Document) error {
+		if index < 0 || index >= len(d.Foliage) {
+			return errors.New("select a foliage species first")
+		}
+		switch action {
+		case "copy":
+			dup := d.Foliage[index]
+			if dup.Name == "" {
+				dup.Name = dup.Mesh
+			}
+			dup.Name += " copy"
+			dup.Seed++
+			dup.Pins = slices.Clone(dup.Pins)
+			d.Foliage = append(d.Foliage, dup)
+		case "delete":
+			d.Foliage = slices.Delete(d.Foliage, index, index+1)
+		default:
+			return fmt.Errorf("unknown species action %q", action)
+		}
+		return nil
+	})
+}
+
 // SelectFoliage returns one nearest plant or all plants under a lasso brush.
 func (s *Session) SelectFoliage(index int, center matrix.Vec3, radius matrix.Float, lasso bool) []uint64 {
 	var ids []uint64

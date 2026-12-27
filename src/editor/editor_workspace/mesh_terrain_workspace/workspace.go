@@ -2,7 +2,7 @@
 package mesh_terrain_workspace
 
 import (
-	"fmt"
+	"errors"
 	"strconv"
 
 	"kaijuengine.com/editor/editor_workspace"
@@ -20,20 +20,25 @@ func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
 	common_workspace.CommonWorkspace
-	ed                   editor_workspace.WorkspaceEditorInterface
-	view                 terrainViewport
-	session              *terrain.Session
-	preview              *terrain.Session
-	proposal             *terrain.Session
-	previewReplace       bool
-	tips                 common_workspace.RowTooltips
-	opened               bool
-	revealLayer          bool
-	op                   terrain.Operation
-	operation, species   int
-	pointIndex, pinIndex int
-	loaded               bool
-	plants               foliageEditing
+	ed                         editor_workspace.WorkspaceEditorInterface
+	view                       terrainViewport
+	session                    *terrain.Session
+	preview                    *terrain.Session
+	proposal                   *terrain.Session
+	previewReplace             bool
+	previewRetool              bool // Explicit Replace also permits a different tool.
+	tips                       common_workspace.RowTooltips
+	opened                     bool
+	revealLayer                bool
+	op                         terrain.Operation
+	operation, species         int
+	pointIndex, pinIndex       int
+	inspectVertex, inspectFace int
+	rasterOpen                 bool
+	rasterSample               int
+	loaded                     bool
+	plants                     foliageEditing
+	snapshot                   snapshotSelection
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -95,32 +100,42 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 			w.openDocument(e.UI.ToSelect().Value())
 			e.UI.ToSelect().PickOptionWithoutEvent(0)
 		},
-		"save":        func(*document.Element) { w.Save() },
-		"saveAs":      func(*document.Element) { w.SaveAs() },
-		"foliageMode": func(e *document.Element) { w.chooseFoliage(e.UI.ToSelect().Value()) },
-		"publish":     func(*document.Element) { w.publish() },
-		"undo":        func(*document.Element) { w.Undo() },
-		"redo":        func(*document.Element) { w.Redo() },
-		"frame":       func(*document.Element) { w.view.frame() },
-		"display":     func(*document.Element) { w.label("display", w.view.cycleDisplay()) },
-		"group":       func(e *document.Element) { w.selectGroup(e.Attribute("data-group")) },
-		"tool":        func(e *document.Element) { w.selectTool(e.Attribute("data-tool")) },
-		"field":       w.editField,
-		"apply":       func(*document.Element) { w.apply() },
-		"preview":     func(*document.Element) { w.tryTool(false) },
-		"tryUpdate":   func(*document.Element) { w.tryTool(true) },
-		"cancel":      func(*document.Element) { w.cancelTrial() },
+		"save":           func(*document.Element) { w.Save() },
+		"saveAs":         func(*document.Element) { w.SaveAs() },
+		"foliageMode":    func(e *document.Element) { w.chooseFoliage(e.UI.ToSelect().Value()) },
+		"compile":        func(*document.Element) { w.Compile() },
+		"publish":        func(*document.Element) { w.publish() },
+		"undo":           func(*document.Element) { w.Undo() },
+		"redo":           func(*document.Element) { w.Redo() },
+		"frame":          func(*document.Element) { w.view.frame() },
+		"display":        func(*document.Element) { w.label("display", w.view.cycleDisplay()) },
+		"camera":         func(e *document.Element) { w.view.cameraControl(e.Attribute("data-action")) },
+		"snapshot":       func(e *document.Element) { w.snapshotControl(e.Attribute("data-action")) },
+		"group":          func(e *document.Element) { w.selectGroup(e.Attribute("data-group")) },
+		"tool":           func(e *document.Element) { w.selectTool(e.Attribute("data-tool")) },
+		"field":          w.editField,
+		"inspectSurface": func(e *document.Element) { w.inspectSurface(e.Attribute("data-action"), e.UI.ToInput().Text()) },
+		"apply":          func(*document.Element) { w.apply() },
+		"preview":        func(*document.Element) { w.tryTool(false) },
+		"tryUpdate":      func(*document.Element) { w.tryTool(true) },
+		"tryReplace":     func(*document.Element) { w.tryReplacement() },
+		"cancel":         func(*document.Element) { w.cancelTrial() },
 		"acceptProposal": func(*document.Element) {
 			if err := w.AcceptTerrain(); err != nil {
 				w.status(err.Error())
 			}
 		},
-		"asset":       func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") != "") },
+		"asset": func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") != "") },
+		"snapshotFile": func(e *document.Element) {
+			w.snapshotFile(e.Attribute("data-kind"), e.Attribute("data-action") == "save")
+		},
 		"raster":      func(*document.Element) { w.readRaster() },
 		"clearRaster": func(*document.Element) { w.op.Raster = nil; w.showTool(); w.refreshTrial() },
+		"rasterValue": func(e *document.Element) { w.rasterValue(e.Attribute("data-action")) },
 		"point":       func(e *document.Element) { w.point(e.Attribute("data-action")) },
 		"channel":     func(e *document.Element) { w.channelAction(e.Attribute("data-action")) },
 		"pin":         func(e *document.Element) { w.pinAction(e.Attribute("data-action")) },
+		"placement":   func(e *document.Element) { w.placementAction(e.Attribute("data-action")) },
 		"layer":       func(e *document.Element) { w.layerAction(e.Attribute("data-action")) },
 		"layerRow":    w.layerRow,
 		"operation":   func(e *document.Element) { w.operationAction(e.Attribute("data-action")) },
@@ -146,7 +161,7 @@ func (w *Workspace) Open() {
 func (w *Workspace) Blur() { w.tips.Hide(); w.view.blur(); w.CommonWorkspace.Blur() }
 func (w *Workspace) Close() {
 	w.opened = false
-	w.preview, w.proposal = nil, nil
+	w.clearTrial()
 	w.tips.Hide()
 	w.view.close()
 	w.CommonClose()
@@ -208,11 +223,14 @@ func (w *Workspace) replace(s *terrain.Session) {
 // Drop draft controls that still refer to the previous document or revision.
 // The viewport camera stays in place on an external edit.
 func (w *Workspace) resetInspector() {
-	w.preview, w.proposal = nil, nil
+	w.clearTrial()
 	w.plants.selected = nil
 	w.view.channel = ""
 	w.operation, w.species = -1, 0
+	w.plants.placement = 0
 	w.pointIndex, w.pinIndex, w.loaded = 0, 0, false
+	w.inspectVertex, w.inspectFace = 0, 0
+	w.rasterOpen, w.rasterSample = false, 0
 	w.op = defaultOperation("rectangle")
 	if len(w.session.Mesh.Indices) > 0 {
 		w.op = defaultOperation("offset")
@@ -223,7 +241,7 @@ func (w *Workspace) resetInspector() {
 }
 
 func (w *Workspace) changed() {
-	w.preview, w.proposal = nil, nil
+	w.clearTrial()
 	if !w.opened {
 		return
 	}
@@ -254,9 +272,6 @@ func (w *Workspace) showDocument() {
 	w.showSpecies()
 	w.showChannels()
 	w.el("counts").SetAttribute("title", s.Path)
-	if w.op.Tool == "inspect" {
-		w.inspectMesh()
-	}
 }
 
 func selected(e *document.Element) int {
@@ -279,7 +294,7 @@ func (w *Workspace) place(p, n matrix.Vec3) {
 		return
 	}
 	w.op.Center = p
-	if w.op.Tool != "split" {
+	if w.op.Tool != "split" && w.op.Mode != "lasso" {
 		w.op.Normal = n
 	}
 	if w.op.Tool == "spline" || w.op.Tool == "splineRemesh" || w.op.Mode == "lasso" {
@@ -302,7 +317,11 @@ func (w *Workspace) previewSession() *terrain.Session {
 
 func (w *Workspace) trialControls() {
 	s := w.previewSession()
-	w.label("counts", fmt.Sprintf("%d vertices    %d faces    %d plants", len(s.Mesh.Positions), len(s.Mesh.Indices)/3, len(s.Placements)))
+	if w.op.Tool == "inspect" {
+		w.inspectMesh()
+	}
+	w.label("counts", terrainCount(len(s.Mesh.Positions), "vertex", "vertices")+"    "+
+		terrainCount(len(s.Mesh.Indices)/3, "face", "faces")+"    "+terrainCount(len(s.Placements), "plant", "plants"))
 	w.show("trialPanel", w.preview != nil, "propertyRow")
 	w.show("acceptProposal", w.proposal != nil)
 	w.show("applyPanel", w.proposal == nil && w.op.Tool != "inspect" && w.op.Tool != "foliage", "propertyRow")
@@ -314,18 +333,25 @@ func (w *Workspace) trialControls() {
 		w.label("trialLabel", "Preview active")
 		w.label("cancel", "Discard preview")
 	}
-	if w.preview != nil && w.previewReplace {
+	if w.preview != nil && w.previewRetool {
+		w.label("apply", "Replace")
+	} else if w.preview != nil && w.previewReplace {
 		w.label("apply", "Update")
 	} else {
 		w.label("apply", "Apply")
 	}
 }
 
+func (w *Workspace) clearTrial() {
+	w.preview, w.proposal = nil, nil
+	w.previewReplace, w.previewRetool = false, false
+}
+
 func (w *Workspace) cancelTrial() {
 	if w.preview == nil {
 		return
 	}
-	w.preview, w.proposal = nil, nil
+	w.clearTrial()
 	w.trialControls()
 	w.view.refresh()
 	w.status("Preview discarded.")
@@ -333,44 +359,58 @@ func (w *Workspace) cancelTrial() {
 
 func (w *Workspace) refreshTrial() {
 	if w.preview != nil && w.proposal == nil {
-		w.tryTool(w.previewReplace)
+		w.tryToolMode(w.previewReplace, w.previewRetool)
 	}
 }
 
-func (w *Workspace) tryTool(replace bool) {
+func (w *Workspace) tryTool(replace bool) error {
+	return w.tryToolMode(replace, false)
+}
+
+func (w *Workspace) tryReplacement() error {
+	return w.tryToolMode(true, true)
+}
+
+// Evaluate the complete downstream stack before installing a new trial.
+// This also lets an inspector edit fail without losing the existing trial.
+func (w *Workspace) evaluateTrial(op terrain.Operation, replace, retool bool) (*terrain.Session, error) {
+	if op.Tool == "inspect" || op.Tool == "foliage" {
+		return nil, errors.New("select a mesh operation")
+	}
+	trial := w.session.Clone()
+	if replace {
+		return trial, w.writeOperation(trial, op, retool)
+	}
+	return trial, appendTool(trial, op)
+}
+
+func (w *Workspace) tryToolMode(replace, retool bool) error {
 	if w.proposal != nil {
 		w.status("Accept or discard the AI proposal first.")
-		return
+		return errors.New("pending Mesh Terrain proposal")
 	}
 	if w.session.Stroking() {
 		w.status("Finish the active stroke first.")
-		return
+		return errors.New("active Mesh Terrain stroke")
 	}
-	if w.op.Tool == "inspect" || w.op.Tool == "foliage" {
-		w.status("Load an operation to preview it.")
-		return
-	}
-	trial := w.session.Clone()
-	var err error
-	if replace {
-		err = w.updateOperation(trial)
-	} else {
-		err = appendTool(trial, w.op)
-	}
+	trial, err := w.evaluateTrial(w.op, replace, retool)
 	if err != nil {
 		w.cancelTrial()
 		w.status(err.Error())
-		return
+		return err
 	}
-	w.preview, w.previewReplace = trial, replace
+	w.preview, w.previewReplace, w.previewRetool = trial, replace, retool
 	w.trialControls()
 	w.view.refresh()
 	if len(w.session.Mesh.Indices) == 0 {
 		w.view.frame()
 	}
-	if replace {
-		w.status("Previewing a replacement. Choose Update to keep it.")
+	if retool {
+		w.status("Previewing a different operation. Choose Replace to keep it.")
+	} else if replace {
+		w.status("Previewing edited settings. Choose Update to keep them.")
 	} else {
 		w.status("Previewing a new operation. Choose Apply to keep it.")
 	}
+	return nil
 }

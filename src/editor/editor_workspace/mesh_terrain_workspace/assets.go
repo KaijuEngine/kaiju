@@ -3,13 +3,13 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
@@ -17,21 +17,19 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/mesh_terrain/publish"
+	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 func (w *Workspace) sources() {
 	choices := w.el("sources").UI.ToSelect()
 	choices.ClearOptions()
 	choices.AddOption("Open terrain", "")
-	dir := path.Dir(terrain.DefaultPath("Terrain"))
-	files, err := fs.ReadDir(w.ed.ProjectFileSystem().Root.FS(), dir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	files, err := terrain.SourcePaths(w.ed.ProjectFileSystem().Root)
+	if err != nil {
 		w.status(err.Error())
 	}
 	for _, file := range files {
-		if name, ok := strings.CutSuffix(file.Name(), ".terrain.json"); ok && !file.IsDir() {
-			choices.AddOption(name, path.Join(dir, file.Name()))
-		}
+		choices.AddOption(strings.TrimSuffix(path.Base(file), ".terrain.json"), file)
 	}
 	choices.AddOption("Refresh list", "refresh")
 	choices.PickOptionWithoutEvent(0)
@@ -148,15 +146,39 @@ func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 	return []editor_workspace.PendingChange{{Name: "Mesh Terrain · " + w.session.Doc.Name, Save: func(done func(error)) { done(w.Save()) }}}
 }
 
-func (w *Workspace) CheckPublish() error {
+func (w *Workspace) CheckCompile() error {
 	if err := w.CheckSave(false); err != nil {
 		return err
 	}
 	if len(w.session.Mesh.Indices) == 0 {
-		return errors.New("Add a surface before publishing.")
+		return errors.New("Add a surface before building terrain sections.")
 	}
 	if w.session.Dirty || w.session.Path == "" {
-		return errors.New("Save the current Mesh Terrain edits before publishing.")
+		return errors.New("Save the current Mesh Terrain edits before building terrain sections.")
+	}
+	return nil
+}
+
+func (w *Workspace) Compile() (publish.Result, error) {
+	err := w.CheckCompile()
+	if err == nil {
+		err = w.session.CheckSaved(w.ed.ProjectFileSystem().Root)
+	}
+	var result publish.Result
+	if err == nil {
+		result, err = editor_workspace.CompileMeshTerrain(w.ed, &w.session.Doc)
+	}
+	if err != nil {
+		w.status(err.Error())
+		return publish.Result{}, err
+	}
+	w.status(fmt.Sprintf("Compiled %d sections in Content/MeshTerrain. Stage unchanged.", result.Sections))
+	return result, nil
+}
+
+func (w *Workspace) CheckPublish() error {
+	if err := w.CheckCompile(); err != nil {
+		return err
 	}
 	if w.ed.History().IsInTransaction() {
 		return errors.New("Finish the current Stage edit before publishing.")
@@ -197,8 +219,17 @@ func (w *Workspace) assetLabel(button, id, fallback string) {
 	text := fallback
 	if id != "" {
 		text = id
-		if cc, err := w.ed.Cache().Read(id); err == nil && cc.Config.Name != "" {
+		ref := km.ParseMeshRef(id)
+		if cc, err := w.ed.Cache().Read(ref.Asset); err == nil && cc.Config.Name != "" {
 			text = cc.Config.Name
+			if ref.Key != "" {
+				text += " / " + ref.Key
+			}
+		} else if button == "plantMesh" {
+			doc := authoring.Document{Cache: w.ed.Cache()}
+			if _, name, ok := doc.TerrainPrimitive(id); ok {
+				text = name
+			}
 		}
 	}
 	w.label(button, text)
@@ -212,56 +243,79 @@ func (w *Workspace) assetLabel(button, id, fallback string) {
 	w.el(button).Parent.Value().SetAttribute("title", title)
 }
 
-func (w *Workspace) asset(field string, clear bool) {
-	apply := func(id string) {
+func (w *Workspace) applyAsset(field, id string) {
+	if id == "" && (field == "plantMesh" || field == "addPlant") {
+		w.status("Choose a foliage mesh or remove the species.")
+		return
+	}
+	doc := authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache()}
+	name := ""
+	if id != "" {
+		var err error
 		switch field {
-		case "material":
-			w.outcome(w.session.Edit(func(d *terrain.Document) error { d.Material = id; return nil }), "Terrain material updated.")
-		case "texture":
-			w.loadTexture(id)
-		case "source":
-			if id == "" {
-				w.op.Source = nil
-			} else {
-				m, err := publish.Convert(w.ed.ProjectFileSystem(), w.ed.Cache(), id)
-				if err != nil {
-					w.status(err.Error())
-					return
-				}
-				w.op.Source = &m
-			}
-			w.showTool()
-			w.view.showPath()
-			w.refreshTrial()
-		case "plantMesh", "plantMaterial":
-			w.editSpecies(func(v any) error {
-				f := v.(*terrain.Foliage)
-				if field == "plantMesh" {
-					f.Mesh = id
-				} else {
-					f.Material = id
-				}
-				return nil
-			})
-		case "addPlant":
-			w.plants.selected = nil
-			name := "Species"
-			if cc, err := w.ed.Cache().Read(id); err == nil && cc.Config.Name != "" {
-				name = cc.Config.Name
-			}
-			err := w.session.Edit(func(d *terrain.Document) error {
-				f := terrain.Foliage{Name: name, Mesh: id, Density: .05, Spacing: 1, MaxSlope: 45, MinScale: .8, MaxScale: 1.2, AlignNormal: true, RandomYaw: true, Seed: len(d.Foliage) + 1}
-				d.Foliage = append(d.Foliage, f)
-				return nil
-			})
-			if err == nil {
-				w.species = len(w.session.Doc.Foliage) - 1
-			}
-			w.outcome(err, "Added "+name+".")
+		case "material", "plantMaterial":
+			id, err = doc.TerrainMaterial(id)
+		case "plantMesh", "addPlant":
+			id, name, err = doc.TerrainMesh(id)
+		}
+		if err != nil {
+			w.status(err.Error())
+			return
 		}
 	}
+	switch field {
+	case "material":
+		w.outcome(w.session.Edit(func(d *terrain.Document) error { d.Material = id; return nil }), "Terrain material updated.")
+	case "texture":
+		w.loadTexture(id)
+	case "source":
+		op := w.op
+		op.Source = nil
+		if id != "" {
+			m, err := publish.Convert(w.ed.ProjectFileSystem(), w.ed.Cache(), id)
+			if err != nil {
+				w.status(err.Error())
+				return
+			}
+			op.Source = &m
+		}
+		if err := w.installToolInput(op); err != nil {
+			w.status(err.Error())
+		}
+	case "plantMesh", "plantMaterial":
+		w.editSpecies(func(v any) error {
+			f := v.(*terrain.Foliage)
+			if field == "plantMesh" {
+				f.Mesh = id
+			} else {
+				f.Material = id
+			}
+			return nil
+		})
+	case "addPlant":
+		w.plants.selected = nil
+		if name == "" {
+			name = "Species"
+		}
+		err := w.session.Edit(func(d *terrain.Document) error {
+			f := terrain.Foliage{Name: name, Mesh: id, Density: .05, Spacing: 1, MaxSlope: 45, MinScale: .8, MaxScale: 1.2, AlignNormal: true, RandomYaw: true, Seed: len(d.Foliage) + 1}
+			d.Foliage = append(d.Foliage, f)
+			return nil
+		})
+		if err == nil {
+			w.species = len(w.session.Doc.Foliage) - 1
+		}
+		w.outcome(err, "Added "+name+".")
+	}
+}
+
+func (w *Workspace) asset(field string, clear bool) {
+	if w.proposal != nil {
+		w.status("Accept or discard the AI proposal first.")
+		return
+	}
 	if clear {
-		apply("")
+		w.applyAsset(field, "")
 		return
 	}
 	kind := "Mesh"
@@ -273,9 +327,7 @@ func (w *Workspace) asset(field string, clear bool) {
 	w.ed.BlurInterface()
 	_, err := content_selector.Show(w.ed, kind, func(id string) {
 		w.ed.FocusInterface()
-		if id != "" {
-			apply(id)
-		}
+		w.applyAsset(field, id)
 	}, w.ed.FocusInterface)
 	if err != nil {
 		w.ed.FocusInterface()
@@ -284,14 +336,20 @@ func (w *Workspace) asset(field string, clear bool) {
 }
 
 func (w *Workspace) loadTexture(id string) {
-	raster, err := publish.ReadRaster(w.ed.ProjectFileSystem(), w.ed.Cache(), "", id, 0, 0)
-	if err != nil {
-		w.status(err.Error())
-		return
+	var raster *terrain.Raster
+	if id != "" {
+		var err error
+		raster, err = publish.ReadRaster(w.ed.ProjectFileSystem(), w.ed.Cache(), "", id, 0, 0)
+		if err != nil {
+			w.status(err.Error())
+			return
+		}
 	}
-	w.op.Raster = raster
-	w.showTool()
-	w.refreshTrial()
+	op := w.op
+	op.Raster = raster
+	if err := w.installToolInput(op); err != nil {
+		w.status(err.Error())
+	}
 }
 
 func loadImage(file string, width, height int) (*terrain.Raster, error) {
@@ -303,9 +361,13 @@ func loadImage(file string, width, height int) (*terrain.Raster, error) {
 	return terrain.ReadRaster(f, filepath.Ext(file), width, height)
 }
 func (w *Workspace) readRaster() {
+	if w.proposal != nil {
+		w.status("Accept or discard the AI proposal first.")
+		return
+	}
 	w.ed.BlurInterface()
 	_, err := file_browser.Show(w.Host, file_browser.Config{
-		Title: "Choose a height or brush image", OnlyFiles: true, ExtFilter: []string{"png", "jpg", "jpeg", "r16"},
+		Title: "Choose a height or brush image", OnlyFiles: true, ExtFilter: terrain.RasterExtensions(),
 		StartingPath: w.ed.ProjectFileSystem().Name(), OnCancel: w.ed.FocusInterface,
 		OnConfirm: func(paths []string) {
 			w.ed.FocusInterface()
@@ -319,9 +381,12 @@ func (w *Workspace) readRaster() {
 				w.status(err.Error())
 				return
 			}
-			w.op.Raster = raster
-			w.showTool()
-			w.refreshTrial()
+			op := w.op
+			op.Raster = raster
+			if err := w.installToolInput(op); err != nil {
+				w.status(err.Error())
+				return
+			}
 			w.status("Loaded " + filepath.Base(paths[0]) + ".")
 		},
 	})

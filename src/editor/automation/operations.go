@@ -294,6 +294,7 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 	// its revision before actions.run must not start a Stage transaction.
 	switch name {
 	case "terrain.current", "terrain.view", "terrain.pick", "terrain.review",
+		"terrain.inspector", "terrain.set_tool", "terrain.tool_action", "terrain.trial",
 		"terrain.show", "terrain.preview", "terrain.accept", "terrain.discard", "terrain.set_view":
 		return m.run(b, name, a)
 	}

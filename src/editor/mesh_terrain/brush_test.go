@@ -237,6 +237,37 @@ func TestBrushPackReplay(t *testing.T) {
 	}
 }
 
+func TestBrushHiddenChannelWriters(t *testing.T) {
+	source := brushTent(0)
+	source.Weights = map[string][]matrix.Float{"rock": {1, 1, 1, 1, 1}}
+	for _, writer := range []Operation{
+		{Tool: "paintErase", Channel: "rock", Radius: 1, Strength: 1},
+		{Tool: "duplicate", Source: &source},
+		{Tool: "pattern", Source: &source, Iterations: 2},
+	} {
+		t.Run(writer.Tool, func(t *testing.T) {
+			doc := Document{ID: "test", Name: "test", Version: 1, Base: brushTent(0), Layers: []Layer{
+				{Name: "Source", Hidden: true, Opacity: 1, Operations: []Operation{writer}},
+				{Name: "Material", Opacity: 1, Operations: []Operation{
+					{Tool: "attribute", Channel: "rock", Brush: BrushOptions{Action: "pack", Channels: "a"}},
+					{Tool: "heightSculpt", Radius: 2, Strength: 1, Mask: "rock"},
+				}},
+			}}
+			m, err := Evaluate(&doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Colors[0][3] != 0 || m.Positions[0] != doc.Base.Positions[0] {
+				t.Fatal("hidden source contributed to mask or material")
+			}
+			doc.Layers[1].Operations[1].Mask = "typo"
+			if _, err := Evaluate(&doc); err == nil {
+				t.Fatal("unknown mask was silently accepted")
+			}
+		})
+	}
+}
+
 func TestBrushProceduralAttributeReplay(t *testing.T) {
 	doc := Document{ID: "test", Name: "test", Version: 1, Base: brushTent(0), Layers: []Layer{
 		{Name: "Raise", Opacity: 1, Operations: []Operation{{Tool: "heightSculpt", Radius: .1, Strength: 1}}},

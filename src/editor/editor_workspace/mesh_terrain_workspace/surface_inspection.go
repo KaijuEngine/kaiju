@@ -1,0 +1,96 @@
+package mesh_terrain_workspace
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	terrain "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/matrix"
+)
+
+// Only the selection changes here. Rebuilding the topology report on every
+// click would walk the entire mesh even though just one triangle is needed.
+func (w *Workspace) inspectSurface(kind, text string) {
+	m := &w.previewSession().Mesh
+	target, count := &w.inspectVertex, len(m.Positions)
+	if kind == "face" {
+		target, count = &w.inspectFace, len(m.Indices)/3
+	}
+	id, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil || id < 1 || id > count {
+		w.status(fmt.Sprintf("Enter a %s ID from 1 to %d.", kind, count))
+	} else {
+		*target = id
+		w.status(fmt.Sprintf("Inspecting %s %d.", kind, id))
+	}
+	w.showSurfaceSelection()
+	w.view.showPath()
+}
+
+func (w *Workspace) inspectHit(hit terrainHit) {
+	m := &w.previewSession().Mesh
+	f, ok := m.InspectFace(hit.face + 1)
+	if !ok {
+		return
+	}
+	w.inspectFace = hit.face + 1
+	best := matrix.Inf(1)
+	for _, id := range f.Corners {
+		if d := m.Positions[id-1].Subtract(hit.point).LengthSquared(); d < best {
+			w.inspectVertex, best = int(id), d
+		}
+	}
+	w.showSurfaceSelection()
+	w.view.showPath()
+}
+
+func (w *Workspace) showSurfaceSelection() {
+	m := &w.previewSession().Mesh
+	w.inspectVertex = min(len(m.Positions), max(1, w.inspectVertex))
+	w.inspectFace = min(len(m.Indices)/3, max(1, w.inspectFace))
+	w.el("inspectVertex").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.inspectVertex))
+	w.el("inspectFace").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.inspectFace))
+	if f, ok := m.InspectFace(w.inspectFace); ok {
+		w.label("inspectFaceText", fmt.Sprintf("Corners  %d, %d, %d\nSection  %d", f.Corners[0], f.Corners[1], f.Corners[2], f.Section))
+	} else {
+		w.label("inspectFaceText", "No faces")
+	}
+	v, ok := m.InspectVertex(w.inspectVertex)
+	if !ok {
+		w.label("inspectVertexText", "No vertices")
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "XYZ  %g, %g, %g\nNormal  %g, %g, %g", v.Position[0], v.Position[1], v.Position[2], v.Normal[0], v.Normal[1], v.Normal[2])
+	if len(m.NormalGroups) > 0 {
+		fmt.Fprintf(&b, "\nNormal group  %d", v.NormalGroup)
+	}
+	if len(m.UVs) > 0 {
+		fmt.Fprintf(&b, "\nUV  %g, %g", v.UV[0], v.UV[1])
+	}
+	fmt.Fprintf(&b, "\nRGBA  %g, %g, %g, %g", v.Color[0], v.Color[1], v.Color[2], v.Color[3])
+	for _, name := range slices.Sorted(maps.Keys(v.Weights)) {
+		fmt.Fprintf(&b, "\n%s  %g", name, v.Weights[name])
+	}
+	w.label("inspectVertexText", b.String())
+}
+
+func (l *previewLines) inspection(m *terrain.Mesh, vertex, face int, scale matrix.Float) {
+	if vertex > 0 && vertex <= len(m.Positions) {
+		l.marker(m.Positions[vertex-1], scale)
+	}
+	if f, ok := m.InspectFace(face); ok {
+		a, b, c := m.Positions[f.Corners[0]-1], m.Positions[f.Corners[1]-1], m.Positions[f.Corners[2]-1]
+		n := b.Subtract(a).Cross(c.Subtract(a))
+		if n.LengthSquared() > 0 {
+			lift := n.Normal().Scale(scale * .05)
+			a, b, c = a.Add(lift), b.Add(lift), c.Add(lift)
+		}
+		l.line(a, b)
+		l.line(b, c)
+		l.line(c, a)
+	}
+}

@@ -144,14 +144,18 @@ func (w *Workspace) showPins(f *terrain.Foliage) {
 	p, attached := pin.Anchor(&w.session.Mesh)
 	status := "Detached"
 	if attached {
-		status = fmt.Sprintf("Face %d", pin.Face)
+		status = fmt.Sprintf("Face %d", pin.Face+1)
 	}
 	if pin.Hidden {
 		status = "Excluded"
 	}
 	w.writeCoordinates("pin", w.pinIndex, p)
 	w.label("pinInfo", fmt.Sprintf("%s · ID %d", status, pin.Candidate))
-	w.el("pinInfo").SetAttribute("title", fmt.Sprintf("Face %d, vertices %v, weights %v", pin.Face, pin.Corners, pin.Weights))
+	corners := pin.Corners
+	for i := range corners {
+		corners[i]++
+	}
+	w.el("pinInfo").SetAttribute("title", fmt.Sprintf("Face %d, vertices %v, weights %v", pin.Face+1, corners, pin.Weights))
 }
 
 func (w *Workspace) pinAction(action string) {
@@ -177,8 +181,13 @@ func (w *Workspace) pinAction(action string) {
 		w.status("Show the species or remove its exclusion first.")
 		return
 	}
+	if _, attached := pin.Anchor(&w.session.Mesh); !attached {
+		w.status("Restore the original surface or remove this detached pin.")
+		return
+	}
 	if action == "select" {
 		w.plants.selected = map[uint64]bool{pin.Candidate: true}
+		w.showPlacements(true)
 		w.view.showSelection()
 		w.status("Pin selected. Choose Move to place it on the surface.")
 		return

@@ -4,17 +4,69 @@ package mesh_terrain_workspace
 import (
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
+	"sort"
+	"strconv"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/matrix"
 )
 
 type foliageEditing struct {
-	mode     string
-	selected map[uint64]bool
-	stroke   *terrain.Session
-	last     matrix.Vec3
+	mode      string
+	selected  map[uint64]bool
+	placement int
+	stroke    *terrain.Session
+	last      matrix.Vec3
+}
+
+// Scatter emits contiguous species runs. Keep the inspector in the same
+// order as terrain.inspect{detail="placements"} without a widget per plant.
+func (w *Workspace) speciesPlacements(species int) []terrain.Placement {
+	p := w.session.Placements
+	first := sort.Search(len(p), func(i int) bool { return p[i].Species >= species })
+	last := sort.Search(len(p), func(i int) bool { return p[i].Species > species })
+	return p[first:last]
+}
+
+func (w *Workspace) showPlacements(follow bool) {
+	rows := w.speciesPlacements(w.species)
+	n := len(rows)
+	w.show("placementPanel", n > 0, "group")
+	w.label("placementCount", fmt.Sprintf("%d placements", n))
+	if n == 0 {
+		w.plants.placement = 0
+		return
+	}
+	if follow && len(w.plants.selected) == 1 {
+		if index := slices.IndexFunc(rows, func(p terrain.Placement) bool { return w.plants.selected[p.Candidate] }); index >= 0 {
+			w.plants.placement = index
+		}
+	}
+	w.plants.placement = min(max(0, w.plants.placement), n-1)
+	p := rows[w.plants.placement]
+	w.el("placementIndex").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.plants.placement + 1))
+	vec := func(v matrix.Vec3) string { return fieldText(reflect.ValueOf(v)) }
+	w.label("placementInfo", fmt.Sprintf("Species %d · ID %d\nPosition  %s\nRotation °  %s\nScale  %s", p.Species+1, p.Candidate, vec(p.Position), vec(p.Rotation), vec(p.Scale)))
+}
+
+func (w *Workspace) placementAction(action string) {
+	rows := w.speciesPlacements(w.species)
+	if len(rows) == 0 {
+		return
+	}
+	if w.navigate("placement", action, &w.plants.placement, len(rows)) {
+		w.showPlacements(false)
+		return
+	}
+	if action != "select" || w.plants.placement < 0 || w.plants.placement >= len(rows) {
+		return
+	}
+	p := rows[w.plants.placement]
+	w.plants.selected = map[uint64]bool{p.Candidate: true}
+	w.view.showSelection()
+	w.status("Placement selected. Choose Move or Erase and click the surface.")
 }
 
 func (w *Workspace) chooseFoliage(mode string) {
@@ -83,6 +135,7 @@ func (v *terrainViewport) foliageInput(hit terrainHit, left, held, inverse bool)
 			}
 		}
 		v.showSelection()
+		w.showPlacements(true)
 		w.status(fmt.Sprintf("%d plants selected", len(e.selected)))
 		return
 	}
@@ -92,6 +145,9 @@ func (v *terrainViewport) foliageInput(hit terrainHit, left, held, inverse bool)
 	edit := terrain.FoliageEdit{Action: e.mode, Center: hit.point, Radius: w.op.Radius, Strength: w.op.Strength}
 	if inverse && e.mode == "paint" {
 		edit.Strength = -matrix.Abs(edit.Strength)
+		if edit.Strength == 0 {
+			edit.Strength = -1
+		}
 	}
 	if e.mode == "move" || e.mode == "erase" || e.mode == "reapply" {
 		edit.Candidates = slices.Sorted(maps.Keys(e.selected))

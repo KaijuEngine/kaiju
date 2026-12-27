@@ -163,7 +163,7 @@ func TestTerrainCompactWindow(t *testing.T) {
 			}
 		}
 	}
-	checkLayout("tabCreate", "tabFoliage", "publish", "layers", "apply", "viewport", "layerOpacity")
+	checkLayout("tabCreate", "tabFoliage", "compile", "publish", "layers", "apply", "viewport", "layerOpacity")
 	w.selectTool("foliage")
 	w.el("tools").UI.ToPanel().SetScrollY(600)
 	if err := w.PreviewTerrain(w.session.Clone()); err != nil {

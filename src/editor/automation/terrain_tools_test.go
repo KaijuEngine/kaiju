@@ -2,7 +2,9 @@ package automation
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	mt "kaijuengine.com/editor/mesh_terrain"
@@ -64,10 +66,7 @@ func TestTerrainToolCatalog(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			initial := mt.DefaultOperation(id)
-			if fields["strength"] != nil && op.Strength != initial.Strength || fields["size"] != nil && op.Size != initial.Size {
-				t.Fatalf("template disagrees with workspace %v", edit)
-			}
+			checkTerrainTemplate(t, id, fields, op)
 			// Run every advertised example against a fresh draft, including
 			// templates with inline raster, mesh and stroke inputs.
 			run(t, handler, `
@@ -81,6 +80,71 @@ assert(result.layers[result.active].operations[2].tool=="`+id+`")
 	}
 	if _, err := terrainToolDiscovery("notATerrainTool"); err == nil {
 		t.Fatal("unknown tool accepted")
+	}
+}
+
+// Exercise every advertised field, including nested brush controls and
+// properties that only appear after switching mode or loading an asset.
+func checkTerrainTemplate(t *testing.T, id string, fields Args, op mt.Operation) {
+	t.Helper()
+	initial := mt.DefaultOperation(id)
+	defs := map[string]mt.ToolField{}
+	for _, field := range mt.ToolFields() {
+		defs[field.ID] = field
+	}
+	checkVisibility := func(control string, field Args) {
+		t.Helper()
+		visible, condition := mt.ToolControlVisibility(initial, control)
+		if condition != "" && (field["visibleWhen"] != condition || field["visibleByDefault"] != visible) {
+			t.Errorf("%s conditional control metadata missing or inconsistent: %v", control, field)
+		}
+	}
+	for _, control := range append(mt.ToolControls(id), "opHidden") {
+		switch control {
+		case "source", "raster", "points":
+			spec, ok := fields[control].(Args)
+			if !ok {
+				t.Errorf("missing field %s", control)
+			}
+			checkVisibility(control, spec)
+			continue
+		}
+		values, decoded, specs := reflect.ValueOf(initial), reflect.ValueOf(op), fields
+		if strings.HasPrefix(control, "brush") {
+			values, decoded = values.FieldByName("Brush"), decoded.FieldByName("Brush")
+			specs = fields["brush"].(Args)["fields"].(Args)
+		}
+		key := strings.TrimLeft(control, "abcdefghijklmnopqrstuvwxyz")
+		f, ok := values.Type().FieldByName(key)
+		if !ok {
+			t.Fatalf("missing model property %s", control)
+		}
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		spec, ok := specs[name].(Args)
+		if !ok || spec["type"] == "" || spec["help"] == "" {
+			t.Fatalf("missing field metadata for %s: %v", control, spec)
+		}
+		checkVisibility(control, spec)
+		want, got := values.FieldByIndex(f.Index), decoded.FieldByIndex(f.Index)
+		if defs[control].Kind == "select" {
+			choices := mt.ToolChoices(id, control)
+			if len(choices) == 0 || !reflect.DeepEqual(choices, spec["choices"]) {
+				t.Fatalf("%s options disagree with workspace: %v", control, spec["choices"])
+			}
+			if want.IsZero() {
+				want = reflect.ValueOf(choices[0])
+			}
+		}
+		if !reflect.DeepEqual(want.Interface(), got.Interface()) {
+			t.Errorf("%s default mismatch: got %v, want %v", control, got, want)
+		}
+		if want.Kind() == reflect.Pointer && want.IsNil() {
+			if _, present := spec["default"]; present {
+				t.Errorf("%s should leave optional input unset", control)
+			}
+		} else if !reflect.DeepEqual(want.Interface(), spec["default"]) {
+			t.Errorf("%s metadata default mismatch: got %v, want %v", control, spec["default"], want)
+		}
 	}
 }
 
@@ -130,12 +194,14 @@ assert(t.sample{vertex=13}.weights.rock==1)
 }
 
 func TestTerrainToolModes(t *testing.T) {
-	for _, id := range []string{"paint", "merge", "boolean", "remesh", "expand", "stitch", "texture", "splineRemesh", "pattern"} {
+	for _, tool := range mt.Tools() {
+		id := tool.ID
 		v, err := terrainToolDiscovery(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(v.(Args)["modes"].([]string), mt.ToolChoices(id, "opMode")) {
+		modes, _ := v.(Args)["modes"].([]string)
+		if !slices.Equal(modes, mt.ToolChoices(id, "opMode")) {
 			t.Errorf("mismatched modes for %q", id)
 		}
 	}

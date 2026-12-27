@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	sourceDir      = "database/terrain"
-	suffix         = ".terrain.json"
-	maxSourceBytes = 512 << 20
+	sourceDir = "database/terrain"
+	suffix    = ".terrain.json"
+	// MaxSourceBytes bounds terrain documents and exported JSON snapshots.
+	MaxSourceBytes = 512 << 20
 )
 
 func DefaultPath(name string) string {
@@ -40,6 +41,26 @@ func checkPath(root *os.Root, p string) error {
 	return nil
 }
 
+// SourcePaths lists candidate terrain sources in filename order for both
+// the workspace and scripts. Validate contents when the artist opens one.
+func SourcePaths(root *os.Root) ([]string, error) {
+	if root == nil {
+		return nil, errors.New("terrain sources require an open project")
+	}
+	files, err := fs.ReadDir(root.FS(), sourceDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		p := path.Join(sourceDir, file.Name())
+		if file.Type().IsRegular() && checkPath(root, p) == nil {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
+
 // Hash the same stream that was decoded. A stale-write check needs only
 // the digest, not a second full-size JSON buffer or another mesh replay.
 func readSource(root *os.Root, p string, file *sourceFile) ([32]byte, error) {
@@ -49,7 +70,7 @@ func readSource(root *os.Root, p string, file *sourceFile) ([32]byte, error) {
 		return digest, err
 	}
 	defer f.Close()
-	input := &io.LimitedReader{R: f, N: maxSourceBytes + 1}
+	input := &io.LimitedReader{R: f, N: MaxSourceBytes + 1}
 	h := sha256.New()
 	if file == nil {
 		_, err = io.Copy(h, input)
@@ -183,7 +204,7 @@ func (s *Session) Save(root *os.Root, p string) error {
 	if err == nil {
 		if stat, e := f.Stat(); e != nil {
 			err = e
-		} else if stat.Size() > maxSourceBytes {
+		} else if stat.Size() > MaxSourceBytes {
 			err = errors.New("terrain source exceeds 512 MiB")
 		}
 	}

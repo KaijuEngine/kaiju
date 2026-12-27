@@ -451,6 +451,7 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 		case "motion.current", "motion.preview", "motion.workspace":
 			return l.invokeMotion(name, args)
 		case "terrain.current", "terrain.apply", "terrain.show", "terrain.preview", "terrain.review",
+			"terrain.inspector", "terrain.set_tool", "terrain.tool_action", "terrain.trial",
 			"terrain.accept", "terrain.discard", "terrain.view", "terrain.pick", "terrain.set_view":
 			return l.invokeTerrain(ctx, name, args)
 		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
@@ -626,7 +627,7 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return ed.Actions().CanRun(req), nil
 			}
 			switch req.ID {
-			case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainPublish:
+			case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish:
 				if err := mcp.BeginCommit(ctx); err != nil {
 					return nil, err
 				}
@@ -679,7 +680,7 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		return automation.Permissions{Build: true, Save: true}, true
-	case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainPublish,
+	case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish,
 		ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		return automation.Permissions{Save: true}, true
 	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStagePlayNavigation, ActionStageAudioMonitor, ActionStageCloseAudioMonitor, ActionStagePreviewTexture, ActionStageCloseTexturePreview:

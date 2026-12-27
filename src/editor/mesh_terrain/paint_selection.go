@@ -6,6 +6,16 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// ClearIncompatiblePaintPoints handles mode edits without an explicit new
+// point list. A lasso polygon and a brush path use the same storage, so the
+// points cannot be carried across a change in their meaning. Other paint
+// modes can keep a stroke's points while they are inactive.
+func (op *Operation) ClearIncompatiblePaintPoints(previousMode string) {
+	if (op.Tool == "paint" || op.Tool == "vertexPaint") && (previousMode == "lasso") != (op.Mode == "lasso") {
+		op.Points = nil
+	}
+}
+
 // Whole-region paint tools use the same channel, opacity and layer restore
 // rules as a stamp. Touch each selected vertex once, including shared edges.
 func paintSelection(m *Mesh, op Operation) ([]brushVertex, error) {

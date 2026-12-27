@@ -230,6 +230,12 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 				panic(fmt.Sprintf("invalid terrain viewport capture: %v", r.Data))
 			}
 			check(os.WriteFile("integration_test_mesh_terrain_handoff.png", r.PNG, 0600))
+			action("meshTerrain.compile")
+			onFrame(func() {
+				if len(ed.StageView().Manager().List()) != 0 {
+					panic("compile placed terrain on Stage")
+				}
+			})
 			action("meshTerrain.publish")
 			onFrame(func() {
 				manager := ed.StageView().Manager()
@@ -321,13 +327,91 @@ func integrationMeshTerrainHandoff(host *engine.Host) {
 				assert(op.label=="East passage" and op.tool=="boolean" and op.mode=="subtract")
 				assert(t.inspect{detail="source",layer=2,index=1}.detail.mesh.vertices==16)
 				assert(t.inspect{detail="topology"}.detail.nonManifoldEdges==0)`)
+			checkTerrainInspectorHandoff(run, reject, artist, func() {
+				onFrame(func() {
+					delta, ok := w.Doc.GetElementById("rowopDelta")
+					cutter, available := w.Doc.GetElementById("rowopCutter")
+					if !ok || !available || delta.HasClass("hidden") || !cutter.HasClass("hidden") ||
+						control("opDelta0").ToInput().Text() != "0.125" || control("opLabel").ToInput().Text() != "East passage" {
+						panic("MCP Boolean selection and editor inspector diverged")
+					}
+				})
+			})
 			cancel()
 			host.RunOnMainThread(func() {
 				cleanup()
 				check(os.RemoveAll(root))
-				fmt.Println("mesh-terrain-handoff passed: authenticated MCP, artist save, stale rejection, proposal review, undo, redo, reopen, 4.5 summit lift, pick, capture, Stage publication, Save As, river bend and custom cave cutter")
+				fmt.Println("mesh-terrain-handoff passed: authenticated MCP, artist save, stale rejection, proposal review, undo, redo, reopen, 4.5 summit lift, pick, capture, Stage publication, Save As, river bend, custom cave cutter and tool inspector trials")
 				os.Exit(0)
 			})
 		}()
 	})
+}
+
+func checkTerrainInspectorHandoff(run func(string) session.Args, reject, artist func(string, string), checkControls func()) {
+	// Load an operation from a different tool, then change its translation
+	// without applying it. Inspect the same controls in Lua and in the UI.
+	run(`t.set_tool{revision=t.inspector().revision,tool="noise"}`)
+	const load = `t.set_tool{revision=t.inspector().revision,layer=2,operation=1,settings={delta={.125,0,0}}}`
+	reject(load+` error("abort inspector edit")`, "abort inspector edit")
+	run(`assert(t.inspector().tool=="noise" and not t.current().dirty)`)
+	run(load)
+	checkControls()
+	before := run(`local i=t.inspector()
+		assert(i.layer==2 and i.operation==1 and i.tool=="boolean" and i.loaded and not i.trial)
+		assert(i.source.vertices==16 and i.source.triangles==28)
+		local mesh=t.inspector{detail="source",limit=1}
+		assert(mesh.revision==i.revision and mesh.detail.mesh.vertices==16 and #mesh.detail.vertices==1)
+		assert(i.settings.mode=="subtract" and i.settings.label=="East passage" and i.settings.delta[1]==.125)
+		assert(i.settings.cutter==nil and i.settings.size==nil and i.settings.radius==nil)
+		assert(i.documentRevision==t.current().revision and not i.dirty)
+		return i.revision`)["value"].(string)
+	artist("opLabel", "Upper passage")
+	reject(fmt.Sprintf(`t.set_tool{revision=%q,tool="noise"}`, before), "stale inspector")
+	reject(fmt.Sprintf(`t.tool_action{revision=%q,action="update"}`, before), "stale inspector")
+	toolAction := func(name string) string {
+		return fmt.Sprintf(`t.tool_action{revision=t.inspector().revision,action=%q}`, name)
+	}
+	run(toolAction("previewUpdate"))
+	const trial = `local i=t.inspector()
+		assert(i.trial and i.replace and not i.proposal and i.settings.label=="Upper passage")
+		local d=t.current()
+		local p=t.trial()
+		local source=t.trial{detail="source",layer=2,index=1}
+		assert(not d.dirty and d.layers[2].operations[1].label=="East passage")
+		assert(source.revision==p.revision and source.detail.mesh.vertices==16 and p.layers[2].operations[1].delta[1]==.125)
+		assert(p.layers[2].operations[1].label=="Upper passage" and t.inspect().revision==d.revision)
+	`
+	run(trial)
+	reject(toolAction("apply"), "use update")
+	run(toolAction("discard"))
+	reject(`return t.trial()`, "no active tool preview")
+	run(`assert(not t.current().dirty and not t.inspector().trial)`)
+	run(toolAction("previewUpdate"))
+	reject(toolAction("update")+` error("abort tool update")`, "abort tool update")
+	run(trial)
+	run(toolAction("update"))
+	run(`local d=t.current()
+		assert(d.dirty and not t.inspector().trial and #d.layers[2].operations==1)
+		assert(d.layers[2].operations[1].label=="Upper passage" and d.layers[2].operations[1].delta[1]==.125)
+		assert(t.inspect{path=d.path}.layers[2].operations[1].label=="East passage")`)
+
+	// Preview a new weight stamp. Only the trial should have the channel
+	// until Apply, and one artist undo should remove just the appended tool.
+	run(`t.set_tool{revision=t.inspector().revision,layer=3,tool="patch",
+		settings={label="Dust mask",channel="dust",strength=.5,falloff=0,radius=100}}`)
+	run(toolAction("preview"))
+	run(`local i=t.inspector()
+		assert(i.trial and not i.replace and not i.proposal)
+		local p=t.trial{detail="surface",limit=1}
+		assert(p.detail.vertices[1].weights.dust==.5)
+		assert(t.current{detail="surface",limit=1}.detail.vertices[1].weights.dust==nil)`)
+	run(toolAction("apply"))
+	run(`local d=t.current()
+		assert(not t.view().trial and #d.layers[3].operations==6 and d.layers[3].operations[6].label=="Dust mask")
+		assert(t.sample{vertex=1}.weights.dust==.5)`)
+	artist("undo", "")
+	run(`local d=t.current()
+		assert(#d.layers[3].operations==5 and t.sample{vertex=1}.weights.dust==nil)
+		assert(d.layers[2].operations[1].label=="Upper passage")`)
 }

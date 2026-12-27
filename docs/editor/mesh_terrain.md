@@ -88,7 +88,19 @@ unlit vertex colors. **Diffuse** lights those colors without reflections.
 normal's X, Y and Z components to red, green and blue. These modes leave
 the saved surface and its material unchanged.
 Use **Edit → Mesh Inspector** to check dimensions, pivot, section count,
-open edges and non-manifold edges.
+open edges and non-manifold edges. Click a face to select it and the
+nearest of its three vertices. Enter a **Face ID** or **Vertex ID** to
+inspect them independently. IDs start at 1 and match `terrain.sample` and
+`terrain.inspect{detail="surface"}`. The inspector shows the evaluated
+mesh, including a visible proposal. Discarding a proposal restores the
+accepted values.
+
+Choose **Camera** for exact framing. Set **Eye** and **Target** in terrain
+coordinates, or adjust yaw, pitch and zoom. **Turn** and **Pan** make
+relative adjustments. Set **Display** and **Channel** here to check a
+weight map without changing the active tool. Under **Sample surface**,
+choose **Center**, **At pixel** (measured from the top left) or **Cast ray**
+with an origin and direction. **Limit** sets the maximum sampling distance.
 
 ## Work with layers
 
@@ -171,13 +183,46 @@ Coordinates are local to the terrain. Rotation fields use degrees. Mesh
 and raster inputs are snapshots. To pick up changes to a source, update
 the operation with a fresh snapshot.
 
+Choose **Edit mesh snapshot** to select a vertex or face by number and
+edit its attributes. **New triangle snapshot** starts a mesh from scratch.
+Duplicate vertices and add faces to extend it. The viewport marks the
+selection. The snapshot stores input normals. The evaluated surface
+recomputes shading normals from the geometry and normal groups.
+
+For an image, choose **Edit pixels** or start with **New raster**, set
+the dimensions and choose **Create blank raster**. Pixel coordinates and
+sample numbers start at 1 in the upper left. Samples run across each row.
+Preview the changes, then use **Update** to revise the loaded operation
+or **Apply** to add another. Editing a snapshot leaves the original asset
+and other operations using it unchanged.
+
+Use **Save JSON** beside a mesh or raster to export its full-precision input.
+Use **Load JSON** to bring an edited snapshot back into the current tool, then
+choose **Update** or **Apply**. These files contain just the input. Tool
+settings, layer history and Stage links stay in the terrain document.
+
+The JSON object matches the `source` or `raster` field of a terrain script.
+Mesh indices start at zero. Optional fields include `normals`, `normalGroups`,
+`uvs`, `colors`, `weights`, `sections` and `pivot`. For example, this triangle
+can be loaded in **Convert Mesh**.
+
+```json
+{"positions":[[0,0,0],[0,0,2],[2,0,0]],"indices":[0,1,2]}
+```
+
+Raster values run left to right by row and can include signed heights.
+
+```json
+{"width":2,"height":2,"values":[-0.125,0.25,0.5,1]}
+```
+
 ### Create, edit and inspect
 
 | Tool | Usage |
 | --- | --- |
 | Rectangle | Add a flat XZ grid. Segments sets the cell count along each axis. Override X and Z separately for a rectangular grid. |
-| Import Heightmap | Set XZ extents and Y amplitude. Black maps to zero, white to the amplitude. The first row maps to the negative Z edge. Choose PNG, JPEG or unsigned little-endian R16. For R16, set pixel dimensions before loading. Set segments to zero to use the image resolution. |
-| Convert Mesh | Add the source triangles to the terrain as a section. |
+| Import Heightmap | Set XZ extents and Y amplitude. The first row maps to the negative Z edge. Choose PNG, JPEG, BMP, WebP, SVG, KTX or unsigned little-endian R16. For R16, set pixel dimensions before loading. Set segments to zero to use the image resolution. |
+| Convert Mesh | Add the source triangles. Source sections retain their IDs where possible. Choose a partition to divide the mesh spatially. |
 | Expand | Extend the boundary along a translation, mirror the mesh or extend a selected span. |
 | Split | Drag to assign triangles to a new section, or supply a destination section ID. Use zero radius for a plane split. |
 | Merge | Combine all sections or select a pair. Use weld mode to join nearby boundary vertices. |
@@ -234,6 +279,12 @@ mesh. Lasso uses a polygon of three or more points. Click to define the
 outline, then choose **Apply**. The projection can hit multiple sheets.
 Colors and weights on shared vertices also affect neighboring faces.
 
+Switching into or out of **Lasso** clears the point list so polygon corners
+cannot turn into brush stamps or vice versa. Other paint mode changes keep
+the list, even when the current mode ignores it. With `terrain.set_tool` or
+a `terrain.patch` update, supply `points` alongside `mode` to set a new list.
+A saved operation needs at least three points when switching into Lasso.
+
 To derive a weight from the evaluated terrain, use **Attribute Editor**
 with the **height** or **slope** action. Target marks the start and
 Strength sets the signed transition width. For example, a slope target of
@@ -285,7 +336,7 @@ before filtering. Each species has its own controls.
 
 | Setting | Meaning |
 | --- | --- |
-| Mesh, Material | Project asset IDs. The mesh is required. |
+| Mesh, Material | Choose a project mesh or a built-in primitive. A Material Studio surface is optional. |
 | Density | Candidates per square unit. For example, density 0.25 on a flat 20 by 20 surface gives about 100 candidates. |
 | Channel | Interpolated vertex weight acts as a probability. A missing named channel suppresses scatter. An empty channel allows the whole surface. |
 | Spacing | Minimum 3D distance between plants of this species, including across section boundaries. |
@@ -312,6 +363,10 @@ Select a surface material authored in [Material Studio](material_studio.md)
 or use the default opaque material. Vertex colors are part of each compiled
 mesh. Named weight channels remain in the authoring document. Terrain and
 foliage can share masks without creating extra materials.
+
+To build the meshes without changing the Stage, save the source and
+choose **Compile sections** below **Material**. **Publish to Stage** also
+builds the sections, so you can publish directly when ready.
 
 Compiled section assets live in `Content/MeshTerrain`. Identical section
 data can reuse a compiled asset. Treat `Section-<digest>.glb` files as
@@ -345,6 +400,9 @@ species. It checks compiled entities as part of Stage validation.
 Run the [Foothills script](../examples/automation/mesh_terrain.lua) to
 preview a private draft. It creates a ridge, paints a meadow and reports
 the evaluated mesh. Pass `tree` as a project mesh ID to add foliage.
+For a quick placement check, use a built-in mesh ID such as `sphere`.
+The other supported primitives are `texturable_cube`, `plane`, `cylinder`,
+`capsule`, `cone` and `arrow`.
 In a blank Mesh Terrain workspace, run either example with `--attach`
 and `step="preview"` to review the result before choosing **Accept**.
 
@@ -376,9 +434,11 @@ kaiju render --target terrain --out terrain.png --attach
 ```
 
 For an unsigned little-endian R16 heightmap, give the exact sample counts.
-Use a project-relative image under `Imports/` or `Content/`. For a PNG or
-JPEG, omit the raw dimensions. Use `texture=assetID` in place of `image`
-for a project texture. The operation retains its own copy of the samples.
+Use a project-relative image under `Imports/` or `Content/`. Omit raw
+dimensions for all other image formats. Kaiju uses the linear red channel
+for baked KTX data and grayscale for ordinary color images. Use
+`texture=assetID` in place of `image` for a project texture, including
+textures imported from a GLB. The operation retains a copy of the samples.
 
 ```lua
 local t = kaiju.terrain

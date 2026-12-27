@@ -96,6 +96,13 @@ func (w *Workspace) viewChannel(raw any) (string, error) {
 // SetTerrainView changes only the preview, including when viewing a temporary
 // tool trial. Validate the entire request before touching the editor camera.
 func (w *Workspace) SetTerrainView(args map[string]any) (map[string]any, error) {
+	if err := w.checkInteraction(); err != nil {
+		return nil, err
+	}
+	return w.setTerrainView(args)
+}
+
+func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) {
 	c, err := w.terrainCamera()
 	if err != nil {
 		return nil, err
@@ -196,6 +203,7 @@ func (w *Workspace) SetTerrainView(args map[string]any) (map[string]any, error) 
 		w.label("display", displayNames[mode])
 		v.refresh()
 	}
+	v.syncCamera()
 	return w.TerrainView()
 }
 
@@ -262,11 +270,37 @@ func (w *Workspace) PickTerrain(args map[string]any) (map[string]any, error) {
 	result["point"], result["normal"] = hit.point, hit.normal
 	result["distance"], result["barycentric"] = ray.Origin.Distance(hit.point), hit.weights
 	result["face"], result["hitFace"], result["section"] = hit.face, hit.face+1, part
-	if values := m.Weights[channel]; len(values) > 0 {
-		var weight matrix.Float
-		for i, b := range hit.weights {
-			weight += b * values[m.Indices[hit.face*3+i]]
+	var uv matrix.Vec2
+	var color matrix.Color
+	var normal matrix.Vec3
+	weights := make(map[string]matrix.Float, len(m.Weights))
+	ids := m.Indices[hit.face*3:][:3]
+	for i, b := range hit.weights {
+		id := ids[i]
+		t, paint := m.Positions[id].XZ(), matrix.ColorWhite()
+		if len(m.UVs) != 0 {
+			t = m.UVs[id]
 		}
+		if len(m.Colors) != 0 {
+			paint = m.Colors[id]
+		}
+		uv = uv.Add(t.Scale(b))
+		for j := range color {
+			color[j] += paint[j] * float32(b)
+		}
+		if len(m.Normals) != 0 {
+			normal = normal.Add(m.Normals[id].Scale(b))
+		}
+		for key, data := range m.Weights {
+			weights[key] += b * data[id]
+		}
+	}
+	if normal.LengthSquared() < 1e-12 {
+		normal = hit.normal
+	}
+	result["indices"], result["vertexNormal"] = slices.Clone(ids), normal.Normal()
+	result["uv"], result["color"], result["weights"] = uv, color, weights
+	if weight, ok := weights[channel]; ok {
 		result["channel"], result["weight"] = channel, weight
 	}
 	return result, nil

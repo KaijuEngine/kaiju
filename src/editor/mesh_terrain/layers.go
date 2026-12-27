@@ -14,6 +14,28 @@ type layerRef struct {
 	index          int
 	parent         *layerRef
 	locked, hidden bool
+	flat, depth    int
+}
+
+// LayerState describes a row in the depth-first stack. Parent is a zero-based
+// row index, or -1 for a top-level layer. Hidden and Locked include ancestors.
+type LayerState struct {
+	Layer          *Layer
+	Parent, Depth  int
+	Hidden, Locked bool
+}
+
+func (s *Session) LayerStack() []LayerState {
+	refs := layerRefs(&s.Doc)
+	out := make([]LayerState, len(refs))
+	for i, ref := range refs {
+		parent := -1
+		if ref.parent != nil {
+			parent = ref.parent.flat
+		}
+		out[i] = LayerState{Layer: ref.layer, Parent: parent, Depth: ref.depth, Hidden: ref.hidden, Locked: ref.locked}
+	}
+	return out
 }
 
 func (l Layer) blends() bool {
@@ -35,8 +57,9 @@ func layerRefs(d *Document) []*layerRef {
 	visit = func(group *[]Layer, parent *layerRef) {
 		for i := range *group {
 			l := &(*group)[i]
-			r := &layerRef{l, group, i, parent, l.Locked, l.Hidden || l.Opacity == 0}
+			r := &layerRef{layer: l, siblings: group, index: i, parent: parent, locked: l.Locked, hidden: l.Hidden || l.Opacity == 0, flat: len(result)}
 			if parent != nil {
+				r.depth = parent.depth + 1
 				r.locked = r.locked || parent.locked
 				r.hidden = r.hidden || parent.hidden
 			}
@@ -80,15 +103,21 @@ func (s *Session) AddLayer(name string) error {
 }
 
 func (s *Session) LayerAction(action string) error {
+	return s.LayerActionAt(s.Active, action)
+}
+
+// LayerActionAt applies a row button directly. A refused edit leaves the
+// previous selection intact, and undo restores the previously active layer.
+func (s *Session) LayerActionAt(index int, action string) error {
 	if s.Stroking() {
 		return errors.New("finish the active stroke first")
 	}
 	d := s.Doc.clone(false)
 	refs := layerRefs(&d)
-	if s.Active < 0 || s.Active >= len(refs) {
+	if index < 0 || index >= len(refs) {
 		return errors.New("select a layer")
 	}
-	ref := refs[s.Active]
+	ref := refs[index]
 	if ref.locked && !(action == "lock" && (ref.parent == nil || !ref.parent.locked)) {
 		return errors.New("layer is locked")
 	}
@@ -122,6 +151,9 @@ func (s *Session) LayerAction(action string) error {
 		if len(l.Children) == 0 || len(l.Operations) != 0 || l.blends() || l.Hidden {
 			return errors.New("ungroup requires a visible group at full opacity with no operations, mask or blending")
 		}
+		if slices.ContainsFunc(l.Children, func(child Layer) bool { return child.Locked }) {
+			return errors.New("unlock child layers before ungrouping")
+		}
 		*group = slices.Replace(*group, i, i+1, l.Children...)
 		selected = &(*group)[i]
 	case "duplicate":
@@ -139,6 +171,9 @@ func (s *Session) LayerAction(action string) error {
 			return errors.New("cannot move layer further")
 		}
 		items := *group
+		if items[j].Locked {
+			return errors.New("cannot reorder a locked layer")
+		}
 		items[i], items[j] = items[j], items[i]
 		selected = &items[j]
 	case "nest":
@@ -160,7 +195,7 @@ func (s *Session) LayerAction(action string) error {
 	default:
 		return fmt.Errorf("unknown layer action %q", action)
 	}
-	active := s.Active
+	active := index
 	if selected != nil {
 		for j, r := range layerRefs(&d) {
 			if r.layer == selected {

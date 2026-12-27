@@ -3,7 +3,6 @@
 package mesh_terrain_workspace
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 
@@ -66,7 +65,7 @@ func (h terrainHit) describe(m *mesh_terrain.Mesh, channel string) string {
 	if h.face < len(m.Sections) {
 		part = m.Sections[h.face]
 	}
-	text := fmt.Sprintf("X %.2f   Y %.2f   Z %.2f    Face %d   Section %d", h.point[0], h.point[1], h.point[2], h.face, part)
+	text := fmt.Sprintf("X %.2f   Y %.2f   Z %.2f    Face %d   Section %d", h.point[0], h.point[1], h.point[2], h.face+1, part)
 	if values := m.Weights[channel]; len(values) > 0 {
 		var weight matrix.Float
 		for i, b := range h.weights {
@@ -85,6 +84,34 @@ type brushDrag struct {
 	moving  bool
 	section int
 	stamps  int
+	labels  map[string]bool
+	suffix  int
+}
+
+// Each stamp is editable on its own. Keep a named stroke's operations
+// addressable by targetLabel, including when a loaded tool is reused.
+func (d *brushDrag) stampLabel(label string) string {
+	if label == "" {
+		return ""
+	}
+	if d.labels == nil {
+		layer := d.session.Layer(d.session.Active)
+		if layer == nil {
+			return label
+		}
+		d.labels = make(map[string]bool)
+		d.suffix = 2
+		for _, op := range layer.Operations {
+			d.labels[op.Label] = true
+		}
+	}
+	name := label
+	for d.labels[name] {
+		name = fmt.Sprintf("%s %d", label, d.suffix)
+		d.suffix++
+	}
+	d.labels[name] = true
+	return name
 }
 
 // Knots belong to the current tool draft. Updating a saved modifier still
@@ -142,7 +169,10 @@ func (v *terrainViewport) editKnot(hit terrainHit, left, ctrl, shift bool) bool 
 		return false
 	}
 	if w.op.Points[d.index] != hit.point {
-		w.op.Center, w.op.Normal = hit.point, hit.normal
+		w.op.Center = hit.point
+		if w.op.Mode != "lasso" {
+			w.op.Normal = hit.normal
+		}
 		w.op.Points[d.index] = hit.point
 		if w.Host.HasRenderer() {
 			v.showPath()
@@ -230,7 +260,7 @@ func (v *terrainViewport) update(dt float64) {
 	}
 	ray := v.camera.RayCast(mouse)
 	hit, ok := v.picker.pick(ray, matrix.Float(v.camera.Camera().FarPlane()))
-	if d := v.drag; d != nil && d.moving {
+	if d := v.drag; d != nil && d.moving && !kb.HasShift() {
 		// A view-aligned plane lets the pointer drag the mesh vertically,
 		// even if the pointer has moved past its silhouette.
 		hit = d.start
@@ -250,7 +280,10 @@ func (v *terrainViewport) update(dt float64) {
 		}
 		return
 	}
-	v.inspect(hit.describe(&w.previewSession().Mesh, cmp.Or(w.op.Channel, w.op.Mask)))
+	v.inspect(hit.describe(&w.previewSession().Mesh, v.weightChannel()))
+	if left && w.op.Tool == "inspect" {
+		w.inspectHit(hit)
+	}
 	if w.preview != nil {
 		v.hideCursor()
 		return
@@ -299,13 +332,14 @@ func (v *terrainViewport) update(dt float64) {
 		w.session.BeginStroke()
 		v.drag = d
 	}
-	if v.drag != nil && (left || mouse.Moved() && !oneClickPaint(w.op)) {
+	oneClick := oneClickPaint(w.op) && !kb.HasShift()
+	if v.drag != nil && (left || mouse.Moved() && !oneClick) {
 		if err := v.stroke(hit, ray, kb.HasShift(), kb.HasCtrlOrMeta()); err != nil {
 			v.finishStroke(true)
 			w.status(err.Error())
 		}
 	}
-	if oneClickPaint(w.op) {
+	if oneClick {
 		v.hideCursor()
 	} else {
 		v.showCursor(hit, kb.HasCtrlOrMeta())
@@ -325,16 +359,13 @@ func oneClickPaint(op mesh_terrain.Operation) bool {
 func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.Vec3, smooth, invert bool) mesh_terrain.Operation {
 	op.Center, op.Normal = hit.point, hit.normal
 	op.Points = nil
-	if op.Brush.Connected || oneClickPaint(op) {
-		op.Brush.HitFace = hit.face + 1
-	}
 	if op.Tool == "split" {
 		return op
 	}
 	if smooth {
 		switch op.Tool {
 		case "paint", "paintErase", "paintSmooth":
-			op.Tool = "paintSmooth"
+			op.Tool, op.Mode = "paintSmooth", ""
 		case "vertexPaint":
 			op.Mode = "smooth"
 		case "heightSculpt", "heightFlatten", "heightSmooth", "slopeErode":
@@ -344,6 +375,10 @@ func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.
 		}
 	} else if invert {
 		op.Strength = -op.Strength
+	}
+	op.Brush.HitFace = 0
+	if op.Mode != "fill" && (op.Brush.Connected || oneClickPaint(op)) {
+		op.Brush.HitFace = hit.face + 1
 	}
 	switch op.Tool {
 	case "flatten", "planeBrush":
@@ -359,15 +394,22 @@ func stampOptions(op mesh_terrain.Operation, hit, start terrainHit, view matrix.
 
 func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, invert bool) error {
 	d, w := v.drag, v.w
-	step := max(.0001, w.op.Radius*.24)
+	settings := w.op
+	// Whole-region paint operations can legitimately have no radius. Shift
+	// switches to a smoothing brush that needs a footprint and sample spacing.
+	if smooth && oneClickPaint(settings) && settings.Radius <= 0 {
+		settings.Radius = mesh_terrain.DefaultOperation(settings.Tool).Radius
+	}
+	step := max(.0001, settings.Radius*.24)
 	distance := hit.point.Distance(d.last)
-	if d.moving && distance < .00001 || !d.moving && d.stamps > 0 && distance < step {
+	moving := d.moving && !smooth
+	if moving && distance < .00001 || !moving && d.stamps > 0 && distance < step {
 		return nil
 	}
 	// Fill gaps on fast pointer motion by tracing intermediate rays, never
 	// stamping a straight line through the space between separate surfaces.
 	count := 1
-	if !d.moving && d.stamps > 0 {
+	if !moving && d.stamps > 0 {
 		count = int(min(12, matrix.Ceil(distance/step)))
 	}
 	for i := 1; i <= count; i++ {
@@ -380,14 +422,15 @@ func (v *terrainViewport) stroke(hit terrainHit, ray geometry.Ray, smooth, inver
 				continue
 			}
 		}
-		op := stampOptions(w.op, h, d.start, cameras.ViewForward(v.camera.Camera()), smooth, invert)
+		op := stampOptions(settings, h, d.start, cameras.ViewForward(v.camera.Camera()), smooth, invert)
 		if op.Tool == "split" {
 			op.Section = d.section
 		}
-		if d.moving {
+		if moving {
 			op.Center = d.last
 			op.Delta = hit.point.Subtract(d.last)
 		}
+		op.Label = d.stampLabel(op.Label)
 		if err := d.session.Apply(op); err != nil {
 			return err
 		}

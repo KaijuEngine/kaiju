@@ -188,6 +188,9 @@ func (v *terrainViewport) showPath() {
 		scale = max(.001, b.Max.Distance(b.Min)*.006)
 	}
 	switch op.Tool {
+	case "inspect":
+		w := v.w
+		l.inspection(&w.previewSession().Mesh, w.inspectVertex, w.inspectFace, scale)
 	case "spline", "splineRemesh", "paint", "vertexPaint":
 		if op.Tool == "paint" || op.Tool == "vertexPaint" {
 			if op.Mode != "lasso" {
@@ -225,5 +228,6 @@ func (v *terrainViewport) showPath() {
 			v.picker.ring(&l, terrainHit{point: op.Center, normal: matrix.Vec3Up()}, op.Radius, scale*.1)
 		}
 	}
+	v.w.snapshotGuide(&l, scale)
 	v.lines(&v.path, l, matrix.Color{1, .64, .14, 1})
 }

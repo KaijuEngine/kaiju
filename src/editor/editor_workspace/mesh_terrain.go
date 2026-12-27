@@ -8,6 +8,21 @@ import (
 	"kaijuengine.com/editor/mesh_terrain/publish"
 )
 
+// CompileMeshTerrain builds the same section assets as Publish without
+// reading a Stage snapshot, changing the selection or opening a transaction.
+func CompileMeshTerrain(ed WorkspaceEditorInterface, doc *mesh_terrain.Document) (publish.Result, error) {
+	d := &authoring.Document{Files: ed.ProjectFileSystem(), Cache: ed.Cache()}
+	result, err := publish.Compile(d, doc)
+	notifyTerrainAssets(ed, result.Assets)
+	return result, err
+}
+
+func notifyTerrainAssets(ed WorkspaceEditorInterface, ids []string) {
+	if len(ids) > 0 {
+		ed.Events().OnContentAdded.Execute(ids)
+	}
+}
+
 // PublishMeshTerrain imports immutable geometry and applies the editable
 // hierarchy in a single undo step. Saving the Stage is a separate action.
 func PublishMeshTerrain(ed WorkspaceEditorInterface, doc *mesh_terrain.Document) (publish.Result, error) {
@@ -21,9 +36,7 @@ func PublishMeshTerrain(ed WorkspaceEditorInterface, doc *mesh_terrain.Document)
 	}
 	d := &authoring.Document{Files: ed.ProjectFileSystem(), Cache: ed.Cache(), Stage: m.Snapshot(), Bindings: ed.Project().EntityData()}
 	result, err := publish.Publish(d, doc)
-	if len(result.Assets) > 0 {
-		ed.Events().OnContentAdded.Execute(result.Assets)
-	}
+	notifyTerrainAssets(ed, result.Assets)
 	if err != nil {
 		return result, err
 	}

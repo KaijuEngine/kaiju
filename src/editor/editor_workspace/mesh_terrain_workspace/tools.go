@@ -1,9 +1,9 @@
 package mesh_terrain_workspace
 
 import (
+	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 )
@@ -69,25 +69,42 @@ func (w *Workspace) selectTool(id string) {
 		w.cancelTrial()
 	}
 	w.pointIndex, w.loaded = 0, false
-	previous := w.op
-	w.op = defaultOperation(id)
+	w.op = switchOperation(id, w.op)
 	if id == "foliage" {
 		w.el("foliageMode").UI.ToSelect().PickOptionWithoutEvent(0)
 		w.chooseFoliage("scatter")
-	}
-	if terrain.IsBrush(id) && terrain.IsBrush(previous.Tool) {
-		w.op.Radius, w.op.Strength, w.op.Falloff = previous.Radius, previous.Strength, previous.Falloff
-		w.op.Mask, w.op.Brush.Profile, w.op.Brush.Connected = previous.Mask, previous.Brush.Profile, previous.Brush.Connected
-		if previous.Channel != "" && w.op.Channel != "" {
-			w.op.Channel = previous.Channel
-		}
 	}
 	w.showTool()
 	w.el("tools").UI.ToPanel().SetScrollY(0)
 	w.view.refresh()
 }
 
+func switchOperation(id string, previous terrain.Operation) terrain.Operation {
+	op := defaultOperation(id)
+	if terrain.IsBrush(id) && terrain.IsBrush(previous.Tool) && id != "attribute" && previous.Tool != "attribute" {
+		// Whole-region paint can omit a radius. Keep the default footprint
+		// when returning to a tool that needs one.
+		if previous.Radius > 0 {
+			op.Radius, op.Falloff = previous.Radius, previous.Falloff
+		}
+		op.Strength = previous.Strength
+		op.Mask, op.Brush.Profile, op.Brush.Connected = previous.Mask, previous.Brush.Profile, previous.Brush.Connected
+		op.Brush.InvertMask = previous.Brush.InvertMask
+		if previous.Channel != "" && op.Channel != "" {
+			op.Channel = previous.Channel
+		}
+	}
+	return op
+}
+
 func instruction(id string) string { return terrain.ToolInstruction(id) }
+
+func terrainCount(n int, singular, plural string) string {
+	if n == 1 {
+		return "1 " + singular
+	}
+	return fmt.Sprintf("%d %s", n, plural)
+}
 
 func (w *Workspace) showTool() {
 	t := tool(w.op.Tool)
@@ -101,33 +118,16 @@ func (w *Workspace) showTool() {
 	w.highlight("toolinspect", t.ID == "inspect")
 	w.label("toolName", t.Name)
 	w.label("help", instruction(t.ID))
-	visible := controls(t.ID)
+	visible := terrain.VisibleToolControls(w.op)
 	switch t.ID {
 	case "boolean":
 		if w.op.Source != nil {
-			visible = strings.Fields("opMode opDelta opRotation opScale source")
 			w.label("help", "Use a closed mesh. Click to place its pivot. Clear the source to use a built-in cutter.")
-		} else if w.op.Cutter != "" && w.op.Cutter != "box" {
-			visible = append(visible, "opSegments")
 		}
-	case "remesh", "splineRemesh":
-		if w.op.Mode != "smooth" && w.op.Mode != "remesh" {
-			visible = slices.DeleteFunc(visible, func(id string) bool { return id == "opStrength" })
-		}
-		w.label("labelopFrequency", "Target edge")
-	case "texture":
+	case "remesh", "splineRemesh", "texture":
 		w.label("labelopFrequency", "Target edge")
 	case "noise":
 		w.label("labelopFrequency", "Frequency")
-	}
-	if t.ID == "editAttributes" && w.op.Mode == "section" {
-		visible = append(visible, "opSection")
-	}
-	if w.op.Mode == "lasso" {
-		visible = append(visible, "points", "opNormal")
-	}
-	if t.ID != "inspect" && t.ID != "foliage" {
-		visible = append(visible, "opLabel")
 	}
 	var active []field
 	for _, f := range toolFields {
@@ -144,19 +144,16 @@ func (w *Workspace) showTool() {
 	w.show("foliagePanel", t.ID == "foliage", "group")
 	w.show("inspection", t.ID == "inspect", "group")
 	w.show("applyPanel", w.proposal == nil && t.ID != "inspect" && t.ID != "foliage", "propertyRow")
-	image := "Load image"
-	if r := w.op.Raster; r != nil {
-		image = fmt.Sprintf("%d × %d", r.Width, r.Height)
-	}
-	w.label("raster", image)
+	w.showRaster()
 	src := "Pick mesh"
 	if m := w.op.Source; m != nil {
-		src = fmt.Sprintf("%d faces", len(m.Indices)/3)
-		w.el("source").Parent.Value().SetAttribute("title", fmt.Sprintf("Snapshot of %d vertices, %d faces, pivot %v. Pick another mesh to replace it.", len(m.Positions), len(m.Indices)/3, m.Pivot))
+		src = terrainCount(len(m.Indices)/3, "face", "faces")
+		w.el("source").Parent.Value().SetAttribute("title", fmt.Sprintf("Snapshot of %d vertices, %s, pivot %v. Pick another mesh to replace it.", len(m.Positions), src, m.Pivot))
 	} else {
 		w.el("source").Parent.Value().SetAttribute("title", "Capture a mesh from Content. The snapshot is independent of later source edits.")
 	}
 	w.label("source", src)
+	w.showSnapshot()
 	if slices.Contains(visible, "points") {
 		w.showPoints()
 	}
@@ -172,23 +169,25 @@ func appendTool(s *terrain.Session, op terrain.Operation) error {
 	return s.Apply(op)
 }
 
-func (w *Workspace) apply() {
+func (w *Workspace) apply() error {
 	if w.proposal != nil {
 		w.status("Accept or discard the AI proposal first.")
-		return
+		return errors.New("pending Mesh Terrain proposal")
 	}
 	if w.preview != nil && w.previewReplace {
-		w.operationAction("update")
-		return
+		if w.previewRetool {
+			return w.operationAction("replace")
+		}
+		return w.operationAction("update")
 	}
 	if w.op.Tool == "inspect" || w.op.Tool == "foliage" {
-		return
+		return errors.New("select a mesh operation")
 	}
 	s := w.session
 	initial := len(s.Mesh.Indices) == 0
 	if err := appendTool(s, w.op); err != nil {
 		w.status(err.Error())
-		return
+		return err
 	}
 	w.operation = -1
 	if initial && len(s.Mesh.Indices) > 0 {
@@ -199,4 +198,5 @@ func (w *Workspace) apply() {
 		w.status("Added " + tool(w.op.Tool).Name + ".")
 	}
 	w.changed()
+	return nil
 }

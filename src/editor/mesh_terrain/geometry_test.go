@@ -151,6 +151,35 @@ func TestPartitionPreservesBordersAndPaint(t *testing.T) {
 	}
 }
 
+func TestConvertPreservesSourceSections(t *testing.T) {
+	source, err := Grid(2, 2, 2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.Sections = []int{0, 1, 0, 8}
+	convert := Operation{Tool: "convert", Source: &source}
+	first := buildGeometry(t, convert)
+	if !slices.Equal(first.Sections, source.Sections) || len(Sections(&first)) != 3 {
+		t.Fatalf("first conversion lost authored sections: %v", first.Sections)
+	}
+	// Reserve 0 for the base and 1 and 8 for their original source faces.
+	base := Operation{Tool: "rectangle", Segments: 1}
+	appended := buildGeometry(t, base, convert)
+	if !slices.Equal(appended.Sections, []int{0, 0, 2, 1, 2, 8}) {
+		t.Fatalf("appending should only renumber collisions: %v", appended.Sections)
+	}
+	pair := Operation{Tool: "merge", Mode: "pair", Source: &source, Section: 0, OtherSection: 8}
+	merged := buildGeometry(t, base, pair)
+	if !slices.Equal(merged.Sections, []int{0, 0, 2, 1, 2, 0}) {
+		t.Fatalf("merge failed to target authored section: %v", merged.Sections)
+	}
+	convert.SectionsX = 1
+	override := buildGeometry(t, base, convert)
+	if !slices.Equal(override.Sections, []int{0, 0, 1, 1, 1, 1}) || !slices.Equal(source.Sections, []int{0, 1, 0, 8}) {
+		t.Fatalf("repartition changed the snapshot or retained stale sections: %v / %v", source.Sections, override.Sections)
+	}
+}
+
 func TestAutoSectionsBoundFaceCounts(t *testing.T) {
 	source := buildGeometry(t, Operation{Tool: "rectangle", Segments: 5})
 	for budget := 1; budget <= 50; budget++ {

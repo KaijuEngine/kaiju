@@ -21,6 +21,15 @@ func checkOperation(op Operation) error {
 	return sourceChecks{}.check(op)
 }
 
+// ValidateToolSettings checks inputs before installing a tool in the
+// inspector. Its source or control points may still be incomplete.
+func ValidateToolSettings(op Operation) error {
+	if op.Tool == "inspect" || op.Tool == "foliage" {
+		return nil
+	}
+	return checkOperation(op)
+}
+
 func (checked sourceChecks) check(op Operation) error {
 	if toolGroup(op.Tool) == "" {
 		return fmt.Errorf("unknown terrain tool %q", op.Tool)
@@ -135,9 +144,9 @@ func (checked sourceChecks) recordHidden(op Operation) {
 		case "", "add", "fill", "height", "slope":
 			checked.hiddenChannels[op.Channel] = true
 		}
-	case "paint", "texture", "spline", "patch", "noise", "brush", "mesh":
+	case "paint", "paintErase", "texture", "spline", "patch", "noise", "brush", "mesh":
 		checked.hiddenChannels[op.Channel] = true
-	case "convert", "merge", "stitch":
+	case "convert", "merge", "stitch", "duplicate", "pattern":
 		if op.Source != nil {
 			for key := range op.Source.Weights {
 				checked.hiddenChannels[key] = true
@@ -251,6 +260,10 @@ func blendLayer(m, base *Mesh, l *Layer) error {
 	}
 	for key := range base.Weights {
 		if _, ok := m.Weights[key]; !ok {
+			// A partially blended rename retains both old and new channels.
+			if len(m.Weights) >= 128 {
+				return errors.New("too many weight channels after blending")
+			}
 			m.Weights[key] = make([]matrix.Float, len(m.Positions))
 		}
 	}

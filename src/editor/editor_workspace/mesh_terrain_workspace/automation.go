@@ -2,6 +2,7 @@ package mesh_terrain_workspace
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 
 	mt "kaijuengine.com/editor/mesh_terrain"
@@ -179,15 +180,51 @@ func (w *Workspace) commitTerrain(draft *mt.Session) error {
 		return errors.New("draft belongs to a different terrain")
 	}
 	wasEmpty := len(w.session.Mesh.Indices) == 0
+	oldLayer := w.session.Layer(w.session.Active)
+	oldActive := w.session.Active
 	if err := w.session.Edit(func(doc *mt.Document) error { *doc = draft.Doc; return nil }); err != nil {
 		return err
 	}
 	w.session.Active = draft.Active
-	w.resetInspector()
+	// A document patch can arrive between finishing a numeric edit and
+	// pressing Update. Keep that draft, but never bind it to a changed row.
+	detached := false
+	if w.loaded && oldLayer != nil && w.operation >= 0 && w.operation < len(oldLayer.Operations) {
+		next := w.session.Layer(w.session.Active)
+		before := oldLayer.Operations[w.operation]
+		if oldActive != draft.Active || next == nil || oldLayer.Name != next.Name ||
+			w.operation >= len(next.Operations) || !reflect.DeepEqual(before, next.Operations[w.operation]) {
+			before.Hidden = false
+			detached = !reflect.DeepEqual(before, w.op)
+			w.loaded = false
+			if !detached && next != nil && oldActive == draft.Active && oldLayer.Name == next.Name && w.operation < len(next.Operations) {
+				w.op = next.Operations[w.operation].CloneSettings()
+				w.op.Hidden = false
+				w.loaded = true
+			}
+		}
+	}
+	if !w.loaded {
+		w.operation = -1
+		if wasEmpty && reflect.DeepEqual(w.op, defaultOperation("rectangle")) && len(w.session.Mesh.Indices) > 0 {
+			w.op = defaultOperation("offset")
+		}
+	}
+	w.plants.selected = nil
+	if _, ok := w.session.Mesh.Weights[w.view.channel]; !ok {
+		w.view.channel = ""
+	}
 	w.changed()
+	if w.opened {
+		w.showTool()
+	}
 	if wasEmpty && len(w.session.Mesh.Indices) > 0 {
 		w.view.frame()
 	}
-	w.status("Applied terrain edits.")
+	if detached {
+		w.status("The selected operation changed. Your settings are still here. Load a row before updating.")
+	} else {
+		w.status("Applied terrain edits.")
+	}
 	return nil
 }

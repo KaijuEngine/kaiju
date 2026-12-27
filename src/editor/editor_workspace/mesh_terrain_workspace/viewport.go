@@ -41,6 +41,7 @@ type terrainViewport struct {
 	cook                  clusterPreview
 	lastCursor            brushCursor
 	camera                editor_controls.EditorCamera
+	panel                 cameraPanel
 	view, window          *rendering.RenderView
 	windowMask            rendering.RenderLayerMask
 	image                 *ui.UI
@@ -121,6 +122,9 @@ func (v *terrainViewport) close() {
 	if v.view == nil {
 		return
 	}
+	if v.panel.open {
+		v.cameraControl("toggle")
+	}
 	h := v.w.Host
 	if v.drag != nil {
 		v.drag.session.CancelStroke()
@@ -180,6 +184,7 @@ func (v *terrainViewport) layout() bool {
 		v.bind(tex)
 	}
 	v.applyPendingFrame()
+	v.syncCamera()
 	return true
 }
 
@@ -248,6 +253,7 @@ func (v *terrainViewport) refresh() {
 	}
 	if v.drag == nil {
 		v.inspect(v.overview)
+		v.syncDisplay()
 	}
 	if !w.Host.HasRenderer() {
 		return

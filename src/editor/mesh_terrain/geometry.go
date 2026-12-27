@@ -7,6 +7,24 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// Check new selections at authoring time, including edits to hidden layers.
+// Formerly unrecognized modes used the default behavior. Keep those files
+// replayable and allow editing other fields without rewriting their mode.
+func checkGeometryMode(op, prior Operation) error {
+	if IsBrush(op.Tool) {
+		return nil
+	}
+	if op.Mode != "" && (prior.Tool != op.Tool || prior.Mode != op.Mode) &&
+		!slices.Contains(ToolChoices(op.Tool, "opMode"), op.Mode) {
+		return fmt.Errorf("invalid %s mode %q", op.Tool, op.Mode)
+	}
+	if op.Tool == "boolean" && op.Source == nil && op.Cutter != "" &&
+		!slices.Contains(ToolChoices(op.Tool, "opCutter"), op.Cutter) {
+		return fmt.Errorf("invalid Boolean cutter %q", op.Cutter)
+	}
+	return nil
+}
+
 // Grid constructs an indexed XZ rectangle with nx by nz cells. Alternating
 // diagonals avoid biasing sculpt and erosion stencils along a single diagonal.
 func Grid(width, depth matrix.Float, nx, nz int) (Mesh, error) {
@@ -183,12 +201,20 @@ func patternMesh(m *Mesh, op Operation) error {
 // with earlier sections or require reordering already-authored faces.
 func appendGeometry(m, part *Mesh, op Operation) error {
 	id := nextSection(m)
-	if op.SectionsX != 0 || op.SectionsY != 0 || op.SectionsZ != 0 || op.MaxTriangles != 0 {
+	// A whole-mesh merge drops every section, including the imported ones.
+	// Retained settings from pair mode must not block this operation.
+	partition := op.Tool != "merge" || op.Mode == "pair" || op.Mode == "pairWeld"
+	if partition && (op.SectionsX != 0 || op.SectionsY != 0 || op.SectionsZ != 0 || op.MaxTriangles != 0) {
 		if err := partitionMesh(part, op); err != nil {
 			return err
 		}
-	} else {
+	} else if !partition {
 		part.Sections = nil
+	} else if id != 0 && len(part.Sections) > 0 {
+		// Section IDs on a converted mesh are authored values. Reassign
+		// only collisions, never offset unrelated faces of the source.
+		resolveSectionIDs(m, part, id)
+		id = 0
 	}
 	if len(m.Indices) == 0 && len(m.Weights) == 0 {
 		// Shapes and converted assets are private snapshots. Transfer the
@@ -207,6 +233,39 @@ func appendGeometry(m, part *Mesh, op Operation) error {
 		m.Sections[start+i] += section
 	}
 	return nil
+}
+
+// The imported mesh is a private copy. Reserve its free IDs before
+// assigning replacements in face order so later faces keep their IDs.
+func resolveSectionIDs(m, part *Mesh, next int) {
+	ids := make(map[int]int)
+	if len(m.Sections) == 0 {
+		ids[0] = -1
+	}
+	for _, section := range m.Sections {
+		ids[section] = -1
+	}
+	for _, section := range part.Sections {
+		if _, reserved := ids[section]; !reserved {
+			ids[section] = section
+		}
+	}
+	for face, section := range part.Sections {
+		if ids[section] < 0 {
+			// Each validated input has at most MaxSections distinct
+			// IDs, leaving plenty of space even for sparse IDs.
+			next %= MaxTriangles + 1
+			for {
+				if _, reserved := ids[next]; !reserved {
+					break
+				}
+				next = (next + 1) % (MaxTriangles + 1)
+			}
+			ids[section] = next
+			next++
+		}
+		part.Sections[face] = ids[section]
+	}
 }
 
 func transformMesh(m *Mesh, op Operation) error {

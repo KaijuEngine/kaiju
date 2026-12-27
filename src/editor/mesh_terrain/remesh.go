@@ -86,7 +86,8 @@ func refineTexturePatch(m *Mesh, op Operation) error {
 		return (h - op.Value) * modifierFalloff(d, op)
 	}
 	refine := func(a, b matrix.Vec3) bool {
-		x, y := inv.Rotate(a.Subtract(op.Center)), inv.Rotate(b.Subtract(op.Center))
+		x := snapModifierBoundary(inv.Rotate(a.Subtract(op.Center)), &op)
+		y := snapModifierBoundary(inv.Rotate(b.Subtract(op.Center)), &op)
 		for _, axis := range [...]int{0, 2} {
 			if min(x[axis], y[axis]) > op.Radius || max(x[axis], y[axis]) < -op.Radius {
 				return false

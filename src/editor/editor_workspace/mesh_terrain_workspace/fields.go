@@ -3,6 +3,7 @@ package mesh_terrain_workspace
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -156,16 +157,16 @@ func (w *Workspace) editField(e *document.Element) {
 	}
 	switch {
 	case strings.HasPrefix(id, "op"), strings.HasPrefix(id, "brush"):
-		previousMode := w.op.Mode
+		previous := w.op
 		if err := edit(&w.op); err != nil {
 			w.status(err.Error())
 			w.showTool()
 			return
 		}
-		if id == "opMode" || id == "opCutter" {
-			if previousMode == "lasso" && w.op.Mode != "lasso" {
-				w.op.Points = nil
-			}
+		w.op.ClearIncompatiblePaintPoints(previous.Mode)
+		// A numeric value (for instance the split radius) can expose a
+		// different set of controls just as a mode selection can.
+		if !slices.Equal(terrain.VisibleToolControls(previous), terrain.VisibleToolControls(w.op)) {
 			w.showTool()
 		}
 		if id == "opChannel" || id == "opMask" {

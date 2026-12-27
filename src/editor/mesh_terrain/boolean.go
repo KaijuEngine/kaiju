@@ -13,6 +13,9 @@ import (
 // BooleanCutter returns the read-only, transformed tool surface used by the
 // viewport and the modifier. An imported source overrides the primitive.
 func BooleanCutter(op Operation) (*Mesh, error) {
+	if op.Source != nil {
+		return modifierSource(op)
+	}
 	cutter := op.Cutter
 	switch cutter {
 	case "":
@@ -20,9 +23,6 @@ func BooleanCutter(op Operation) (*Mesh, error) {
 	case "box", "cylinder", "capsule", "sphere":
 	default:
 		return nil, fmt.Errorf("invalid Boolean cutter %q", op.Cutter)
-	}
-	if op.Source != nil {
-		return modifierSource(op)
 	}
 	size := op.Size
 	if size == (matrix.Vec3{}) {

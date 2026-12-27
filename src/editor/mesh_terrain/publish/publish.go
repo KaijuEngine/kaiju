@@ -78,17 +78,13 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 	s.species = append([]mt.Foliage(nil), doc.Foliage...)
 	for i := range s.species {
 		f := &s.species[i]
-		ref := km.ParseMeshRef(f.Mesh)
-		cc, err := d.Cache.Resolve(ref.Asset)
-		if err != nil || cc.Missing || cc.Config.Type != "Mesh" {
-			return s, fmt.Errorf("foliage %q requires a project mesh: %s", f.Name, f.Mesh)
-		}
-		f.Mesh = km.MeshRefString(cc.Id(), ref.Key)
-		if _, _, err := d.Geometry(f.Mesh); err != nil {
+		mesh, label, err := d.TerrainMesh(f.Mesh)
+		if err != nil {
 			return s, fmt.Errorf("foliage %q: %w", f.Name, err)
 		}
+		f.Mesh = mesh
 		if f.Name == "" {
-			f.Name = cc.Config.Name
+			f.Name = label
 		}
 		f.Material, err = d.TerrainMaterial(f.Material)
 		if err != nil {

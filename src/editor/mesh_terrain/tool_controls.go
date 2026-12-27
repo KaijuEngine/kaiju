@@ -1,6 +1,7 @@
 package mesh_terrain
 
 import (
+	"slices"
 	"strings"
 
 	"kaijuengine.com/matrix"
@@ -74,6 +75,9 @@ func ToolChoices(tool, id string) []string {
 		return []string{"both", "raise", "lower"}
 	case "brushAction":
 		return []string{"fill", "add", "rename", "copy", "delete", "invert", "normalize", "pack", "height", "slope"}
+	case "opMode":
+	default:
+		return nil
 	}
 	switch tool {
 	case "editAttributes":
@@ -104,13 +108,24 @@ func ToolChoices(tool, id string) []string {
 	return nil
 }
 
-// ToolControls lists the common controls, before conditional UI adjustments.
+// ToolControls lists the complete set of controls for a tool, including
+// controls that appear only for certain modes, assets or brush actions.
 func ToolControls(id string) []string {
+	const partition = " opSectionsX opSectionsY opSectionsZ opMaxTriangles"
+	if id == "inspect" {
+		return nil
+	}
+	if id == "foliage" {
+		return strings.Fields("opRadius opStrength")
+	}
+	if toolGroup(id) == "" {
+		return nil
+	}
 	if id == "attribute" {
-		return strings.Fields("opChannel opValue opStrength brushAction brushName brushChannels")
+		return strings.Fields("opLabel opChannel opValue opStrength brushAction brushName brushChannels")
 	}
 	if IsBrush(id) {
-		fields := "opCenter opStrength opRadius opFalloff opMask points brushHitFace brushConnected brushInvertMask brushProfile raster "
+		fields := "opLabel opCenter opStrength opRadius opFalloff opMask points brushHitFace brushConnected brushInvertMask brushProfile raster "
 		switch id {
 		case "heightFlatten":
 			fields += "opValue brushSnap brushSphereCenter brushSide"
@@ -129,9 +144,9 @@ func ToolControls(id string) []string {
 		case "move", "pull", "pullSharp":
 			fields += "opDelta"
 		case "vertexPaint":
-			fields += "opMode opColor brushChannels opIterations"
+			fields += "opMode opColor brushChannels opIterations opNormal"
 		case "paint":
-			fields += "opMode opValue opChannel opIterations"
+			fields += "opMode opValue opChannel opIterations opNormal"
 		case "paintSmooth":
 			fields += "opChannel opIterations"
 		case "paintErase":
@@ -146,14 +161,14 @@ func ToolControls(id string) []string {
 	var fields string
 	switch id {
 	case "rectangle", "heightmap":
-		fields = "opSize opSegments opSegmentsX opSegmentsZ opRotation opCenter opSectionsX opSectionsY opSectionsZ opMaxTriangles"
+		fields = "opSize opSegments opSegmentsX opSegmentsZ opRotation opCenter" + partition
 		if id == "heightmap" {
 			fields += " raster"
 		}
 	case "box":
-		fields = "opSize opCenter opRotation"
+		fields = "opSize opCenter opRotation" + partition
 	case "plane":
-		fields = "opSize opSegments opSegmentsX opSegmentsZ opRotation opCenter"
+		fields = "opSize opSegments opSegmentsX opSegmentsZ opRotation opCenter" + partition
 	case "convert", "merge", "duplicate", "transform", "pattern":
 		fields = "opDelta opRotation opScale"
 		if id != "transform" {
@@ -162,8 +177,8 @@ func ToolControls(id string) []string {
 		if id == "pattern" {
 			fields += " opMode opSegments opCenter opIterations"
 		}
-		if id == "convert" {
-			fields += " opSectionsX opSectionsY opSectionsZ opMaxTriangles"
+		if id == "convert" || id == "merge" {
+			fields += partition
 		}
 		if id == "merge" {
 			fields += " opMode opValue opSection opOtherSection"
@@ -173,20 +188,16 @@ func ToolControls(id string) []string {
 	case "split":
 		fields = "opCenter opNormal opRadius opSection"
 	case "stitch":
-		fields = "opMode opCenter opValue source opDelta opRotation opScale"
+		fields = "opMode opCenter opValue source opDelta opRotation opScale" + partition
 	case "resection":
-		fields = "opSectionsX opSectionsY opSectionsZ opMaxTriangles"
+		fields = "opSegments" + partition
 	case "pivot":
 		fields = "opCenter"
 	case "editAttributes":
-		fields = "opMode"
-	case "inspect":
-		return nil
-	case "foliage":
-		fields = "opRadius opStrength"
+		fields = "opMode opSection"
 	default:
 		if toolGroup(id) == "Shapes" {
-			return strings.Fields("opCenter opSize opRotation opSegments")
+			return strings.Fields("opLabel opCenter opSize opRotation opSegments" + partition)
 		}
 		fields = "opCenter opRadius opStrength opFalloff opMask "
 		switch id {
@@ -207,10 +218,143 @@ func ToolControls(id string) []string {
 		case "remesh":
 			fields += "opIterations opFrequency opMode"
 		case "boolean":
-			fields = "opCenter opSize opRotation opRadius opMode opCutter source"
+			fields = "opCenter opSize opRotation opRadius opMode opCutter opDelta opScale opSegments source"
 		}
 	}
-	return strings.Fields(fields)
+	return strings.Fields("opLabel " + fields)
+}
+
+// VisibleToolControls filters a new slice. Switching mode leaves the stored
+// settings intact so a later switch back can recover an artist's values.
+func VisibleToolControls(op Operation) []string {
+	return slices.DeleteFunc(ToolControls(op.Tool), func(field string) bool {
+		visible, _ := ToolControlVisibility(op, field)
+		return !visible
+	})
+}
+
+// ToolControlVisibility evaluates a field from ToolControls and describes
+// its condition for terrain.tools. An empty description means always visible.
+func ToolControlVisibility(op Operation, field string) (bool, string) {
+	mode := op.Mode
+	switch op.Tool {
+	case "attribute":
+		action := op.Brush.Action
+		switch field {
+		case "opStrength":
+			return action == "height" || action == "slope", "Height or slope action"
+		case "opValue":
+			return action == "" || action == "fill" || action == "add" || action == "height" || action == "slope", "Fill, add, height or slope action"
+		case "brushName":
+			return action == "rename" || action == "copy", "Rename or copy action"
+		case "brushChannels":
+			return action == "pack", "Pack action"
+		}
+	case "paint", "vertexPaint":
+		stamp := mode == "" || mode == "brush" || mode == "smooth"
+		switch field {
+		case "opIterations":
+			return mode == "smooth", "Smooth mode"
+		case "opColor", "opValue":
+			return mode != "smooth", "Any mode except smooth"
+		case "opNormal":
+			return mode == "lasso", "Lasso mode"
+		case "opRadius", "opFalloff", "brushConnected", "brushProfile", "raster":
+			return stamp, "Brush or smooth mode"
+		case "brushHitFace":
+			return mode != "fill" && mode != "lasso", "Brush, smooth, triangle, section or flood mode"
+		case "opCenter":
+			return mode != "fill", "Any mode except fill"
+		case "points":
+			return stamp || mode == "lasso", "Brush, smooth or lasso mode"
+		}
+	case "boolean":
+		switch field {
+		case "opCenter", "opSize", "opCutter":
+			return op.Source == nil, "Built-in cutter"
+		case "opRadius":
+			return op.Source == nil && op.Size == (matrix.Vec3{}), "Built-in cutter with zero size"
+		case "opSegments":
+			return op.Source == nil && op.Cutter != "" && op.Cutter != "box", "Built-in cylinder, sphere or capsule"
+		case "opDelta", "opScale":
+			return op.Source != nil, "Mesh source"
+		}
+	case "brush", "merge", "stitch":
+		pair := mode == "pair" || mode == "pairWeld"
+		switch field {
+		case "opSection", "opOtherSection":
+			return pair, "Pair or pairWeld mode"
+		case "opSectionsX", "opSectionsY", "opSectionsZ", "opMaxTriangles":
+			if op.Tool == "merge" {
+				return op.Source != nil && pair, "Mesh source in pair or pairWeld mode"
+			}
+			return op.Source != nil, "Mesh source"
+		case "opDelta", "opScale", "opRotation":
+			return op.Source != nil, "Mesh source"
+		case "opValue":
+			if op.Tool == "merge" {
+				return mode == "weld" || mode == "pairWeld", "Weld or pairWeld mode"
+			}
+			return mode == "" || mode == "weld" || mode == "span", "Weld or span mode"
+		case "opCenter":
+			if op.Tool == "stitch" {
+				return mode == "fill" || mode == "bridge" || mode == "span", "Fill, bridge or span mode"
+			}
+		}
+	case "expand":
+		switch field {
+		case "opValue":
+			return mode == "mirror" || mode == "span", "Mirror or span mode"
+		case "opCenter", "opRadius", "opIterations":
+			return mode != "mirror", "Extend or span mode"
+		}
+	case "split":
+		if field == "opNormal" {
+			return op.Radius <= 0, "Plane split with zero radius"
+		}
+	case "resection":
+		if field == "opSegments" {
+			return op.SectionsX == 0 && op.SectionsY == 0 && op.SectionsZ == 0 && op.MaxTriangles == 0, "All section counts and face limit are zero"
+		}
+	case "pattern":
+		switch field {
+		case "opCenter":
+			return mode == "radial", "Radial mode"
+		case "opSegments":
+			return mode == "grid", "Grid mode"
+		}
+	case "editAttributes":
+		if field == "opSection" {
+			return mode == "section", "Section mode"
+		}
+	case "spline", "splineRemesh", "remesh":
+		switch field {
+		case "opSegments":
+			return mode == "curve" || mode == "closedCurve", "Curve or closedCurve mode"
+		case "opStrength":
+			if op.Tool != "spline" {
+				return mode == "smooth" || mode == "remesh", "Smooth or remesh mode"
+			}
+		}
+	case "lattice":
+		if field == "opNormal" {
+			return len(op.Points) == 0, "Default bend without explicit corners"
+		}
+	case "noise":
+		if field == "opNormal" {
+			return op.Channel == "", "Displacement without a channel"
+		}
+	case "texture":
+		switch field {
+		case "opFrequency":
+			return op.Iterations > 0, "Positive refinement iterations"
+		case "opMode":
+			return op.Channel == "", "Displacement without a channel"
+		case "opValue":
+			return op.Channel == "" || op.Iterations > 0, "Displacement or adaptive refinement"
+		}
+	}
+	return true, ""
 }
 
 // ToolInstruction supplies guidance next to the selected workspace tool.
@@ -228,6 +372,8 @@ func ToolInstruction(id string) string {
 		return "Iterations sets copies. Translation sets spacing or the radius vector. Segments sets grid columns."
 	case "split":
 		return "Drag to assign faces to a section. Set Radius to zero to split by a plane through Center."
+	case "resection":
+		return "Set section counts or a per-section face limit. With all four at zero, Segments sets the X and Z divisions, defaulting to two."
 	case "editAttributes":
 		return "Smooth normals across coincident vertices while keeping split UVs and paint. Click a face to limit smoothing to its section."
 	case "spline":
@@ -247,13 +393,13 @@ func ToolInstruction(id string) string {
 	case "foliage":
 		return "Add a mesh species. Set its channel to a painted weight map to control coverage."
 	case "inspect":
-		return "Hover faces to inspect them. Cycle the viewport mode to inspect channels and sections."
+		return "Click a face to inspect its nearest vertex, or enter vertex and face IDs below."
 	case "boolean":
 		return "Subtract carves caves. Trim opens holes. Click to position. Set Size XYZ or leave all three at zero to use Radius."
 	case "convert":
 		return "Choose a mesh in Content. Its geometry is stored with this operation."
 	case "merge":
-		return "Group all faces into one section. Choose a source to merge another mesh."
+		return "Merge all sections, or use Pair to move From section into Section. Weld modes use Target as the seam tolerance."
 	}
 	if IsBrush(id) {
 		return "Drag to brush. Ctrl reverses the brush. Shift smooths. Apply stamps at Center."

@@ -25,6 +25,7 @@
  .propertyRow { border:none; height:26px; }
  .propertyRow label { width:94px; }
  .propertyRow button { flex:1; min-width:0; padding:0 2px; }
+ #tryReplace { flex:2; }
  .propertyRow button.clear { flex:none; width:36px; }
  .group { width:100%; height:auto; }
  .grow { flex:1; min-width:0; }
@@ -36,7 +37,11 @@
  #channels { width:100%; padding:4px; height:26px; }
  #help, #inspectionText { width:100%; padding:6px 4px; color:var(--subtle); }
  #toolName { border-left:2px solid var(--hot); }
- #inspectionText { white-space:pre-wrap; }
+ #inspectionText, #sampleInfo, #placementInfo, .surfaceValue { white-space:pre-wrap; }
+ #sampleInfo, #placementInfo, .surfaceValue { width:100%; user-select:text; padding:4px; }
+ #cameraPanel .propertyRow label { width:68px; }
+ #cameraPanel .edVector { gap:4px; }
+ #cameraPanel .edVector input[type="number"] { font-size:11px; padding:0 2px; }
  #applyPanel { height:34px; }
  #applyPanel button { height:26px; }
  #trialPanel { background-color:var(--selected); padding:2px 4px; }
@@ -66,6 +71,7 @@
   <button id="undo" class="icon" onclick="undo" title="Undo terrain edit (Ctrl+Z)">&#xE166;</button>
   <button id="redo" class="icon" onclick="redo" title="Redo terrain edit (Ctrl+Y)">&#xE15A;</button>
   <div class="grow"></div>
+  <button id="camera" onclick="camera" data-action="toggle" title="Toggle exact camera settings and surface sampling.">Camera</button>
   <button id="display" onclick="display" title="Cycle Shaded, Paint, Mask, Wireframe, Sections, Clusters, Diffuse, Grey, Soft and Normals.">Shaded</button>
   <button onclick="frame" title="Frame the whole terrain (F).">Frame</button>
   <button id="publish" class="primary" onclick="publish" title="Save the terrain, build virtualized sections and update the current Stage. Save the Stage separately.">Publish to Stage</button>
@@ -98,12 +104,56 @@
   <div id="trialPanel" class="propertyRow hidden"><span id="trialLabel">Preview active</span><button id="acceptProposal" onclick="acceptProposal" class="hidden" title="Keep the proposed terrain changes as one undoable edit.">Accept</button><button id="cancel" onclick="cancel" title="Return to the last accepted terrain.">Discard preview</button></div>
   <div id="sourcePanel" class="group hidden">
    <div class="propertyRow" title="Capture an indexed mesh from Content. The saved snapshot is independent of later source edits."><label>Source mesh</label><button id="source" data-asset="source" onclick="asset">Pick mesh</button><button class="clear" onclick="asset" data-asset="source" data-clear="1">Clear</button></div>
+   <div class="propertyRow" title="Exchange a source mesh with zero-based triangle indices, vertex attributes, sections and pivot."><label>Mesh JSON</label><button id="loadMeshJSON" data-kind="source" onclick="snapshotFile">Load JSON</button><button id="saveMeshJSON" data-kind="source" data-action="save" onclick="snapshotFile">Save JSON</button></div>
+  </div>
+  <div id="snapshotPanel" class="group hidden">
+   <div class="propertyRow"><button id="snapshotToggle" data-action="toggle" onclick="snapshot" title="Edit the embedded copy of a source mesh. Choose Preview, then Apply or Update to commit the changes.">Edit snapshot</button></div>
+   <div id="snapshotDetails" class="group hidden">
+    <div class="propertyRow" title="XYZ center of rotation and scale. Separate values with spaces."><label>Pivot XYZ</label><input type="text" id="snapshotPivot" data-action="pivot" onsubmit="snapshot" /></div>
+    <div id="snapshotVertexTitle" class="propertyHeading">Vertex</div>
+    <div class="propertyRow" title="Select a vertex by ID, starting at 1.">
+     <button data-action="prevVertex" onclick="snapshot">Previous</button><input type="number" id="snapshotVertex" data-action="vertex" onsubmit="snapshot" /><button data-action="nextVertex" onclick="snapshot">Next</button>
+    </div>
+    <div class="propertyRow" title="Source XYZ before the tool transform. Enter three numbers separated by spaces."><label>Position XYZ</label><input type="text" id="snapshotPosition" data-action="position" onsubmit="snapshot" /></div>
+    <div class="propertyRow" title="Source normal XYZ. The terrain recomputes shading normals when it evaluates geometry."><label>Normal XYZ</label><input type="text" id="snapshotNormal" data-action="normal" onsubmit="snapshot" placeholder="Derived" /></div>
+    <div class="propertyRow" title="Coincident vertices with matching nonzero groups share shading normals."><label>Normal group</label><input type="number" id="snapshotGroup" data-action="normalGroup" onsubmit="snapshot" /></div>
+    <div class="propertyRow" title="Enter texture coordinates U and V separated by spaces."><label>UV</label><input type="text" id="snapshotUV" data-action="uv" onsubmit="snapshot" /></div>
+    <div class="propertyRow" title="Enter red, green, blue and alpha separated by spaces."><label>Color RGBA</label><input type="text" id="snapshotColor" data-action="color" onsubmit="snapshot" /></div>
+    <div class="propertyRow"><button id="snapshotDuplicate" data-action="duplicateVertex" onclick="snapshot" title="Append a copy with all its attributes. Change its position and reference it from a face.">Copy vertex</button><button id="snapshotRemove" data-action="removeVertex" onclick="snapshot" title="Only vertices unused by faces can be removed.">Remove vertex</button></div>
+    <div class="propertyRow"><button id="snapshotNormals" data-action="recalculateNormals" onclick="snapshot" title="Replace all stored source normals using face winding and normal groups.">Recalculate source normals</button></div>
+    <div class="propertyHeading">Vertex weights</div>
+    <div id="snapshotChannels" class="group">
+     <div class="propertyRow"><label>Channel</label><select id="snapshotChannel" data-action="channel" onchange="snapshot"></select></div>
+     <div class="propertyRow"><label>Weight</label><input type="number" id="snapshotWeight" data-action="weight" onsubmit="snapshot" /></div>
+     <div class="propertyRow"><button id="snapshotDropChannel" data-action="removeChannel" onclick="snapshot" title="Remove this channel and its weights from the whole source snapshot.">Remove channel</button></div>
+    </div>
+    <div class="propertyRow"><input type="text" id="snapshotName" placeholder="Channel name" /><button id="snapshotAddChannel" data-action="addChannel" onclick="snapshot">Add channel</button></div>
+    <div id="snapshotFaceTitle" class="propertyHeading">Face</div>
+    <div class="propertyRow" title="Select a triangle by ID, starting at 1.">
+     <button data-action="prevFace" onclick="snapshot">Previous</button><input type="number" id="snapshotFace" data-action="face" onsubmit="snapshot" /><button data-action="nextFace" onclick="snapshot">Next</button>
+    </div>
+    <div class="propertyRow" title="Three 1-based vertex IDs in winding order, separated by spaces."><label>Vertex IDs</label><input type="text" id="snapshotCorners" data-action="corners" onsubmit="snapshot" /></div>
+    <div class="propertyRow"><label>Section ID</label><input type="number" id="snapshotSection" data-action="section" onsubmit="snapshot" /></div>
+    <div class="propertyRow"><button id="snapshotFlip" data-action="flip" onclick="snapshot">Flip winding</button><button id="snapshotRemoveFace" data-action="removeFace" onclick="snapshot">Remove face</button></div>
+    <div class="propertyRow" title="Enter three 1-based vertex IDs separated by spaces. The new triangle inherits the selected section."><input type="text" id="snapshotNewFace" placeholder="Vertex IDs" /><button id="snapshotAddFace" data-action="addFace" onclick="snapshot">Add face</button></div>
+   </div>
   </div>
   {{template "fields" .Tool}}
   <div id="rasterPanel" class="group hidden">
-   <div class="propertyRow"><label>Content</label><button id="pickTexture" onclick="asset" data-asset="texture" title="Capture a PNG or JPEG from a project texture.">Pick texture</button></div>
-   <div class="propertyRow" title="Load a PNG, JPEG or unsigned 16-bit little-endian R16 image. A brush uses it as a stamp."><label>Height / alpha</label><button id="raster" onclick="raster">Load image</button><button class="clear" onclick="clearRaster">Clear</button></div>
+   <div class="propertyRow"><label>Content</label><button id="pickTexture" onclick="asset" data-asset="texture" title="Capture a project texture, embedded image or built-in white square. Studio KTX textures use the red channel.">Pick texture</button></div>
+   <div class="propertyRow" title="Load PNG, JPEG, BMP, WebP, SVG, KTX (red channel) or unsigned little-endian R16. Brushes use the image as a stamp."><label>Height / alpha</label><button id="raster" onclick="raster">Load image</button><button class="clear" onclick="clearRaster">Clear</button></div>
+   <div class="propertyRow" title="Exchange a raster with width, height and row-major values at full precision."><label>Raster JSON</label><button id="loadRasterJSON" data-kind="raster" onclick="snapshotFile">Load JSON</button><button id="saveRasterJSON" data-kind="raster" data-action="save" onclick="snapshotFile">Save JSON</button></div>
    <div class="propertyRow" title="For raw R16 images, set pixel dimensions before opening."><label>R16 pixels</label><div class="edVector"><input id="rawWidth" type="number" value="1024" /><input id="rawHeight" type="number" value="1024" /></div></div>
+   <div class="propertyRow"><button id="rasterToggle" onclick="rasterValue" data-action="toggle" title="Inspect or edit individual height and brush samples.">Edit pixels</button></div>
+   <div id="rasterBlank" class="group hidden">
+    <div class="propertyRow" title="Width and height of the new zero-filled raster."><label>Width, height</label><div class="edVector"><input id="rasterWidth" type="number" value="8" /><input id="rasterHeight" type="number" value="8" /></div></div>
+    <div class="propertyRow"><button id="rasterCreate" onclick="rasterValue" data-action="create">Create blank raster</button></div>
+   </div>
+   <div id="rasterEditor" class="group hidden">
+    <div class="propertyRow"><button id="rasterPrev" onclick="rasterValue" data-action="prev">Previous</button><input type="number" id="rasterIndex" data-action="jump" onsubmit="rasterValue" /><button id="rasterNext" onclick="rasterValue" data-action="next">Next</button></div>
+    <div class="propertyRow" title="The top-left pixel is 1, 1. Samples run left to right, then down."><label>Pixel X, Y</label><div class="edVector axes"><input id="rasterX" type="number" onsubmit="rasterValue" data-action="xy" /><input id="rasterY" type="number" onsubmit="rasterValue" data-action="xy" /></div></div>
+    <div class="propertyRow" title="Enter a sample value. Update the operation to keep the edit."><label>Value</label><input type="number" id="rasterSample" onsubmit="rasterValue" data-action="edit" /></div>
+   </div>
   </div>
   <div id="pointsPanel" class="group hidden">
    <div class="propertyHeading" id="pointCount">0 points</div>
@@ -116,15 +166,33 @@
    </div>
    <div class="propertyRow"><button id="pointAdd" onclick="point" data-action="add" title="Append Center or initialize the eight corners of a lattice.">Add point</button><button id="pointClear" onclick="point" data-action="clear">Clear</button></div>
   </div>
-  <div id="inspection" class="group hidden"><div id="inspectionText">Empty mesh</div></div>
+  <div id="inspection" class="group hidden">
+   <div id="inspectionSelection" class="group hidden">
+    <div class="propertyRow" title="Enter a face number starting at 1. Click the surface to select a face and its nearest vertex."><label>Face ID</label><input type="number" id="inspectFace" onsubmit="inspectSurface" data-action="face" /></div>
+    <div class="surfaceValue" id="inspectFaceText">Face</div>
+    <div class="propertyRow" title="Enter a vertex number starting at 1. Read the evaluated values after all visible layers."><label>Vertex ID</label><input type="number" id="inspectVertex" onsubmit="inspectSurface" data-action="vertex" /></div>
+    <div class="surfaceValue" id="inspectVertexText">Vertex</div>
+   </div>
+   <div id="inspectionText">Empty mesh</div>
+  </div>
   <div id="foliagePanel" class="group hidden">
    <div class="propertyRow"><button onclick="asset" data-asset="addPlant" class="primary">Add species</button></div>
    <div id="speciesPanel" class="group hidden">
     <div class="propertyRow"><select id="species" onchange="species" data-action="select"></select></div>
-    <div class="propertyRow"><button onclick="species" data-action="copy">Duplicate</button><button onclick="species" data-action="delete">Remove</button></div>
+    <div class="propertyRow"><button id="speciesCopy" onclick="species" data-action="copy" title="Copy settings and pins, keep the same painted channel and increment the scatter seed.">Duplicate</button><button id="speciesDelete" onclick="species" data-action="delete">Remove</button></div>
     <div class="propertyRow"><label>Mesh</label><button id="plantMesh" onclick="asset" data-asset="plantMesh">Pick mesh</button></div>
-    <div class="propertyRow"><label>Material</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">Default</button><button class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">Clear</button></div>
+    <div class="propertyRow"><label>Material</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">Default</button><button id="plantMaterialClear" class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">Clear</button></div>
     {{template "fields" .Species}}
+    <div id="placementCount" class="propertyHeading">No placements</div>
+    <div id="placementPanel" class="group hidden">
+     <div class="propertyRow" title="Browse placements in this species. Enter a one-based index and press Enter.">
+      <button id="placementPrev" onclick="placement" data-action="prev">Prev</button>
+      <input id="placementIndex" type="number" onsubmit="placement" data-action="jump" />
+      <button id="placementNext" onclick="placement" data-action="next">Next</button>
+      <button id="placementSelect" onclick="placement" data-action="select" title="Select this plant for Move or Erase.">Select</button>
+     </div>
+     <div id="placementInfo" class="muted" title="Evaluated terrain-local XYZ transform, including the surface offset.">Placement details</div>
+    </div>
     <div id="pinCount" class="propertyHeading">No pins</div>
     <div id="pinPanel" class="group hidden">
      <div class="propertyRow"><button onclick="pin" data-action="prev">Previous</button><input id="pinIndex" type="number" onsubmit="pin" data-action="jump" /><button onclick="pin" data-action="next">Next</button></div>
@@ -138,9 +206,48 @@
   </div>
  </div>
  <div id="stack">
+  <div id="cameraPanel" class="group hidden">
+   <div id="cameraHeading" class="propertyHeading">Preview camera</div>
+   <div class="propertyRow"><label>Display</label><select id="cameraMode" onchange="camera" data-action="mode"></select></div>
+   <div class="propertyRow" title="Inspect a weight channel without changing the current tool."><label>Channel</label><select id="cameraChannel" onchange="camera" data-action="channel"></select></div>
+   <div class="propertyRow" title="Camera XYZ in terrain coordinates. The camera keeps looking at Target."><label>Eye</label><div class="edVector">
+    <input id="cameraEye0" type="number" onsubmit="camera" data-action="eye" /><input id="cameraEye1" type="number" onsubmit="camera" data-action="eye" /><input id="cameraEye2" type="number" onsubmit="camera" data-action="eye" />
+   </div></div>
+   <div class="propertyRow" title="Move the orbit center in XYZ while preserving orientation and distance."><label>Target</label><div class="edVector">
+    <input id="cameraTarget0" type="number" onsubmit="camera" data-action="target" /><input id="cameraTarget1" type="number" onsubmit="camera" data-action="target" /><input id="cameraTarget2" type="number" onsubmit="camera" data-action="target" />
+   </div></div>
+   <div class="propertyRow" title="Yaw and pitch in degrees. Negative pitch looks down."><label>Yaw / pitch</label><div class="edVector">
+    <input id="cameraYaw" type="number" onsubmit="camera" data-action="yaw" /><input id="cameraPitch" type="number" onsubmit="camera" data-action="pitch" />
+   </div></div>
+   <div class="propertyRow" title="Camera distance to Target."><label>Zoom</label><input type="number" id="cameraZoom" onsubmit="camera" data-action="zoom" /></div>
+   <div class="propertyRow" title="Relative yaw and pitch in degrees."><label>Orbit</label><div class="edVector">
+    <input id="cameraOrbit0" type="number" value="0" /><input id="cameraOrbit1" type="number" value="0" />
+   </div><button id="cameraOrbit" class="clear" onclick="camera" data-action="orbit">Turn</button></div>
+   <div class="propertyRow" title="Move right and up along the view axes in terrain units."><label>Pan</label><div class="edVector">
+    <input id="cameraPan0" type="number" value="0" /><input id="cameraPan1" type="number" value="0" />
+   </div><button id="cameraPan" class="clear" onclick="camera" data-action="pan">Pan</button></div>
+   <div id="sampleHeading" class="propertyHeading">Sample surface</div>
+   <div class="propertyRow" title="X and Y in preview pixels from the upper left."><label>Pixel</label><div class="edVector">
+    <input id="samplePixel0" type="number" /><input id="samplePixel1" type="number" />
+   </div></div>
+   <div class="propertyRow" title="Ray origin in terrain coordinates (XYZ)."><label>Origin</label><div class="edVector">
+    <input id="sampleOrigin0" type="number" /><input id="sampleOrigin1" type="number" /><input id="sampleOrigin2" type="number" />
+   </div></div>
+   <div class="propertyRow" title="Ray direction in terrain coordinates (XYZ)."><label>Direction</label><div class="edVector">
+    <input id="sampleDirection0" type="number" /><input id="sampleDirection1" type="number" /><input id="sampleDirection2" type="number" />
+   </div></div>
+   <div class="propertyRow" title="Maximum ray distance. Leave blank for the camera far plane."><label>Limit</label><input type="number" id="sampleLimit" /></div>
+   <div class="propertyRow">
+    <button id="sampleCenter" onclick="camera" data-action="center">Center</button>
+    <button id="sampleScreen" onclick="camera" data-action="pixel">At pixel</button>
+    <button id="sampleWorld" onclick="camera" data-action="ray">Cast ray</button>
+   </div>
+   <div id="sampleInfo" class="muted">Sample the visible surface.</div>
+  </div>
   <div class="propertyHeading">Terrain</div>
   {{template "fields" .Document}}
   <div class="propertyRow" title="Choose a project surface material from Material Studio."><label>Material</label><button id="material" onclick="asset" data-asset="material">Default</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">Clear</button></div>
+  <div class="propertyRow"><button id="compile" onclick="compile" title="Build virtualized meshes from the saved terrain in Content/MeshTerrain. Leave the Stage unchanged.">Compile sections</button></div>
   <div class="propertyHeading">Layers</div>
   <div id="layers">
    <div id="layerTemplate" class="layerLine">
@@ -157,7 +264,8 @@
   <div id="operationActions" class="group hidden">
    <div class="propertyRow" title="Choose an operation to load its parameters into the tool panel."><select id="operations" onchange="operation" data-action="select"></select></div>
    <div class="propertyRow" id="pageActions"><button onclick="operation" data-action="prev">Previous page</button><button onclick="operation" data-action="next">Next page</button></div>
-   <div class="propertyRow"><button id="loadOperation" onclick="operation" data-action="load" title="Load current operation settings.">Load</button><button id="tryUpdate" onclick="tryUpdate" title="Preview replacing this operation with the tool settings.">Preview</button><button id="updateOperation" onclick="operation" data-action="update" title="Replace this operation with the tool settings and evaluate the stack.">Update</button><button onclick="operation" data-action="hide">Toggle</button></div>
+   <div class="propertyRow"><button id="loadOperation" onclick="operation" data-action="load" title="Load current operation settings.">Load</button><button id="tryUpdate" onclick="tryUpdate" title="Preview edits to the loaded operation.">Preview</button><button id="updateOperation" onclick="operation" data-action="update" title="Update the settings of the loaded operation.">Update</button><button onclick="operation" data-action="hide">Toggle</button></div>
+   <div class="propertyRow"><button id="tryReplace" onclick="tryReplace" title="Preview the current tool in place of the selected operation, including all later edits.">Preview replacement</button><button id="replaceOperation" onclick="operation" data-action="replace" title="Replace this row with the current tool and its settings. Keep the row's visibility.">Replace</button></div>
    <div class="propertyRow"><button onclick="operation" data-action="up">Up</button><button onclick="operation" data-action="down">Down</button><button onclick="operation" data-action="duplicate">Copy</button><button onclick="operation" data-action="delete">Delete</button></div>
   </div>
   <div class="propertyHeading">Weight channels</div>

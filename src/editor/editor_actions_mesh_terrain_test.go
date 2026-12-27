@@ -35,7 +35,7 @@ func TestMeshTerrainActionInteractionGuard(t *testing.T) {
 	registerWorkspaceActions(ed, ed.mustRegisterAction)
 	for _, id := range []editor_action.ActionID{
 		ActionEditorUndo, ActionEditorRedo,
-		ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainPublish,
+		ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish,
 		ActionEditorOpenWorkspace, openWorkspaceActionID("stage"),
 	} {
 		req := editor_action.Request{ID: id, Source: editor_action.SourceMCP}
@@ -67,7 +67,7 @@ func TestMeshTerrainActionInteractionGuard(t *testing.T) {
 func TestMeshTerrainActionGrants(t *testing.T) {
 	ed := &Editor{actions: editor_action.NewService()}
 	registerMeshTerrainActions(ed, ed.mustRegisterAction)
-	for _, id := range []editor_action.ActionID{ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainPublish} {
+	for _, id := range []editor_action.ActionID{ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish} {
 		live := liveAdapter{ed: ed, permissions: automation.Permissions{Save: true}}
 		ed.settings.MCP.AllowSave = false
 		if live.authorize(id) == nil {
