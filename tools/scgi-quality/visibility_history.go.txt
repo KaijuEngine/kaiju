@@ -1,0 +1,94 @@
+// visibilityHistory records the inputs to material_visibility.vert.
+// Only the uploaded model matrix affects this query. Lighting and material
+// edits still run the normal shader and can never cause a color cache hit.
+type visibilityInput struct {
+	mesh                      *Mesh
+	state                     *DrawInstanceViewState
+	vertex, index             gpu_types.Buffer
+	count, geometry, topology uint32
+	stride, instances         int
+}
+
+type visibilityHistory struct {
+	key       depthKey
+	depth     gpu_types.Format
+	draws     []visibilityInput
+	models    [][64]byte
+	hits      []uint32
+	epoch     uint64
+	stable    bool
+	residents int
+	reserve   uint64
+}
+
+func (h *visibilityHistory) reset() {
+	clear(h.draws)
+	*h = visibilityHistory{draws: h.draws[:0], models: h.models[:0], hits: h.hits[:0]}
+}
+
+// Compare all query inputs, including membership and model order.
+// Reject a change without ever treating the previous zeroes as current.
+func (h *visibilityHistory) matches(list []visibilityDraw, key depthKey, depth gpu_types.Format, epoch uint64, save bool) bool {
+	if len(list) == 0 || epoch == 0 {
+		return false
+	}
+	if save {
+		h.reset()
+		h.key, h.depth, h.epoch = key, depth, epoch
+	} else if h.epoch == 0 || h.epoch+1 != epoch || h.key != key || h.depth != depth || len(h.draws) != len(list) || len(h.hits) != len(list) {
+		return false
+	}
+	at := 0
+	for i, d := range list {
+		m, s := d.group.Mesh, d.state
+		size, n := d.group.instanceSize, s.visibleCount
+		f := &s.frameData
+		if m == nil || m.dynamic || m.virtual != nil || d.group.gpuSprites || d.group.spriteBatch ||
+			d.group.static != nil || !f.ready || n <= 0 || n != f.visibleCount || size < 64 || n > len(f.raw)/size ||
+			!m.MeshId.vertexBuffer.IsValid() || !m.MeshId.indexBuffer.IsValid() {
+			return false
+		}
+		input := visibilityInput{m, s, m.MeshId.vertexBuffer, m.MeshId.indexBuffer, m.MeshId.indexCount, m.geometryRevision, m.topologyRevision, int(s.instanceBuffer.size), n}
+		if save {
+			h.draws = append(h.draws, input)
+		} else if h.draws[i] != input {
+			return false
+		}
+		for j := range n {
+			model := [64]byte(f.raw[j*size:])
+			if save {
+				h.models = append(h.models, model)
+			} else if at >= len(h.models) || h.models[at] != model {
+				return false
+			}
+			at++
+		}
+	}
+	return at == len(h.models)
+}
+
+// Accept a hit only after two independent, available queries agree on
+// every binary result. A single unstable occlusion result cannot stick.
+func (h *visibilityHistory) observe(list []visibilityDraw, key depthKey, depth gpu_types.Format, epoch uint64, hits []uint32, complete bool) {
+	if !complete || len(list) != len(hits) {
+		h.reset()
+		return
+	}
+	same := h.matches(list, key, depth, epoch, false)
+	if same {
+		for i, n := range hits {
+			if (n == 0) != (h.hits[i] == 0) {
+				same = false
+				break
+			}
+		}
+	}
+	if !h.matches(list, key, depth, epoch, true) {
+		h.reset()
+		return
+	}
+	h.hits = append(h.hits, hits...)
+	h.stable = same
+}
+
+func (g *GPUDevice) VisibilityReuses() uint64 { return g.visibilityReuses.Load() }

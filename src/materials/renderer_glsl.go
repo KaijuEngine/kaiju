@@ -15,18 +15,19 @@ import (
 // builder resolves the same includes as the native shaders. A zero value
 // produces an opaque, rigid mesh with author-supplied final color.
 type RendererGLSL struct {
-	Skinned          bool
-	Blend            string // opaque (default), masked, transparent (weighted OIT) or additive (One, One)
-	TwoSided         bool
-	PBR              bool         // apply stock lighting to a surface document's linear base color
-	ReceiverPlane    bool         // opaque PBR with native per-tap shadow correction
-	UniformMaps      bool         // optional fragment push constants for uniform stock PBR textures
-	AlphaCutoff      matrix.Float // zero selects the stock masked threshold (0.5)
-	DepthOnly        bool         // camera depth prepass
-	Shadow           bool         // depth only, directional cascade selected by push constant
-	Picking          bool         // camera coverage with uint editor object ID appended to the host record
-	Motion           bool         // camera coverage with current and previous displaced positions
-	DiagnosticOutput *DiagnosticOutput
+	Skinned            bool
+	Blend              string // opaque (default), masked, transparent (weighted OIT) or additive (One, One)
+	TwoSided           bool
+	PBR                bool         // apply stock lighting to a surface document's linear base color
+	ReceiverPlane      bool         // opaque PBR with native per-tap shadow correction
+	PrimaryDirectional bool         // specialize an active directional light in slot zero
+	UniformMaps        bool         // optional fragment push constants for uniform stock PBR textures
+	AlphaCutoff        matrix.Float // zero selects the stock masked threshold (0.5)
+	DepthOnly          bool         // camera depth prepass
+	Shadow             bool         // depth only, directional cascade selected by push constant
+	Picking            bool         // camera coverage with uint editor object ID appended to the host record
+	Motion             bool         // camera coverage with current and previous displaced positions
+	DiagnosticOutput   *DiagnosticOutput
 }
 
 // IsBlended reports whether a surface uses a depth-tested, non-depth-writing pass.
@@ -259,6 +260,9 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
 			e.write("#define KAIJU_MATERIAL_LIGHT_MASK")
+			if e.PrimaryDirectional && !IsBlended(e.Blend) {
+				e.write("#define KAIJU_PRIMARY_DIRECTIONAL")
+			}
 			if active.custom {
 				e.write("#define KAIJU_NO_SURFACE_GI")
 			}

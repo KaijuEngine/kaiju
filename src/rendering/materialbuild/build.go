@@ -21,6 +21,7 @@ type Options struct {
 	Blend                     string // opaque (default), masked, transparent, additive
 	Skinned, PBR, CastShadows bool
 	TwoSided                  bool
+	PrimaryDirectional        bool                        // optional slot-zero fast path for opaque and masked PBR
 	ReceiverPlane             bool                        // match pbr_opaque per-tap shadow correction and unblended output
 	UniformMaps               bool                        // include a Vulkan alternative for uniform stock PBR textures
 	Picking                   bool                        // include a coverage-aware editor selection pass
@@ -146,7 +147,11 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		sd.SamplerLabels = append(sd.SamplerLabels, slot)
 		data.Textures = append(data.Textures, rendering.MaterialTextureData{Label: slot, Texture: asset, Filter: filter})
 	}
-	target := materials.RendererGLSL{Skinned: opt.Skinned, Blend: opt.Blend, TwoSided: opt.TwoSided, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff, ReceiverPlane: opt.ReceiverPlane}
+	target := materials.RendererGLSL{
+		Skinned: opt.Skinned, Blend: opt.Blend, TwoSided: opt.TwoSided,
+		PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff, ReceiverPlane: opt.ReceiverPlane,
+		PrimaryDirectional: opt.PrimaryDirectional,
+	}
 	if opt.Diagnostic != nil {
 		if opt.CastShadows || opt.Picking {
 			return empty, fmt.Errorf("diagnostic builds cannot include production variants")

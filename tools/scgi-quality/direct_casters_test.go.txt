@@ -1,0 +1,34 @@
+func TestShadowDirectClip(t *testing.T) {
+	m := matrix.Mat4Identity()
+	model := m
+	source := &maskedShadowShaderData{ShaderDataBase: NewShaderDataBase(), Opacity: 1, modelSource: &model}
+	group := shadowDamageGroup(source)
+	group.Mesh.bounds = geometry.NewAABB(matrix.Vec3Zero(), matrix.Vec3{.02, .02, .02})
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{}, 0))
+	state := group.viewStateForView(view.Key())
+	check := func(c directCasterClip, x, y, z matrix.Float, want bool) {
+		t.Helper()
+		model[12], model[13], model[14] = x, y, z
+		group.CaptureDataForView(LightsForRender{}, view)
+		state.visibleCount = state.frameData.visibleCount
+		if c.excludes(&group, state) != want {
+			t.Fatalf("unexpected rejection at %v %v %v, want %t", x, y, z, want)
+		}
+	}
+	full := newDirectCasterClip(m, shadowUpdate{})
+	check(full, 0, 0, -500, false)
+	check(full, 1.01, 0, 0, false)
+	check(full, 2, 0, 0, true)
+	diag := newDirectCasterClip(m, shadowUpdate{dx: 64, dy: 64, w: 64, h: lightDepthMapHeight})
+	check(diag, -.999, 0, 0, false)
+	check(diag, 0, -.999, 0, false)
+	check(diag, 0, 0, 0, true)
+	model[3] = 1
+	check(full, 2, 0, 0, false)
+	model = m
+	group.AddInstance(&maskedShadowShaderData{ShaderDataBase: NewShaderDataBase(), Opacity: 1})
+	check(full, 2, 0, 0, false)
+	if rigidCasterModule(nil) {
+		t.Fatal("unknown module accepted")
+	}
+}

@@ -401,6 +401,7 @@ type DrawInstanceViewState struct {
 	chart             *chartDraw
 	stationaryTexels  stationaryTexels
 	stationaryOffset  int
+	shortSurface      [maxFramesInFlight]bool
 	visibleCount      int
 	frameData         DrawInstanceFrameData
 	lastInstanceCount uintptr

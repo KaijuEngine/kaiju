@@ -105,13 +105,20 @@ vec2 rayDirect = vec2(0.0);
 const vec3 rayLuma = vec3(0.2126, 0.7152, 0.0722);
 #endif
 
-void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
+void pbrAccumulateLight(
+#ifdef KAIJU_PRIMARY_DIRECTIONAL
+	bool directional,
+#endif
+	int lightIndex, vec3 albedo, vec3 normal,
 	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
 	if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
 		return;
 	}
 	LightInfo light = lightInfos[lightIndex];
+#ifdef KAIJU_PRIMARY_DIRECTIONAL
+	if (directional) light.type = 0;
+#endif
 	vec3 lightDirection = vec3(0.0);
 	float attenuation = 0.0;
 	float influence = 1.0;
@@ -229,6 +236,16 @@ void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
 	// The graph path has no object-specific light IDs. In legacy mode
 	// clusterParams.w already contains its first four active lights.
 	uint mask = pbrClusterMask();
+#ifdef KAIJU_PRIMARY_DIRECTIONAL
+	// Bit zero is already first in the accumulation order. A constant
+	// slot and type avoid indirect matrix loads and unrelated local-light
+	// branches for this light. All other cases use the normal loop.
+	if ((mask & 1u) != 0u && lightInfos[0].type == 0) {
+		pbrAccumulateLight(true, 0, albedo, normal, viewDirection,
+			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
+		mask &= ~1u;
+	}
+#endif
 #else
 	bool clustered = clusterParams.x > 0.0;
 	// In legacy mode each bit identifies an instance slot, preserving order.
@@ -240,7 +257,11 @@ void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
 #ifndef KAIJU_MATERIAL_LIGHT_MASK
 		if (!clustered) index = ids[index];
 #endif
-		pbrAccumulateLight(index, albedo, normal, viewDirection,
+		pbrAccumulateLight(
+#ifdef KAIJU_PRIMARY_DIRECTIONAL
+			false,
+#endif
+			index, albedo, normal, viewDirection,
 			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
 	}
 }

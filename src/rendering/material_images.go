@@ -39,6 +39,14 @@ func (t *TextureCache) StreamRigidMaterialImages() {
 	}
 }
 
+// SetRasterImageReserve bounds Vulkan image storage kept for recently
+// hidden streamed materials. Visible and pinned images do not count toward
+// this optional reserve. Zero (the default) evicts immediately. Changes
+// take effect at the next successful material visibility query.
+func (t *TextureCache) SetRasterImageReserve(bytes uint64) {
+	t.device.rasterReserve.Store(bytes)
+}
+
 func (t *TextureCache) materialTexture(key string, filter textures.Filter) (*Texture, error) {
 	t.mutex.Lock()
 	pool := t.materialImages

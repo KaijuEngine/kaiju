@@ -1,0 +1,55 @@
+// Studio modules verified to transform mesh position directly with the packed
+// model and light matrix. Never infer this from a pass or material name.
+func rigidCasterModule(code []byte) bool {
+	switch sha256.Sum256(code) {
+	case [32]byte{154, 105, 224, 164, 71, 190, 213, 90, 25, 188, 147, 137, 19, 170, 95, 108, 2, 221, 233, 245, 224, 212, 24, 39, 129, 114, 148, 70, 18, 0, 117, 157}, [32]byte{27, 225, 199, 148, 8, 95, 112, 169, 228, 120, 244, 96, 134, 146, 48, 32, 226, 85, 22, 227, 16, 163, 77, 218, 82, 159, 163, 247, 156, 150, 114, 219}:
+		return true
+	}
+	return false
+}
+
+type directCasterClip struct {
+	active bool
+	casterFrusta
+}
+
+func newDirectCasterClip(m matrix.Mat4, area shadowUpdate) directCasterClip {
+	var c directCasterClip
+	if m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
+		return c
+	}
+	for _, x := range m {
+		if matrix.IsNaN(x) || matrix.IsInf(x, 0) {
+			return c
+		}
+	}
+	c.active = true
+	c.shadowFrusta(m, area)
+	// Test only light-space XY. Upstream casters and receivers need not
+	// overlap in Z. Inflate the footprint at outer and wrapped borders too.
+	for i := range 4 {
+		pad := matrix.Float(4.0/lightDepthMapWidth) + .00001*(1+matrix.Abs(m[12+i/2]))
+		c.frustum.Planes[i].Dot += pad
+		c.otherSides[i] += pad
+	}
+	c.frustum.Planes[4] = geometry.Plane{}
+	c.frustum.Planes[5] = geometry.Plane{}
+	return c
+}
+
+// Skip a whole direct draw only when every packed instance misses both
+// updated regions. Never change the camera stream or the cache signature.
+func (c *directCasterClip) excludes(group *DrawInstanceGroup, state *DrawInstanceViewState) bool {
+	f := &state.frameData
+	n, stride := f.visibleCount, group.instanceSize
+	if !c.active || !f.ready || state.visibleCount != n || n <= 0 || stride < int(ShaderBaseDataSize) || n > len(f.raw)/stride {
+		return false
+	}
+	for i := range n {
+		var d shadowDamage
+		if !d.include(group.Mesh.bounds, f.raw[i*stride:(i+1)*stride]) || d.bounds.IntersectsFrustum(c.frustum) || (c.twoStrips && d.bounds.IntersectsFrustum(c.otherFrustum())) {
+			return false
+		}
+	}
+	return true
+}

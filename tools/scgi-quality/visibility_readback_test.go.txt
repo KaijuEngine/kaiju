@@ -1,0 +1,33 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import "testing"
+
+func TestVisibilityCounts(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 3, 84, 1024, 1337} {
+		for offset := 0; offset < 4; offset++ {
+			words := make([]uint32, 2*n)
+			expected := make([]uint32, n)
+			unavailable := 0
+			for i := range n {
+				count := []uint32{0, 1, 0x80000000, 0xffffffff}[(i+offset)%4]
+				available := []uint32{1, 0, 42, 0xffffffff}[i%4]
+				words[2*i], words[2*i+1] = count, available
+				expected[i] = count
+				if available == 0 {
+					expected[i] = 1
+					unavailable++
+				}
+			}
+			result, k := visibilityCounts(words)
+			if k != unavailable || len(result) != n {
+				t.Fatal("wrong population", k, unavailable, len(result), n)
+			}
+			for i, v := range result {
+				if v != expected[i] {
+					t.Fatal(n, i, v, expected[i])
+				}
+			}
+		}
+	}
+}

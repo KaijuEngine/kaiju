@@ -721,7 +721,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			seed.AddHandle(skyBuffer.GpuHandle)
 		}
-		giBuffer, giSize := globalBuffer, 16
+		giBuffer, giSize := globalBuffer, shortSurfaceBytes
 		var chartSource *surfaceGPU
 		giOffset := 0
 		state.chart = nil
@@ -829,6 +829,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			batch.addBuffer(ds, materialTexelsBinding, vulkan_const.DescriptorTypeStorageBuffer, texels)
 		}
 		if sd.surfaceGI || sd.surfaceGIVertex {
+			// Record the actual range for this set. Cached writes leave the
+			// same flag in place, even if another view has enabled GI.
+			state.shortSurface[frame] = sd.surfaceGI && giSize == shortSurfaceBytes
 			info := bufferInfo(vk.Buffer(giBuffer.Handle), vk.DeviceSize(giSize))
 			info.Offset = vk.DeviceSize(giOffset)
 			batch.addBuffer(ds, surfaceGIBinding, vulkan_const.DescriptorTypeStorageBuffer, info)
@@ -1036,6 +1039,8 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		active := vk.Pipeline(pipeline.Handle)
 		if split {
 			active = vk.Pipeline(s.RenderId.staticPipeline.Handle)
+		} else if scratch.depthPhase == 0 && state.shortSurface[frame] && s.RenderId.shortSurfacePipeline.IsValid() {
+			active = vk.Pipeline(s.RenderId.shortSurfacePipeline.Handle)
 		}
 		groupLayout := layout
 		var vertexOffset vk.DeviceSize
@@ -1281,7 +1286,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			vk.CmdDrawIndexed(cmd, r.count, r.instances, r.first, 0, r.instance)
 		}
 		if debug {
-			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(pipeline.Handle))
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, active)
 			if !s.data.uniformMaps {
 				writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 			}

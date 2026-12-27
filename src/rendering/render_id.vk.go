@@ -47,6 +47,8 @@ type ShaderId struct {
 	instanceCount          int
 	currentUBSizes         [maxFramesInFlight]uint64
 	graphicsPipeline       gpu_types.Pipeline
+	shortSurfacePipeline   gpu_types.Pipeline
+	sharedSurface          *surfacePipelinePair
 	staticPipeline         gpu_types.Pipeline
 	pagedPipeline          gpu_types.Pipeline
 	pagedShadowPipeline    gpu_types.Pipeline

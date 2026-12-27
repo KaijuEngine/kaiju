@@ -1,0 +1,31 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import "testing"
+
+func TestVisibilityHold(t *testing.T) {
+	var a, b DrawInstanceViewState
+	for _, row := range []struct {
+		s       *DrawInstanceViewState
+		epoch   uint64
+		samples uint32
+		want    bool
+	}{
+		{&a, 1, 0, false}, // cold occlusion must not make the entire scene resident
+		{&a, 2, 4, true},
+		{&b, 3, 0, false}, // unrelated view
+		{&a, 3, 0, true},  // cart trace
+		{&a, 4, 13, true},
+		{&a, 5, 0, true},
+		{&a, 6, 0, false}, // a hold cannot renew itself
+		{&a, 7, 452, true},
+		{&a, 9, 0, false}, // skipped
+		{&b, 8, 1, true},
+		{&b, 9, 0, true},
+		{&b, 10, 0, false},
+	} {
+		if got := row.s.keepVisibility(row.epoch, row.samples); got != row.want {
+			t.Fatalf("query %d samples %d got %v want %v", row.epoch, row.samples, got, row.want)
+		}
+	}
+}

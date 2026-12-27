@@ -5,6 +5,9 @@ import sys
 
 # Only the packaged benchmark treats all its material PNGs as immutable.
 
+if "--reserve" in sys.argv and not {"--share", "--residency"}.issubset(sys.argv):
+    raise SystemExit("--reserve requires --share and --residency")
+
 src=Path(sys.argv[1]).resolve()/"src/gameplay"
 out=Path(sys.argv[2]).resolve()
 out.mkdir(exist_ok=True)
@@ -19,7 +22,10 @@ if "--share" in sys.argv:
     prepare="func Prepare(host *engine.Host) {"
     assert route.count(prepare)==1
     mode="StreamRigidMaterialImages" if "--residency" in sys.argv else "ShareImmutableMaterialImages"
-    (out/"route.go").write_text(route.replace(prepare,prepare+f"\n\thost.TextureCache().{mode}()"))
+    setup = prepare+f"\n\thost.TextureCache().{mode}()"
+    if "--reserve" in sys.argv:
+        setup += "\n\thost.TextureCache().SetRasterImageReserve(256 << 20)"
+    (out/"route.go").write_text(route.replace(prepare,setup))
     files.append("route.go")
 if "--settle" in sys.argv:
     sequence=(src/"sequence.go").read_text()

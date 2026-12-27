@@ -48,7 +48,8 @@ func main() {
 		if totals[blend] == 0 {
 			prog, err := materials.Compile(doc.Studio.Document)
 			check(err)
-			shaders, err := prog.Emit(materials.RendererGLSL{Blend: blend, PBR: doc.Studio.PBR, TwoSided: doc.TwoSided, AlphaCutoff: doc.Program.AlphaCutoff})
+			target := materials.RendererGLSL{Blend: blend, PBR: doc.Studio.PBR, TwoSided: doc.TwoSided, AlphaCutoff: doc.Program.AlphaCutoff}
+			shaders, err := prog.Emit(target)
 			check(err)
 			for _, src := range shaders {
 				if src.Stage == materials.Fragment {
@@ -57,6 +58,14 @@ func main() {
 					cmd.Stdin = bytes.NewReader([]byte(src.Code))
 					cmd.Stderr = os.Stderr
 					check(cmd.Run())
+				}
+			}
+			target.PrimaryDirectional = true
+			primary, err := prog.Emit(target)
+			check(err)
+			for _, src := range primary {
+				if src.Stage == materials.Fragment {
+					check(os.WriteFile(file+"-primary.frag", []byte(src.Code), 0644))
 				}
 			}
 		}

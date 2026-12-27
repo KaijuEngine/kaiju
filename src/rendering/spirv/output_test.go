@@ -124,6 +124,49 @@ func TestFragmentOutputW(t *testing.T) {
 	}
 }
 
+func TestSurvivingFragmentOutputW(t *testing.T) {
+	const occupied = 0x40000000
+	writes := []uint32{7<<16 | 80, 5, 20, 7, 7, 7, 7, 3<<16 | 62, 14, 20}
+	cutout := []uint32{
+		5<<16 | 179, 8, 17, 11, 11, // SLessThanEqual
+		3<<16 | 247, 19, 0, 4<<16 | 250, 17, 16, 19,
+		2<<16 | 248, 16, 1<<16 | 252, 2<<16 | 248, 19,
+	}
+	for _, literal := range []uint32{occupied, occupied | 1, occupied | 0x400101} {
+		shader := fragmentWords(literal, cutout, writes, nil)
+		if _, ok := FragmentOutputW(shader, 1); ok {
+			t.Fatal("a discard is not an unconditional output")
+		}
+		if got, ok := SurvivingFragmentOutputW(shader, 1); !ok || got != literal {
+			t.Fatalf("surviving flags %#x became %#x, proven %t", literal, got, ok)
+		}
+	}
+	for label, end := range map[string][]uint32{
+		"early return": {1<<16 | 253},
+		"invalid kill": {2<<16 | 252, 7},
+		"unterminated": nil,
+		"unsupported":  {1<<16 | 255},
+	} {
+		prefix := append([]uint32{}, cutout[:len(cutout)-3]...)
+		prefix = append(prefix, end...)
+		prefix = append(prefix, 2<<16|248, 19)
+		if _, ok := SurvivingFragmentOutputW(fragmentWords(occupied, prefix, writes, nil), 1); ok {
+			t.Errorf("accepted %s", label)
+		}
+	}
+	for label, shader := range map[string][]byte{
+		"no write":       fragmentWords(occupied, cutout, nil, nil),
+		"second write":   fragmentWords(occupied, cutout, writes, []uint32{3<<16 | 62, 14, 20}),
+		"alias":          fragmentWords(occupied, cutout, writes, []uint32{5<<16 | 65, 12, 22, 14, 11}),
+		"undefined ID":   fragmentWords(occupied, []uint32{5<<16 | 179, 8, 17, 11, 26}, writes, nil),
+		"bad comparison": fragmentWords(occupied, []uint32{4<<16 | 179, 8, 17, 11}, writes, nil),
+	} {
+		if _, ok := SurvivingFragmentOutputW(shader, 1); ok {
+			t.Errorf("accepted %s", label)
+		}
+	}
+}
+
 func TestFragmentOutputWIsNan(t *testing.T) {
 	// OpIsNan only tests a value. Its result cannot supply the output
 	// literal, and the literal itself must still be finite.

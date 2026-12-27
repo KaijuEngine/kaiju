@@ -274,3 +274,45 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 		t.Fatal("empty group must invalidate old depth and allow the empty result to be cached")
 	}
 }
+
+func TestDirectShadowRequiresFreshRaster(t *testing.T) {
+	key := staticShadowKey{view: &RenderView{}, direct: true, ring: true, paged: true, matrix: matrix.Mat4Identity()}
+	full := staticShadowEntry{key: key, frame: 25, stable: 1, directRaster: true, fullCut: true}
+	for _, test := range []struct {
+		name string
+		edit func(*staticShadowEntry, *staticShadowKey)
+	}{
+		{"partial raster with full selection", func(e *staticShadowEntry, _ *staticShadowKey) { e.directRaster = false }},
+		{"skipped submission", func(e *staticShadowEntry, _ *staticShadowKey) { e.frame-- }},
+		{"already warm", func(e *staticShadowEntry, _ *staticShadowKey) { e.stable = maxFramesInFlight }},
+		{"non-direct", func(e *staticShadowEntry, k *staticShadowKey) { e.key.direct, k.direct = false, false }},
+		{"no retention", func(e *staticShadowEntry, k *staticShadowKey) { e.key.ring, k.ring = false, false }},
+		{"refining", func(e *staticShadowEntry, k *staticShadowKey) { e.key.refining, k.refining = true, true }},
+		{"unpaged", func(e *staticShadowEntry, k *staticShadowKey) { e.key.paged, k.paged = false, false }},
+		{"new view", func(_ *staticShadowEntry, k *staticShadowKey) { k.view = &RenderView{} }},
+		{"sun", func(_ *staticShadowEntry, k *staticShadowKey) { k.matrix[0]++ }},
+		{"camera grid", func(_ *staticShadowEntry, k *staticShadowKey) { k.matrix[12]++ }},
+		{"instance", func(_ *staticShadowEntry, k *staticShadowKey) { k.instances.AddUint64(3) }},
+		{"caster", func(_ *staticShadowEntry, k *staticShadowKey) { k.casters.AddUint64(3) }},
+		{"damage", func(_ *staticShadowEntry, k *staticShadowKey) { k.boundsRevision++ }},
+		{"descriptor", func(_ *staticShadowEntry, k *staticShadowKey) { k.descriptors++ }},
+		{"invalidation", func(_ *staticShadowEntry, k *staticShadowKey) { k.revision++ }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e, next := full, key
+			test.edit(&e, &next)
+			before := e
+			if e.reuseDirect(next, 26) || e != before {
+				t.Fatal("retained stale depth or mutated a miss")
+			}
+		})
+	}
+	for i := 1; i < maxFramesInFlight; i++ {
+		if !full.reuseDirect(key, 25+uint64(i)) || full.stable != i+1 || full.frame != 25+uint64(i) {
+			t.Fatal("unchanged direct draw failed to keep the normal warmup schedule")
+		}
+	}
+	if full.reuseDirect(key, full.frame+1) || !full.reuse(key, full.frame+1) {
+		t.Fatal("did not hand off to ordinary cache reuse")
+	}
+}

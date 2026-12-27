@@ -177,6 +177,28 @@ func TestSurfaceGICookedGraph(t *testing.T) {
 	cook(materials.StockPBR(), false)
 }
 
+func TestPrimaryDirectionalSelectionFlags(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	for _, blend := range []string{"opaque", "masked"} {
+		for _, primary := range []bool{false, true} {
+			opt := Options{ID: "flags", IncludeDir: renderer + "/src", PBR: true, Blend: blend, PrimaryDirectional: primary}
+			data, err := Build(t.Context(), materials.StockPBR(), opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code := data.Program.Surface.Fragment
+			if bits, ok := spirv.SurvivingFragmentOutputW(code, 1); !ok || bits != 0x40000000 {
+				t.Fatalf("%s primary=%t flags=%#x proven=%t", blend, primary, bits, ok)
+			}
+			if _, ok := spirv.FragmentOutputW(code, 1); ok != (blend == "opaque") {
+				t.Fatalf("incorrect unconditional store for %s primary=%t", blend, primary)
+			}
+		}
+	}
+}
+
 func TestUniformMapCook(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")

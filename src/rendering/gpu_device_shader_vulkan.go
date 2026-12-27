@@ -140,7 +140,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	if p := shader.pipelineInfo; shader.data.modules != nil && !shader.data.standaloneFragment &&
 		p != nil && len(p.ColorBlendAttachments) == 3 && !p.ColorBlend.LogicOpEnable &&
 		!p.ColorBlendAttachments[1].BlendEnable && !p.Multisample.AlphaToOneEnable {
-		w, known := spirv.FragmentOutputW(fMem, 1)
+		w, known := spirv.SurvivingFragmentOutputW(fMem, 1)
 		shader.RenderId.selectionFree = known && w == 0x40000000 // occupied, unselected
 	}
 	frag, ok = g.createSpvModule(fMem)
@@ -347,9 +347,13 @@ func (g *GPUDevice) destroyShaderHandleImpl(id ShaderId) {
 // device drain, and for private pipelines that were never submitted.
 func (g *GPUDevice) releaseShaderHandle(id ShaderId) {
 	vkDevice := vk.Device(g.LogicalDevice.Handle)
-	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
-	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
-	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline, id.depthWrite, id.depthIncident, id.depthShade} {
+	if id.sharedSurface != nil && !g.surfacePipelines.release(id.sharedSurface) {
+		// Other owners still use both pipelines and the original layout.
+		id.graphicsPipeline = gpu_types.Pipeline{}
+		id.shortSurfacePipeline = gpu_types.Pipeline{}
+		id.pipelineLayout = gpu_types.PipelineLayout{}
+	}
+	for _, p := range [...]gpu_types.Pipeline{id.graphicsPipeline, id.shortSurfacePipeline, id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline, id.depthWrite, id.depthIncident, id.depthShade} {
 		if p.IsValid() {
 			vk.DestroyPipeline(vkDevice, vk.Pipeline(p.Handle), nil)
 			g.LogicalDevice.dbg.remove(p.Handle)
@@ -365,8 +369,10 @@ func (g *GPUDevice) releaseShaderHandle(id ShaderId) {
 	}
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.computePipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.computePipeline.Handle)
-	vk.DestroyPipelineLayout(vkDevice, vk.PipelineLayout(id.pipelineLayout.Handle), nil)
-	g.LogicalDevice.dbg.remove(id.pipelineLayout.Handle)
+	if id.pipelineLayout.IsValid() {
+		vk.DestroyPipelineLayout(vkDevice, vk.PipelineLayout(id.pipelineLayout.Handle), nil)
+		g.LogicalDevice.dbg.remove(id.pipelineLayout.Handle)
+	}
 	vk.DestroyShaderModule(vkDevice, vk.ShaderModule(id.vertModule.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.vertModule.Handle)
 	vk.DestroyShaderModule(vkDevice, vk.ShaderModule(id.fragModule.Handle), nil)

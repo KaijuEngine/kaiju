@@ -12,6 +12,16 @@ import (
 // Only use on otherwise valid shaders. Like Parse, this is not a validator
 // for arbitrary executable code. Unsupported shapes require normal shading.
 func FragmentOutputW(data []byte, location uint32) (uint32, bool) {
+	return fragmentOutputW(data, location, false)
+}
+
+// SurvivingFragmentOutputW proves the same literal on every non-discarded
+// path. Only use for color writes, never to infer depth or stencil coverage.
+func SurvivingFragmentOutputW(data []byte, location uint32) (uint32, bool) {
+	return fragmentOutputW(data, location, true)
+}
+
+func fragmentOutputW(data []byte, location uint32, allowDiscard bool) (uint32, bool) {
 	if len(data) < 20 || binary.LittleEndian.Uint32(data) != magicNumber {
 		return 0, false
 	}
@@ -112,10 +122,10 @@ func FragmentOutputW(data []byte, location uint32) (uint32, bool) {
 		}
 		defined[id] = true
 	}
-	return m.outputStore(words[start+int(words[start]>>16):], output, defined, tile)
+	return m.outputStore(words[start+int(words[start]>>16):], output, defined, tile, allowDiscard)
 }
 
-func (m *Module) outputStore(body []uint32, output Variable, defined []bool, tile bool) (uint32, bool) {
+func (m *Module) outputStore(body []uint32, output Variable, defined []bool, tile, allowDiscard bool) (uint32, bool) {
 	const (
 		store       = 62
 		construct   = 80
@@ -123,10 +133,11 @@ func (m *Module) outputStore(body []uint32, output Variable, defined []bool, til
 		branch      = 249
 		conditional = 250
 		switchOp    = 251
+		kill        = 252
 		ret         = 253
 	)
 	// Before the store, every edge must go forward and land by the
-	// store's block. No exit or back edge may bypass or repeat it.
+	// store's block. No surviving exit or back edge may bypass or repeat it.
 	// Only the suffix can have loops.
 	const (
 		pending = iota + 1
@@ -195,6 +206,13 @@ func (m *Module) outputStore(body []uint32, output Variable, defined []bool, til
 					labels[id] = pending
 					unresolved++
 				}
+			}
+			needLabel = true
+		case kill:
+			// An alpha cutout ends the invocation without committing color.
+			// It cannot satisfy the required return after the literal store.
+			if !allowDiscard || written || len(args) != 0 {
+				return 0, false
 			}
 			needLabel = true
 		case ret:
@@ -280,10 +298,10 @@ func (m *Module) outputData(op uint32, a []uint32, defined []bool) bool {
 		if n != 3 {
 			return false
 		}
-	// Includes SMod (139) and FUnordNotEqual (183) for the receiver
-	// plane axes and projection check. Both consume two value IDs.
+	// SMod (139), SLessThanEqual (179) and FUnordNotEqual (183)
+	// each consume two value IDs.
 	case 87, 103, 128, 129, 130, 131, 132, 133, 134, 135, 136, 139, 142, 145, 148, 166, 167,
-		170, 171, 172, 173, 174, 175, 176, 177, 178, 180, 183, 184, 186, 188, 190, 194, 195, 196, 197, 199:
+		170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 183, 184, 186, 188, 190, 194, 195, 196, 197, 199:
 		if n != 4 {
 			return false
 		}

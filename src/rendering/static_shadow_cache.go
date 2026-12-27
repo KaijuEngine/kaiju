@@ -32,6 +32,7 @@ func (v *RenderView) InvalidateStaticShadows() {
 // A render pass owns one stored depth image across all views and frame slots.
 // Only its most recent writer can reuse it.
 type staticShadowKey struct {
+	direct                           bool
 	ring                             bool
 	paged                            bool
 	refining                         bool
@@ -90,6 +91,7 @@ type staticShadowEntry struct {
 	depth         shadowDepthVolume
 	coverage      shadowUpdate
 	fullCut       bool
+	directRaster  bool
 	key           staticShadowKey
 	origin        shadowOrigin
 	frame         uint64
@@ -103,6 +105,20 @@ type staticShadowEntry struct {
 // across a partial selection, a skipped submission, or an eviction (in key).
 func (e *staticShadowEntry) canRefresh(key staticShadowKey, frame uint64, uploaded bool) bool {
 	return e.fullCut && key.paged && key.refining && !uploaded && e.frame+1 == frame && e.key == key
+}
+
+// Ordinary meshes have no asynchronous geometry feedback to warm.
+// Only skip repeated full rasters after checking receiver coverage. A
+// complete selector cut can still leave old texels after a strip update,
+// so require a full depth write under the current projection as well.
+func (e *staticShadowEntry) reuseDirect(key staticShadowKey, frame uint64) bool {
+	if !e.directRaster || !key.direct || !key.ring || !key.paged || key.refining ||
+		e.frame+1 != frame || e.key != key || e.stable >= maxFramesInFlight {
+		return false
+	}
+	e.frame = frame
+	e.stable++
+	return true
 }
 
 // During warmup or refinement the ordinary strip path cannot drop feedback
@@ -304,6 +320,14 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		entry.patch = shadowPatchFeedback{}
 		s.shadowUpdate, s.shadowFullSelection = repair, true
 	} else if ok {
+		if entry.reuseDirect(key, g.geometry.frame) {
+			if counters != nil {
+				counters.Cached++
+			}
+			publishOrigin()
+			s.geometry.ShadowPagesReused += shadowPages
+			return true
+		}
 		uploaded := changes.residency.uploaded
 		var placement shadowUpdate
 		if scroll {
@@ -409,6 +433,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		*entry = staticShadowEntry{}
 	} else {
 		entry.fullCut = s.shadowUpdate.w == 0 || s.shadowFullSelection
+		entry.directRaster = key.direct && s.shadowUpdate.w == 0
 	}
 	return false
 }
@@ -432,7 +457,7 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 	if !enabled || (!g.passes.shadowEyeOverride && streaming) || light < 0 || !g.passes.shadows[cascade].IsValid() {
 		return staticShadowKey{}, false
 	}
-	key := staticShadowKey{view: v, revision: revision, projection: projection, layer: view.LayerMask(),
+	key := staticShadowKey{direct: g.LogicalDevice.backend == nil && view.Target() == nil, view: v, revision: revision, projection: projection, layer: view.LayerMask(),
 		membership: NewDescriptorWriteSignature(),
 		instances:  NewDescriptorWriteSignature(), boundsRevision: view.shadowBoundsRevision,
 		light: light, matrix: lights.Lights[light].lightSpaceMatrix[cascade], descriptors: g.descriptorGeneration,
@@ -469,6 +494,10 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			// Camera-only uploads do not change the orthographic shadow cut.
 			// Keep selecting until the CPU or fenced GPU reports no requests.
 			geo := &state.geometry
+			if group.Mesh.virtual != nil || group.Mesh.dynamic || group.static != nil ||
+				group.spriteBatch || group.gpuSprites || group.spriteSurface != nil || state.litSurface != nil || state.lattice != nil {
+				key.direct = false
+			}
 			changes.residency.include(group.Mesh.virtual, state)
 			// The CPU fallback can pack indirect draws too. Only GPU
 			// hierarchy dispatches produce page feedback for this cut.

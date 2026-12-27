@@ -22,8 +22,11 @@ import (
 )
 
 type GPUDevice struct {
+	surfacePipelines     surfacePipelineCache
 	visibility           materialVisibility
 	residentImages       map[*Texture]*streamedImage
+	rasterReserve        atomic.Uint64
+	rasterEpoch          uint64
 	streamMaterialImages atomic.Bool
 	cacheSuffixDevice
 	opaqueDepthFrames          atomic.Uint64

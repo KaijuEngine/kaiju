@@ -307,6 +307,10 @@ func TestRendererModules(t *testing.T) {
 		{"cutout", compileOK(t, d), RendererGLSL{PBR: true, Blend: "masked", AlphaCutoff: 0.25}, "fragPos", ".a < 0.25) discard;"},
 		{"stock-unlit", compileOK(t, StockUnlit()), RendererGLSL{Blend: "transparent"}, "meshColor = Color", "meshTint"},
 		{"stock-pbr", compileOK(t, StockPBR()), RendererGLSL{PBR: true}, "meshColor = Color", "pbr_tangent_frame.glsl"},
+		{"primary-directional", compileOK(t, StockPBR()), RendererGLSL{PBR: true, PrimaryDirectional: true}, "meshColor = Color", "#define KAIJU_PRIMARY_DIRECTIONAL"},
+		{"primary-cutout", masked, RendererGLSL{PBR: true, Blend: "masked", PrimaryDirectional: true}, "fragPos", "#define KAIJU_PRIMARY_DIRECTIONAL"},
+		{"primary-shadow", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", PrimaryDirectional: true, Shadow: true}, "CascadeIndex", "discard;"},
+		{"primary-transparent", masked, RendererGLSL{PBR: true, Blend: "transparent", PrimaryDirectional: true}, "fragPos", "#define OIT"},
 		{"stock-opaque", compileOK(t, StockPBR()), RendererGLSL{PBR: true, ReceiverPlane: true}, "meshColor = Color", "receiverPlane = face"},
 		{"stock-masked", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true}, "skinMatrix()", "materialNormal("},
 		{"stock-shadow", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Shadow: true}, "CascadeIndex", "discard;"},
@@ -328,6 +332,10 @@ func TestRendererModules(t *testing.T) {
 			}
 			if got := strings.Contains(src[1].Code, "#define KAIJU_MATERIAL_LIGHT_MASK"); got != (tt.opts.PBR && !tt.opts.coverageOnly()) {
 				t.Fatal("unexpected view light mask variant")
+			}
+			wantPrimary := tt.opts.PrimaryDirectional && tt.opts.PBR && !tt.opts.coverageOnly() && !IsBlended(tt.opts.Blend)
+			if strings.Contains(src[0].Code, "#define KAIJU_PRIMARY_DIRECTIONAL") || strings.Contains(src[1].Code, "#define KAIJU_PRIMARY_DIRECTIONAL") != wantPrimary {
+				t.Fatal("unexpected directional light specialization")
 			}
 			if got := strings.Contains(src[1].Code, "layout(early_fragment_tests)"); got != tt.opts.ReceiverPlane {
 				t.Fatal("early fragment tests must be restricted to opaque receiver-plane rendering")

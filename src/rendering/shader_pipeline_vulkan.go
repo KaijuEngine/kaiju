@@ -64,14 +64,6 @@ func (s *ShaderPipelineDataCompiled) constructPipeline(device *GPUDevice, shader
 		pipelineLayoutInfo.PushConstantRangeCount = 1
 		pipelineLayoutInfo.PPushConstantRanges = &pushRanges[0]
 	}
-	var pLayout vk.PipelineLayout
-	if vk.CreatePipelineLayout(vk.Device(device.LogicalDevice.Handle), &pipelineLayoutInfo, nil, &pLayout) != vulkan_const.Success {
-		slog.Error("Failed to create pipeline layout")
-		return false
-	} else {
-		device.LogicalDevice.dbg.track(unsafe.Pointer(pLayout))
-	}
-	shader.RenderId.pipelineLayout.Handle = unsafe.Pointer(pLayout)
 	vertexInputInfo := vk.PipelineVertexInputStateCreateInfo{
 		SType:                           vulkan_const.StructureTypePipelineVertexInputStateCreateInfo,
 		VertexBindingDescriptionCount:   bDescCount,
@@ -176,7 +168,6 @@ func (s *ShaderPipelineDataCompiled) constructPipeline(device *GPUDevice, shader
 		PMultisampleState:   &multisampling,
 		PColorBlendState:    &colorBlending,
 		PDynamicState:       &dynamicState,
-		Layout:              vk.PipelineLayout(shader.RenderId.pipelineLayout.Handle),
 		RenderPass:          renderPass.Handle,
 		BasePipelineHandle:  vk.Pipeline(vk.NullHandle),
 		Subpass:             s.GraphicsPipeline.Subpass,
@@ -209,23 +200,48 @@ func (s *ShaderPipelineDataCompiled) constructPipeline(device *GPUDevice, shader
 		tess.PatchControlPoints = s.Tessellation.PatchControlPoints
 		pipelineInfo.PTessellationState = &tess
 	}
-	success := true
-	pipelines := [1]vk.Pipeline{}
 	replace := device.opaqueReplacement && !usesTessellation && opaqueReplacementEligible(s, renderPass, stages, fragment)
-	result, replaced := createOpaquePipeline(replace, colorBlendAttachment, func() vulkan_const.Result {
-		return vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &pipelines[0])
-	})
-	if result != vulkan_const.Success {
-		success = false
-		slog.Error("Failed to create graphics pipeline")
-	} else {
-		device.LogicalDevice.dbg.track(unsafe.Pointer(pipelines[0]))
+	mobileSurface := runtime.GOOS == "android" && shader.data.surfaceGI && shader.data.modules != nil &&
+		!shader.data.standaloneFragment && len(colorBlendAttachment) == 3 && len(stages) == 2 &&
+		stages[0].Stage == vulkan_const.ShaderStageVertexBit && stages[1].Stage == vulkan_const.ShaderStageFragmentBit &&
+		stages[0].PSpecializationInfo == nil && stages[1].PSpecializationInfo == nil && len(vertex) > 0 && len(fragment) > 0
+	create := func() bool {
+		var layout vk.PipelineLayout
+		if vk.CreatePipelineLayout(vk.Device(device.LogicalDevice.Handle), &pipelineLayoutInfo, nil, &layout) != vulkan_const.Success {
+			slog.Error("Failed to create pipeline layout")
+			return false
+		}
+		shader.RenderId.pipelineLayout.Handle = unsafe.Pointer(layout)
+		device.LogicalDevice.dbg.track(unsafe.Pointer(layout))
+		pipelineInfo.Layout = layout
+		var pipeline vk.Pipeline
+		result, replaced := createOpaquePipeline(replace, colorBlendAttachment, func() vulkan_const.Result {
+			return vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &pipeline)
+		})
+		if result != vulkan_const.Success {
+			slog.Error("Failed to create graphics pipeline")
+			return false
+		}
+		shader.RenderId.graphicsPipeline.Handle = unsafe.Pointer(pipeline)
+		device.LogicalDevice.dbg.track(unsafe.Pointer(pipeline))
 		if replaced {
 			shader.RenderId.opaqueReplacement = true
 			device.opaqueReplacementCount.Add(1)
 		}
+		if mobileSurface {
+			device.createShortSurfacePipeline(shader, pipelineInfo, stages, fragment)
+		}
+		return true
 	}
-	shader.RenderId.graphicsPipeline.Handle = unsafe.Pointer(pipelines[0])
+	var success bool
+	if mobileSurface && !replace && !usesTessellation {
+		success = device.surfacePipelines.acquire(&shader.RenderId, renderPass, s, shader.DriverData.Types,
+			bDesc, aDesc, vertex, fragment, create)
+	} else {
+		success = create()
+	}
+	// A cache hit also supplies the layout for any private derived pipelines.
+	pipelineInfo.Layout = vk.PipelineLayout(shader.RenderId.pipelineLayout.Handle)
 	if success && opaqueDepthRequested {
 		device.createOpaqueDepth(shader, renderPass, pipelineInfo, stages, colorBlendAttachment, vertex, fragment)
 	}

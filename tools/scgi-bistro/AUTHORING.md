@@ -171,6 +171,13 @@ try {
 }
 ```
 
+For the separate renderer residency experiment, append `--reserve` to
+the `budget.py` invocation above in a fresh overlay. Keep both `--share`
+and `--residency`. This allows 256 MiB of additional hidden image
+allocations after the query fence. Use the same memory guard, route,
+materials and visible mip chains. Leave this option out for the original
+control. Include the extra residency when reporting memory costs.
+
 Keep the original archive. Check the SHA-256 of the uncompressed
 assets/game.dat entry against build/game.dat before installing. The
 overlay opts this packaged game into sharing read-only PNGs, releasing

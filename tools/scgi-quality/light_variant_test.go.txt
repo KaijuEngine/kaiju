@@ -1,0 +1,119 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Generated test overlay for directional.py --four only.
+package rendering
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"math/bits"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/spirv"
+)
+
+func TestLightVariantEligibility(t *testing.T) {
+	var u GlobalShaderData
+	for i := 1; i < len(u.LightInfos); i++ {
+		u.LightInfos[i].Type = int32(LightTypePoint) + int32(i%2)
+	}
+	for mask := uint32(0); mask < 1<<len(u.LightInfos); mask++ {
+		u.ClusterParams[3] = matrix.Float(mask)
+		expected := mask&1 != 0 && bits.OnesCount32(mask) == 4
+		if matchesLightVariant(&u) != expected {
+			t.Fatalf("mask %d", mask)
+		}
+	}
+	for _, m := range []matrix.Float{15, 23, 27, 29, 1<<19 | 1<<18 | 1<<17 | 1} {
+		u.ClusterParams[3] = m
+		for j := range u.LightInfos {
+			prev := u.LightInfos[j].Type
+			u.LightInfos[j].Type = 99
+			if matchesLightVariant(&u) != (uint32(m)&(1<<j) == 0) {
+				t.Fatalf("invalid slot %d mask %v", j, m)
+			}
+			u.LightInfos[j].Type = prev
+		}
+		for _, cluster := range []matrix.Float{1, 2, 3} {
+			u.ClusterParams[0] = cluster
+			if matchesLightVariant(&u) {
+				t.Fatal("cluster")
+			}
+		}
+		u.ClusterParams[0] = 0
+	}
+	for _, m := range []matrix.Float{15.25, -1, 1<<20 | 15} {
+		u.ClusterParams[3] = m
+		if matchesLightVariant(&u) {
+			t.Fatal("invalid mask")
+		}
+	}
+}
+
+func TestLightVariantModules(t *testing.T) {
+	root := os.Getenv("TEST_SHADER_DIR")
+	if root == "" {
+		t.Fatal("set TEST_SHADER_DIR to the absolute directory containing the generated modules")
+	}
+	for _, key := range []string{"opaque", "masked"} {
+		full, err := os.ReadFile(filepath.Join(root, key+".spv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := lightVariants[sha256.Sum256(full)]
+		emitted, err := os.ReadFile(filepath.Join(root, key+"-four.spv"))
+		if err != nil || len(data) == 0 || !bytes.Equal(data, emitted) {
+			t.Fatalf("wrong or missing module for %s: %v", key, err)
+		}
+		fixed := spirv.FixedFragmentLength(data, surfaceGIBinding, 4)
+		for _, d := range [][]byte{full, data} {
+			w, ok := spirv.SurvivingFragmentOutputW(d, 1)
+			t.Log(key, len(d), w, ok)
+			if !ok || w != 0x40000000 {
+				t.Error("missing proof")
+			}
+		}
+		// Selection is proved before FixedFragmentLength. Its two replacement
+		// opcodes are outside the proof's whitelist. Check their exact effect.
+		if len(data) != len(fixed) || !bytes.Equal(data[:20], fixed[:20]) {
+			t.Fatal("header/size")
+		}
+		word := func(b []byte, i int) uint32 { return binary.LittleEndian.Uint32(b[i*4:]) }
+		four := map[uint32]uint32{}
+		changes := 0
+		for i := 5; i < len(data)/4; {
+			h := word(data, i)
+			end := i + int(h>>16)
+			if end <= i || end > len(data)/4 {
+				t.Fatal("bad instruction")
+			}
+			if h == (4<<16|43) && word(data, i+3) == 4 {
+				four[word(data, i+2)] = word(data, i+1)
+			}
+			if !bytes.Equal(fixed[i*4:end*4], data[i*4:end*4]) {
+				if h != (5<<16|68) || word(fixed, i) != (4<<16|83) || word(fixed, i+4) != (1<<16) ||
+					word(data, i+1) != word(fixed, i+1) || word(data, i+2) != word(fixed, i+2) ||
+					four[word(fixed, i+3)] != word(data, i+1) {
+					t.Fatal("unexpected specialization")
+				}
+				changes++
+			}
+			i = end
+		}
+		if changes == 0 {
+			t.Fatal("missing specialization")
+		}
+		t.Log(key, "only changed array lengths", changes)
+		f := filepath.Join(t.TempDir(), key+"-four-short.spv")
+		if err := os.WriteFile(f, fixed, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("spirv-val", "--target-env", "vulkan1.0", f).CombinedOutput(); err != nil {
+			t.Fatal(string(out), err)
+		}
+	}
+}

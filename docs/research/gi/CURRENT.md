@@ -1,5 +1,559 @@
 # Kaiju real-time GI for desktop and mobile
 
+**BLOCKED | 2026-12-27 00:10 UTC | M6. Stop ALL GI and renderer work. Await owner direction.** #25 positive retention, #26 compact XYZ and #27 decoded source retention each failed repeat motion checks on original shaders. Best rejected 27.989 FPS, #19 control 25.605 FPS, 60 FPS unresolved. Last progress 00:10 UTC. All checks exited, independent verification complete for the rejections. Validation before passed 140/140, final validator timed out, no game saves. Retain 27 renderer and 11 earlier desktop attempts. Preserve D:\KaijuSCGI-Scratch-261226-1615\accounting\build\DepthSun.exe, game.dat and matched captures. No phone change. Go build cache must stay at R:\Temp\gocache, cleaned and verified. Run go clean -cache when full. [Evidence and consultation](DUO_RENDERER.md).
+
+**BLOCKED | 00:04 UTC 2026-12-27 | M6. Stop ALL work, await owner direction.** Final #27 failed motion. No further interventions. Session 25550 collecting already scheduled GI-off timings and evidence. No Low acceptance. Keep DepthSun. Retain 27 renderer and 11 prior desktop attempts. Go build cache R:\Temp\gocache, clean there when full. [Evidence](DUO_RENDERER.md).
+
+**00:02 UTC 2026-12-27 | M6.** Owner requires the Go build cache at R:\Temp\gocache. Verified and cleaned using go clean -cache. Clean there again when full. Do not relocate. Supersedes any older cache instructions. #26 repeat matched but first failed. #27 final desktop-only texture retention check prepared. Keep DepthSun. No further interventions.
+
+**23:58 UTC | M6 Radeon.** #26 first replay failed. Session 89646 finishing evidence. Preparing final #27 from #19 for demand texture stalls, desktop-only bounded host memory. Retain all prior attempts, no shader optimization. Stop after this verification. [Evidence](DUO_RENDERER.md).
+
+**23:57 UTC | M6 Radeon.** #26 runs via session 89646, xyz26.ps1. New full Sun9 control exact. Discard interrupted Sun8. #25 rejected, measured 1.5 ms less GPU visibility at cost of parity. No shader or device work. [Evidence](DUO_RENDERER.md).
+
+**23:45 UTC | M6 Radeon.** #25 rejected on repeat, 2,620 changed pixels at 0/4/23/233. Session 63222 completing geometry attribution and new Sun control. #26 XYZ-only visibility vertex fetch planned with original decisions and shaders. Owner parked shader tuning. [Results](DUO_RENDERER.md).
+
+**23:43 UTC | M6 Radeon.** #25 conservative positive retention. First replay exact, second rejected for mismatches with #19 shaders unchanged. Session 86482 completing. Main GPU and auxiliary visibility measured separately. Last progress 23:43. Keep DepthSun. No device changes. [Evidence](DUO_RENDERER.md).
+
+**ACTIVE | 2026-12-26 23:33 UTC | M6 Radeon.** Owner redirected to renderer architecture and CPU/GPU stalls. Park shader work and black-region investigation. Preserve #19 DepthSun, archive and motion. Native Shared red GI-off 60 FPS with quality unchanged. 24 renderer and 11 earlier desktop attempts retained. Parallel CPU synchronization, mobile and pass reviews, hardware runs serialized. Attribute waits before optimizing. [Evidence](DUO_RENDERER.md).
+
+**BLOCKED | 2026-12-26 23:08 UTC | M6. Stop ALL GI and renderer work until owner direction.** Three interventions after 22:53 UTC approval failed the intermittent black region check. #22 early tests, #23 original GI interface, #24 original texture dispatch. Independent review found #24 had 527 then 41 black pixels on disjoint poses. Reject 26.901 FPS. Keep D:\KaijuSCGI-Scratch-261226-1615\accounting\build\DepthSun.exe and game.dat, fresh GI-off 25.133 FPS, repeat capture exact 456/456. #24 Low gate skipped. No active sessions. Validation passed unchanged 140/140. Last progress 23:08 UTC. Retain 24 renderer and 11 earlier desktop attempts. No changes to phone, targets or milestones. [Results, failed approaches, evidence and proposed pre-composition capture](DUO_RENDERER.md).
+
+**BLOCKED | 23:06 UTC | M6.** Third attempt since owner approval failed parity at index 25. Stop ALL work. Session 94626 winding down its paired verification with automatic Low rejection. Keep #19. Await owner direction before any further work. [Evidence](DUO_RENDERER.md).
+
+**23:04 UTC | M6 Radeon final verification.** Third intervention since approval, #24 DepthSample session 94626 began 23:04:36 UTC. Paired timings and two full GI-off replays, Low gated on parity and available time. All three #23 captures failed. Keep DepthSun. 24 renderer attempts plus 11 earlier desktop. No other work before consultation. [Evidence](DUO_RENDERER.md).
+
+**23:02 UTC | M6 Radeon.** #22 and #23 both rejected for sporadic black output. Last #23 check session 26363. Final #24 DepthSample prepared, original texture branch. No other trials this approval. Deadline 23:18 UTC. [Evidence](DUO_RENDERER.md).
+
+**22:58 UTC | M6 Radeon.** #22 DepthEarly first GI-off capture exact, repeat and timing session 74178. New Sun6 exact and Sky6 failed at index 24. 22 renderer attempts, 11 prior desktop. No phone work. Owner deadline 23:18 UTC. [Evidence](DUO_RENDERER.md).
+
+**ACTIVE | 22:53 UTC | M6.** Owner approved 25 minutes through 23:18 UTC for intermittent black regions and Radeon GI-off performance. 21 renderer and 11 previous desktop attempts retained. Testing repeat controls first. Validation radeon22-before.json passed. No phone work.
+
+**BLOCKED | 2026-12-26 22:52 UTC | M6. Stop ALL GI and renderer work pending owner direction.** Owner resumed at 22:09 UTC. Three interventions since approval, renderer 21 total plus 11 earlier desktop. Radeon native Shared red GI-off 60 FPS still unresolved. #19 DepthSun verified 456/456 off and Low, 26.153 FPS off in initial timings, 25.678 in final controls. #20 DepthStable zero steady-state reuse. #21 DepthSky 28.489 FPS, rejected for intermittent black pixels, 3 in first capture and 40,906 in repeat. Low used software BVH and full fallback, 456/456 exact, 2.252 FPS. Independent verification completed at 22:51 UTC, last progress. All players exited. Retain D:\KaijuSCGI-Scratch-261226-1615\accounting\build\DepthSun.exe with game.dat and rad13 captures. Validation passed 140/140 editable. Duo untouched this run. [Results, reproduction, failures and recommendations](DUO_RENDERER.md). Recommend investigating black output with repeated matched captures and resource lifetime checks. No new work until owner direction. No M7 or target change.
+
+**22:43 UTC | M6 final verification.** Reject #21 despite 28.489 FPS, sporadic black pixels across two GI-off sequences, including 29,934 at frame 224. Source, counters and captures independently reviewed. Last paired Low check ongoing session 79005. Keep #19 DepthSun unchanged and no more attempts. Stop for owner direction after paired checks. [Evidence](DUO_RENDERER.md).
+
+**22:38 UTC | M6 final intervention #21 in verification.** #20 zero steady-state hits in Low and off, rejected. DepthSky verification session 79005 started 22:37:45 UTC. Early GI-off discrepancies at indices 0 and 12 vs #19. Keep verified DepthSun. Two GI-off captures, bracketed timings, Low motion and timing in this batch only. Stop for owner direction after these checks. No further interventions. [Evidence](DUO_RENDERER.md).
+
+**22:28 UTC | M6 Radeon.** #20 DepthStable exact off but no steady-state hits on moving route. Low checks running session 84463. Keep #19 DepthSun as control. Third intervention after approval will specialize unused optional material features with explicit guards. No fourth trial. Deadline 22:54 UTC.
+
+**22:25 UTC | M6 Radeon.** DepthSun #19 complete off and Low. 26.153 FPS GI-off, 2.275 Low, matched 456/456 in each. #20 DepthStable verification session 84463 began 22:25:28 UTC. Preflight fixed in-place mesh revision invalidation before testing. Two of three interventions since approval. Deadline 22:54 UTC.
+
+**22:18 UTC | M6 Radeon opaque.** #19 DepthSun off exact 456/456, fresh 25.23 to 26.15 FPS, independent off audit passed. Low paired run session 9625. Preparing #20 exact rigid visibility inputs, no reuse of shaded frames. Hard end 22:54 UTC. [Evidence](DUO_RENDERER.md).
+
+**ACTIVE | 22:09 UTC 2026-12-26 | M6.** Owner approved opaque investigation toward native GI-off 60 FPS integrated Radeon, 45 minutes to 22:54 UTC. Prior 18 renderer and 11 earlier desktop interventions retained, #18 DepthClip reference verified by hash. Same 3 attempts / 1 hour rule. Validation radeon19-before.json passed. No phone change.
+
+**BLOCKED | 2026-12-26 20:39 UTC | M6. Stop ALL GI and renderer work and await owner direction.** Owner resumed 19:55 UTC for 45 minutes. Three interventions on unresolved native 1080p Radeon GI-off 60 FPS, 18 renderer interventions total plus 11 earlier desktop. #16 corrected all Radeon prepass discrepancies (19.789 to 23.642 FPS), rejected on Duo at index 9. #17 26.665 FPS rejected for 14 changed frames. #18 DepthClip 25.140 FPS, 0/912 intervals within budget, shadows -2.947 ms vs Guard. Exact 456/456 GI-off and 456/456 Low. Final independent Low verification 20:39 UTC, 2.273 FPS, tails worse vs Bound. All processes exited. Last progress 20:39. [Evidence, reproduction, safeguards and alternatives](DUO_RENDERER.md). Retain D:\KaijuSCGI-Scratch-261226-1615\accounting\build\DepthClip.exe with game.dat and rad13 captures. Duo renderer3 restored and idle at last reading 34%, renderer14 exact off 10.123 FPS. Validation 140/140 editable, no issues. Recommend measuring opaque depth, coverage and shading separately after approval. No further work without owner response, no target changes, no M7.
+
+**20:35 UTC | M6 final paired verification underway.** DepthClip matched 456/456 in Low and 456/456 off. Final timestamp run on-measure-DepthClip1, session 27519. Independent GI-off and counter audit completed. No other trials authorized before consultation. [Evidence](DUO_RENDERER.md).
+
+**20:30 UTC | M6 renderer #18 in verification, no new attempts.** Native GI-off DepthClip exact 456/456 and 25.140 FPS, zero of 912 intervals met budget. Shadow primitives down 50.97%. Low matched verification in flight session 27519. All three interventions allocated. Stop for owner direction at end of these checks. [Record](DUO_RENDERER.md).
+
+**20:26 UTC | M6 renderer verification.** #17 rejected, Low 456/456 but 15 intervals over one second. #18 started at 20:26:24 UTC, session 27519. Third intervention since approval. No further intervention until consultation. Validation passed both times, 140/140 editable. Duo restored and idle. [Evidence](DUO_RENDERER.md).
+
+**20:22 UTC | M6 renderer.** #17 off rejected despite 26.67 FPS, 14 altered frames. Low session 4242. #18 final intervention prepared from DepthGuard, isolated rigid shadow bounds, tests passed, GPU verification pending. Hard end 20:41 UTC. Duo restored idle. [Evidence](DUO_RENDERER.md).
+
+**20:14 UTC | M6 renderer active.** #16 Radeon Low 456/456 matched and 2.262 FPS in one run. DepthGuard off exact. #17 desktop resident comparison running session 10376. Duo paused at 34% with renderer3 restored. 20:41 deadline. [Timings and motion video](DUO_RENDERER.md).
+
+**20:08 UTC | M6 active.** Radeon #16 GI-off exact, independent 23.642 FPS, Low ongoing 20884. Duo #14 confirmed exact, #16 rejected at index 9 (13 pixels), old app restored, phone idle at 34%. #17 desktop texture residency comparison prepared. Two interventions including #17 since approval. Hard end 20:41 UTC. [Evidence](DUO_RENDERER.md).
+
+**20:05 UTC | M6 active.** #16 DepthBound fixed all 15 Radeon discrepancies with conservative preliminary depth, off exact 456/456, independent verification 19.789 to 23.642 FPS. Low running session 20884. Duo verified Full all 456 images, 10.118 / 10.127 FPS. Restored renderer3. Testing DepthBound on Duo with guarded controller session 14193 (34% at start). First intervention since approval. Window to 20:41 UTC.
+
+**ACTIVE | 19:55 UTC | M6 Radeon GI-off native 1080p.** Owner authorized resolving depth discrepancies and continuing toward 60 FPS. Keep Full as exact control. 15 renderer and 11 earlier desktop interventions retained. Duo allowed down to about 10% with other safeguards intact. No change to targets or consultation rule.
+
+**BLOCKED | 2026-12-26 19:53 UTC | M6. STOP all GI and renderer work pending owner direction.** Three interventions since approval, 15 renderer total plus 11 earlier desktop. Last progress 19:53. Native Radeon Shared GI-off 60 FPS remains open. #13 changed three frames after a partial scroll. #14 Full verified 16.839 to 20.011 FPS, exact 456/456 GI-off and 456/456 Low. Source and tests applied. #15 Depth isolated 23.188 FPS, 91 changed pixels across 15 frames, rejected. No Depth Low or post-validation rerun after stop. All player sessions exited. [Builds, motion, controls, recommendations](DUO_RENDERER.md). Retain D:\KaijuSCGI-Scratch-261226-1615\accounting\build\Full.exe and rad13 evidence. Duo connected and idle per owner, renderer3 installed, renderer4 paired reference, renderer6 best verified Duo off. No target changes or M7. Await explicit owner response before any more work.
+
+**19:51 UTC | M6 renderer #15 verification only.** Depth ran for all 456 GI-off frames, capture 441/456 exact. Retain Full as last exact build. Timed ABBA session 77848 active. Finish the matching checks for this third attempt only. No more interventions. Await owner after verification.
+
+**19:49 UTC | M6 renderer.** #14 Low exact with 2.183 FPS on integrated Radeon, GI-off 20.011. Third intervention #15 GI-off isolated depth pass in flight session 77848. 20:12 deadline and mandatory consultation apply. No Duo work.
+
+**19:42 UTC | M6.** Third intervention since approval (#15, depth-first opaque and masked surfaces) prepared, no device change. Overlay-only tools/scgi-quality/radeon_depth.py, test builds Depth and DepthCounts. GPU session 23826 still running Low #14. End this window by 20:12 UTC, consult after #15 without further trials if 60 FPS unresolved.
+
+**19:40 UTC | M6 active.** Verified #14 Full shadow writer on GI-off, 16.839 to 20.011 FPS, exact 456/456 with independent review. Source and tests applied. Same Low capture and timing session 23826 running. Counts1 measured >1.15M overwritten samples/frame. [Details](DUO_RENDERER.md). Two attempts since approval. Keep Duo idle.
+
+**19:35 UTC | M6 renderer active.** Intervention 13 gained 3.72 FPS but failed exact parity in three moving frames. 14 tests full depth writer provenance and keeps warmup progression. Session 9391, native Shared Radeon. [Evidence and scratch locations](DUO_RENDERER.md). At most one more distinct approach before consultation. Phone idle.
+
+**ACTIVE | 2026-12-26 19:27 UTC | M6.** Owner approved resumption with a 45-minute window to 20:12 UTC. Priority is native 1080p Radeon Shared GI-off 60 FPS. Inspect shadow cost and verify image parity against hold C. Twelve mobile renderer interventions retained plus eleven earlier desktop, no new intervention yet. Leave Duo connected and idle. Existing stop rule applies.
+
+**BLOCKED | 2026-12-26 18:59 UTC | M6. ALL GI and renderer work
+stopped for owner consultation.** Three interventions since approval
+(10, 11, 12), twelve total mobile, eleven earlier desktop. Last progress
+18:59, [verification, builds, alternatives and recommendation](DUO_RENDERER.md).
+One-query hold protected the cart and doorway in 456/456 frames with
+forced faults, regular off and Low each 456/456 exact. GI-off 16.616
+vs 16.777 FPS, Low 2.1377 vs 2.1385. No speed win. Fastest experimental
+Radeon GI-off 18.857 FPS, 60 target open. All sessions exited. Renderer3
+installed, renderer4 paired reference, renderer6 best verified Duo off.
+Duo left idle at 35% discharging. Shared 140/140 validation. Owner's
+new immediate target is Radeon GI-off native 1080p60 in original
+hour. Keep scene and all targets intact. No new trials or other work
+until owner responds. No M7.
+
+18:55 UTC. Owner now prioritizes integrated AMD Radeon GI-off
+60 FPS in the same hour (roughly 18:46–19:46 UTC). Native Shared
+red, no quality change. This does not change Duo/RTX goals or
+release the mandatory consultation. Third intervention 12 still
+in final timing A2 and independent checks, same session 13051.
+C1 and C2 Low both near 2.138 FPS. See [pass costs](DUO_RENDERER.md).
+
+18:42 UTC. Session 41961 terminal. The capture-only observer
+wrongly stopped uncaptured Low control A1 at 75 seconds because
+the digest file is absent in measurement mode. Preserved trace,
+no sample set. Existing same-duration rendered-frame watchdog now
+used for both Low timing arms via hold12-timed.ps1. Same renderer
+and measurements. Session 13051, output hold12/timed. No new
+intervention. Stop and consult after these results and planned audit.
+
+18:40 UTC, same single intervention 12. All Radeon motion captures
+including forced faults and Low matched their respective references
+456/456. GI-off pooled A 16.777 vs C 16.616 FPS, inconsistent
+timing change. Low ABBA measurement in progress on session 41961,
+then independent timing audit and mandatory owner consultation.
+No further trials. Technical records in [renderer report](DUO_RENDERER.md).
+
+18:32 UTC. Intervention 12 verification in flight. Both F forced
+and C normal GI-off 456/456 exact on integrated AMD. Unforced
+available zeros also occurred at 120 and were protected. Independent
+review complete for GI-off motion. Timing and active Low verification
+remaining within the same bounded check, session 41961 if still
+live. Do not launch any new intervention. Stop and consult after
+the planned result. Phone idle and all limits unchanged.
+
+18:26 UTC. M6. Deferred logging spontaneously reproduced a disappearing
+draw at 17. Ready bit set but count zero for B018 cart, previous
+frame positive. One keep difference, 12 affected pixels matched B018
+exactly. Independent check in independent-renderer8/deferred-audit.md.
+Begin mobile renderer intervention 12, third since approval. Desktop
+overlay only. Retain a current eligible draw on its first zero after
+a positive result in the same view. Do not carry a zero forward as
+positive. Compare original availability A vs protected A on Shared
+red GI off and active Low with timings, plus isolated forced false
+negatives at 17/104/294. Independent verification as part of this
+check. Guard and device unchanged. No tuning after this check.
+Stop and consult the owner immediately at result if unresolved.
+
+18:19 UTC. M6, same mobile priority and counts. [Radeon GI-off
+outliers](DUO_RENDERER.md) localized. Saved geometry projects to the
+exact 450 and 485 pixel masks. A diagnostic suppressing B073 p0000
+and B082 p0001 at 104 and 294 reproduced both original images exactly.
+Other 454 matched. Independent review complete. No accepted fix.
+Checking for spontaneous recurrence with deferred query logging,
+same B, maximum three captures, stop on first changed ledger.
+Phone USB status 3, 35% at 18:10. No physical launch or tuning.
+
+18:10 UTC, 2026-12-26. **M6 open. Physical verification awaits
+charging.** Owner directed desktop checks with the Duo left connected.
+No phone launch, wake, reboot, USB reset or safety change. Last
+read-only status 17:51, 35%, USB present, discharging, 24 C. Keep
+renderer3 installed and renderer4 paired phone reference (Low
+0.909 / 0.910 FPS). At restored charge with existing safeguards,
+first verify renderer6 active Low against renderer4 before further
+mobile changes. Renderer6 GI-off 9.819 / 9.833 FPS on native red
+Shared with matching images. Targets unchanged. No M7.
+
+[Mobile renderer](DUO_RENDERER.md) remains first. Radeon GI-off
+16.83 to 18.85 FPS in the four-light experiment, active Low about
+2.13 FPS unchanged. Five new logged GI-off captures, 356,880
+ready records. B repeated four times with matching image ledgers.
+One different visibility decision vs A at 376. No recurrence or
+explanation of earlier doorway outliers or wait stall. Keep both
+changes isolated. Two interventions since owner approval, eleven
+mobile overall and eleven desktop previously retained. No new
+intervention during diagnostics. Next distinct unresolved mobile
+intervention would be third since approval. Stop and consult at
+either mandatory limit. [Patch accounting](PATCH_ACCOUNTING.md)
+and separate donor/receiver checks complete. Prioritize receiver
+work with history and full-scene donors when returning to GI
+tuning. No reduction tested or quality exception. Independent
+evidence in the linked records. No live captures remaining.
+
+18:01 UTC. M6 profiling complete, [patch accounting](PATCH_ACCOUNTING.md).
+A 456-frame ray probe on RTX matched the unmodified control and
+baseline hashes. Average 45,505 updated vs 1,901 nearest sites.
+52.9% of positive returns at these receivers came from outside
+the frustum. Preserve donors and history. Material probe 1-code
+differences, up to 16 pixels per frame. Independent counts and
+limitations recorded. No GI optimization attempted. Shared pre/post
+disk validation 140/140. Mobile first. [Radeon](DUO_RENDERER.md)
+doorway repeat outliers track the same edge across two positions.
+Checking existing A/B visibility observations on desktop only.
+Two interventions since owner approval, eleven overall mobile.
+Last passive USB read 35%, still discharging. No device launches.
+
+17:51 UTC, M6. Independent Radeon timing and image review complete.
+[Renderer evidence](DUO_RENDERER.md). Keep both changes isolated.
+Two interventions since approval, eleven mobile overall. No device
+runs or tuning. Shared disk preflight again passed 140/140. Profiling
+only, new RTX Low red diagnostic counters on emitted graph shaders.
+In the five initial frames slow uncached reads took about nine seconds
+per frame. Stopped just that probe, retained records in scratch
+accounting/route01. Cached reads in route02 matched all five records
+byte for byte. At 216, 46,244 resident, 1,367 nearest positive-tap
+sites including 206 outside the view by representative point. Probe
+hashes differ. Pixel checks against an unchanged replay and independent
+accounting review pending. No removal considered safe from these counts.
+
+17:38 UTC. Owner requested accounting for Kaiju's 46,244 peak
+Shared Low sites vs the Unity talk's approximately 16k Atrio patches.
+Check definitions, levels, reuse, overlap, actual dispatch, contributing
+work and cost first. Keep mobile renderer priority. When returning to
+GI tuning, prioritize isolated reductions only with matched native
+motion, offscreen response, edits, timings and independent review.
+No new cap. Two interventions since approval, eleven mobile overall.
+Radeon checks complete pending final audit. Low 2.132–2.137 FPS.
+All 12 availability replays completed, no unavailable result logged.
+Hold both experimental changes. Phone remains connected and idle.
+
+17:22 UTC. All four AMD availability captures and four GI-off timing
+runs completed without an unavailable result. B saved 6.27 ms opaque
+again, but an edge difference moved from 104 to 294. Low A/B differed
+by one code at four pixels on frame 65. Both variants isolated. Low
+timings and review pending. Physical mobile checks still open.
+[Evidence](DUO_RENDERER.md).
+
+17:14 UTC. Watchdog Low rerun with availability returned both 456
+reports, all paired groups, no queries logged missing. The new A
+matches the previous A. B differs from A at index 65 only (four
+pixels, one channel level); that index had matched before the stall.
+Do not claim causality or stability. Nonblocking A/B GI-off motion and
+ABBA timing checks for off and Low running on integrated AMD. Desktop
+only, no relaxation of phone qualification, guard or targets.
+
+17:02 UTC. Extended GI-off A/B review complete, see [renderer evidence](DUO_RENDERER.md).
+Bounded Low A 456 frames on integrated AMD. B stopped by watchdog
+after 294 frames matching A. At 17:01:26 traced the stall to
+material_visibility_vulkan.go:203 in vkGetQueryPoolResults with WAIT
+for 84 queries after a completed single-use fence. Prior control
+stall had no trace. Debugger did not localize it, capture watchdog
+did. Test one isolated desktop fix, nonblocking occlusion readback
+with unavailable queries treated visible. Count as intervention 11
+(second since approval) and first code intervention for the stall.
+Keep all settings unchanged. Do not infer the phone has the same issue.
+
+16:48 UTC. Integrated AMD reports 16.79 / 16.83 FPS GI-off A and
+18.77 / 18.81 B with opaque GPU savings on 912/912 intervals.
+First 57 pairs show 217 pixels different by one RGB code. Both
+complete control ledgers equal, stalled prefix differs at index 293.
+Retain the guarded candidate in isolation. Extended Radeon pixel
+check running on D, full Low also pending. No device change.
+
+16:44 UTC. Radeon forced adapter reported 1920×1080. First control
+stalled after 428 frames and exited during debugger inspection. Retain
+the partial ledger. A byte-identical repeat completed. The first full
+GI-off A/B pair disagreed at 450/456 indices, so withhold exact parity
+and keep the candidate isolated. Initial images differ at a handful of
+channels by one code value. A fresh A with verified capture watchdog is
+saving the remaining phase images. One mobile intervention this approval
+(10 total). This is verification of the same variant. Phone remains idle.
+
+16:36 UTC. Three bounded Low captures matched all 456 desktop frames
+and all phone group counts. Six timing reports in [renderer record](DUO_RENDERER.md).
+Duo still 35% at 25 C, USB present but discharging. Owner asked about
+integrated graphics, AMD Vulkan available. Checking the same intervention
+10 and controls there without a system setting change. No new tuning.
+
+16:29 UTC. Intervention 10 desktop GI-off and Low visual preflight
+passed. Independent review matched 456/456 frames per mode and found
+no reliable GPU speedup. Four GPU program tests and 1,048,576 masks
+checked, all four Go suites passed. Isolated Android storage and
+paired kernel check in progress on the RTX. Retain renderer6, native
+APK candidate renderer8 packaged locally only. Duo idle at 35% with
+USB. No phone trial or new tuning until device availability. Prior
+attempts retained. See [results](DUO_RENDERER.md).
+
+16:18 UTC. Renderer6 desktop Shared Low 456 exact and 456 different
+from off. Independent review pending. Begin mobile intervention 10,
+first since owner approval, desktop preflight only. For the existing
+dummy GI path test a bounded sun plus three local lights with all
+shadows intact, in mask order. Never assume slot order among locals.
+Use full dynamic fallback otherwise. Preserve renderer6 as A. Test
+variant creation, branch coverage, all motion indices and timing
+without readbacks. No launch on Duo until charge recovery.
+
+16:17 UTC. Owner confirmed no physical charging help available, leave
+Duo connected and continue desktop checks. No change to guard or device.
+Shared validation passed 140/140. Desktop Shared 1920×1080 Low capture
+pair running with the mobile pipeline enabled in an isolated overlay.
+Both compare to the authored phone route. Previous mask trace has 517
+nonempty four-bit masks, all include slot-zero directional and three
+point/spot lights. All five authored lights cast shadows. Renderer6
+active phone check remains open, no mobile verdict from desktop.
+
+**ACTIVE | 2026-12-26 16:14 UTC | Milestone 6.** Owner approved
+resumption. Nine mobile and eleven desktop interventions retained.
+First check USB recovery and complete renderer6 Low under the existing
+guard. Renderer3 APK verified on device, keyguard showing. After 20
+minutes idle still 35% and discharging. No further device launch until
+sufficient charge. Then evaluate ordered four-light shading on the same
+red Shared route. No visual or guard changes. No new trial yet.
+
+**BLOCKED | 2026-12-26 16:05:47 UTC | Milestone 6. All GI work stopped.**
+Third mobile intervention since 14:34 approval, nine total. Eleven
+prior desktop interventions retained. Wait for owner direction.
+[Evidence and alternatives](DUO_RENDERER.md). Renderer5 cascade
+change slower. Renderer6 outlines improved native 1080p Shared red
+GI-off to 9.819 / 9.833 FPS with 456 matched frames, still short of
+30 and 60. Renderer7 single-light eligibility failed desktop preflight
+on the actual multi-light scene. No phone deployment. Last progress
+16:05:47, final mask trace explained the absent branch. Renderer3
+installed, renderer4 verified GI pair, renderer6 retained for GI-off.
+Duo battery 35% USB, locked and reachable. No guard or access changes.
+Pending charge recovery and renderer6 active Low motion and timing
+before more renderer work. No GI tuning, milestone or target change.
+M7 has not started.
+
+16:01 UTC. Independent desktop review completed, Shared validation
+140/140. Prepare mobile intervention 9 (third since approval) in
+isolation. Test whether omitting unreachable local-light code when the
+final uniform mask guarantees exactly one directional light reduces
+opaque cost. Keep renderer6 full fallback for all other cases. No
+new pipeline count or GI tuning. Validate the shader branch and lamp
+fallback before the guarded phone replay. USB declining at 35%, no
+new phone run yet. Renderer6 active Low still pending.
+
+15:59 UTC. Duo renderer6 GI-off 9.819 / 9.833 FPS. Independent
+review passed 456 motion frames, combine 4.59 vs 17 ms. Restored
+renderer3 under guard. Desktop paired replays completed 28/28,
+2,736 lower-preset hashes matched, disk validations passed. Pending
+active Low guard at 35% USB battery and last paired review. No
+device security or charging settings changed. Two mobile trials
+since approval, eight total. [Evidence](DUO_RENDERER.md).
+
+15:47 UTC. Mobile 7 rejected, GI-on 0.908 / 0.908 FPS with 456
+poses and pixels matched, restored renderer3. Renderer6 (mobile 8)
+Duo GI-off guarded replay running. Desktop 16-run independent review
+passed for parity. A/B/B/A timing isolation confirmed lower GPU combine
+cost, variable CPU intervals. Paired full Low/Medium/High motion is
+in progress. Battery 36%, guard still requires 35% before launch.
+See [report](DUO_RENDERER.md). Prior 6 attempts retained, two since
+approval. No mobile GI tuning or M7.
+
+15:31 UTC. Shared composition check intervention 8 passed four Go
+suites and 16 desktop replays at 1440p. All 1,824 motion frames and
+152 endpoints equal, Ultra 190.07 interior and 127.95 exterior.
+Pending independent review. Renderer6 phone trial awaits guarded
+renderer5 active pair and rollback. Renderer5 active hashes match,
+GI-off independently rejected for slower times. No GI tuning.
+[Details and evidence](DUO_RENDERER.md).
+
+15:14 UTC. Intervention 7 renderer5 lost, 8.355 / 8.365 FPS
+vs 8.807 / 8.809 on renderer4, 456 exact GI-off frames. Active
+Low regression only running under guard. Reject compact cascade
+path for GI-off. Renderer4 active parity and unchanged timings
+independently confirmed. Next intervention 8, second after approval,
+restore position-output recognition for the combine pass. Reject
+all uncertain outputs, including dynamic selection flags. Measure
+against renderer4 with the original cascade implementation, unchanged
+1080p route, archive and GI settings. Keep prior controls.
+
+15:07 UTC. Renderer4 Low matched all M6m frames, 0.9091 / 0.9104
+FPS, no substantial throughput gain. Restored renderer3. Validation
+140/140 unchanged. Intervention 7 renderer5 cascade variant now on
+Duo for GI-off motion/timing, independent boundary tests passed.
+See [Duo renderer record](DUO_RENDERER.md). Prior limits intact.
+
+14:47 UTC. Active renderer4 Low capture matched 456/456 raw hashes,
+minimum 1566744 kB. Timing and repeat pending. Start preparation for
+intervention 7, first since approval. Test reducing duplicated shadow
+sampling code from five to three constant-sampler sites. Preserve
+order, coordinates, taps, blend math, lights, masks and quality.
+GI-off red full 1080p comparison to renderer4 first and GI-on parity
+and repeat checks before retaining. Renderer3 rollback. No GI tuning.
+
+14:40 UTC. Renderer4 previous GI-off timing pair independently
+verified. The opt-in shader setting reproduces the tested modules
+exactly. Pre-existing materialbuild TestUniformMapCook failure
+reproduced against HEAD, see [results](DUO_RENDERER.md). This
+could prevent skipping unnecessary selection reads in combine.
+Renderer4 active Low guarded regression still running. No new mobile
+attempt yet. Next check the equivalent cascade path.
+
+**ACTIVE | 2026-12-26 14:34 UTC | Milestone 6.** Owner approved
+resumption after the 08:02 stop. Six mobile and eleven desktop
+interventions retained. First finish verification of intervention 6
+using renderer4/on.ps1 against renderer3 and M6m, native Shared 1080p
+red Low, preserved archive and controls. Require equivalent motion
+and inspect both measurements. No new tuning intervention yet.
+Independent timing review due. Then investigate equivalent shadow
+visibility under the same limits. Guard intact, device checked and
+renderer4-on-before validation passed 140/140. No changes to GI tuning.
+
+**BLOCKED | 2026-12-26 08:02 UTC | Milestone 6. All GI work stopped.**
+Wait for owner direction. Three interventions since the 06:26
+consultation and six mobile overall. No reset. Eleven desktop
+interventions retained. See [renderer evidence](DUO_RENDERER.md).
+Native 1920×1080 Shared red GI-off pairs progressed from M6mc
+6.54/6.52 FPS to renderer2b 7.27/7.24 (shared pipelines and short
+receiver), renderer3 8.20/8.21 (bounded texture reuse), and isolated
+renderer4 8.81/8.81 (first directional light). All 456 GI-off hashes
+match per build. Last progress 08:02 UTC, opaque mean 78.47 ms.
+Every frame still misses 30 and 60. No change to scene or targets.
+
+Restored verified .cache/scgi/renderer3/original-tour.apk and
+interactive mode by digest, locked and connected. Low tinybvh GPU
+0.906/0.905 FPS, both modes independently checked against 456-frame
+references. Validation 140/140. Renderer4 off-only trial and
+preflight/capture review preserved. No independent renderer4 timing
+review, active Low check, production integration or postflight after
+stop. No M7. Recommend approval to verify the directional variant
+with active lighting, then profile equivalent cascade visibility.
+Alternative is a composition bandwidth study. No further work until
+the owner responds.
+
+07:56 UTC. Renderer3 independent Low pass for parity only, saved
+as last verified APK and control. Renderer4 preflight passed, isolated
+GI-off trial controller and evidence in .cache/scgi/renderer4.
+Third follow-up, sixth overall. Finish restoration and report this
+trial only, then stop on unresolved performance. See
+[renderer evidence](DUO_RENDERER.md).
+
+07:53 UTC. Renderer3 on repeat 0.90597 / 0.90527 FPS and off
+8.204 / 8.213 FPS. Guard clear and interactive restored, both 456
+frame sequences byte equal to M6m. Validation 140/140, active
+independent review pending. Preserve renderer3. [Results](DUO_RENDERER.md).
+Third authorized follow-up, cumulative mobile intervention 6, is
+an isolated first directional light fast path in graph PBR. Test
+the native GI-off red motion and two timing passes against renderer3,
+unchanged archive, with exact hashes before timings. No quality
+changes. Automatically restore renderer3. Stop and consult after
+this trial if unresolved. No other intervention, GI tuning or M7.
+
+07:33 UTC. Renderer3 Low active capture 456/456 decoded frames,
+digests and poses exact. GI-off verification passed independently at
+8.20/8.21 FPS. Approximately 98–99% of improvement against renderer2b
+occurs on the 48 frames with reduced desktop uploads. See
+[renderer report](DUO_RENDERER.md). Active Low timings in progress.
+Two interventions since approval, five cumulative mobile. Next
+candidate after verification is a constant-index directional light
+path for the first mask bit, retaining identical direct light and
+shadow calculations. Keep original player and all mobile guards.
+
+07:21 UTC. Repeatable renderer3 GI-off improvement to 8.204 and
+8.213 FPS with p95 187.921 and 188.549 ms. All 456 frames identical.
+Sample low 1807904 kB. Independent phone check requested. Guarded
+Low regression underway. Count 5 mobile, two since approval. 30/60
+still open. No change to GI settings, scene, lighting or resolution.
+
+07:15 UTC. Corrected renderer2b Low 0.88849 and 0.89232 FPS vs
+M6mc 0.88971 and 0.88712. All 456 on and 456 off frames identical.
+Guard clear, sample low 1611496 kB over corrected runs. Config restored.
+Postflight 140/140. Independent GI-on audit requested. Renderer3 guarded
+GI-off started on Duo. See [renderer report](DUO_RENDERER.md).
+No tuning of GI. Fifth mobile intervention in progress.
+
+06:55 UTC Milestone 6. renderer2b Low enabled also matched all 456
+M6m raw hashes, poses and decoded frames. Sample minimum 1795192 kB
+across 48 capture readings. Timing and warm repeat still running
+under guard. Renderer3 built separately, pending Duo. Desktop reserve
+trace reduced 166 loads on 51 frames to 20 on 8 and independently
+verified teardown. See [Duo renderer evidence](DUO_RENDERER.md).
+Counts 11 desktop, 5 mobile (two since 06:26 approval), no GI tuning.
+
+06:47 UTC Milestone 6 renderer investigation. Count intervention 5
+(second since approval) for bounded immutable image retention. Last
+progress .cache/scgi/raster-census desktop 1920x1080 red GI-off
+visibility trace with mobile streaming. 162 of 166 timed loads were
+previously used full textures. Projected ~24 remaining for 48 spare
+textures before Vulkan padding, order dependent. Test an explicit
+256 MiB inactive-image budget, no change to resident visible textures,
+lighting or content. Control renderer2b. Test units, original route
+hashes, guard, both timing repeats and independent checks. Preflight
+renderer3-before.json 140/140. Active Low regression on installed
+renderer2b still running under guard. Keep source snapshot unchanged.
+Original M6mc, prior interventions and stop history retained.
+
+06:43 UTC. Intervention 4 corrected renderer2b independently checked
+GI off. 7.271 / 7.242 FPS, 456/456 equivalent raw frames. Min 1854824
+kB of 23 samples. Remaining bottlenecks reported. Low on.ps1 guarded
+capture + timings started for regression only. No GI tuning. See
+[renderer report](DUO_RENDERER.md) and independent-renderer2/audit.md.
+
+06:39 UTC. [Duo renderer results](DUO_RENDERER.md). Intervention 4
+continues. The corrected renderer2b APK matches all 456 M6m GI-off
+readback hashes. Minimum sampled available memory 2099764 kB in
+capture. First and warm GI-off measurements underway, followed by
+active Low regression only. Both Go test packages passed. Instrumented
+renderer2 sustained 7.347 and 7.367 FPS vs 6.536 and 6.521 for M6mc.
+No attempt count change or GI tuning. No acceptance claim.
+
+06:33 UTC mobile renderer progress. renderer2/off.ps1 completed
+456/456 native GI-off identical raw readbacks vs M6m, then timing.
+Startup logs show 2 pipeline pairs built, 137 hits. Sampled available
+memory minimum 1983916 kB during capture vs 492792 on the prior stop.
+Desktop switch0/1 all 144 hashes equal and short/full switches observed.
+Independent review found lifetime issue if first layout owner goes away.
+Same intervention, retain layout with pipeline pair until final release.
+Retest corrected renderer2b APK e2b99ff21985d61eff0c52835ff8ee7b41b9eaa51ac6873a27773a09fded0e4f
+without startup logging after renderer2 timings. Original 1080p motion
+and edited scene checks intact. renderer2b/source.zip SHA-256
+b75c1ea1e066a57d2cc039b0c7d08fe7803c403842ef16eba06b29b98ae369df.
+Corrected desktop switch check also 144 exact. Sharing is first after
+approval, fourth mobile overall. No further intervention yet.
+
+**ACTIVE | 2026-12-26 06:26 UTC | Milestone 6.** Owner approved
+investigating graphics pipeline memory sharing after the 06:23 stop.
+First follow-up, fourth mobile intervention overall. Prior three and
+11 desktop interventions retained. No GI tuning until mobile renderer
+findings reported. Shared saved validation 140/140 at renderer2-before.json.
+Controls M6mc and failed renderer1, original 1920x1080 red motion,
+safeguards unchanged. 126 solid and 13 masked materials have just two
+distinct vertex/fragment bytecode pairs. Test sharing only the immutable
+Android graphics pipelines under identical complete state and retaining
+separate material instances, parameters and layout lifetimes. Expect
+lower memory use, unchanged raw pixels and no change to active GI.
+Verify descriptor transitions, original route, guard and warm timings.
+Last verified phone APK duo-low6mc/original-tour.apk retained.
+
+**BLOCKED | 2026-12-26 06:23 UTC | Milestone 6. All GI work stopped.**
+Consult owner before any further work. Counting the first GI-off
+renderer fix conservatively as mobile performance intervention 3 under
+the same unresolved Duo 2 whole-game target. No clock or attempt reset
+on the priority change. The two previous mobile changes were GI-on
+M6l link prefetch (0.80 FPS) and M6m paired directions (0.89). Neither
+affects GI-off. Desktop remains at 11 interventions. Prior approvals
+and all targets retained. No M7 work. GI-off renderer remains the priority.
+
+Intervention 3 specialized the four-word surface fallback in an extra
+Android graphics pipeline. Keep the uncommitted candidate under
+src/rendering including spirv/fixed_length.go and its test, and
+short_surface_vulkan.go. Not approved for deployment. Last evidence
+06:23 UTC after the capture guard fired at 06:22:20. First 30/456
+indexed 1080p RGBA digests exact against M6m off. Two consecutive
+MemAvailable samples 501096 and 492792 kB below 800000 kB. Controller
+stopped research package. No complete motion run, no candidate timings,
+no warm repeat, no speed claim. Previously verified M6mc restored by
+hash, interactive, keyguard intact, no new launch. 3661724 kB available
+after stop. Build and logs in .cache/scgi/renderer1 (capture.ps1,
+off-red-capture-renderer1.ram.log, .stop.log, partial/actual.sha256,
+restored.log). Failed APK 6e4d517073006bbcdcdd035671f884eab8ed9046475caf5d109c69ec48df27ee.
+Independent-renderer1/audit.md checked fragment equivalence and code.
+Desktop-only forced variant switch0/switch1 all 144 hashes matched,
+including off/on/off, with counts confirming variant use. Temporary
+overlay renderer1-src/toggle.py. Saved project unchanged, preflight
+140/140. No postflight after mandatory stop.
+
+Extra pipeline residency is plausible, not proven. Recommend profiling
+memory and sharing equivalent graphics pipelines across material
+instances with identical full pipeline state. Alternatively, defer
+creating the unused variant, or shelve this change and target direct-light
+visibility. Retain the same guard and matched reference. Do not launch,
+edit, tune or advance before owner direction. Investigation committed
+locally at 30448d2fd27d5807bcdcdef5e7bfc1c04f0b7173. No push.
+
+06:18 UTC. Investigation checkpoint 30448d2fd27d5807bcdcdef5e7bfc1c04f0b7173,
+local only. Independent M6mc audit complete. New owner-directed problem
+is the 6.52-6.54 FPS GI-disabled mobile renderer, measured with all GI
+updates off. First renderer intervention, third mobile performance
+intervention overall. M6l/m targeted active GI dispatch only. No reset.
+Use the known 16-byte placeholder descriptor length to specialize
+an optional Android fragment pipeline. Keep the normal pipeline for all
+other descriptors and enable/disable transitions. Expect lower shader
+cost without changing lighting, shadows, geometry, sampling or colors,
+based on the earlier receiver-free diagnostic. Compare full 456-frame
+1080p GI-off capture to the M6l/M6m reference, measure against M6mc
+and verify the active receiver fallback. No archive or content edits.
+Validation before work .cache/scgi/renderer1-before.json 140/140.
+Apply the stop rule immediately if the limit is reached.
+
 **2026-12-26 06:15 UTC | Milestone 6 | Mobile renderer priority.**
 GI-off attribution and reproducible controls in [DUO_BASELINE](DUO_BASELINE.md).
 All 19 reports recomputed from raw samples. Local manifest
