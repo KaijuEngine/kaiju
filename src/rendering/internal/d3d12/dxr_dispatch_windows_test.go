@@ -113,11 +113,13 @@ func TestDXRDispatch(t *testing.T) {
 		f.FilterPush = nil
 		f.Library = nil
 		f.Compute = dxil.LookupName("dxr_indirect")
+		f.Resolve = dxil.LookupName("dxr_resolve")
 		pass := &indirect
 		push := [20]float32{0: 1, 4: 1, 5: 1, 6: 1, 7: 1, 10: 2, 11: 10, 19: 1}
 		if tc.contact {
 			pass = &direct
 			f.Compute = dxil.LookupName("dxr_effects")
+			f.Resolve = nil
 			push = [20]float32{2: 1, 3: 1, 10: 2, 11: 10, 19: 1}
 		}
 		if tc.dedicated {

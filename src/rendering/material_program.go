@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/build"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering/dxil"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -20,12 +21,13 @@ const MaterialProgramVersion = 1
 type MaterialProgram struct {
 	Version     int
 	Surface     MaterialModule
-	Shadow      *MaterialModule `json:",omitempty"`
-	Picking     *MaterialModule `json:",omitempty"`
-	Motion      *MaterialModule `json:",omitempty"`
-	MotionTime  bool            `json:",omitempty"`
-	MotionView  bool            `json:",omitempty"`
-	MotionLight bool            `json:",omitempty"`
+	RaySurface  *materials.RaySurface `json:",omitempty"`
+	Shadow      *MaterialModule       `json:",omitempty"`
+	Picking     *MaterialModule       `json:",omitempty"`
+	Motion      *MaterialModule       `json:",omitempty"`
+	MotionTime  bool                  `json:",omitempty"`
+	MotionView  bool                  `json:",omitempty"`
+	MotionLight bool                  `json:",omitempty"`
 }
 
 type MaterialModule struct {
@@ -35,6 +37,7 @@ type MaterialModule struct {
 
 type materialModules struct {
 	vertex, fragment []byte
+	ray              *materials.RaySurface
 }
 
 func (s *Shader) loadStudioDXIL(vs, fs []byte) error {
@@ -72,7 +75,7 @@ func (m *MaterialModule) bind(picking bool) (ShaderData, error) {
 		sd.VertexSpv == "" || sd.FragmentSpv == "" || sd.ComputeSpv != "" || sd.GeometrySpv != "" || sd.TessellationControlSpv != "" || sd.TessellationEvaluationSpv != "" || len(sd.LayoutGroups) != 2 {
 		return ShaderData{}, fmt.Errorf("invalid compiled material shader %q", sd.Name)
 	}
-	sd.modules = &materialModules{m.Vertex, m.Fragment}
+	sd.modules = &materialModules{vertex: m.Vertex, fragment: m.Fragment}
 	c := sd.Compile()
 	if err := c.validateInterface(); err != nil {
 		return ShaderData{}, err
@@ -103,6 +106,12 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 	if err != nil {
 		return empty, empty, err
 	}
+	if p.RaySurface != nil {
+		if !d.validRaySurface(&surface) {
+			return empty, empty, fmt.Errorf("%s: invalid ray surface bindings", surface.Name)
+		}
+		surface.modules.ray = p.RaySurface
+	}
 	data := surface.Compile()
 	n := data.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
 	// An opaque variant can optimize away its only sample (e.g. opacity).
@@ -128,6 +137,39 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 		return empty, empty, fmt.Errorf("%s: incompatible shadow program", surface.Name)
 	}
 	return surface, shadow, nil
+}
+
+// Verify the one-based hit bindings before they can index a draw record.
+func (d *MaterialData) validRaySurface(s *ShaderData) bool {
+	r := d.Program.RaySurface
+	if !d.IsLit || d.RenderPass != "opaque.renderpass" || r.NormalMap < 0 || r.NormalMap > len(d.Textures) {
+		return false
+	}
+	validScalar := func(slot int) bool {
+		return slot == 0 || slot > 0 && slot <= len(s.Properties) && s.Properties[slot-1].Type == "float"
+	}
+	if mask := r.Mask; mask != nil {
+		if d.ShaderPipeline != "pbr_masked.shaderpipeline" || mask.Texture <= 0 || mask.Texture > len(d.Textures) ||
+			mask.Tint != 0 || mask.Factor[0] != 1 || !validScalar(mask.Scale) {
+			return false
+		}
+	} else if d.ShaderPipeline != "basic.shaderpipeline" && d.ShaderPipeline != "pbr_opaque.shaderpipeline" {
+		return false
+	}
+	orm := 0
+	for _, v := range []*materials.RayValue{&r.Base, &r.Emission, &r.Metallic, &r.Roughness, &r.Occlusion} {
+		if v.Texture < 0 || v.Texture > len(d.Textures) || !validScalar(v.Scale) ||
+			v.Tint < 0 || v.Tint > len(s.Properties) || v.Tint != 0 && !s.Properties[v.Tint-1].Color {
+			return false
+		}
+		if v != &r.Base && v != &r.Emission {
+			if v.Tint != 0 || v.Vertex || orm != 0 && v.Texture != 0 && orm != v.Texture {
+				return false
+			}
+			orm = max(orm, v.Texture)
+		}
+	}
+	return true
 }
 
 func sameParameterSlots(a, b []ShaderProperty) bool {

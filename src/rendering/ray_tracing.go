@@ -9,9 +9,13 @@ import (
 	"kaijuengine.com/rendering/lighting"
 )
 
-// RayTracingSettings opts the primary game view into hardware ray queries.
+// RayTracingSettings requests ray effects for the primary view. Vulkan
+// can also evaluate diffuse GI using compute traversal without ray queries.
 // Configure before starting the engine. A zero value keeps the raster path.
 type RayTracingSettings struct {
+	// GIQuality controls the diffuse solver independently of reflection samples.
+	// Empty selects medium for older profiles.
+	GIQuality                                                    string
 	Reflections, GlobalIllumination                              bool
 	Backend                                                      lighting.RayBackend
 	Debug                                                        lighting.RayDebug
@@ -42,6 +46,7 @@ func RayTracingProfile(p lighting.RayTracing) RayTracingSettings {
 		return RayTracingSettings{}
 	}
 	return RayTracingSettings{
+		GIQuality:   p.GIQuality,
 		Debug:       p.Debug,
 		Backend:     p.Backend,
 		Reflections: p.Reflections, GlobalIllumination: p.GlobalIllumination,

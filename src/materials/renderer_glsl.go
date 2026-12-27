@@ -250,6 +250,11 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
 			e.write("#define KAIJU_MATERIAL_LIGHT_MASK")
+			// Depth-writing Studio surfaces share the native PBR receiver contract.
+			// The view decides at runtime whether it needs the payload.
+			if !IsBlended(e.Blend) && e.DiagnosticOutput == nil {
+				e.write("#define KAIJU_RAY_SHADOWS")
+			}
 			if e.ReceiverPlane {
 				e.write("#define KAIJU_OPAQUE")
 				e.write("layout(early_fragment_tests) in;")
@@ -303,6 +308,9 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#include \"pbr_lighting.glsl\"")
 		e.write("#include \"scene_indirect.glsl\"")
 		e.write("#include \"sky_visibility.glsl\"")
+		e.write("#ifdef KAIJU_RAY_SHADOWS")
+		e.write("#include \"ray_receiver.glsl\"")
+		e.write("#endif")
 		// pbr_shade.glsl shares the native call signature. The material
 		// variant ignores its instance IDs in favor of a per-view mask.
 		e.write("const ivec4 fragLightIds = ivec4(-1);")

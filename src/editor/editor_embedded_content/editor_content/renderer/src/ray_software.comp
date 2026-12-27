@@ -1,0 +1,8 @@
+#version 450
+#define KAIJU_SOFTWARE_GI
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430, binding=1) readonly buffer SoftwareTree { uint words[]; } softTree;
+#include "ray_masked.glsl"
+#include "ray_software_tree.glsl"
+#include "ray_material.glsl"
+#include "ray_indirect.glsl"

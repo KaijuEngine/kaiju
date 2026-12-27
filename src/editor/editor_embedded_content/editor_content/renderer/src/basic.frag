@@ -52,7 +52,7 @@ void main() {
 	if (weight > 0.0 || (shadowOrigins & 0x80000000u) != 0u) {
 		outNormal.w = indirectMaterial(ambient, (ambientStrength + diff) * sunLightColor * texColor.rgb, texColor.rgb, 1.0);
 	}
-	packRayReceiver(0.5, 0.0);
+	packRayReceiver(0.5, 0.0, texColor.rgb);
 #endif
     vec3 diffuse = diff * sunLightColor * texColor.rgb;
     // Specular (Blinn-Phong)

@@ -75,6 +75,9 @@ func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 
 func (g *GPUDevice) vertexUploadComplete(mesh *Mesh, verts []Vertex) {
 	mesh.captureVertexUpdate(verts)
+	if !mesh.dynamic && g.rays != nil && g.rays.software != nil {
+		mesh.rayData.captureDynamic(verts)
+	}
 	if mesh.dynamic {
 		if g.rays != nil {
 			mesh.rayData.captureDynamic(verts)
@@ -104,8 +107,10 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)
 	mesh.resetVertexHistory()
 	if g.rays != nil && g.rays.advanced {
-		mesh.rayData = g.rayMeshAddresses(id)
-		mesh.rayData.captureDynamic(verts)
+		mesh.rayData = g.captureRayMesh(id, verts, indices)
+		if g.rays.software == nil {
+			mesh.rayData.captureDynamic(verts)
+		}
 	}
 	mesh.cleanup.Stop()
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
@@ -213,7 +218,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 	mesh.resetVertexHistory()
 	g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
 	if g.rays != nil && g.rays.advanced {
-		mesh.rayData = g.rayMeshAddresses(id)
+		mesh.rayData = g.captureRayMesh(id, verts, indices)
 	}
 	mesh.cleanup.Stop()
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {

@@ -127,3 +127,53 @@ func TestGameRayReservations(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSoftwareGIReservations(t *testing.T) {
+	c := rendering.RayTracingCapabilities{SoftwareGI: true}
+	r, _ := lighting.RayTracingPreset("medium")
+	r.DirectionalShadows, r.LocalShadows, r.ContactShadows, r.AmbientOcclusion = false, false, false, false
+	r.GlobalIllumination = true
+	if err := checkGameRays(r, c); err == nil || !strings.Contains(err.Error(), "foliage") {
+		t.Fatal("missing foliage reservation accepted", err)
+	}
+	r.Foliage = false
+	r.Backend = lighting.RayBackendPipeline
+	if err := checkGameRays(r, c); err == nil || !strings.Contains(err.Error(), "pipeline") {
+		t.Fatal("dedicated pipeline accepted in software mode", err)
+	}
+	r.Backend = lighting.RayBackendAuto
+	if err := checkGameRays(r, c); err != nil {
+		t.Fatal("GI alone required hardware reservations", err)
+	}
+	for _, effect := range []*bool{&r.Reflections, &r.DirectionalShadows, &r.LocalShadows, &r.ContactShadows, &r.AmbientOcclusion} {
+		*effect = true
+		if err := checkGameRays(r, c); err == nil {
+			t.Fatal("software GI allowed an unavailable hardware effect", r)
+		}
+		*effect = false
+	}
+	// A software-only renderer can also be selected on a ray-capable device.
+	c.DeviceEnabled, c.ProductionEnabled, c.FoliageEnabled, c.IndirectEnabled = true, true, true, true
+	mixed, _ := lighting.RayTracingPreset("advanced")
+	if err := checkGameRays(mixed, c); err == nil {
+		t.Fatal("software renderer accepted unsupported hardware effects")
+	}
+	tuned := mixed
+	tuned.GIQuality, tuned.IndirectSamples, tuned.GIStrength = "custom", 3, .5
+	if err := checkGameRayEdit(mixed, tuned, c); err != nil {
+		t.Fatal("inherited hardware effects blocked a GI-only edit", err)
+	}
+	if err := checkGameRayEdit(r, tuned, c); err == nil {
+		t.Fatal("GI edit enabled unavailable hardware effects")
+	}
+	c.Forced = true
+	if err := checkGameRayEdit(mixed, tuned, c); err == nil {
+		t.Fatal("GI edit bypassed an explicit driver override")
+	}
+	if err := checkGameRays(r, c); err == nil {
+		t.Fatal("software GI bypassed an explicit driver override")
+	}
+	if err := checkGameRays(r, rendering.RayTracingCapabilities{}); err == nil {
+		t.Fatal("GI accepted with neither backend")
+	}
+}

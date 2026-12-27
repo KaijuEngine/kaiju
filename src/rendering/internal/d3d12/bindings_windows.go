@@ -9,6 +9,8 @@ import (
 	"math"
 	"syscall"
 	"unsafe"
+
+	"kaijuengine.com/rendering/internal/texfilter"
 )
 
 // Upload and descriptor pages are recycled only after their fence retires.
@@ -34,6 +36,7 @@ type uploadPage struct {
 }
 type tablePage struct {
 	views          []singleTextureView
+	samplerKinds   []uint8 // samplerIndex + 1, zero for unknown slots
 	samplers       [singleSamplerCount]uintptr
 	heaps          [2]uintptr
 	cpu, gpu, step [2]uintptr
@@ -136,11 +139,14 @@ func (d *Device) stageGlobals(src []byte) (uintptr, error) {
 }
 
 // All transient table writers, including compute, overwrite the cached
-// SRV identities in their range. The sampler tail remains read-only.
+// SRV and sampler identities in their range. The sampler tail remains read-only.
 func (d *Device) tablesFor(count int) (*tablePage, error) {
 	page, err := d.tableSpace(count)
 	if err == nil && page.views != nil {
 		clear(page.views[page.used : page.used+count])
+		if page.samplerKinds != nil {
+			clear(page.samplerKinds[page.used : page.used+count])
+		}
 	}
 	return page, err
 }
@@ -199,13 +205,22 @@ func (v descriptorView) srv(dimension uint32) shaderView {
 }
 
 func (v descriptorView) sampler() samplerDescription {
+	return v.samplerWithLimit(texfilter.MaxAnisotropy())
+}
+
+func (v descriptorView) samplerWithLimit(limit uint32) samplerDescription {
 	s := samplerDescription{u: 1, v: 1, w: 1, anisotropy: 1, compare: 8, maxLOD: math.MaxFloat32}
 	if v.linear {
 		s.filter = 0x15
 		// Match Vulkan's anisotropic linear texture sampler. Blits expose
 		// one level and use ordinary bilinear filtering.
 		if v.levels > 1 {
-			s.filter, s.anisotropy = 0x55, 16
+			if v.depth || limit == 0 {
+				limit = 16
+			}
+			if limit > 1 {
+				s.filter, s.anisotropy = 0x55, limit
+			}
 		}
 	}
 	if v.depth {
@@ -279,7 +294,7 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 			samplers += int(entry.count)
 		}
 	}
-	p, err := d.tablesFor(srvs)
+	p, err := d.tableSpace(srvs)
 	if err != nil {
 		return err
 	}
@@ -287,6 +302,14 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 	offset := uintptr(p.used)
 	cpuSRV := p.cpu[0] + offset*srvStep
 	cpuSampler := p.cpu[1] + offset*samplerStep
+	if p.views == nil {
+		p.views = make([]singleTextureView, tableCapacity)
+	}
+	if p.samplerKinds == nil {
+		p.samplerKinds = make([]uint8, tableCapacity)
+	}
+	// Buffer views occupy only the SRV heap, so the two offsets can diverge.
+	srvSlot, samplerSlot := p.used, p.used
 	p.used += srvs
 	for _, entry := range layout {
 		if entry.dimension == viewBuffer {
@@ -309,19 +332,31 @@ func (d *Device) bindTables(layout []binding, b Bindings) error {
 				desc.data[0] = uint32(offset / 4)
 			}
 			syscall.SyscallN(method(d.device, 18), d.device, resource, uintptr(unsafe.Pointer(&desc)), cpuSRV)
+			p.views[srvSlot] = singleTextureView{}
+			srvSlot++
 			cpuSRV += srvStep
 			continue
 		}
 		for j := range entry.count {
-			var v descriptorView
+			var key singleTextureView
 			if entry.dimension == view2D {
-				v = textureView(b.Textures[entry.index][j])
-				snapshot.views = append(snapshot.views, v)
+				key = d.graphics.singleView(b.Textures[entry.index][j])
+				snapshot.views = append(snapshot.views, key.view)
 			}
-			desc := v.srv(entry.dimension)
-			sampler := v.sampler()
-			syscall.SyscallN(method(d.device, 18), d.device, v.image, uintptr(unsafe.Pointer(&desc)), cpuSRV)
-			syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), cpuSampler)
+			// Only 2D views carry a resource generation. Always rewrite cube views.
+			if key.id == 0 || p.views[srvSlot] != key {
+				desc := key.view.srv(entry.dimension)
+				syscall.SyscallN(method(d.device, 18), d.device, key.view.image, uintptr(unsafe.Pointer(&desc)), cpuSRV)
+				p.views[srvSlot] = key
+			}
+			kind := uint8(key.view.samplerIndex() + 1)
+			if p.samplerKinds[samplerSlot] != kind {
+				sampler := key.view.sampler()
+				syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), cpuSampler)
+				p.samplerKinds[samplerSlot] = kind
+			}
+			srvSlot++
+			samplerSlot++
 			cpuSRV += srvStep
 			cpuSampler += samplerStep
 		}

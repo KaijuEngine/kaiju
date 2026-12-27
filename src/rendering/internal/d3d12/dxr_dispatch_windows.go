@@ -24,6 +24,7 @@ type RayScene struct {
 type RayPass struct {
 	owner     *Device
 	query     pipeline
+	resolve   pipeline
 	trace     rayState
 	failure   string
 	dedicated bool
@@ -33,14 +34,16 @@ type RayPass struct {
 }
 
 // Slot follows the view's history, independently of the in-flight frame.
-// FilterPush selects a second, compute-only dispatch. Omit Library to use
-// inline ray queries for the first dispatch as well.
+// FilterPush selects a compute resolve. GridPush optionally filters the
+// display grid first. Omit Library for inline queries in the trace dispatch.
 type RayFrame struct {
 	Scene                      RayScene
 	Textures                   [4]*Texture // HDR, position, normal, motion (or position again)
 	Width, Height, Slot        int
+	TraceWidth, TraceHeight    int
+	GridPush                   []byte
 	Lighting, Push, FilterPush []byte
-	Compute, Library           []byte
+	Compute, Library, Resolve  []byte
 }
 
 func (p *RayPass) Dedicated() bool         { return p.dedicated }
@@ -69,6 +72,7 @@ func (p *RayPass) Close() {
 	}
 	p.releaseTargets()
 	p.owner.retirePipeline(p.query)
+	p.owner.retirePipeline(p.resolve)
 	p.owner.retire(p.trace.state)
 	p.owner.retire(p.trace.table)
 	*p = RayPass{}
@@ -176,6 +180,17 @@ func (d *Device) TraceRays(p *RayPass, f *RayFrame) (*Texture, error) {
 		p.dedicated = p.trace.state != 0
 	}
 	filtered := len(f.FilterPush) != 0
+	if len(f.GridPush) != 0 && (!filtered || len(f.GridPush) != 80 || len(f.Resolve) == 0 ||
+		f.TraceWidth <= 0 || f.TraceHeight <= 0 || f.TraceWidth > f.Width || f.TraceHeight > f.Height) {
+		return nil, errors.New("invalid ray display grid")
+	}
+	if filtered && len(f.Resolve) > 0 && p.resolve.state == 0 {
+		resolve, err := d.rayKernel(f.Resolve)
+		if err != nil {
+			return nil, err
+		}
+		p.resolve = resolve
+	}
 	if err := p.targets(w, h, filtered); err != nil {
 		return nil, err
 	}
@@ -187,7 +202,12 @@ func (d *Device) TraceRays(p *RayPass, f *RayFrame) (*Texture, error) {
 	if err != nil {
 		return nil, err
 	}
-	var filter uintptr
+	var filter, grid uintptr
+	if len(f.GridPush) != 0 {
+		if grid, err = d.stage(f.GridPush); err != nil {
+			return nil, err
+		}
+	}
 	if filtered {
 		if filter, err = d.stage(f.FilterPush); err != nil {
 			return nil, err
@@ -234,21 +254,31 @@ func (d *Device) TraceRays(p *RayPass, f *RayFrame) (*Texture, error) {
 	}
 	scalarCall(d.list, 41, 9, scalarCall(raw, 11))
 	scalarCall(d.list, 41, 10, next)
-	x, y := uintptr((f.Width+7)/8), uintptr((f.Height+7)/8)
+	tw, th := f.Width, f.Height
+	if filtered && f.TraceWidth > 0 && f.TraceHeight > 0 && f.TraceWidth <= tw && f.TraceHeight <= th {
+		tw, th = f.TraceWidth, f.TraceHeight
+	}
 	if p.dedicated {
-		p.trace.record(d.dxr.list, f.Width, f.Height)
+		p.trace.record(d.dxr.list, tw, th)
 	} else {
 		scalarCall(d.list, 25, p.query.state)
-		scalarCall(d.list, 14, x, y, 1)
+		scalarCall(d.list, 14, uintptr((tw+7)/8), uintptr((th+7)/8), 1)
 	}
 	if filtered {
 		// The second dispatch consumes the first dispatch's raw UAV.
 		d.particleBarrier(raw)
-		if p.dedicated {
+		if p.resolve.state != 0 {
+			scalarCall(d.list, 25, p.resolve.state)
+		} else if p.dedicated {
 			scalarCall(d.list, 25, p.query.state)
 		}
+		if len(f.GridPush) != 0 {
+			scalarCall(d.list, 37, 1, grid)
+			scalarCall(d.list, 14, uintptr((tw+7)/8), uintptr((th+7)/8), 1)
+			d.particleBarrier(p.history[f.Slot].resource)
+		}
 		scalarCall(d.list, 37, 1, filter)
-		scalarCall(d.list, 14, x, y, 1)
+		scalarCall(d.list, 14, uintptr((f.Width+7)/8), uintptr((f.Height+7)/8), 1)
 	}
 	if p.history[0].resource != 0 {
 		d.transition(p.history[f.Slot].resource, uavState, targetRead)

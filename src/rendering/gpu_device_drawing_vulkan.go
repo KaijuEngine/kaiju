@@ -1201,6 +1201,43 @@ func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass, view RenderViewFra
 	return entry
 }
 
+// Glass reads the opaque color and then blends over it. Complete the opaque
+// lighting first so revealage attenuates indirect and direct light equally.
+// Views without a transparent pass keep the fused transition in combineTargets.
+func (g *GPUDevice) lightOpaqueBeforeGlass(view RenderViewFrame, drawn []*RenderPass) {
+	r := g.rays
+	pass := g.LogicalDevice.renderPassCache["opaque"]
+	if r.view != view.Key() || view.Target() != r.target || pass == nil ||
+		len(pass.textures) < 3 || !slices.Contains(drawn, pass) {
+		return
+	}
+	inputs := []*Texture{&pass.textures[0], &pass.textures[1], &pass.textures[2]}
+	if !rayEffectsCompatible(pass, inputs) {
+		return
+	}
+	state := g.globalUniformsForView(view.Key())
+	if t := state.temporal; t != nil && t.active && !t.recorded {
+		t.drawRigidMotion(g, view, (*GlobalShaderData)(state.mapped[g.Painter.currentFrame]))
+		t.rigidPrepared = true
+	}
+	cmd, err := g.Painter.nextTargetCombineCommand(g)
+	if err != nil {
+		slog.Warn("unable to light opaque pass before transparency", "error", err)
+		return
+	}
+	defer cmd.End()
+	g.Painter.forceQueueCommand(*cmd, false)
+	for _, tex := range inputs {
+		g.TransitionImageLayout(&tex.TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal,
+			gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
+	}
+	r.record(g, cmd.buffer, view.Key(), inputs)
+	for _, tex := range inputs {
+		g.TransitionImageLayout(&tex.TextureId, gpu_types.ImageLayoutColorAttachmentOptimal,
+			gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
+	}
+}
+
 func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderViewFrame) *TextureId {
 	defer tracing.NewRegion("Vulkan.combineTargets").End()
 	draws, combinePass, ok := entry.DrawsAndPass()
@@ -1210,7 +1247,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 	state := g.globalUniformsForView(view.Key())
 	temporal := state.temporal
 	if temporal != nil && temporal.active && !temporal.recorded {
-		temporal.drawRigidMotion(g, view, (*GlobalShaderData)(state.mapped[g.Painter.currentFrame]))
+		if !temporal.rigidPrepared {
+			temporal.drawRigidMotion(g, view, (*GlobalShaderData)(state.mapped[g.Painter.currentFrame]))
+		}
 		temporal.drawParticleMotion(g, view)
 	}
 	cmd := &g.Painter.combineCmds[g.Painter.currentFrame]

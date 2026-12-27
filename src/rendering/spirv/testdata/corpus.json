@@ -859,8 +859,6 @@
     "set 0 binding 1 acceleration structure x1",
     "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
     "set 0 binding 3 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4",
-    "set 0 binding 4 storage buffer x1 read=true write=false [0,0) {0:[]uvec2/a8} runtime=0/8",
-    "set 0 binding 5 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
     "set 0 binding 6 uniform buffer x1 [0,1392) {0:mat4/m16 64:vec4 80:[20]{0:vec4 16:vec4 32:vec4 48:vec4}/a64 1360:uvec4 1376:vec4}",
     "set 0 binding 7 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
@@ -882,8 +880,6 @@
     "set 0 binding 1 acceleration structure x1",
     "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
     "set 0 binding 3 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4",
-    "set 0 binding 4 storage buffer x1 read=true write=false [0,0) {0:[]uvec2/a8} runtime=0/8",
-    "set 0 binding 5 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
     "set 0 binding 6 uniform buffer x1 [0,1392) {0:mat4/m16 64:vec4 80:[20]{0:vec4 16:vec4 32:vec4 48:vec4}/a64 1360:uvec4 1376:vec4}",
     "set 0 binding 7 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
   ],
@@ -950,9 +946,31 @@
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
   ],
+  "ray_resolve.comp.spv": [
+    "comp main 8x8x1",
+    "push [0,80) {0:vec4 16:vec4 32:vec4 48:vec4 64:vec4}",
+    "set 0 binding 0 combined image sampler x4[4] 2D",
+    "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
+    "set 0 binding 3 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 4 storage buffer x1 read=true write=false [0,0) {0:[]uvec2/a8} runtime=0/8",
+    "set 0 binding 5 storage buffer x1 read=true write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
+    "set 0 binding 6 uniform buffer x1 [0,1392) {0:mat4/m16 64:vec4 80:[20]{0:vec4 16:vec4 32:vec4 48:vec4}/a64 1360:uvec4 1376:vec4}"
+  ],
   "ray_skin.comp.spv": [
     "comp main 64x1x1",
     "push [0,32) {0:uvec2 8:uvec2 16:uint 20:uint 24:uint 28:uint}"
+  ],
+  "ray_software.comp.spv": [
+    "comp main 8x8x1",
+    "push [0,80) {0:vec4 16:vec4 32:vec4 48:vec4 64:vec4}",
+    "set 0 binding 0 combined image sampler x4[4] 2D",
+    "set 0 binding 1 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
+    "set 0 binding 3 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 6 uniform buffer x1 [0,1392) {0:mat4/m16 64:vec4 80:[20]{0:vec4 16:vec4 32:vec4 48:vec4}/a64 1360:uvec4 1376:vec4}",
+    "set 0 binding 7 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 9 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
   ],
   "rigid_motion.frag.spv": [
     "frag main 0x0x0",

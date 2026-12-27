@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/rendering/lighting"
 )
 
 // Lua types refer to the names in Classes or LuaLS built-in types.
@@ -189,6 +190,7 @@ func extensionClasses() map[string][]luaField {
 			opt("backend", "'auto'|'query'|'pipeline'"), opt("debug", "'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'"),
 			opt("enabled", "boolean"), opt("quality", "'off'|'low'|'medium'|'high'|'advanced'"),
 			opt("reflections", "boolean"), opt("globalIllumination", "boolean"),
+			opt("giQuality", "'"+strings.Join(lighting.GIQualities(), "'|'")+"'"),
 			opt("reflectionDistance", "number"), opt("reflectionStrength", "number"), opt("maxRoughness", "number"),
 			opt("giDistance", "number"), opt("giStrength", "number"), opt("indirectSamples", "integer"),
 			opt("directionalShadows", "boolean"), opt("localShadows", "boolean"),

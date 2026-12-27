@@ -340,6 +340,17 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 				}
 				continue
 			}
+			// Resolve opaque receivers before the first glass draw samples
+			// the world color. Particle motion still follows transparency.
+			if world && b.rays.active && pass.renderPass.construction.Name == "transparent" {
+				b.markPass("rigid_motion")
+				if err := b.prepareRigidMotion(device, state); err != nil {
+					return errors.Join(err, b.EndWorld(b.globals))
+				}
+				if err := b.rays.resolve(b, device, state); err != nil {
+					return errors.Join(err, b.EndWorld(b.globals))
+				}
+			}
 			if err := b.prepareParticles(pass, view); err != nil {
 				return err
 			}

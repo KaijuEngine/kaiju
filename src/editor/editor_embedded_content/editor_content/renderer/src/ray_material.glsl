@@ -2,7 +2,10 @@
 // in the same buffer, leaving the 24-bit custom index for cutout tests.
 layout(std430, set=0, binding=8) readonly buffer RayInstanceData { uint words[]; } hitData;
 layout(std430, set=0, binding=9) readonly buffer RayTexels { uint words[]; } hitTexels;
-#ifdef KAIJU_DXR
+#ifdef KAIJU_SOFTWARE_GI
+#define RayMeshData uint
+#define RAY_WORD(mesh,i) softTree.words[(mesh)+(i)]
+#elif defined(KAIJU_DXR)
 // DXR indexes a shared mesh buffer in words. Its native vertex stream
 // places UVs and colors before normals (see d3d12.Vertex).
 layout(std430, binding=11) readonly buffer MeshWords { uint words[]; } meshWords;
@@ -64,6 +67,13 @@ vec3 hitVec3(RayMeshData mesh, uint i) {
 }
 
 RayVertex hitVertex(RayMeshData mesh, uint vertex, uint record) {
+#ifdef KAIJU_SOFTWARE_GI
+    // Positions and normals in the software tree already include skinning.
+    uint i = vertex * 9u;
+    return RayVertex(hitVec3(mesh,i),hitVec3(mesh,i+3u),
+        uintBitsToFloat(uvec2(RAY_WORD(mesh,i+6u),RAY_WORD(mesh,i+7u))),
+        unpackUnorm4x8(RAY_WORD(mesh,i+8u)).rgb);
+#else
     // virtual_geometry.Vertex layout is checked by TestRayMaterialLayout.
     uint i = vertex * 27u;
     RayVertex v;
@@ -95,6 +105,7 @@ RayVertex hitVertex(RayMeshData mesh, uint vertex, uint record) {
         v.normal = hitUnit(transpose(inverse(mat3(skin))) * v.normal, v.normal);
     }
     return v;
+#endif
 }
 
 RayMaterial rayMaterial(uint instanceID, uint primitive, vec2 barycentrics,
@@ -102,7 +113,7 @@ RayMaterial rayMaterial(uint instanceID, uint primitive, vec2 barycentrics,
     RayMaterial result = RayMaterial(vec3(0.5), vec3(0.0), -rayDirection, 1.0, 0.0, 1.0);
     uint rec = hitData.words[instanceID];
     if (rec == 0u || primitive >= hitData.words[rec+5u]) return result;
-#ifdef KAIJU_DXR
+#if defined(KAIJU_DXR) || defined(KAIJU_SOFTWARE_GI)
     uint vertices = hitData.words[rec], indices = hitData.words[rec+2u];
 #else
     RayMeshData vertices = RayMeshData(uvec2(hitData.words[rec],hitData.words[rec+1u]));
@@ -116,22 +127,63 @@ RayMaterial rayMaterial(uint instanceID, uint primitive, vec2 barycentrics,
     RayVertex c = hitVertex(vertices, ids.z, rec);
     vec3 w = vec3(1.0-barycentrics.x-barycentrics.y, barycentrics);
     vec2 uv = w.x*a.uv + w.y*b.uv + w.z*c.uv;
-    vec3 tint = unpackUnorm4x8(hitData.words[rec+10u]).rgb * (w.x*a.tint + w.y*b.tint + w.z*c.tint);
-    vec3 diffuse = hitSample(hitData.words[rec+6u],uv,vec3(1.0));
-    if (hitData.words[rec+15u] == 0u) diffuse = hitLinear(diffuse);
+    // See rayMaterials.hitTextures. Studio keeps full RGB factors and AO
+    // in five additional words following the optional skin palette.
+    uint flags = hitData.words[rec+15u];
+    vec3 vertexTint = w.x*a.tint + w.y*b.tint + w.z*c.tint;
+    vec3 tint = unpackUnorm4x8(hitData.words[rec+10u]).rgb;
+    float strength = uintBitsToFloat(hitData.words[rec+13u]);
+    // GI-only draws use a single persistent surface response lookup.
+    // A missing texture is white before application of instance factors.
+    bool response = (flags & 512u) != 0u;
+    uint tile = hitData.words[rec+6u];
+    vec3 diffuse = vec3(1.0), orm = vec3(1.0);
+    if (response) {
+        if (tile != 0u) {
+            uvec2 size = uvec2(hitTexels.words[tile],hitTexels.words[tile+1u]);
+            uvec2 xy = min(uvec2(fract(uv)*vec2(size)),size-1u);
+            uint v = hitTexels.words[tile+2u+xy.y*size.x+xy.x];
+            diffuse = vec3(v&127u,(v>>7u)&127u,(v>>14u)&127u)/127.0;
+            diffuse *= diffuse;
+            orm.rb = vec2((v>>21u)&31u,v>>26u)/vec2(31,63);
+        }
+    } else {
+        orm = hitSample(hitData.words[rec+8u], uv, vec3(1.0));
+        diffuse = hitSample(tile,uv,vec3(1.0));
+        if ((flags & 1u) == 0u) diffuse = hitLinear(diffuse);
+    }
+    if ((flags & 2u) != 0u) {
+        uint extra = rec + 16u + hitData.words[rec+14u] * 16u;
+        vec4 gb = hitJointColumn(extra);
+        tint = vec3(uintBitsToFloat(hitData.words[rec+10u]), gb.xy);
+        vec3 glow = vec3(strength, gb.zw);
+        if ((flags & 16u) != 0u) glow *= vertexTint;
+        if ((flags & 32u) == 0u) {
+            vec3 texel = hitSample(hitData.words[rec+9u], uv, vec3(0.0));
+            glow *= (flags & 8u) != 0u ? texel : hitLinear(texel);
+        }
+        result.emission = max(glow, vec3(0.0));
+        if ((flags & 64u) != 0u) orm.r = 1.0;
+        if ((flags & 128u) != 0u) orm.g = 1.0;
+        if ((flags & 256u) != 0u) orm.b = 1.0;
+        orm.r = clamp(orm.r * uintBitsToFloat(hitData.words[extra+4u]), 0.0, 1.0);
+    } else if (strength > 0.0) {
+        result.emission = strength * hitLinear(hitSample(hitData.words[rec+9u],uv,vec3(0.0)));
+    }
+    if ((flags & 4u) == 0u) tint *= vertexTint;
     result.albedo = clamp(diffuse * tint, 0.0, 1.0);
-    vec3 orm = hitSample(hitData.words[rec+8u], uv, vec3(1.0));
     result.ao = orm.r;
     result.metallic = clamp(orm.b * uintBitsToFloat(hitData.words[rec+11u]),0.0,1.0);
     result.roughness = clamp(orm.g * uintBitsToFloat(hitData.words[rec+12u]),0.045,1.0);
-    float strength = uintBitsToFloat(hitData.words[rec+13u]);
-    if (strength > 0.0)
-        result.emission = strength * hitLinear(hitSample(hitData.words[rec+9u],uv,vec3(0.0)));
 
     vec3 e1 = b.position-a.position, e2 = c.position-a.position;
     mat3 nmat = transpose(mat3(worldToObject));
     vec3 n = hitUnit(nmat*(w.x*a.normal+w.y*b.normal+w.z*c.normal),
         hitUnit(nmat*cross(e1,e2), -rayDirection));
+    if (response) {
+        result.normal = dot(n,rayDirection)>0.0 ? -n : n;
+        return result;
+    }
     // Reconstruct the tangent frame from the actual hit triangle. This also
     // handles mirrored UVs and retains smooth normals when UVs degenerate.
     vec3 mapValue = hitSample(hitData.words[rec+7u],uv,vec3(1.0));

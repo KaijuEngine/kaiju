@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/platform/dynlib"
+	"kaijuengine.com/rendering/internal/gpuid"
 )
 
 const (
@@ -38,6 +39,7 @@ type Device struct {
 	dxr                     dxrDevice
 	distortion              screenPass
 	adapterName             string
+	adapterID               gpuid.ID
 	videoMemory             uint64
 	dxgi, d3d12             dynlib.Library
 	device, queue, list     uintptr
@@ -70,6 +72,8 @@ type Device struct {
 }
 
 func (d *Device) AdapterName() string { return d.adapterName }
+
+func (d *Device) AdapterID() (uint32, uint32) { return d.adapterID.Vendor, d.adapterID.Device }
 
 func (d *Device) VideoMemory() uint64 { return d.videoMemory }
 
@@ -108,37 +112,19 @@ func (d *Device) initializeDesktop(hwnd uintptr, width, height int, warp bool) e
 	if err != nil {
 		return err
 	}
-	var factory, adapter uintptr
+	var factory uintptr
 	hr, _, _ := syscall.SyscallN(createFactory, 0, uintptr(unsafe.Pointer(iidFactory4)), uintptr(unsafe.Pointer(&factory)))
 	if err := check(hr, "CreateDXGIFactory2"); err != nil {
 		return err
 	}
 	defer release(factory)
-	if warp {
-		hr = call(factory, 27, uintptr(unsafe.Pointer(iidAdapter)), uintptr(unsafe.Pointer(&adapter)))
-		if err := check(hr, "EnumWarpAdapter"); err != nil {
-			return err
-		}
-	} else {
-		// Select the default hardware adapter explicitly so diagnostics can
-		// identify the same adapter passed to D3D12CreateDevice.
-		hr = call(factory, 7, 0, uintptr(unsafe.Pointer(&adapter)))
-		if err := check(hr, "EnumAdapters"); err != nil {
-			return err
-		}
-	}
-	defer release(adapter)
-	// DXGI_ADAPTER_DESC in dxgi.h, including the adapter LUID.
-	var desc struct {
-		description                         [128]uint16
-		vendor, device, subsystem, revision uint32
-		video, system, shared               uintptr
-		luid                                uint64
-	}
-	if err := check(call(adapter, 8, uintptr(unsafe.Pointer(&desc))), "GetDesc"); err != nil {
+	adapter, desc, err := selectAdapter(factory, warp)
+	if err != nil {
 		return err
 	}
+	defer release(adapter)
 	d.adapterName = windows.UTF16ToString(desc.description[:])
+	d.adapterID = desc.id
 	d.videoMemory = uint64(desc.video)
 	const featureLevel11 = 0xb000
 	hr, _, _ = syscall.SyscallN(createDevice, adapter, featureLevel11, uintptr(unsafe.Pointer(iidDevice)), uintptr(unsafe.Pointer(&d.device)))
@@ -155,6 +141,58 @@ func (d *Device) initializeDesktop(hwnd uintptr, width, height int, warp bool) e
 		return err
 	}
 	return d.createTargets(width, height)
+}
+
+// DXGI_ADAPTER_DESC1 extends DXGI_ADAPTER_DESC with flags after the LUID.
+type adapterDesc struct {
+	description           [128]uint16
+	id                    gpuid.ID
+	subsystem, revision   uint32
+	video, system, shared uintptr
+	luid                  uint64
+	flags                 uint32
+}
+
+// selectAdapter transfers one COM reference to the caller on success.
+func selectAdapter(factory uintptr, warp bool) (uintptr, adapterDesc, error) {
+	requested, err := gpuid.Requested()
+	if err != nil {
+		return 0, adapterDesc{}, err
+	}
+	if warp && requested != nil {
+		return 0, adapterDesc{}, errors.New("KAIJU_GPU_ID conflicts with KAIJU_D3D12_WARP=1")
+	}
+	for i := uintptr(0); ; i++ {
+		var adapter uintptr
+		var desc adapterDesc
+		getDesc := 8 // IDXGIAdapter.GetDesc
+		switch {
+		case warp:
+			hr := call(factory, 27, uintptr(unsafe.Pointer(iidAdapter)), uintptr(unsafe.Pointer(&adapter)))
+			err = check(hr, "EnumWarpAdapter")
+		case requested == nil:
+			err = check(call(factory, 7, 0, uintptr(unsafe.Pointer(&adapter))), "EnumAdapters")
+		default:
+			hr := call(factory, 12, i, uintptr(unsafe.Pointer(&adapter)))
+			if uint32(hr) == uint32(windows.DXGI_ERROR_NOT_FOUND) {
+				return 0, desc, fmt.Errorf("no hardware adapter for KAIJU_GPU_ID=%s", requested)
+			}
+			err = check(hr, "EnumAdapters1")
+			getDesc = 10 // IDXGIAdapter1.GetDesc1
+		}
+		if err != nil {
+			return 0, desc, err
+		}
+		if err := check(call(adapter, getDesc, uintptr(unsafe.Pointer(&desc))), "GetDesc"); err != nil {
+			release(adapter)
+			return 0, desc, err
+		}
+		const software = 2 // DXGI_ADAPTER_FLAG_SOFTWARE
+		if requested == nil || (desc.flags&software == 0 && desc.id == *requested) {
+			return adapter, desc, nil
+		}
+		release(adapter)
+	}
 }
 
 func (d *Device) createCommands() error {

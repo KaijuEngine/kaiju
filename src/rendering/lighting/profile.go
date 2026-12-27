@@ -220,6 +220,10 @@ func Decode(data []byte) (Config, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return Config{}, fmt.Errorf("trailing lighting data")
 	}
+	// Keep an unconfigured profile at zero so the game's defaults still apply.
+	if c.Default.RayTracing != (RayTracing{}) {
+		c.Default.RayTracing = c.Default.RayTracing.WithIndirectDefaults()
+	}
 	if err := c.Default.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -242,6 +246,10 @@ func Decode(data []byte) (Config, error) {
 		}
 		if err := p.Validate(); err != nil {
 			return Config{}, fmt.Errorf("%s: %w", name, err)
+		}
+		if p.RayTracing != (RayTracing{}) {
+			p.RayTracing = p.RayTracing.WithIndirectDefaults()
+			c.Overrides[name] = p
 		}
 	}
 	return c, nil

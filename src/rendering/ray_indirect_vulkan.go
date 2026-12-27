@@ -1,19 +1,51 @@
 package rendering
 
 import (
+	"errors"
 	"log/slog"
+	"unsafe"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/lighting"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
 // The three cascade origins occupy bits 0..29. The upper bits request the
-// ambient share for ray AO and packed roughness/metallic for secondary rays.
+// ambient share for ray AO and receiver material data for secondary rays.
 const rayIndirectAmbientBit = 1 << 30
 const rayIndirectReceiverBit = 1 << 31
 const rayIndirectShader = "ray_indirect.comp.spv"
+const raySoftwareShader = "ray_software.comp.spv"
+const rayResolveShader = "ray_resolve.comp.spv"
+
+// Keep the ray stack and material registers out of full-size image
+// reconstruction. The layout is compatible with both traversal paths.
+func (e *rayEffects) initSurfaceResolve(g *GPUDevice, stages vk.ShaderStageFlags) error {
+	data := ShaderDataCompiled{Name: "Surface GI resolve"}
+	code, err := data.readStage(g.Painter.caches.AssetDatabase(), "Compute", rayResolveShader)
+	if err != nil {
+		return err
+	}
+	mod, ok := g.createSpvModule(code)
+	if !ok {
+		return errors.New("creating surface GI resolve module")
+	}
+	var id ShaderId
+	id.compModule.Handle = unsafe.Pointer(mod)
+	id.descriptorSetLayout = e.id.descriptorSetLayout
+	err = g.createComputePipeline(&id, ShaderPipelinePushConstantCompiled{
+		Size: rayPushBytes, StageFlags: gpu_enums.ShaderStageFlags(stages),
+	})
+	id.descriptorSetLayout.Handle = nil // owned by e.id
+	if err != nil {
+		g.releaseShaderHandle(id)
+		return err
+	}
+	e.resolve = id
+	return nil
+}
 
 type rayIndirect struct {
 	rayEffects
@@ -37,6 +69,10 @@ func rayIndirectBindings(stages vk.ShaderStageFlags) [10]vk.DescriptorSetLayoutB
 
 func (e *rayIndirect) initIndirect(g *GPUDevice, size int, stages vk.ShaderStageFlags) error {
 	bindings := rayIndirectBindings(stages)
+	if g.rays.software != nil {
+		bindings[1].DescriptorType = vc.DescriptorTypeStorageBuffer
+		return e.init(g, size, raySoftwareShader, bindings[:])
+	}
 	return e.init(g, size, rayIndirectShader, bindings[:])
 }
 
@@ -91,10 +127,13 @@ func indirectPush(u *GlobalShaderData, lights *viewLights, s RayTracingSettings,
 	}
 	if s.Reflections {
 		p.ao = matrix.Vec4{s.ReflectionDistance, s.ReflectionStrength, s.MaxRoughness, 0}
+	} else if s.GlobalIllumination && s.Denoise {
+		// With no specular lobe, the roughness slot carries the cache pitch.
+		p.ao[2] = matrix.Float(s.surfacePitch())
 	}
 	p.ao[3] = matrix.Float(max(1, min(s.IndirectSamples, 4)))
 	if s.GlobalIllumination {
-		p.shadows = matrix.Vec4{s.GIDistance, s.GIStrength, 0, 0}
+		p.shadows = matrix.Vec4{s.GIDistance, s.GIStrength, 0, surfaceQuality(s.GIQuality)}
 	}
 	p.shadows[2] = matrix.Float(phase)
 	var ambient matrix.Vec3
@@ -142,4 +181,51 @@ func indirectPush(u *GlobalShaderData, lights *viewLights, s RayTracingSettings,
 	p.sunlight = ambient.AsVec4WithW(max(.01, s.ShadowDistance))
 	p.filter[0] = matrix.Float(count)
 	return p
+}
+
+// Keep the empty profile at the medium setting and the existing push ABI.
+func surfaceQuality(name string) matrix.Float {
+	switch name {
+	case "low":
+		return 1
+	case "high":
+		return 2
+	case "ultra":
+		return 3
+	case "custom":
+		return 4
+	default:
+		return 0
+	}
+}
+
+// The first dispatch has one invocation per visible surface footprint.
+// Reflections and unfiltered captures retain full raster resolution.
+func (s RayTracingSettings) surfacePitch() uint32 {
+	if !s.GlobalIllumination || s.Reflections || !s.Denoise {
+		return 1
+	}
+	switch s.GIQuality {
+	case "low":
+		return 20
+	case "high":
+		return 4
+	case "ultra":
+		return 1
+	case "custom":
+		return 2
+	default:
+		return 16
+	}
+}
+
+// Keep in lockstep with gridFilter in surface_gi.glsl. Raw and combined
+// reflection views have single-pixel footprints and use the regular path.
+func (s RayTracingSettings) gridFilter() bool {
+	return surfaceQuality(s.GIQuality) == 0 && s.surfacePitch() > 1
+}
+
+func (s RayTracingSettings) surfaceExtent(w, h uint32) (uint32, uint32) {
+	p := s.surfacePitch()
+	return (w + p - 1) / p, (h + p - 1) / p
 }

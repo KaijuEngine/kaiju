@@ -39,6 +39,22 @@ for custom shaders and Material Studio.
   it with `KAIJU_RENDERER=d3d12` also enables DXIL generation. Neither
   variable changes the saved setting or the packaged game's default.
 - `KAIJU_D3D12_WARP=1` selects Microsoft's software adapter for testing.
+- `KAIJU_GPU_ID` selects a hardware model for desktop Vulkan, including
+  offscreen compute, and Windows x64 D3D12. Use two hexadecimal numbers
+  separated by a colon, such as `1002:164e`. Each number accepts one to
+  eight digits without a `0x` prefix. Unset or empty keeps the usual
+  backend selection.
+
+Check `adapter` and `gpuID` in the initialization log to confirm the
+active device. These come from the driver. In Go, read `DeviceName`,
+`VendorID` and `DeviceID` from `device.PhysicalDevice.Properties`.
+On Windows, the `VEN_` and `DEV_` fields in Device Manager's hardware
+IDs identify the vendor and device respectively.
+
+With an explicit ID, Kaiju fails startup for invalid input, an unavailable
+or unsupported device, or a simultaneous D3D12 WARP request. It never
+falls back to a different model. Identical models can share the same
+ID. Selection follows driver enumeration order among matching candidates.
 
 To compare both renderers using one D3D12 release, run these commands
 from the project directory in a fresh PowerShell session.
@@ -48,6 +64,18 @@ from the project directory in a fresh PowerShell session.
 $env:KAIJU_RENDERER = "vulkan"
 .\build\game.exe
 Remove-Item Env:KAIJU_RENDERER
+```
+
+To test a specific model on Windows x64, run the hidden-window driver
+test from `src` with its ID. The test checks rejection of malformed and
+missing IDs before opening both renderers and checking the active ID.
+
+```powershell
+$env:CGO_ENABLED = "0"
+$env:KAIJU_TEST_GPU_SELECTION = "1"
+$env:KAIJU_GPU_ID = "1002:164e"
+go test -v -count=1 -run '^TestGPUSelectionDriver$' ./rendering
+Remove-Item Env:KAIJU_GPU_ID, Env:KAIJU_TEST_GPU_SELECTION
 ```
 
 ## Presentation

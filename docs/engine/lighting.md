@@ -5,7 +5,7 @@ For a walkthrough of the editor controls, start with the
 see [Preview and automate](#preview-and-automate) and
 [Lighting diagnostics](#lighting-diagnostics).
 
-Games can opt into [hardware ray tracing](ray_tracing.md) for shadows, ambient occlusion, reflections and one bounce of diffuse light at startup.
+Games can opt into [ray tracing and surface GI](ray_tracing.md) for shadows, ambient occlusion, reflections and diffuse bounce at startup.
 
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
 
@@ -66,7 +66,7 @@ This saves scene shading work while retaining full-size attachments and history 
 
 ## Rays
 
-Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Changing quality resets the ray controls below it. Clearing **Enabled** preserves custom values. Preview in Lighting, then save and relaunch the game to request hardware support. Unsupported devices keep the raster path. Existing lighting profiles leave ray tracing unconfigured.
+Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Changing base quality resets the ray controls below it. Clearing **Enabled** preserves custom values. Preview in Lighting, then save and relaunch the game to request device support. Vulkan can fall back to compute traversal for GI.
 
 The **Rays** footer shows the latest instance counts and local lights. When GPU timestamps are available, it also shows separate times for building geometry, direct effects and indirect lighting. The backend label identifies the indirect pass. In Lua, `kaiju.render.profile{frames=30}.rayTracing` reports whether the device enabled ray queries (`deviceEnabled`) and the latest primary view ran the effects (`dispatched`). `reflections`, `globalIllumination` and `dedicatedPipeline` show which features ran. Its counts and buffer sizes describe that recording. Use the timing report for measurements across frames.
 
@@ -77,7 +77,11 @@ The **Rays** footer shows the latest instance counts and local lights. When GPU 
 | High | 4 | 48 m | 20 m | Up to 8 | On |
 | Advanced | 2 | 24 m | 10 m | Up to 4 | On |
 
-**Advanced** adds reflections and global illumination to Medium. The other presets keep both off. Set each effect's reach and strength independently. Strength must be above zero and at most 4. Clear its checkbox to disable it. **Max roughness** skips reflections on rougher surfaces. The separate indirect sample count sets 1–4 samples per enabled effect per pixel. Start with 1 and denoising on. See [how secondary hits are shaded](ray_tracing.md#reflections-and-global-illumination) for material limits.
+**Advanced** adds reflections and global illumination to Medium. Other base presets keep both off. Set each effect's reach and strength independently. Strength must be above zero and at most 4. Clear its checkbox to disable it. **Max roughness** skips reflections on rougher surfaces.
+
+Choose **GI quality** separately. Low traces one segment. Medium, High, Ultra and Custom trace up to two. The indirect sample count controls reflections and Custom GI. The Rays footer reports the active backend, GI grid, raster dimensions and available GPU timings. See [GI quality and surface coverage](ray_tracing.md#reflections-and-global-illumination).
+
+Older ray profiles load with Medium GI quality. Their enabled state, reach and strength are preserved in the default, platform and stage scopes. Saving writes the new setting. Profiles without ray settings keep their existing behavior.
 
 **View range** limits which surfaces receive the effects. **Shadow reach** controls directional ray length. Adjust **Sun radius** in radians and **Light radius** in metres to vary softness. Contact shadows and ambient occlusion have separate reach controls. Samples and maximum lights each accept 1 through 8. When denoising, higher **History** weights give previous frames more influence.
 

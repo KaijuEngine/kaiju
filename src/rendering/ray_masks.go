@@ -59,8 +59,10 @@ func (s *skySurface) captureUV(verts []Vertex) {
 		return
 	}
 	s.rayUV = make([]matrix.Vec2, len(verts))
+	s.rayFaded = false
 	for i := range verts {
 		s.rayUV[i] = verts[i].UV0
+		s.rayFaded = s.rayFaded || verts[i].Color[3] != 1
 	}
 }
 
@@ -75,6 +77,23 @@ type rayMaskGroup struct {
 	key      rayMaskKey
 	field    *StaticInstances
 	uv       *matrix.Vec2
+	opacity  int
+}
+
+func rayMaskActive(item DrawInstance, opacity int) bool {
+	b := item.Base()
+	if !b.isActive() || b.destroyed || item.SkinningHeader() != nil {
+		return false
+	}
+	if opacity == 0 {
+		return true
+	}
+	d, ok := item.(*PropertyDrawInstance)
+	if !ok {
+		return false
+	}
+	d.refresh(d.source.current.Load())
+	return d.words(opacity - 1)[0] == math.Float32bits(1)
 }
 
 type rayMasks struct {
@@ -138,9 +157,21 @@ func (m *rayMasks) pack(key rayMaskKey) uint32 {
 func (m *rayMasks) add(group *DrawInstanceGroup, shadeHits bool) {
 	mesh, mat := group.Mesh, group.MaterialInstance
 	if group.destroyed || group.shadowCaster || group.spriteBatch || mesh == nil || mesh.dynamic || mesh.sky == nil ||
-		len(mesh.sky.rayUV) == 0 || len(mesh.sky.indices) != int(mesh.MeshId.indexCount) || mat == nil || mat.Shader == nil ||
-		mat.Shader.data.Fragment != "pbr_masked.frag.spv" || mat.Shader.data.Vertex != "pbr.vert.spv" ||
-		len(mat.Textures) == 0 || mat.Textures[0] == nil || mat.Textures[0].rayMask == nil {
+		len(mesh.sky.rayUV) == 0 || len(mesh.sky.indices) != int(mesh.MeshId.indexCount) || mat == nil || mat.Shader == nil {
+		return
+	}
+	slot, opacity := 0, 0
+	s := &mat.Shader.data
+	if s.modules != nil && s.modules.ray != nil {
+		mask := s.modules.ray.Mask
+		if mask == nil || mask.Vertex && mesh.sky.rayFaded {
+			return
+		}
+		slot, opacity = mask.Texture-1, mask.Scale
+	} else if s.Fragment != "pbr_masked.frag.spv" || s.Vertex != "pbr.vert.spv" {
+		return
+	}
+	if slot < 0 || slot >= len(mat.Textures) || mat.Textures[slot] == nil || mat.Textures[slot].rayMask == nil {
 		return
 	}
 	field := group.static
@@ -148,9 +179,8 @@ func (m *rayMasks) add(group *DrawInstanceGroup, shadeHits bool) {
 		return
 	}
 	for _, item := range group.Instances {
-		b := item.Base()
-		if b.isActive() && !b.destroyed && item.SkinningHeader() == nil {
-			g := rayMaskGroup{group: group, key: rayMaskKey{mesh.sky, mat.Textures[0].rayMask}, field: field, uv: &mesh.sky.rayUV[0]}
+		if rayMaskActive(item, opacity) {
+			g := rayMaskGroup{group: group, key: rayMaskKey{mesh.sky, mat.Textures[slot].rayMask}, field: field, uv: &mesh.sky.rayUV[0], opacity: opacity}
 			if shadeHits && field != nil {
 				g.material = raySource(mat, item)
 			}
@@ -181,7 +211,7 @@ func (r *rayRenderer) captureFoliage(d *Drawings, view *RenderViewFrame, p *geom
 		for j := range pass.draws {
 			groups := pass.draws[j].instanceGroups
 			for k := range groups {
-				if groups[k].MatchesLayer(view.LayerMask()) {
+				if groups[k].MatchesLayer(view.LayerMask()) && !groups[k].MatchesLayer(RenderLayerEditor) {
 					m.add(&groups[k], r.shadeHits)
 				}
 			}
@@ -225,10 +255,10 @@ func (r *rayRenderer) captureFoliage(d *Drawings, view *RenderViewFrame, p *geom
 			continue
 		}
 		for _, item := range g.group.Instances {
-			b := item.Base()
-			if !b.isActive() || b.destroyed || item.SkinningHeader() != nil {
+			if !rayMaskActive(item, g.opacity) {
 				continue
 			}
+			b := item.Base()
 			delta := b.aabb.Center.Subtract(p.eye)
 			if matrix.Abs(delta[0]) <= reach+b.aabb.Extent[0] && matrix.Abs(delta[1]) <= reach+b.aabb.Extent[1] && matrix.Abs(delta[2]) <= reach+b.aabb.Extent[2] {
 				n := len(r.instances)

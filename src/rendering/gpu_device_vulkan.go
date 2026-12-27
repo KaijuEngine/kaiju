@@ -61,7 +61,7 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 	}
 	// Secondary hits fetch the original indexed mesh through device addresses.
 	// Keep the ordinary raster and shadow-only upload flags untouched.
-	if g.rays != nil && g.rays.advanced && rayMeshBuffer(usage) {
+	if g.rays != nil && g.rays.advanced && g.rays.software == nil && rayMeshBuffer(usage) {
 		bufferInfo.Usage |= vulkan_const.BufferUsageShaderDeviceAddressBit
 	}
 	var localBuffer vk.Buffer

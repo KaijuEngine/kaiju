@@ -662,6 +662,9 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 				}
 			} else {
 				device.finishShadowClassification()
+				if rp.construction.Name == "transparent" && device.rays != nil && device.rays.pending {
+					device.lightOpaqueBeforeGlass(view, drawnPasses)
+				}
 				device.DrawView(rp, rpGroup.draws, viewLights, shadows, view, layerMask)
 			}
 			drawnPasses = append(drawnPasses, rp)

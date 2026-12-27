@@ -154,7 +154,7 @@ func bake() error {
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{"dxr_effects", "dxr_indirect", "dxr_library"} {
+	for _, name := range []string{"dxr_effects", "dxr_indirect", "dxr_resolve", "dxr_library"} {
 		code := rays[name]
 		id := sha256.Sum256(code)
 		names[name] = fmt.Sprintf("%x", id)

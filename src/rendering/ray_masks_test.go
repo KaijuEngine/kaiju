@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
 
@@ -45,6 +46,43 @@ func TestRayCoverageUpdates(t *testing.T) {
 	clear(r[0].Pixels)
 	if next := changed.updated(r); next.bits[0] != 0 || next.bits[1] != 0 {
 		t.Fatal("stale cutout")
+	}
+}
+
+func TestRayStudioMaskCapture(t *testing.T) {
+	d := parameterShader(t)
+	d.modules = &materialModules{ray: &materials.RaySurface{
+		Mask: &materials.RayValue{Texture: 2, Scale: 1, Vertex: true, Factor: matrix.Vec3One()},
+	}}
+	coverage := &rayCoverage{1, 1, []uint32{1}}
+	mat := &Material{Shader: NewShader(d.Compile()), Textures: []*Texture{nil, {rayMask: coverage}}}
+	root := mat.Shader.NewPropertyDrawInstance()
+	mesh := &Mesh{}
+	vertices, indices := MeshQuadData()
+	for i := range vertices {
+		vertices[i].Color = matrix.ColorWhite()
+	}
+	mesh.MeshId.indexCount = uint32(len(indices))
+	mesh.setVisibilityGeometry(vertices, indices)
+	mesh.sky.captureUV(vertices)
+	group := DrawInstanceGroup{Mesh: mesh, MaterialInstance: mat, Instances: []DrawInstance{root.NewChild()}}
+	var masks rayMasks
+	masks.add(&group, true)
+	if len(masks.groups) != 0 {
+		t.Fatal("zero instance opacity still cast a shadow")
+	}
+	if err := root.SetFloat("charge", 1); err != nil {
+		t.Fatal(err)
+	}
+	masks.add(&group, true)
+	if len(masks.groups) != 1 || masks.groups[0].key.coverage != coverage {
+		t.Fatal("wrong coverage slot or stale inherited opacity")
+	}
+	vertices[0].Color[3] = .5
+	mesh.sky.captureUV(vertices)
+	masks.add(&group, true)
+	if len(masks.groups) != 1 {
+		t.Fatal("vertex opacity cannot be represented by the texture-only mask")
 	}
 }
 

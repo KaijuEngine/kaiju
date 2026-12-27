@@ -50,6 +50,9 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 		p.Post = lighting.PostPreset("off")
 	}
 	if len(opts.RayTracing) > 0 {
+		if opts.RayTracing["giQuality"] == "" {
+			return lighting.Profile{}, errors.New("giQuality cannot be empty")
+		}
 		if quality, ok := opts.RayTracing["quality"].(string); ok {
 			preset, err := lighting.RayTracingPreset(quality)
 			if err != nil {

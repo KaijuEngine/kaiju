@@ -6,10 +6,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"runtime"
 	"unsafe"
 
+	"kaijuengine.com/rendering/internal/gpuid"
 	vk "kaijuengine.com/rendering/vulkan"
 	c "kaijuengine.com/rendering/vulkan_const"
 )
@@ -86,6 +88,10 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 		}
 		groupsX, groupsY = max(groupsX, pass.GroupsX), max(groupsY, pass.GroupsY)
 	}
+	requested, err := gpuid.Requested()
+	if err != nil {
+		return err
+	}
 	if err := vk.Init(); err != nil {
 		return err
 	}
@@ -115,6 +121,7 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 		return err
 	}
 	last := errors.New("no Vulkan compute queue with sufficient storage and dispatch limits")
+	matched := false
 	// Try other devices only for setup errors. A user callback can have
 	// side effects and must never be replayed on another device.
 	started := false
@@ -128,6 +135,11 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 	for _, pd := range physical[:n] {
 		var props vk.PhysicalDeviceProperties
 		vk.GetPhysicalDeviceProperties(pd, &props)
+		id := gpuid.ID{Vendor: props.VendorID, Device: props.DeviceID}
+		if requested != nil && (id != *requested || props.DeviceType == c.PhysicalDeviceTypeCpu) {
+			continue
+		}
+		matched = true
 		limits := props.Limits
 		if largest > uint64(limits.MaxStorageBufferRange) || groupsX > limits.MaxComputeWorkGroupCount[0] || groupsY > limits.MaxComputeWorkGroupCount[1] ||
 			len(bindings) > int(min(limits.MaxPerStageDescriptorStorageBuffers, limits.MaxDescriptorSetStorageBuffers)) {
@@ -142,11 +154,20 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 				continue
 			}
 			last = runDevice(pd, uint32(i), passes, bindings, readback, limits.MinStorageBufferOffsetAlignment, pushes, replay)
+			if requested != nil && last == nil {
+				slog.Info("Completed Vulkan compute", "adapter", vk.ToString(props.DeviceName[:]), "gpuID", id.String())
+			}
 			if last == nil || started {
 				return last
 			}
 			break
 		}
+	}
+	if requested != nil {
+		if !matched {
+			return fmt.Errorf("offscreen compute: no Vulkan hardware adapter for KAIJU_GPU_ID=%s", requested)
+		}
+		return fmt.Errorf("offscreen compute for KAIJU_GPU_ID=%s: %w", requested, last)
 	}
 	return fmt.Errorf("offscreen compute: %w", last)
 }

@@ -35,7 +35,7 @@ func dxrShaders() (map[string][]byte, error) {
 		out[name] = data
 		return err
 	}
-	for _, stage := range []string{"effects", "indirect"} {
+	for _, stage := range []string{"effects", "indirect", "resolve"} {
 		var diag bytes.Buffer
 		cmd := exec.Command("glslc", "--target-env=vulkan1.2", "-DKAIJU_DXR", "ray_"+stage+".comp", "-o", "-")
 		cmd.Dir = filepath.Join(renderer, "src")

@@ -2,6 +2,7 @@ package lighting
 
 import (
 	"fmt"
+	"slices"
 
 	"kaijuengine.com/matrix"
 )
@@ -11,6 +12,7 @@ import (
 // Distances and local light radii are in meters, sun radius is in radians.
 type RayTracing struct {
 	Quality            string       `json:"quality"`
+	GIQuality          string       `json:"giQuality,omitempty"`
 	Enabled            bool         `json:"enabled"`
 	DirectionalShadows bool         `json:"directionalShadows"`
 	LocalShadows       bool         `json:"localShadows"`
@@ -41,9 +43,18 @@ type RayTracing struct {
 	IndirectSamples    int          `json:"indirectSamples"`
 }
 
+// GIQualities lists the independent diffuse lighting presets. Custom uses
+// IndirectSamples, which also sets the reflection sample count.
+func GIQualities() []string {
+	return []string{"low", "medium", "high", "ultra", "custom"}
+}
+
 // WithIndirectDefaults fills the controls absent from older profiles without
 // enabling either effect. Partially specified controls still need validation.
 func (r RayTracing) WithIndirectDefaults() RayTracing {
+	if r.GIQuality == "" {
+		r.GIQuality = "medium"
+	}
 	if r.IndirectSamples == 0 && r.ReflectionDistance == 0 && r.ReflectionStrength == 0 &&
 		r.MaxRoughness == 0 && r.GIDistance == 0 && r.GIStrength == 0 {
 		r.ReflectionDistance, r.ReflectionStrength, r.MaxRoughness = 12, 1, .65
@@ -101,6 +112,8 @@ func (r RayTracing) Validate() error {
 	}
 	r = r.WithIndirectDefaults()
 	switch {
+	case !slices.Contains(GIQualities(), r.GIQuality):
+		return fmt.Errorf("unknown GI quality %q", r.GIQuality)
 	case r.IndirectSamples < 1 || r.IndirectSamples > 4:
 		return fmt.Errorf("indirect samples must be 1 to 4")
 	case !(r.ReflectionDistance >= .01 && r.ReflectionDistance <= 100000 && r.GIDistance >= .01 && r.GIDistance <= 100000):

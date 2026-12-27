@@ -10,6 +10,7 @@ import (
 // negotiation, and actual dispatch. A raster-only instance never enables
 // the feature probe. Its extension list alone cannot prove feature support.
 type RayTracingCapabilities struct {
+	SoftwareGI             bool   `json:"softwareGI"`
 	DeviceName             string `json:"deviceName"`
 	QueryExtensions        bool   `json:"queryExtensions"`
 	PipelineExtension      bool   `json:"pipelineExtension"`
@@ -118,7 +119,8 @@ func (g *GPUDevice) RayTracingCapabilities() RayTracingCapabilities {
 			}
 		}
 	}
-	if !c.DeviceEnabled {
+	c.SoftwareGI = g.rays != nil && g.rays.software != nil
+	if !c.DeviceEnabled && !c.SoftwareGI {
 		switch {
 		case n.forced && !n.requested:
 			c.DriverOverride = "0"
@@ -138,7 +140,9 @@ func (g *GPUDevice) RayTracingCapabilities() RayTracingCapabilities {
 		}
 		return c
 	}
-	c.MaxInstances, c.MaxPrimitives = d.rayLimits.MaxInstanceCount, d.rayLimits.MaxPrimitiveCount
+	if d.rayLimits != nil {
+		c.MaxInstances, c.MaxPrimitives = d.rayLimits.MaxInstanceCount, d.rayLimits.MaxPrimitiveCount
+	}
 	if c.PipelineEnabled {
 		c.MaxDispatchInvocations = d.rayPipelineLimits.MaxRayDispatchInvocationCount
 	}
@@ -160,6 +164,8 @@ func (g *GPUDevice) RayTracingCapabilities() RayTracingCapabilities {
 		if c.FallbackReason == "" {
 			c.FallbackReason = "no ray dispatch recorded"
 		}
+	case c.SoftwareGI:
+		c.ActiveBackend = "software"
 	case dedicated:
 		c.ActiveBackend = "pipeline"
 	default:

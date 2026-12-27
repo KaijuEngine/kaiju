@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"time"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_workspace"
@@ -132,6 +133,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	catalog.PickOptionWithoutEvent(0)
 	options("toneMap", []string{"ACES", "Reinhard", "Neutral", "None"}, toneMaps)
 	options("rayQuality", []string{"Low", "Medium", "High", "Advanced"}, rayQualities)
+	options("rayGIQuality", []string{"Low", "Medium", "High", "Ultra", "Custom"}, giQualities)
 	for _, form := range forms {
 		if form.Slots == 0 {
 			continue
@@ -468,7 +470,7 @@ func (w *Workspace) Update(dt float64) {
 			platform = runtime.GOOS
 		}
 		if w.el("rayTracingTab").HasClass("active") {
-			w.el("timing").InnerLabel().SetText(rayTiming(device.LogicalDevice.RayQueriesEnabled(), device.RayTracingStats(), t.Passes[:t.Count]))
+			w.el("timing").InnerLabel().SetText(rayTiming(device.RayTracingCapabilities(), device.RayTracingStats(), t.Passes[:t.Count]))
 			return
 		}
 		var cached, deferred int
@@ -498,31 +500,55 @@ func (w *Workspace) Update(dt float64) {
 	}
 }
 
-func rayTiming(enabled bool, stats rendering.RayTracingStats, passes []rendering.GPUPassTiming) string {
-	if !enabled {
-		return "Ray queries unavailable on this device. Preview uses raster lighting."
-	}
+func rayTiming(caps rendering.RayTracingCapabilities, stats rendering.RayTracingStats, passes []rendering.GPUPassTiming) string {
 	if !stats.Dispatched {
+		if caps.SoftwareGI {
+			return "Software GI idle. Check Enabled, Global illumination and visible geometry. Shadows, AO and reflections use raster lighting."
+		}
+		if !caps.DeviceEnabled {
+			return "Ray queries unavailable on this device. Preview uses raster lighting."
+		}
 		return "No ray tracing pass in the latest view. Check Enabled, effects and visible geometry."
 	}
-	msg := fmt.Sprintf("Ray tracing   /   %d instances   /   %d animated   /   %d masked   /   %d local lights",
-		stats.Instances, stats.AnimatedInstances, stats.MaskedInstances, stats.LocalLights)
-	if stats.Reflections || stats.GlobalIllumination {
-		backend := "Ray queries"
-		if stats.DedicatedPipeline {
-			backend = "Ray pipeline"
-		}
-		msg = fmt.Sprintf("%s   /   %d instances   /   %d materials", backend, stats.Instances, stats.Materials)
+	msg := "Ray queries"
+	if stats.DedicatedPipeline {
+		msg = "Ray pipeline"
+	} else if stats.SoftwareGI {
+		msg = "Software GI"
 	}
+	if stats.GlobalIllumination {
+		msg += fmt.Sprintf("   /   %s quality   /   %d×%d GI grid", stats.GIQuality, stats.SurfaceWidth, stats.SurfaceHeight)
+		if stats.SurfaceWidth != stats.TraceWidth || stats.SurfaceHeight != stats.TraceHeight {
+			msg += fmt.Sprintf(" for %d×%d", stats.TraceWidth, stats.TraceHeight)
+		}
+	}
+	var build, effects, indirect time.Duration
 	for _, p := range passes {
 		switch p.Name {
 		case "ray_build":
-			msg += fmt.Sprintf("   /   %.2f ms build", float64(p.Duration)/1e6)
+			build += p.Duration
 		case "ray_effects":
-			msg += fmt.Sprintf("   /   %.2f ms effects", float64(p.Duration)/1e6)
+			effects += p.Duration
 		case "ray_indirect":
-			msg += fmt.Sprintf("   /   %.2f ms indirect", float64(p.Duration)/1e6)
+			indirect += p.Duration
 		}
 	}
-	return msg
+	if stats.Reflections || stats.GlobalIllumination {
+		if indirect > 0 {
+			msg += fmt.Sprintf("   /   %.2f ms indirect", float64(indirect)/1e6)
+		} else {
+			msg += "   /   No indirect timing"
+		}
+	}
+	if build > 0 {
+		msg += fmt.Sprintf("   /   %.2f ms build", float64(build)/1e6)
+	}
+	if effects > 0 && !stats.SoftwareGI {
+		msg += fmt.Sprintf("   /   %.2f ms effects", float64(effects)/1e6)
+	}
+	if stats.Reflections || stats.GlobalIllumination {
+		return msg + fmt.Sprintf("   /   %d instances   /   %d materials", stats.Instances, stats.Materials)
+	}
+	return msg + fmt.Sprintf("   /   %d instances   /   %d animated   /   %d masked   /   %d local lights",
+		stats.Instances, stats.AnimatedInstances, stats.MaskedInstances, stats.LocalLights)
 }

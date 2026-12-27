@@ -1,0 +1,5 @@
+#version 450
+// Full-raster reconstruction has no ray queries or material access.
+#define KAIJU_SURFACE_DISPLAY
+layout(local_size_x=8,local_size_y=8) in;
+#include "ray_indirect.glsl"

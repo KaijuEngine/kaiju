@@ -17,8 +17,8 @@ func TestRayIndirectModules(t *testing.T) {
 		model        spirv.ExecutionModel
 		first, count int
 	}{
-		{"comp", spirv.Compute, 0, 10},
-		{"rgen", spirv.RayGeneration, 0, 8},
+		{"comp", spirv.Compute, 0, 8},
+		{"rgen", spirv.RayGeneration, 0, 6},
 		{"rchit", spirv.ClosestHit, 8, 2},
 		{"rahit", spirv.AnyHit, 7, 1},
 		{"rmiss", spirv.Miss, 0, 0},
@@ -28,12 +28,12 @@ func TestRayIndirectModules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkRayIndirectLayout(t, code, tc.model, tc.first, tc.count)
+			checkRayIndirectLayout(t, code, tc.model, tc.first, tc.count, false)
 		})
 	}
 }
 
-func checkRayIndirectLayout(t *testing.T, code []byte, model spirv.ExecutionModel, first, count int) {
+func checkRayIndirectLayout(t *testing.T, code []byte, model spirv.ExecutionModel, first, count int, software bool) {
 	t.Helper()
 	const compute = vk.ShaderStageFlags(vc.ShaderStageComputeBit)
 	m, err := spirv.Parse(code)
@@ -52,11 +52,20 @@ func checkRayIndirectLayout(t *testing.T, code []byte, model spirv.ExecutionMode
 		stages |= rayPipelineStages
 	}
 	bindings := rayIndirectBindings(stages)
+	if software {
+		bindings[1].DescriptorType = vc.DescriptorTypeStorageBuffer
+	}
 	if len(stage.Descriptors) != count {
 		t.Fatalf("%d descriptors", len(stage.Descriptors))
 	}
 	for i, d := range stage.Descriptors {
-		b := bindings[first+i]
+		index := first + i
+		if model == spirv.Compute && count == 6 && i > 0 {
+			index++ // resolve has no traversal binding
+		} else if (model == spirv.RayGeneration || model == spirv.Compute && count == 8) && i >= 4 {
+			index += 2 // trace never reads or writes filtered image history
+		}
+		b := bindings[index]
 		want := spirv.StorageBuffer
 		switch b.DescriptorType {
 		case vc.DescriptorTypeAccelerationStructureKHR:
@@ -72,7 +81,7 @@ func checkRayIndirectLayout(t *testing.T, code []byte, model spirv.ExecutionMode
 		if d.Binding == 6 && (d.Block == nil || d.Block.End != uint64(packedSize(rayLighting{}))) {
 			t.Fatal("incorrect lighting block")
 		}
-		if d.Binding >= 7 && (d.Block == nil || d.Block.RuntimeStride != 4 || !d.NonWritable || d.NonReadable) {
+		if (d.Binding >= 7 || software && d.Binding == 1) && (d.Block == nil || d.Block.RuntimeStride != 4 || !d.NonWritable || d.NonReadable) {
 			t.Fatalf("binding %d must be a readonly word buffer", d.Binding)
 		}
 	}
@@ -133,6 +142,35 @@ func TestRayIndirectReceiverEncoding(t *testing.T) {
 		unpacked := (xy & 7) | ((xy >> 13) & 56) | ((z & 7) << 6)
 		if q != unpacked || xy&0xfff8fff8 != normalXY&0xfff8fff8 || z&0xfff8 != normalZ&0xfff8 {
 			t.Fatalf("encoding %d as %d", q, unpacked)
+		}
+	}
+}
+
+func TestSurfaceDispatch(t *testing.T) {
+	for name, pitch := range map[string]uint32{"": 16, "low": 20, "medium": 16, "high": 4, "ultra": 1, "custom": 2} {
+		s := RayTracingSettings{GlobalIllumination: true, GIQuality: name, Denoise: true, GIDistance: 6, ShadowDistance: 9, MaxDistance: 10}
+		w, h := s.surfaceExtent(1279, 721)
+		if s.gridFilter() != (name == "" || name == "medium") {
+			t.Fatalf("incorrect display grid path for %q", name)
+		}
+		p := indirectPush(new(GlobalShaderData), new(viewLights), s, new(rayLighting), 0)
+		if w != (1278/pitch)+1 || h != (720/pitch)+1 || p.ao[2] != matrix.Float(pitch) {
+			t.Fatalf("%q dispatch %d x %d, push %v", name, w, h, p.ao)
+		}
+		want := matrix.Float(31)
+		if name == "low" {
+			want = 25
+		}
+		if s.captureReach() != want {
+			t.Errorf("%q reach %v, want %v", name, s.captureReach(), want)
+		}
+		s.Reflections = true
+		if s.surfacePitch() != 1 || s.gridFilter() {
+			t.Fatal("downsampled reflections")
+		}
+		s.Reflections, s.Denoise = false, false
+		if s.surfacePitch() != 1 {
+			t.Fatal("downsampled unfiltered capture")
 		}
 	}
 }

@@ -89,6 +89,9 @@ func TestCookedMotion(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := data.Program
+		if p.RaySurface != nil {
+			t.Fatal("displaced vertex positions cannot use unmodified ray geometry")
+		}
 		if materials.IsBlended(blend) {
 			if p.Motion != nil || p.MotionTime || p.MotionView || p.MotionLight {
 				t.Fatal("transparent surface acquired a motion pass")
@@ -160,6 +163,18 @@ func TestCookedMeshVariants(t *testing.T) {
 				if err := saved.ValidateProgram(); err != nil {
 					t.Fatal(err)
 				}
+				r := saved.Program.RaySurface
+				if (r != nil) != (blend == "opaque" || blend == "masked" && !skinned) {
+					t.Fatal("unexpected ray material for", blend)
+				}
+				if r != nil && (r.Mask != nil) != (blend == "masked") {
+					t.Fatal("unexpected ray coverage for", blend)
+				}
+				if r != nil && (r.Base.Texture != 1 || !r.Base.Linear || r.Base.Vertex ||
+					saved.Program.Surface.Shader.Properties[r.Base.Tint-1].ID != "tint" ||
+					saved.Program.Surface.Shader.Properties[r.Roughness.Scale-1].ID != "fabric.roughness") {
+					t.Fatalf("incorrect raw texture or parameter bindings %+v", r)
+				}
 				if got := saved.Textures; len(got) != 1 || got[0].Texture != "fabric.png" || got[0].Filter != "Nearest" || got[0].Label != "albedo" {
 					t.Fatalf("texture slots %+v", got)
 				}
@@ -219,6 +234,27 @@ func TestReceiverPlanePBR(t *testing.T) {
 		t.Fatal("missing unblended surface or auxiliary pass")
 	}
 	verifyModule(t, data.Program.Surface, data.RenderPass, data.ShaderPipeline)
+	r := data.Program.RaySurface
+	if r == nil || r.Base.Texture != 1 || r.Emission.Texture != 2 || r.NormalMap != 3 ||
+		r.Roughness.Texture != 4 || r.Metallic.Texture != 4 || r.Occlusion.Texture != 4 ||
+		r.Base.Linear || !r.Base.Vertex || r.Emission.Linear || r.Emission.Vertex {
+		t.Fatalf("incorrect stock PBR hit surface %+v", r)
+	}
+	properties := data.Program.Surface.Shader.Properties
+	for slot, id := range map[int]string{r.Base.Tint: "tint", r.Emission.Scale: "emissive",
+		r.Roughness.Scale: "roughness", r.Metallic.Scale: "metallic", r.Occlusion.Scale: "occlusion"} {
+		if slot < 1 || slot > len(properties) || properties[slot-1].ID != id {
+			t.Fatalf("wrong binding for %s: %+v", id, r)
+		}
+	}
+	r.Emission.Scale = r.Base.Tint
+	if data.ValidateProgram() == nil {
+		t.Fatal("accepted color in scalar slot")
+	}
+	data.Program.RaySurface = nil
+	if err := data.ValidateProgram(); err != nil {
+		t.Fatal("legacy PBR program without ray bindings rejected", err)
+	}
 }
 
 func TestCookToonGlass(t *testing.T) {

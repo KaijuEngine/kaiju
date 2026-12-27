@@ -271,6 +271,31 @@ func TestRayShadowLightSelection(t *testing.T) {
 	}
 }
 
+func TestRayHistoryWithSpatialUpscaling(t *testing.T) {
+	var h rayHistory
+	u := GlobalShaderData{Projection: matrix.Mat4Identity()}
+	taa := gpuTemporal{active: true}
+	taa.key.spatial = true
+	taa.push.raster = 672 | 946<<16
+	for i := range 9 {
+		if h.samplePhase(&u, &taa, true) != i%8 || h.ready != (i > 0) {
+			t.Fatal("spatial upscaling reset independent GI filtering", i)
+		}
+		h.recorded = true
+		h.submitted()
+	}
+	taa.push.raster++
+	if h.samplePhase(&u, &taa, true) != 0 || h.ready {
+		t.Fatal("spatial raster size change kept stale history")
+	}
+	h.recorded = true
+	h.submitted()
+	taa.key.spatial, taa.push.valid = false, 2
+	if h.samplePhase(&u, &taa, true) != 0 || h.ready {
+		t.Fatal("switch to jittered rendering retained unjittered history")
+	}
+}
+
 func TestRayHistorySubmissionAndViewport(t *testing.T) {
 	var h rayHistory
 	u := GlobalShaderData{Projection: matrix.Mat4Identity()}

@@ -13,6 +13,7 @@ import (
 
 var toneMaps = []string{"aces", "reinhard", "neutral", "none"}
 var rayQualities = []string{"low", "medium", "high", "advanced"}
+var giQualities = lighting.GIQualities()
 
 // Bind the markup and edits to the same fields on a temporary profile copy.
 // Only the currently selected volume in each tab needs a set of controls.
@@ -164,12 +165,12 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 				"Sets the linear red, green and blue multipliers at the sphere's center. The tint fades toward its edge."),
 		}},
 		{"rayTracing", "Rays", "", 0, []field{
-			{Kind: "heading", Label: "Hardware ray tracing"},
+			{Kind: "heading", Label: "Ray tracing"},
 			control("rayEnabled", "Enabled", &rt.Enabled,
-				"Requests hardware ray tracing for this profile. Save and relaunch the game to apply. Unsupported devices keep raster lighting."),
+				"Enables the selected ray effects. Global illumination can run in software on supported devices. Save and relaunch the game to request new hardware features."),
 			control("rayQuality", "Base quality", &rt.Quality,
-				"Replaces the ray settings below with a preset. Advanced adds reflections and one bounce of diffuse light to Medium."),
-			{Kind: "help", Label: "Changing quality resets the values below. Advanced adds reflections and indirect light to Medium. Save and relaunch the game to apply."},
+				"Replaces the ray settings below with a preset. Advanced adds reflections and global illumination to Medium."),
+			{Kind: "help", Label: "Base quality resets the settings below."},
 			control("rayMaxDistance", "View range (m)", &rt.MaxDistance,
 				"Sets how far from the camera surfaces receive ray-traced effects. The effects fade over the last 10% of this range."),
 			control("raySamples", "Samples (1–8)", &rt.Samples,
@@ -177,7 +178,7 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 			control("rayAnimated", "Animated meshes", &rt.Animated,
 				"Includes skinned meshes and meshes with changing vertices in the geometry rays can hit. Updating their shapes adds GPU work."),
 			control("rayFoliage", "Foliage", &rt.Foliage,
-				"Includes alpha-masked foliage in ray tracing. Rays pass through cutout gaps between leaves."),
+				"Includes alpha-masked foliage in ray tracing. Rays pass through cutout gaps between leaves. Enable foliage at game startup to use it in a live preview."),
 			{Kind: "heading", Label: "Reflections and indirect light"},
 			control("rayReflections", "Reflections", &rt.Reflections,
 				"Traces reflections against scene geometry, including objects outside the camera view, on surfaces within the roughness limit."),
@@ -188,13 +189,15 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 			control("rayMaxRoughness", "Max roughness", &rt.MaxRoughness,
 				"Skips traced reflections on surfaces rougher than this value. Lower it to restrict reflections to glossier materials."),
 			control("rayGI", "Global illumination", &rt.GlobalIllumination,
-				"Traces one bounce of diffuse light so nearby surfaces can light and tint each other."),
+				"Lets nearby surfaces light and tint each other with bounced diffuse light. Software GI uses raster shadows, ambient occlusion and reflections. Choose the Auto backend in automation for software support."),
+			control("rayGIQuality", "GI quality", &rt.GIQuality,
+				"Higher settings trace more rays for bounced light. Choose Custom to use the Samples value below. The footer shows the active GI grid. Reflections or disabling Denoise select full resolution."),
 			control("rayGIDistance", "GI reach (m)", &rt.GIDistance,
 				"Limits how far a diffuse bounce ray can travel from a surface to gather indirect light."),
 			control("rayGIStrength", "GI strength (0–4)", &rt.GIStrength,
 				"Multiplies the brightness of bounced diffuse light. Use 1 for the original brightness or clear Global illumination to turn it off."),
 			control("rayIndirectSamples", "Samples (1–4)", &rt.IndirectSamples,
-				"Sets rays per pixel for each enabled indirect effect. Reflections and global illumination each use this many samples."),
+				"Sets the sample count for reflections and for global illumination when GI quality is Custom."),
 			{Kind: "heading", Label: "Soft shadows"},
 			control("rayDirectional", "Directional lights", &rt.DirectionalShadows,
 				"Traces shadows toward the first shadow-casting directional light. Within range, these replace its shorter contact rays."),
@@ -269,6 +272,8 @@ func (w *Workspace) refreshEnvironment(p lighting.Profile) {
 					w.el(f.ID + "State").InnerLabel().SetText(f.Label + " · " + state)
 				} else if f.ID == "rayQuality" {
 					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(rayQualities, *v))
+				} else if f.ID == "rayGIQuality" {
+					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(giQualities, *v))
 				} else {
 					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(toneMaps, *v))
 				}

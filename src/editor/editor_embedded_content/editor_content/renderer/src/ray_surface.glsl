@@ -22,7 +22,7 @@ bool sameSurface(uint key, vec3 n, float depth, bool moving) {
     return dot(n, normalize(old)) > 0.9;
 }
 
-vec4 filterRayHistory(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec4 motion,
+vec4 filterRayImage(ivec2 pixel, ivec2 size, ivec2 rasterSize, int pitch, vec3 pos, vec3 n, vec4 motion,
                       vec4 current, vec4 lo, vec4 hi, float blend) {
     if (blend <= 0.0) return current;
     vec2 q;
@@ -32,7 +32,7 @@ vec4 filterRayHistory(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec4 motion,
         // Negative validity is a new placement. Never fall through to the
         // camera projection for a receiver without a previous transform.
         if (motion.w < 0.0 || any(isnan(motion)) || any(isinf(motion))) return current;
-        q = vec2(pixel) + motion.xy * vec2(size) + jitter.xy - jitter.zw;
+        q = vec2(pixel) + (motion.xy * vec2(rasterSize) + jitter.xy - jitter.zw)/float(pitch);
         depth = motion.z;
     } else if (raster.z >= 2u) {
         // A stationary camera integrates the jitter sequence in place.
@@ -41,7 +41,7 @@ vec4 filterRayHistory(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec4 motion,
     } else {
         vec4 clip = previousVP * vec4(pos, 1);
         if (clip.w <= 0.0) return current;
-        q = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
+        q = ((clip.xy / clip.w * 0.5 + 0.5) * vec2(rasterSize) - 0.5 - float(pitch/2))/float(pitch);
         depth = clip.w;
     }
     if (!(depth > 0.0 && depth <= 65504.0) ||
@@ -65,4 +65,9 @@ vec4 filterRayHistory(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec4 motion,
     }
     if (weight < 0.05) return current;
     return mix(current, clamp(sum / weight, lo, hi), blend * weight);
+}
+
+vec4 filterRayHistory(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec4 motion,
+                      vec4 current, vec4 lo, vec4 hi, float blend) {
+    return filterRayImage(pixel,size,size,1,pos,n,motion,current,lo,hi,blend);
 }
