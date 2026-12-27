@@ -35,6 +35,22 @@ Stage overrides address the original texture slots. Replacing a streamed default
 
 On devices without fragment feedback, on WebGPU and for vertex reads, single-image textures use ordinary sampling. A UDIM binding uses a merged mip with a maximum edge of 1,024 pixels for the whole grid. Fine details may disappear, especially on large sets. WebGPU materials have eight physical sampler slots. Each UDIM texture and sampler pair uses three slots including two auxiliary bindings. Each ordinary pair uses one.
 
+## Control atlas memory
+
+In **Lighting → Profile**, select a platform or stage. Turn on **Compress
+atlases** to request block compression on supported devices. Leave
+**Compressed pool (MiB)** at zero to share **Atlas target (MiB)**, or
+enter a separate memory target for compressed atlases. Save Lighting to
+keep the choice. The source textures and Material Studio graphs stay editable.
+
+Under **Live virtual textures**, select an image and check its atlas
+format. Kaiju prefers BC3, then ASTC 4×4, with RGBA8 as the fallback.
+Switching formats rebuilds active caches gradually. Check fine detail,
+normals and mask edges up close before enabling lossy compression for
+a platform. Configure RVT compression on each [RVT asset](runtime_virtual_texture.md).
+The live totals include both kinds of atlas. The streaming budget applies
+to SVT only. See [memory controls and MCP counters](../engine/streaming_virtual_textures.md#tune-streaming-memory-and-page-reads).
+
 ## Automation
 
 Use `inspect` with `{"query":"session"}`, then search `help` for `assets.set_virtual_texture`. The editor and headless sessions share the same save operation. Supply the imported asset ID in `--params`, grant save permission and run one content write per script.

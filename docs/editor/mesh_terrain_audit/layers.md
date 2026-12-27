@@ -81,8 +81,66 @@ component to each published section. The game loads up to four new section
 drawings per Stage per frame within that distance of their bounding spheres.
 Moving 10% beyond the range hides those draws. Shared coarse geometry and
 material caches stay available. Existing virtual geometry manages finer
-pages. Physics, entities and component logic remain resident, and dynamic
-texture consumers load eagerly. Zero restores immediate drawing creation.
+pages. Physics, entities and component logic remain resident. Dynamic
+texture consumers load eagerly. Zero disables the outer cutoff. With both
+distances at zero all drawings load immediately.
+
+## Regional HLOD
+
+In **Build profiles**, set **HLOD distance** above zero to cook one distant
+mesh per region. For a 16 × 16 terrain with 32 subdivisions per side centered
+at the origin, use a build grid of 8, HLOD cell size 20, HLOD edge length 2
+and HLOD distance 20. Publish the saved terrain and save Stage. In Play,
+move away until you are more than 22 units from every section's bounding
+sphere. Four detailed draws give way to one regional draw. Move back within
+20 units of any member to restore the detailed drawings.
+
+| Control | Behavior |
+| --- | --- |
+| **HLOD distance** (`hlodDistance`) | Zero disables proxy generation. When **Stream distance** is positive, put this switch below that outer cutoff. A 10% margin on departure prevents repeated switching near the threshold. |
+| **HLOD cell size** (`hlodCellSize`) | Group section bounds centers on a terrain-local XZ grid centered at the origin. Zero uses twice the build grid size. When both are zero each section is its own region. |
+| **HLOD edge length** (`hlodEdgeLength`) | Larger targets remove more interior edges. Zero targets three times the region's mean source edge length. Section seams stay fixed. A lone section with no collapsible edges keeps its original drawing. |
+
+The same settings work on an open draft in Lua.
+
+```lua
+local t = kaiju.terrain
+local d = t.inspect()
+d = t.patch{revision=d.revision, edits={{
+    op="settings", gridSize=8, hlodDistance=20,
+    hlodCellSize=20, hlodEdgeLength=2, streamDistance=0
+}}}
+```
+
+The publisher cooks virtualized geometry for both levels. It reports
+`hlodAssets` and, for materials with named weight channels, `hlodWeightMaps`.
+Each generated **SpatialMesh** component references its proxy and weight
+pages. The region uses the same material and compatible sampler overrides.
+The original sections keep their IDs, collision surfaces and RVT writers.
+Even when Play starts far away, an HLOD writer keeps the original material
+and its live parameters while the detail drawing waits for the camera.
+RVT main pass visibility still applies.
+Water and foliage remain separate. Stage editing shows the detail meshes.
+
+When returning from a distance, Play keeps the proxy visible until the
+whole region's detail draws are ready. The loader shares its four-drawing
+frame budget with regular spatial meshes. Moving the terrain root moves
+both levels. If sections move independently, use different materials,
+become hidden by an RVT volume or lose a group member, Play falls back to
+the original section drawings. Republish to regenerate proxies after
+changing source geometry or weights. This is one aggregate level. Finer
+detail within either mesh follows virtual geometry residency.
+
+`TestTerrainHLODSectionSeams` checks seam positions, normals and reduction.
+`TestTerrainHLODPublish` checks compiled virtual geometry, Stage reload,
+weight pages, collisions and RVT bindings. `TestTerrainHLODCameraSwitch`
+and `TestTerrainHLODFallback` exercise camera movement, overrides, missing
+assets and recovery. `TestTerrainHLODColdWriter` covers hidden writers and
+deferred detail geometry. The `mesh-rvt-material-hlod` integration checks
+rendered receiver pixels as the far writer's parameters change.
+Run `-integrationtest=mesh-terrain-hlod` to publish
+four sections with one shared streaming material, reopen the saved Stage
+and check rendered coverage at near, far and near camera positions.
 
 ## Automation and verification
 

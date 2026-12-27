@@ -31,6 +31,9 @@ func (t *Texture) WriteRegions(device *GPUDevice, src *image.NRGBA, dirty []imag
 		if r.Empty() || !r.In(src.Rect) {
 			return errors.New("invalid RGBA texture region")
 		}
+		if compressedAtlas(t.atlasFormat) && ((r.Min.X-src.Rect.Min.X)|(r.Min.Y-src.Rect.Min.Y)|r.Dx()|r.Dy())&3 != 0 {
+			return errors.New("physical atlas updates must align to whole 4x4 blocks")
+		}
 	}
 	if data := t.pendingData; data != nil {
 		if data.Blocks != nil || data.Dimensions == textures.TextureDimensionsCube ||
@@ -47,6 +50,21 @@ func (t *Texture) WriteRegions(device *GPUDevice, src *image.NRGBA, dirty []imag
 		}
 		t.hasTransparency = transparencyReadStateNone
 		return nil
+	}
+	if compressedAtlas(t.atlasFormat) {
+		if device == nil || device.LogicalDevice.backend != nil || !t.TextureId.IsValid() || t.Format != atlasGPUFormat(t.atlasFormat) || t.MipLevels != 1 {
+			return errors.New("writable compressed atlas unavailable")
+		}
+		requests := make([]GPUImageWriteRequest, len(dirty))
+		for i, r := range dirty {
+			pixels, err := textures.EncodeAtlasRegion(src, r, t.atlasFormat)
+			if err != nil {
+				return err
+			}
+			min := r.Min.Sub(src.Rect.Min)
+			requests[i] = GPUImageWriteRequest{Region: matrix.Vec4i{int32(min.X), int32(min.Y), int32(r.Dx()), int32(r.Dy())}, Pixels: pixels}
+		}
+		return device.textureWritePixelsImpl(t, requests)
 	}
 	if device == nil || !t.TextureId.IsValid() || t.blocks != nil || t.grayView || t.LayerCount > 1 ||
 		(t.Format != gpu_types.FormatR8g8b8a8Unorm && t.Format != gpu_types.FormatR8g8b8a8Srgb) {

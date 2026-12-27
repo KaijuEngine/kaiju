@@ -135,6 +135,10 @@ func remeshModifier(m *Mesh, op Operation, path modifierPath) error {
 // Collapse a maximal independent set of short interior edges. The next
 // pass rechecks their neighborhoods after tangential relaxation.
 func coarsenTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Float) {
+	collapseInterior(m, op, density, false)
+}
+
+func collapseInterior(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Float, keepNormals bool) {
 	type candidate struct {
 		edge   refinementEdge
 		length matrix.Float
@@ -266,6 +270,11 @@ func coarsenTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Fl
 		remap[b] = a
 		count++
 		m.Positions[a] = mid
+		if keepNormals && len(m.Normals) > 0 {
+			if n := m.Normals[a].Add(m.Normals[b]); !n.IsZero() {
+				m.Normals[a] = n.Normal()
+			}
+		}
 		if len(m.UVs) > 0 {
 			m.UVs[a] = matrix.Vec2Lerp(m.UVs[a], m.UVs[b], .5)
 		}
@@ -292,7 +301,9 @@ func coarsenTriangles(m *Mesh, op Operation, density func(matrix.Vec3) matrix.Fl
 			sections = append(sections, m.Sections[i/3])
 		}
 	}
-	m.Normals = nil
+	if !keepNormals {
+		m.Normals = nil
+	}
 	*m = compactMesh(m, indices)
 	m.Sections = sections
 }

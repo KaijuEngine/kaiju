@@ -42,8 +42,16 @@ func TestRVTSession(t *testing.T) {
 			saved := run(t, h, `local r=kaiju.rvt.open() r.path="Content/Valley.rvt" r.settings.layout="surface" kaiju.rvt.save(r)`)
 			id := saved.Data.(Args)["action"].(Args)["id"].(string)
 			run(t, h, fmt.Sprintf(`local r=kaiju.rvt.open{id=%q} assert(r.settings.layout=="surface")
+			assert(r.settings.writerMode=="auto" and r.settings.adaptive==false and r.settings.compression==false)
+			r.settings.writerMode="gpu" r.settings.compression=true r.settings.adaptive=true r.settings.virtualSide=512
 			r.settings.uploadsPerFrame=13 kaiju.rvt.save(r)`, id))
+			const open = `local r=kaiju.rvt.open{path="Content/Valley.rvt"} `
+			studioMustFail(t, h, open+`r.settings.adaptive=false kaiju.rvt.save(r)`, "adaptive")
+			studioMustFail(t, h, open+`r.settings.writerMode="invalid" kaiju.rvt.save(r)`, "writer mode")
+			run(t, h, open+`assert(r.settings.writerMode=="gpu" and r.settings.adaptive and r.settings.virtualSide==512 and r.settings.compression and r.settings.border==2)
+			r.settings.writerMode="cpu" r.settings.virtualSide=32 r.settings.adaptive=false r.settings.compression=false r.settings.border=1 kaiju.rvt.save(r)`)
 			run(t, h, `local r=kaiju.rvt.open{path="Content/Valley.rvt"} assert(r.settings.uploadsPerFrame==13)
+			assert(r.settings.writerMode=="cpu" and r.settings.adaptive==false and r.settings.compression==false and r.settings.border==1)
 			local s=kaiju.stage.current()
 			s:create("entity",{name="Volume",components={rvtVolume={Asset=r.id}}})
 			s:create("cube",{name="Ground",position={6,0,0},components={terrainVT={Asset=r.id,Writer=true,Receiver=false}}})

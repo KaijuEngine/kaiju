@@ -42,6 +42,7 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 	channels := slices.AppendSeq(make([]string, 0, len(s.Mesh.Weights)), maps.Keys(s.Mesh.Weights))
 	slices.Sort(channels)
 	slot, asset := v.selectedRVT(s)
+	visible, writers := v.plantCounts(s, asset)
 	result := map[string]any{
 		"id": s.Doc.ID, "revision": s.Revision, "trial": w.preview != nil, "dirty": dirty,
 		"ready": ready, "busy": w.checkInteraction() != nil, "proposal": w.proposal != nil, "width": width, "height": height,
@@ -49,7 +50,8 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 		"yaw": matrix.Rad2Deg(c.Yaw()), "pitch": matrix.Rad2Deg(c.Pitch()),
 		"mode": displayNames[v.mode], "surfaceMode": displayNames[v.surfaceMode()], "modes": slices.Clone(displayNames[:]),
 		"channel": v.weightChannel(), "channels": channels,
-		"rvtTarget": slot, "rvtTargets": s.Doc.BuildProfile().RVTTargets(),
+		"rvtTarget": slot, "rvtTargets": rvtOutputs(s),
+		"foliageMainPass": visible, "rvtFoliageWriters": writers,
 		"selection":   v.elementState(),
 		"diagnostics": v.diagnostics, "diagnosticsActive": w.op.Tool == "inspect",
 		"uvSets":             inspectorUVSets(&s.Mesh),
@@ -82,6 +84,9 @@ func (w *Workspace) TerrainView() (map[string]any, error) {
 	if v.mode == rvtView {
 		result["runtimeVirtualTexture"] = asset
 		result["building"] = v.cook.pending != nil
+		if !ready && v.cook.pending == nil {
+			result["status"] = w.el("status").InnerLabel().Text()
+		}
 		if stats, ok := v.cook.rvt.stats(w.Host); ok {
 			result["rvt"] = stats
 		}
@@ -166,11 +171,11 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 		case "channel":
 			channel, err = w.viewChannel(raw)
 		case "rvtTarget":
-			ids := s.Doc.BuildProfile().RVTTargets()
+			ids := rvtOutputs(s)
 			data, e := json.Marshal(raw)
 			var slot int
 			if e != nil || json.Unmarshal(data, &slot) != nil || slot < 1 || slot > len(ids) || ids[slot-1] == "" {
-				return nil, errors.New("rvtTarget must be a configured terrain writer slot from 1 to 4")
+				return nil, errors.New("rvtTarget must select a populated slot from terrain.view().rvtTargets")
 			}
 			rvtTarget = ids[slot-1]
 		case "selection":

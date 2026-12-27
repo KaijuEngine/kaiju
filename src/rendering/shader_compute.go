@@ -39,6 +39,9 @@ func newBuiltinComputeShader(path string) *Shader {
 	case "virtual_geometry.comp.spv":
 		name, local, push = "Virtualized Geometry", [3]uint32{64, 1, 1}, 4
 		buffers = []int{0, 1, 2}
+	case rvtRasterShader:
+		name, local = "Runtime Virtual Texture raster", [3]uint32{8, 8, 1}
+		buffers = []int{0, 1, 2}
 	case "sky_visibility.comp.spv":
 		name, local = "Sky visibility", [3]uint32{64, 1, 1}
 		buffers = []int{0}

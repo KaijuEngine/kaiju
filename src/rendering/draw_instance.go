@@ -284,6 +284,9 @@ func (s *ShaderDataBase) SetEntityActive(active bool) {
 	}
 }
 
+// HiddenForVirtualTexture reports a suppression requested by any live writer.
+func (s *ShaderDataBase) HiddenForVirtualTexture() bool { return s.rvtHidden > 0 }
+
 // HideForVirtualTexture suppresses this drawing and its linked passes
 // independently of entity activity and spatial drawing admission. Each
 // writer releases only its own suppression when its projection changes.

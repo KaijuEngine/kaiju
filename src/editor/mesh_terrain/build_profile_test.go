@@ -1,10 +1,41 @@
 package mesh_terrain
 
 import (
-	"kaijuengine.com/matrix"
+	"encoding/json"
 	"reflect"
 	"testing"
+
+	"kaijuengine.com/matrix"
 )
+
+func TestHLODProfile(t *testing.T) {
+	for _, p := range []BuildProfile{
+		{HLODDistance: -1}, {HLODCellSize: -1}, {HLODEdgeLength: -1},
+		{HLODDistance: 20, StreamDistance: 20}, {HLODDistance: 20, StreamDistance: 18},
+	} {
+		if p.validate() == nil {
+			t.Fatalf("accepted invalid proxy profile %+v", p)
+		}
+	}
+	var d Document
+	p := BuildProfile{HLODDistance: 20, HLODCellSize: 3, HLODEdgeLength: 1.5, StreamDistance: 100}
+	p.Apply(&d)
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reopened Document
+	if err = json.Unmarshal(raw, &reopened); err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.BuildProfile(); got != p || got.validate() != nil {
+		t.Fatalf("lost proxy settings %+v", got)
+	}
+	BuildProfile{}.Apply(&reopened)
+	if reopened.BuildProfile() != (BuildProfile{}) {
+		t.Fatal("loading a legacy profile left a proxy active")
+	}
+}
 
 func TestProfileGridAndChannelOutput(t *testing.T) {
 	m := Mesh{Positions: []matrix.Vec3{{-1, 0, -1}, {-1, 0, 1}, {1, 0, 1}, {1, 0, -1}},

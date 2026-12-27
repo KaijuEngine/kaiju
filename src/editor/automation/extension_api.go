@@ -81,6 +81,7 @@ func extensionClasses() map[string][]luaField {
 		opt("preset", "'off'|'performance'|'balanced'|'ultra'|'2d'"),
 		opt("maxAnisotropy", "0|1|2|4|8|16"), opt("giTargetFPS", "integer"),
 		opt("streamingPoolMiB", "integer"), opt("streamingUploadsPerFrame", "integer"),
+		opt("streamingCompression", "boolean"), opt("streamingCompressedPoolMiB", "integer"),
 		opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"),
 		opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing"),
 	}
@@ -172,7 +173,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuID":             {field("id", "string")},
 		"KaijuStageBounds":    {field("id", "string"), opt("descendants", "boolean")},
 		"KaijuRVTOpen":        {opt("id", "string"), opt("path", "string")},
-		"KaijuRVTSettings":    {field("version", "integer"), field("tileSize", "integer"), field("border", "integer"), field("virtualSide", "integer"), field("physicalSide", "integer"), field("layout", "'color-height'|'surface'|'extended'"), field("uploadsPerFrame", "integer")},
+		"KaijuRVTSettings":    {field("version", "integer"), field("tileSize", "integer"), field("border", "integer"), field("virtualSide", "integer"), field("physicalSide", "integer"), field("layout", "'color-height'|'surface'|'extended'"), field("uploadsPerFrame", "integer"), opt("writerMode", "'auto'|'gpu'|'cpu'"), opt("adaptive", "boolean"), opt("compression", "boolean")},
 		"KaijuRVTSource":      {opt("id", "string"), field("path", "string"), opt("revision", "string"), field("settings", "KaijuRVTSettings"), opt("bakedLevels", "integer"), opt("bakedBytes", "integer"), opt("bakeIssue", "string")},
 		"KaijuRVTBake":        {field("id", "string"), field("revision", "string"), field("levels", "integer")},
 		"KaijuRVTFit":         {field("id", "string"), opt("selection", "string[]"), opt("terrain", "string"), opt("padding", "number")},

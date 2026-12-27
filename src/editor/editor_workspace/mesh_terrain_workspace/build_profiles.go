@@ -5,6 +5,9 @@ import (
 )
 
 var profileFields = []field{
+	{ID: "docHLODDistance", Label: "HLOD distance", Kind: "number", Help: "Switch distant sections to a shared proxy at this distance. Use zero to disable. Keep below the stream distance when it is enabled."},
+	{ID: "docHLODCellSize", Label: "HLOD cell size", Kind: "number", Help: "Group nearby sections into a proxy on a terrain-local XZ grid. Zero chooses the grouping automatically."},
+	{ID: "docHLODEdgeLength", Label: "HLOD edge length", Kind: "number", Help: "Target edge length for proxy simplification in terrain units. Larger values reduce detail. Zero chooses the length automatically."},
 	{ID: "docStreamDistance", Label: "Stream distance", Kind: "number", Help: "Load a section drawing within this camera distance of its bounding sphere. Zero loads all. Collision stays active."},
 	{ID: "docCollisionSurfaces", Label: "Physics surfaces", Kind: "text", Help: "Map up to four names from RGBA weights or weight textures to surface ID, friction, bounce and optional minimum weight. Example rock:1:0.8:0,ice:2:0.1:0:0.4. The strongest eligible face weight wins."},
 	{ID: "docTextureChannels", Label: "Weight textures", Kind: "text", Help: "Up to 24 comma-separated names. Each four channels fill one linear RGBA texture, starting at material slot 0. Use UV0 and a data texture in Material Studio."},

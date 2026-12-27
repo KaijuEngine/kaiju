@@ -20,14 +20,24 @@ import (
 	"kaijuengine.com/engine/stages"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/textures"
 )
 
-func init() { tests["streaming-texture"] = testStreamingTexture }
+func init() {
+	tests["streaming-texture"] = func(h *engine.Host) { testStreamingTexture(h, false) }
+	tests["streaming-texture-blocks"] = func(h *engine.Host) { testStreamingTexture(h, true) }
+}
 
 // Alternating strips average to a solid color in the pinned 128px mip.
 // A detailed capture therefore requires actual feedback, disk reads, GPU
 // region uploads and page-table lookups through a saved Studio material.
 func streamingTextureFixture() (string, *authoring.Document, string, string) {
+	return streamingStripeFixture(0)
+}
+
+func streamingStripeFixture(phase int) (string, *authoring.Document, string, string) {
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -39,7 +49,7 @@ func streamingTextureFixture() (string, *authoring.Document, string, string) {
 	for y := range 512 {
 		for x := range 1024 {
 			c := color.NRGBA{R: 254, A: 255}
-			if x%8 >= 4 {
+			if (x+phase)%8 >= 4 {
 				c = color.NRGBA{G: 254, A: 255}
 			}
 			source.SetNRGBA(x, y, c)
@@ -76,13 +86,20 @@ func streamingTextureFixture() (string, *authoring.Document, string, string) {
 	return root, d, texture, id
 }
 
-func testStreamingTexture(h *engine.Host) {
+func testStreamingTexture(h *engine.Host, compressed bool) {
 	must := func(err error) {
 		if err != nil {
 			panic(err)
 		}
 	}
-	root, d, texture, id := streamingTextureFixture()
+	// Split every 4x4 compression block between two colors so a constant
+	// block encoder or stale page upload cannot pass the stripe check.
+	phase := 0
+	if compressed {
+		must(os.MkdirAll(".cache", 0755))
+		phase = 2
+	}
+	root, d, texture, id := streamingStripeFixture(phase)
 	database := h.AssetDatabase().(*editor_embedded_content.EditorContent)
 	database.Pfs = d.Files
 	database.SetProjectContentIndex(d.Cache.List())
@@ -97,7 +114,14 @@ func testStreamingTexture(h *engine.Host) {
 		panic("streaming fixture load")
 	}
 	h.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{0, 0, 2}, matrix.Vec3{})
+	if compressed {
+		view, _ := h.RenderViews.Default()
+		p, err := lighting.Preset("off")
+		must(err)
+		must(view.SetLighting(p))
+	}
 	var retiredLoads int
+	var baseline *image.RGBA
 	var check func(int)
 	check = func(frames int) {
 		stats := h.TextureCache().StreamingTextureStats()[texture]
@@ -111,7 +135,17 @@ func testStreamingTexture(h *engine.Host) {
 		fmt.Printf("SVT %+v\n", stats)
 		shot, err := captureScreenshotImage(h)
 		must(err)
-		must(writeScreenshotImage(shot, "integration_test_streaming_texture.png"))
+		path := "integration_test_streaming_texture.png"
+		if compressed {
+			path = ".cache/streaming-blocks-before.png"
+			if baseline != nil {
+				path = ".cache/streaming-blocks.png"
+				if retiredLoads != 0 {
+					path = ".cache/streaming-blocks-wake.png"
+				}
+			}
+		}
+		must(writeScreenshotImage(shot, path))
 		if stats.Loaded <= retiredLoads+2 || stats.Dormant {
 			panic("no new SVT pages loaded")
 		}
@@ -142,6 +176,41 @@ func testStreamingTexture(h *engine.Host) {
 		if red < 500 || green < 500 || crossings < 500 {
 			panic("streamed detail missing")
 		}
+		if compressed {
+			if baseline == nil {
+				if stats.Format != textures.AtlasRGBA {
+					panic("expected uncompressed baseline")
+				}
+				baseline = shot
+				view, _ := h.RenderViews.Default()
+				p := view.Lighting()
+				p.StreamingCompression = true
+				p.StreamingCompressedPoolMiB = 4
+				must(view.SetLighting(p))
+				h.RunAfterFrames(4, func() { check(4) })
+				return
+			}
+			actual := mat.Textures[2]
+			format := h.Window.GpuInstance.PrimaryDevice().VirtualTextureFormat()
+			expected := map[string]gpu_types.Format{textures.AtlasBC3: gpu_types.FormatBc3UnormBlock, textures.AtlasASTC: gpu_types.FormatAstc4x4UnormBlock, textures.AtlasRGBA: gpu_types.FormatR8g8b8a8Unorm}
+			if stats.Format != format || actual.Format != expected[format] || actual.TextureGPUBytes() != stats.AtlasBytes {
+				panic(fmt.Sprintf("atlas mismatch %v, stats %+v", actual.Format, stats))
+			}
+			diff, total := 0, 0
+			for y := height / 3; y < 2*height/3; y++ {
+				for x := w / 4; x < 3*w/4; x++ {
+					a, b := baseline.RGBAAt(x, y), shot.RGBAAt(x, y)
+					if (int(a.R)-int(a.G))*(int(b.R)-int(b.G)) < -2025 {
+						diff++
+					}
+					total++
+				}
+			}
+			fmt.Printf("SVT %s reversed stripe pixels %d/%d\n", format, diff, total)
+			if diff > total/50 {
+				panic("stripe colors changed across block transfer")
+			}
+		}
 		if retiredLoads == 0 {
 			// Turn away long enough to release the atlas and CPU cache.
 			// The same instance must refine again using just the feedback
@@ -161,7 +230,11 @@ func testStreamingTexture(h *engine.Host) {
 		}
 		d.Close()
 		must(os.RemoveAll(root))
-		fmt.Println("streaming-texture passed")
+		if compressed {
+			fmt.Println("streaming-texture-blocks passed")
+		} else {
+			fmt.Println("streaming-texture passed")
+		}
 		os.Exit(0)
 	}
 	h.RunAfterFrames(4, func() { check(4) })

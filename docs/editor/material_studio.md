@@ -334,9 +334,12 @@ return m.patch{revision=draft.revision, edits={
 }}
 ```
 
-The GPU samples the projection. The CPU evaluates the writer's connected
-output branches while building pages. Use parameters, vertex color, UV,
-world position and normal, arithmetic, gradients, noise and texture samples.
+In the RVT asset, set **Page writer** to **Auto** or **GPU** for Vulkan
+compute projection on supported devices. Material Studio and Lua use
+the same graph. Each page evaluates the branches connected to RVT outputs.
+Use parameters, vertex color, UV, world position and normal, arithmetic,
+gradients, noise and texture samples. Choose **CPU** to force software
+projection with the same graph.
 The writer sees the top-down orthographic projector, so **View** always
 points along positive Y. Each writer can evaluate up to 512 connected
 instructions after the compiler expands functions.
@@ -350,11 +353,26 @@ projection. The writer projects the supplied mesh triangles. A visible
 vertex displacement needs a corresponding `rvt_height` for the contact
 height to follow it.
 
+The GPU can keep 31 intermediate values live at once and uses up to
+8 MiB for one writer's instructions, properties and texture data. The
+compiler reuses values' storage after the last use. A long graph can fit
+even when it has many more than 31 nodes. Writer `sample` reads level
+zero. Choose `sample_level` to use a coarser mip. A fixed level packs
+the chain up to that level. A variable level packs all available mips.
+
+Pages that exceed these limits use CPU projection automatically.
 For [streamed textures and UDIM sets](streaming_virtual_textures.md),
-projection reads the cooked pages on demand through a private cache of
-16 pages per sampled texture. This keeps the renderer's resident pages
-available for the camera. Writer `sample` reads level zero. Choose
-`sample_level` to use a coarser mip for low-frequency effects.
+the CPU reads cooked pages through a private cache of 16 pages per
+sampled texture. That cache also supplies texels for smaller grids that
+fit in the GPU writer. The camera keeps its own resident pages.
+
+After moving a writer in Stage, check
+`kaiju.render.settings().virtualTextures.runtime[assetID]` in the live
+editor. `gpuLoaded` counts pages drawn on the GPU since the cache opened.
+`gpuPages`, `cpuPages`, `bakedPages` and `gpuFallbacks` describe the last
+update. Inspect `gpuError` for the fallback reason. A graph exceeding
+the 512-instruction limit or using an unsupported operation fails
+validation for both paths.
 
 ### Blend a rock into terrain
 

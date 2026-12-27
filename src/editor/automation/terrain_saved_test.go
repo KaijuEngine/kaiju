@@ -13,6 +13,34 @@ const (
 	placeRidge = `t.place{revision=d.revision}`
 )
 
+func TestHLODProfileCompileAndPlace(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `local t=kaiju.terrain
+local d=t.create{name="Ridge",width=16,depth=16,columns=32,rows=32}
+d=t.patch{revision=d.revision,edits={{op="settings",gridSize=8,hlodDistance=20,hlodCellSize=20,hlodEdgeLength=2}}}
+t.save{revision=d.revision}`)
+	r := run(t, h, openRidge+buildRidge)
+	data, err := json.Marshal(r.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Action struct {
+			HLODAssets []string `json:"hlodAssets"`
+			Sections   int      `json:"sections"`
+		} `json:"action"`
+	}
+	if err = json.Unmarshal(data, &reply); err != nil || len(reply.Action.HLODAssets) != 1 || reply.Action.Sections != 4 {
+		t.Fatalf("unexpected HLOD compilation response %s (%v)", data, err)
+	}
+	id, _ := json.Marshal(reply.Action.HLODAssets[0])
+	run(t, h, openRidge+`
+assert(d.hlodDistance==20 and d.hlodCellSize==20 and d.hlodEdgeLength==2)
+local result=t.place{revision=d.revision}
+assert(result.sections==4 and #result.hlodAssets==1 and result.hlodAssets[1]==`+string(id)+`)`)
+}
+
 func TestTerrainPublishRequiresSavedSource(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()

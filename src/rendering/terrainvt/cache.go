@@ -30,6 +30,8 @@ type writerBin struct {
 	settings  WriterSettings
 	triangles []Triangle
 	pages     []int
+	regions   []int
+	levels    int
 }
 
 // Cache owns a fixed-size physical pool. Atlas patches must be submitted
@@ -44,6 +46,7 @@ type Cache struct {
 	sources                    map[uint64]writerBin
 	requests, lastRequests     []uint8
 	feedbackRequests           int
+	feedbackHold               int
 	lastEye                    matrix.Vec3
 	order, free                []int
 	ordered                    bool
@@ -52,7 +55,9 @@ type Cache struct {
 	depth                      []float64
 	next                       []byte
 	stats                      Stats
+	adaptive                   *adaptiveTable
 	bake                       *bakedPages
+	raster                     rasterBatch
 }
 
 func (c *Cache) Stats() Stats { return c.stats }
@@ -77,7 +82,14 @@ func newCache(lo, hi matrix.Vec3, triangles []Triangle, config vt.Asset, mip boo
 	side, pool := config.VirtualSide, config.PhysicalSide
 	stride := config.TileSize + 2*config.Border
 	atlas := pool * stride
-	rows, layers := side, 1
+	cols, rows, layers := side, side, 1
+	var adaptive *adaptiveTable
+	first, fine := side, 0
+	if config.Adaptive {
+		adaptive = newAdaptiveTable(side, pool)
+		cols, rows = adaptive.dimensions()
+		first, fine = adaptive.side, adaptive.shift
+	}
 	if mip {
 		rows++
 	}
@@ -88,13 +100,18 @@ func newCache(lo, hi matrix.Vec3, triangles []Triangle, config vt.Asset, mip boo
 	}
 	c := &Cache{
 		config: config, lo: lo, hi: hi, sources: make(map[uint64]writerBin),
-		Table: image.NewNRGBA(image.Rect(0, 0, side, rows)),
-		Atlas: image.NewNRGBA(image.Rect(0, 0, atlas, atlas*layers)),
-		tile:  image.NewNRGBA(image.Rect(0, 0, stride, stride)),
-		depth: make([]float64, stride*stride),
-		next:  make([]byte, side*side*4),
-		free:  make([]int, 0, pool*pool),
-		pages: make([]virtualPage, 0, side*side*4/3+1),
+		Table:    image.NewNRGBA(image.Rect(0, 0, cols, rows)),
+		Atlas:    image.NewNRGBA(image.Rect(0, 0, atlas, atlas*layers)),
+		tile:     image.NewNRGBA(image.Rect(0, 0, stride, stride)),
+		depth:    make([]float64, stride*stride),
+		adaptive: adaptive,
+		levels:   make([]int, fine),
+		free:     make([]int, 0, pool*pool),
+		pages:    make([]virtualPage, 0, first*first*4/3+1),
+	}
+	c.next = make([]byte, cols*rows*4)
+	if mip {
+		c.next = c.next[:len(c.next)-cols*4]
 	}
 	if layers >= 2 {
 		c.surface = image.NewNRGBA(c.tile.Rect)
@@ -103,7 +120,7 @@ func newCache(lo, hi matrix.Vec3, triangles []Triangle, config vt.Asset, mip boo
 		c.extended = image.NewNRGBA(c.tile.Rect)
 	}
 	c.stats = Stats{Capacity: pool * pool, VirtualSide: side, PhysicalSide: pool, TileSize: config.TileSize, Border: config.Border, Bytes: len(c.Atlas.Pix) + len(c.Table.Pix)}
-	for i := range side * side {
+	for i := range len(c.next) / 4 {
 		c.Table.Pix[i*4+3] = 255
 	}
 	if mip {
@@ -111,11 +128,15 @@ func newCache(lo, hi matrix.Vec3, triangles []Triangle, config vt.Asset, mip boo
 		// Extra atlas layers are stacked in the same physical image.
 		metadata := c.Table.Pix[len(c.next):]
 		metadata[0], metadata[1], metadata[2], metadata[3] = byte(config.Border), byte(pool), byte(layers), 255
+		if adaptive != nil {
+			c.stats.Adaptive, c.stats.RegionCapacity = true, adaptive.capacity
+			metadata[3] = adaptive.header
+		}
 		for i, v := range [...]matrix.Float{lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]} {
 			binary.LittleEndian.PutUint32(metadata[4*(i+1):], math.Float32bits(float32(v)))
 		}
 	}
-	for n := side; n >= 1; n /= 2 {
+	for n := first; n >= 1; n /= 2 {
 		level := len(c.levels)
 		c.levels = append(c.levels, len(c.pages))
 		for z := range n {
@@ -199,6 +220,9 @@ func (c *Cache) TakeWriterWithSettings(key uint64, tris []Triangle, w WriterSett
 		c.clearBake()
 	}
 	if old, ok := c.sources[key]; ok {
+		if c.adaptive != nil {
+			c.adaptive.removeWriter(key, old.regions)
+		}
 		for _, id := range old.pages {
 			p := &c.pages[id]
 			p.refs = slices.DeleteFunc(p.refs, func(r sourceIndex) bool { return r.writer == key })
@@ -224,7 +248,11 @@ func (c *Cache) TakeWriterWithSettings(key uint64, tris []Triangle, w WriterSett
 	if levels == 0 {
 		return nil
 	}
-	source := writerBin{triangles: tris, settings: w}
+	source := writerBin{triangles: tris, settings: w, levels: levels}
+	fine := 0
+	if c.adaptive != nil {
+		fine = c.adaptive.shift
+	}
 	var reorder []int
 	gutter := float64(c.config.Border) / float64(c.config.TileSize)
 	for i := range tris {
@@ -240,7 +268,10 @@ func (c *Cache) TakeWriterWithSettings(key uint64, tris []Triangle, w WriterSett
 		if (bz-az)*(dx-ax) <= (bx-ax)*(dz-az) {
 			continue
 		}
-		for mip, base := range c.levels[:levels] {
+		scale := float64(int(1) << fine)
+		ax, az, bx, bz, dx, dz = ax/scale, az/scale, bx/scale, bz/scale, dx/scale, dz/scale
+		for mip := fine; mip < max(levels, fine+1); mip++ {
+			base := c.levels[mip]
 			n := c.config.VirtualSide >> mip
 			x0, x1 := pageFloor(min(ax, bx, dx)-gutter, n), pageFloor(max(ax, bx, dx)+gutter, n)
 			z0, z1 := pageFloor(min(az, bz, dz)-gutter, n), pageFloor(max(az, bz, dz)+gutter, n)
@@ -251,6 +282,12 @@ func (c *Cache) TakeWriterWithSettings(key uint64, tris []Triangle, w WriterSett
 						continue
 					}
 					id := base + z*n + x
+					if c.adaptive != nil && mip == fine {
+						c.adaptive.bin(id, sourceIndex{key, i}, &source)
+						if mip >= levels {
+							continue
+						}
+					}
 					p := &c.pages[id]
 					if len(p.refs) == 0 || p.refs[len(p.refs)-1].writer != key {
 						if len(p.refs) > 0 && p.refs[len(p.refs)-1].writer > key {
@@ -295,6 +332,10 @@ func (c *Cache) Request(position matrix.Vec3) {
 	x, z := c.grid(position)
 	n := c.config.VirtualSide
 	if x >= 0 && x <= float64(n) && z >= 0 && z <= float64(n) {
+		if c.adaptive != nil {
+			c.adaptive.request(0, min(int(x), n-1), min(int(z), n-1), 1)
+			return
+		}
 		id := min(int(z), n-1)*n + min(int(x), n-1)
 		c.requests[id] = max(c.requests[id], 1)
 	}
@@ -319,6 +360,12 @@ func (c *Cache) RequestPage(mip, x, z int) {
 	if x < 0 || z < 0 || x >= n || z >= n {
 		return
 	}
+	if c.adaptive != nil && mip < c.adaptive.shift {
+		if c.adaptive.request(mip, x, z, 2) {
+			c.feedbackRequests++
+		}
+		return
+	}
 	id := c.levels[mip] + z*n + x
 	if c.requests[id] < 2 {
 		c.requests[id] = 2
@@ -327,8 +374,15 @@ func (c *Cache) RequestPage(mip, x, z int) {
 }
 
 func (c *Cache) render(p *virtualPage) bool {
-	if !c.restoreTile(p) {
+	switch {
+	case c.restoreTile(p):
+		c.stats.BakedPages++
+	case c.raster.take(c, p):
+		c.stats.GPUPages++
+		c.stats.GPULoaded++
+	default:
 		c.rasterTile(p)
+		c.stats.CPUPages++
 	}
 	b := c.config.Border
 	for row := b; row < b+c.config.TileSize; row++ {
@@ -342,12 +396,17 @@ func (c *Cache) render(p *virtualPage) bool {
 	return false
 }
 
-func (c *Cache) rasterTile(p *virtualPage) {
+func (c *Cache) tileBounds(p *virtualPage) (matrix.Vec3, matrix.Vec3) {
 	scale := float64(int(1) << p.mip)
 	x, z := float64(p.x), float64(p.z)
 	gutter := float64(c.config.Border) / float64(c.config.TileSize)
 	lo := c.world((x-gutter)*scale, (z-gutter)*scale, c.lo.Y())
 	hi := c.world((x+1+gutter)*scale, (z+1+gutter)*scale, c.hi.Y())
+	return lo, hi
+}
+
+func (c *Cache) rasterTile(p *virtualPage) {
+	lo, hi := c.tileBounds(p)
 	rasterSamples(len(p.refs), func(i int) *Triangle {
 		ref := p.refs[i]
 		return &c.sources[ref.writer].triangles[ref.triangle]
@@ -393,28 +452,32 @@ func (c *Cache) prioritize(eye matrix.Vec3) {
 }
 
 func (c *Cache) mapTable() {
-	n, pool := c.config.VirtualSide, c.config.PhysicalSide
+	n, pool := c.Table.Rect.Dx(), c.config.PhysicalSide
 	clear(c.next)
-	for i := range n * n {
+	for i := range len(c.next) / 4 {
 		c.next[i*4+3] = 255
 	}
-	// Overlay resident descendants on their nearest resident ancestor.
-	for id := len(c.pages) - 1; id >= 0; id-- {
-		p := &c.pages[id]
-		if p.slot == 0 {
-			continue
-		}
-		size := 1 << p.mip
-		x, z := p.x*size, p.z*size
-		col, row := byte((p.slot-1)%pool), byte((p.slot-1)/pool)
-		for j := z; j < z+size; j++ {
-			for i := x; i < x+size; i++ {
-				pix := c.next[(j*n+i)*4:][:4]
-				pix[0], pix[1], pix[2], pix[3] = col, row, 255, 255-byte(p.mip)
+	if c.adaptive != nil {
+		c.adaptive.mapTable(c)
+	} else {
+		// Overlay resident descendants on their nearest resident ancestor.
+		for id := len(c.pages) - 1; id >= 0; id-- {
+			p := &c.pages[id]
+			if p.slot == 0 {
+				continue
+			}
+			size := 1 << p.mip
+			x, z := p.x*size, p.z*size
+			col, row := byte((p.slot-1)%pool), byte((p.slot-1)/pool)
+			for j := z; j < z+size; j++ {
+				for i := x; i < x+size; i++ {
+					pix := c.next[(j*n+i)*4:][:4]
+					pix[0], pix[1], pix[2], pix[3] = col, row, 255, 255-byte(p.mip)
+				}
 			}
 		}
 	}
-	for z := range n {
+	for z := range len(c.next) / (n * 4) {
 		start, end := z*n*4, (z+1)*n*4
 		row := c.Table.Pix[start:end]
 		next := c.next[start:end]
@@ -436,19 +499,42 @@ func (c *Cache) Update(eye matrix.Vec3, budget int) bool {
 	c.TableChanges = c.TableChanges[:0]
 	c.AtlasChanges = c.AtlasChanges[:0]
 	s := &c.stats
-	s.Updated, s.Evicted, s.Dirty, s.Pending = 0, 0, c.dirty, 0
+	c.raster.begin(s)
+	s.Updated, s.Evicted, s.Pending = 0, 0, 0
 	s.FeedbackRequests, c.feedbackRequests = c.feedbackRequests, 0
 	if eye.IsNaN() || eye.IsInf(0) {
 		budget = 0
 	}
+	if c.adaptive != nil {
+		c.adaptive.prepare(c, eye, budget)
+	}
+	s.Dirty = c.dirty
 	if budget > 0 {
+		// The simulation can run between two completed feedback fences. Keep
+		// the previous view's requests briefly instead of evicting them for
+		// camera guesses and immediately reloading them next frame. Never
+		// count held priorities as new GPU requests.
+		if s.FeedbackRequests > 0 {
+			c.feedbackHold = 2
+		} else if c.feedbackHold > 0 {
+			c.feedbackHold--
+			if c.ordered && c.lastEye == eye {
+				for i, demand := range c.lastRequests {
+					if demand == 2 {
+						c.requests[i] = 2
+					}
+				}
+			} else {
+				c.feedbackHold = 0
+			}
+		}
 		c.prioritize(eye)
 	}
 	clear(c.requests)
 	changed := c.dirty != 0
 	c.dirty = 0
 	back, needed := len(c.order)-1, s.Capacity
-	for _, id := range c.order {
+	for rank, id := range c.order {
 		if needed == 0 {
 			break
 		}
@@ -464,6 +550,9 @@ func (c *Cache) Update(eye matrix.Vec3, budget int) bool {
 			s.Pending++
 			needed--
 			continue
+		}
+		if c.raster.backend != nil && rank >= c.raster.until {
+			c.raster.schedule(c, rank, needed, budget)
 		}
 		if !c.render(p) {
 			continue
@@ -506,11 +595,18 @@ func (c *Cache) Update(eye matrix.Vec3, budget int) bool {
 	if changed {
 		c.mapTable()
 		s.Resident, s.MipPages = c.used-len(c.free), 0
-		for _, p := range c.pages[c.config.VirtualSide*c.config.VirtualSide:] {
-			if p.slot != 0 {
+		start := c.config.VirtualSide * c.config.VirtualSide
+		if c.adaptive != nil {
+			start = 0
+		}
+		for _, p := range c.pages[start:] {
+			if p.slot != 0 && p.mip != 0 {
 				s.MipPages++
 			}
 		}
+	}
+	if s.GPUFallbacks == 0 && s.GPUPages > 0 {
+		s.GPUError = ""
 	}
 	return changed
 }

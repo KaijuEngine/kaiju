@@ -18,8 +18,7 @@ func (w *Workspace) AutomationPreviewStatus() (ready, dirty bool) {
 	dirty = w.session != nil && w.session.Dirty
 	ready = w.opened && s != nil && !s.Stroking() && len(s.Mesh.Indices) != 0 &&
 		v != nil && v.Enabled() && v.Target() != nil && w.view.surface.data != nil &&
-		(!w.view.needsSections(s) || (w.view.cook.source == s && w.view.cook.revision == s.Revision &&
-			w.view.cook.mode == w.view.mode && w.view.cook.region == w.view.activeRegion() && len(w.view.cook.drawings) > 0))
+		(!w.view.needsSections(s) || (w.view.currentCook(s, w.view.activeRegion()) && len(w.view.cook.drawings) > 0))
 	if ready && w.view.mode == rvtView {
 		stats, ok := w.view.cook.rvt.stats(w.Host)
 		ready = ok && stats.Resident > 0

@@ -72,6 +72,7 @@ type terrainViewport struct {
 	diagnostics           inspectorOptions
 	diag                  inspectorDraw
 	plants                []rendering.DrawInstance
+	plantVisible          []bool
 	picker                terrainPicker
 	frozen                *frozenBrush
 	drag                  *brushDrag
@@ -272,8 +273,12 @@ func frameTerrain(c *cameras.TurntableCamera, bounds geometry.AABB) {
 func (v *terrainViewport) cycleDisplay() string {
 	v.channel, v.shadingTool = "", ""
 	v.mode = (v.mode + 1) % displayMode(len(displayNames))
-	if v.mode == rvtView && (v.w == nil || v.w.previewSession() == nil || v.w.previewSession().Doc.RuntimeVirtualTexture == "") {
-		v.mode = shaded
+	if v.mode == rvtView {
+		if v.w == nil || v.w.previewSession() == nil {
+			v.mode = shaded
+		} else if slot, _ := v.selectedRVT(v.w.previewSession()); slot == 0 {
+			v.mode = shaded
+		}
 	}
 	v.refresh()
 	return displayNames[v.mode]

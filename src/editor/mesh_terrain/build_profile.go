@@ -16,6 +16,9 @@ type BuildProfile struct {
 	AdditionalVirtualTextures [3]string    `json:"additionalVirtualTextures,omitzero"`
 	CollisionSurfaces         string       `json:"collisionSurfaces,omitempty"`
 	StreamDistance            matrix.Float `json:"streamDistance,omitempty"`
+	HLODDistance              matrix.Float `json:"hlodDistance,omitempty"`
+	HLODCellSize              matrix.Float `json:"hlodCellSize,omitempty"`
+	HLODEdgeLength            matrix.Float `json:"hlodEdgeLength,omitempty"`
 	Name                      string       `json:"name"`
 	Material                  string       `json:"material,omitempty"`
 	Collision                 bool         `json:"collision,omitempty"`
@@ -28,7 +31,8 @@ type BuildProfile struct {
 
 func (d *Document) BuildProfile() BuildProfile {
 	return BuildProfile{AdditionalVirtualTextures: d.AdditionalVirtualTextures, RuntimeVirtualTexture: d.RuntimeVirtualTexture, Material: d.Material, Collision: d.Collision, SectionTriangleLimit: d.SectionTriangleLimit, GridSize: d.GridSize, OutputChannels: d.OutputChannels,
-		TextureChannels: d.TextureChannels, ChannelTexelWidth: d.ChannelTexelWidth, CollisionSurfaces: d.CollisionSurfaces, StreamDistance: d.StreamDistance}
+		TextureChannels: d.TextureChannels, ChannelTexelWidth: d.ChannelTexelWidth, CollisionSurfaces: d.CollisionSurfaces, StreamDistance: d.StreamDistance,
+		HLODDistance: d.HLODDistance, HLODCellSize: d.HLODCellSize, HLODEdgeLength: d.HLODEdgeLength}
 }
 
 // Apply loads output options without changing the source or saved profiles.
@@ -36,6 +40,7 @@ func (p BuildProfile) Apply(d *Document) {
 	d.RuntimeVirtualTexture = p.RuntimeVirtualTexture
 	d.AdditionalVirtualTextures = p.AdditionalVirtualTextures
 	d.CollisionSurfaces, d.StreamDistance = p.CollisionSurfaces, p.StreamDistance
+	d.HLODDistance, d.HLODCellSize, d.HLODEdgeLength = p.HLODDistance, p.HLODCellSize, p.HLODEdgeLength
 	d.SectionTriangleLimit, d.Material, d.Collision = p.SectionTriangleLimit, p.Material, p.Collision
 	d.GridSize, d.OutputChannels = p.GridSize, p.OutputChannels
 	d.TextureChannels, d.ChannelTexelWidth = p.TextureChannels, p.ChannelTexelWidth
@@ -73,6 +78,13 @@ func (p BuildProfile) validate() error {
 	}
 	if !validNumber(p.StreamDistance) || p.StreamDistance < 0 {
 		return errors.New("stream distance must be finite and non-negative")
+	}
+	if !validNumber(p.HLODDistance) || p.HLODDistance < 0 || !validNumber(p.HLODCellSize) || p.HLODCellSize < 0 ||
+		!validNumber(p.HLODEdgeLength) || p.HLODEdgeLength < 0 {
+		return errors.New("HLOD distance, cell size and edge length must be finite and non-negative")
+	}
+	if p.StreamDistance > 0 && p.HLODDistance >= p.StreamDistance {
+		return errors.New("set HLOD distance below stream distance or set stream distance to zero")
 	}
 	if !validNumber(p.GridSize) || p.GridSize < 0 || p.GridSize > 1e9 || (p.GridSize > 0 && p.GridSize < .00001) {
 		return errors.New("build grid must be zero or between 0.00001 and 1000000000")

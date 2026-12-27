@@ -24,8 +24,10 @@ type Profile struct {
 	MaxAnisotropy int `json:"maxAnisotropy,omitempty"`
 	// The streaming atlas target and page issue rate are shared by active
 	// views on a device. Zero selects the platform default.
-	StreamingPoolMiB         int `json:"streamingPoolMiB,omitempty"`
-	StreamingUploadsPerFrame int `json:"streamingUploadsPerFrame,omitempty"`
+	StreamingPoolMiB           int  `json:"streamingPoolMiB,omitempty"`
+	StreamingCompression       bool `json:"streamingCompression,omitempty"`
+	StreamingCompressedPoolMiB int  `json:"streamingCompressedPoolMiB,omitempty"`
+	StreamingUploadsPerFrame   int  `json:"streamingUploadsPerFrame,omitempty"`
 	// GITargetFPS sets the editor's frame budget. Zero selects auto.
 	GITargetFPS int `json:"giTargetFPS,omitempty"`
 	// Deprecated: Local lighting is automatic. Retain the field for callers
@@ -95,6 +97,9 @@ func (p Profile) Validate() error {
 	}
 	if p.StreamingPoolMiB < 0 || p.StreamingPoolMiB > 4096 {
 		return fmt.Errorf("streamingPoolMiB must be 0 for auto or 1 to 4096")
+	}
+	if p.StreamingCompressedPoolMiB < 0 || p.StreamingCompressedPoolMiB > 4096 {
+		return fmt.Errorf("streamingCompressedPoolMiB must be 0 to share the atlas budget or 1 to 4096")
 	}
 	if p.StreamingUploadsPerFrame < 0 || p.StreamingUploadsPerFrame > 1024 {
 		return fmt.Errorf("streamingUploadsPerFrame must be 0 for auto or 1 to 1024")

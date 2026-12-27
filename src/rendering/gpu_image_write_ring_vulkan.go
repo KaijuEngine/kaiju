@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"errors"
 	"log/slog"
 	"unsafe"
 
@@ -49,6 +50,7 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 		return nil
 	}
 	bpp := uintptr(textureReadBytesPerPixel(texture.Format))
+	packed := compressedAtlas(texture.atlasFormat)
 	totalBytes := uintptr(0)
 	cloned := make([]stagedImageWrite, 0, len(requests))
 	for i := range requests {
@@ -59,6 +61,15 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 			continue
 		}
 		need := uintptr(w) * uintptr(h) * bpp
+		if packed {
+			if (rect.X()|rect.Y()|w|h)&3 != 0 {
+				return errors.New("unaligned physical atlas copy")
+			}
+			need = uintptr(textures.BlockBytes(int(w), int(h)))
+			if uintptr(len(requests[i].Pixels)) != need {
+				return errors.New("invalid physical atlas block data")
+			}
+		}
 		if uintptr(len(requests[i].Pixels)) < need {
 			continue
 		}
@@ -72,10 +83,10 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	}
 	g.imageWriteMu.Lock()
 	defer g.imageWriteMu.Unlock()
-	if texture.rayMask != nil && bpp == 4 {
+	if texture.rayMask != nil && bpp == 4 && !packed {
 		texture.rayMask = texture.rayMask.updated(cloned)
 	}
-	if texture.rayImage != nil && bpp == 4 {
+	if texture.rayImage != nil && bpp == 4 && !packed {
 		texture.rayImage = texture.rayImage.updated(cloned)
 	}
 	slab := make([]byte, totalBytes)
@@ -108,6 +119,9 @@ func (g *GPUDevice) pendingImageWriteBytes() uintptr {
 			continue
 		}
 		alignment := uintptr(textureReadBytesPerPixel(pw.texture.Format))
+		if compressedAtlas(pw.texture.atlasFormat) {
+			alignment = 16
+		}
 		// The offset must be both word- and texel-aligned, including RGB8.
 		for alignment%4 != 0 {
 			alignment *= 2

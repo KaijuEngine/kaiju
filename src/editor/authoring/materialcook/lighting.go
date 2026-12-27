@@ -15,11 +15,15 @@ import (
 	"kaijuengine.com/rendering/materialbuild"
 )
 
+func checkRVT(version int, textures []rendering.MaterialTextureData) bool {
+	return version != rendering.MaterialRVTVersion && len(textures) >= 2 && textures[0].Label == "vt0Table" && textures[1].Label == "vt1Atlas"
+}
+
 // Refresh replaces only the generated program. Keep texture overrides, passes
 // and authored values, including a quality candidate's own shader identity.
 func Refresh(ctx context.Context, data *rendering.MaterialData, state ms.State) error {
 	p := data.Program
-	if p == nil || p.LightingVersion == rendering.MaterialLightingVersion {
+	if p == nil || p.LightingVersion == rendering.MaterialLightingVersion && !checkRVT(p.RVTVersion, data.Textures) {
 		return nil
 	}
 	products := make(map[string]materials.VirtualTexture)
@@ -47,11 +51,13 @@ func RefreshVirtual(ctx context.Context, data *rendering.MaterialData, state ms.
 		return fmt.Errorf("invalid Studio texture layout")
 	}
 	slots := data.Textures[:public]
-	if p.LightingVersion == rendering.MaterialLightingVersion && len(p.VirtualTextures) == 0 &&
+	inspectRVT := checkRVT(p.RVTVersion, slots)
+	if !inspectRVT && p.LightingVersion == rendering.MaterialLightingVersion && len(p.VirtualTextures) == 0 &&
 		!slices.ContainsFunc(slots, func(tex rendering.MaterialTextureData) bool { _, ok := products[tex.Texture]; return ok }) {
 		return nil
 	}
 	var layout materials.RendererLayout
+	rebuildRVT := false
 	if public > 0 {
 		graph, err := materials.Compile(state.Doc)
 		if err != nil {
@@ -61,12 +67,18 @@ func RefreshVirtual(ctx context.Context, data *rendering.MaterialData, state ms.
 		if err != nil {
 			return err
 		}
+		// The legacy named-volume graph uses the same slot labels with an
+		// explicit 32x32 lookup. It has no RVT Sample operation to upgrade.
+		rebuildRVT = inspectRVT && graph.Modules[1].SamplesRVT()
+		if rebuildRVT && p.RVTVersion != 0 {
+			return fmt.Errorf("unsupported RVT material version %d", p.RVTVersion)
+		}
 	}
 	bindings, err := materialbuild.VirtualBindings(slots, layout, products)
 	if err != nil {
 		return err
 	}
-	if p.LightingVersion == rendering.MaterialLightingVersion && slices.Equal(p.VirtualTextures, bindings) {
+	if !rebuildRVT && p.LightingVersion == rendering.MaterialLightingVersion && slices.Equal(p.VirtualTextures, bindings) {
 		return nil
 	}
 	if p.Version != rendering.MaterialProgramVersion || (p.LightingVersion != 0 && p.LightingVersion != rendering.MaterialLightingVersion) ||
@@ -129,9 +141,14 @@ func RefreshVirtual(ctx context.Context, data *rendering.MaterialData, state ms.
 // UpgradeVirtual returns a derived program and the original Studio source.
 // Native materials, camera effects and unrelated assets pass through unchanged.
 func UpgradeVirtual(ctx context.Context, raw []byte, products map[string]materials.VirtualTexture) ([]byte, bool, error) {
+	return upgradeStudio(ctx, raw, products, false)
+}
+
+func upgradeStudio(ctx context.Context, raw []byte, products map[string]materials.VirtualTexture, preserveStreaming bool) ([]byte, bool, error) {
 	var header struct {
 		Program *struct {
 			LightingVersion int
+			RVTVersion      int
 			VirtualTextures []rendering.VirtualTextureBinding
 		}
 		Textures []rendering.MaterialTextureData
@@ -143,7 +160,7 @@ func UpgradeVirtual(ctx context.Context, raw []byte, products map[string]materia
 	if header.Program == nil || header.Studio == nil {
 		return raw, false, nil
 	}
-	if header.Program.LightingVersion == rendering.MaterialLightingVersion && len(header.Program.VirtualTextures) == 0 &&
+	if !checkRVT(header.Program.RVTVersion, header.Textures) && header.Program.LightingVersion == rendering.MaterialLightingVersion && (preserveStreaming || len(header.Program.VirtualTextures) == 0) &&
 		!slices.ContainsFunc(header.Textures, func(tex rendering.MaterialTextureData) bool { _, ok := products[tex.Texture]; return ok }) {
 		return raw, false, nil
 	}
@@ -158,7 +175,13 @@ func UpgradeVirtual(ctx context.Context, raw []byte, products map[string]materia
 	if original == nil || source.Studio == nil {
 		return raw, false, nil
 	}
-	if err := RefreshVirtual(ctx, &source.MaterialData, *source.Studio, products); err != nil {
+	var err error
+	if preserveStreaming {
+		err = Refresh(ctx, &source.MaterialData, *source.Studio)
+	} else {
+		err = RefreshVirtual(ctx, &source.MaterialData, *source.Studio, products)
+	}
+	if err != nil {
 		return nil, false, err
 	}
 	if original == source.Program {
@@ -169,7 +192,6 @@ func UpgradeVirtual(ctx context.Context, raw []byte, products map[string]materia
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, false, err
 	}
-	var err error
 	if fields["Program"], err = json.Marshal(source.Program); err != nil {
 		return nil, false, err
 	}
@@ -184,26 +206,5 @@ func UpgradeVirtual(ctx context.Context, raw []byte, products map[string]materia
 // Never replace the source, whose exact bytes can be part of a bake approval.
 // Native assets, camera effects and current programs use the original bytes.
 func Upgrade(ctx context.Context, raw []byte) ([]byte, bool, error) {
-	var header struct {
-		Program *struct{ LightingVersion int }
-		Studio  *struct{}
-	}
-	if err := json.Unmarshal(raw, &header); err != nil {
-		return nil, false, err
-	}
-	if header.Program == nil || header.Studio == nil || header.Program.LightingVersion == rendering.MaterialLightingVersion {
-		return raw, false, nil
-	}
-	var source struct {
-		rendering.MaterialData
-		Studio ms.State
-	}
-	if err := json.Unmarshal(raw, &source); err != nil {
-		return nil, false, err
-	}
-	if err := Refresh(ctx, &source.MaterialData, source.Studio); err != nil {
-		return nil, false, err
-	}
-	product, err := json.Marshal(source)
-	return product, true, err
+	return upgradeStudio(ctx, raw, nil, true)
 }

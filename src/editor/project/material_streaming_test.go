@@ -15,6 +15,73 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestAdaptiveRVTReceiverUpgrade(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	lightingMaterialSDK(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := guidProject(t)
+	s, err := ms.FromPreset("rvt-receiver")
+	must(err)
+	d, err := materialcook.Build(t.Context(), s.Doc, materialcook.Options(s, "contact"))
+	must(err)
+	if d.Program.RVTVersion != rendering.MaterialRVTVersion {
+		t.Fatal("missing receiver version")
+	}
+	d.Program.RVTVersion = 0
+	d.Program.Surface.Fragment = []byte("old dense-only program")
+	raw, err := json.Marshal(struct {
+		rendering.MaterialData
+		Studio    ms.State
+		Extension string
+	}{d, s, "artist-owned"})
+	must(err)
+	path := guidAsset(t, p, "Material", "contact", string(raw), "")
+	editor := editor_embedded_content.EditorContent{Pfs: p.FileSystem()}
+	editor.SetProjectContentIndex(p.CacheDatabase().List())
+	updated, err := editor.Read("contact")
+	must(err)
+	if bytes.Equal(updated, raw) || !bytes.Contains(updated, []byte("artist-owned")) {
+		t.Fatal("expected a derived program with preserved metadata")
+	}
+	var data rendering.MaterialData
+	must(json.Unmarshal(updated, &data))
+	must(data.ValidateProgram())
+	doc, err := ms.ReadSource(updated)
+	must(err)
+	if data.Program.RVTVersion != rendering.MaterialRVTVersion || data.Program.VirtualFeedback == nil || ms.Revision(doc) != ms.Revision(s) {
+		t.Fatal("graph changed or adaptive receiver missing")
+	}
+	same, changed, err := materialcook.UpgradeVirtual(t.Context(), updated, nil)
+	must(err)
+	if changed || !bytes.Equal(same, updated) {
+		t.Fatal("repeat upgrade changed current product")
+	}
+	preserved, changed, err := materialcook.Upgrade(t.Context(), raw)
+	must(err)
+	if !changed || !bytes.Equal(updated, preserved) {
+		t.Fatal("nondeterministic receiver migration")
+	}
+	cc, err := p.CacheDatabase().Read("contact")
+	must(err)
+	archive := archiveMaterials{web: true, programs: map[string][]byte{}, embedded: map[string][]byte{}}
+	product, err := p.materialForArchive(&archive, cc, raw)
+	must(err)
+	must(json.Unmarshal(product, &data))
+	if data.Program.RVTVersion != rendering.MaterialRVTVersion || !bytes.Contains(product, []byte("_adaptive")) || !bytes.Contains(product, []byte(".z == 254.0")) {
+		t.Fatal("WebGPU product lost the sparse RVT directory lookup")
+	}
+	if guidRead(t, p, path) != string(raw) {
+		t.Fatal("receiver migration rewrote the source")
+	}
+}
+
 func TestStudioStreamingTextureProducts(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")

@@ -108,12 +108,27 @@ func (m *Material) rvtPixels(db assets.Database, slot int) (textures.TextureData
 // RVTWriter uses the same instance overrides and texture slots as the visible
 // surface. A material without RVT output pins keeps the mesh attributes.
 func (m *Material) RVTWriter(db assets.Database, draw *PropertyDrawInstance) (terrainvt.Writer, error) {
+	w, _, err := m.rvtWriters(db, draw, false)
+	return w, err
+}
+
+// RVTWriters snapshots both projections together. Instance properties, UV
+// grids and filter selection therefore agree on compute and CPU pages.
+func (m *Material) RVTWriters(db assets.Database, draw *PropertyDrawInstance) (terrainvt.Writer, *terrainvt.GPUWriter, error) {
+	return m.rvtWriters(db, draw, true)
+}
+
+func (m *Material) rvtWriters(db assets.Database, draw *PropertyDrawInstance, gpu bool) (terrainvt.Writer, *terrainvt.GPUWriter, error) {
 	if m == nil || m.Shader == nil || m.Shader.data.modules == nil || m.Shader.data.modules.rvt == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	p := m.Shader.data.modules.rvt
 	if err := p.Validate(len(m.Textures)); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var images []terrainvt.GPUWriterTexture
+	if gpu {
+		images = make([]terrainvt.GPUWriterTexture, len(m.Textures))
 	}
 	samplers := make([]terrainvt.TextureSample, len(m.Textures))
 	for id := range p.Instructions {
@@ -126,29 +141,42 @@ func (m *Material) RVTWriter(db assets.Database, draw *PropertyDrawInstance) (te
 		}
 		stream, err := m.rvtStream(db, slot)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if stream.product != nil {
 			samplers[slot], err = stream.sampler()
 			if err != nil {
-				return nil, fmt.Errorf("RVT Output virtual slot %d: %w", slot, err)
+				return nil, nil, fmt.Errorf("RVT Output virtual slot %d: %w", slot, err)
+			}
+			if gpu {
+				images[slot] = terrainvt.GPUWriterTexture{Width: stream.product.Width, Height: stream.product.Height, Cols: stream.cols, Rows: stream.rows, Nearest: stream.nearest}
 			}
 			continue
 		}
 		pixels, nearest, err := m.rvtPixels(db, slot)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		sample, err := rvtSampler(pixels, nearest)
 		if err != nil {
-			return nil, fmt.Errorf("RVT Output slot %d: %w", slot, err)
+			return nil, nil, fmt.Errorf("RVT Output slot %d: %w", slot, err)
+		}
+		if gpu {
+			img := terrainvt.GPUWriterTexture{Width: pixels.Width, Height: pixels.Height, Nearest: nearest, BaseOnly: pixels.BaseOnly}
+			if pixels.InternalFormat == textures.TextureInputTypeRgba8 && pixels.Blocks == nil {
+				img.RGBA8 = pixels.Mem
+			} else {
+				img.Float = true
+			}
+			images[slot] = img
 		}
 		samplers[slot] = sample
 	}
-	if draw == nil {
-		return terrainvt.CompileWriter(p, nil, samplers)
+	var parameter func(string) (any, bool)
+	if draw != nil {
+		parameter = draw.Property
 	}
-	return terrainvt.CompileWriter(p, draw.Property, samplers)
+	return terrainvt.CompileWriters(p, parameter, samplers, images)
 }
 
 type rvtMip struct {

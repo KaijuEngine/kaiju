@@ -20,6 +20,10 @@ const MaterialProgramVersion = 1
 // view-local light buffers.
 const MaterialLightingVersion = 1
 
+// MaterialRVTVersion tracks decoding of dense and adaptive RVT directories.
+// Older receivers understand dense tables only.
+const MaterialRVTVersion = 1
+
 // VirtualTextureBinding preserves the public sampler index while the compiler
 // appends private page table and physical cache bindings.
 type VirtualTextureBinding struct {
@@ -37,6 +41,7 @@ type VirtualTextureBinding struct {
 type MaterialProgram struct {
 	Version         int
 	LightingVersion int `json:",omitempty"`
+	RVTVersion      int `json:",omitempty"`
 	Surface         MaterialModule
 	VirtualFeedback *MaterialModule         `json:",omitempty"`
 	VirtualTextures []VirtualTextureBinding `json:",omitempty"`

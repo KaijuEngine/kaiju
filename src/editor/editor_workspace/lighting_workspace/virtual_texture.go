@@ -2,6 +2,7 @@ package lighting_workspace
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,27 +37,54 @@ func cacheDetail(s stats.Snapshot, choice string) string {
 			case v.Pending > 0:
 				state = "Queued"
 			}
-			return fmt.Sprintf("%s\n%d × %d · %d bytes\n%d / %d resident · %d pending\n%d loaded · %d evicted\nFeedback ID %d · %s",
-				key, v.Width, v.Height, v.Bytes, v.Resident, v.Capacity, v.Pending, v.Loaded, v.Evicted, v.FeedbackID, state)
+			return fmt.Sprintf("%s\n%d × %d · %d bytes\n%s\n%d / %d resident · %d pending\n%d loaded · %d evicted\nFeedback ID %d · %s",
+				key, v.Width, v.Height, v.Bytes, atlasDetail(v.Format, v.AtlasBytes), v.Resident, v.Capacity, v.Pending, v.Loaded, v.Evicted, v.FeedbackID, state)
 		}
 	}
 	if key, ok := strings.CutPrefix(choice, "RVT "); ok {
 		if v, ok := s.Runtime[key]; ok {
-			return fmt.Sprintf("%s\n%d bytes · %d mip pages\n%d / %d resident · %d pending\n%d updated · %d evicted · %d dirty\nGrid %d² · pool %d²\nTile %d px · border %d px\nFeedback ID %d · %d requests\n%d baked levels · %d bytes",
+			detail := fmt.Sprintf("%s\n%d bytes · %d mip pages\n%d / %d resident · %d pending\n%d updated · %d evicted · %d dirty\nGrid %d² · pool %d²\nTile %d px · border %d px\nFeedback ID %d · %d requests\n%d baked levels · %d bytes",
 				key, v.Bytes, v.MipPages, v.Resident, v.Capacity, v.Pending, v.Updated, v.Evicted, v.Dirty, v.VirtualSide, v.PhysicalSide, v.TileSize, v.Border, v.FeedbackID, v.FeedbackRequests, v.BakedLevels, v.BakedBytes)
+			detail += "\n" + atlasDetail(v.Format, v.AtlasBytes)
+			if v.Adaptive {
+				detail += fmt.Sprintf("\nAdaptive · %d / %d regions · %d evicted", v.Regions, v.RegionCapacity, v.RegionEvictions)
+			} else {
+				detail += "\nDense page table"
+			}
+			detail += fmt.Sprintf("\nPages · GPU %d · CPU %d · baked %d\nGPU total %d · %d batches · %d fallbacks",
+				v.GPUPages, v.CPUPages, v.BakedPages, v.GPULoaded, v.GPUBatches, v.GPUFallbacks)
+			if v.GPUError != "" {
+				detail += "\n" + v.GPUError
+			}
+			return detail
 		}
 	}
 	return "No active virtual texture caches"
 }
 
+func atlasDetail(format string, bytes int) string {
+	if format == "" {
+		return "Atlas format unavailable"
+	}
+	return fmt.Sprintf("%s atlas · %d bytes", strings.ToUpper(format), bytes)
+}
+
 func (w *Workspace) updateVirtualTextures() {
 	s := stats.Read(w.Host)
 	w.el("vtSummary").InnerLabel().SetText(fmt.Sprintf("%d streaming · %d runtime · %.2f MiB", len(s.Streaming), len(s.Runtime), matrix.Float(s.Bytes)/(1024*1024)))
-	feedback := "SVT feedback unavailable"
+	feedback := "No SVT feedback"
 	if s.Feedback {
-		feedback = "SVT feedback supported"
+		feedback = "SVT feedback available"
 	}
-	w.el("vtFeedback").InnerLabel().SetText(feedback)
+	w.el("vtFeedback").InnerLabel().SetText(feedback + " · Preferred " + strings.ToUpper(s.PreferredFormat))
+	var pools []string
+	for _, format := range slices.Sorted(maps.Keys(s.AtlasBytes)) {
+		pools = append(pools, fmt.Sprintf("%s %.2f MiB", strings.ToUpper(format), matrix.Float(s.AtlasBytes[format])/(1024*1024)))
+	}
+	if len(pools) == 0 {
+		pools = append(pools, "0 MiB")
+	}
+	w.el("vtPools").InnerLabel().SetText("Atlas memory · " + strings.Join(pools, " · "))
 	selector := w.el("vtCache").UI.ToSelect()
 	names := cacheChoices(s)
 	if !slices.Equal(names, w.vtChoices) || w.vtChoices == nil {

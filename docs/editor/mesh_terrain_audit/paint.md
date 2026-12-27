@@ -112,7 +112,8 @@ host. Use the same asset on **TerrainVT** writer and receiver components.
 The volume supplies the world-space minimum and maximum. The asset
 controls table size, tile resolution, border, physical pool, layout and
 update budget. Participants can load in any order. Preview and Play
-project upward-facing triangles on the CPU. The highest output at a
+project upward-facing triangles using Vulkan compute or a CPU fallback.
+The highest output at a
 texel wins. A writer graph can change the interpolated color and height.
 The surface layout adds an octahedrally encoded world normal, roughness
 and specular. Without a graph, the writer supplies linear vertex RGB,
@@ -136,8 +137,8 @@ and independent cave levels cannot be sampled separately. Alpha zero
 means empty. Color and surface layouts store height in codes 1 through
 255. The [extended layout](../runtime_virtual_texture.md) adds a 16-bit
 height, mask and displacement. The component's sort priority resolves
-overlap before height comparison. Writer evaluation uses
-a restricted CPU material program. RVT does not implement tag-based
+overlap before height comparison. Writer evaluation supports a subset
+of Material Studio operations. RVT does not implement tag-based
 shared shading. Kaiju's
 `rendering.MaterialCache` caches material objects.
 

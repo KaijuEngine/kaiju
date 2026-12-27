@@ -43,7 +43,7 @@ fields in their own headers.
 | --- | --- |
 | `TransformerPipeline`, `Transformers` | **Gap**. The output pipeline has a fixed order. |
 | `SubSectionSize` | **Partial**. `gridSize` sets output cell spacing in terrain units. |
-| `bIsSpatiallyLoaded`, `RuntimeGrid`, `DataLayerAssets`, `HLODLayer`, `bIncludeActorInHLOD` | **Partial**. SpatialMesh defers section drawings by camera distance. Entities and collision stay resident. No World Partition actor, runtime data layers or HLOD policies. |
+| `bIsSpatiallyLoaded`, `RuntimeGrid`, `DataLayerAssets`, `HLODLayer`, `bIncludeActorInHLOD` | **Partial**. SpatialMesh switches [regional HLOD](layers.md#regional-hlod) proxies and section drawings by camera distance. Entities and collision stay resident. One proxy level per published terrain profile. World Partition actors and runtime data layers remain separate gaps. |
 | `RuntimeVirtualTextures` | **Partial**. [Build profiles](../mesh_terrain.md#project-the-surface-onto-other-meshes) route each generated section to up to four shared RVT assets. Camera and MCP can preview any one configured projection at a time. Publishing fits missing volumes. Stage and Play evaluate writer graph attributes on the CPU and collect page feedback on supported Vulkan devices. |
 | `FarFieldMeshEdgeLength` | A separate far-field mesh is unavailable. |
 | `bApplyMeshSkirt`, `MeshSkirtSettings`, `Width`, `PushDown`, `PushMethod`, `PushDirection`, `VertexSnapTolerance`, `BoundaryMinPerimeter` | **Gap**. Section splitting preserves shared boundaries. No skirt generation. |

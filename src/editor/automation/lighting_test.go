@@ -217,7 +217,9 @@ local r=kaiju.render
 local p=r.settings().effective
 assert(p.maxAnisotropy==0 and p.giTargetFPS==0)
 assert(p.streamingPoolMiB==0 and p.streamingUploadsPerFrame==0)
+assert(p.streamingCompression==false and p.streamingCompressedPoolMiB==0)
 r.configure{stage=true,maxAnisotropy=8,giTargetFPS=120,streamingPoolMiB=48,streamingUploadsPerFrame=7,
+  streamingCompression=true,streamingCompressedPoolMiB=12,
   rayTracing={quality="advanced",giQuality="custom",indirectSamples=3,giDistance=9,giStrength=.5,
               backend="query",maxDistance=45,denoise=false,historyWeight=.25}}
 r.configure{stage=true,rayTracing={quality="low"}}
@@ -235,6 +237,7 @@ r.save{}`)
 		"maxAnisotropy=3", "maxAnisotropy=1.5", "giTargetFPS=-1", "giTargetFPS=1001",
 		"shadows={maxAnisotropy=2}", "rayTracing={giTargetFPS=60}",
 		"streamingPoolMiB=-1", "streamingPoolMiB=4097", "streamingUploadsPerFrame=1025", "shadows={streamingPoolMiB=1}",
+		"streamingCompressedPoolMiB=-1", "streamingCompressedPoolMiB=4097", "streamingCompression=1", "shadows={streamingCompression=true}",
 		`rayTracing={globalIllumination=false,debug="coverage"}`,
 	} {
 		raw, _ := json.Marshal(Args{"script": "kaiju.render.configure{stage=true," + patch + "}"})
@@ -249,12 +252,14 @@ assert(settings.config.default.maxAnisotropy==0 and settings.config.default.giTa
 local p=settings.effective
 assert(p.maxAnisotropy==8 and p.giTargetFPS==120)
 assert(p.streamingPoolMiB==48 and p.streamingUploadsPerFrame==7)
+assert(p.streamingCompression==true and p.streamingCompressedPoolMiB==12)
 local t=p.rayTracing
 assert(t.enabled and t.quality=="low" and t.samples==1 and t.debug=="off")
 assert(t.globalIllumination and t.giQuality=="custom" and t.indirectSamples==3)
 assert(t.giDistance==9 and t.giStrength==.5 and t.backend=="query")
 assert(t.maxDistance==45 and not t.denoise and t.historyWeight==.25)
-r.configure{stage=true,maxAnisotropy=0,rayTracing={quality="off"}}
+r.configure{stage=true,maxAnisotropy=0,streamingCompression=false,streamingCompressedPoolMiB=0,rayTracing={quality="off"}}
+assert(r.settings().effective.streamingCompression==false and r.settings().effective.streamingCompressedPoolMiB==0)
 p=r.configure{stage=true,rayTracing={quality="medium"}}
 assert(p.maxAnisotropy==0 and p.giTargetFPS==120 and not p.rayTracing.enabled)
 p=r.configure{stage=true,giTargetFPS=0,rayTracing={enabled=true,giStrength=2}}

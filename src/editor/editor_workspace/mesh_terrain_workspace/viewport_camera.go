@@ -17,7 +17,7 @@ type cameraPanel struct {
 	eye, target, angles matrix.Vec3
 	width, height       int
 	channels            []string
-	rvtTargets          [4]string
+	rvtTargets          []string
 	exact               map[string]matrix.Float
 	sampled             *mesh_terrain.Session
 	revision            uint64
@@ -104,14 +104,15 @@ func (v *terrainViewport) syncDisplay() {
 
 func (v *terrainViewport) syncRVTPicker(s *mesh_terrain.Session) {
 	w := v.w
-	ids := s.Doc.BuildProfile().RVTTargets()
-	show := v.mode == rvtView && ids[0] != ""
+	slot, _ := v.selectedRVT(s)
+	show := v.mode == rvtView && slot != 0
 	w.show("cameraRVTTargetRow", show, "propertyRow")
 	if !show {
 		return
 	}
 	picker := w.el("cameraRVTTarget").UI.ToSelect()
-	if v.panel.rvtTargets != ids {
+	ids := rvtOutputs(s)
+	if !slices.Equal(v.panel.rvtTargets, ids) {
 		picker.ClearOptions()
 		v.panel.rvtTargets = ids
 		for i, id := range ids {
@@ -125,7 +126,6 @@ func (v *terrainViewport) syncRVTPicker(s *mesh_terrain.Session) {
 			picker.AddOption(fmt.Sprintf("%d. %s", i+1, label), strconv.Itoa(i+1))
 		}
 	}
-	slot, _ := v.selectedRVT(s)
 	picker.PickOptionByLabelWithoutEvent(strconv.Itoa(slot))
 }
 

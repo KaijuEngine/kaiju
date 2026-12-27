@@ -12,7 +12,9 @@ import (
 // A streaming atlas is shared across all views and material instances.
 // Page tables and the always-available source mip are outside the pool.
 type streamingBudget struct {
-	poolMiB, pages int
+	poolMiB, pages    int
+	compressedPoolMiB int
+	compression       bool
 }
 
 const streamingIdleFrames = 300
@@ -27,6 +29,10 @@ func (s *streamingTextures) configure(views []RenderViewFrame) {
 			continue
 		}
 		p := &v.Options.Lighting
+		next.compression = next.compression || p.StreamingCompression
+		if n := p.StreamingCompressedPoolMiB; n > 0 && (next.compressedPoolMiB == 0 || n < next.compressedPoolMiB) {
+			next.compressedPoolMiB = n
+		}
 		if n := p.StreamingPoolMiB; n > 0 && (next.poolMiB == 0 || n < next.poolMiB) {
 			next.poolMiB = n
 		}
@@ -60,20 +66,43 @@ func (b streamingBudget) poolBytes() int64 {
 	return int64(pool) << 20
 }
 
+func (b streamingBudget) poolFor(format string) int64 {
+	if b.compressedPoolMiB > 0 && compressedAtlas(format) {
+		return int64(b.compressedPoolMiB) << 20
+	}
+	return b.poolBytes()
+}
+
+// Device capabilities stay constant across lighting changes. Probe lazily,
+// including when a view first opts into compression after loading assets.
+func (t *TextureCache) streamFormat() string {
+	if !t.virtual.budget.compression {
+		return textures.AtlasRGBA
+	}
+	if t.virtual.compressedFormat == "" {
+		t.virtual.compressedFormat = t.device.atlasFormat(true)
+	}
+	return t.virtual.compressedFormat
+}
+
 // Discrete sizes avoid reallocating all atlases on each visibility change.
 // A 2x2 minimum accommodates both pinned pages and space for refinement.
 func (b streamingBudget) side(width, height, active int) int {
-	perImage := b.poolBytes() / int64(max(active, 1))
+	return b.sideFor(width, height, active, textures.AtlasRGBA)
+}
+
+func (b streamingBudget) sideFor(width, height, active int, format string) int {
+	perImage := b.poolFor(format) / int64(max(active, 1))
 	side := 8
 	switch longest := max(width, height); {
 	case longest <= vt.TileSize:
 		side = 2
 	case longest <= 384:
 		side = 4
-	case longest > 2048 && b.poolMiB >= 256:
+	case longest > 2048 && b.poolFor(format) >= 256<<20:
 		side = 16
 	}
-	for side > 2 && int64(side*side*vt.Stride*vt.Stride*4) > perImage {
+	for side > 2 && int64(atlasBytes(format, side*vt.Stride, side*vt.Stride)) > perImage {
 		side /= 2
 	}
 	return side
@@ -91,12 +120,15 @@ func (s *streamingTextures) active() int {
 
 // Material libraries may load hundreds of assets before the first frame.
 // Keep excess unseen streams at their fallback until actually sampled.
-func (s *streamingTextures) hasRoomFor(side int) bool {
-	tiles := int64(side * side)
+func (s *streamingTextures) hasRoomFor(side int, format string) bool {
+	used := int64(atlasBytes(format, side*vt.Stride, side*vt.Stride))
 	for _, v := range s.entries {
-		tiles += int64(v.stats.Capacity)
+		if v.stats.Dormant || (s.budget.compressedPoolMiB > 0 && compressedAtlas(v.stats.Format) != compressedAtlas(format)) {
+			continue
+		}
+		used += int64(v.stats.AtlasBytes)
 	}
-	return tiles*vt.Stride*vt.Stride*4 <= s.budget.poolBytes()
+	return used <= s.budget.poolFor(format)
 }
 
 func dormantImages(c *vt.Cache) (table, atlas *image.NRGBA) {
@@ -127,14 +159,16 @@ func (t *TextureCache) balanceStream(key string, v *streamingTexture, active int
 		}
 		active++
 	}
-	side := t.virtual.budget.side(v.stats.Width, v.stats.Height, active)
+	format := t.streamFormat()
+	side := t.virtual.budget.sideFor(v.stats.Width, v.stats.Height, active, format)
 	sleep := age >= streamingIdleFrames
-	if !sleep && !v.stats.Dormant && v.stats.Capacity == side*side {
+	if !sleep && !v.stats.Dormant && v.stats.Capacity == side*side && v.stats.Format == format {
 		return false
 	}
 	var table, atlas *image.NRGBA
 	if sleep {
 		table, atlas = dormantImages(v.cache)
+		format = textures.AtlasRGBA
 		v.cache = nil
 	} else {
 		product, err := vt.OpenAsset(t.assetDatabase, vt.AssetKey(key))
@@ -160,8 +194,10 @@ func (t *TextureCache) balanceStream(key string, v *streamingTexture, active int
 	if !sleep {
 		v.updateStats()
 	}
-	v.stats.Bytes = len(table.Pix) + len(atlas.Pix) + v.fallback.Width*v.fallback.Height*4
-	t.streamImage(v.atlas, v.atlas.Key, atlas, textures.TextureFilterLinear)
+	v.stats.Format = format
+	v.stats.AtlasBytes = atlasBytes(format, atlas.Rect.Dx(), atlas.Rect.Dy())
+	v.stats.Bytes = len(table.Pix) + v.stats.AtlasBytes + v.fallback.Width*v.fallback.Height*4
+	t.streamImageAs(v.atlas, v.atlas.Key, atlas, textures.TextureFilterLinear, format)
 	t.streamImage(v.table, v.table.Key, table, textures.TextureFilterNearest)
 	return true
 }

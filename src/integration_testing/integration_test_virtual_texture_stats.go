@@ -26,11 +26,14 @@ import (
 	vt "kaijuengine.com/rendering/virtual_texture"
 )
 
-func init() { tests["virtual-texture-stats"] = testVirtualTextureStats }
+func init() {
+	tests["virtual-texture-stats"] = func(host *engine.Host) { testVirtualTextureStats(host, false) }
+	tests["virtual-texture-pools"] = func(host *engine.Host) { testVirtualTextureStats(host, true) }
+}
 
 // Compare a live Lighting profile, the attached MCP session and the actual
 // host caches. The temporary project's packaged pages must also be readable.
-func testVirtualTextureStats(host *engine.Host) {
+func testVirtualTextureStats(host *engine.Host, accelerated bool) {
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -54,6 +57,10 @@ func testVirtualTextureStats(host *engine.Host) {
 	}
 	cfg := vt.DefaultAsset()
 	cfg.Layout = vt.LayoutSurface
+	if accelerated {
+		cfg.Adaptive, cfg.Compression, cfg.WriterMode = true, true, vt.WriterGPU
+		cfg.AlignBorder()
+	}
 	volume, err := d.SaveRVT(ctx, authoring.RVTSource{Path: "Content/Test.rvt", Settings: cfg})
 	must(err)
 	asset := volume["id"].(string)
@@ -113,9 +120,24 @@ func testVirtualTextureStats(host *engine.Host) {
 	}
 	edit("streamingPoolMiB", "2")
 	edit("streamingUploadsPerFrame", "6")
+	compress := func(enable bool) {
+		e := el("streamingCompression").UI
+		e.ToCheckbox().SetCheckedWithoutEvent(enable)
+		e.ExecuteEvent(ui.EventTypeChange)
+	}
+	if accelerated {
+		compress(true)
+		edit("streamingCompressedPoolMiB", "3")
+	}
 	el("save").UI.ExecuteEvent(ui.EventTypeClick)
 	edit("streamingPoolMiB", "0")
+	compress(false)
+	edit("streamingCompressedPoolMiB", "0")
 	el("reload").UI.ExecuteEvent(ui.EventTypeClick)
+	if el("streamingCompression").UI.ToCheckbox().IsChecked() != accelerated ||
+		(accelerated && el("streamingCompressedPoolMiB").UI.ToInput().Text() != "3") {
+		panic("Lighting lost the compressed pool settings")
+	}
 	if el("streamingPoolMiB").UI.ToInput().Text() != "2" || el("streamingUploadsPerFrame").UI.ToInput().Text() != "6" {
 		panic("Lighting lost saved streaming budget")
 	}
@@ -135,6 +157,11 @@ func testVirtualTextureStats(host *engine.Host) {
 			}
 			panic(fmt.Sprintf("invalid cache selector %q, %v", selector.Value(), stats.Read(host)))
 		}
+		// The automatic readout height changes when the selected cache changes.
+		// Scroll after the live text has reached layout.
+		host.RunAfterTime(700*time.Millisecond, func() {
+			controls.SetScrollY(float32(controls.MaxScroll().Y()))
+		})
 		host.RunAfterTime(time.Second, func() {
 			detail := el("vtDetail").InnerLabel().Text()
 			name := selector.Value()
@@ -144,14 +171,26 @@ func testVirtualTextureStats(host *engine.Host) {
 			}
 			shot, err := captureScreenshotImage(host)
 			must(err)
-			must(writeScreenshotImage(shot, fmt.Sprintf(".cache/vt-profile-%d.png", index)))
+			prefix := "vt-profile"
+			if accelerated {
+				prefix = "vt-pools"
+			}
+			must(writeScreenshotImage(shot, fmt.Sprintf(".cache/%s-%d.png", prefix, index)))
 			if index == 0 {
 				inspect(1)
 				return
 			}
 			expected := stats.Read(host)
-			if expected.Streaming[texture].Resident < 2 || expected.Streaming[texture].Capacity != 16 || expected.Runtime[asset].Capacity == 0 {
+			if expected.Streaming[texture].Resident < 2 || (!accelerated && expected.Streaming[texture].Capacity != 16) || expected.Runtime[asset].Capacity == 0 {
 				panic(fmt.Sprintf("missing caches %+v", expected))
+			}
+			if accelerated {
+				r, s, format := expected.Runtime[asset], expected.Streaming[texture], expected.PreferredFormat
+				if format == "" || r.Format != format || s.Format != format || s.AtlasBytes <= 0 || r.AtlasBytes <= 0 ||
+					expected.AtlasBytes[format] != int64(s.AtlasBytes+r.AtlasBytes) || !r.Adaptive || r.Regions == 0 || r.GPULoaded == 0 ||
+					!strings.Contains(el("vtPools").InnerLabel().Text(), strings.ToUpper(format)) {
+					panic(fmt.Sprintf("accelerated pool mismatch %+v", expected))
+				}
 			}
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -165,14 +204,21 @@ func testVirtualTextureStats(host *engine.Host) {
 				var settings struct {
 					Result struct {
 						Effective struct {
-							Pool  int `json:"streamingPoolMiB"`
-							Pages int `json:"streamingUploadsPerFrame"`
+							Pool           int  `json:"streamingPoolMiB"`
+							Pages          int  `json:"streamingUploadsPerFrame"`
+							Compression    bool `json:"streamingCompression"`
+							CompressedPool int  `json:"streamingCompressedPoolMiB"`
 						} `json:"effective"`
 						VirtualTextures stats.Snapshot `json:"virtualTextures"`
 					} `json:"result"`
 				}
 				must(json.Unmarshal(raw, &settings))
 				got := settings.Result.VirtualTextures
+				if accelerated && (!settings.Result.Effective.Compression || settings.Result.Effective.CompressedPool != 3 ||
+					got.PreferredFormat != expected.PreferredFormat || got.AtlasBytes[got.PreferredFormat] != expected.AtlasBytes[expected.PreferredFormat] ||
+					!got.Runtime[asset].Adaptive || got.Runtime[asset].GPULoaded == 0) {
+					panic(fmt.Sprintf("MCP lost live pool settings or writer stats %+v", settings.Result))
+				}
 				if settings.Result.Effective.Pool != 2 || settings.Result.Effective.Pages != 6 {
 					panic("MCP did not report the live streaming budget")
 				}
@@ -183,7 +229,11 @@ func testVirtualTextureStats(host *engine.Host) {
 				host.RunAfterFrames(2, func() {
 					cleanup()
 					must(os.RemoveAll(root))
-					fmt.Println("virtual-texture-stats passed")
+					if accelerated {
+						fmt.Println("virtual-texture-pools passed")
+					} else {
+						fmt.Println("virtual-texture-stats passed")
+					}
 					os.Exit(0)
 				})
 			}()

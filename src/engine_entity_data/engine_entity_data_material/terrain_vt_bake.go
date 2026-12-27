@@ -12,6 +12,9 @@ func liveRVT(host *engine.Host, id string) (*terrainVolume, error) {
 	value, ok := terrainVolumes.Load(volumeKey{host, id, true})
 	if ok {
 		v := value.(*terrainVolume)
+		if len(v.preview) > 0 {
+			return nil, errors.New("RVT instance previews cannot be baked into Stage assets")
+		}
 		if v.volume != nil && v.volume.IsActive() {
 			v.prepare(true)
 		}

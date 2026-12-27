@@ -71,6 +71,42 @@ func TestRVTWriterEnvironmentPresets(t *testing.T) {
 			if err = ValidateSource(s); err != nil {
 				t.Fatal(err)
 			}
+			compiled, err := m.Compile(s.Doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			layout, err := compiled.RendererLayout()
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer, err := compiled.RVTWriter(layout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Bind each sampler to a small synthetic image. This checks
+			// liveness and instruction support independently of asset size.
+			images := make([]terrainvt.GPUWriterTexture, len(layout.Samplers))
+			reads := make([]terrainvt.TextureSample, len(images))
+			for slot := range images {
+				images[slot] = terrainvt.GPUWriterTexture{Width: 1, Height: 1}
+				reads[slot] = func(matrix.Vec2, matrix.Float) matrix.Vec4 { return matrix.Vec4{.3, .4, .5, 1} }
+			}
+			property := func(id string) (any, bool) {
+				p := Parameter(&s.Doc, id)
+				if p == nil {
+					return nil, false
+				}
+				var v matrix.Vec4
+				copy(v[:], p.Default)
+				if p.Type == m.Float {
+					return v[0], true
+				}
+				return v, true
+			}
+			_, gpu, err := terrainvt.CompileWriters(writer, property, reads, images)
+			if err != nil || gpu == nil || gpu.Unsupported != "" || len(gpu.Words) == 0 {
+				t.Fatal("GPU writer", gpu, err)
+			}
 		})
 	}
 }

@@ -122,6 +122,7 @@ func terrainInspect(s *mt.Session) Args {
 	out["runtimeVirtualTexture"] = s.Doc.RuntimeVirtualTexture
 	out["additionalVirtualTextures"] = s.Doc.AdditionalVirtualTextures
 	out["collisionSurfaces"], out["streamDistance"] = s.Doc.CollisionSurfaces, s.Doc.StreamDistance
+	out["hlodDistance"], out["hlodCellSize"], out["hlodEdgeLength"] = s.Doc.HLODDistance, s.Doc.HLODCellSize, s.Doc.HLODEdgeLength
 	out["profiles"] = append([]mt.BuildProfile{}, s.Doc.Profiles...)
 	out["definition"], out["definitionHash"] = s.Doc.Definition, s.Doc.DefinitionHash
 	out["variants"] = append([]mt.BuildVariant{}, s.Doc.Variants...)
@@ -519,6 +520,12 @@ func terrainCall(b *batch, name string, a Args) (any, error) {
 		if len(result.WaterAssets) != 0 {
 			out["waterAssets"] = result.WaterAssets
 		}
+		if len(result.HLODAssets) != 0 {
+			out["hlodAssets"] = result.HLODAssets
+		}
+		if len(result.HLODWeightMaps) != 0 {
+			out["hlodWeightMaps"] = result.HLODWeightMaps
+		}
 		if len(result.CollisionAssets) != 0 {
 			out["collisionAssets"] = result.CollisionAssets
 		}
@@ -761,7 +768,7 @@ func terrainEdit(d *Document, s *mt.Session, a Args) error {
 		} else if a["runtimeVirtualTexture"] == "" {
 			a["additionalVirtualTextures"] = []string{}
 		}
-		if err := materialOptions(op, a, "name", "material", "collision", "sectionTriangleLimit", "gridSize", "outputChannels", "textureChannels", "channelTexelWidth", "collisionSurfaces", "streamDistance", "runtimeVirtualTexture", "additionalVirtualTextures"); err != nil {
+		if err := materialOptions(op, a, "name", "material", "collision", "sectionTriangleLimit", "gridSize", "outputChannels", "textureChannels", "channelTexelWidth", "collisionSurfaces", "streamDistance", "hlodDistance", "hlodCellSize", "hlodEdgeLength", "runtimeVirtualTexture", "additionalVirtualTextures"); err != nil {
 			return err
 		}
 		return s.Edit(func(doc *mt.Document) error { return materialDecode(a, doc) })

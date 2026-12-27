@@ -14,10 +14,11 @@ import (
 // feedback ID, residency map and physical atlas on the device.
 type streamingTextures struct {
 	sync.Mutex
-	entries map[string]*streamingTexture
-	order   []string
-	frame   uint64
-	budget  streamingBudget
+	entries          map[string]*streamingTexture
+	order            []string
+	frame            uint64
+	budget           streamingBudget
+	compressedFormat string
 }
 
 type streamingTexture struct {
@@ -35,6 +36,8 @@ type StreamingTextureStats struct {
 	Width      int    `json:"width"`
 	Height     int    `json:"height"`
 	Bytes      int    `json:"bytes"`
+	Format     string `json:"format"`
+	AtlasBytes int    `json:"atlasBytes"`
 	FeedbackID uint16 `json:"feedbackId"`
 	Reading    bool   `json:"reading"`
 	Dormant    bool   `json:"dormant"`
@@ -85,10 +88,11 @@ func (t *TextureCache) openStream(key string, prev *streamingTexture) (*streamin
 	if prev == nil || prev.stats.Dormant {
 		active++
 	}
-	side := t.virtual.budget.side(product.Width, product.Height, active)
+	format := t.streamFormat()
+	side := t.virtual.budget.sideFor(product.Width, product.Height, active, format)
 	// Reimport refreshes existing bindings, but only feedback from a
 	// visible sample should restore an idle texture's detail pool.
-	dormant := (prev != nil && prev.stats.Dormant) || (prev == nil && !t.virtual.hasRoomFor(side))
+	dormant := (prev != nil && prev.stats.Dormant) || (prev == nil && !t.virtual.hasRoomFor(side, format))
 	if dormant {
 		side = 2
 	}
@@ -116,12 +120,15 @@ func (t *TextureCache) openStream(key string, prev *streamingTexture) (*streamin
 	v.stats = StreamingTextureStats{Stats: c.Stats(), Width: product.Width, Height: product.Height, FeedbackID: v.id}
 	if dormant {
 		table, atlas = dormantImages(c)
+		format = textures.AtlasRGBA
 		v.cache = nil
 		v.stats.Dormant = true
 		v.stats.Stats = vt.Stats{}
 	}
-	v.stats.Bytes = len(table.Pix) + len(atlas.Pix) + len(fallback.Pix)
-	v.atlas = t.streamImage(v.atlas, vt.AssetKey(key)+"/atlas", atlas, textures.TextureFilterLinear)
+	v.stats.Format = format
+	v.stats.AtlasBytes = atlasBytes(format, atlas.Rect.Dx(), atlas.Rect.Dy())
+	v.stats.Bytes = len(table.Pix) + v.stats.AtlasBytes + len(fallback.Pix)
+	v.atlas = t.streamImageAs(v.atlas, vt.AssetKey(key)+"/atlas", atlas, textures.TextureFilterLinear, format)
 	v.table = t.streamImage(v.table, vt.AssetKey(key)+"/table", table, textures.TextureFilterNearest)
 	v.fallback = t.streamImage(v.fallback, vt.AssetKey(key)+"/fallback", fallback, textures.TextureFilterLinear)
 	if v.fallback.stream == nil {
@@ -131,6 +138,10 @@ func (t *TextureCache) openStream(key string, prev *streamingTexture) (*streamin
 }
 
 func (t *TextureCache) streamImage(tex *Texture, key string, img *image.NRGBA, filter textures.Filter) *Texture {
+	return t.streamImageAs(tex, key, img, filter, textures.AtlasRGBA)
+}
+
+func (t *TextureCache) streamImageAs(tex *Texture, key string, img *image.NRGBA, filter textures.Filter, format string) *Texture {
 	// The cache can start decoding new pages as soon as upload completes.
 	// Give the transfer queue its own immutable copy, including on reimport.
 	data := textures.TextureData{BaseOnly: true, Width: img.Rect.Dx(), Height: img.Rect.Dy(), Mem: slices.Clone(img.Pix),
@@ -159,6 +170,7 @@ func (t *TextureCache) streamImage(tex *Texture, key string, img *image.NRGBA, f
 		t.removePendingUploadLocked(tex)
 	}
 	tex.replacePixels(data)
+	tex.atlasFormat = format
 	tex.MipLevels = 1
 	t.queuePendingLocked(tex, TextureUploadPriorityHigh)
 	return tex

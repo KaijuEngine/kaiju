@@ -17,12 +17,15 @@ import (
 	"kaijuengine.com/engine/ui"
 )
 
-func init() { tests["mesh-terrain-rvt-preview"] = integrationMeshTerrainRVTPreview }
+func init() {
+	tests["mesh-terrain-rvt-preview"] = func(h *engine.Host) { integrationMeshTerrainRVTPreview(h, false) }
+	tests["mesh-terrain-rvt-foliage"] = func(h *engine.Host) { integrationMeshTerrainRVTPreview(h, true) }
+}
 
 // Exercise an unsaved vertex color edit in the actual terrain preview. A
 // capture only counts if the requested color covers a substantial area and
 // the preview has a populated RVT pool for the chosen asset.
-func integrationMeshTerrainRVTPreview(host *engine.Host) {
+func integrationMeshTerrainRVTPreview(host *engine.Host, foliage bool) {
 	root := automationEditorFixture()
 	_, w, h, cleanup, err := editor.IntegrationMeshTerrain(host, root)
 	if err != nil {
@@ -57,7 +60,7 @@ func integrationMeshTerrainRVTPreview(host *engine.Host) {
 					}
 					if value == "" {
 						c.UI.ExecuteEvent(ui.EventTypeClick)
-					} else if id == "cameraRVTTarget" {
+					} else if id == "cameraRVTTarget" || id == "plantMainPass" {
 						c.UI.ToSelect().PickOptionByLabel(value)
 					} else {
 						c.UI.ToInput().SetTextWithoutEvent(value)
@@ -91,8 +94,9 @@ func integrationMeshTerrainRVTPreview(host *engine.Host) {
 				ready := false
 				for range 180 {
 					state := run(fmt.Sprintf(`local v=t.view()
+						if %d==0 then assert(v.mode=="Shaded" and v.rvt==nil) return v.ready end
 						assert(v.mode=="RVT" and v.rvtTarget==%d and v.runtimeVirtualTexture==%q)
-						return v.ready and v.rvt and v.rvt.tileSize==%d and v.rvt.resident>0 and v.rvt.bytes>0`, slot, asset, tileSize))
+						return v.ready and v.rvt and v.rvt.tileSize==%d and v.rvt.resident>0 and v.rvt.bytes>0`, slot, slot, asset, tileSize))
 					if state["value"] == true {
 						ready = true
 						break
@@ -109,14 +113,18 @@ func integrationMeshTerrainRVTPreview(host *engine.Host) {
 				img, err := png.Decode(bytes.NewReader(r.PNG))
 				check(err)
 				red, green := 0, 0
+				threshold := uint32(30000)
+				if slot == 0 {
+					threshold = 10000 // Shaded uses the modeling viewport's light rig.
+				}
 				size := img.Bounds()
 				for y := range size.Dy() {
 					for x := range size.Dx() {
 						r, g, b, _ := img.At(x, y).RGBA()
-						if r > 30000 && r > g*2 && r > b*2 {
+						if r > threshold && r > g*2 && r > b*2 {
 							red++
 						}
-						if g > 30000 && g > r*2 && g > b*2 {
+						if g > threshold && g > r*2 && g > b*2 {
 							green++
 						}
 					}
@@ -129,6 +137,42 @@ func integrationMeshTerrainRVTPreview(host *engine.Host) {
 				if target < size.Dx()*size.Dy()/100 || target <= other*5 {
 					panic("RVT color missing after " + name)
 				}
+			}
+			if foliage {
+				saved := run(`local r=kaiju.rvt.open()
+					r.path="Content/Plants.rvt" r.settings.tileSize=16 kaiju.rvt.save(r)`)
+				plants := saved["action"].(session.Args)["id"].(string)
+				material := run(`local m=kaiju.material
+					m.create{preset="rvt-writer"}
+					m.patch{edits={{op="set",id="base",value={0,1,0}}}}
+					m.save{path="Content/Leaf.material"}`)
+				leaf := material["action"].(session.Args)["id"].(string)
+				run(fmt.Sprintf(`local d=t.current()
+					d=t.patch{revision=d.revision,edits={
+						{op="foliage",species={name="Leaf",mesh="plane",material=%q,offset=.15,minScale=12,maxScale=12,
+							runtimeVirtualTexture=%q,additionalVirtualTextures={"","",%q},mainPass="never",sortPriority=2}},
+						{op="editFoliage",index=1,edit={action="single",center={0,0,0}}}
+					}}
+					assert(d.placements==1) t.apply{revision=d.revision}`, leaf, plants, id))
+				artist("tabFoliage", "")
+				run(`t.set_view{mode="RVT",rvtTarget=1}`)
+				run(`local v=t.view() assert(v.rvtFoliageWriters==1 and v.foliageMainPass==0)`)
+				capture("foliage-shared", false, 1, 64, id)
+				artist("plantSortPriority", "-1")
+				run(`assert(t.inspector().speciesSettings.sortPriority==-1)`)
+				capture("foliage-priority", true, 1, 64, id)
+				run(`t.set_view{rvtTarget=5}`)
+				capture("foliage-only", false, 5, 16, plants)
+				run(`t.set_view{rvtTarget=3}`)
+				run(`assert(t.view().rvtFoliageWriters==0)`)
+				capture("foliage-excluded", true, 3, 32, fine)
+				run(`t.set_view{mode="Shaded"}`)
+				capture("foliage-hidden", true, 0, 0, "")
+				artist("plantMainPass", "always")
+				run(`assert(t.view().foliageMainPass==1)`)
+				capture("foliage-visible", false, 0, 0, "")
+				host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("mesh-terrain-rvt-foliage passed"); os.Exit(0) })
+				return
 			}
 			capture("red", true, 1, 64, id)
 			artist("camera", "")

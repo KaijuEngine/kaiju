@@ -312,6 +312,7 @@ func (v *terrainViewport) clearPlants() {
 		data.Destroy()
 	}
 	v.plants = nil
+	v.plantVisible = nil
 }
 
 func (v *terrainViewport) showPlants() {
@@ -320,17 +321,11 @@ func (v *terrainViewport) showPlants() {
 	if len(s.Placements) == 0 || v.mode != shaded {
 		return
 	}
-	models := make([][]matrix.Mat4, len(s.Doc.Foliage))
-	region := v.activeRegion()
-	for _, plant := range s.Placements {
-		if region != nil && !region.includes(plant.Position) {
-			continue
-		}
-		m := matrix.QuaternionFromEuler(plant.Rotation).ToMat4()
-		m.Scale(plant.Scale)
-		m.SetTranslation(plant.Position)
-		models[plant.Species] = append(models[plant.Species], m)
+	v.plantVisible = make([]bool, len(s.Doc.Foliage))
+	for i := range s.Doc.Foliage {
+		v.plantVisible[i] = plantMainPass(h, &s.Doc.Foliage[i])
 	}
+	models := v.plantModels(s, v.plantVisible)
 	doc := authoring.Document{Files: v.w.ed.ProjectFileSystem(), Cache: v.w.ed.Cache()}
 	for i, group := range models {
 		if len(group) == 0 {
@@ -342,7 +337,12 @@ func (v *terrainViewport) showPlants() {
 			v.w.status(err.Error())
 			continue
 		}
-		mat, data, err := terrainMaterial(h, cmp.Or(species.Material, assets.MaterialDefinitionPBROpaque))
+		id, err := doc.TerrainMaterial(species.Material)
+		if err != nil {
+			v.w.status(err.Error())
+			continue
+		}
+		mat, data, err := terrainMaterial(h, id)
 		if err != nil {
 			v.w.status(err.Error())
 			continue

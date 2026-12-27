@@ -46,7 +46,9 @@ func openBake(data []byte) (int, *vt.Product, error) {
 func (c *Cache) fingerprint(materials map[uint64][32]byte) ([32]byte, error) {
 	h := sha256.New()
 	meta := json.NewEncoder(h)
-	if err := meta.Encode(c.config); err != nil {
+	cfg := c.config
+	cfg.WriterMode = ""
+	if err := meta.Encode(cfg); err != nil {
 		return [32]byte{}, err
 	}
 	if err := meta.Encode(c.lo); err != nil {
@@ -112,7 +114,8 @@ func (c *Cache) Bake(levels int, materials map[uint64][32]byte) ([]byte, error) 
 	blocks := (size*len(layers) + vt.BlockSize - 1) / vt.BlockSize
 	temp := make([]byte, blocks*vt.BlockSize)
 	nonempty := false
-	encoded, err := vt.EncodeBlocks((len(c.pages)-first)*blocks, func(index int, dst []byte) bool {
+	end := c.levels[len(c.levels)-1] + 1
+	encoded, err := vt.EncodeBlocks((end-first)*blocks, func(index int, dst []byte) bool {
 		page := &c.pages[first+index/blocks]
 		if len(page.refs) == 0 {
 			return false
@@ -163,12 +166,13 @@ func (c *Cache) SetBake(data []byte, materials map[uint64][32]byte) error {
 	}
 	first := c.levels[len(c.levels)-levels]
 	blocks := (len(c.tile.Pix)*len(c.bakeLayers()) + vt.BlockSize - 1) / vt.BlockSize
-	if p.Width/vt.TileSize*(p.Height/vt.TileSize) < blocks*(len(c.pages)-first) {
+	end := c.levels[len(c.levels)-1] + 1
+	if p.Width/vt.TileSize*(p.Height/vt.TileSize) < blocks*(end-first) {
 		return errors.New("incomplete RVT low mip product")
 	}
 	c.bake = &bakedPages{product: p, first: first, blocks: blocks, scratch: make([]byte, vt.BlockSize), decoded: make([]byte, blocks*vt.BlockSize)}
 	c.stats.BakedLevels, c.stats.BakedBytes = levels, len(data)
-	for id := first; id < len(c.pages); id++ {
+	for id := first; id < end; id++ {
 		c.invalidate(id)
 	}
 	return nil
@@ -181,7 +185,7 @@ func (c *Cache) clearBake() {
 
 func (c *Cache) restoreTile(p *virtualPage) bool {
 	b := c.bake
-	if b == nil {
+	if b == nil || p.mip < len(c.levels)-c.stats.BakedLevels {
 		return false
 	}
 	index := c.levels[p.mip] + p.z*(c.config.VirtualSide>>p.mip) + p.x - b.first

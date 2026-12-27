@@ -39,11 +39,37 @@ again. The linked component ignores its legacy name and bounds. Leave
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | Layout | Color and height | **Surface** adds normal, roughness and specular. **Extended** also adds 16-bit height, mask and normalized displacement. |
+| Page writer | Auto | **Auto** selects the supported path. **GPU** requests GPU rendering with CPU fallback. **CPU** explicitly uses software projection. |
 | Tile size | 64 | Interior texels per side, a power of two from 8 to 256. |
 | Border | 1 | Neighboring texels for filtering, from 1 to 8 on each edge. |
-| Virtual tiles per side | 32 | A power of two from 8 to 256. Multiply by tile size for virtual resolution. |
+| Virtual tiles per side | 32 | A power of two from 8 to 256, or up to 512 with adaptive tables. Multiply by tile size for virtual resolution. |
 | Resident tiles per side | 8 | From 2 to 32. Tile size plus both borders, times resident tiles, must be at most 4096. |
 | Uploads per frame | 8 | Limit page updates per frame, from 1 to 1024. |
+| Adaptive page tables | Off | Allocate fine regions on demand while retaining a coarse directory. Enable this for 512 virtual tiles per side. |
+| Request block compression | Off | Request BC3 or ASTC 4×4 where supported. Unavailable formats fall back to RGBA8. |
+
+When compression is enabled, Content and automation round an odd border
+up to the next even number to align each padded tile to four texels.
+For example, the default 64 texel tile changes from 66 to 68 padded
+texels. The dialog shows the resulting atlas size per layer. Turning
+compression off preserves the current border. Compression is lossy.
+Leave it off for precise height or mask comparisons. Check the actual
+format in **Lighting → Profile → Live virtual textures**.
+
+Select a volume in that same panel to inspect the writer. The GPU total
+increases when the renderer runs a compute batch. Baked pages and CPU
+fallbacks are counted separately. A stationary camera can show zero new
+pages even while the projected material is visible. The Vulkan path bins
+triangles on the CPU and reads each completed batch back before atlas
+publication. This synchronization can limit throughput on large updates.
+Use the [live counters](../engine/streaming_virtual_textures.md#read-live-cache-statistics)
+to check the active path in an attached MCP session.
+
+Adaptive tables group fine pages into regions of 2 × 2 tiles for virtual
+sides up to 64, 4 × 4 for 128 and 8 × 8 for 256 or 512. The resident
+tile count limits how many regions can stay active. If neighboring areas
+keep replacing each other as the camera moves, increase resident tiles
+per side or reduce virtual resolution.
 
 ## Control writer visibility and overlap
 
@@ -116,8 +142,17 @@ Reopen if another author changed the source.
 ```lua
 local r=kaiju.rvt.open{path="Content/Valley.rvt"}
 r.settings.uploadsPerFrame=12
+r.settings.writerMode="auto" -- Also accepts "gpu" or "cpu".
+r.settings.adaptive=true
+r.settings.virtualSide=512
+r.settings.compression=true
 return kaiju.rvt.save(r)
 ```
+
+Reopen the asset with `kaiju.rvt.open` to read the saved values,
+including any border adjustment. These values describe the requested
+settings. Inspect `kaiju.render.settings().virtualTextures` in an attached
+session to check the runtime result on the active device.
 
 In a separate Stage edit, fit a projection around existing entities.
 Substitute your mesh names or IDs. Set `terrain=publishedRootID` in

@@ -10,12 +10,13 @@ import (
 // Triangle contains world-space positions and straight, linear vertex colors.
 // Vertex alpha is unused. The page reserves that channel for surface height.
 type Triangle struct {
-	P        [3]matrix.Vec3
-	Color    [3]matrix.Color
-	Normal   [3]matrix.Vec3
-	UV       [3]matrix.Vec2
-	Writer   Writer
-	Priority int16
+	P         [3]matrix.Vec3
+	Color     [3]matrix.Color
+	Normal    [3]matrix.Vec3
+	UV        [3]matrix.Vec2
+	Writer    Writer
+	GPUWriter *GPUWriter
+	Priority  int16
 }
 
 // Sample describes one projected surface point. Position and Normal are

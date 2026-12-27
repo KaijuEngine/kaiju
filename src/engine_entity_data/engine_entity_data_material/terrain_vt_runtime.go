@@ -35,7 +35,7 @@ func RVTAllStats(host *engine.Host) map[string]terrainvt.Stats {
 		key := k.(volumeKey)
 		if key.host == host {
 			if v := value.(*terrainVolume); v.cache != nil {
-				out[key.name] = v.cache.Stats()
+				out[key.name] = v.stats()
 			}
 		}
 		return true
@@ -47,31 +47,44 @@ func RVTStats(host *engine.Host, assetOrVolume string) (terrainvt.Stats, bool) {
 	for _, asset := range []bool{true, false} {
 		if entry, ok := terrainVolumes.Load(volumeKey{host, assetOrVolume, asset}); ok {
 			if v := entry.(*terrainVolume); v.cache != nil {
-				return v.cache.Stats(), true
+				return v.stats(), true
 			}
 		}
 	}
 	return terrainvt.Stats{}, false
 }
 
+func (v *terrainVolume) stats() terrainvt.Stats {
+	stats := v.cache.Stats()
+	stats.Format = v.current.atlas.PhysicalFormat()
+	stats.AtlasBytes = v.current.atlas.TextureGPUBytes()
+	if v.current.atlas != nil {
+		stats.Bytes = v.current.table.TextureGPUBytes() + stats.AtlasBytes
+	}
+	return stats
+}
+
 type volumeParticipant struct {
-	settings terrainvt.WriterSettings
-	mainPass string
-	surface  rendering.DrawInstance
-	show     func()
-	id       uint64
-	mat      *rendering.Material
-	draw     *rendering.PropertyDrawInstance
-	version  uint64
-	textures []*rendering.Texture
-	writer   terrainvt.Writer
-	owner    *engine.Entity
-	bind     func(*rendering.Texture, *rendering.Texture)
-	source   []terrainvt.Triangle
-	world    matrix.Mat4
-	active   bool
+	settings  terrainvt.WriterSettings
+	mainPass  string
+	surface   rendering.DrawInstance
+	show      func()
+	id        uint64
+	mat       *rendering.Material
+	draw      *rendering.PropertyDrawInstance
+	version   uint64
+	textures  []*rendering.Texture
+	writer    terrainvt.Writer
+	gpuWriter *terrainvt.GPUWriter
+	cpuOnly   bool
+	owner     *engine.Entity
+	bind      func(*rendering.Texture, *rendering.Texture)
+	source    []terrainvt.Triangle
+	world     matrix.Mat4
+	active    bool
 }
 type terrainVolume struct {
+	preview        []RVTPreviewInstances
 	hidePrimitives bool
 	key            volumeKey
 	volume         *engine.Entity
@@ -123,7 +136,7 @@ func AttachRVTVolume(host *engine.Host, e *engine.Entity, c RVTVolume) (func(), 
 
 // AttachRVTPreviewVolume reads the actual asset but binds it to a
 // viewport-local name. Use that name as TerrainVT.Asset on preview meshes.
-func AttachRVTPreviewVolume(host *engine.Host, e *engine.Entity, c RVTVolume, previewName string) (func(), error) {
+func AttachRVTPreviewVolume(host *engine.Host, e *engine.Entity, c RVTVolume, previewName string, instances ...RVTPreviewInstances) (func(), error) {
 	if !c.Enabled {
 		return func() {}, nil
 	}
@@ -132,6 +145,9 @@ func AttachRVTPreviewVolume(host *engine.Host, e *engine.Entity, c RVTVolume, pr
 	}
 	if previewName == "" {
 		return nil, errors.New("missing RVT preview name")
+	}
+	if len(instances) != 0 && previewName == string(c.Asset) {
+		return nil, errors.New("preview instances need a private RVT volume")
 	}
 	key := volumeKey{host, previewName, true}
 	config, err := vt.ReadRVT(string(c.Asset), host.AssetDatabase())
@@ -148,11 +164,12 @@ func AttachRVTPreviewVolume(host *engine.Host, e *engine.Entity, c RVTVolume, pr
 		v.start()
 	}
 	v.volume, v.config, v.lo, v.hi, v.dirty = e, config, c.Minimum, c.Maximum, true
+	v.preview = instances
 	v.hidePrimitives = c.HidePrimitives
 	v.syncVisibility()
 	detach := sync.OnceFunc(func() {
 		v.stopFeedback()
-		v.volume, v.cache = nil, nil
+		v.volume, v.cache, v.preview = nil, nil, nil
 		v.syncVisibility()
 		v.swap(volumePair{})
 		v.closeIfEmpty()
@@ -224,7 +241,13 @@ func AttachTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT) (func(), 
 // AttachTerrainVTMesh accepts transient editor geometry before upload.
 // Passing nil slices reads the writer mesh from the Stage asset instead.
 func AttachTerrainVTMesh(host *engine.Host, e *engine.Entity, c TerrainVT, verts []rendering.Vertex, indices []uint32, mat *rendering.Material) (func(), error) {
-	return attachTerrainVT(host, e, c, verts, indices, mat, e.ShaderData())
+	draw := e.ShaderData()
+	// Transient terrain sections display the diagnostic receiver shader.
+	// Resolve their separate writer graph against its Studio defaults.
+	if c.Writer && draw == nil && len(verts) != 0 && mat != nil && mat.Shader != nil && mat.Shader.UsesProperties() {
+		draw = mat.Shader.NewPropertyDrawInstance()
+	}
+	return attachTerrainVT(host, e, c, verts, indices, mat, draw)
 }
 
 // AttachTerrainVTDraw uses the editor's live property instance and mesh asset.
@@ -308,6 +331,7 @@ func attachOneTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT, source
 		member.id = pairID.Add(1)
 		member.mat = mat
 		member.draw, _ = draw.(*rendering.PropertyDrawInstance)
+		member.cpuOnly = !v.key.asset || v.config.EffectiveWriterMode() == vt.WriterCPU
 		if err := member.compile(host); err != nil {
 			return nil, err
 		}
@@ -355,11 +379,18 @@ func (m *volumeParticipant) compile(host *engine.Host) error {
 	if m.mat == nil {
 		return nil
 	}
-	writer, err := m.mat.RVTWriter(host.AssetDatabase(), m.draw)
+	var writer terrainvt.Writer
+	var gpuWriter *terrainvt.GPUWriter
+	var err error
+	if m.cpuOnly {
+		writer, err = m.mat.RVTWriter(host.AssetDatabase(), m.draw)
+	} else {
+		writer, gpuWriter, err = m.mat.RVTWriters(host.AssetDatabase(), m.draw)
+	}
 	if err != nil {
 		return err
 	}
-	m.writer = writer
+	m.writer, m.gpuWriter = writer, gpuWriter
 	m.version = m.propertyVersion()
 	m.textures = slices.Clone(m.mat.Textures)
 	return nil
@@ -367,8 +398,9 @@ func (m *volumeParticipant) compile(host *engine.Host) error {
 
 // Writer-only meshes can be admitted by Stage spatial loading after Init.
 // Recompile when the live draw arrives, or when its inputs change.
-func (m *volumeParticipant) refreshMaterial(host *engine.Host) (bool, error) {
-	attached := false
+func (m *volumeParticipant) refreshMaterial(host *engine.Host, cpuOnly bool) (bool, error) {
+	attached := m.cpuOnly != cpuOnly
+	m.cpuOnly = cpuOnly
 	if m.mat == nil {
 		for _, record := range m.owner.NamedData(engine.DynamicMaterialKey) {
 			if mat, ok := record.(*rendering.Material); ok && mat != nil {
@@ -394,6 +426,7 @@ func (m *volumeParticipant) project(c *terrainvt.Cache) error {
 	for i := range out {
 		t := &out[i]
 		t.Writer = m.writer
+		t.GPUWriter = m.gpuWriter
 		for j, p := range t.P {
 			t.P[j] = m.world.TransformPoint(p)
 			n := t.Normal[j]
@@ -474,6 +507,9 @@ func (v *terrainVolume) prepare(baking bool) {
 				})
 			}
 			v.cache.SetFeedbackID(v.feedback)
+			if v.config.EffectiveWriterMode() == vt.WriterGPU || v.device.SupportsRVTWriter() {
+				v.cache.SetBatchRenderer(v)
+			}
 		}
 		v.dirty = false
 	}
@@ -491,7 +527,7 @@ func (v *terrainVolume) prepare(baking bool) {
 			continue
 		}
 		model := m.owner.Transform.WorldMatrix()
-		changed, err := m.refreshMaterial(h)
+		changed, err := m.refreshMaterial(h, !v.cache.UsesGPUWriter())
 		if err != nil {
 			slog.Error("updating RVT writer", "error", err)
 			continue
@@ -508,7 +544,11 @@ func (v *terrainVolume) prepare(baking bool) {
 		return
 	}
 	if rebuilt && v.key.asset {
-		v.loadBake()
+		if len(v.preview) == 0 {
+			v.loadBake()
+		} else if err := v.projectPreview(); err != nil {
+			slog.Error("projecting RVT preview instances", "error", err)
+		}
 	}
 	if !v.cache.Update(h.PrimaryCamera().Position(), v.config.UploadsPerFrame) && !rebuilt {
 		return
@@ -526,7 +566,7 @@ func (v *terrainVolume) prepare(baking bool) {
 		}
 		slog.Warn("RVT patch failed, replacing texture pair", "error", err)
 	}
-	p, err := uploadVolume(h, v.cache)
+	p, err := uploadVolume(h, v.cache, v.config.Compression)
 	if err != nil {
 		slog.Error("uploading terrain VT", "error", err)
 		v.dirty = true
@@ -552,13 +592,13 @@ func (v *terrainVolume) swap(p volumePair) {
 
 // Upload the complete pair in one render-thread transaction. A later update
 // can reuse the CPU image memory without changing in-flight texels.
-func uploadVolume(h *engine.Host, c *terrainvt.Cache) (volumePair, error) {
+func uploadVolume(h *engine.Host, c *terrainvt.Cache, compression bool) (volumePair, error) {
 	key := fmt.Sprintf("terrain-vt-%d", pairID.Add(1))
 	table, err := h.TextureCache().InsertRawLinearTextureWithPriority(key+"-table", slices.Clone(c.Table.Pix), c.Table.Rect.Dx(), c.Table.Rect.Dy(), textures.TextureFilterNearest, rendering.TextureUploadPriorityHigh)
 	if err != nil {
 		return volumePair{}, err
 	}
-	atlas, err := h.TextureCache().InsertRawLinearTextureWithPriority(key+"-atlas", slices.Clone(c.Atlas.Pix), c.Atlas.Rect.Dx(), c.Atlas.Rect.Dy(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
+	atlas, err := h.TextureCache().InsertVirtualAtlas(key+"-atlas", c.Atlas, compression)
 	if err != nil {
 		h.TextureCache().ForceRemoveTexture(table.Key, textures.TextureFilterNearest)
 		return volumePair{}, err

@@ -47,6 +47,8 @@ func (v *RenderView) applyLightingLocked(p lighting.Profile) {
 	// exposure metering or shadows. Preserve those histories while tuning them.
 	v.options.Lighting.GITargetFPS = p.GITargetFPS
 	v.options.Lighting.StreamingPoolMiB = p.StreamingPoolMiB
+	v.options.Lighting.StreamingCompression = p.StreamingCompression
+	v.options.Lighting.StreamingCompressedPoolMiB = p.StreamingCompressedPoolMiB
 	v.options.Lighting.StreamingUploadsPerFrame = p.StreamingUploadsPerFrame
 	v.options.Lighting.Post.Passes = p.Post.Passes
 	v.options.Lighting.Post.BypassPasses = p.Post.BypassPasses

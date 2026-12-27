@@ -19,15 +19,21 @@ import (
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 	vt "kaijuengine.com/rendering/virtual_texture"
 )
 
-func init() { tests["mesh-rvt-material"] = testRVTMaterial }
+func init() {
+	tests["mesh-rvt-material-hlod"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterAuto, true) }
+	tests["mesh-rvt-material"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterAuto, false) }
+	tests["mesh-rvt-material-gpu"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterGPU, false) }
+	tests["mesh-rvt-material-cpu"] = func(h *engine.Host) { testRVTMaterial(h, vt.WriterCPU, false) }
+}
 
 // A neutral mesh covers the writer. Only its virtual texture can change the
 // receiver. The projection lies entirely outside the legacy volume and has a
 // non-default tile size, border, physical pool and virtual extent.
-func testRVTMaterial(h *engine.Host) {
+func testRVTMaterial(h *engine.Host, mode string, hlod bool) {
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -47,6 +53,7 @@ func testRVTMaterial(h *engine.Host) {
 	}
 	validate(0)
 	cfg := vt.DefaultAsset()
+	cfg.WriterMode = mode
 	cfg.Layout, cfg.VirtualSide, cfg.TileSize, cfg.PhysicalSide, cfg.Border = vt.LayoutExtended, 16, 32, 3, 3
 	result, err := d.SaveRVT(ctx, authoring.RVTSource{Path: "Content/Surface.rvt", Settings: cfg})
 	must(err)
@@ -79,6 +86,30 @@ func testRVTMaterial(h *engine.Host) {
 			doc.Parameters = append(doc.Parameters, m.Parameter{ID: "tilt", Type: m.Vec3, Default: []matrix.Float{0, 1, 0}})
 			doc.Nodes = append(doc.Nodes, m.Node{ID: "tilt", Op: "param", Ref: "tilt"}, m.Apply("projectedNormal", "rvt_world_normal", "tilt"))
 			doc.Outputs["rvt_normal"] = "projectedNormal"
+			// Read both halves of a raw, transparent RGBA data texture.
+			// The probe outputs only pass through if procedural noise agrees
+			// with the reference lattice within the tolerance.
+			raw, err := textures.EncodeLinearRGBA8(2, 1, []byte{255, 0, 0, 0, 0, 255, 0, 0})
+			must(err)
+			for _, p := range []m.Parameter{
+				{ID: "data", Type: m.Texture2D, Asset: textures.EmbedBaked(raw)},
+				{ID: "filter", Type: m.Sampler, Asset: "linear"},
+				{ID: "u", Type: m.Float, Default: []matrix.Float{.25}},
+				{ID: "mixData", Type: m.Float, Default: []matrix.Float{0}},
+			} {
+				doc.Parameters = append(doc.Parameters, p)
+				doc.Nodes = append(doc.Nodes, m.Node{ID: p.ID, Op: "param", Ref: p.ID})
+			}
+			doc.Nodes = append(doc.Nodes,
+				m.Constant("half", m.Float, .5), m.Constant("zero", m.Float, 0), m.Constant("tol", m.Float, .0001),
+				m.Constant("origin", m.Float, -.3125), m.Constant("noiseRef", m.Float, m.Noise(-.3125, .5)),
+				m.Apply("texUV", "make_uv", "u", "half"), m.Apply("sampleData", "sample_level", "data", "filter", "texUV", "zero"),
+				m.Apply("noiseUV", "make_uv", "origin", "half"), m.Apply("pattern", "noise", "noiseUV"),
+				m.Apply("diff", "sub", "pattern", "noiseRef"), m.Apply("error", "abs", "diff"), m.Apply("pass", "step", "error", "tol"),
+				m.Apply("red", "x", "sampleData"), m.Apply("green", "y", "sampleData"),
+				m.Apply("redCheck", "mul", "red", "pass"), m.Apply("greenCheck", "mul", "green", "pass"),
+				m.Apply("maskOut", "mix", "mask", "redCheck", "mixData"), m.Apply("displaceOut", "mix", "displacement", "greenCheck", "mixData"))
+			doc.Outputs["rvt_mask"], doc.Outputs["rvt_displacement"] = "maskOut", "displaceOut"
 		}
 		base := ""
 		value := ms.Parameter(&state.Doc, field).Default[0]
@@ -111,6 +142,13 @@ func testRVTMaterial(h *engine.Host) {
 	}
 	volume := stages.EntityDescription{Id: "volume", Scale: matrix.Vec3One(), DataBinding: []stages.EntityDataBinding{{RegistraionKey: component.RVTVolumeKey(), Fields: map[string]any{"Asset": asset, "Minimum": matrix.Vec3{39, 1, -4}, "Maximum": matrix.Vec3{47, 9, 4}, "Enabled": true}}}}
 	writer := stages.EntityDescription{Id: "writer", Mesh: "plane", Material: output, Scale: matrix.Vec3{8, 1, 8}, Position: matrix.Vec3{43, 5, 0}, DataBinding: mesh(true)}
+	if hlod {
+		// Keep this writer entirely in the far range. A receiver must
+		// continue reading the original instance through every override.
+		writer.DataBinding = append(writer.DataBinding, stages.EntityDataBinding{RegistraionKey: component.SpatialMeshKey(), Fields: map[string]any{
+			"HLODMesh": "plane", "HLODDistance": 1, "HLODMembers": 1,
+		}})
+	}
 	cover := writer
 	cover.Id, cover.Material, cover.DataBinding = "cover", assets.MaterialDefinitionPBROpaque, nil
 	cover.Position[1] += .025
@@ -123,21 +161,46 @@ func testRVTMaterial(h *engine.Host) {
 	h.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{43, 6.6, 4}, matrix.Vec3{43, 5.52, 0})
 	source := loaded.Roots[1].ShaderData().(*rendering.PropertyDrawInstance)
 	target := loaded.Roots[3].ShaderData().(*rendering.PropertyDrawInstance)
-	steps := []string{"color", "override", "height", "roughness", "specular", "normal", "mask", "displacement"}
+	steps := []string{"color", "override", "height", "roughness", "specular", "normal", "mask", "displacement", "texture-red", "texture-green"}
 	must(os.MkdirAll(".cache", 0755))
 	var sample func(int)
+	previousLoads := 0
+	received := false
+	h.Updater.AddUpdate(func(float64) {
+		stats, _ := component.RVTStats(h, asset)
+		received = received || stats.FeedbackRequests > 0
+	})
 	sample = func(i int) {
 		h.RunAfterFrames(20, func() {
 			stats, ok := component.RVTStats(h, asset)
 			if !ok || stats.Resident == 0 || stats.Capacity != 9 || stats.MipPages == 0 {
 				panic(fmt.Sprintf("empty RVT cache: %+v", stats))
 			}
-			if h.Window.GpuInstance.PrimaryDevice().SupportsVirtualTextureFeedback() && (stats.FeedbackID == 0 || stats.FeedbackRequests == 0) {
+			if h.Window.GpuInstance.PrimaryDevice().SupportsVirtualTextureFeedback() && (stats.FeedbackID == 0 || !received) {
 				panic(fmt.Sprintf("missing RVT feedback: %+v", stats))
 			}
+			received = false
+			if mode == vt.WriterGPU && (stats.GPULoaded <= previousLoads || stats.GPUError != "") {
+				panic(fmt.Sprintf("GPU RVT writer failed to rasterize %s: %+v", steps[i], stats))
+			}
+			if mode == vt.WriterCPU && (stats.GPULoaded != 0 || stats.GPUError != "") {
+				panic(fmt.Sprintf("CPU writer unexpectedly used GPU: %+v", stats))
+			}
+			previousLoads = stats.GPULoaded
 			shot, err := captureScreenshotImage(h)
 			must(err)
-			must(writeScreenshotImage(shot, ".cache/mesh-rvt-material-"+steps[i]+".png"))
+			name := "mesh-rvt-material"
+			if hlod {
+				name += "-hlod"
+				proxy := loaded.Roots[1].NamedData(stages.HLODProxyKey)
+				if len(proxy) != 1 || !proxy[0].(rendering.DrawInstance).IsInView() || source.IsInView() {
+					panic("expected a single visible HLOD proxy with the detail writer off screen")
+				}
+			}
+			if mode != vt.WriterAuto {
+				name += "-" + mode
+			}
+			must(writeScreenshotImage(shot, ".cache/"+name+"-"+steps[i]+".png"))
 			w, hgt := shot.Bounds().Dx(), shot.Bounds().Dy()
 			red, green, blue := 0, 0, 0
 			for y := hgt * 54 / 100; y < hgt*60/100; y++ {
@@ -154,7 +217,7 @@ func testRVTMaterial(h *engine.Host) {
 					}
 				}
 			}
-			fmt.Println("RVT", steps[i], "pixels red", red, "green", green, "blue", blue, "resident", stats.Resident, "mip", stats.MipPages, "feedback", stats.FeedbackID, stats.FeedbackRequests)
+			fmt.Println("RVT", steps[i], "pixels red", red, "green", green, "blue", blue, "resident", stats.Resident, "mip", stats.MipPages, "feedback", stats.FeedbackID, stats.FeedbackRequests, "writer", mode, "gpuLoaded", stats.GPULoaded, "GPUError", stats.GPUError)
 			switch i {
 			case 0:
 				if green < 500 {
@@ -201,9 +264,19 @@ func testRVTMaterial(h *engine.Host) {
 				if green < 500 || blue < 500 {
 					panic("RVT mask or displacement did not follow writer")
 				}
+				must(source.SetFloat("mixData", 1))
+			case 8:
+				if red < 500 || blue < 500 {
+					panic("RVT data texture or procedural noise failed")
+				}
+				must(source.SetFloat("u", .75))
+			case 9:
+				if green < 500 || blue < 500 {
+					panic("RVT texture did not follow UV parameter")
+				}
 				d.Close()
 				os.RemoveAll(root)
-				fmt.Println("mesh-rvt-material passed")
+				fmt.Println(name, "passed")
 				os.Exit(0)
 			}
 			sample(i + 1)

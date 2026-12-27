@@ -73,6 +73,7 @@ func describeOperation(op session.Operation) session.Schema {
 			d.ResultFields = append(d.ResultFields, opt("textureChannels", "string"), opt("channelTexelWidth", "number"))
 			d.ResultFields = append(d.ResultFields, opt("runtimeVirtualTexture", "string"))
 			d.ResultFields = append(d.ResultFields, opt("additionalVirtualTextures", "string[]"))
+			d.ResultFields = append(d.ResultFields, opt("streamDistance", "number"), opt("hlodDistance", "number"), opt("hlodCellSize", "number"), opt("hlodEdgeLength", "number"))
 			if op.Name != "terrain.open" {
 				// Paged inspection returns a detail page in place of the full stack.
 				metadata = opt
@@ -89,6 +90,7 @@ func describeOperation(op session.Operation) session.Schema {
 		case "terrain.view":
 			d.ResultFields = []luaField{id, field("mode", "string"), field("modes", "string[]"), field("channel", "string"), field("channels", "string[]"), field("eye", "number[]"), field("target", "number[]"), field("yaw", "number"), field("pitch", "number"), field("zoom", "number"), field("width", "integer"), field("height", "integer"), field("ready", "boolean"), field("busy", "boolean"), field("trial", "boolean"), field("proposal", "boolean"), field("dirty", "boolean"), opt("bounds", "table")}
 			d.ResultFields = append(d.ResultFields, field("rvtTarget", "integer"), field("rvtTargets", "string[]"), opt("runtimeVirtualTexture", "string"), opt("rvt", "table"), opt("building", "boolean"))
+			d.ResultFields = append(d.ResultFields, field("foliageMainPass", "integer"), field("rvtFoliageWriters", "integer"), opt("status", "string"))
 		case "terrain.pick":
 			d.ResultFields = []luaField{field("hit", "boolean"), field("origin", "number[]"), field("direction", "number[]"), opt("point", "number[]"), opt("normal", "number[]"), opt("hitFace", "integer"), opt("face", "integer"), opt("section", "integer"), opt("barycentric", "number[]"), opt("weight", "number"), opt("distance", "number")}
 			d.ResultFields = append(d.ResultFields, opt("indices", "integer[]"), opt("vertexNormal", "number[]"), opt("uv", "number[]"), opt("color", "number[]"), opt("weights", "table<string, number>"))
@@ -102,8 +104,10 @@ func describeOperation(op session.Operation) session.Schema {
 	case "terrain.place":
 		d.ResultFields = []luaField{field("root", "string"), field("asset", "string"), field("assets", "string[]"), field("sections", "integer"), field("foliage", "integer")}
 		d.ResultFields = append(d.ResultFields, opt("weightMaps", "string[][]"), opt("waterAssets", "string[]"), opt("collisionAssets", "string[]"))
+		d.ResultFields = append(d.ResultFields, opt("hlodAssets", "string[]"), opt("hlodWeightMaps", "string[][]"))
 	case "terrain.compile":
 		d.ResultFields = []luaField{field("ids", "string[]"), field("sections", "integer"), revision, opt("weightMaps", "string[][]"), opt("waterAssets", "string[]"), opt("collisionAssets", "string[]")}
+		d.ResultFields = append(d.ResultFields, opt("hlodAssets", "string[]"), opt("hlodWeightMaps", "string[][]"))
 	case "motion.current":
 		d.Example = "return kaiju.motion.current()"
 		d.ResultFields = []luaField{id, field("path", "string"), revision, field("draftRevision", "string"), field("editorRevision", "string"),
@@ -232,7 +236,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = classes["KaijuRVTSource"]
 		d.Example = "return kaiju.rvt.open()"
 	case "rvt.save":
-		d.Example = "local a=kaiju.rvt.open() a.path='Content/Valley.rvt' return kaiju.rvt.save(a)"
+		d.Example = "local a=kaiju.rvt.open() a.path='Content/Valley.rvt' a.settings.writerMode='gpu' a.settings.adaptive=true a.settings.compression=true return kaiju.rvt.save(a)"
 	case "rvt.bake":
 		d.Example = "local a=kaiju.rvt.open{path='Content/Valley.rvt'} return kaiju.rvt.bake{id=a.id,revision=a.revision,levels=2}"
 	case "rvt.fit":

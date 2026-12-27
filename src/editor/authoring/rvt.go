@@ -92,6 +92,7 @@ func (d *Document) SaveRVT(ctx context.Context, src RVTSource) (args, error) {
 	if (src.ID == "") != (src.Revision == "") {
 		return nil, errors.New("editing requires an RVT ID and source revision")
 	}
+	src.Settings.AlignBorder()
 	raw, err := vt.EncodeAsset(src.Settings)
 	if err != nil {
 		return nil, err

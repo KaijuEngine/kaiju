@@ -230,6 +230,9 @@ type Layer struct {
 type Document struct {
 	CollisionSurfaces         string         `json:"collisionSurfaces,omitempty"`
 	StreamDistance            matrix.Float   `json:"streamDistance,omitempty"`
+	HLODDistance              matrix.Float   `json:"hlodDistance,omitempty"`
+	HLODCellSize              matrix.Float   `json:"hlodCellSize,omitempty"`
+	HLODEdgeLength            matrix.Float   `json:"hlodEdgeLength,omitempty"`
 	Definition                string         `json:"definition,omitempty"`
 	DefinitionHash            string         `json:"definitionHash,omitempty"`
 	Variants                  []BuildVariant `json:"variants,omitempty"`

@@ -24,11 +24,18 @@ type writerOp struct {
 // CompileWriter snapshots uniforms once per writer. Scratch registers are
 // private to a raster job, even when multiple pages are rasterized at once.
 func CompileWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures []TextureSample) (Writer, error) {
+	w, _, err := CompileWriters(p, parameter, textures, nil)
+	return w, err
+}
+
+// CompileWriters shares the uniform snapshot with the compute program. A
+// nil image list skips packing for CPU-only jobs such as offline baking.
+func CompileWriters(p *m.RVTProgram, parameter func(string) (any, bool), textures []TextureSample, images []GPUWriterTexture) (Writer, *GPUWriter, error) {
 	if p == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err := p.Validate(len(textures)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	initial := make([]matrix.Vec4, len(p.Instructions))
 	ops := make([]writerOp, 0, len(initial))
@@ -41,11 +48,11 @@ func CompileWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures
 				continue
 			}
 			if parameter == nil {
-				return nil, fmt.Errorf("RVT Output needs %s", ins.Name)
+				return nil, nil, fmt.Errorf("RVT Output needs %s", ins.Name)
 			}
 			value, ok := parameter(ins.Name)
 			if !ok {
-				return nil, fmt.Errorf("RVT Output missing parameter %q", ins.Name)
+				return nil, nil, fmt.Errorf("RVT Output missing parameter %q", ins.Name)
 			}
 			switch x := value.(type) {
 			case matrix.Float:
@@ -67,7 +74,7 @@ func CompileWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures
 			case int32:
 				initial[i][0] = matrix.Float(x)
 			default:
-				return nil, fmt.Errorf("RVT Output parameter %q has incompatible value %T", ins.Name, value)
+				return nil, nil, fmt.Errorf("RVT Output parameter %q has incompatible value %T", ins.Name, value)
 			}
 		default:
 			insOp := writerOp{op: ins.Op, dst: i, width: componentCount(ins.Type)}
@@ -75,7 +82,7 @@ func CompileWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures
 			if ins.Op == "sample" || ins.Op == "sample_level" {
 				insOp.sample = textures[p.Samples[i]]
 				if insOp.sample == nil {
-					return nil, fmt.Errorf("RVT Output missing texture slot %d", p.Samples[i])
+					return nil, nil, fmt.Errorf("RVT Output missing texture slot %d", p.Samples[i])
 				}
 				insOp.srgb = ins.Type == m.Color
 			}
@@ -88,6 +95,10 @@ func CompileWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures
 		if ins.Type == m.Float {
 			initial[i] = splat(initial[i][0])
 		}
+	}
+	var gpu *GPUWriter
+	if images != nil {
+		gpu = packGPUWriter(p, initial, textures, images)
 	}
 	pool := sync.Pool{New: func() any { x := append([]matrix.Vec4(nil), initial...); return &x }}
 	color, hasColor := p.Outputs["rvt_color"]
@@ -135,7 +146,7 @@ func CompileWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures
 		}
 		pool.Put(registers)
 		return s
-	}, nil
+	}, gpu, nil
 }
 
 func componentCount(t m.Type) int {

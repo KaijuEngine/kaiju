@@ -74,8 +74,28 @@ Select a species under **Foliage** and choose **RVT target**. The next
 three pickers accept distinct additional RVT assets. Use **RVT main
 pass**, **RVT priority**, **Skip mips** and **Min coverage** to set the
 [writer behavior](../runtime_virtual_texture.md#control-writer-visibility-and-overlap).
-These settings affect published plants in Stage and Play. The foliage
-brush preview still shows the source meshes for placement.
+Changes update the live draft before publication. In **Shaded**, `always`
+shows the plant, `never` hides its mesh while keeping its projection and
+`from-volume` hides the mesh if any assigned active Stage volume has
+**Hide Primitives** enabled. With no active matching volume the conditional
+mesh stays visible. Clearing the species' targets restores ordinary drawing.
+
+Under **Camera**, set **Display** to **RVT** and pick an **RVT target**.
+This view shows projected base color on the terrain. A shared target
+combines the terrain and matching plants. A foliage-only target uses
+the terrain as the display surface and excludes its color from the
+projection. The preview resolves each species' published mesh and material
+settings. A Material Studio **RVT Output** graph supplies the writer
+values, with vertex color as the fallback. Main-pass visibility does
+not filter writers. Coverage and mip limits apply per placement.
+
+The editor fits a private volume around the visible terrain and contributing
+plants. It does not write into Stage volumes or their baked pages. The
+volume can have different bounds from a manually fitted Stage volume.
+Only placements inside the active preview region contribute. The preview
+expands the selected output's foliage into at most eight million triangles.
+For larger populations choose a smaller preview region. Hidden species and
+species without placements can still list a target with no visible pages.
 
 Publication checks every assigned target. Each placed plant receives a
 **TerrainVT** writer. Sections and species can share one projection.
@@ -100,6 +120,28 @@ local draft = t.patch{revision=t.current().revision, edits={{
 }}}
 t.apply{revision=draft.revision}
 ```
+
+Read `kaiju.terrain.view().rvtTargets` after the edit. Terrain slots 1–4
+retain gaps. Distinct additional species targets follow in species order,
+starting at 5. Use the asset ID when automating selection across edits.
+
+```lua
+local t = kaiju.terrain
+local id = kaiju.rvt.open{path="Content/Meadow.rvt"}.id
+for slot, asset in ipairs(t.view().rvtTargets) do
+    if asset == id then
+        return t.set_view{mode="RVT", rvtTarget=slot}
+    end
+end
+error("Meadow is not assigned to a writer")
+```
+
+In a second call, read `kaiju.terrain.view()`. `foliageMainPass` counts
+placements eligible for Shaded and `rvtFoliageWriters` counts matching
+placements before per-mip culling. Check `ready` and `rvt.resident`
+before capturing `terrain`. The Vulkan integration test
+`mesh-terrain-rvt-foliage` exercises the camera handoff, writer ordering,
+target selection and the Shaded visibility controls.
 
 ## Verification
 

@@ -96,18 +96,24 @@ func TestLiveTerrainBuildProfile(t *testing.T) {
 	h := inspectorMCP(w)
 	click("profileToggle")
 	submit("docGridSize", "8")
+	submit("docHLODDistance", "256")
+	submit("docHLODCellSize", "32")
+	submit("docHLODEdgeLength", "4")
 	submit("docSectionTriangleLimit", "32")
 	w.el("profileName").UI.ToInput().SetTextWithoutEvent("Desktop")
 	click("profileAdd")
 	inspectorRun(t, h, `local d=t.current()
  assert(d.profiles[1].name=="Desktop" and d.profiles[1].gridSize==8 and d.profiles[1].sectionTriangleLimit==32)
- local e=t.patch{revision=d.revision,edits={{op="settings",gridSize=4,sectionTriangleLimit=16},{op="profile",action="add",name="Mobile"}}}
+ assert(d.profiles[1].hlodDistance==256 and d.profiles[1].hlodCellSize==32 and d.profiles[1].hlodEdgeLength==4)
+ local e=t.patch{revision=d.revision,edits={{op="settings",gridSize=4,sectionTriangleLimit=16,hlodDistance=100,hlodCellSize=64,hlodEdgeLength=8},{op="profile",action="add",name="Mobile"}}}
  t.apply{revision=e.revision}`)
-	if w.el("docGridSize").UI.ToInput().Text() != "4" {
+	if w.el("docGridSize").UI.ToInput().Text() != "4" || w.el("docHLODDistance").UI.ToInput().Text() != "100" ||
+		w.el("docHLODCellSize").UI.ToInput().Text() != "64" || w.el("docHLODEdgeLength").UI.ToInput().Text() != "8" {
 		t.Fatal("profile not refreshed")
 	}
 	click("buildProfileLoad")
 	inspectorRun(t, h, `local d=t.current() assert(d.gridSize==8 and #d.profiles==2)
+ assert(d.hlodDistance==256 and d.hlodCellSize==32 and d.hlodEdgeLength==4)
  local e=t.patch{revision=d.revision,edits={{op="profile",action="load",name="Mobile"},{op="profile",action="delete",name="Desktop"}}}
  t.apply{revision=e.revision}`)
 	if w.session.Doc.SectionTriangleLimit != 16 || w.profileName != "Mobile" {

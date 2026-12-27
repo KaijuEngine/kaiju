@@ -447,6 +447,12 @@ cell size and optional RGBA weights, enter a profile name and choose
 compiling or publishing. A profile has no effect until its settings are
 active. Loading a different profile and publishing updates the same Stage root.
 
+Use **HLOD distance** to combine distant sections into a shared, simplified
+mesh in Play. **HLOD cell size** controls the area grouped together and
+**HLOD edge length** controls how much detail to retain. Leave distance at
+zero to disable proxies. See [Regional HLOD](mesh_terrain_audit/layers.md#regional-hlod)
+for a worked example, automatic defaults and runtime limits.
+
 ### Project the surface onto other meshes
 
 1. Create an [RVT asset](runtime_virtual_texture.md) in **Content**.
@@ -456,8 +462,9 @@ active. Loading a different profile and publishing updates the same Stage root.
    configured asset's projected base color on the draft. The preview fits
    the visible region in its own volume. It leaves the Stage and published
    targets untouched. The selection follows the asset when its slot moves
-   and returns to the primary output if the asset leaves the profile or
-   you change documents. A writer graph supplies the
+   and returns to the first available output if that asset is removed or
+   you change documents. [Foliage writers](mesh_terrain_audit/foliage.md#project-foliage-into-a-runtime-virtual-texture)
+   can share a terrain target or supply a separate projection. A writer graph supplies the
    surface attributes. Without RVT output pins the preview uses the
    mesh's vertex colors.
 3. **Publish** adds a writer to each terrain section. The first publication
@@ -492,9 +499,10 @@ return t.apply{revision=d.revision}
 
 In a separate call, use `kaiju.terrain.set_view{mode="RVT",rvtTarget=2}`
 to inspect Rock. This also works on an existing draft without editing it.
-Read `kaiju.terrain.view()` for the four asset IDs in `rvtTargets`,
-including empty slots. The selected `rvtTarget` is 1–4, or 0 when no
-target is configured. Choose only populated slots. In RVT mode,
+Read `kaiju.terrain.view()` for `rvtTargets`. Slots 1–4 are the terrain
+outputs, including empty slots. Additional foliage targets start at 5.
+The one-based `rvtTarget` is 0 when no target is configured.
+Choose only populated slots. In RVT mode,
 `runtimeVirtualTexture` identifies the previewed asset and `rvt` reports
 page residency and pending work. Check `ready` and `rvt.resident`
 before capturing. Publishing and saving the Stage are separate actions.

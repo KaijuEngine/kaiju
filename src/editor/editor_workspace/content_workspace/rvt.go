@@ -57,6 +57,8 @@ func (w *ContentWorkspace) editRVT(id, file string) {
 	d.manager.Init(w.Host)
 	d.doc, err = markup.DocumentFromHTMLAsset(&d.manager, "editor/ui/overlay/rvt.go.html", src, map[string]func(*document.Element){
 		"cancel": d.close, "save": func(*document.Element) { d.save() },
+		"refreshRVT":        func(*document.Element) { d.refresh() },
+		"toggleCompression": d.toggleCompression,
 	})
 	if err != nil {
 		d.manager.Shutdown()
@@ -71,14 +73,56 @@ func (w *ContentWorkspace) editRVT(id, file string) {
 	} else if src.Settings.Layout == vt.LayoutExtended {
 		d.el("layout").UI.ToSelect().PickOptionWithoutEvent(2)
 	}
+	switch src.Settings.EffectiveWriterMode() {
+	case vt.WriterGPU:
+		d.el("writerMode").UI.ToSelect().PickOptionWithoutEvent(1)
+	case vt.WriterCPU:
+		d.el("writerMode").UI.ToSelect().PickOptionWithoutEvent(2)
+	}
+	d.el("adaptive").UI.ToCheckbox().SetCheckedWithoutEvent(src.Settings.Adaptive)
+	d.el("compression").UI.ToCheckbox().SetCheckedWithoutEvent(src.Settings.Compression)
+	d.refresh()
 	d.key = w.Host.Window.Keyboard.AddKeyCallback(func(key int, state hid.KeyState) {
-		if d.doc.IsActive() && key == hid.KeyboardKeyEscape && (state == hid.KeyStateDown || state == hid.KeyStatePressedAndReleased) && !d.el("layout").UI.ToSelect().IsOpen() {
+		if d.doc.IsActive() && key == hid.KeyboardKeyEscape && (state == hid.KeyStateDown || state == hid.KeyStatePressedAndReleased) &&
+			!d.el("layout").UI.ToSelect().IsOpen() && !d.el("writerMode").UI.ToSelect().IsOpen() {
 			w.Host.RunNextFrame(func() { d.close(nil) })
 		}
 	})
 }
 
 func (d *rvtDialog) el(id string) *document.Element { e, _ := d.doc.GetElementById(id); return e }
+
+func (d *rvtDialog) toggleCompression(*document.Element) {
+	if d.doc == nil {
+		return
+	}
+	if d.el("compression").UI.ToCheckbox().IsChecked() {
+		input := d.el("border").UI.ToInput()
+		if n, err := strconv.Atoi(strings.TrimSpace(input.Text())); err == nil {
+			cfg := vt.Asset{Border: n, Compression: true}
+			cfg.AlignBorder()
+			input.SetTextWithoutEvent(strconv.Itoa(cfg.Border))
+		}
+	}
+	d.refresh()
+}
+
+func (d *rvtDialog) refresh() {
+	if d.doc == nil {
+		return
+	}
+	src, err := d.draft()
+	if err != nil {
+		d.el("summary").InnerLabel().SetText(err.Error())
+		return
+	}
+	cfg := src.Settings
+	resolution := cfg.VirtualSide * cfg.TileSize
+	size := (cfg.TileSize + 2*cfg.Border) * cfg.PhysicalSide
+	d.el("summary").InnerLabel().SetText(fmt.Sprintf("Virtual %d² · Atlas %d² per layer · %d slots · %d px border", resolution, size, cfg.PhysicalSide*cfg.PhysicalSide, cfg.Border))
+	d.el("error").UI.Hide()
+}
+
 func (d *rvtDialog) close(*document.Element) {
 	if d.w.rvt != d {
 		return
@@ -93,6 +137,9 @@ func (d *rvtDialog) draft() (authoring.RVTSource, error) {
 	src := d.src
 	cfg := &src.Settings
 	cfg.Layout = d.el("layout").UI.ToSelect().Value()
+	cfg.WriterMode = d.el("writerMode").UI.ToSelect().Value()
+	cfg.Adaptive = d.el("adaptive").UI.ToCheckbox().IsChecked()
+	cfg.Compression = d.el("compression").UI.ToCheckbox().IsChecked()
 	for _, f := range []struct {
 		name string
 		dest *int
@@ -105,6 +152,7 @@ func (d *rvtDialog) draft() (authoring.RVTSource, error) {
 		}
 		*f.dest = num
 	}
+	cfg.AlignBorder()
 	return src, cfg.Validate()
 }
 func (d *rvtDialog) dirty() bool {

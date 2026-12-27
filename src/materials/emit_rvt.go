@@ -54,6 +54,16 @@ func (e *emitter) emitRVT(op string, args []string, slots map[[2]string]int) (st
 			return lookup[0] + v2 + "(" + strconv.Itoa(i) + ".5, " + table + ".y - 0.5) / " + table + ", 0.0)"
 		}
 		meta := local(Vec4, "meta", "round("+metaTexel(0)+" * 255.0)")
+		choose := func(test, a, b string) string {
+			return e.syntax("("+test+" ? "+a+" : "+b+")", callExpr("select", b, a, test))
+		}
+		// Dense tables retain the original 255 marker. Adaptive tables
+		// store log2(virtual side) in the same byte, independent of the
+		// dimensions of the packed directory and its fine regions.
+		adaptive := local(Bool, "adaptive", meta+".w >= 243.0 && "+meta+".w <= 249.0")
+		layoutOK := local(Bool, "layoutOK", table+".x >= 8.0 && ("+adaptive+" || ("+meta+".w == 255.0 && "+table+".y == "+table+".x + 1.0))")
+		side := local(Float, "side", choose(adaptive, "round(exp2(clamp("+meta+".w - 240.0, 3.0, 9.0)))", table+".x"))
+		leaf := local(Float, "leaf", choose(adaptive, "clamp("+side+" / 32.0, 2.0, 8.0)", "1.0"))
 		var corner [6]string
 		for i := range 6 {
 			corner[i] = e.syntax("uintBitsToFloat(packUnorm4x8(", "bitcast<f32>(pack4x8unorm(") + metaTexel(i+1) + "))"
@@ -61,20 +71,25 @@ func (e *emitter) emitRVT(op string, args []string, slots map[[2]string]int) (st
 		lo := local(Vec3, "lo", callExpr(v3, corner[:3]...))
 		hi := local(Vec3, "hi", callExpr(v3, corner[3:]...))
 		point := local(Vec3, "point", "("+args[4]+" - "+lo+") / max("+hi+" - "+lo+", "+v3+"(0.000001))")
-		uv := local(Vec2, "uv", "clamp("+point+".xz, "+v2+"(0.0), "+v2+"(0.99999994)) * "+table+".x")
-		page := local(Vec4, "page", "round("+lookup[0]+"(floor("+uv+") + "+v2+"(0.5)) / "+table+", 0.0) * 255.0)")
+		uv := local(Vec2, "uv", "clamp("+point+".xz, "+v2+"(0.0), "+v2+"(0.99999994)) * "+side)
+		directory := local(Vec2, "directory", "floor("+uv+" / "+leaf+")")
+		fetch := func(address string) string {
+			return "round(" + lookup[0] + "(" + address + " + " + v2 + "(0.5)) / " + table + ", 0.0) * 255.0)"
+		}
+		page := prefix + "page"
+		e.write("    %s %s = %s;", e.syntax(v4, "var"), page, fetch(directory))
+		e.write("    if (%s && %s.z == 254.0) {", adaptive, page)
+		e.write("        %s = %s;", page, fetch("("+page+".xy - "+directory+") * "+leaf+" + floor("+uv+")"))
+		e.write("    }")
 		stride := local(Float, "stride", atlas+".x / max("+meta+".y, 1.0)")
 		if e.rvtFeedback {
-			e.write("    kaijuRequestRVT(%s, %s, %s, %s - 2.0 * %s.x);", pageTable, point, uv, stride, meta)
+			e.write("    kaijuRequestRVT(%s, %s, %s, %s - 2.0 * %s.x, %s, %s);", pageTable, point, uv, stride, meta, side, layoutOK)
 		}
 		inner := local(Vec2, "local", "fract("+uv+" / exp2(min(255.0 - "+page+".w, 31.0)))")
 		address := local(Vec2, "address", "("+page+".xy * "+stride+" + "+v2+"("+meta+".x) + "+inner+" * ("+stride+" - 2.0 * "+meta+".x)) / "+atlas)
 		sample := local(Vec4, "base", lookup[1]+address+", 0.0)")
 		boundary := local(Vec3, "edge", "min("+point+", "+v3+"(1.0) - "+point+")")
-		valid := local(Bool, "valid", table+".y == "+table+".x + 1.0 && "+meta+".w == 255.0 && "+page+".z == 255.0 && "+sample+".w * 255.0 >= 0.5 && min(min("+boundary+".x, "+boundary+".y), "+boundary+".z) >= 0.0")
-		choose := func(test, a, b string) string {
-			return e.syntax("("+test+" ? "+a+" : "+b+")", callExpr("select", b, a, test))
-		}
+		valid := local(Bool, "valid", layoutOK+" && "+page+".z == 255.0 && "+sample+".w * 255.0 >= 0.5 && min(min("+boundary+".x, "+boundary+".y), "+boundary+".z) >= 0.0")
 		// Extended pages use RG as the high and low bytes of height. A
 		// hardware-filtered UNORM sample may round each byte separately.
 		// Interpolate in float to retain precision across high-byte changes.

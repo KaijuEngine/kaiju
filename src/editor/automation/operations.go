@@ -25,8 +25,8 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
-	table("rvt.open", session.Read, "kaiju.rvt.open{path='Content/Valley.rvt'} reads settings and revision. Supply an ID instead of a path or omit both for defaults.", rvtCall),
-	table("rvt.save", session.Save, "local r=kaiju.rvt.open() r.path='Content/Valley.rvt' r.settings.layout='surface' return kaiju.rvt.save(r). Preserve the opened ID and revision for edits. Save separately from Stage edits.", rvtCall),
+	table("rvt.open", session.Read, "kaiju.rvt.open{path='Content/Valley.rvt'} reads settings and revision. Supply an ID instead of a path or omit both for defaults. settings.writerMode selects auto, gpu or cpu. settings.adaptive enables up to 512 virtual tiles per side. settings.compression requests block compression.", rvtCall),
+	table("rvt.save", session.Save, "local r=kaiju.rvt.open() r.path='Content/Valley.rvt' r.settings.writerMode='auto' r.settings.compression=true return kaiju.rvt.save(r). Compressed tiles round odd borders up to the next even texel. Reopen to inspect saved settings. Preserve the opened ID and revision for edits. Save separately from Stage edits.", rvtCall),
 	table("rvt.fit", session.Edit, "kaiju.rvt.fit{id='Valley volume',selection={'Meadow','Cliff'},padding=1} updates the RVTVolume component to contain selected Stage meshes and descendants. Use terrain='Terrain root' instead of selection to fit a published terrain.", rvtCall),
 	table("compression.inspect", session.Read, "kaiju.compression.inspect{target='web',id=textureID} returns inherited fields, sources, inferred usage and warnings. Use a texture ID or folder path. Supports offset and limit. Targets are web, android, windows, linux and darwin.", compressionOp),
 	table("compression.analyze", session.Read, "kaiju.compression.analyze{target='web',async=true} evaluates candidates without saving. Omit async for a synchronous report.", compressionOp),

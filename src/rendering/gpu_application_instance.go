@@ -172,6 +172,7 @@ func (g *GPUApplicationInstance) Destroy() {
 		device.Painter.destroyTargetBlitCommands(device)
 		device.destroyImageWriteRing()
 		device.destroyVirtualFeedback()
+		device.rvtRaster.destroy(device)
 		device.deformUploads.destroy(device)
 		device.singleTimeCommandPool.All(func(elm *CommandRecorder) {
 			if elm.buffer != vk.NullCommandBuffer {

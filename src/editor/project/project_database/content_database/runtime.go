@@ -120,7 +120,7 @@ func DebugMaterialPath(root *pfs.FileSystem, cc CachedContent, streaming map[str
 			}
 		}
 	}
-	product := fmt.Sprintf("%s/materials/%d-svt3-%s.material", pfs.DebugFolder, rendering.MaterialLightingVersion, ms.Digest(key))
+	product := fmt.Sprintf("%s/materials/%d-svt3-rvt%d-%s.material", pfs.DebugFolder, rendering.MaterialLightingVersion, rendering.MaterialRVTVersion, ms.Digest(key))
 	if root.FileExists(product) {
 		return product, nil
 	}

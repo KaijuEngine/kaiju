@@ -369,6 +369,8 @@ func (w *Workspace) refresh() {
 	stage, platform := w.scope()
 	p := w.config.Resolve(stage, platform)
 	w.refreshNumber("streamingPoolMiB", matrix.Float(p.StreamingPoolMiB))
+	w.refreshNumber("streamingCompressedPoolMiB", matrix.Float(p.StreamingCompressedPoolMiB))
+	w.el("streamingCompression").UI.ToCheckbox().SetCheckedWithoutEvent(p.StreamingCompression)
 	w.refreshNumber("streamingUploadsPerFrame", matrix.Float(p.StreamingUploadsPerFrame))
 	w.refreshSky(p.Skylight)
 	w.refreshEnvironment(p)
@@ -389,8 +391,10 @@ func (w *Workspace) refresh() {
 func (w *Workspace) editStreaming() {
 	w.invalid = true
 	p := w.config.Resolve(w.scope())
+	p.StreamingCompression = w.el("streamingCompression").UI.ToCheckbox().IsChecked()
 	for _, f := range []field{
 		{ID: "streamingPoolMiB", Label: "Atlas target", value: &p.StreamingPoolMiB},
+		{ID: "streamingCompressedPoolMiB", Label: "Compressed pool", value: &p.StreamingCompressedPoolMiB},
 		{ID: "streamingUploadsPerFrame", Label: "Pages per frame", value: &p.StreamingUploadsPerFrame},
 	} {
 		if err := w.readField(f); err != nil {

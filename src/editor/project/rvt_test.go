@@ -31,6 +31,10 @@ func TestRVTDebugAndRelease(t *testing.T) {
 	}
 	cfg := vt.DefaultAsset()
 	cfg.UploadsPerFrame = 13
+	cfg.WriterMode = vt.WriterGPU
+	cfg.Adaptive = true
+	cfg.Compression = true
+	cfg.AlignBorder()
 	data, err := vt.EncodeAsset(cfg)
 	if err != nil {
 		t.Fatal(err)

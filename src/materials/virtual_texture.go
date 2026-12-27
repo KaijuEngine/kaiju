@@ -92,18 +92,18 @@ void kaijuRequestVT(sampler2D pageTable, ivec2 page, int mip) {
 `
 
 const runtimeFeedbackGLSL = `
-void kaijuRequestRVT(sampler2D pageTable, vec3 point, vec2 uv, float tileTexels) {
+void kaijuRequestRVT(sampler2D pageTable, vec3 point, vec2 uv, float tileTexels, float virtualSide, bool valid) {
     // Compute gradients before divergent bounds tests. Request missing
     // coverage too, so a surface can refine from an empty parent page.
     ivec2 dims = textureSize(pageTable, 0);
-    vec2 texels = point.xz * (float(dims.x) * tileTexels);
+    vec2 texels = point.xz * (virtualSide * tileTexels);
     vec2 dx = dFdx(texels), dy = dFdy(texels);
     float rho2 = max(dot(dx, dx), dot(dy, dy));
     if (any(notEqual(ivec2(gl_FragCoord.xy) & 3, ivec2(0))) ||
-        dims.y != dims.x + 1 || dims.x < 8 || dims.x > 256 ||
+        !valid || virtualSide < 8.0 || virtualSide > 512.0 ||
         !all(greaterThanEqual(point, vec3(0.0))) || !all(lessThanEqual(point, vec3(1.0)))) return;
-    int mip = int(clamp(0.5 * log2(max(rho2, 1.0)), 0.0, float(findMSB(dims.x))));
-    kaijuRecordVT(pageTable, ivec2(7, dims.x), ivec2(uv) >> mip, mip);
+    int mip = int(clamp(0.5 * log2(max(rho2, 1.0)), 0.0, float(findMSB(int(virtualSide)))));
+    kaijuRecordVT(pageTable, ivec2(7, dims.y - 1), ivec2(uv) >> mip, mip);
 }
 `
 

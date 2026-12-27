@@ -26,9 +26,20 @@ viewport is attached.
 | Field | Meaning |
 | --- | --- |
 | `feedback` | Device support for shader feedback |
+| `preferredFormat` | Physical format selected when compression is requested on this device |
+| `atlasBytes[format]` | Combined SVT and RVT atlas bytes per physical format, excluding page tables and fallbacks |
 | `bytes` | Total sampled image bytes, excluding CPU scratch, archive data and driver overhead |
 | `streaming[textureId]` | Dimensions, bytes, feedback ID, resident and pending pages, capacity, lifetime loads and evictions, read status, dormancy and errors |
 | `runtime[assetOrVolume]` | Physical and virtual dimensions, resident pages, capacity, pending work, latest updates, dirty pages, evictions, feedback, active baked levels and baked bytes |
+
+Each entry reports its actual `format` and `atlasBytes`. Use these to
+check whether the device honored a compression request. On an RVT,
+`gpuLoaded` counts pages rasterized on the GPU since the cache was
+created. `gpuPages`, `cpuPages`, `bakedPages`, `gpuBatches` and
+`gpuFallbacks` describe the latest update. A settled view may show
+zero for all five. Inspect `gpuError` for a fallback reason. With
+`adaptive` enabled, compare `regions` with `regionCapacity` and watch
+`regionEvictions` when moving the camera.
 
 A runtime bake captures the coarsest levels of a projected writer set.
 The cache checks the volume bounds, settings, transformed triangles,
@@ -85,7 +96,8 @@ on the current stage with Lua or MCP.
 
 ```lua
 local p = kaiju.render.configure{
-    stage=true, streamingPoolMiB=48, streamingUploadsPerFrame=6
+    stage=true, streamingPoolMiB=48, streamingUploadsPerFrame=6,
+    streamingCompression=true, streamingCompressedPoolMiB=16
 }
 assert(p.streamingPoolMiB==48 and p.streamingUploadsPerFrame==6)
 -- Call kaiju.render.save{} to persist the preview.
@@ -95,10 +107,15 @@ assert(p.streamingPoolMiB==48 and p.streamingUploadsPerFrame==6)
 | --- | --- | --- | --- |
 | `streamingPoolMiB` | 1–4096 MiB | 128 MiB | 32 MiB |
 | `streamingUploadsPerFrame` | 1–1024 page reads | 16 | 4 |
+| `streamingCompression` | boolean | false | false |
+| `streamingCompressedPoolMiB` | 0 or 1–4096 MiB | 0 | 0 |
 
-Set either value to zero for automatic selection. All views on the same
-device share the pool. The smallest explicit value among enabled scene
-views wins for each setting. The page limit controls new reads scheduled
+Zero selects the platform default for the atlas target and page limit.
+With a compressed pool of zero, all formats share the atlas target.
+A positive compressed pool gives compressed atlases a separate budget.
+Enabled scene views share the device caches. Any of them can request
+compression and the smallest positive value wins for each numeric setting.
+The page limit controls new reads scheduled
 per resource update. Reads finish asynchronously, so uploads can arrive
 in a later frame. Runtime virtual textures use their own asset settings.
 
@@ -111,3 +128,37 @@ updates without requests, an idle texture releases its detail atlas and
 CPU page cache. Its small table header and fallback image remain bound.
 When it appears again, fragment requests restore the pool and refine
 the image. Watch `dormant`, `bytes` and `loaded` in the live statistics.
+
+## Adaptive runtime page tables
+
+Enable **Adaptive** on an [RVT asset](../editor/runtime_virtual_texture.md)
+to keep coarse coverage of the whole volume while allocating fine regions
+near visible receivers. An adaptive volume supports up to 512 × 512 virtual
+tiles. The default dense table supports up to 256 × 256. Both use the same
+physical tile pool, borders, writer settings and low-mip bakes.
+
+The renderer stores a directory and a bounded set of fine regions in one
+texture. Each directory cell either maps directly to a coarse tile or points
+to a region. A partially loaded region inherits the nearest available parent
+for each missing tile. Sampling a refined region costs one extra table read.
+The renderer allocates CPU page records when a region is first requested and
+reuses the least recently requested regions when the pool fills.
+
+| Virtual tiles per side | Fine region in tiles |
+| --- | --- |
+| 8–64 | 2 × 2 |
+| 128 | 4 × 4 |
+| 256–512 | 8 × 8 |
+
+The live counters `regions`, `regionCapacity` and `regionEvictions` report
+allocated regions, the allocation limit and the number reused in the latest
+update. The smaller of the directory cell count and physical tile count sets
+the limit. For small volumes a dense table can be smaller and cheaper.
+Adaptive tables still reserve texture space for the maximum region count.
+
+Vulkan fragment feedback requests detail at the visible mip level. WebGPU
+and devices without fragment feedback use receiver positions and camera
+demand. Both paths read the same two-level table. Use **RVT Sample** in
+Material Studio. Kaiju regenerates older compiled RVT Sample shaders when
+loading the project and preserves the source graph. Legacy named-volume
+graphs with explicit 32 × 32 lookups retain their original dense layout.

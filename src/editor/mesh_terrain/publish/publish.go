@@ -15,6 +15,8 @@ import (
 )
 
 type Result struct {
+	HLODAssets      []string   `json:"hlodAssets,omitempty"`
+	HLODWeightMaps  [][]string `json:"hlodWeightMaps,omitempty"`
 	CollisionAssets []string   `json:"collisionAssets,omitempty"` // Per section when physics needs its own packed channels.
 	WaterAssets     []string   `json:"waterAssets,omitempty"`
 	Asset           string     `json:"asset"` // First section, for a single-mesh consumer.
@@ -142,16 +144,21 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 	if len(parts) > maxSections {
 		return s, errors.New("section triangle budget exceeds Stage entity limit, increase the budget or reduce foliage density")
 	}
+	regions, err := profile.BuildHLOD(parts)
+	if err != nil {
+		return s, fmt.Errorf("terrain HLOD: %w", err)
+	}
 	meshCount := len(parts)
 	if len(physicsChannels) > 0 {
 		meshCount += len(parts)
 	}
-	meshes := make([]km.KaijuMesh, meshCount)
+	hlodStart := meshCount
+	meshes := make([]km.KaijuMesh, meshCount+len(regions))
 	names := profile.ChannelNames()
 	var maps [][]byte
 	s.sectionIDs = make([]int, len(parts))
-	for i := range parts {
-		if len(physicsChannels) > 0 {
+	for i := range len(parts) + len(regions) {
+		if i < len(parts) && len(physicsChannels) > 0 {
 			// Use the original indexed section before atlas seams split
 			// vertices. Tint belongs exclusively to the rendered mesh.
 			part := SectionMesh(&parts[i])
@@ -166,12 +173,20 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 			}
 			meshes[len(parts)+i] = part
 		}
+		var part *mt.Mesh
+		meshIndex := i
+		if i < len(parts) {
+			part = &parts[i]
+		} else {
+			part = &regions[i-len(parts)].Mesh
+			meshIndex = hlodStart + i - len(parts)
+		}
 		if len(names) != 0 {
-			baked, err := mt.BakeChannels(&parts[i], names, profile.ChannelTexelWidth)
+			baked, err := mt.BakeChannels(part, names, profile.ChannelTexelWidth)
 			if err != nil {
 				return s, fmt.Errorf("section %d weight maps: %w", i+1, err)
 			}
-			parts[i] = baked.Mesh
+			part = &baked.Mesh
 			for _, page := range baked.Pages {
 				img := page[0]
 				data, err := textures.EncodeLinearRGBA8(img.Rect.Dx(), img.Rect.Dy(), img.Pix)
@@ -181,8 +196,11 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 				maps = append(maps, data)
 			}
 		}
-		meshes[i] = SectionMesh(&parts[i])
-		if profile.StreamDistance > 0 {
+		meshes[meshIndex] = SectionMesh(part)
+		if i >= len(parts) {
+			continue
+		}
+		if profile.StreamDistance > 0 || len(regions) > 0 {
 			box := matrix.NewVec3MinMax()
 			for _, v := range meshes[i].Verts {
 				box.Min = matrix.Vec3Min(box.Min, v.Position)
@@ -207,11 +225,28 @@ func prepare(d *authoring.Document, doc *mt.Document, compile bool) (surface, er
 	s.Result = Result{Asset: ids[0], Assets: ids[:len(parts):len(parts)], Sections: len(parts), Foliage: len(s.placements)}
 	if count := (len(names) + 3) / 4; count > 0 {
 		for pos := len(meshes); pos < len(ids); pos += count {
-			s.WeightMaps = append(s.WeightMaps, ids[pos:pos+count:pos+count])
+			pages := ids[pos : pos+count : pos+count]
+			if len(s.WeightMaps) < len(parts) {
+				s.WeightMaps = append(s.WeightMaps, pages)
+			} else {
+				s.HLODWeightMaps = append(s.HLODWeightMaps, pages)
+			}
 		}
 	}
 	if len(physicsChannels) > 0 {
-		s.CollisionAssets = ids[len(parts):waterStart:waterStart]
+		s.CollisionAssets = ids[len(parts):hlodStart:hlodStart]
+	}
+	if len(regions) > 0 {
+		s.HLODAssets = ids[hlodStart:waterStart:waterStart]
+		for g, region := range regions {
+			var pages []string
+			if g < len(s.HLODWeightMaps) {
+				pages = s.HLODWeightMaps[g]
+			}
+			for _, i := range region.Members {
+				s.spatial[i].SetHLOD(s.HLODAssets[g], profile.HLODDistance, len(region.Members), pages)
+			}
+		}
 	}
 	if len(water) > 0 {
 		s.WaterAssets = ids[waterStart:len(meshes):len(meshes)]

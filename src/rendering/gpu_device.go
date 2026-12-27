@@ -48,6 +48,7 @@ type GPUDevice struct {
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
 	deformUploads              deformUploadQueue
 	virtualFeedback            virtualFeedback
+	rvtRaster                  rvtRasterGPU
 	imageWriteMu               sync.Mutex
 	pendingImageWrites         []pendingImageWrite
 	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing

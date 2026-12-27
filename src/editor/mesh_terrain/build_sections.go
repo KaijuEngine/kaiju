@@ -14,9 +14,13 @@ func SimplifyPreviewSection(m *Mesh, edgeLength matrix.Float, minVertices int) {
 	if edgeLength <= 0 || len(m.Positions) < minVertices {
 		return
 	}
+	simplifySection(m, edgeLength, false)
+}
+
+func simplifySection(m *Mesh, edgeLength matrix.Float, keepNormals bool) {
 	for range 8 {
 		n := len(m.Indices)
-		coarsenTriangles(m, Operation{Frequency: edgeLength}, func(matrix.Vec3) matrix.Float { return 1 })
+		collapseInterior(m, Operation{Frequency: edgeLength}, func(matrix.Vec3) matrix.Float { return 1 }, keepNormals)
 		if n == len(m.Indices) {
 			break
 		}

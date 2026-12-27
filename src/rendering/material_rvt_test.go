@@ -3,6 +3,7 @@ package rendering
 
 import (
 	"image"
+	"slices"
 	"testing"
 	"weak"
 
@@ -68,8 +69,21 @@ func TestRVTTextureWriterFingerprint(t *testing.T) {
 	if out.Color[1] != .5 || out.Color[0] != 0 {
 		t.Fatal("sampled transparent green", out)
 	}
+	dual, gpu, err := mat.RVTWriters(nil, draw)
+	if err != nil || gpu == nil || gpu.Unsupported != "" || len(gpu.Words) < 2 {
+		t.Fatal("GPU projection unavailable", gpu, err)
+	}
+	if got := dual(terrainvt.Sample{UV: matrix.Vec2{-.25, .4}}); got != out {
+		t.Fatal("inconsistent CPU fallback", got)
+	}
+	if tail := gpu.Words[len(gpu.Words)-2:]; tail[0] != 255 || tail[1] != 255<<8 {
+		t.Fatal("missing hidden RGB", tail)
+	}
 	if err := draw.SetFloat("charge", .3); err != nil {
 		t.Fatal(err)
+	}
+	if _, changed, err := mat.RVTWriters(nil, draw); err != nil || changed == nil || changed.Unsupported != "" || slices.Equal(gpu.Words, changed.Words) {
+		t.Fatal("writer instance change did not update the compute program", err)
 	}
 	if fingerprint() == first {
 		t.Fatal("connected parameter missing from digest")

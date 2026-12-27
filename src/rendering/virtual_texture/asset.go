@@ -18,30 +18,61 @@ type Asset struct {
 	PhysicalSide    int    `json:"physicalSide"`
 	Layout          string `json:"layout"`
 	UploadsPerFrame int    `json:"uploadsPerFrame"`
+	WriterMode      string `json:"writerMode,omitempty"`
+	Adaptive        bool   `json:"adaptive,omitempty"`
+	Compression     bool   `json:"compression,omitempty"`
 }
 
 const (
 	LayoutColorHeight = "color-height"
 	LayoutSurface     = "surface"
 	LayoutExtended    = "extended"
+	WriterAuto        = "auto"
+	WriterGPU         = "gpu"
+	WriterCPU         = "cpu"
 )
 
 func DefaultAsset() Asset {
-	return Asset{Version: 1, TileSize: 64, Border: 1, VirtualSide: 32, PhysicalSide: 8, Layout: LayoutColorHeight, UploadsPerFrame: 8}
+	return Asset{
+		Version: 1, TileSize: 64, Border: 1, VirtualSide: 32, PhysicalSide: 8,
+		Layout: LayoutColorHeight, UploadsPerFrame: 8, WriterMode: WriterAuto,
+	}
+}
+
+// EffectiveWriterMode gives existing version 1 assets automatic selection.
+func (a Asset) EffectiveWriterMode() string {
+	if a.WriterMode == "" {
+		return WriterAuto
+	}
+	return a.WriterMode
+}
+
+// AlignBorder rounds the filter gutter up for 4×4 block compression. Apply
+// during authoring only. Disk and runtime validation reject unaligned data.
+func (a *Asset) AlignBorder() {
+	if a.Compression && a.Border > 0 && a.Border < 8 && a.Border%2 != 0 {
+		a.Border++
+	}
 }
 
 func (a Asset) Validate() error {
 	switch {
 	case a.Version != 1:
 		return fmt.Errorf("unsupported RVT version %d", a.Version)
+	case a.EffectiveWriterMode() != WriterAuto && a.WriterMode != WriterGPU && a.WriterMode != WriterCPU:
+		return errors.New("RVT writer mode must be auto, gpu or cpu")
 	case a.Layout != LayoutColorHeight && a.Layout != LayoutSurface && a.Layout != LayoutExtended:
 		return errors.New("RVT layout must be color-height, surface or extended")
 	case a.TileSize < 8 || a.TileSize > 256 || a.TileSize&(a.TileSize-1) != 0:
 		return errors.New("RVT tile size must be a power of two from 8 to 256")
 	case a.Border < 1 || a.Border > 8:
 		return errors.New("RVT border must be 1 to 8 texels")
-	case a.VirtualSide < 8 || a.VirtualSide > 256 || a.VirtualSide&(a.VirtualSide-1) != 0:
-		return errors.New("RVT virtual side must be a power of two from 8 to 256 tiles")
+	case a.Compression && a.Border%2 != 0:
+		return errors.New("compressed RVT requires an even border for 4×4 blocks")
+	case a.VirtualSide < 8 || a.VirtualSide > 512 || a.VirtualSide&(a.VirtualSide-1) != 0:
+		return errors.New("RVT virtual side must be a power of two from 8 to 512 tiles")
+	case !a.Adaptive && a.VirtualSide > 256:
+		return errors.New("enable adaptive tables for more than 256 virtual tiles per side")
 	case a.PhysicalSide < 2 || a.PhysicalSide > 32:
 		return errors.New("RVT physical side must be 2 to 32 tiles")
 	case (a.TileSize+2*a.Border)*a.PhysicalSide > 4096:
@@ -69,6 +100,7 @@ func DecodeAsset(data []byte) (Asset, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return Asset{}, errors.New("unexpected data after RVT asset")
 	}
+	a.WriterMode = a.EffectiveWriterMode()
 	if err := a.Validate(); err != nil {
 		return Asset{}, err
 	}

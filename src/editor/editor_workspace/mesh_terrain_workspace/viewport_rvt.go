@@ -20,27 +20,45 @@ import (
 	"kaijuengine.com/rendering/terrainvt"
 )
 
-// Follow the selected asset across slot moves within this document. A new
-// document or a profile without that asset defaults to its primary output.
-func (v *terrainViewport) selectedRVT(s *mesh_terrain.Session) (int, string) {
-	ids := s.Doc.BuildProfile().RVTTargets()
-	if ids[0] == "" {
-		return 0, ""
+// Keep the terrain's four slot numbers stable, even when intermediate
+// outputs are empty. Species-only projections follow in species order.
+func rvtOutputs(s *mesh_terrain.Session) []string {
+	terrain := s.Doc.BuildProfile().RVTTargets()
+	ids := terrain[:]
+	for i := range s.Doc.Foliage {
+		for _, id := range s.Doc.Foliage[i].RVTTargets() {
+			if id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
 	}
+	return ids
+}
+
+// Follow the selected asset across slot moves within this document. A new
+// document or a profile without that asset defaults to its first output.
+func (v *terrainViewport) selectedRVT(s *mesh_terrain.Session) (int, string) {
+	ids := rvtOutputs(s)
 	if v.rvtDoc == s.Doc.ID && v.rvtTarget != "" {
-		if i := slices.Index(ids[:], v.rvtTarget); i >= 0 {
+		if i := slices.Index(ids, v.rvtTarget); i >= 0 {
 			return i + 1, ids[i]
 		}
 	}
-	return 1, ids[0]
+	for i, id := range ids {
+		if id != "" {
+			return i + 1, id
+		}
+	}
+	return 0, ""
 }
 
 // Draft changes must never register a second writer in the live Stage's
 // volume. One private volume covers all visible, fully cooked sections.
 type terrainRVTPreview struct {
-	key     string
-	reader  *rendering.Material
-	members []*engine.Entity
+	key           string
+	terrainWriter bool
+	reader        *rendering.Material
+	members       []*engine.Entity
 }
 
 func (p *terrainRVTPreview) close(h *engine.Host) {
@@ -91,7 +109,16 @@ func (p *terrainRVTPreview) begin(v *terrainViewport, asset string) error {
 	p.members = append(p.members, e)
 	pad := matrix.Vec3{.001, 1, .001}
 	cfg := response.RVTVolume{Enabled: true, Asset: content_id.RVT(asset), Minimum: bounds.Min.Subtract(pad), Maximum: bounds.Max.Add(pad)}
-	_, err := response.AttachRVTPreviewVolume(h, e, cfg, p.key)
+	terrain := v.w.previewSession().Doc.BuildProfile().RVTTargets()
+	p.terrainWriter = slices.Contains(terrain[:], asset)
+	groups, err := v.rvtPlants(asset, &cfg)
+	if err != nil {
+		return err
+	}
+	if !p.terrainWriter && len(groups) == 0 {
+		return errors.New("no visible foliage placements in this region write to the selected RVT")
+	}
+	_, err = response.AttachRVTPreviewVolume(h, e, cfg, p.key, groups...)
 	return err
 }
 
@@ -99,9 +126,11 @@ func (p *terrainRVTPreview) section(h *engine.Host, m km.KaijuMesh, writer *rend
 	e := engine.NewEntity(h.WorkGroup())
 	p.members = append(p.members, e)
 	e.Transform.SetPosition(m.Node.Position)
-	cfg := response.TerrainVT{Enabled: true, Asset: content_id.RVT(p.key), Writer: true}
-	if _, err := response.AttachTerrainVTMesh(h, e, cfg, m.Verts, m.Indexes, writer); err != nil {
-		return nil, nil, err
+	cfg := response.TerrainVT{Enabled: true, Asset: content_id.RVT(p.key), Writer: p.terrainWriter}
+	if cfg.Writer {
+		if _, err := response.AttachTerrainVTMesh(h, e, cfg, m.Verts, m.Indexes, writer); err != nil {
+			return nil, nil, err
+		}
 	}
 	cfg.Writer, cfg.Receiver = false, true
 	reader := p.reader.DynamicInstance(p.reader.Textures)

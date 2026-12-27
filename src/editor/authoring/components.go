@@ -399,10 +399,15 @@ func (d *Document) editComponents(e *entity, a args) error {
 				return fmt.Errorf("%s.%s: %w", name, key, err)
 			}
 			binding.Fields[key] = converted
-			if schema.ID == response.TerrainVTKey() || schema.ID == response.RVTVolumeKey() {
+			if schema.ID == response.TerrainVTKey() || schema.ID == response.RVTVolumeKey() || schema.ID == response.SpatialMeshKey() {
 				if err := engine.TrySetEntityDataValue(go_binding.FieldValue(instance, key), converted); err != nil {
 					return fmt.Errorf("%s.%s: %w", name, key, err)
 				}
+			}
+		}
+		if config, ok := instance.Interface().(response.SpatialMesh); ok {
+			if err := config.Validate(); err != nil {
+				return err
 			}
 		}
 		if config, ok := instance.Interface().(response.TerrainVT); ok {

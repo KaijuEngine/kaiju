@@ -52,6 +52,12 @@ func rvtCall(b *batch, name string, a Args) (any, error) {
 		if err := json.Unmarshal(data, &out); err != nil {
 			return nil, err
 		}
+		// These settings are omitted from legacy and default JSON. Always
+		// expose their actual values to scripting and inspector clients.
+		settings := out["settings"].(map[string]any)
+		settings["writerMode"] = src.Settings.EffectiveWriterMode()
+		settings["adaptive"] = src.Settings.Adaptive
+		settings["compression"] = src.Settings.Compression
 		return out, nil
 	case "rvt.save":
 		if err := b.independent(); err != nil {
@@ -61,6 +67,7 @@ func rvtCall(b *batch, name string, a Args) (any, error) {
 		if err := materialDecode(a, &src); err != nil {
 			return nil, err
 		}
+		src.Settings.AlignBorder()
 		if err := src.Settings.Validate(); err != nil {
 			return nil, err
 		}

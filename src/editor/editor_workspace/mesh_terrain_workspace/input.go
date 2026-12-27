@@ -254,6 +254,7 @@ func (v *terrainViewport) finishStroke(cancel bool) {
 func (v *terrainViewport) update(dt float64) {
 	w := v.w
 	v.pollClusters()
+	v.syncPlantVisibility()
 	if !v.layout() || w.IsFocusedOnInput() || w.session == nil {
 		v.blur()
 		return

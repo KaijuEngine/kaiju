@@ -148,6 +148,9 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	payload := &rendering.MaterialProgram{
 		Version: rendering.MaterialProgramVersion, LightingVersion: rendering.MaterialLightingVersion,
 	}
+	if program.Modules[1].SamplesRVT() {
+		payload.RVTVersion = rendering.MaterialRVTVersion
+	}
 	payload.VirtualTextures, err = VirtualBindings(data.Textures, layout, opt.VirtualTextures)
 	if err != nil {
 		return empty, err

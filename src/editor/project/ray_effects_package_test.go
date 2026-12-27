@@ -16,6 +16,7 @@ func TestRayEffectsInGamePackages(t *testing.T) {
 	modules := make(map[string][]byte)
 	fixture := engineFixture(t)
 	for _, key := range []string{
+		"rvt_raster.comp.spv",
 		"ray_effects.comp.spv", "ray_skin.comp.spv", "ray_pbr.frag.spv", "ray_pbr_opaque.frag.spv", "ray_pbr_masked.frag.spv",
 		"ray_resolve.comp.spv", "ray_software.comp.spv", "ray_indirect.comp.spv", "ray_indirect.rgen.spv", "ray_indirect.rchit.spv", "ray_indirect.rahit.spv", "ray_indirect.rmiss.spv",
 	} {

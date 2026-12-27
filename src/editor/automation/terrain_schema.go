@@ -96,6 +96,7 @@ var terrainClasses = map[string][]luaField{
 		opt("runtimeVirtualTexture", "string"),
 		opt("additionalVirtualTextures", "string[]"),
 		opt("collisionSurfaces", "string"), opt("streamDistance", "number"),
+		opt("hlodDistance", "number"), opt("hlodCellSize", "number"), opt("hlodEdgeLength", "number"),
 		opt("maxFitPoints", "integer"), opt("fitTolerance", "number"), opt("offsetAlong", "string"), opt("frameWidth", "number"),
 		opt("material", "string"), opt("collision", "boolean"), opt("sectionTriangleLimit", "integer"), opt("gridSize", "number"), opt("outputChannels", "string"), opt("species", "KaijuTerrainSpecies"), opt("tool", "string"), opt("mesh", "string"), opt("texture", "string"),
 		opt("center", "number[]"), opt("normal", "number[]"), opt("delta", "number[]"), opt("size", "number[]"), opt("rotation", "number[]"), opt("scale", "number[]"),
