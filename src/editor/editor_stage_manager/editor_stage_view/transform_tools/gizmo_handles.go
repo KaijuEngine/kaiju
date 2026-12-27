@@ -44,6 +44,21 @@ func depthAxis(f *gizmoFrame, axis int) bool {
 	return axis < 3 && f.axes[axis].Length() < .24
 }
 
+func axisTowardViewer(f *gizmoFrame, axis int) bool {
+	return handleCross(f.axes[(axis+1)%3], f.axes[(axis+2)%3]) > 0
+}
+
+func moveAxisLabel(f *gizmoFrame, axis int) string {
+	label := [3]string{"World +X", "World +Y", "World +Z"}[axis]
+	if !depthAxis(f, axis) {
+		return label
+	}
+	if axisTowardViewer(f, axis) {
+		return label + " toward you"
+	}
+	return label + " away from you"
+}
+
 // Give the end-on control its own spot in the empty quadrant opposite the
 // two visible shafts. A depth control directly at the pivot would eat the pad.
 func shaftVector(f *gizmoFrame, axis int) matrix.Vec2 {
@@ -271,6 +286,9 @@ func (h *gizmoHandles) draw(c *gizmoCanvas, f *gizmoFrame, hover gizmoHandle) {
 	}
 	color, hot := h.style(f, pad)
 	drawPad(c, f.center, color, hot, pad)
+	if f.active.kind == ToolStateNone && hover.kind == ToolStateMove && !hover.plane && hover.axis < 3 {
+		c.label(f.readoutPosition(), moveAxisLabel(f, hover.axis), axisColor(hover.axis))
+	}
 }
 
 func drawPlane(c *gizmoCanvas, p [4]matrix.Vec2, color matrix.Color, hot matrix.Float, scale bool) {
@@ -302,7 +320,7 @@ func drawShaft(c *gizmoCanvas, f *gizmoFrame, axis int, shaft matrix.Vec2, color
 		c.disc(tip, 11+hot, ink)
 		c.disc(tip, 9+hot, color)
 		c.disc(tip, 6+hot, ink)
-		if handleCross(f.axes[(axis+1)%3], f.axes[(axis+2)%3]) > 0 {
+		if axisTowardViewer(f, axis) {
 			c.disc(tip, 3, color)
 		} else {
 			for _, x := range []int{-3, 3} {

@@ -11,14 +11,17 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	_ "kaijuengine.com/engine/ui/markup/css/properties"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
@@ -430,7 +433,50 @@ func TestHierarchyReparentTargetsKeepsDraggedSubtreesTogether(t *testing.T) {
 	}
 }
 
-func TestViewAlignedRotationMatchesCameraAxes(t *testing.T) {
+func TestAlignWithViewCameraPose(t *testing.T) {
+	w, editor := newHierarchyWorkspace(t)
+	man := w.stageView.Manager()
+	parent := man.AddEntity("Rig", matrix.Vec3{1, 2, 3})
+	parent.Transform.SetRotation(matrix.Vec3{10, 25, -15})
+	entity := man.AddEntity("Lens", matrix.Vec3Zero())
+	man.SetEntityParent(entity, parent)
+	data := engine_entity_data_camera.NewCameraDataBinding()
+	entry := entity_data_binding.ToDataBinding("", &data)
+	entry.Gen.RegisterKey = engine_entity_data_camera.BindingKey()
+	entity.AddDataBinding(&entry)
+	view := cameras.ToTurntable(cameras.NewStandardCamera(800, 600, 800, 600, matrix.Vec3Zero()))
+	w.Host.Cameras.Primary.ChangeCamera(view)
+	for _, angles := range []matrix.Vec2{{0, 0}, {35, -20}, {-90, 0}, {170, 45}, {0, -90}} {
+		view.SetYawPitchZoom(angles.X(), angles.Y(), 6)
+		view.SetLookAt(matrix.Vec3{2, 1, -4})
+		before := entity.Transform.WorldMatrix()
+		if !w.AlignEntityWithView(entity) {
+			t.Fatal("camera alignment failed")
+		}
+		editor.history.Undo()
+		if !matrix.Mat4ApproxTo(entity.Transform.WorldMatrix(), before, .0001) {
+			t.Fatal("undo did not restore the original pose")
+		}
+		editor.history.Redo()
+		for _, typ := range []engine_entity_data_camera.CameraType{
+			engine_entity_data_camera.CameraTypePerspective,
+			engine_entity_data_camera.CameraTypeOrthographic,
+			engine_entity_data_camera.CameraTypeTurntable,
+		} {
+			data.Type = typ
+			for source, cam := range map[string]cameras.Camera{
+				"preview": data.NewPreviewCamera(&entity.Transform, 800, 600),
+				"game":    data.NewCamera(&entity.Transform, 800, 600),
+			} {
+				if !matrix.Mat4ApproxTo(cam.View(), view.View(), .0001) {
+					t.Errorf("%s type %d at %v: view %v, want %v", source, typ, angles, cam.View(), view.View())
+				}
+			}
+		}
+	}
+}
+
+func TestViewAlignedRotationPreservesObjectPositiveZ(t *testing.T) {
 	view := matrix.Mat4Identity()
 	view.Rotate(matrix.NewVec3(20, 35, 10))
 	up := view.Up().Normal()

@@ -47,7 +47,12 @@ func PreviewGizmos(host *engine.Host) {
 				}
 			}
 			var handles gizmoHandles
-			handles.draw(canvas, &f, gizmoHandle{})
+			var hover gizmoHandle
+			if i == 0 || i == 3 {
+				hover = gizmoHandle{kind: ToolStateMove, axis: matrix.Vz}
+				f.cursor = f.center.Add(shaftVector(&f, hover.axis))
+			}
+			handles.draw(canvas, &f, hover)
 		}
 		canvas.end()
 	}

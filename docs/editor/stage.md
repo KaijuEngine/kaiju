@@ -219,7 +219,9 @@ opening an audio device.
 
 Choose **Move** (`W`), **Rotate** (`E`), **Scale** (`R`), or **Unified** (`T`) with the pointer over the viewport. You can also use the Stage toolbar. The active tool stays selected when you clear the selection. Choose **Select** or toggle the same tool again to hide it.
 
-The gizmo appears at the last selected entity in the active pane. Red, green, and blue represent world X, Y, and Z. Hover near a shaft or ring to see which handle will respond. In perspective, an axis facing the camera has a dot or cross at its end. Drag it vertically.
+The gizmo appears at the last selected entity in the active pane. Move arrows point along world **+X** (red), **+Y** (green), and **+Z** (blue). Hover over an arrow to see its axis. When you look along an axis, a dot means the positive direction points toward you and a cross means it points away. Drag up to increase that coordinate or down to decrease it.
+
+A camera looks along its **local −Z**. For example, a camera at (0, 0, 5) with zero rotation looks toward the origin. Dragging it along world +Z moves it farther from the origin. To aim a camera from the current viewpoint, right-click it in the hierarchy and choose **Align with view**. This sets its position and orientation and leaves its projection settings alone. For ordinary objects the same command aims local +Z down the view.
 
 | Tool | Handles |
 | --- | --- |

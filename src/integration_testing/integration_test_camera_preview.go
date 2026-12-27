@@ -128,7 +128,22 @@ func integrationStagePreviewPin(host *engine.Host) {
 		e.AddDataBinding(&entry)
 		man.SelectEntity(e)
 	})
+	var alignedView matrix.Mat4
 	host.RunAfterFrames(12, func() {
+		cam := ed.StageView().Camera().Camera().(*cameras.TurntableCamera)
+		cam.SetYawPitchZoom(35, -20, 6)
+		cam.SetLookAt(matrix.Vec3Zero())
+		alignedView = cam.View()
+		if _, ok := stage.AlignSelectedEntityWithView(); !ok {
+			panic("failed to align selected camera")
+		}
+	})
+	// Let Stage refresh the selected preview before the menu takes focus.
+	host.RunAfterFrames(14, func() {
+		preview := ed.StageView().CameraPreviewRenderView().Camera().(cameras.Camera)
+		if !matrix.Mat4ApproxTo(preview.View(), alignedView, .0001) {
+			panic(fmt.Sprintf("aligned preview %v does not match Stage view %v", preview.View(), alignedView))
+		}
 		click("stageViewMode")
 	})
 	host.RunAfterFrames(17, func() {

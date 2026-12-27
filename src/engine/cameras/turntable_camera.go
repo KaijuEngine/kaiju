@@ -53,6 +53,21 @@ func (c *TurntableCamera) SetPosition(position matrix.Vec3) {
 	c.updateViewAndPosition()
 }
 
+// SetPositionAndLookAt fits the orbit to both world points. The embedded
+// StandardCamera setter alone would rebuild the view from stale orbit angles.
+func (c *TurntableCamera) SetPositionAndLookAt(position, lookAt matrix.Vec3) {
+	offset := position.Subtract(lookAt)
+	horizontal := matrix.Sqrt(offset.X()*offset.X() + offset.Z()*offset.Z())
+	if horizontal > matrix.FloatEpsilon {
+		c.yaw = matrix.Atan2(offset.X(), offset.Z())
+	}
+	c.pitch = matrix.Atan2(-offset.Y(), horizontal)
+	c.zoom = offset.Length()
+	c.lookAt = lookAt
+	c.position = position
+	c.callUpdateView()
+}
+
 // SetLookAt sets the look at position of the camera.
 func (c *TurntableCamera) SetLookAt(lookAt matrix.Vec3) {
 	defer tracing.NewRegion("TurntableCamera.SetLookAt").End()

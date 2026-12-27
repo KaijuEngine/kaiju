@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -22,7 +23,13 @@ func (w *StageWorkspace) AlignEntityWithView(entity *editor_stage_manager.StageE
 	}
 	cam := w.Host.PrimaryCamera()
 	position := cam.Position()
-	rotation := viewAlignedRotation(cam.Up(), cam.Forward())
+	// Ordinary objects point local +Z down the view. A camera looks along
+	// local -Z, so its +Z must point back toward the viewer.
+	zAxis := cam.Forward()
+	if len(entity.DataBindingsByKey(engine_entity_data_camera.BindingKey())) > 0 {
+		zAxis = zAxis.Negative()
+	}
+	rotation := viewAlignedRotation(cam.Up(), zAxis)
 	posHistory := &detailTransformHistory{
 		manager:       w.stageView.Manager(),
 		entities:      []*editor_stage_manager.StageEntity{entity},
@@ -65,16 +72,7 @@ func (w *StageWorkspace) AlignSelectedEntityWithView() (*editor_stage_manager.St
 	return entity, w.AlignEntityWithView(entity)
 }
 
-func viewAlignedRotation(up, forward matrix.Vec3) matrix.Vec3 {
-	forward = forward.Normal()
-	up = up.Normal()
-	right := matrix.Vec3Cross(up, forward).Normal()
-	up = matrix.Vec3Cross(forward, right).Normal()
-	rot := matrix.Mat4{
-		right.X(), right.Y(), right.Z(), 0,
-		up.X(), up.Y(), up.Z(), 0,
-		forward.X(), forward.Y(), forward.Z(), 0,
-		0, 0, 0, 1,
-	}
-	return rot.ExtractRotation().ToEuler()
+func viewAlignedRotation(up, zAxis matrix.Vec3) matrix.Vec3 {
+	view := matrix.Mat4LookAt(matrix.Vec3Zero(), zAxis.Negative(), up)
+	return matrix.QuaternionFromMat4(view.Transpose()).ToEuler()
 }
