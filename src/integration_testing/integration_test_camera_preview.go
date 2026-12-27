@@ -119,11 +119,15 @@ func integrationStageAxes(host *engine.Host) {
 		el.UI.ExecuteEvent(ui.EventTypeClick)
 		view.EnableTransformTool(editor_stage_view.ToolStateMove)
 	})
-	host.RunAfterFrames(12, func() {
+	// Pane coordinates relative to the widget center, positive Y up.
+	move := func(dx, dy matrix.Float) {
 		left, top, w, _ := view.ViewportRect()
-		scale := host.UIScale()
+		s := host.UIScale()
 		win := host.Window
-		win.Mouse.SetPosition(left+w-32*scale, top+24*scale, float32(win.Width()), float32(win.Height()))
+		win.Mouse.MoveTo(left+w-(58-float32(dx))*s, top+(58-float32(dy))*s, float32(win.Width()), float32(win.Height()))
+	}
+	host.RunAfterFrames(12, func() {
+		move(35*cam.Right().X(), 35*cam.Up().X())
 	})
 	host.RunAfterFrames(16, func() {
 		img, err := captureScreenshotImage(host)
@@ -140,6 +144,36 @@ func integrationStageAxes(host *engine.Host) {
 		if !view.LocalAxes() || !matrix.Vec3ApproxTo(cam.Position(), matrix.Vec3{6, 0, 0}, .0001) ||
 			!man.HasSelection() || man.LastSelected() != e || !e.Transform.WorldPosition().IsZero() {
 			panic(fmt.Sprintf("local %v camera %v selection %d", view.LocalAxes(), cam.Position(), len(man.Selection())))
+		}
+		// At +X the projected ends coincide. Click the hub to look from -X.
+		move(0, 0)
+	})
+	host.RunAfterFrames(25, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(27, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(30, func() {
+		if !matrix.Vec3ApproxTo(cam.Position(), matrix.Vec3{-6, 0, 0}, .0001) {
+			panic("center click failed to reverse view")
+		}
+		move(0, 35)
+	})
+	// Start on the Y tip, leave the disc and release. The drag must win
+	// over the snap, keep the target fixed and never pick the scene.
+	host.RunAfterFrames(32, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(34, func() { move(-45, 15) })
+	var during matrix.Vec3
+	host.RunAfterFrames(37, func() {
+		during = cam.Position()
+		if matrix.Abs(during.Y()) < .1 || matrix.Abs(during.Z()) < .1 {
+			panic("orbit did not follow pointer")
+		}
+		move(-108, -35)
+	})
+	host.RunAfterFrames(40, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(43, func() {
+		if during.Distance(cam.Position()) < 1 || !cam.LookAt().IsZero() || !matrix.ApproxTo(cam.Position().Length(), 6, .0001) ||
+			matrix.Abs(cam.ViewForward().Y()) > .99 || !man.HasSelection() || man.LastSelected() != e ||
+			!e.Transform.WorldPosition().IsZero() || e.Transform.Rotation() != (matrix.Vec3{0, -35, 0}) {
+			panic(fmt.Sprintf("orientation drag lost focus or changed the scene: camera %v target %v", cam.Position(), cam.LookAt()))
 		}
 		stage.Close()
 		stage.Shutdown()

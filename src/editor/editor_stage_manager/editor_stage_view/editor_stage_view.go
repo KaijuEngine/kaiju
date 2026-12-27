@@ -296,6 +296,8 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 		if consumed {
 			if side != "" {
 				v.OrientView(side)
+			} else {
+				v.transformMan.drawIdle()
 			}
 			return true
 		}

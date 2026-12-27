@@ -3,64 +3,160 @@
 package transform_tools
 
 import (
+	"cmp"
+	"slices"
+
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 )
 
-// Keep the six targets fixed beside a rotating triad. Projected endpoints
-// alone overlap whenever the camera looks along an axis.
+const (
+	orientationRadius = 48
+	orientationInset  = orientationRadius + 10
+	axisLength        = 35
+)
+
 type OrientationWidget struct {
-	canvas  gizmoCanvas
-	pressed string
-	last    orientationLayout
+	canvas gizmoCanvas
+	last   orientationLayout
+	drag   orientationDrag
+}
+
+type orientationDrag struct {
+	active, orbit bool
+	side          int
+	start, last   matrix.Vec2
+	yawSign       matrix.Float
+}
+
+type orientationTip struct {
+	id    int
+	at    matrix.Vec2
+	depth matrix.Float
 }
 
 type orientationLayout struct {
-	size, offset       matrix.Vec2
-	scale              matrix.Float
-	right, up, forward matrix.Vec3
-	hover              int
+	offset, center matrix.Vec2
+	scale          matrix.Float
+	tips           [6]orientationTip // ordered from far to near
+	hover          int
+	inside, orbit  bool
 }
 
-func (l orientationLayout) button(i int) matrix.Vec2 {
-	return l.size.Subtract(matrix.Vec2{matrix.Float(76 - 44*(i%2)), matrix.Float(24 + 31*(i/2))}.Scale(l.scale))
-}
-
-func (o *OrientationWidget) draw(layout orientationLayout) {
-	c := &o.canvas
-	s, size := layout.scale, layout.size
-	center := size.Subtract(matrix.Vec2{138, 54}.Scale(s))
-	c.disc(center, 37*s, matrix.Color{.028, .035, .05, .86})
-	for i := range 3 {
-		d := matrix.Vec2{layout.right[i], layout.up[i]}.Scale(28 * s)
-		color := axisColor(i)
-		dim := color
-		dim[3] = .48
-		c.line(center, center.Subtract(d), 2*s, dim)
-		c.line(center, center.Add(d), 2.5*s, color)
-		c.disc(center.Add(d), 4*s, color)
+func orientationAxes(cam *cameras.TurntableCamera, size matrix.Vec2, scale matrix.Float) orientationLayout {
+	l := orientationLayout{center: size.Subtract(matrix.Vec2{orientationInset, orientationInset}.Scale(scale)), scale: scale, hover: -1}
+	right, up, forward := cam.Right(), cam.Up(), cam.ViewForward()
+	for i := range l.tips {
+		axis, sign := i/2, matrix.Float(2*(i%2)-1)
+		d := matrix.Vec2{right[axis], up[axis]}.Scale(axisLength * scale * sign)
+		l.tips[i] = orientationTip{i, l.center.Add(d), -forward[axis] * sign}
 	}
-	c.disc(center, 3*s, matrix.ColorWhite())
-	for i, side := range viewSides {
-		at := layout.button(i)
-		color := axisColor(i / 2)
-		if layout.hover == i {
+	slices.SortStableFunc(l.tips[:], func(a, b orientationTip) int { return cmp.Compare(a.depth, b.depth) })
+	return l
+}
+
+// Use the same projected tips and depth order for drawing and picking.
+// Tips take priority over shafts. The center is free for orbiting except
+// when looking straight along an axis.
+func (l *orientationLayout) pick(p matrix.Vec2) int {
+	for i := len(l.tips) - 1; i >= 0; i-- {
+		tip := l.tips[i]
+		if p.Distance(tip.at) <= 10*l.scale {
+			return tip.id
+		}
+	}
+	if p.Distance(l.center) > 8*l.scale {
+		for i := len(l.tips) - 1; i >= 0; i-- {
+			tip := l.tips[i]
+			if segmentDistance(p, l.center, tip.at) <= 4*l.scale {
+				return tip.id
+			}
+		}
+	}
+	return -1
+}
+
+func (l *orientationLayout) target(id int) string {
+	if id < 0 {
+		return ""
+	}
+	// Once snapped, both ends project to the center. A second click
+	// exposes the opposite view without requiring an intermediate orbit.
+	if near := l.tips[len(l.tips)-1]; near.id == id && near.depth > .99999 {
+		id ^= 1
+	}
+	return viewSides[id].sign
+}
+
+func (o *OrientationWidget) draw(l orientationLayout) {
+	c, s := &o.canvas, l.scale
+	bg := matrix.Color{.028, .035, .05, .55}
+	if l.inside || l.orbit {
+		bg[3] = .85
+	}
+	c.disc(l.center, orientationRadius*s, bg)
+	for _, tip := range l.tips {
+		color := axisColor(tip.id / 2)
+		width := matrix.Float(2)
+		if tip.id%2 == 0 {
+			color[3] = .55
+			width = 1.5
+		}
+		if tip.id == l.hover {
 			color = matrix.ColorWhite()
 		}
-		sign := matrix.Float(2*(i%2) - 1)
-		if -layout.forward[i/2]*sign > .9999 {
-			c.line(at.Add(matrix.Vec2{-11, -14}.Scale(s)), at.Add(matrix.Vec2{11, -14}.Scale(s)), 2*s, color)
-		}
-		c.label(at, side.sign, color)
+		c.line(l.center, tip.at, width*s, color)
 	}
-	if layout.hover >= 0 {
-		c.label(size.Subtract(matrix.Vec2{54, 119}.Scale(s)), viewSides[layout.hover].name, matrix.ColorWhite())
+	c.disc(l.center, 2.5*s, matrix.ColorWhite())
+	for _, tip := range l.tips {
+		color := axisColor(tip.id / 2)
+		if tip.id == l.hover {
+			color = matrix.ColorWhite()
+		}
+		drawOrientationTip(c, tip.at, tip.id, s, color)
+	}
+	if l.hover >= 0 {
+		side := l.target(l.hover)
+		for _, view := range viewSides {
+			if view.sign == side {
+				c.label(l.center.Subtract(matrix.Vec2{0, orientationRadius + 18}.Scale(s)), view.name+"  "+side, matrix.ColorWhite())
+				break
+			}
+		}
+	}
+}
+
+// Draw the letter in the same batch as its disc so nearer tips occlude it.
+func drawOrientationTip(c *gizmoCanvas, at matrix.Vec2, id int, s matrix.Float, color matrix.Color) {
+	ink := matrix.Color{.045, .055, .08, 1}
+	if id%2 == 0 {
+		c.disc(at, 7*s, color)
+		c.disc(at, 5.5*s, ink)
+		c.line(at.Subtract(matrix.Vec2{3 * s, 0}), at.Add(matrix.Vec2{3 * s, 0}), 1.5*s, color)
+		return
+	}
+	c.disc(at, 9*s, color)
+	line := func(x1, y1, x2, y2 matrix.Float) {
+		c.line(at.Add(matrix.Vec2{x1, y1}.Scale(s)), at.Add(matrix.Vec2{x2, y2}.Scale(s)), 1.5*s, ink)
+	}
+	switch id / 2 {
+	case matrix.Vx:
+		line(-3, 4, 3, -4)
+		line(3, 4, -3, -4)
+	case matrix.Vy:
+		line(-3, 4, 0, 0)
+		line(3, 4, 0, 0)
+		line(0, 0, 0, -4)
+	case matrix.Vz:
+		line(-3, 4, 3, 4)
+		line(3, 4, -3, -4)
+		line(-3, -4, 3, -4)
 	}
 }
 
 func (o *OrientationWidget) Hide() {
-	o.pressed = ""
+	o.drag = orientationDrag{}
 	o.last = orientationLayout{}
 	o.canvas.hide()
 }
@@ -87,12 +183,25 @@ func OrientView(cam *cameras.TurntableCamera, sign string) bool {
 	return false
 }
 
+// Dragging may start on any part of the disc, including a snap target.
+// Keep ownership outside its bounds until release. Once the threshold is
+// crossed, returning to the original point must never trigger a snap.
+func (d *orientationDrag) move(cam *cameras.TurntableCamera, p matrix.Vec2, scale matrix.Float) {
+	if !d.orbit && p.Distance(d.start) < 4*scale {
+		return
+	}
+	d.orbit = true
+	delta := p.Subtract(d.last).Scale(.01 / scale)
+	d.last = p
+	cam.Orbit(matrix.Vec3{delta.Y(), -delta.X() * d.yawSign, 0})
+}
+
 // Update returns the clicked signed axis and whether this gesture belongs to the widget.
 func (o *OrientationWidget) Update(stage StageInterface, cam *cameras.TurntableCamera, interactive bool) (string, bool) {
 	host := stage.WorkspaceHost()
 	size := stage.ViewportSize()
 	s := matrix.Float(host.UIScale())
-	if size.X() < 245*s || size.Y() < 175*s || !host.HasRenderer() {
+	if size.X() < 210*s || size.Y() < 175*s || !host.HasRenderer() {
 		o.Hide()
 		return "", false
 	}
@@ -102,42 +211,42 @@ func (o *OrientationWidget) Update(stage StageInterface, cam *cameras.TurntableC
 	}
 	cursor := &host.Window.Cursor
 	p := stage.ViewportCursorPosition(editor_controls.EditorCameraMode3d, cursor)
-	c.begin(size)
-	layout := orientationLayout{size: size, offset: c.offset, scale: s, right: cam.Right(), up: cam.Up(), forward: cam.ViewForward(), hover: -1}
-	var hovered string
-	for i, side := range viewSides {
-		at := layout.button(i)
-		if interactive && matrix.Abs(p.X()-at.X()) < 20*s && matrix.Abs(p.Y()-at.Y()) < 14*s {
-			layout.hover, hovered = i, side.sign
-			break
-		}
+	l := orientationAxes(cam, size, s)
+	d := &o.drag
+	if !interactive || cursor.Cancelled() || (!cursor.Pressed() && !cursor.Held() && !cursor.Released()) {
+		*d = orientationDrag{}
 	}
-	// Retained drawings need no uploads or text layout while idle.
-	if o.last != layout {
-		o.draw(layout)
-		c.end()
-		o.last = layout
-	}
-	if !interactive || cursor.Cancelled() {
-		o.pressed = ""
-		return "", false
-	}
-	if cursor.Pressed() {
-		o.pressed = hovered
-	}
-	if o.pressed != "" {
-		if cursor.Released() {
-			pressed := o.pressed
-			o.pressed = ""
-			if pressed == hovered {
-				return hovered, true
+	if interactive && !cursor.Cancelled() && p.Distance(l.center) <= orientationRadius*s {
+		l.inside = true
+		l.hover = l.pick(p)
+		if cursor.Pressed() {
+			*d = orientationDrag{active: true, side: l.hover, start: p, last: p, yawSign: 1}
+			if cam.Up().Y() < 0 {
+				d.yawSign = -1
 			}
-			return "", true
 		}
-		if cursor.Held() || cursor.Pressed() {
-			return "", true
-		}
-		o.pressed = ""
 	}
-	return "", false
+	consumed := d.active
+	var side string
+	if d.active {
+		d.move(cam, p, s)
+		if d.orbit {
+			l = orientationAxes(cam, size, s)
+			l.orbit = true
+		}
+		if cursor.Released() {
+			if !d.orbit && d.side == l.hover {
+				side = l.target(l.hover)
+			}
+			*d = orientationDrag{}
+		}
+	}
+	c.begin(size)
+	l.offset = c.offset
+	if o.last != l {
+		o.draw(l)
+		c.end()
+		o.last = l
+	}
+	return side, consumed
 }

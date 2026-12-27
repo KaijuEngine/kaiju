@@ -219,7 +219,9 @@ opening an audio device.
 
 Choose **Move** (`W`), **Rotate** (`E`), **Scale** (`R`), or **Unified** (`T`) with the pointer over the viewport. You can also use the Stage toolbar. The active tool stays selected when you clear the selection. Choose **Select** or toggle the same tool again to hide it.
 
-The active 3D perspective pane has an orientation widget in the upper right. The colored lines follow the view. Click a signed button to look toward the existing orbit center from that side. **+Z** gives the front view, **−Z** the back, **+X** the right, **−X** the left, **+Y** the top and **−Y** the bottom. The view keeps its distance and perspective. Fixed orthographic panes keep their own orientation.
+Drag anywhere on the orientation widget in the upper right of the active 3D perspective pane to orbit around the current focus point. Click an axis tip or its shaft to snap to that view. Solid **X**, **Y** and **Z** tips show the positive sides. Outlined tips with a minus sign show the negative sides. Hover to see the view name and sign.
+
+**+Z** gives the front view, **−Z** the back, **+X** the right, **−X** the left, **+Y** the top and **−Y** the bottom. When looking straight along an axis, click its center tip to flip to the opposite side. Snapping preserves distance and perspective. Fixed orthographic panes keep their own orientation.
 
 The gizmo appears at the last selected entity in the active pane. Click **World** on the toolbar to switch to **Local**. World is the default. Local uses the last selected entity’s rotation, including its parents, for the whole selection. The axes stay fixed from press to release. This applies to Move, Rotate, Scale and Unified, including typed distances and increment snapping. The switch leaves the saved scene and inspector coordinates unchanged.
 
