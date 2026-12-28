@@ -157,8 +157,10 @@ different values. Editing one axis preserves the other axes on each object.
 When a parent and its child are both selected, transform edits target the
 parent so the child follows it once.
 
-Right-click **Position**, **Rotation** or **Scale** to copy or paste the vector.
-Copy identifies the source when several roots are selected.
+Right-click **Position**, **Rotation** or **Scale** to copy, paste or reset
+the vector. Copy identifies the source when several roots are selected.
+**Reset all transforms** restores local position and rotation to zero and
+scale to one in a single undo step.
 
 ## Content Panel
 At the bottom of the interface, the Content Panel serves as an asset browser where you can:

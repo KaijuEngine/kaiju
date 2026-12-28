@@ -32,7 +32,7 @@ func transformValue(e *editor_stage_manager.StageEntity, kind transformHistoryTy
 	}
 }
 
-// Share the same roots between display, numeric edits and paste.
+// Share the same roots between display, numeric edits, paste and reset.
 // Invalidate on selection or parenting changes, not on every frame.
 func (d *WorkspaceDetailsUI) transformSelection() []*editor_stage_manager.StageEntity {
 	sel := d.selection()
@@ -163,6 +163,23 @@ func (d *WorkspaceDetailsUI) editTransform(kind transformHistoryType, edit func(
 	w.ed.History().Add(h)
 }
 
+func (d *WorkspaceDetailsUI) resetTransform(kind transformHistoryType) {
+	value := matrix.Vec3Zero()
+	if kind == transformHistoryTypeScale {
+		value = matrix.Vec3One()
+	}
+	d.editTransform(kind, func(matrix.Vec3) matrix.Vec3 { return value })
+}
+
+func (d *WorkspaceDetailsUI) resetAllTransforms() {
+	history := d.workspace.Value().ed.History()
+	history.BeginTransaction()
+	defer history.CommitTransaction()
+	for kind := range d.transformFields {
+		d.resetTransform(kind)
+	}
+}
+
 func (d *WorkspaceDetailsUI) attributeOptions(attr string) []context_menu.ContextMenuOption {
 	sel := d.selection()
 	if len(sel) == 0 {
@@ -194,7 +211,8 @@ func (d *WorkspaceDetailsUI) attributeOptions(attr string) []context_menu.Contex
 				d.editTransform(kind, func(matrix.Vec3) matrix.Vec3 { return value })
 			}})
 		}
-		return opts
+		return append(opts, context_menu.ContextMenuOption{Label: "Reset " + strings.ToLower(label), Call: func() { d.resetTransform(kind) }},
+			context_menu.ContextMenuOption{Label: "Reset all transforms", Call: d.resetAllTransforms})
 	}
 	return nil
 }

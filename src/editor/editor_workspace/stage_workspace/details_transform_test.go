@@ -20,7 +20,7 @@ func TestTransformNumbers(t *testing.T) {
 	}
 }
 
-func TestDetailsSelectionPaste(t *testing.T) {
+func TestDetailsSelectionPasteAndReset(t *testing.T) {
 	w, ed := newStagePanelWorkspace(t)
 	m := w.stageView.Manager()
 	d := &w.detailsUI
@@ -50,6 +50,19 @@ func TestDetailsSelectionPaste(t *testing.T) {
 	ed.history.Undo()
 	if a.Transform.Position() != matrix.Vec3One() {
 		t.Fatal("undo paste")
+	}
+	beforeRotation := a.Transform.Rotation()
+	d.resetAllTransforms()
+	if a.Transform.Position() != matrix.Vec3Zero() || b.Transform.Position() != matrix.Vec3Zero() || a.Transform.Rotation() != matrix.Vec3Zero() || b.Transform.Scale() != matrix.Vec3One() || child.Transform.Position() != childLocal {
+		t.Fatal("reset did not respect selected roots")
+	}
+	ed.history.Undo()
+	if a.Transform.Position() != matrix.Vec3One() || b.Transform.Position() != matrix.NewVec3(2, 3, 4) || a.Transform.Rotation() != beforeRotation || b.Transform.Scale() != matrix.NewVec3(2, 3, 4) {
+		t.Fatal("reset should undo in a single step")
+	}
+	ed.history.Redo()
+	if b.Transform.Scale() != matrix.Vec3One() {
+		t.Fatal("redo reset")
 	}
 	d.pinned = b
 	d.editTransform(transformHistoryTypeScale, func(matrix.Vec3) matrix.Vec3 { return matrix.NewVec3(2, 2, 2) })
