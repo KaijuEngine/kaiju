@@ -262,6 +262,107 @@ func TestMoveLaysOutAFixedDescendant(t *testing.T) {
 	requireFullLayoutAgrees(t, s)
 }
 
+func TestAbsoluteScrollChildren(t *testing.T) {
+	s := newUIPerfScene(t, 0, false)
+	list := s.addPanel(s.root(), 300, 200, false)
+	list.SetScrollDirection(PanelScrollDirectionVertical)
+	button := s.addPanel(list, 120, 40, false)
+	button.layout.SetPositioning(PositioningAbsolute)
+	button.layout.SetOffset(20, 700)
+	s.frame()
+	s.settleCursor()
+	s.frame()
+	if list.MaxScroll().Y() != 0 {
+		t.Fatal("absolute items should be pinned by default")
+	}
+	list.SetScrollAbsoluteChildren(true)
+	s.frame()
+	if list.MaxScroll().Y() != 540 || list.layout.PixelSize().Y() != 200 {
+		t.Fatalf("scroll range %v in viewport %v", list.MaxScroll(), list.layout.PixelSize())
+	}
+	listLayouts, buttonLayouts := countLayouts(list.Base()), countLayouts(button.Base())
+	list.ScrollToChild(button.Base())
+	s.frame()
+	if list.ScrollY() != 540 || button.layout.CalcOffset().Y() != 160 {
+		t.Fatalf("scroll %v placed the button at %v", list.ScrollY(), button.layout.CalcOffset())
+	}
+	if listLayouts.layouts != 0 || buttonLayouts.layouts != 0 {
+		t.Errorf("scroll laid out the panel %d times and the button %d times", listLayouts.layouts, buttonLayouts.layouts)
+	}
+	list.layout.Stylizer, button.layout.Stylizer = nil, nil
+	requireFullLayoutAgrees(t, s)
+
+	// Moving content can shrink the range while the panel is at its end.
+	button.layout.SetOffsetY(300)
+	s.frame()
+	if list.MaxScroll().Y() != 140 || list.ScrollY() != 140 || button.layout.CalcOffset().Y() != 160 {
+		t.Fatalf("after moving the button, scroll %v of %v, button %v", list.ScrollY(), list.MaxScroll(), button.layout.CalcOffset())
+	}
+	button.Base().Hide()
+	s.frame()
+	if list.MaxScroll().Y() != 0 || list.ScrollY() != 0 {
+		t.Errorf("hidden button still contributes to %v", list.MaxScroll())
+	}
+	button.Base().Show()
+	s.frame()
+	list.SetScrollY(900)
+	s.frame()
+	if list.ScrollY() != 140 {
+		t.Fatalf("scroll after showing button %v, want 140", list.ScrollY())
+	}
+	list.SetScrollAbsoluteChildren(false)
+	s.frame()
+	if list.ScrollY() != 0 || list.MaxScroll().Y() != 0 || button.layout.CalcOffset().Y() != 300 {
+		t.Errorf("disabling left scroll %v of %v, button %v", list.ScrollY(), list.MaxScroll(), button.layout.CalcOffset())
+	}
+	requireFullLayoutAgrees(t, s)
+}
+
+func TestAbsoluteScrollMixedRows(t *testing.T) {
+	s := newUIPerfScene(t, 0, false)
+	list := s.addPanel(s.root(), 300, 200, false)
+	list.SetScrollDirection(PanelScrollDirectionHorizontal)
+	list.SetScrollAbsoluteChildren(true)
+	row := s.addPanel(list, 140, 80, false)
+	button := s.addPanel(list, 100, 40, false)
+	button.layout.SetPositioning(PositioningAbsolute)
+	button.layout.SetOffset(500, 90)
+	button.layout.SetInnerOffsetLeft(6)
+	fixed := s.addPanel(list, 40, 40, false)
+	fixed.layout.SetPositioning(PositioningFixed)
+	fixed.layout.SetOffset(850, 100)
+	s.frame()
+	s.settleCursor()
+	s.frame()
+	before, pinned := row.entity.Transform.WorldPosition(), fixed.entity.Transform.WorldPosition()
+	list.SetScrollX(600)
+	s.frame()
+	if list.ScrollX() != 306 || button.layout.CalcOffset().X() != 194 {
+		t.Fatalf("horizontal scroll %v placed button at %v", list.ScrollX(), button.layout.CalcOffset())
+	}
+	if !matrix.ApproxTo(row.entity.Transform.WorldPosition().X(), before.X()-306, 0.01) ||
+		!matrix.Vec3Approx(fixed.entity.Transform.WorldPosition(), pinned) {
+		t.Fatal("the flow row should scroll and the fixed child should stay pinned")
+	}
+	requireFullLayoutAgrees(t, s)
+
+	s.root().AddChild(button.Base())
+	s.frame()
+	if button.layout.CalcOffset().X() != 500 || list.MaxScroll().X() != 0 || list.ScrollX() != 0 {
+		t.Fatalf("after reparenting, scroll %v of %v, button %v", list.ScrollX(), list.MaxScroll(), button.layout.CalcOffset())
+	}
+	list.AddChild(button.Base())
+	s.frame()
+	list.SetScrollX(275)
+	s.frame()
+	s.host.DestroyEntity(button.Base().Entity())
+	button.Base().Entity().ForceCleanup()
+	s.frame()
+	if list.ScrollX() != 0 || list.MaxScroll().X() != 0 {
+		t.Errorf("destroyed button left scroll %v of %v", list.ScrollX(), list.MaxScroll())
+	}
+}
+
 func TestNativeFlowScrollLaysOutNothing(t *testing.T) {
 	s := newUIPerfScene(t, 0, false)
 	list := s.addPanel(s.root(), 300, 200, false)
