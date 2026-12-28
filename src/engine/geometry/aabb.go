@@ -346,18 +346,24 @@ func (box AABB) Corners() [8]matrix.Vec3 {
 	}
 }
 
+// Transform returns the axis-aligned bounds of a after applying m.
 func (a AABB) Transform(m matrix.Mat4) AABB {
-	min, max := a.Min(), a.Max()
-	corners := [8]matrix.Vec3{
-		matrix.NewVec3(min.X(), min.Y(), min.Z()),
-		matrix.NewVec3(max.X(), min.Y(), min.Z()),
-		matrix.NewVec3(min.X(), max.Y(), min.Z()),
-		matrix.NewVec3(min.X(), min.Y(), max.Z()),
-		matrix.NewVec3(max.X(), max.Y(), min.Z()),
-		matrix.NewVec3(max.X(), min.Y(), max.Z()),
-		matrix.NewVec3(min.X(), max.Y(), max.Z()),
-		matrix.NewVec3(max.X(), max.Y(), max.Z()),
+	if m[matrix.Mat4x3y0] == 0 && m[matrix.Mat4x3y1] == 0 &&
+		m[matrix.Mat4x3y2] == 0 && m[matrix.Mat4x3y3] == 1 {
+		// With w fixed at one, project the center and the three half-axes
+		// together. Only the center receives the translation.
+		var center, extent matrix.Vec3
+		for i := range extent {
+			x, y, z := m[i], m[i+4], m[i+8]
+			// Pair terms as in the SIMD matrix-vector product.
+			center[i] = (x*a.Center[0] + z*a.Center[2]) + (y*a.Center[1] + m[i+12])
+			extent[i] = matrix.Abs(x*a.Extent[0]) +
+				matrix.Abs(y*a.Extent[1]) + matrix.Abs(z*a.Extent[2])
+		}
+		return NewAABB(center, extent)
 	}
+	// With perspective division the scale can differ at each corner.
+	corners := a.Corners()
 	for i := range corners {
 		corners[i] = m.TransformPoint(corners[i])
 	}
