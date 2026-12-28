@@ -175,6 +175,9 @@ At the bottom of the interface, the Content Panel serves as an asset browser whe
 - Drag assets directly into the scene
 - Preview assets before placement
 
+Use the **×** beside the shelf search to clear the search text, included
+filters and Alt-click exclusions together.
+
 ### Texture Preview
 
 Right-click a texture in either grid or list view and choose **Preview** at the top of the menu to inspect it in a large, read-only modal over a checkerboard background. The header shows the asset name, original pixel dimensions, and current zoom percentage.

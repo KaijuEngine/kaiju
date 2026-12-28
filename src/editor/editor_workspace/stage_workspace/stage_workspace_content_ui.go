@@ -80,6 +80,7 @@ func (cui *WorkspaceContentUI) setupFuncs() map[string]func(*document.Element) {
 		"closeFilters":      func(*document.Element) { cui.filterArea.UI.Hide() },
 		"setShelfView":      cui.setShelfView,
 		"inputFilter":       cui.inputFilter,
+		"clearFilters":      cui.clearFilters,
 		"searchFilters":     cui.searchFilters,
 		"clickFilter":       cui.clickFilter,
 		"dblClickEntry":     cui.dblClickEntry,
@@ -390,7 +391,27 @@ func (cui *WorkspaceContentUI) loadEntryImage(e *document.Element, cc *content_d
 func (cui *WorkspaceContentUI) inputFilter(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceContentUI.inputFilter").End()
 	cui.query = strings.ToLower(e.UI.ToInput().Text())
-	// TODO:  Regex out the filters like tag:..., type:..., etc.
+	cui.runFilter()
+}
+
+func (cui *WorkspaceContentUI) clearFilters(*document.Element) {
+	cui.query = ""
+	cui.element("shelfSearch").UI.ToInput().SetTextWithoutEvent("")
+	clear(cui.typeFilters)
+	clear(cui.typeFiltersDisable)
+	clear(cui.tagFilters)
+	clear(cui.tagFiltersDisable)
+	for _, id := range []string{"typeFilterList", "tagFilterList"} {
+		for _, row := range cui.element(id).Children {
+			if row.HasClass("selected") || row.HasClass("inverted") {
+				cui.doc.SetElementClassesWithoutApply(row, "filterBtn")
+				cui.doc.ApplySubtreeStyles(row)
+			}
+		}
+	}
+	search := cui.element("filterSearch")
+	search.UI.ToInput().SetTextWithoutEvent("")
+	cui.searchFilters(search)
 	cui.runFilter()
 }
 
@@ -449,6 +470,7 @@ func (cui *WorkspaceContentUI) runFilter() {
 	w := cui.workspace.Value()
 	button := cui.element("filterToggle")
 	filtered := len(cui.typeFilters)+len(cui.tagFilters)+len(cui.typeFiltersDisable)+len(cui.tagFiltersDisable) > 0
+	cui.element("clearShelfFilters").UI.SetVisibility(filtered || cui.query != "")
 	if button.HasClass("active") != filtered {
 		if filtered {
 			cui.doc.SetElementClassesWithoutApply(button, "icon", "active")
@@ -747,7 +769,7 @@ func stageSubmeshElementId(id, key string) string {
 }
 
 func (cui *WorkspaceContentUI) refreshFilterOnContentChange() {
-	if cui.query != "" || len(cui.typeFilters) > 0 || len(cui.tagFilters) > 0 {
+	if cui.query != "" || len(cui.typeFilters)+len(cui.tagFilters)+len(cui.typeFiltersDisable)+len(cui.tagFiltersDisable) > 0 {
 		cui.runFilter()
 	}
 }

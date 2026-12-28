@@ -374,6 +374,20 @@ func runStageLayout(host *engine.Host, design string) {
 		if el("shelfEmpty").UI.IsActive() || el("filterToggle").HasClass("active") {
 			fail("clearing type filter did not restore the shelf")
 		}
+		texture.UI.ExecuteEvent(ui.EventTypeClick)
+		tag := el("tagFilterList").Children[1]
+		host.Window.Keyboard.SetKeyDown(hid.KeyboardKeyLeftAlt)
+		tag.UI.ExecuteEvent(ui.EventTypeClick)
+		host.Window.Keyboard.SetKeyUp(hid.KeyboardKeyLeftAlt)
+		if !tag.HasClass("inverted") {
+			fail("tag exclusion missing")
+		}
+		el("shelfSearch").UI.ToInput().SetTextWithoutEvent("no results")
+		el("shelfSearch").UI.ExecuteEvent(ui.EventTypeChange)
+		click("clearShelfFilters")
+		if texture.HasClass("selected") || tag.HasClass("inverted") || el("shelfSearch").UI.ToInput().Text() != "" || el("shelfEmpty").UI.IsActive() || el("clearShelfFilters").UI.IsActive() {
+			fail("Clear filters did not reset the query and both filter modes")
+		}
 		w.ToggleContentPanel()
 	})
 	host.RunAfterFrames(63, func() {

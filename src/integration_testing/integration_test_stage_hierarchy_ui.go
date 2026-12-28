@@ -223,7 +223,7 @@ func stageHierarchyNoopFuncs() map[string]func(*document.Element) {
 		"setTool", "stopViewportTool", "toggleGrid", "toggleSplit", "maximizeViewport", "openContent",
 		"toggleViewMenu", "toggleDisplay", "toggleCompare", "viewAction", "previewView", "leaveView",
 		"togglePropertyGroup", "pinDetails", "foldHierarchy", "addEntity", "toggleShelf",
-		"toggleFilters", "closeFilters", "setShelfView", "toggleMeshEntry",
+		"toggleFilters", "clearFilters", "closeFilters", "setShelfView", "toggleMeshEntry",
 		"openLogWindow", "closePopup", "rightClickLogEntry",
 		"toggleDimension", "hierarchyDrop", "hierarchySearch", "selectEntity",
 		"entityContextMenu", "entityDragStart", "entityDrop", "entityDragEnter",
