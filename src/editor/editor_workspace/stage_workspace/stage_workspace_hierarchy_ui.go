@@ -13,12 +13,14 @@ import (
 	"strings"
 	"weak"
 
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
@@ -233,35 +235,64 @@ func (hui *WorkspaceHierarchyUI) entityContextMenu(e *document.Element) {
 	if !entity.IsLocked() && !man.IsSelected(entity) {
 		man.SelectEntityById(id)
 	}
-	options := []context_menu.ContextMenuOption{
-		{
-			Label:       "Delete",
-			Destructive: true,
-			Call:        func() { hui.deleteContextEntity(entity) },
-		},
-		{
-			Label: "Align with view",
-			Call:  func() { hui.alignEntityWithView(entity) },
-		},
-	}
-	if entity.Parent != nil {
-		options = append(options, context_menu.ContextMenuOption{
-			Label: "Remove from parent",
-			Call:  func() { hui.removeEntityFromParent(entity) },
-		})
-	}
-	builtins := len(options)
-	if man.IsSelected(entity) {
-		options = w.appendExtensionOptions(options)
-	}
+	options, extensions := hui.contextOptions(entity)
 	w.ed.BlurInterface()
 	menu, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), func() {
 		hui.extensionMenu = nil
 		w.ed.FocusInterface()
 	})
-	if err == nil && len(options) > builtins {
+	if err == nil && extensions {
 		hui.extensionMenu = menu
 	}
+}
+
+func (hui *WorkspaceHierarchyUI) contextOptions(entity *editor_stage_manager.StageEntity) ([]context_menu.ContextMenuOption, bool) {
+	w := hui.workspace.Value()
+	id := entity.StageData.Description.Id
+	copyID := context_menu.ContextMenuOption{Label: "Copy entity ID", Call: func() { w.Host.Window.CopyToClipboard(id) }}
+	if entity.IsLocked() {
+		return []context_menu.ContextMenuOption{copyID}, false
+	}
+	action := func(label string, actionID editor_action.ActionID) context_menu.ContextMenuOption {
+		return context_menu.ContextMenuOption{Label: label, Call: func() {
+			w.ed.Actions().Run(editor_action.Request{ID: actionID, Source: editor_action.SourceMenu})
+		}}
+	}
+	options := []context_menu.ContextMenuOption{
+		action("Rename", "stage.renameActor"),
+		action("Duplicate", "stage.duplicateSelection"),
+		action("Focus selection", "stage.focusSelection"),
+		copyID,
+		{Label: "Create child", Call: func() { hui.createChild(entity) }},
+		{Label: "Align with view", Call: func() { hui.alignEntityWithView(entity) }},
+	}
+	if entity.Parent != nil {
+		options = append(options, context_menu.ContextMenuOption{Label: "Remove from parent", Call: func() { hui.removeEntityFromParent(entity) }})
+	}
+	builtins := len(options)
+	if w.stageView.Manager().IsSelected(entity) {
+		options = w.appendExtensionOptions(options)
+	}
+	extensions := len(options) > builtins
+	options = append(options, context_menu.ContextMenuOption{Label: "Delete", Destructive: true, Call: func() { hui.deleteContextEntity(entity) }})
+	return options, extensions
+}
+
+func (hui *WorkspaceHierarchyUI) createChild(parent *editor_stage_manager.StageEntity) {
+	if parent.IsDeleted() || parent.IsLocked() {
+		return
+	}
+	w := hui.workspace.Value()
+	man := w.stageView.Manager()
+	history := w.ed.History()
+	history.BeginTransaction()
+	defer history.CommitTransaction()
+	child := man.AddEntity("Entity", parent.Transform.WorldPosition())
+	man.SetEntityParent(child, parent)
+	child.Transform.SetPosition(matrix.Vec3Zero())
+	child.Transform.SetRotation(matrix.Vec3Zero())
+	child.Transform.SetScale(matrix.Vec3One())
+	man.SelectEntityById(child.StageData.Description.Id)
 }
 
 func (hui *WorkspaceHierarchyUI) deleteContextEntity(entity *editor_stage_manager.StageEntity) {

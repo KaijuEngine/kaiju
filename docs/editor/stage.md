@@ -141,6 +141,11 @@ Located on the left side, the Hierarchy Panel displays all entities in your scen
 - **Multi-selection**: Hold `Ctrl` to select multiple entities
 - **Parenting**: Drag entities onto others to create parent-child relationships
 
+Right-click a hierarchy row to rename, duplicate or focus the selection.
+**Copy entity ID** targets the clicked row, including locked rows.
+**Create child** adds an entity at the clicked parent's local origin with
+zero rotation and unit scale, then selects it.
+
 ## Details Panel
 The Details Panel, positioned on the right side, shows properties of the currently selected entity or entities. It provides:
 

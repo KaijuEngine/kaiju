@@ -70,3 +70,37 @@ func TestDetailsSelectionPasteAndReset(t *testing.T) {
 		t.Fatal("pinned edit changed selection")
 	}
 }
+
+func TestHierarchyChildMenu(t *testing.T) {
+	w, ed := newHierarchyWorkspace(t)
+	m := w.stageView.Manager()
+	parent := m.AddEntity("Parent", matrix.NewVec3(1, 2, 3))
+	parent.Transform.SetScale(matrix.NewVec3(2, 3, 4))
+	m.SelectEntity(parent)
+	opts, _ := w.hierarchyUI.contextOptions(parent)
+	if !opts[len(opts)-1].Destructive || opts[len(opts)-1].Label != "Delete" {
+		t.Fatal("Delete should be last")
+	}
+	for _, opt := range opts {
+		if opt.Label == "Create child" {
+			opt.Call()
+		}
+	}
+	child := m.LastSelected()
+	if child == parent || child.Parent != &parent.Entity || child.Transform.Position() != matrix.Vec3Zero() || child.Transform.Scale() != matrix.Vec3One() {
+		t.Fatal("expected selected child with identity local transform")
+	}
+	ed.history.Undo()
+	if !child.IsDeleted() || m.LastSelected() != parent {
+		t.Fatal("undo creation should restore parent selection")
+	}
+	ed.history.Redo()
+	if child.IsDeleted() || child.Parent != &parent.Entity || child.Transform.Scale() != matrix.Vec3One() {
+		t.Fatal("redo creation")
+	}
+	m.SetEntityLocked(parent, true)
+	opts, _ = w.hierarchyUI.contextOptions(parent)
+	if len(opts) != 1 || opts[0].Label != "Copy entity ID" {
+		t.Fatal("locked row exposed editing actions")
+	}
+}
