@@ -7,7 +7,9 @@
 package editor_embedded_content
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,11 +20,13 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	vt "kaijuengine.com/rendering/virtual_texture"
 )
 
 type EditorContent struct {
 	Pfs          *project_file_system.FileSystem
 	contentIndex map[string]string
+	streaming    []content_database.CachedContent
 	indexMutex   sync.RWMutex
 }
 
@@ -34,9 +38,27 @@ func (*EditorContent) Close()                        {}
 func (e *EditorContent) SetProjectContentIndex(contents []content_database.CachedContent) {
 	defer tracing.NewRegion("EditorContent.SetProjectContentIndex").End()
 	index := make(map[string]string, len(contents))
+	var streaming []content_database.CachedContent
 	for i := range contents {
 		if !contents[i].Missing {
 			index[contents[i].Id()] = contents[i].ContentPath()
+			cc := contents[i]
+			if cc.Config.Type == "RVT" {
+				index[vt.BakeKey(cc.Id())] = content_database.RVTBakePath(cc.Id())
+			}
+			if cc.CanSetVirtualTexture() && cc.Config.VirtualTexture != "" {
+				streaming = append(streaming, cc)
+				path := cc.VirtualTextureProduct
+				if path == "" && e.Pfs != nil && cc.ImportError() == nil {
+					// A source-only index has no discovery-time conversion records.
+					path, _ = content_database.VirtualTexturePath(e.Pfs, cc)
+				}
+				if path != "" {
+					for _, key := range []string{cc.Id(), cc.Path, strings.TrimPrefix(cc.Path, "Content/")} {
+						index[vt.AssetKey(key)] = path
+					}
+				}
+			}
 			if filter := contents[i].Filter(); filter != "" {
 				for _, key := range []string{contents[i].Id(), contents[i].Path, strings.TrimPrefix(contents[i].Path, "Content/")} {
 					index["#filter/"+key] = filter
@@ -55,12 +77,33 @@ func (e *EditorContent) SetProjectContentIndex(contents []content_database.Cache
 	}
 	e.indexMutex.Lock()
 	e.contentIndex = index
+	e.streaming = streaming
 	e.indexMutex.Unlock()
 }
 
 func (e *EditorContent) ContentFilter(key string) string {
 	filter, _ := e.indexedProjectContentPath("#filter/" + filepath.ToSlash(key))
 	return filter
+}
+
+func (e *EditorContent) VirtualTextureProduct(key string) string {
+	path, _ := e.indexedProjectContentPath(vt.AssetKey(filepath.ToSlash(key)))
+	return path
+}
+
+// Stream independent tiles from the derived file. Other asset types retain
+// their normal Read transformations (including the Studio program upgrade).
+func (e *EditorContent) OpenAssetReader(key string) (io.ReaderAt, int64, error) {
+	if e.Pfs != nil && strings.HasPrefix(key, vt.AssetKey("")) {
+		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok {
+			return assets.OpenFileReader(e.Pfs.FullPath(path))
+		}
+	}
+	data, err := e.Read(key)
+	if err != nil {
+		return nil, 0, err
+	}
+	return bytes.NewReader(data), int64(len(data)), nil
 }
 
 func (e *EditorContent) TextureMeta(key string) string {
@@ -133,7 +176,14 @@ func (e *EditorContent) Read(key string) ([]byte, error) {
 		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") && !strings.HasPrefix(key, "#texturemeta/") {
 			raw, err := e.Pfs.ReadFile(path)
 			if err == nil && strings.EqualFold(filepath.Ext(path), ".material") {
-				raw, _, err = materialcook.Upgrade(context.Background(), raw)
+				e.indexMutex.RLock()
+				streaming := e.streaming
+				e.indexMutex.RUnlock()
+				products, readErr := content_database.StreamingMaterialSettings(e.Pfs, raw, streaming)
+				if readErr != nil {
+					return nil, readErr
+				}
+				raw, _, err = materialcook.UpgradeVirtual(context.Background(), raw, products)
 			}
 			return raw, err
 		}

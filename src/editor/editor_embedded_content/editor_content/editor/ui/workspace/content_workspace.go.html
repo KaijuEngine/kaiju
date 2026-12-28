@@ -6,6 +6,7 @@
 	<link rel="stylesheet" href="editor/ui/workspace/content_workspace.css" />
 </head>
 <body>
+	<img id="terrainDragPreview" src="editor/textures/icons/file.png" />
 	<div class="library">
 		<div class="sidebar">
 			<div class="edPanelTitle"><span class="icon">&#xE2C8;</span><span>Content</span></div>
@@ -13,6 +14,7 @@
 				<input id="contentSearch" type="text" placeholder="Search content" onchange="inputFilter" />
 				<span class="icon">&#xE8B6;</span>
 			</div>
+			<div id="contentError">Could not open asset.</div>
 			<div class="section"><span>Folders</span><button class="icon bare" onclick="chooseFolder" title="Browse folders">&#xE2C8;</button></div>
 			<div id="folders">
 				<div id="folderTemplate" class="row" onclick="selectFolder" onrightclick="folderCompression"><span class="icon">&#xE2C7;</span><span class="rowName">Folder</span></div>
@@ -39,6 +41,7 @@
 					<div id="folderHint">Folder settings</div>
 				</div>
 				<div class="button action" onclick="newFolder" title="New folder"><span class="icon">&#xE2CC;</span><span class="actionLabel">New folder</span></div>
+				<button onclick="newRVT" title="Create a runtime virtual texture in this folder">New RVT</button>
 				<div id="addFiles" class="button action primary" onclick="clickImport"><span class="icon">&#xE145;</span><span>Add files</span></div>
 			</div>
 			<div class="viewBar" id="viewBar">
@@ -108,6 +111,11 @@
 							<option value="Nearest">Nearest</option>
 						</select>
 						<div id="textureFilterStatus" class="label">Use the engine default</div>
+						<div id="virtualTextureSettings" style="width: 100%;">
+							<div class="label">Streaming virtual texture</div>
+							<select id="virtualTextureMode" onchange="changeVirtualTexture"></select>
+							<div id="virtualTextureStatus" class="label">Use the ordinary texture</div>
+						</div>
 					</div>
 					<div id="textureSpriteSettings" style="width: 100%;">
 						<div class="propertyRow" style="margin-top: 6px;">

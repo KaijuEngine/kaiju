@@ -45,6 +45,7 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		GeometryShader:             vkGeometryShaderValid,
 		TessellationShader:         boolToVkBool(physicalDevice.Features.TessellationShader),
 		IndependentBlend:           vulkan_const.True,
+		FragmentStoresAndAtomics:   boolToVkBool(physicalDevice.Features.FragmentStoresAndAtomics),
 		TextureCompressionBC:       boolToVkBool(physicalDevice.Features.TextureCompressionBC),
 		TextureCompressionASTC_LDR: boolToVkBool(physicalDevice.Features.TextureCompressionASTC_LDR),
 	}

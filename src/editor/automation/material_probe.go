@@ -10,11 +10,14 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"os"
 	"slices"
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	db "kaijuengine.com/editor/project/project_database/content_database"
+	pfs "kaijuengine.com/editor/project/project_file_system"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
@@ -235,6 +238,23 @@ func studioRequest(root string, raw []byte, replay *studioReplay, frames int) pr
 	return productionRequest{Root: root, Profile: f.Lighting, Eye: f.Eye, At: f.At, Up: f.Up, FOV: f.FOV, Width: f.Width, Height: f.Height, Frames: frames, Settle: 8, Studio: &shot}
 }
 
+func studioReplayTextures(root string, doc m.Document) (map[string]m.VirtualTexture, error) {
+	if root == "" || !slices.ContainsFunc(doc.Parameters, func(p m.Parameter) bool { return p.Asset != "" && (p.Type == m.Texture2D || p.Type == m.ColorTexture) }) {
+		return nil, nil
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	fs := &pfs.FileSystem{Root: r}
+	cache, err := db.ReadSources(fs)
+	if err != nil {
+		return nil, err
+	}
+	return (&authoring.Document{Files: fs, Cache: cache}).StudioVirtualTextures(doc)
+}
+
 // RunStudioJob always uses an isolated production worker, including when
 // invoked by the editor. Timings never include draws from unrelated views.
 func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (StudioResult, error) {
@@ -285,6 +305,10 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 		return result, err
 	}
 	opt := authoring.StudioOptions(s, "replay")
+	opt.VirtualTextures, err = studioReplayTextures(root, s.Doc)
+	if err != nil {
+		return result, err
+	}
 	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && !m.IsBlended(opt.Blend)
 	data, err := authoring.BuildStudio(ctx, s.Doc, opt)
 	if err != nil {
@@ -471,6 +495,10 @@ func StudioFrameThumbnail(ctx context.Context, root string, s ms.State, f Studio
 		return nil, err
 	}
 	opt := authoring.StudioOptions(s, "thumbnail")
+	opt.VirtualTextures, err = studioReplayTextures(root, s.Doc)
+	if err != nil {
+		return nil, err
+	}
 	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && !m.IsBlended(opt.Blend)
 	data, err := authoring.BuildStudio(ctx, s.Doc, opt)
 	if err != nil {

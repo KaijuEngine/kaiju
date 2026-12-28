@@ -138,6 +138,9 @@ func (texture *Texture) blockUpload(d *textures.TextureData, bc, astc bool) ([][
 }
 
 func (g *GPUDevice) TextureRead(texture *Texture) ([]byte, error) {
+	if texture != nil && compressedAtlas(texture.atlasFormat) {
+		return nil, errors.New("read the virtual texture source or resident page cache instead of its compressed GPU atlas")
+	}
 	if texture != nil && texture.blocks != nil {
 		return texture.blocks.Pixels(0), nil
 	}
@@ -155,6 +158,9 @@ func (g *GPUDevice) TextureRead(texture *Texture) ([]byte, error) {
 }
 
 func (g *GPUDevice) TextureReadRegion(texture *Texture, rect matrix.Vec4i) ([]byte, error) {
+	if texture != nil && compressedAtlas(texture.atlasFormat) {
+		return nil, errors.New("compressed virtual atlas readback requires the resident page cache")
+	}
 	if texture != nil && texture.blocks != nil {
 		r, err := clampTextureReadRegion(&texture.TextureId, rect)
 		if err != nil {
@@ -199,6 +205,10 @@ func (g *GPUDevice) TextureReadPixel(texture *Texture, x, y int) matrix.Color {
 }
 
 func (g *GPUDevice) TextureWritePixels(texture *Texture, requests []GPUImageWriteRequest) {
+	if texture != nil && compressedAtlas(texture.atlasFormat) {
+		slog.Error("Use WriteRegions to update compressed physical pages", "key", texture.Key)
+		return
+	}
 	if texture != nil && texture.blocks != nil {
 		slog.Error("Cannot update an immutable GPU block texture. Set its compression to lossless for pixel writes", "key", texture.Key)
 		return

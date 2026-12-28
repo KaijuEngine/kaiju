@@ -516,6 +516,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		inputs = material.renderPass.sceneInputs[:]
 	}
 	hasGlobal := sd.DescriptorCount(0, vulkan_const.DescriptorTypeUniformBuffer) > 0
+	var feedback *geometryBlock
 	var grid *geometryBlock
 	if sd.DescriptorCount(localLightBinding, vulkan_const.DescriptorTypeStorageBuffer) > 0 {
 		uniforms := g.globalUniformsForView(view.Key())
@@ -681,6 +682,18 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			seed.AddHandle(skyBuffer.GpuHandle)
 		}
 		var atlas *TextureId
+		if sd.virtualFeedback && feedback == nil {
+			// Fully culled batches don't need a storage buffer, barrier or
+			// feedback scan. Retain one slot across all visible groups.
+			feedback = g.feedbackBuffer(frame)
+			if feedback == nil {
+				slog.Error("virtual texture feedback storage unavailable")
+				return false
+			}
+		}
+		if feedback != nil {
+			seed.AddHandle(feedback.buffer.GpuHandle)
+		}
 		if grid != nil {
 			seed.AddHandle(grid.buffer.GpuHandle)
 		}
@@ -719,6 +732,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		if sd.skyField {
 			batch.addBuffer(ds, skyProbeBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(skyBuffer.Handle), vk.DeviceSize(skySize)))
+		}
+		if feedback != nil {
+			batch.addBuffer(ds, virtualFeedbackBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(feedback.buffer.Handle), vk.DeviceSize(feedback.capacity)))
 		}
 		if hasGlobal {
 			size := globalUniformBytes

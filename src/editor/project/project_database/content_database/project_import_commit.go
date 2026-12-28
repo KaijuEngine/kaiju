@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	terrain "kaijuengine.com/editor/mesh_terrain"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 )
 
@@ -146,6 +147,14 @@ func (p *ProjectImport) publish(ctx context.Context, cache *Cache, tmp *pfs.File
 		}
 	}
 	files := maps.Clone(p.inputs)
+	// Assign a fresh publishing identity only when committing a new copy.
+	// Planning stays deterministic and importing in place preserves links.
+	if p.Kind == (Terrain{}).TypeName() && !p.existing[p.Path] {
+		files[p.Path], err = terrain.CopySource(files[p.Path], fileNameNoExt(p.Path))
+		if err != nil {
+			return err
+		}
+	}
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return err

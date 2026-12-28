@@ -24,6 +24,11 @@ type libraryRecipe struct {
 }
 
 var recipes = []libraryRecipe{
+	{Preset: Preset{"rvt-writer", "RVT Output", "Environment", "Write surface color, world normal, roughness, specular and height into a runtime virtual texture.", "opaque", true}},
+	{Preset: Preset{"rvt-receiver", "RVT Sample", "Environment", "Blend a surface with a runtime virtual texture near the projected material.", "opaque", true}},
+	{Preset: Preset{"terrain-vt-receiver", "Mesh Terrain Receiver", "Environment", "Blend a placed rock with the terrain color and roughness near contact inside a terrain projection volume.", "opaque", true}},
+	{Preset: Preset{"terrain-water", "Mesh Terrain Water", "Environment", "Flowing river ripples, depth tint, whitecaps and grazing reflections from a Mesh Terrain water surface.", "transparent", true}},
+	{Preset: Preset{"terrain-weights", "Mesh Terrain Weights", "Environment", "Blend rock, soil, gravel, grass, moss, snow and wetness from two Mesh Terrain weight maps.", "opaque", true}},
 	{Preset: Preset{"pbr", "PBR", "Standard", "Textured metallic, roughness, occlusion, normal and emission maps.", "opaque", true}},
 	{Preset: Preset{"unlit", "Unlit", "Standard", "Texture, vertex color and artist tint without lighting.", "opaque", false}},
 	{Preset{"glass", "Glass", "Standard", "Tinted transparent PBR with grazing-angle coverage.", "transparent", true}, matrix.Vec3{.60, .92, .98}, .22, .08, 0, ""},
@@ -84,6 +89,14 @@ func NewPreset(id string) (materials.Document, error) {
 
 func (r libraryRecipe) build() (materials.Document, error) {
 	switch r.ID {
+	case "rvt-writer", "rvt-receiver":
+		return rvtPreset(r.Name, r.ID == "rvt-writer")
+	case "terrain-vt-receiver":
+		return terrainReceiver(r.Name)
+	case "terrain-water":
+		return terrainWater(r.Name), nil
+	case "terrain-weights":
+		return terrainWeights(r.Name)
 	case "unlit":
 		return materials.StockUnlit(), nil
 	case "pbr":

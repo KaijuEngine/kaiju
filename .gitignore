@@ -60,4 +60,5 @@ game_content/
 # Toolings
 package-lock.json
 *.ps1
+!docs/examples/automation/mesh_terrain_compare.ps1
 src/editor/internal/updater/helper.bin

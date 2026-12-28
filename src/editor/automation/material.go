@@ -17,7 +17,7 @@ import (
 
 var materialMethods = []method{
 	table("material.clips", session.Read, "kaiju.material.clips{mesh='meshID'} lists skeletal clip names and durations in seconds. Use pose={clip='Walk',time=0.5,loop=true,rootMotion=false} in preview, studio capture, probe or gpu_profile.", materialClips),
-	table("material.library", session.Read, "kaiju.material.library{query='glass'} searches presets, layer effects and project materials. Use material.style for reusable controls, palettes and functions.", materialLibrary),
+	table("material.library", session.Read, "kaiju.material.library{query='glass'} searches presets, layer effects and project materials. After terrain.current, terrain.open or terrain.create, terrainChannels lists ordered weight names and atlas slots. Add a terrain.sample with material.patch.", materialLibrary),
 	table("material.style", session.Read, "kaiju.material.style{id='Content/Ice.material'} lists reusable functions, layers, palette and controls. Also accepts preset, variation or draft.", materialCall),
 	table("material.operations", session.Read, "kaiju.material.operations{query='noise'} searches graph operations, pins, overloads and stage requirements. Use domain='camera' to list compatible Camera Effect nodes.", materialLibrary),
 	table("material.create", session.Draft, "Use Material Studio for editable surface shaders. For full-screen graphs use preset='camera-effect' or 'camera-echo'. Save and bind with render.configure post.passes. Inspect render.camera_passes. kaiju.material.create{preset='vertex-toon',name='Painted'} creates a private draft for a vertex-colored mesh. Inspect material.library and material.operations, then patch, validate, profile and preview on a mesh. Capture studio. Save and apply the returned ID separately. Omit preset for a new solid color, or pass source from inspect.", materialCall),
@@ -389,6 +389,14 @@ func materialPatch(b *batch, name string, a Args) (any, error) {
 			return nil, err
 		}
 	}
+	for i := range edits {
+		if edits[i].Op == "terrain.sample" {
+			if b.terrain.s == nil {
+				return nil, errors.New("call terrain.current, terrain.open or terrain.create before sampling terrain channels")
+			}
+			edits[i].TerrainChannels = b.terrain.s.Doc.BuildProfile().ChannelNames()
+		}
+	}
 	next, err := ms.Patch(d.State, edits, b.studio.locks[d.ID], func(key string) (ms.State, error) {
 		s, _, _, err := b.doc.OpenStudio(key)
 		return s, err
@@ -401,6 +409,9 @@ func materialPatch(b *batch, name string, a Args) (any, error) {
 }
 
 var materialEditGuide = Args{
+	"terrain.sample":                    "id, source=channel name from material.library().terrainChannels, optional position={x,y}. Inserts a scalar in the main graph. Wire at least one channel on each atlas page into the material before publishing.",
+	"rvt.sample":                        "id and optional position={x,y}. Inserts editable runtime virtual texture nodes. Connect id..'Color', 'Normal', 'Roughness', 'Specular', 'Height', 'Mask', 'Displacement' and 'Valid' to your graph.",
+	"rvt.output":                        "Wire available surface color, normal and roughness to empty RVT Output pins. Use connect with target=@output for individual rvt_color, rvt_normal, rvt_roughness, rvt_specular, rvt_height, rvt_mask and rvt_displacement pins.",
 	"lighting.set":                      "lighting={layer,axis,stops}",
 	"mask.set":                          "mask={layer,resolution=512,origin={0,0},tiles={2,1},strokes={{points={{0.9,0.5},{1.1,0.5}},pressure={0.5,1},radius=0.05,hardness=0.7,strength=1,spacing=0.2}}}",
 	"response.set":                      "response={id,tracks}",
@@ -462,5 +473,13 @@ func materialLibrary(b *batch, name string, a Args) (any, error) {
 		}
 		slices.SortFunc(project, func(x, y Args) int { return strings.Compare(x["path"].(string), y["path"].(string)) })
 	}
-	return Args{"presets": presets, "effects": effects, "project": project}, nil
+	channels := []ms.TerrainChannel{}
+	if b.terrain.s != nil {
+		for _, slot := range ms.TerrainChannels(b.terrain.s.Doc.BuildProfile().ChannelNames()) {
+			if match("Mesh Terrain weights", slot.Name, slot.Texture, slot.Component) {
+				channels = append(channels, slot)
+			}
+		}
+	}
+	return Args{"presets": presets, "effects": effects, "project": project, "terrainChannels": channels}, nil
 }

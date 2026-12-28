@@ -31,10 +31,12 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
 )
@@ -73,8 +75,10 @@ type ContentWorkspace struct {
 	rightBody          *document.Element
 	tooltip            EntryTooltip
 	settings           *folderSettingsDialog
+	rvt                *rvtDialog
 	compression        *compressionDialog
 	compressionUndo    *compression.Policy
+	cancelTextureBuild func()
 	packaging          project.AlwaysPackageReview
 	pageData           WorkspaceUIData
 	isListMode         bool
@@ -120,6 +124,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"reverseSort":           w.reverseSort,
 			"moreActions":           w.moreActions,
 			"newFolder":             w.newFolder,
+			"newRVT":                w.newRVT,
 			"folderSettings":        w.folderSettings,
 			"showFolderHint":        func(*document.Element) { w.el("folderHint").UI.Show() },
 			"hideFolderHint":        func(*document.Element) { w.el("folderHint").UI.Hide() },
@@ -135,15 +140,16 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"clickReimport":         w.clickReimport,
 			"changeGeometry":        w.changeVirtualizedGeometry,
 			"changeTextureFilter":   w.changeTextureFilter,
+			"changeVirtualTexture":  w.changeVirtualTexture,
 			"toggleTextureIsSprite": w.toggleTextureIsSprite,
 			"openSpriteEditor":      w.openSpriteEditor,
 			"entryMouseEnter": func(e *document.Element) {
-				if !w.IsBlurred {
+				if !w.IsBlurred && !windowing.HasDragData() {
 					w.tooltip.Enter(e)
 				}
 			},
 			"entryMouseMove": func(e *document.Element) {
-				if !w.IsBlurred {
+				if !w.IsBlurred && !windowing.HasDragData() {
 					w.tooltip.Move(e)
 				}
 			},
@@ -199,6 +205,14 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 // disabling/re-enabling within a session becomes a hot path.)
 func (w *ContentWorkspace) Shutdown() {
 	defer tracing.NewRegion("ContentWorkspace.Shutdown").End()
+	w.cancelTerrainDrag()
+	if w.cancelTextureBuild != nil {
+		w.cancelTextureBuild()
+		w.cancelTextureBuild = nil
+	}
+	if w.rvt != nil {
+		w.rvt.close(nil)
+	}
 	if w.settings != nil {
 		w.settings.close(nil)
 	}
@@ -212,6 +226,7 @@ func (w *ContentWorkspace) Shutdown() {
 func (w *ContentWorkspace) Open() {
 	defer tracing.NewRegion("ContentWorkspace.Open").End()
 	w.CommonOpen()
+	w.el("terrainDragPreview").UI.Hide()
 	w.refreshPackaging()
 	w.el("folderHint").UI.Hide()
 	w.entryTemplate.UI.Hide()
@@ -223,6 +238,7 @@ func (w *ContentWorkspace) Open() {
 	w.el("tagSearch").UI.SetVisibility(w.showTagSearch)
 	w.tooltip.Hide()
 	w.refreshFolders()
+	w.el("contentError").UI.Hide()
 	w.refreshFilters()
 	if w.compression != nil {
 		// Preserve the browser scroll position across live comparisons.
@@ -239,6 +255,10 @@ func (w *ContentWorkspace) Open() {
 
 func (w *ContentWorkspace) Close() {
 	defer tracing.NewRegion("ContentWorkspace.Close").End()
+	w.cancelTerrainDrag()
+	if w.rvt != nil {
+		w.rvt.close(nil)
+	}
 	if w.settings != nil {
 		w.settings.close(nil)
 	}
@@ -380,6 +400,16 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 			w.loadEntryImage(cpys[i], cc)
 		}
 		w.setEntryType(cpys[i], cc.Config.Type)
+		if !cc.Missing {
+			switch cc.Config.Type {
+			case content_database.RVT{}.TypeName():
+				cpys[i].UI.AddEvent(ui.EventTypeDoubleClick, w.rvtAction(cc.Id()).Call)
+			case content_database.Terrain{}.TypeName():
+				tile := cpys[i]
+				tile.UI.AddEvent(ui.EventTypeDoubleClick, w.terrainAction(cc.Id()).Call)
+				tile.UI.AddEvent(ui.EventTypeDragStart, func() { w.startTerrainDrag(tile) })
+			}
+		}
 		submeshes := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
 		hasExpandable := len(submeshes) > 1 || HasExpandableSprites(cc)
 		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", hasExpandable))
@@ -394,14 +424,16 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 			previewIDs = append(previewIDs, cc.Id())
 		}
 	}
-	w.editor.ContentPreviewer().GeneratePreviews(previewIDs)
+	if previewer := w.editor.ContentPreviewer(); previewer != nil {
+		previewer.GeneratePreviews(previewIDs)
+	}
 }
 
 func setEntryName(entry *document.Element, cc content_database.CachedContent) {
 	name := cc.Config.Name
 	if cc.Missing {
 		name = "Missing · " + name
-	} else if (cc.Config.Type == "SVG" || cc.Config.Type == "Motion") && cc.ImportError() != nil {
+	} else if (cc.Config.Type == "SVG" || cc.Config.Type == "Motion" || cc.Config.Type == "Terrain") && cc.ImportError() != nil {
 		name = "Invalid · " + name
 	}
 	entry.Children[1].InnerLabel().SetText(name)
@@ -462,7 +494,7 @@ func (w *ContentWorkspace) contentPreviewGenerated(id string) {
 		return
 	}
 	tex, err := w.editor.ContentPreviewer().LoadPreviewImage(id)
-	if err != nil && elm.Attribute("data-type") != "stage" {
+	if err != nil && elm.Attribute("data-type") != "stage" && elm.Attribute("data-type") != "terrain" {
 		return
 	}
 	w.setPreview(elm, tex)
@@ -610,6 +642,7 @@ func (w *ContentWorkspace) removeSelected(e *document.Element) {
 
 func (w *ContentWorkspace) clickEntry(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.clickEntry").End()
+	w.el("contentError").UI.Hide()
 	if len(w.selectedContent) == 1 && w.selectedContent[0] == e && !w.Host.Window.Keyboard.HasCtrlOrMeta() {
 		return
 	}
@@ -693,6 +726,8 @@ func (w *ContentWorkspace) clickTagHint(e *document.Element) {
 
 func (w *ContentWorkspace) submitName(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.submitName").End()
+	w.tooltip.Hide()
+	w.el("contentError").UI.Hide()
 	name := strings.TrimSpace(e.UI.ToInput().Text())
 	if name == "" {
 		slog.Warn("The name for the content can't be left blank, ignoring change")
@@ -701,8 +736,12 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 	ids := w.selectedIds()
 	for _, id := range ids {
 		cc, err := w.cache.Rename(id, name, w.pfs)
+		if errors.Is(err, content_database.CacheContentNameEqual) {
+			continue
+		}
 		if err != nil {
 			slog.Warn("renaming Content", "id", id, "error", err)
+			w.contentError(err.Error())
 			continue
 		}
 		if entry, ok := w.Doc.GetElementById(id); ok {
@@ -713,6 +752,7 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 	w.refreshPackaging()
 	w.orderEntries()
 	w.runFilter()
+	w.showRightPanel()
 }
 
 func (w *ContentWorkspace) clickReimport(*document.Element) {
@@ -846,7 +886,22 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.rightClickContent").End()
 	w.tooltip.Hide()
 	id := w.contentEntryId(e)
-	options := append(w.referenceActions(e), []context_menu.ContextMenuOption{
+	options := w.referenceActions(e)
+	cc, err := w.cache.Read(id)
+	if err == nil && cc.IsTerrain() {
+		if cc.Missing {
+			options = append(options, context_menu.ContextMenuOption{Label: "Relink missing file...", Call: func() { w.relink(cc) }})
+		} else {
+			options = append([]context_menu.ContextMenuOption{
+				w.terrainAction(id),
+				{Label: "Move to Folder...", Call: func() { w.chooseTerrainFolder(cc) }},
+			}, options...)
+			options = append(options, context_menu.ContextMenuOption{Label: "Open file in explorer", Call: func() { w.openInExplorer(cc) }})
+		}
+		w.showContentMenu(options)
+		return
+	}
+	options = append(options, []context_menu.ContextMenuOption{
 		{
 			Label: "Create table of contents",
 			Call:  w.requestCreateTableOfContents,
@@ -856,7 +911,10 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			Call:  func() { w.requestChangeGuid(id) },
 		},
 	}...)
-	if cc, err := w.cache.Read(id); err == nil {
+	if err == nil {
+		if !cc.Missing && cc.Config.Type == (content_database.RVT{}).TypeName() {
+			options = append([]context_menu.ContextMenuOption{w.rvtAction(id)}, options...)
+		}
 		options = append(options, w.packageActions(e)...)
 		if cc.IsTexture() && !cc.Missing {
 			options = append(options, context_menu.ContextMenuOption{Label: "Edit Texture Compression...", Call: func() { w.showCompression(cc.Id(), cc.Id()) }})
@@ -912,10 +970,18 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		})
 	}
 
+	w.showContentMenu(options)
+}
+
+func (w *ContentWorkspace) showContentMenu(options []context_menu.ContextMenuOption) {
 	w.editor.BlurInterface()
 	if _, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface); err != nil {
 		slog.Error("failed to show content menu", "error", err)
 	}
+}
+
+func (w *ContentWorkspace) rvtAction(id string) context_menu.ContextMenuOption {
+	return context_menu.ContextMenuOption{Label: "Edit RVT", Call: func() { w.editRVT(id, "") }}
 }
 
 func (w *ContentWorkspace) clickClearSelection(e *document.Element) {
@@ -1165,6 +1231,12 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 				animator.OpenAsset(cc.Id())
 			}
 		}
+		return
+	case content_database.RVT{}.TypeName():
+		w.editRVT(cc.Id(), "")
+		return
+	case content_database.Terrain{}.TypeName():
+		w.openTerrain(cc.Id())
 		return
 	case content_database.Effect{}.TypeName():
 		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())

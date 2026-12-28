@@ -35,6 +35,7 @@ type drawingReplacement struct {
 	remove  map[*Material]bool
 	draws   []Drawing
 	migrate map[*PropertyDrawInstance]func()
+	dynamic []dynamicReplacement
 	dropped map[string]int
 }
 
@@ -42,6 +43,17 @@ func (d *Drawings) planReplacement(old, next *Material) (*drawingReplacement, er
 	p := &drawingReplacement{
 		remove:  map[*Material]bool{old: true},
 		migrate: make(map[*PropertyDrawInstance]func()),
+	}
+	// Private instances are intentionally absent from old.Instances. Include
+	// receivers retained by Stage even when they have no drawing this frame.
+	for _, ref := range old.dynamicInstances {
+		if inst := ref.Value(); inst != nil && inst.Shader != nil {
+			change, err := prepareDynamicReplacement(inst, next)
+			if err != nil {
+				return nil, err
+			}
+			p.dynamic = append(p.dynamic, change)
+		}
 	}
 	if old.pickingVariant != nil {
 		p.remove[old.pickingVariant] = true
@@ -158,6 +170,9 @@ func (p *drawingReplacement) collect(d Drawing, old, next *Material) error {
 		if _, ok := d.ShaderData.(*materialPickingInstance); !ok || next.pickingVariant == nil {
 			return fmt.Errorf("material %q: replacement needs an editor picking variant", old.Id)
 		}
+		if root == old.selectionVariant && next.selectionVariant == nil {
+			return fmt.Errorf("material %q: replacement needs an editor selection variant", old.Id)
+		}
 	default:
 		// Depth draws share the surface record. PreparePending regenerates
 		// exactly the new cascade set using the original SkipShadows flag.
@@ -191,6 +206,9 @@ func (p *drawingReplacement) publish(d *Drawings, device *GPUDevice, old, next *
 	d.backDraws = slices.DeleteFunc(d.backDraws, func(drawing Drawing) bool {
 		return p.remove[drawing.Material.SelectRoot()]
 	})
+	for _, change := range p.dynamic {
+		change.publish(old, next)
+	}
 	old.adoptProgram(next)
 	for _, commit := range p.migrate {
 		commit()

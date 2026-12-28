@@ -136,7 +136,13 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 		if !slices.Contains(studioPasses(s, p), pass) {
 			return nil, errors.New("choose surface, picking or an enabled shadow or motion pass")
 		}
-		target = studioTarget(s, pass)
+		meshTarget := studioTarget(s, pass)
+		virtual, err := studioSamples(b.doc, s, p)
+		if err != nil {
+			return nil, err
+		}
+		meshTarget.VirtualSamples = virtual
+		target = meshTarget
 		out["pass"] = pass
 	case "glsl":
 		backend, target = "glsl", m.GLSL{}
@@ -185,6 +191,24 @@ func studioTarget(s ms.State, pass string) m.RendererGLSL {
 	return m.RendererGLSL{Skinned: s.Skinned, Blend: s.Blend, TwoSided: s.TwoSided, PBR: s.PBR, AlphaCutoff: s.Cutoff, Picking: pass == "picking", Shadow: pass == "shadow", Motion: pass == "motion"}
 }
 
+func studioSamples(doc *Document, s ms.State, p m.Program) ([]m.VirtualSample, error) {
+	products, err := doc.StudioVirtualTextures(s.Doc)
+	if err != nil || len(products) == 0 {
+		return nil, err
+	}
+	layout, err := p.RendererLayout()
+	if err != nil {
+		return nil, err
+	}
+	var virtual []m.VirtualSample
+	for i, pair := range layout.Samplers {
+		if product, ok := products[pair.Texture.Asset]; ok && (!pair.Resident || product.NeedsGrid()) {
+			virtual = append(virtual, m.VirtualSample{Slot: i, Nearest: strings.EqualFold(pair.Sampler.Asset, "nearest"), UDIMCols: product.UDIMCols, UDIMRows: product.UDIMRows})
+		}
+	}
+	return virtual, nil
+}
+
 func validateStudio(doc *Document, s ms.State, p m.Program) error {
 	if err := ms.ValidateMetadata(s); err != nil {
 		return err
@@ -208,8 +232,14 @@ func validateStudio(doc *Document, s ms.State, p m.Program) error {
 			return &m.Diagnostic{Path: "parameters/" + slot.Texture.Name, Message: err.Error()}
 		}
 	}
+	virtual, err := studioSamples(doc, s, p)
+	if err != nil {
+		return err
+	}
 	for _, pass := range studioPasses(s, p) {
-		if _, err := p.Emit(studioTarget(s, pass)); err != nil {
+		target := studioTarget(s, pass)
+		target.VirtualSamples = virtual
+		if _, err := p.Emit(target); err != nil {
 			return err
 		}
 	}
@@ -249,5 +279,5 @@ func cookStudioAsset(ctx context.Context, doc *Document, s ms.State, id string) 
 	if err := validateStudio(doc, s, p); err != nil {
 		return nil, err
 	}
-	return authoring.CookStudio(ctx, s, id)
+	return doc.CookStudio(ctx, s, id)
 }

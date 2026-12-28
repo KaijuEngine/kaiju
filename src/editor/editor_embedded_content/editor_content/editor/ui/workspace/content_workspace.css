@@ -1,3 +1,10 @@
+#terrainDragPreview {
+	position: absolute;
+	width: 48px;
+	height: 48px;
+	z-index: 10;
+	pointer-events: none;
+}
 .library {
 	position: absolute;
 	top: var(--ed-menu-bar-height);
@@ -10,6 +17,7 @@
 .browser, #rightBody { display: flex; flex-direction: column; }
 .browser { flex: 1; min-width: 0; position: relative; background-color: var(--base); }
 .sidebar { width: 224px; border-right: 1px solid var(--line); overflow-y: auto; }
+#contentError { width: 100%; padding: 6px 8px; color: var(--hot); }
 #rightBody { width: 284px; border-left: 1px solid var(--line); }
 .section, .row, .toolbar, .viewBar, .action, .actions, .entryTag, #addTag, .crumb, #crumbs {
 	display: flex;

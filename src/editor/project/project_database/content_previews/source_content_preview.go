@@ -22,7 +22,17 @@ func HasSourcePreview(cc content_database.CachedContent) bool {
 	}
 	switch cc.Config.Type {
 	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(), content_database.Motion{}.TypeName(),
-		content_database.Kui{}.TypeName(), content_database.Stage{}.TypeName():
+		content_database.Kui{}.TypeName(), content_database.Stage{}.TypeName(), content_database.Terrain{}.TypeName():
+		return true
+	}
+	return false
+}
+
+// A document can become empty or lose a required input after a save.
+// In that case the browser and any open picker must hide the previous image.
+func mayLosePreview(cc content_database.CachedContent) bool {
+	switch cc.Config.Type {
+	case content_database.Stage{}.TypeName(), content_database.Motion{}.TypeName(), content_database.Terrain{}.TypeName():
 		return true
 	}
 	return false
@@ -34,7 +44,7 @@ func (p *ContentPreviewer) renderSourcePreview(cc content_database.CachedContent
 	updated, err := p.cacheSourcePreview(cc)
 	if err != nil {
 		slog.Debug("skipping content thumbnail", "id", id, "error", err)
-		if (cc.Config.Type == "Stage" || cc.Config.Type == "Motion") && err != context.Canceled {
+		if mayLosePreview(cc) && err != context.Canceled {
 			// Previously rendered content may now be empty or unavailable.
 			_ = p.DeletePreviewImage(id)
 			p.publishPreview(id, nil)
@@ -87,6 +97,9 @@ func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent)
 	}
 	fs := p.ed.ProjectFileSystem()
 	path := cc.ContentPath()
+	if cc.IsTerrain() {
+		path = cc.Path
+	}
 	source, err := fs.Stat(path)
 	if err != nil {
 		return nil, err
@@ -94,17 +107,21 @@ func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent)
 	if cached, err := fs.Stat(p.previewPath(cc.Id())); err == nil && !cached.ModTime().Before(source.ModTime()) {
 		return nil, nil
 	}
-	data, err := fs.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
 	var png []byte
-	if cc.Config.Type == (content_database.Material{}).TypeName() {
-		png, err = p.renderMaterial(data)
+	if cc.IsTerrain() {
+		png, err = renderTerrainThumbnail(fs.Root, path)
 	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		png, err = automation.RenderVFXThumbnail(ctx, data)
+		data, readErr := fs.ReadFile(path)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if cc.Config.Type == (content_database.Material{}).TypeName() {
+			png, err = p.renderMaterial(data)
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			png, err = automation.RenderVFXThumbnail(ctx, data)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -115,7 +132,7 @@ func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent)
 	if err != nil {
 		return nil, err
 	}
-	if !current.ModTime().Equal(source.ModTime()) {
+	if !current.ModTime().Equal(source.ModTime()) || current.Size() != source.Size() {
 		return nil, context.Canceled
 	}
 	return png, p.writePreviewFile(cc.Id(), png)

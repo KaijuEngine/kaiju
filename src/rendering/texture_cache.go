@@ -46,6 +46,7 @@ type textureLoadCall struct {
 type textureFilterSource interface{ ContentFilter(string) string }
 
 type TextureCache struct {
+	virtual         streamingTextures
 	device          *GPUDevice
 	assetDatabase   assets.Database
 	filterSource    textureFilterSource
@@ -200,6 +201,9 @@ func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Fi
 // ReloadTexture refreshes live textures in place, including sized SVGs.
 // A failed decode leaves the last successfully uploaded texture intact.
 func (t *TextureCache) ReloadTexture(textureKey string, filter textures.Filter) error {
+	if err := t.reloadStream(textureKey); err != nil {
+		return err
+	}
 	filter = t.contentFilter(textureKey, filter)
 	t.mutex.Lock()
 	keys := slices.Clone(t.svgVariants[filter][textureKey])
@@ -411,6 +415,7 @@ func (t *TextureCache) removeVariantLocked(key string, filter textures.Filter) {
 }
 
 func (t *TextureCache) ProcessPending() {
+	t.processVirtualTextures()
 	defer tracing.NewRegion("TextureCache.CreatePending").End()
 	t.mutex.Lock()
 	pendingFree := append([]TextureId(nil), t.pendingFree...)
@@ -439,6 +444,7 @@ func (t *TextureCache) ProcessPending() {
 // Destroy frees all textures in the cache and clears the decoded texture data cache to release GPU and memory resources when the texture cache is no longer needed.
 // This should be called when the application is shutting down or when the texture cache needs to be reset to ensure proper cleanup of resources.
 func (t *TextureCache) Destroy() {
+	t.releaseVirtualTextures()
 	defer tracing.NewRegion("TextureCache.Destroy").End()
 	for i := range t.pendingFree {
 		if t.device != nil && t.device.LogicalDevice.IsValid() {

@@ -33,6 +33,7 @@ import (
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	materialData "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -358,9 +359,48 @@ func (r *productionRequest) loadStage(host *engine.Host, cam *cameras.StandardCa
 			e.Transform.SetPosition(s.Position)
 			e.Transform.SetRotation(s.Rotation)
 			e.Transform.SetScale(s.Scale)
+			for _, b := range s.DataBinding {
+				if b.RegistraionKey != materialData.RVTVolumeKey() {
+					continue
+				}
+				volume := materialData.DefaultRVTVolume()
+				raw, err := json.Marshal(b.Fields)
+				if err != nil {
+					return err
+				}
+				if err = json.Unmarshal(raw, &volume); err != nil {
+					return fmt.Errorf("RVT volume %s: %w", s.Name, err)
+				}
+				if _, err := materialData.AttachRVTVolume(host, e, volume); err != nil {
+					return fmt.Errorf("RVT volume %s: %w", s.Name, err)
+				}
+			}
 			if s.Mesh != "" {
-				if _, err := stages.SetupEntityFromDescriptionWithReader(e, host, s, &models); err != nil {
+				var vt materialData.TerrainVT
+				for _, b := range s.DataBinding {
+					if b.RegistraionKey != materialData.TerrainVTKey() {
+						continue
+					}
+					vt = materialData.DefaultTerrainVT()
+					raw, err := json.Marshal(b.Fields)
+					if err != nil {
+						return err
+					}
+					if err = json.Unmarshal(raw, &vt); err != nil {
+						return fmt.Errorf("terrain texture %s: %w", s.Name, err)
+					}
+					break
+				}
+				if vt.WritesTerrainVT() {
+					e.AddNamedData(engine.TextureWriterMeshKey, s.Mesh)
+				}
+				if _, err := stages.SetupMeshWithTextures(e, host, s, &models, vt.UsesDynamicTextures()); err != nil {
 					return fmt.Errorf("%s: %w", s.Name, err)
+				}
+				if vt.Enabled {
+					if err := materialData.BindTerrainVT(host, e, vt); err != nil {
+						return fmt.Errorf("terrain texture %s: %w", s.Name, err)
+					}
 				}
 				if r.StageThumbnail != "" && r.Camera == "" {
 					mesh, ok := host.MeshCache().FindMesh(s.Mesh)

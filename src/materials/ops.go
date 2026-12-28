@@ -155,6 +155,7 @@ func buildOperations() map[string]Operation {
 	define("object_normal", "Geometry", "Unit mesh normal before skinning and world transforms. Multiply by a distance to offset position.", "", sig(ObjectNormal)).stages(Vertex, Fragment).aliases("local normal", "extrude")
 	define("view", "Camera", "World-space direction toward the viewer.", "", sig(WorldDirection)).stages(Vertex, Fragment)
 	define("position", "Geometry", "Object-space mesh position.", "", sig(ObjectPosition)).stages(Vertex, Fragment)
+	define("world_position", "Geometry", "World position of the surface. Vertex reads the transformed input. Fragment reads the displaced surface.", "", sig(WorldPosition)).stages(Vertex, Fragment).aliases("world position", "world space", "world projection")
 	define("time", "Time", "Elapsed time in seconds.", "", sig(Float))
 	camera := func(key, description string, result Type, sample bool) {
 		var op *Operation
@@ -284,6 +285,16 @@ func buildOperations() map[string]Operation {
 	define("surface", "Surface", "Combine shaded linear RGB with opacity.", "color opacity", sig(Surface, Color, Float)).defaultAt(1, 1)
 	define("sample", "Texture", "Sample with implicit screen derivatives.", "texture sampler uv", sig(Vec4, Texture2D, Sampler, UV), sig(Color, ColorTexture, Sampler, UV)).stages(Fragment).Requires = []Capability{Derivatives}
 	define("sample_level", "Texture", "Sample at an explicit mip level.", "texture sampler uv level", sig(Vec4, Texture2D, Sampler, UV, Float), sig(Color, ColorTexture, Sampler, UV, Float)).defaultAt(3, 0).aliases("lod")
+	for _, op := range []struct{ name, description string }{
+		{"rvt_sample", "Sample runtime virtual texture color in RGB and world height in W. Check RVT Valid before blending."},
+		{"rvt_attributes", "Sample runtime virtual texture attributes. Decode XY with RVT Normal. Z is roughness and W is specular."},
+		{"rvt_extra", "Sample a runtime virtual texture's mask in X and normalized displacement in Y."},
+	} {
+		define(op.name, "Runtime Virtual Texture", op.description, "table nearest atlas linear position", sig(Vec4, Texture2D, Sampler, Texture2D, Sampler, WorldPosition)).stages(Fragment).aliases("runtime virtual texture", "RVT sample")
+	}
+	define("rvt_valid", "Runtime Virtual Texture", "One for a covered point inside the volume, zero for a miss.", "sample", sig(Float, Vec4)).stages(Fragment)
+	define("rvt_normal", "Runtime Virtual Texture", "Decode the world normal in an RVT Attributes sample.", "attributes", sig(WorldNormal, Vec4)).stages(Fragment)
+	define("rvt_world_normal", "Runtime Virtual Texture", "Normalize a world-space vector for the RVT or surface normal output.", "vector", sig(WorldNormal, Vec3)).stages(Fragment)
 	define("scene_color", "Scene", "Read linear scene color at screen coordinates.", "uv", sig(Color, UV)).stages(Fragment).Requires = []Capability{SceneColor}
 	define("scene_depth", "Scene", "Read scene depth at screen coordinates.", "uv", sig(Float, UV)).stages(Fragment).Requires = []Capability{SceneDepth}
 	define("ddx", "Math", "Screen-space horizontal derivative.", "value", unary...).stages(Fragment).Requires = []Capability{Derivatives}

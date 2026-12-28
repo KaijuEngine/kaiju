@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"errors"
 	"log/slog"
 	"unsafe"
 
@@ -49,6 +50,7 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 		return nil
 	}
 	bpp := uintptr(textureReadBytesPerPixel(texture.Format))
+	packed := compressedAtlas(texture.atlasFormat)
 	totalBytes := uintptr(0)
 	cloned := make([]stagedImageWrite, 0, len(requests))
 	for i := range requests {
@@ -59,6 +61,15 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 			continue
 		}
 		need := uintptr(w) * uintptr(h) * bpp
+		if packed {
+			if (rect.X()|rect.Y()|w|h)&3 != 0 {
+				return errors.New("unaligned physical atlas copy")
+			}
+			need = uintptr(textures.BlockBytes(int(w), int(h)))
+			if uintptr(len(requests[i].Pixels)) != need {
+				return errors.New("invalid physical atlas block data")
+			}
+		}
 		if uintptr(len(requests[i].Pixels)) < need {
 			continue
 		}
@@ -70,10 +81,13 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	if totalBytes == 0 {
 		return nil
 	}
-	if texture.rayMask != nil && bpp == 4 {
+	g.imageWriteMu.Lock()
+	defer g.imageWriteMu.Unlock()
+	g.rvtRaster.supersede(texture, cloned)
+	if texture.rayMask != nil && bpp == 4 && !packed {
 		texture.rayMask = texture.rayMask.updated(cloned)
 	}
-	if texture.rayImage != nil && bpp == 4 {
+	if texture.rayImage != nil && bpp == 4 && !packed {
 		texture.rayImage = texture.rayImage.updated(cloned)
 	}
 	slab := make([]byte, totalBytes)
@@ -106,6 +120,9 @@ func (g *GPUDevice) pendingImageWriteBytes() uintptr {
 			continue
 		}
 		alignment := uintptr(textureReadBytesPerPixel(pw.texture.Format))
+		if compressedAtlas(pw.texture.atlasFormat) {
+			alignment = 16
+		}
 		// The offset must be both word- and texel-aligned, including RGB8.
 		for alignment%4 != 0 {
 			alignment *= 2
@@ -141,6 +158,8 @@ func (g *GPUDevice) clearPendingImageWrites() {
 
 func (g *GPUDevice) recordPendingImageWrites(frame int) {
 	defer tracing.NewRegion("GPUDevice.recordPendingImageWrites").End()
+	g.imageWriteMu.Lock()
+	defer g.imageWriteMu.Unlock()
 	if len(g.pendingImageWrites) == 0 || frame < 0 || frame >= len(g.imageWriteRing) {
 		return
 	}
@@ -171,7 +190,7 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if err != nil {
 			slog.Error("failed to allocate image write staging ring", "bytes", neededCap, "error", err)
-			g.flushPendingImageWritesSync()
+			g.flushPendingImageWritesLocked()
 			return
 		}
 		ring.buffer = buf
@@ -182,7 +201,7 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 		cmd, err := NewCommandRecorder(g)
 		if err != nil {
 			slog.Error("failed to allocate image write command recorder", "error", err)
-			g.flushPendingImageWritesSync()
+			g.flushPendingImageWritesLocked()
 			return
 		}
 		ring.cmd = cmd
@@ -193,7 +212,7 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 	var stageData unsafe.Pointer
 	if err := g.MapMemory(ring.memory, 0, totalBytes, 0, &stageData); err != nil {
 		slog.Error("failed to map image write staging ring", "error", err)
-		g.flushPendingImageWritesSync()
+		g.flushPendingImageWritesLocked()
 		return
 	}
 	g.stagePendingImageWrites(stageData)
@@ -264,6 +283,12 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 }
 
 func (g *GPUDevice) flushPendingImageWritesSync() {
+	g.imageWriteMu.Lock()
+	defer g.imageWriteMu.Unlock()
+	g.flushPendingImageWritesLocked()
+}
+
+func (g *GPUDevice) flushPendingImageWritesLocked() {
 	defer tracing.NewRegion("GPUDevice.flushPendingImageWritesSync").End()
 	if len(g.pendingImageWrites) == 0 {
 		return

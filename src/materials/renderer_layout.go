@@ -27,6 +27,9 @@ type RendererAttribute struct {
 
 type RendererSampler struct {
 	Texture, Sampler Resource
+	// Keep vertex displacement stable while fragment feedback streams nearby
+	// textures. RVT's own table and atlas also remain ordinary bindings.
+	Resident bool
 }
 
 func rendererAttributeShape(t Type) (typ string, width, columns int) {
@@ -73,7 +76,8 @@ func (p Program) RendererLayout() (RendererLayout, error) {
 	for _, r := range p.Reflection.Resources {
 		resources[r.Name] = r
 	}
-	seen := make(map[[2]string]bool)
+	seen := make(map[[2]string]int)
+	rvt := false
 	for _, m := range p.Modules {
 		// Depth specialization traverses these references before emission.
 		for output, id := range m.Outputs {
@@ -90,27 +94,57 @@ func (p Program) RendererLayout() (RendererLayout, error) {
 					return RendererLayout{}, fmt.Errorf("%v: invalid reference %d", ins.Origins, id)
 				}
 			}
-			if ins.Op != "sample" && ins.Op != "sample_level" {
+			pairs := 1
+			if isRVTSample(ins.Op) {
+				pairs = 2
+				rvt = true
+			} else if ins.Op != "sample" && ins.Op != "sample_level" {
 				continue
 			}
-			if len(ins.Args) < 2 {
+			if len(ins.Args) < 2*pairs {
 				return RendererLayout{}, fmt.Errorf("%v: invalid sampler references", ins.Origins)
 			}
-			pair := [2]string{m.Instructions[ins.Args[0]].Name, m.Instructions[ins.Args[1]].Name}
-			if seen[pair] {
-				continue
+			for index := range pairs {
+				pair := [2]string{m.Instructions[ins.Args[2*index]].Name, m.Instructions[ins.Args[2*index+1]].Name}
+				if pairs == 2 && (pair[0] != [2]string{"vt0Table", "vt1Atlas"}[index] || resources[pair[1]].Asset != [2]string{"nearest", "linear"}[index]) {
+					return RendererLayout{}, fmt.Errorf("RVT Sample needs vt0Table with nearest and vt1Atlas with linear filtering")
+				}
+				resident := m.Stage == Vertex || pairs == 2
+				if index, ok := seen[pair]; ok {
+					if resident {
+						layout.Samplers[index].Resident = true
+					}
+					continue
+				}
+				tex, sampler := resources[pair[0]], resources[pair[1]]
+				if (tex.Type != Texture2D && tex.Type != ColorTexture) || sampler.Type != Sampler {
+					return RendererLayout{}, fmt.Errorf("%v: invalid texture/sampler pair %q", ins.Origins, pair)
+				}
+				seen[pair] = len(layout.Samplers)
+				layout.Samplers = append(layout.Samplers, RendererSampler{Texture: tex, Sampler: sampler, Resident: resident})
 			}
-			tex, sampler := resources[pair[0]], resources[pair[1]]
-			if (tex.Type != Texture2D && tex.Type != ColorTexture) || sampler.Type != Sampler {
-				return RendererLayout{}, fmt.Errorf("%v: invalid texture/sampler pair %q", ins.Origins, pair)
-			}
-			seen[pair] = true
-			layout.Samplers = append(layout.Samplers, RendererSampler{tex, sampler})
 		}
 	}
 	// Reordering expressions never changes which asset a slot samples.
 	slices.SortFunc(layout.Samplers, func(a, b RendererSampler) int {
+		if rvt {
+			rank := func(name string) int {
+				switch name {
+				case "vt0Table":
+					return 0
+				case "vt1Atlas":
+					return 1
+				}
+				return 2
+			}
+			if d := rank(a.Texture.Name) - rank(b.Texture.Name); d != 0 {
+				return d
+			}
+		}
 		return cmp.Or(cmp.Compare(a.Texture.Name, b.Texture.Name), cmp.Compare(a.Sampler.Name, b.Sampler.Name))
 	})
+	if rvt && (len(layout.Samplers) < 2 || layout.Samplers[1].Texture.Name != "vt1Atlas" || len(layout.Samplers) > 2 && layout.Samplers[2].Texture.Name == "vt1Atlas") {
+		return RendererLayout{}, fmt.Errorf("RVT Sample requires an exclusive table and atlas sampler pair")
+	}
 	return layout, nil
 }

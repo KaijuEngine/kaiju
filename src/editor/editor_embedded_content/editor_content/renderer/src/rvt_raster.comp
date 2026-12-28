@@ -1,0 +1,101 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// One workgroup covers an 8x8 bin. Every invocation owns one texel, so
+// depth ties and writer order are deterministic without atomic blending.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer RasterInput { uint words[]; } rvtIn;
+layout(std430, set = 0, binding = 1) writeonly buffer PhysicalPages { uint words[]; } rvtOut;
+#include "rvt_writer.glsl"
+
+vec3 xyzAt(uint i) {
+    return uintBitsToFloat(uvec3(rvtIn.words[i], rvtIn.words[i+1u], rvtIn.words[i+2u]));
+}
+
+vec4 colorAt(uint i) {
+    return vec4(xyzAt(i), uintBitsToFloat(rvtIn.words[i+3u]));
+}
+
+vec2 uvAt(uint i) {
+    return uintBitsToFloat(uvec2(rvtIn.words[i+3u], rvtIn.words[i+7u]));
+}
+
+float upArea(vec2 a, vec2 b) {
+    precise float area = a.y*b.x - a.x*b.y;
+    return area;
+}
+
+vec2 encodeRVTNormal(vec3 n) {
+    float sum = dot(abs(n), vec3(1.0));
+    if (!(sum > 0.0) || isinf(sum)) return vec2(0.5);
+    vec2 xz = n.xz / sum;
+    if (n.y < 0.0)
+        xz = (1.0 - abs(xz.yx)) * mix(vec2(1.0), vec2(-1.0), lessThan(xz, vec2(0.0)));
+    return xz * 0.5 + 0.5;
+}
+
+void main() {
+    uint page = gl_WorkGroupID.z * 12u;
+    uvec2 size = uvec2(rvtIn.words[page+3u], rvtIn.words[page+7u]);
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel, size))) return;
+    vec3 lo = xyzAt(page), hi = xyzAt(page+4u);
+    uint layers = rvtIn.words[page+8u];
+    uint dst = rvtIn.words[page+9u] + pixel.y*size.x + pixel.x;
+    uint bin = rvtIn.words[page+10u] +
+        2u*(gl_WorkGroupID.y*rvtIn.words[page+11u]+gl_WorkGroupID.x);
+    uint start = rvtIn.words[bin], end = start+rvtIn.words[bin+1u];
+    vec2 center = vec2(pixel) + 0.5;
+    vec2 extent = hi.xz-lo.xz;
+    vec2 point = lo.xz + center*(extent/vec2(size));
+    int bestPriority = -32769;
+    float bestY = lo.y;
+    uvec3 encoded = uvec3(0);
+    for (uint j=start; j<end; ++j) {
+        uint tri = rvtIn.words[j];
+        int priority = int(rvtIn.words[tri]);
+        if (priority < bestPriority) continue;
+        uint writer = rvtIn.words[tri+1u];
+        uint a = tri+2u, b = a+12u, c = b+12u;
+        vec3 p0 = xyzAt(a), p1 = xyzAt(b), p2 = xyzAt(c);
+        // Work in texel space for coverage. Half-integer centers are
+        // exact even when the world-space texel size is not representable.
+        vec2 d0 = ((p0.xz-lo.xz)/extent)*vec2(size)-center;
+        vec2 d1 = ((p1.xz-lo.xz)/extent)*vec2(size)-center;
+        vec2 d2 = ((p2.xz-lo.xz)/extent)*vec2(size)-center;
+        vec3 w = vec3(upArea(d1,d2), upArea(d2,d0), upArea(d0,d1));
+        float sum = w.x + w.y + w.z;
+        if (!(sum > 0.0) || any(lessThan(w,vec3(0.0)))) continue;
+        w /= sum;
+        float y = p0.y + ((p1.y-p0.y)*w.y + (p2.y-p0.y)*w.z);
+        vec3 position = vec3(point.x,y,point.y);
+        vec3 normal = xyzAt(a+4u)*w.x + xyzAt(b+4u)*w.y + xyzAt(c+4u)*w.z;
+        if (!(dot(normal, normal)>0.0)) normal = cross(p1-p0,p2-p0);
+        normal = normalize(normal);
+        vec4 color = colorAt(a+8u)*w.x + colorAt(b+8u)*w.y + colorAt(c+8u)*w.z;
+        vec4 surface = vec4(0.5,0.5,1.0,0.0);
+        if (writer!=0u) {
+            vec2 uv = uvAt(a)*w.x + uvAt(b)*w.y + uvAt(c)*w.z;
+            kaijuRVTWriter(writer,uv,position,normal,color,surface);
+        }
+        if (!(position.y>=lo.y && position.y<=hi.y) ||
+            (priority==bestPriority && position.y<=bestY)) continue;
+        bestPriority=priority;
+        bestY=position.y;
+        float h = clamp((bestY-lo.y)/(hi.y-lo.y),0.0,1.0);
+        float alpha = layers==3u ? 1.0 : (1.0+floor(h*254.0+0.5))/255.0;
+        encoded.x=packUnorm4x8(vec4(color.rgb,alpha));
+        if (layers>=2u)
+            encoded.y=packUnorm4x8(vec4(encodeRVTNormal(normal),surface.xy));
+        if (layers==3u) {
+            uint code=uint(floor(h*65535.0+0.5));
+            encoded.z=(code>>8u) | ((code&255u)<<8u) |
+                packUnorm4x8(vec4(0.0,0.0,surface.zw));
+        }
+    }
+    uint plane = size.x*size.y;
+    rvtOut.words[dst]=encoded.x;
+    if (layers>=2u) rvtOut.words[dst+plane]=encoded.y;
+    if (layers==3u) rvtOut.words[dst+2u*plane]=encoded.z;
+}

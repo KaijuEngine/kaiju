@@ -1,5 +1,7 @@
 # Texture compression
 
+For page-based streaming on a large imported texture, see [Streaming virtual textures](streaming_virtual_textures.md).
+
 In **Content**, choose **Compression…** in the toolbar to review the whole library. For a single asset, choose **Edit Texture Compression…** in the texture inspector or its right-click menu. Right-click a folder containing textures and choose **Configure Texture Compression…** to start with that folder’s overrides.
 
 The dialog opens over Content. Pick a target, then **Analyze all**. Initial rows show source sizes. Analysis ranks encoded candidates by bytes saved. The library includes unreferenced assets. The release log counts only the textures included in the build.

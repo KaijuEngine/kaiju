@@ -4,11 +4,16 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/memento"
+	mt "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/editor/mesh_terrain/publish"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
@@ -22,6 +27,108 @@ import (
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
+
+type terrainDropEditor struct {
+	*propertyEditor
+	project project.Project
+	view    *editor_stage_view.StageView
+	events  editor_events.EditorEvents
+}
+
+func (e *terrainDropEditor) Project() *project.Project                           { return &e.project }
+func (e *terrainDropEditor) ProjectFileSystem() *pfs.FileSystem                  { return e.project.FileSystem() }
+func (e *terrainDropEditor) Cache() *content_database.Cache                      { return e.project.CacheDatabase() }
+func (e *terrainDropEditor) StageView() *editor_stage_view.StageView             { return e.view }
+func (e *terrainDropEditor) Events() *editor_events.EditorEvents                 { return &e.events }
+func (e *terrainDropEditor) Workspace(string) (editor_workspace.Workspace, bool) { return nil, false }
+
+func TestStageTerrainDrop(t *testing.T) {
+	w, base := newHierarchyWorkspace(t)
+	ed := &terrainDropEditor{propertyEditor: base, view: w.stageView}
+	w.ed = ed
+	var err error
+	*ed.ProjectFileSystem(), err = pfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := ed.ProjectFileSystem()
+	t.Cleanup(func() { files.Close() })
+	for _, folder := range []string{pfs.DatabaseFolder, pfs.ContentFolder} {
+		if err := files.MkdirAll(folder, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	*ed.Cache() = content_database.New()
+	ed.project.LoadBuiltInBindings()
+	grid, err := mt.Grid(2, 2, 2, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := mt.New("Plateau", grid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc, err := content_database.SaveTerrain(files, ed.Cache(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Serve the compiled section to the headless Stage as soon as the
+	// Content notification arrives, just as the project database would.
+	host := w.Host
+	*host.MeshCache() = rendering.NewMeshCache(nil, host.AssetDatabase())
+	*host.MaterialCache() = rendering.NewMaterialCache(nil, host.AssetDatabase())
+	host.MaterialCache().AddMaterial(&rendering.Material{Id: assets.MaterialDefinitionPBROpaque,
+		Shader: rendering.NewShader(rendering.ShaderDataCompiled{Name: "basic"})})
+	ed.events.OnContentAdded.Add(func(ids []string) {
+		for _, id := range ids {
+			entry, err := ed.Cache().Read(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := files.ReadFile(entry.ContentPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			host.AssetDatabase().Cache(id, data)
+		}
+	})
+	camera := w.stageView.Camera()
+	camera.SetViewportBounds(0, 0, 1280, 720)
+	camera.SetModeForRenderView(editor_controls.EditorCameraModeTop, host)
+	mouse := &host.Window.Mouse
+	mouse.SetPosition(930, 480, 1280, 720)
+	want, _ := w.contentDropTarget(mouse)
+	man := w.stageView.Manager()
+	ed.History().BeginTransaction()
+	w.spawnContentAtMouse(&cc, mouse)
+	if !ed.History().IsInTransaction() || len(man.List()) != 0 {
+		t.Fatal("terrain drop joined an active Stage edit")
+	}
+	ed.History().RollbackTransaction()
+	w.spawnContentAtMouse(&cc, mouse)
+	root := man.LastSelected()
+	if root == nil || root.StageData.Description.Id != publish.RootID(s.Doc.ID) || root.Transform.Position() != want || len(root.Children) == 0 {
+		t.Fatalf("expected a selected terrain hierarchy at %v, got %+v", want, man.Snapshot())
+	}
+	if !ed.History().HasPendingChanges() || s.CheckSaved(files.Root) != nil {
+		t.Fatal("the Stage should be dirty and the terrain source unchanged")
+	}
+	ed.History().Undo()
+	if len(man.List()) != 0 {
+		t.Fatal("undo did not remove the entire dropped terrain")
+	}
+	ed.History().Redo()
+	count := len(man.List())
+	if count < 2 {
+		t.Fatal("redo lost terrain sections")
+	}
+	if err := files.Remove(cc.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := editor_workspace.DropMeshTerrain(ed, &cc, want); err == nil || len(man.List()) != count || ed.History().IsInTransaction() {
+		t.Fatal("a deleted source should cancel placement without disturbing the Stage")
+	}
+}
 
 type motionDropEditor struct {
 	*propertyEditor

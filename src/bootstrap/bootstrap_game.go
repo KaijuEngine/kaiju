@@ -11,7 +11,6 @@ package bootstrap
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"runtime"
 	"time"
@@ -25,7 +24,6 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/plugins"
-	"kaijuengine.com/rendering/textures"
 )
 
 var containerCleanedUp, hostCleanedUp, windowCleanedUp bool
@@ -69,20 +67,6 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 	container := host_container.New(win.title, logStream, adb)
 	if p, ok := game.(PresentModeProvider); ok {
 		container.Host.InitialPresentMode = p.InitialPresentMode()
-	}
-	if adb.Exists(textures.ProjectPPUKey) {
-		raw, err := adb.Read(textures.ProjectPPUKey)
-		if err != nil {
-			return err
-		}
-		var ppu float32
-		if err = json.Unmarshal(raw, &ppu); err != nil {
-			return err
-		}
-		if !textures.ValidPPU(ppu) {
-			return fmt.Errorf("invalid project pixels per unit: %v", ppu)
-		}
-		container.Host.SetPixelsPerUnit(ppu)
 	}
 	if runtime.GOOS != "android" && runtime.GOOS != "ios" && adb.Exists(display.AssetKey) {
 		raw, err := adb.Read(display.AssetKey)

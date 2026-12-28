@@ -9,6 +9,7 @@ package rendering
 import (
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 	"runtime"
 	"unsafe"
@@ -66,7 +67,11 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	defer tracing.NewRegion("GPUDevice.setupTextureImpl").End()
 	width := max(data.Width, texture.Width)
 	height := max(data.Height, texture.Height)
-	g.captureRayTexture(texture, data, width, height)
+	if !compressedAtlas(texture.atlasFormat) {
+		g.captureRayTexture(texture, data, width, height)
+	} else {
+		texture.rayImage, texture.rayMask = nil, nil
+	}
 	format := gpu_types.FormatR8g8b8a8Srgb
 	baked := data.InputType == textures.FileFormatKTX
 	switch data.InternalFormat {
@@ -166,7 +171,14 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 		flags = gpu_types.ImageCreateCubeCompatibleBit
 	}
 	var blocks [][]byte
-	if data.Blocks != nil {
+	if compressedAtlas(texture.atlasFormat) {
+		img := &image.NRGBA{Rect: image.Rect(0, 0, width, height), Stride: 4 * width, Pix: data.Mem}
+		packed, err := textures.EncodeAtlasRegion(img, img.Rect, texture.atlasFormat)
+		if err != nil {
+			return err
+		}
+		blocks, format, mip = [][]byte{packed}, atlasGPUFormat(texture.atlasFormat), 1
+	} else if data.Blocks != nil {
 		f := g.PhysicalDevice.Features
 		levels, gpu := texture.blockUpload(data, f.TextureCompressionBC, f.TextureCompressionASTC_LDR)
 		if levels != nil {

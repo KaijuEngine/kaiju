@@ -26,6 +26,18 @@ func (ed *Editor) setProjectName(name string) {
 	ed.project.SetName(name)
 }
 
+// Only the editor instance that acquired the project lock can promote legacy
+// sources. Project.Open also serves builds and other non-editing callers.
+func (ed *Editor) beginProjectEditing() error {
+	if err := ed.lockProject(); err != nil {
+		return err
+	}
+	if err := ed.project.MigrateTerrainSources(); err != nil {
+		slog.Warn("Some legacy terrain sources could not be moved into Content", "error", err)
+	}
+	return nil
+}
+
 func (ed *Editor) newProjectOverlay() {
 	defer tracing.NewRegion("Editor.newProjectOverlay").End()
 	cfg := ed.projectSelectConfig()

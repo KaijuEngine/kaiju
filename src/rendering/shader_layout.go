@@ -135,10 +135,11 @@ func isJointBlock(b *spirv.Block) bool {
 }
 
 const (
-	skyProbeBinding   = 8
-	postDataBinding   = 9
-	localLightBinding = 12
-	localAtlasBinding = 13
+	skyProbeBinding        = 8
+	postDataBinding        = 9
+	localLightBinding      = 12
+	localAtlasBinding      = 13
+	virtualFeedbackBinding = 30
 )
 
 func (l *ShaderLayout) isLocalLightField() bool {
@@ -168,8 +169,17 @@ func (l *ShaderLayout) isViewBuffer(binding int, legacyName string) bool {
 	if l.Kind == "" {
 		return l.Name == legacyName
 	}
+	return l.NonWritable && l.isUintStorage()
+}
+
+func (l *ShaderLayout) isVirtualFeedback() bool {
+	return l.Binding == virtualFeedbackBinding && l.Set == 0 && l.Source == "buffer" &&
+		!l.NonWritable && l.isUintStorage()
+}
+
+func (l *ShaderLayout) isUintStorage() bool {
 	b := l.Block
-	if l.Kind != spirv.StorageBuffer || !l.NonWritable || l.Count != 1 || b == nil ||
+	if l.Kind != spirv.StorageBuffer || l.Count != 1 || b == nil ||
 		b.RuntimeOffset != 0 || b.RuntimeStride != 4 || b.Type == nil || len(b.Type.Members) != 1 {
 		return false
 	}

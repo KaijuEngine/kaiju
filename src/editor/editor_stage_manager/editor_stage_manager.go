@@ -896,6 +896,12 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 	}
 	texs := make([]*rendering.Texture, 0, len(textureIds))
 	for i := range textureIds {
+		if def, err := mat.VirtualOverride(host.TextureCache(), i, textureIds[i]); err != nil {
+			return err
+		} else if def != nil {
+			texs = append(texs, def)
+			continue
+		}
 		tex, err := m.host.TextureCache().Texture(textureIds[i], textures.TextureFilterLinear)
 		if err != nil {
 			slog.Error("failed to create the texture from it's data", "id", textureIds[i], "error", err)
@@ -932,7 +938,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 			}
 		})
 		draw := rendering.Drawing{
-			Material:   mat,
+			Material:   e.StageMaterial(mat),
 			Mesh:       mesh,
 			ShaderData: e.StageData.ShaderData,
 			Transform:  &e.Transform,

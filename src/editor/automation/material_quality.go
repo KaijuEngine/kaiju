@@ -185,7 +185,7 @@ func materialPublish(b *batch, name string, a Args) (any, error) {
 		if err := b.checkMaterialCommit(d); err != nil {
 			return nil, err
 		}
-		out, err := authoring.PrepareStudioPublication(b.ctx, d.State, file)
+		out, err := b.doc.PrepareStudioPublication(b.ctx, d.State, file)
 		if err != nil {
 			return nil, err
 		}

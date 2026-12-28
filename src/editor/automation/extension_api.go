@@ -80,6 +80,8 @@ func extensionClasses() map[string][]luaField {
 	lightingPatch := []luaField{
 		opt("preset", "'off'|'performance'|'balanced'|'ultra'|'2d'"),
 		opt("maxAnisotropy", "0|1|2|4|8|16"), opt("giTargetFPS", "integer"),
+		opt("streamingPoolMiB", "integer"), opt("streamingUploadsPerFrame", "integer"),
+		opt("streamingCompression", "boolean"), opt("streamingCompressedPoolMiB", "integer"),
 		opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"),
 		opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing"),
 	}
@@ -170,6 +172,11 @@ func extensionClasses() map[string][]luaField {
 		"KaijuList":           {opt("query", "string"), opt("limit", "integer")},
 		"KaijuID":             {field("id", "string")},
 		"KaijuStageBounds":    {field("id", "string"), opt("descendants", "boolean")},
+		"KaijuRVTOpen":        {opt("id", "string"), opt("path", "string")},
+		"KaijuRVTSettings":    {field("version", "integer"), field("tileSize", "integer"), field("border", "integer"), field("virtualSide", "integer"), field("physicalSide", "integer"), field("layout", "'color-height'|'surface'|'extended'"), field("uploadsPerFrame", "integer"), opt("writerMode", "'auto'|'gpu'|'cpu'"), opt("adaptive", "boolean"), opt("compression", "boolean")},
+		"KaijuRVTSource":      {opt("id", "string"), field("path", "string"), opt("revision", "string"), field("settings", "KaijuRVTSettings"), opt("bakedLevels", "integer"), opt("bakedBytes", "integer"), opt("bakeIssue", "string")},
+		"KaijuRVTBake":        {field("id", "string"), field("revision", "string"), field("levels", "integer")},
+		"KaijuRVTFit":         {field("id", "string"), opt("selection", "string[]"), opt("terrain", "string"), opt("padding", "number")},
 		"KaijuPlaytestJob":    {field("jobId", "string")},
 		"KaijuSDKSearch":      {field("query", "string"), opt("limit", "integer")},
 		"KaijuSDKSymbol":      {field("symbol", "string")},
@@ -179,6 +186,9 @@ func extensionClasses() map[string][]luaField {
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
 		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string"), opt("metadata", "boolean")},
+		"KaijuAssetMove":      {field("id", "string"), field("folder", "string")},
+		"KaijuAssetList":      {opt("kind", "string"), opt("query", "string"), opt("limit", "integer")},
+		"KaijuAssetRename":    {field("id", "string"), field("name", "string")},
 		"KaijuModelReview":    {field("id", "string"), opt("source", "string"), opt("remap", "table"), opt("material", "string"), opt("metadata", "boolean")},
 		"KaijuModelPlacement": {field("id", "string"), opt("name", "string"), opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3"), opt("parent", "string"), opt("material", "string"), opt("linked", "boolean"), opt("metadata", "boolean")},
 		"KaijuOperation":      {field("name", "string")},
@@ -250,6 +260,8 @@ func extensionClasses() map[string][]luaField {
 		"KaijuVFXContext":     {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean"), opt("environment", "string")},
 	}
 	maps.Copy(classes, animationClasses)
+	maps.Copy(classes, terrainClasses)
+	maps.Copy(classes, terrainHandoffClasses)
 	return classes
 }
 
@@ -328,10 +340,68 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.bounds":
 			options, result, optional = "KaijuStageBounds", "table", false
+		case "rvt.open":
+			options, result, optional = "KaijuRVTOpen", "KaijuRVTSource", true
+		case "rvt.save":
+			options, result, optional = "KaijuRVTSource", "boolean", false
+		case "rvt.bake":
+			options, result, optional = "KaijuRVTBake", "boolean", false
+		case "rvt.fit":
+			options, result, optional = "KaijuRVTFit", "table", false
 		case "stage.plan_collision", "stage.generate_collision":
 			options, result, optional = "KaijuCollisionFit", "table", false
 		case "input.validate":
 			options, result, optional = "KaijuActionMap", "table", false
+		case "terrain.list":
+			options, result = "KaijuTerrainList", "string[]"
+		case "terrain.select_foliage":
+			options, result, optional = "KaijuTerrainPick", "integer[]", false
+		case "terrain.sample":
+			options, result, optional = "KaijuTerrainSample", "table", false
+		case "terrain.trace":
+			options, result, optional = "KaijuTerrainTrace", "table", false
+		case "terrain.current", "terrain.review", "terrain.trial":
+			options, result, optional = "KaijuTerrainDetail", "table", true
+		case "terrain.set_tool":
+			options, result, optional = "KaijuTerrainSetTool", "boolean", false
+		case "terrain.tool_action":
+			options, result, optional = "KaijuTerrainToolAction", "boolean", false
+		case "terrain.inspector":
+			options, result, optional = "KaijuTerrainInspector", "table", true
+		case "terrain.view":
+			return []luaFunction{fn("kaiju."+op.Name, "table")}
+		case "terrain.tools":
+			options, result, optional = "KaijuTerrainTools", "table", true
+		case "terrain.show":
+			options, result, optional = "KaijuTerrainShow", "boolean", false
+		case "terrain.set_view":
+			options, result, optional = "KaijuTerrainView", "boolean", false
+		case "terrain.pick":
+			options, result, optional = "KaijuTerrainRay", "table", true
+		case "terrain.create":
+			options, result = "KaijuTerrainCreate", "table"
+		case "terrain.open":
+			options, result, optional = "KaijuTerrainPath", "table", false
+		case "terrain.inspect":
+			options, result = "KaijuTerrainInspect", "table"
+		case "terrain.patch":
+			options, result, optional = "KaijuTerrainPatch", "table", false
+		case "terrain.query":
+			options, result, optional = "KaijuTerrainQuery", "table", false
+		case "terrain.write":
+			options, result, optional = "KaijuTerrainWrite", "table", false
+		case "terrain.spawn":
+			options, result, optional = "KaijuTerrainSpawn", "table", false
+		case "terrain.place":
+			options, result, optional = "KaijuTerrainPlace", "table", false
+		case "terrain.undo", "terrain.redo":
+			options, result, optional = "KaijuTerrainRevision", "table", false
+		case "terrain.apply", "terrain.compile", "terrain.preview", "terrain.accept", "terrain.discard":
+			options, result, optional = "KaijuTerrainRevision", "boolean", false
+		case "terrain.save":
+			options, result, optional = "KaijuTerrainSave", "boolean", false
+		case "terrain.save_definition":
+			options, result, optional = "KaijuTerrainSaveDefinition", "boolean", false
 		case "input.controls", "input.current":
 			result = "table"
 		case "extensions.list", "components.list", "animation.list":
@@ -350,6 +420,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuFrame", "table", false
 		case "assets.plan_import":
 			options, result, optional = "KaijuImport", "table", false
+		case "assets.move":
+			options, result, optional = "KaijuAssetMove", "boolean", false
+		case "assets.rename":
+			options, result, optional = "KaijuAssetRename", "boolean", false
 		case "assets.plan_reimport":
 			options, result, optional = "KaijuModelReview", "table", false
 		case "assets.place_model":
@@ -466,7 +540,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 	case "assets.get":
 		return []luaFunction{fn("kaiju.assets.get", "table", key)}
 	case "assets.list":
-		return []luaFunction{fn("kaiju.assets.list", "table[]", query)}
+		return []luaFunction{fn("kaiju.assets.list", "table[]", opt("query", "string|KaijuAssetList"))}
 	case "history.list":
 		op.Usage = "List existing private variations with kaiju.history.list()."
 		return []luaFunction{fn("kaiju.history.list", "table[]")}

@@ -42,6 +42,9 @@ var componentTypes = map[string]engine.EntityData{
 	"reference":        gameplay.StageReference{},
 	"light":            light.LightEntityData{},
 	"materialResponse": response.MaterialResponse{},
+	"spatialMesh":      response.SpatialMesh{},
+	"terrainVT":        response.TerrainVT{},
+	"rvtVolume":        response.RVTVolume{},
 	"effect":           effect.EffectEntityData{},
 	"motion":           motion.MotionEntityData{},
 	"rigidbody":        physics.Box3DBodyEntityData{},
@@ -293,6 +296,13 @@ func (d *Document) componentSpecs(query string, limit int) ([]args, error) {
 	return out, nil
 }
 
+// SetTerrainWriter applies the Stage inspector schema to a pending generated
+// placement. A large scatter must not search the entire Stage for every
+// child. The caller owns the placement until the publish transaction commits.
+func (d *Document) SetTerrainWriter(e *stages.EntityDescription, value any) error {
+	return d.editComponents(e, args{"components": args{"terrainVT": value}})
+}
+
 func (d *Document) editComponents(e *entity, a args) error {
 	if a["components"] == nil && a["fields"] == nil {
 		return nil
@@ -389,6 +399,26 @@ func (d *Document) editComponents(e *entity, a args) error {
 				return fmt.Errorf("%s.%s: %w", name, key, err)
 			}
 			binding.Fields[key] = converted
+			if schema.ID == response.TerrainVTKey() || schema.ID == response.RVTVolumeKey() || schema.ID == response.SpatialMeshKey() {
+				if err := engine.TrySetEntityDataValue(go_binding.FieldValue(instance, key), converted); err != nil {
+					return fmt.Errorf("%s.%s: %w", name, key, err)
+				}
+			}
+		}
+		if config, ok := instance.Interface().(response.SpatialMesh); ok {
+			if err := config.Validate(); err != nil {
+				return err
+			}
+		}
+		if config, ok := instance.Interface().(response.TerrainVT); ok {
+			if err := config.Validate(); err != nil {
+				return err
+			}
+		}
+		if config, ok := instance.Interface().(response.RVTVolume); ok {
+			if err := config.Validate(); err != nil {
+				return err
+			}
 		}
 		if schema.ID == motion.BindingKey() {
 			raw, _ := binding.Fields["Parameters"].(string)

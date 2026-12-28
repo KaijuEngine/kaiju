@@ -150,6 +150,7 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity,
 			e.StageData.ShaderData.Destroy()
 		}
 		e.StageData.Mesh = nil
+		e.StageMaterial(nil)
 		e.StageData.Bvh = nil
 		e.StageData.ShaderData = nil
 		e.StageData.SnapVertices = nil

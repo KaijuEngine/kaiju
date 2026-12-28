@@ -53,6 +53,8 @@ kaiju.assets.set_texture_filter{id=icon.id, mode="Nearest"}
 
 Use `Linear` for smooth sampling or `Inherit` to clear the override.
 
+For large imported images and UDIM texture sets, see [Streaming virtual textures](../editor/streaming_virtual_textures.md). Use `kaiju.assets.set_virtual_texture` in a separate save request.
+
 ## Review an import
 
 The MCP `inspect` tool also accepts this request.

@@ -69,6 +69,32 @@ func TestPointerReceiverStageBinding(t *testing.T) {
 	}
 }
 
+func TestArchivedBindingsInDebugStage(t *testing.T) {
+	if !build.Debug {
+		t.Skip("requires debug build reading a packed Stage")
+	}
+	value := debugSpinner{Speed: 31, Axis: matrix.Vec3Up()}
+	key := pod.QualifiedNameForLayout(value)
+	if err := engine.RegisterEntityData(&debugSpinner{}); err != nil {
+		t.Fatal(err)
+	}
+	defer pod.Unregister(value)
+	defer delete(engine.DebugEntityDataRegistry, key)
+	src := Stage{Entities: []EntityDescription{{RawDataBinding: []any{value}}}}
+	var buf bytes.Buffer
+	if err := pod.NewEncoder(&buf).Encode(src); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := ArchiveDeserializer(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := stage.Load(engine.NewHost("test", nil, nil)).Entities[0].NamedData("spinner")
+	if len(got) != 1 || *got[0].(*debugSpinner) != value {
+		t.Fatalf("packed component did not initialize in debug: %v", got)
+	}
+}
+
 func TestDebugStageSkipsOnlyUnusableBindings(t *testing.T) {
 	if !build.Debug {
 		t.Skip("requires the debug stage loader")

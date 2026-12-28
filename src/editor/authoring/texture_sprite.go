@@ -102,6 +102,7 @@ func (d *Document) textureMetaResponse(cc db.CachedContent, w, h int, meta *text
 		"sprites":               sprites,
 		"animations":            anims,
 	}
+	d.virtualTextureDetails(cc, out)
 	if meta.NineSlice.HasBorders() {
 		out["nineSlice"] = meta.NineSlice
 		out["borderImageSlice"] = meta.NineSlice.BorderImageSliceCSS()
@@ -123,6 +124,11 @@ func (d *Document) TextureMeta(a args) (args, error) {
 
 func (d *Document) textureDimensions(cc db.CachedContent) (int, int) {
 	if raw, err := d.Files.ReadFile(cc.ContentPath()); err == nil {
+		if textures.IsKTX(raw) {
+			if w, h, _, err := textures.BakedInfo(raw); err == nil {
+				return w, h
+			}
+		}
 		if cfg, _, err := textures.DecodeConfig(raw); err == nil {
 			return cfg.Width, cfg.Height
 		}

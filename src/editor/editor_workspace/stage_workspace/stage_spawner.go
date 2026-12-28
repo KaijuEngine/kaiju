@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
@@ -26,6 +27,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	materialData "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/klib"
@@ -216,6 +218,10 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		w.spawnTexture(cc, hit)
 	case content_database.Mesh:
 		w.spawnMesh(cc, hit)
+	case content_database.Terrain:
+		if _, err := editor_workspace.DropMeshTerrain(w.ed, cc, hit); err != nil {
+			slog.Error("Could not place terrain: "+err.Error(), "id", cc.Id())
+		}
 	case content_database.Template:
 		w.spawnTemplate(cc, hit)
 	case content_database.Material:
@@ -226,6 +232,8 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		w.spawnBoundAsset(cc, hit, engine_entity_data_effect.BindingKey())
 	case content_database.Motion:
 		w.spawnBoundAsset(cc, hit, engine_entity_data_motion.BindingKey())
+	case content_database.RVT:
+		w.spawnBoundAsset(cc, hit, materialData.RVTVolumeKey())
 	case content_database.Sound, content_database.Music:
 		w.spawnAudio(cc, hit)
 	default:
@@ -302,12 +310,16 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 		w.spawnTemplate(cc, point)
 	case content_database.Stage:
 		w.OpenStage(cc.Id())
+	case content_database.Terrain:
+		w.openTerrain(cc.Id())
 	case content_database.Kui:
 		w.ed.Events().OnRequestOpenUI.Execute(cc.Id())
 	case content_database.Effect:
 		w.spawnBoundAsset(cc, point, engine_entity_data_effect.BindingKey())
 	case content_database.Motion:
 		w.spawnBoundAsset(cc, point, engine_entity_data_motion.BindingKey())
+	case content_database.RVT:
+		w.spawnBoundAsset(cc, point, materialData.RVTVolumeKey())
 	case content_database.Sound, content_database.Music:
 		w.spawnAudio(cc, point)
 	default:
@@ -614,7 +626,7 @@ func (w *StageWorkspace) spawnMeshEntity(name, meshRef, materialId string, km ka
 	man.RefitBVH(e)
 	e.StageData.ShaderData = instance
 	draw := rendering.Drawing{
-		Material:   mat,
+		Material:   e.StageMaterial(mat),
 		Mesh:       e.StageData.Mesh,
 		ShaderData: e.StageData.ShaderData,
 		Transform:  &e.Transform,
@@ -745,7 +757,7 @@ func (w *StageWorkspace) setEntityMesh(e *editor_stage_manager.StageEntity, mesh
 		e.StageData.ShaderData.Deactivate()
 	}
 	w.Host.Drawings.AddDrawing(rendering.Drawing{
-		Material:   mat,
+		Material:   e.StageMaterial(mat),
 		Mesh:       e.StageData.Mesh,
 		ShaderData: e.StageData.ShaderData,
 		Transform:  &e.Transform,
@@ -772,6 +784,7 @@ func (w *StageWorkspace) clearEntityMesh(e *editor_stage_manager.StageEntity) bo
 	e.StageData.Mesh = nil
 	e.StageData.SnapVertices = nil
 	e.StageData.Description.Mesh = ""
+	e.StageMaterial(nil)
 	return true
 }
 
@@ -808,7 +821,14 @@ func (w *StageWorkspace) materialForEntity(e *editor_stage_manager.StageEntity) 
 		return nil, false
 	}
 	texs := make([]*rendering.Texture, 0, len(e.StageData.Description.Textures))
-	for _, texId := range e.StageData.Description.Textures {
+	for slot, texId := range e.StageData.Description.Textures {
+		if def, err := mat.VirtualOverride(w.Host.TextureCache(), slot, texId); err != nil {
+			slog.Error("loading streaming texture", "error", err)
+			return nil, false
+		} else if def != nil {
+			texs = append(texs, def)
+			continue
+		}
 		tex, err := w.Host.TextureCache().Texture(texId, textures.TextureFilterLinear)
 		if err != nil {
 			slog.Error("failed to find the entity texture", "id", texId, "error", err)
@@ -846,7 +866,14 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 	var storeTextureIds []string
 	if textureIds != nil {
 		texs = make([]*rendering.Texture, 0, len(textureIds))
-		for _, texId := range textureIds {
+		for slot, texId := range textureIds {
+			if def, err := mat.VirtualOverride(w.Host.TextureCache(), slot, texId); err != nil {
+				slog.Error("loading streaming texture", "error", err)
+				return false
+			} else if def != nil {
+				texs = append(texs, def)
+				continue
+			}
 			tex, err := w.Host.TextureCache().Texture(texId, textures.TextureFilterLinear)
 			if err != nil {
 				slog.Error("failed to find the entity texture", "id", texId, "error", err)
@@ -889,7 +916,7 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 		e.StageData.ShaderData.Deactivate()
 	}
 	w.Host.Drawings.AddDrawing(rendering.Drawing{
-		Material:   mat,
+		Material:   e.StageMaterial(mat),
 		Mesh:       e.StageData.Mesh,
 		ShaderData: e.StageData.ShaderData,
 		Transform:  &e.Transform,
@@ -910,7 +937,14 @@ func (w *StageWorkspace) spawnBoundAsset(cc *content_database.CachedContent, poi
 		return
 	}
 	for _, de := range e.DataBindingsByKey(bindKey) {
-		de.SetFieldByName("Id", cc.Id())
+		if bindKey == materialData.RVTVolumeKey() {
+			de.SetFieldByName("Asset", cc.Id())
+			defaults := materialData.DefaultRVTVolume()
+			de.SetFieldByName("Minimum", defaults.Minimum.Add(point))
+			de.SetFieldByName("Maximum", defaults.Maximum.Add(point))
+		} else {
+			de.SetFieldByName("Id", cc.Id())
+		}
 		data_binding_renderer.Updated(de, weak.Make(w.Host), e)
 	}
 	// The entity was selected before its asset ID was assigned.

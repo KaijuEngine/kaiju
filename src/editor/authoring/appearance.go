@@ -42,6 +42,17 @@ func (d *Document) editAppearance(e *entity, a args) error {
 		if e.Material == assets.MaterialDefinitionPBROpaque && len(list) > 4 {
 			return errors.New("opaque PBR material accepts at most four textures")
 		}
+		if len(list) > 0 && e.Material != "" && !SingleTextureMaterial(e.Material) && e.Material != assets.MaterialDefinitionPBROpaque {
+			if cc, err := d.asset(e.Material, "Material"); err == nil {
+				var mat rendering.MaterialData
+				if err := d.readAssetDocument(cc, &mat); err != nil {
+					return err
+				}
+				if mat.Program != nil && len(list) > mat.PublicTextureCount() {
+					return fmt.Errorf("material exposes %d texture slots, received %d overrides", mat.PublicTextureCount(), len(list))
+				}
+			}
+		}
 		e.Textures = make([]string, len(list))
 		for i, raw := range list {
 			id, _ := raw.(string)

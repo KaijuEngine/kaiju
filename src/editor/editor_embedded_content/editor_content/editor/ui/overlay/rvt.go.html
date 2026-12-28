@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<style>
+		body { z-index: 100; }
+		#dialog { width: 494px; height: 552px; }
+		.modalFields { flex: 1; min-height: 0; }
+		#file, #help, #error, #bake, #summary { width: 100%; margin-bottom: 8px; color: var(--subtle); }
+		#summary { margin-top: 8px; color: var(--text); }
+		#file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		#error { color: var(--hot); }
+		.propertyRow label { width: 210px; }
+		.propertyRow input[type="text"], .propertyRow select { flex: 1; min-width: 0; }
+	</style>
+</head>
+<body>
+	<div class="backdrop"></div>
+	<div id="dialog" class="modal">
+		<div class="edPanelTitle modalHeader"><div class="modalTitle">Runtime Virtual Texture</div><button class="icon" onclick="cancel" title="Close">&#xE5CD;</button></div>
+		<div class="modalFields">
+			<div id="file" title="{{.Path}}">{{.Path}}</div>
+			<div class="propertyRow"><label for="layout">Layout</label><select id="layout"><option value="color-height" selected>Color and height</option><option value="surface">Surface</option><option value="extended">Extended</option></select></div>
+			<div class="propertyRow"><label for="writerMode">Page writer</label><select id="writerMode" title="Auto selects an available writer. GPU falls back to CPU if unsupported."><option value="auto" selected>Auto</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select></div>
+			<div class="propertyRow"><label for="tileSize">Tile size in texels</label><input id="tileSize" type="text" value="{{.Settings.TileSize}}" title="Power of two from 8 to 256" onchange="refreshRVT"/></div>
+			<div class="propertyRow"><label for="border">Border in texels</label><input id="border" type="text" value="{{.Settings.Border}}" title="Extra texels on each edge, from 1 to 8. Compression rounds odd values up." onchange="refreshRVT"/></div>
+			<div class="propertyRow"><label for="virtualSide">Virtual tiles per side</label><input id="virtualSide" type="text" value="{{.Settings.VirtualSide}}" title="Power of two from 8 to 256. Enable adaptive tables for 512." onchange="refreshRVT"/></div>
+			<div class="propertyRow"><label for="physicalSide">Resident tiles per side</label><input id="physicalSide" type="text" value="{{.Settings.PhysicalSide}}" title="2 to 32, up to a 4096 texel physical atlas" onchange="refreshRVT"/></div>
+			<div class="propertyRow"><label for="uploads">Uploads per frame</label><input id="uploads" type="text" value="{{.Settings.UploadsPerFrame}}" title="1 to 1024 tiles" onchange="refreshRVT"/></div>
+			<div class="propertyRow"><label for="adaptive">Adaptive page tables</label><input id="adaptive" type="checkbox" title="Allocate fine page regions on demand" onchange="refreshRVT"/></div>
+			<div class="propertyRow"><label for="compression">Request block compression</label><input id="compression" type="checkbox" title="Use a compressed atlas when supported. Rounds odd borders up." onchange="toggleCompression"/></div>
+			<div id="summary">Virtual resolution and resident capacity</div>
+			<div id="help">Drop this asset into Stage, then right-click the ground to fit the volume. Assign the same asset to each TerrainVT component.</div>
+			<div id="bake">{{if .BakeIssue}}Invalid bake.{{else}}Saved low mips · {{.BakedLevels}} levels · {{.BakedBytes}} bytes.{{end}} Right-click the selected volume in Stage to bake or clear.</div>
+			<div id="error">Invalid settings</div>
+		</div>
+		<div class="modalFooter"><button onclick="cancel">Cancel</button><button class="primary" onclick="save">Save</button></div>
+	</div>
+</body>
+</html>

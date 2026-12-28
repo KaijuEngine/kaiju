@@ -150,7 +150,7 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		}},
 		UndoPolicy: editor_action.UndoPolicyNone,
 		Visible:    true,
-	}, ed.actionUndo, nil)
+	}, ed.actionUndo, ed.canRunWorkspaceAction)
 	mustRegister(editor_action.Definition{
 		ID:          ActionEditorRedo,
 		Label:       "Redo",
@@ -171,7 +171,7 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		},
 		UndoPolicy: editor_action.UndoPolicyNone,
 		Visible:    true,
-	}, ed.actionRedo, nil)
+	}, ed.actionRedo, ed.canRunWorkspaceAction)
 	mustRegister(editor_action.Definition{
 		ID:          ActionEditorOpenPalette,
 		Label:       "Open Action Palette",
@@ -222,6 +222,19 @@ func (ed *Editor) actionSaveEffect(editor_action.Context, editor_action.Request)
 type workspaceHistory interface {
 	Undo()
 	Redo()
+}
+
+// A local undo can intentionally dismiss a tool trial. MCP history aliases
+// and actions.run both reach this check before invoking workspace commands.
+func (ed *Editor) canRunWorkspaceAction(_ editor_action.Context, req editor_action.Request) editor_action.Result {
+	if req.Source == editor_action.SourceMCP {
+		if w, ok := ed.currentWorkspace.(interface{ CheckAutomationAction() error }); ok {
+			if err := w.CheckAutomationAction(); err != nil {
+				return editor_action.Failure(err.Error())
+			}
+		}
+	}
+	return editor_action.Success("")
 }
 
 // A workspace with document history owns both directions even when its

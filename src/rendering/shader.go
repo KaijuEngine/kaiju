@@ -99,6 +99,7 @@ type ShaderDataCompiled struct {
 	samplesScene           bool
 	skyField               bool
 	postField              bool
+	virtualFeedback        bool
 }
 
 // Fragment input indices select the subpass's input references, independently
@@ -206,6 +207,9 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 			}
 			if l.isPostField() {
 				compiled.postField = true
+			}
+			if l.isVirtualFeedback() {
+				compiled.virtualFeedback = true
 			}
 			if index, ok := sceneInputIndex(*l); ok {
 				compiled.samplesScene = true
