@@ -425,6 +425,38 @@ func runStageLayout(host *engine.Host, design string) {
 			host.RunAfterFrames(20, finish)
 			return
 		}
+		if design == "" && name == "wide" {
+			m.SelectEntity(m.List()[0])
+			name = "mixed"
+			host.RunAfterFrames(5, finish)
+			return
+		}
+		if name == "mixed" {
+			x := el("detailsPosX").UI.ToInput()
+			if x.Text() != "" || x.Placeholder().Text() != "—" || el("detailsMultiSelect").InnerLabel().Text() != "2 entities selected" {
+				fail("mixed selection missing")
+			}
+			x.Focus()
+			x.SetTextWithoutEvent("1e")
+			x.Base().ExecuteEvent(ui.EventTypeChange)
+			if !el("detailsPosX").HasClass("invalidNumber") {
+				fail("invalid number not highlighted")
+			}
+			x.Base().ExecuteEvent(ui.EventTypeSubmit)
+			cube, _ := m.EntityById(cubeID)
+			if cube.Transform.Position().X() != 1.25 || m.List()[0].Transform.Position().X() != 0 || x.Text() != "" {
+				fail("invalid transform changed mixed selection")
+			}
+			x.SetTextWithoutEvent("-3.5")
+			x.Base().ExecuteEvent(ui.EventTypeSubmit)
+			if cube.Transform.Position().X() != -3.5 || m.List()[0].Transform.Position().X() != -3.5 {
+				fail("multi-edit failed")
+			}
+			ed.History().Undo()
+			if cube.Transform.Position().X() != 1.25 || m.List()[0].Transform.Position().X() != 0 {
+				fail("multi-edit undo failed")
+			}
+		}
 		runtime.KeepAlive(menu)
 		runtime.KeepAlive(status)
 		ed.cleanup()

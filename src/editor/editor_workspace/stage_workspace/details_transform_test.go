@@ -2,6 +2,7 @@ package stage_workspace
 
 import (
 	"testing"
+	"weak"
 
 	"kaijuengine.com/matrix"
 )
@@ -16,5 +17,43 @@ func TestTransformNumbers(t *testing.T) {
 		if got, ok := parseTransform(text); !ok || got != want {
 			t.Errorf("%q parsed as %v %v", text, got, ok)
 		}
+	}
+}
+
+func TestDetailsSelectionPaste(t *testing.T) {
+	w, ed := newStagePanelWorkspace(t)
+	m := w.stageView.Manager()
+	d := &w.detailsUI
+	d.workspace = weak.Make(w)
+	a := m.AddEntity("A", matrix.Vec3One())
+	child := m.AddEntity("Child", matrix.Vec3Zero())
+	m.SetEntityParent(child, a)
+	childLocal := child.Transform.Position()
+	b := m.AddEntity("B", matrix.NewVec3(2, 3, 4))
+	a.Transform.SetRotation(matrix.NewVec3(0, 30, 0))
+	b.Transform.SetScale(matrix.NewVec3(2, 3, 4))
+	m.SelectEntity(child)
+	m.SelectEntity(a)
+	m.SelectEntity(b)
+	opts := d.attributeOptions("entityPosition")
+	if opts[0].Label != "Copy position from B" {
+		t.Fatal(opts[0].Label)
+	}
+	opts[0].Call()
+	if d.copiedAttribute != b.Transform.Position() {
+		t.Fatal("wrong copy source")
+	}
+	d.attributeOptions("entityPosition")[1].Call()
+	if a.Transform.Position() != b.Transform.Position() || child.Transform.Position() != childLocal {
+		t.Fatal("paste did not respect selected roots")
+	}
+	ed.history.Undo()
+	if a.Transform.Position() != matrix.Vec3One() {
+		t.Fatal("undo paste")
+	}
+	d.pinned = b
+	d.editTransform(transformHistoryTypeScale, func(matrix.Vec3) matrix.Vec3 { return matrix.NewVec3(2, 2, 2) })
+	if a.Transform.Scale() != matrix.Vec3One() || b.Transform.Scale().X() != 2 {
+		t.Fatal("pinned edit changed selection")
 	}
 }

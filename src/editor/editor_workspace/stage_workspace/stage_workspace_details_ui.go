@@ -26,7 +26,6 @@ import (
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
-	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
@@ -43,34 +42,11 @@ import (
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
-type copyPasteKind int
-
-const copyPasteDataAttr string = "data-copypaste"
-
-const (
-	entityPosition copyPasteKind = iota
-	entityRotation
-	entityScale
-	entityName
-)
-
-var copyPasteStrToKindMap = map[string]copyPasteKind{
-	"entityPosition": entityPosition,
-	"entityRotation": entityRotation,
-	"entityScale":    entityScale,
-	"entityName":     entityName,
-}
+const copyPasteDataAttr = "data-copypaste"
 
 // Split property labels at word boundaries without breaking acronyms or
 // changing the field names used by bindings and history.
 var propertyWordBoundary = regexp.MustCompile(`([a-z])([A-Z])`)
-
-var fieldMap = map[copyPasteKind]reflect.Kind{
-	entityPosition: reflect.TypeFor[matrix.Vec3]().Kind(),
-	entityRotation: reflect.TypeFor[matrix.Vec3]().Kind(),
-	entityScale:    reflect.TypeFor[matrix.Vec3]().Kind(),
-	entityName:     reflect.TypeFor[string]().Kind(),
-}
 
 type WorkspaceDetailsUI struct {
 	motionPreview              motionPreview
@@ -107,6 +83,7 @@ type WorkspaceDetailsUI struct {
 	copiedEntityData           weak.Pointer[entity_data_binding.EntityDataEntry]
 	copiedAttribute            any
 	shownTransforms            [3]transformDisplay
+	transformRoots             []*editor_stage_manager.StageEntity
 }
 
 func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
@@ -216,6 +193,7 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	// Applying a stage transaction also publishes this event for in-place
 	// edits. The draw itself need not have changed for its values to change.
 	man.OnEntityChangedParent.Add(func(e *editor_stage_manager.StageEntity) {
+		dui.transformRoots = nil
 		if dui.propertyDraw != nil && e.StageData.ShaderData == dui.propertyDraw {
 			if reload := dui.TargetedElementValueReload[reflect.ValueOf(dui.propertyDraw)]; reload != nil {
 				reload()
@@ -1277,6 +1255,7 @@ func enumOptionName(fieldName, enumName string) string {
 func (dui *WorkspaceDetailsUI) reload() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reload").End()
 	dui.motionPreview.close()
+	dui.transformRoots = nil
 	dui.shownTransforms = [3]transformDisplay{}
 	dui.workspace.Value().tooltips.Hide()
 	dui.workspace.Value().StopAudioPreview()
@@ -1295,6 +1274,7 @@ func (dui *WorkspaceDetailsUI) reload() {
 	}
 	if len(sel) > 1 {
 		dui.detailsName.UI.ToInput().SetTextWithoutEvent("")
+		dui.detailsMultiSelect.InnerLabel().SetText(fmt.Sprintf("%d entities selected", len(sel)))
 		dui.detailsMultiSelect.UI.Show()
 		dui.shaderInstanceData.UI.Hide()
 		dui.detailsEntityDataTable.UI.Hide()
@@ -1590,139 +1570,4 @@ func (dui *WorkspaceDetailsUI) selectSpriteClipNames(g *entity_data_binding.Enti
 		out = append(out, anim.Name)
 	}
 	return out
-}
-
-// Prerequisite:
-// document.Element must have a `data-copypaste` attribute which would represent The
-// target attribute which need's to be copied
-func (dui *WorkspaceDetailsUI) copyAttribute(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.copyAttribute").End()
-	w := dui.workspace.Value()
-	if w == nil {
-		slog.Error("WorkspaceDetailsUI.copyAttribute workspace ptr is nil")
-		return
-	}
-	sel := dui.selection()
-
-	fieldToCopy := copyPasteStrToKindMap[e.Attribute(copyPasteDataAttr)]
-	switch fieldToCopy {
-	case entityPosition:
-		dui.copiedAttribute = sel[0].Transform.Position()
-	case entityRotation:
-		dui.copiedAttribute = sel[0].Transform.Rotation()
-	case entityScale:
-		dui.copiedAttribute = sel[0].Transform.Scale()
-	case entityName:
-		dui.copiedAttribute = sel[0].Name()
-	}
-
-	slog.Info("entity", "field to copy", fieldToCopy, "copied", dui.copiedAttribute)
-}
-
-// Prerequisite:
-// document.Element must have a `data-copypaste` attribute which would represent The
-// target attribute where it needs to be pasted
-func (dui *WorkspaceDetailsUI) pasteAttribute(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.pasteAttribute").End()
-
-	if dui.copiedAttribute == nil {
-		slog.Error("WorkspaceDetailsUI:pasteAttribute copied value is nil")
-		return
-	}
-
-	w := dui.workspace.Value()
-	if w == nil {
-		slog.Error("WorkspaceDetailsUI:pasteAttribute workspace ptr is nil")
-		return
-	}
-	sel := dui.selection()
-
-	pasteToField := copyPasteStrToKindMap[e.Attribute(copyPasteDataAttr)]
-	var history memento.Memento
-	switch pasteToField {
-	case entityPosition, entityRotation, entityScale:
-		value, ok := dui.copiedAttribute.(matrix.Vec3)
-		if !ok || len(sel) == 0 {
-			return
-		}
-		t := &sel[0].Transform
-		get, set := t.Position, t.SetPosition
-		switch pasteToField {
-		case entityRotation:
-			get, set = t.Rotation, t.SetRotation
-		case entityScale:
-			get, set = t.Scale, t.SetScale
-		}
-		manager := w.stageView.Manager()
-		change := &detailsDataChangeHistory{
-			ValueChangeProcedure: func(v reflect.Value) {
-				set(v.Interface().(matrix.Vec3))
-				manager.OnTransformsChanged.Execute()
-			},
-			From: get(),
-			To:   value,
-		}
-		change.Redo()
-		history = change
-	case entityName:
-		if fieldMap[pasteToField] == reflect.TypeOf(sel[0].Name()).Kind() {
-			newName := dui.copiedAttribute.(string)
-			history = &detailSetNameHistory{
-				w:        dui,
-				nextName: newName,
-				entities: []*editor_stage_manager.StageEntity{sel[0]},
-				prevName: []string{sel[0].Name()},
-			}
-			sel[0].SetName(newName)
-			w.hierarchyUI.updateEntityName(sel[0].StageData.Description.Id, newName)
-			dui.detailsName.UI.ToInput().SetText(newName)
-		}
-	default:
-		slog.Info("data type is not registered")
-		return
-	}
-
-	if history == nil {
-		slog.Warn(fmt.Sprintf("History not created for Changing -> %s", e.Attribute(copyPasteDataAttr)))
-	}
-
-	w.ed.History().Add(history)
-
-	slog.Info("pasting ", "data", dui.copiedAttribute)
-}
-
-func (dui *WorkspaceDetailsUI) onRightClick(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.onRightClick").End()
-
-	valToCopy := e.Attribute(copyPasteDataAttr)
-	options := []context_menu.ContextMenuOption{}
-	if len(valToCopy) > 0 {
-		options = append(options, context_menu.ContextMenuOption{
-			Label: fmt.Sprintf("Copy %s Attribute", valToCopy),
-			Call:  func() { dui.copyAttribute(e) },
-		})
-	}
-
-	if dui.copiedAttribute != nil {
-		kind, ok := copyPasteStrToKindMap[valToCopy]
-		if !ok {
-			slog.Warn(fmt.Sprintf("%s is not a registered type", valToCopy))
-		} else {
-			if fieldMap[kind] == reflect.TypeOf(dui.copiedAttribute).Kind() {
-				options = append(options, context_menu.ContextMenuOption{
-					Label: "Paste Attribute",
-					Call:  func() { dui.pasteAttribute(e) },
-				})
-			} else {
-				options = append(options, context_menu.ContextMenuOption{
-					Label: fmt.Sprintf("Paste not possible (Type %s != %s)", fieldMap[kind], reflect.TypeOf(dui.copiedAttribute).Kind()),
-					Call:  func() {},
-				})
-			}
-		}
-	}
-
-	w := dui.workspace.Value()
-	w.ed.BlurInterface()
-	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
 }

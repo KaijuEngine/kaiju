@@ -1,11 +1,15 @@
 package stage_workspace
 
 import (
+	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -13,6 +17,7 @@ import (
 
 type transformDisplay struct {
 	value matrix.Vec3
+	mixed [3]bool
 	valid bool
 }
 
@@ -27,19 +32,59 @@ func transformValue(e *editor_stage_manager.StageEntity, kind transformHistoryTy
 	}
 }
 
-func (d *WorkspaceDetailsUI) refreshTransforms() {
+// Share the same roots between display, numeric edits and paste.
+// Invalidate on selection or parenting changes, not on every frame.
+func (d *WorkspaceDetailsUI) transformSelection() []*editor_stage_manager.StageEntity {
 	sel := d.selection()
+	if len(sel) < 2 {
+		return sel
+	}
+	if d.transformRoots == nil {
+		// Preserve selection order so Copy always uses the last selected
+		// root, even when a nested selection is skipped.
+		selected := make(map[*engine.Entity]bool, len(sel))
+		for _, e := range sel {
+			selected[&e.Entity] = true
+		}
+	roots:
+		for _, e := range sel {
+			for p := e.Parent; p != nil; p = p.Parent {
+				if selected[p] {
+					continue roots
+				}
+			}
+			d.transformRoots = append(d.transformRoots, e)
+		}
+	}
+	return d.transformRoots
+}
+
+func (d *WorkspaceDetailsUI) refreshTransforms() {
+	sel := d.transformSelection()
 	if len(sel) == 0 {
 		return
 	}
 	for kind, fields := range d.transformFields {
-		shown := transformDisplay{value: transformValue(sel[len(sel)-1], kind), valid: true}
+		shown := transformDisplay{value: transformValue(sel[0], kind), valid: true}
+		for _, other := range sel[1:] {
+			value := transformValue(other, kind)
+			for axis := range value {
+				shown.mixed[axis] = shown.mixed[axis] || value[axis] != shown.value[axis]
+			}
+		}
 		prev := d.shownTransforms[kind]
 		for axis, field := range fields {
-			if prev.valid && prev.value[axis] == shown.value[axis] {
+			if prev.valid && prev.mixed[axis] == shown.mixed[axis] && (shown.mixed[axis] || prev.value[axis] == shown.value[axis]) {
 				continue
 			}
-			field.UI.ToInput().SetTextWithoutEvent(klib.FormatFloatToNDecimals(shown.value[axis], 3))
+			input := field.UI.ToInput()
+			if shown.mixed[axis] {
+				input.SetPlaceholder("—")
+				input.SetTextWithoutEvent("")
+			} else {
+				input.SetPlaceholder("")
+				input.SetTextWithoutEvent(klib.FormatFloatToNDecimals(shown.value[axis], 3))
+			}
 			d.markInvalid(field, false)
 		}
 		d.shownTransforms[kind] = shown
@@ -84,7 +129,7 @@ func (d *WorkspaceDetailsUI) submitTransform(e *document.Element) {
 		shown := d.shownTransforms[kind]
 		// Blur can submit again after Enter. Avoid applying the rounded
 		// display text to a more precise underlying value.
-		if shown.valid && text == klib.FormatFloatToNDecimals(shown.value[axis], 3) {
+		if shown.valid && !shown.mixed[axis] && text == klib.FormatFloatToNDecimals(shown.value[axis], 3) {
 			d.markInvalid(e, false)
 			return
 		}
@@ -101,11 +146,7 @@ func (d *WorkspaceDetailsUI) submitTransform(e *document.Element) {
 func (d *WorkspaceDetailsUI) editTransform(kind transformHistoryType, edit func(matrix.Vec3) matrix.Vec3) {
 	w := d.workspace.Value()
 	h := &detailTransformHistory{manager: w.stageView.Manager(), host: w.Host, transformType: kind}
-	sel := d.selection()
-	if len(sel) > 1 {
-		sel = h.manager.HierarchyRespectiveSelection()
-	}
-	for _, e := range sel {
+	for _, e := range d.transformSelection() {
 		old := transformValue(e, kind)
 		next := edit(old)
 		if old == next {
@@ -120,4 +161,52 @@ func (d *WorkspaceDetailsUI) editTransform(kind transformHistoryType, edit func(
 	}
 	h.Redo()
 	w.ed.History().Add(h)
+}
+
+func (d *WorkspaceDetailsUI) attributeOptions(attr string) []context_menu.ContextMenuOption {
+	sel := d.selection()
+	if len(sel) == 0 {
+		return nil
+	}
+	if attr == "entityName" {
+		opts := []context_menu.ContextMenuOption{{Label: "Copy name", Call: func() { d.copiedAttribute = sel[len(sel)-1].Name() }}}
+		if name, ok := d.copiedAttribute.(string); ok {
+			opts = append(opts, context_menu.ContextMenuOption{Label: "Paste name", Call: func() {
+				d.detailsName.UI.ToInput().SetTextWithoutEvent(name)
+				d.submitDetailsName(d.detailsName)
+			}})
+		}
+		return opts
+	}
+	for kind, label := range []string{"Position", "Rotation", "Scale"} {
+		if attr != "entity"+label {
+			continue
+		}
+		roots := d.transformSelection()
+		primary := roots[len(roots)-1]
+		copyLabel := "Copy " + strings.ToLower(label)
+		if len(roots) > 1 {
+			copyLabel += fmt.Sprintf(" from %s", primary.Name())
+		}
+		opts := []context_menu.ContextMenuOption{{Label: copyLabel, Call: func() { d.copiedAttribute = transformValue(primary, kind) }}}
+		if value, ok := d.copiedAttribute.(matrix.Vec3); ok {
+			opts = append(opts, context_menu.ContextMenuOption{Label: "Paste " + strings.ToLower(label), Call: func() {
+				d.editTransform(kind, func(matrix.Vec3) matrix.Vec3 { return value })
+			}})
+		}
+		return opts
+	}
+	return nil
+}
+
+func (d *WorkspaceDetailsUI) onRightClick(e *document.Element) {
+	opts := d.attributeOptions(e.Attribute(copyPasteDataAttr))
+	if len(opts) == 0 {
+		return
+	}
+	w := d.workspace.Value()
+	w.ed.BlurInterface()
+	if _, err := context_menu.Show(w.Host, opts, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface); err != nil {
+		slog.Error("Could not open attribute menu", "error", err)
+	}
 }

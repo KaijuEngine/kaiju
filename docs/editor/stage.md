@@ -152,7 +152,13 @@ The Details Panel, positioned on the right side, shows properties of the current
 ### Editing transforms
 
 Press Enter or leave a field to commit a number. Invalid input is highlighted
-and the previous value is restored on submission.
+and the previous value is restored on submission. A dash marks axes with
+different values. Editing one axis preserves the other axes on each object.
+When a parent and its child are both selected, transform edits target the
+parent so the child follows it once.
+
+Right-click **Position**, **Rotation** or **Scale** to copy or paste the vector.
+Copy identifies the source when several roots are selected.
 
 ## Content Panel
 At the bottom of the interface, the Content Panel serves as an asset browser where you can:
