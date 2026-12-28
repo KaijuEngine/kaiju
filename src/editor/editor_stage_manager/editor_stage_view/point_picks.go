@@ -118,7 +118,9 @@ func (p *StagePicking) trackRightClick() *stagePickingRequest {
 			p.right = &stagePickingRequest{kind: stagePickingRequestMenu, point: v.ViewportMousePosition(m),
 				viewportSize: v.ViewportSize(), screen: m.ScreenPosition(), stamp: p.currentView(), mode: stageSelectionMode(kb)}
 		}
-		return nil
+		if !m.Released(hid.MouseButtonRight) {
+			return nil
+		}
 	}
 	req := p.right
 	if req == nil {

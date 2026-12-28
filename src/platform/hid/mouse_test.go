@@ -18,7 +18,7 @@ func TestMouseTapPolling(t *testing.T) {
 		m.SetDown(button)
 		m.SetUp(button)
 		m.SetUp(button)
-		if !m.Pressed(button) || !m.Released(button) || m.Held(button) ||
+		if !m.Pressed(button) || !m.Released(button) || m.Held(button) || m.Down(button) ||
 			m.ButtonState(button) != MouseRelease {
 			t.Fatalf("button %d lost its tap or stayed down", button)
 		}
@@ -29,8 +29,11 @@ func TestMouseTapPolling(t *testing.T) {
 		m.SetDown(button)
 		m.SetUp(button)
 		m.SetDown(button)
+		if !m.Down(button) || !m.Pressed(button) || m.Released(button) {
+			t.Fatal("fresh press should be down")
+		}
 		m.EndUpdate()
-		if !m.Held(button) || m.Pressed(button) || m.Released(button) {
+		if !m.Down(button) || !m.Held(button) || m.Pressed(button) || m.Released(button) {
 			t.Fatalf("button %d lost the next press", button)
 		}
 		m.SetDown(button)

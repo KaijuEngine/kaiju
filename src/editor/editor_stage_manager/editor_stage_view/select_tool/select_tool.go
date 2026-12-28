@@ -54,7 +54,8 @@ func (s *SelectTool) Update() bool {
 		l.SetOffset(float32(s.start.X()), float32(s.start.Y()))
 		l.Scale(0.0001, 0.0001)
 		u.Clean()
-	} else if c.Released() {
+	}
+	if c.Released() {
 		u := s.panel.Base()
 		if u.IsActive() {
 			if s.start.Distance(c.ScreenPosition()) > 5 {

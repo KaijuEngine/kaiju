@@ -109,12 +109,14 @@ func (t *TransformationManager) drawIdle() {
 	}
 }
 
-func (t *TransformationManager) Update(host *engine.Host, proj *project.Project) {
+func (t *TransformationManager) Update(host *engine.Host, proj *project.Project) (consumed bool) {
 	mode, pos := t.target()
 	if mode == ToolStateNone {
 		return
 	}
 	edit := t.gizmo.Update(mode, pos, true)
+	// A handle can begin and finish in one update. Don't also pick through it.
+	consumed = edit.ConsumedPress || t.gizmo.Busy()
 	if edit.Start {
 		t.press = host.Window.Mouse.ScreenPosition()
 		t.cycleClick = !edit.Duplicate && !host.Window.Keyboard.HasModifier()
@@ -159,6 +161,7 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 			}
 		}
 	}
+	return consumed
 }
 
 func (t *TransformationManager) cancel() {

@@ -139,8 +139,9 @@ func TestHierarchyKeyboardLeftRightNavigation(t *testing.T) {
 	}
 	press := func(key hid.KeyboardKey) bool {
 		host.Window.Keyboard.SetKeyDown(key)
-		handled := hui.updateKeyboardSelection()
 		host.Window.Keyboard.SetKeyUp(key)
+		handled := hui.updateKeyboardSelection()
+		host.Window.Keyboard.EndUpdate()
 		return handled
 	}
 	expectSelected := func(want *editor_stage_manager.StageEntity) {

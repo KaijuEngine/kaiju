@@ -165,6 +165,12 @@ func (m Mouse) Released(index int) bool {
 	return m.buttonStates[index] == MouseRelease || m.buttonStates[index] == mouseTap
 }
 
+// Down reports the current button state, including the first frame of a
+// press. A completed tap is Pressed and Released, but no longer Down.
+func (m Mouse) Down(index int) bool {
+	return index >= 0 && index < MouseButtonLast && (m.buttonStates[index] == MousePress || m.buttonStates[index] == MouseRepeat)
+}
+
 func (m Mouse) Held(index int) bool {
 	if index > MouseButtonLast {
 		return false

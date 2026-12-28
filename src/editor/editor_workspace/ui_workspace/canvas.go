@@ -223,7 +223,8 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 				w.canvasKeys(k)
 			}
 		}
-	} else if c.drag.mode != "" {
+	}
+	if c.drag.mode != "" {
 		d := &c.drag
 		if d.mode == "pan" {
 			c.pan, c.manual = c.pan.Add(p.Subtract(d.point)), true
@@ -231,7 +232,7 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 		d.point, d.alt = p, k.HasAlt()
 		if k.KeyDown(hid.KeyboardKeyEscape) {
 			c.drag = canvasDrag{}
-		} else if !m.Held(hid.MouseButtonLeft) && !m.Held(hid.MouseButtonMiddle) {
+		} else if !m.Down(hid.MouseButtonLeft) && !m.Down(hid.MouseButtonMiddle) {
 			gesture := *d
 			c.drag = canvasDrag{}
 			if gesture.mode != "pan" && gesture.start.Distance(p) >= 3*matrix.Float(dpi) {

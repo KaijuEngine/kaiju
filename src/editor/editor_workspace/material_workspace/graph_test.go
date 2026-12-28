@@ -290,3 +290,37 @@ func BenchmarkGraphPan(b *testing.B) {
 		v.draw()
 	}
 }
+
+func TestGraphTapDoesNotDrag(t *testing.T) {
+	for _, target := range []string{"move", "scrub", "wire", "pan"} {
+		t.Run(target, func(t *testing.T) {
+			v := canvasFixture(t)
+			m, k := hid.NewMouse(), hid.NewKeyboard()
+			p := v.screen(v.position("red").Add(matrix.Vec2{24, 10}))
+			button := hid.MouseButtonLeft
+			switch target {
+			case "scrub":
+				p = v.screen(v.position("weight").Add(matrix.Vec2{22, 40}))
+			case "wire":
+				p = v.screen(v.point(graphHit{"red", -1}))
+			case "pan":
+				button = hid.MouseButtonMiddle
+			}
+			pan := v.pan
+			m.SetDown(button)
+			m.SetUp(button)
+			v.pointer(p, &m, &k)
+			if v.drag != "" {
+				t.Errorf("tap left %s drag active", v.drag)
+			}
+			if target == "scrub" && v.w.selected != "weight" {
+				t.Error("tap failed to select node")
+			}
+			m.EndUpdate()
+			v.pointer(p.Add(matrix.Vec2{20, 0}), &m, &k)
+			if v.model.Nodes["weight"].Value[0] != .5 || v.w.history.CanUndo() || v.pan != pan {
+				t.Fatal("pointer movement after release changed the graph")
+			}
+		})
+	}
+}

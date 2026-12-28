@@ -150,10 +150,16 @@ func (v *graphView) pointer(pt matrix.Vec2, mouse *hid.Mouse, k *hid.Keyboard) {
 			v.zoomAt(pt, matrix.Pow(matrix.Float(1.15), matrix.Float(max(-4, min(4, mouse.ScrollY)))))
 		}
 		v.start, v.last = pt, pt
-		if mouse.Pressed(hid.MouseButtonRight) || mouse.Pressed(hid.MouseButtonMiddle) {
+		if mouse.ButtonState(hid.MouseButtonRight) == hid.MousePress ||
+			mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress {
 			v.drag = "pan"
 		} else if mouse.Pressed(hid.MouseButtonLeft) {
 			v.down(pt, k.HasShift() || k.HasCtrlOrMeta(), k.HasAlt())
+			// Keep click actions (selection, navigation, disconnect), but never
+			// apply the next frame's pointer position to a completed click.
+			if mouse.Released(hid.MouseButtonLeft) {
+				v.drag = ""
+			}
 		}
 		return
 	}
