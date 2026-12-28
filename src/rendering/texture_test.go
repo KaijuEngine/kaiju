@@ -155,16 +155,21 @@ func TestSizedTextureUsesRawPixels(t *testing.T) {
 		!bytes.Equal(raw.Mem, data) {
 		t.Fatalf("lost raw pixels: %+v", raw)
 	}
+}
 
-	// An opaque key can still refer to a converted image.
-	data = testPNG(t, []color.RGBA{{R: 80, G: 29, A: 255}}, 1, 1)
-	tex, err = NewTextureFromMemory("opaque-id", data, 0, 0, textures.TextureFilterLinear)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decoded := tex.takePendingData(); decoded == nil || decoded.Width != 1 || decoded.Height != 1 ||
-		!bytes.Equal(decoded.Mem, []byte{80, 29, 0, 255}) {
-		t.Fatalf("expected a decoded image, got %+v", decoded)
+func TestMemoryTextureDecodesEncodedBytes(t *testing.T) {
+	// Some callers pass fallback dimensions alongside an encoded image.
+	data := testPNG(t, []color.RGBA{{R: 80, G: 29, A: 255}}, 1, 1)
+	for _, size := range []int{0, 1, 32} {
+		tex, err := NewTextureFromMemory("opaque-id", data, size, size, textures.TextureFilterLinear)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded := tex.takePendingData()
+		if decoded == nil || decoded.Width != 1 || decoded.Height != 1 ||
+			!bytes.Equal(decoded.Mem, []byte{80, 29, 0, 255}) {
+			t.Fatalf("expected a decoded image with fallback size %d, got %+v", size, decoded)
+		}
 	}
 }
 
