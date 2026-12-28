@@ -11,7 +11,6 @@ package rendering
 import (
 	"fmt"
 	"kaijuengine.com/rendering/gpu_types"
-	"unsafe"
 
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -27,7 +26,7 @@ func (g *GPUSurface) createImpl(instance *GPUInstance, window RenderingContainer
 	// TODO:  Fill in the nil args
 	var surface vk.Surface
 	result := vk.CreateAndroidSurfaceHelper(window.PlatformInstance(), vk.Instance(instance.handle), &surface)
-	g.handle = unsafe.Pointer(surface)
+	g.handle = uint64(surface)
 	if result != vulkan_const.Success {
 		return fmt.Errorf("failed to create the vulkan surface, result: %d", int(result))
 	}

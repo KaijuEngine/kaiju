@@ -138,7 +138,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	doDrawings, viewMaterials := scratch.active, scratch.materials
 	defer clear(viewMaterials)
 	var split opaqueSplit
-	if renderPass.continuation != nil {
+	if renderPass.continuation != 0 {
 		split.pass = renderPass
 	}
 	shared := drawShadowBindings{shadows: shadows}
@@ -540,7 +540,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		return false
 	}
 	for _, b := range bindings {
-		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == nil || (sd.samplesScene && inputs[b.index].Sampler == nil) {
+		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == 0 || (sd.samplesScene && inputs[b.index].Sampler == 0) {
 			slog.Error("skipping draw with missing input attachment", "material", material.Id, "input", b.index)
 			return false
 		}
@@ -654,9 +654,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		for _, b := range bindings {
 			seed.AddUint64(uint64(b.binding))
-			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
-			if inputs[b.index].Sampler != nil {
-				seed.AddPointer(unsafe.Pointer(inputs[b.index].Sampler))
+			seed.AddUint64(uint64(inputs[b.index].ImageView))
+			if inputs[b.index].Sampler != 0 {
+				seed.AddUint64(uint64(inputs[b.index].Sampler))
 			}
 			seed.AddInt(int(inputs[b.index].ImageLayout))
 		}
@@ -746,7 +746,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		for _, b := range bindings {
 			kind := vulkan_const.DescriptorTypeInputAttachment
-			if inputs[b.index].Sampler != nil {
+			if inputs[b.index].Sampler != 0 {
 				kind = vulkan_const.DescriptorTypeCombinedImageSampler
 			}
 			batch.addImages(ds, b.binding, kind, 1)[0] = inputs[b.index]
@@ -937,7 +937,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)
 		if vertexOffset == 0 {
-			shadowBindings.source = nil
+			shadowBindings.source = 0
 		}
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)

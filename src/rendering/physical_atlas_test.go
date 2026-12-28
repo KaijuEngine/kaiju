@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -39,13 +38,13 @@ func TestPhysicalAtlasPatchRing(t *testing.T) {
 		var g GPUDevice
 		table := &Texture{}
 		table.Width, table.Height, table.Format = 1, 1, gpu_types.FormatR8g8b8a8Unorm
-		table.Image.Handle = unsafe.Pointer(new(int))
+		table.Image.Handle = 1
 		if err := g.queueTextureWritePixels(table, []GPUImageWriteRequest{{Region: matrix.Vec4i{0, 0, 1, 1}, Pixels: make([]byte, 4)}}); err != nil {
 			t.Fatal(err)
 		}
 		tex := &Texture{atlasFormat: format}
 		tex.Width, tex.Height, tex.MipLevels, tex.Format = 12, 8, 1, atlasGPUFormat(format)
-		tex.Image.Handle = unsafe.Pointer(new(int))
+		tex.Image.Handle = 2
 		src := image.NewNRGBA(image.Rect(2, 3, 14, 11))
 		for i := range src.Pix {
 			src.Pix[i] = byte(i)

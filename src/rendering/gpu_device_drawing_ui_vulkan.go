@@ -173,7 +173,7 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 	layout := vk.PipelineLayout(shader.RenderId.pipelineLayout.Handle)
 	if layout != bind.layout {
 		// Sets and constants bound through another layout may not carry over.
-		bind.layout, bind.pushed, bind.set = layout, false, nil
+		bind.layout, bind.pushed, bind.set = layout, false, 0
 	}
 	if shader.pipelineInfo.PushConstant.Size > 0 {
 		// The node is read now, not when the runs were built, so a scroll

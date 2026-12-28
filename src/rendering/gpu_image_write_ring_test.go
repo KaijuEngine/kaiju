@@ -18,10 +18,9 @@ import (
 
 func TestPendingImageWritesMixedFormats(t *testing.T) {
 	var g GPUDevice
-	var handles [4]int
 	makeTexture := func(i int, format gpu_types.Format) *Texture {
 		tex := &Texture{TextureId: TextureId{Format: format, Width: 4, Height: 2}}
-		tex.Image.Handle = unsafe.Pointer(&handles[i])
+		tex.Image.Handle = uint64(i + 1)
 		return tex
 	}
 	mask := makeTexture(0, gpu_types.FormatR8Unorm)
@@ -54,7 +53,7 @@ func TestPendingImageWritesMixedFormats(t *testing.T) {
 		t.Fatalf("unexpected staging layout %v", got)
 	}
 	// Replace a live image between queueing the write and the next frame.
-	full.Image.Handle = unsafe.Pointer(&handles[3])
+	full.Image.Handle = 4
 	full.Format = gpu_types.FormatR8Unorm
 	write(full, 0, 55)
 	if n := g.pendingImageWriteBytes(); n != 17 {
@@ -92,10 +91,9 @@ func TestPendingImageWritesCoalesceAndClonePayloads(t *testing.T) {
 		t.Fatalf("expected 0 pending writes for invalid texture, got %d", len(dev.pendingImageWrites))
 	}
 
-	var dummyImageA, dummyImageB int
 	texA := &Texture{
 		TextureId: TextureId{
-			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(&dummyImageA)}},
+			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: 1}},
 			Format: gpu_types.FormatR8g8b8a8Unorm,
 			Width:  4,
 			Height: 4,
@@ -103,7 +101,7 @@ func TestPendingImageWritesCoalesceAndClonePayloads(t *testing.T) {
 	}
 	texB := &Texture{
 		TextureId: TextureId{
-			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(&dummyImageB)}},
+			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: 2}},
 			Format: gpu_types.FormatR8g8b8a8Srgb,
 			Width:  4,
 			Height: 4,

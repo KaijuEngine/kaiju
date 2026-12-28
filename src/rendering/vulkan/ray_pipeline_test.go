@@ -41,8 +41,8 @@ func TestRayPipelineDispatchOptIn(t *testing.T) {
 		}
 		table := dispatchFor(instance)
 		pd := PhysicalDevice(unsafe.Pointer(new(int)))
-		bind(pd, table, nil, nil)
-		defer release(table, nil, nil)
+		bind(pd, table, nil, 0)
+		defer release(table, nil, 0)
 		if HasRayQueryCommands(pd) != query {
 			t.Fatal("pipeline lookup changed query availability")
 		}

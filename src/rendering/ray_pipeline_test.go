@@ -36,7 +36,7 @@ func testRayPipelineDriver(t *testing.T, g *GPUDevice, db assets.Database) {
 	}
 	defer pass.destroy(g)
 	p := &pass.pipeline
-	if pass.selectPipeline(g, lighting.RayBackendQuery, 64, 8) || p.handle != nil {
+	if pass.selectPipeline(g, lighting.RayBackendQuery, 64, 8) || p.handle != 0 {
 		t.Fatal("forced query created a dedicated pipeline")
 	}
 	if !pass.selectPipeline(g, lighting.RayBackendPipeline, 64, 8) ||
@@ -44,7 +44,7 @@ func testRayPipelineDriver(t *testing.T, g *GPUDevice, db assets.Database) {
 		!pass.selectPipeline(g, lighting.RayBackendAuto, 64, 8) {
 		t.Fatal("could not switch between dedicated and query backends")
 	}
-	if !p.supports(64, 8) || p.sbt.mapped == nil || pass.id.computePipeline.Handle == nil {
+	if !p.supports(64, 8) || p.sbt.mapped == nil || pass.id.computePipeline.Handle == 0 {
 		t.Fatal("failed to create dedicated or fallback pipeline")
 	}
 	props := g.LogicalDevice.rayPipelineLimits
@@ -196,7 +196,7 @@ func TestRayPipelineDispatchLimits(t *testing.T) {
 	if p.supports(1, 1) {
 		t.Fatal("uninitialized pipeline")
 	}
-	p.handle = vk.Pipeline(unsafe.Pointer(new(int)))
+	p.handle = vk.Pipeline(1)
 	if !p.supports(4096, 1024) || !p.supports(2048, 2048) || p.supports(4097, 1) || p.supports(1, 2049) || p.supports(4096, 1025) || p.supports(0, 1) || p.supports(1, 0) {
 		t.Fatal("incorrect dispatch limit")
 	}

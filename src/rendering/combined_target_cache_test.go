@@ -8,7 +8,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/engine/assets"
 )
@@ -102,9 +101,9 @@ func TestCombinedTargetSignatureDistinguishesSameKeyTexturePointers(t *testing.T
 func TestCombinedTargetSignatureTracksRecreatedView(t *testing.T) {
 	color := &Texture{Key: "color"}
 	specs := []combinedTargetSpec{{color: color}}
-	color.TextureId.View.Handle = unsafe.Pointer(new(byte))
+	color.TextureId.View.Handle = 1
 	before := combinedTargetSignature(specs)
-	color.TextureId.View.Handle = unsafe.Pointer(new(byte))
+	color.TextureId.View.Handle = 2
 	if combinedTargetSignature(specs) == before {
 		t.Fatal("replacing a texture view reused the old draw signature")
 	}
@@ -116,7 +115,7 @@ func TestCombinedTargetSignatureTracksDistortion(t *testing.T) {
 	offset := &Texture{Key: "vfx_distortion.offset"}
 	specs[0].distortion = offset
 	warped := combinedTargetSignature(specs)
-	offset.TextureId.View.Handle = unsafe.Pointer(new(byte))
+	offset.TextureId.View.Handle = 3
 	if plain == warped || warped == combinedTargetSignature(specs) {
 		t.Fatal("changing the distortion field must invalidate the cached compositor bindings")
 	}

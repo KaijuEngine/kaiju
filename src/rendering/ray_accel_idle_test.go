@@ -30,7 +30,7 @@ func TestRayIdleTopSlotRetirement(t *testing.T) {
 	empty := func(slot, occupied int) {
 		t.Helper()
 		top, err := s.build(device, nil, slot, nil)
-		if err != nil || top != nil || s.stats.TLASBuilds != 0 || s.stats.BLASBuilds != 0 {
+		if err != nil || top != 0 || s.stats.TLASBuilds != 0 || s.stats.BLASBuilds != 0 {
 			t.Fatal("unexpected empty build", top, err, s.stats)
 		}
 		if s.stats.WarmBytes != warmBytes || s.stats.Bytes != uint64(occupied*slotBytes+warmBytes) {
@@ -72,7 +72,7 @@ func TestRayIdleTopSeparateBuildBuffers(t *testing.T) {
 	s.frames[1].input.allocated = 256
 	empty := func() {
 		t.Helper()
-		if handle, err := s.build(g, nil, 0, nil); handle != nil || err != nil {
+		if handle, err := s.build(g, nil, 0, nil); handle != 0 || err != nil {
 			t.Fatalf("empty build returned %v, %v", handle, err)
 		}
 	}
@@ -103,7 +103,7 @@ func TestRayIdleTopSteadyState(t *testing.T) {
 	var s rayAccel
 	device := new(GPUDevice)
 	if n := testing.AllocsPerRun(100, func() {
-		if top, err := s.build(device, nil, 0, nil); err != nil || top != nil {
+		if top, err := s.build(device, nil, 0, nil); err != nil || top != 0 {
 			t.Fatal(top, err)
 		}
 	}); n != 0 || s.bytes() != 0 {
@@ -116,7 +116,7 @@ func BenchmarkRayIdleTop(b *testing.B) {
 	device := new(GPUDevice)
 	b.ReportAllocs()
 	for b.Loop() {
-		if top, err := s.build(device, nil, 0, nil); err != nil || top != nil {
+		if top, err := s.build(device, nil, 0, nil); err != nil || top != 0 {
 			b.Fatal(top, err)
 		}
 	}

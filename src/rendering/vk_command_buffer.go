@@ -9,7 +9,6 @@ package rendering
 import (
 	"errors"
 	"log/slog"
-	"unsafe"
 	"weak"
 
 	"kaijuengine.com/engine/pooling"
@@ -71,7 +70,7 @@ func createCommandPoolBufferPair(device *GPUDevice, level vulkan_const.CommandBu
 		slog.Error(e)
 		return CommandRecorder{}, errors.New(e)
 	}
-	device.LogicalDevice.dbg.track(unsafe.Pointer(pool))
+	device.LogicalDevice.dbg.track(uint64(pool))
 	buffInfo := vk.CommandBufferAllocateInfo{
 		SType:              vulkan_const.StructureTypeCommandBufferAllocateInfo,
 		Level:              level,
@@ -84,13 +83,13 @@ func createCommandPoolBufferPair(device *GPUDevice, level vulkan_const.CommandBu
 		slog.Error(e)
 		return CommandRecorder{}, errors.New(e)
 	}
-	device.LogicalDevice.dbg.track(unsafe.Pointer(buffer))
+	device.LogicalDevice.dbg.track(uint64(uintptr(buffer)))
 	cr := CommandRecorder{pool: pool, buffer: buffer}
 	fenceInfo := vk.FenceCreateInfo{
 		SType: vulkan_const.StructureTypeFenceCreateInfo,
 	}
 	vk.CreateFence(vkDevice, &fenceInfo, nil, &cr.fence)
-	device.LogicalDevice.dbg.track(unsafe.Pointer(cr.fence))
+	device.LogicalDevice.dbg.track(uint64(cr.fence))
 	return cr, nil
 }
 
@@ -114,11 +113,11 @@ func (c *CommandRecorder) Destroy(device *GPUDevice) {
 	buff := c.buffer
 	vkDevice := vk.Device(device.LogicalDevice.Handle)
 	vk.FreeCommandBuffers(vkDevice, c.pool, 1, &buff)
-	device.LogicalDevice.dbg.remove(unsafe.Pointer(buff))
+	device.LogicalDevice.dbg.remove(uint64(uintptr(buff)))
 	vk.DestroyCommandPool(vkDevice, c.pool, nil)
-	device.LogicalDevice.dbg.remove(unsafe.Pointer(c.pool))
+	device.LogicalDevice.dbg.remove(uint64(c.pool))
 	vk.DestroyFence(vkDevice, c.fence, nil)
-	device.LogicalDevice.dbg.remove(unsafe.Pointer(c.fence))
+	device.LogicalDevice.dbg.remove(uint64(c.fence))
 }
 
 func (c *CommandRecorderSecondary) Begin(viewport vk.Viewport, scissor vk.Rect2D) {

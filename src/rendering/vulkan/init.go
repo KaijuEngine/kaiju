@@ -78,7 +78,7 @@ func dispatchFor(handle any) *dispatch {
 func release(table *dispatch, device Device, pool CommandPool) {
 	bindings.Range(func(k, v any) bool {
 		b := v.(binding)
-		if b.table == table && (device == nil || b.device == device) && (pool == nil || b.pool == pool) {
+		if b.table == table && (device == nil || b.device == device) && (pool == NullCommandPool || b.pool == pool) {
 			bindings.Delete(k)
 		}
 		return true
@@ -190,7 +190,7 @@ func InitInstanceWithRayTracing(instance Instance, requested, pipeline bool) err
 			return fmt.Errorf("vulkan: missing instance command %s", cmd.name)
 		}
 	}
-	bind(instance, &table, nil, nil)
+	bind(instance, &table, nil, NullCommandPool)
 	return nil
 }
 

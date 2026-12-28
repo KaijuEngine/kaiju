@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
@@ -13,7 +12,7 @@ func rayBatchFixture(n int) []rayBuild {
 	for i := range builds {
 		p := &builds[i]
 		p.blas = &rayBLAS{scratch: vk.DeviceSize(i*63 + 13)}
-		p.blas.structure.handle = vk.AccelerationStructureKHR(unsafe.Pointer(new(int)))
+		p.blas.structure.handle = vk.AccelerationStructureKHR(i + 1)
 		p.mesh = MeshId{vertexCount: uint32(i + 3), indexCount: uint32(i+1) * 3}
 		p.masked = i%2 == 0
 	}

@@ -184,7 +184,7 @@ func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.D
 	if !ok {
 		return errors.New("creating ray query module")
 	}
-	e.id.compModule.Handle = unsafe.Pointer(mod)
+	e.id.compModule.Handle = uint64(mod)
 	device := vk.Device(g.LogicalDevice.Handle)
 	info := vk.DescriptorSetLayoutCreateInfo{
 		SType: vc.StructureTypeDescriptorSetLayoutCreateInfo, BindingCount: uint32(len(bindings)), PBindings: &bindings[0],
@@ -193,8 +193,8 @@ func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.D
 	if res := vk.CreateDescriptorSetLayout(device, &info, nil, &layout); res != vc.Success {
 		return fmt.Errorf("ray query descriptor layout: %d", res)
 	}
-	e.id.descriptorSetLayout.Handle = unsafe.Pointer(layout)
-	g.LogicalDevice.dbg.track(unsafe.Pointer(layout))
+	e.id.descriptorSetLayout.Handle = uint64(layout)
+	g.LogicalDevice.dbg.track(uint64(layout))
 	if err := g.createComputePipeline(&e.id, ShaderPipelinePushConstantCompiled{
 		Size: rayPushBytes, StageFlags: gpu_enums.ShaderStageFlags(bindings[0].StageFlags),
 	}); err != nil {
@@ -210,7 +210,7 @@ func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.D
 	if res := vk.CreateDescriptorPool(device, &pool, nil, &e.pool); res != vc.Success {
 		return fmt.Errorf("ray query descriptor pool: %d", res)
 	}
-	g.LogicalDevice.dbg.track(unsafe.Pointer(e.pool))
+	g.LogicalDevice.dbg.track(uint64(e.pool))
 	var layouts [maxFramesInFlight]vk.DescriptorSetLayout
 	for i := range count {
 		layouts[i] = layout
@@ -252,9 +252,9 @@ func (e *rayEffects) initHistory(g *GPUDevice, size int) error {
 
 // Called after the swapchain drain or on failure before the first submission.
 func (e *rayEffects) destroy(g *GPUDevice) {
-	if e.pool != nil {
+	if e.pool != 0 {
 		vk.DestroyDescriptorPool(vk.Device(g.LogicalDevice.Handle), e.pool, nil)
-		g.LogicalDevice.dbg.remove(unsafe.Pointer(e.pool))
+		g.LogicalDevice.dbg.remove(uint64(e.pool))
 	}
 	for _, b := range [...]*geometryBlock{e.output, e.raw, e.history[0], e.history[1]} {
 		if b != nil {
@@ -445,7 +445,7 @@ func (state *globalUniformBufferSet) handoffLocalRays(slot int, u *GlobalShaderD
 func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView, textures []*Texture, tlas vk.AccelerationStructureKHR, settings RayTracingSettings, indirect *rayIndirect) error {
 	e.dispatched, e.filtered, e.recorded = false, false, false
 	software := indirect != nil && g.rays.software != nil
-	if (!software && tlas == nil) || !rayEffectsCompatible(g.LogicalDevice.renderPassCache["opaque"], textures) {
+	if (!software && tlas == 0) || !rayEffectsCompatible(g.LogicalDevice.renderPassCache["opaque"], textures) {
 		return errors.New("ray queries require a TLAS and compatible opaque G-buffer")
 	}
 	slot := g.Painter.currentFrame
@@ -495,7 +495,7 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 			}
 		}
 	}
-	if e.output.capacity != int(size) || e.sets[slot] == nil {
+	if e.output.capacity != int(size) || e.sets[slot] == 0 {
 		return errors.New("ray query output does not match current swapchain")
 	}
 	if settings.Denoise && indirect != nil && !e.resolve.computePipeline.IsValid() {

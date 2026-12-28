@@ -188,7 +188,7 @@ func TestDriver(t *testing.T) {
 		CmdPipelineBarrier(cb, PipelineStageFlags(vk.PipelineStageTopOfPipeBit), PipelineStageFlags(vk.PipelineStageBottomOfPipeBit), 0, 0, nil, 0, nil, 0, nil)
 		check(EndCommandBuffer(cb))
 	}
-	check(QueueSubmit(queue, 1, &SubmitInfo{SType: vk.StructureTypeSubmitInfo, CommandBufferCount: 3, PCommandBuffers: &buffers[0]}, nil))
+	check(QueueSubmit(queue, 1, &SubmitInfo{SType: vk.StructureTypeSubmitInfo, CommandBufferCount: 3, PCommandBuffers: &buffers[0]}, 0))
 	check(QueueWaitIdle(queue))
 	FreeCommandBuffers(device, pools[0], 3, &buffers[0])
 }

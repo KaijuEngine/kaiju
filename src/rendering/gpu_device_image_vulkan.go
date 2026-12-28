@@ -52,7 +52,7 @@ func (g *GPUDevice) createImageImpl(id *TextureId, properties gpu_types.MemoryPr
 		slog.Error("Failed to create image", "code", res)
 		return fmt.Errorf("failed to create image: %d", res)
 	}
-	id.Image.Handle = unsafe.Pointer(image)
+	id.Image.Handle = uint64(image)
 	g.LogicalDevice.dbg.track(id.Image.Handle)
 	memRequirements := g.LogicalDevice.ImageMemoryRequirements(id.Image)
 	aInfo := vk.MemoryAllocateInfo{
@@ -70,9 +70,9 @@ func (g *GPUDevice) createImageImpl(id *TextureId, properties gpu_types.MemoryPr
 		slog.Error("Failed to allocate image memory")
 		return fmt.Errorf("failed to allocate image memory")
 	}
-	g.LogicalDevice.dbg.track(unsafe.Pointer(tidMemory))
+	g.LogicalDevice.dbg.track(uint64(tidMemory))
 
-	id.Memory.Handle = unsafe.Pointer(tidMemory)
+	id.Memory.Handle = uint64(tidMemory)
 	if res := vk.BindImageMemory(vk.Device(g.LogicalDevice.Handle),
 		vk.Image(id.Image.Handle), vk.DeviceMemory(id.Memory.Handle), 0); res != vulkan_const.Success {
 		g.LogicalDevice.freeTextureImpl(id)
@@ -169,8 +169,8 @@ func (g *GPUDevice) createTextureSamplerImpl(mipLevels uint32, filter gpu_types.
 		slog.Error("Failed to create texture sampler")
 		return sampler, fmt.Errorf("failed to create texture sampler: %d", res)
 	}
-	sampler.Handle = unsafe.Pointer(localSampler)
-	g.LogicalDevice.dbg.track(unsafe.Pointer(localSampler))
+	sampler.Handle = uint64(localSampler)
+	g.LogicalDevice.dbg.track(uint64(localSampler))
 	return sampler, nil
 }
 

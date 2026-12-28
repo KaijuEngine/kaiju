@@ -70,7 +70,7 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 		slog.Error("Failed to create vertex buffer")
 		return buffer, bufferMemory, fmt.Errorf("failed to create vertex buffer: %d", res)
 	}
-	buffer.Handle = unsafe.Pointer(localBuffer)
+	buffer.Handle = uint64(localBuffer)
 	g.LogicalDevice.dbg.track(buffer.Handle)
 	var memRequirements vk.MemoryRequirements
 	vk.GetBufferMemoryRequirements(vk.Device(g.LogicalDevice.Handle), vk.Buffer(buffer.Handle), &memRequirements)
@@ -105,7 +105,7 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 		g.DestroyBuffer(buffer)
 		return gpu_types.Buffer{}, bufferMemory, fmt.Errorf("failed to allocate vertex buffer memory: %d", res)
 	}
-	bufferMemory.Handle = unsafe.Pointer(localBufferMemory)
+	bufferMemory.Handle = uint64(localBufferMemory)
 	g.LogicalDevice.dbg.track(bufferMemory.Handle)
 	res = vk.BindBufferMemory(vk.Device(g.LogicalDevice.Handle),
 		vk.Buffer(buffer.Handle), vk.DeviceMemory(bufferMemory.Handle), 0)
@@ -151,7 +151,7 @@ func (g *GPUDevice) createFrameBufferImpl(renderPass *RenderPass, attachments []
 		slog.Error("Failed to create framebuffer")
 		return frameBuffer, fmt.Errorf("failed to create framebuffer: %d", res)
 	}
-	frameBuffer.Handle = unsafe.Pointer(fb)
+	frameBuffer.Handle = uint64(fb)
 	g.LogicalDevice.dbg.track(frameBuffer.Handle)
 	return frameBuffer, nil
 }
@@ -302,7 +302,7 @@ func (g *GPUDevice) createDescriptorPool(updateAfterBind bool) error {
 		slog.Error("Failed to create descriptor pool")
 		return errors.New("Failed to create descriptor pool")
 	}
-	pool := gpu_types.DescriptorPool{gpu_types.GpuHandle{unsafe.Pointer(descriptorPool)}}
+	pool := gpu_types.DescriptorPool{GpuHandle: gpu_types.GpuHandle{Handle: uint64(descriptorPool)}}
 	g.LogicalDevice.dbg.track(pool.Handle)
 	*pools = append(*pools, pool)
 	return nil
@@ -344,7 +344,7 @@ func (g *GPUDevice) createDescriptorSet(layout gpu_types.DescriptorSetLayout, po
 		switch res {
 		case vulkan_const.Success:
 			for i := range count {
-				gpuSets[i].Handle = unsafe.Pointer(sets[i])
+				gpuSets[i].Handle = uint64(sets[i])
 			}
 			return gpuSets, pool, nil
 		case vulkan_const.ErrorOutOfPoolMemory, vulkan_const.ErrorFragmentedPool, vulkan_const.ErrorFragmentation:

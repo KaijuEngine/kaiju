@@ -8,7 +8,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 )
@@ -16,8 +15,8 @@ import (
 func TestActiveSubpassDescriptorSetUsesCommandSetDescriptors(t *testing.T) {
 	t.Parallel()
 
-	defaultHandle := unsafe.Pointer(new(byte))
-	targetHandle := unsafe.Pointer(new(byte))
+	defaultHandle := uint64(1)
+	targetHandle := uint64(2)
 	renderPass := RenderPass{
 		subpasses: []RenderPassSubpass{{}},
 	}
@@ -30,14 +29,14 @@ func TestActiveSubpassDescriptorSetUsesCommandSetDescriptors(t *testing.T) {
 
 	got := renderPass.activeSubpassDescriptorSet(0, 1)
 	if got.Handle != targetHandle {
-		t.Fatalf("active target descriptor = %p, want %p", got.Handle, targetHandle)
+		t.Fatalf("active target descriptor = %#x, want %#x", got.Handle, targetHandle)
 	}
 }
 
 func TestActiveSubpassDescriptorSetUsesDefaultDescriptors(t *testing.T) {
 	t.Parallel()
 
-	defaultHandle := unsafe.Pointer(new(byte))
+	defaultHandle := uint64(1)
 	renderPass := RenderPass{
 		subpasses: []RenderPassSubpass{{}},
 	}
@@ -45,6 +44,6 @@ func TestActiveSubpassDescriptorSetUsesDefaultDescriptors(t *testing.T) {
 
 	got := renderPass.activeSubpassDescriptorSet(0, 2)
 	if got.Handle != defaultHandle {
-		t.Fatalf("default descriptor = %p, want %p", got.Handle, defaultHandle)
+		t.Fatalf("default descriptor = %#x, want %#x", got.Handle, defaultHandle)
 	}
 }

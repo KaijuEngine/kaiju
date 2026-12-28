@@ -6,7 +6,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/matrix"
@@ -56,7 +55,7 @@ func TestPresentationRequestAndSurfaceChange(t *testing.T) {
 	other.presentation.init(255)
 	d.presentation.init(display.PresentModeAuto)
 	chain := &d.LogicalDevice.SwapChain
-	chain.Handle = unsafe.Pointer(new(byte))
+	chain.Handle = 1
 	chain.Extent = matrix.Vec2i{640, 480}
 	chain.presentMode = gpu_types.PresentModeMailbox
 	d.PhysicalDevice.PresentModes = []gpu_types.PresentMode{gpu_types.PresentModeFifo, gpu_types.PresentModeMailbox}
