@@ -84,17 +84,21 @@ func NewTextureFromImage(key string, data []byte, filter textures.Filter) (*Text
 	return tex, nil
 }
 
+// NewTextureFromMemory takes raw RGBA8 pixels when both dimensions are
+// supplied. Pass zero dimensions to decode an image file.
 func NewTextureFromMemory(key string, data []byte, width, height int, filter textures.Filter) (*Texture, error) {
 	defer tracing.NewRegion("rendering.NewTextureFromMemory").End()
 	key = selectKey(key)
 	tex := &Texture{Key: key, Filter: filter}
-	// Explicitly sized raw RGBA can begin with arbitrary bytes, including
-	// an XML signature. Never parse those pixels as an SVG document.
-	format := textures.InferFileFormat(key, data)
-	if width > 0 && height > 0 && format == textures.FileFormatSVG {
-		format = textures.FileFormatRaw
+	if width > 0 && height > 0 {
+		// A pixel buffer may start with any file signature. Even the
+		// generic raw reader sniffs for converted image assets.
+		raw := textures.ImageRaw{}.Read(data)
+		raw.Width, raw.Height, raw.InputType = width, height, textures.FileFormatRaw
+		tex.replacePixels(raw)
+		return tex, nil
 	}
-	if err := tex.create(data, format); err != nil {
+	if err := tex.create(data, textures.InferFileFormat(key, data)); err != nil {
 		return nil, err
 	}
 	if tex.Width == 0 {

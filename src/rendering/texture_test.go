@@ -142,6 +142,32 @@ func TestReadRawTextureDataASTC(t *testing.T) {
 	}
 }
 
+func TestSizedTextureUsesRawPixels(t *testing.T) {
+	// The first two pixels happen to match an encoded PNG signature.
+	data := []byte{137, 80, 78, 71, 13, 10, 26, 10}
+	tex, err := NewTextureFromMemory("water.png", data, 2, 1, textures.TextureFilterLinear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := tex.takePendingData()
+	if raw == nil || raw.Width != 2 || raw.Height != 1 || raw.InputType != textures.FileFormatRaw ||
+		raw.InternalFormat != textures.TextureInputTypeRgba8 || raw.Format != textures.TextureColorFormatRgbaUnorm ||
+		!bytes.Equal(raw.Mem, data) {
+		t.Fatalf("lost raw pixels: %+v", raw)
+	}
+
+	// An opaque key can still refer to a converted image.
+	data = testPNG(t, []color.RGBA{{R: 80, G: 29, A: 255}}, 1, 1)
+	tex, err = NewTextureFromMemory("opaque-id", data, 0, 0, textures.TextureFilterLinear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded := tex.takePendingData(); decoded == nil || decoded.Width != 1 || decoded.Height != 1 ||
+		!bytes.Equal(decoded.Mem, []byte{80, 29, 0, 255}) {
+		t.Fatalf("expected a decoded image, got %+v", decoded)
+	}
+}
+
 func TestNewTextureFromMemory(t *testing.T) {
 	tex, err := NewTextureFromMemory("raw", []byte{1, 2, 3, 4}, 7, 9, textures.TextureFilterNearest)
 	if err != nil {
