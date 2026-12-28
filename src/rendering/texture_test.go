@@ -228,6 +228,25 @@ func TestTextureSetPendingDataDimensions(t *testing.T) {
 	}
 }
 
+func TestTextureReadBeforeFirstUse(t *testing.T) {
+	var g GPUDevice
+	var tex Texture
+	tex.Width, tex.Height = 2, 2
+	tex.Format = gpu_types.FormatR8g8b8a8Unorm
+	for _, layout := range []gpu_types.ImageLayout{gpu_types.ImageLayoutUndefined, gpu_types.ImageLayoutPreinitialized} {
+		tex.Layout = layout
+		if data, err := g.TextureRead(&tex); err == nil || len(data) != 0 {
+			t.Fatalf("layout %v read %d bytes, err %v", layout, len(data), err)
+		}
+		if data, err := g.TextureReadRegion(&tex, matrix.Vec4i{0, 0, 1, 1}); err == nil || len(data) != 0 {
+			t.Fatalf("layout %v read %d region bytes, err %v", layout, len(data), err)
+		}
+		if got := g.TextureReadPixel(&tex, 0, 0); got != (matrix.Color{}) || tex.Layout != layout {
+			t.Fatalf("layout %v read %v, now %v", layout, got, tex.Layout)
+		}
+	}
+}
+
 func TestTextureReadRegionBufferSizeClamps(t *testing.T) {
 	id := TextureId{Width: 10, Height: 5, Format: gpu_types.FormatR32Uint}
 	rect, size, err := textureReadRegionBufferSize(&id, matrix.Vec4i{-2, 1, 5, 9})
