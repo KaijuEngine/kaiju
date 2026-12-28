@@ -207,8 +207,8 @@ func (t *Transform) markDirty() {
 		return
 	}
 	if flags&frameDirty == 0 && t.workGroup != nil {
-		t.workGroup.AddTask(TransformWorkGroup, (*transformUpdateTask)(t))
-		t.workGroup.AddTask(TransformResetWorkGroup, (*transformResetTask)(t))
+		t.workGroup.AddTaskPair(TransformWorkGroup, (*transformUpdateTask)(t),
+			TransformResetWorkGroup, (*transformResetTask)(t))
 	}
 	t.flags.Store(flags | frameDirty | transformPending)
 }
@@ -348,12 +348,13 @@ func (t *Transform) SetScale(scale Vec3) {
 
 func (t *Transform) updateMatrix() { t.localMatrix = t.composeLocalMatrix() }
 
-// composeLocalMatrix builds the local matrix from the position, rotation and
-// scale without storing it. A zero rotation is the identity, so it is skipped
-// rather than built from trigonometry; UI transforms almost never rotate.
+// composeLocalMatrix builds the local matrix without storing it. Skip
+// identity scales and rotations, which are common during UI layout.
 func (t *Transform) composeLocalMatrix() Mat4 {
 	m := Mat4Identity()
-	m.Scale(t.scale)
+	if t.scale != Vec3One() {
+		m.Scale(t.scale)
+	}
 	if t.rotation != (Vec3{}) {
 		m.Rotate(t.rotation)
 	}
@@ -430,6 +431,13 @@ func (t *Transform) WorldMatrix() Mat4 {
 }
 
 func (t *Transform) InverseWorldMatrix() Mat4 {
+	// A sibling may have just computed this parent's inverse. Its state
+	// is published after the matrix. Deferred changes can invalidate
+	// it without first marking this transform pending.
+	if !t.isDeferred() && t.flags.Load()&(transformPending|invWorldValid) == invWorldValid {
+		return t.invWorldMatrix
+	}
+
 	if t.stale() {
 		t.updateMatrices()
 	}

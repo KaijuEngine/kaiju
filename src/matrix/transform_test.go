@@ -509,6 +509,14 @@ func TestTransformWorkersPublishParentBeforeChild(t *testing.T) {
 				children[i].SetDirty()
 			}
 		}
+		// Share the parent's lazy inverse between work chunks too.
+		for range children {
+			group.Add(TransformWorkGroup, func() {
+				if p := parent.InverseWorldMatrix().TransformPoint(Vec3{Float(frame), 2, 3}); p != Vec3Zero() {
+					t.Errorf("frame %d: inverse mapped the parent position to %v", frame, p)
+				}
+			})
+		}
 		group.Execute(TransformWorkGroup, &threads)
 		for i := range children {
 			child := &children[i]
