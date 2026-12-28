@@ -302,7 +302,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawIn
 			return copy
 		}
 		base := NewShaderDataBase()
-		copy.ShaderData = WithSkinning(&LightShadowShaderData{ShaderDataBase: base, LightIndex: -1}, skin)
+		copy.ShaderData = WithSurfaceSkin(&LightShadowShaderData{ShaderDataBase: base, LightIndex: -1}, drawing.ShaderData)
 		drawing.ShaderData.addShadow(copy.ShaderData)
 		return copy
 	}

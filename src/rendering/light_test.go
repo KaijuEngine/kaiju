@@ -331,6 +331,41 @@ type testMaskedCaster struct{ ShaderDataCombine }
 
 func (s *testMaskedCaster) ShadowOpacity() float32 { return s.Color[3] }
 
+// A surface may defer sampling until its joint buffer is requested.
+type deferredPose struct {
+	jointTestInstance
+	next matrix.Mat4
+}
+
+func (s *deferredPose) UpdateBoundData() bool {
+	s.updates++
+	return s.SetSkinPalette([]matrix.Mat4{s.next})
+}
+
+func TestShadowPacksCurrentPoseBeforeSurface(t *testing.T) {
+	old := lightSkinnedDepthMaterial
+	defer func() { lightSkinnedDepthMaterial = old }()
+	material := &Material{}
+	lightSkinnedDepthMaterial[0] = weak.Make(material)
+	surface := &deferredPose{}
+	surface.ShaderDataBase = NewShaderDataBase()
+	surface.SetSkinPalette([]matrix.Mat4{{}})
+	d := Drawing{ShaderData: surface, Material: &Material{}}
+	caster := lightTransformDrawingToDepth(&d, 0, nil).ShaderData
+	buf := make([]byte, jointHeaderSize+mat4Size)
+	for frame := 1; frame <= 2; frame++ {
+		surface.next[12] = matrix.Float(frame)
+		if !packJointBuffer(buf, []DrawInstance{caster}) {
+			t.Fatal("could not pack shadow joints")
+		}
+		got := appendMatrices(nil, unsafe.Slice((*gpuMat4)(unsafe.Pointer(&buf[jointHeaderSize])), 1))
+		if surface.updates != frame || got[0] != surface.next {
+			t.Fatalf("frame %d captured X=%v after %d surface updates", frame, got[0][12], surface.updates)
+		}
+	}
+	runtime.KeepAlive(material)
+}
+
 func TestNativeSkinnedShadowFollowsSurfaceAcrossCascades(t *testing.T) {
 	old := lightSkinnedDepthMaterial
 	defer func() { lightSkinnedDepthMaterial = old }()
