@@ -50,6 +50,7 @@ type Texture struct {
 	pendingDataMutex  sync.Mutex
 	pendingData       *textures.TextureData
 	hasTransparency   transparencyReadState
+	rawPixels         bool
 	grayView          bool
 	profileFilter     bool   // Vulkan upload supports linear filtering across mip levels.
 	contentRevision   uint64 // advanced when pixel writes are recorded for GPU consumption
@@ -161,7 +162,16 @@ func (t *Texture) replacePixels(d textures.TextureData) {
 	t.grayView = false
 	t.profileFilter = false
 	t.hasTransparency = transparencyReadStateNone
+	t.rawPixels = d.InputType == textures.FileFormatRaw
 	t.pendingData = &d
+}
+
+// UsesRawPixels reports whether the texture received caller-supplied pixels
+// instead of a decoded image. It remains available after the GPU upload.
+func (t *Texture) UsesRawPixels() bool {
+	t.pendingDataMutex.Lock()
+	defer t.pendingDataMutex.Unlock()
+	return t.rawPixels
 }
 
 func (t *Texture) ReadPendingDataForTransparency() bool {
@@ -310,6 +320,7 @@ func (t *Texture) create(imgBuff []byte, format textures.TextureFileFormat) erro
 	}
 	t.pendingDataMutex.Lock()
 	t.pendingData = &data
+	t.rawPixels = data.InputType == textures.FileFormatRaw
 	t.hasTransparency = transparencyReadStateNone
 	t.pendingDataMutex.Unlock()
 	t.Width = data.Width

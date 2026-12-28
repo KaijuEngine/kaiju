@@ -55,3 +55,44 @@ func TestImageCropAndCache(t *testing.T) {
 		t.Error("invalid pixels accepted")
 	}
 }
+
+func TestImageAndGlyphShareAsset(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	src.SetNRGBA(0, 0, color.NRGBA{R: 255, G: 255})
+	src.SetNRGBA(1, 0, color.NRGBA{R: 255, A: 128})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	const key = "Sample-Bold.png"
+	db := testTextAssets(t)
+	db.AddFile(key, buf.Bytes())
+	for _, textFirst := range []bool{false, true} {
+		c := New(2, 2)
+		c.SetAssets(db)
+		checkImage := func() {
+			c.Image(key, 0, 0, 2, 2).Fill("#80ffff")
+			img, err := c.Preview(t.Context(), 2, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := img.RGBAAt(1, 0); got != (color.RGBA{R: 64, A: 128}) {
+				t.Fatalf("tinted image = %v, text first = %t", got, textFirst)
+			}
+		}
+		if !textFirst {
+			checkImage()
+		}
+		q, err := c.media.layout(nil, c.Text("A", 1).Font("Sample").Bold())
+		if err != nil || len(q) != 1 {
+			t.Fatalf("atlas: %d quads, %v", len(q), err)
+		}
+		if got := q[0].pixels.At(0, 0); got != (color.RGBA{R: 255, G: 255}) {
+			t.Fatalf("lost glyph distances at zero alpha: %v", got)
+		}
+		if textFirst {
+			c.Reset()
+			checkImage()
+		}
+	}
+}
