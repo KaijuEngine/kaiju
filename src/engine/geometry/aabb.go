@@ -348,16 +348,19 @@ func (box AABB) Corners() [8]matrix.Vec3 {
 
 // Transform returns the axis-aligned bounds of a after applying m.
 func (a AABB) Transform(m matrix.Mat4) AABB {
-	if m.ColumnVector(3) == (matrix.Vec4{0, 0, 0, 1}) {
-		// For an affine transform the projection on each world axis spans
-		// the sum of the absolute projections of the three half-axes.
-		var extent matrix.Vec3
+	if m[matrix.Mat4x3y0] == 0 && m[matrix.Mat4x3y1] == 0 &&
+		m[matrix.Mat4x3y2] == 0 && m[matrix.Mat4x3y3] == 1 {
+		// With w fixed at one, project the center and the three half-axes
+		// together. Only the center receives the translation.
+		var center, extent matrix.Vec3
 		for i := range extent {
-			v := m.ColumnVector(i)
-			extent[i] = matrix.Abs(v[0]*a.Extent[0]) +
-				matrix.Abs(v[1]*a.Extent[1]) + matrix.Abs(v[2]*a.Extent[2])
+			x, y, z := m[i], m[i+4], m[i+8]
+			// Pair terms as in the SIMD matrix-vector product.
+			center[i] = (x*a.Center[0] + z*a.Center[2]) + (y*a.Center[1] + m[i+12])
+			extent[i] = matrix.Abs(x*a.Extent[0]) +
+				matrix.Abs(y*a.Extent[1]) + matrix.Abs(z*a.Extent[2])
 		}
-		return NewAABB(m.TransformPoint(a.Center), extent)
+		return NewAABB(center, extent)
 	}
 	// With perspective division the scale can differ at each corner.
 	corners := a.Corners()
