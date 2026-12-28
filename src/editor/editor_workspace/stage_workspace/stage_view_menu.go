@@ -451,10 +451,20 @@ func (w *StageWorkspace) handleViewInput() bool {
 		w.closeViewMenu()
 		return true
 	}
+	// Use the modifiers at the press, so releasing Ctrl+S in one frame
+	// cannot also toggle the statistics overlay.
+	shortcut := func(key int, shift bool) bool {
+		for _, p := range kb.KeyPresses() {
+			if p.Key == key && p.Shift == shift && !p.HasCtrlOrMeta() && !p.Alt {
+				return true
+			}
+		}
+		return false
+	}
 	// Moving to the toolbar can cross other panes. Track the last click
 	// independently of the hovered camera used by navigation tools.
 	if m.page == nil && w.stageViewport.layoutMode == stageViewportLayoutQuad &&
-		(win.Mouse.Pressed(hid.MouseButtonLeft) || win.Mouse.Pressed(hid.MouseButtonRight) || win.Mouse.Pressed(hid.MouseButtonMiddle) || kb.HasShift() && kb.KeyDown(hid.KeyboardKeyV)) {
+		(win.Mouse.Pressed(hid.MouseButtonLeft) || win.Mouse.Pressed(hid.MouseButtonRight) || win.Mouse.Pressed(hid.MouseButtonMiddle) || shortcut(hid.KeyboardKeyV, true)) {
 		if kind, ok := w.stageView.HoveredViewportKind(); ok {
 			w.stageViewport.focusedView = kind
 		}
@@ -465,11 +475,11 @@ func (w *StageWorkspace) handleViewInput() bool {
 	kind := w.diagnosticKind()
 	o := w.stageViewport.geometry[kind]
 	switch {
-	case kb.HasShift() && kb.KeyDown(hid.KeyboardKeyV):
+	case shortcut(hid.KeyboardKeyV, true):
 		w.toggleViewMenu()
-	case kb.HasShift() && kb.KeyDown(hid.KeyboardKeyC):
+	case shortcut(hid.KeyboardKeyC, true):
 		w.toggleCompare()
-	case !kb.HasShift() && kb.KeyDown(hid.KeyboardKeyS):
+	case shortcut(hid.KeyboardKeyS, false):
 		o.showStats = !o.showStats
 		w.stageViewport.statsDelay = 0
 		w.styleViewMenu()

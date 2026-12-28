@@ -22,6 +22,8 @@
 	<div class="modal" onmiss="clickMiss">
 		<div class="edPanelTitle modalHeader">
 			<div class="modalTitle">References</div>
+			<span id="resultCount" class="pickerMeta">&#x200B;</span>
+			<button onclick="copyReferences" title="Copy the reference tree including IDs">Copy references</button>
 			<button class="icon modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
 		</div>
 		<div id="entryList" class="pickerList">
@@ -30,6 +32,8 @@
 				<div class="pickerRow">
 					<span class="name">Name</span>
 					<span class="pickerMeta">Source</span>
+					<button title="Copy this ID or source path">Copy ID</button>
+					<button title="Open this source or select the Stage entity">Open</button>
 				</div>
 			</div>
 		</div>

@@ -116,6 +116,55 @@ func TestNewProjectRejectsOtherEntries(t *testing.T) {
 	}
 }
 
+func TestProjectTemplateRequiresRootContentDirectory(t *testing.T) {
+	engineFixture(t)
+	dir := t.TempDir()
+	initialize := func(entry string) error {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "template.zip")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		w := zip.NewWriter(f)
+		mod, err := w.Create("src/go.mod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := mod.Write([]byte("module game\ngo 1.26.0\n")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Create(entry); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var p Project
+		err = p.Initialize(dir, path, 1)
+		if p.IsValid() {
+			p.FileSystem().Close()
+		}
+		return err
+	}
+
+	for _, entry := range []string{"docs/examples/velvet/Content/", "src/game.go", "Content"} {
+		err := initialize(entry)
+		if err == nil || !strings.Contains(err.Error(), "Content/") || !strings.Contains(err.Error(), "ZIP root") {
+			t.Fatalf("template containing %q: expected root Content/ guidance, got %v", entry, err)
+		}
+		if err := ensurePathIsNewOrEmpty(dir); err != nil {
+			t.Fatalf("failed template left files behind: %v", err)
+		}
+	}
+
+	// Retry in the same directory with an implicit Content/ directory.
+	if err := initialize("Content/.gitignore"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWebLauncherUpgrade(t *testing.T) {
 	src := engineFixture(t)
 	p := testEngineProject(t)

@@ -7,6 +7,7 @@ import (
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/klib"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
@@ -238,9 +239,9 @@ func width(t m.Type) int {
 }
 func (w *Workspace) palette() {
 	r := w.rows("palette")
-	q := strings.ToLower(strings.TrimSpace(w.el("search").UI.ToInput().Text()))
+	q := w.el("search").UI.ToInput().Text()
 	items := slices.DeleteFunc(w.items(), func(i paletteItem) bool {
-		return !strings.Contains(strings.ToLower(i.name+" "+i.category+" "+i.description+" "+i.search), q)
+		return !klib.ContainsAllTokens(i.name+" "+i.category+" "+i.description+" "+i.search, q)
 	})
 	const count = 24
 	pages := max(1, (len(items)+count-1)/count)

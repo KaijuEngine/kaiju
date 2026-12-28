@@ -20,6 +20,18 @@ type toolHistory struct {
 	state    ToolState
 }
 
+func (h *toolHistory) HistoryLabel() string {
+	switch h.state {
+	case ToolStateMove:
+		return "Move Entity"
+	case ToolStateRotate:
+		return "Rotate Entity"
+	case ToolStateScale:
+		return "Scale Entity"
+	}
+	return "Transform"
+}
+
 func (h *toolHistory) Redo() {
 	defer tracing.NewRegion("toolHistory.Redo").End()
 	for i, e := range h.entities {

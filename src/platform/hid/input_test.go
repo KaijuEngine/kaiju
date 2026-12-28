@@ -1,6 +1,52 @@
 package hid
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+func TestKeyTapPolling(t *testing.T) {
+	k := NewKeyboard()
+	var states []KeyState
+	k.AddKeyCallback(func(key int, state KeyState) {
+		states = append(states, state)
+	})
+	const key = KeyboardKeyEscape
+	k.SetKeyDown(key)
+	k.SetKeyUp(key)
+	if !k.KeyDown(key) || !k.KeyUp(key) || k.KeyHeld(key) ||
+		!slices.Equal(states, []KeyState{KeyStateDown, KeyStateUp}) {
+		t.Fatalf("tap lost an edge or changed callback order: %v", states)
+	}
+	k.SetKeyUp(key)
+	if !k.KeyDown(key) {
+		t.Fatal("duplicate release erased the press")
+	}
+	k.EndUpdate()
+	if k.KeyDown(key) || k.KeyUp(key) {
+		t.Fatal("tap persisted across frames")
+	}
+	k.SetKeyDownUp(key)
+	if !k.KeyDown(key) || !k.KeyUp(key) {
+		t.Fatal("synthetic tap lost an edge")
+	}
+}
+
+func TestResetCancelsPendingTaps(t *testing.T) {
+	k := NewKeyboard()
+	k.SetKeyDown(KeyboardKeyLeftCtrl)
+	k.SetKeyUp(KeyboardKeyLeftCtrl)
+	k.SetKeyDownUp(KeyboardKeyS)
+	m := NewMouse()
+	m.SetDown(MouseButtonLeft)
+	m.SetUp(MouseButtonLeft)
+	k.Reset()
+	m.Reset()
+	if k.KeyDown(KeyboardKeyLeftCtrl) || k.KeyDown(KeyboardKeyS) ||
+		k.KeyHeld(KeyboardKeyS) || len(k.KeyPresses()) != 0 || m.Pressed(MouseButtonLeft) {
+		t.Fatal("pending input survived focus loss")
+	}
+}
 
 func TestKeyPressModifiers(t *testing.T) {
 	k := NewKeyboard()
@@ -10,6 +56,9 @@ func TestKeyPressModifiers(t *testing.T) {
 	k.SetKeyUp(KeyboardKeyA)
 	k.SetKeyUp(KeyboardKeyLeftCtrl)
 	k.SetKeyDownUp(KeyboardKeyB)
+	if !k.KeyDown(KeyboardKeyLeftCtrl) || !k.KeyDown(KeyboardKeyA) || k.HasCtrl() {
+		t.Fatal("lost a press or applied a released modifier to the next key")
+	}
 	presses := k.KeyPresses()
 	if len(presses) != 3 || presses[1] != (KeyPress{Key: KeyboardKeyA, Ctrl: true}) || presses[2] != (KeyPress{Key: KeyboardKeyB}) {
 		t.Fatalf("presses: %+v", presses)

@@ -59,6 +59,15 @@ func (h *History) BeginTransaction() {
 	h.transactionDepth++
 }
 
+// BeginNamedTransaction groups changes under one Undo/Redo label.
+// When transactions nest, the outermost command owns the label.
+func (h *History) BeginNamedTransaction(label string) {
+	h.BeginTransaction()
+	if h.transactionDepth == 1 {
+		h.transaction.label = label
+	}
+}
+
 // CommitTransaction finalizes the current transaction, adding all queued
 // mementos to the history as a single atomic operation.
 func (h *History) CommitTransaction() {
@@ -165,6 +174,25 @@ func (h *History) AddOrReplaceLast(m Memento) {
 		}
 	}
 	h.Add(m)
+}
+
+// HistoryLabels describes the next available operations without executing them.
+// An empty string leaves the caller's generic Undo or Redo label intact.
+func (h *History) HistoryLabels() (undo, redo string) {
+	if h.position > 0 {
+		undo = historyLabel(h.undoStack[h.position-1])
+	}
+	if h.position < len(h.undoStack) {
+		redo = historyLabel(h.undoStack[h.position])
+	}
+	return
+}
+
+func historyLabel(m Memento) string {
+	if named, ok := m.(interface{ HistoryLabel() string }); ok {
+		return named.HistoryLabel()
+	}
+	return ""
 }
 
 // Undo reverts the most recent memento, moving the current position back.

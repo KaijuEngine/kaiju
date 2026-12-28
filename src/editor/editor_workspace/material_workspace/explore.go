@@ -249,7 +249,7 @@ func (w *Workspace) updateExploration(dt float64) {
 		point := image.Pt(int(pt[0]*size[0]), int(pt[1]*size[1]))
 		x.addPoint(point, matrix.Clamp(matrix.Float(window.Stylus.Pressure), 0, 1))
 	}
-	if cursor.Held() || cursor.Pressed() {
+	if !cursor.Released() && (cursor.Held() || cursor.Pressed()) {
 		return
 	}
 	points := x.drag

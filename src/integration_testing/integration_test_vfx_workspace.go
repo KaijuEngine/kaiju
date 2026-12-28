@@ -373,11 +373,13 @@ func testVFXWorkspace(host *engine.Host) {
 				len(rain.Layers[2].Bindings) == 0 || rain.Layers[2].Bindings[0] != (vfx.Binding{Target: "size", Parameter: "rippleScale"}) {
 				fail("saving the preview lost its binding or saved the override")
 			}
-			click("fxParamReset")
+			click("fxParamResetSelected")
 		case 99:
 			if get("fxPreviewFloat").UI.ToInput().Text() != "0.85" {
 				fail("reset did not restore authored defaults")
 			}
+			get("fxParamSlider").UI.ToSlider().SetValue(.5)
+			click("fxParamReset")
 			click("copyTrack")
 			get("vfxPreset").UI.ToSelect().PickOptionByLabel("violet-ascension")
 		case 102:

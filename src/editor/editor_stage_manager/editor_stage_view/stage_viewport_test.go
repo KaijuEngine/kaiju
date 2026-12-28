@@ -157,6 +157,11 @@ func TestStageViewportRoutingUsesHoveredAndFocusedViewport(t *testing.T) {
 	}
 
 	active, focused, hovered := resolveStageViewportRouting(
+		viewports, 0, -1, matrix.NewVec2(125, 50), true, false, true)
+	if active != 1 || focused != -1 || hovered != 1 {
+		t.Fatal("tap should activate the hovered pane without capturing it")
+	}
+	active, focused, hovered = resolveStageViewportRouting(
 		viewports, 0, -1, matrix.NewVec2(125, 50), true, false, false)
 	if active != 1 || focused != 1 || hovered != 1 {
 		t.Fatalf("pressed routing = active:%d focused:%d hovered:%d, want 1/1/1",
@@ -501,4 +506,23 @@ func newTestStageViewportUI(activeRoot, activeViewport bool) *ui.UI {
 		root.Deactivate()
 	}
 	return viewport
+}
+
+func TestViewportTapSelection(t *testing.T) {
+	v := stageViewWithTestWindow()
+	v.host = engine.NewHost("viewport tap", nil, nil)
+	v.host.Window = windowing.NewHeadless(800, 600)
+	v.selectTool.Init(v.host, v)
+	v.stagePicking.Initialize(v)
+	v.manager.SelectEntity(&editor_stage_manager.StageEntity{})
+	m := &v.host.Window.Mouse
+	m.MoveTo(400, 300, 800, 600)
+	m.SetDown(hid.MouseButtonLeft)
+	m.SetUp(hid.MouseButtonLeft)
+	v.processViewportInteractions(nil)
+	m.EndUpdate()
+	v.processViewportInteractions(nil)
+	if v.selectTool.IsActive() || v.manager.HasSelection() {
+		t.Fatal("empty-space tap must deselect and end the gesture")
+	}
 }

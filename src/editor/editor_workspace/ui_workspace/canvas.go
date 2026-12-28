@@ -223,7 +223,8 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 				w.canvasKeys(k)
 			}
 		}
-	} else if c.drag.mode != "" {
+	}
+	if c.drag.mode != "" {
 		d := &c.drag
 		if d.mode == "pan" {
 			c.pan, c.manual = c.pan.Add(p.Subtract(d.point)), true
@@ -231,7 +232,7 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 		d.point, d.alt = p, k.HasAlt()
 		if k.KeyDown(hid.KeyboardKeyEscape) {
 			c.drag = canvasDrag{}
-		} else if !m.Held(hid.MouseButtonLeft) && !m.Held(hid.MouseButtonMiddle) {
+		} else if !m.Down(hid.MouseButtonLeft) && !m.Down(hid.MouseButtonMiddle) {
 			gesture := *d
 			c.drag = canvasDrag{}
 			if gesture.mode != "pan" && gesture.start.Distance(p) >= 3*matrix.Float(dpi) {
@@ -375,28 +376,35 @@ func (w *UIWorkspace) canvasDown(p matrix.Vec2, k *hid.Keyboard) {
 }
 
 func (w *UIWorkspace) canvasKeys(k *hid.Keyboard) {
-	if k.HasCtrlOrMeta() {
-		return
-	}
 	c := &w.canvas
 	var delta matrix.Vec2
-	switch {
-	case k.KeyDown(hid.KeyboardKeyF):
-		c.fit()
-	case k.KeyDown(hid.KeyboardKey1):
-		c.zoomAt(c.area.Scale(.5), c.dpi)
-	case k.KeyDown(hid.KeyboardKeyR):
-		w.setCanvasTool("drawPanel")
-	case k.KeyDown(hid.KeyboardKeyEscape):
-		w.setCanvasTool("")
-	case k.KeyDown(hid.KeyboardKeyLeft):
-		delta[0] = -1
-	case k.KeyDown(hid.KeyboardKeyRight):
-		delta[0] = 1
-	case k.KeyDown(hid.KeyboardKeyUp):
-		delta[1] = -1
-	case k.KeyDown(hid.KeyboardKeyDown):
-		delta[1] = 1
+	shift := false
+	for _, p := range k.KeyPresses() {
+		if p.HasCtrlOrMeta() {
+			continue
+		}
+		switch p.Key {
+		case hid.KeyboardKeyF:
+			c.fit()
+		case hid.KeyboardKey1:
+			c.zoomAt(c.area.Scale(.5), c.dpi)
+		case hid.KeyboardKeyR:
+			w.setCanvasTool("drawPanel")
+		case hid.KeyboardKeyEscape:
+			w.setCanvasTool("")
+		case hid.KeyboardKeyLeft:
+			delta[0] = -1
+		case hid.KeyboardKeyRight:
+			delta[0] = 1
+		case hid.KeyboardKeyUp:
+			delta[1] = -1
+		case hid.KeyboardKeyDown:
+			delta[1] = 1
+		default:
+			continue
+		}
+		shift = p.Shift
+		break
 	}
 	if delta == (matrix.Vec2{}) {
 		return
@@ -406,7 +414,7 @@ func (w *UIWorkspace) canvasKeys(k *hid.Keyboard) {
 		return
 	}
 	if b.free() {
-		if k.HasShift() {
+		if shift {
 			delta = delta.Scale(10)
 		}
 		w.canvasMove(b, delta)

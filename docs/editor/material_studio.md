@@ -88,7 +88,8 @@ probes require a surface graph.
 
 Choose **Materials** in the library on the left. Search by name or
 description, hover over an entry for a summary, or use the arrows below
-the library to browse more entries. Choosing a preset opens a new copy.
+the library to browse more entries. Search terms can appear in any order.
+Choosing a preset opens a new copy.
 Save your current work first if you want to keep it.
 
 | Starting point | What to try |

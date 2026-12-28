@@ -406,19 +406,25 @@ func (w *UIWorkspace) updateStudio(dt float64) {
 	}
 	w.resizeDock()
 	if !w.playing && !w.typing() {
-		if k.HasCtrlOrMeta() {
-			if k.KeyDown(hid.KeyboardKeyD) {
+		for _, p := range k.KeyPresses() {
+			if p.HasCtrlOrMeta() {
+				if p.Key != hid.KeyboardKeyD {
+					continue
+				}
 				w.duplicateSelection()
+			} else {
+				switch p.Key {
+				case hid.KeyboardKeyDelete:
+					w.deleteSelection()
+				case hid.KeyboardKeyF4:
+					w.zen()
+				case hid.KeyboardKeyReturn:
+					w.editText(w.primary())
+				default:
+					continue
+				}
 			}
-		} else {
-			switch {
-			case k.KeyDown(hid.KeyboardKeyDelete):
-				w.deleteSelection()
-			case k.KeyDown(hid.KeyboardKeyF4):
-				w.zen()
-			case k.KeyDown(hid.KeyboardKeyReturn):
-				w.editText(w.primary())
-			}
+			break
 		}
 	}
 	w.updateCanvas(dt)

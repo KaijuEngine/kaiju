@@ -366,6 +366,27 @@ func TestShadowPacksCurrentPoseBeforeSurface(t *testing.T) {
 	runtime.KeepAlive(material)
 }
 
+func TestShadowPreparedAfterSurfaceDestruction(t *testing.T) {
+	old := lightSkinnedDepthMaterial[0]
+	defer func() { lightSkinnedDepthMaterial[0] = old }()
+	skinned := &Material{}
+	lightSkinnedDepthMaterial[0] = weak.Make(skinned)
+
+	for _, surface := range []DrawInstance{
+		newTestDrawInstance(),
+		&jointTestInstance{ShaderDataBase: NewShaderDataBase()},
+	} {
+		d := Drawing{Material: &Material{}, ShaderData: surface}
+		// A drawing can be removed after queuing it and before PreparePending.
+		surface.Destroy()
+		depth := lightTransformDrawingToDepth(&d, 0, nil)
+		if !depth.ShaderData.IsDestroyed() {
+			t.Errorf("%T left a live shadow", surface)
+		}
+	}
+	runtime.KeepAlive(skinned)
+}
+
 func TestNativeSkinnedShadowFollowsSurfaceAcrossCascades(t *testing.T) {
 	old := lightSkinnedDepthMaterial
 	defer func() { lightSkinnedDepthMaterial = old }()

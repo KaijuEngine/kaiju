@@ -157,7 +157,7 @@ func (b *StatusBar) record(category string, msg editor_logging.Message) {
 	}
 }
 
-type logRow struct{ category, text string }
+type logRow struct{ category, text, trace string }
 
 func logRows(entries []editor_logging.Message, collapse bool) []logRow {
 	rows := make([]logRow, 0, len(entries))
@@ -175,7 +175,7 @@ func logRows(entries []editor_logging.Message, collapse bool) []logRow {
 		if end > i+1 {
 			text = "×" + strconv.Itoa(end-i) + "  " + text
 		}
-		rows = append(rows, logRow{logCategory(m.Category), text})
+		rows = append(rows, logRow{logCategory(m.Category), text, m.Trace})
 		i = end
 	}
 	return rows
@@ -211,6 +211,7 @@ func (b *StatusBar) renderLog(jump bool) {
 		}
 		el := list.Children[i+1]
 		el.InnerLabel().SetText(row.text)
+		el.SetAttribute("data-trace", row.trace)
 		b.doc.SetElementClassesWithoutApply(el, "logLine", row.category)
 		b.doc.ApplySubtreeStyles(el)
 		el.UI.Show()
@@ -329,6 +330,12 @@ func (b *StatusBar) rightClickLogEntry(e *document.Element) {
 				}
 			},
 		},
+	}
+	if trace := e.Attribute("data-trace"); trace != "" {
+		options = append(options, context_menu.ContextMenuOption{
+			Label: "Copy with stack trace",
+			Call:  func() { b.uiMan.Host.Window.CopyToClipboard(text + "\n" + trace) },
+		})
 	}
 	pos := b.uiMan.Host.Window.Mouse.ScreenPosition()
 	context_menu.Show(b.uiMan.Host, options, pos, func() {})

@@ -355,6 +355,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.updateToolbar()
+	w.hierarchyUI.update()
 	resizing := w.updatePanelSizes()
 	// Styles (including responsive media queries) settle in the UI update,
 	// after the window's resize notification.

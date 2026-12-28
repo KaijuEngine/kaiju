@@ -442,3 +442,23 @@ func TestEditorCameraReportsActiveFlyCamera(t *testing.T) {
 		t.Fatalf("fly camera should report active after it starts")
 	}
 }
+
+func TestCameraTapDoesNotStartDrag(t *testing.T) {
+	host := &engine.Host{Window: windowing.NewHeadless(800, 600)}
+	m := &host.Window.Mouse
+	m.MoveTo(400, 300, 800, 600)
+	for _, mode := range []EditorCameraMode{EditorCameraMode3d, EditorCameraMode2d, EditorCameraModeTop} {
+		for _, button := range []int{hid.MouseButtonLeft, hid.MouseButtonMiddle, hid.MouseButtonRight} {
+			e := EditorCamera{Settings: &editor_settings.EditorCameraSettings{}}
+			e.SetViewportBounds(0, 0, 800, 600)
+			e.SetModeForRenderView(mode, host)
+			m.SetDown(button)
+			m.SetUp(button)
+			e.Update(host, 0)
+			if e.dragging || e.IsFlyCameraActive() || host.Window.IsCursorLocked() {
+				t.Errorf("mode %v button %d started a camera drag on tap", mode, button)
+			}
+			m.EndUpdate()
+		}
+	}
+}

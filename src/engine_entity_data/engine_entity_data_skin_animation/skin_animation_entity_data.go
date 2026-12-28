@@ -15,7 +15,6 @@ import (
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/framework"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
@@ -97,30 +96,7 @@ func (a *MeshSkinningAnimation) setup(host *engine.Host) {
 		return
 	}
 	if !skin.HasBones() {
-		ids := klib.ExtractFromSlice(a.joints, func(i int) int32 {
-			return a.joints[i].Id
-		})
-		skin.CreateBones(ids)
-		for i := range a.joints {
-			j := &a.joints[i]
-			bone := skin.BoneByIndex(i)
-			bone.Id = j.Id
-			bone.Skin = j.Skin
-			bone.Transform.Initialize(host.WorkGroup())
-			bone.Transform.SetLocalPosition(j.Position)
-			bone.Transform.SetRotation(j.Rotation)
-			bone.Transform.SetScale(j.Scale)
-		}
-		for i := range a.joints {
-			bone := skin.BoneByIndex(i)
-			j := &a.joints[i]
-			parent := skin.FindBone(j.Parent)
-			if parent != nil {
-				bone.Transform.SetParent(&parent.Transform)
-			} else {
-				bone.Transform.SetParent(&e.Transform)
-			}
-		}
+		framework.BindSkin(skin, a.joints, &e.Transform, host.WorkGroup())
 	}
 	if !a.updateId.IsValid() {
 		a.updateId = host.Updater.AddUpdate(a.update)

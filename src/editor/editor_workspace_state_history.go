@@ -18,6 +18,8 @@ type workspaceStateHistory struct {
 	to   WorkspaceState
 }
 
+func (*workspaceStateHistory) HistoryLabel() string { return "Switch Workspace" }
+
 func (h *workspaceStateHistory) Redo() {
 	defer tracing.NewRegion("workspaceStateHistory.Redo").End()
 	h.ed.setWorkspaceState(h.to)

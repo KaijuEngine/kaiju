@@ -25,6 +25,7 @@ const (
 	MouseRelease = iota
 	MousePress
 	MouseRepeat
+	mouseTap
 	MouseInvalid            = -1
 	MouseButtonStateInvalid = -1
 )
@@ -62,7 +63,7 @@ func (m Mouse) ButtonChanged() bool {
 func (m *Mouse) EndUpdate() {
 	for i := 0; i < MouseButtonLast; i++ {
 		switch m.buttonStates[i] {
-		case MouseRelease:
+		case MouseRelease, mouseTap:
 			m.buttonStates[i] = MouseButtonStateInvalid
 		case MousePress:
 			m.buttonStates[i] = MouseRepeat
@@ -127,14 +128,19 @@ func (m Mouse) Delta() matrix.Vec2 { return matrix.NewVec2(m.DX, m.DY) }
 func (m Mouse) RelativeMotion() matrix.Vec2 { return m.relativeMotion }
 
 func (m *Mouse) SetDown(index int) {
-	if m.buttonStates[index] == MouseInvalid {
+	switch m.buttonStates[index] {
+	case MouseInvalid, MouseRelease, mouseTap:
 		m.buttonStates[index] = MousePress
 		m.buttonChanged = true
 	}
 }
 
 func (m *Mouse) SetUp(index int) {
-	if m.buttonStates[index] != MouseInvalid {
+	switch m.buttonStates[index] {
+	case MousePress:
+		m.buttonStates[index] = mouseTap
+		m.buttonChanged = true
+	case MouseRepeat:
 		m.buttonStates[index] = MouseRelease
 		m.buttonChanged = true
 	}
@@ -144,18 +150,25 @@ func (m *Mouse) ForceHeld(index int) {
 	m.buttonStates[index] = MouseRepeat
 }
 
+// Pressed reports a press this frame, including a completed click.
 func (m Mouse) Pressed(index int) bool {
 	if index > MouseButtonLast {
 		return false
 	}
-	return m.buttonStates[index] == MousePress
+	return m.buttonStates[index] == MousePress || m.buttonStates[index] == mouseTap
 }
 
 func (m Mouse) Released(index int) bool {
 	if index > MouseButtonLast {
 		return false
 	}
-	return m.buttonStates[index] == MouseRelease
+	return m.buttonStates[index] == MouseRelease || m.buttonStates[index] == mouseTap
+}
+
+// Down reports the current button state, including the first frame of a
+// press. A completed tap is Pressed and Released, but no longer Down.
+func (m Mouse) Down(index int) bool {
+	return index >= 0 && index < MouseButtonLast && (m.buttonStates[index] == MousePress || m.buttonStates[index] == MouseRepeat)
 }
 
 func (m Mouse) Held(index int) bool {
@@ -168,6 +181,9 @@ func (m Mouse) Held(index int) bool {
 func (m Mouse) ButtonState(index int) int {
 	if index > MouseButtonLast {
 		return MouseButtonStateInvalid
+	}
+	if m.buttonStates[index] == mouseTap {
+		return MouseRelease
 	}
 	return m.buttonStates[index]
 }
@@ -203,7 +219,8 @@ func (m *Mouse) Reset() {
 	m.ClearMotion()
 	m.hasPosition = false
 	for i := 0; i < MouseButtonLast; i++ {
-		if m.buttonStates[i] == MousePress || m.buttonStates[i] == MouseRepeat {
+		switch m.buttonStates[i] {
+		case MousePress, MouseRepeat, mouseTap:
 			m.buttonStates[i] = MouseRelease
 		}
 	}

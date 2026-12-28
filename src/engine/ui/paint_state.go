@@ -319,9 +319,10 @@ func (u *UI) cssPaintOwner() *UI {
 	if livePaintStates.Load() == 0 {
 		return nil
 	}
+	// Hover workers can update an ancestor's flags at the same time.
+	// Its panel data stays stable for the duration of the update.
 	for target := u; target != nil; {
-		if target.flags&uiBitsHasPaint != 0 && !target.IsType(ElementTypeLabel) &&
-			target.elmData != nil && target.ToPanel().PanelData().paint != 0 {
+		if target.ToPanel().paintState(false) != nil {
 			return target
 		}
 		if target.entity.Parent == nil {

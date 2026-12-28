@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/klib"
 )
 
 const (
@@ -325,11 +326,11 @@ func (w *Workspace) search(e *document.Element) {
 		w.reference.SetTextWithoutEvent("Automation is unavailable in this session.")
 		return
 	}
-	query := strings.ToLower(strings.TrimSpace(e.UI.ToInput().Text()))
+	query := e.UI.ToInput().Text()
 	lines := strings.Split(strings.TrimSpace(w.runner.AutomationHelp()), "\n")
 	var matches []string
 	for _, line := range lines {
-		if strings.Contains(strings.ToLower(line), query) {
+		if klib.ContainsAllTokens(line, query) {
 			name, usage, _ := strings.Cut(line, "  ")
 			matches = append(matches, name, wrapHelpArgs(usage), "")
 		}

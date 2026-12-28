@@ -26,6 +26,21 @@ type transformHistoryPRS struct {
 	scale    matrix.Vec3
 }
 
+func (h *transformHistory) HistoryLabel() string {
+	for i, from := range h.from {
+		to := h.to[i]
+		switch {
+		case from.scale != to.scale:
+			return "Scale Entity"
+		case from.rotation != to.rotation:
+			return "Rotate Entity"
+		case from.position != to.position:
+			return "Move Entity"
+		}
+	}
+	return "Transform"
+}
+
 func (h *transformHistory) Redo() {
 	defer tracing.NewRegion("transformHistory.Redo").End()
 	h.apply(h.to)

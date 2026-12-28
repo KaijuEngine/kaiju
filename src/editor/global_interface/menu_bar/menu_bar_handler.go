@@ -39,7 +39,6 @@ type MenuBarHandler interface {
 	StageView() *editor_stage_view.StageView
 	BuildAndRunCurrentStage()
 	RunPlaytest()
-
 	EditorUpdates()
 	OpenCodeEditor()
 	OpenCodeEditorAt(path string)

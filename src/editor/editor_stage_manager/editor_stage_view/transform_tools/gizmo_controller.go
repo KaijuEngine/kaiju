@@ -139,9 +139,13 @@ func (g *TransformGizmo) Update(mode ToolState, origin matrix.Vec3, interactive 
 	}
 	f.cursor = g.stage.ViewportCursorPosition(editor_controls.EditorCameraMode3d, &w.Cursor)
 	if interactive && !g.Busy() {
-		if kb.KeyDown(hid.KeyboardKeyB) && !kb.HasCtrlOrMeta() {
+		for _, p := range kb.KeyPresses() {
+			if p.Key != hid.KeyboardKeyB || p.HasCtrlOrMeta() {
+				continue
+			}
 			g.detached = !g.detached
 			g.detachedAt = f.cursor
+			break
 		}
 		if kb.KeyDown(hid.KeyboardKeyEscape) {
 			g.detached = false
@@ -176,6 +180,7 @@ func (g *TransformGizmo) Update(mode ToolState, origin matrix.Vec3, interactive 
 	}
 	if g.Busy() {
 		if kb.KeyDown(hid.KeyboardKeyEscape) || (!w.Cursor.Held() && !w.Cursor.Pressed() && !w.Cursor.Released()) {
+			edit.ConsumedPress = started
 			edit.Cancel = !d.pivotEdit
 			g.Hide()
 			return
@@ -213,6 +218,7 @@ func (g *TransformGizmo) Update(mode ToolState, origin matrix.Vec3, interactive 
 		g.canvas.line(f.project(origin), f.center, 1.25, matrix.Color{1, 1, 1, .58})
 		g.canvas.disc(f.project(origin), 3, matrix.ColorWhite())
 	}
+	edit.ConsumedPress = started
 	g.setCursor(hover.kind)
 	g.handles.draw(&g.canvas, &f, hover)
 	if !g.Busy() && !g.detached && !g.temporary && g.stage.Manager().HasSelection() {

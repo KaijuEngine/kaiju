@@ -173,7 +173,7 @@ func (d *WorkspaceDetailsUI) resetTransform(kind transformHistoryType) {
 
 func (d *WorkspaceDetailsUI) resetAllTransforms() {
 	history := d.workspace.Value().ed.History()
-	history.BeginTransaction()
+	history.BeginNamedTransaction("Reset Transform")
 	defer history.CommitTransaction()
 	for kind := range d.transformFields {
 		d.resetTransform(kind)

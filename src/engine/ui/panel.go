@@ -151,6 +151,8 @@ type panelData struct {
 
 	scrollBarX, scrollBarY    *Panel
 	scrollBarsHidden          bool
+	scrollAbsoluteChildren    bool
+	laidOutAbsoluteChildren   bool
 	scrollBarStart            float32
 	scrollBarDrag             matrix.Vec2
 	scroll, offset, maxScroll matrix.Vec2
@@ -710,6 +712,32 @@ func (p *Panel) layoutFlowRows(offsetStart matrix.Vec2, areaWidth float32) (maxS
 	return maxSize, maxRowsX
 }
 
+// layoutAbsoluteChildren offsets the content without feeding the scroll
+// position back into its bounds. These children do not occupy a flow row.
+func (p *Panel) layoutAbsoluteChildren(scroll matrix.Vec2) (bounds matrix.Vec2) {
+	for _, child := range p.entity.Children {
+		if child.IsDestroyed() {
+			continue
+		}
+		u := FirstOnEntity(child)
+		if u == nil || u.layout.Positioning() != PositioningAbsolute || p.isScrollBar(u) {
+			continue
+		}
+		if !u.IsActive() {
+			u.layout.SetRowLayoutOffset(matrix.Vec2{})
+			continue
+		}
+		u.layout.SetRowLayoutOffset(scroll)
+		// Use the same origin as anchorTopLeft, before scrolling.
+		end := u.layout.Offset().Add(u.layout.PixelSize())
+		inner := u.layout.InnerOffset()
+		end[0] += p.layout.border.Left() + inner.Left()
+		end[1] += p.layout.border.Top() - inner.Top()
+		bounds = matrix.Vec2Max(bounds, end)
+	}
+	return bounds
+}
+
 func (p *Panel) panelPostLayoutUpdate() {
 	defer tracing.NewFineRegion("Panel.panelPostLayoutUpdate").End()
 	if !p.Base().IsActive() {
@@ -724,6 +752,13 @@ func (p *Panel) panelPostLayoutUpdate() {
 	}
 	pd := p.PanelData()
 	pd.resolveScroll()
+	wasAbsolute := pd.laidOutAbsoluteChildren
+	pd.laidOutAbsoluteChildren = pd.scrollAbsoluteChildren && !pd.cssViewport &&
+		pd.scrollDirection != PanelScrollDirectionNone && pd.fitContent == ContentFitNone &&
+		p.Base().IsType(ElementTypePanel) && p.usesNativeFlow()
+	if wasAbsolute && !pd.laidOutAbsoluteChildren {
+		p.layoutAbsoluteChildren(matrix.Vec2{})
+	}
 	pd.layoutScroll = pd.scroll
 	offsetStart := matrix.Vec2{-pd.scroll.X(), pd.scroll.Y()}
 	ps := p.layout.PixelSize()
@@ -846,6 +881,9 @@ func (p *Panel) panelPostLayoutUpdate() {
 		}
 	} else {
 		bounds.SetX(maxRowsX)
+		if pd.laidOutAbsoluteChildren {
+			bounds = matrix.Vec2Max(bounds, p.layoutAbsoluteChildren(offsetStart))
+		}
 	}
 	if pd.cssViewport {
 		gutter := float32(0)
@@ -867,14 +905,20 @@ func (p *Panel) panelPostLayoutUpdate() {
 		yScroll += scrollBarWidth
 	}
 	pd.maxScroll = matrix.NewVec2(max(0, bounds.X()-ws.X()), max(0.0, yScroll))
-	if pd.cssViewport {
+	if pd.cssViewport || wasAbsolute || pd.laidOutAbsoluteChildren {
 		placed := pd.scroll
 		pd.scroll.SetX(min(pd.scroll.X(), pd.maxScroll.X()))
 		pd.scroll.SetY(max(pd.scroll.Y(), -pd.maxScroll.Y()))
 		if !matrix.Vec2Approx(placed, pd.scroll) {
 			// The children were placed at the old scroll above.
-			p.invalidateScroll()
+			if wasAbsolute || pd.laidOutAbsoluteChildren {
+				p.Base().SetDirty(DirtyTypeLayout)
+			} else {
+				p.invalidateScroll()
+			}
 		}
+	}
+	if pd.cssViewport {
 		p.syncScrollEvent(pd)
 	}
 	// Reveal the scroll bars only when maxScroll moves by at least the same
@@ -935,6 +979,9 @@ func (p *Panel) InsertChild(target *UI, idx int) {
 }
 
 func (p *Panel) RemoveChild(target *UI) {
+	if p.PanelData().laidOutAbsoluteChildren && target.layout.Positioning() == PositioningAbsolute {
+		target.layout.SetRowLayoutOffset(matrix.Vec2{})
+	}
 	target.Entity().SetParent(nil)
 	target.setScissor(matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax})
 	p.Base().SetDirty(DirtyTypeGenerated)
@@ -1214,6 +1261,17 @@ func (p *Panel) syncScrollEvent(pd *panelData) {
 	} else if !enabled && pd.scrollEvent != 0 {
 		p.Base().RemoveEvent(EventTypeScroll, pd.scrollEvent)
 		pd.scrollEvent = 0
+	}
+}
+
+// SetScrollAbsoluteChildren includes absolutely positioned children in
+// the scroll range of a fixed-size native flow panel. By default they stay
+// pinned. Fixed children and scroll bars always stay pinned.
+func (p *Panel) SetScrollAbsoluteChildren(enabled bool) {
+	pd := p.PanelData()
+	if pd.scrollAbsoluteChildren != enabled {
+		pd.scrollAbsoluteChildren = enabled
+		p.Base().SetDirty(DirtyTypeLayout)
 	}
 }
 

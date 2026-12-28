@@ -7,6 +7,19 @@ import (
 	"kaijuengine.com/editor/editor_logging"
 )
 
+func TestLogTracesFollowFilteredRows(t *testing.T) {
+	rows := logRows([]editor_logging.Message{
+		{Category: "info", Message: "ready"},
+		{Category: "error", Message: "fail", Trace: "one"},
+		{Category: "error", Message: "fail", Trace: "one"},
+		{Category: "error", Message: "fail", Trace: "two"},
+	}, true)
+	got := filterLogRows(rows, "fail")
+	if len(got) != 2 || got[0].trace != "one" || got[1].trace != "two" {
+		t.Fatal(got)
+	}
+}
+
 func TestFilteredLogRetentionAndCollapse(t *testing.T) {
 	b := StatusBar{entries: map[string][]editor_logging.Message{}}
 	b.record("error", editor_logging.Message{Category: "error", Message: "missing"})
