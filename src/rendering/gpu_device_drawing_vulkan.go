@@ -508,6 +508,26 @@ func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
 
 func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, inputs []vk.DescriptorImageInfo, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
+	// Delayed shader creation already reported the failure. Until a reload
+	// succeeds, skip descriptor setup but still retire empty static groups
+	// and keep incomplete shadows out of the cache.
+	if !material.Shader.RenderId.IsValid() {
+		for i := range groups {
+			group := &groups[i]
+			if !group.MatchesLayer(layerMask) {
+				continue
+			}
+			if !group.IsReady() {
+				group.retireEmptyStatic(g.LogicalDevice.destroyGroupViewState)
+				continue
+			}
+			if state := group.viewStates[view.Key()]; state != nil {
+				state.visibleCount = 0
+			}
+			g.passes.shadowFailed = true
+		}
+		return false
+	}
 	batch := &g.Painter.drawScratch.descriptors
 	frame := g.Painter.currentFrame
 	sd := &material.Shader.data
