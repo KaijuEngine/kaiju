@@ -33,12 +33,14 @@ func (w *StageWorkspace) AlignEntityWithView(entity *editor_stage_manager.StageE
 	rotation := viewAlignedRotation(cam.Up(), zAxis)
 	posHistory := &detailTransformHistory{
 		manager:       w.stageView.Manager(),
+		host:          w.Host,
 		entities:      []*editor_stage_manager.StageEntity{entity},
 		transformType: transformHistoryTypePosition,
 		prevValues:    []matrix.Vec3{entity.Transform.Position()},
 	}
 	rotHistory := &detailTransformHistory{
 		manager:       w.stageView.Manager(),
+		host:          w.Host,
 		entities:      []*editor_stage_manager.StageEntity{entity},
 		transformType: transformHistoryTypeRotation,
 		prevValues:    []matrix.Vec3{entity.Transform.Rotation()},

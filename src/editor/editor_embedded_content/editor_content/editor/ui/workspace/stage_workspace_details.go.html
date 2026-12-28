@@ -24,25 +24,25 @@
 					<div class="field propertyRow" title="Set X, Y and Z relative to the parent. Root entities use world coordinates. Editing one axis leaves the other two unchanged.">
 						<span class="label" data-copypaste="entityPosition" onrightclick="onRightClick">Position</span>
 						<div class="edVector axes">
-							<input id="detailsPosX" type="text" title="X" onchange="setPosX" />
-							<input id="detailsPosY" type="text" title="Y" onchange="setPosY" />
-							<input id="detailsPosZ" type="text" title="Z position relative to the parent. The blue arrow points along +Z in the chosen gizmo space. Cameras look along their local -Z." onchange="setPosZ" />
+							<input id="detailsPosX" type="text" title="X" onchange="checkTransform" onsubmit="submitTransform" />
+							<input id="detailsPosY" type="text" title="Y" onchange="checkTransform" onsubmit="submitTransform" />
+							<input id="detailsPosZ" type="text" title="Z position relative to the parent. The blue arrow points along +Z in the chosen gizmo space. Cameras look along their local -Z." onchange="checkTransform" onsubmit="submitTransform" />
 						</div>
 					</div>
 					<div class="field propertyRow" title="Rotate around the local X, Y and Z axes in degrees relative to the parent. Children inherit the rotation.">
 						<span class="label" data-copypaste="entityRotation" onrightclick="onRightClick">Rotation</span>
 						<div class="edVector axes">
-							<input id="detailsRotX" type="text" title="X" onchange="setRotX" />
-							<input id="detailsRotY" type="text" title="Y" onchange="setRotY" />
-							<input id="detailsRotZ" type="text" title="Z" onchange="setRotZ" />
+							<input id="detailsRotX" type="text" title="X" onchange="checkTransform" onsubmit="submitTransform" />
+							<input id="detailsRotY" type="text" title="Y" onchange="checkTransform" onsubmit="submitTransform" />
+							<input id="detailsRotZ" type="text" title="Z" onchange="checkTransform" onsubmit="submitTransform" />
 						</div>
 					</div>
 					<div class="field propertyRow" title="Multiply the local size along X, Y and Z. A value of 1 preserves size, 0 flattens the axis and a negative value mirrors it.">
 						<span class="label" data-copypaste="entityScale" onrightclick="onRightClick">Scale</span>
 						<div class="edVector axes">
-							<input id="detailsScaleX" type="text" title="X" onchange="setScaleX" />
-							<input id="detailsScaleY" type="text" title="Y" onchange="setScaleY" />
-							<input id="detailsScaleZ" type="text" title="Z" onchange="setScaleZ" />
+							<input id="detailsScaleX" type="text" title="X" onchange="checkTransform" onsubmit="submitTransform" />
+							<input id="detailsScaleY" type="text" title="Y" onchange="checkTransform" onsubmit="submitTransform" />
+							<input id="detailsScaleZ" type="text" title="Z" onchange="checkTransform" onsubmit="submitTransform" />
 						</div>
 					</div>
 				</div>

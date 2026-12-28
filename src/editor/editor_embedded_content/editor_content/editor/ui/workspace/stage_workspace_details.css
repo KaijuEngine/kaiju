@@ -44,3 +44,5 @@ button.deleteButton:hover { color: var(--hot); }
 #entityDataList { width: 100%; height: calc(100% - var(--bar) - var(--control) - 12px); overflow-y: auto; }
 .entityDataListEntry { width: 100%; padding: 4px 8px; }
 .entityDataListEntry:hover { background-color: var(--hover); color: white; }
+
+.edVector input.invalidNumber { border: 1px solid var(--error); color: var(--error); }

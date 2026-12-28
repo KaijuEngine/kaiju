@@ -26,8 +26,8 @@ import (
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
-	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/memento"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/stages"
@@ -41,14 +41,6 @@ import (
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
-)
-
-type transformKind int
-
-const (
-	transformPos transformKind = iota
-	transformRot
-	transformScale
 )
 
 type copyPasteKind int
@@ -91,15 +83,7 @@ type WorkspaceDetailsUI struct {
 	pinButton                  *document.Element
 	pinned                     *editor_stage_manager.StageEntity
 	detailsName                *document.Element
-	detailsPosX                *document.Element
-	detailsPosY                *document.Element
-	detailsPosZ                *document.Element
-	detailsRotX                *document.Element
-	detailsRotY                *document.Element
-	detailsRotZ                *document.Element
-	detailsScaleX              *document.Element
-	detailsScaleY              *document.Element
-	detailsScaleZ              *document.Element
+	transformFields            [3][3]*document.Element
 	detailsMultiSelect         *document.Element
 	extensionGroup             *document.Element
 	extensionRows              *document.Element
@@ -122,9 +106,7 @@ type WorkspaceDetailsUI struct {
 	TargetedElementValueReload map[reflect.Value]func()
 	copiedEntityData           weak.Pointer[entity_data_binding.EntityDataEntry]
 	copiedAttribute            any
-	previousPosition           matrix.Vec3
-	previousRotation           matrix.Vec3
-	previousScale              matrix.Vec3
+	shownTransforms            [3]transformDisplay
 }
 
 func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
@@ -153,17 +135,8 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 			dui.workspace.Value().ed.Actions().OpenLuaExtension(el.Attribute("data-extension"))
 		},
 		"submitDetailsName":       dui.submitDetailsName,
-		"setPosX":                 dui.setPosX,
-		"setPosY":                 dui.setPosY,
-		"setPosZ":                 dui.setPosZ,
-		"copyAttribute":           dui.copyAttribute,
-		"pasteAttribute":          dui.pasteAttribute,
-		"setRotX":                 dui.setRotX,
-		"setRotY":                 dui.setRotY,
-		"setRotZ":                 dui.setRotZ,
-		"setScaleX":               dui.setScaleX,
-		"setScaleY":               dui.setScaleY,
-		"setScaleZ":               dui.setScaleZ,
+		"checkTransform":          dui.checkTransform,
+		"submitTransform":         dui.submitTransform,
 		"showEntityDataSelector":  dui.showEntityDataSelector,
 		"closeEntityDataSelector": dui.closeEntityDataSelector,
 		"searchEntityData":        dui.searchEntityData,
@@ -216,15 +189,11 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	dui.renderingGroup, _ = dui.doc.GetElementById("renderingGroup")
 	dui.pinButton, _ = dui.doc.GetElementById("pinDetails")
 	dui.detailsName, _ = dui.doc.GetElementById("detailsName")
-	dui.detailsPosX, _ = dui.doc.GetElementById("detailsPosX")
-	dui.detailsPosY, _ = dui.doc.GetElementById("detailsPosY")
-	dui.detailsPosZ, _ = dui.doc.GetElementById("detailsPosZ")
-	dui.detailsRotX, _ = dui.doc.GetElementById("detailsRotX")
-	dui.detailsRotY, _ = dui.doc.GetElementById("detailsRotY")
-	dui.detailsRotZ, _ = dui.doc.GetElementById("detailsRotZ")
-	dui.detailsScaleX, _ = dui.doc.GetElementById("detailsScaleX")
-	dui.detailsScaleY, _ = dui.doc.GetElementById("detailsScaleY")
-	dui.detailsScaleZ, _ = dui.doc.GetElementById("detailsScaleZ")
+	for kind, prefix := range []string{"detailsPos", "detailsRot", "detailsScale"} {
+		for axis, suffix := range []string{"X", "Y", "Z"} {
+			dui.transformFields[kind][axis], _ = dui.doc.GetElementById(prefix + suffix)
+		}
+	}
 	dui.detailsMultiSelect, _ = dui.doc.GetElementById("detailsMultiSelect")
 	dui.extensionGroup, _ = dui.doc.GetElementById("extensionGroup")
 	dui.extensionRows, _ = dui.doc.GetElementById("extensionRows")
@@ -367,125 +336,6 @@ func (dui *WorkspaceDetailsUI) submitDetailsName(e *document.Element) {
 		w.hierarchyUI.updateEntityName(e.StageData.Description.Id, newName)
 	}
 	w.ed.History().Add(h)
-}
-
-func (dui *WorkspaceDetailsUI) applyTransform(kind transformKind, axis int, v float32) {
-	man := dui.workspace.Value().stageView.Manager()
-	sel := dui.selection()
-	if len(sel) > 1 {
-		sel = man.HierarchyRespectiveSelection()
-	}
-	typ := transformHistoryTypePosition
-	switch kind {
-	case transformPos:
-		typ = transformHistoryTypePosition
-	case transformRot:
-		typ = transformHistoryTypeRotation
-	case transformScale:
-		typ = transformHistoryTypeScale
-	}
-	tformHistory := &detailTransformHistory{
-		manager:       man,
-		transformType: typ,
-		entities:      slices.Clone(sel),
-	}
-	for _, s := range sel {
-		var cur matrix.Vec3
-		switch kind {
-		case transformPos:
-			cur = s.Transform.Position()
-		case transformRot:
-			cur = s.Transform.Rotation()
-		case transformScale:
-			cur = s.Transform.Scale()
-		}
-		tformHistory.prevValues = append(tformHistory.prevValues, cur)
-		switch axis {
-		case 0:
-			cur.SetX(matrix.Float(v))
-		case 1:
-			cur.SetY(matrix.Float(v))
-		case 2:
-			cur.SetZ(matrix.Float(v))
-		}
-		switch kind {
-		case transformPos:
-			s.Transform.SetPosition(cur)
-		case transformRot:
-			s.Transform.SetRotation(cur)
-		case transformScale:
-			s.Transform.SetScale(cur)
-		}
-		tformHistory.nextValues = append(tformHistory.nextValues, cur)
-		man.RefitBVH(s)
-		for _, db := range s.DataBindings() {
-			data_binding_renderer.Updated(db, weak.Make(dui.workspace.Value().Host), s)
-		}
-	}
-	man.OnTransformsChanged.Execute()
-	history := dui.workspace.Value().ed.History()
-	if last, ok := history.Last(); ok {
-		if t, ok := last.(*detailTransformHistory); ok && t.transformType == typ && slices.Equal(t.entities, sel) {
-			tformHistory.prevValues = t.prevValues
-			history.AddOrReplaceLast(tformHistory)
-			return
-		}
-	}
-	history.Add(tformHistory)
-}
-
-func (dui *WorkspaceDetailsUI) setPosX(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setPosX").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformPos, 0, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setPosY(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setPosY").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformPos, 1, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setPosZ(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setPosZ").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformPos, 2, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setRotX(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setRotX").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformRot, 0, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setRotY(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setRotY").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformRot, 1, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setRotZ(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setRotZ").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformRot, 2, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setScaleX(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setScaleX").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformScale, 0, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setScaleY(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setScaleY").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformScale, 1, float32(v))
-}
-
-func (dui *WorkspaceDetailsUI) setScaleZ(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.setScaleZ").End()
-	v := toFloat(e.UI.ToInput().Text())
-	dui.applyTransform(transformScale, 2, float32(v))
 }
 
 func (dui *WorkspaceDetailsUI) showEntityDataSelector(e *document.Element) {
@@ -1377,11 +1227,23 @@ func reflectAssignChanges(e *document.Element, v reflect.Value) bool {
 	}
 	switch v.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		v.SetInt(toInt(inputText))
+		n, err := strconv.ParseInt(strings.TrimSpace(inputText), 10, v.Type().Bits())
+		if err != nil {
+			return false
+		}
+		v.SetInt(n)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		v.SetUint(toUint(inputText))
+		n, err := strconv.ParseUint(strings.TrimSpace(inputText), 10, v.Type().Bits())
+		if err != nil {
+			return false
+		}
+		v.SetUint(n)
 	case reflect.Float32, reflect.Float64:
-		v.SetFloat(toFloat(inputText))
+		n, err := strconv.ParseFloat(strings.TrimSpace(inputText), v.Type().Bits())
+		if err != nil || matrix.IsNaN(n) || matrix.IsInf(n, 0) {
+			return false
+		}
+		v.SetFloat(n)
 	case reflect.String:
 		v.SetString(inputText)
 	case reflect.Bool:
@@ -1415,6 +1277,7 @@ func enumOptionName(fieldName, enumName string) string {
 func (dui *WorkspaceDetailsUI) reload() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reload").End()
 	dui.motionPreview.close()
+	dui.shownTransforms = [3]transformDisplay{}
 	dui.workspace.Value().tooltips.Hide()
 	dui.workspace.Value().StopAudioPreview()
 	sel := dui.selection()
@@ -1449,9 +1312,6 @@ func (dui *WorkspaceDetailsUI) reload() {
 	dui.detailsName.UI.ToInput().SetTextWithoutEvent(e.Name())
 	dui.setMeshInputValue(e.StageData.Description.Mesh)
 	dui.setMaterialInputValue(e.StageData.Description.Material)
-	dui.previousPosition = matrix.Vec3Inf(1)
-	dui.previousRotation = matrix.Vec3Inf(1)
-	dui.previousScale = matrix.Vec3Inf(1)
 	dui.update()
 	// > 0, don't delete template
 	for i := len(dui.boundEntityDataList.Children) - 1; i > 0; i-- {
@@ -1467,7 +1327,6 @@ func (dui *WorkspaceDetailsUI) reload() {
 		g := entity_data_binding.ToDataBinding("Shader data", e.StageData.ShaderData)
 		dui.createDataBindingEntry(&g, dui.shaderInstanceDataTemplate)
 	}
-	// TODO:  Multi-select stuff
 	db := e.DataBindings()
 	for _, a := range db {
 		dui.createDataBindingEntry(a, dui.boundEntityDataTemplate)
@@ -1673,36 +1532,7 @@ func (dui *WorkspaceDetailsUI) update() {
 			return
 		}
 	}
-	p := e.Transform.Position()
-	r := e.Transform.Rotation()
-	s := e.Transform.Scale()
-	if !dui.previousPosition.Equals(p) {
-		dui.previousPosition = p
-		dui.detailsPosX.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousPosition.X(), 3))
-		dui.detailsPosY.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousPosition.Y(), 3))
-		dui.detailsPosZ.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousPosition.Z(), 3))
-	}
-	if !dui.previousRotation.Equals(r) {
-		dui.previousRotation = r
-		dui.detailsRotX.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousRotation.X(), 3))
-		dui.detailsRotY.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousRotation.Y(), 3))
-		dui.detailsRotZ.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousRotation.Z(), 3))
-	}
-	if !dui.previousScale.Equals(s) {
-		dui.previousScale = s
-		dui.detailsScaleX.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousScale.X(), 3))
-		dui.detailsScaleY.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousScale.Y(), 3))
-		dui.detailsScaleZ.UI.ToInput().SetTextWithoutEvent(
-			klib.FormatFloatToNDecimals(dui.previousScale.Z(), 3))
-	}
+	dui.refreshTransforms()
 }
 
 func (dui *WorkspaceDetailsUI) selectAnimationNames(g *entity_data_binding.EntityDataEntry) []string {
@@ -1760,39 +1590,6 @@ func (dui *WorkspaceDetailsUI) selectSpriteClipNames(g *entity_data_binding.Enti
 		out = append(out, anim.Name)
 	}
 	return out
-}
-
-func toInt(str string) int64 {
-	defer tracing.NewRegion("stage_workspace.toInt").End()
-	if str == "" {
-		return 0
-	}
-	if i, err := strconv.ParseInt(str, 10, 64); err == nil {
-		return i
-	}
-	return 0
-}
-
-func toUint(str string) uint64 {
-	defer tracing.NewRegion("stage_workspace.toUint").End()
-	if str == "" {
-		return 0
-	}
-	if i, err := strconv.ParseUint(str, 10, 64); err == nil {
-		return i
-	}
-	return 0
-}
-
-func toFloat(str string) float64 {
-	defer tracing.NewRegion("stage_workspace.toFloat").End()
-	if str == "" {
-		return 0
-	}
-	if f, err := strconv.ParseFloat(str, 64); err == nil {
-		return f
-	}
-	return 0
 }
 
 // Prerequisite:

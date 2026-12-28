@@ -7,7 +7,11 @@
 package stage_workspace
 
 import (
+	"weak"
+
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
 )
 
@@ -21,6 +25,7 @@ const (
 
 type detailTransformHistory struct {
 	manager       *editor_stage_manager.StageManager
+	host          *engine.Host
 	entities      []*editor_stage_manager.StageEntity
 	transformType transformHistoryType
 	prevValues    []matrix.Vec3
@@ -44,6 +49,12 @@ func (h *detailTransformHistory) apply(values []matrix.Vec3) {
 			e.Transform.SetRotation(values[i])
 		case transformHistoryTypeScale:
 			e.Transform.SetScale(values[i])
+		}
+		h.manager.RefitBVH(e)
+		if h.host != nil {
+			for _, db := range e.DataBindings() {
+				data_binding_renderer.Updated(db, weak.Make(h.host), e)
+			}
 		}
 	}
 	h.manager.OnTransformsChanged.Execute()

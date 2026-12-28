@@ -149,6 +149,11 @@ The Details Panel, positioned on the right side, shows properties of the current
 - **Shader Parameters**: Material and shader settings
 - **Content References**: Links to assets and resources
 
+### Editing transforms
+
+Press Enter or leave a field to commit a number. Invalid input is highlighted
+and the previous value is restored on submission.
+
 ## Content Panel
 At the bottom of the interface, the Content Panel serves as an asset browser where you can:
 
