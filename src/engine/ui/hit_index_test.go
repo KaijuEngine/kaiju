@@ -140,6 +140,10 @@ func TestHoverFollowsElementsAddedDeactivatedAndDestroyed(t *testing.T) {
 
 func TestHoverAfterLayoutMovedMoreElementsThanTheHitIndexTracks(t *testing.T) {
 	s := newUIPerfScene(t, 100, false)
+	// Keep a painted row in the list so workers also check the ancestors
+	// of the other cells for CSS transforms during the full hover pass.
+	row := FirstPanelOnEntity(s.content.entity.Children[90])
+	row.SetCSSAffine([6]float64{1, 0, 0, 1, 4, 0}, true)
 	cell := s.cell(1, 1).Base()
 	setTestBackground(cell.ToPanel())
 	s.pointAt(cell, 0, 0)
