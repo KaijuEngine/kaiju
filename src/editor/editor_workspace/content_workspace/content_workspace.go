@@ -110,14 +110,20 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	ids := w.pageData.SetupUIData(w.cache)
 	if err := w.CommonWorkspace.InitializeWithUI(host,
 		"editor/ui/workspace/content_workspace.go.html", w.pageData, map[string]func(*document.Element){
-			"openCompression":       w.openCompression,
-			"folderCompression":     w.folderCompression,
-			"inputFilter":           w.inputFilter,
-			"tagFilter":             w.tagFilter,
-			"chooseFolder":          w.chooseFolder,
-			"selectFolder":          w.selectFolder,
-			"allTypes":              w.allTypes,
-			"resetFilters":          w.resetFilters,
+			"openCompression":   w.openCompression,
+			"folderCompression": w.folderCompression,
+			"inputFilter":       w.inputFilter,
+			"tagFilter":         w.tagFilter,
+			"chooseFolder":      w.chooseFolder,
+			"selectFolder":      w.selectFolder,
+			"allTypes":          w.allTypes,
+			"resetFilters":      w.resetFilters,
+			"showMissing": func(*document.Element) {
+				w.useFolder("Content")
+				search := w.el("contentSearch")
+				search.UI.ToInput().SetTextWithoutEvent("missing:true")
+				w.inputFilter(search)
+			},
 			"toggleTagSearch":       w.toggleTagSearch,
 			"showTagInput":          w.showTagInput,
 			"sortEntries":           w.sortEntries,
@@ -859,7 +865,7 @@ func (w *ContentWorkspace) reviewDeletion(targets []content_database.CachedConte
 }
 
 func deletionWarnings(targets []content_database.CachedContent, find func(string) ([]project.ContentReference, error)) ([]string, error) {
-	var items []string
+	var items, preview []string
 	for _, cc := range targets {
 		refs, err := find(cc.Id())
 		if err != nil {
@@ -867,7 +873,14 @@ func deletionWarnings(targets []content_database.CachedContent, find func(string
 		}
 		if len(refs) > 0 {
 			items = append(items, fmt.Sprintf("%s · referenced by %d sources", cc.Path, len(refs)))
+		} else if len(targets) > 1 && len(preview) < 3 {
+			preview = append(preview, cc.Path)
 		}
+	}
+	// Keep every reference warning above the unreferenced file preview.
+	items = append(items, preview...)
+	if more := len(targets) - len(items); len(targets) > 1 && more > 0 {
+		items = append(items, fmt.Sprintf("… and %d more", more))
 	}
 	return items, nil
 }

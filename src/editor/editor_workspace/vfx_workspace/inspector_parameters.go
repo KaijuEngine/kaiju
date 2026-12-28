@@ -40,14 +40,11 @@ func (w *Workspace) parameterFuncs() map[string]func(*document.Element) {
 				w.changeParameter(p, true)
 			}
 		},
-		"fxParamReset": func(*document.Element) {
-			w.endComparison()
-			if err := w.player.setParameters(nil); err != nil {
-				w.fail(err)
-				return
+		"fxParamReset": func(*document.Element) { w.resetPreview("") },
+		"fxParamResetSelected": func(*document.Element) {
+			if name := w.inspector.parameters.name; name != "" {
+				w.resetPreview(name)
 			}
-			w.refreshParameters(w.inspectedLayer())
-			w.message("Preview restored to parameter defaults")
 		},
 		"fxBindTarget": func(e *document.Element) {
 			w.inspector.parameters.target = e.UI.ToSelect().Value()
@@ -69,6 +66,23 @@ func (w *Workspace) parameterFuncs() map[string]func(*document.Element) {
 			})
 		},
 	}
+}
+
+func (w *Workspace) resetPreview(name string) {
+	w.endComparison()
+	var values vfx.ParameterValues
+	message := "Preview restored to parameter defaults"
+	if name != "" {
+		values = w.player.parameters.Clone()
+		delete(values, name)
+		message = "Preview restored to default for " + name
+	}
+	if err := w.player.setParameters(values); err != nil {
+		w.fail(err)
+		return
+	}
+	w.refreshParameters(w.inspectedLayer())
+	w.message(message)
 }
 
 func (w *Workspace) parameterIndex() int {
@@ -241,7 +255,7 @@ func (w *Workspace) refreshParameters(l *vfx.Layer) {
 	p := params[w.parameterIndex()]
 	w.fx("ParamName").UI.ToInput().SetTextWithoutEvent(p.Name)
 	w.fx("ParamRange").UI.SetVisibility(p.Type == "float")
-	w.fx("ParamSlider").UI.SetVisibility(p.Type == "float")
+	w.fx("ParamSliderRow").UI.SetVisibility(p.Type == "float")
 	if p.Type == "float" {
 		w.fx("ParamMin").UI.ToInput().SetTextWithoutEvent(fmt.Sprint(p.Min))
 		w.fx("ParamMax").UI.ToInput().SetTextWithoutEvent(fmt.Sprint(p.Max))
@@ -269,6 +283,8 @@ func (w *Workspace) showParameter(id string, p vfx.Parameter) {
 			w.fx(id + string(axis)).UI.ToInput().SetTextWithoutEvent(fmt.Sprint(p.Vector[i]))
 		}
 	}
+	_, overridden := w.player.parameters[p.Name]
+	w.fx("ParamResetSelected").UI.SetDisabled(!overridden)
 	w.fx("ParamReset").UI.SetDisabled(len(w.player.parameters) == 0)
 }
 

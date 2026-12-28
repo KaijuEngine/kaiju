@@ -177,6 +177,10 @@ func TestContentTerrainAssets(t *testing.T) {
 	if ed.view.opened != terrain.DefaultPath("MeadowPlants") {
 		t.Fatalf("unexpected terrain %q", ed.view.opened)
 	}
+	w.el("showMissing").UI.ExecuteEvent(ui.EventTypeClick)
+	if search.UI.ToInput().Text() != "missing:true" || tile.UI.IsActive() {
+		t.Fatal("missing files did not replace the current search")
+	}
 	w.resetFilters(nil)
 	ed.fail = true
 	w.terrainAction(pass).Call()

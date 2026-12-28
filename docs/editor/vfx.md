@@ -132,7 +132,9 @@ choose **charge** and drag the **Preview** slider. The orb grows, the seal
 brightens, more sparks rise and the ribbons turn faster. Choose **release**
 under **At start** and replay to see the shockwave and burst. Adjust **tint**
 and **drift** to change the palette and the acceleration of the sparks.
-**Reset all** clears preview values. **Default** changes the asset.
+**Reset selected** restores the current parameter and preserves the other
+preview overrides. **Reset all** clears all preview values. **Default** changes
+the asset.
 
 ![Two simultaneous Arcane Charge instances. The orange instance on the right fires release.](../img/vfx-charge.png)
 

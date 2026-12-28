@@ -315,7 +315,7 @@ func (m *StageManager) DuplicateSelected(proj *project.Project) {
 		return
 	}
 	entries := m.selectionEntries()
-	m.history.BeginTransaction()
+	m.history.BeginNamedTransaction("Duplicate")
 	defer m.history.CommitTransaction()
 	m.ClearSelection()
 	for _, dup := range m.importSelection(entries, proj) {
@@ -786,7 +786,7 @@ func (m *StageManager) SpawnTemplate(host *engine.Host, proj *project.Project, c
 	if err := m.CheckStageReady(); err != nil {
 		return nil, err
 	}
-	m.history.BeginTransaction()
+	m.history.BeginNamedTransaction("Place Template")
 	defer m.history.CommitTransaction()
 	f, err := proj.FileSystem().Open(cc.ContentPath())
 	if err != nil {

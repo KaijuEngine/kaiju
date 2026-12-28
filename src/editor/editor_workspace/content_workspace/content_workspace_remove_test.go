@@ -22,7 +22,7 @@ func TestDeletionWarningsCheckAllSourcesAndStopOnFailure(t *testing.T) {
 		}
 		return nil, nil
 	})
-	if err != nil || len(items) != 1 || !strings.Contains(items[0], "Content/used.png") || !strings.Contains(items[0], "2 sources") {
+	if err != nil || len(items) != 2 || items[1] != "Content/free.png" || !strings.Contains(items[0], "Content/used.png") || !strings.Contains(items[0], "2 sources") {
 		t.Fatalf("unexpected warnings %v: %v", items, err)
 	}
 	failed := errors.New("scan failed")

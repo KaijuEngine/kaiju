@@ -102,6 +102,10 @@
 			</div>
 			<div id="detailsEntityDataTable" class="dataTable">
 				<img id="motionPreview" src="square.png" title="Motion preview at the configured start time and playback speed." />
+				<div class="edSearch inset" title="Filter components by name or property">
+					<input id="componentSearch" type="text" placeholder="Find a component or property" onchange="filterComponents" />
+					<span class="icon">&#xE8B6;</span>
+				</div>
 				<div id="boundEntityDataList">
 					<div id="boundEntityDataTemplate" class="dataBindingBlock">
 						<div class="propertyHeading">

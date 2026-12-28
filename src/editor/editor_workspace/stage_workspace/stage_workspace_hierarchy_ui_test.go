@@ -70,6 +70,45 @@ func newHierarchyWorkspace(t *testing.T) (*StageWorkspace, *propertyEditor) {
 	return w, editor
 }
 
+func TestHierarchyCombinedFiltersAndCount(t *testing.T) {
+	w, _ := newHierarchyWorkspace(t)
+	m, h := w.stageView.Manager(), &w.hierarchyUI
+	camera := m.AddEntity("Front Lens", matrix.Vec3Zero())
+	other := m.AddEntity("Other Lens", matrix.Vec3Zero())
+	data := engine_entity_data_camera.NewCameraDataBinding()
+	entry := entity_data_binding.ToDataBinding("", &data)
+	entry.Gen.RegisterKey = engine_entity_data_camera.BindingKey()
+	camera.AddDataBinding(&entry)
+	m.SelectEntity(other)
+	h.update()
+	if got := h.counts.InnerLabel().Text(); got != "1/2" {
+		t.Fatal(got)
+	}
+	input, _ := h.doc.GetElementById("hierarchySearch")
+	input.UI.ToInput().SetTextWithoutEvent("Lens component:CAMERA locked:false hidden:false")
+	h.hierarchySearch(input)
+	a, _ := h.entityRow(camera)
+	b, _ := h.entityRow(other)
+	if !a.UI.IsActive() || b.UI.IsActive() {
+		t.Fatal("expected just the camera")
+	}
+	m.SetEntityLocked(camera, true)
+	h.update()
+	if a.UI.IsActive() {
+		t.Fatal("locked camera still visible")
+	}
+	camera.Deactivate()
+	input.UI.ToInput().SetTextWithoutEvent("locked:true hidden:true")
+	h.hierarchySearch(input)
+	if !a.UI.IsActive() || b.UI.IsActive() {
+		t.Fatal("missing hidden camera")
+	}
+	h.setupFuncs()["clearHierarchySearch"](nil)
+	if h.isSearching() || !a.UI.IsActive() || !b.UI.IsActive() || input.UI.ToInput().Text() != "" {
+		t.Fatal("clear did not restore rows")
+	}
+}
+
 func TestHierarchyBulkRowsRespectUndoSearchAndSelection(t *testing.T) {
 	w, editor := newHierarchyWorkspace(t)
 	man, hui := w.stageView.Manager(), &w.hierarchyUI

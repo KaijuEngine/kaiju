@@ -29,20 +29,26 @@ import (
 )
 
 type WorkspaceHierarchyUI struct {
-	workspace            weak.Pointer[StageWorkspace]
-	doc                  *document.Document
-	hierarchyArea        *document.Element
-	entityTemplate       *document.Element
-	entityList           *document.Element
-	hierarchyDragPreview *document.Element
-	dragHover            *document.Element
-	extensionMenu        *context_menu.ContextMenu
-	searchQuery          string
-	stylesQueued         bool
-	rowFrame             engine.FrameId
-	createdThisFrame     int
-	waiting              map[*editor_stage_manager.StageEntity]bool
-	pending              []*editor_stage_manager.StageEntity
+	workspace                 weak.Pointer[StageWorkspace]
+	doc                       *document.Document
+	hierarchyArea             *document.Element
+	entityTemplate            *document.Element
+	entityList                *document.Element
+	hierarchyDragPreview      *document.Element
+	dragHover                 *document.Element
+	extensionMenu             *context_menu.ContextMenu
+	searchQuery               string
+	filter                    hierarchyFilter
+	entities                  map[string]*editor_stage_manager.StageEntity
+	counts                    *document.Element
+	selectedCount, totalCount int
+	searchDirty               bool
+	searchRevision            uint64
+	stylesQueued              bool
+	rowFrame                  engine.FrameId
+	createdThisFrame          int
+	waiting                   map[*editor_stage_manager.StageEntity]bool
+	pending                   []*editor_stage_manager.StageEntity
 }
 
 const (
@@ -70,8 +76,13 @@ func (hui *WorkspaceHierarchyUI) setupFuncs() map[string]func(*document.Element)
 				w.stageView.Manager().SelectEntity(e)
 			}
 		},
-		"foldHierarchy":          hui.foldAll,
-		"hierarchySearch":        hui.hierarchySearch,
+		"foldHierarchy":   hui.foldAll,
+		"hierarchySearch": hui.hierarchySearch,
+		"clearHierarchySearch": func(*document.Element) {
+			input, _ := hui.doc.GetElementById("hierarchySearch")
+			input.UI.ToInput().SetTextWithoutEvent("")
+			hui.hierarchySearch(input)
+		},
 		"selectEntity":           hui.selectEntity,
 		"entityContextMenu":      hui.entityContextMenu,
 		"entityToggleChildren":   hui.entityToggleChildren,
@@ -88,6 +99,8 @@ func (hui *WorkspaceHierarchyUI) setupFuncs() map[string]func(*document.Element)
 func (hui *WorkspaceHierarchyUI) setup(w *StageWorkspace) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.setup").End()
 	hui.doc = w.hierarchyDoc
+	hui.entities = make(map[string]*editor_stage_manager.StageEntity)
+	hui.counts, _ = hui.doc.GetElementById("hierarchyCounts")
 	hui.hierarchyArea, _ = hui.doc.GetElementById("hierarchyArea")
 	hui.entityList, _ = hui.doc.GetElementById("entityList")
 	hui.entityTemplate, _ = hui.doc.GetElementById("entityTemplate")
@@ -133,12 +146,75 @@ func (hui *WorkspaceHierarchyUI) hierarchySearch(e *document.Element) {
 
 func (hui *WorkspaceHierarchyUI) isSearching() bool { return hui.searchQuery != "" }
 
+// Coalesce changes during bulk loads and undo transactions.
+func (hui *WorkspaceHierarchyUI) update() {
+	w := hui.workspace.Value()
+	total, selected := len(hui.entities), len(w.stageView.Manager().Selection())
+	if hui.counts != nil && (total != hui.totalCount || selected != hui.selectedCount) {
+		hui.counts.InnerLabel().SetText(strconv.Itoa(selected) + "/" + strconv.Itoa(total))
+		hui.totalCount, hui.selectedCount = total, selected
+	}
+	if hui.isSearching() && (hui.searchDirty || hui.searchRevision != w.ed.History().Revision()) {
+		hui.refreshRowVisibility()
+	}
+}
+
+type hierarchyFilter struct {
+	name, component, locked, hidden string
+}
+
+func parseHierarchyFilter(query string) hierarchyFilter {
+	var f hierarchyFilter
+	var names []string
+	for _, token := range strings.Fields(query) {
+		key, value, _ := strings.Cut(token, ":")
+		switch {
+		case key == "component" && value != "":
+			f.component = value
+		case key == "locked" && (value == "true" || value == "false"):
+			f.locked = value
+		case key == "hidden" && (value == "true" || value == "false"):
+			f.hidden = value
+		default:
+			names = append(names, token)
+		}
+	}
+	f.name = strings.Join(names, " ")
+	return f
+}
+
+func (f hierarchyFilter) matches(name, id string, e *editor_stage_manager.StageEntity) bool {
+	if !hierarchyNameMatches(name, f.name) && !strings.EqualFold(id, f.name) {
+		return false
+	}
+	if e == nil {
+		return f.hidden == "" && f.locked == "" && f.component == ""
+	}
+	if f.locked != "" && e.IsLocked() != (f.locked == "true") || f.hidden != "" && e.IsActive() == (f.hidden == "true") {
+		return false
+	}
+	if f.component == "" {
+		return true
+	}
+	for _, g := range e.DataBindings() {
+		if hierarchyNameMatches(g.Name, f.component) || g.BoundData != nil && hierarchyNameMatches(g.Gen.RegisterKey, f.component) {
+			return true
+		}
+	}
+	return false
+}
+
 // refreshRowVisibility recomputes which hierarchy rows are shown. While a
 // search is active a row is shown when it, or any of its descendants, matches
 // the search, regardless of its collapsed state. Without a search, rows follow
 // the collapsed state of their parents.
 func (hui *WorkspaceHierarchyUI) refreshRowVisibility() {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.refreshRowVisibility").End()
+	hui.filter = parseHierarchyFilter(hui.searchQuery)
+	hui.searchDirty = false
+	if w := hui.workspace.Value(); w != nil && hui.isSearching() {
+		hui.searchRevision = w.ed.History().Revision()
+	}
 	hui.forEachChildRow(hui.entityList, func(row *document.Element) {
 		if hui.isSearching() {
 			hui.applySearchVisibility(row)
@@ -156,7 +232,8 @@ func (hui *WorkspaceHierarchyUI) refreshRowVisibility() {
 // arrow reflects the search result instead of the stored collapsed state so
 // clearing the search can restore it untouched.
 func (hui *WorkspaceHierarchyUI) applySearchVisibility(row *document.Element) bool {
-	visible := hierarchyNameMatches(entryNameLabel(row).Text(), hui.searchQuery) || strings.EqualFold(row.Attribute("id"), hui.searchQuery)
+	id := row.Attribute("id")
+	visible := hui.filter.matches(entryNameLabel(row).Text(), id, hui.entities[id])
 	anyChildVisible := false
 	hui.forEachChildRow(row, func(child *document.Element) {
 		if hui.applySearchVisibility(child) {
@@ -924,6 +1001,7 @@ func (hui *WorkspaceHierarchyUI) clearElementDragEnterColor(e *document.Element)
 
 func (hui *WorkspaceHierarchyUI) entityCreated(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityCreated").End()
+	hui.entities[e.StageData.Description.Id] = e
 	w := hui.workspace.Value()
 	frame := w.Host.Frame()
 	if frame != hui.rowFrame {
@@ -1035,9 +1113,11 @@ func (hui *WorkspaceHierarchyUI) addRow(e *editor_stage_manager.StageEntity, par
 	}
 	activateEvtId := e.OnActivate.Add(func() {
 		refreshEye(true)
+		hui.searchDirty = true
 	})
 	deactivateEvtId := e.OnDeactivate.Add(func() {
 		refreshEye(false)
+		hui.searchDirty = true
 	})
 	eye.UI.Entity().OnDestroy.Add(func() {
 		e.OnActivate.Remove(activateEvtId)
@@ -1046,11 +1126,13 @@ func (hui *WorkspaceHierarchyUI) addRow(e *editor_stage_manager.StageEntity, par
 	hui.doc.ApplySubtreeStyles(cpy)
 	if hui.isSearching() {
 		hui.applySearchVisibility(cpy)
+		hui.searchDirty = true
 	}
 }
 
 func (hui *WorkspaceHierarchyUI) entityLockChanged(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityLockChanged").End()
+	hui.searchDirty = true
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		hui.refreshEntityLock(elm, e.IsLocked())
 		hui.refreshRowClasses(elm)
@@ -1059,6 +1141,8 @@ func (hui *WorkspaceHierarchyUI) entityLockChanged(e *editor_stage_manager.Stage
 
 func (hui *WorkspaceHierarchyUI) entityDestroyed(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDestroyed").End()
+	delete(hui.entities, e.StageData.Description.Id)
+	hui.searchDirty = true
 	delete(hui.waiting, e)
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		parent := elm.Parent.Value()

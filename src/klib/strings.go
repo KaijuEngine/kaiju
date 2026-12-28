@@ -27,6 +27,21 @@ var (
 	snakeCaseMatchAllCap   = regexp.MustCompile("([a-z0-9])([A-Z])")
 )
 
+// ContainsAllTokens matches whitespace-separated search terms in any order,
+// ignoring case. A blank query matches every string.
+func ContainsAllTokens(text, query string) bool {
+	if query == "" {
+		return true
+	}
+	text = strings.ToLower(text)
+	for _, token := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, token) {
+			return false
+		}
+	}
+	return true
+}
+
 func ReplaceStringRecursive(s string, old string, new string) string {
 	for strings.Contains(s, old) {
 		s = strings.Replace(s, old, new, -1)

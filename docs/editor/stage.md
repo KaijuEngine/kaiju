@@ -47,7 +47,9 @@ Use **Search recent messages** to filter that view by message text, time or
 field value. The search ignores case and leaves the counters unchanged.
 **Collapse** groups consecutive duplicates. **Copy visible** copies the
 displayed rows. Turn off **Auto-scroll** to read earlier rows as messages
-arrive. **Clear** resets all views and counters and keeps the log files.
+arrive. Right-click a message with a trace and choose **Copy with stack trace**
+to include the call stack. **Clear** resets all views and counters and keeps
+the log files.
 
 ## Closing the editor
 
@@ -160,6 +162,10 @@ Located on the left side, the Hierarchy Panel displays all entities in your scen
 - Search by part of a name or paste a complete entity ID. Matching rows and
   their parents appear even in collapsed branches. Clear the search to
   restore the previous expansion state.
+- Combine the name or ID with filters such as `component:Camera locked:false`
+  or `hidden:true`. The count beside **Hierarchy** shows selected entities
+  over the total in the Stage, including rows hidden by filters.
+- Open **Edit** to see which Stage operation **Undo** or **Redo** will apply.
 
 ### Entity Management
 - **Selection**: Click on an entity name to select it
@@ -181,6 +187,11 @@ The Details Panel, positioned on the right side, shows properties of the current
 - **Add component** attaches [Go or Lua gameplay](../engine/gameplay_components.md) and built-in components.
 - **Shader Parameters**: Material and shader settings
 - **Content References**: Links to assets and resources
+
+Use **Find a component or property** to filter the attached components.
+A component name shows all its exposed fields. Matching a field shows just
+that property and its component heading. Clear the search to restore
+collapsed groups.
 
 ### Editing transforms
 

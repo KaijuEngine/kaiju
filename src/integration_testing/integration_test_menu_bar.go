@@ -37,6 +37,7 @@ type menuTestHandler struct {
 	settings  editor_settings.Settings
 }
 
+func (h *menuTestHandler) HistoryLabels() (string, string)         { return "Move Entity", "Rename" }
 func (h *menuTestHandler) Actions() *editor_action.Service         { return h.actions }
 func (h *menuTestHandler) Project() *project.Project               { return &h.project }
 func (h *menuTestHandler) StageView() *editor_stage_view.StageView { return &h.stage }
@@ -233,6 +234,15 @@ func testMenuBar(host *engine.Host) {
 		content, _ := tray.GetElementById("contentArea")
 		trayY := elementBoundsRectangle(host, img.Bounds(), content.UI).Min.Y + scale(12)
 		coversTray = trayY >= scale(465) || rowVisible(image.Rect(scale(200), trayY, scale(218), trayY+scale(8)))
+		moveToPaintedCenter(host, menu.GetElementsByClass("menuEntry")[1].UI) // Edit
+	})
+	host.RunAfterFrames(30, func() {
+		for id, want := range map[string]string{"menuUndo": "Undo Move Entity", "menuRedo": "Redo Rename"} {
+			entry, ok := menu.GetElementById(id)
+			if !ok || !entry.UI.IsActive() || entry.InnerLabel().Text() != want {
+				panic("incorrect history label for " + id)
+			}
+		}
 		moveToPaintedCenter(host, menu.GetElementsByClass("menuEntry")[0].UI) // Switch to File.
 	})
 	// Let the File menu process hover before pressing New stage.

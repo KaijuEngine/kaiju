@@ -290,6 +290,13 @@ func (ed *Editor) activeHistory() workspaceHistory {
 	return &ed.history
 }
 
+func (ed *Editor) HistoryLabels() (string, string) {
+	if h, ok := ed.activeHistory().(interface{ HistoryLabels() (string, string) }); ok {
+		return h.HistoryLabels()
+	}
+	return "", ""
+}
+
 func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) editor_action.Result {
 	ed.activeHistory().Undo()
 	return editor_action.Success("undo")

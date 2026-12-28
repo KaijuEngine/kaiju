@@ -271,6 +271,15 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	b.setPopupUiPos(target, pop)
 	b.doc.ApplySubtreeStyles(pop)
 	b.updateShortcuts()
+	if pop.Attribute("id") == "editPopup" {
+		if history, ok := b.handler.(interface{ HistoryLabels() (string, string) }); ok {
+			undo, redo := history.HistoryLabels()
+			for id, label := range map[string]string{"menuUndo": "Undo " + undo, "menuRedo": "Redo " + redo} {
+				entry, _ := b.doc.GetElementById(id)
+				entry.InnerLabel().SetText(label)
+			}
+		}
+	}
 	if pop.Attribute("id") == "filePopup" {
 		entry, _ := b.doc.GetElementById("projectEngine")
 		label := "Project engine..."

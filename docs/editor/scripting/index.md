@@ -30,7 +30,8 @@ making edits.
 ## Find a command and read its result
 
 Search **API reference** for `stage.summary` to find the call you just ran.
-The search matches operation names and example text, ignoring case. Try
+The search matches operation names and example text, ignoring case and
+word order. Try
 `stage.create` to see what you can add. Clear the search to browse all
 operations available in this editor session.
 

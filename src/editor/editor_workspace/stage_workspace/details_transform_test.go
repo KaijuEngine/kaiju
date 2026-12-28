@@ -55,6 +55,9 @@ func TestDetailsSelectionPasteAndReset(t *testing.T) {
 	}
 	beforeRotation := a.Transform.Rotation()
 	d.resetAllTransforms()
+	if undo, _ := ed.history.HistoryLabels(); undo != "Reset Transform" {
+		t.Fatal(undo)
+	}
 	if a.Transform.Position() != matrix.Vec3Zero() || b.Transform.Position() != matrix.Vec3Zero() || a.Transform.Rotation() != matrix.Vec3Zero() || b.Transform.Scale() != matrix.Vec3One() || child.Transform.Position() != childLocal {
 		t.Fatal("reset did not respect selected roots")
 	}
@@ -95,7 +98,13 @@ func TestHierarchyChildMenu(t *testing.T) {
 	if child == parent || child.Parent != &parent.Entity || child.Transform.Position() != matrix.Vec3Zero() || child.Transform.Scale() != matrix.Vec3One() {
 		t.Fatal("expected selected child with identity local transform")
 	}
+	if undo, redo := ed.history.HistoryLabels(); undo != "Create Entity" || redo != "" {
+		t.Fatal(undo, redo)
+	}
 	ed.history.Undo()
+	if undo, redo := ed.history.HistoryLabels(); undo != "Selection" || redo != "Create Entity" {
+		t.Fatal(undo, redo)
+	}
 	if !child.IsDeleted() || m.LastSelected() != parent {
 		t.Fatal("undo creation should restore parent selection")
 	}

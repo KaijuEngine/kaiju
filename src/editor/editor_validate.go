@@ -26,20 +26,24 @@ func (ed *Editor) validateAuthoring() error {
 				slog.Error("Authoring validation failed", "error", err)
 				return
 			}
-			for _, issue := range append(r.Issues, r.Warnings...) {
+			for i, issue := range append(r.Issues, r.Warnings...) {
+				log := slog.Warn
+				if i < len(r.Issues) {
+					log = slog.Error
+				}
 				where := issue.Path
 				for _, part := range []string{issue.Name, issue.Component, issue.Field} {
 					if part != "" {
 						where += " / " + part
 					}
 				}
-				slog.Warn(fmt.Sprintf("%s [%s] %s", where, issue.Code, issue.Message), "asset", issue.Asset, "entity", issue.Entity)
+				log(fmt.Sprintf("%s [%s] %s", where, issue.Code, issue.Message), "asset", issue.Asset, "entity", issue.Entity)
 			}
 			summary := fmt.Sprintf("Authoring check · %d issues · %d warnings · %d/%d editable materials · %d components · %d stages", len(r.Issues), len(r.Warnings), r.EditableMaterials, r.Materials, r.Components, r.Stages)
 			if r.Valid {
 				slog.Info(summary)
 			} else {
-				slog.Warn(summary + " · Click for details")
+				slog.Error(summary + " · Click for details")
 			}
 		}()
 		return nil, nil

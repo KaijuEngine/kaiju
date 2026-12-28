@@ -88,6 +88,12 @@ func TestInspectorParameters(t *testing.T) {
 		v.Value(params[2]).Vector != (matrix.Vec3{1, 2, -4}) {
 		t.Fatal("incorrect preview overrides", v)
 	}
+	click("ParamResetSelected")
+	settle(t, &w.player)
+	v = w.player.parameters
+	if len(v) != 2 || v.Value(params[0]).Default != .5 || v.Value(params[1]).Color != matrix.ColorGreen() || v.Value(params[2]).Vector != params[2].Vector {
+		t.Fatal("reset selected did not preserve other preview overrides", v)
+	}
 	click("ParamReset")
 	settle(t, &w.player)
 	if w.model.Dirty() || !bytes.Equal(raw, w.model.Data()) || len(w.player.parameters) != 0 || !slices.Equal(before, b.Sprites(0)) {
