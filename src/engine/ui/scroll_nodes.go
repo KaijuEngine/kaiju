@@ -88,8 +88,8 @@ func (p *Panel) isScrollNode() bool {
 }
 
 // scrollsChild reports whether p's scroll moves child, one of its children.
-// Scroll bars, fixed children, children that native flow does not place,
-// and absolute children stay where they are.
+// Scroll bars and fixed children stay pinned. Native flow panels can opt
+// in to scrolling absolute children alongside their rows.
 func (p *Panel) scrollsChild(child *UI) bool {
 	if child == nil || p.isScrollBar(child) {
 		return false
@@ -98,6 +98,9 @@ func (p *Panel) scrollsChild(child *UI) bool {
 	case PositioningFixed:
 		return false
 	case PositioningAbsolute:
+		if p.PanelData().laidOutAbsoluteChildren {
+			return true
+		}
 		if child.IsType(ElementTypeLabel) {
 			return false
 		}

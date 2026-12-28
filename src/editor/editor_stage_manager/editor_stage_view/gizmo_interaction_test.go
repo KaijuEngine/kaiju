@@ -273,3 +273,42 @@ func TestDuplicateGizmoEscape(t *testing.T) {
 		t.Fatalf("duplicate cancellation left %d entities, selection %v", len(v.manager.Entities()), v.manager.IsSelected(e))
 	}
 }
+
+func TestGizmoTapDoesNotPickThroughHandle(t *testing.T) {
+	v, e := gizmoTestView(ToolStateMove)
+	v.stagePicking.Initialize(v)
+	v.selectTool.Init(v.host, v)
+	m := &v.host.Window.Mouse
+	m.MoveTo(469, 307, 800, 600)
+	m.SetDown(hid.MouseButtonLeft)
+	m.SetUp(hid.MouseButtonLeft)
+	v.processViewportInteractions(nil)
+	if !v.manager.IsSelected(e) || v.IsManipulatingGizmo() || v.selectTool.IsActive() {
+		t.Fatal("tap on a handle must finish without starting another selection")
+	}
+}
+
+func TestVertexSnapTapDoesNotStartDrag(t *testing.T) {
+	v, e := gizmoTestView(ToolStateMove)
+	v.host.Cameras.Primary.ChangeCamera(v.camera.Camera())
+	e.StageData.SnapVertices = []matrix.Vec3{matrix.Vec3Zero()}
+	snap := &v.vertexSnap
+	snap.view, snap.transformManager = v, &v.transformMan
+	win := v.host.Window
+	win.Keyboard.SetKeyDown(hid.KeyboardKeyV)
+	win.Mouse.MoveTo(400, 300, 800, 600)
+	if _, ok := snap.pickSource(v.host); !ok {
+		t.Fatal("test must hit the source vertex")
+	}
+	win.Mouse.SetDown(hid.MouseButtonLeft)
+	win.Mouse.SetUp(hid.MouseButtonLeft)
+	if !snap.Update(v.host) || snap.IsBusy() {
+		t.Fatal("vertex tap started a drag")
+	}
+	win.EndUpdate()
+	win.Mouse.MoveTo(480, 300, 800, 600)
+	snap.Update(v.host)
+	if !e.Transform.WorldPosition().IsZero() || v.transformMan.memento != nil {
+		t.Fatal("pointer motion after release moved the selection")
+	}
+}

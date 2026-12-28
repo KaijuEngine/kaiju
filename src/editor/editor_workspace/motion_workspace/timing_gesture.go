@@ -342,7 +342,7 @@ func (w *Workspace) updateTiming() {
 	if t.drag != nil {
 		mouse := &w.Host.Window.Mouse
 		if pt, ok := view.UI.CursorPositionInBox(); ok {
-			w.moveTiming(int(pt.X()*matrix.Float(t.width)), !mouse.Pressed(hid.MouseButtonLeft) && !mouse.Held(hid.MouseButtonLeft))
+			w.moveTiming(int(pt.X()*matrix.Float(t.width)), !mouse.Down(hid.MouseButtonLeft))
 		} else {
 			w.cancelTiming()
 		}

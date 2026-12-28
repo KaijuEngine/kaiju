@@ -344,7 +344,7 @@ func (o *Overlay) handlePointer() {
 		}
 	}
 
-	if !o.dragging && inside && m.Pressed(hid.MouseButtonLeft) {
+	if !o.dragging && inside && m.ButtonState(hid.MouseButtonLeft) == hid.MousePress {
 		o.dragging = true
 		o.dragStart = local
 		o.dragStartPan = o.view.pan

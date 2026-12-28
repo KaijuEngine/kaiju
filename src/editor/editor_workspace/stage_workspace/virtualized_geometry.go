@@ -372,7 +372,7 @@ func (o *geometryOverlay) updateComparison(w *StageWorkspace, view *rendering.Re
 			o.fraction = float32(fraction)
 			o.image.Base().SetDirty(ui.DirtyTypeScissor)
 		}
-		if !mouse.Held(hid.MouseButtonLeft) && !mouse.Pressed(hid.MouseButtonLeft) {
+		if !mouse.Down(hid.MouseButtonLeft) {
 			o.dragging = false
 		}
 	}

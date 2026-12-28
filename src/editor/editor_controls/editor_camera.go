@@ -274,7 +274,7 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 		if e.flyDrag != nil && !e.flyDrag.Active() {
 			e.StopFlyCamera()
 		}
-		if m.Pressed(hid.MouseButtonRight) && !kb.HasAlt() && e.mouseInViewport(host) {
+		if m.ButtonState(hid.MouseButtonRight) == hid.MousePress && !kb.HasAlt() && e.mouseInViewport(host) {
 			// Start at the pointer and skip motion accumulated before the click.
 			// If the OS refuses capture, fly with visible, unlocked frame deltas.
 			if !e.isMovingCamera {
@@ -519,8 +519,9 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		changed = true
 	}
 
-	if mouseInside && (mouse.Pressed(hid.MouseButtonLeft) || mouse.Pressed(hid.MouseButtonMiddle) ||
-		(mouse.Pressed(hid.MouseButtonRight) && kb.HasAlt())) {
+	if mouseInside && (mouse.ButtonState(hid.MouseButtonLeft) == hid.MousePress ||
+		mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress ||
+		(mouse.ButtonState(hid.MouseButtonRight) == hid.MousePress && kb.HasAlt())) {
 		e.dragging = true
 		e.mouseDown = mp
 		rg := int(math.Abs(float64(int(matrix.Rad2Deg(tc.Pitch())) % 360)))
@@ -529,7 +530,7 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		} else {
 			e.yawScale = -rotScale
 		}
-		if mouse.Pressed(hid.MouseButtonMiddle) {
+		if mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress {
 			changed = true
 		}
 	} else if e.dragging && mouse.Held(hid.MouseButtonLeft) {
@@ -588,11 +589,11 @@ func (e *EditorCamera) update2d(host *engine.Host, _ float64) (changed bool) {
 	kb := &host.Window.Keyboard
 	mp := e.mousePosition(host)
 	mouseInside := e.mouseInViewport(host)
-	if mouseInside && (mouse.Pressed(hid.MouseButtonMiddle) ||
-		(mouse.Pressed(hid.MouseButtonRight) && kb.HasAlt())) {
+	if mouseInside && (mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress ||
+		(mouse.ButtonState(hid.MouseButtonRight) == hid.MousePress && kb.HasAlt())) {
 		e.dragging = true
 		e.mouseDown = mp
-		if mouse.Pressed(hid.MouseButtonMiddle) {
+		if mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress {
 			changed = true
 		}
 	} else if e.dragging && mouse.Held(hid.MouseButtonMiddle) {
@@ -668,11 +669,11 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 	kb := &host.Window.Keyboard
 	mp := e.mousePosition(host)
 	mouseInside := e.mouseInViewport(host)
-	if mouseInside && (mouse.Pressed(hid.MouseButtonMiddle) ||
-		(mouse.Pressed(hid.MouseButtonRight) && kb.HasAlt())) {
+	if mouseInside && (mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress ||
+		(mouse.ButtonState(hid.MouseButtonRight) == hid.MousePress && kb.HasAlt())) {
 		e.dragging = true
 		e.mouseDown = mp
-		if mouse.Pressed(hid.MouseButtonMiddle) {
+		if mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress {
 			changed = true
 		}
 	} else if e.dragging && mouse.Held(hid.MouseButtonMiddle) {

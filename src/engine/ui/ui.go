@@ -168,9 +168,8 @@ const (
 	// now, so the changes layout makes to it are not counted as new changes
 	// (see noteChange). Clean sets and clears it within one pass.
 	uiBitsCleaning
-	// uiBitsHasPaint is set when the element gets a CSS paint state, so
-	// cssPaintOwner can skip ancestors without one by reading only their
-	// flags. Elements keep their paint state until they are destroyed.
+	// uiBitsHasPaint lets nativeLayout skip elements with CSS paint.
+	// Elements keep their paint state until they are destroyed.
 	uiBitsHasPaint
 	// uiBitsTicking marks an element registered with Manager.addTicker. A
 	// pooled UI that is reused starts without it, so a stale registration is
@@ -368,11 +367,13 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	// that path represented in the UI visibility layer so a later CSS refresh
 	// cannot accidentally undo an application-requested deactivation.
 	ui.entity.OnActivate.Add(func() {
+		ui.invalidateAbsoluteScroll()
 		ui.flags.resetHidden()
 		ui.noteChange()
 		ui.paintChanged()
 	})
 	ui.entity.OnDeactivate.Add(func() {
+		ui.invalidateAbsoluteScroll()
 		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
 			ui.flags.setHidden()
 		}
@@ -387,6 +388,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	ui.layout.initialize(ui)
 	// Window resizes are handled once per manager (Manager.onWindowResize).
 	ui.entity.OnDestroy.Add(func() {
+		ui.invalidateAbsoluteScroll()
 		ui.noteChange()
 		ui.paintStructureChanged()
 		ui.flags &^= uiBitsHasPaint
@@ -1516,16 +1518,31 @@ func (ui *UI) layoutChanged(dirtyType DirtyType) {
 	ui.SetDirty(dirtyType)
 }
 
-// offsetChanged records that ui's offset changed. An offset places only the
-// element itself: no layout reads it from its children (native and HTML
-// flow, flex, grid and Panel.boundsChildren read sizes, margins and
-// positioning), and the descendants' transforms follow ui's. So outside
-// layout the change is a move, which layout applies without laying anything
-// out (see UI.moveTree). During layout ui is dirtied as before, so the pass
-// that changed the offset places ui again. (A markup child whose left, right
-// or bottom is inherit copies ui's offset when it is styled, not on a move.)
+// absoluteScrollParent returns the panel whose scroll range depends on
+// this element's offset and visibility.
+func (ui *UI) absoluteScrollParent() *UI {
+	if ui.layout.Positioning() == PositioningAbsolute {
+		if parent := ui.parentUI(); parent != nil && parent.IsValid() && parent.IsType(ElementTypePanel) {
+			p := parent.ToPanel()
+			if p.PanelData().laidOutAbsoluteChildren && !p.isScrollBar(ui) {
+				return parent
+			}
+		}
+	}
+	return nil
+}
+
+func (ui *UI) invalidateAbsoluteScroll() {
+	if parent := ui.absoluteScrollParent(); parent != nil {
+		parent.SetDirty(DirtyTypeLayout)
+	}
+}
+
+// offsetChanged records a move (see UI.moveTree). Only a panel that scrolls
+// absolute children reads their offsets during layout. During a layout pass,
+// dirty the element so the pass that changed the offset places it again.
 func (ui *UI) offsetChanged() {
-	if ui.flags&uiBitsCleaning != 0 {
+	if ui.flags&uiBitsCleaning != 0 || ui.absoluteScrollParent() != nil {
 		ui.layoutChanged(DirtyTypeLayout)
 		return
 	}

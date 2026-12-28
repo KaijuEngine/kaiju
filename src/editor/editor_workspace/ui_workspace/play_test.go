@@ -75,3 +75,16 @@ func TestPlaybackResumeKeepsHeldControlsAndSeparatesFreshPress(t *testing.T) {
 		t.Fatalf("lost fresh press: %+v", fresh)
 	}
 }
+
+func TestPlaybackForwardsCompletedTaps(t *testing.T) {
+	var p playback
+	m, k := hid.NewMouse(), hid.NewKeyboard()
+	m.SetDown(hid.MouseButtonLeft)
+	m.SetUp(hid.MouseButtonLeft)
+	k.SetKeyDown(hid.KeyboardKeyA)
+	k.SetKeyUp(hid.KeyboardKeyA)
+	in := p.sample(&m, &k, 42, 62, true, false)
+	if !in.Down || !in.Up || !slices.Equal(in.Keys, []int{hid.KeyboardKeyA}) || !slices.Equal(in.Releases, in.Keys) || p.pressed || p.held[hid.KeyboardKeyA] {
+		t.Fatalf("playback lost a tap or kept it held: %+v", in)
+	}
+}

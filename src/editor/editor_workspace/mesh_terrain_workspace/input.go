@@ -251,6 +251,14 @@ func (v *terrainViewport) finishStroke(cancel bool) {
 	v.w.changed()
 }
 
+func (v *terrainViewport) endPointerGesture() {
+	v.finishGizmo(false)
+	v.lastElement = 0
+	v.endFoliageStroke(false)
+	v.finishKnot(false)
+	v.finishStroke(false)
+}
+
 func (v *terrainViewport) update(dt float64) {
 	w := v.w
 	v.pollClusters()
@@ -346,18 +354,14 @@ func (v *terrainViewport) update(dt float64) {
 			}
 		}
 	}
-	if !left && !held {
-		v.finishGizmo(false)
-		v.lastElement = 0
-		v.endFoliageStroke(false)
-		v.finishKnot(false)
+	if v.drag != nil && v.drag.session != w.session {
+		v.finishStroke(true)
 	}
-	if v.drag != nil {
-		if v.drag.session != w.session {
-			v.finishStroke(true)
-		} else if !left && !held {
-			v.finishStroke(false)
-		}
+	if !left && !held {
+		v.endPointerGesture()
+	} else if left && mouse.Released(hid.MouseButtonLeft) {
+		// Allow the initial stamp, then close its undo step before another tap.
+		defer v.endPointerGesture()
 	}
 	if v.camera.Update(w.Host, dt) || !v.hovered || kb.HasAlt() || w.UiMan.Group.HasRequests() {
 		v.inspect(v.overview)

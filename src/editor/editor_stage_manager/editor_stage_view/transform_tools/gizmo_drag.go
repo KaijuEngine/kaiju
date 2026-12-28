@@ -11,6 +11,7 @@ import (
 // The stage applies the same values to every hierarchy root and records
 // exactly one history entry at release.
 type GizmoEdit struct {
+	ConsumedPress                    bool // Includes pivot edits that don't transform the selection.
 	Start, Duplicate, Commit, Cancel bool
 	Pivot, Delta, Scale              matrix.Vec3
 	Rotation                         matrix.Quaternion

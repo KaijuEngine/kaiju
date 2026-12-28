@@ -104,6 +104,9 @@ func (v *StageView) updateAudioRadius() bool {
 			continue
 		}
 		if mouse.Pressed(hid.MouseButtonLeft) {
+			if mouse.Released(hid.MouseButtonLeft) {
+				return true
+			}
 			t.entity, t.data = e, d
 			t.startRadius = radius
 			t.center = center.AsVec2()

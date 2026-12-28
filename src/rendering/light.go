@@ -303,7 +303,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawIn
 		}
 		base := NewShaderDataBase()
 		copy.ShaderData = WithSkinning(&LightShadowShaderData{ShaderDataBase: base, LightIndex: -1}, skin)
-		drawing.ShaderData.addShadow(copy.ShaderData)
+		LinkDrawInstanceLifecycle(drawing.ShaderData, copy.ShaderData)
 		return copy
 	}
 	masked := lightMaskedDepthMaterial[cascade].Value()
@@ -331,7 +331,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawIn
 	} else {
 		copy.ShaderData = &LightShadowShaderData{ShaderDataBase: base, LightIndex: -1, modelSource: modelSource}
 	}
-	drawing.ShaderData.addShadow(copy.ShaderData)
+	LinkDrawInstanceLifecycle(drawing.ShaderData, copy.ShaderData)
 	return copy
 }
 
