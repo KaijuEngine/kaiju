@@ -3,10 +3,27 @@
 [Lantern Pass](../examples/automation/mesh_terrain_islands.lua) is a stylized
 study of an overhang above a winding path. Its four layers contain 51 named
 mesh sections. Select a section in Stage, or edit the corresponding Convert
-operation in [**Terrain**](mesh_terrain.md#open-a-saved-terrain) and republish. The cliff ribs, meadow, cloud
-clusters and distant haze use painted vertex colors. The broad meadow
-shadow stays in place if you move the overhang. Tune the cel and rim
-controls in `Content/Looks/LanternPass.material` in Material Studio.
+operation in [**Terrain**](mesh_terrain.md#open-a-saved-terrain) and republish.
+Each island's cliffs and meadow share a continuous mesh. The sculpt uses
+a coarse copy of the rock height map to shape the stone. In Material
+Studio, open `Content/Looks/LanternPass.material` and expand **Cliff detail**.
+**Additional relief (m)** displaces the cliff vertices. **Normal strength**
+controls the shading of smaller chips and seams. Use **Mineral bands**
+to adjust the color contrast of the rock strata. A vertex mask fades
+these effects at the grass line. The broad meadow shadow uses painted
+vertex colors and stays in place if you move the overhang.
+
+Four editable cloud banks share a [procedurally lit atlas](../examples/automation/island_clouds/main.go).
+The generator lights overlapping billows from above and to the left.
+The lighting follows each mesh if you move it. **Sky → Cloud blend**
+mixes the baked light with the painted sky gradient. The atlas alpha
+softens cloud edges into this gradient. The shells are opaque and the
+gradient is tuned for the overlook, so moving them or viewing them from
+the side can reveal their outlines.
+
+Use **Lantern portrait** for the view below. **Pass overlook** is the
+main camera in Play. A localized volume in Lighting adds mist below
+the smaller island.
 
 ![Lantern Pass overlook with a trail below a grassy overhang](../img/mesh-terrain-islands.png)
 
@@ -30,18 +47,63 @@ source scans were available for a pixel comparison.
 Use two fresh projects with blank stages. From the checkout root in
 PowerShell 7.3 or later, set `$islands` and `$valley` to their directories.
 Build the editor first. Run the Cinder Fold script's header commands with
-`$project = $valley`. For Lantern Pass, run the following once.
+`$project = $valley`. For Lantern Pass, run the following once. The
+[map generator](../examples/automation/island_rock_maps/main.go) produces
+matching 1024 × 1024 height and normal maps and a 64 × 64 height sample
+for the sculpt. The [material script](../examples/automation/mesh_terrain_island_rock.lua)
+imports the maps and adds the editable cliff controls.
 
 ```powershell
+$kaiju = (Resolve-Path .\kaijuengine.com.exe).Path
 $example = 'docs/examples/automation/mesh_terrain_islands.lua'
-foreach ($step in 'material','save','compile','place') {
+$rock = 'docs/examples/automation/mesh_terrain_island_rock.lua'
+$maps = Join-Path (Resolve-Path $islands).Path 'Imports'
+& $kaiju validate --project $islands
+if ($LASTEXITCODE) { throw "Check the blank project before generating the scene" }
+go -C src run ../docs/examples/automation/island_rock_maps/main.go -out $maps
+if ($LASTEXITCODE) { throw "Rock map generation failed" }
+go -C src run ../docs/examples/automation/island_clouds/main.go -out $maps
+if ($LASTEXITCODE) { throw "Cloud generation failed" }
+& $kaiju run $example --project $islands --allow-save --params '{"step":"material"}'
+if ($LASTEXITCODE) { throw "Lantern Pass material failed" }
+foreach ($step in 'height','normal','cloud','save') {
     $params = @{step=$step} | ConvertTo-Json -Compress
-    .\kaijuengine.com.exe run $example --project $islands --allow-save --params $params
+    & $kaiju run $rock --project $islands --allow-save --params $params
+    if ($LASTEXITCODE) { throw "Rock material failed during $step" }
+}
+& $kaiju run $rock --project $islands --params '{"step":"verify"}'
+if ($LASTEXITCODE) { throw "Rock material verification failed" }
+$sculpt = Get-Content (Join-Path $maps 'height.json') -Raw | ConvertFrom-Json -AsHashtable
+$sculpt.step = 'save'
+$sculpt.elevate = $true
+& $kaiju run $example --project $islands --allow-save --params ($sculpt | ConvertTo-Json -Compress)
+if ($LASTEXITCODE) { throw "Lantern Pass sculpt failed" }
+foreach ($step in 'compile','place','mist') {
+    $params = @{step=$step; elevate=$true} | ConvertTo-Json -Compress
+    & $kaiju run $example --project $islands --allow-save --params $params
     if ($LASTEXITCODE) { throw "Lantern Pass failed during $step" }
 }
-.\kaijuengine.com.exe validate --project $islands
-.\kaijuengine.com.exe render --project $islands --target production --camera 'Pass overlook' --width 960 --height 1080 --out Pass.png
+& $kaiju validate --project $islands
+if ($LASTEXITCODE) { throw "Validation failed" }
+& $kaiju render --project $islands --target production --camera 'Lantern portrait' --width 960 --height 1080 --out Pass.png
 ```
+
+### Check Lantern Pass in Play
+
+If Play flattens the sky gradient or shows blue outlines around the clouds,
+select the source mesh for **Blue hour** in Content. Its flat backdrop
+uses vertex colors to paint the sky. Set **Virtualized Geometry** to
+**Disabled** and use **Reload** to reimport just that mesh. Recheck the
+setting after recompiling the terrain.
+
+**Lantern portrait** views the islands from about 100 m away. If you enable
+[HLOD](mesh_terrain_audit/layers.md#regional-hlod), keep the first switch
+beyond that range. In desktop Play we tested switches at 115, 250 and
+300 m with virtualized geometry enabled on the other terrain meshes.
+Together these settings reduced visible changes to the islands at startup
+and the blue outlines around the clouds.
+
+### Compare the saved scenes
 
 The [comparison runner](../examples/automation/mesh_terrain_compare.ps1)
 reads the saved scenes. Run it again after edits. Use `-Destination` to
@@ -68,7 +130,7 @@ originals in the same way. A camera change should affect the Play projection.
 
 | Saved project | Stage entities | Terrain documents | Editable materials | Checks on the development projects |
 | --- | ---: | ---: | ---: | --- |
-| Lantern Pass | 54 | 1 | 1/1 | Overlook field of view 45° → 50° → 45°, High garden offset 0 → 0.25 → 0, rim power 4.2 → 5 → 4.2 |
+| Lantern Pass | 55 | 1 | 1/1 | Overlook field of view 45° → 50° → 45°, High garden offset 0 → 0.25 → 0, additional cliff relief 0.12 m → 0.04 m → 0.12 m, cloud blend 1 → 0 → 1 |
 | Cinder Fold | 987 | 4 | 4/4 | Field of view 52° → 49° → 52°, shale offset 0 → 0.125 → 0, stone roughness 0.79 → 0.68 → 0.79 |
 | [Mossbank](mesh_terrain.md#blend-ground-color-onto-nearby-rocks) | 9 | 1 | 2/2 | Grid size 0 → 0.025 → 0, blend distance 1.05 → 0.65 → 1.05 and receiver activation in Play |
 
@@ -102,6 +164,10 @@ test, preserving the shafts and reflections at Low reduced the RGB error
 from about 21 to 9, so all three settings retain them.
 
 ## Example measurements
+
+The Lantern Pass measurements below and the Surface Duo 2 capture use the
+earlier island meshes and material, before the sculpted cliffs and rock maps.
+Run the comparison again to measure the revised scene.
 
 These are single runs of the Vulkan production renderer on Windows with
 an RTX 4080 SUPER at 1280 × 720. Each comparison starts separate High and
