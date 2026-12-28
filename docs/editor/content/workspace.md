@@ -41,9 +41,14 @@ converter for projects with the former paired content and configuration folders.
   relative paths to buffers and textures intact. Drop the containing directory
   when a model has several companion files.
 - Select a tile to see its source path. Changing its name renames the file.
-  **Delete** removes the actual source from disk. **Find references** shows
+  Right-click a tile in Content or the Stage shelf to **Copy relative path**
+  (for example, `Content/Town.stage`) or **Copy absolute path**. Submeshes
+  and embedded assets use the original source file.
+- **Delete** removes the actual source from disk. **Find references** shows
   where the selected ID appears. A path written literally in game code needs
-  updating when that path changes.
+  updating when that path changes. Deleting a selection or deleting by tag
+  checks references before confirmation. If some files cannot be deleted,
+  the editor log lists their paths and errors.
 - The stage browser and the Content workspace support searches such as
   `folder:Characters type:Texture tag:pixel`. Use `missing:true` in Content
   to review unresolved entries. An importer error can also mark a file missing.

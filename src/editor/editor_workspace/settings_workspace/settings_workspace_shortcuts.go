@@ -8,10 +8,12 @@ package settings_workspace
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -290,21 +292,68 @@ func (w *SettingsWorkspace) applyShortcutReplacement(action editor_action.Action
 	w.refreshKeyboardSettingsRows()
 }
 
-func (w *SettingsWorkspace) resetShortcuts(*document.Element) {
-	defer tracing.NewRegion("SettingsWorkspace.resetShortcuts").End()
+func (w *SettingsWorkspace) confirmShortcutChange(title, description, action string, apply func()) {
 	w.editor.BlurInterface()
-	confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Reset keyboard shortcuts",
-		Description: "Reset all keyboard shortcuts to their defaults?",
-		ConfirmText: "Reset",
-		CancelText:  "Cancel",
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
+		Title: title, Description: description, ConfirmText: action, CancelText: "Cancel",
 		OnConfirm: func() {
 			w.editor.FocusInterface()
-			w.editorSettings.ActionBindings = nil
-			w.persistShortcutSettings()
-			w.refreshKeyboardSettingsRows()
+			apply()
 		},
 		OnCancel: w.editor.FocusInterface,
+	})
+	if err != nil {
+		w.editor.FocusInterface()
+		slog.Error("Cannot confirm shortcut change", "error", err)
+	}
+}
+
+func (w *SettingsWorkspace) resetShortcut(e *document.Element) {
+	action := editor_action.ActionID(e.Attribute("data-action"))
+	workspace := e.Attribute("data-workspace")
+	service := w.editor.Actions()
+	user := w.editorSettings.ActionBindings
+	next, conflicts := restoreShortcut(service.DefaultBindings(), user, service.ActiveBindings(user), action, workspace, w.actionLabels())
+	apply := func() {
+		w.editorSettings.ActionBindings = next
+		w.persistShortcutSettings()
+		w.refreshKeyboardSettingsRows()
+	}
+	if len(conflicts) == 0 {
+		apply()
+		return
+	}
+	w.confirmShortcutChange("Restore default shortcuts?", "Restoring this action will remove these assignments:\n"+strings.Join(conflicts, "\n"), "Restore", apply)
+}
+
+// Remove the override so future default changes still apply. If another action
+// took a default chord, keep its other shortcuts, including secondary bindings.
+func restoreShortcut(defaults, user, active []editor_action.ActionBinding, action editor_action.ActionID, workspace string, labels map[editor_action.ActionID]string) ([]editor_action.ActionBinding, []string) {
+	next := editor_action.ReplaceActionBindings(user, action, workspace, nil)
+	var conflicts []string
+	for _, binding := range editor_action.BindingsForAction(defaults, nil, action, workspace) {
+		for _, conflict := range editor_action.BindingConflicts(active, binding, labels) {
+			other := conflict.Binding
+			conflicts = append(conflicts, editor_action.FormatKeyChord(other.Chord)+" · "+conflict.Label)
+			remaining := editor_action.BindingsForAction(defaults, next, other.Action, other.Workspace)
+			remaining = slices.DeleteFunc(remaining, func(b editor_action.ActionBinding) bool {
+				return editor_action.ChordsEqual(b.Chord, other.Chord)
+			})
+			if len(remaining) == 0 {
+				remaining = []editor_action.ActionBinding{{Action: other.Action, Workspace: other.Workspace, Enabled: false}}
+			}
+			next = editor_action.ReplaceActionBindings(next, other.Action, other.Workspace, remaining)
+		}
+	}
+	return next, conflicts
+}
+
+func (w *SettingsWorkspace) resetShortcuts(*document.Element) {
+	defer tracing.NewRegion("SettingsWorkspace.resetShortcuts").End()
+	w.confirmShortcutChange("Reset keyboard shortcuts", "Reset all keyboard shortcuts to their defaults?", "Reset", func() {
+		w.editorSettings.ActionBindings = nil
+		w.persistShortcutSettings()
+		w.refreshKeyboardSettingsRows()
 	})
 }
 
@@ -345,14 +394,13 @@ func (w *SettingsWorkspace) importShortcuts(*document.Element) {
 		ExtFilter:    []string{".json"},
 		OnlyFiles:    true,
 		OnConfirm: func(paths []string) {
+			w.editor.FocusInterface()
 			if len(paths) == 0 {
-				w.editor.FocusInterface()
 				return
 			}
 			if err := w.readShortcutProfile(paths[0]); err != nil {
 				slog.Error("failed to import keyboard shortcuts", "error", err)
 			}
-			w.editor.FocusInterface()
 		},
 		OnCancel: w.editor.FocusInterface,
 	})
@@ -375,9 +423,29 @@ func (w *SettingsWorkspace) writeShortcutProfile(folder, name string) {
 		slog.Error("failed to encode keyboard shortcuts", "error", err)
 		return
 	}
-	if err = os.WriteFile(filepath.Join(folder, name), data, os.ModePerm); err != nil {
+	path := filepath.Join(folder, name)
+	err = saveShortcutFile(path, data, false)
+	if errors.Is(err, os.ErrExist) {
+		w.confirmShortcutChange("Overwrite shortcut profile?", "Replace the existing file?\n"+path, "Overwrite", func() {
+			if err := saveShortcutFile(path, data, true); err != nil {
+				slog.Error("failed to overwrite keyboard shortcuts", "error", err)
+			}
+		})
+	} else if err != nil {
 		slog.Error("failed to write keyboard shortcuts", "error", err)
 	}
+}
+
+func saveShortcutFile(path string, data []byte, overwrite bool) error {
+	if overwrite {
+		return os.WriteFile(path, data, 0666)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
 }
 
 func (w *SettingsWorkspace) shortcutProfileBindings() []editor_action.ActionBinding {
@@ -424,9 +492,16 @@ func (w *SettingsWorkspace) readShortcutProfile(path string) error {
 	if err != nil {
 		return err
 	}
-	w.editorSettings.ActionBindings = bindings
-	w.persistShortcutSettings()
-	w.refreshKeyboardSettingsRows()
+	apply := func() {
+		w.editorSettings.ActionBindings = bindings
+		w.persistShortcutSettings()
+		w.refreshKeyboardSettingsRows()
+	}
+	if len(w.editorSettings.ActionBindings) > 0 {
+		w.confirmShortcutChange("Replace keyboard shortcuts?", "Importing this profile will replace your customized shortcuts.\n"+path, "Import", apply)
+	} else {
+		apply()
+	}
 	return nil
 }
 

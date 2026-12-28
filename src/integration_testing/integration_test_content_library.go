@@ -7,6 +7,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"kaijuengine.com/build"
 	"kaijuengine.com/editor/editor_embedded_content"
@@ -72,10 +73,12 @@ func testContentLibrary(host *engine.Host) {
 	must(ed.contentPreview.Initialize(ed))
 	w := &content_workspace.ContentWorkspace{}
 	must(w.Initialize(ed))
-	var menu *document.Document
+	var menu, prompt *document.Document
 	markup.InspectDocument = func(path string, doc *document.Document) {
 		if filepath.Base(path) == "context_menu.go.html" {
 			menu = doc
+		} else if filepath.Base(path) == "confirm_prompt.go.html" {
+			prompt = doc
 		}
 	}
 	// The editor starts in Stage. Let the first batch of tiles and previews
@@ -302,8 +305,9 @@ func testContentLibrary(host *engine.Host) {
 			return
 		}
 		options := menu.GetElementsByClass("contextOption")
-		if len(options) != 3 || !options[2].HasClass("destructive") || options[2].Attribute("data-idx") != "2" {
-			fail("expected Delete to remain the third action after the divider")
+		if len(options) != 5 || options[2].InnerLabel().Text() != "Copy relative path" || options[3].InnerLabel().Text() != "Copy absolute path" ||
+			!options[4].HasClass("destructive") || options[4].Attribute("data-idx") != "4" {
+			fail("missing source paths or misplaced Delete after the divider")
 		}
 		moveToPaintedCenter(host, options[1].UI)
 	})
@@ -318,6 +322,55 @@ func testContentLibrary(host *engine.Host) {
 			if left < -0.5 || top < -0.5 || right > float32(img.Bounds().Dx())+0.5 || bottom > float32(img.Bounds().Dy())+0.5 {
 				fail(fmt.Sprintf("more actions outside viewport: %v %v %v %v", left, top, right, bottom))
 			}
+		}
+		if build.Debug {
+			// Exercise both deletion routes against a referenced, disposable source.
+			must(fs.MkdirAll("src", 0755))
+			must(fs.WriteFile("src/ref.go", []byte("package game\n// "+first), 0644))
+			cc, err := ed.Cache().Read(first)
+			must(err)
+			var checkPrompt func(bool, int)
+			checkPrompt = func(byTag bool, left int) {
+				if prompt == nil {
+					if left == 0 {
+						fail("no deletion confirmation")
+					}
+					host.RunNextFrame(func() { checkPrompt(byTag, left-1) })
+					return
+				}
+				items := prompt.GetElementsByClass("pendingItem")
+				if len(items) != 1 || !strings.Contains(items[0].InnerLabel().Text(), cc.Path) || !fs.FileExists(cc.Path) {
+					fail("missing reference warning before deletion")
+				}
+				if byTag {
+					confirm, _ := prompt.GetElementById("confirm")
+					click(confirm)
+					if fs.FileExists(cc.Path) {
+						fail("tag deletion did not remove the confirmed source")
+					}
+					ed.cleanup()
+					fmt.Println("content-library passed")
+					os.Exit(0)
+				}
+				cancel, _ := prompt.GetElementById("cancel")
+				click(cancel)
+				prompt = nil
+				if !fs.FileExists(cc.Path) {
+					fail("cancelled deletion removed the source")
+				}
+				for _, tag := range el("tagFilterList").Children {
+					if tag.Attribute("data-tag") == "oak" {
+						tag.UI.ExecuteEvent(ui.EventTypeRightClick)
+						click(menu.GetElementsByClass("contextOption")[0])
+						host.RunNextFrame(func() { checkPrompt(true, 240) })
+						return
+					}
+				}
+				fail("missing oak tag")
+			}
+			click(menu.GetElementsByClass("contextOption")[4])
+			host.RunNextFrame(func() { checkPrompt(false, 240) })
+			return
 		}
 		ed.cleanup()
 		fmt.Println("content-library passed")

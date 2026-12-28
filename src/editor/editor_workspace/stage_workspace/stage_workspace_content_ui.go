@@ -697,8 +697,9 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 			},
 		},
 	}
-	if key == "" {
-		if cc, err := w.ed.Cache().Read(id); err == nil {
+	if cc, err := w.ed.Cache().Read(id); err == nil {
+		options = append(options, content_workspace.SourcePathActions(w.ed, cc)...)
+		if key == "" {
 			if cc.IsTerrain() && !cc.Missing {
 				options = append([]context_menu.ContextMenuOption{{
 					Label: "Open Terrain", Call: func() { w.openTerrain(id) },

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace/viewport_display"
@@ -100,7 +101,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 				w.change(lighting.Profile{}, true)
 			}
 		},
-		"reload": func(*document.Element) { w.reload() },
+		"reload": func(*document.Element) { w.requestReload() },
 		"panel":  func(e *document.Element) { w.panel(e.Attribute("data-panel")) },
 		"environment": func(e *document.Element) {
 			if e.Attribute("data-panel") == "gi" {
@@ -305,6 +306,29 @@ func (w *Workspace) Open() {
 		w.status("Lighting updated by automation")
 	}
 }
+
+func (w *Workspace) requestReload() {
+	if len(w.UnsavedChanges()) == 0 {
+		w.reload()
+		return
+	}
+	w.ed.BlurInterface()
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
+		Title:       "Discard unsaved lighting changes?",
+		Description: "Reloading from disk will discard your lighting preview and clear undo and redo history.",
+		ConfirmText: "Discard and reload", CancelText: "Cancel",
+		OnCancel: w.ed.FocusInterface,
+		OnConfirm: func() {
+			w.ed.FocusInterface()
+			w.reload()
+		},
+	})
+	if err != nil {
+		w.ed.FocusInterface()
+		w.status(err.Error())
+	}
+}
+
 func (w *Workspace) reload() {
 	c, err := lighting.ReadProject(w.ed.ProjectFileSystem())
 	if err != nil {

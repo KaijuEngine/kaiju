@@ -792,36 +792,96 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 
 func (w *ContentWorkspace) clickDelete(*document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.clickDelete").End()
-	description := "Delete the selected source files from disk? This also removes their Content identities."
-	for _, id := range w.selectedIds() {
+	w.requestDelete(w.selectedIds(), "")
+}
+
+// Keep the checked targets independent of the live selection. Removing even
+// one source can rebuild both browsers and clear their selections.
+func (w *ContentWorkspace) requestDelete(ids []string, tag string) {
+	if len(ids) == 0 {
+		return
+	}
+	targets := make([]content_database.CachedContent, 0, len(ids))
+	for _, id := range ids {
 		cc, err := w.cache.Read(id)
 		if err != nil {
-			continue
+			slog.Error("Cannot check content for deletion", "id", id, "error", err)
+			return
 		}
 		if cc.Virtual {
 			slog.Warn("Embedded content belongs to its source file", "path", cc.Path)
 			return
 		}
-		refs, err := w.editor.Project().FindReferences(id)
-		if err != nil {
-			slog.Error("checking Content references", "error", err)
-			return
-		}
-		if len(refs) > 0 {
-			description += fmt.Sprintf("\n%s is used by %d references.", cc.Path, len(refs))
+		targets = append(targets, cc)
+	}
+	// Each lookup can scan the entire project. Keep that work off the UI thread.
+	w.editor.BlurInterface()
+	p := w.editor.Project()
+	host := w.Host
+	slog.Info("Checking content references before deletion", "files", len(targets))
+	go func() {
+		items, err := deletionWarnings(targets, p.FindReferences)
+		host.RunOnMainThread(func() {
+			if err != nil {
+				w.editor.FocusInterface()
+				slog.Error("Cannot check content references", "error", err)
+				return
+			}
+			w.reviewDeletion(targets, tag, items)
+		})
+	}()
+}
+
+func (w *ContentWorkspace) reviewDeletion(targets []content_database.CachedContent, tag string, items []string) {
+	title := "Delete content"
+	var shared []string
+	if tag != "" {
+		title = fmt.Sprintf("Delete content tagged %q", tag)
+		for _, cc := range targets {
+			if len(cc.Config.Tags) > 1 {
+				other := klib.SlicesRemoveElement(cc.Config.Tags.ToSlice(), tag)
+				shared = append(shared, cc.Path+" · "+strings.Join(other, ", "))
+			}
 		}
 	}
-	w.UiMan.DisableUpdate()
-	confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: "Delete content", Description: description,
-		ConfirmText: "Yes",
-		CancelText:  "Cancel",
-		OnConfirm: func() {
-			w.UiMan.EnableUpdate()
-			w.completeDeleteOfSelectedContent()
-		},
-		OnCancel: w.UiMan.EnableUpdate,
+	desc := fmt.Sprintf("Permanently delete %d source files and their Content identities? This cannot be undone.", len(targets))
+	if len(targets) == 1 {
+		desc = fmt.Sprintf("Permanently delete %s and its Content identity? This cannot be undone.", targets[0].Path)
+	}
+	remove := func() { w.deleteSources(targets, tag) }
+	w.confirmDeletion(title, desc, items, func() {
+		if len(shared) > 0 {
+			w.confirmDeletion("Content with additional tags", "These files also have other tags. Delete all files in this batch?", shared, remove)
+			return
+		}
+		remove()
 	})
+}
+
+func deletionWarnings(targets []content_database.CachedContent, find func(string) ([]project.ContentReference, error)) ([]string, error) {
+	var items []string
+	for _, cc := range targets {
+		refs, err := find(cc.Id())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", cc.Path, err)
+		}
+		if len(refs) > 0 {
+			items = append(items, fmt.Sprintf("%s · referenced by %d sources", cc.Path, len(refs)))
+		}
+	}
+	return items, nil
+}
+
+func (w *ContentWorkspace) confirmDeletion(title, description string, items []string, confirm func()) {
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
+		Title: title, Description: description, Items: items,
+		ConfirmText: "Delete", CancelText: "Cancel",
+		OnConfirm: confirm, OnCancel: w.editor.FocusInterface,
+	})
+	if err != nil {
+		w.editor.FocusInterface()
+		slog.Error("Cannot show deletion confirmation", "error", err)
+	}
 }
 
 func (w *ContentWorkspace) removeContentView(ids []string) {
@@ -852,34 +912,73 @@ func RemoveContentEntries(entries []*document.Element, ids []string, remove func
 	}
 }
 
-func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
-	defer tracing.NewRegion("ContentWorkspace.completeDeleteOfSelectedContent").End()
-	ids := w.selectedIds()
-	for _, id := range ids {
-		err := content_database.Delete(id, w.pfs, w.cache)
+func (w *ContentWorkspace) deleteSources(targets []content_database.CachedContent, tag string) {
+	defer w.editor.FocusInterface()
+	var removed []string
+	for _, cc := range targets {
+		id := cc.Id()
+		current, err := w.cache.Read(id)
+		if err == nil && current.Path != cc.Path {
+			err = errors.New("source moved since confirmation")
+		}
+		if err == nil && tag != "" && !current.Config.Tags.Contains(tag) {
+			err = errors.New("source no longer has the selected tag")
+		}
+		if err == nil {
+			err = content_database.Delete(id, w.pfs, w.cache)
+		}
 		if err != nil {
-			if errors.Is(err, content_database.DeleteContentMissingIdError) {
-				slog.Warn("clickDelete contained a blank id")
-			}
+			slog.Error("Failed to delete content", "path", cc.Path, "id", id, "error", err)
 			continue
 		}
-		w.editor.Events().OnContentRemoved.Execute([]string{id})
+		removed = append(removed, id)
 		w.editor.ContentPreviewer().DeletePreviewImage(id)
-		w.rightBody.UI.Hide()
+	}
+	if len(removed) > 0 {
+		w.editor.Events().OnContentRemoved.Execute(removed)
 		w.tooltip.Hide()
 	}
-	w.selectedContent = klib.WipeSlice(w.selectedContent)
+	if len(removed) != len(targets) {
+		slog.Warn("Content deletion incomplete. See errors for failed files.", "deleted", len(removed), "failed", len(targets)-len(removed))
+	} else {
+		slog.Info("Deleted content", "deleted", len(removed))
+	}
+}
+
+// SourcePathActions copies the original project source, including for submeshes.
+func SourcePathActions(ed editor_workspace.WorkspaceEditorInterface, cc content_database.CachedContent) []context_menu.ContextMenuOption {
+	if cc.Path == "" {
+		return nil
+	}
+	return []context_menu.ContextMenuOption{
+		{Label: "Copy relative path", Call: func() {
+			ed.Host().Window.CopyToClipboard(filepath.ToSlash(cc.Path))
+		}},
+		{Label: "Copy absolute path", Call: func() {
+			path, err := filepath.Abs(ed.ProjectFileSystem().FullPath(cc.Path))
+			if err != nil {
+				slog.Error("Cannot resolve source path", "error", err)
+				return
+			}
+			ed.Host().Window.CopyToClipboard(path)
+		}},
+	}
 }
 
 func (w *ContentWorkspace) referenceActions(e *document.Element) []context_menu.ContextMenuOption {
-	ref := w.contentEntryId(e)
+	id := w.contentEntryId(e)
+	ref := id
 	if key := e.Attribute("data-mesh-key"); key != "" {
 		ref = kaiju_mesh.MeshRefString(ref, key)
 	}
-	return []context_menu.ContextMenuOption{
+	options := []context_menu.ContextMenuOption{
 		{Label: "Copy ID to clipboard", Call: func() { w.Host.Window.CopyToClipboard(ref) }},
 		{Label: "Find references", Call: func() { w.editor.ShowReferences(ref) }},
 	}
+	if cc, err := w.cache.Read(id); err == nil {
+		options = append(options, SourcePathActions(w.editor, cc)...)
+	}
+	return options
 }
 
 func (w *ContentWorkspace) rightClickContent(e *document.Element) {
@@ -1369,81 +1468,11 @@ func (w *ContentWorkspace) rightClickTag(e *document.Element) {
 
 func (w *ContentWorkspace) deleteAllContentWithTag(tag string) {
 	defer tracing.NewRegion("ContentWorkspace.deleteAllContentWithTag").End()
-	contents := w.cache.TagFilter([]string{tag})
-	if len(contents) == 0 {
-		return
-	}
-	onlyThisTag := []content_database.CachedContent{}
-	hasOtherTags := []content_database.CachedContent{}
-	for i := range contents {
-		cc := contents[i]
-		if cc.Virtual || !cc.Config.Tags.Contains(tag) {
-			continue
-		}
-		if len(cc.Config.Tags) == 1 {
-			onlyThisTag = append(onlyThisTag, cc)
-		} else {
-			hasOtherTags = append(hasOtherTags, cc)
+	var ids []string
+	for _, cc := range w.cache.TagFilter([]string{tag}) {
+		if !cc.Virtual && cc.Config.Tags.Contains(tag) {
+			ids = append(ids, cc.Id())
 		}
 	}
-	total := len(onlyThisTag) + len(hasOtherTags)
-	if total == 0 {
-		return
-	}
-	desc := fmt.Sprintf("This will permanently delete %d content files that are tagged with '%s'.\n\nThis action cannot be undone.", total, tag)
-	w.UiMan.DisableUpdate()
-	confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       fmt.Sprintf("Delete content with tag '%s'", tag),
-		Description: desc,
-		ConfirmText: "Delete",
-		CancelText:  "Cancel",
-		OnConfirm: func() {
-			if len(hasOtherTags) > 0 {
-				var listStr string
-				listStr = "The following content also have other tags:\n"
-				for _, cc := range hasOtherTags {
-					other := klib.SlicesRemoveElement(cc.Config.Tags.ToSlice(), tag)
-					listStr += fmt.Sprintf("  - %s (%s) [other tags: %s]\n", cc.Config.Name, cc.Config.Type, strings.Join(other, ", "))
-				}
-				listStr += "\nAre you sure you want to continue deleting them?"
-				confirm_prompt.Show(w.Host, confirm_prompt.Config{
-					Title:       "Content with additional tags",
-					Description: listStr,
-					ConfirmText: "Yes, delete all",
-					CancelText:  "Cancel",
-					OnConfirm: func() {
-						w.UiMan.EnableUpdate()
-						w.performMultiContentDelete(append(onlyThisTag, hasOtherTags...))
-					},
-					OnCancel: w.UiMan.EnableUpdate,
-				})
-				return
-			}
-			w.UiMan.EnableUpdate()
-			w.performMultiContentDelete(onlyThisTag)
-		},
-		OnCancel: w.UiMan.EnableUpdate,
-	})
-}
-
-func (w *ContentWorkspace) performMultiContentDelete(contents []content_database.CachedContent) {
-	defer tracing.NewRegion("ContentWorkspace.performMultiContentDelete").End()
-	ids := make([]string, 0, len(contents))
-	for _, cc := range contents {
-		ids = append(ids, cc.Id())
-	}
-	for _, id := range ids {
-		if err := content_database.Delete(id, w.pfs, w.cache); err != nil {
-			if !errors.Is(err, content_database.DeleteContentMissingIdError) {
-				slog.Error("failed to delete content by tag", "id", id, "error", err)
-			}
-			continue
-		}
-		w.editor.Events().OnContentRemoved.Execute([]string{id})
-		w.editor.ContentPreviewer().DeletePreviewImage(id)
-	}
-	if len(w.selectedContent) > 0 {
-		w.clearSelection()
-	}
-	w.tooltip.Hide()
+	w.requestDelete(ids, tag)
 }

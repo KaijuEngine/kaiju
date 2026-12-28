@@ -13,6 +13,8 @@ import (
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/lighting"
@@ -58,6 +60,18 @@ func init() {
 			}
 			el.UI.ExecuteEvent(ui.EventTypeClick)
 		}
+		reload := func(choice string) {
+			previous := markup.InspectDocument
+			defer func() { markup.InspectDocument = previous }()
+			var prompt *document.Document
+			markup.InspectDocument = func(_ string, d *document.Document) { prompt = d }
+			click("reload")
+			if prompt == nil {
+				panic("reload discarded unsaved lighting without confirmation")
+			}
+			button, _ := prompt.GetElementById(choice)
+			button.UI.ExecuteEvent(ui.EventTypeClick)
+		}
 		intensity, _ := w.Doc.GetElementById("skyIntensity")
 		input := intensity.UI.ToInput()
 		host.RunAfterFrames(12, func() {
@@ -78,6 +92,15 @@ func init() {
 			cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
 			if err != nil || cfg.Default.Distance != 128 || cfg.Default.MemoryMiB != 64 {
 				panic("lighting workspace did not persist redo")
+			}
+			click("ultra")
+			reload("cancel")
+			if host.LightingProfiles.Default.Distance != 1024 {
+				panic("cancelling reload discarded lighting changes")
+			}
+			reload("confirm")
+			if host.LightingProfiles.Default.Distance != 128 || len(w.UnsavedChanges()) != 0 {
+				panic("confirmed reload did not restore the saved profile")
 			}
 			click("shadowTab")
 			click("skyTab")
@@ -243,7 +266,7 @@ func init() {
 						reloadGI := func() {
 							pick("rayGIQuality", 0)
 							click("profileTab")
-							click("reload")
+							reload("confirm")
 							pick("platform", 1)
 							click("giTab")
 						}

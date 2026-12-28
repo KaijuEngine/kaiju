@@ -40,8 +40,14 @@ func IntegrationTestNewProjectOverlay(host *engine.Host) {
 	previous := markup.InspectDocument
 	markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
 	_, err := new_project.Show(host, new_project.Config{
-		RecentProjects:               projects,
-		ShowFirstTimePopups:          tips,
+		RecentProjects:      projects,
+		ShowFirstTimePopups: tips,
+		OnRemoveRecent: func(path string) ([]string, error) {
+			if path != projects[0] {
+				panic("wrong project removed")
+			}
+			return projects[1:], nil
+		},
 		OnShowFirstTimePopupsChanged: func(enabled bool) { tips = enabled },
 		OnOpen: func(path string, close func()) {
 			opened = path
@@ -111,21 +117,28 @@ func IntegrationTestNewProjectOverlay(host *engine.Host) {
 	})
 	click(28, "back")
 	click(40, "actionCheckLabel")
-	click(52, "resume")
-	host.RunAfterFrames(63, func() {
+	click(50, "removeLast")
+	host.RunAfterFrames(59, func() {
+		check, _ := doc.GetElementById("showFirstTimePopups")
+		if opened != "" || check.UI.ToCheckbox().IsChecked() || len(doc.GetElementsByClass("removeRecent")) != len(projects)-1 {
+			panic("removing a recent project should refresh the list without opening or changing preferences")
+		}
+	})
+	click(60, "resume")
+	host.RunAfterFrames(71, func() {
 		if tips {
 			panic("clicking the tips label did not toggle the setting")
 		}
-		if opened != projects[0] {
-			panic(fmt.Errorf("Continue opened %q, expected %q", opened, projects[0]))
+		if opened != projects[1] {
+			panic(fmt.Errorf("Continue opened %q, expected %q", opened, projects[1]))
 		}
 		if _, err := new_project.Show(host, new_project.Config{}); err != nil {
 			panic(err)
 		}
 		markup.InspectDocument = previous
 	})
-	capture(75, "integration_test_new_project_empty.png", "newProject")
-	host.RunAfterFrames(76, func() { os.Exit(0) })
+	capture(83, "integration_test_new_project_empty.png", "newProject")
+	host.RunAfterFrames(84, func() { os.Exit(0) })
 }
 
 func assertNewProjectOverlayScreenshot(img image.Image, action image.Rectangle) error {

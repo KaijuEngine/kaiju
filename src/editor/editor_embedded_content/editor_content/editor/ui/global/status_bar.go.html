@@ -28,6 +28,7 @@
 				border: 1px solid var(--edge); border-radius: var(--radius);
 			}
 			.logTitle { flex: 1; }
+			#logSearch { width: 220px; max-width: 55%; }
    .logTools { display: flex; flex-wrap: wrap; width: 100%; align-items: center; gap: 5px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
    .logTools .active { background-color: var(--selected); color: white; }
    .logTools input { margin-left: 6px; }
@@ -59,6 +60,7 @@
 		<div id="logPopup" onmiss="closePopup">
 			<div class="edPanelTitle">
 				<span class="logTitle">Editor log</span>
+				<input id="logSearch" type="text" placeholder="Search recent messages" onchange="searchLogs" />
 				<button class="icon" id="closeLog" title="Close" onclick="closePopup">&#xE5CD;</button>
 			</div>
 			<div class="logTools">

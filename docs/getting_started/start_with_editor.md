@@ -59,6 +59,8 @@ if the editor asks you to rebuild a plugin first.
 
 To reopen your project later, choose **Continue** or select it from the recent projects list. Use **Open folder...** to browse to a project that isn't listed.
 
+Click **×** beside **Continue** or a recent project to remove it from the list. Its files stay on disk.
+
 ## Build your first stage
 
 A **stage** is a scene in your game. Each object in the scene is an **entity**. In the [Stage workspace](../editor/stage.md), the **Hierarchy** lists the entities and **Details** shows the properties of the selected one.

@@ -125,7 +125,9 @@ Enable [MCP](../engine/automation_mcp.md) to expose the open project at `http://
 Enable optional workspaces and use the arrows to reorder the workspace tabs. Required workspaces stay enabled. Changes take effect immediately.
 
 ## Shortcuts
-Search for an action or key combination. Click a binding to replace it, **+** to add another, or **×** to clear the action’s shortcuts. Use **Reset**, **Export**, and **Import** to manage your shortcut profile.
+Search for an action or key combination. Click a binding to replace it, **+** to add another, or **×** to clear the action’s shortcuts. The curved arrow restores that action’s defaults. If another action uses a default key, review the assignments before confirming.
+
+**Reset** restores the whole shortcut profile. **Export** asks before overwriting an existing file. **Import** asks before replacing customized shortcuts.
 
 ## Plugin Settings
 The Plugin Settings section manages [Lua extensions and native Go plugins](plugins.md). Use **Install Lua** for a public GitHub extension repository. Select **Install for this project only** to pin a local directory or GitHub extension in [extensions.lock](plugins.md#share-a-project-extension). Review shared project extensions before enabling them. Approvals are local to each user and revision.

@@ -107,6 +107,11 @@ func TestHierarchyBulkRowsRespectUndoSearchAndSelection(t *testing.T) {
 	if !row.UI.IsActive() || root.Children[1].UI.IsActive() {
 		t.Fatal("search did not reveal just the matching descendant")
 	}
+	hui.searchQuery = normalizeHierarchySearch("  " + last.StageData.Description.Id + "  ")
+	hui.refreshRowVisibility()
+	if hui.searchQuery == "" || !row.UI.IsActive() || root.Children[1].UI.IsActive() {
+		t.Fatal("ID search did not reveal just the matching descendant")
+	}
 	hui.searchQuery = ""
 	hui.refreshRowVisibility()
 	if row.UI.IsActive() {

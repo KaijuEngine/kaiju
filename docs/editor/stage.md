@@ -41,6 +41,8 @@ The menus and palette show the active bindings.
 
 Click a status bar counter to see errors, warnings or information. Click the
 latest message for all levels. Each view retains its latest 100 messages.
+Use **Search recent messages** to filter that view by message text, time or
+field value. The search ignores case and leaves the counters unchanged.
 **Collapse** groups consecutive duplicates. **Copy visible** copies the
 displayed rows. Turn off **Auto-scroll** to read earlier rows as messages
 arrive. **Clear** resets all views and counters and keeps the log files.
@@ -153,7 +155,9 @@ Located on the left side, the Hierarchy Panel displays all entities in your scen
 
 - Select entities by clicking on them
 - Drag and drop entities to reorder them in the hierarchy
-- Search for specific entities using the search bar
+- Search by part of a name or paste a complete entity ID. Matching rows and
+  their parents appear even in collapsed branches. Clear the search to
+  restore the previous expansion state.
 
 ### Entity Management
 - **Selection**: Click on an entity name to select it

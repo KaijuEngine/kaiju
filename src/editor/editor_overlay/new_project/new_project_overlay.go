@@ -47,6 +47,7 @@ type Config struct {
 
 	// RecentProjects contains project folders, most recently opened first.
 	RecentProjects []string
+	OnRemoveRecent func(path string) ([]string, error)
 
 	// ShowFirstTimePopups is the initial state of the first-time popup
 	// checkbox on the project select screen.
@@ -98,6 +99,7 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 			"browse":                np.browse,
 			"createProject":         np.createProject,
 			"openRecentProject":     np.openRecentProject,
+			"removeRecent":          np.removeRecent,
 			"backgroundClick":       np.backgroundClick,
 			"toggleFirstTimePopups": np.toggleFirstTimePopups,
 		})
@@ -268,9 +270,36 @@ func (np *NewProject) backgroundClick(e *document.Element) {
 
 func (np *NewProject) toggleFirstTimePopups(e *document.Element) {
 	defer tracing.NewRegion("NewProject.toggleFirstTimePopups").End()
+	np.config.ShowFirstTimePopups = e.UI.ToCheckbox().IsChecked()
 	if np.config.OnShowFirstTimePopupsChanged != nil {
-		np.config.OnShowFirstTimePopupsChanged(e.UI.ToCheckbox().IsChecked())
+		np.config.OnShowFirstTimePopupsChanged(np.config.ShowFirstTimePopups)
 	}
+}
+
+func (np *NewProject) removeRecent(e *document.Element) {
+	if np.config.OnRemoveRecent == nil {
+		return
+	}
+	path := e.Attribute("data-path")
+	host := np.uiMan.Host
+	np.Pause()
+	host.RunNextFrame(func() {
+		paths, err := np.config.OnRemoveRecent(path)
+		if err != nil {
+			np.Resume()
+			np.showError(err.Error())
+			return
+		}
+		cfg := np.config
+		cfg.RecentProjects, cfg.Error = paths, ""
+		if _, err := Show(host, cfg); err != nil {
+			np.Resume()
+			np.showError(err.Error())
+			return
+		}
+		np.Close()
+		np.uiMan.Shutdown()
+	})
 }
 
 func (np *NewProject) openRecentProject(e *document.Element) {

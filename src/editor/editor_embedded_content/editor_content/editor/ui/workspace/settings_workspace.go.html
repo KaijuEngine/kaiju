@@ -287,7 +287,7 @@
 							<div class="subheading">{{$s.Name}}</div>
 							<div class="shortcutList">
 								{{range $r := $s.Rows}}
-								<div class="shortcutRow" title="{{if $r.Description}}{{$r.Description}}{{else}}Assigns a shortcut to {{$r.Label}}.{{end}} Click a shortcut to replace it, + to add another or × to clear all bindings for this action." data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
+								<div class="shortcutRow" title="{{if $r.Description}}{{$r.Description}}{{else}}Assigns a shortcut to {{$r.Label}}.{{end}} Click a shortcut to replace it. Use + to add, × to clear or the arrow to restore defaults." data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
 									<div class="action">
 										<div class="actionName">{{$r.Label}}</div>
 										<div class="actionId">{{$r.Action}}</div>
@@ -300,6 +300,7 @@
 										{{end}}
 										<button class="icon shortcutAddButton" title="Add shortcut" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">&#xE145;</button>
 										<button class="icon shortcutClearButton" title="Clear shortcuts" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="clearShortcut">&#xE5CD;</button>
+										<button class="icon" title="Restore default shortcuts for this action" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="resetShortcut">&#xE166;</button>
 									</div>
 								</div>
 								{{end}}

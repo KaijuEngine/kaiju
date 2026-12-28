@@ -59,10 +59,19 @@ func (ed *Editor) retryNewProjectOverlay(err error) {
 // overlay, wiring the first-time popups checkbox to the persisted settings.
 func (ed *Editor) projectSelectConfig() new_project.Config {
 	return new_project.Config{
-		OnUpdates:           ed.showUpdates,
-		OnCreate:            ed.createProject,
-		OnOpen:              ed.openProject,
-		RecentProjects:      ed.settings.RecentProjects,
+		OnUpdates:      ed.showUpdates,
+		OnCreate:       ed.createProject,
+		OnOpen:         ed.openProject,
+		RecentProjects: ed.settings.RecentProjects,
+		OnRemoveRecent: func(path string) ([]string, error) {
+			if err := ed.settings.RemoveRecentProject(path); err != nil {
+				return nil, err
+			}
+			if !autoTestEnabled() {
+				ed.refreshTaskbar("")
+			}
+			return ed.settings.RecentProjects, nil
+		},
 		ShowFirstTimePopups: ed.settings.ShowFirstTimePopups,
 		OnShowFirstTimePopupsChanged: func(enabled bool) {
 			ed.settings.ShowFirstTimePopups = enabled

@@ -656,6 +656,7 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"rotateMCPKey":           w.rotateMCPKey,
 		"captureShortcut":        w.captureShortcut,
 		"clearShortcut":          w.clearShortcut,
+		"resetShortcut":          w.resetShortcut,
 		"resetShortcuts":         w.resetShortcuts,
 		"exportShortcuts":        w.exportShortcuts,
 		"importShortcuts":        w.importShortcuts,

@@ -65,7 +65,7 @@ to **None**. Preview the result and use **Save** to keep it.
 | **Save** | Writes all previewed profile changes and bakes to `database/lighting.json`, including edits in other scopes. |
 | **Undo** and **Redo** | Step through Lighting edits across scopes in this workspace session. Save again to keep an undo. |
 | **Profile → Reset** | Removes the selected override and its associated stage bake, revealing the next matching profile. At the game default, restores Balanced. |
-| **Profile → Reload** | Discards unsaved edits across all scopes, clears Lighting history and reads the project file again. |
+| **Profile → Reload** | Asks before discarding unsaved edits across all scopes. Reloading clears Lighting history and reads the project file again. |
 
 If you see **lighting changed, reload before saving**, another edit has
 changed the project file. Record the values you want to keep, use **Reload**,

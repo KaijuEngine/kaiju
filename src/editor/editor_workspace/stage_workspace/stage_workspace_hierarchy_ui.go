@@ -156,7 +156,7 @@ func (hui *WorkspaceHierarchyUI) refreshRowVisibility() {
 // arrow reflects the search result instead of the stored collapsed state so
 // clearing the search can restore it untouched.
 func (hui *WorkspaceHierarchyUI) applySearchVisibility(row *document.Element) bool {
-	visible := hierarchyNameMatches(entryNameLabel(row).Text(), hui.searchQuery)
+	visible := hierarchyNameMatches(entryNameLabel(row).Text(), hui.searchQuery) || strings.EqualFold(row.Attribute("id"), hui.searchQuery)
 	anyChildVisible := false
 	hui.forEachChildRow(row, func(child *document.Element) {
 		if hui.applySearchVisibility(child) {

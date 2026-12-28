@@ -84,6 +84,17 @@ func testEditorPopups(host *engine.Host) {
 		if len(list.Children) != 4 || !list.Children[3].UI.IsActive() {
 			panic("all logs should include the live error")
 		}
+		search, _ := doc.GetElementById("logSearch")
+		search.UI.ToInput().SetText("  MATERIAL ")
+		search.UI.ExecuteEvent(ui.EventTypeChange)
+		if !strings.Contains(list.Children[1].InnerLabel().Text(), "material") || list.Children[2].UI.IsActive() {
+			panic("log search should isolate the matching error")
+		}
+		search.UI.ToInput().SetText("")
+		search.UI.ExecuteEvent(ui.EventTypeChange)
+		if !list.Children[3].UI.IsActive() {
+			panic("clearing log search lost rows")
+		}
 		click("closeLog")
 	})
 	host.RunAfterFrames(20, func() {

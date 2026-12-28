@@ -41,6 +41,7 @@ type StatusBar struct {
 	inPopup          bool
 	entries          map[string][]editor_logging.Message
 	filter           string
+	query            string
 	collapse         bool
 	autoScroll       bool
 	refreshQueued    bool
@@ -55,9 +56,13 @@ func (b *StatusBar) Initialize(host *engine.Host, logging *editor_logging.Loggin
 	b.doc, err = markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/status_bar.go.html",
 		nil, map[string]func(*document.Element){
 			"openLogWindow": b.openLogWindow,
-			"closePopup":    b.closePopup,
-			"filterLogs":    func(e *document.Element) { b.filter = e.Attribute("data-level"); b.renderLog(true) },
-			"collapseLogs":  func(e *document.Element) { b.collapse = e.UI.ToCheckbox().IsChecked(); b.renderLog(false) },
+			"searchLogs": func(e *document.Element) {
+				b.query = strings.ToLower(strings.TrimSpace(e.UI.ToInput().Text()))
+				b.renderLog(true)
+			},
+			"closePopup":   b.closePopup,
+			"filterLogs":   func(e *document.Element) { b.filter = e.Attribute("data-level"); b.renderLog(true) },
+			"collapseLogs": func(e *document.Element) { b.collapse = e.UI.ToCheckbox().IsChecked(); b.renderLog(false) },
 			"autoScrollLogs": func(e *document.Element) {
 				b.autoScroll = e.UI.ToCheckbox().IsChecked()
 				if b.autoScroll {
@@ -176,6 +181,19 @@ func logRows(entries []editor_logging.Message, collapse bool) []logRow {
 	return rows
 }
 
+func filterLogRows(rows []logRow, query string) []logRow {
+	if query == "" {
+		return rows
+	}
+	matches := rows[:0]
+	for _, row := range rows {
+		if strings.Contains(strings.ToLower(row.text), query) {
+			matches = append(matches, row)
+		}
+	}
+	return matches
+}
+
 func (b *StatusBar) renderLog(jump bool) {
 	for _, btn := range b.doc.GetElementsByGroup("logLevels") {
 		if btn.Attribute("data-level") == b.filter {
@@ -185,7 +203,7 @@ func (b *StatusBar) renderLog(jump bool) {
 		}
 		b.doc.ApplySubtreeStyles(btn)
 	}
-	rows := logRows(b.entries[b.filter], b.collapse)
+	rows := filterLogRows(logRows(b.entries[b.filter], b.collapse), b.query)
 	list := b.logEntryTemplate.Parent.Value()
 	for i, row := range rows {
 		if len(list.Children) <= i+1 {
