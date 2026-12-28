@@ -12,28 +12,29 @@ import (
 )
 
 func (ed *Editor) processActionPaletteShortcut(kb *hid.Keyboard) bool {
-	if ed.stageView.IsFlyCameraInputActive() {
+	if ed.stageView.IsFlyCameraInputActive() || ed.IsInputFocused() {
 		ed.actionPaletteKey.pending = false
 		ed.actionPaletteKey.moved = false
 		return false
 	}
-	if ed.IsInputFocused() {
+	spacePressed := pressedThisFrame(kb, hid.KeyboardKeySpace)
+	if spacePressed && !kb.HasModifier() {
 		ed.actionPaletteKey.pending = false
+		for _, binding := range ed.actionBindings() {
+			if isPaletteTap(binding) {
+				ed.actionPaletteKey.pending = true
+				break
+			}
+		}
 		ed.actionPaletteKey.moved = false
-		return false
-	}
-	if kb.KeyDown(hid.KeyboardKeySpace) && !kb.HasModifier() {
-		ed.actionPaletteKey.pending = true
-		ed.actionPaletteKey.moved = false
-		return false
 	}
 	if ed.actionPaletteKey.pending {
 		mouse := &ed.host.Window.Mouse
-		if mouse.Moved() || mouse.Held(hid.MouseButtonLeft) ||
+		if (!spacePressed && mouse.Moved()) || mouse.Held(hid.MouseButtonLeft) ||
 			mouse.Held(hid.MouseButtonMiddle) || mouse.Held(hid.MouseButtonRight) {
 			ed.actionPaletteKey.moved = true
 		}
-		if kb.KeyUp(hid.KeyboardKeySpace) {
+		if kb.KeyUp(hid.KeyboardKeySpace) || (spacePressed && !kb.KeyDown(hid.KeyboardKeySpace)) {
 			open := !ed.actionPaletteKey.moved && !kb.HasModifier()
 			ed.actionPaletteKey.pending = false
 			ed.actionPaletteKey.moved = false
@@ -49,12 +50,20 @@ func (ed *Editor) processActionPaletteShortcut(kb *hid.Keyboard) bool {
 	return false
 }
 
+// Only an unmodified Space is delayed so Space-drag can pan the viewport.
+func isPaletteTap(binding editor_action.ActionBinding) bool {
+	c := binding.Chord
+	return binding.Enabled && binding.Action == ActionEditorOpenPalette &&
+		!c.Ctrl && !c.CtrlOrMeta && !c.Meta && !c.Shift && !c.Alt &&
+		len(c.Keys) == 1 && c.Keys[0] == int(hid.KeyboardKeySpace)
+}
+
 func (ed *Editor) processActionKeyBindings(kb *hid.Keyboard) bool {
 	if ed.IsInputFocused() || ed.stageView.IsFlyCameraInputActive() {
 		return false
 	}
 	for _, binding := range ed.actionBindings() {
-		if !binding.Enabled || binding.Action == ActionEditorOpenPalette {
+		if !binding.Enabled || isPaletteTap(binding) {
 			continue
 		}
 		if binding.Workspace != "" {
@@ -121,7 +130,17 @@ func actionBindingMatches(kb *hid.Keyboard, chord editor_action.KeyChord) bool {
 		if !kb.KeyHeld(k) {
 			return false
 		}
-		down = down || kb.KeyDown(k)
+		down = down || pressedThisFrame(kb, k)
 	}
 	return down
+}
+
+// A press and release can both arrive during a single frame.
+func pressedThisFrame(kb *hid.Keyboard, key hid.KeyboardKey) bool {
+	for _, press := range kb.KeyPresses() {
+		if press.Key == key {
+			return true
+		}
+	}
+	return false
 }

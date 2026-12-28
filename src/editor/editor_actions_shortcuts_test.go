@@ -196,3 +196,37 @@ func TestStageClipboardActionsRejectFocusedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestPaletteShortcut(t *testing.T) {
+	ed := &Editor{}
+	ed.initializeActions()
+	defaults := ed.Actions().DefaultBindings()
+	palette := editor_action.BindingsForAction(defaults, nil, ActionEditorOpenPalette, "")
+	if len(palette) != 1 || !isPaletteTap(palette[0]) {
+		t.Fatal("default palette should defer Space for panning")
+	}
+	ed.settings.ActionBindings = []editor_action.ActionBinding{{Action: ActionEditorOpenPalette, Enabled: true, Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyF9)}}}}
+	fired := false
+	ed.Actions().Unregister(ActionEditorOpenPalette)
+	err := ed.Actions().Register(editor_action.Definition{ID: ActionEditorOpenPalette, Label: "Palette", DefaultBindings: palette}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		fired = true
+		return editor_action.Success("")
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kb hid.Keyboard
+	kb.SetKeyDown(hid.KeyboardKeySpace)
+	if ed.processActionPaletteShortcut(&kb) || ed.actionPaletteKey.pending {
+		t.Fatal("old palette binding remained active")
+	}
+	kb = hid.Keyboard{}
+	kb.SetKeyDownUp(hid.KeyboardKeyF9)
+	if !ed.processActionKeyBindings(&kb) || !fired {
+		t.Fatal("palette rebind was ignored")
+	}
+	ed.settings.ActionBindings[0].Enabled = false
+	if ed.processActionKeyBindings(&kb) {
+		t.Fatal("disabled shortcut ran")
+	}
+}

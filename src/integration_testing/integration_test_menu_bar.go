@@ -34,12 +34,13 @@ type menuTestHandler struct {
 	newStages int
 	launches  int
 	actions   *editor_action.Service
+	settings  editor_settings.Settings
 }
 
 func (h *menuTestHandler) Actions() *editor_action.Service         { return h.actions }
 func (h *menuTestHandler) Project() *project.Project               { return &h.project }
 func (h *menuTestHandler) StageView() *editor_stage_view.StageView { return &h.stage }
-func (h *menuTestHandler) Settings() *editor_settings.Settings     { return &editor_settings.Settings{} }
+func (h *menuTestHandler) Settings() *editor_settings.Settings     { return &h.settings }
 func (h *menuTestHandler) WorkspaceSelected(id string)             { h.bar.SetActiveTab(id) }
 func (h *menuTestHandler) CreateNewStage()                         { h.newStages++ }
 func (h *menuTestHandler) BuildAndRunCurrentStage() {
@@ -92,6 +93,7 @@ func testMenuBar(host *engine.Host) {
 	}, nil); err != nil {
 		panic(err)
 	}
+	h.settings.ActionBindings = []editor_action.ActionBinding{{Action: "editor.openBuild", Enabled: true, Chord: editor_action.KeyChord{Alt: true, Keys: []int{int(hid.KeyboardKeyB)}}}}
 	// Opening File reads the project's engine configuration.
 	dir, err := os.MkdirTemp("", "kaiju-menu-bar-*")
 	if err != nil {
@@ -201,6 +203,10 @@ func testMenuBar(host *engine.Host) {
 		img := shot()
 		if err := writeScreenshotImage(img, "integration_test_menu_bar.png"); err != nil {
 			panic(err)
+		}
+		shortcut, _ := menu.GetElementById("buildShortcut")
+		if shortcut.InnerLabel().Text() != "Alt+B" {
+			panic("menu shortcut did not follow settings: " + shortcut.InnerLabel().Text())
 		}
 		// Glyphs can cover some pixels, but the row's fill should cover
 		// most of each sample where the dropdown overlaps another panel.

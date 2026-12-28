@@ -14,7 +14,7 @@ import (
 
 func (ed *Editor) showActionPalette() {
 	ed.BlurInterface()
-	if _, err := action_palette.Show(ed.host, ed.Actions(), ed.FocusInterface); err != nil {
+	if _, err := action_palette.ShowWithBindings(ed.host, ed.Actions(), ed.actionBindings(), ed.FocusInterface); err != nil {
 		slog.Error("failed to show action palette", "error", err)
 		ed.FocusInterface()
 	}

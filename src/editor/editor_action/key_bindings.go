@@ -8,6 +8,7 @@ package editor_action
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,6 +191,23 @@ func ChordsEqual(a, b KeyChord) bool {
 		}
 	}
 	return true
+}
+
+// ShortcutLabel returns the first active binding in the current workspace,
+// using the local platform modifier for menu and palette labels.
+func ShortcutLabel(bindings []ActionBinding, id ActionID, workspace string) string {
+	for _, binding := range bindings {
+		if !binding.Enabled || binding.Action != id || binding.Workspace != "" && binding.Workspace != workspace {
+			continue
+		}
+		chord := binding.Chord
+		if chord.CtrlOrMeta {
+			chord.CtrlOrMeta = false
+			chord.Meta, chord.Ctrl = runtime.GOOS == "darwin", runtime.GOOS != "darwin"
+		}
+		return FormatKeyChord(chord)
+	}
+	return ""
 }
 
 func FormatKeyChord(chord KeyChord) string {

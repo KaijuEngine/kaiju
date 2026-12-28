@@ -42,10 +42,15 @@ type paletteEntry struct {
 	Label       string
 	Description string
 	Category    string
+	Shortcut    string
 	Search      string
 }
 
 func Show(host *engine.Host, service *editor_action.Service, onClose func()) (*ActionPalette, error) {
+	return ShowWithBindings(host, service, service.DefaultBindings(), onClose)
+}
+
+func ShowWithBindings(host *engine.Host, service *editor_action.Service, bindings []editor_action.ActionBinding, onClose func()) (*ActionPalette, error) {
 	defer tracing.NewRegion("action_palette.Show").End()
 	if existing != nil {
 		existing.Close()
@@ -58,12 +63,17 @@ func Show(host *engine.Host, service *editor_action.Service, onClose func()) (*A
 	p.entries = service.Search("")
 	data := paletteData{Entries: make([]paletteEntry, len(p.entries))}
 	for i, entry := range p.entries {
+		shortcut := ""
+		if entry.VariantIndex == 0 {
+			shortcut = editor_action.ShortcutLabel(bindings, entry.ID, entry.RequiredWorkspace)
+		}
 		data.Entries[i] = paletteEntry{
+			Shortcut:    shortcut,
 			Index:       i,
 			Label:       entry.Label,
 			Description: entry.Description,
 			Category:    entry.Category,
-			Search:      entrySearchText(entry),
+			Search:      entrySearchText(entry) + " " + strings.ToLower(shortcut),
 		}
 	}
 	var err error

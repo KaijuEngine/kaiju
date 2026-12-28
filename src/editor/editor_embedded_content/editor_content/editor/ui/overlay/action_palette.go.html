@@ -36,6 +36,7 @@
 			{{range .Entries}}
 			<div class="pickerRow actionEntry" data-idx="{{.Index}}" data-search="{{.Search}}" title="{{.Description}}" onclick="clickAction">
 				<span class="pickerText">{{.Label}}</span>
+				{{if .Shortcut}}<span class="pickerMeta">{{.Shortcut}}</span>{{end}}
 				{{if .Category}}<span class="pickerMeta">{{.Category}}</span>{{end}}
 			</div>
 			{{end}}

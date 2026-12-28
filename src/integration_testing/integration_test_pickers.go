@@ -111,11 +111,16 @@ func testEditorPickers(host *engine.Host) {
 	}
 	host.RunAfterFrames(58, func() {
 		check(changed == 1 && closed == 1, "table did not publish changes and close once")
-		_, err := action_palette.Show(host, service, func() { closed++ })
+		bindings := []editor_action.ActionBinding{{Action: "Create cube", Enabled: true, Chord: editor_action.KeyChord{Alt: true, Keys: []int{int(hid.KeyboardKeyB)}}}}
+		_, err := action_palette.ShowWithBindings(host, service, bindings, func() { closed++ })
 		must(err)
 		markup.InspectDocument = previous
 	})
-	host.RunAfterFrames(65, func() { el("search").UI.ToInput().SetText("missing") })
+	host.RunAfterFrames(62, func() { el("search").UI.ToInput().SetText("alt+b") })
+	host.RunAfterFrames(65, func() {
+		check(len(visible("actionEntry")) == 1, "palette shortcut label missing")
+		el("search").UI.ToInput().SetText("missing")
+	})
 	host.RunAfterFrames(71, func() {
 		check(el("empty").UI.IsActive() && len(visible("actionEntry")) == 0, "expected empty palette")
 		el("search").UI.ToInput().SetText("stage create")

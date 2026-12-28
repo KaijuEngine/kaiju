@@ -26,6 +26,10 @@ mouse to save that panel's size in your editor preferences across projects.
 If the window gets too small, Stage temporarily reduces panel sizes to
 keep the viewport usable. Enlarge the window to restore your preferred sizes.
 
+Tap **Space** to open the action palette. Dragging with Space still pans the
+viewport. Change the palette shortcut under **Settings → Shortcuts**.
+The menus and palette show the active bindings.
+
 ## Editor log
 
 Click a status bar counter to see errors, warnings or information. Click the

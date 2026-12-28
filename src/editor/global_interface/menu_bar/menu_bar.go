@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"kaijuengine.com/automation/session"
@@ -281,21 +280,8 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	}
 	b.setPopupUiPos(target, pop)
 	b.doc.ApplySubtreeStyles(pop)
+	b.updateShortcuts()
 	if pop.Attribute("id") == "filePopup" {
-		shortcut, _ := b.doc.GetElementById("buildShortcut")
-		key := ""
-		for _, binding := range b.handler.Actions().ActiveBindings(b.handler.Settings().ActionBindings) {
-			if binding.Action == "editor.openBuild" {
-				chord := binding.Chord
-				if chord.CtrlOrMeta {
-					chord.CtrlOrMeta = false
-					chord.Meta, chord.Ctrl = runtime.GOOS == "darwin", runtime.GOOS != "darwin"
-				}
-				key = editor_action.FormatKeyChord(chord)
-				break
-			}
-		}
-		shortcut.InnerLabel().SetText(key)
 		entry, _ := b.doc.GetElementById("projectEngine")
 		label := "Project engine..."
 		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
@@ -717,5 +703,17 @@ func (b *MenuBar) hidePopups() {
 	if b.selectedPopup != nil {
 		b.selectedPopup = nil
 		b.handler.FocusInterface()
+	}
+}
+
+func (b *MenuBar) updateShortcuts() {
+	actions := b.handler.Actions()
+	if actions == nil {
+		return
+	}
+	bindings := actions.ActiveBindings(b.handler.Settings().ActionBindings)
+	for _, label := range b.doc.GetElementsByGroup("menuShortcuts") {
+		id := editor_action.ActionID(label.Attribute("data-binding"))
+		label.InnerLabel().SetText(editor_action.ShortcutLabel(bindings, id, b.activeTabID))
 	}
 }

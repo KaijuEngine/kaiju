@@ -173,7 +173,11 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		Visible:    true,
 	}, ed.actionRedo, nil)
 	mustRegister(editor_action.Definition{
-		ID:          ActionEditorOpenPalette,
+		ID: ActionEditorOpenPalette,
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action: ActionEditorOpenPalette, Enabled: true,
+			Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeySpace)}},
+		}},
 		Label:       "Open Action Palette",
 		Description: "Opens the searchable action palette.",
 		Category:    "Editor",
