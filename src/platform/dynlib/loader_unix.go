@@ -1,4 +1,4 @@
-//go:build (darwin || (linux && !cgo) || (freebsd && cgo)) && (amd64 || arm64)
+//go:build (darwin || (linux && !cgo) || (freebsd && cgo)) && (amd64 || arm64 || (riscv64 && linux && !android))
 
 package dynlib
 

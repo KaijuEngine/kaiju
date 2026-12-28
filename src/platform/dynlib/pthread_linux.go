@@ -1,4 +1,4 @@
-//go:build !cgo && !android && (amd64 || arm64)
+//go:build !cgo && !android && (amd64 || arm64 || riscv64)
 
 package dynlib
 
