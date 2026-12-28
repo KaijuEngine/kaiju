@@ -7,12 +7,14 @@
 package project
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -129,13 +131,20 @@ func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion 
 	if err = ensurePathIsNewOrEmpty(path); err != nil {
 		return err
 	}
+	var template *zip.ReadCloser
+	if templatePath != "" {
+		template, err = zip.OpenReader(templatePath)
+		if err != nil {
+			return fmt.Errorf("open project template %q: %w", templatePath, err)
+		}
+		defer template.Close()
+		// ZIPs can imply a directory through its children without listing it.
+		if info, err := fs.Stat(template, project_file_system.ContentFolder); err != nil || !info.IsDir() {
+			return fmt.Errorf("project template %q is missing the %s/ directory at the ZIP root. Create the ZIP from inside the project folder", templatePath, project_file_system.ContentFolder)
+		}
+	}
 	if p.fileSystem, err = project_file_system.New(path); err != nil {
 		return err
-	}
-	if templatePath != "" {
-		if s, err := os.Stat(templatePath); err != nil || s.IsDir() {
-			return fmt.Errorf("the path '%s' is not a valid template", templatePath)
-		}
 	}
 	// Validate the requested SDK before writing any game files so a failed
 	// checkout or pin can be corrected and retried in the same directory.
@@ -143,8 +152,8 @@ func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion 
 	if err != nil {
 		return err
 	}
-	if templatePath != "" {
-		if err = filesystem.UnzipExcept(templatePath, path, ".git"); err != nil {
+	if template != nil {
+		if err = filesystem.UnzipReaderExcept(&template.Reader, path, ".git"); err != nil {
 			return err
 		}
 		if err = p.fileSystem.MkdirAll(project_file_system.StockFolder, 0755); err != nil {

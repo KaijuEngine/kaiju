@@ -4,7 +4,11 @@ Steal two gold keys, slip into the vault and return to the carpeted entrance wit
 
 ## Create a project
 
-Build the editor from this checkout. Run these commands from the repository root in PowerShell. Choose a new, empty project location. The editor installs the matching managed SDK, generates the Go workspace and supplies the stock assets. Keep the hidden `.kaiju.json` files when copying assets.
+Build the editor from this checkout. Run the commands for your platform from the repository root and choose a new, empty project location. The editor installs the matching managed SDK, generates the Go workspace and supplies the stock assets.
+
+The template ZIP must have `Content/`, `database/` and `src/` at its root. Keep the hidden `.kaiju.json` files when copying assets.
+
+### Windows (PowerShell)
 
 ```powershell
 $k = "$PWD\kaijuengine.com.exe"
@@ -14,6 +18,19 @@ Compress-Archive -Path .\docs\examples\velvet\* -DestinationPath $zip -Force
 & $k "-newproject=$p" "-projecttemplate=$zip" -projectname=Velvet
 & $k build --project $p --ai-driver
 & $k "-openproject=$p"
+```
+
+### Linux (Bash)
+
+Make sure `zip` and the `glslc` shader compiler are on your `PATH`. On Debian and Ubuntu, install them with `sudo apt install zip glslc`. Run `zip` inside the sample directory to keep the `docs/examples/velvet/` prefix out of the archive.
+
+```bash
+project="$HOME/Games/Velvet"
+template="$(mktemp -d)/Velvet.zip"
+(cd docs/examples/velvet && zip -qr "$template" .)
+./kaijuengine.com -newproject="$project" -projecttemplate="$template" -projectname=Velvet
+./kaijuengine.com build --project "$project" --ai-driver
+./kaijuengine.com -openproject="$project"
 ```
 
 ## What to edit
@@ -28,7 +45,9 @@ The editable game components live in this project under `src/velvet`. Build thro
 
 ## Verify changes
 
-Use [the heist replay](../automation/velvet.lua) and the [checkpoint workflow](../../engine/automation.md) on the unchanged game. Close the editor before using headless save and build commands. For a separate disposable project, run the edits below once. They move the camera, a case and a waypoint, duplicate a ruby and lower the score volume. An optional `music` parameter accepts an imported music ID in both calls.
+Use [the heist replay](../automation/velvet.lua) and the [checkpoint workflow](../../engine/automation.md) on the unchanged game. Close the editor before using headless save and build commands. Create a separate disposable project using the steps above and set `$p` (PowerShell) or `$project` (Bash) to its path. Run the edits below once. They move the camera, a case and a waypoint, duplicate a ruby and lower the score volume. An optional `music` parameter accepts an imported music ID in both calls.
+
+### Windows (PowerShell)
 
 ```powershell
 $edit = ".\docs\examples\automation\velvet_edit.lua"
@@ -37,6 +56,16 @@ $edit = ".\docs\examples\automation\velvet_edit.lua"
 $env:AI_DRIVER_PAUSED = "1"
 & $k test .\docs\examples\automation\velvet_edited_game.lua --project $p --launch
 & $k build --project $p --release
+```
+
+### Linux (Bash)
+
+```bash
+edit="docs/examples/automation/velvet_edit.lua"
+./kaijuengine.com run "$edit" --project "$project" --allow-save
+./kaijuengine.com run "$edit" --project "$project" --params '{"mode":"check"}'
+AI_DRIVER_PAUSED=1 ./kaijuengine.com test docs/examples/automation/velvet_edited_game.lua --project "$project" --launch
+./kaijuengine.com build --project "$project" --release
 ```
 
 The edited replay checks the extra ruby, retry, patrol direction, camera and collision. To compare a saved camera with a gameplay checkpoint, use `render --project DIR --target production --camera MainCamera --width 1280 --height 720 --out frame.png` and compare the camera view and projection matrices. The Windows release needs both `game.exe` and `game.dat`.

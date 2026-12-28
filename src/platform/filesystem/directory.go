@@ -233,6 +233,11 @@ func UnzipExcept(src, dest string, skipRoots ...string) error {
 		return err
 	}
 	defer r.Close()
+	return UnzipReaderExcept(&r.Reader, dest, skipRoots...)
+}
+
+// UnzipReaderExcept is like UnzipExcept for an archive the caller already opened.
+func UnzipReaderExcept(r *zip.Reader, dest string, skipRoots ...string) error {
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		return err
 	}
