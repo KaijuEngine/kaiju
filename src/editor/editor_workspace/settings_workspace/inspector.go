@@ -229,7 +229,10 @@ func (w *SettingsWorkspace) Update(dt float64) {
 	}
 	w.tooltips.Update(dt)
 	kb := &w.Host.Window.Keyboard
-	if kb.HasCtrlOrMeta() && kb.KeyDown(hid.KeyboardKeyF) && !kb.HasAlt() && !kb.HasShift() {
+	for _, p := range kb.KeyPresses() {
+		if p.Key != hid.KeyboardKeyF || !p.HasCtrlOrMeta() || p.Alt || p.Shift {
+			continue
+		}
 		search := w.element("settingsSearch").UI.ToInput()
 		search.Focus()
 		search.SelectAll()

@@ -669,7 +669,7 @@ func resolveStageViewportRouting(viewports []stageRenderViewport, current, focus
 	}
 	if hovered >= 0 {
 		active = hovered
-		if pressed {
+		if pressed && !released {
 			focused = hovered
 		}
 	}

@@ -382,7 +382,7 @@ func (w *Workspace) updateTimeline(dt float64) {
 		p, ok := c.pointer(view)
 		mouse := &w.Host.Window.Mouse
 		if ok {
-			w.timelineDragTo(p, !mouse.Pressed(hid.MouseButtonLeft) && !mouse.Held(hid.MouseButtonLeft), dt)
+			w.timelineDragTo(p, !mouse.Down(hid.MouseButtonLeft), dt)
 		}
 	}
 	if c.dirty {

@@ -94,7 +94,7 @@ func (w *UIWorkspace) updateScrub(dt float64) {
 	}
 	w.setInput("ds-"+g.name, g.value)
 	g.time += dt
-	if !m.Pressed(hid.MouseButtonLeft) && !m.Held(hid.MouseButtonLeft) {
+	if !m.Down(hid.MouseButtonLeft) {
 		w.design.scrub = nil
 		if g.value != g.original {
 			w.setDesign(g.name, g.value)

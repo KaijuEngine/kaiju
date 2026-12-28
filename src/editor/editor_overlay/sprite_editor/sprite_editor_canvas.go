@@ -489,7 +489,8 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 	}
 
 	// Pan with right or middle mouse drag.
-	if o.dragMode == "" && inside && (m.Pressed(hid.MouseButtonRight) || m.Pressed(hid.MouseButtonMiddle)) {
+	if o.dragMode == "" && inside && (m.ButtonState(hid.MouseButtonRight) == hid.MousePress ||
+		m.ButtonState(hid.MouseButtonMiddle) == hid.MousePress) {
 		o.dragMode = "pan"
 		o.dragStart = local
 		o.dragStartPan = o.pan
@@ -520,7 +521,7 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 			return
 		}
 		if o.tab == TabNineSlice {
-			if hit := o.hitTestSliceGuide(local); hit != "" {
+			if hit := o.hitTestSliceGuide(local); hit != "" && !m.Released(hid.MouseButtonLeft) {
 				ns := o.currentSlice()
 				if !ns.HasBorders() {
 					ns = o.sliceOptions()
@@ -537,8 +538,14 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 			clampedX := max(0, min(b.Dx()-1, px))
 			clampedY := max(0, min(b.Dy()-1, py))
 			hitIdx := o.spriteIndexAtPixel(px, py)
-			o.pressedBoxIdx = hitIdx
 			kb := &o.host.Window.Keyboard
+			if m.Released(hid.MouseButtonLeft) {
+				if hitIdx >= 0 {
+					o.selectSpriteIndex(hitIdx, kb.HasShift(), kb.HasCtrlOrMeta())
+				}
+				return
+			}
+			o.pressedBoxIdx = hitIdx
 			if kb.HasCtrlOrMeta() {
 				o.dragMode = "marqueeDeselect"
 				o.marqueeStartPx = [2]int{clampedX, clampedY}

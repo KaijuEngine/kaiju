@@ -144,6 +144,14 @@ type KeyPress struct {
 	Shift, Ctrl, Alt, Meta bool
 }
 
+// HasCtrlOrMeta reports the platform shortcut modifier at the time of the press.
+func (p KeyPress) HasCtrlOrMeta() bool {
+	if runtime.GOOS == "darwin" {
+		return p.Meta
+	}
+	return p.Ctrl
+}
+
 type Keyboard struct {
 	keyStates      [KeyboardKeyMaximum]KeyState
 	presses        []KeyPress
@@ -187,12 +195,30 @@ func (k *Keyboard) RemoveKeyCallback(id KeyCallbackId) {
 	}
 }
 
+// KeyUp reports a release this frame, including a completed tap.
 func (k Keyboard) KeyUp(key KeyboardKey) bool {
-	return k.keyStates[key] == KeyStateUp
+	return k.keyStates[key] == KeyStateUp || k.keyStates[key] == KeyStatePressedAndReleased
 }
 
+// KeyDown reports a press this frame, even if the key is already up.
+// Use KeyPresses for event order and the modifiers at each press.
 func (k Keyboard) KeyDown(key KeyboardKey) bool {
-	return k.keyStates[key] == KeyStateDown
+	switch k.keyStates[key] {
+	case KeyStateDown, KeyStatePressedAndReleased:
+		return true
+	case KeyStateUp:
+		return k.hasPress(key)
+	}
+	return false
+}
+
+func (k *Keyboard) hasPress(key KeyboardKey) bool {
+	for _, press := range k.KeyPresses() {
+		if press.Key == key {
+			return true
+		}
+	}
+	return false
 }
 
 // KeyPresses returns this frame's presses in event order, including completed
@@ -322,7 +348,8 @@ func (k *Keyboard) SetToggleKeyState(key KeyboardKey, state KeyState) {
 func (k *Keyboard) Reset() {
 	k.presses = k.presses[:0]
 	for i := 0; i < KeyboardKeyMaximum; i++ {
-		if k.keyStates[i] == KeyStateDown || k.keyStates[i] == KeyStateHeld {
+		switch k.keyStates[i] {
+		case KeyStateDown, KeyStateHeld, KeyStatePressedAndReleased:
 			k.keyStates[i] = KeyStateUp
 		}
 	}

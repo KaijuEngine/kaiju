@@ -396,24 +396,28 @@ func (hui *WorkspaceHierarchyUI) updateKeyboardSelection() bool {
 		return false
 	}
 	kb := &w.Host.Window.Keyboard
-	if kb.HasModifier() {
-		return false
-	}
 	man := w.stageView.Manager()
 	if !man.HasSelection() {
 		return false
 	}
-	if kb.KeyDown(hid.KeyboardKeyLeft) {
-		return hui.navigateHierarchyLeft(man)
-	}
-	if kb.KeyDown(hid.KeyboardKeyRight) {
-		return hui.navigateHierarchyRight(man)
-	}
 	direction := 0
-	if kb.KeyDown(hid.KeyboardKeyUp) {
-		direction = -1
-	} else if kb.KeyDown(hid.KeyboardKeyDown) {
-		direction = 1
+	for _, p := range kb.KeyPresses() {
+		if p.Ctrl || p.Meta || p.Alt || p.Shift {
+			continue
+		}
+		switch p.Key {
+		case hid.KeyboardKeyLeft:
+			return hui.navigateHierarchyLeft(man)
+		case hid.KeyboardKeyRight:
+			return hui.navigateHierarchyRight(man)
+		case hid.KeyboardKeyUp:
+			direction = -1
+		case hid.KeyboardKeyDown:
+			direction = 1
+		default:
+			continue
+		}
+		break
 	}
 	if direction == 0 {
 		return false

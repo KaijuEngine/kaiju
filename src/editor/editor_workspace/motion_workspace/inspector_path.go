@@ -124,6 +124,9 @@ func (w *Workspace) editPath(p matrix.Vec2, inside bool) bool {
 			if p.Distance(pts[j]) > 8*w.canvas.dpi {
 				continue
 			}
+			if m.Released(hid.MouseButtonLeft) {
+				return true
+			}
 			cmd := list(w.pathCommands()[i.index])
 			if keyBound(cmd[1+2*j]) || keyBound(cmd[2+2*j]) {
 				w.message("This point uses an input • edit it in Inputs")

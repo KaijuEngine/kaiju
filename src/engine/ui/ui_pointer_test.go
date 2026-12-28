@@ -929,6 +929,27 @@ func TestPressesReachStateMissHandlersOnlyWhileWatched(t *testing.T) {
 	}
 }
 
+func TestClickBetweenUpdates(t *testing.T) {
+	s := newUIPerfScene(t, 5, false)
+	setTestBackground(s.leaf)
+	var downs, ups, clicks int
+	s.leaf.Base().AddEvent(EventTypeDown, func() { downs++ })
+	s.leaf.Base().AddEvent(EventTypeUp, func() { ups++ })
+	s.leaf.Base().AddEvent(EventTypeClick, func() { clicks++ })
+	s.pointerInput(func(m *hid.Mouse) {
+		m.SetDown(hid.MouseButtonLeft)
+		m.SetUp(hid.MouseButtonLeft)
+	})
+	s.frame()
+	s.man.Group.lateUpdate()
+	s.host.Window.EndUpdate()
+	s.frame()
+	s.man.Group.lateUpdate()
+	if downs != 1 || ups != 1 || clicks != 1 {
+		t.Fatalf("got %d down, %d up, %d click events, want one of each", downs, ups, clicks)
+	}
+}
+
 // TestClickEventFramesAllocationFree clicks the first cell every other frame.
 // The press is a miss to another cell, and the group dispatches the down, up,
 // click and miss events in its late update, which reuses its buffers, so warm

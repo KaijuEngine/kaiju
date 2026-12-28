@@ -139,8 +139,9 @@ func TestHierarchyKeyboardLeftRightNavigation(t *testing.T) {
 	}
 	press := func(key hid.KeyboardKey) bool {
 		host.Window.Keyboard.SetKeyDown(key)
-		handled := hui.updateKeyboardSelection()
 		host.Window.Keyboard.SetKeyUp(key)
+		handled := hui.updateKeyboardSelection()
+		host.Window.Keyboard.EndUpdate()
 		return handled
 	}
 	expectSelected := func(want *editor_stage_manager.StageEntity) {
@@ -153,6 +154,16 @@ func TestHierarchyKeyboardLeftRightNavigation(t *testing.T) {
 	// Left from a child goes to its parent, then collapses that parent,
 	// then goes to the parent's parent.
 	man.SelectEntity(first)
+	kb := &host.Window.Keyboard
+	kb.SetKeyDown(hid.KeyboardKeyLeftShift)
+	kb.SetKeyDown(hid.KeyboardKeyLeft)
+	kb.SetKeyUp(hid.KeyboardKeyLeft)
+	kb.SetKeyUp(hid.KeyboardKeyLeftShift)
+	if hui.updateKeyboardSelection() {
+		t.Fatal("modified tap navigated the hierarchy")
+	}
+	kb.EndUpdate()
+	expectSelected(first)
 	if !press(hid.KeyboardKeyLeft) {
 		t.Fatal("left from child was not handled")
 	}

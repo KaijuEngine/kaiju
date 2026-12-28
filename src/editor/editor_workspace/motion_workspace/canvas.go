@@ -259,6 +259,9 @@ func (w *Workspace) updateCanvas() {
 				w.canvasPress(p, k)
 			}
 		}
+		if !m.Down(hid.MouseButtonLeft) && !m.Down(hid.MouseButtonMiddle) {
+			c.drag = nil
+		}
 	}
 	w.paintCanvas()
 }

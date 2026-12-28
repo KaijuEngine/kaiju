@@ -90,7 +90,7 @@ func (t *VertexSnapTool) Update(host *engine.Host) bool {
 		t.sourceMarker.Hide()
 	}
 	t.targetMarker.Hide()
-	if ok && host.Window.Cursor.Pressed() {
+	if ok && host.Window.Cursor.Pressed() && !host.Window.Cursor.Released() {
 		t.beginDrag(host, source)
 	}
 	return true
