@@ -168,9 +168,8 @@ const (
 	// now, so the changes layout makes to it are not counted as new changes
 	// (see noteChange). Clean sets and clears it within one pass.
 	uiBitsCleaning
-	// uiBitsHasPaint is set when the element gets a CSS paint state, so
-	// cssPaintOwner can skip ancestors without one by reading only their
-	// flags. Elements keep their paint state until they are destroyed.
+	// uiBitsHasPaint lets nativeLayout skip elements with CSS paint.
+	// Elements keep their paint state until they are destroyed.
 	uiBitsHasPaint
 	// uiBitsTicking marks an element registered with Manager.addTicker. A
 	// pooled UI that is reused starts without it, so a stale registration is
