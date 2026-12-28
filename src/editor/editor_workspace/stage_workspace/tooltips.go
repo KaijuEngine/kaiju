@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/rendering"
 )
@@ -30,6 +32,21 @@ func (w *StageWorkspace) initTooltips() {
 		}
 	}
 	bindTitled(w.toolbar.Children)
+	for _, button := range w.toolbar.Children {
+		id := editor_action.ActionID(button.Attribute("data-binding"))
+		if id == "" {
+			continue
+		}
+		name, hint, _ := strings.Cut(button.Attribute("title"), " · ")
+		button.UI.AddEvent(ui.EventTypeEnter, func() {
+			keys := w.ed.Actions().ActiveBindings(w.ed.Settings().ActionBindings)
+			text := name
+			if shortcut := editor_action.ShortcutLabel(keys, id, ID); shortcut != "" {
+				text += " (" + shortcut + ")"
+			}
+			button.SetAttribute("title", text+" · "+hint)
+		})
+	}
 	bindTitled(w.NavigationPanel.Document.GetElementsByTagName("button"))
 	bindTitled(w.NavigationPanel.Document.GetElementsByClass("navOption"))
 	bindTitled(w.hierarchyDoc.GetElementsByTagName("button"))

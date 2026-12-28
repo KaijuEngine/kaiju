@@ -157,28 +157,16 @@ func (b *MenuBar) renderDocument() error {
 					open()
 				}
 			},
-			"clickScreenshot":        b.clickScreenshot,
-			"clickWorkspace":         b.clickWorkspace,
-			"hoverWorkspace":         b.hoverWorkspace,
-			"clickNewStage":          b.clickNewStage,
-			"clickOpenStage":         b.clickOpenStage,
-			"clickSaveStage":         b.clickSaveStage,
-			"clickOpenCodeEditor":    b.clickOpenCodeEditor,
-			"clickProjectEngine":     b.clickProjectEngine,
-			"clickRunCurrentStage":   b.clickRunCurrentStage,
-			"clickRunPlaytest":       func(*document.Element) { b.hidePopups(); b.handler.RunPlaytest() },
-			"clickValidateAuthoring": func(*document.Element) { b.hidePopups(); b.handler.ValidateAuthoring() },
-			"clickPlaytestResults": func(*document.Element) {
-				b.hidePopups()
-				fs := b.handler.ProjectFileSystem()
-				if !fs.Exists("build/playtests") {
-					slog.Info("Run a playtest to create the results folder")
-					return
-				}
-				if err := filesystem.OpenFileBrowserToFolder(fs.FullPath("build/playtests")); err != nil {
-					slog.Error("cannot open playtest results", "error", err)
-				}
-			},
+			"clickScreenshot":          b.clickScreenshot,
+			"clickWorkspace":           b.clickWorkspace,
+			"hoverWorkspace":           b.hoverWorkspace,
+			"clickNewStage":            b.clickNewStage,
+			"clickOpenStage":           b.clickOpenStage,
+			"clickSaveStage":           b.clickSaveStage,
+			"clickOpenCodeEditor":      b.clickOpenCodeEditor,
+			"clickProjectEngine":       b.clickProjectEngine,
+			"clickRunCurrentStage":     b.clickRunCurrentStage,
+			"clickRunPlaytest":         func(*document.Element) { b.hidePopups(); b.handler.RunPlaytest() },
 			"clickExportProject":       b.clickExportProject,
 			"clickDuplicate":           b.clickDuplicate,
 			"clickCreateTemplate":      b.clickCreateTemplate,
@@ -524,7 +512,10 @@ func (b *MenuBar) clickNewEntity(*document.Element) {
 
 func (b *MenuBar) clickAction(el *document.Element) {
 	b.hidePopups()
-	b.handler.Actions().Run(editor_action.Request{ID: editor_action.ActionID(el.Attribute("data-action")), Source: editor_action.SourceMenu})
+	result := b.handler.Actions().Run(editor_action.Request{ID: editor_action.ActionID(el.Attribute("data-action")), Source: editor_action.SourceMenu})
+	if !result.OK {
+		slog.Warn(result.Message)
+	}
 }
 
 func (b *MenuBar) clickNewLight(*document.Element) {

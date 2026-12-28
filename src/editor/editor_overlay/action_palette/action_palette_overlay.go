@@ -44,6 +44,7 @@ type paletteEntry struct {
 	Category    string
 	Shortcut    string
 	Search      string
+	Unavailable string
 }
 
 func Show(host *engine.Host, service *editor_action.Service, onClose func()) (*ActionPalette, error) {
@@ -60,7 +61,7 @@ func ShowWithBindings(host *engine.Host, service *editor_action.Service, binding
 		onClose: onClose,
 	}
 	p.uiMan.Init(host)
-	p.entries = service.Search("")
+	p.entries = service.PaletteEntries()
 	data := paletteData{Entries: make([]paletteEntry, len(p.entries))}
 	for i, entry := range p.entries {
 		shortcut := ""
@@ -69,6 +70,7 @@ func ShowWithBindings(host *engine.Host, service *editor_action.Service, binding
 		}
 		data.Entries[i] = paletteEntry{
 			Shortcut:    shortcut,
+			Unavailable: entry.Unavailable,
 			Index:       i,
 			Label:       entry.Label,
 			Description: entry.Description,
@@ -144,12 +146,17 @@ func (p *ActionPalette) updateVisibleEntries(query string) {
 		return
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
-	selected := false
+	selected, matched := false, false
 	for _, child := range p.list.Children {
 		search := strings.ToLower(child.Attribute("data-search"))
-		visible := query == "" || containsAllTokens(search, query)
+		blocked := child.HasClass("unavailable")
+		visible := (!blocked || query != "") && containsAllTokens(search, query)
+		matched = matched || visible
 		child.UI.SetVisibility(visible)
 		classes := []string{"pickerRow", "actionEntry"}
+		if blocked {
+			continue
+		}
 		if visible && !selected {
 			classes = append(classes, "selected")
 			selected = true
@@ -160,7 +167,7 @@ func (p *ActionPalette) updateVisibleEntries(query string) {
 	}
 	if p.doc != nil {
 		empty, _ := p.doc.GetElementById("empty")
-		if selected {
+		if matched {
 			p.doc.SetElementClassesWithoutApply(empty, "pickerMessage", "hidden")
 		} else {
 			p.doc.SetElementClassesWithoutApply(empty, "pickerMessage")
@@ -181,7 +188,7 @@ func (p *ActionPalette) moveSelection(delta int) {
 	visible := make([]*document.Element, 0, len(p.list.Children))
 	selectedIdx := -1
 	for _, child := range p.list.Children {
-		if !child.UI.Entity().IsActive() {
+		if child.HasClass("unavailable") || !child.UI.Entity().IsActive() {
 			continue
 		}
 		if child.HasClass("selected") {
@@ -216,6 +223,9 @@ func (p *ActionPalette) selectEntry(target *document.Element) {
 	}
 	for _, child := range p.list.Children {
 		classes := []string{"pickerRow", "actionEntry"}
+		if child.HasClass("unavailable") {
+			continue
+		}
 		if child == target {
 			classes = append(classes, "selected")
 		}
@@ -267,7 +277,7 @@ func (p *ActionPalette) firstVisibleEntry() *document.Element {
 		return nil
 	}
 	for _, child := range p.list.Children {
-		if child.UI.Entity().IsActive() {
+		if !child.HasClass("unavailable") && child.UI.Entity().IsActive() {
 			return child
 		}
 	}
@@ -285,12 +295,18 @@ func (p *ActionPalette) runElement(e *document.Element) {
 		return
 	}
 	entry := p.entries[idx]
+	if entry.Unavailable != "" {
+		return
+	}
 	p.Close()
-	p.service.Run(editor_action.Request{
+	result := p.service.Run(editor_action.Request{
 		ID:     entry.ID,
 		Params: entry.Params,
 		Source: editor_action.SourcePalette,
 	})
+	if !result.OK {
+		slog.Warn(result.Message)
+	}
 }
 
 func entrySearchText(entry editor_action.Entry) string {

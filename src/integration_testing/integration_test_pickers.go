@@ -109,6 +109,11 @@ func testEditorPickers(host *engine.Host) {
 			return editor_action.Success("")
 		}, nil))
 	}
+	must(service.Register(editor_action.Definition{ID: "blocked", Label: "Blocked command", Visible: true},
+		func(editor_action.Context, editor_action.Request) editor_action.Result { panic("blocked action ran") },
+		func(editor_action.Context, editor_action.Request) editor_action.Result {
+			return editor_action.Failure("Select an entity")
+		}))
 	host.RunAfterFrames(58, func() {
 		check(changed == 1 && closed == 1, "table did not publish changes and close once")
 		bindings := []editor_action.ActionBinding{{Action: "Create cube", Enabled: true, Chord: editor_action.KeyChord{Alt: true, Keys: []int{int(hid.KeyboardKeyB)}}}}
@@ -119,6 +124,11 @@ func testEditorPickers(host *engine.Host) {
 	host.RunAfterFrames(62, func() { el("search").UI.ToInput().SetText("alt+b") })
 	host.RunAfterFrames(65, func() {
 		check(len(visible("actionEntry")) == 1, "palette shortcut label missing")
+		el("search").UI.ToInput().SetText("blocked")
+	})
+	host.RunAfterFrames(68, func() {
+		check(len(visible("unavailable")) == 1 && len(visible("selected")) == 0, "blocked command must be visible and unselected")
+		win.Keyboard.SetKeyDownUp(hid.KeyboardKeyEnter)
 		el("search").UI.ToInput().SetText("missing")
 	})
 	host.RunAfterFrames(71, func() {

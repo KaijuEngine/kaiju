@@ -127,8 +127,9 @@ type ParamsFactory func() any
 
 type Entry struct {
 	Definition
-	Params       any `json:"params,omitempty"`
-	VariantIndex int `json:"variantIndex,omitempty"`
+	Params       any    `json:"params,omitempty"`
+	VariantIndex int    `json:"variantIndex,omitempty"`
+	Unavailable  string `json:"-"`
 }
 
 type registeredAction struct {
@@ -340,10 +341,30 @@ func (s *Service) Definitions() []Definition {
 }
 
 func (s *Service) Search(query string) []Entry {
+	return s.search(query, false)
+}
+
+// PaletteEntries includes blocked commands for discovery. Automation and
+// other callers of Search continue to see only runnable commands.
+func (s *Service) PaletteEntries() []Entry {
+	return s.search("", true)
+}
+
+func (s *Service) search(query string, palette bool) []Entry {
 	ctx := s.currentContext()
-	entries := s.Registry().Entries(ctx, query)
+	scope := ctx
+	if palette {
+		scope.CurrentWorkspace = ""
+	}
+	entries := s.Registry().Entries(scope, query)
+	var blocked []Entry
 	out := entries[:0]
 	for _, entry := range entries {
+		if entry.RequiredWorkspace != "" && ctx.CurrentWorkspace != "" && entry.RequiredWorkspace != ctx.CurrentWorkspace {
+			entry.Unavailable = "Switch to the " + entry.RequiredWorkspace + " workspace"
+			blocked = append(blocked, entry)
+			continue
+		}
 		action, ok := s.Registry().Registered(entry.ID)
 		if !ok {
 			continue
@@ -354,10 +375,16 @@ func (s *Service) Search(query string) []Entry {
 		}
 		if result := action.canRun(ctx, req); result.OK {
 			out = append(out, entry)
+		} else if palette {
+			entry.Unavailable = result.Message
+			if entry.Unavailable == "" {
+				entry.Unavailable = "Unavailable in the current selection"
+			}
+			blocked = append(blocked, entry)
 		}
 	}
 	s.sortByUsage(out)
-	return out
+	return append(out, blocked...)
 }
 
 func (s *Service) SearchOnMainThread(query string) []Entry {

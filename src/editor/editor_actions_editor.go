@@ -15,18 +15,21 @@ import (
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/hid"
 )
 
 const (
-	ActionEditorOpenStage   editor_action.ActionID = "editor.openStage"
-	ActionEditorSaveAll     editor_action.ActionID = "editor.saveAll"
-	ActionEditorSaveStage   editor_action.ActionID = "editor.saveStage"
-	ActionVFXSave           editor_action.ActionID = "vfx.save"
-	ActionMaterialSave      editor_action.ActionID = "material.save"
-	ActionEditorUndo        editor_action.ActionID = "editor.undo"
-	ActionEditorRedo        editor_action.ActionID = "editor.redo"
-	ActionEditorOpenPalette editor_action.ActionID = "editor.openActionPalette"
+	ActionEditorOpenStage       editor_action.ActionID = "editor.openStage"
+	ActionEditorSaveAll         editor_action.ActionID = "editor.saveAll"
+	ActionEditorSaveStage       editor_action.ActionID = "editor.saveStage"
+	ActionVFXSave               editor_action.ActionID = "vfx.save"
+	ActionMaterialSave          editor_action.ActionID = "material.save"
+	ActionEditorUndo            editor_action.ActionID = "editor.undo"
+	ActionEditorRedo            editor_action.ActionID = "editor.redo"
+	ActionEditorOpenPalette     editor_action.ActionID = "editor.openActionPalette"
+	ActionEditorValidate        editor_action.ActionID = "editor.validateAuthoring"
+	ActionEditorPlaytestResults editor_action.ActionID = "editor.openPlaytestResults"
 )
 
 func init() {
@@ -198,6 +201,30 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		UndoPolicy:  editor_action.UndoPolicyNone,
 		Visible:     true,
 	}, ed.actionOpenPalette, nil)
+	mustRegister(editor_action.Definition{
+		ID: ActionEditorValidate, Label: "Validate Authoring", Category: "Editor", Visible: true,
+		Description: "Check project assets, components and Stage references.", UndoPolicy: editor_action.UndoPolicyNone,
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		if err := ed.validateAuthoring(); err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		return editor_action.Success("Checking project authoring")
+	}, nil)
+	mustRegister(editor_action.Definition{
+		ID: ActionEditorPlaytestResults, Label: "Open Playtest Results", Category: "Editor", Visible: true,
+		Description: "Open the folder containing saved playtest reports.", UndoPolicy: editor_action.UndoPolicyNone,
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		if err := filesystem.OpenFileBrowserToFolder(ed.ProjectFileSystem().FullPath("build/playtests")); err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		return editor_action.Success("Opened playtest results")
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		fs := ed.ProjectFileSystem()
+		if fs == nil || fs.Root == nil || !fs.Exists("build/playtests") {
+			return editor_action.Failure("Run a playtest to create the results folder")
+		}
+		return editor_action.Success("")
+	})
 }
 
 func (ed *Editor) actionOpenStage(editor_action.Context, editor_action.Request) editor_action.Result {

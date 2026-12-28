@@ -80,12 +80,14 @@
 			<div class="popupEntry" id="openBuild" onclick="clickAction" data-action="editor.openBuild">Build... <span class="shortcut" group="menuShortcuts" id="buildShortcut" data-binding="editor.openBuild">&#x200B;</span></div>
 			<div class="popupEntry" onclick="clickRunCurrentStage">Run current stage <span class="shortcut" group="menuShortcuts" data-binding="editor.runCurrentStage">&#x200B;</span></div>
 			<div class="popupEntry" onclick="clickRunPlaytest" title="Run a Lua route from the project's Playtest folder">Run playtest</div>
-			<div class="popupEntry" onclick="clickValidateAuthoring" title="Check editable materials, components, assets and Stage references. Click the status bar for details.">Validate authoring</div>
-			<div class="popupEntry" onclick="clickPlaytestResults">Open playtest results</div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.validateAuthoring" title="Check editable materials, components, assets and Stage references. Click the status bar for details.">Validate authoring</div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.openPlaytestResults">Open playtest results</div>
 			<hr />
 			<div class="popupEntry" onclick="clickExportProject">Export project template...</div>
 		</div>
 		<div id="editPopup" class="popup" onmiss="popupMiss">
+			<div class="popupEntry" onclick="clickAction" data-action="editor.openActionPalette">Action palette <span class="shortcut" group="menuShortcuts" data-binding="editor.openActionPalette">&#x200B;</span></div>
+			<hr />
 			<div class="popupEntry" onclick="clickAction" data-action="editor.undo">Undo <span class="shortcut" group="menuShortcuts" data-binding="editor.undo">&#x200B;</span></div>
 			<div class="popupEntry" onclick="clickAction" data-action="editor.redo">Redo <span class="shortcut" group="menuShortcuts" data-binding="editor.redo">&#x200B;</span></div>
 			<div class="popupEntry" onclick="clickDuplicate">Duplicate <span class="shortcut" group="menuShortcuts" data-binding="stage.duplicateSelection">&#x200B;</span></div>

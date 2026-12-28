@@ -12,6 +12,8 @@
 		#list { padding: 0 4px 4px; }
 		.actionEntry { height: var(--row); cursor: pointer; }
 		.actionEntry span { pointer-events: none; }
+		.actionEntry.unavailable { color: var(--subtle); cursor: default; height: auto; min-height: var(--row); padding: 4px 6px; }
+		.unavailable .reason { width: 55%; overflow-wrap: anywhere; white-space: normal; }
 		.pickerMeta { max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 		.shortcuts {
 			display: flex; width: 100%; height: 26px; padding: 0 10px; gap: 14px;
@@ -34,10 +36,10 @@
 		<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">No matching actions</div>
 		<div id="list" class="pickerList">
 			{{range .Entries}}
-			<div class="pickerRow actionEntry" data-idx="{{.Index}}" data-search="{{.Search}}" title="{{.Description}}" onclick="clickAction">
+			<div class="pickerRow actionEntry{{if .Unavailable}} unavailable{{end}}" data-idx="{{.Index}}" data-search="{{.Search}}" title="{{.Description}}" onclick="clickAction">
 				<span class="pickerText">{{.Label}}</span>
 				{{if .Shortcut}}<span class="pickerMeta">{{.Shortcut}}</span>{{end}}
-				{{if .Category}}<span class="pickerMeta">{{.Category}}</span>{{end}}
+				{{if .Unavailable}}<span class="reason">{{.Unavailable}}</span>{{else if .Category}}<span class="pickerMeta">{{.Category}}</span>{{end}}
 			</div>
 			{{end}}
 		</div>

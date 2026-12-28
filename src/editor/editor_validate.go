@@ -6,9 +6,16 @@ import (
 	"log/slog"
 )
 
-// ValidateAuthoring snapshots on the editor thread. Mesh decoding and graph
-// compilation can take seconds, so keep them off the frame loop.
+// ValidateAuthoring runs the same check as File → Validate authoring.
 func (ed *Editor) ValidateAuthoring() {
+	if err := ed.validateAuthoring(); err != nil {
+		slog.Error("Cannot validate authoring", "error", err)
+	}
+}
+
+// validateAuthoring snapshots on the editor thread. Mesh decoding and graph
+// compilation can take seconds, so keep them off the frame loop.
+func (ed *Editor) validateAuthoring() error {
 	live := liveAdapter{ed: ed}
 	_, err := live.withReadyStage(func() (any, error) {
 		d := live.document()
@@ -37,7 +44,5 @@ func (ed *Editor) ValidateAuthoring() {
 		}()
 		return nil, nil
 	})
-	if err != nil {
-		slog.Error("Cannot validate authoring", "error", err)
-	}
+	return err
 }

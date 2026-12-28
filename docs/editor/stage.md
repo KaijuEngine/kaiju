@@ -33,7 +33,9 @@ or press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS) to save pending documents
 in tab order. The editor waits for background saves. Canceling a prompt or
 encountering an error stops the sequence and leaves earlier saves intact.
 
-Tap **Space** to open the action palette. Dragging with Space still pans the
+Choose **Edit → Action palette** or tap **Space** to search commands, including
+**Validate Authoring** and **Open Playtest Results**. When a command is
+unavailable, search results explain why. Only available commands can run. Dragging with Space still pans the
 viewport. Change the palette shortcut or Save All under **Settings → Shortcuts**.
 The menus and palette show the active bindings.
 
