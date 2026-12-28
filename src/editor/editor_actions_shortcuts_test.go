@@ -237,3 +237,46 @@ func TestPaletteAndSaveAllShortcuts(t *testing.T) {
 		t.Fatal("disabled shortcut ran")
 	}
 }
+
+func TestActionBindingMatchesTapModifiers(t *testing.T) {
+	kb := hid.NewKeyboard()
+	kb.SetKeyDown(hid.KeyboardKeyLeftCtrl)
+	kb.SetKeyDown(hid.KeyboardKeyS)
+	kb.SetKeyUp(hid.KeyboardKeyS)
+	kb.SetKeyUp(hid.KeyboardKeyLeftCtrl)
+	kb.SetKeyDown(hid.KeyboardKeyB)
+	kb.SetKeyUp(hid.KeyboardKeyB)
+	kb.SetKeyDown(hid.KeyboardKeyLeftShift)
+	for _, test := range []struct {
+		key  int
+		ctrl bool
+		want bool
+	}{
+		{hid.KeyboardKeyS, true, true}, {hid.KeyboardKeyS, false, false},
+		{hid.KeyboardKeyB, false, true}, {hid.KeyboardKeyB, true, false},
+	} {
+		chord := editor_action.KeyChord{Keys: []int{test.key}, Ctrl: test.ctrl}
+		if actionBindingMatches(&kb, chord) != test.want {
+			t.Errorf("incorrect shortcut match for %+v", chord)
+		}
+	}
+	kb.EndUpdate()
+	if actionBindingMatches(&kb, editor_action.KeyChord{Keys: []int{hid.KeyboardKeyS}, Ctrl: true}) {
+		t.Fatal("shortcut repeated after release")
+	}
+}
+
+func TestActionBindingRequiresOverlappingKeys(t *testing.T) {
+	kb := hid.NewKeyboard()
+	chord := editor_action.KeyChord{Keys: []int{hid.KeyboardKeyA, hid.KeyboardKeyB}}
+	kb.SetKeyDown(hid.KeyboardKeyA)
+	kb.SetKeyUp(hid.KeyboardKeyA)
+	kb.SetKeyDown(hid.KeyboardKeyB)
+	if actionBindingMatches(&kb, chord) {
+		t.Fatal("separate taps triggered a chord")
+	}
+	kb.SetKeyDown(hid.KeyboardKeyA)
+	if !actionBindingMatches(&kb, chord) {
+		t.Fatal("overlapping keys failed to trigger chord")
+	}
+}

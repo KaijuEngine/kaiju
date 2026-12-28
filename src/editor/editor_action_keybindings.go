@@ -7,6 +7,8 @@
 package editor
 
 import (
+	"slices"
+
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/platform/hid"
 )
@@ -17,8 +19,8 @@ func (ed *Editor) processActionPaletteShortcut(kb *hid.Keyboard) bool {
 		ed.actionPaletteKey.moved = false
 		return false
 	}
-	spacePressed := pressedThisFrame(kb, hid.KeyboardKeySpace)
-	if spacePressed && !kb.HasModifier() {
+	spacePressed := actionBindingMatches(kb, editor_action.KeyChord{Keys: []int{hid.KeyboardKeySpace}})
+	if spacePressed {
 		ed.actionPaletteKey.pending = false
 		for _, binding := range ed.actionBindings() {
 			if isPaletteTap(binding) {
@@ -34,7 +36,7 @@ func (ed *Editor) processActionPaletteShortcut(kb *hid.Keyboard) bool {
 			mouse.Held(hid.MouseButtonMiddle) || mouse.Held(hid.MouseButtonRight) {
 			ed.actionPaletteKey.moved = true
 		}
-		if kb.KeyUp(hid.KeyboardKeySpace) || (spacePressed && !kb.KeyDown(hid.KeyboardKeySpace)) {
+		if kb.KeyUp(hid.KeyboardKeySpace) {
 			open := !ed.actionPaletteKey.moved && !kb.HasModifier()
 			ed.actionPaletteKey.pending = false
 			ed.actionPaletteKey.moved = false
@@ -89,56 +91,29 @@ func (ed *Editor) actionBindings() []editor_action.ActionBinding {
 }
 
 func actionBindingMatches(kb *hid.Keyboard, chord editor_action.KeyChord) bool {
-	if len(chord.Keys) == 0 {
-		return false
-	}
-	hasModifierRequirement := chord.Ctrl || chord.Meta || chord.CtrlOrMeta ||
-		chord.Shift || chord.Alt
-	if chord.Ctrl && !kb.HasCtrl() {
-		return false
-	}
-	if chord.Meta && !kb.HasMeta() {
-		return false
-	}
-	if chord.CtrlOrMeta && !kb.HasCtrlOrMeta() {
-		return false
-	}
-	if chord.Shift && !kb.HasShift() {
-		return false
-	}
-	if chord.Alt && !kb.HasAlt() {
-		return false
-	}
-	if !hasModifierRequirement && kb.HasModifier() {
-		return false
-	}
-	if !chord.Shift && kb.HasShift() {
-		return false
-	}
-	if !chord.Alt && kb.HasAlt() {
-		return false
-	}
-	if !chord.Ctrl && !chord.CtrlOrMeta && kb.HasCtrl() {
-		return false
-	}
-	if !chord.Meta && !chord.CtrlOrMeta && kb.HasMeta() {
-		return false
-	}
-	down := false
-	for _, key := range chord.Keys {
-		k := hid.KeyboardKey(key)
-		if !kb.KeyHeld(k) {
+	return matchesKeyPress(kb, chord.Keys, func(p hid.KeyPress) bool {
+		if p.Shift != chord.Shift || p.Alt != chord.Alt {
 			return false
 		}
-		down = down || pressedThisFrame(kb, k)
-	}
-	return down
+		if chord.CtrlOrMeta {
+			return p.HasCtrlOrMeta() && (!chord.Ctrl || p.Ctrl) && (!chord.Meta || p.Meta)
+		}
+		return p.Ctrl == chord.Ctrl && p.Meta == chord.Meta
+	})
 }
 
-// A press and release can both arrive during a single frame.
-func pressedThisFrame(kb *hid.Keyboard, key hid.KeyboardKey) bool {
-	for _, press := range kb.KeyPresses() {
-		if press.Key == key {
+// Single keys can be released before polling. Multiple non-modifier keys
+// still require simultaneous holds, since separate taps needn't overlap.
+func matchesKeyPress(kb *hid.Keyboard, keys []hid.KeyboardKey, modifiers func(hid.KeyPress) bool) bool {
+	if len(keys) > 1 {
+		for _, key := range keys {
+			if !kb.KeyHeld(key) {
+				return false
+			}
+		}
+	}
+	for _, p := range kb.KeyPresses() {
+		if slices.Contains(keys, p.Key) && modifiers(p) {
 			return true
 		}
 	}

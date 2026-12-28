@@ -2,6 +2,7 @@ package material_workspace
 
 import (
 	"image"
+	"runtime"
 	"testing"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
@@ -322,5 +323,22 @@ func TestGraphTapDoesNotDrag(t *testing.T) {
 				t.Fatal("pointer movement after release changed the graph")
 			}
 		})
+	}
+}
+
+func TestGraphTapShortcutUsesPressModifiers(t *testing.T) {
+	v := canvasFixture(t)
+	k := hid.NewKeyboard()
+	modifier := hid.KeyboardKeyLeftCtrl
+	if runtime.GOOS == "darwin" {
+		modifier = hid.KeyboardKeyLeftMeta
+	}
+	k.SetKeyDown(modifier)
+	k.SetKeyDown(hid.KeyboardKeyA)
+	k.SetKeyUp(hid.KeyboardKeyA)
+	k.SetKeyUp(modifier)
+	v.keys(&k)
+	if !v.selected["red"] || !v.selected["blue"] {
+		t.Fatal("completed Select All shortcut lost its modifier")
 	}
 }

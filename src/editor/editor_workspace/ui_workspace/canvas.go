@@ -376,28 +376,35 @@ func (w *UIWorkspace) canvasDown(p matrix.Vec2, k *hid.Keyboard) {
 }
 
 func (w *UIWorkspace) canvasKeys(k *hid.Keyboard) {
-	if k.HasCtrlOrMeta() {
-		return
-	}
 	c := &w.canvas
 	var delta matrix.Vec2
-	switch {
-	case k.KeyDown(hid.KeyboardKeyF):
-		c.fit()
-	case k.KeyDown(hid.KeyboardKey1):
-		c.zoomAt(c.area.Scale(.5), c.dpi)
-	case k.KeyDown(hid.KeyboardKeyR):
-		w.setCanvasTool("drawPanel")
-	case k.KeyDown(hid.KeyboardKeyEscape):
-		w.setCanvasTool("")
-	case k.KeyDown(hid.KeyboardKeyLeft):
-		delta[0] = -1
-	case k.KeyDown(hid.KeyboardKeyRight):
-		delta[0] = 1
-	case k.KeyDown(hid.KeyboardKeyUp):
-		delta[1] = -1
-	case k.KeyDown(hid.KeyboardKeyDown):
-		delta[1] = 1
+	shift := false
+	for _, p := range k.KeyPresses() {
+		if p.HasCtrlOrMeta() {
+			continue
+		}
+		switch p.Key {
+		case hid.KeyboardKeyF:
+			c.fit()
+		case hid.KeyboardKey1:
+			c.zoomAt(c.area.Scale(.5), c.dpi)
+		case hid.KeyboardKeyR:
+			w.setCanvasTool("drawPanel")
+		case hid.KeyboardKeyEscape:
+			w.setCanvasTool("")
+		case hid.KeyboardKeyLeft:
+			delta[0] = -1
+		case hid.KeyboardKeyRight:
+			delta[0] = 1
+		case hid.KeyboardKeyUp:
+			delta[1] = -1
+		case hid.KeyboardKeyDown:
+			delta[1] = 1
+		default:
+			continue
+		}
+		shift = p.Shift
+		break
 	}
 	if delta == (matrix.Vec2{}) {
 		return
@@ -407,7 +414,7 @@ func (w *UIWorkspace) canvasKeys(k *hid.Keyboard) {
 		return
 	}
 	if b.free() {
-		if k.HasShift() {
+		if shift {
 			delta = delta.Scale(10)
 		}
 		w.canvasMove(b, delta)

@@ -144,6 +144,14 @@ type KeyPress struct {
 	Shift, Ctrl, Alt, Meta bool
 }
 
+// HasCtrlOrMeta reports the platform shortcut modifier at the time of the press.
+func (p KeyPress) HasCtrlOrMeta() bool {
+	if runtime.GOOS == "darwin" {
+		return p.Meta
+	}
+	return p.Ctrl
+}
+
 type Keyboard struct {
 	keyStates      [KeyboardKeyMaximum]KeyState
 	presses        []KeyPress
