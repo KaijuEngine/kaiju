@@ -604,7 +604,8 @@ type CursorDrag struct {
 // BeginCursorDrag locks at the current client position. It returns nil if
 // capture is unavailable or another lock already owns the cursor.
 func (w *Window) BeginCursorDrag(button int) *CursorDrag {
-	if button < 0 || button >= hid.MouseButtonLast || (!w.Mouse.Pressed(button) && !w.Mouse.Held(button)) ||
+	if button < 0 || button >= hid.MouseButtonLast || w.Mouse.Released(button) ||
+		(!w.Mouse.Pressed(button) && !w.Mouse.Held(button)) ||
 		w.lockRequested || w.isClosed || w.IsMinimized() || w.dialogOpen || w.scriptedInput ||
 		(w.hasNative() && !w.isFocused) {
 		return nil

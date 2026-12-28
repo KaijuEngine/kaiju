@@ -12,6 +12,35 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestMouseTapPolling(t *testing.T) {
+	for button := 0; button < MouseButtonLast; button++ {
+		m := NewMouse()
+		m.SetDown(button)
+		m.SetUp(button)
+		m.SetUp(button)
+		if !m.Pressed(button) || !m.Released(button) || m.Held(button) ||
+			m.ButtonState(button) != MouseRelease {
+			t.Fatalf("button %d lost its tap or stayed down", button)
+		}
+		m.EndUpdate()
+		if m.Pressed(button) || m.Released(button) || m.Held(button) {
+			t.Fatalf("button %d repeated a consumed edge", button)
+		}
+		m.SetDown(button)
+		m.SetUp(button)
+		m.SetDown(button)
+		m.EndUpdate()
+		if !m.Held(button) || m.Pressed(button) || m.Released(button) {
+			t.Fatalf("button %d lost the next press", button)
+		}
+		m.SetDown(button)
+		m.SetUp(button)
+		if m.Pressed(button) || !m.Released(button) {
+			t.Fatalf("button %d reported a held release as a tap", button)
+		}
+	}
+}
+
 func TestMouseDeltaTracksInputOnly(t *testing.T) {
 	m := NewMouse()
 	m.MoveTo(100, 140, 800, 600)
