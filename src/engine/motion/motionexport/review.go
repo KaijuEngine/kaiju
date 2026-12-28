@@ -166,7 +166,7 @@ func (v *Video) Decode(ctx context.Context, times []float64, w, h int) ([]Frame,
 	filter := "select=" + strings.Join(tests, "+") + fmt.Sprintf(",scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", w, h, w, h)
 	pixels := make([]byte, w*h*4*len(indices))
 	dst := frameBuffer{data: pixels}
-	err := v.run(ctx, "ffmpeg", &dst, "-map", "0:v:0", "-vf", filter, "-vsync", "0", "-frames:v", strconv.Itoa(len(indices)),
+	err := v.run(ctx, "ffmpeg", &dst, "-map", "0:v:0", "-vf", filter, "-fps_mode", "passthrough", "-frames:v", strconv.Itoa(len(indices)),
 		"-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1")
 	if err != nil {
 		return nil, err
