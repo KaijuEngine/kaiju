@@ -346,18 +346,21 @@ func (box AABB) Corners() [8]matrix.Vec3 {
 	}
 }
 
+// Transform returns the axis-aligned bounds of a after applying m.
 func (a AABB) Transform(m matrix.Mat4) AABB {
-	min, max := a.Min(), a.Max()
-	corners := [8]matrix.Vec3{
-		matrix.NewVec3(min.X(), min.Y(), min.Z()),
-		matrix.NewVec3(max.X(), min.Y(), min.Z()),
-		matrix.NewVec3(min.X(), max.Y(), min.Z()),
-		matrix.NewVec3(min.X(), min.Y(), max.Z()),
-		matrix.NewVec3(max.X(), max.Y(), min.Z()),
-		matrix.NewVec3(max.X(), min.Y(), max.Z()),
-		matrix.NewVec3(min.X(), max.Y(), max.Z()),
-		matrix.NewVec3(max.X(), max.Y(), max.Z()),
+	if m.ColumnVector(3) == (matrix.Vec4{0, 0, 0, 1}) {
+		// For an affine transform the projection on each world axis spans
+		// the sum of the absolute projections of the three half-axes.
+		var extent matrix.Vec3
+		for i := range extent {
+			v := m.ColumnVector(i)
+			extent[i] = matrix.Abs(v[0]*a.Extent[0]) +
+				matrix.Abs(v[1]*a.Extent[1]) + matrix.Abs(v[2]*a.Extent[2])
+		}
+		return NewAABB(m.TransformPoint(a.Center), extent)
 	}
+	// With perspective division the scale can differ at each corner.
+	corners := a.Corners()
 	for i := range corners {
 		corners[i] = m.TransformPoint(corners[i])
 	}
