@@ -170,7 +170,7 @@ func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion 
 	} else if err = p.fileSystem.SetupStructure(engineRoot); err != nil {
 		return err
 	}
-	if err = p.createAgentGuides(); err != nil {
+	if err = p.createAgentGuide(); err != nil {
 		return err
 	}
 	if err = p.cacheDatabase.Build(&p.fileSystem); err != nil {

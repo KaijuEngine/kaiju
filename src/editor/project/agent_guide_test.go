@@ -1,6 +1,7 @@
 package project
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -26,20 +27,27 @@ func TestProjectAgentGuides(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := p.createAgentGuides(); err != nil {
+			if err := p.createAgentGuide(); err != nil {
 				t.Fatal(err)
 			}
-			for _, file := range []string{"AGENTS.md", "CLAUDE.md"} {
-				data, err := root.ReadFile(file)
-				if err != nil || len(data) == 0 {
-					t.Fatalf("%s missing or empty: %v", file, err)
+			want := AgentGuide()
+			if existing == "AGENTS.md" {
+				want = "template"
+			}
+			data, err := root.ReadFile("AGENTS.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != want {
+				t.Error("unexpected AGENTS.md contents")
+			}
+			data, err = root.ReadFile("CLAUDE.md")
+			if existing == "CLAUDE.md" {
+				if err != nil || string(data) != "template" {
+					t.Errorf("template CLAUDE.md was not preserved: %v", err)
 				}
-				if file == existing && string(data) != "template" {
-					t.Fatalf("overwrote %s", file)
-				}
-				if file != existing && file == "AGENTS.md" && string(data) != AgentGuide() {
-					t.Fatal("project instructions differ from CLI guide")
-				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("expected CLAUDE.md to be absent, got error %v", err)
 			}
 		})
 	}
