@@ -184,7 +184,7 @@ func TestFFmpeg(t *testing.T) {
 			if s.Codec != codec || s.Width != 80 || s.Height != 48 || s.FPS != "24/1" {
 				t.Fatalf("unexpected stream %+v", s)
 			}
-			raw, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-i", path, "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1").Output()
+			raw, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-i", path, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1").Output()
 			n := 80 * 48 * 3
 			if err != nil || len(raw) != o.Frames*n {
 				t.Fatalf("decode: %v, %d bytes", err, len(raw))
