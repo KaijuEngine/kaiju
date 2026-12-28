@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -195,8 +196,10 @@ func init(){editor.RegisterPlugin("example.com/native",Plugin{})}
 // the editor can start a background game build in the temporary project.
 func testProjectReopen(t *testing.T, dir, exe string, modules []string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	watchdog := time.AfterFunc(90*time.Second, cancel)
+	defer watchdog.Stop()
 	project := filepath.Join(dir, "Reopen test")
 	create := exec.CommandContext(ctx, exe, "-newproject="+project)
 	create.Dir = dir
@@ -212,38 +215,57 @@ func testProjectReopen(t *testing.T, dir, exe string, modules []string) {
 		t.Fatal(err)
 	}
 	defer in.Close()
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A descendant may inherit stdout. Let Wait bound that pipe's lifetime
+	// even if the editor exits before acknowledging the picker.
+	out, write := io.Pipe()
+	cmd.Stdout = write
+	cmd.WaitDelay = time.Second
 	r := updater.Request{ID: rand.Text(), Project: project, Plugins: modules,
 		Old: updater.Build{Tag: "26.12.26.1-nightly", Digest: strings.Repeat("a", 64)},
 		New: updater.Build{Tag: "26.12.26.2-nightly", Digest: strings.Repeat("b", 64)}}
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	done := make(chan struct{})
+	go func() {
+		write.CloseWithError(cmd.Wait())
+		close(done)
+	}()
 	defer func() {
-		if cmd.ProcessState == nil {
-			cancel()
-			cmd.Wait()
-		}
+		cancel()
+		out.Close()
+		<-done
 	}()
 	if err = json.NewEncoder(in).Encode(r); err != nil {
 		t.Fatal(err)
 	}
-	scan := bufio.NewScanner(out)
-	for scan.Scan() && scan.Text() != r.ID {
+	log := bufio.NewReader(out)
+	for {
+		line, err := log.ReadString('\n')
+		if err != nil {
+			t.Fatal("no picker acknowledgment", err)
+		}
+		if strings.TrimRight(line, "\r\n") == r.ID {
+			break
+		}
 	}
-	if scan.Text() != r.ID {
-		t.Fatal("no picker acknowledgment", scan.Err())
+	if !watchdog.Stop() {
+		t.Fatal("timed out waiting for picker acknowledgment")
 	}
 	if _, err = os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("opened project before commit")
 	}
+	// After commit the editor discovers components in a fresh project.
+	// That can require a cold Go build, independent of picker startup.
+	watchdog.Reset(3 * time.Minute)
 	if _, err = in.Write([]byte("commit\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err = cmd.Wait(); err != nil {
+	in.Close()
+	if _, err = io.Copy(os.Stderr, log); err != nil {
+		if ctx.Err() != nil {
+			t.Fatalf("timed out waiting for plugin launch after commit: %v", err)
+		}
 		t.Fatal("project launch", err)
 	}
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "opened" {
