@@ -30,7 +30,7 @@ import (
 	materialData "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
-	"kaijuengine.com/klib"
+	"kaijuengine.com/framework"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -1059,29 +1059,6 @@ func (w *StageWorkspace) setInitialSkinnedPose(e *editor_stage_manager.StageEnti
 		if err != nil {
 			return
 		}
-		ids := klib.ExtractFromSlice(km.Joints, func(i int) int32 {
-			return km.Joints[i].Id
-		})
-		skin.CreateBones(ids)
-		for i := range km.Joints {
-			j := &km.Joints[i]
-			bone := skin.BoneByIndex(i)
-			bone.Id = j.Id
-			bone.Skin = j.Skin
-			bone.Transform.Initialize(w.Host.WorkGroup())
-		}
-		for i := range km.Joints {
-			bone := skin.BoneByIndex(i)
-			j := &km.Joints[i]
-			parent := skin.FindBone(j.Parent)
-			if parent != nil {
-				bone.Transform.SetParent(&parent.Transform)
-			} else {
-				bone.Transform.SetParent(&e.Transform)
-			}
-			bone.Transform.SetLocalPosition(j.Position)
-			bone.Transform.SetRotation(j.Rotation)
-			bone.Transform.SetScale(j.Scale)
-		}
+		framework.BindSkin(skin, km.Joints, &e.Transform, w.Host.WorkGroup())
 	}
 }

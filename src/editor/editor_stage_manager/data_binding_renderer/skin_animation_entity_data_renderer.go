@@ -16,7 +16,6 @@ import (
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/framework"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -113,31 +112,8 @@ func (c *SkinAnimationEntityDataRenderer) bindSkin(host *engine.Host, target *ed
 		if err != nil {
 			return
 		}
-		ids := klib.ExtractFromSlice(km.Joints, func(i int) int32 {
-			return km.Joints[i].Id
-		})
 		if !skin.HasBones() {
-			skin.CreateBones(ids)
-			for i := range km.Joints {
-				j := &km.Joints[i]
-				bone := skin.BoneByIndex(i)
-				bone.Id = j.Id
-				bone.Skin = j.Skin
-				bone.Transform.Initialize(host.WorkGroup())
-				bone.Transform.SetLocalPosition(j.Position)
-				bone.Transform.SetRotation(j.Rotation)
-				bone.Transform.SetScale(j.Scale)
-			}
-			for i := range km.Joints {
-				bone := skin.BoneByIndex(i)
-				j := &km.Joints[i]
-				parent := skin.FindBone(j.Parent)
-				if parent != nil {
-					bone.Transform.SetParent(&parent.Transform)
-				} else {
-					bone.Transform.SetParent(&target.Transform)
-				}
-			}
+			framework.BindSkin(skin, km.Joints, &target.Transform, host.WorkGroup())
 		}
 		g.animations = km.Animations
 	}

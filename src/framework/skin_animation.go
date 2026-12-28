@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/concurrent"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
@@ -29,6 +30,35 @@ type SkinAnimationFrame struct {
 	Key     *kaiju_mesh.AnimKeyFrame
 	Bone    *kaiju_mesh.AnimBone
 	AbsTime float64
+}
+
+// BindSkin initializes a fresh skeleton from the mesh's parent-relative bind
+// pose. A parent outside the joint set is represented by the owning entity.
+func BindSkin(skin *rendering.SkinnedShaderDataHeader, joints []kaiju_mesh.KaijuMeshJoint, root *matrix.Transform, group *concurrent.WorkGroup) {
+	ids := make([]int32, len(joints))
+	for i := range joints {
+		ids[i] = joints[i].Id
+	}
+	skin.CreateBones(ids)
+	// A child may precede its parent in the joint array.
+	for i := range joints {
+		bone := skin.BoneByIndex(i)
+		bone.Skin = joints[i].Skin
+		bone.Transform.Initialize(group)
+	}
+	for i := range joints {
+		j := &joints[i]
+		parent := root
+		if p := skin.FindBone(j.Parent); p != nil {
+			parent = &p.Transform
+		}
+		// SetParent preserves the old world pose, so write local TRS last.
+		t := &skin.BoneByIndex(i).Transform
+		t.SetParent(parent)
+		t.SetLocalPosition(j.Position)
+		t.SetRotation(j.Rotation)
+		t.SetScale(j.Scale)
+	}
 }
 
 func NewSkinAnimation(anim kaiju_mesh.KaijuMeshAnimation) SkinAnimation {
