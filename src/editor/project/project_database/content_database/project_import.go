@@ -17,6 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	terrain "kaijuengine.com/editor/mesh_terrain"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/svg"
 	"kaijuengine.com/engine/ui/kui"
@@ -220,6 +221,10 @@ func validateImport(name string, data []byte) error {
 		return validateAnimation(data)
 	case ".kmotion":
 		return validateMotion(data)
+	case ".rvt":
+		return validateRVT(data)
+	case ".terrain":
+		return terrain.ValidateSource(data)
 	case ".html", ".css", ".obj":
 		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 			return errors.New("invalid UTF-8 text")

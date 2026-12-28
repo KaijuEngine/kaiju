@@ -47,6 +47,7 @@ import (
 	_ "kaijuengine.com/editor/editor_workspace/content_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/material_workspace"
+	_ "kaijuengine.com/editor/editor_workspace/mesh_terrain_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
@@ -261,7 +262,7 @@ func (ed *Editor) effectiveRefreshRate(status platformPower.Status) int32 {
 
 func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 	defer tracing.NewRegion("Editor.lateLoadUI").End()
-	if err := ed.lockProject(); err != nil {
+	if err := ed.beginProjectEditing(); err != nil {
 		ed.retryNewProjectOverlay(err)
 		return
 	}
@@ -290,8 +291,15 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		// regardless of workspace order or whether Content is open.
 		ed.events.OnContentChangesSaved.Add(func(id string) {
 			cc, err := ed.Cache().Read(id)
-			if err == nil && cc.CanSetTextureFilter() && (editorContent.ContentFilter(id) != cc.Filter() || editorContent.TextureMeta(id) != cc.TextureMetaJSON()) {
+			if err != nil || !cc.CanSetTextureFilter() {
+				return
+			}
+			streamingChanged := editorContent.VirtualTextureProduct(id) != cc.VirtualTextureProduct
+			if streamingChanged || editorContent.ContentFilter(id) != cc.Filter() || editorContent.TextureMeta(id) != cc.TextureMetaJSON() {
 				editorContent.SetProjectContentIndex(ed.Cache().List())
+			}
+			if streamingChanged {
+				editor_workspace.RefreshTexture(ed.host, cc)
 			}
 		})
 		ed.events.OnContentRenamed.Add(func(string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
@@ -386,6 +394,7 @@ var defaultWorkspaceOrder = []string{
 	"motion",
 	"material",
 	"lighting",
+	"mesh-terrain",
 	"scripting",
 	"settings",
 }
@@ -449,6 +458,11 @@ func (ed *Editor) reconcileWorkspaces() bool {
 		if id == "motion" && known["vfx"] {
 			at = 1 + slices.IndexFunc(ed.settings.Workspaces, func(cfg editor_settings.WorkspaceConfig) bool {
 				return cfg.ID == "vfx"
+			})
+		}
+		if id == "mesh-terrain" && known["lighting"] {
+			at = 1 + slices.IndexFunc(ed.settings.Workspaces, func(cfg editor_settings.WorkspaceConfig) bool {
+				return cfg.ID == "lighting"
 			})
 		}
 		ed.settings.Workspaces = slices.Insert(ed.settings.Workspaces, at, editor_settings.WorkspaceConfig{ID: id, Enabled: true})

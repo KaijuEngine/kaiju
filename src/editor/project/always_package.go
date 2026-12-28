@@ -75,6 +75,9 @@ func resolveAlwaysPackage(root *pfs.FileSystem, list []db.CachedContent, stock m
 	// which folders to edit, and a packaging edit needs no reimport.
 	folders := map[string]bool{}
 	for _, cc := range list {
+		if cc.IsTerrain() {
+			continue
+		}
 		id := cc.Id()
 		ids[id] = id
 		paths[id] = cc.Path

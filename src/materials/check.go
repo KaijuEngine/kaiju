@@ -256,6 +256,9 @@ func (c *checked) checkOutputs() error {
 			return problem("outputs", "expected surface or color")
 		} else if c.doc.Domain == DomainSurface {
 			maps.Copy(allowed, lightingOutputs)
+			for _, port := range RVTOutputs() {
+				allowed[port.ID] = port.Type
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(outputs)) {

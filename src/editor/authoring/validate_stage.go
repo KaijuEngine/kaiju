@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -51,6 +52,12 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 		}
 	}
 	var pixels pixelCheck
+	terrainVT := terrainVTCheck{
+		volumes:      make(map[string]vtExtent),
+		materials:    make(map[vtMaterialKey]vtReceiver),
+		assets:       make(map[string]bool),
+		participants: make(map[string]ValidationIssue),
+	}
 	var visit func([]stages.EntityDescription)
 	visit = func(list []stages.EntityDescription) {
 		for i := range list {
@@ -70,6 +77,9 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 				}
 			}
 			v.asset(at, e.Material, "Material")
+			if n, ok := v.streamingSlots[e.Material]; ok && len(e.Textures) > n {
+				v.issue(at, "material.textures", "Material exposes %d texture slots, received %d overrides.", n, len(e.Textures))
+			}
 			for _, id := range e.Textures {
 				v.asset(at, id, "Texture")
 			}
@@ -77,12 +87,19 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 			for _, b := range e.DataBinding {
 				r.Components++
 				at.Component = b.RegistraionKey
-				v.binding(at, b, ids, e, slots, &pixels)
+				v.binding(at, b, ids, e, slots, &pixels, &terrainVT)
 			}
 			visit(e.Children)
 		}
 	}
 	visit(s.Entities)
+	if isStage {
+		for id, at := range terrainVT.participants {
+			if !terrainVT.assets[id] {
+				v.issue(at, "rvtVolume.missing", "Add an enabled RVTVolume referencing %q to this Stage.", id)
+			}
+		}
+	}
 	if pixels.enabled {
 		r.Warnings = append(r.Warnings, pixels.warnings...)
 	}
@@ -100,7 +117,7 @@ func (p *pixelCheck) warn(loc ValidationIssue, code, message string) {
 	p.warnings = append(p.warnings, loc)
 }
 
-func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool, e *entity, slots map[int]bool, pixels *pixelCheck) {
+func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool, e *entity, slots map[int]bool, pixels *pixelCheck, terrainVT *terrainVTCheck) {
 	key := b.RegistraionKey
 	if alias, ok := componentNames[key]; ok {
 		key = alias
@@ -145,6 +162,36 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			v.asset(loc, id, f.ContentType)
 		} else if id != "" && !ids[id] && key != "reference" {
 			v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
+		}
+	}
+	if config, ok := instance.Interface().(response.SpatialMesh); ok {
+		if err := config.Validate(); err != nil {
+			loc.Field = ""
+			v.issue(loc, "spatialMesh.binding", "%v", err)
+		}
+	}
+	if config, ok := instance.Interface().(response.TerrainVT); ok && config.Enabled {
+		for i, id := range config.WriterAssets() {
+			if id == "" {
+				continue
+			}
+			loc.Field = [4]string{"Asset", "WriterAsset2", "WriterAsset3", "WriterAsset4"}[i]
+			terrainVT.participants[string(id)] = loc
+		}
+		if err := terrainVT.validate(v.doc, e, config, slots); err != nil {
+			loc.Field = ""
+			v.issue(loc, "terrainVT.binding", "%v", err)
+		}
+	}
+	if config, ok := instance.Interface().(response.RVTVolume); ok && config.Enabled {
+		id := string(config.Asset)
+		loc.Field = "Asset"
+		if err := config.Validate(); err != nil {
+			v.issue(loc, "rvtVolume.invalid", "%v", err)
+		} else if terrainVT.assets[id] {
+			v.issue(loc, "rvtVolume.duplicate", "Only one enabled RVTVolume can reference %q in a Stage.", id)
+		} else {
+			terrainVT.assets[id] = true
 		}
 	}
 	if config, ok := instance.Interface().(motion.MotionEntityData); ok {
@@ -234,7 +281,7 @@ func (d *Document) checkMotionSlot(e *entity, slot int) error {
 				return err
 			}
 			if m.Program != nil {
-				n = len(m.Textures)
+				n = m.PublicTextureCount()
 			} else {
 				n = max(n, len(m.Textures))
 			}

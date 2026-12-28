@@ -78,6 +78,11 @@ func (p *ContentPreviewer) trackInputs(id string, inputs []string) {
 func (p *ContentPreviewer) contentSaved(id string) {
 	var ids []string
 	if cc, err := p.ed.Cache().Read(id); err == nil && HasSourcePreview(cc) {
+		// A rapid save can preserve the previous file timestamp. Treat an
+		// explicit terrain save as newer than its cached thumbnail.
+		if cc.IsTerrain() {
+			_ = p.DeletePreviewImage(id)
+		}
 		ids = append(ids, id)
 	}
 	p.mutex.Lock()
@@ -177,9 +182,9 @@ func (p *ContentPreviewer) LoadPreviewImage(id string) (*rendering.Texture, erro
 	host := p.ed.Host()
 	const filter = textures.TextureFilterLinear
 	// An old GPU texture can still be owned by submitted UI frames after a
-	// Stage is cleared or a Motion dependency is missing. Hide it until the
+	// document is cleared or a dependency is missing. Hide it until the
 	// next successful in-place update.
-	if cc, err := p.ed.Cache().Read(id); err == nil && (cc.Config.Type == "Stage" || cc.Config.Type == "Motion") && !p.previewExists(id) {
+	if cc, err := p.ed.Cache().Read(id); err == nil && mayLosePreview(cc) && !p.previewExists(id) {
 		return nil, os.ErrNotExist
 	}
 	if tex, ok := host.TextureCache().Find(previewTextureKey(id), filter); ok {

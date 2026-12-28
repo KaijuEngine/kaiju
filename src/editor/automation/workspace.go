@@ -76,7 +76,7 @@ var handleOperations = []session.Operation{
 	{Name: "stage.set", Effect: session.Edit, Usage: "e.position=vec3(1,2,3); e.parent=another; e:set{rotation=vec3(0,45,0),scale=vec3(2,2,2)}. Also worldPosition/worldRotation/worldScale, locked, material, fields. Use e:set{shader={loc12={1,0,0,1},loc13=0.5}} with IDs from e:describe().shaderProperties."},
 	{Name: "stage.delete", Effect: session.Edit, Usage: "e:delete() deletes a subtree"},
 	{Name: "stage.duplicate", Effect: session.Edit, Usage: "local copy=e:duplicate()"},
-	{Name: "assets.list", Effect: session.Read, Usage: "kaiju.assets.list('Stone*')"},
+	{Name: "assets.list", Effect: session.Read, Usage: "kaiju.assets.list('Stone*') or kaiju.assets.list{kind='Terrain',query='Ridge',limit=20} filters Content by type, name or path."},
 	{Name: "assets.get", Effect: session.Read, Usage: "kaiju.assets.get(id_or_name)"},
 }
 
@@ -113,7 +113,10 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range documentMethods {
 		register(m)
 	}
-	caps = append(caps, "animation.workspace", "animation.direction")
+	caps = append(caps, "animation.workspace", "animation.direction", "terrain")
+	for _, m := range terrainMethods {
+		register(m)
+	}
 	for _, methods := range [][]method{animationMethods, uiStudioMethods, uiScenarioMethods, uiVariationMethods, materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
 		for _, m := range methods {
 			register(m)
@@ -127,6 +130,11 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	register(previewLayout)
 	if mode == "editor" {
+		register(table("rvt.bake", session.Save, "local a=kaiju.rvt.open{path='Content/Valley.rvt'} return kaiju.rvt.bake{id=a.id,revision=a.revision,levels=2} saves low mips from the active Stage volume. Choose 1 to 6 levels within the virtual tile resolution or 0 to clear. Run separately from Stage changes. Reopen to check bakedLevels, bakedBytes and bakeIssue.", rvtCall))
+		caps = append(caps, "terrain.live")
+		for _, m := range slices.Concat(liveTerrainMethods, terrainHandoffMethods) {
+			register(m)
+		}
 		caps = append(caps, "motion.live")
 		for _, m := range liveMotionMethods {
 			register(m)
@@ -141,7 +149,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		register(table("vfx.share", session.Command, "kaiju.vfx.share{name='Windy'} copies a private named variation into the artist's live VFX gallery for review. Optional revision. No preview change or save. Use a separate script after vfx.variation.", effectCall))
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table, trigger to fire at tick zero, resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 or overdraw=true|false.", effectCall))
 		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering. KAIJU_GPU_STATS=1 adds VFX vertex and fragment invocation counts when supported.", effectCall))
-		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, live viewport, camera_preview (Stage camera inset without UI), ui or vfx. Use production to render the Stage snapshot separately without viewport overrides. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
+		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, live viewport, camera_preview (Stage camera inset without UI), terrain (active Mesh Terrain preview), ui or vfx. Use production to render the Stage snapshot separately without viewport overrides. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
 		ops = append(ops, editorOperations...)
 	}
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods, display: rendering.DefaultViewportDisplay()}
@@ -169,6 +177,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if live, ok := a.(interface {
 		Capture(context.Context, Args) (mcp.Result, error)
 	}); ok && w.live {
+		s.Capabilities = append(s.Capabilities, "terrain.capture")
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
 			if _, supplied := a["variationData"]; supplied {
 				return mcp.Result{}, errors.New("use a named variation")
@@ -243,6 +252,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 type variation struct {
 	base, doc       *Document
 	source, version string
+	terrainSources  terrainSources
 }
 type workspace struct {
 	compressionJob    *textureJob
@@ -266,11 +276,13 @@ type workspace struct {
 	methods           map[string]method
 }
 type batch struct {
-	motionDraft *motionPreview
-	longCommit  bool
-	navDraft    *navlab.Simulation
-	sdk         *sdkdoc.Index
-	material    materialDraft
+	terrain        terrainDraft
+	terrainSources terrainSources
+	motionDraft    *motionPreview
+	longCommit     bool
+	navDraft       *navlab.Simulation
+	sdk            *sdkdoc.Index
+	material       materialDraft
 	// A draft can queue one publication, executed only after a successful script.
 	publish          func() (any, error)
 	viewport         *viewportDraft
@@ -455,6 +467,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			}
 			b.accept = k
 			b.doc = merged
+			b.terrainSources = v.terrainSources.selected(only)
 			b.dirty = true
 		}
 		return true, nil
@@ -557,8 +570,13 @@ func (b *batch) commitChanges() error {
 		delete(b.variants, b.discard)
 		return nil
 	}
+	// A script can place several terrains or accept a much older preview.
+	// Compare each source at the point the Stage edit leaves the batch.
+	if err := b.terrainSources.check(b); err != nil {
+		return err
+	}
 	if b.preview != "" {
-		b.variants[b.preview] = variation{b.base, b.doc, b.source, rand.Text()}
+		b.variants[b.preview] = variation{b.base, b.doc, b.source, rand.Text(), b.terrainSources}
 		return nil
 	}
 	if b.dirty || b.save || b.frame {

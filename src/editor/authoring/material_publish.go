@@ -19,6 +19,10 @@ type StudioPublication struct {
 }
 
 func PrepareStudioPublication(ctx context.Context, s ms.State, file string) (StudioPublication, error) {
+	return (*Document)(nil).PrepareStudioPublication(ctx, s, file)
+}
+
+func (d *Document) PrepareStudioPublication(ctx context.Context, s ms.State, file string) (StudioPublication, error) {
 	var out StudioPublication
 	if s.Quality == nil || s.Quality.Recipe == nil {
 		return out, errors.New("generate a material candidate first")
@@ -49,7 +53,7 @@ func PrepareStudioPublication(ctx context.Context, s ms.State, file string) (Stu
 		out.Files = append(out.Files, db.MaterialFile{ID: id, Path: path, Data: raw})
 	}
 	id := uuid.NewV7().String()
-	raw, err := CookStudio(ctx, candidate, id)
+	raw, err := d.CookStudio(ctx, candidate, id)
 	if err != nil {
 		return out, err
 	}

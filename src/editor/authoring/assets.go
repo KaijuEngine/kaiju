@@ -2,6 +2,7 @@ package authoring
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,6 +62,7 @@ func (d *Document) assetDetails(cc db.CachedContent) (args, error) {
 	result["tags"] = slices.Sorted(maps.Keys(cc.Config.Tags))
 	result["inheritedTags"] = slices.Sorted(maps.Keys(cc.Defaults.Tags))
 	result["filter"] = cc.Filter()
+	d.virtualTextureDetails(cc, result)
 	if cc.CanSetTextureFilter() {
 		result["filterMode"] = cmp.Or(cc.Config.Filter, "Inherit")
 		result["inheritedFilter"] = cc.Defaults.Filter
@@ -159,6 +161,39 @@ func (d *Document) SetTextureFilter(id, mode string) (args, error) {
 		return nil, err
 	}
 	return args{"id": id, "updated": true, "filterMode": mode}, nil
+}
+
+func (d *Document) virtualTextureDetails(cc db.CachedContent, result args) {
+	if !cc.CanSetVirtualTexture() {
+		return
+	}
+	result["virtualTexture"] = cc.VirtualTextureMode()
+	result["udimAvailable"] = cc.CanSetUDIM()
+	if d.Files != nil {
+		if set, err := cc.UDIMInfo(d.Files); err != nil {
+			result["udimError"] = err.Error()
+		} else if set != nil {
+			result["udim"] = set
+		}
+	}
+}
+
+func (d *Document) SetVirtualTexture(ctx context.Context, id, mode string) (args, error) {
+	if d.Files == nil || d.Cache == nil {
+		return nil, errors.New("project assets unavailable")
+	}
+	if d.source != nil {
+		release, err := acquireLock(d.Files.Root)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	changed, err := d.Cache.SetVirtualTexture(ctx, d.Files, id, mode)
+	if err != nil {
+		return nil, err
+	}
+	return args{"id": id, "updated": true, "virtualTexture": mode, "updatedMaterials": changed}, nil
 }
 
 func (d *Document) readAssetDocument(cc db.CachedContent, target any) error {

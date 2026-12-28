@@ -223,6 +223,195 @@ For a visual group, set **Frame label** under **Selection** and click
 selected nodes vertically. **Arrange** lays out the current graph and
 clears manual wire bends in that graph.
 
+### Sample terrain weights
+
+1. In **Terrain**, set **Weight textures** to the comma-separated names
+   you want in the material, in a stable order. The **Mesh Terrain Weights**
+   preset uses `Soil, Gravel, Grass, Moss, Snow, Wetness`. A missing weight
+   samples as zero. The profile accepts up to 24 names.
+2. Open the main graph in Materials. Search **Nodes** for the weight name
+   or `Mesh Terrain weights`. Choose a row such as **Wetness · atlas1.y**.
+   The selected scalar reads the green component of the second map. Connect
+   it to the mix factor for a dry and wet roughness pair. Undo removes the
+   inserted nodes and new parameters together.
+3. Connect at least one scalar per atlas page to the material output. The
+   renderer skips disconnected samplers and sorts texture IDs. Keep the
+   linear data textures `atlas0` through `atlas5` in the first sampled slots.
+   Use names that sort after them for other textures. Reordering a terrain
+   profile changes the meaning of those slots. Check the graph when changing
+   the order. Standalone preview uses zero maps for new inputs.
+4. Select the saved material in **Terrain**. Check **Shaded** and the
+   published Stage. A texture page contains four independent linear 8-bit
+   values. Leave **RGBA weights** empty to retain vertex paint.
+
+Each section bakes a separate set of maps. **Weight texel size** defaults
+to one terrain unit. The baker retains inset UVs when the layout is safe,
+fits full-range layouts to texel centers, and splits overlapping or missing
+UVs into padded triangle tiles. The original editable mesh keeps its UVs.
+The published mesh uses UV0 for weights, so use position-based mapping for
+repeating rock detail when the output UVs change. The graph samples level
+zero to prevent bleed between stacked surfaces. Lower the triangle limit
+or increase the texel size if a section exceeds the bake budget.
+
+For example, this creates an editable draft from the six-channel preset.
+The example reads the active terrain with the order given above.
+
+```lua
+local terrain = kaiju.terrain.current()
+local m = kaiju.material
+local channels = m.library().terrainChannels
+assert(channels[6].name == "Wetness" and channels[6].component == "y")
+local draft = m.create{preset="terrain-weights"}
+return m.patch{revision=draft.revision, edits={
+  {op="terrain.sample", source="Wetness", id="bankWeight"},
+  {op="connect", source="bankWeight", target="roughness", pin="weight"}
+}}
+```
+
+Headless scripts can open a saved source with `kaiju.terrain.open{path=path}`
+instead of reading the live workspace.
+
+### Write and sample a runtime virtual texture
+
+Use a [shared RVT asset and volume](runtime_virtual_texture.md#create-a-shared-projection)
+to project one material onto another. For a wet riverbank, choose the
+**Extended** layout and fit the volume around the bank and nearby rocks.
+
+1. Give the bank the **RVT Output** preset (`rvt-writer`). Enable
+   **Writer** on its **TerrainVT** component and select the RVT asset.
+   Adjust **Base color**, **Roughness** and **Height offset**. To paint
+   the wet area, connect a terrain wetness weight to `rvt_mask`.
+2. Give a rock the **RVT Sample** preset (`rvt-receiver`). Enable
+   **Receiver** on **TerrainVT** and select the same asset. Save both
+   graphs. Check the contact in Stage and Play. Standalone Material
+   Studio preview uses the rock's own material when no pages are bound.
+3. Adjust **Blend distance** (`vtDistance`) in world units and **Blend
+   amount** (`vtAmount`). The receiver blends color, normal and roughness
+   using coverage, mask and vertical distance. **Displacement scale**
+   (`vtScale`) shifts the contact height without moving vertices.
+   Wire specular or displacement into your own effects as needed.
+
+On an existing surface graph, choose **Nodes → Connect RVT Output**.
+This fills empty RVT color, normal and roughness pins from the visible
+surface. You can change these connections independently afterward.
+
+| Output pin | Value supplied by the writer | Sample node with prefix `soil` |
+| --- | --- | --- |
+| `rvt_color` | Linear color | `soilColor` |
+| `rvt_height` | Absolute world Y. Add an offset to the Y of World Position for relative changes. | `soilHeight` |
+| `rvt_normal` | World normal. Convert a direction with `rvt_world_normal`. | `soilNormal` |
+| `rvt_roughness` | 0 to 1 | `soilRoughness` |
+| `rvt_specular` | 0 to 1 | `soilSpecular` |
+| `rvt_mask` | 0 to 1, defaults to 1 | `soilMask` |
+| `rvt_displacement` | 0 to 1, defaults to 0 | `soilDisplacement` |
+
+**Color and height** uses an 8-bit height channel. **Surface** adds
+world normal, roughness and specular. **Extended** adds mask and
+displacement, with height steps of the volume's Y span divided by 65535.
+Each XZ position has a single projected surface. Use
+[mesh weights](#sample-terrain-weights) for overlapping cave floors and ceilings.
+
+Choose **Nodes → RVT Sample group** to add editable lookups to another
+surface. The group reserves the first two texture slots for `vt0Table`
+(nearest) and `vt1Atlas` (linear). Keep the placeholders for Stage to
+replace. Use the **Coverage** output (`soilValid`) to fall back to your
+own material outside the volume or on missing pages. The raw
+`rvt_sample` node returns RGB and height, `rvt_attributes` returns an
+encoded normal, roughness and specular, and `rvt_extra` returns mask
+and displacement in X and Y. The group decodes the normal for you.
+
+For example, this Lua draft keeps the original surface as the writer
+and reads the projected roughness and color for the visible pass.
+
+```lua
+local m = kaiju.material
+local draft = m.create{preset="metal"}
+return m.patch{revision=draft.revision, edits={
+  {op="rvt.output"},
+  {op="rvt.sample", id="soil"},
+  {op="connect", source="soilColor", target="@output", pin="emission"},
+  {op="connect", source="soilRoughness", target="@output", pin="roughness"}
+}}
+```
+
+In the RVT asset, set **Page writer** to **Auto** or **GPU** for Vulkan
+compute projection on supported devices. Material Studio and Lua use
+the same graph. Each page evaluates the branches connected to RVT outputs.
+Use parameters, vertex color, UV, world position and normal, arithmetic,
+gradients, noise and texture samples. Choose **CPU** to force software
+projection with the same graph.
+The writer sees the top-down orthographic projector, so **View** always
+points along positive Y. Each writer can evaluate up to 512 connected
+instructions after the compiler expands functions.
+
+Writer branches cannot use time, scene color or depth, lighting queries,
+screen derivatives, object-space mesh inputs, matrix transforms, vertex
+interpolators or recursive RVT reads. Keep these effects on the visible
+surface. Wire a simpler branch directly to the RVT pin. A visible
+tangent-space normal map needs its own world-space normal for the
+projection. The writer projects the supplied mesh triangles. A visible
+vertex displacement needs a corresponding `rvt_height` for the contact
+height to follow it.
+
+The GPU can keep 31 intermediate values live at once and uses up to
+8 MiB for one writer's instructions, properties and texture data. The
+compiler reuses values' storage after the last use. A long graph can fit
+even when it has many more than 31 nodes. Writer `sample` reads level
+zero. Choose `sample_level` to use a coarser mip. A fixed level packs
+the chain up to that level. A variable level packs all available mips.
+
+Pages that exceed these limits use CPU projection automatically.
+For [streamed textures and UDIM sets](streaming_virtual_textures.md),
+the CPU reads cooked pages through a private cache of 16 pages per
+sampled texture. That cache also supplies texels for smaller grids that
+fit in the GPU writer. The camera keeps its own resident pages.
+
+After moving a writer in Stage, check
+`kaiju.render.settings().virtualTextures.runtime[assetID]` in the live
+editor. `gpuLoaded` counts GPU page submissions since the cache opened.
+`directResident` counts resident pages written directly by the GPU.
+`gpuPages`, `cpuPages`, `bakedPages` and `gpuFallbacks` describe the last
+update. Inspect `gpuError` for the fallback reason. A graph exceeding
+the 512-instruction limit or using an unsupported operation fails
+validation for both paths.
+
+### Blend a rock into terrain
+
+For the older named-volume workflow, leave **Asset** empty. For a shared
+RVT asset use [RVT Sample](#write-and-sample-a-runtime-virtual-texture).
+
+1. In Stage, add **TerrainVT** to a mesh with the terrain's vertex colors.
+   Enable **Writer** and turn off **Receiver**. If you packed weights into
+   the vertex colors, the projection will show those RGB values.
+2. In Materials, create **Mesh Terrain Receiver** (`terrain-vt-receiver`),
+   save it and apply it to a separate rock. Add **TerrainVT** to the rock
+   with **Receiver** enabled. Keep **Writer** off.
+3. Match **Volume**, **Minimum** and **Maximum** on both components.
+   Match the rock's **World minimum** (`vtMin`) and **World maximum**
+   (`vtMax`) to those corners. The defaults cover the box from
+   `(-32,-16,-32)` to `(32,16,32)`. Validate authoring and save Stage.
+4. In Stage, move the ground or toggle **Enabled** on either component.
+   The preview follows the edit even when the mesh is deselected. Check
+   the same contact in Play. **Blend distance**
+   (`vtDistance`) fades the contact over one world unit vertically by
+   default. Set it to zero to turn off blending. Adjust **Rock**,
+   **Rock roughness** and **Terrain roughness** in the graph or instance.
+   Terrain roughness is a control supplied by the receiver. The writer
+   supplies the highest upward-facing surface's vertex color and height.
+
+The graph reserves the first two sampled texture slots for `vt0Table`
+(nearest) and `vt1Atlas` (linear). Standalone preview and missing pages
+use the rock's own appearance. Inside a cave, the projected surface may
+be the roof above you. Use [section weights](#sample-terrain-weights)
+for separate detail on overlapping terrain surfaces.
+
+To create other world-space projections, search **Nodes** for
+`world_position`. The result has type `WorldPosition`. Use `xyz` for
+vector math, or pass `x` and `z` to `make_uv` for a top-down projection.
+The vertex stage sees the transformed input before graph displacement.
+The fragment stage sees the displaced surface. This operation requires a
+mesh and is unavailable to camera and compute graphs.
+
 ### Canvas controls
 
 Keep the pointer over the canvas and leave text fields before using

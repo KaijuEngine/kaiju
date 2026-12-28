@@ -49,7 +49,7 @@ func materialApply(b *batch, _ string, a Args) (any, error) {
 	if err := data.ValidateProgram(); err != nil {
 		return nil, err
 	}
-	for _, slot := range data.Textures {
+	for _, slot := range data.Textures[:data.PublicTextureCount()] {
 		if err := checkStudioTexture(b.doc, slot.Texture); err != nil {
 			return nil, err
 		}

@@ -27,6 +27,8 @@ func Revision(s State) string {
 }
 
 type Edit struct {
+	TerrainChannels []string `json:"-"` // supplied by the current terrain draft
+
 	Op        string           `json:"op"`
 	Scope     string           `json:"scope,omitempty"`
 	ID        string           `json:"id,omitempty"`
@@ -103,8 +105,27 @@ func checkedEdit(base, next State, locks []Lock) (State, error) {
 // ValidateSource checks the Studio settings and layout as well as the graph.
 // Renderer-specific resources are checked against the project separately.
 func ValidateSource(next State) error {
-	if _, err := m.Compile(next.Doc); err != nil {
+	p, err := m.Compile(next.Doc)
+	if err != nil {
 		return err
+	}
+	// Surface outputs can be legal for a camera-facing pass but impossible
+	// to evaluate while producing a projected page. Reject the edit before
+	// saving a graph that the artist cannot preview or cook.
+	if p.Domain == m.DomainSurface {
+		rvt := p.Modules[1].SamplesRVT()
+		for _, pin := range m.RVTOutputs() {
+			rvt = rvt || next.Doc.Outputs[pin.ID] != ""
+		}
+		if rvt {
+			layout, err := p.RendererLayout()
+			if err != nil {
+				return err
+			}
+			if _, err := p.RVTWriter(layout); err != nil {
+				return err
+			}
+		}
 	}
 	return ValidateMetadata(next)
 }
@@ -138,6 +159,23 @@ func ValidateMetadata(next State) error {
 func (e Edit) apply(s *State, resolve func(string) (State, error)) error {
 	d := &s.Doc
 	switch e.Op {
+	case "rvt.sample":
+		if e.Scope != "" || e.ID == "" {
+			return errors.New("rvt.sample needs an explicit id in the main graph")
+		}
+		_, err := AddRVTSample(d, e.ID, e.Position)
+		return err
+	case "rvt.output":
+		if e.Scope != "" {
+			return errors.New("rvt.output needs the main graph")
+		}
+		return ConnectRVTOutput(d)
+	case "terrain.sample":
+		if e.Scope != "" || e.ID == "" {
+			return errors.New("terrain.sample needs an explicit id in the main graph")
+		}
+		_, err := AddTerrainSample(d, e.TerrainChannels, e.Source, e.ID, e.Position)
+		return err
 	case "lighting.set":
 		if e.Lighting == nil {
 			return errors.New("missing lighting")

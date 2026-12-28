@@ -8,6 +8,8 @@ package content_selector
 
 import (
 	"log/slog"
+	"path"
+	"slices"
 	"strings"
 
 	"kaijuengine.com/editor/editor_workspace"
@@ -35,31 +37,41 @@ type ContentSelector struct {
 }
 
 type contentSelectorData struct {
-	Options []contentSelectorEntry
+	Title       string
+	Placeholder string
+	Empty       string
+	WideTiles   bool
+	Options     []contentSelectorEntry
+}
+
+func (data contentSelectorData) ShortList() bool {
+	columns := 8
+	if data.WideTiles {
+		columns = 5
+	}
+	return len(data.Options) > 0 && len(data.Options) <= columns
 }
 
 type contentSelectorEntry struct {
 	Id      string
 	Name    string
+	Folder  string
 	Texture string
 	Icon    string
 	Preview bool
 }
 
-func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelect func(id string), onClose func()) (*ContentSelector, error) {
-	defer tracing.NewRegion("content_selector.Show").End()
-	o := &ContentSelector{onSelect: onSelect, onClose: onClose}
-	host := ed.Host()
-	o.uiMan.Init(host)
-	var err error
+func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName string) (contentSelectorData, []string) {
+	icon := common_workspace.TypeIcon(typeName)
 	all := ed.Cache().ListByType(typeName)
 	var previews []string
-	icon := common_workspace.TypeIcon(typeName)
 	data := contentSelectorData{
+		Title: "Select content", Placeholder: "Search assets...", Empty: "No matching assets",
 		Options: make([]contentSelectorEntry, 0, len(all)+2),
 	}
+	terrain := typeName == (content_database.Terrain{}).TypeName()
 	for i := range all {
-		if all[i].ImportError() != nil {
+		if all[i].ImportError() != nil || terrain && all[i].Missing {
 			continue
 		}
 		if typeName == (content_database.Mesh{}).TypeName() && len(contentSelectorMeshSubmeshes(all[i].Config.Mesh)) > 1 {
@@ -75,6 +87,9 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 				Id:   all[i].Id(),
 				Name: all[i].Config.Name,
 			}
+			if terrain {
+				entry.Folder = path.Dir(all[i].Path)
+			}
 			if all[i].IsTexture() {
 				entry.Texture = entry.Id
 			} else {
@@ -86,6 +101,20 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 			}
 			data.Options = append(data.Options, entry)
 		}
+	}
+	if terrain {
+		data.Title, data.Placeholder, data.Empty = "Open Terrain", "Search terrains...", "No matching terrains"
+		data.WideTiles = true
+		if len(data.Options) == 0 {
+			data.Empty = "No saved terrains in this project"
+		}
+		slices.SortFunc(data.Options, func(a, b contentSelectorEntry) int {
+			if a.Name == b.Name {
+				return strings.Compare(a.Folder, b.Folder)
+			}
+			return strings.Compare(a.Name, b.Name)
+		})
+		return data, previews
 	}
 	if typeName == (content_database.Texture{}).TypeName() {
 		data.Options = append(data.Options, contentSelectorEntry{
@@ -119,6 +148,17 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 		Name: "None",
 		Icon: "\ue14c",
 	})
+	return data, previews
+}
+
+// Show passes the selected content ID to onSelect.
+func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelect func(id string), onClose func()) (*ContentSelector, error) {
+	defer tracing.NewRegion("content_selector.Show").End()
+	data, previews := selectorOptions(ed, typeName)
+	o := &ContentSelector{onSelect: onSelect, onClose: onClose}
+	host := ed.Host()
+	o.uiMan.Init(host)
+	var err error
 	o.doc, err = markup.DocumentFromHTMLAsset(&o.uiMan, "editor/ui/overlay/content_selector_overlay.go.html",
 		data, map[string]func(*document.Element){
 			"search":        o.search,
@@ -126,6 +166,7 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 			"selectContent": o.selectContent,
 		})
 	if err != nil {
+		o.uiMan.Shutdown()
 		return o, err
 	}
 	o.keyKb = host.Window.Keyboard.AddKeyCallback(func(keyId int, keyState hid.KeyState) {
@@ -135,13 +176,16 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 	})
 	o.list, _ = o.doc.GetElementById("list")
 	if len(previews) > 0 {
-		o.watchPreviews(ed, previews, typeName == (content_database.Stage{}).TypeName())
+		o.watchPreviews(ed, previews, typeName == (content_database.Stage{}).TypeName() || typeName == (content_database.Terrain{}).TypeName())
 	}
 	return o, err
 }
 
-func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInterface, ids []string, stages bool) {
+func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInterface, ids []string, refresh bool) {
 	previews := ed.ContentPreviewer()
+	if previews == nil {
+		return
+	}
 	show := func(id string) bool {
 		art, ok := o.doc.GetElementById("preview-" + id)
 		if !ok {
@@ -163,7 +207,7 @@ func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInter
 	o.stopPreviews = func() { generated.Remove(token) }
 	var pending []string
 	for _, id := range ids {
-		if !show(id) || stages {
+		if !show(id) || refresh {
 			pending = append(pending, id)
 		}
 	}
@@ -201,6 +245,9 @@ func contentSelectorMeshName(name, key string) string {
 
 func (o *ContentSelector) Close() {
 	defer tracing.NewRegion("ContentSelector.Close").End()
+	if o.doc == nil {
+		return
+	}
 	o.closeInternal()
 	if o.onClose == nil {
 		slog.Warn("onClose was not set on the ContentSelector")
@@ -216,7 +263,9 @@ func (o *ContentSelector) closeInternal() {
 	}
 	o.uiMan.Host.Window.CursorStandard()
 	o.doc.Destroy()
+	o.doc = nil
 	o.uiMan.Host.Window.Keyboard.RemoveKeyCallback(o.keyKb)
+	o.uiMan.Host.RunNextFrame(o.uiMan.Shutdown)
 }
 
 func (o *ContentSelector) search(e *document.Element) {
@@ -224,7 +273,7 @@ func (o *ContentSelector) search(e *document.Element) {
 	q := strings.ToLower(strings.TrimSpace(e.UI.ToInput().Text()))
 	found := false
 	for _, c := range o.list.Children {
-		match := strings.Contains(strings.ToLower(c.Attribute("title")), q)
+		match := strings.Contains(strings.ToLower(c.Attribute("title")), q) || strings.Contains(strings.ToLower(c.Attribute("data-folder")), q)
 		c.UI.SetVisibility(match)
 		found = found || match
 	}
@@ -241,6 +290,9 @@ func (o *ContentSelector) search(e *document.Element) {
 
 func (o *ContentSelector) selectContent(e *document.Element) {
 	defer tracing.NewRegion("ContentSelector.selectContent").End()
+	if o.doc == nil {
+		return
+	}
 	id := e.Attribute("data-id")
 	o.closeInternal()
 	o.onSelect(id)

@@ -51,6 +51,7 @@ import (
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
+	vt "kaijuengine.com/rendering/virtual_texture"
 )
 
 type GameBuildMode int
@@ -502,11 +503,11 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 }
 
 type archiveTarget struct {
-	dxil, web bool
-	debug     bool
-	platform  string
-	variants  *[]webPart
-	geometry  *webGeometrySources
+	dxil, web    bool
+	platform     string
+	variants     *[]webPart
+	geometry     *webGeometrySources
+	debugConsole bool
 }
 
 func (p *Project) packageTarget(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, target archiveTarget) error {
@@ -522,15 +523,10 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 	if err != nil {
 		return err
 	}
-	// Packaged debug games start the console from bootstrap, outside the
-	// game's source graph. Include its markup and transitive font assets.
-	if target.debug {
-		if _, ok := keep["console.html"]; !ok {
-			return errors.New("debug build requires console.html in database/stock")
-		}
-		keep["console.html"] = true
+	if _, ok := keep["console.html"]; target.debugConsole && !ok {
+		return errors.New("debug build requires console.html in database/stock")
 	}
-	allReferencedContent, err := p.collectContent(materials, motions, keep)
+	allReferencedContent, err := p.collectContent(materials, motions, keep, target.debugConsole)
 	if err != nil {
 		return err
 	}
@@ -561,7 +557,25 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
 		switch allReferencedContent[i].Config.Type {
+		case "RVT":
+			raw, err := content_database.PackageRVTBake(&p.fileSystem, sc.Key)
+			if err != nil {
+				return err
+			}
+			if raw != nil {
+				files = append(files, content_archive.SourceContent{Key: vt.BakeKey(sc.Key), RawData: raw})
+			}
 		case "Texture":
+			if cc := allReferencedContent[i]; cc.Config.VirtualTexture != "" {
+				product, err := content_database.VirtualTexturePath(&p.fileSystem, cc)
+				if err != nil {
+					return fmt.Errorf("package streaming virtual texture %s: %w", cc.Path, err)
+				}
+				key := vt.AssetKey(sc.Key)
+				files = append(files, content_archive.SourceContent{Key: key, FullPath: p.fileSystem.FullPath(product)})
+				aliases[vt.AssetKey(cc.Path)] = key
+				aliases[vt.AssetKey(strings.TrimPrefix(cc.Path, "Content/"))] = key
+			}
 			if target.web {
 				webTextures = append(webTextures, len(files))
 			}
@@ -889,6 +903,9 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_camera.BindingKey(), engine_entity_data_camera.CameraEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_material.SpatialMeshKey(), engine_entity_data_material.SpatialMesh{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_material.TerrainVTKey(), engine_entity_data_material.TerrainVT{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_material.RVTVolumeKey(), engine_entity_data_material.RVTVolume{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_effect.BindingKey(), engine_entity_data_effect.EffectEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_motion.BindingKey(), engine_entity_data_motion.MotionEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteEntityData{}),

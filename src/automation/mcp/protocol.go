@@ -124,7 +124,7 @@ var tools = []tool{
 		"query": {Type: "string", Description: "Namespace or search term. In authoring sessions try stage.create for all kinds, stage.create.sound for one field schema, or audio and gameplay for examples. In a live editor, search an action ID for its parameters and required permissions."},
 	}, nil}},
 	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
-		"target":         {Type: "string", Description: "Inspect capture.targets for available targets including camera_preview, studio, playtest, game and offscreen passes."},
+		"target":         {Type: "string", Description: "Inspect capture.targets for available targets including camera_preview, terrain, studio, playtest, game and offscreen passes."},
 		"jobId":          {Type: "string", Description: "Completed editor playtest job ID. Omit checkpoint for final.png."},
 		"checkpoint":     {Type: "string", Description: "Named frame from playtest.results for the playtest target."},
 		"name":           {Type: "string", Description: "Export filename for the motion_review target, e.g. Intro.mp4."},

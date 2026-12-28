@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	terrain "kaijuengine.com/editor/mesh_terrain"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 )
 
@@ -41,11 +42,17 @@ func embeddedID(root *pfs.FileSystem, path, kind string) string {
 }
 
 func documentBytes(kind, id string, data []byte) ([]byte, error) {
+	if kind == (Terrain{}).TypeName() {
+		return data, terrain.ValidateSource(data)
+	}
 	if kind == (Animation{}).TypeName() {
 		return data, validateAnimation(data)
 	}
 	if kind == (Motion{}).TypeName() {
 		return data, validateMotion(data)
+	}
+	if kind == (RVT{}).TypeName() {
+		return data, validateRVT(data)
 	}
 	key := documentKey(kind)
 	if key == "" {

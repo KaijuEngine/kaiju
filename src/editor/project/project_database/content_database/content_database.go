@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	terrain "kaijuengine.com/editor/mesh_terrain"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/svg"
 	"kaijuengine.com/engine/systems/crashreport"
@@ -160,13 +161,15 @@ func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]Import
 			data, err = readSVGSource(os.Open, path)
 		}
 		meta, err = inspectSVG(data, err)
-	case Animation, Motion:
+	case Animation, Motion, RVT, Terrain:
 		if local {
 			data, err = root.ReadFile(rel)
 		} else {
 			data, err = os.ReadFile(path)
 		}
-		if err == nil {
+		if _, copied := cat.(Terrain); copied && !local && err == nil {
+			data, err = terrain.CopySource(data, fileNameNoExt(path))
+		} else if err == nil {
 			err = validateImport(filepath.ToSlash(path), data)
 		}
 	default:
@@ -375,10 +378,11 @@ func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error) {
 	if !root.FileExists(cc.Path) {
 		return ImportResult{}, ReimportSourceMissingError{id}
 	}
-	if _, ok := cat.(Motion); ok {
+	switch cat.(type) {
+	case Motion, RVT, Terrain:
 		data, err := root.ReadFile(cc.Path)
 		if err == nil {
-			err = validateMotion(data)
+			err = validateImport(cc.Path, data)
 		}
 		if err != nil {
 			cc.conversionErr = err

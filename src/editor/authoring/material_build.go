@@ -14,6 +14,28 @@ import (
 
 // CookStudio publishes the editable source and its runtime programs together.
 func CookStudio(ctx context.Context, state ms.State, id string) ([]byte, error) {
+	return (*Document)(nil).CookStudio(ctx, state, id)
+}
+
+// StudioVirtualTextures captures only this graph's texture import settings.
+// Standalone graphs without a project continue to use ordinary samplers.
+func (d *Document) StudioVirtualTextures(doc materials.Document) (map[string]materials.VirtualTexture, error) {
+	if d == nil || d.Cache == nil || d.Files == nil || doc.Domain == materials.DomainCamera {
+		return nil, nil
+	}
+	assets := map[string]bool{}
+	for _, p := range doc.Parameters {
+		if p.Asset != "" && (p.Type == materials.Texture2D || p.Type == materials.ColorTexture) {
+			assets[p.Asset] = true
+		}
+	}
+	if len(assets) == 0 {
+		return nil, nil
+	}
+	return d.Cache.VirtualTexturesFor(d.Files, assets)
+}
+
+func (d *Document) CookStudio(ctx context.Context, state ms.State, id string) ([]byte, error) {
 	if err := ms.ValidateMetadata(state); err != nil {
 		return nil, err
 	}
@@ -27,11 +49,20 @@ func CookStudio(ctx context.Context, state ms.State, id string) ([]byte, error) 
 			Studio ms.State
 		}{camera, state})
 	}
-	data, err := BuildStudio(ctx, state.Doc, StudioOptions(state, id))
+	opt := StudioOptions(state, id)
+	virtual, err := d.StudioVirtualTextures(state.Doc)
+	if err != nil {
+		return nil, err
+	}
+	opt.VirtualTextures = virtual
+	data, err := BuildStudio(ctx, state.Doc, opt)
 	if err != nil {
 		return nil, err
 	}
 	data.Program.Surface.Shader.Responses = state.Responses
+	if data.Program.VirtualFeedback != nil {
+		data.Program.VirtualFeedback.Shader.Responses = state.Responses
+	}
 	if err := data.ValidateProgram(); err != nil {
 		return nil, err
 	}

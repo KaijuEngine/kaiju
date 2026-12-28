@@ -36,7 +36,10 @@ func TestBakeProjectTextureSampling(t *testing.T) {
 	defer fs.Close()
 	cache := db.New()
 	d := Document{Files: &fs, Cache: &cache}
-	raw, err := textures.EncodeBaked("rgba8", 2, 1, []float32{1, 0, 0, 0, 0, 1, 0, 1})
+	// Terrain channels are independent. A zero A weight must leave R intact
+	// for both graph sampling and packing, matching the renderer's upload.
+	want := []float32{1, 0, 0, 0, 0, 1, 0, 1}
+	raw, err := textures.EncodeBaked("rgba8", 2, 1, want)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,19 +51,18 @@ func TestBakeProjectTextureSampling(t *testing.T) {
 	for _, tc := range []struct {
 		id      string
 		sampled bool
-		red     float32
 		filter  string
 	}{
-		{"test", true, 0, "nearest"},
-		{"test", false, 1, "nearest"},
-		{textures.BakedData + "test", true, 1, "linear"},
+		{"test", true, "nearest"},
+		{"test", false, "nearest"},
+		{textures.BakedData + "test", true, "linear"},
 	} {
 		deps := map[string]string{}
 		pixels, err := d.bakeTexture(tc.id, deps, 2, tc.sampled)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if pixels.pixels[0] != tc.red || pixels.sampling("linear") != tc.filter || !db.MatchesBakeDependency(&fs, &cache, "test", deps["test"]) {
+		if !slices.Equal(pixels.pixels, want) || pixels.sampling("linear") != tc.filter || !db.MatchesBakeDependency(&fs, &cache, "test", deps["test"]) {
 			t.Fatal(tc, pixels, deps)
 		}
 	}

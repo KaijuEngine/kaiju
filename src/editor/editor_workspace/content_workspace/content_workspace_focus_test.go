@@ -156,6 +156,9 @@ func TestSVGContentInspector(t *testing.T) {
 	if !w.el("textureFilterSettings").UI.IsActive() || !w.el("textureSpriteSettings").UI.IsActive() {
 		t.Fatal("SVG inspector does not expose texture settings")
 	}
+	if w.el("virtualTextureSettings").UI.IsActive() {
+		t.Fatal("SVG inspector should not expose streaming raster controls")
+	}
 	for _, query := range []string{"type:Texture", "type:SVG"} {
 		if !ShouldShowContent(query, id, nil, nil, &cache) {
 			t.Fatalf("SVG not found by %s", query)

@@ -10,6 +10,7 @@ import (
 )
 
 func (w *ContentWorkspace) showTextureFilter(cc db.CachedContent) {
+	w.showVirtualTexture(cc)
 	visible := cc.CanSetTextureFilter()
 	w.el("textureFilterSettings").UI.SetVisibility(visible)
 	if !visible {

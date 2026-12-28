@@ -69,6 +69,7 @@ func OpenGraph(d *m.Document, scope string) (*Graph, error) {
 		}
 		if d.Domain == m.DomainSurface {
 			g.outputs = append(g.outputs, []m.Port{{ID: "normal", Type: m.WorldNormal}, {ID: "roughness", Type: m.Float}, {ID: "metallic", Type: m.Float}, {ID: "occlusion", Type: m.Float}, {ID: "emission", Type: m.Color}, {ID: "transmission", Type: m.Float}, {ID: "normal_map", Type: m.Vec4}}...)
+			g.outputs = append(g.outputs, m.RVTOutputs()...)
 		}
 	}
 	for i := range *g.list {

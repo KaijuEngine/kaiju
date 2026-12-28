@@ -17,6 +17,7 @@ type MeshWGSL struct {
 	Skinned, PBR, TwoSided bool
 	Blend                  string
 	AlphaCutoff            matrix.Float
+	UDIM                   []VirtualSample // resident tile grids in sampler order
 }
 
 // MeshCode holds the graph-dependent parts of a WebGPU pipeline. The renderer
@@ -103,12 +104,16 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 				if m.Stage == Vertex {
 					return "vertexNormal", nil
 				}
+			case "world_position":
+				return pos, nil
 			case "view":
 				return "normalize(g[16].xyz - " + pos + ")", nil
 			case "time":
 				return "g[17].w", nil
 			case "light":
 				return "incidentLight(" + pos + ")", nil
+			case "rvt_sample", "rvt_attributes", "rvt_extra":
+				return e.emitRVT(ins.Op, args, slots)
 			case "sample", "sample_level":
 				k, ok := slots[[2]string{args[0], args[1]}]
 				if !ok {
@@ -119,7 +124,18 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 				if ins.Op == "sample_level" {
 					lod = args[3]
 				}
-				sample := e.sample("tex"+id, "smp"+id, args[2], lod)
+				uv := args[2]
+				for i, grid := range opt.UDIM {
+					if grid.Slot != k {
+						continue
+					}
+					// The merged image starts at the upper left with 1001
+					// in the bottom row. Ordinary overrides use their own UVs.
+					uv = fmt.Sprintf("select(%s, (%s + vec2f(0.0, %d.0)) / vec2f(%d.0, %d.0), textureDimensions(tex%d, 0).x > 1u)",
+						uv, uv, grid.UDIMRows-1, grid.UDIMCols, grid.UDIMRows, len(layout.Samplers)+2*i)
+					break
+				}
+				sample := e.sample("tex"+id, "smp"+id, uv, lod)
 				if ins.Type == Color {
 					sample = "linearColor(" + sample + ".rgb)"
 				}

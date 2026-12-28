@@ -38,17 +38,19 @@ const (
 )
 
 type Box3DBodyEntityData struct {
-	AssetKey    content_id.Mesh `tip:"Choose the mesh asset whose triangles form the collider when Shape is Mesh."`
-	Extent      matrix.Vec3     `default:"1,1,1" tip:"Set box half-sizes along X, Y and Z. Cylinders use Y as half-height and the larger of X and Z as radius."`
-	BoxOffset   matrix.Vec3     `tip:"Local center of the box relative to the entity pivot"`
-	Radius      float32         `default:"1" tip:"Set the sphere, capsule or cone radius before scaling by the largest absolute world scale component."`
-	Height      float32         `default:"1" tip:"Set the cone height or the distance between capsule cap centers before Y scaling."`
-	Shape       Shape           `tip:"Choose the collision geometry used for physics independently of the visible mesh."`
-	BodyType    BodyType        `tip:"Static bodies stay fixed. Kinematic bodies follow assigned velocities. Dynamic bodies respond to forces and collisions."`
-	Density     float32         `default:"1000" tip:"Set mass per unit volume. Increasing density makes a dynamic body of the same shape heavier."`
-	Friction    float32         `default:"0.6" tip:"Control resistance to sliding against other colliders. Zero gives a frictionless surface."`
-	Restitution float32         `tip:"Set how much normal speed returns after impact. Zero suppresses bounce and 1 gives an elastic collision."`
-	IsSensor    bool            `tip:"Detect overlaps without physically pushing other bodies away."`
+	AssetKey            content_id.Mesh `tip:"Choose the mesh asset whose triangles form the collider when Shape is Mesh."`
+	Extent              matrix.Vec3     `default:"1,1,1" tip:"Set box half-sizes along X, Y and Z. Cylinders use Y as half-height and the larger of X and Z as radius."`
+	BoxOffset           matrix.Vec3     `tip:"Local center of the box relative to the entity pivot"`
+	Radius              float32         `default:"1" tip:"Set the sphere, capsule or cone radius before scaling by the largest absolute world scale component."`
+	Height              float32         `default:"1" tip:"Set the cone height or the distance between capsule cap centers before Y scaling."`
+	Shape               Shape           `tip:"Choose the collision geometry used for physics independently of the visible mesh."`
+	BodyType            BodyType        `tip:"Static bodies stay fixed. Kinematic bodies follow assigned velocities. Dynamic bodies respond to forces and collisions."`
+	Density             float32         `default:"1000" tip:"Set mass per unit volume. Increasing density makes a dynamic body of the same shape heavier."`
+	Friction            float32         `default:"0.6" tip:"Control resistance to sliding against other colliders. Zero gives a frictionless surface."`
+	Restitution         float32         `tip:"Set how much normal speed returns after impact. Zero suppresses bounce and 1 gives an elastic collision."`
+	IsSensor            bool            `tip:"Detect overlaps without physically pushing other bodies away."`
+	MeshSurfaces        string          `tip:"Assign mesh triangles by dominant vertex color. Use channel:id:friction:restitution with an optional minimum weight, for example R:1:0.6:0,G:2:0.2:0.1:0.5."`
+	GeneratedMeshSource string          `tip:"Identifies the generator and separate collision mesh it owns. Clear this when replacing it with a custom mesh."`
 }
 
 func init() {
@@ -159,6 +161,10 @@ func (r Box3DBodyEntityData) createShape(host *engine.Host, body box3d.BodyId, d
 				return box3d.NullShapeId
 			}
 			data.Indices[i] = int32(index)
+		}
+		if err := applyMeshSurfaces(r.MeshSurfaces, &mesh, &data, def); err != nil {
+			slog.Error("invalid Box3D mesh surfaces", "asset", r.AssetKey, "error", err)
+			break
 		}
 		if cooked := box3d.CreateMesh(&data, nil); cooked != nil {
 			return box3d.CreateMeshShape(body, def, cooked, engine.PhysicsVector(worldScale))

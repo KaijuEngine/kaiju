@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	terrain "kaijuengine.com/editor/mesh_terrain"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 )
 
@@ -68,6 +69,21 @@ func (c *Cache) AddFolder(root *pfs.FileSystem, src string) ([]string, error) {
 				return nil
 			}
 			if err := writeNew(root, filepath.ToSlash(dest), checked.Variants[0].Data); err != nil {
+				return err
+			}
+		} else if _, ok := cat.(Terrain); !local && ok {
+			// Import sees the destination as local. Fork the publishing ID
+			// here just as we do for an external single-file drop.
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			copy, err := terrain.CopySource(raw, fileNameNoExt(dest))
+			if err != nil {
+				slog.Error("skipping invalid Terrain", "path", path, "error", err)
+				return nil
+			}
+			if err := writeNew(root, filepath.ToSlash(dest), copy); err != nil {
 				return err
 			}
 		} else if !local {

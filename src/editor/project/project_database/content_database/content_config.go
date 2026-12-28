@@ -25,11 +25,12 @@ type ContentConfig struct {
 	Name string           `json:"-"`
 	Type string           `json:"-"`
 
-	LinkedId      string `json:"group,omitempty"`
-	AlwaysPackage bool   `json:"alwaysPackage,omitempty"`
-	Export        string `json:"export,omitempty"`
-	Variant       string `json:"variant,omitempty"`
-	Filter        string `json:"filter,omitempty"`
+	LinkedId       string `json:"group,omitempty"`
+	AlwaysPackage  bool   `json:"alwaysPackage,omitempty"`
+	Export         string `json:"export,omitempty"`
+	Variant        string `json:"variant,omitempty"`
+	Filter         string `json:"filter,omitempty"`
+	VirtualTexture string `json:"virtualTexture,omitempty"`
 
 	// Embedded textures and font variants share this source's manifest entry.
 	VariantTags map[string][]string   `json:"variantTags,omitempty"`

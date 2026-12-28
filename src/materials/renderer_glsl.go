@@ -26,6 +26,8 @@ type RendererGLSL struct {
 	Picking          bool         // camera coverage with uint editor object ID appended to the host record
 	Motion           bool         // camera coverage with current and previous displaced positions
 	DiagnosticOutput *DiagnosticOutput
+	VirtualSamples   []VirtualSample // append one table and atlas per streamed sampler
+	VirtualFeedback  bool            // Vulkan fragment writes, selected only on capable devices
 }
 
 // IsBlended reports whether a surface uses a depth-tested, non-depth-writing pass.
@@ -52,6 +54,14 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	layout, err := p.RendererLayout()
 	if err != nil {
 		return nil, err
+	}
+	for i, sample := range b.VirtualSamples {
+		if sample.Slot < 0 || sample.Slot >= len(layout.Samplers) || i > 0 && sample.Slot <= b.VirtualSamples[i-1].Slot {
+			return nil, problem("material", "invalid or unordered virtual sampler slot %d", sample.Slot)
+		}
+		if layout.Samplers[sample.Slot].Resident && sample.UDIMCols <= 1 && sample.UDIMRows <= 1 {
+			return nil, problem("material", "sampler slot %d must stay resident for vertex or runtime virtual texture reads", sample.Slot)
+		}
 	}
 	if b.Picking && (b.Shadow || b.DepthOnly) {
 		return nil, problem("material", "editor picking and depth-only variants are mutually exclusive")
@@ -127,7 +137,7 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 			active.uv = true
 		case "position":
 			active.object = true
-		case "view", "light":
+		case "view", "light", "world_position":
 			active.world = true
 		}
 	}
@@ -264,7 +274,7 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#define MASKED")
 	}
 	if len(e.Samplers) > 0 {
-		e.write("#define SAMPLER_COUNT %d", len(e.Samplers))
+		e.write("#define SAMPLER_COUNT %d", len(e.Samplers)+2*len(e.VirtualSamples))
 		for _, ins := range e.Instructions {
 			if ins.Op == "param" && resourceType(ins.Type) {
 				e.lines[e.line] = append(e.lines[e.line], ins.Origins...)
@@ -397,6 +407,18 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 	}
 	location := e.meshDeclarations(active)
 	copies := e.attributes(active, location)
+	if e.VirtualFeedback && !vertex && !e.coverageOnly() && e.DiagnosticOutput == nil {
+		e.rvtFeedback = e.Module.SamplesRVT()
+		if len(e.VirtualSamples) != 0 || e.rvtFeedback {
+			e.block(virtualFeedbackGLSL)
+		}
+		if e.rvtFeedback {
+			e.block(runtimeFeedbackGLSL)
+		}
+	}
+	if len(e.VirtualSamples) != 0 {
+		e.block(virtualSamplerGLSL)
+	}
 	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "noise" }) {
 		e.noiseHelpers()
 	}
@@ -498,6 +520,8 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 			return "normalize(Normal)", nil
 		}
 		return "normalize(objNormal)", nil
+	case "world_position":
+		return pos, nil
 	case "view":
 		if e.Motion {
 			return "normalize(eyeTime.xyz - " + pos + ")", nil
@@ -517,6 +541,8 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 		return callExpr("textureLod", "sceneColor", args[0], "0.0") + ".rgb", nil
 	case "scene_depth":
 		return callExpr("textureLod", "sceneDepth", args[0], "0.0") + ".r", nil
+	case "rvt_sample", "rvt_attributes", "rvt_extra":
+		return e.emitRVT(ins.Op, args, e.slots)
 	case "sample", "sample_level":
 		slot, ok := e.slots[[2]string{args[0], args[1]}]
 		if !ok {
@@ -526,6 +552,12 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 		expr := callExpr("texture", sampler, args[2])
 		if ins.Op == "sample_level" {
 			expr = callExpr("textureLod", sampler, args[2], args[3])
+		}
+		for i, v := range e.VirtualSamples {
+			if v.Slot == slot {
+				expr = e.virtualSample(sampler, args, len(e.Samplers)+2*i, v)
+				break
+			}
 		}
 		if ins.Type == Color {
 			expr = callExpr("decodeColor", expr+".rgb")

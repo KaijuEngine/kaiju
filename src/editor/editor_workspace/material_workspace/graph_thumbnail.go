@@ -103,7 +103,7 @@ func (v *graphView) thumbnail(id string) *graphThumb {
 		case "gradient":
 			p = matrix.Vec3One().Scale(min(1, max(0, a[i][0])))
 		case "noise":
-			p = matrix.Vec3One().Scale(graphNoise(a[i][0], a[i][1]))
+			p = matrix.Vec3One().Scale(m.Noise(a[i][0], a[i][1]))
 		case "checker":
 			cell := matrix.Floor(a[i][0]) + matrix.Floor(a[i][1])
 			p = matrix.Vec3One().Scale(cell - 2*matrix.Floor(cell*.5))
@@ -154,19 +154,6 @@ func (v *graphView) thumbnail(id string) *graphThumb {
 	}
 	v.thumbs[id] = out
 	return out
-}
-
-// Same integer lattice hash and smoothstep weights as materials.noiseHelpers.
-func graphNoise(x, y matrix.Float) matrix.Float {
-	hash := func(x, y int32) matrix.Float {
-		h := uint32(x)*1597334677 + uint32(y)*3812015801
-		h = (h ^ (h >> 16)) * 2246822519
-		return matrix.Float((h^(h>>13))>>8) / 16777216
-	}
-	i, j := int32(matrix.Floor(x)), int32(matrix.Floor(y))
-	u, v := x-matrix.Float(i), y-matrix.Float(j)
-	u, v = u*u*(3-2*u), v*v*(3-2*v)
-	return matrix.Lerp(matrix.Lerp(hash(i, j), hash(i+1, j), u), matrix.Lerp(hash(i, j+1), hash(i+1, j+1), u), v)
 }
 
 func (v *graphView) swatch(data *graphThumb, x, y, size int) {

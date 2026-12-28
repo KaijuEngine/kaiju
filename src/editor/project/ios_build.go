@@ -287,7 +287,7 @@ func (p *Project) BuildIOS(reader content_archive.FileReader, options IOSBuildOp
 	if err = t.stage(dir, framework); err != nil {
 		return result, fmt.Errorf("stage iOS app: %w", err)
 	}
-	if err = p.packageTarget(reader, bindings, filepath.Join(dir, "game.dat"), archiveTarget{platform: "ios", debug: t.Mode == "Debug"}); err != nil {
+	if err = p.packageTarget(reader, bindings, filepath.Join(dir, "game.dat"), archiveTarget{platform: "ios", debugConsole: t.Mode == "Debug"}); err != nil {
 		return result, err
 	}
 	if err = p.compileIOS(dir, env, tags, result.Revision); err != nil {

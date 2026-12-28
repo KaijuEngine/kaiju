@@ -108,6 +108,8 @@ func TypeIcon(name string) string {
 		return "\ue86f"
 	case "Stage":
 		return "\ue564"
+	case "Terrain":
+		return "\ue3f7"
 	case "Font":
 		return "\ue262"
 	default:

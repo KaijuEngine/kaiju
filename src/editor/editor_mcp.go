@@ -24,6 +24,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
+	"kaijuengine.com/editor/virtual_texture_stats"
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -316,6 +317,15 @@ func (l *liveAdapter) CheckUIWrite(path string) error {
 	return nil
 }
 
+// Called by WriteContent on the main thread. Protect inactive tabs too.
+func (l *liveAdapter) CheckTerrainWrite(path string) error {
+	w, _ := l.ed.Workspace("mesh-terrain")
+	if terrain, ok := w.(interface{ EditingTerrain(string) bool }); ok && terrain.EditingTerrain(path) {
+		return errors.New("source is open in the Terrain tab, use terrain.current and terrain.apply")
+	}
+	return nil
+}
+
 // Long offline renders check grants on both sides of the render without
 // running the renderer or FFmpeg on the editor thread.
 func (l *liveAdapter) CheckProjectWrite(ctx context.Context, before *authoring.Document) error {
@@ -335,6 +345,14 @@ func (l *liveAdapter) checkProjectWrite(before *authoring.Document) error {
 		return errors.New("finish the current editor operation first")
 	}
 	return nil
+}
+
+// Called inside WriteContent on the editor thread after checking save grants.
+func (l *liveAdapter) BakeRVT(ctx context.Context, before *authoring.Document, id, revision string, levels int) (session.Args, error) {
+	if !reflect.DeepEqual(l.document().Stage, before.Stage) {
+		return nil, errors.New("Stage changed while script ran, inspect and retry")
+	}
+	return before.BakeRVT(ctx, l.ed.host, id, revision, levels)
 }
 
 func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Document, write automation.ContentWrite) (session.Args, error) {
@@ -369,8 +387,17 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		if len(ids) > 0 {
 			ed.events.OnContentAdded.Execute(ids)
 		}
+		if result["kind"] == "Terrain" && result["renamed"] == true {
+			id := result["id"].(string)
+			ed.events.OnContentRenamed.Execute(id)
+			ed.events.OnContentRefreshed.Execute([]string{id})
+		}
 		if updated, _ := result["updated"].(bool); updated {
 			id, _ := result["id"].(string)
+			if result["kind"] == "Terrain" {
+				// terrain.save retains the document ID in id for Stage links.
+				id, _ = result["assetId"].(string)
+			}
 			if result["kind"] == "Mesh" {
 				ed.events.OnContentRefreshed.Execute([]string{id})
 				if cc, err := ed.Cache().Read(id); err == nil {
@@ -378,6 +405,11 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 				}
 			}
 			ed.events.OnContentChangesSaved.Execute(id)
+			if materials, ok := result["updatedMaterials"].([]string); ok {
+				if err := editor_workspace.RefreshStreamingMaterials(ed, materials); err != nil {
+					result["warning"] = err.Error()
+				}
+			}
 		}
 		if result["packaging"] == true {
 			ed.events.OnContentRefreshed.Execute(nil)
@@ -422,6 +454,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return nil, errors.New("invalid viewport display")
 			}
 			return true, view.SetViewportDisplay(display)
+		case "render.virtualTextures":
+			return virtual_texture_stats.Read(ed.host), nil
 		case "render.capabilities":
 			if len(args) != 0 {
 				return nil, errors.New("render.capabilities takes no options")
@@ -441,6 +475,10 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return l.invokeAnimation(name, args)
 		case "motion.current", "motion.preview", "motion.workspace":
 			return l.invokeMotion(name, args)
+		case "terrain.current", "terrain.apply", "terrain.show", "terrain.preview", "terrain.review",
+			"terrain.inspector", "terrain.set_tool", "terrain.tool_action", "terrain.trial",
+			"terrain.accept", "terrain.discard", "terrain.view", "terrain.pick", "terrain.set_view":
+			return l.invokeTerrain(ctx, name, args)
 		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
 		case "material.current", "material.preview", "material.snapshot":
@@ -613,6 +651,12 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			if name == "actions.can_run" {
 				return ed.Actions().CanRun(req), nil
 			}
+			switch req.ID {
+			case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish:
+				if err := mcp.BeginCommit(ctx); err != nil {
+					return nil, err
+				}
+			}
 			r := ed.Actions().Run(req)
 			if !r.OK {
 				return nil, errors.New(r.Error)
@@ -661,7 +705,8 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		return automation.Permissions{Build: true, Save: true}, true
-	case ActionEditorSaveAll, ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
+	case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish,
+		ActionEditorSaveAll, ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		return automation.Permissions{Save: true}, true
 	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStagePlayNavigation, ActionStageAudioMonitor, ActionStageCloseAudioMonitor, ActionStagePreviewTexture, ActionStageCloseTexturePreview:
 		return automation.Permissions{}, true
@@ -734,6 +779,9 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 	if target == "camera_preview" {
 		return l.captureCameraPreview(ctx, a)
 	}
+	if target == "terrain" {
+		return l.captureTerrain(ctx, a)
+	}
 	if target == "vfx" {
 		return l.captureVFX(ctx, a)
 	}
@@ -744,7 +792,7 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return aidriver.Capture(ctx, ed.host, a)
 	}
 	if target != "viewport" {
-		return mcp.Result{}, errors.New("choose editor, viewport, camera_preview, ui, studio, vfx or playtest")
+		return mcp.Result{}, errors.New("choose editor, viewport, camera_preview, terrain, ui, studio, vfx or playtest")
 	}
 	if a["settle"] == nil {
 		a["settle"] = 3

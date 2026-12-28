@@ -222,9 +222,13 @@ func Uses(root *pfs.FileSystem, assets []db.CachedContent) map[string]string {
 		}
 		var mat struct {
 			Textures []struct{ Texture, Label string }
+			Program  *struct{ VirtualTextures []json.RawMessage }
 		}
 		if json.Unmarshal(raw, &mat) != nil {
 			continue
+		}
+		if mat.Program != nil {
+			mat.Textures = mat.Textures[:max(0, len(mat.Textures)-2*len(mat.Program.VirtualTextures))]
 		}
 		for _, binding := range mat.Textures {
 			id := binding.Texture

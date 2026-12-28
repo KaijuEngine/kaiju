@@ -25,6 +25,226 @@ These queries do not open a workspace or start a preview. When the capture schem
 
 Live Studio uses the dimensions of the visible preview. Set camera inset dimensions through `kaiju.viewport.camera` before capturing `camera_preview`. Use the `production` target for a separate render of the Stage without changing tabs.
 
+For [Mesh Terrain](../editor/mesh_terrain.md#automation), use the attached-only
+`terrain` target. Check `kaiju.capture.targets{target="terrain"}.ready` before
+`kaiju.render.capture{target="terrain",settle=3}`. The PNG shows the active
+preview at its current size. The result includes `mode` and `trial`.
+
+## Review Mesh Terrain with an artist
+
+Connect to the open editor with `kaiju mcp --attach`. Start with
+`inspect` and `{"query":"session"}`, confirm the project, Stage and
+`terrain` capability, then search `help` for `terrain` and `meshTerrain`.
+Use `inspect` for `editor.state`, `terrain.list` and `terrain.tools`.
+For example, find saved paths with
+`{"query":"terrain.list","filter":"hill","params":{"offset":0,"limit":25}}`
+and check tool settings with
+`{"query":"terrain.tools","params":{"tool":"spline"}}`.
+For initial creation and offline edits see
+[Author editable terrain](automation.md#author-editable-terrain).
+
+### Open the right source
+
+Run each command in a separate MCP `execute`. Check the result before
+continuing. Switching workspaces can save editor settings and requires
+the save grant. Skip the switch if the **Terrain** tab is already active.
+The tab uses the workspace ID `mesh-terrain`.
+
+```lua
+local id = "editor.openWorkspace.mesh-terrain"
+assert(actions.can_run(id).ok)
+return actions.run(id)
+```
+
+Inspect `terrain.current` and `terrain.view` first. If the artist already
+has the right document open, work from that version. Otherwise use
+`return kaiju.terrain.show{path="Content/Terrains/Foothills.terrain"}`
+to load a saved document, or `return kaiju.terrain.show{new=true,name="Divide"}`
+for a blank one. The workspace protects unsaved changes, active strokes
+and trials. Check `terrain.current` again after the switch. A private
+`terrain.open` reads disk without changing the visible workspace.
+
+Find editable terrains with `kaiju.assets.list{kind="Terrain"}`. To open
+one after a folder move, use `kaiju.terrain.show{assetId=asset.id}`.
+`terrain.current()` reports the terrain document `id` and the indexed
+Content `assetId`. Use the latter for [organizing terrain assets](automation.md#author-editable-terrain).
+
+To build a terrain from scratch in that blank workspace, start the
+[creation example](automation.md#create-and-reopen-a-saved-source) with
+`local d=t.current()` and assert `d.vertices==0`. Replace the commented
+save with `t.preview{revision=d.revision}`. Keep the draft and preview
+request together in one script.
+
+### Hand an unfinished tool to an artist
+
+Use `terrain.inspector` to read what is on the tool panel, including
+settings the artist has typed but has yet to apply. Its `revision` includes
+the document, controls and selection. A document revision from
+`terrain.current` cannot authorize a tool command. Check `busy`, `trial`
+and `proposal` before switching tools. Respect the artist's pending work.
+
+For example, on the Foothills source, load the river bed and select the
+third control point. Read the current document and check the label first.
+Run each snippet in a separate request. The editor applies a queued
+command only after the script succeeds.
+
+```lua
+local t = kaiju.terrain
+local i = t.inspector()
+assert(not i.busy and not i.trial)
+local d = t.current()
+assert(i.documentRevision == d.revision)
+assert(d.layers[2].operations[2].label == "River bed")
+return t.set_tool{revision=i.revision, layer=2, operation=2, point=3,
+                  settings={value=0.48}}
+```
+
+The artist can continue editing the spline in **Draw Spline**. To preview
+the replacement in place, pass the inspector revision from
+`action.revision` as `params.revision`.
+
+```lua
+return kaiju.terrain.tool_action{revision=kaiju.params().revision, action="previewUpdate"}
+```
+
+Read `terrain.trial()` for the evaluated result. The accepted stack remains
+in `terrain.current()`. With the artist's agreement, either side can keep
+tuning the same trial. Send only `settings` and the latest inspector
+revision to `set_tool`. The editor evaluates the change before replacing
+the preview. A failed request leaves the previous trial available.
+
+| Inspector task | MCP options |
+| --- | --- |
+| Start a new tool | Give `set_tool` a `tool` ID from `terrain.tools()`. Compatible brushes carry over shared settings as they do in the editor. Use `settings` to override controls or pass the matching mesh operation template. |
+| Select evaluated geometry | Call `set_tool` with `tool="inspect"` and a one-based `vertex` or `face`. In the next request, read the selection with `inspector()`, load the accepted mesh with `current()`, then use `sample{vertex=...}` or `inspect{detail="surface"}`. |
+| Inspect an image or mesh before applying | Use `inspector{detail="raster",offset=0,limit=32}` or `detail="source"`. Read the page in `detail`. |
+| Select a source element | Pass one-based `sample`, or `vertex`, `face` and an optional `sourceChannel`. Change individual values through [input edits](automation.md#author-editable-terrain) in `settings`. |
+| Select plants | Choose `tool="foliage"`, `species`, `foliageMode`, and optionally `pin`, `placement` or `candidates`. Placement indices start at 1 within each species. |
+| Append a new operation | Use `tool_action` with `preview` followed by `apply`. |
+| Adjust a loaded row | Use `previewUpdate` followed by `update`. |
+| Change the type of the selected row | Load the row first, select another tool, then use `previewReplace` followed by `replace`. |
+| Abandon a tool trial | Use `tool_action` with `discard` and the reviewed inspector revision. |
+
+To leave the current editable mesh tool for another artist, use
+`tool_action{revision=i.revision,action="addPreset",name="Tunnel",description="East passage"}`.
+Read `inspector().presets` or `current().presets` to discover the ordered
+palette. Load a copy using `set_tool{revision=i.revision,preset="Tunnel"}`.
+Use `action="updatePreset"` with `preset` identifying the old entry,
+plus the desired `name` and `description`, to replace its settings.
+Finish any trial first. Save the document to persist presets.
+
+Read session preferences in `inspector().workspace`. Set individual keys
+with `set_tool{revision=i.revision,workspace={grid=0.5}}`. `grid` affects
+placement clicks. The other keys are `allTools`, `shortLabels`,
+`hideExperimental`, `acceptOnEscape` and `acceptOnExit`. Preserve these
+artist preferences unless asked to change them.
+
+After a stale revision error, read the current inspector again and review
+the changes. For a proposal spanning several operations, use the separate
+document workflow below.
+
+### Propose a change after the artist moves a bend
+
+The [Foothills artist exercise](../editor/mesh_terrain.md#continue-an-agents-terrain)
+changes a control point by hand. Use the
+[follow-up script](../examples/automation/mesh_terrain_followup.lua) as
+the `script` text in an `execute` call. Supply the following `params`.
+If the artist changed the label, supply the new one. Omit `label` for
+older sources where only the channel identifies the carving spline.
+
+```json
+{"live":true,"path":"Content/Terrains/Foothills.terrain","label":"River bed","depth":0.48}
+```
+
+Check the returned path, ID, original depth, point count and placement
+counts. Execute the same script again with the same params plus
+`"step":"preview"` and `"expectedRevision":"<sourceRevision>"`. A stale
+revision requires fresh inspection. The script keeps the artist's
+control points, edits only the spline target and submits the result for
+review. A proposal does not change the accepted document or its undo
+history. `terrain.apply` is available for an authorized direct update.
+
+| Read operation | Meaning |
+| --- | --- |
+| `terrain.current` | Accepted document, including unsaved edits. Start every new live editing script here. |
+| `terrain.review` | Pending agent proposal and its revision. Only available while the proposal exists. |
+| `terrain.view` | Visible preview, camera, available modes, bounds and readiness. `trial=true` and `proposal=false` means an artist is previewing a tool. |
+| `terrain.inspect` with a path | Last terrain source saved on disk. |
+
+For large documents, request a single detail page from either live version.
+For example, compare `{"query":"terrain.current","params":{"detail":"topology"}}`
+and `{"query":"terrain.review","params":{"detail":"topology"}}` with MCP
+`inspect`. Check the bounds, boundary edges and non-manifold edges before
+accepting a cut. Use `detail="surface"` with `offset` and `limit` to compare
+individual vertices. Reading the proposal leaves the script's draft alone.
+
+### Compare and decide
+
+Record `terrain.view` before changing the artist's framing. Wait until
+`busy=false` so the artist can finish a gesture. For each view,
+run `set_view` alone, wait for `ready=true`, then call MCP `capture` with
+`{"target":"terrain","settle":3}`. Compare the same camera before and
+during the proposal. Restore the original framing and mode afterwards.
+
+```lua
+return kaiju.terrain.set_view{mode="Mask",channel="river",yaw=28,pitch=-48,frame=true}
+```
+
+Use `mode="Shaded"` for the surface or `mode="Clusters"` to check the
+virtualized preview. Cluster building is asynchronous. Check `building`,
+`residentPages` and `totalPages`. Specify either `frame=true` or an explicit
+`target` with `eye` or `zoom`. Yaw and pitch are degrees. A relative
+`orbit={10,-5}` turns the camera and `pan={1,0}` shifts it right one unit. Use
+`terrain.pick{screen={320,180},channel="river"}` to inspect a pixel from
+the top left, or use `origin` and `direction` in terrain coordinates.
+Check `hit` before using `point`, `normal`, `weight` and `hitFace`.
+Use the one-based `hitFace` for brush targeting. The triangle's `indices`
+are zero-based. The pick interpolates `vertexNormal`, `uv`, `color` and
+the named `weights` at the hit using its barycentric coordinates.
+
+The artist can choose **Accept** or **Discard** in the workspace.
+For an authorized MCP decision, pass the **proposal revision you reviewed**
+as `params.revision`. Use the string from `terrain.review`, since a viewport
+frame counter cannot identify a proposal. The following call accepts the
+proposal in one undo step. Use `discard` instead of `accept` to reject it.
+
+```lua
+local t = kaiju.terrain
+local expected = kaiju.params().revision
+assert(t.review().revision == expected, "Proposal changed")
+return t.accept{revision=expected}
+```
+
+### Save and publish from the editor
+
+Inspect `terrain.current` after acceptance. Pass its verified `id` and
+`revision` as params to the following script. Set `action` to one of the
+actions below. Each action requires save permission and a separate call.
+
+```lua
+local p = kaiju.params()
+assert(p.id and p.revision, "Supply the reviewed document ID and revision")
+assert(p.action == "meshTerrain.save" or p.action == "meshTerrain.saveAs"
+    or p.action == "meshTerrain.compile" or p.action == "meshTerrain.publish")
+local guard = {id=p.id, revision=p.revision}
+assert(actions.can_run(p.action,guard).ok)
+return actions.run(p.action,guard)
+```
+
+| Action | Result |
+| --- | --- |
+| `meshTerrain.save` | Save the applied document. For a new source, supply an optional `folder` under Content. Check `action.data.path` and reopen that source with `terrain.inspect`. |
+| `meshTerrain.saveAs` | Save an independent copy in a different folder or under a different document name. Verify the new path and IDs. |
+| `meshTerrain.compile` | Build section assets from the clean, saved source. Check `action.data.assets` and `action.data.sections`. The Stage and selection stay unchanged. |
+| `meshTerrain.publish` | Compile the clean, saved terrain and update the current Stage. Check `action.data.root`, `assets`, `sections` and `foliage`. |
+
+Check the current Stage and unrelated unsaved work **before** publishing.
+Publishing and saving the Stage are separate. Inspect the hierarchy and
+review the Stage viewport. Save the intended Stage only when authorized.
+Check `project.validate`, reopen the saved source and compare Stage with
+Play. Give the artist the source path, controls to adjust, Stage root and
+whether a proposal or unsaved changes remain.
+
 ## Run a gameplay test
 
 This example creates a disposable project, saves a stage with a cube named Player and checks that recording and replay advance the simulation by exactly 12 ticks. It requires a desktop and a Vulkan device. Close any editor using this project before building it.

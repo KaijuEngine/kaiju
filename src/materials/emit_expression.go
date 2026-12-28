@@ -78,6 +78,14 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 	typ := e.typ(ins.Type)
 	prefix := e.syntax("", "fin.")
 	switch ins.Op {
+	case "rvt_sample", "rvt_attributes", "rvt_extra":
+		return e.emitRVT(ins.Op, a, nil)
+	case "rvt_valid":
+		return "step(-2.0e38, " + a[0] + ".w)", nil
+	case "rvt_world_normal":
+		return "normalize(" + a[0] + ")", nil
+	case "rvt_normal":
+		return e.emitRVTNormal(a[0]), nil
 	case "const":
 		return e.literal(ins)
 	case "param":
@@ -118,7 +126,7 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 			return "normalize(meshNormal)", nil
 		}
 		return "normalize(" + prefix + "objNormal)", nil
-	case "view", "position":
+	case "view", "position", "world_position":
 		pos := prefix + "objPos"
 		if e.Stage == Vertex {
 			pos = "meshPosition"
@@ -126,7 +134,11 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 		if ins.Op == "position" {
 			return pos, nil
 		}
-		return "normalize(frame.eyeTime.xyz - (frame.model * " + e.typ(Vec4) + "(" + pos + ", 1.0)).xyz)", nil
+		world := "(frame.model * " + e.typ(Vec4) + "(" + pos + ", 1.0)).xyz"
+		if ins.Op == "world_position" {
+			return world, nil
+		}
+		return "normalize(frame.eyeTime.xyz - " + world + ")", nil
 	case "time":
 		return "frame.eyeTime.w", nil
 	case "light":

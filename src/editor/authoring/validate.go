@@ -42,6 +42,7 @@ type ValidationReport struct {
 	Components        int               `json:"components"`
 	Animations        int               `json:"animations"`
 	Motions           int               `json:"motions"`
+	Terrains          int               `json:"terrains,omitempty"`
 	Materials         int               `json:"materials"`
 	EditableMaterials int               `json:"editableMaterials"`
 	RoundTrips        []string          `json:"sourceRoundTrips"`
@@ -50,11 +51,12 @@ type ValidationReport struct {
 }
 
 type projectCheck struct {
-	doc        *Document
-	report     ValidationReport
-	cameras    map[string]bool
-	meshes     map[string]kaiju_mesh.KaijuMeshSet
-	animations project.AnimationLoader
+	doc            *Document
+	report         ValidationReport
+	cameras        map[string]bool
+	streamingSlots map[string]int
+	meshes         map[string]kaiju_mesh.KaijuMeshSet
+	animations     project.AnimationLoader
 }
 
 func (v *projectCheck) issue(loc ValidationIssue, code, format string, args ...any) {
@@ -111,6 +113,12 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 			continue
 		}
 		switch cc.Config.Type {
+		case "RVT":
+			if src, err := d.OpenRVT("", cc.Id()); err != nil {
+				v.issue(loc, "rvt.invalid", "%v", err)
+			} else if src.BakeIssue != "" {
+				v.issue(loc, "rvt.bake", "Rebuild or clear the low mips. %s", src.BakeIssue)
+			}
 		case "Motion":
 			r.Motions++
 			sources := project.MotionSources{Files: d.Files, Index: d.Cache}
@@ -137,6 +145,9 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 				saved = append(saved, cc)
 			}
 		}
+	}
+	if err := v.terrains(ctx); err != nil {
+		return *r, err
 	}
 	if active != "" || len(d.Stage.Entities) > 0 {
 		if active == "" {
@@ -270,8 +281,14 @@ func (v *projectCheck) material(loc ValidationIssue) {
 		if err := m.ValidateProgram(); err != nil {
 			v.issue(loc, "material.program", "%v", err)
 		}
+		if len(m.Program.VirtualTextures) > 0 {
+			if v.streamingSlots == nil {
+				v.streamingSlots = map[string]int{}
+			}
+			v.streamingSlots[loc.Asset] = m.PublicTextureCount()
+		}
 	}
-	for i, t := range m.Textures {
+	for i, t := range m.Textures[:m.PublicTextureCount()] {
 		loc.Field = fmt.Sprintf("Textures[%d]", i)
 		v.asset(loc, t.Texture, "Texture")
 	}

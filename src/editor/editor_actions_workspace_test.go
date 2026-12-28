@@ -44,16 +44,35 @@ func TestDefaultWorkspaceOrder(t *testing.T) {
 	ed.initializeActions()
 	ed.reconcileWorkspaces()
 
-	want := []string{"stage", "content", "ui", "animation", "vfx", "motion", "material", "lighting", "scripting", "settings"}
+	want := []string{"stage", "content", "ui", "animation", "vfx", "motion", "material", "lighting", "mesh-terrain", "scripting", "settings"}
 	if got := ed.workspaceOrder; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Fatalf("workspace order %v, want built-in tabs first in order %v", got, want)
 	}
 }
 
-func TestAnimationWorkspacePlacement(t *testing.T) {
+func TestTerrainWorkspaceNavigation(t *testing.T) {
+	ed := &Editor{activeWorkspaces: make(map[string]editor_workspace.Workspace)}
+	ed.history.Initialize(8)
+	ed.initializeActions()
+	ed.reconcileWorkspaces()
+
+	// Existing layouts, shortcuts and MCP calls use the original workspace ID.
+	w, ok := ed.Workspace("mesh-terrain")
+	if !ok || w.DisplayName() != "Terrain" {
+		t.Fatal("expected the Terrain tab for mesh-terrain")
+	}
+	action, ok := ed.Actions().Registry().Definition("editor.openWorkspace.mesh-terrain")
+	if !ok || action.Label != "Open Terrain Workspace" {
+		t.Fatalf("unexpected terrain navigation action %q", action.Label)
+	}
+}
+
+func TestNewWorkspacePlacement(t *testing.T) {
 	for _, tc := range []struct{ stored, want []string }{
 		{[]string{"content", "vfx", "stage"}, []string{"content", "animation", "vfx", "motion", "stage"}},
 		{[]string{"vfx", "stage", "animation"}, []string{"vfx", "motion", "stage", "animation"}},
+		{[]string{"lighting", "stage"}, []string{"lighting", "mesh-terrain", "stage"}},
+		{[]string{"mesh-terrain", "stage", "lighting"}, []string{"mesh-terrain", "stage", "lighting"}},
 	} {
 		ed := &Editor{activeWorkspaces: make(map[string]editor_workspace.Workspace)}
 		for _, id := range tc.stored {

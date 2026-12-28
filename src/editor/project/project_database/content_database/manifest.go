@@ -84,6 +84,9 @@ func ReadManifest(root *pfs.FileSystem, dir string) (Manifest, error) {
 		return m, fmt.Errorf("invalid Virtualized Geometry setting in %s", path)
 	}
 	for name, cfg := range m.Files {
+		if cfg.VirtualTexture != "" && !validVirtualTextureMode(cfg.VirtualTexture) {
+			return m, fmt.Errorf("invalid streaming virtual texture mode for %s in %s", name, path)
+		}
 		if cfg.Mesh != nil && !validGeometryMode(cfg.Mesh.VirtualizedGeometry) {
 			return m, fmt.Errorf("invalid Virtualized Geometry setting for %s in %s", name, path)
 		}
@@ -185,6 +188,9 @@ func (c *Cache) SetAlwaysPackage(root *pfs.FileSystem, ids []string, enabled boo
 		}
 		if cc.Virtual {
 			return fmt.Errorf("package the parent of %s", cc.Path)
+		}
+		if enabled && cc.IsTerrain() {
+			return fmt.Errorf("publish %s to Stage to package its runtime assets", cc.Path)
 		}
 		dir := filepath.Dir(cc.Path)
 		groups[dir] = append(groups[dir], cc)
@@ -439,6 +445,9 @@ func (c *Cache) Rename(id, name string, root *pfs.FileSystem) (CachedContent, er
 	}
 	dir := filepath.Dir(cc.Path)
 	dest := filepath.ToSlash(filepath.Join(dir, name+filepath.Ext(cc.Path)))
+	if cc.IsTerrain() {
+		return c.relocateTerrain(root, cc, dest)
+	}
 	key := ManifestPath(dir)
 	root.Lock(key)
 	defer root.Unlock(key)

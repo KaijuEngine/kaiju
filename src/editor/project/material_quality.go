@@ -28,6 +28,7 @@ type archiveMaterials struct {
 	camera     map[string]bool
 	embedded   map[string][]byte
 	references map[string][]string
+	streaming  map[string]materials.VirtualTexture
 }
 
 func (a *archiveMaterials) Read(key string) ([]byte, error) {
@@ -70,7 +71,23 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 	if src.Studio == nil || src.Program == nil {
 		return raw, nil
 	}
-	if err := materialcook.Refresh(context.Background(), &src.MaterialData, *src.Studio); err != nil {
+	// WebGPU reads ordinary textures except for UDIM sets. Those retain the
+	// marker sampler so a Stage override can bypass the grid UV transform.
+	if a.streaming == nil {
+		streaming, err := p.cacheDatabase.VirtualTextures(&p.fileSystem)
+		if err != nil {
+			return nil, err
+		}
+		if a.web {
+			for id, product := range streaming {
+				if !product.NeedsGrid() {
+					delete(streaming, id)
+				}
+			}
+		}
+		a.streaming = streaming
+	}
+	if err := materialcook.RefreshVirtual(context.Background(), &src.MaterialData, *src.Studio, a.streaming); err != nil {
 		return nil, fmt.Errorf("%s: %w", cc.Path, err)
 	}
 	profile := p.Settings.MaterialQuality
@@ -105,7 +122,7 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 				return nil, err
 			}
 			// Check approvals against the original bytes before recooking.
-			if err = materialcook.Refresh(context.Background(), &target, candidate); err != nil {
+			if err = materialcook.RefreshVirtual(context.Background(), &target, candidate, a.streaming); err != nil {
 				return nil, fmt.Errorf("%s: %w", alt.Path, err)
 			}
 			if err = target.ValidateProgram(); err != nil {
@@ -123,7 +140,7 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 			}
 			// The archived material and internal shader cache identity belong
 			// to the master even when the candidate is separately exported.
-			for _, module := range []*rendering.MaterialModule{&target.Program.Surface, target.Program.Shadow, target.Program.Motion} {
+			for _, module := range []*rendering.MaterialModule{&target.Program.Surface, target.Program.VirtualFeedback, target.Program.Shadow, target.Program.Motion} {
 				if module == nil {
 					continue
 				}

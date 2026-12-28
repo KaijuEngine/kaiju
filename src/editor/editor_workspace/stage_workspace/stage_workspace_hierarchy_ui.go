@@ -271,6 +271,7 @@ func (hui *WorkspaceHierarchyUI) contextOptions(entity *editor_stage_manager.Sta
 	}
 	builtins := len(options)
 	if w.stageView.Manager().IsSelected(entity) {
+		options = w.rvtFitOptions(options)
 		options = w.appendExtensionOptions(options)
 	}
 	extensions := len(options) > builtins
@@ -1071,8 +1072,16 @@ func (hui *WorkspaceHierarchyUI) entitySelected(e *editor_stage_manager.StageEnt
 	hui.revealRow(elm)
 	hui.refreshRowClasses(elm)
 	hui.workspace.Value().Host.RunAfterNextUIClean(func() {
-		if elm.UI.IsActive() {
-			hui.entityList.UI.ToPanel().ScrollToChild(elm.UI)
+		// Undo/redo can replace the row before the next clean. The old UI
+		// may still be active while detached from the hierarchy.
+		w := hui.workspace.Value()
+		if w == nil || w.hierarchyDoc != hui.doc {
+			return
+		}
+		if current, ok := hui.entityRow(e); ok && current == elm && elm.HasClass("hierarchyEntrySelected") && elm.UI.IsActive() {
+			// The row contains its entire subtree. Reveal only the selected
+			// header so a tall group cannot scroll its own name out of view.
+			hui.entityList.UI.ToPanel().ScrollToChild(entryHeader(elm).UI)
 		}
 	})
 }

@@ -46,7 +46,7 @@ func (w *ContentWorkspace) packageActions(entry *document.Element) []context_men
 	anySet, anyClear := false, false
 	for _, id := range ids {
 		cc, err := w.cache.Read(id)
-		if err != nil {
+		if err != nil || cc.IsTerrain() {
 			continue
 		}
 		if cc.Virtual {

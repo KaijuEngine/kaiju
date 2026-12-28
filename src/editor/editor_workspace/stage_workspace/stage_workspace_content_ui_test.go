@@ -2,11 +2,14 @@ package stage_workspace
 
 import (
 	"testing"
+	"weak"
 
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/windowing"
 )
 
 type contentMenuTestEditor struct {
@@ -20,6 +23,92 @@ func (e *contentMenuTestEditor) Events() *editor_events.EditorEvents { return &e
 func (e *contentMenuTestEditor) Cache() *content_database.Cache      { return e.cache }
 func (e *contentMenuTestEditor) BlurInterface()                      { e.blurs++ }
 func (e *contentMenuTestEditor) FocusInterface()                     { e.blurs-- }
+
+type terrainShelfEditor struct {
+	*contentMenuTestEditor
+	terrain terrainShelfWorkspace
+	active  string
+}
+
+type terrainShelfWorkspace struct {
+	editor_workspace.Workspace
+	path  string
+	dirty bool
+}
+
+func (w *terrainShelfWorkspace) EditingTerrain(path string) bool { return path == w.path }
+func (w *terrainShelfWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if w.dirty {
+		return []editor_workspace.PendingChange{{Name: w.path}}
+	}
+	return nil
+}
+
+func (e *terrainShelfEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
+	return &e.terrain, id == "mesh-terrain"
+}
+
+func (e *terrainShelfEditor) SelectWorkspace(id string) error  { e.active = id; return nil }
+func (w *terrainShelfWorkspace) OpenTerrainSource(path string) { w.path = path }
+
+func TestStageTerrainOpensSourceWithoutSpawning(t *testing.T) {
+	cache := content_database.New()
+	cc := content_database.CachedContent{
+		Path:   "Content/Terrains/Plateau.terrain",
+		Config: content_database.ContentConfig{ID: "plateau", Name: "Plateau", Type: "Terrain"},
+	}
+	cache.IndexCachedContent(cc)
+	ed := &terrainShelfEditor{contentMenuTestEditor: &contentMenuTestEditor{cache: &cache}}
+	w := &StageWorkspace{ed: ed}
+	w.spawnContentAtPosition(&cc, matrix.Vec3Zero())
+	if ed.active != "mesh-terrain" || ed.terrain.path != cc.Path {
+		t.Fatalf("double-click opened %q in %q", ed.terrain.path, ed.active)
+	}
+	var shelf WorkspaceContentUI
+	menu := shelf.contentContextOptions(w, cc.Id(), "")
+	if menu[0].Label != "Open Terrain" {
+		t.Fatalf("missing Open Terrain action: %+v", menu)
+	}
+	cc.Path = "Content/World/Plateau.terrain"
+	cache.IndexCachedContent(cc)
+	menu[0].Call()
+	if ed.terrain.path != cc.Path {
+		t.Fatal("Open Terrain used the old file path")
+	}
+	ed.terrain.dirty = true
+	if editor_workspace.CheckTerrainDrop(ed, cc.Path) == nil || editor_workspace.CheckTerrainDrop(ed, "Content/Other.terrain") != nil {
+		t.Fatal("only the source with unsaved edits should block a terrain drop")
+	}
+}
+
+func TestStageTerrainDragPreview(t *testing.T) {
+	w, _ := newStagePanelWorkspace(t)
+	shelf := &w.contentUI
+	shelf.workspace = weak.Make(w)
+	doc, err := markup.DocumentFromHTMLAssetWithCSS(&w.UiMan,
+		"editor/ui/workspace/stage_workspace_content.go.html", "", nil, shelf.setupFuncs(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shelf.dragPreview, _ = doc.GetElementById("dragPreview")
+	tile, _ := doc.GetElementById("entryTemplate")
+	tile.SetAttribute("data-type", "terrain")
+	tile.SetAttribute("data-content-id", "plateau")
+	for _, start := range []func(){
+		func() { shelf.entryDragStart(tile) },
+		func() { w.BeginTerrainDrop("plateau", nil) },
+	} {
+		start()
+		drag, ok := windowing.DragData().(StageDragContent)
+		if !ok || drag.id != "plateau" || !drag.terrain || !shelf.dragPreview.UI.IsActive() {
+			t.Fatal("Terrain should use the Stage drag preview")
+		}
+		windowing.SetDragData(nil)
+		if shelf.dragPreview.UI.IsActive() || len(w.stageView.Manager().List()) != 0 {
+			t.Fatal("release outside Stage should only dismiss the preview")
+		}
+	}
+}
 
 func TestStageContentKuiOpensInUIStudio(t *testing.T) {
 	cache := content_database.New()

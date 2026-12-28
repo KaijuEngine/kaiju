@@ -209,6 +209,39 @@ func TestHierarchyKeyboardLeftRightNavigation(t *testing.T) {
 	expectSelected(leaf)
 }
 
+func TestHierarchyRedoKeepsSelectedGroupHeaderVisible(t *testing.T) {
+	w, editor := newHierarchyWorkspace(t)
+	man, hui, host := w.stageView.Manager(), &w.hierarchyUI, w.Host
+	editor.history.BeginTransaction()
+	parent := man.AddEntity("Terrain", matrix.Vec3Zero())
+	for range hierarchyRowsPerFrame * 2 {
+		man.SetEntityParent(man.AddEntity("Section", matrix.Vec3Zero()), parent)
+	}
+	man.SelectEntity(parent)
+	editor.history.CommitTransaction()
+	for range 5 {
+		host.Update(1.0 / 60)
+	}
+	editor.history.Undo()
+	host.Update(1.0 / 60)
+	editor.history.Redo()
+	// At the first clean the selected root is expanded. It folds once
+	// the next batch of section rows arrives.
+	host.UIUpdater.Update(1.0 / 60)
+	host.UILateUpdater.Update(1.0 / 60)
+	list := hui.entityList.UI.ToPanel()
+	row, ok := hui.entityRow(parent)
+	if !ok || !man.IsSelected(parent) || row.UI.Layout().PixelSize().Y() <= hui.entityList.UI.Layout().PixelSize().Y() {
+		t.Fatalf("expected a selected group taller than the hierarchy, got %v rows", w.HierarchyRowCount())
+	}
+	for range 5 {
+		host.Update(1.0 / 60)
+	}
+	if row.Attribute("data-collapsed") != "true" || list.ScrollY() > 0.01 {
+		t.Fatalf("redo scrolled the group out of view: collapsed=%s scroll=%v max=%v", row.Attribute("data-collapsed"), list.ScrollY(), list.MaxScroll().Y())
+	}
+}
+
 func TestHierarchyPointerDrag(t *testing.T) {
 	w, editor := newHierarchyWorkspace(t)
 	man, hui, host := w.stageView.Manager(), &w.hierarchyUI, w.Host

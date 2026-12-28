@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
+	"kaijuengine.com/editor/editor_workspace/mesh_terrain_workspace"
 	"kaijuengine.com/editor/editor_workspace/motion_workspace"
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
@@ -22,6 +23,49 @@ import (
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/engine"
 )
+
+// IntegrationMeshTerrain opens a fresh document in an isolated editor.
+func IntegrationMeshTerrain(host *engine.Host, root string) (*Editor, *mesh_terrain_workspace.Workspace, mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	// The terrain picker blurs the editor menu and status bars while open.
+	ed.logging.Initialize(host, host.LogStream)
+	ed.earlyLoadUI()
+	w := new(mesh_terrain_workspace.Workspace)
+	if err := w.Initialize(ed); err != nil {
+		cleanup()
+		return nil, nil, nil, nil, err
+	}
+	ed.activeWorkspaces[w.ID()] = w
+	if err := ed.SelectWorkspace(w.ID()); err != nil {
+		cleanup()
+		w.Shutdown()
+		return nil, nil, nil, nil, err
+	}
+	return ed, w, ed.automationSession().Handler(), func() { cleanup(); w.Shutdown() }, nil
+}
+
+// IntegrationLighting exposes the same editor to the workspace and MCP.
+func IntegrationLighting(host *engine.Host, root string) (*Editor, *lighting_workspace.Workspace, mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	w := new(lighting_workspace.Workspace)
+	if err := w.Initialize(ed); err != nil {
+		cleanup()
+		return nil, nil, nil, nil, err
+	}
+	ed.activeWorkspaces[w.ID()] = w
+	if err := ed.SelectWorkspace(w.ID()); err != nil {
+		cleanup()
+		w.Shutdown()
+		return nil, nil, nil, nil, err
+	}
+	return ed, w, ed.automationSession().Handler(), func() { cleanup(); w.Shutdown() }, nil
+}
 
 // IntegrationMotion starts in Stage so publication also tests the tab switch.
 func IntegrationMotion(host *engine.Host, root string) (*motion_workspace.Workspace, mcp.Handler, func(), error) {
@@ -211,7 +255,7 @@ func integrationEditor(host *engine.Host, root string) (*Editor, func(), error) 
 	ed.project.ReadSourceCode()
 	ed.contentPreviewer.Initialize(ed)
 	ed.initializeMCP()
-	if err := ed.lockProject(); err != nil {
+	if err := ed.beginProjectEditing(); err != nil {
 		return nil, nil, err
 	}
 	if db, ok := host.AssetDatabase().(*editor_embedded_content.EditorContent); ok {

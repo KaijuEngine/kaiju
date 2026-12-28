@@ -38,6 +38,18 @@ func (w *Workspace) items() []paletteItem {
 			items[len(items)-1].drag = e.ID
 		}
 	case "Nodes":
+		if w.graph.Scope() == "" && w.state.Doc.Domain == m.DomainSurface {
+			add("RVT Sample group", "Runtime Virtual Texture", "Add the page table, atlas, world position and decoded sample outputs.", func() { w.addRVT(false) })
+			add("Connect RVT Output", "Runtime Virtual Texture", "Wire the surface color, roughness and normal to available runtime virtual texture output pins.", func() { w.addRVT(true) })
+		}
+		if w.graph.Scope() == "" && w.state.Doc.Domain != m.DomainCamera {
+			names := w.terrainChannelNames()
+			for _, slot := range ms.TerrainChannels(names) {
+				add(slot.Name+"  ·  "+slot.Texture+"."+slot.Component, "Mesh Terrain weights",
+					fmt.Sprintf("Add %s as an editable scalar sampled from %s.%s. Connect one channel from each page before publishing.", slot.Name, slot.Texture, slot.Component),
+					func() { w.addTerrainSample(names, slot.Name) })
+			}
+		}
 		typ := m.Type("")
 		if g := w.graph.model; g != nil {
 			typ = g.Types[w.selected]
@@ -154,6 +166,55 @@ func (w *Workspace) items() []paletteItem {
 		}
 	}
 	return items
+}
+
+func (w *Workspace) terrainChannelNames() []string {
+	if w.ed == nil {
+		return nil
+	}
+	workspace, _ := w.ed.Workspace("mesh-terrain")
+	if terrain, ok := workspace.(interface{ TerrainMaterialChannels() []string }); ok {
+		return terrain.TerrainMaterialChannels()
+	}
+	return nil
+}
+
+func (w *Workspace) addRVT(output bool) {
+	if w.tab != "graph" {
+		w.showTab("graph")
+	}
+	var id string
+	if w.graph.edit(func(g *ms.Graph, s *ms.State) error {
+		if output {
+			return ms.ConnectRVTOutput(&s.Doc)
+		}
+		var err error
+		id, err = ms.AddRVTSample(&s.Doc, "", nil)
+		return err
+	}) && !output {
+		w.graph.Select(id)
+		w.status("Connect the sample attributes to the surface. Use RVT Valid to mask uncovered pixels.")
+	}
+}
+
+func (w *Workspace) addTerrainSample(names []string, channel string) {
+	if !slices.Equal(names, w.terrainChannelNames()) {
+		w.repalette = true
+		w.status("The terrain channel order has changed. Choose the channel again.")
+		return
+	}
+	if w.tab != "graph" {
+		w.showTab("graph")
+	}
+	var key string
+	if w.graph.edit(func(g *ms.Graph, s *ms.State) error {
+		var err error
+		key, err = ms.AddTerrainSample(&s.Doc, names, channel, "", nil)
+		return err
+	}) {
+		w.graph.Select(key)
+		w.status("Connect the selected weight to the material. Use at least one weight from each atlas page.")
+	}
 }
 
 var valueTypes = []m.Type{m.Float, m.Color, m.Vec2, m.Vec3, m.Vec4, m.Bool, m.Int, m.Mat3, m.Mat4, m.UV, m.WorldNormal, m.ObjectNormal, m.TangentNormal, m.WorldPosition, m.ObjectPosition, m.WorldDirection}

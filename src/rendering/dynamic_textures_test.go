@@ -24,6 +24,40 @@ func TestRetiredPanelAttachmentsAreNotCached(t *testing.T) {
 	}
 }
 
+func TestDynamicTexturePair(t *testing.T) {
+	var draws Drawings
+	table, atlas := &Texture{Key: "table"}, &Texture{Key: "atlas"}
+	root := &Material{Textures: []*Texture{table, atlas}}
+	root.shaderInfo.SamplerLabels = []string{"table", "atlas"}
+	inst := root.DynamicInstance(root.Textures)
+	if _, _, err := draws.BindTexturePair(inst, "atlas", "table"); err == nil {
+		t.Fatal("reversed slots accepted")
+	}
+	bind, release, err := draws.BindTexturePair(inst, "table", "atlas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draws.BindTextureSlot(inst, 1); err == nil {
+		t.Fatal("atlas claimed twice")
+	}
+	x, y := &Texture{}, &Texture{}
+	bind(x, y)
+	if inst.Textures[0] != x || inst.Textures[1] != y || root.Textures[0] != table || root.Textures[1] != atlas {
+		t.Fatal("pair leaked")
+	}
+	release()
+	single, err := draws.BindTextureSlot(inst, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	single(y)
+	release()
+	bind(x, x)
+	if inst.Textures[0] != y || inst.Textures[1] != atlas {
+		t.Fatal("retired pair damaged new owner")
+	}
+}
+
 func TestDynamicTextureSlot(t *testing.T) {
 	original, other := new(Texture), new(Texture)
 	pre := new(Material)

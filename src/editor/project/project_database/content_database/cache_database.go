@@ -34,15 +34,17 @@ type Cache struct {
 // CachedContent is the content entry in the cache that is returned from lookups
 // and searches.
 type CachedContent struct {
-	Path          string // Project-relative source. Never point this at a processed file.
-	Dependencies  []string
-	Product       string // Empty for pass-through content.
-	Config        ContentConfig
-	Defaults      FolderDefaults
-	Virtual       bool
-	Missing       bool
-	conversionErr error
-	svgMetadata   *svg.Metadata
+	Path                  string // Project-relative source. Never point this at a processed file.
+	Dependencies          []string
+	Product               string // Empty for pass-through content.
+	VirtualTextureProduct string // Additional streaming pages, independent of the normal texture.
+	udim                  *UDIMLayout
+	Config                ContentConfig
+	Defaults              FolderDefaults
+	Virtual               bool
+	Missing               bool
+	conversionErr         error
+	svgMetadata           *svg.Metadata
 }
 
 // ImportError reports the latest failure for a present source. A failed

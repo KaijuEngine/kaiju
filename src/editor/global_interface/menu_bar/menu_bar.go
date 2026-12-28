@@ -31,6 +31,7 @@ import (
 
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 )
 
@@ -158,6 +159,7 @@ func (b *MenuBar) renderDocument() error {
 			},
 			"clickScreenshot":        b.clickScreenshot,
 			"clickWorkspace":         b.clickWorkspace,
+			"hoverWorkspace":         b.hoverWorkspace,
 			"clickNewStage":          b.clickNewStage,
 			"clickOpenStage":         b.clickOpenStage,
 			"clickSaveStage":         b.clickSaveStage,
@@ -308,6 +310,22 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 		pops[i].UI.Hide()
 	}
 	pop.UI.Show()
+}
+
+// Let the drag source decide which workspaces can receive it. Wait until
+// both UI managers have processed the movement that crossed the drag threshold.
+func (b *MenuBar) hoverWorkspace(e *document.Element) {
+	win := b.host.Window
+	if !win.Cursor.Held() || win.Cursor.Cancelled() {
+		return
+	}
+	doc := b.doc
+	b.host.RunNextFrame(func() {
+		drag, ok := windowing.DragData().(interface{ DragEnterWorkspace(string) })
+		if ok && b.doc == doc && win.Cursor.Held() && !win.Cursor.Cancelled() && e.UI.PaintContainsPoint(win.NavigationCenteredPosition()) {
+			drag.DragEnterWorkspace(e.Attribute("data-workspace-id"))
+		}
+	})
 }
 
 // clickWorkspace is the single shared click handler for all workspace tabs.

@@ -20,6 +20,7 @@ const (
 	RenderLayerIndexMaterialPreview
 	RenderLayerIndexVFXPreview
 	RenderLayerIndexContentPreview
+	RenderLayerIndexTerrainPreview
 )
 
 const (
@@ -33,6 +34,7 @@ const (
 	RenderLayerMaterialPreview    RenderLayerMask = 1 << RenderLayerIndexMaterialPreview
 	RenderLayerVFXPreview         RenderLayerMask = 1 << RenderLayerIndexVFXPreview
 	RenderLayerContentPreview     RenderLayerMask = 1 << RenderLayerIndexContentPreview
+	RenderLayerTerrainPreview     RenderLayerMask = 1 << RenderLayerIndexTerrainPreview
 	RenderLayerAll                RenderLayerMask = RenderLayerWorld | RenderLayerUI | RenderLayerEditor
 )
 

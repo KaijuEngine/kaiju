@@ -43,7 +43,7 @@ jobs:
         working-directory: src
         run: |
           go build -tags=debug,editor,filedrop,rawsrc,F64 -o /dev/null ./
-          go test -tags=F64 ./rendering ./registry/shader_data_registry
+          go test -tags=F64 ./rendering ./rendering/terrainvt ./registry/shader_data_registry
       - name: Check TinyBVH, mesh queries and visibility packets
         working-directory: src
         run: |
