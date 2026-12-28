@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"runtime"
 	"testing"
 
 	"kaijuengine.com/engine"
@@ -31,6 +32,8 @@ func TestSelectPopupBounds(t *testing.T) {
 
 func TestSelectCaptionInsets(t *testing.T) {
 	man := &Manager{Host: &engine.Host{Window: &windowing.Window{}}}
+	// The select and its children hold only weak references to the manager.
+	defer runtime.KeepAlive(man)
 	man.Host.WorkGroup().Init()
 	sel := man.Add().ToSelect()
 	sel.Init("", []SelectOption{{Name: "One"}, {Name: "Two", Disabled: true}})

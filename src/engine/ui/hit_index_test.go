@@ -144,6 +144,7 @@ func TestHoverAfterLayoutMovedMoreElementsThanTheHitIndexTracks(t *testing.T) {
 	// of the other cells for CSS transforms during the full hover pass.
 	row := FirstPanelOnEntity(s.content.entity.Children[90])
 	row.SetCSSAffine([6]float64{1, 0, 0, 1, 4, 0}, true)
+	defer s.man.paint.release(row.PanelData().paint)
 	cell := s.cell(1, 1).Base()
 	setTestBackground(cell.ToPanel())
 	s.pointAt(cell, 0, 0)
@@ -204,6 +205,7 @@ func TestHitIndexFindsEveryElementContainingAPoint(t *testing.T) {
 	for _, i := range []int{2, 5} {
 		row := FirstPanelOnEntity(s.content.entity.Children[i])
 		row.SetCSSAffine([6]float64{1.5 * cos, 1.5 * sin, -sin, cos, 40, -10}, true)
+		defer s.man.paint.release(row.PanelData().paint)
 	}
 	if s.cell(2, 0).Base().cssPaintOwner() == nil {
 		t.Fatal("the cells of a transformed row are not hit tested through its transform")
