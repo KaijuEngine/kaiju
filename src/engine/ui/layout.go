@@ -111,8 +111,8 @@ func (l *Layout) CalcOffset() matrix.Vec2 {
 }
 
 // SetOffset moves the element by (x, y) pixels from where layout places it.
-// Its descendants move with it, and nothing else is laid out again (see
-// UI.offsetChanged).
+// Its descendants move with it. A panel that scrolls absolute children
+// updates its scroll range when one moves (see UI.offsetChanged).
 func (l *Layout) SetOffset(x, y float32) {
 	if matrix.Vec2ApproxTo(l.offset, matrix.NewVec2(x, y), fractionOfPixel) {
 		return
