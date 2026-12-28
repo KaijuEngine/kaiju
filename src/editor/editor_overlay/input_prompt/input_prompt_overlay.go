@@ -9,6 +9,7 @@ package input_prompt
 import (
 	"log/slog"
 
+	"kaijuengine.com/editor/editor_overlay"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -21,6 +22,7 @@ type InputPrompt struct {
 	uiMan  ui.Manager
 	config Config
 	input  *document.Element
+	unbind func()
 }
 
 type Config struct {
@@ -55,12 +57,19 @@ func Show(host *engine.Host, config Config) (*InputPrompt, error) {
 	box.SetSubmitOnBlur(false)
 	box.Focus()
 	box.SelectAll()
+	ip.unbind = editor_overlay.OnEscape(host, func() { ip.cancel(nil) })
 	return ip, err
 }
 
 func (ip *InputPrompt) Close() {
 	defer tracing.NewRegion("InputPrompt.Close").End()
+	if ip.doc == nil {
+		return
+	}
+	ip.unbind()
 	ip.doc.Destroy()
+	ip.doc = nil
+	ip.uiMan.Host.RunNextFrame(ip.uiMan.Shutdown)
 }
 
 func (ip *InputPrompt) confirm(e *document.Element) {

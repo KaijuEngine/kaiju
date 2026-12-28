@@ -965,20 +965,25 @@ func SourcePathActions(ed editor_workspace.WorkspaceEditorInterface, cc content_
 	}
 }
 
-func (w *ContentWorkspace) referenceActions(e *document.Element) []context_menu.ContextMenuOption {
-	id := w.contentEntryId(e)
+// AssetActions keeps the Content and Stage browsers in sync. A submesh
+// has its own reference but shares its source file with the parent asset.
+func AssetActions(ed editor_workspace.WorkspaceEditorInterface, id, key string) []context_menu.ContextMenuOption {
 	ref := id
-	if key := e.Attribute("data-mesh-key"); key != "" {
-		ref = kaiju_mesh.MeshRefString(ref, key)
+	if key != "" {
+		ref = kaiju_mesh.MeshRefString(id, key)
 	}
 	options := []context_menu.ContextMenuOption{
-		{Label: "Copy ID to clipboard", Call: func() { w.Host.Window.CopyToClipboard(ref) }},
-		{Label: "Find references", Call: func() { w.editor.ShowReferences(ref) }},
+		{Label: "Copy ID to clipboard", Call: func() { ed.Host().Window.CopyToClipboard(ref) }},
+		{Label: "Find references", Call: func() { ed.ShowReferences(ref) }},
 	}
-	if cc, err := w.cache.Read(id); err == nil {
-		options = append(options, SourcePathActions(w.editor, cc)...)
+	if cc, err := ed.Cache().Read(id); err == nil {
+		options = append(options, SourcePathActions(ed, cc)...)
 	}
 	return options
+}
+
+func (w *ContentWorkspace) referenceActions(e *document.Element) []context_menu.ContextMenuOption {
+	return AssetActions(w.editor, w.contentEntryId(e), e.Attribute("data-mesh-key"))
 }
 
 func (w *ContentWorkspace) rightClickContent(e *document.Element) {
@@ -1359,13 +1364,17 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 }
 
 func (w *ContentWorkspace) openInExplorer(cc content_database.CachedContent) {
-	path, ok := w.contentSourcePath(cc)
-	if !ok {
+	RevealSource(w.editor, cc)
+}
+
+func RevealSource(ed editor_workspace.WorkspaceEditorInterface, cc content_database.CachedContent) {
+	fs := ed.ProjectFileSystem()
+	if !fs.FileExists(cc.Path) {
 		slog.Warn("could not find the source file path for the selected content")
 		return
 	}
-	if err := filesystem.OpenFileBrowserToItem(path); err != nil {
-		slog.Error("failed to open explorer for the selected content", "path", path, "error", err)
+	if err := filesystem.OpenFileBrowserToItem(fs.FullPath(cc.Path)); err != nil {
+		slog.Error("failed to open explorer for the selected content", "path", cc.Path, "error", err)
 	}
 }
 

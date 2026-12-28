@@ -69,9 +69,9 @@ func integrationTestEditorTemplates(host *engine.Host) {
 			}}
 		case "context_menu.go.html":
 			fixture = []struct {
-				Label       string
-				Destructive bool
-			}{{"Open", false}, {"Find references", false}, {"Delete all content with tag 'environment_textures'", true}}
+				Label, Shortcut string
+				Destructive     bool
+			}{{"Open", "Ctrl+O", false}, {"Find references", "", false}, {"Delete all content with tag 'environment_textures'", "", true}}
 		}
 		doc, err := markup.DocumentFromHTMLAsset(man, strings.TrimPrefix(key, "ui/"), fixture, map[string]func(*document.Element){})
 		if err != nil || !doc.StandardsMode || len(doc.TopElements) == 0 {

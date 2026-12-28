@@ -167,6 +167,9 @@ Located on the left side, the Hierarchy Panel displays all entities in your scen
 - **Parenting**: Drag entities onto others to create parent-child relationships
 
 Right-click a hierarchy row to rename, duplicate or focus the selection.
+**Copy hierarchy path** copies a slash-separated path such as `House/Door`.
+Use Up and Down to navigate a context menu, Enter to run the highlighted
+command and Escape to close it.
 **Copy entity ID** targets the clicked row, including locked rows.
 **Create child** adds an entity at the clicked parent's local origin with
 zero rotation and unit scale, then selects it.

@@ -329,6 +329,31 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 }
 
 func (w *StageWorkspace) OpenStage(id string) {
+	w.requestOpenStage(id, "")
+}
+
+// OpenStageReference preserves live edits when navigating within the loaded Stage.
+func (w *StageWorkspace) OpenStageReference(id, entity string) {
+	if w.stageView.Manager().StageId() == id {
+		w.selectReference(entity)
+		return
+	}
+	w.requestOpenStage(id, entity)
+}
+
+func (w *StageWorkspace) selectReference(id string) {
+	if id == "" {
+		return
+	}
+	man := w.stageView.Manager()
+	if e, ok := man.EntityById(id); !ok || e.IsLocked() {
+		slog.Warn("Referenced entity missing or locked", "entity", id)
+		return
+	}
+	man.SelectEntityById(id)
+}
+
+func (w *StageWorkspace) requestOpenStage(id, entity string) {
 	w.StopAudioPreview()
 	if w.ed.History().HasPendingChanges() {
 		w.ed.BlurInterface()
@@ -339,12 +364,12 @@ func (w *StageWorkspace) OpenStage(id string) {
 			CancelText:  "No",
 			OnConfirm: func() {
 				w.ed.FocusInterface()
-				w.loadStage(id)
+				w.loadStage(id, entity)
 			},
 			OnCancel: func() { w.ed.FocusInterface() },
 		})
 	} else {
-		w.loadStage(id)
+		w.loadStage(id, entity)
 	}
 }
 
@@ -355,10 +380,10 @@ func (w *StageWorkspace) RetryStageRestore(load *editor_stage_manager.BindingLoa
 		return
 	}
 	w.ed.History().Clear()
-	w.loadStage(w.ed.Project().Settings.EditorSettings.LatestOpenStage)
+	w.loadStage(w.ed.Project().Settings.EditorSettings.LatestOpenStage, "")
 }
 
-func (w *StageWorkspace) loadStage(id string) {
+func (w *StageWorkspace) loadStage(id, entity string) {
 	defer tracing.NewRegion("StageWorkspace.loadStage").End()
 	w.stageView.StopInteractiveTool()
 	man := w.stageView.Manager()
@@ -376,6 +401,7 @@ func (w *StageWorkspace) loadStage(id string) {
 	w.ed.History().Clear()
 	w.ed.Project().Settings.EditorSettings.LatestOpenStage = id
 	w.ed.Project().Settings.Save(w.ed.ProjectFileSystem())
+	w.selectReference(entity)
 }
 
 func (w *StageWorkspace) spawnSprite(cc *content_database.CachedContent, spriteKey, clipName string, point matrix.Vec3) {

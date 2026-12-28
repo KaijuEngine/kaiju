@@ -250,11 +250,21 @@ func (hui *WorkspaceHierarchyUI) contextOptions(entity *editor_stage_manager.Sta
 	w := hui.workspace.Value()
 	id := entity.StageData.Description.Id
 	copyID := context_menu.ContextMenuOption{Label: "Copy entity ID", Call: func() { w.Host.Window.CopyToClipboard(id) }}
+	copyPath := context_menu.ContextMenuOption{Label: "Copy hierarchy path", Call: func() {
+		var parts []string
+		for e := &entity.Entity; e != nil; e = e.Parent {
+			parts = append(parts, e.Name())
+		}
+		slices.Reverse(parts)
+		w.Host.Window.CopyToClipboard(strings.Join(parts, "/"))
+	}}
 	if entity.IsLocked() {
-		return []context_menu.ContextMenuOption{copyID}, false
+		return []context_menu.ContextMenuOption{copyID, copyPath}, false
 	}
+	bindings := w.ed.Actions().ActiveBindings(w.ed.Settings().ActionBindings)
+	shortcut := func(id editor_action.ActionID) string { return editor_action.ShortcutLabel(bindings, id, ID) }
 	action := func(label string, actionID editor_action.ActionID) context_menu.ContextMenuOption {
-		return context_menu.ContextMenuOption{Label: label, Call: func() {
+		return context_menu.ContextMenuOption{Label: label, Shortcut: shortcut(actionID), Call: func() {
 			w.ed.Actions().Run(editor_action.Request{ID: actionID, Source: editor_action.SourceMenu})
 		}}
 	}
@@ -262,12 +272,12 @@ func (hui *WorkspaceHierarchyUI) contextOptions(entity *editor_stage_manager.Sta
 		action("Rename", "stage.renameActor"),
 		action("Duplicate", "stage.duplicateSelection"),
 		action("Focus selection", "stage.focusSelection"),
-		copyID,
+		copyID, copyPath,
 		{Label: "Create child", Call: func() { hui.createChild(entity) }},
-		{Label: "Align with view", Call: func() { hui.alignEntityWithView(entity) }},
+		{Label: "Align with view", Shortcut: shortcut("stage.alignWithView"), Call: func() { hui.alignEntityWithView(entity) }},
 	}
 	if entity.Parent != nil {
-		options = append(options, context_menu.ContextMenuOption{Label: "Remove from parent", Call: func() { hui.removeEntityFromParent(entity) }})
+		options = append(options, context_menu.ContextMenuOption{Label: "Remove from parent", Shortcut: shortcut("stage.removeFromParent"), Call: func() { hui.removeEntityFromParent(entity) }})
 	}
 	builtins := len(options)
 	if w.stageView.Manager().IsSelected(entity) {
@@ -275,7 +285,7 @@ func (hui *WorkspaceHierarchyUI) contextOptions(entity *editor_stage_manager.Sta
 		options = w.appendExtensionOptions(options)
 	}
 	extensions := len(options) > builtins
-	options = append(options, context_menu.ContextMenuOption{Label: "Delete", Destructive: true, Call: func() { hui.deleteContextEntity(entity) }})
+	options = append(options, context_menu.ContextMenuOption{Label: "Delete", Shortcut: shortcut("stage.deleteSelection"), Destructive: true, Call: func() { hui.deleteContextEntity(entity) }})
 	return options, extensions
 }
 

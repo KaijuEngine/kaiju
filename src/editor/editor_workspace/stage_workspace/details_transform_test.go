@@ -4,6 +4,8 @@ import (
 	"testing"
 	"weak"
 
+	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/matrix"
 )
 
@@ -71,6 +73,9 @@ func TestDetailsSelectionPasteAndReset(t *testing.T) {
 	}
 }
 
+func (e *propertyEditor) Actions() *editor_action.Service     { return editor_action.NewService() }
+func (e *propertyEditor) Settings() *editor_settings.Settings { return &editor_settings.Settings{} }
+
 func TestHierarchyChildMenu(t *testing.T) {
 	w, ed := newHierarchyWorkspace(t)
 	m := w.stageView.Manager()
@@ -100,7 +105,7 @@ func TestHierarchyChildMenu(t *testing.T) {
 	}
 	m.SetEntityLocked(parent, true)
 	opts, _ = w.hierarchyUI.contextOptions(parent)
-	if len(opts) != 1 || opts[0].Label != "Copy entity ID" {
+	if len(opts) != 2 || opts[0].Label != "Copy entity ID" || opts[1].Label != "Copy hierarchy path" {
 		t.Fatal("locked row exposed editing actions")
 	}
 }

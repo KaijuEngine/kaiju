@@ -8,6 +8,8 @@ package editor
 
 import (
 	"fmt"
+	"log/slog"
+	"path/filepath"
 
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_events"
@@ -20,6 +22,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/platform/filesystem"
 )
 
 // Editor implements editor_workspace.WorkspaceEditorInterface and (with
@@ -106,8 +109,50 @@ func (ed *Editor) Workspaces() []editor_workspace.Workspace {
 // a chrome-level surface, not part of any workspace's UI document.
 func (ed *Editor) ShowReferences(id string) {
 	ed.BlurInterface()
-	o, _ := reference_viewer.Show(ed.host, &ed.project, id)
+	o, err := reference_viewer.Show(ed.host, &ed.project, id)
+	if err != nil {
+		ed.FocusInterface()
+		slog.Error("Cannot open references", "error", err)
+		return
+	}
 	o.OnClose.Add(ed.FocusInterface)
+	o.OnNavigate = func(root, ref project.ContentReference) {
+		if err := ed.navigateReference(root, ref); err != nil {
+			slog.Warn("Cannot open reference", "error", err)
+		}
+	}
+}
+
+func (ed *Editor) navigateReference(root, ref project.ContentReference) error {
+	if root.Source == "ProjectSettings" {
+		return ed.SelectWorkspace("settings")
+	}
+	if root.Source == root.Id && filepath.IsLocal(root.Id) {
+		path := ed.ProjectFileSystem().FullPath(root.Id)
+		if !ed.ProjectFileSystem().FileExists(root.Id) {
+			return fmt.Errorf("source %q is unavailable", root.Id)
+		}
+		return filesystem.OpenFileInTextEditor(path)
+	}
+	if root.Source == (content_database.Stage{}).TypeName() {
+		if err := ed.SelectWorkspace("stage"); err != nil {
+			return err
+		}
+		entity := ""
+		if ref.Source == "entity" {
+			entity = ref.Id
+		}
+		ed.StageWorkspace().OpenStageReference(root.Id, entity)
+		return nil
+	}
+	if _, err := ed.Cache().Read(root.Id); err != nil {
+		return err
+	}
+	if err := ed.SelectWorkspace("content"); err != nil {
+		return err
+	}
+	ed.Events().OnFocusContent.Execute(root.Id)
+	return nil
 }
 
 // workspaceAs is a generic typed-service helper. Returns the typed view of
