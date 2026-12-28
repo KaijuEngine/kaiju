@@ -76,10 +76,15 @@ func testEditorPopups(host *engine.Host) {
 		checkCounts("1", "1", "1")
 		takeScreenshotToFile(host, "integration_test_editor_log.png")
 		list, _ := doc.GetElementById("logList")
-		if len(list.Children) != 4 || !list.Children[3].UI.IsActive() || list.Children[0].UI.IsActive() {
-			panic("expected three visible log entries and a hidden template")
+		if len(list.Children) != 2 || !list.Children[1].UI.IsActive() || list.Children[0].UI.IsActive() || !strings.Contains(list.Children[1].InnerLabel().Text(), "Terrain") {
+			panic("warning view should show only the terrain warning")
 		}
-		doc.GetElementsByTagName("button")[0].UI.ExecuteEvent(ui.EventTypeClick)
+		click := func(id string) { el, _ := doc.GetElementById(id); el.UI.ExecuteEvent(ui.EventTypeClick) }
+		click("allLogs")
+		if len(list.Children) != 4 || !list.Children[3].UI.IsActive() {
+			panic("all logs should include the live error")
+		}
+		click("closeLog")
 	})
 	host.RunAfterFrames(20, func() {
 		if popup, _ := doc.GetElementById("logPopup"); popup.UI.IsActive() {
@@ -95,6 +100,20 @@ func testEditorPopups(host *engine.Host) {
 	host.RunAfterFrames(28, func() {
 		checkCounts("1", "2", "101")
 		takeScreenshotToFile(host, "integration_test_editor_counts.png")
+		all, _ := doc.GetElementById("log")
+		all.UI.ExecuteEvent(ui.EventTypeClick)
+		collapse, _ := doc.GetElementById("collapseLogs")
+		collapse.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+		collapse.UI.ExecuteEvent(ui.EventTypeChange)
+		list, _ := doc.GetElementById("logList")
+		if !strings.Contains(list.Children[1].InnerLabel().Text(), "×99") {
+			panic("expected collapsed debug burst")
+		}
+		clearLogs, _ := doc.GetElementById("clearLogs")
+		clearLogs.UI.ExecuteEvent(ui.EventTypeClick)
+		checkCounts("0", "0", "0")
+		closeLog, _ := doc.GetElementById("closeLog")
+		closeLog.UI.ExecuteEvent(ui.EventTypeClick)
 		_, err := reference_viewer.Show(host, ed.Project(), "oak-tree")
 		must(err)
 		markup.InspectDocument = previous

@@ -28,6 +28,10 @@
 				border: 1px solid var(--edge); border-radius: var(--radius);
 			}
 			.logTitle { flex: 1; }
+   .logTools { display: flex; flex-wrap: wrap; width: 100%; align-items: center; gap: 5px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+   .logTools .active { background-color: var(--selected); color: white; }
+   .logTools input { margin-left: 6px; }
+   #emptyLog { padding: 10px; color: var(--subtle); }
 			#logList { flex: 1; width: 100%; min-height: 0; overflow-y: auto; padding: 3px; }
 			.logLine { user-select: text; width: 100%; padding: 3px 6px; line-height: 1.4; overflow-wrap: anywhere; }
 			.logLine:hover { background-color: var(--hover); }
@@ -40,24 +44,35 @@
 	<body>
 		<div id="bar">
 			<div class="msg">
-				<div class="logCount" title="Errors this session" onclick="openLogWindow">
+				<div class="logCount" title="Errors since clear" data-level="error" onclick="openLogWindow">
 					<span class="icon">&#xE000;</span><span id="errorCount">0</span>
 				</div>
-				<div class="logCount" title="Warnings this session" onclick="openLogWindow">
+				<div class="logCount" title="Warnings since clear" data-level="warn" onclick="openLogWindow">
 					<span class="icon">&#xE002;</span><span id="warnCount">0</span>
 				</div>
-				<div class="logCount" title="Logs this session" onclick="openLogWindow">
+				<div class="logCount" title="Information and debug since clear" data-level="info" onclick="openLogWindow">
 					<span class="icon">&#xE88E;</span><span id="infoCount">0</span>
 				</div>
 				<span id="log" onclick="openLogWindow">No logs</span>
 			</div>
 		</div>
-		<div id="logPopup" onclick="closePopup" onmiss="closePopup">
+		<div id="logPopup" onmiss="closePopup">
 			<div class="edPanelTitle">
 				<span class="logTitle">Editor log</span>
-				<button class="icon" title="Close" onclick="closePopup">&#xE5CD;</button>
+				<button class="icon" id="closeLog" title="Close" onclick="closePopup">&#xE5CD;</button>
 			</div>
-			<div id="logList">
+			<div class="logTools">
+    <button group="logLevels" id="allLogs" onclick="filterLogs" data-level="">All</button>
+    <button group="logLevels" onclick="filterLogs" data-level="error">Errors</button>
+    <button group="logLevels" onclick="filterLogs" data-level="warn">Warnings</button>
+    <button group="logLevels" onclick="filterLogs" data-level="info">Info</button>
+    <input type="checkbox" id="collapseLogs" onchange="collapseLogs" /><span>Collapse</span>
+    <input type="checkbox" id="autoScrollLogs" onchange="autoScrollLogs" /><span>Auto-scroll</span>
+    <button id="copyLogs" onclick="copyLogs" title="Copy the displayed rows (up to 100 messages)">Copy visible</button>
+    <button id="clearLogs" onclick="clearLogs" title="Clear all editor messages and counters. Log files are kept.">Clear</button>
+   </div>
+   <div id="emptyLog">No messages in this view.</div>
+   <div id="logList">
 				<div id="logEntryTemplate" class="logLine" oncontextmenu="rightClickLogEntry">Logs...</div>
 			</div>
 		</div>

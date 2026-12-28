@@ -298,7 +298,7 @@ func runStageLayout(host *engine.Host, design string) {
 		if overlap.Empty() || img.RGBAAt(x, y) != img.RGBAAt(x, y-header.Dy()) {
 			fail("Content header %v showing through editor log %v", header, popup)
 		}
-		click("logPopup")
+		click("closeLog")
 	})
 	host.RunAfterFrames(43, func() {
 		shot("split")

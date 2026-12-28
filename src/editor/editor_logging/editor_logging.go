@@ -82,7 +82,12 @@ func (l *Logging) Initialize(host *engine.Host, logStream *logging.LogStream) {
 	})
 }
 
-func (l *Logging) Clear()              { l.all = l.all[:0] }
+func (l *Logging) Clear() {
+	l.mutex.Lock()
+	l.all = nil
+	l.mutex.Unlock()
+}
+
 func (l *Logging) All() []Message      { return l.all }
 func (l *Logging) Infos() []Message    { return l.filter("info") }
 func (l *Logging) Warnings() []Message { return l.filter("warn") }

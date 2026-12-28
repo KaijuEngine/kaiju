@@ -26,6 +26,14 @@ mouse to save that panel's size in your editor preferences across projects.
 If the window gets too small, Stage temporarily reduces panel sizes to
 keep the viewport usable. Enlarge the window to restore your preferred sizes.
 
+## Editor log
+
+Click a status bar counter to see errors, warnings or information. Click the
+latest message for all levels. Each view retains its latest 100 messages.
+**Collapse** groups consecutive duplicates. **Copy visible** copies the
+displayed rows. Turn off **Auto-scroll** to read earlier rows as messages
+arrive. **Clear** resets all views and counters and keeps the log files.
+
 ## Closing the editor
 
 The window close button, Alt+F4 and **Close Editor** in the Kaiju logo menu
