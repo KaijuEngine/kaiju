@@ -53,7 +53,7 @@ if [[ $package == . ]]; then
     template="$root/tools/ios"
     xcode="$target_dir/$name.xcodeproj"
     mkdir -p "$xcode"
-    cp "$template/main.m" "$target_dir/"
+    cp "$root/src/editor/project/ios/main.m" "$target_dir/"
     cp "$project/build/game.dat" "$out/"
     printf '#include "%s/Signing.xcconfig"\n' "$template" > "$target_dir/Signing.xcconfig"
     sed -e "s/KaijuSphere/$name/g" -e "s/com.kaijuengine.SphereTest/$bundle/g" \

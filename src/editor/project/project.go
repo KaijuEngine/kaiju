@@ -503,6 +503,7 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 
 type archiveTarget struct {
 	dxil, web bool
+	debug     bool
 	platform  string
 	variants  *[]webPart
 	geometry  *webGeometrySources
@@ -520,6 +521,14 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 	keep, err := stockFiles(&p.fileSystem)
 	if err != nil {
 		return err
+	}
+	// Packaged debug games start the console from bootstrap, outside the
+	// game's source graph. Include its markup and transitive font assets.
+	if target.debug {
+		if _, ok := keep["console.html"]; !ok {
+			return errors.New("debug build requires console.html in database/stock")
+		}
+		keep["console.html"] = true
 	}
 	allReferencedContent, err := p.collectContent(materials, motions, keep)
 	if err != nil {

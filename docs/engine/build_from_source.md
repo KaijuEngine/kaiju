@@ -115,8 +115,52 @@ loader before MoltenVK.
 
 The experimental iOS target uses UIKit, Go and Vulkan through MoltenVK.
 Start on an Apple silicon Mac with full Xcode, the iPhoneOS SDK, Go 1.27+,
-`glslc` on PATH and the Vulkan SDK's dynamic MoltenVK XCFramework. From
-the repository root, verify the tools and build the reference app.
+`glslc` on PATH and the Vulkan SDK's dynamic MoltenVK XCFramework.
+
+### Building iOS apps in the editor
+
+Use a [project runtime](project_engines.md) with iOS support. Press **Cmd+B**,
+choose **iOS** or **iOS Simulator**, then select **Debug** or **Release**.
+Both configurations package the entry Stage and game assets into the app.
+
+- **Build** creates a native arm64 `.app` under
+  `build/ios/<configuration>-<sdk>/Products/`. Without a team ID, device builds
+  are unsigned. These are local builds, separate from App Store distribution.
+- **Build & Open** opens the folder containing the app in Finder.
+- **Build & Run** installs and launches the app. For **iOS Simulator**, start
+  one iPhone or iPad in Simulator first. No signing team is needed. Simulator
+  graphics support is limited, so test shaders on hardware as well.
+
+For an iPhone or iPad, sign in to Xcode, pair and unlock the device, and
+enable Developer Mode. Set a unique **Bundle identifier** in **Settings →
+Project → iOS**, then enter your **Apple team ID** in **Settings → Editor →
+Build tools**. The editor uses Xcode automatic signing and allows provisioning
+updates. If several devices are available, enter a device name or UDID under
+**iOS device**. Leave Settings to save. Keep the bundle ID stable across builds
+to preserve installed app data.
+
+For a Personal Team, use **Build & Run** for the first signed build. If the
+command-line tools cannot create a profile, Kaiju opens the generated project
+in Xcode in the background and retries. If Xcode needs your attention, check
+**Signing & Capabilities** on the generated target and retry in the editor.
+If the iPad or iPhone locks during installation, unlock it and choose
+**Retry Run** to reuse the built app.
+
+The editor checks **MoltenVK XCFramework** in Build tools, then
+`MOLTENVK_XCFRAMEWORK`, then `~/VulkanSDK/*/iOS/lib/MoltenVK.xcframework`.
+The generated Xcode project is disposable. Keep any source icon catalog at
+`ios/Assets.xcassets/AppIcon.appiconset` in the game project. The editor
+supplies the UIKit bridge through a Go build overlay unless the project has
+`src/main.ios.go` or `src/main_ios.go`. For older projects, check that
+`src/main.darwin.go` starts with `//go:build darwin && !ios`.
+
+Attached automation can pass `platform="ios"` or `platform="ios-simulator"`
+to `editor.build`, `editor.buildAndOpen` and `editor.buildAndRun`.
+Check `actions.can_run` first and poll `actions.status` with the job ID.
+
+### Building the reference app
+
+From the repository root, verify the tools and build the reference app.
 
 ```sh
 xcodebuild -version
@@ -135,6 +179,9 @@ input checks and shader limits.
 
 ### Building an application
 
+These manual steps are for staging a project from a source checkout.
+The editor handles staging automatically.
+
 Build the desktop editor above so `kaijuengine.com` sits in the repository
 root. Use a [project runtime](project_engines.md) that includes iOS support.
 To switch an existing project to this editor's managed SDK, run the following
@@ -146,13 +193,13 @@ project="$HOME/Documents/MyApp"
 ```
 
 For a project with Kaiju's standard `_main(platformState any) error` startup,
-copy the [iOS bridge](../../tools/ios/main.ios.go.txt) into the main package
+copy the [iOS bridge](../../src/editor/project/ios/main.ios.go.txt) into the main package
 once. If the project has its own iOS entry point, merge the callbacks there.
 Use `//go:build darwin && !ios` for the AppKit entry point. Go also selects
 Darwin sources when targeting iOS.
 
 ```sh
-cp -n tools/ios/main.ios.go.txt "$project/src/main.ios.go"
+cp -n src/editor/project/ios/main.ios.go.txt "$project/src/main.ios.go"
 ./kaijuengine.com validate --project "$project"
 tools/ios/build.sh iphoneos "$project" MyApp com.example.myapp
 open "$project/build/ios/MyApp.xcodeproj"
@@ -173,7 +220,7 @@ into the generated target. Xcode produces the device-specific icons.
 
 The script packages `game.dat` with the desktop editor, compiles the project's
 arm64 Go archive with CGO and the selected SDK, and stages the dynamic
-MoltenVK framework. The [UIKit host](../../tools/ios/main.m) drives frames,
+MoltenVK framework. The [UIKit host](../../src/editor/project/ios/main.m) drives frames,
 touches and Apple Pencil events. The bridge uses the screen scale for UI
 layout at startup, so a 2× display uses two pixels per UI point. Keep the
 drawable and pointer coordinates in physical pixels. Use

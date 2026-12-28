@@ -1,0 +1,113 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		100000000000000000000001 = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+					100000000000000000000004 = {
+						ProvisioningStyle = Automatic;
+						{{if .Team}}DevelopmentTeam = "{{.Team}}";{{end}}
+					};
+				};
+			};
+			buildConfigurationList = 100000000000000000000002;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = 100000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (100000000000000000000004);
+		};
+		100000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (100000000000000000000005);
+			defaultConfigurationName = {{.Mode}};
+		};
+		100000000000000000000003 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000011,
+				100000000000000000000012,
+				100000000000000000000013,
+				{{if .Icon}}100000000000000000000014,{{end}}
+				100000000000000000000015,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000004 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000007;
+			buildPhases = (100000000000000000000031, 100000000000000000000032, 100000000000000000000033);
+			buildRules = ();
+			dependencies = ();
+			name = "{{.Name}}";
+			productName = "{{.Name}}";
+			productReference = 100000000000000000000015;
+			productType = "com.apple.product-type.application";
+		};
+		100000000000000000000005 = {isa = XCBuildConfiguration; name = {{.Mode}}; buildSettings = {GCC_OPTIMIZATION_LEVEL = {{if eq .Mode "Debug"}}0{{else}}s{{end}};};};
+		100000000000000000000007 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (100000000000000000000008);
+			defaultConfigurationName = {{.Mode}};
+		};
+		100000000000000000000008 = {
+			isa = XCBuildConfiguration;
+			name = {{.Mode}};
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				SDKROOT = {{.SDK}};
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				CODE_SIGN_STYLE = Automatic;
+				{{if $.Team}}DEVELOPMENT_TEAM = "{{$.Team}}";{{end}}
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 1.0;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"\"$(SRCROOT)/Kaiju.a\"",
+					"-framework", UIKit, "-framework", UniformTypeIdentifiers,
+					"-framework", QuartzCore, "-framework", CoreGraphics,
+					"-framework", Foundation, "-framework", Security,
+					"-framework", CoreFoundation, "-framework", Metal,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "{{$.Bundle}}";
+				PRODUCT_NAME = "{{$.Name}}";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				{{if $.Icon}}ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;{{end}}
+			};
+		};
+		100000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = SOURCE_ROOT;};
+		100000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = file; path = game.dat; sourceTree = SOURCE_ROOT;};
+		100000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = MoltenVK.framework; sourceTree = SOURCE_ROOT;};
+		{{if .Icon}}
+		100000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "../../../ios/Assets.xcassets"; sourceTree = SOURCE_ROOT;};
+		100000000000000000000024 = {isa = PBXBuildFile; fileRef = 100000000000000000000014;};
+		{{end}}
+		100000000000000000000015 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "{{.Name}}.app"; sourceTree = BUILT_PRODUCTS_DIR;};
+		100000000000000000000021 = {isa = PBXBuildFile; fileRef = 100000000000000000000011;};
+		100000000000000000000022 = {isa = PBXBuildFile; fileRef = 100000000000000000000012;};
+		100000000000000000000023 = {isa = PBXBuildFile; fileRef = 100000000000000000000013; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy);};};
+		100000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000021); runOnlyForDeploymentPostprocessing = 0;};
+		100000000000000000000032 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000022, {{if .Icon}}100000000000000000000024,{{end}}); runOnlyForDeploymentPostprocessing = 0;};
+		100000000000000000000033 = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (100000000000000000000023);
+			name = "Embed MoltenVK";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+	};
+	rootObject = 100000000000000000000001;
+}

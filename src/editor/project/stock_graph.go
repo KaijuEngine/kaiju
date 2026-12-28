@@ -73,8 +73,8 @@ func (p *Project) indexStock(g *contentGraph, ids map[string]string, stock map[s
 			root(name)
 		}
 	}
-	for name := range stock {
-		if strings.HasPrefix(name, "LICENSE") || (!web && (strings.HasSuffix(name, ".comp.spv") || strings.HasPrefix(name, "ray_") && strings.HasSuffix(name, ".spv"))) {
+	for name, required := range stock {
+		if required || strings.HasPrefix(name, "LICENSE") || (!web && (strings.HasSuffix(name, ".comp.spv") || strings.HasPrefix(name, "ray_") && strings.HasSuffix(name, ".spv"))) {
 			root(name)
 		}
 		refs := map[string]bool{}

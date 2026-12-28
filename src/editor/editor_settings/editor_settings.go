@@ -124,6 +124,9 @@ func DefaultGizmoSettings() GizmoSettings {
 type BuildToolSettings struct {
 	AndroidNDK string `label:"Android NDK"`
 	JavaHome   string
+	IOSTeamID  string
+	IOSDevice  string
+	MoltenVK   string
 }
 
 type MCPSettings struct {

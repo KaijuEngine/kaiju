@@ -31,9 +31,12 @@ func targets(host string) []target {
 		{ID: "linux", Label: "Linux"},
 		{ID: "darwin", Label: "Mac"},
 		{ID: "android", Label: "Android"},
-		{ID: "ios", Label: "iOS", Unavailable: "requires Xcode outside the editor"},
+		{ID: "ios", Label: "iOS"},
 		{ID: "xbox", Label: "Xbox"},
 		{ID: "web", Label: "Web"},
+	}
+	if host == "darwin" {
+		all = append(all, target{ID: "ios-simulator", Label: "iOS Simulator"})
 	}
 	current := 0
 	for i := range all {
@@ -49,6 +52,10 @@ func targets(host string) []target {
 			if host != "windows" {
 				t.Unavailable = "requires Windows"
 			}
+		case "ios":
+			if host != "darwin" {
+				t.Unavailable = "requires macOS and Xcode"
+			}
 		}
 	}
 	first := all[current]
@@ -61,6 +68,10 @@ const xboxMessage = "Kaiju works on Xbox. To build for Xbox, you need to integra
 
 func (r Request) Validate() error {
 	return r.validate(runtime.GOOS)
+}
+
+func (r Request) IsIOS() bool {
+	return r.Platform == "ios" || r.Platform == "ios-simulator"
 }
 
 func (r Request) validate(host string) error {

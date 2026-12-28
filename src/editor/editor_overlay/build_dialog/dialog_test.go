@@ -20,7 +20,11 @@ import (
 func TestTargetActions(t *testing.T) {
 	for _, host := range []string{"windows", "linux", "darwin"} {
 		options := targets(host)
-		if len(options) != 7 || options[0].ID != host {
+		count := 7
+		if host == "darwin" {
+			count++
+		}
+		if len(options) != count || options[0].ID != host {
 			t.Fatal(host, options)
 		}
 		seen := map[string]bool{}
@@ -30,14 +34,15 @@ func TestTargetActions(t *testing.T) {
 			}
 			seen[target.ID] = true
 			android := target.ID == "android" && host == "windows"
-			available := target.ID == host || android || target.ID == "web"
+			ios := (target.ID == "ios" || target.ID == "ios-simulator") && host == "darwin"
+			available := target.ID == host || android || ios || target.ID == "web"
 			if (target.Unavailable == "") != (available || target.ID == "xbox") {
 				t.Errorf("wrong availability for %s on %s", target.ID, host)
 			}
 			for _, mode := range []string{"debug", "release"} {
 				for _, action := range []Action{Build, Open, BuildTo, Run} {
 					r := Request{Platform: target.ID, Mode: mode, Action: action}
-					want := target.ID == host || android && (mode == "debug" || action != Run) ||
+					want := target.ID == host || ios || android && (mode == "debug" || action != Run) ||
 						target.ID == "web" && mode == "release" && action != Run
 					if err := r.validate(host); (err == nil) != want {
 						t.Errorf("%s %+v: %v", host, r, err)
@@ -123,6 +128,29 @@ func TestBuildTo(t *testing.T) {
 	d.element("build").UI.ExecuteEvent(ui.EventTypeClick)
 	if len(requests) != 2 || requests[1].OutputDir != "" || requests[1].Action != Build {
 		t.Fatal(requests)
+	}
+}
+
+func TestIOSBuildDialog(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS build dialog")
+	}
+	host := dialogHost(t)
+	var got Request
+	d, err := Show(host, Config{Start: func(r Request) (string, error) { got = r; return "job", nil }, OnClose: func() {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for label, platform := range map[string]string{"iOS": "ios", "iOS Simulator": "ios-simulator"} {
+		d.element("platform").UI.ToSelect().PickOptionByLabel(label)
+		for _, action := range []Action{Build, Open, Run} {
+			d.element(string(action)).UI.ExecuteEvent(ui.EventTypeClick)
+			if got != (Request{Platform: platform, Mode: "debug", Action: action}) || d.JobID() != "job" {
+				t.Fatal(label, action, got)
+			}
+			d.Finish("", true, false)
+		}
 	}
 }
 

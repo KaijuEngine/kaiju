@@ -25,7 +25,7 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
-	table("compression.inspect", session.Read, "kaiju.compression.inspect{target='web',id=textureID} returns inherited fields, sources, inferred usage and warnings. Use a texture ID or folder path. Supports offset and limit. Targets are web, android, windows, linux and darwin.", compressionOp),
+	table("compression.inspect", session.Read, "kaiju.compression.inspect{target='web',id=textureID} returns inherited fields, sources, inferred usage and warnings. Use a texture ID or folder path. Supports offset and limit. Targets are web, android, ios, windows, linux and darwin.", compressionOp),
 	table("compression.analyze", session.Read, "kaiju.compression.analyze{target='web',async=true} evaluates candidates without saving. Omit async for a synchronous report.", compressionOp),
 	table("compression.status", session.Read, "kaiju.compression.status{jobId=id} returns progress or a page of ranked results.", compressionOp),
 	table("compression.cancel", session.Read, "kaiju.compression.cancel{jobId=id} stops this session's texture analysis.", compressionOp),

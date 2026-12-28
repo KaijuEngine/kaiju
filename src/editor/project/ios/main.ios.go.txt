@@ -36,7 +36,7 @@ func KaijuFrame(width, height C.int) {
 	windowing.IOSDisplayFrame(int(width), int(height))
 }
 
-var actions = [...]hid.StylusActionState{
+var kaijuIOSActions = [...]hid.StylusActionState{
 	C.KaijuCancel:     hid.StylusActionNone,
 	C.KaijuDown:       hid.StylusActionDown,
 	C.KaijuMove:       hid.StylusActionMove,
@@ -48,7 +48,7 @@ var actions = [...]hid.StylusActionState{
 
 //export KaijuPointer
 func KaijuPointer(id C.longlong, phase C.KaijuPhase, pencil C.int, x, y, pressure, distance C.float) {
-	windowing.IOSPointer(int64(id), actions[phase], pencil != 0, float32(x), float32(y), float32(pressure), float32(distance))
+	windowing.IOSPointer(int64(id), kaijuIOSActions[phase], pencil != 0, float32(x), float32(y), float32(pressure), float32(distance))
 }
 
 //export KaijuCancelInput

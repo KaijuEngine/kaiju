@@ -58,7 +58,7 @@ func (ed *Editor) submitBuild(r build_dialog.Request) (string, error) {
 		return ed.retryBuildOutput(r)
 	}
 	job.dialog = r
-	job.android = ed.settings.BuildTools
+	job.tools = ed.settings.BuildTools
 	return ed.startBuild(job, true).ID, nil
 }
 

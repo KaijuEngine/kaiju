@@ -88,6 +88,8 @@ Choose **File → Build…** or press **Ctrl+B** (**Cmd+B** on Mac) to build the
 
 The dialog shows progress and closes on success. If opening the folder or launching the game fails, you can retry that step without rebuilding.
 
+On a Mac, select [**iOS** or **iOS Simulator**](../engine/build_from_source.md#building-ios-apps-in-the-editor) to build an app with Xcode. **Build & Run** installs and launches it on a paired device or a running simulator.
+
 Select **Web** and click **Build** to [export a WebGPU game](../engine/webgpu.md) to `build/web`. Web uses Release without changing your preferred configuration. Your desktop renderer selection stays in effect for Play.
 
 | Shortcut | What runs |

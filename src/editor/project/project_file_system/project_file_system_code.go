@@ -55,6 +55,7 @@ trace.out
 
 # Kaiju editor cache
 /.kaiju/
+/build/ios/
 
 # Machine-local workspace and generated game configuration
 /go.work

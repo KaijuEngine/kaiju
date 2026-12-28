@@ -17,6 +17,7 @@ const (
 	ActionEditorBuildDebug         editor_action.ActionID = "editor.buildDebug"
 	ActionEditorBuildRelease       editor_action.ActionID = "editor.buildRelease"
 	ActionEditorBuildWeb           editor_action.ActionID = "editor.buildWeb"
+	ActionEditorBuildAndOpen       editor_action.ActionID = "editor.buildAndOpen"
 	ActionEditorBuildAndRun        editor_action.ActionID = "editor.buildAndRun"
 	ActionEditorBuildAndRunDebug   editor_action.ActionID = "editor.buildAndRunDebug"
 	ActionEditorBuildAndRunRelease editor_action.ActionID = "editor.buildAndRunRelease"
@@ -25,6 +26,7 @@ const (
 )
 
 type buildActionArgs struct {
+	Platform     string `json:"platform,omitempty"`
 	Profile      string `json:"profile,omitempty"`
 	AIDriver     bool   `json:"aiDriver,omitempty"`
 	StartPaused  bool   `json:"startPaused,omitempty"`
@@ -37,6 +39,7 @@ func init() {
 }
 
 func registerBuildActions(ed *Editor, mustRegister editorActionRegistrar) {
+	platform := editor_action.Parameter{Name: "platform", Label: "Platform", Type: "string", Description: "Defaults to the desktop host. Use ios or ios-simulator on macOS, android on Windows."}
 	mustRegister(editor_action.Definition{
 		ID: ActionEditorOpenBuild, Label: "Build...",
 		Description: "Choose a target platform, build configuration and launch option.",
@@ -70,12 +73,25 @@ func registerBuildActions(ed *Editor, mustRegister editorActionRegistrar) {
 		DefaultParams: editor_action.Params(buildActionArgs{Mode: "debug"}),
 		NewParams:     func() any { return &buildActionArgs{} },
 		Parameters: []editor_action.Parameter{
+			platform,
 			{Name: "aiDriver", Label: "Instrument debug game", Type: "bool"},
 			{Name: "mode", Label: "Mode", Type: "string", Options: []string{"debug", "release"}},
 		},
 		UndoPolicy: editor_action.UndoPolicyNone,
 		Visible:    false,
 		Unbindable: true,
+	}, ed.actionBuild, ed.canBuild)
+	mustRegister(editor_action.Definition{
+		ID: ActionEditorBuildAndOpen, Label: "Build and Open Output",
+		Description: "Save pending stage changes, build the game and open its output folder.",
+		Category:    "Editor", Tags: []string{"build", "open"},
+		DefaultParams: editor_action.Params(buildActionArgs{Mode: "debug"}),
+		NewParams:     func() any { return &buildActionArgs{} },
+		Parameters: []editor_action.Parameter{
+			platform,
+			{Name: "mode", Label: "Mode", Type: "string", Options: []string{"debug", "release"}},
+		},
+		UndoPolicy: editor_action.UndoPolicyNone, Unbindable: true,
 	}, ed.actionBuild, ed.canBuild)
 	mustRegister(editor_action.Definition{
 		ID:            ActionEditorBuildDebug,
@@ -124,6 +140,7 @@ func registerBuildActions(ed *Editor, mustRegister editorActionRegistrar) {
 			Chord:   editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyF5)}, CtrlOrMeta: true, Shift: true},
 		}},
 		Parameters: []editor_action.Parameter{
+			platform,
 			{Name: "aiDriver", Label: "Instrument debug game", Type: "bool"},
 			{Name: "startPaused", Label: "Start simulation paused", Type: "bool"},
 			{Name: "mode", Label: "Mode", Type: "string", Options: []string{"debug", "release"}},

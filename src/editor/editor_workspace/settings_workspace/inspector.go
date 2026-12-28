@@ -95,6 +95,9 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"Android.RootProjectName", "Root project name", "Sets the Gradle root project name and the app name displayed on Android.", p.Android.RootProjectName, ""},
 			{"Android.ApplicationId", "Application ID", "Sets the Android app identifier, namespace and activity package. Use a unique name such as com.example.game.", p.Android.ApplicationId, ""},
 		}},
+		{"ios", "iOS", []inspectorField{
+			{"IOS.BundleID", "Bundle identifier", "Use a unique identifier such as com.studio.my-game for device signing. Unsigned builds and simulators can use the project name by default.", p.IOS.BundleID, ""},
+		}},
 	}
 }
 
@@ -142,6 +145,9 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 		{"build", "Build tools", []inspectorField{
 			{"BuildTools.AndroidNDK", "Android NDK", "Points Android builds to the Native Development Kit directory containing the toolchain that compiles native game code.", e.BuildTools.AndroidNDK, ""},
 			{"BuildTools.JavaHome", "Java home", "Sets the Java installation directory used to run Gradle for Android builds. Select the JDK folder containing bin.", e.BuildTools.JavaHome, ""},
+			{"BuildTools.IOSTeamID", "Apple team ID", "Enter the 10-character team ID from your Xcode account to sign iOS apps automatically. Leave blank to build unsigned apps.", e.BuildTools.IOSTeamID, ""},
+			{"BuildTools.IOSDevice", "iOS device", "Optional name or UDID of the paired iPhone or iPad to install on when more than one is available.", e.BuildTools.IOSDevice, ""},
+			{"BuildTools.MoltenVK", "MoltenVK XCFramework", "Optional path to the dynamic MoltenVK.xcframework. Defaults to MOLTENVK_XCFRAMEWORK or the iOS framework in ~/VulkanSDK.", e.BuildTools.MoltenVK, ""},
 		}},
 		{"api", "MCP", []inspectorField{
 			{"MCP.Enabled", "Enable MCP", "Starts or stops the editor’s local automation server at /mcp. Clients must authenticate with the API key.", e.MCP.Enabled, ""},

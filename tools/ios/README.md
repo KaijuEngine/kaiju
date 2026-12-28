@@ -1,7 +1,7 @@
 # Kaiju iOS sphere test
 
-For a game or application, follow the
-[iOS application build guide](../../docs/engine/build_from_source.md#building-an-application).
+For a game or application, use [File → Build in the macOS editor](../../docs/engine/build_from_source.md#building-ios-apps-in-the-editor)
+or [stage an Xcode project manually](../../docs/engine/build_from_source.md#building-an-application).
 
 This standalone integration target runs Kaiju's Go host on a UIKit view through
 MoltenVK. It uses the shared red sphere mesh, camera and drawing code. There

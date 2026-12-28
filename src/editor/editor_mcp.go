@@ -657,7 +657,7 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 	// Build actions also save the current stage before compiling.
 	switch id {
-	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage, ActionEditorRunPlaytest:
+	case ActionEditorBuildAndOpen, ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage, ActionEditorRunPlaytest:
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		return automation.Permissions{Build: true, Save: true}, true

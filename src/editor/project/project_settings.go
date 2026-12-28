@@ -35,6 +35,7 @@ type Settings struct {
 	VirtualizedGeometry  vg.Settings
 	EditorSettings       EditorSettings `visible:"false"`
 	Android              AndroidSettings
+	IOS                  IOSSettings
 	CrashReporting       crashreport.Config
 	EditorVersion        float64 `visible:"false"`
 }
@@ -54,6 +55,10 @@ type EditorSettings struct {
 type AndroidSettings struct {
 	RootProjectName string
 	ApplicationId   string
+}
+
+type IOSSettings struct {
+	BundleID string
 }
 
 func (c *Settings) Save(fs *project_file_system.FileSystem) error {

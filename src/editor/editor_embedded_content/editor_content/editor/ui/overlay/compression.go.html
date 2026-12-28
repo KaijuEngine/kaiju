@@ -28,7 +28,7 @@
 <div class="modal compression">
 <div class="bar head">
 <span class="accent">Texture Compression</span>
-{{range .Targets}}<button class="{{if eq . $.Target}}active{{end}}" onclick="act" data-key="target" data-value="{{.}}">{{if eq . "darwin"}}macOS{{else if eq . "web"}}Web{{else if eq . "android"}}Android{{else if eq . "windows"}}Windows{{else}}Linux{{end}}</button>{{end}}
+{{range .Targets}}<button class="{{if eq . $.Target}}active{{end}}" onclick="act" data-key="target" data-value="{{.}}">{{if eq . "darwin"}}macOS{{else if eq . "web"}}Web{{else if eq . "android"}}Android{{else if eq . "ios"}}iOS{{else if eq . "windows"}}Windows{{else}}Linux{{end}}</button>{{end}}
 <span class="stretch"></span>
 {{if .Busy}}<button onclick="act" data-key="cancel" data-value="all">Cancel</button>{{else}}<button onclick="act" data-key="analyze" data-value="all">Analyze all</button>{{end}}
 {{if and .Undo (not .Dirty)}}<button onclick="act" data-key="undo">Undo apply</button>{{end}}

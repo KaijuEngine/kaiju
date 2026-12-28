@@ -85,6 +85,34 @@ func TestBuildJobPreflight(t *testing.T) {
 	check("in progress")
 }
 
+func TestIOSBuildActions(t *testing.T) {
+	ed := &Editor{mcpServer: &editorMCP{unlock: func() {}}}
+	ed.history.Initialize(8)
+	ed.project.Settings.EntryPointStage = "entry"
+	ed.settings.BuildTools.IOSDevice = "Test iPad"
+	for id, action := range map[editor_action.ActionID]build_dialog.Action{
+		ActionEditorBuild:        build_dialog.Build,
+		ActionEditorBuildAndOpen: build_dialog.Open,
+		ActionEditorBuildAndRun:  build_dialog.Run,
+	} {
+		access, ok := actionAccess(id)
+		if !ok || !access.Build || !access.Save || access.Launch != (action != build_dialog.Build) {
+			t.Fatal(id, access)
+		}
+		req := editor_action.Request{ID: id, Source: editor_action.SourceMCP, Params: buildActionArgs{Platform: "ios", Mode: "release"}}
+		job, err := ed.planBuild(req)
+		if runtime.GOOS != "darwin" {
+			if err == nil || !strings.Contains(err.Error(), "macOS") {
+				t.Fatal(id, err)
+			}
+			continue
+		}
+		if err != nil || job.dialog.Action != action || job.dialog.Platform != "ios" || job.tools.IOSDevice != "Test iPad" || job.Play != (action == build_dialog.Run) {
+			t.Fatal(id, job, err)
+		}
+	}
+}
+
 func TestDialogBuildResults(t *testing.T) {
 	ed := &Editor{}
 	dir := t.TempDir()

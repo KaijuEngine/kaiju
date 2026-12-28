@@ -62,8 +62,10 @@ func TestLayeredOverrides(t *testing.T) {
 	if e.Values["resolution"] != "1024" || e.Values["quality"] != "lossless" || e.Sources["format"] != "stone / all" || e.Values["delivery"] != "specialized" {
 		t.Fatal(e)
 	}
-	if mobile := disk.Resolve(a, "android"); mobile.Values["priority"] != "memory" || mobile.Values["resolution"] != "original" {
-		t.Fatal(mobile)
+	for _, target := range []string{"android", "ios"} {
+		if mobile := disk.Resolve(a, target); mobile.Values["priority"] != "memory" || mobile.Values["resolution"] != "original" {
+			t.Fatal(target, mobile)
+		}
 	}
 	next, err = disk.With([]Change{{"stone", "web", Fields{"resolution": "inherit"}}}, assets)
 	if err != nil {

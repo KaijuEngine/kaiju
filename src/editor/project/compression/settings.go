@@ -23,7 +23,7 @@ import (
 const SettingsPath = "database/texture_compression.json"
 const Project = "project"
 
-var Targets = []string{"web", "android", "windows", "linux", "darwin"}
+var Targets = []string{"web", "android", "ios", "windows", "linux", "darwin"}
 var Options = map[string][]string{
 	"quality":    {"auto", "lossless", "compact"},
 	"usage":      {"auto", "color", "normal", "mask", "data", "ui", "mutable"},
@@ -201,7 +201,7 @@ func (p Policy) Resolve(a db.CachedContent, target string) Effective {
 		switch target {
 		case "web":
 			e.Values["priority"] = "download"
-		case "android":
+		case "android", "ios":
 			e.Values["priority"] = "memory"
 		default:
 			e.Values["priority"] = "performance"

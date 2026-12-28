@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/build_dialog"
 	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/platform/filesystem"
 )
 
@@ -43,7 +45,8 @@ type buildJob struct {
 	action       editor_action.ActionID
 	currentStage bool
 	dialog       build_dialog.Request
-	android      editor_settings.BuildToolSettings
+	tools        editor_settings.BuildToolSettings
+	ios          project.IOSBuildResult
 	outputFolder string
 	cancelled    bool
 }
@@ -153,7 +156,7 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage:
 		job.Play = true
 		job.currentStage = args.CurrentStage || req.ID == ActionEditorRunCurrentStage
-	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
+	case ActionEditorBuild, ActionEditorBuildAndOpen, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		if args.CurrentStage {
 			return job, errors.New("currentStage requires a launch action")
 		}
@@ -165,6 +168,31 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 	}
 	if job.Mode != "debug" && job.Mode != "release" {
 		return job, errors.New("mode must be debug or release")
+	}
+	if args.Platform != "" || req.ID == ActionEditorBuildAndOpen {
+		r := build_dialog.Request{Platform: args.Platform, Mode: job.Mode, Action: build_dialog.Build}
+		if r.Platform == "" {
+			r.Platform = runtime.GOOS
+		}
+		switch req.ID {
+		case ActionEditorBuild:
+		case ActionEditorBuildAndOpen:
+			r.Action = build_dialog.Open
+		case ActionEditorBuildAndRun:
+			r.Action = build_dialog.Run
+		default:
+			return job, errors.New("platform requires build, buildAndOpen or buildAndRun")
+		}
+		if r.Platform == "web" {
+			return job, errors.New("use editor.buildWeb for web builds")
+		}
+		if err := r.Validate(); err != nil {
+			return job, err
+		}
+		if job.currentStage || job.AIDriver || job.StartPaused {
+			return job, errors.New("omit platform for current stage or instrumented desktop builds")
+		}
+		job.dialog, job.tools = r, ed.settings.BuildTools
 	}
 	if job.StartPaused && (!job.AIDriver || !job.Play) {
 		return job, errors.New("startPaused requires an instrumented launch with aiDriver")
@@ -309,8 +337,18 @@ func (ed *Editor) runBuild(job buildJob, token string) {
 		tags = append(tags, "debug")
 	}
 	if job.dialog.Platform == "android" {
-		err := ed.project.BuildAndroidTo(ed.host.AssetDatabase(), job.android.AndroidNDK, job.android.JavaHome, tags, job.dialog.OutputDir)
+		err := ed.project.BuildAndroidTo(ed.host.AssetDatabase(), job.tools.AndroidNDK, job.tools.JavaHome, tags, job.dialog.OutputDir)
 		ed.completeBuild(job, ed.project.AndroidAPKFolder(tags), err)
+		return
+	}
+	if job.dialog.IsIOS() {
+		result, err := ed.project.BuildIOS(ed.host.AssetDatabase(), project.IOSBuildOptions{
+			Team: job.tools.IOSTeamID, Device: job.tools.IOSDevice, MoltenVK: job.tools.MoltenVK,
+			Simulator: job.dialog.Platform == "ios-simulator", Run: job.Play, OutputDir: job.dialog.OutputDir,
+		}, tags)
+		job.ios = result
+		job.Revision, job.Executable, job.Archive = result.Revision, result.Executable, result.Archive
+		ed.completeBuild(job, filepath.Dir(result.Executable), err)
 		return
 	}
 	if job.AIDriver {
@@ -359,7 +397,7 @@ func (ed *Editor) completeBuild(job buildJob, folder string, err error) {
 	// Desktop launches already ran inside BuildStageTo, which verifies
 	// debug bindings and publishes the executable before calling start.
 	if err == nil && (job.dialog.Action == build_dialog.Open ||
-		(job.dialog.Platform == "android" && job.Play)) {
+		((job.dialog.Platform == "android" || job.dialog.IsIOS()) && job.Play)) {
 		err = ed.runBuildOutput(&job, folder)
 	}
 	ed.buildJobs.finish(job, err)
@@ -375,7 +413,10 @@ func (ed *Editor) runBuildOutput(job *buildJob, folder string) error {
 	job.State = "launching"
 	ed.buildJobs.publish(*job)
 	if job.dialog.Platform == "android" {
-		return ed.project.DeployAndroidAPK(job.android.AndroidNDK, []string{"debug"})
+		return ed.project.DeployAndroidAPK(job.tools.AndroidNDK, []string{"debug"})
+	}
+	if job.dialog.IsIOS() {
+		return job.ios.Deploy()
 	}
 	pid, err := ed.project.StartGame(job.Executable)
 	job.PID = pid

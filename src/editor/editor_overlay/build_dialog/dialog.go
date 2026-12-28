@@ -142,6 +142,10 @@ func (d *Dialog) draw() {
 			text = runErr.Error()
 		case r.Platform == "android":
 			text = "Build & Run installs the APK on a connected Android device."
+		case r.Platform == "ios":
+			text = "Build & Open shows the app in Finder. Build & Run needs a paired device and an Apple team in Settings → Editor → Build tools."
+		case r.Platform == "ios-simulator":
+			text = "Build & Run uses a booted iPhone or iPad simulator. Some shaders require a physical device."
 		default:
 			text = "Build & Open shows the output folder in your file browser."
 		}
