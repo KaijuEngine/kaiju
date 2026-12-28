@@ -292,6 +292,17 @@ func TestAbsoluteScrollChildren(t *testing.T) {
 	list.layout.Stylizer, button.layout.Stylizer = nil, nil
 	requireFullLayoutAgrees(t, s)
 
+	// A negative local top offset moves the button farther down.
+	button.layout.SetLocalInnerOffset(0, -20, 0, 0)
+	s.frame()
+	list.ScrollToChild(button.Base())
+	s.frame()
+	bottom := list.layout.PixelSize().Y()/2 - button.entity.Transform.Position().Y() + button.layout.PixelSize().Y()/2
+	if list.MaxScroll().Y() != 560 || bottom != 200 {
+		t.Fatalf("scroll range %v placed the button bottom at %v, want 200", list.MaxScroll(), bottom)
+	}
+	button.layout.SetLocalInnerOffset(0, 0, 0, 0)
+
 	// Moving content can shrink the range while the panel is at its end.
 	button.layout.SetOffsetY(300)
 	s.frame()
@@ -327,7 +338,8 @@ func TestAbsoluteScrollMixedRows(t *testing.T) {
 	button := s.addPanel(list, 100, 40, false)
 	button.layout.SetPositioning(PositioningAbsolute)
 	button.layout.SetOffset(500, 90)
-	button.layout.SetInnerOffsetLeft(6)
+	button.layout.SetInnerOffsetLeft(4)
+	button.layout.SetLocalInnerOffset(2, 0, 0, 0)
 	fixed := s.addPanel(list, 40, 40, false)
 	fixed.layout.SetPositioning(PositioningFixed)
 	fixed.layout.SetOffset(850, 100)

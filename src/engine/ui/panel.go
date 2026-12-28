@@ -730,8 +730,9 @@ func (p *Panel) layoutAbsoluteChildren(scroll matrix.Vec2) (bounds matrix.Vec2) 
 		u.layout.SetRowLayoutOffset(scroll)
 		// Use the same origin as anchorTopLeft, before scrolling.
 		end := u.layout.Offset().Add(u.layout.PixelSize())
-		end[0] += p.layout.border.Left() + u.layout.innerOffset.Left()
-		end[1] += p.layout.border.Top() - u.layout.innerOffset.Top()
+		inner := u.layout.InnerOffset()
+		end[0] += p.layout.border.Left() + inner.Left()
+		end[1] += p.layout.border.Top() - inner.Top()
 		bounds = matrix.Vec2Max(bounds, end)
 	}
 	return bounds
