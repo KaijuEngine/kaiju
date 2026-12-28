@@ -641,6 +641,8 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"fieldHelp":              w.fieldHelp,
 		"toggleSecret":           w.toggleSecret,
 		"valueChanged":           w.valueChanged,
+		"selectUIScale":          w.selectUIScale,
+		"submitUIScale":          w.submitUIScale,
 		"showPackaging":          w.showPackaging,
 		"previewCrash":           w.previewCrash,
 		"openPluginWebsite":      w.openPluginWebsite,
@@ -675,6 +677,7 @@ func (w *SettingsWorkspace) previewCrash(*document.Element) {
 func (w *SettingsWorkspace) reloadedUI() {
 	defer tracing.NewRegion("SettingsWorkspace.reloadedUI").End()
 	w.setupProjectSelectors()
+	w.setupUIScale()
 	w.tooltips.Bind(w.Doc, "propertyRow", "listRow", "shortcutRow", "actionRow")
 	w.reloadRequested = false
 	if w.collapsed == nil {

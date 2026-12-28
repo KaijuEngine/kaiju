@@ -208,6 +208,7 @@ func (ed *Editor) earlyLoadUI() {
 }
 
 func (ed *Editor) UpdateSettings() {
+	ed.host.Window.SetUIScaleOverride(float32(ed.settings.UIScalePercent) / 100)
 	ed.setFrameRateLimitForPowerStatus(ed.queryAndCachePowerStatus())
 	if matrix.Approx(ed.settings.UIScrollSpeed, 0) {
 		ed.settings.UIScrollSpeed = 1

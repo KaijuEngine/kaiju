@@ -34,6 +34,8 @@ type inspectorField struct {
 
 func (f inspectorField) Kind() string {
 	switch f.Path {
+	case "UIScalePercent":
+		return "uiScale"
 	case "EntryPointStage":
 		return "stage"
 	case "Renderer", "CrashReporting.Destination", "TouchpadMode":
@@ -102,6 +104,12 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 }
 
 func editorGroups(e *editor_settings.Settings) []inspectorGroup {
+	scaleLabel := "UI scale"
+	scaleHelp := "Change the editor font size, icons and controls. Automatic follows the display. Custom accepts whole percentages from 100 to 300."
+	if rendering.HasUIScaleOverride() {
+		scaleLabel += fmt.Sprintf(" (override %g%%)", rendering.UIScale*100)
+		scaleHelp = "KAIJU_UI_SCALE overrides this setting. Restart without it to use the saved preference. " + scaleHelp
+	}
 	return []inspectorGroup{
 		{"display", "Display", []inspectorField{
 			{"RefreshRate", "Refresh rate", "Caps the editor at up to 320 fps unless the battery rate applies. Zero removes the cap.", e.RefreshRate, "fps"},
@@ -109,6 +117,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"BatteryRefreshRate", "Battery refresh rate", "Caps the editor frame rate on battery power when the override is enabled. Zero removes the cap. The maximum is 320 fps.", e.BatteryRefreshRate, "fps"},
 		}},
 		{"interface", "Interface", []inspectorField{
+			{"UIScalePercent", scaleLabel, scaleHelp, e.UIScalePercent, "%"},
 			{"TouchpadMode", "Touchpad detection", "Automatic uses native gestures. Prefer touchpad to pan on unidentified scrolling, or prefer mouse for wheel zoom.", e.TouchpadMode, ""},
 			{"UIScrollSpeed", "UI scroll speed", "Multiplies mouse wheel movement when scrolling editor panels. Larger values scroll farther per step. Zero uses 1.", e.UIScrollSpeed, ""},
 			{"ShowGrid", "Show viewport grid", "Shows or hides the placement grid in the editor viewport. Snapping works independently.", e.ShowGrid, ""},
