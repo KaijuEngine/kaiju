@@ -20,6 +20,7 @@ import (
 
 const (
 	ActionEditorOpenStage   editor_action.ActionID = "editor.openStage"
+	ActionEditorSaveAll     editor_action.ActionID = "editor.saveAll"
 	ActionEditorSaveStage   editor_action.ActionID = "editor.saveStage"
 	ActionVFXSave           editor_action.ActionID = "vfx.save"
 	ActionMaterialSave      editor_action.ActionID = "material.save"
@@ -172,6 +173,18 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		UndoPolicy: editor_action.UndoPolicyNone,
 		Visible:    true,
 	}, ed.actionRedo, nil)
+	mustRegister(editor_action.Definition{
+		ID:          ActionEditorSaveAll,
+		Label:       "Save All",
+		Description: "Save pending changes across all workspaces.",
+		Category:    "Editor",
+		Visible:     true,
+		UndoPolicy:  editor_action.UndoPolicyNone,
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action: ActionEditorSaveAll, Enabled: true,
+			Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true, Shift: true},
+		}},
+	}, ed.actionSaveAll, ed.canSaveAll)
 	mustRegister(editor_action.Definition{
 		ID: ActionEditorOpenPalette,
 		DefaultBindings: []editor_action.ActionBinding{{

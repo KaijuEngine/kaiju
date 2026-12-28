@@ -14,6 +14,7 @@ import (
 )
 
 type History struct {
+	revision         uint64
 	undoStack        []Memento
 	transaction      *HistoryTransaction
 	position         int
@@ -22,6 +23,10 @@ type History struct {
 	transactionDepth int
 	lockAdditions    int
 }
+
+// Revision changes on committed edits, undo, redo and save points. Unlike
+// position it also distinguishes edits at the history limit or on a new branch.
+func (h *History) Revision() uint64 { return h.revision }
 
 // Initialize sets the max number of undo entries that the history will retain.
 func (h *History) Initialize(limit int) { h.limit = limit }
@@ -104,6 +109,7 @@ func (h *History) Add(m Memento) {
 		return
 	}
 
+	h.revision++
 	if h.savedPosition > h.position {
 		h.savedPosition = -1
 	}
@@ -153,6 +159,7 @@ func (h *History) AddOrReplaceLast(m Memento) {
 			if h.savedPosition == h.position {
 				h.savedPosition = -1
 			}
+			h.revision++
 			h.undoStack[lastIdx] = m
 			return
 		}
@@ -168,6 +175,7 @@ func (h *History) Undo() {
 	if h.position == 0 {
 		return
 	}
+	h.revision++
 	h.position--
 	m := h.undoStack[h.position]
 	m.Undo()
@@ -182,6 +190,7 @@ func (h *History) Redo() {
 		return
 	}
 	m := h.undoStack[h.position]
+	h.revision++
 	m.Redo()
 	h.position++
 }
@@ -195,12 +204,16 @@ func (h *History) Clear() {
 		h.undoStack[i].Exit()
 	}
 	h.undoStack = klib.RemakeSlice(h.undoStack)
+	h.revision++
 	h.position = 0
 	h.savedPosition = 0
 }
 
 // SetSavePosition records the current position as the saved state.
-func (h *History) SetSavePosition() { h.savedPosition = h.position }
+func (h *History) SetSavePosition() {
+	h.revision++
+	h.savedPosition = h.position
+}
 
 // HasPendingChanges reports whether the history has changes since the last
 // saved position.

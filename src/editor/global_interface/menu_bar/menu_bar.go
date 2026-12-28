@@ -717,3 +717,26 @@ func (b *MenuBar) updateShortcuts() {
 		label.InnerLabel().SetText(editor_action.ShortcutLabel(bindings, id, b.activeTabID))
 	}
 }
+
+func (b *MenuBar) SetTabUnsaved(id string, dirty bool) {
+	if b.doc == nil {
+		return
+	}
+	for _, tab := range b.tabs {
+		if tab.ID != id {
+			continue
+		}
+		elm, ok := b.doc.GetElementById("tab_" + id)
+		if !ok {
+			return
+		}
+		name := tab.DisplayName
+		if dirty {
+			name += " •"
+		}
+		if label := elm.InnerLabel(); label != nil && label.Text() != name {
+			label.SetText(name)
+		}
+		return
+	}
+}

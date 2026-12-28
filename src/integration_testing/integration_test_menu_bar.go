@@ -182,11 +182,19 @@ func testMenuBar(host *engine.Host) {
 	host.RunAfterFrames(4, func() { move(2, 2) })
 	host.RunAfterFrames(7, func() {
 		checkTabs(shot(), "stage")
+		h.bar.SetTabUnsaved("content", true)
+		if contentTab.InnerLabel().Text() != "Content •" {
+			panic("missing unsaved tab indicator")
+		}
 		contentTab.UI.ExecuteEvent(ui.EventTypeClick)
 	})
 	host.RunAfterFrames(10, func() {
 		img := shot()
 		checkTabs(img, "content")
+		h.bar.SetTabUnsaved("content", false)
+		if contentTab.InnerLabel().Text() != "Content" {
+			panic("unsaved tab indicator remained after save")
+		}
 		idle = fileBrightness(img)
 		moveToPaintedCenter(host, menu.GetElementsByClass("menuEntry")[0].UI) // File
 	})

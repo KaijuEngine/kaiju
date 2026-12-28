@@ -197,13 +197,20 @@ func TestStageClipboardActionsRejectFocusedInput(t *testing.T) {
 	}
 }
 
-func TestPaletteShortcut(t *testing.T) {
+func TestPaletteAndSaveAllShortcuts(t *testing.T) {
 	ed := &Editor{}
 	ed.initializeActions()
 	defaults := ed.Actions().DefaultBindings()
 	palette := editor_action.BindingsForAction(defaults, nil, ActionEditorOpenPalette, "")
 	if len(palette) != 1 || !isPaletteTap(palette[0]) {
 		t.Fatal("default palette should defer Space for panning")
+	}
+	save := editor_action.BindingsForAction(defaults, nil, ActionEditorSaveAll, "")
+	if len(save) != 1 || !editor_action.ChordsEqual(save[0].Chord, editor_action.KeyChord{CtrlOrMeta: true, Shift: true, Keys: []int{int(hid.KeyboardKeyS)}}) {
+		t.Fatal("Save All shortcut")
+	}
+	if p, ok := actionAccess(ActionEditorSaveAll); !ok || !p.Save {
+		t.Fatal("Save All needs save permission")
 	}
 	ed.settings.ActionBindings = []editor_action.ActionBinding{{Action: ActionEditorOpenPalette, Enabled: true, Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyF9)}}}}
 	fired := false

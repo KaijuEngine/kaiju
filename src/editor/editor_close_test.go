@@ -7,7 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
 
 type closeTestWorkspace struct {
@@ -75,4 +81,83 @@ func TestSavePendingWaitsAndStopsOnError(t *testing.T) {
 			t.Fatalf("save result %v: %v", result, events)
 		}
 	}
+}
+
+func TestSaveAllActionKeepsEditorOpen(t *testing.T) {
+	db, err := assets.NewFileDatabase("editor_embedded_content/editor_content")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	host := engine.NewHost("SaveAll", nil, db)
+	*host.TextureCache() = rendering.NewTextureCache(nil, db)
+	host.Window = windowing.NewHeadless(1280, 720)
+	host.UIUpdater, host.UILateUpdater = engine.NewUpdater(), engine.NewUpdater()
+	host.SetSimulationPaused(true)
+	host.UIThreads().Start()
+	defer host.UIThreads().Stop()
+	host.Threads().Start()
+	defer host.Threads().Stop()
+	first := &closeTestWorkspace{workspaceActionTestWorkspace: workspaceActionTestWorkspace{"art", "Materials", false}}
+	last := &closeTestWorkspace{workspaceActionTestWorkspace: workspaceActionTestWorkspace{"light", "Lighting", true}}
+	ed := Editor{host: host, currentWorkspace: last, workspaceOrder: []string{"art", "light"}, initializedWorkspaces: map[string]struct{}{"art": {}, "light": {}}, activeWorkspaces: map[string]editor_workspace.Workspace{"art": first, "light": last}}
+	ed.initializeActions()
+	ed.earlyLoadUI()
+	var finish func(error)
+	first.changes = []editor_workspace.PendingChange{{Save: func(done func(error)) { finish = done }}}
+	last.changes = []editor_workspace.PendingChange{{Save: func(done func(error)) { last.changes = nil; done(nil) }}}
+	run := func() bool {
+		return ed.Actions().Run(editor_action.Request{ID: ActionEditorSaveAll, Source: editor_action.SourceMenu}).OK
+	}
+	if !run() || run() {
+		t.Fatal("concurrent saves allowed or first save refused")
+	}
+	host.Update(0.016)
+	if finish == nil || len(last.changes) != 1 || !ed.savingAll {
+		t.Fatal("expected to wait for inactive workspace")
+	}
+	finish(context.Canceled)
+	if ed.savingAll || ed.blurred != 0 || host.Closing || len(last.changes) != 1 {
+		t.Fatal("cancel did not leave remaining work untouched")
+	}
+	if !run() {
+		t.Fatal("retry refused")
+	}
+	host.Update(0.016)
+	first.changes = nil
+	finish(nil)
+	if ed.savingAll || ed.blurred != 0 || host.Closing || len(ed.pendingChanges()) != 0 {
+		t.Fatal("save all failed to finish and resume editing")
+	}
+}
+
+func TestStageTabTracksUndoAndIgnoresSelection(t *testing.T) {
+	host := engine.NewHost("Stage", nil, assets.NewMockDB(nil))
+	ed := Editor{host: host, workspaceOrder: []string{"stage"}, initializedWorkspaces: map[string]struct{}{"stage": {}}}
+	ed.history.Initialize(3)
+	m := ed.stageView.Manager()
+	m.Initialize(host, &ed.history, nil)
+	check := func(want bool) {
+		t.Helper()
+		ed.refreshUnsavedTabs()
+		if ed.stageTabDirty != want {
+			t.Fatalf("dirty=%t want %t", ed.stageTabDirty, want)
+		}
+	}
+	check(false)
+	a := m.AddEntity("A", matrix.Vec3Zero())
+	check(true)
+	m.MarkContentSaved()
+	ed.history.SetSavePosition()
+	check(false)
+	m.SelectEntity(a)
+	check(false)
+	m.AddEntity("B", matrix.Vec3Zero())
+	check(true)
+	ed.history.Undo()
+	check(false)
+	ed.history.Redo()
+	check(true)
+	m.NewStage()
+	check(false)
 }

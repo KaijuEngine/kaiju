@@ -147,24 +147,55 @@ func testEditorClose(host *engine.Host) {
 		if !strings.Contains(string(raw), "South station") {
 			panic("UI Studio did not round-trip")
 		}
+		// The standalone File command must save both inactive tabs and
+		// return to the editor without triggering another close prompt.
+		sm.AddEntity("Stream", matrix.Vec3One())
+		source := element(screen, "source").ToTextArea()
+		source.SetTextWithoutEvent(strings.Replace(source.Text(), "South station", "West station", 1))
+		for _, entry := range menu.GetElementsByClass("popupEntry") {
+			if entry.Attribute("data-action") == "editor.saveAll" {
+				entry.UI.ExecuteEvent(ui.EventTypeClick)
+				return
+			}
+		}
+		panic("missing Save All command")
+	})
+	host.RunAfterFrames(38, func() {
+		if cleanExit || host.Closing || warnings != 3 || sm.HasUnsavedContent() {
+			panic("standalone Save All did not resume editing")
+		}
+		cc, err := ed.Cache().Read(sm.StageId())
+		must(err)
+		raw, err := ed.ProjectFileSystem().ReadFile(cc.ContentPath())
+		must(err)
+		stage, err := authoring.DecodeStage(raw)
+		must(err)
+		if len(stage.Entities) != 2 || stage.Entities[1].Name != "Stream" {
+			panic("Save All did not persist stage")
+		}
+		raw, err = ed.ProjectFileSystem().ReadFile(element(screen, "path").ToInput().Text())
+		must(err)
+		if !strings.Contains(string(raw), "West station") {
+			panic("Save All did not persist UI")
+		}
 		sm.SelectEntity(sm.List()[0])
 		requestEditorClose(host)
 	})
-	host.RunAfterFrames(38, func() {
+	host.RunAfterFrames(44, func() {
 		if !cleanExit || warnings != 3 {
 			panic("selection alone should close silently")
 		}
 		sm.AddEntity("Discard me", matrix.Vec3One())
 		requestEditorClose(host)
 	})
-	host.RunAfterFrames(44, func() {
+	host.RunAfterFrames(50, func() {
 		click("cancel")
 		if host.Closing || !sm.HasUnsavedContent() {
 			panic("Cancel should retain the pending change")
 		}
 		requestEditorClose(host)
 	})
-	host.RunAfterFrames(50, func() {
+	host.RunAfterFrames(56, func() {
 		click("discard")
 		if !host.Closing || warnings != 5 {
 			panic("Discard and Close did not exit")
@@ -175,7 +206,7 @@ func testEditorClose(host *engine.Host) {
 		must(err)
 		stage, err := authoring.DecodeStage(raw)
 		must(err)
-		if len(stage.Entities) != 1 {
+		if len(stage.Entities) != 2 {
 			panic("discard wrote to the saved stage")
 		}
 		markup.InspectDocument = previous

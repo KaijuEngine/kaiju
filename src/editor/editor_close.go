@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
@@ -15,6 +16,10 @@ import (
 // menu click. Finish active input and allow queued UI events to run first.
 func (ed *Editor) requestClose() {
 	if ed.closePending || ed.host.Closing {
+		return
+	}
+	if ed.savingAll {
+		ed.closeAfterSave = true
 		return
 	}
 	ed.closePending = true
@@ -138,13 +143,98 @@ func (ed *Editor) finishCloseSave(err error) {
 	case errors.Is(err, errSaveCancelled), errors.Is(err, context.Canceled):
 		ed.cancelClose()
 	default:
-		slog.Error("Save All stopped", "error", err)
-		_, showErr := confirm_prompt.Show(ed.host, confirm_prompt.Config{
-			Title: "Save All stopped", Description: err.Error(),
-			CancelText: "Back to editor", OnCancel: ed.cancelClose,
+		ed.showSaveError(err, ed.cancelClose)
+	}
+}
+
+func (ed *Editor) showSaveError(err error, back func()) {
+	slog.Error("Save All stopped", "error", err)
+	if _, showErr := confirm_prompt.Show(ed.host, confirm_prompt.Config{
+		Title: "Save All stopped", Description: err.Error(),
+		CancelText: "Back to editor", OnCancel: back,
+	}); showErr != nil {
+		back()
+	}
+}
+
+// Only the tab hint uses cached Stage state. Always take a fresh snapshot
+// when saving or closing. Selection changes also enter undo history, so
+// the history position by itself cannot identify unsaved Stage content.
+func (ed *Editor) refreshUnsavedTabs() {
+	for _, id := range ed.workspaceOrder {
+		if _, ok := ed.initializedWorkspaces[id]; !ok {
+			continue
+		}
+		dirty := false
+		if id == stage_workspace.ID {
+			sm := ed.stageView.Manager()
+			if sm.CheckStageReady() != nil {
+				ed.stageTabChecked = false
+			} else if !ed.history.IsInTransaction() && (!ed.stageTabChecked || ed.stageTabRevision != ed.history.Revision()) {
+				ed.stageTabDirty = sm.HasUnsavedContent()
+				ed.stageTabRevision = ed.history.Revision()
+				ed.stageTabChecked = true
+			}
+			dirty = ed.stageTabChecked && ed.stageTabDirty
+		} else if provider, ok := ed.activeWorkspaces[id].(editor_workspace.UnsavedWorkspace); ok {
+			dirty = len(provider.UnsavedChanges()) != 0
+		}
+		ed.globalInterfaces.menuBar.SetTabUnsaved(id, dirty)
+	}
+}
+
+func (ed *Editor) canSaveAll(editor_action.Context, editor_action.Request) editor_action.Result {
+	if ed.savingAll || ed.closePending || ed.host == nil || ed.host.Closing {
+		return editor_action.Failure("Save All is unavailable while saving or closing")
+	}
+	if err := ed.stageView.Manager().CheckStageReady(); err != nil {
+		return editor_action.Failure(err.Error())
+	}
+	return editor_action.Success("")
+}
+
+func (ed *Editor) actionSaveAll(editor_action.Context, editor_action.Request) editor_action.Result {
+	ed.savingAll = true
+	ed.host.RunNextFrame(func() {
+		var resume func()
+		if w, ok := ed.currentWorkspace.(interface{ PrepareForClose() func() }); ok {
+			resume = w.PrepareForClose()
+		}
+		ed.host.RunAfterUI(func() {
+			items := ed.pendingChanges()
+			ed.BlurInterface()
+			savePending(items, func(err error) {
+				if resume != nil {
+					resume()
+				}
+				ed.finishSaveAll(len(items), err)
+			})
 		})
-		if showErr != nil {
-			ed.cancelClose()
+	})
+	return editor_action.Success("Save All requested")
+}
+
+func (ed *Editor) finishSaveAll(count int, err error) {
+	ed.savingAll = false
+	ed.stageTabChecked = false
+	ed.refreshUnsavedTabs()
+	closeAfter := ed.closeAfterSave
+	ed.closeAfterSave = false
+	switch {
+	case errors.Is(err, errSaveCancelled), errors.Is(err, context.Canceled):
+		ed.FocusInterface()
+		slog.Info("Save All canceled")
+	case err != nil:
+		ed.showSaveError(err, ed.FocusInterface)
+	default:
+		ed.FocusInterface()
+		if count == 0 {
+			slog.Info("No unsaved changes")
+		} else {
+			slog.Info("Save All finished", "documents", count)
+		}
+		if closeAfter {
+			ed.requestClose()
 		}
 	}
 }

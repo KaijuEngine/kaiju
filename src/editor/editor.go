@@ -63,6 +63,12 @@ import (
 // internally.
 type Editor struct {
 	closePending          bool
+	savingAll             bool
+	closeAfterSave        bool
+	tabRefresh            float64
+	stageTabRevision      uint64
+	stageTabDirty         bool
+	stageTabChecked       bool
 	pendingUpdate         *editorUpdate
 	updateOpen            bool
 	resumeAfterClose      func()
@@ -583,6 +589,11 @@ func sliceEqual(a, b []string) bool {
 
 func (ed *Editor) update(deltaTime float64) {
 	ed.updatePowerState(deltaTime)
+	ed.tabRefresh -= deltaTime
+	if ed.tabRefresh <= 0 {
+		ed.tabRefresh = 0.35
+		ed.refreshUnsavedTabs()
+	}
 	ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
 	if ed.buildDialog != nil {
 		ed.updateBuildDialog()
