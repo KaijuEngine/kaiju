@@ -83,6 +83,7 @@ Choose **File → Build…** or press **Ctrl+B** (**Cmd+B** on Mac) to build the
 
 - **Build** creates the game files.
 - **Build & Open** also opens the folder containing the finished build.
+- **Build To...** lets you choose an output folder for this build only. If the folder contains files, the editor asks before replacing matching build files. For a standalone desktop build, choose **Release**. Debug builds still read assets from the project and must run with the project root as the working directory.
 - **Build & Run** starts the game after a successful build. For Android Debug on Windows, it installs and launches the APK on a connected device.
 
 The dialog shows progress and closes on success. If opening the folder or launching the game fails, you can retry that step without rebuilding.

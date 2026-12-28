@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/stages"
 )
@@ -409,6 +410,88 @@ func TestBuildInputRevision(t *testing.T) {
 	p.Settings.EntryPointStage = "missing"
 	if err := p.packageDebugBuild(nil); err == nil || !strings.Contains(err.Error(), "missing entry stage") {
 		t.Fatal(err)
+	}
+}
+
+func buildOutputProject(t *testing.T) *Project {
+	t.Helper()
+	p := buildTestProject(t)
+	p.cacheDatabase = db.New()
+	p.Settings.EntryPointStage = "main"
+	guidAsset(t, p, "Stage", "main", `{"Id":"main"}`, "")
+	if err := p.fileSystem.MkdirAll(pfs.StockFolder, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestBuildStageTo(t *testing.T) {
+	p := buildOutputProject(t)
+	for _, tags := range [][]string{{"debug"}, nil} {
+		out := t.TempDir()
+		result, err := p.BuildStageTo(nil, p.Settings.EntryPointStage, out, nil, tags...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Dir(result.Executable) != out || p.fileSystem.Exists("build/"+filepath.Base(result.Executable)) {
+			t.Fatal(result)
+		}
+		if _, err := os.Stat(result.Executable); err != nil {
+			t.Fatal(err)
+		}
+		if tags == nil {
+			if result.Archive != filepath.Join(out, "game.dat") || p.fileSystem.Exists("build/game.dat") {
+				t.Fatal(result)
+			}
+			if _, err := os.Stat(result.Archive); err != nil {
+				t.Fatal(err)
+			}
+		} else if result.Archive != "" || !p.fileSystem.Exists(pfs.DebugFolder+"/paths.json") {
+			t.Fatal(result)
+		}
+	}
+}
+
+func TestBuildWebTo(t *testing.T) {
+	p := buildOutputProject(t)
+	p.fileSystem.SetActiveEngineRoot(pfs.EngineConfig{Mode: "embedded"}, "../..")
+	out := t.TempDir()
+	desktop := filepath.Join(out, "game.dat")
+	if err := os.WriteFile(desktop, []byte("desktop"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := p.BuildWebTo(nil, out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(result.Executable) != out || filepath.Dir(result.Archive) != out || p.fileSystem.Exists("build/web") {
+		t.Fatal(result)
+	}
+	for _, path := range []string{result.Executable, result.Archive, filepath.Join(out, "index.html")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, err := os.ReadFile(desktop); err != nil || string(data) != "desktop" {
+		t.Fatal("web export removed the desktop archive", err)
+	}
+}
+
+func TestExportAPKs(t *testing.T) {
+	src, out := t.TempDir(), t.TempDir()
+	for _, name := range []string{"app-debug.apk", "output-metadata.json"} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte("built"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := exportAPKs(src, t.TempDir(), out); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(out, "app-debug.apk")); err != nil || string(data) != "built" {
+		t.Fatal(string(data), err)
+	}
+	if entries, err := os.ReadDir(out); err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
 	}
 }
 

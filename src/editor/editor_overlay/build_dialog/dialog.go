@@ -1,9 +1,12 @@
 package build_dialog
 
 import (
+	"io"
+	"os"
 	"runtime"
 
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
+	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -13,6 +16,7 @@ import (
 
 type Config struct {
 	PreferredMode string
+	ProjectDir    string
 	Remember      func(string)
 	Start         func(Request) (string, error)
 	OnClose       func()
@@ -109,13 +113,13 @@ func (d *Dialog) draw() {
 		}
 		d.doc.SetElementDisabled(el, busy || mode == "debug" && r.Platform == "web")
 	}
-	for _, a := range []Action{Build, Open, Run} {
+	for _, a := range []Action{Build, Open, BuildTo, Run} {
 		request := r
 		request.Action = a
 		el := d.element(string(a))
 		d.doc.SetElementDisabled(el, busy || r.Platform != "xbox" && request.Validate() != nil)
 		label := el.Attribute("data-label")
-		if d.last.Action == a && !busy {
+		if d.last.Action == a && !busy && a != BuildTo {
 			label = "Retry"
 			if d.last.RetryID != "" {
 				if a == Open {
@@ -171,9 +175,71 @@ func (d *Dialog) submit(el *document.Element) {
 		}
 		return
 	}
+	if r.Action == BuildTo {
+		d.chooseOutput(r)
+		return
+	}
 	if r.Action == d.last.Action && r.Platform == d.last.Platform && r.Mode == d.last.Mode {
 		r.RetryID = d.last.RetryID
 	}
+	d.start(r)
+}
+
+func (d *Dialog) chooseOutput(r Request) {
+	d.prompt = true
+	d.manager.DisableUpdate()
+	restore := func() {
+		d.prompt = false
+		d.manager.EnableUpdate()
+	}
+	// Escape belongs to the picker for the rest of this frame.
+	cancel := func() { d.manager.Host.RunNextFrame(restore) }
+	fail := func(err error) {
+		restore()
+		d.status = err.Error()
+		d.draw()
+	}
+	_, err := file_browser.Show(d.manager.Host, file_browser.Config{
+		Title: "Choose build output folder", OnlyFolders: true,
+		StartingPath: d.config.ProjectDir, OnCancel: cancel,
+		OnConfirm: func(paths []string) {
+			r.OutputDir = paths[0]
+			start := func() {
+				restore()
+				d.start(r)
+			}
+			if err := d.confirmOutput(r.OutputDir, start, cancel); err != nil {
+				fail(err)
+			}
+		},
+	})
+	if err != nil {
+		fail(err)
+	}
+}
+
+func (d *Dialog) confirmOutput(path string, start, cancel func()) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if _, err := dir.Readdirnames(1); err == io.EOF {
+		start()
+		return nil
+	} else if err != nil {
+		return err
+	}
+	_, err = confirm_prompt.Show(d.manager.Host, confirm_prompt.Config{
+		Title:       "Build into an existing folder?",
+		Description: "This folder already contains files. Matching build files will be replaced.",
+		Items:       []string{path}, ConfirmText: "Build", CancelText: "Cancel",
+		OnConfirm: start, OnCancel: cancel,
+	})
+	return err
+}
+
+func (d *Dialog) start(r Request) {
 	d.last = r
 	id, err := d.config.Start(r)
 	if err != nil {

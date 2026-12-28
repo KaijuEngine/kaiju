@@ -5,7 +5,9 @@
 2. Choose **File → Build…**, select **Web** and click **Build** or **Build & Open**.
    Web uses Release. The editor saves pending changes,
    resolves components for Go's `js/wasm` target, cooks the selected
-   Material Studio programs and exports the game to `build/web`.
+   Material Studio programs and exports the game to `build/web`. To export
+   directly to another folder, click **Build To...** and use that folder
+   in place of `build/web` in the server command below.
 3. From the project root, start a local static server and visit
    [localhost](http://localhost:8080) in a WebGPU-enabled browser.
 

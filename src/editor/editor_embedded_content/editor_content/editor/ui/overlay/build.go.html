@@ -6,7 +6,7 @@
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
 		body { z-index: 97; }
-		.modal { width: 452px; }
+		.modal { width: 560px; }
 		.options { width: 100%; padding: 12px 16px; }
 		.field { display: flex; align-items: center; gap: 6px; width: 100%; height: 36px; }
 		.field span { width: 108px; color: var(--text); }
@@ -47,6 +47,7 @@
 		<div class="modalFooter">
 			<button id="build" class="primary" data-label="Build" onclick="submitBuild">Build</button>
 			<button id="open" data-label="Build &amp; Open" onclick="submitBuild">Build &amp; Open</button>
+			<button id="buildTo" data-label="Build To..." onclick="submitBuild">Build To...</button>
 			<button id="run" data-label="Build &amp; Run" onclick="submitBuild">Build &amp; Run</button>
 		</div>
 	</div>

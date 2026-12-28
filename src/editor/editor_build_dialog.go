@@ -16,6 +16,7 @@ func (ed *Editor) openBuildDialog(editor_action.Context, editor_action.Request) 
 	}
 	dialog, err := build_dialog.Show(ed.host, build_dialog.Config{
 		PreferredMode: ed.settings.LastBuildMode,
+		ProjectDir:    ed.ProjectFileSystem().Name(),
 		Remember: func(mode string) {
 			ed.settings.LastBuildMode = mode
 			if err := ed.settings.Save(); err != nil {
@@ -39,6 +40,9 @@ func (ed *Editor) openBuildDialog(editor_action.Context, editor_action.Request) 
 func (ed *Editor) submitBuild(r build_dialog.Request) (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
+	}
+	if r.Action == build_dialog.BuildTo && r.OutputDir == "" {
+		return "", errors.New("choose a build output folder")
 	}
 	id := ActionEditorBuild
 	if r.Platform == "web" {

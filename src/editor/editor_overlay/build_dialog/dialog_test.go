@@ -1,6 +1,8 @@
 package build_dialog
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -33,7 +35,7 @@ func TestTargetActions(t *testing.T) {
 				t.Errorf("wrong availability for %s on %s", target.ID, host)
 			}
 			for _, mode := range []string{"debug", "release"} {
-				for _, action := range []Action{Build, Open, Run} {
+				for _, action := range []Action{Build, Open, BuildTo, Run} {
 					r := Request{Platform: target.ID, Mode: mode, Action: action}
 					want := target.ID == host || android && (mode == "debug" || action != Run) ||
 						target.ID == "web" && mode == "release" && action != Run
@@ -46,21 +48,86 @@ func TestTargetActions(t *testing.T) {
 	}
 }
 
-func TestBuildDialog(t *testing.T) {
+func dialogHost(t *testing.T) *engine.Host {
+	t.Helper()
 	db, err := assets.NewFileDatabase("../../editor_embedded_content/editor_content")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	host := engine.NewHost("Build", nil, db)
 	*host.TextureCache() = rendering.NewTextureCache(nil, db)
 	host.Window = windowing.NewHeadless(1280, 720)
 	host.UIUpdater, host.UILateUpdater = engine.NewUpdater(), engine.NewUpdater()
+	host.Updater, host.LateUpdater = engine.NewUpdater(), engine.NewUpdater()
 	host.UIThreads().Start()
 	host.Threads().Start()
-	defer host.UIThreads().Stop()
-	defer host.Threads().Stop()
+	t.Cleanup(host.UIThreads().Stop)
+	t.Cleanup(host.Threads().Stop)
+	return host
+}
 
+func TestBuildTo(t *testing.T) {
+	host := dialogHost(t)
+	home, out := t.TempDir(), t.TempDir()
+	t.Setenv("APPDATA", filepath.Join(home, "Roaming"))
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	var requests []Request
+	d, err := Show(host, Config{
+		ProjectDir: out,
+		Start:      func(r Request) (string, error) { requests = append(requests, r); return "job", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var popup *document.Document
+	prev := markup.InspectDocument
+	defer func() { markup.InspectDocument = prev }()
+	markup.InspectDocument = func(_ string, doc *document.Document) { popup = doc }
+	pick := func() {
+		t.Helper()
+		d.element("buildTo").UI.ExecuteEvent(ui.EventTypeClick)
+		if !d.prompt || popup == nil || d.JobID() != "" {
+			t.Fatal("expected a folder picker before starting the build")
+		}
+		confirm, _ := popup.GetElementById("confirm")
+		confirm.UI.ExecuteEvent(ui.EventTypeClick)
+	}
+	d.element("platform").UI.ToSelect().PickOptionByLabel("Web")
+	d.element("buildTo").UI.ExecuteEvent(ui.EventTypeClick)
+	popup.GetElementsByClass("cancel")[0].UI.ExecuteEvent(ui.EventTypeClick)
+	host.Update(0)
+	if d.prompt || len(requests) != 0 || d.selection().Platform != "web" {
+		t.Fatal("cancelling the picker must preserve the selection without building")
+	}
+	pick()
+	want := Request{Action: BuildTo, Platform: "web", Mode: "release", OutputDir: out}
+	if len(requests) != 1 || requests[0] != want || d.prompt || !d.element("buildTo").UI.IsDisabled() {
+		t.Fatal(requests, d.prompt)
+	}
+	d.Finish("build failed", false, false)
+	if err := os.WriteFile(filepath.Join(out, "index.html"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	pick()
+	if !d.prompt || len(requests) != 1 {
+		t.Fatal("started without confirming an existing folder")
+	}
+	cancel, _ := popup.GetElementById("cancel")
+	cancel.UI.ExecuteEvent(ui.EventTypeClick)
+	host.Update(0)
+	if d.prompt || len(requests) != 1 || d.selection().Platform != "web" {
+		t.Fatal("cancel must restore the build dialog without building")
+	}
+	d.element("build").UI.ExecuteEvent(ui.EventTypeClick)
+	if len(requests) != 2 || requests[1].OutputDir != "" || requests[1].Action != Build {
+		t.Fatal(requests)
+	}
+}
+
+func TestBuildDialog(t *testing.T) {
+	host := dialogHost(t)
 	var requests []Request
 	var remembered string
 	closed := 0

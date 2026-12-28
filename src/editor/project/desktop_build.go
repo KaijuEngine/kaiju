@@ -66,16 +66,23 @@ func (p *Project) buildRevision() (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
+func (p *Project) buildFolder(outputDir string) (string, error) {
+	if outputDir == "" {
+		if err := p.fileSystem.MkdirAll(pfs.ProjectBuildFolder, 0755); err != nil {
+			return "", fmt.Errorf("prepare game build folder: %w", err)
+		}
+		outputDir = p.fileSystem.FullPath(pfs.ProjectBuildFolder)
+	}
+	return filepath.Abs(outputDir)
+}
+
 // A nil bindings pointer requests compilation only. Stage the executable and
 // its matching archive on the destination volume until both have succeeded.
-func (p *Project) buildOutputs(reader content_archive.FileReader, bindings *[]codegen.GeneratedType, start func(string) error, tags ...string) (BuildResult, error) {
+func (p *Project) buildOutputs(reader content_archive.FileReader, bindings *[]codegen.GeneratedType, outputDir string, start func(string) error, tags ...string) (BuildResult, error) {
 	var result BuildResult
-	dir, err := filepath.Abs(p.fileSystem.FullPath(pfs.ProjectBuildFolder))
+	dir, err := p.buildFolder(outputDir)
 	if err != nil {
 		return result, err
-	}
-	if err := p.fileSystem.MkdirAll(pfs.ProjectBuildFolder, 0755); err != nil {
-		return result, fmt.Errorf("prepare game build folder: %w", err)
 	}
 	temp, err := os.MkdirTemp(dir, ".kaiju-build-")
 	if err != nil {
@@ -138,12 +145,13 @@ func (p *Project) buildOutputs(reader content_archive.FileReader, bindings *[]co
 	if bindings == nil || debug {
 		archive = ""
 	}
-	if err := publishDesktop(output, path, archive, p.packagePath()); err != nil {
+	destination := filepath.Join(dir, "game.dat")
+	if err := publishDesktop(output, path, archive, destination); err != nil {
 		return result, err
 	}
 	result.Executable, result.Revision = path, revision
 	if archive != "" {
-		result.Archive = p.packagePath()
+		result.Archive = destination
 	}
 	if start != nil {
 		return result, start(path)

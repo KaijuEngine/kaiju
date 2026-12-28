@@ -222,7 +222,7 @@ func TestWebPublish(t *testing.T) {
 		write(stage, parts[0].Name, "first")
 	}
 	prepare()
-	if err := publishWeb(stage, dir, parts); err == nil {
+	if err := publishWeb(stage, dir, parts, true); err == nil {
 		t.Fatal("published a build with a missing part")
 	}
 	if read("game.dat") != "old" || read("game.wasm") != "original" || read("game.dat.002.gz") != "stale" || read("game.dat.gz") != "legacy" {
@@ -233,7 +233,7 @@ func TestWebPublish(t *testing.T) {
 	}
 	prepare()
 	write(stage, parts[1].Name, "last")
-	if err := publishWeb(stage, dir, parts); err != nil {
+	if err := publishWeb(stage, dir, parts, true); err != nil {
 		t.Fatal(err)
 	}
 	for file, want := range map[string]string{

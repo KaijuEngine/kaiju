@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/internal/gobuild"
-	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/content_archive"
 )
 
@@ -31,6 +30,11 @@ var webGeometryDecoder []byte
 // BuildWeb shares discovery, Stage validation and release packaging with desktop.
 // The browser target never changes the project's native renderer preference.
 func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, error) {
+	return p.BuildWebTo(reader, "")
+}
+
+// BuildWebTo exports directly into outputDir, defaulting to build/web.
+func (p *Project) BuildWebTo(reader content_archive.FileReader, outputDir string) (BuildResult, error) {
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
 	var result BuildResult
@@ -55,10 +59,7 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 	if err != nil {
 		return result, err
 	}
-	if err = p.fileSystem.MkdirAll(pfs.ProjectBuildFolder, 0755); err != nil {
-		return result, err
-	}
-	dir, err := filepath.Abs(p.fileSystem.FullPath(pfs.ProjectBuildFolder))
+	dir, err := p.buildFolder(outputDir)
 	if err != nil {
 		return result, err
 	}
@@ -118,8 +119,11 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 	} else if now != revision {
 		return result, errors.New("project changed during web export, retry with the latest content")
 	}
-	out := filepath.Join(dir, "web")
-	if err = publishWeb(tmp, out, parts); err != nil {
+	out := dir
+	if outputDir == "" {
+		out = filepath.Join(dir, "web")
+	}
+	if err = publishWeb(tmp, out, parts, outputDir == ""); err != nil {
 		return result, err
 	}
 	slog.Info("Web game exported. Serve this folder on localhost or HTTPS", "path", out)
@@ -218,12 +222,16 @@ func writeWebPage(dir string, data webPageData, support []byte) error {
 }
 
 // Only replace our outputs, leaving user hosting configuration intact.
-func publishWeb(tmp, out string, parts []webPart) error {
+func publishWeb(tmp, out string, parts []webPart, retireLegacy bool) error {
 	if err := os.MkdirAll(out, 0755); err != nil {
 		return err
 	}
 	names := []string{"game.wasm.gz", "wasm_exec.js", "main.js", "index.html"}
-	retire := append([]string{"game.dat", "game.wasm", "game.dat.gz"}, names...)
+	retire := append([]string{"game.dat.gz"}, names...)
+	// A custom folder may also contain a desktop build using game.dat.
+	if retireLegacy {
+		retire = append(retire, "game.dat", "game.wasm")
+	}
 	entries, err := os.ReadDir(out)
 	if err != nil {
 		return err
@@ -237,6 +245,11 @@ func publishWeb(tmp, out string, parts []webPart) error {
 	for _, part := range parts {
 		names = append(names, part.Name)
 	}
+	return publishBuildFiles(tmp, out, names, retire)
+}
+
+// Replace only the listed artifacts, restoring previous files on failure.
+func publishBuildFiles(tmp, out string, names, retire []string) error {
 	var saved, published []string
 	rollback := func(err error) error {
 		for _, n := range published {

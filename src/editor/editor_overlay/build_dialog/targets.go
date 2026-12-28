@@ -8,14 +8,16 @@ import (
 type Action string
 
 const (
-	Build Action = "build"
-	Open  Action = "open"
-	Run   Action = "run"
+	Build   Action = "build"
+	Open    Action = "open"
+	BuildTo Action = "buildTo"
+	Run     Action = "run"
 )
 
 type Request struct {
 	Platform, Mode string
 	Action         Action
+	OutputDir      string
 	RetryID        string
 }
 
@@ -62,7 +64,7 @@ func (r Request) Validate() error {
 }
 
 func (r Request) validate(host string) error {
-	if r.Action != Build && r.Action != Open && r.Action != Run {
+	if r.Action != Build && r.Action != Open && r.Action != BuildTo && r.Action != Run {
 		return errors.New("unknown build action")
 	}
 	if r.Mode != "debug" && r.Mode != "release" {

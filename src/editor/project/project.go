@@ -315,7 +315,7 @@ func (p *Project) CompileChecked(tags ...string) error {
 	if _, err := p.prepareBindings(tags, gobuild.Environment()); err != nil {
 		return err
 	}
-	_, err := p.buildOutputs(nil, nil, nil, tags...)
+	_, err := p.buildOutputs(nil, nil, "", nil, tags...)
 	return err
 }
 
@@ -334,6 +334,12 @@ func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start fu
 // BuildStageResult checks the requested stage against the exact target's
 // component catalog. The editor snapshot may be stale or debug-only.
 func (p *Project) BuildStageResult(reader content_archive.FileReader, stage string, start func(string) error, tags ...string) (BuildResult, error) {
+	return p.BuildStageTo(reader, stage, "", start, tags...)
+}
+
+// BuildStageTo publishes the desktop executable and any release archive in
+// outputDir. An empty outputDir selects the project's usual build folder.
+func (p *Project) BuildStageTo(reader content_archive.FileReader, stage, outputDir string, start func(string) error, tags ...string) (BuildResult, error) {
 	crashreport.Breadcrumb("Building desktop game")
 	// Only plain desktop debug uses the inspector's exact build tags.
 	// Serialize publication with focus scans, and notify after releasing
@@ -363,7 +369,7 @@ func (p *Project) BuildStageResult(reader content_archive.FileReader, stage stri
 			return BuildResult{}, err
 		}
 	}
-	result, err := p.buildOutputs(reader, &bindings, start, tags...)
+	result, err := p.buildOutputs(reader, &bindings, outputDir, start, tags...)
 	if err == nil && refresh {
 		updated = p.replaceBindings(bindings)
 	}

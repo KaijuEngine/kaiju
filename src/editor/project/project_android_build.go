@@ -41,6 +41,12 @@ func (p *Project) BuildRunAndroid(reader content_archive.FileReader, ndkHome, ja
 }
 
 func (p *Project) BuildAndroid(reader content_archive.FileReader, ndkHome, javaHome string, tags []string) error {
+	return p.BuildAndroidTo(reader, ndkHome, javaHome, tags, "")
+}
+
+// BuildAndroidTo keeps Gradle's workspace in the project and exports only
+// the finished APKs when an output folder was selected.
+func (p *Project) BuildAndroidTo(reader content_archive.FileReader, ndkHome, javaHome string, tags []string, outputDir string) error {
 	defer tracing.NewRegion("Project.BuildAndroid").End()
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
@@ -56,7 +62,18 @@ func (p *Project) BuildAndroid(reader content_archive.FileReader, ndkHome, javaH
 	if err != nil {
 		return err
 	}
-	if err := p.packageTarget(reader, bindings, p.packagePath(), archiveTarget{platform: "android"}); err != nil {
+	archive := p.packagePath()
+	var tmp string
+	if outputDir != "" {
+		// Keep a previous desktop release's build/game.dat intact.
+		tmp, err = os.MkdirTemp(outputDir, ".kaiju-apk-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		archive = filepath.Join(tmp, "game.dat")
+	}
+	if err := p.packageTarget(reader, bindings, archive, archiveTarget{platform: "android"}); err != nil {
 		return err
 	}
 	if err := p.copyAndroidProjectTemplate(); err != nil {
@@ -68,14 +85,41 @@ func (p *Project) BuildAndroid(reader content_archive.FileReader, ndkHome, javaH
 	if err := p.buildKaijuAndroidLibrary(env, tags); err != nil {
 		return err
 	}
-	if err := p.copyAndroidContentToAssets(); err != nil {
+	if err := p.copyAndroidContentToAssets(archive); err != nil {
 		return err
 	}
 	if err := p.buildAPK(sdkHome, javaHome, tags); err != nil {
 		return err
 	}
+	if outputDir != "" {
+		if err := exportAPKs(p.AndroidAPKFolder(tags), tmp, outputDir); err != nil {
+			return fmt.Errorf("export Android build: %w", err)
+		}
+	}
 	slog.Info("completed full Android build")
 	return nil
+}
+
+func exportAPKs(src, tmp, out string) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".apk") {
+			continue
+		}
+		if err := filesystem.CopyFile(filepath.Join(src, name), filepath.Join(tmp, name)); err != nil {
+			return err
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return errors.New("no APK file found in " + src)
+	}
+	return publishBuildFiles(tmp, out, names, names)
 }
 
 func (p *Project) copyAndroidProjectTemplate() error {
@@ -225,10 +269,9 @@ func (p *Project) buildKaijuAndroidLibrary(env, tags []string) error {
 	return nil
 }
 
-func (p *Project) copyAndroidContentToAssets() error {
+func (p *Project) copyAndroidContentToAssets(from string) error {
 	defer tracing.NewRegion("Project.copyAndroidContentToAssets").End()
 	slog.Info("copying content to android assets")
-	from := p.packagePath()
 	toDir := filepath.Join(
 		p.fileSystem.FullPath(project_file_system.ProjectBuildAndroidFolder),
 		"app/src/main/assets")

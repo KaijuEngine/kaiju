@@ -294,7 +294,7 @@ func (ed *Editor) prepareBuild(job buildJob) {
 
 func (ed *Editor) runBuild(job buildJob, token string) {
 	if job.action == ActionEditorBuildWeb {
-		result, err := ed.project.BuildWeb(ed.host.AssetDatabase())
+		result, err := ed.project.BuildWebTo(ed.host.AssetDatabase(), job.dialog.OutputDir)
 		job.Revision, job.Executable, job.Archive = result.Revision, result.Executable, result.Archive
 		ed.completeBuild(job, filepath.Dir(result.Executable), err)
 		return
@@ -309,7 +309,7 @@ func (ed *Editor) runBuild(job buildJob, token string) {
 		tags = append(tags, "debug")
 	}
 	if job.dialog.Platform == "android" {
-		err := ed.project.BuildAndroid(ed.host.AssetDatabase(), job.android.AndroidNDK, job.android.JavaHome, tags)
+		err := ed.project.BuildAndroidTo(ed.host.AssetDatabase(), job.android.AndroidNDK, job.android.JavaHome, tags, job.dialog.OutputDir)
 		ed.completeBuild(job, ed.project.AndroidAPKFolder(tags), err)
 		return
 	}
@@ -350,13 +350,13 @@ func (ed *Editor) runBuild(job buildJob, token string) {
 			return nil
 		}
 	}
-	result, err := ed.project.BuildStageResult(ed.host.AssetDatabase(), job.Stage, start, tags...)
+	result, err := ed.project.BuildStageTo(ed.host.AssetDatabase(), job.Stage, job.dialog.OutputDir, start, tags...)
 	job.Revision, job.Executable, job.Archive = result.Revision, result.Executable, result.Archive
 	ed.completeBuild(job, filepath.Dir(result.Executable), err)
 }
 
 func (ed *Editor) completeBuild(job buildJob, folder string, err error) {
-	// Desktop launches already ran inside BuildStageResult, which verifies
+	// Desktop launches already ran inside BuildStageTo, which verifies
 	// debug bindings and publishes the executable before calling start.
 	if err == nil && (job.dialog.Action == build_dialog.Open ||
 		(job.dialog.Platform == "android" && job.Play)) {
