@@ -72,8 +72,8 @@ func (d *testRayMaterialData) RayPBRFactors() (matrix.Color, matrix.Vec4) { retu
 
 func rayMaterialFixture() (*Mesh, *Material, *testRayMaterialData) {
 	mesh := &Mesh{rayData: &rayMeshData{vertices: 0x0203ffaabb334411, indices: 0xccdd112233445566}}
-	mesh.MeshId.vertexBuffer.Handle = unsafe.Pointer(new(int))
-	mesh.MeshId.indexBuffer.Handle = unsafe.Pointer(new(int))
+	mesh.MeshId.vertexBuffer.Handle = 1
+	mesh.MeshId.indexBuffer.Handle = 2
 	mesh.MeshId.vertexCount = 4
 	mesh.MeshId.indexCount = 6
 	tex := &Texture{rayImage: newRayImage(1, 1, []byte{0x11, 0x22, 0x33, 0x44})}

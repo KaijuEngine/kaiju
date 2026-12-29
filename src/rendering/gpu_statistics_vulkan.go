@@ -113,7 +113,7 @@ func newGPUStatisticsPool(g *GPUDevice) *gpuStatisticsPool {
 		slog.Warn("Failed to create pipeline statistics pool", "result", res)
 		return nil
 	}
-	g.LogicalDevice.dbg.track(unsafe.Pointer(p.pool))
+	g.LogicalDevice.dbg.track(uint64(p.pool))
 	// Non-precise occlusion can legally return just a boolean.
 	if g.PhysicalDevice.Features.OcclusionQueryPrecise {
 		info.QueryType = vc.QueryTypeOcclusion
@@ -121,7 +121,7 @@ func newGPUStatisticsPool(g *GPUDevice) *gpuStatisticsPool {
 		var pool vk.QueryPool
 		if res := vk.CreateQueryPool(vk.Device(g.LogicalDevice.Handle), &info, nil, &pool); res == vc.Success {
 			p.occlusion = pool
-			g.LogicalDevice.dbg.track(unsafe.Pointer(pool))
+			g.LogicalDevice.dbg.track(uint64(pool))
 		} else {
 			slog.Warn("Failed to create precise occlusion pool", "result", res)
 		}
@@ -140,7 +140,7 @@ func (g *GPUDevice) beginDrawStatistics(cmd vk.CommandBuffer) gpuDrawQueries {
 	base := uint32(g.Painter.currentFrame * maxStatisticsQueries)
 	if slot.sample.Queries == 0 {
 		vk.CmdResetQueryPool(cmd, t.statistics.pool, base, maxStatisticsQueries)
-		if t.statistics.occlusion != nil {
+		if t.statistics.occlusion != 0 {
 			vk.CmdResetQueryPool(cmd, t.statistics.occlusion, base, maxStatisticsQueries)
 		}
 	}
@@ -163,7 +163,7 @@ func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
 	}
 	n := q.slot.sample.Queries
 	if q.current != noDrawClass {
-		if q.occlusion != nil {
+		if q.occlusion != 0 {
 			vk.CmdEndQuery(cmd, q.occlusion, q.base+uint32(n-1))
 		}
 		vk.CmdEndQuery(cmd, q.pool, q.base+uint32(n-1))
@@ -181,7 +181,7 @@ func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
 	q.slot.sample.Queries++
 	q.current = class
 	vk.CmdBeginQuery(cmd, q.pool, q.base+uint32(n), 0)
-	if q.occlusion != nil {
+	if q.occlusion != 0 {
 		vk.CmdBeginQuery(cmd, q.occlusion, q.base+uint32(n), vk.QueryControlFlags(vc.QueryControlPreciseBit))
 	}
 }
@@ -190,7 +190,7 @@ func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
 func (p *gpuStatisticsPool) read(device vk.Device, slot *gpuStatisticsSlot, frame int) {
 	n := slot.sample.Queries
 	slot.sample.Supported = true
-	slot.sample.PreciseOcclusion = p.occlusion != nil
+	slot.sample.PreciseOcclusion = p.occlusion != 0
 	if n == 0 {
 		return
 	}
@@ -198,7 +198,7 @@ func (p *gpuStatisticsPool) read(device vk.Device, slot *gpuStatisticsSlot, fram
 	base := uint32(frame * maxStatisticsQueries)
 	res := vk.GetQueryPoolResults(device, p.pool, base, uint32(n),
 		uint(n)*uint(stride), unsafe.Pointer(&p.values[0]), vk.DeviceSize(stride), vk.QueryResultFlags(vc.QueryResult64Bit))
-	if res == vc.Success && p.occlusion != nil {
+	if res == vc.Success && p.occlusion != 0 {
 		res = vk.GetQueryPoolResults(device, p.occlusion, base, uint32(n),
 			uint(n)*8, unsafe.Pointer(&p.passed[0]), 8, vk.QueryResultFlags(vc.QueryResult64Bit))
 	}

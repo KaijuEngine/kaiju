@@ -6,7 +6,6 @@ import (
 	"image"
 	"slices"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
@@ -123,7 +122,7 @@ func TestWriteRegionsPaddedRGBA(t *testing.T) {
 	}
 	texture.takePendingData()
 	texture.Format = gpu_types.FormatR8g8b8a8Srgb
-	texture.Image.Handle = unsafe.Pointer(new(int))
+	texture.Image.Handle = 1
 	if err := texture.WriteRegions(&g, src, []image.Rectangle{r}); err != nil {
 		t.Fatal(err)
 	}

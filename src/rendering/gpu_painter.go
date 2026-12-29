@@ -8,7 +8,6 @@ package rendering
 
 import (
 	"sync"
-	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -16,30 +15,30 @@ import (
 )
 
 type GPUPainter struct {
-	drawScratch           vulkanDrawScratch
-	caches                RenderCaches
-	imageIndex            [maxFramesInFlight]uint32
+	drawScratch                    vulkanDrawScratch
+	caches                         RenderCaches
+	imageIndex                     [maxFramesInFlight]uint32
 	descriptorPools                []gpu_types.DescriptorPool
 	updateAfterBindDescriptorPools []gpu_types.DescriptorPool
-	updateAfterBindLayouts         map[unsafe.Pointer]struct{}
-	currentFrame          int
-	combinedTargets       combinedTargetDrawCache
-	combinedDrawingCuller combinedDrawingCuller
-	preRunsMu             sync.Mutex
-	preRunsClosed         bool
-	preRuns               []func()
-	writtenCommands       []CommandRecorder
-	combineCmds           [maxFramesInFlight]CommandRecorder
-	blitCmds              [maxFramesInFlight]CommandRecorder
-	targetCombineCmds     [maxFramesInFlight][]CommandRecorder
-	targetCombineCmdCount [maxFramesInFlight]int
-	targetBlitCmds        [maxFramesInFlight][]CommandRecorder
-	targetBlitCmdCount    [maxFramesInFlight]int
-	fallbackShadowMap     *Texture
-	fallbackCubeShadowMap *Texture
-	computeTasks          []ComputeTask
-	frameCompute          frameComputeQueue
-	computeQueue          gpu_types.Queue
+	updateAfterBindLayouts         map[uint64]struct{}
+	currentFrame                   int
+	combinedTargets                combinedTargetDrawCache
+	combinedDrawingCuller          combinedDrawingCuller
+	preRunsMu                      sync.Mutex
+	preRunsClosed                  bool
+	preRuns                        []func()
+	writtenCommands                []CommandRecorder
+	combineCmds                    [maxFramesInFlight]CommandRecorder
+	blitCmds                       [maxFramesInFlight]CommandRecorder
+	targetCombineCmds              [maxFramesInFlight][]CommandRecorder
+	targetCombineCmdCount          [maxFramesInFlight]int
+	targetBlitCmds                 [maxFramesInFlight][]CommandRecorder
+	targetBlitCmdCount             [maxFramesInFlight]int
+	fallbackShadowMap              *Texture
+	fallbackCubeShadowMap          *Texture
+	computeTasks                   []ComputeTask
+	frameCompute                   frameComputeQueue
+	computeQueue                   gpu_types.Queue
 }
 
 type combinedDrawingCuller struct{}

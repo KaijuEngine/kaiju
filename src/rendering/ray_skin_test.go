@@ -149,7 +149,7 @@ func TestRayBLASVariants(t *testing.T) {
 	build := &s.pending[0]
 	build.masked = true
 	var geometry vk.AccelerationStructureGeometryKHR
-	build.blas.structure.handle = vk.AccelerationStructureKHR(unsafe.Pointer(new(int)))
+	build.blas.structure.handle = vk.AccelerationStructureKHR(1)
 	info := build.info(0, &geometry)
 	if geometry.Flags != 0 || info.Mode != vc.BuildAccelerationStructureModeUpdateKHR || info.SrcAccelerationStructure != build.blas.structure.handle ||
 		info.Flags&vc.BuildAccelerationStructureAllowUpdateBitKHR == 0 {

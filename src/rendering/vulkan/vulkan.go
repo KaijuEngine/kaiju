@@ -39,7 +39,7 @@ func DestroyInstance(instance Instance, pAllocator *AllocationCallbacks) {
 		}
 	}
 	dynlib.Call2(fn, uintptr(instance), uintptr(unsafe.Pointer(pAllocator)))
-	release(table, nil, nil)
+	release(table, nil, NullCommandPool)
 }
 
 // EnumeratePhysicalDevices function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkEnumeratePhysicalDevices.html
@@ -52,7 +52,7 @@ func EnumeratePhysicalDevices(instance Instance, pPhysicalDeviceCount *uint32, p
 	res := vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(instance), uintptr(unsafe.Pointer(pPhysicalDeviceCount)), uintptr(unsafe.Pointer(pPhysicalDevices)))))
 	if pPhysicalDevices != nil && (res == vulkan_const.Success || res == vulkan_const.Incomplete) {
 		for _, pd := range unsafe.Slice(pPhysicalDevices, *pPhysicalDeviceCount) {
-			bind(pd, table, nil, nil)
+			bind(pd, table, nil, NullCommandPool)
 		}
 	}
 	return res
@@ -117,7 +117,7 @@ func CreateDevice(physicalDevice PhysicalDevice, pCreateInfo *DeviceCreateInfo, 
 	}
 	res := vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(physicalDevice), uintptr(unsafe.Pointer(pCreateInfo)), uintptr(unsafe.Pointer(pAllocator)), uintptr(unsafe.Pointer(pDevice)))))
 	if res == vulkan_const.Success {
-		bind(*pDevice, table, *pDevice, nil)
+		bind(*pDevice, table, *pDevice, NullCommandPool)
 	}
 	return res
 }
@@ -127,7 +127,7 @@ func DestroyDevice(device Device, pAllocator *AllocationCallbacks) {
 	table := dispatchFor(device)
 	fn := table.required(vkDestroyDevice)
 	dynlib.Call2(fn, uintptr(device), uintptr(unsafe.Pointer(pAllocator)))
-	release(table, device, nil)
+	release(table, device, NullCommandPool)
 }
 
 // EnumerateInstanceExtensionProperties function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkEnumerateInstanceExtensionProperties.html
@@ -175,7 +175,7 @@ func GetDeviceQueue(device Device, queueFamilyIndex uint32, queueIndex uint32, p
 	table := dispatchFor(device)
 	fn := table.required(vkGetDeviceQueue)
 	dynlib.Call4(fn, uintptr(device), uintptr(queueFamilyIndex), uintptr(queueIndex), uintptr(unsafe.Pointer(pQueue)))
-	bind(*pQueue, table, device, nil)
+	bind(*pQueue, table, device, NullCommandPool)
 }
 
 // QueueSubmit function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkQueueSubmit.html
@@ -755,7 +755,7 @@ func DestroyCommandPool(device Device, commandPool CommandPool, pAllocator *Allo
 	table := dispatchFor(device)
 	fn := table.required(vkDestroyCommandPool)
 	dynlib.Call3(fn, uintptr(device), uintptr(commandPool), uintptr(unsafe.Pointer(pAllocator)))
-	if commandPool != nil {
+	if commandPool != NullCommandPool {
 		release(table, device, commandPool)
 	}
 }

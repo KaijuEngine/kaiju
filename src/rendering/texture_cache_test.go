@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-	"unsafe"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/rendering/gpu_types"
@@ -131,11 +130,8 @@ func testPendingTexture(key string, bytes int) *Texture {
 	}
 }
 
-var testReadyTextureHandle byte
-
 func testReadyTextureID() TextureId {
-	ptr := unsafe.Pointer(&testReadyTextureHandle)
-	return TextureId{Image: gpu_types.Image{gpu_types.GpuHandle{Handle: ptr}}}
+	return TextureId{Image: gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: 1}}}
 }
 
 func TestTextureCacheForceRemoveQueuesUploadedTextureForFree(t *testing.T) {

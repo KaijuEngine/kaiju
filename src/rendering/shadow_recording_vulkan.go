@@ -31,7 +31,7 @@ func (r *shadowRecording) enqueue(g *GPUDevice, pass *RenderPass, draws []Shader
 	// through finishShadowClassification. Keep query scopes, replays and
 	// custom passes on the ordinary synchronous path.
 	if r.disabled || g.static.shader == nil || view.Target() != nil || pass.queries.slot != nil ||
-		pass.construction.depthPyramid || pass.continuation != nil || len(pass.subpasses) != 0 ||
+		pass.construction.depthPyramid || pass.continuation != 0 || len(pass.subpasses) != 0 ||
 		g.passes.shadowPatches.count > 1 || r.count == len(r.jobs) || g.passes.shadowFailed {
 		return false
 	}

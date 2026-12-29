@@ -383,61 +383,61 @@ func TestVulkanLayouts(t *testing.T) {
 	checkLayout[XYColor](t, 8, 4, 0, 4)
 	checkLayout[AllocationCallbacks](t, 48, 8, 0, 8, 16, 24, 32, 40)
 	checkLayout[nativeDebugInfo](t, 40, 8, 0, 8, 16, 24, 32)
-	if unsafe.Sizeof(AccelerationStructureNVX(nil)) != 8 {
+	if unsafe.Sizeof(AccelerationStructureNVX(0)) != 8 {
 		t.Error("AccelerationStructureNVX handle width")
 	}
-	if unsafe.Sizeof(Buffer(nil)) != 8 {
+	if unsafe.Sizeof(Buffer(0)) != 8 {
 		t.Error("Buffer handle width")
 	}
-	if unsafe.Sizeof(BufferView(nil)) != 8 {
+	if unsafe.Sizeof(BufferView(0)) != 8 {
 		t.Error("BufferView handle width")
 	}
 	if unsafe.Sizeof(CommandBuffer(nil)) != 8 {
 		t.Error("CommandBuffer handle width")
 	}
-	if unsafe.Sizeof(CommandPool(nil)) != 8 {
+	if unsafe.Sizeof(CommandPool(0)) != 8 {
 		t.Error("CommandPool handle width")
 	}
-	if unsafe.Sizeof(DebugReportCallback(nil)) != 8 {
+	if unsafe.Sizeof(DebugReportCallback(0)) != 8 {
 		t.Error("DebugReportCallback handle width")
 	}
-	if unsafe.Sizeof(DescriptorPool(nil)) != 8 {
+	if unsafe.Sizeof(DescriptorPool(0)) != 8 {
 		t.Error("DescriptorPool handle width")
 	}
-	if unsafe.Sizeof(DescriptorSet(nil)) != 8 {
+	if unsafe.Sizeof(DescriptorSet(0)) != 8 {
 		t.Error("DescriptorSet handle width")
 	}
-	if unsafe.Sizeof(DescriptorSetLayout(nil)) != 8 {
+	if unsafe.Sizeof(DescriptorSetLayout(0)) != 8 {
 		t.Error("DescriptorSetLayout handle width")
 	}
-	if unsafe.Sizeof(DescriptorUpdateTemplate(nil)) != 8 {
+	if unsafe.Sizeof(DescriptorUpdateTemplate(0)) != 8 {
 		t.Error("DescriptorUpdateTemplate handle width")
 	}
 	if unsafe.Sizeof(Device(nil)) != 8 {
 		t.Error("Device handle width")
 	}
-	if unsafe.Sizeof(DeviceMemory(nil)) != 8 {
+	if unsafe.Sizeof(DeviceMemory(0)) != 8 {
 		t.Error("DeviceMemory handle width")
 	}
-	if unsafe.Sizeof(Display(nil)) != 8 {
+	if unsafe.Sizeof(Display(0)) != 8 {
 		t.Error("Display handle width")
 	}
-	if unsafe.Sizeof(DisplayMode(nil)) != 8 {
+	if unsafe.Sizeof(DisplayMode(0)) != 8 {
 		t.Error("DisplayMode handle width")
 	}
-	if unsafe.Sizeof(Event(nil)) != 8 {
+	if unsafe.Sizeof(Event(0)) != 8 {
 		t.Error("Event handle width")
 	}
-	if unsafe.Sizeof(Fence(nil)) != 8 {
+	if unsafe.Sizeof(Fence(0)) != 8 {
 		t.Error("Fence handle width")
 	}
-	if unsafe.Sizeof(Framebuffer(nil)) != 8 {
+	if unsafe.Sizeof(Framebuffer(0)) != 8 {
 		t.Error("Framebuffer handle width")
 	}
-	if unsafe.Sizeof(Image(nil)) != 8 {
+	if unsafe.Sizeof(Image(0)) != 8 {
 		t.Error("Image handle width")
 	}
-	if unsafe.Sizeof(ImageView(nil)) != 8 {
+	if unsafe.Sizeof(ImageView(0)) != 8 {
 		t.Error("ImageView handle width")
 	}
 	if unsafe.Sizeof(Instance(nil)) != 8 {
@@ -446,43 +446,43 @@ func TestVulkanLayouts(t *testing.T) {
 	if unsafe.Sizeof(PhysicalDevice(nil)) != 8 {
 		t.Error("PhysicalDevice handle width")
 	}
-	if unsafe.Sizeof(Pipeline(nil)) != 8 {
+	if unsafe.Sizeof(Pipeline(0)) != 8 {
 		t.Error("Pipeline handle width")
 	}
-	if unsafe.Sizeof(PipelineCache(nil)) != 8 {
+	if unsafe.Sizeof(PipelineCache(0)) != 8 {
 		t.Error("PipelineCache handle width")
 	}
-	if unsafe.Sizeof(PipelineLayout(nil)) != 8 {
+	if unsafe.Sizeof(PipelineLayout(0)) != 8 {
 		t.Error("PipelineLayout handle width")
 	}
-	if unsafe.Sizeof(QueryPool(nil)) != 8 {
+	if unsafe.Sizeof(QueryPool(0)) != 8 {
 		t.Error("QueryPool handle width")
 	}
 	if unsafe.Sizeof(Queue(nil)) != 8 {
 		t.Error("Queue handle width")
 	}
-	if unsafe.Sizeof(RenderPass(nil)) != 8 {
+	if unsafe.Sizeof(RenderPass(0)) != 8 {
 		t.Error("RenderPass handle width")
 	}
-	if unsafe.Sizeof(Sampler(nil)) != 8 {
+	if unsafe.Sizeof(Sampler(0)) != 8 {
 		t.Error("Sampler handle width")
 	}
-	if unsafe.Sizeof(SamplerYcbcrConversion(nil)) != 8 {
+	if unsafe.Sizeof(SamplerYcbcrConversion(0)) != 8 {
 		t.Error("SamplerYcbcrConversion handle width")
 	}
-	if unsafe.Sizeof(Semaphore(nil)) != 8 {
+	if unsafe.Sizeof(Semaphore(0)) != 8 {
 		t.Error("Semaphore handle width")
 	}
-	if unsafe.Sizeof(ShaderModule(nil)) != 8 {
+	if unsafe.Sizeof(ShaderModule(0)) != 8 {
 		t.Error("ShaderModule handle width")
 	}
-	if unsafe.Sizeof(Surface(nil)) != 8 {
+	if unsafe.Sizeof(Surface(0)) != 8 {
 		t.Error("Surface handle width")
 	}
-	if unsafe.Sizeof(Swapchain(nil)) != 8 {
+	if unsafe.Sizeof(Swapchain(0)) != 8 {
 		t.Error("Swapchain handle width")
 	}
-	if unsafe.Sizeof(ValidationCache(nil)) != 8 {
+	if unsafe.Sizeof(ValidationCache(0)) != 8 {
 		t.Error("ValidationCache handle width")
 	}
 	if vk.Success != 0 {

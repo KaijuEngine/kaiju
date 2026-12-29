@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/rendering/gpu_types"
@@ -13,9 +12,9 @@ import (
 func TestStaticVertexBindings(t *testing.T) {
 	var scratch vulkanDrawScratch
 	var slot, resident geometryBlock
-	slot.buffer.Handle = unsafe.Pointer(new(int))
-	resident.buffer.Handle = unsafe.Pointer(new(int))
-	vertices := vk.Buffer(unsafe.Pointer(new(int)))
+	slot.buffer.Handle = 1
+	resident.buffer.Handle = 2
+	vertices := vk.Buffer(3)
 	chunk := staticInstanceChunk{resident: &resident}
 	chunk.template.GroupsY = 1
 	chunk.template.Words = []uint32{0, 0, 0, 12, 1, 0, 20, 0, 100, 16}
@@ -62,9 +61,9 @@ func TestStaticVertexBindings(t *testing.T) {
 func TestPassShadowBindings(t *testing.T) {
 	texture := func() TextureId {
 		var id TextureId
-		id.Image.Handle = unsafe.Pointer(new(int))
-		id.View.Handle = unsafe.Pointer(new(int))
-		id.Sampler.Handle = unsafe.Pointer(new(int))
+		id.Image.Handle = 4
+		id.View.Handle = 5
+		id.Sampler.Handle = 6
 		return id
 	}
 	fallback, cube, cascade := texture(), texture(), texture()
@@ -90,7 +89,7 @@ func TestPassShadowBindings(t *testing.T) {
 	}
 	for _, id := range []*TextureId{&fallback, &cube, &shared.shadows[1]} {
 		prev := sig()
-		id.View.Handle = unsafe.Pointer(new(int))
+		id.View.Handle = 7
 		shared.prepare(&fallback, &cube)
 		if prev.Equal(sig()) {
 			t.Fatal("replacement shadow map failed to invalidate receiver descriptors")
@@ -197,13 +196,13 @@ func TestDrawScratchDescriptorGrowthAndReuse(t *testing.T) {
 	record := func() {
 		s.begin(19, 4)
 		for i := range 32 {
-			b.addBuffer(nil, 0, vulkan_const.DescriptorTypeUniformBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 1)})
-			imgs := b.addImages(nil, 1, vulkan_const.DescriptorTypeCombinedImageSampler, MaxLocalLights)
+			b.addBuffer(0, 0, vulkan_const.DescriptorTypeUniformBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 1)})
+			imgs := b.addImages(0, 1, vulkan_const.DescriptorTypeCombinedImageSampler, MaxLocalLights)
 			for j := range imgs {
 				imgs[j] = vk.DescriptorImageInfo{ImageLayout: vulkan_const.ImageLayout(i*MaxLocalLights + j)}
 			}
-			b.addBuffer(nil, 2, vulkan_const.DescriptorTypeStorageBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 100)})
-			b.addImages(nil, 3, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = vk.DescriptorImageInfo{}
+			b.addBuffer(0, 2, vulkan_const.DescriptorTypeStorageBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 100)})
+			b.addImages(0, 3, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = vk.DescriptorImageInfo{}
 		}
 		b.link()
 	}
@@ -277,7 +276,7 @@ func TestDrawScratchStorageBufferInvalidation(t *testing.T) {
 	if initial.Equal(changed) {
 		t.Fatal("new storage binding did not invalidate the cache")
 	}
-	state.boundBuffers[0].buffers[0].Handle = unsafe.Pointer(new(int))
+	state.boundBuffers[0].buffers[0].Handle = 8
 	if changed.Equal(sig()) {
 		t.Fatal("replaced storage buffer did not invalidate the cache")
 	}
