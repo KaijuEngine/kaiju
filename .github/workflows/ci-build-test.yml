@@ -39,6 +39,12 @@ jobs:
           go test -tags=purego ./matrix
           go test -tags=F64 ./matrix
           go test -tags=F64,purego ./matrix
+      - name: Check matrix and work group tests for data races
+        if: runner.os == 'Linux'
+        working-directory: src
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race -count=1 ./matrix ./platform/concurrent
       - name: Check F64 editor compilation and GPU layouts
         working-directory: src
         run: |
