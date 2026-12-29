@@ -196,7 +196,7 @@ func (f transformForest) requireDirtyDescendants(t *testing.T, step int) {
 	t.Helper()
 	for i, tr := range f {
 		for _, c := range tr.children {
-			if tr.isDirty && !c.isDirty {
+			if tr.pending() && !c.pending() {
 				t.Fatalf("step %d: transform %d is dirty but its child is not", step, i)
 			}
 		}
@@ -270,7 +270,7 @@ func TestTransformWorkGroupsUpdateEveryTransform(t *testing.T) {
 		wg.Execute(TransformWorkGroup, &threads)
 		wg.Execute(TransformResetWorkGroup, &threads)
 		for i, tr := range f {
-			if tr.isDirty || tr.frameDirty {
+			if tr.pending() || tr.IsDirty() {
 				t.Fatalf("frame %d: transform %d is still dirty after the work groups ran", frame, i)
 			}
 			if want := wantWorld(tr); !Mat4ApproxTo(tr.worldMatrix, want, 0.001) {
@@ -299,7 +299,7 @@ func (f transformForest) requireStaleDescendants(t *testing.T, step int) {
 		if want := tr.parent != nil && tr.parent.defersBelow(); tr.isDeferred() != want {
 			t.Fatalf("step %d: transform %d is below a deferring transform: %v, want %v", step, i, tr.isDeferred(), want)
 		}
-		if tr.isDirty && !below(tr) {
+		if tr.pending() && !below(tr) {
 			t.Fatalf("step %d: transform %d is dirty but a descendant is not stale", step, i)
 		}
 		if !tr.stale() && !Mat4ApproxTo(tr.worldMatrix, wantWorld(tr), 0.001) {
@@ -440,7 +440,7 @@ func TestDeferredChildMovesInWorkGroups(t *testing.T) {
 		wg.Execute(TransformWorkGroup, &threads)
 		wg.Execute(TransformResetWorkGroup, &threads)
 		for i, tr := range f {
-			if tr.isDirty || tr.frameDirty {
+			if tr.pending() || tr.IsDirty() {
 				t.Fatalf("frame %d: transform %d is still dirty after the work groups ran", frame, i)
 			}
 		}
@@ -477,6 +477,57 @@ func BenchmarkTransformLayoutPass(b *testing.B) {
 		}
 		for _, t := range order {
 			t.ResetDirty()
+		}
+	}
+}
+
+// A child can reach its parent's world matrix while another worker
+// updates the parent. Keep enough siblings to cross several work chunks.
+func TestTransformWorkersPublishParentBeforeChild(t *testing.T) {
+	var threads concurrent.Threads
+	threads.Initialize()
+	threads.Start()
+	defer threads.Stop()
+	var group concurrent.WorkGroup
+	group.Init()
+	var parent Transform
+	parent.Initialize(&group)
+	children := make([]Transform, 256)
+	for i := range children {
+		child := &children[i]
+		child.Initialize(&group)
+		child.SetParent(&parent)
+		child.SetLocalPosition(Vec3{Float(i), 0, 1})
+	}
+	for frame := 1; frame <= 16; frame++ {
+		parent.SetPosition(Vec3{Float(frame), 2, 3})
+		if frame == 2 {
+			// An explicit reset does not cancel queued work. A second
+			// change queues the same transforms for reset twice.
+			for i := range children {
+				children[i].ResetDirty()
+				children[i].SetDirty()
+			}
+		}
+		// Share the parent's lazy inverse between work chunks too.
+		for range children {
+			group.Add(TransformWorkGroup, func() {
+				if p := parent.InverseWorldMatrix().TransformPoint(Vec3{Float(frame), 2, 3}); p != Vec3Zero() {
+					t.Errorf("frame %d: inverse mapped the parent position to %v", frame, p)
+				}
+			})
+		}
+		group.Execute(TransformWorkGroup, &threads)
+		for i := range children {
+			child := &children[i]
+			want := Vec3{Float(frame + i), 2, 4}
+			if got := child.WorldMatrix().ExtractPosition(); got != want || child.InverseWorldMatrix().TransformPoint(want) != Vec3Zero() || !child.IsDirty() {
+				t.Fatalf("frame %d child %d position %v, want %v", frame, i, got, want)
+			}
+		}
+		group.Execute(TransformResetWorkGroup, &threads)
+		if parent.IsDirty() || children[0].IsDirty() {
+			t.Fatal("dirty after reset")
 		}
 	}
 }
