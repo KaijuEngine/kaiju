@@ -77,7 +77,7 @@ func GetPhysicalDeviceImageFormatProperties(physicalDevice PhysicalDevice, forma
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call7(fn, uintptr(physicalDevice), uintptr(format), uintptr(kind), uintptr(tiling), uintptr(usage), uintptr(flags), uintptr(unsafe.Pointer(pImageFormatProperties)))))
+	return vulkan_const.Result(int32(dynlib.Call7(fn, uintptr(physicalDevice), uintptr(format), uintptr(kind), uintptr(tiling), dynlib.Uint32(usage), dynlib.Uint32(flags), uintptr(unsafe.Pointer(pImageFormatProperties)))))
 }
 
 // GetPhysicalDeviceProperties function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkGetPhysicalDeviceProperties.html
@@ -174,7 +174,7 @@ func EnumerateDeviceLayerProperties(physicalDevice PhysicalDevice, pPropertyCoun
 func GetDeviceQueue(device Device, queueFamilyIndex uint32, queueIndex uint32, pQueue *Queue) {
 	table := dispatchFor(device)
 	fn := table.required(vkGetDeviceQueue)
-	dynlib.Call4(fn, uintptr(device), uintptr(queueFamilyIndex), uintptr(queueIndex), uintptr(unsafe.Pointer(pQueue)))
+	dynlib.Call4(fn, uintptr(device), dynlib.Uint32(queueFamilyIndex), dynlib.Uint32(queueIndex), uintptr(unsafe.Pointer(pQueue)))
 	bind(*pQueue, table, device, NullCommandPool)
 }
 
@@ -185,7 +185,7 @@ func QueueSubmit(queue Queue, submitCount uint32, pSubmits *SubmitInfo, fence Fe
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(queue), uintptr(submitCount), uintptr(unsafe.Pointer(pSubmits)), uintptr(fence))))
+	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(queue), dynlib.Uint32(submitCount), uintptr(unsafe.Pointer(pSubmits)), uintptr(fence))))
 }
 
 // QueueWaitIdle function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkQueueWaitIdle.html
@@ -231,7 +231,7 @@ func MapMemory(device Device, memory DeviceMemory, offset DeviceSize, size Devic
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(memory), uintptr(offset), uintptr(size), uintptr(flags), uintptr(unsafe.Pointer(ppData)))))
+	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(memory), uintptr(offset), uintptr(size), dynlib.Uint32(flags), uintptr(unsafe.Pointer(ppData)))))
 }
 
 // UnmapMemory function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkUnmapMemory.html
@@ -247,7 +247,7 @@ func FlushMappedMemoryRanges(device Device, memoryRangeCount uint32, pMemoryRang
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), uintptr(memoryRangeCount), uintptr(unsafe.Pointer(pMemoryRanges)))))
+	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), dynlib.Uint32(memoryRangeCount), uintptr(unsafe.Pointer(pMemoryRanges)))))
 }
 
 // InvalidateMappedMemoryRanges function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkInvalidateMappedMemoryRanges.html
@@ -257,7 +257,7 @@ func InvalidateMappedMemoryRanges(device Device, memoryRangeCount uint32, pMemor
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), uintptr(memoryRangeCount), uintptr(unsafe.Pointer(pMemoryRanges)))))
+	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), dynlib.Uint32(memoryRangeCount), uintptr(unsafe.Pointer(pMemoryRanges)))))
 }
 
 // GetDeviceMemoryCommitment function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkGetDeviceMemoryCommitment.html
@@ -307,7 +307,7 @@ func GetImageSparseMemoryRequirements(device Device, image Image, pSparseMemoryR
 // GetPhysicalDeviceSparseImageFormatProperties function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkGetPhysicalDeviceSparseImageFormatProperties.html
 func GetPhysicalDeviceSparseImageFormatProperties(physicalDevice PhysicalDevice, format vulkan_const.Format, kind vulkan_const.ImageType, samples vulkan_const.SampleCountFlagBits, usage ImageUsageFlags, tiling vulkan_const.ImageTiling, pPropertyCount *uint32, pProperties *SparseImageFormatProperties) {
 	fn := dispatchFor(physicalDevice).required(vkGetPhysicalDeviceSparseImageFormatProperties)
-	dynlib.Call8(fn, uintptr(physicalDevice), uintptr(format), uintptr(kind), uintptr(samples), uintptr(usage), uintptr(tiling), uintptr(unsafe.Pointer(pPropertyCount)), uintptr(unsafe.Pointer(pProperties)))
+	dynlib.Call8(fn, uintptr(physicalDevice), uintptr(format), uintptr(kind), uintptr(samples), dynlib.Uint32(usage), uintptr(tiling), uintptr(unsafe.Pointer(pPropertyCount)), uintptr(unsafe.Pointer(pProperties)))
 }
 
 // QueueBindSparse function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkQueueBindSparse.html
@@ -317,7 +317,7 @@ func QueueBindSparse(queue Queue, bindInfoCount uint32, pBindInfo *BindSparseInf
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(queue), uintptr(bindInfoCount), uintptr(unsafe.Pointer(pBindInfo)), uintptr(fence))))
+	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(queue), dynlib.Uint32(bindInfoCount), uintptr(unsafe.Pointer(pBindInfo)), uintptr(fence))))
 }
 
 // CreateFence function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCreateFence.html
@@ -343,7 +343,7 @@ func ResetFences(device Device, fenceCount uint32, pFences *Fence) vulkan_const.
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), uintptr(fenceCount), uintptr(unsafe.Pointer(pFences)))))
+	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), dynlib.Uint32(fenceCount), uintptr(unsafe.Pointer(pFences)))))
 }
 
 // GetFenceStatus function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkGetFenceStatus.html
@@ -363,7 +363,7 @@ func WaitForFences(device Device, fenceCount uint32, pFences *Fence, waitAll Boo
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call5(fn, uintptr(device), uintptr(fenceCount), uintptr(unsafe.Pointer(pFences)), uintptr(waitAll), uintptr(timeout))))
+	return vulkan_const.Result(int32(dynlib.Call5(fn, uintptr(device), dynlib.Uint32(fenceCount), uintptr(unsafe.Pointer(pFences)), dynlib.Uint32(waitAll), uintptr(timeout))))
 }
 
 // CreateSemaphore function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCreateSemaphore.html
@@ -451,7 +451,7 @@ func GetQueryPoolResults(device Device, queryPool QueryPool, firstQuery uint32, 
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call8(fn, uintptr(device), uintptr(queryPool), uintptr(firstQuery), uintptr(queryCount), uintptr(dataSize), uintptr(pData), uintptr(stride), uintptr(flags))))
+	return vulkan_const.Result(int32(dynlib.Call8(fn, uintptr(device), uintptr(queryPool), dynlib.Uint32(firstQuery), dynlib.Uint32(queryCount), uintptr(dataSize), uintptr(pData), uintptr(stride), dynlib.Uint32(flags))))
 }
 
 // CreateBuffer function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCreateBuffer.html
@@ -573,7 +573,7 @@ func MergePipelineCaches(device Device, dstCache PipelineCache, srcCacheCount ui
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(device), uintptr(dstCache), uintptr(srcCacheCount), uintptr(unsafe.Pointer(pSrcCaches)))))
+	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(device), uintptr(dstCache), dynlib.Uint32(srcCacheCount), uintptr(unsafe.Pointer(pSrcCaches)))))
 }
 
 // CreateGraphicsPipelines function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCreateGraphicsPipelines.html
@@ -583,7 +583,7 @@ func CreateGraphicsPipelines(device Device, pipelineCache PipelineCache, createI
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(pipelineCache), uintptr(createInfoCount), uintptr(unsafe.Pointer(pCreateInfos)), uintptr(unsafe.Pointer(pAllocator)), uintptr(unsafe.Pointer(pPipelines)))))
+	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(pipelineCache), dynlib.Uint32(createInfoCount), uintptr(unsafe.Pointer(pCreateInfos)), uintptr(unsafe.Pointer(pAllocator)), uintptr(unsafe.Pointer(pPipelines)))))
 }
 
 // CreateComputePipelines function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCreateComputePipelines.html
@@ -593,7 +593,7 @@ func CreateComputePipelines(device Device, pipelineCache PipelineCache, createIn
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(pipelineCache), uintptr(createInfoCount), uintptr(unsafe.Pointer(pCreateInfos)), uintptr(unsafe.Pointer(pAllocator)), uintptr(unsafe.Pointer(pPipelines)))))
+	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(pipelineCache), dynlib.Uint32(createInfoCount), uintptr(unsafe.Pointer(pCreateInfos)), uintptr(unsafe.Pointer(pAllocator)), uintptr(unsafe.Pointer(pPipelines)))))
 }
 
 // DestroyPipeline function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkDestroyPipeline.html
@@ -673,7 +673,7 @@ func ResetDescriptorPool(device Device, descriptorPool DescriptorPool, flags Des
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), uintptr(descriptorPool), uintptr(flags))))
+	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), uintptr(descriptorPool), dynlib.Uint32(flags))))
 }
 
 // AllocateDescriptorSets function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkAllocateDescriptorSets.html
@@ -693,13 +693,13 @@ func FreeDescriptorSets(device Device, descriptorPool DescriptorPool, descriptor
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(device), uintptr(descriptorPool), uintptr(descriptorSetCount), uintptr(unsafe.Pointer(pDescriptorSets)))))
+	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(device), uintptr(descriptorPool), dynlib.Uint32(descriptorSetCount), uintptr(unsafe.Pointer(pDescriptorSets)))))
 }
 
 // UpdateDescriptorSets function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkUpdateDescriptorSets.html
 func UpdateDescriptorSets(device Device, descriptorWriteCount uint32, pDescriptorWrites *WriteDescriptorSet, descriptorCopyCount uint32, pDescriptorCopies *CopyDescriptorSet) {
 	fn := dispatchFor(device).required(vkUpdateDescriptorSets)
-	dynlib.Call5(fn, uintptr(device), uintptr(descriptorWriteCount), uintptr(unsafe.Pointer(pDescriptorWrites)), uintptr(descriptorCopyCount), uintptr(unsafe.Pointer(pDescriptorCopies)))
+	dynlib.Call5(fn, uintptr(device), dynlib.Uint32(descriptorWriteCount), uintptr(unsafe.Pointer(pDescriptorWrites)), dynlib.Uint32(descriptorCopyCount), uintptr(unsafe.Pointer(pDescriptorCopies)))
 }
 
 // CreateFramebuffer function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCreateFramebuffer.html
@@ -773,7 +773,7 @@ func ResetCommandPool(device Device, commandPool CommandPool, flags CommandPoolR
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), uintptr(commandPool), uintptr(flags))))
+	return vulkan_const.Result(int32(dynlib.Call3(fn, uintptr(device), uintptr(commandPool), dynlib.Uint32(flags))))
 }
 
 // AllocateCommandBuffers function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkAllocateCommandBuffers.html
@@ -796,7 +796,7 @@ func AllocateCommandBuffers(device Device, pAllocateInfo *CommandBufferAllocateI
 func FreeCommandBuffers(device Device, commandPool CommandPool, commandBufferCount uint32, pCommandBuffers *CommandBuffer) {
 	table := dispatchFor(device)
 	fn := table.required(vkFreeCommandBuffers)
-	dynlib.Call4(fn, uintptr(device), uintptr(commandPool), uintptr(commandBufferCount), uintptr(unsafe.Pointer(pCommandBuffers)))
+	dynlib.Call4(fn, uintptr(device), uintptr(commandPool), dynlib.Uint32(commandBufferCount), uintptr(unsafe.Pointer(pCommandBuffers)))
 	for _, cb := range unsafe.Slice(pCommandBuffers, commandBufferCount) {
 		bindings.Delete(cb)
 	}
@@ -829,7 +829,7 @@ func ResetCommandBuffer(commandBuffer CommandBuffer, flags CommandBufferResetFla
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call2(fn, uintptr(commandBuffer), uintptr(flags))))
+	return vulkan_const.Result(int32(dynlib.Call2(fn, uintptr(commandBuffer), dynlib.Uint32(flags))))
 }
 
 // CmdBindPipeline function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdBindPipeline.html
@@ -841,13 +841,13 @@ func CmdBindPipeline(commandBuffer CommandBuffer, pipelineBindPoint vulkan_const
 // CmdSetViewport function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdSetViewport.html
 func CmdSetViewport(commandBuffer CommandBuffer, firstViewport uint32, viewportCount uint32, pViewports *Viewport) {
 	fn := dispatchFor(commandBuffer).required(vkCmdSetViewport)
-	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(firstViewport), uintptr(viewportCount), uintptr(unsafe.Pointer(pViewports)))
+	dynlib.Call4(fn, uintptr(commandBuffer), dynlib.Uint32(firstViewport), dynlib.Uint32(viewportCount), uintptr(unsafe.Pointer(pViewports)))
 }
 
 // CmdSetScissor function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdSetScissor.html
 func CmdSetScissor(commandBuffer CommandBuffer, firstScissor uint32, scissorCount uint32, pScissors *Rect2D) {
 	fn := dispatchFor(commandBuffer).required(vkCmdSetScissor)
-	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(firstScissor), uintptr(scissorCount), uintptr(unsafe.Pointer(pScissors)))
+	dynlib.Call4(fn, uintptr(commandBuffer), dynlib.Uint32(firstScissor), dynlib.Uint32(scissorCount), uintptr(unsafe.Pointer(pScissors)))
 }
 
 // CmdSetLineWidth function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdSetLineWidth.html
@@ -877,25 +877,25 @@ func CmdSetDepthBounds(commandBuffer CommandBuffer, minDepthBounds float32, maxD
 // CmdSetStencilCompareMask function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdSetStencilCompareMask.html
 func CmdSetStencilCompareMask(commandBuffer CommandBuffer, faceMask StencilFaceFlags, compareMask uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdSetStencilCompareMask)
-	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(faceMask), uintptr(compareMask))
+	dynlib.Call3(fn, uintptr(commandBuffer), dynlib.Uint32(faceMask), dynlib.Uint32(compareMask))
 }
 
 // CmdSetStencilWriteMask function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdSetStencilWriteMask.html
 func CmdSetStencilWriteMask(commandBuffer CommandBuffer, faceMask StencilFaceFlags, writeMask uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdSetStencilWriteMask)
-	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(faceMask), uintptr(writeMask))
+	dynlib.Call3(fn, uintptr(commandBuffer), dynlib.Uint32(faceMask), dynlib.Uint32(writeMask))
 }
 
 // CmdSetStencilReference function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdSetStencilReference.html
 func CmdSetStencilReference(commandBuffer CommandBuffer, faceMask StencilFaceFlags, reference uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdSetStencilReference)
-	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(faceMask), uintptr(reference))
+	dynlib.Call3(fn, uintptr(commandBuffer), dynlib.Uint32(faceMask), dynlib.Uint32(reference))
 }
 
 // CmdBindDescriptorSets function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdBindDescriptorSets.html
 func CmdBindDescriptorSets(commandBuffer CommandBuffer, pipelineBindPoint vulkan_const.PipelineBindPoint, layout PipelineLayout, firstSet uint32, descriptorSetCount uint32, pDescriptorSets *DescriptorSet, dynamicOffsetCount uint32, pDynamicOffsets *uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdBindDescriptorSets)
-	dynlib.Call8(fn, uintptr(commandBuffer), uintptr(pipelineBindPoint), uintptr(layout), uintptr(firstSet), uintptr(descriptorSetCount), uintptr(unsafe.Pointer(pDescriptorSets)), uintptr(dynamicOffsetCount), uintptr(unsafe.Pointer(pDynamicOffsets)))
+	dynlib.Call8(fn, uintptr(commandBuffer), uintptr(pipelineBindPoint), uintptr(layout), dynlib.Uint32(firstSet), dynlib.Uint32(descriptorSetCount), uintptr(unsafe.Pointer(pDescriptorSets)), dynlib.Uint32(dynamicOffsetCount), uintptr(unsafe.Pointer(pDynamicOffsets)))
 }
 
 // CmdBindIndexBuffer function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdBindIndexBuffer.html
@@ -907,31 +907,31 @@ func CmdBindIndexBuffer(commandBuffer CommandBuffer, buffer Buffer, offset Devic
 // CmdBindVertexBuffers function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdBindVertexBuffers.html
 func CmdBindVertexBuffers(commandBuffer CommandBuffer, firstBinding uint32, bindingCount uint32, pBuffers *Buffer, pOffsets *DeviceSize) {
 	fn := dispatchFor(commandBuffer).required(vkCmdBindVertexBuffers)
-	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(firstBinding), uintptr(bindingCount), uintptr(unsafe.Pointer(pBuffers)), uintptr(unsafe.Pointer(pOffsets)))
+	dynlib.Call5(fn, uintptr(commandBuffer), dynlib.Uint32(firstBinding), dynlib.Uint32(bindingCount), uintptr(unsafe.Pointer(pBuffers)), uintptr(unsafe.Pointer(pOffsets)))
 }
 
 // CmdDraw function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdDraw.html
 func CmdDraw(commandBuffer CommandBuffer, vertexCount uint32, instanceCount uint32, firstVertex uint32, firstInstance uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdDraw)
-	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(vertexCount), uintptr(instanceCount), uintptr(firstVertex), uintptr(firstInstance))
+	dynlib.Call5(fn, uintptr(commandBuffer), dynlib.Uint32(vertexCount), dynlib.Uint32(instanceCount), dynlib.Uint32(firstVertex), dynlib.Uint32(firstInstance))
 }
 
 // CmdDrawIndexed function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdDrawIndexed.html
 func CmdDrawIndexed(commandBuffer CommandBuffer, indexCount uint32, instanceCount uint32, firstIndex uint32, vertexOffset int32, firstInstance uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdDrawIndexed)
-	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(indexCount), uintptr(instanceCount), uintptr(firstIndex), uintptr(vertexOffset), uintptr(firstInstance))
+	dynlib.Call6(fn, uintptr(commandBuffer), dynlib.Uint32(indexCount), dynlib.Uint32(instanceCount), dynlib.Uint32(firstIndex), uintptr(vertexOffset), dynlib.Uint32(firstInstance))
 }
 
 // CmdDrawIndirect function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdDrawIndirect.html
 func CmdDrawIndirect(commandBuffer CommandBuffer, buffer Buffer, offset DeviceSize, drawCount uint32, stride uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdDrawIndirect)
-	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), uintptr(drawCount), uintptr(stride))
+	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), dynlib.Uint32(drawCount), dynlib.Uint32(stride))
 }
 
 // CmdDrawIndexedIndirect function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdDrawIndexedIndirect.html
 func CmdDrawIndexedIndirect(commandBuffer CommandBuffer, buffer Buffer, offset DeviceSize, drawCount uint32, stride uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdDrawIndexedIndirect)
-	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), uintptr(drawCount), uintptr(stride))
+	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), dynlib.Uint32(drawCount), dynlib.Uint32(stride))
 }
 
 // HasDrawIndexedIndirectCountKHR checks only the entry point. Device creation
@@ -942,13 +942,13 @@ func HasDrawIndexedIndirectCountKHR(physicalDevice PhysicalDevice) bool {
 
 func CmdDrawIndexedIndirectCountKHR(commandBuffer CommandBuffer, buffer Buffer, offset DeviceSize, countBuffer Buffer, countOffset DeviceSize, maxDrawCount, stride uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdDrawIndexedIndirectCountKHR)
-	dynlib.Call7(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), uintptr(countBuffer), uintptr(countOffset), uintptr(maxDrawCount), uintptr(stride))
+	dynlib.Call7(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), uintptr(countBuffer), uintptr(countOffset), dynlib.Uint32(maxDrawCount), dynlib.Uint32(stride))
 }
 
 // CmdDispatch function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdDispatch.html
 func CmdDispatch(commandBuffer CommandBuffer, x uint32, y uint32, z uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdDispatch)
-	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(x), uintptr(y), uintptr(z))
+	dynlib.Call4(fn, uintptr(commandBuffer), dynlib.Uint32(x), dynlib.Uint32(y), dynlib.Uint32(z))
 }
 
 // CmdDispatchIndirect function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdDispatchIndirect.html
@@ -960,31 +960,31 @@ func CmdDispatchIndirect(commandBuffer CommandBuffer, buffer Buffer, offset Devi
 // CmdCopyBuffer function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdCopyBuffer.html
 func CmdCopyBuffer(commandBuffer CommandBuffer, srcBuffer Buffer, dstBuffer Buffer, regionCount uint32, pRegions *BufferCopy) {
 	fn := dispatchFor(commandBuffer).required(vkCmdCopyBuffer)
-	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(srcBuffer), uintptr(dstBuffer), uintptr(regionCount), uintptr(unsafe.Pointer(pRegions)))
+	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(srcBuffer), uintptr(dstBuffer), dynlib.Uint32(regionCount), uintptr(unsafe.Pointer(pRegions)))
 }
 
 // CmdCopyImage function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdCopyImage.html
 func CmdCopyImage(commandBuffer CommandBuffer, srcImage Image, srcImageLayout vulkan_const.ImageLayout, dstImage Image, dstImageLayout vulkan_const.ImageLayout, regionCount uint32, pRegions *ImageCopy) {
 	fn := dispatchFor(commandBuffer).required(vkCmdCopyImage)
-	dynlib.Call7(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstImage), uintptr(dstImageLayout), uintptr(regionCount), uintptr(unsafe.Pointer(pRegions)))
+	dynlib.Call7(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstImage), uintptr(dstImageLayout), dynlib.Uint32(regionCount), uintptr(unsafe.Pointer(pRegions)))
 }
 
 // CmdBlitImage function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdBlitImage.html
 func CmdBlitImage(commandBuffer CommandBuffer, srcImage Image, srcImageLayout vulkan_const.ImageLayout, dstImage Image, dstImageLayout vulkan_const.ImageLayout, regionCount uint32, pRegions *ImageBlit, filter vulkan_const.Filter) {
 	fn := dispatchFor(commandBuffer).required(vkCmdBlitImage)
-	dynlib.Call8(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstImage), uintptr(dstImageLayout), uintptr(regionCount), uintptr(unsafe.Pointer(pRegions)), uintptr(filter))
+	dynlib.Call8(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstImage), uintptr(dstImageLayout), dynlib.Uint32(regionCount), uintptr(unsafe.Pointer(pRegions)), uintptr(filter))
 }
 
 // CmdCopyBufferToImage function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdCopyBufferToImage.html
 func CmdCopyBufferToImage(commandBuffer CommandBuffer, srcBuffer Buffer, dstImage Image, dstImageLayout vulkan_const.ImageLayout, regionCount uint32, pRegions *BufferImageCopy) {
 	fn := dispatchFor(commandBuffer).required(vkCmdCopyBufferToImage)
-	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(srcBuffer), uintptr(dstImage), uintptr(dstImageLayout), uintptr(regionCount), uintptr(unsafe.Pointer(pRegions)))
+	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(srcBuffer), uintptr(dstImage), uintptr(dstImageLayout), dynlib.Uint32(regionCount), uintptr(unsafe.Pointer(pRegions)))
 }
 
 // CmdCopyImageToBuffer function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdCopyImageToBuffer.html
 func CmdCopyImageToBuffer(commandBuffer CommandBuffer, srcImage Image, srcImageLayout vulkan_const.ImageLayout, dstBuffer Buffer, regionCount uint32, pRegions *BufferImageCopy) {
 	fn := dispatchFor(commandBuffer).required(vkCmdCopyImageToBuffer)
-	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstBuffer), uintptr(regionCount), uintptr(unsafe.Pointer(pRegions)))
+	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstBuffer), dynlib.Uint32(regionCount), uintptr(unsafe.Pointer(pRegions)))
 }
 
 // CmdUpdateBuffer function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdUpdateBuffer.html
@@ -996,91 +996,91 @@ func CmdUpdateBuffer(commandBuffer CommandBuffer, dstBuffer Buffer, dstOffset De
 // CmdFillBuffer function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdFillBuffer.html
 func CmdFillBuffer(commandBuffer CommandBuffer, dstBuffer Buffer, dstOffset DeviceSize, size DeviceSize, data uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdFillBuffer)
-	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(dstBuffer), uintptr(dstOffset), uintptr(size), uintptr(data))
+	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(dstBuffer), uintptr(dstOffset), uintptr(size), dynlib.Uint32(data))
 }
 
 // CmdClearColorImage function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdClearColorImage.html
 func CmdClearColorImage(commandBuffer CommandBuffer, image Image, imageLayout vulkan_const.ImageLayout, pColor *ClearColorValue, rangeCount uint32, pRanges *ImageSubresourceRange) {
 	fn := dispatchFor(commandBuffer).required(vkCmdClearColorImage)
-	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(image), uintptr(imageLayout), uintptr(unsafe.Pointer(pColor)), uintptr(rangeCount), uintptr(unsafe.Pointer(pRanges)))
+	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(image), uintptr(imageLayout), uintptr(unsafe.Pointer(pColor)), dynlib.Uint32(rangeCount), uintptr(unsafe.Pointer(pRanges)))
 }
 
 // CmdClearDepthStencilImage function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdClearDepthStencilImage.html
 func CmdClearDepthStencilImage(commandBuffer CommandBuffer, image Image, imageLayout vulkan_const.ImageLayout, pDepthStencil *ClearDepthStencilValue, rangeCount uint32, pRanges *ImageSubresourceRange) {
 	fn := dispatchFor(commandBuffer).required(vkCmdClearDepthStencilImage)
-	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(image), uintptr(imageLayout), uintptr(unsafe.Pointer(pDepthStencil)), uintptr(rangeCount), uintptr(unsafe.Pointer(pRanges)))
+	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(image), uintptr(imageLayout), uintptr(unsafe.Pointer(pDepthStencil)), dynlib.Uint32(rangeCount), uintptr(unsafe.Pointer(pRanges)))
 }
 
 // CmdClearAttachments function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdClearAttachments.html
 func CmdClearAttachments(commandBuffer CommandBuffer, attachmentCount uint32, pAttachments *ClearAttachment, rectCount uint32, pRects *ClearRect) {
 	fn := dispatchFor(commandBuffer).required(vkCmdClearAttachments)
-	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(attachmentCount), uintptr(unsafe.Pointer(pAttachments)), uintptr(rectCount), uintptr(unsafe.Pointer(pRects)))
+	dynlib.Call5(fn, uintptr(commandBuffer), dynlib.Uint32(attachmentCount), uintptr(unsafe.Pointer(pAttachments)), dynlib.Uint32(rectCount), uintptr(unsafe.Pointer(pRects)))
 }
 
 // CmdResolveImage function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdResolveImage.html
 func CmdResolveImage(commandBuffer CommandBuffer, srcImage Image, srcImageLayout vulkan_const.ImageLayout, dstImage Image, dstImageLayout vulkan_const.ImageLayout, regionCount uint32, pRegions *ImageResolve) {
 	fn := dispatchFor(commandBuffer).required(vkCmdResolveImage)
-	dynlib.Call7(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstImage), uintptr(dstImageLayout), uintptr(regionCount), uintptr(unsafe.Pointer(pRegions)))
+	dynlib.Call7(fn, uintptr(commandBuffer), uintptr(srcImage), uintptr(srcImageLayout), uintptr(dstImage), uintptr(dstImageLayout), dynlib.Uint32(regionCount), uintptr(unsafe.Pointer(pRegions)))
 }
 
 // CmdSetEvent function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdSetEvent.html
 func CmdSetEvent(commandBuffer CommandBuffer, event Event, stageMask PipelineStageFlags) {
 	fn := dispatchFor(commandBuffer).required(vkCmdSetEvent)
-	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(event), uintptr(stageMask))
+	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(event), dynlib.Uint32(stageMask))
 }
 
 // CmdResetEvent function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdResetEvent.html
 func CmdResetEvent(commandBuffer CommandBuffer, event Event, stageMask PipelineStageFlags) {
 	fn := dispatchFor(commandBuffer).required(vkCmdResetEvent)
-	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(event), uintptr(stageMask))
+	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(event), dynlib.Uint32(stageMask))
 }
 
 // CmdWaitEvents function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdWaitEvents.html
 func CmdWaitEvents(commandBuffer CommandBuffer, eventCount uint32, pEvents *Event, srcStageMask PipelineStageFlags, dstStageMask PipelineStageFlags, memoryBarrierCount uint32, pMemoryBarriers *MemoryBarrier, bufferMemoryBarrierCount uint32, pBufferMemoryBarriers *BufferMemoryBarrier, imageMemoryBarrierCount uint32, pImageMemoryBarriers *ImageMemoryBarrier) {
 	fn := dispatchFor(commandBuffer).required(vkCmdWaitEvents)
-	dynlib.Call11(fn, uintptr(commandBuffer), uintptr(eventCount), uintptr(unsafe.Pointer(pEvents)), uintptr(srcStageMask), uintptr(dstStageMask), uintptr(memoryBarrierCount), uintptr(unsafe.Pointer(pMemoryBarriers)), uintptr(bufferMemoryBarrierCount), uintptr(unsafe.Pointer(pBufferMemoryBarriers)), uintptr(imageMemoryBarrierCount), uintptr(unsafe.Pointer(pImageMemoryBarriers)))
+	dynlib.Call11(fn, uintptr(commandBuffer), dynlib.Uint32(eventCount), uintptr(unsafe.Pointer(pEvents)), dynlib.Uint32(srcStageMask), dynlib.Uint32(dstStageMask), dynlib.Uint32(memoryBarrierCount), uintptr(unsafe.Pointer(pMemoryBarriers)), dynlib.Uint32(bufferMemoryBarrierCount), uintptr(unsafe.Pointer(pBufferMemoryBarriers)), dynlib.Uint32(imageMemoryBarrierCount), uintptr(unsafe.Pointer(pImageMemoryBarriers)))
 }
 
 // CmdPipelineBarrier function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdPipelineBarrier.html
 func CmdPipelineBarrier(commandBuffer CommandBuffer, srcStageMask PipelineStageFlags, dstStageMask PipelineStageFlags, dependencyFlags DependencyFlags, memoryBarrierCount uint32, pMemoryBarriers *MemoryBarrier, bufferMemoryBarrierCount uint32, pBufferMemoryBarriers *BufferMemoryBarrier, imageMemoryBarrierCount uint32, pImageMemoryBarriers *ImageMemoryBarrier) {
 	fn := dispatchFor(commandBuffer).required(vkCmdPipelineBarrier)
-	dynlib.Call10(fn, uintptr(commandBuffer), uintptr(srcStageMask), uintptr(dstStageMask), uintptr(dependencyFlags), uintptr(memoryBarrierCount), uintptr(unsafe.Pointer(pMemoryBarriers)), uintptr(bufferMemoryBarrierCount), uintptr(unsafe.Pointer(pBufferMemoryBarriers)), uintptr(imageMemoryBarrierCount), uintptr(unsafe.Pointer(pImageMemoryBarriers)))
+	dynlib.Call10(fn, uintptr(commandBuffer), dynlib.Uint32(srcStageMask), dynlib.Uint32(dstStageMask), dynlib.Uint32(dependencyFlags), dynlib.Uint32(memoryBarrierCount), uintptr(unsafe.Pointer(pMemoryBarriers)), dynlib.Uint32(bufferMemoryBarrierCount), uintptr(unsafe.Pointer(pBufferMemoryBarriers)), dynlib.Uint32(imageMemoryBarrierCount), uintptr(unsafe.Pointer(pImageMemoryBarriers)))
 }
 
 // CmdBeginQuery function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdBeginQuery.html
 func CmdBeginQuery(commandBuffer CommandBuffer, queryPool QueryPool, query uint32, flags QueryControlFlags) {
 	fn := dispatchFor(commandBuffer).required(vkCmdBeginQuery)
-	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(queryPool), uintptr(query), uintptr(flags))
+	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(queryPool), dynlib.Uint32(query), dynlib.Uint32(flags))
 }
 
 // CmdEndQuery function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdEndQuery.html
 func CmdEndQuery(commandBuffer CommandBuffer, queryPool QueryPool, query uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdEndQuery)
-	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(queryPool), uintptr(query))
+	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(queryPool), dynlib.Uint32(query))
 }
 
 // CmdResetQueryPool function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdResetQueryPool.html
 func CmdResetQueryPool(commandBuffer CommandBuffer, queryPool QueryPool, firstQuery uint32, queryCount uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdResetQueryPool)
-	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(queryPool), uintptr(firstQuery), uintptr(queryCount))
+	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(queryPool), dynlib.Uint32(firstQuery), dynlib.Uint32(queryCount))
 }
 
 // CmdWriteTimestamp function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdWriteTimestamp.html
 func CmdWriteTimestamp(commandBuffer CommandBuffer, pipelineStage vulkan_const.PipelineStageFlagBits, queryPool QueryPool, query uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdWriteTimestamp)
-	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(pipelineStage), uintptr(queryPool), uintptr(query))
+	dynlib.Call4(fn, uintptr(commandBuffer), uintptr(pipelineStage), uintptr(queryPool), dynlib.Uint32(query))
 }
 
 // CmdCopyQueryPoolResults function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdCopyQueryPoolResults.html
 func CmdCopyQueryPoolResults(commandBuffer CommandBuffer, queryPool QueryPool, firstQuery uint32, queryCount uint32, dstBuffer Buffer, dstOffset DeviceSize, stride DeviceSize, flags QueryResultFlags) {
 	fn := dispatchFor(commandBuffer).required(vkCmdCopyQueryPoolResults)
-	dynlib.Call8(fn, uintptr(commandBuffer), uintptr(queryPool), uintptr(firstQuery), uintptr(queryCount), uintptr(dstBuffer), uintptr(dstOffset), uintptr(stride), uintptr(flags))
+	dynlib.Call8(fn, uintptr(commandBuffer), uintptr(queryPool), dynlib.Uint32(firstQuery), dynlib.Uint32(queryCount), uintptr(dstBuffer), uintptr(dstOffset), uintptr(stride), dynlib.Uint32(flags))
 }
 
 // CmdPushConstants function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdPushConstants.html
 func CmdPushConstants(commandBuffer CommandBuffer, layout PipelineLayout, stageFlags ShaderStageFlags, offset uint32, size uint32, pValues unsafe.Pointer) {
 	fn := dispatchFor(commandBuffer).required(vkCmdPushConstants)
-	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(layout), uintptr(stageFlags), uintptr(offset), uintptr(size), uintptr(pValues))
+	dynlib.Call6(fn, uintptr(commandBuffer), uintptr(layout), dynlib.Uint32(stageFlags), dynlib.Uint32(offset), dynlib.Uint32(size), uintptr(pValues))
 }
 
 // CmdBeginRenderPass function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdBeginRenderPass.html
@@ -1104,7 +1104,7 @@ func CmdEndRenderPass(commandBuffer CommandBuffer) {
 // CmdExecuteCommands function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdExecuteCommands.html
 func CmdExecuteCommands(commandBuffer CommandBuffer, commandBufferCount uint32, pCommandBuffers *CommandBuffer) {
 	fn := dispatchFor(commandBuffer).required(vkCmdExecuteCommands)
-	dynlib.Call3(fn, uintptr(commandBuffer), uintptr(commandBufferCount), uintptr(unsafe.Pointer(pCommandBuffers)))
+	dynlib.Call3(fn, uintptr(commandBuffer), dynlib.Uint32(commandBufferCount), uintptr(unsafe.Pointer(pCommandBuffers)))
 }
 
 // DestroySurface function as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDestroySurfaceKHR
@@ -1124,7 +1124,7 @@ func GetPhysicalDeviceSurfaceSupport(physicalDevice PhysicalDevice, queueFamilyI
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(physicalDevice), uintptr(queueFamilyIndex), uintptr(surface), uintptr(unsafe.Pointer(pSupported)))))
+	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(physicalDevice), dynlib.Uint32(queueFamilyIndex), uintptr(surface), uintptr(unsafe.Pointer(pSupported)))))
 }
 
 // GetPhysicalDeviceSurfaceCapabilities function as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkGetPhysicalDeviceSurfaceCapabilitiesKHR
@@ -1234,7 +1234,7 @@ func GetDisplayPlaneSupportedDisplays(physicalDevice PhysicalDevice, planeIndex 
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(physicalDevice), uintptr(planeIndex), uintptr(unsafe.Pointer(pDisplayCount)), uintptr(unsafe.Pointer(pDisplays)))))
+	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(physicalDevice), dynlib.Uint32(planeIndex), uintptr(unsafe.Pointer(pDisplayCount)), uintptr(unsafe.Pointer(pDisplays)))))
 }
 
 // GetDisplayModeProperties function as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkGetDisplayModePropertiesKHR
@@ -1264,7 +1264,7 @@ func GetDisplayPlaneCapabilities(physicalDevice PhysicalDevice, mode DisplayMode
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(physicalDevice), uintptr(mode), uintptr(planeIndex), uintptr(unsafe.Pointer(pCapabilities)))))
+	return vulkan_const.Result(int32(dynlib.Call4(fn, uintptr(physicalDevice), uintptr(mode), dynlib.Uint32(planeIndex), uintptr(unsafe.Pointer(pCapabilities)))))
 }
 
 // CreateDisplayPlaneSurface function as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkCreateDisplayPlaneSurfaceKHR
@@ -1284,7 +1284,7 @@ func CreateSharedSwapchains(device Device, swapchainCount uint32, pCreateInfos *
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call5(fn, uintptr(device), uintptr(swapchainCount), uintptr(unsafe.Pointer(pCreateInfos)), uintptr(unsafe.Pointer(pAllocator)), uintptr(unsafe.Pointer(pSwapchains)))))
+	return vulkan_const.Result(int32(dynlib.Call5(fn, uintptr(device), dynlib.Uint32(swapchainCount), uintptr(unsafe.Pointer(pCreateInfos)), uintptr(unsafe.Pointer(pAllocator)), uintptr(unsafe.Pointer(pSwapchains)))))
 }
 
 // CreateDebugReportCallback function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCreateDebugReportCallbackEXT.html
@@ -1321,7 +1321,7 @@ func DebugReportMessage(instance Instance, flags DebugReportFlags, objectType vu
 	if fn == 0 {
 		return
 	}
-	dynlib.Call8(fn, uintptr(instance), uintptr(flags), uintptr(objectType), uintptr(object), uintptr(location), uintptr(messageCode), uintptr(unsafe.Pointer(stringPtr(pLayerPrefix))), uintptr(unsafe.Pointer(stringPtr(pMessage))))
+	dynlib.Call8(fn, uintptr(instance), dynlib.Uint32(flags), uintptr(objectType), uintptr(object), uintptr(location), uintptr(messageCode), uintptr(unsafe.Pointer(stringPtr(pLayerPrefix))), uintptr(unsafe.Pointer(stringPtr(pMessage))))
 }
 
 // GetRefreshCycleDurationGOOGLE function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkGetRefreshCycleDurationGOOGLE.html

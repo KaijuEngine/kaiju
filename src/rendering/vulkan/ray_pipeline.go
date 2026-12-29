@@ -76,7 +76,7 @@ func CreateRayTracingPipelinesKHR(device Device, cache PipelineCache, count uint
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call7(fn, uintptr(device), 0, uintptr(cache), uintptr(count), uintptr(unsafe.Pointer(infos)), uintptr(unsafe.Pointer(allocator)), uintptr(unsafe.Pointer(pipelines)))))
+	return vulkan_const.Result(int32(dynlib.Call7(fn, uintptr(device), 0, uintptr(cache), dynlib.Uint32(count), uintptr(unsafe.Pointer(infos)), uintptr(unsafe.Pointer(allocator)), uintptr(unsafe.Pointer(pipelines)))))
 }
 
 func GetRayTracingShaderGroupHandlesKHR(device Device, pipeline Pipeline, first, count uint32, size uintptr, data unsafe.Pointer) vulkan_const.Result {
@@ -84,10 +84,10 @@ func GetRayTracingShaderGroupHandlesKHR(device Device, pipeline Pipeline, first,
 	if fn == 0 {
 		return vulkan_const.ErrorFeatureNotPresent
 	}
-	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(pipeline), uintptr(first), uintptr(count), size, uintptr(data))))
+	return vulkan_const.Result(int32(dynlib.Call6(fn, uintptr(device), uintptr(pipeline), dynlib.Uint32(first), dynlib.Uint32(count), size, uintptr(data))))
 }
 
 func CmdTraceRaysKHR(cmd CommandBuffer, gen, miss, hit, callable *StridedDeviceAddressRegionKHR, w, h, d uint32) {
 	fn := dispatchFor(cmd).required(vkCmdTraceRaysKHR)
-	dynlib.Call8(fn, uintptr(cmd), uintptr(unsafe.Pointer(gen)), uintptr(unsafe.Pointer(miss)), uintptr(unsafe.Pointer(hit)), uintptr(unsafe.Pointer(callable)), uintptr(w), uintptr(h), uintptr(d))
+	dynlib.Call8(fn, uintptr(cmd), uintptr(unsafe.Pointer(gen)), uintptr(unsafe.Pointer(miss)), uintptr(unsafe.Pointer(hit)), uintptr(unsafe.Pointer(callable)), dynlib.Uint32(w), dynlib.Uint32(h), dynlib.Uint32(d))
 }
