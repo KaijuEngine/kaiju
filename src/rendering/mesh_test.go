@@ -229,6 +229,26 @@ func TestMeshAnchoredQuadPivots(t *testing.T) {
 	}
 }
 
+func TestFrustumMeshDepth(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	var inv matrix.Mat4
+	inv.Perspective(matrix.Deg2Rad(60), 1, 1, 2)
+	inv.Inverse()
+	box := NewMeshFrustumBox(&cache, inv)
+	view := NewMeshFrustum(&cache, "frustum", inv)
+	assertMeshCounts(t, box, 8, 24)
+	assertMeshCounts(t, view, 8, 24)
+	for i, v := range box.pendingVerts {
+		clipZ, viewZ := matrix.Float(1), matrix.Float(-2)
+		if i >= 4 {
+			clipZ, viewZ = 0, -1
+		}
+		if v.Position.Z() != clipZ || view.pendingVerts[i].Position.Z() != viewZ {
+			t.Errorf("frustum corner %d: clip %v, view %v", i, v.Position, view.pendingVerts[i].Position)
+		}
+	}
+}
+
 func TestMeshGridLinePointAndWireShapes(t *testing.T) {
 	cache := NewMeshCache(nil, nil)
 	grid := NewMeshGrid(&cache, "grid", []matrix.Vec3{{0, 0, 0}, {1, 0, 0}}, matrix.ColorRed())

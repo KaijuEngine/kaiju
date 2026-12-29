@@ -389,6 +389,15 @@ func (c *StandardCamera) updateFrustum() {
 	defer tracing.NewRegion("StandardCamera.updateFrustum").End()
 	vp := matrix.Mat4Multiply(c.view, c.projection)
 	c.frustum.ExtractPlanes(vp)
+	if !c.isOrthographic {
+		// At large far/near ratios, clip W and Z nearly cancel. Use the
+		// equivalent view-space test z + far >= 0 for the far plane.
+		z := c.view.ColumnVector(2)
+		c.frustum.Planes[5] = geometry.Plane{
+			Normal: z.AsVec3(),
+			Dot:    z.W() + matrix.Float(c.farPlane),
+		}
+	}
 }
 
 func (c *StandardCamera) internalRayCast(cursorPosition matrix.Vec2, pos matrix.Vec3) geometry.Ray {

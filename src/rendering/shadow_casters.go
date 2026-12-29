@@ -39,9 +39,15 @@ func (k *casterFrusta) otherFrustum() geometry.Frustum {
 func shadowCasterFrustum(m matrix.Mat4, update shadowUpdate) geometry.Frustum {
 	var f geometry.Frustum
 	f.ExtractPlanes(m)
+	if m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
+		return f
+	}
+	// Keep an extra cascade depth upstream for depth-clamped shaders
+	// and card overhang. For shaders with known clipping rules,
+	// limitShadowDepth tightens this plane.
+	f.Planes[4].Dot++
 	if update.w <= 0 || update.h <= 0 || update.x < 0 || update.y < 0 ||
-		update.w > lightDepthMapWidth-update.x || update.h > lightDepthMapHeight-update.y ||
-		m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
+		update.w > lightDepthMapWidth-update.x || update.h > lightDepthMapHeight-update.y {
 		return f
 	}
 	// Clip coordinates already account for Vulkan's Y convention. The

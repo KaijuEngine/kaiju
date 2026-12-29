@@ -652,6 +652,12 @@ func TestMat4Perspective(t *testing.T) {
 	if Abs(m[x0y0]-f) > approxDelta {
 		t.Errorf("Perspective x0y0 = %v, want ~%v", m[x0y0], f)
 	}
+	for _, tc := range []struct{ distance, depth Float }{{0.1, 0}, {100, 1}} {
+		clip := Mat4MultiplyVec4(m, Vec4{0, 0, -tc.distance, 1})
+		if got := clip.Z() / clip.W(); Abs(got-tc.depth) > approxDelta {
+			t.Errorf("depth at %v = %v, want %v", tc.distance, got, tc.depth)
+		}
+	}
 }
 
 // -----------------------------------------------------------------------
