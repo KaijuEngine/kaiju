@@ -4,6 +4,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -121,6 +122,72 @@ func TestRejectedShaderSkipsDrawDescriptors(t *testing.T) {
 	}
 	if !g.passes.shadowFailed || !groups[2].destroyed {
 		t.Fatal("missing caster cached or empty sprite batch retained")
+	}
+}
+
+// CheckRejectedShaderReload exercises the private descriptor path on the
+// Vulkan device created by the external windowing test.
+func CheckRejectedShaderReload(t *testing.T, g *GPUDevice, db assets.Database, instance DrawInstance) {
+	t.Helper()
+	cache := NewShaderCache(g, db)
+	defer cache.Destroy()
+	g.Painter.caches = materialCacheFixture{shaders: &cache}
+	data := MaterialData{
+		Shader:         "shaders/editor_pick.shader",
+		RenderPass:     "passes/editor_pick.renderpass",
+		ShaderPipeline: "pipelines/editor_pick.shaderpipeline",
+	}
+	mat, err := data.Compile(db, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The reflected layout still describes editor_pick, but the binary
+	// was replaced before the render thread processed the pending shader.
+	db.Cache(mat.shaderInfo.Vertex, stockStage(t, "basic.vert"))
+	db.Cache(mat.shaderInfo.Fragment, stockStage(t, "editor_pick.frag"))
+	cache.CreatePending()
+	if mat.Shader.RenderId.IsValid() {
+		t.Fatal("stale vertex binary was accepted")
+	}
+
+	groups := []DrawInstanceGroup{NewDrawInstanceGroup(&Mesh{MeshId: testReadyMeshID()}, instance.Size(), nil)}
+	group := &groups[0]
+	group.MaterialInstance = mat.CreateInstance(nil)
+	group.AddInstance(instance)
+	defer g.LogicalDevice.DestroyGroup(group)
+	draw := func() bool {
+		g.passes.shadowFailed = false
+		return g.writeDrawingDescriptors(mat, groups, nil, LightsForRender{}, &drawShadowBindings{}, RenderViewFrame{}, RenderLayerAll, &opaqueSplit{}, 0)
+	}
+	for range 2 {
+		if draw() || !g.passes.shadowFailed || len(group.viewStates) != 0 {
+			t.Fatal("rejected shader did not skip the draw cleanly")
+		}
+	}
+
+	db.Cache(mat.shaderInfo.Vertex, stockStage(t, "editor_pick.vert"))
+	if err := cache.ReloadShaders(mat.shaderInfo); err != nil {
+		t.Fatal(err)
+	}
+	cache.CreatePending()
+	if !mat.Shader.RenderId.IsValid() {
+		t.Fatal("corrected shader did not create a graphics pipeline")
+	}
+	batch := &g.Painter.drawScratch.descriptors
+	for i := range g.LogicalDevice.SwapChain.Images {
+		g.Painter.currentFrame = i
+		if !draw() || g.passes.shadowFailed {
+			t.Fatalf("draw did not recover for frame slot %d", i)
+		}
+		state := group.viewStates[nil]
+		if state == nil || state.visibleCount != 1 || state.descriptorLayout != mat.Shader.RenderId.descriptorSetLayout {
+			t.Fatalf("missing instance or wrong descriptor layout for frame slot %d", i)
+		}
+		set := state.descriptorSets[i]
+		if !set.IsValid() || len(batch.writes) == 0 || batch.writes[0].DstSet != vk.DescriptorSet(set.Handle) {
+			t.Fatalf("missing descriptor write for frame slot %d", i)
+		}
+		batch.submit(vk.Device(g.LogicalDevice.Handle))
 	}
 }
 
