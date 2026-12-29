@@ -156,9 +156,9 @@ func TestPendingImageWritesCoalesceAndClonePayloads(t *testing.T) {
 
 func TestPendingImageWriteOrderAndOffsets(t *testing.T) {
 	dev := &GPUDevice{}
-	var a, b int
-	gray := &Texture{TextureId: TextureId{Image: gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(&a)}}, Format: gpu_types.FormatR8Unorm, Width: 3, Height: 1}}
-	color := &Texture{TextureId: TextureId{Image: gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(&b)}}, Format: gpu_types.FormatR8g8b8a8Unorm, Width: 3, Height: 1}}
+	gray := &Texture{TextureId: TextureId{Format: gpu_types.FormatR8Unorm, Width: 3, Height: 1}}
+	color := &Texture{TextureId: TextureId{Format: gpu_types.FormatR8g8b8a8Unorm, Width: 3, Height: 1}}
+	gray.Image.Handle, color.Image.Handle = 1, 2
 	write := func(tex *Texture, req ...GPUImageWriteRequest) {
 		t.Helper()
 		if err := dev.queueTextureWritePixels(tex, req); err != nil {
