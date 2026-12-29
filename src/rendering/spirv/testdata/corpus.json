@@ -979,6 +979,7 @@
     "set 0 binding 1 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
     "set 0 binding 3 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4",
+    "set 0 binding 5 storage buffer x1 read=true write=true [0,0) {0:[]uvec2/a8} runtime=0/8",
     "set 0 binding 6 uniform buffer x1 [0,1392) {0:mat4/m16 64:vec4 80:[20]{0:vec4 16:vec4 32:vec4 48:vec4}/a64 1360:uvec4 1376:vec4}",
     "set 0 binding 7 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",

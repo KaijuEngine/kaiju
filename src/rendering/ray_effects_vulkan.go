@@ -527,6 +527,10 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 	}
 	motion := data.setRaster(w, h, textures[1], state.temporal, settings.Denoise)
 	e.prepareFilter(u, settings, data)
+	if software {
+		scene := g.rays.software
+		e.prepareSurfaceReuse(data, &scene.reuse, scene.tree.meshRevision, &g.rays.materials)
+	}
 	if narrowGPUFloats {
 		rayLightingLayout.pack(lightingDst, unsafe.Pointer(data))
 	}
@@ -587,11 +591,14 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 		vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(e.id.computePipeline.Handle))
 		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &e.sets[slot], 0, nil)
 	}
-	vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, (&pushWords{}).data(&rayPushLayout, unsafe.Pointer(&e.push)))
 	tw, th := w, h
 	if indirect != nil {
 		tw, th = settings.surfaceExtent(w, h)
 	}
+	if software && e.push.ao[1] > 0 {
+		e.queueSurfaceTraces(cmd, layout, tw, th)
+	}
+	vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, (&pushWords{}).data(&rayPushLayout, unsafe.Pointer(&e.push)))
 	if trace != compute {
 		vk.CmdBindPipeline(cmd, vc.PipelineBindPointRayTracingKHR, indirect.pipeline.handle)
 		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointRayTracingKHR, layout, 0, 1, &e.sets[slot], 0, nil)

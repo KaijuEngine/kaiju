@@ -69,6 +69,7 @@ type rayVertexPatch struct {
 }
 
 type rayMaterials struct {
+	atlasRevision  uint64
 	slots          [maxFramesInFlight]rayMaterialSlot
 	records, atlas []uint32
 	tiles          map[*rayImage]uint32
@@ -215,6 +216,7 @@ func (m *rayMaterials) appendHit(item *rayInstance, vertices, indices uint64) ui
 }
 
 func (m *rayMaterials) resetAtlas() {
+	m.atlasRevision++
 	clear(m.responses)
 	if m.tiles == nil {
 		m.tiles = make(map[*rayImage]uint32)

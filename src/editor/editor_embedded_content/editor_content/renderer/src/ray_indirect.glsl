@@ -26,10 +26,10 @@ layout(std140,binding=6) uniform Lighting {
 };
 layout(push_constant) uniform Settings {
     vec4 ambient;    // incident diffuse and shadow reach
-    vec4 reflection; // distance, strength, max roughness (or GI-only pitch), samples
+    vec4 reflection; // distance, strength (software reuse bank), max roughness (GI pitch), samples
     vec4 camera;     // position and receiver cutoff
     vec4 gi;         // distance, strength, sample phase, surface quality
-    vec4 tuning;     // lights, history weight, pass (0 raw, 1 trace, 2 output, 3 grid filter), view
+    vec4 tuning;     // lights, history weight, pass (0 raw, 1 trace, 2 output, 3 grid, 4 queue, 5 clear), view
 };
 
 const float pi = 3.14159265;
@@ -211,6 +211,9 @@ vec3 unpackF2x11_1x10(uint bits) {
 vec4 unpackRaySignal(uint bits) { return vec4(unpackF2x11_1x10(bits), 0); }
 #include "ray_surface.glsl"
 #include "surface_gi.glsl"
+#ifdef KAIJU_SOFTWARE_GI
+#include "surface_reuse.glsl"
+#endif
 
 vec3 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec2 factors, vec4 motion) {
     vec3 sum = unpackF2x11_1x10(raw[pixel.y*size.x+pixel.x]);
@@ -248,6 +251,21 @@ void main() {
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
 #endif
     ivec2 size=ivec2(raster.xy);
+#ifdef KAIJU_SOFTWARE_GI
+    if (reflection.y > 0.0) {
+        if (tuning.z == 5.0) {
+            if (gl_LocalInvocationIndex == 0u) nextHistory[0].x = 0u;
+            return;
+        }
+        if (tuning.z == 4.0) {
+            queueSurfaceGrid(pixel,size);
+            return;
+        }
+        uint item = (gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x)*64u+gl_LocalInvocationIndex;
+        if (item >= nextHistory[0].x) return;
+        pixel = ivec2(nextHistory[1u+item]);
+    }
+#endif
     int pitch = surfacePitch();
 #ifdef KAIJU_SURFACE_DISPLAY
     // Every invocation reaches the workgroup barrier, even at partial edges.
@@ -300,6 +318,13 @@ void main() {
         }
         if (tuning.z==1.0) {
             raw[index]=packF2x11_1x10(value);
+#ifdef KAIJU_SOFTWARE_GI
+            if (reflection.y > 0.0) {
+                int cells = extent.x*extent.y;
+                int bank = (int(reflection.y)-1)&1;
+                raw[cells+(bank*cells+index)*sampleWords+6] = raw[index];
+            }
+#endif
             return;
         }
 #endif

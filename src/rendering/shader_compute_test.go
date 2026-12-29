@@ -29,8 +29,11 @@ func TestBuiltinComputeLayouts(t *testing.T) {
 			case rayResolveShader:
 				checkRayIndirectLayout(t, code, spirv.Compute, 0, 6, false)
 				return
-			case rayIndirectShader, raySoftwareShader:
-				checkRayIndirectLayout(t, code, spirv.Compute, 0, 8, file == raySoftwareShader)
+			case rayIndirectShader:
+				checkRayIndirectLayout(t, code, spirv.Compute, 0, 8, false)
+				return
+			case raySoftwareShader:
+				checkRayIndirectLayout(t, code, spirv.Compute, 0, 9, true)
 				return
 			case rayEffectsShader:
 				checkRayEffectsLayout(t, code)

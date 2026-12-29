@@ -62,8 +62,10 @@ func checkRayIndirectLayout(t *testing.T, code []byte, model spirv.ExecutionMode
 		index := first + i
 		if model == spirv.Compute && count == 6 && i > 0 {
 			index++ // resolve has no traversal binding
+		} else if software && i >= 4 {
+			index++ // binding 5 is scratch for pending cells, binding 4 is never read
 		} else if (model == spirv.RayGeneration || model == spirv.Compute && count == 8) && i >= 4 {
-			index += 2 // trace never reads or writes filtered image history
+			index += 2 // hardware trace skips both display history buffers
 		}
 		b := bindings[index]
 		want := spirv.StorageBuffer
@@ -80,6 +82,9 @@ func checkRayIndirectLayout(t *testing.T, code []byte, model spirv.ExecutionMode
 		}
 		if d.Binding == 6 && (d.Block == nil || d.Block.End != uint64(packedSize(rayLighting{}))) {
 			t.Fatal("incorrect lighting block")
+		}
+		if software && d.Binding == 5 && (d.Block == nil || d.Block.RuntimeStride != 8 || d.NonReadable || d.NonWritable) {
+			t.Fatal("software trace needs a read-write uvec2 work list")
 		}
 		if (d.Binding >= 7 || software && d.Binding == 1) && (d.Block == nil || d.Block.RuntimeStride != 4 || !d.NonWritable || d.NonReadable) {
 			t.Fatalf("binding %d must be a readonly word buffer", d.Binding)
