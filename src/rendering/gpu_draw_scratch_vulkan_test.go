@@ -97,6 +97,33 @@ func TestPassShadowBindings(t *testing.T) {
 	}
 }
 
+func TestRejectedShaderSkipsDrawDescriptors(t *testing.T) {
+	mat := &Material{Shader: &Shader{}, renderPass: &RenderPass{}}
+	mesh := &Mesh{MeshId: testReadyMeshID()}
+	groups := []DrawInstanceGroup{{Mesh: mesh}, {Mesh: mesh}, {Mesh: mesh, spriteBatch: true}}
+	for i := range 2 {
+		groups[i].MaterialInstance = mat
+		groups[i].AddInstance(newTestDrawInstance())
+	}
+	previous := groups[1].viewStateForView(nil)
+	previous.visibleCount = 1
+
+	g := &GPUDevice{}
+	g.LogicalDevice.SwapChain.Images = make([]TextureId, 3)
+	draw := func(mask RenderLayerMask) bool {
+		return g.writeDrawingDescriptors(mat, groups, nil, LightsForRender{}, &drawShadowBindings{}, RenderViewFrame{}, mask, &opaqueSplit{}, 0)
+	}
+	if draw(RenderLayerUI) || g.passes.shadowFailed || previous.visibleCount != 1 || groups[2].destroyed {
+		t.Fatal("unrelated layer affected by missing pipeline")
+	}
+	if draw(RenderLayerAll) || len(groups[0].viewStates) != 0 || previous.visibleCount != 0 {
+		t.Fatal("missing pipeline prepared a new draw or exposed old instances")
+	}
+	if !g.passes.shadowFailed || !groups[2].destroyed {
+		t.Fatal("missing caster cached or empty sprite batch retained")
+	}
+}
+
 func TestDrawScratchDescriptorGrowthAndReuse(t *testing.T) {
 	var s vulkanDrawScratch
 	b := &s.descriptors
