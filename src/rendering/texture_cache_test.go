@@ -93,6 +93,67 @@ func TestTextureCacheTexturePixelsReadsPendingCachedImage(t *testing.T) {
 	}
 }
 
+func TestPremultipliedTextureSharesSourceWithoutChangingIt(t *testing.T) {
+	const filter = textures.TextureFilterLinear
+	png := testPNG(t, []color.RGBA{{R: 128, A: 128}}, 1, 1)
+	db := assets.NewMockDB(map[string][]byte{"edge": png})
+	cache := NewTextureCache(nil, db)
+	base, err := cache.Texture("edge", filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tex, err := cache.PremultipliedTexture("edge", filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tex == base || tex.takePendingData().Mem[0] != 128 || !tex.UsesRawPixels() ||
+		base.takePendingData().Mem[0] != 255 || base.UsesRawPixels() {
+		t.Fatal("expected independent premultiplied and straight uploads")
+	}
+	if again, err := cache.PremultipliedTexture("edge", filter); err != nil || again != tex {
+		t.Fatal("lost cached upload", err)
+	}
+	cache.RenameTexture("edge", "new")
+	db.AddFile("new", testPNG(t, []color.RGBA{{B: 64, A: 64}}, 1, 1))
+	if err := cache.ReloadTexture("new", filter); err != nil {
+		t.Fatal(err)
+	}
+	if tex.pendingData.Mem[2] != 64 || base.pendingData.Mem[2] != 255 {
+		t.Fatal("reload lost alpha handling")
+	}
+	cache.ForceRemoveTexture("new", filter)
+	if len(cache.pendingTextures) != 0 || len(cache.variants[filter]) != 0 {
+		t.Fatal("eviction left stale variants")
+	}
+	raw, err := cache.InsertRawTexture("new", []byte{32, 0, 0, 64}, 1, 1, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.takePendingData()
+	if got, err := cache.PremultipliedTexture("new", filter); err != nil || got != raw {
+		t.Fatal("generated texture must be reused after upload", err)
+	}
+}
+
+func TestPremultipliedTextureAfterImageUpload(t *testing.T) {
+	const filter = textures.TextureFilterLinear
+	cache := NewTextureCache(nil, assets.NewMockDB(nil))
+	png := testPNG(t, []color.RGBA{{G: 128, A: 128}}, 1, 1)
+	base, err := cache.InsertImageTexture("sprite", png, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(png)
+	base.takePendingData()
+	tex, err := cache.PremultipliedTexture("sprite", filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tex.takePendingData().Mem; got[1] != 128 || got[3] != 128 {
+		t.Fatalf("image variant after upload = %v", got)
+	}
+}
+
 func TestTextureCacheUploadBudgetPrioritizesHighPriority(t *testing.T) {
 	cache := NewTextureCache(nil, assets.NewMockDB(map[string][]byte{}))
 	cache.SetUploadBudget(TextureUploadBudget{MaxCreatesPerFrame: 2})

@@ -55,8 +55,8 @@ void main() {
 			color.a *= clamp(0.5 - d / aa, 0, 1);
 		}
 	} else if (mode.x == 3) {
-		// Decoded images have straight alpha. Generated canvas images
-		// arrive premultiplied and the UI applies alpha after tinting.
+		// Generated images and premultiplied RGBA variants are filtered
+		// before tinting. The UI blend applies source alpha afterwards.
 		vec4 image = texture(texSampler, local.xy);
 		if (shape.x != 0 && image.a > 0) image.rgb /= image.a;
 		color *= image;

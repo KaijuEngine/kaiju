@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/draw"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -68,15 +67,11 @@ func (m *mediaCache) loadPixels(key string, kind int) (*image.RGBA, error) {
 		len(d.Mem)/4/d.Width < d.Height {
 		return nil, fmt.Errorf("motion: image %q requires valid RGBA8 pixels", key)
 	}
-	rect := image.Rect(0, 0, d.Width, d.Height)
-	img := &image.RGBA{Pix: d.Mem, Stride: d.Width * 4, Rect: rect}
-	if kind == iImage && d.InputType != textures.FileFormatRaw {
-		// Filter premultiplied colors. The same key can also supply a glyph
-		// atlas, whose RGB distances must survive even at zero alpha.
-		src := &image.NRGBA{Pix: d.Mem, Stride: d.Width * 4, Rect: rect}
-		img = image.NewRGBA(rect)
-		draw.Draw(img, rect, src, rect.Min, draw.Src)
+	if kind == iImage {
+		// Glyph RGB distances must survive even at zero alpha.
+		d = d.PremultipliedRGBA()
 	}
+	img := &image.RGBA{Pix: d.Mem, Stride: d.Width * 4, Rect: image.Rect(0, 0, d.Width, d.Height)}
 	if *cache == nil {
 		*cache = make(map[string]*image.RGBA)
 	}
@@ -106,7 +101,7 @@ func (m *mediaCache) layout(h *engine.Host, s *Shape) ([]mediaQuad, error) {
 	if h == nil {
 		q.pixels, err = m.loadPixels(s.image.key, iImage)
 	} else {
-		q.tex, err = h.TextureCache().Texture(s.image.key, textures.TextureFilterLinear)
+		q.tex, err = h.TextureCache().PremultipliedTexture(s.image.key, textures.TextureFilterLinear)
 		if err != nil {
 			return nil, fmt.Errorf("motion: image %q: %w", s.image.key, err)
 		}
@@ -114,7 +109,7 @@ func (m *mediaCache) layout(h *engine.Host, s *Shape) ([]mediaQuad, error) {
 			return nil, fmt.Errorf("motion: image %q has no pixels", s.image.key)
 		}
 		if q.tex.UsesRawPixels() {
-			q.half[0] = 1 // motion.frag expects premultiplied generated images.
+			q.half[0] = 1 // Undo premultiplication after filtering in the image shader.
 		}
 	}
 	if err != nil {

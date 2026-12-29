@@ -49,6 +49,7 @@ type Texture struct {
 	Filter            int
 	pendingDataMutex  sync.Mutex
 	pendingData       *textures.TextureData
+	encodedImage      []byte // Source for variants of memory-only images after upload.
 	hasTransparency   transparencyReadState
 	rawPixels         bool
 	grayView          bool
@@ -110,6 +111,15 @@ func NewTextureFromMemory(key string, data []byte, width, height int, filter tex
 func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.TextureData, error) {
 	defer tracing.NewRegion("rendering.TexturePixelsFromAsset").End()
 	key = selectKey(key)
+	source, premultiply := strings.CutPrefix(key, premultipliedPrefix)
+	data, err := texturePixelsFromSource(assetDb, source)
+	if err == nil && premultiply {
+		data = data.PremultipliedRGBA()
+	}
+	return data, err
+}
+
+func texturePixelsFromSource(assetDb assets.Database, key string) (textures.TextureData, error) {
 	if source, w, h, ok := svgSizeKey(key); ok {
 		raw, err := assetDb.Read(source)
 		if err != nil {
@@ -130,7 +140,7 @@ func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.Textu
 		}
 		return textures.ReadBaked(raw)
 	}
-	if assetDb.Exists(key) {
+	if assetDb != nil && assetDb.Exists(key) {
 		if imgBuff, err := assetDb.Read(key); err != nil {
 			return textures.TextureData{}, err
 		} else if len(imgBuff) == 0 {
@@ -162,12 +172,13 @@ func (t *Texture) replacePixels(d textures.TextureData) {
 	t.grayView = false
 	t.profileFilter = false
 	t.hasTransparency = transparencyReadStateNone
+	t.encodedImage = nil
 	t.rawPixels = d.InputType == textures.FileFormatRaw
 	t.pendingData = &d
 }
 
-// UsesRawPixels reports whether the texture received caller-supplied pixels
-// instead of a decoded image. It remains available after the GPU upload.
+// UsesRawPixels reports whether the upload used raw pixels, including
+// explicitly converted RGBA variants. It remains available after upload.
 func (t *Texture) UsesRawPixels() bool {
 	t.pendingDataMutex.Lock()
 	defer t.pendingDataMutex.Unlock()
