@@ -269,6 +269,58 @@ func (g *GPUDevice) copyBufferToImageWithCommand(cmd *CommandRecorder, buffer gp
 		vulkan_const.ImageLayoutTransferDstOptimal, 1, &region)
 }
 
+// Only copy the rectangle's payload. A caller's slice may also
+// contain pixels beyond the end of the requested region.
+func imageWriteBytes(req *GPUImageWriteRequest, bpp uintptr) uintptr {
+	w, h := req.Region.Width(), req.Region.Height()
+	if w <= 0 || h <= 0 || req.Region.X() < 0 || req.Region.Y() < 0 {
+		return 0
+	}
+	pixels := uint64(w) * uint64(h)
+	if pixels > uint64(len(req.Pixels))/uint64(bpp) {
+		return 0
+	}
+	return uintptr(pixels) * bpp
+}
+
+// Each copy targets one 2D color subresource. VUID 12483 requires
+// disjoint destinations in each command. Split before the first
+// overlap so a later write still replaces the earlier texels.
+func disjointImageCopies(regions []vk.BufferImageCopy) int {
+	for i := 1; i < len(regions); i++ {
+		b := &regions[i]
+		for j := 0; j < i; j++ {
+			a := &regions[j]
+			if int64(a.ImageOffset.X)+int64(a.ImageExtent.Width) > int64(b.ImageOffset.X) &&
+				int64(b.ImageOffset.X)+int64(b.ImageExtent.Width) > int64(a.ImageOffset.X) &&
+				int64(a.ImageOffset.Y)+int64(a.ImageExtent.Height) > int64(b.ImageOffset.Y) &&
+				int64(b.ImageOffset.Y)+int64(b.ImageExtent.Height) > int64(a.ImageOffset.Y) {
+				return i
+			}
+		}
+	}
+	return len(regions)
+}
+
+func recordImageRegionCopies(cmd *CommandRecorder, buffer gpu_types.Buffer, image gpu_types.Image, regions []vk.BufferImageCopy) {
+	for len(regions) > 0 {
+		// Bound pairwise checks on large page-table and atlas uploads.
+		const maxRegions = 128
+		n := disjointImageCopies(regions[:min(maxRegions, len(regions))])
+		vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(buffer.Handle), vk.Image(image.Handle),
+			vulkan_const.ImageLayoutTransferDstOptimal, uint32(n), &regions[0])
+		regions = regions[n:]
+		if len(regions) > 0 {
+			// A later patch replaces earlier texels. Order transfer writes
+			// without transitioning the image or rebuilding its mips twice.
+			stage := vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit)
+			access := vk.AccessFlags(vulkan_const.AccessTransferWriteBit)
+			barrier := vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: access, DstAccessMask: access}
+			vk.CmdPipelineBarrier(cmd.buffer, stage, stage, 0, 1, &barrier, 0, nil, 0, nil)
+		}
+	}
+}
+
 func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests []GPUImageWriteRequest) error {
 	defer tracing.NewRegion("Vulkan.writeBufferToImageRegion").End()
 	if len(requests) == 0 {
@@ -277,7 +329,11 @@ func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests
 	// TODO:  Might need to match up the color here...
 	memLen := uintptr(0)
 	for i := range requests {
-		memLen += uintptr(requests[i].Region.Width()) * uintptr(requests[i].Region.Height()) * BytesInPixel
+		need := imageWriteBytes(&requests[i], BytesInPixel)
+		if need == 0 || need > ^uintptr(0)-memLen {
+			return fmt.Errorf("invalid image write region %d", i)
+		}
+		memLen += need
 	}
 	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(memLen,
 		gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
@@ -293,8 +349,9 @@ func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests
 	}
 	offset := uintptr(0)
 	for i := range requests {
-		g.Memcopy(unsafe.Pointer(uintptr(stageData)+offset), requests[i].Pixels)
-		offset += uintptr(requests[i].Region.Width()) * uintptr(requests[i].Region.Height()) * BytesInPixel
+		need := uintptr(requests[i].Region.Width()) * uintptr(requests[i].Region.Height()) * BytesInPixel
+		g.Memcopy(unsafe.Add(stageData, offset), requests[i].Pixels[:need])
+		offset += need
 	}
 	g.UnmapMemory(stagingBufferMemory)
 	cmd := g.beginSingleTimeCommands()
@@ -325,8 +382,7 @@ func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests
 		}
 		regionOffset += vk.DeviceSize(requests[i].Region.Width()) * vk.DeviceSize(requests[i].Region.Height()) * vk.DeviceSize(BytesInPixel)
 	}
-	vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuffer.Handle), vk.Image(image.Handle),
-		vulkan_const.ImageLayoutTransferDstOptimal, uint32(len(regions)), &regions[0])
+	recordImageRegionCopies(cmd, stagingBuffer, image, regions)
 	// TODO:  Generate mips?
 	return nil
 }
