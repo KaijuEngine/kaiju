@@ -57,6 +57,27 @@ func (g *GPUPhysicalDevice) refreshSurfaceCapabilitiesImpl(surface unsafe.Pointe
 	return nil
 }
 
+// A driver can enumerate extended color spaces even if the instance did not
+// enable VK_EXT_swapchain_colorspace. Keep only pairs we can request unchanged.
+func (g *GPUInstance) surfaceFormats(formats []vk.SurfaceFormat) []gpu_types.SurfaceFormat {
+	supported := make([]gpu_types.SurfaceFormat, 0, len(formats))
+	for _, f := range formats {
+		if !g.extendedColorSpace && f.ColorSpace != vulkan_const.ColorSpaceSrgbNonlinear {
+			continue
+		}
+		space, ok := gpu_types.ColorSpaceFromVulkan[f.ColorSpace]
+		if !ok {
+			continue
+		}
+		sf := gpu_types.SurfaceFormat{ColorSpace: space}
+		sf.Format.FromVulkan(f.Format)
+		if sf.Format != gpu_types.FormatUndefined && vkColorSpace(sf) == f.ColorSpace {
+			supported = append(supported, sf)
+		}
+	}
+	return supported
+}
+
 // Present modes belong to the physical device and surface pair. The
 // advertised list can grow or shrink between the two Vulkan queries.
 func (g *GPUPhysicalDevice) refreshPresentModes(surface vk.Surface) error {
@@ -164,17 +185,12 @@ func listPhysicalGpuDevicesImpl(inst *GPUApplicationInstance) ([]GPUPhysicalDevi
 		}
 		// Surface formats
 		var formatCount uint32
-		vk.GetPhysicalDeviceSurfaceFormats(vkDevices[i], vkSurface, &formatCount, nil)
-		if formatCount > 0 {
-			devices[i].SurfaceFormats = make([]gpu_types.SurfaceFormat, formatCount)
+		res := vk.GetPhysicalDeviceSurfaceFormats(vkDevices[i], vkSurface, &formatCount, nil)
+		if res == vulkan_const.Success && formatCount > 0 {
 			formats := make([]vk.SurfaceFormat, formatCount)
-			vk.GetPhysicalDeviceSurfaceFormats(vkDevices[i], vkSurface, &formatCount, &formats[0])
-			for j := range formats {
-				sf := gpu_types.SurfaceFormat{
-					Format: gpu_types.FormatFromVulkan(formats[j].Format),
-				}
-				sf.ColorSpace.FromVulkan(formats[j].ColorSpace)
-				devices[i].SurfaceFormats[j] = sf
+			res = vk.GetPhysicalDeviceSurfaceFormats(vkDevices[i], vkSurface, &formatCount, &formats[0])
+			if res == vulkan_const.Success || res == vulkan_const.Incomplete {
+				devices[i].SurfaceFormats = inst.surfaceFormats(formats[:formatCount])
 			}
 		}
 		if err := devices[i].refreshPresentModes(vkSurface); err != nil {

@@ -15,6 +15,7 @@ import (
 type GPUInstance struct {
 	handle             unsafe.Pointer
 	validationEnabled  bool
+	extendedColorSpace bool
 	requestRayQueries  bool
 	requestRayPipeline bool
 	rayRequested       bool
