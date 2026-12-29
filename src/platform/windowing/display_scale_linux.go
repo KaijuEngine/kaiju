@@ -218,7 +218,8 @@ func (s *xWindow) refreshScale(w *Window) {
 			// the actual bounds chosen by the window manager.
 			x := max(area.Min.X, min(w.x, area.Max.X-a.requested.X))
 			y := max(area.Min.Y, min(w.y, area.Max.Y-a.requested.Y))
-			dynlib.Call6(xlib["XMoveResizeWindow"], s.d, s.id, uintptr(x), uintptr(y), uintptr(a.requested.X), uintptr(a.requested.Y))
+			dynlib.Call6(xlib["XMoveResizeWindow"], s.d, s.id, uintptr(x), uintptr(y),
+				dynlib.Uint32(uint32(a.requested.X)), dynlib.Uint32(uint32(a.requested.Y)))
 			s.flush()
 		}
 	}

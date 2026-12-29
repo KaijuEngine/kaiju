@@ -1,5 +1,17 @@
 package dynlib
 
+import "runtime"
+
+// Uint32 packs a native uint32_t or flag argument for CallN. RV64 requires
+// sign extension from bit 31 even for unsigned integers. Only the caller
+// knows the argument's width once pointers and integers share a call frame.
+func Uint32[T ~uint32](v T) uintptr {
+	if runtime.GOARCH == "riscv64" {
+		return uintptr(int32(v))
+	}
+	return uintptr(v)
+}
+
 // CallN functions use fixed arities because //go:uintptrescapes on a
 // variadic function forces the entire argument slice onto the heap.
 // Pass pointers directly as uintptr(unsafe.Pointer(p)) in the call

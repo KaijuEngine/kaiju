@@ -19,12 +19,16 @@ func TestRISCVNativeArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The last four arguments cross the register/stack boundary.
-	var out [32]byte
-	pattern := []byte("%lu%lu%lu%lu%lu%lu%lu%lu%lu\x00")
+	// Print whole machine words so a 32-bit conversion in libc cannot
+	// hide missing sign extension. The last four arguments are on the stack.
+	type flags uint32
+	var out [80]byte
+	pattern := []byte("%lx %lx %lx %lx %lx %lx %lx %lx %lx\x00")
 	n := Call12(format, uintptr(unsafe.Pointer(&out[0])), uintptr(len(out)),
-		uintptr(unsafe.Pointer(&pattern[0])), 1, 2, 3, 4, 5, 6, 7, 8, 9)
-	if n != 9 || string(out[:9]) != "123456789" {
+		uintptr(unsafe.Pointer(&pattern[0])), Uint32(uint32(0x80000000)), 2, 3, 4,
+		Uint32(flags(0x7fffffff)), Uint32(flags(0xffffffff)), 7, 8, 0x1234567880000000)
+	const want = "ffffffff80000000 2 3 4 7fffffff ffffffffffffffff 7 8 1234567880000000"
+	if n != uintptr(len(want)) || string(out[:n]) != want {
 		t.Fatalf("snprintf returned %d, buffer %q", n, out)
 	}
 
