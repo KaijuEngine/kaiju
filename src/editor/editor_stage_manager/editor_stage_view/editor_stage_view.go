@@ -124,7 +124,7 @@ func (v *StageView) IsFlyCameraInputActive() bool {
 	kb := &v.host.Window.Keyboard
 	return v.viewportContainsScreenPosition(m.ScreenPosition()) &&
 		!kb.HasAlt() &&
-		(m.Pressed(hid.MouseButtonRight) || m.Held(hid.MouseButtonRight))
+		m.Down(hid.MouseButtonRight)
 }
 
 // IsCameraDragStarting reports a pan or fly press that must reach the camera
@@ -134,7 +134,7 @@ func (v *StageView) IsCameraDragStarting() bool {
 		return false
 	}
 	m := &v.host.Window.Mouse
-	if m.Pressed(hid.MouseButtonMiddle) {
+	if m.ButtonState(hid.MouseButtonMiddle) == hid.MousePress {
 		return v.viewportContainsScreenPosition(m.ScreenPosition())
 	}
 	return m.Pressed(hid.MouseButtonRight) && v.IsFlyCameraInputActive()
@@ -405,10 +405,10 @@ func (v *StageView) CanUseTransformToolKeybinding() bool {
 		!v.transformMan.IsBusy() && !v.vertexSnap.IsBusy() {
 		return false
 	}
-	if insideViewport && !kb.HasAlt() && (m.Pressed(hid.MouseButtonRight) || m.Held(hid.MouseButtonRight)) {
+	if insideViewport && !kb.HasAlt() && m.Down(hid.MouseButtonRight) {
 		return false
 	}
-	if insideViewport && (m.Pressed(hid.MouseButtonMiddle) || m.Held(hid.MouseButtonMiddle)) {
+	if insideViewport && m.Down(hid.MouseButtonMiddle) {
 		return false
 	}
 	if insideViewport && kb.KeyHeld(hid.KeyboardKeySpace) {

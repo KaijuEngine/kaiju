@@ -23,11 +23,14 @@ func selectIcon(host *engine.Host, key string, path ...matrix.Vec2) *rendering.T
 	if tex, ok := cache.Find(key, filter); ok {
 		return tex
 	}
-	const size = selectIconSize
+	// Keep a single high-resolution mask so live scale changes don't need to
+	// replace the textures on existing controls.
+	const density = 3
+	const size = selectIconSize * density
 	r := vector.NewRasterizer(size, size)
-	r.MoveTo(float32(path[0].X()), float32(path[0].Y()))
+	r.MoveTo(float32(path[0].X())*density, float32(path[0].Y())*density)
 	for _, point := range path[1:] {
-		r.LineTo(float32(point.X()), float32(point.Y()))
+		r.LineTo(float32(point.X())*density, float32(point.Y())*density)
 	}
 	r.ClosePath()
 	mask := image.NewAlpha(image.Rect(0, 0, size, size))

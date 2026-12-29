@@ -35,13 +35,12 @@ func (v *StageView) processViewportInteractions(proj *project.Project) {
 		v.transformMan.drawIdle()
 		return
 	}
-	v.transformMan.Update(v.host, proj)
-	if v.transformMan.IsBusy() {
+	if v.transformMan.Update(v.host, proj) {
 		return
 	}
-	// A modal can restore focus on release. Only pick if the selection
-	// tool received the press, before Update ends the gesture.
-	wasSelecting := v.selectTool.IsActive()
+	// A modal can restore focus on release. Require a press that reached
+	// this tool, either earlier in the gesture or in this very update.
+	wasSelecting := v.selectTool.IsActive() || m.Pressed(hid.MouseButtonLeft)
 	boxSelected := v.selectTool.Update()
 	if wasSelecting && m.Released(hid.MouseButtonLeft) && !boxSelected {
 		ray := v.activeCamera().RayCast(m)

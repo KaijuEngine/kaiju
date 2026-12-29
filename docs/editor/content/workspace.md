@@ -47,11 +47,14 @@ converter for projects with the former paired content and configuration folders.
 - **Delete** removes the actual source from disk. **Find references** shows
   where the selected ID appears. A path written literally in game code needs
   updating when that path changes. Deleting a selection or deleting by tag
-  checks references before confirmation. If some files cannot be deleted,
+  checks references before confirmation. The dialog lists every referenced
+  path and previews up to three other files. If some files cannot be deleted,
   the editor log lists their paths and errors.
 - The stage browser and the Content workspace support searches such as
   `folder:Characters type:Texture tag:pixel`. Use `missing:true` in Content
-  to review unresolved entries. An importer error can also mark a file missing.
+  to review unresolved entries. **Missing files** clears folder, type and
+  tag filters and runs this search across Content. An importer error can
+  also mark a file missing.
   Check the editor log for the failed path.
 - Expand a mesh to select individual submeshes. Embedded images belong to the
   model and reappear when it is processed. Generated editable materials are

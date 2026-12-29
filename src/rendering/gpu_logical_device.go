@@ -16,7 +16,7 @@ import (
 )
 
 type GPULogicalDevice struct {
-	gpu_types.GpuHandle
+	gpu_types.DispatchHandle
 	backend            frameBackend
 	pipelineStatistics bool
 	updateAfterBind    bool

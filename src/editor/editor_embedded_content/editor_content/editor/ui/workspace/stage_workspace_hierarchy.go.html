@@ -10,12 +10,14 @@
 	<div id="hierarchyArea" class="sideBarStandard" ondrop="hierarchyDrop">
 		<div class="edPanelTitle">
 			<span class="icon">&#xE97A;</span><span class="heading">Hierarchy</span>
+			<span id="hierarchyCounts" title="Selected / total entities">0/0</span>
 			<button class="icon" onclick="foldHierarchy" title="Collapse or expand all">&#xE5D6;</button>
 			<button class="icon" onclick="addEntity" title="New entity">&#xE145;</button>
 		</div>
-		<div class="edSearch inset" title="Filter by name or paste a complete entity ID. Matching descendants and their parents appear even inside collapsed branches.">
-			<input type="text" placeholder="Search by name or ID" onsubmit="hierarchySearch" onchange="hierarchySearch" />
+		<div class="edSearch inset" title="Combine a name or full entity ID with component:Camera, locked:true or hidden:false. Matching descendants and their parents appear even inside collapsed branches.">
+			<input id="hierarchySearch" type="text" placeholder="Name, ID or filter" onsubmit="hierarchySearch" onchange="hierarchySearch" />
 			<span class="icon">&#xE8B6;</span>
+			<button id="clearHierarchySearch" title="Clear hierarchy search" onclick="clearHierarchySearch">&#xE5CD;</button>
 		</div>
 		<div id="entityList">
 			<div id="entityTemplate" class="hierarchyEntry">

@@ -54,7 +54,7 @@ func TestQueueFrameBatchOrderAndSemaphores(t *testing.T) {
 	scratch.stages[0] = vk.PipelineStageFlags(vulkan_const.PipelineStageColorAttachmentOutputBit | vulkan_const.PipelineStageTransferBit)
 	options := queuedCommandSubmitOptions{
 		waitSemaphores: scratch.wait[:], waitStages: scratch.stages[:],
-		signalSemaphores: scratch.signal[:], signalFence: vk.Fence(unsafe.Pointer(new(byte))),
+		signalSemaphores: scratch.signal[:], signalFence: vk.Fence(1),
 	}
 	s.prepareSubmission(options)
 	if !slices.Equal(scratch.commands, commands) || scratch.fence != options.signalFence {
@@ -74,9 +74,9 @@ func TestQueueFrameBatchOrderAndSemaphores(t *testing.T) {
 
 func TestQueueReadbackRetiresBothStagesWithOneFence(t *testing.T) {
 	device := &GPUDevice{}
-	drawFence := vk.Fence(unsafe.Pointer(new(byte)))
+	drawFence := vk.Fence(1)
 	device.Painter.forceQueueCommand(CommandRecorder{fence: drawFence}, false)
-	device.Painter.forceQueueCommand(CommandRecorder{fence: vk.Fence(unsafe.Pointer(new(byte)))}, true)
+	device.Painter.forceQueueCommand(CommandRecorder{fence: vk.Fence(2)}, true)
 	device.queuedCommandSubmitter().prepareSubmission(queuedCommandSubmitOptions{waitForFence: true})
 	scratch := &device.submission
 	if scratch.info.CommandBufferCount != 2 || scratch.fence != drawFence ||

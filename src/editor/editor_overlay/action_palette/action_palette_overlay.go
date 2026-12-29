@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -148,9 +149,9 @@ func (p *ActionPalette) updateVisibleEntries(query string) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	selected, matched := false, false
 	for _, child := range p.list.Children {
-		search := strings.ToLower(child.Attribute("data-search"))
+		search := child.Attribute("data-search")
 		blocked := child.HasClass("unavailable")
-		visible := (!blocked || query != "") && containsAllTokens(search, query)
+		visible := (!blocked || query != "") && klib.ContainsAllTokens(search, query)
 		matched = matched || visible
 		child.UI.SetVisibility(visible)
 		classes := []string{"pickerRow", "actionEntry"}
@@ -319,13 +320,4 @@ func entrySearchText(entry editor_action.Entry) string {
 	parts = append(parts, entry.Tags...)
 	parts = append(parts, entry.Aliases...)
 	return strings.ToLower(strings.Join(parts, " "))
-}
-
-func containsAllTokens(haystack, query string) bool {
-	for _, token := range strings.Fields(query) {
-		if !strings.Contains(haystack, token) {
-			return false
-		}
-	}
-	return true
 }

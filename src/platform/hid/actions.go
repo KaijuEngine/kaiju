@@ -311,11 +311,7 @@ func (b mappedBinding) sample(keys *Keyboard, pads *Gamepad) (matrix.Float, bool
 		case KeyStatePressedAndReleased:
 			return 0, true
 		case KeyStateUp:
-			for _, press := range keys.KeyPresses() {
-				if press.Key == b.key {
-					return 0, true
-				}
-			}
+			return 0, keys.hasPress(b.key)
 		}
 		return 0, false
 	}

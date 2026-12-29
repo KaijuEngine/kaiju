@@ -106,7 +106,7 @@ type gpuQuerySlot struct {
 // until their fences retire, so don't reuse that storage before then.
 func (g *GPUDevice) CaptureGPUTimings(dst []GPUFrameTiming) {
 	clear(dst)
-	if t := g.timing.Load(); t != nil && (!t.tried || t.pool != nil || g.LogicalDevice.backend != nil && t.period > 0) {
+	if t := g.timing.Load(); t != nil && (!t.tried || t.pool != 0 || g.LogicalDevice.backend != nil && t.period > 0) {
 		t.jungle.endCapture()
 		t.capture = dst
 	}
@@ -174,7 +174,7 @@ type gpuTimingScope struct {
 }
 
 func (s gpuTimingScope) end() {
-	if s.pool != nil {
+	if s.pool != 0 {
 		vk.CmdWriteTimestamp(s.cmd, vulkan_const.PipelineStageBottomOfPipeBit, s.pool, s.query+1)
 	}
 }
@@ -219,7 +219,7 @@ func (t *gpuTimer) init(g *GPUDevice) {
 		slog.Warn("Failed to create timestamp pool", "result", res)
 		return
 	}
-	g.LogicalDevice.dbg.track(unsafe.Pointer(pool))
+	g.LogicalDevice.dbg.track(uint64(pool))
 	t.pool = pool
 	if g.LogicalDevice.pipelineStatistics {
 		t.statistics = newGPUStatisticsPool(g)
@@ -227,7 +227,7 @@ func (t *gpuTimer) init(g *GPUDevice) {
 	t.mu.Lock()
 	t.latest.Supported = true
 	t.latest.Statistics.Supported = t.statistics != nil
-	t.latest.Statistics.PreciseOcclusion = t.statistics != nil && t.statistics.occlusion != nil
+	t.latest.Statistics.PreciseOcclusion = t.statistics != nil && t.statistics.occlusion != 0
 	t.mu.Unlock()
 }
 
@@ -247,7 +247,7 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 	if !t.tried {
 		t.init(g)
 	}
-	if t.pool == nil {
+	if t.pool == 0 {
 		return
 	}
 	slot := &t.slots[frame]
@@ -304,16 +304,16 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 
 func (g *GPUDevice) destroyGPUTiming() {
 	t := g.timing.Swap(nil)
-	if t != nil && t.pool != nil {
+	if t != nil && t.pool != 0 {
 		if t.statistics != nil {
-			if pool := t.statistics.occlusion; pool != nil {
+			if pool := t.statistics.occlusion; pool != 0 {
 				vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), pool, nil)
-				g.LogicalDevice.dbg.remove(unsafe.Pointer(pool))
+				g.LogicalDevice.dbg.remove(uint64(pool))
 			}
 			vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), t.statistics.pool, nil)
-			g.LogicalDevice.dbg.remove(unsafe.Pointer(t.statistics.pool))
+			g.LogicalDevice.dbg.remove(uint64(t.statistics.pool))
 		}
 		vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), t.pool, nil)
-		g.LogicalDevice.dbg.remove(unsafe.Pointer(t.pool))
+		g.LogicalDevice.dbg.remove(uint64(t.pool))
 	}
 }

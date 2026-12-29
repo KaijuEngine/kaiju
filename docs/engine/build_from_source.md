@@ -45,6 +45,8 @@ Kaiju tries `%VULKAN_SDK%\Bin\vulkan-1.dll` if the SDK is configured.
 
 ### Windows editor display scaling
 
+Choose [UI scale](../editor/settings.md#interface) in Settings → Editor → Interface to set a persistent size or leave it on Automatic.
+
 Kaiju requests per-monitor DPI awareness before creating its first window.
 The editor uses the monitor scale for layout and renders in physical pixels.
 Moving the window between monitors updates the scale. Set
@@ -67,6 +69,8 @@ For a headless window test use `KAIJU_TEST_WINDOW=1 xvfb-run -a go test ./platfo
 
 ### Linux editor display scaling
 
+Choose [UI scale](../editor/settings.md#interface) in Settings → Editor → Interface to set a persistent size or leave it on Automatic.
+
 The editor follows X11 and XWayland scale changes at startup and while running.
 It uses the XSettings window scale first, then XSettings font DPI, then
 `Xft.dpi` from the X resource database. Without a usable value it uses 1.
@@ -76,7 +80,7 @@ Kaiju can therefore differ from the percentage in GNOME Displays.
 
 To override automatic scaling, run `KAIJU_UI_SCALE=1.75 ./kaijuengine.com`
 from the repository root. Set it to `1` to force 100% application scaling.
-Unset the variable and restart to restore automatic scaling. The editor
+Unset the variable and restart to restore the saved preference. The editor
 constrains its initial client size to the available monitor work area.
 
 Games keep their requested pixel dimensions by default. Implement

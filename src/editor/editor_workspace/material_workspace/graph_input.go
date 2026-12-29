@@ -82,39 +82,46 @@ func (v *graphView) keys(k *hid.Keyboard) {
 	if v.drag != "" {
 		return
 	}
-	if k.HasCtrlOrMeta() {
-		switch {
-		case k.KeyDown(hid.KeyboardKeyA):
-			v.selectIDs(v.model.Order)
-			v.w.refresh()
-		case k.KeyDown(hid.KeyboardKeyC):
-			v.Copy()
-		case k.KeyDown(hid.KeyboardKeyD):
-			v.Duplicate()
-		case k.KeyDown(hid.KeyboardKeyV):
-			v.Paste()
-		case k.KeyDown(hid.KeyboardKeyG):
-			if k.HasShift() {
-				v.Ungroup()
-			} else {
-				v.Group("Group")
+	for _, p := range k.KeyPresses() {
+		if p.HasCtrlOrMeta() {
+			switch p.Key {
+			case hid.KeyboardKeyA:
+				v.selectIDs(v.model.Order)
+				v.w.refresh()
+			case hid.KeyboardKeyC:
+				v.Copy()
+			case hid.KeyboardKeyD:
+				v.Duplicate()
+			case hid.KeyboardKeyV:
+				v.Paste()
+			case hid.KeyboardKeyG:
+				if p.Shift {
+					v.Ungroup()
+				} else {
+					v.Group("Group")
+				}
+			default:
+				continue
 			}
+			return
+		}
+		switch p.Key {
+		case hid.KeyboardKeyF:
+			v.Frame()
+		case hid.KeyboardKeyHome:
+			v.Select(outputID)
+		case hid.KeyboardKeyDelete:
+			v.Delete()
+		case hid.KeyboardKeyBackspace:
+			v.Up()
+		case hid.KeyboardKeyEnter, hid.KeyboardKeyReturn:
+			if n := v.model.Nodes[v.w.selected]; n != nil && n.Op == "call" {
+				v.Enter(n.Ref)
+			}
+		default:
+			continue
 		}
 		return
-	}
-	switch {
-	case k.KeyDown(hid.KeyboardKeyF):
-		v.Frame()
-	case k.KeyDown(hid.KeyboardKeyHome):
-		v.Select(outputID)
-	case k.KeyDown(hid.KeyboardKeyDelete):
-		v.Delete()
-	case k.KeyDown(hid.KeyboardKeyBackspace):
-		v.Up()
-	case k.KeyDown(hid.KeyboardKeyEnter) || k.KeyDown(hid.KeyboardKeyReturn):
-		if n := v.model.Nodes[v.w.selected]; n != nil && n.Op == "call" {
-			v.Enter(n.Ref)
-		}
 	}
 }
 
@@ -150,10 +157,16 @@ func (v *graphView) pointer(pt matrix.Vec2, mouse *hid.Mouse, k *hid.Keyboard) {
 			v.zoomAt(pt, matrix.Pow(matrix.Float(1.15), matrix.Float(max(-4, min(4, mouse.ScrollY)))))
 		}
 		v.start, v.last = pt, pt
-		if mouse.Pressed(hid.MouseButtonRight) || mouse.Pressed(hid.MouseButtonMiddle) {
+		if mouse.ButtonState(hid.MouseButtonRight) == hid.MousePress ||
+			mouse.ButtonState(hid.MouseButtonMiddle) == hid.MousePress {
 			v.drag = "pan"
 		} else if mouse.Pressed(hid.MouseButtonLeft) {
 			v.down(pt, k.HasShift() || k.HasCtrlOrMeta(), k.HasAlt())
+			// Keep click actions (selection, navigation, disconnect), but never
+			// apply the next frame's pointer position to a completed click.
+			if mouse.Released(hid.MouseButtonLeft) {
+				v.drag = ""
+			}
 		}
 		return
 	}

@@ -69,6 +69,7 @@ type WorkspaceDetailsUI struct {
 	detailsEntityDataTable     *document.Element
 	shaderInstanceDataList     *document.Element
 	boundEntityDataList        *document.Element
+	componentQuery             string
 	entityDataSelectorOverlay  *document.Element
 	entityDataSearch           *document.Element
 	entityDataList             *document.Element
@@ -89,9 +90,18 @@ type WorkspaceDetailsUI struct {
 func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.setupFuncs").End()
 	return map[string]func(*document.Element){
+		"filterComponents": func(input *document.Element) {
+			dui.componentQuery = strings.ToLower(strings.TrimSpace(input.UI.ToInput().Text()))
+			for _, group := range dui.boundEntityDataList.Children[1:] {
+				dui.filterComponent(group)
+			}
+		},
 		"togglePropertyGroup": func(title *document.Element) {
 			rows := title.Parent.Value().Parent.Value().Children[1]
 			closed := rows.UI.IsActive()
+			if dui.componentQuery == "" {
+				rows.SetAttribute("data-collapsed", strconv.FormatBool(closed))
+			}
 			rows.UI.SetVisibility(!closed)
 			arrow := "\ue5cf"
 			if closed {
@@ -396,6 +406,34 @@ func (dui *WorkspaceDetailsUI) addEntityDataBykey(key string) (*entity_data_bind
 	return de, true
 }
 
+// Keep hidden schema fields hidden. A match on the component itself
+// includes all its exposed fields, including Motion and VFX overrides.
+func (dui *WorkspaceDetailsUI) filterComponent(group *document.Element) {
+	header, rows := group.Children[0], group.Children[1]
+	all := strings.Contains(group.Attribute("data-search"), dui.componentQuery)
+	show := all
+	for _, row := range rows.Children {
+		name := row.Attribute("data-search")
+		if name == "" {
+			name = strings.ToLower(row.Attribute("data-parameter"))
+		}
+		if name == "" {
+			continue
+		}
+		match := all || strings.Contains(name, dui.componentQuery)
+		row.UI.SetVisibility(match)
+		show = show || match
+	}
+	expanded := dui.componentQuery != "" || rows.Attribute("data-collapsed") != "true"
+	rows.UI.SetVisibility(expanded)
+	arrow := "\ue5cf"
+	if !expanded {
+		arrow = "\ue5cc"
+	}
+	header.Children[0].Children[0].InnerLabel().SetText(arrow)
+	group.UI.SetVisibility(show)
+}
+
 func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.EntityDataEntry, tpl *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.createDataBindingEntry").End()
 	bindIdx := len(tpl.Parent.Value().Children) - 1
@@ -410,6 +448,12 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		title += " (unresolved fields)"
 	}
 	header.Children[0].Children[1].InnerLabel().SetText(title)
+	if tpl == dui.boundEntityDataTemplate {
+		cpy.SetAttribute("data-search", strings.ToLower(title+" "+header.Attribute("title")))
+		if dui.componentQuery != "" {
+			defer dui.filterComponent(cpy)
+		}
+	}
 	if len(header.Children) > 1 {
 		for _, control := range header.Children[1].Children {
 			control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
@@ -471,7 +515,9 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		if len(fields[i].Children) > 9 {
 			entityIdInput = fields[i].Children[9]
 		}
-		nameSpan.InnerLabel().SetText(propertyWordBoundary.ReplaceAllString(g.Fields[i].Name, "$1 $2"))
+		label := propertyWordBoundary.ReplaceAllString(g.Fields[i].Name, "$1 $2")
+		nameSpan.InnerLabel().SetText(label)
+		fields[i].SetAttribute("data-search", strings.ToLower(label+" "+field.Name))
 		slot := g.Fields[i].Idx
 		v := reflect.ValueOf(g.BoundData).Elem().Field(slot)
 		var valReload func()

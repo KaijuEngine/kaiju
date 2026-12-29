@@ -82,7 +82,7 @@ func (m *StageManager) PasteFromClipboardText(text string, proj *project.Project
 	if err != nil {
 		return nil, err
 	}
-	m.history.BeginTransaction()
+	m.history.BeginNamedTransaction("Paste")
 	defer m.history.CommitTransaction()
 	m.ClearSelection()
 	pasted := m.importSelection(payload.Entities, proj)

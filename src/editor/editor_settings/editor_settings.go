@@ -26,6 +26,8 @@ import (
 
 const (
 	DefaultMCPPort         = 39393
+	MinUIScalePercent      = 100
+	MaxUIScalePercent      = 300
 	settingsFileName       = "settings.json"
 	maxRecentProjectsCount = 5
 )
@@ -42,6 +44,7 @@ type Settings struct {
 	SVGEditor             string
 	MeshEditor            string
 	AudioEditor           string
+	UIScalePercent        int                       // Zero follows the display.
 	UIScrollSpeed         float32                   `default:"20" label:"UI Scroll Speed"`
 	ShowGrid              bool                      `default:"true" label:"Show Viewport Grid"`
 	ViewportGrid          rendering.ViewportGrid    `visible:"false"`
@@ -146,6 +149,7 @@ func (s *Settings) setDefaults() {
 	s.RefreshRate = 60
 	s.BatteryRefreshRate = 60
 	s.CodeEditor = "code"
+	s.UIScalePercent = 0
 	s.UIScrollSpeed = 20
 	s.ShowGrid = true
 	s.ViewportGrid = rendering.DefaultViewportDisplay().Grid
@@ -307,12 +311,19 @@ func (s *Settings) decodeSettings(decoder *json.Decoder) error {
 	// Import credentials only. Legacy enablement never opts a user into MCP.
 	var stored struct {
 		*Settings
-		WebAPI *MCPSettings
+		WebAPI         *MCPSettings
+		UIScalePercent json.RawMessage
 	}
 	stored.Settings = s
 	if err := decoder.Decode(&stored); err != nil {
 		return err
 	}
+	// A malformed scale must not prevent loading the rest of the preferences.
+	var percent int
+	if json.Unmarshal(stored.UIScalePercent, &percent) != nil || percent < MinUIScalePercent || percent > MaxUIScalePercent {
+		percent = 0
+	}
+	s.UIScalePercent = percent
 	if stored.WebAPI != nil {
 		s.MCP = MCPSettings{Port: stored.WebAPI.Port, APIKey: stored.WebAPI.APIKey}
 	}

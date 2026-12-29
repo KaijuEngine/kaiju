@@ -88,8 +88,8 @@
 		<div id="editPopup" class="popup" onmiss="popupMiss">
 			<div class="popupEntry" onclick="clickAction" data-action="editor.openActionPalette">Action palette <span class="shortcut" group="menuShortcuts" data-binding="editor.openActionPalette">&#x200B;</span></div>
 			<hr />
-			<div class="popupEntry" onclick="clickAction" data-action="editor.undo">Undo <span class="shortcut" group="menuShortcuts" data-binding="editor.undo">&#x200B;</span></div>
-			<div class="popupEntry" onclick="clickAction" data-action="editor.redo">Redo <span class="shortcut" group="menuShortcuts" data-binding="editor.redo">&#x200B;</span></div>
+			<div class="popupEntry" id="menuUndo" onclick="clickAction" data-action="editor.undo">Undo <span class="shortcut" group="menuShortcuts" data-binding="editor.undo">&#x200B;</span></div>
+			<div class="popupEntry" id="menuRedo" onclick="clickAction" data-action="editor.redo">Redo <span class="shortcut" group="menuShortcuts" data-binding="editor.redo">&#x200B;</span></div>
 			<div class="popupEntry" onclick="clickDuplicate">Duplicate <span class="shortcut" group="menuShortcuts" data-binding="stage.duplicateSelection">&#x200B;</span></div>
 		</div>
 		<div id="createPopup" class="popup" onmiss="popupMiss">

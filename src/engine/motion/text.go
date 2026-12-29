@@ -125,7 +125,7 @@ func (m *mediaCache) layoutText(h *engine.Host, s *Shape) ([]mediaQuad, error) {
 	}
 	q := mediaQuad{tex: a.Texture, half: a.PxRange}
 	if h == nil {
-		q.pixels, err = m.loadPixels(a.Key)
+		q.pixels, err = m.loadPixels(a.Key, iText)
 		if err != nil {
 			return nil, err
 		}

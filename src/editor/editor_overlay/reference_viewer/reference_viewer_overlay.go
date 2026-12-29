@@ -7,7 +7,11 @@
 package reference_viewer
 
 import (
+	"fmt"
 	"log/slog"
+	"strings"
+
+	"kaijuengine.com/editor/editor_overlay"
 
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
@@ -25,31 +29,42 @@ type ReferenceViewer struct {
 	entryTemplate *document.Element
 	uiMan         ui.Manager
 	OnClose       events.Event
+	OnNavigate    func(root, ref project.ContentReference)
+	unbind        func()
+	lines         []string
+	host          *engine.Host
 }
 
 func Show(host *engine.Host, p *project.Project, id string) (*ReferenceViewer, error) {
 	defer tracing.NewRegion("reference_viewer.Show").End()
 	// Only allow one reference viewer open at a time.
 	if existing != nil {
-		existing.closeInternal(true)
+		existing.Close()
 	}
-	referenceViewer := &ReferenceViewer{}
+	referenceViewer := &ReferenceViewer{host: host}
 	referenceViewer.uiMan.Init(host)
 	var err error
 	referenceViewer.doc, err = markup.DocumentFromHTMLAsset(&referenceViewer.uiMan, "editor/ui/overlay/reference_viewer.go.html",
 		nil, map[string]func(*document.Element){
 			"clickMiss": referenceViewer.clickMiss,
+			"copyReferences": func(*document.Element) {
+				if len(referenceViewer.lines) > 0 {
+					host.Window.CopyToClipboard(strings.Join(referenceViewer.lines, "\n"))
+				}
+			},
 		})
 	if err != nil {
-		return referenceViewer, err
+		referenceViewer.uiMan.Shutdown()
+		return nil, err
 	}
 	referenceViewer.entryTemplate, _ = referenceViewer.doc.GetElementById("entryTemplate")
 	status, _ := referenceViewer.doc.GetElementById("status")
 	existing = referenceViewer
+	referenceViewer.unbind = editor_overlay.OnEscape(host, referenceViewer.Close)
 	go func() {
-		hasReferences := false
+		count := 0
 		err := p.FindReferencesWithCallback(id, func(ref project.ContentReference) {
-			hasReferences = true
+			count++
 			referenceViewer.onFound(ref)
 		})
 		if err != nil {
@@ -62,10 +77,16 @@ func Show(host *engine.Host, p *project.Project, id string) (*ReferenceViewer, e
 			switch {
 			case err != nil:
 				status.InnerLabel().SetText("Could not finish searching for references.")
-			case !hasReferences:
+			case count == 0:
 				status.InnerLabel().SetText("No references found.")
 			default:
 				status.UI.Hide()
+				label, _ := referenceViewer.doc.GetElementById("resultCount")
+				text := fmt.Sprintf("%d sources", count)
+				if count == 1 {
+					text = "1 source"
+				}
+				label.InnerLabel().SetText(text)
 			}
 		})
 	}()
@@ -74,39 +95,47 @@ func Show(host *engine.Host, p *project.Project, id string) (*ReferenceViewer, e
 }
 
 func (o *ReferenceViewer) onFound(newRef project.ContentReference) {
-	o.uiMan.Host.RunOnMainThread(func() {
+	o.host.RunOnMainThread(func() {
 		if o != existing {
 			return
 		}
-		var nest func(parent *document.Element, ref project.ContentReference, first bool)
-		nest = func(parent *document.Element, ref project.ContentReference, first bool) {
+		var nest func(parent *document.Element, ref project.ContentReference, depth int)
+		nest = func(parent *document.Element, ref project.ContentReference, depth int) {
 			e := o.doc.DuplicateElementToParent(o.entryTemplate, parent)
 			row := e.Children[0]
 			row.Children[0].InnerLabel().SetText(ref.Name)
 			row.Children[1].InnerLabel().SetText(ref.Source)
-			if !first {
+			o.lines = append(o.lines, strings.Repeat("  ", depth)+ref.Name+" · "+ref.Source+" · "+ref.Id)
+			row.Children[2].UI.AddEvent(ui.EventTypeClick, func() { o.host.Window.CopyToClipboard(ref.Id) })
+			row.Children[3].UI.SetVisibility(o.OnNavigate != nil)
+			row.Children[3].UI.AddEvent(ui.EventTypeClick, func() {
+				if o.OnNavigate != nil && existing == o {
+					o.Close()
+					o.OnNavigate(newRef, ref)
+				}
+			})
+			if depth > 0 {
 				o.doc.SetElementClassesWithoutApply(e, "entry", "entryChild")
 			}
-			for i := range ref.SubReference {
-				nest(e, ref.SubReference[i], false)
+			for _, child := range ref.SubReference {
+				nest(e, child, depth+1)
 			}
 		}
-		nest(o.entryTemplate.Parent.Value(), newRef, true)
+		nest(o.entryTemplate.Parent.Value(), newRef, 0)
 		o.doc.ApplyStyles()
 	})
 }
 
 func (o *ReferenceViewer) Close() {
 	defer tracing.NewRegion("ReferenceViewer.Close").End()
-	o.closeInternal(false)
-}
-
-func (o *ReferenceViewer) closeInternal(beingReplaced bool) {
-	if !beingReplaced {
-		o.OnClose.Execute()
+	if existing != o {
+		return
 	}
-	o.doc.Destroy()
 	existing = nil
+	o.unbind()
+	o.doc.Destroy()
+	o.host.RunNextFrame(o.uiMan.Shutdown)
+	o.OnClose.Execute()
 }
 
 func (o *ReferenceViewer) clickMiss(*document.Element) {

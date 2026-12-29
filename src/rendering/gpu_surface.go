@@ -8,13 +8,12 @@ package rendering
 
 import (
 	"log/slog"
-	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
 type GPUSurface struct {
-	handle   unsafe.Pointer
+	handle   uint64
 	revision uint64
 }
 
@@ -26,9 +25,9 @@ func (g *GPUSurface) Create(instance *GPUInstance, window RenderingContainer) er
 
 func (g *GPUSurface) Destroy(inst *GPUApplicationInstance) {
 	defer tracing.NewRegion("GPUSurface.Destroy").End()
-	if g.handle != nil {
+	if g.handle != 0 {
 		g.destroyImpl(inst)
-		g.handle = nil
+		g.handle = 0
 	}
 }
 
@@ -53,7 +52,7 @@ func (inst *GPUApplicationInstance) RefreshWindowSurface(window RenderingContain
 		if old.IsValid() {
 			old.Destroy(device)
 		}
-		if surface.handle != nil {
+		if surface.handle != 0 {
 			surface.Destroy(inst)
 		}
 		surface.revision = revision
@@ -61,7 +60,7 @@ func (inst *GPUApplicationInstance) RefreshWindowSurface(window RenderingContain
 	if window.PlatformInstance() == nil {
 		return false
 	}
-	if surface.handle == nil {
+	if surface.handle == 0 {
 		if err := surface.Create(&inst.GPUInstance, window); err != nil {
 			slog.Error("could not restore window surface", "error", err)
 			return false

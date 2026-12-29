@@ -14,14 +14,14 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
+	vk "kaijuengine.com/rendering/vulkan"
 )
 
 func TestPendingImageWritesMixedFormats(t *testing.T) {
 	var g GPUDevice
-	var handles [4]int
 	makeTexture := func(i int, format gpu_types.Format) *Texture {
 		tex := &Texture{TextureId: TextureId{Format: format, Width: 4, Height: 2}}
-		tex.Image.Handle = unsafe.Pointer(&handles[i])
+		tex.Image.Handle = uint64(i + 1)
 		return tex
 	}
 	mask := makeTexture(0, gpu_types.FormatR8Unorm)
@@ -54,7 +54,7 @@ func TestPendingImageWritesMixedFormats(t *testing.T) {
 		t.Fatalf("unexpected staging layout %v", got)
 	}
 	// Replace a live image between queueing the write and the next frame.
-	full.Image.Handle = unsafe.Pointer(&handles[3])
+	full.Image.Handle = 4
 	full.Format = gpu_types.FormatR8Unorm
 	write(full, 0, 55)
 	if n := g.pendingImageWriteBytes(); n != 17 {
@@ -92,10 +92,9 @@ func TestPendingImageWritesCoalesceAndClonePayloads(t *testing.T) {
 		t.Fatalf("expected 0 pending writes for invalid texture, got %d", len(dev.pendingImageWrites))
 	}
 
-	var dummyImageA, dummyImageB int
 	texA := &Texture{
 		TextureId: TextureId{
-			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(&dummyImageA)}},
+			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: 1}},
 			Format: gpu_types.FormatR8g8b8a8Unorm,
 			Width:  4,
 			Height: 4,
@@ -103,7 +102,7 @@ func TestPendingImageWritesCoalesceAndClonePayloads(t *testing.T) {
 	}
 	texB := &Texture{
 		TextureId: TextureId{
-			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(&dummyImageB)}},
+			Image:  gpu_types.Image{GpuHandle: gpu_types.GpuHandle{Handle: 2}},
 			Format: gpu_types.FormatR8g8b8a8Srgb,
 			Width:  4,
 			Height: 4,
@@ -152,5 +151,79 @@ func TestPendingImageWritesCoalesceAndClonePayloads(t *testing.T) {
 	rawTex.SetPendingColorFormat(textures.TextureColorFormatRgbaUnorm)
 	if rawTex.pendingData == nil || rawTex.pendingData.Format != textures.TextureColorFormatRgbaUnorm {
 		t.Fatalf("expected pending format RgbaUnorm, got %+v", rawTex.pendingData)
+	}
+}
+
+func TestPendingImageWriteOrderAndOffsets(t *testing.T) {
+	dev := &GPUDevice{}
+	gray := &Texture{TextureId: TextureId{Format: gpu_types.FormatR8Unorm, Width: 3, Height: 1}}
+	color := &Texture{TextureId: TextureId{Format: gpu_types.FormatR8g8b8a8Unorm, Width: 3, Height: 1}}
+	gray.Image.Handle, color.Image.Handle = 1, 2
+	write := func(tex *Texture, req ...GPUImageWriteRequest) {
+		t.Helper()
+		if err := dev.queueTextureWritePixels(tex, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full := matrix.Vec4i{0, 0, 3, 1}
+	first := GPUImageWriteRequest{Region: full, Pixels: []byte{1, 2, 3}}
+	write(gray, first)
+	saved := &dev.pendingImageWrites[0].requests[0].Pixels[0]
+	write(color, GPUImageWriteRequest{Region: matrix.Vec4i{0, 0, 1, 1}, Pixels: []byte{10, 11, 12, 13}})
+	next := GPUImageWriteRequest{Region: full, Pixels: []byte{4, 5, 6}}
+	write(gray, next)
+	next.Pixels[1] = 99
+	req := dev.pendingImageWrites[0].requests
+	if len(req) != 1 {
+		t.Fatalf("queued %d copies for consecutive replacements, want 1", len(req))
+	}
+	if &req[0].Pixels[0] != saved || !bytes.Equal(req[0].Pixels, []byte{4, 5, 6}) {
+		t.Fatal("replacement did not reuse owned storage")
+	}
+	if n := dev.pendingImageWriteBytes(); n != 8 || dev.pendingImageWrites[1].requests[0].offset != 4 {
+		t.Fatal("unaligned color copy", n)
+	}
+	var staged [8]byte
+	dev.stagePendingImageWrites(unsafe.Pointer(&staged[0]))
+	if staged != ([8]byte{4, 5, 6, 0, 10, 11, 12, 13}) {
+		t.Fatal(staged)
+	}
+	write(gray, GPUImageWriteRequest{Region: matrix.Vec4i{1, 0, 1, 1}, Pixels: []byte{8}}, next, first)
+	if req := dev.pendingImageWrites[0].requests; len(req) != 3 || req[0].Pixels[1] != 5 || req[1].Pixels[0] != 8 || req[2].Pixels[1] != 2 {
+		t.Fatal("reordered an intervening patch")
+	}
+	old := dev.pendingImageWrites
+	dev.clearPendingImageWrites()
+	if len(dev.pendingImageWrites) != 0 || old[0].requests != nil || old[1].texture != nil {
+		t.Fatal("completed frame retained staging storage")
+	}
+}
+
+func TestImageWriteUsesRegionSize(t *testing.T) {
+	req := GPUImageWriteRequest{Region: matrix.Vec4i{1, 0, 1, 1}, Pixels: make([]byte, 12)}
+	if n := imageWriteBytes(&req, 4); n != 4 {
+		t.Fatalf("one RGBA texel used %d bytes", n)
+	}
+	req.Region = matrix.Vec4i{1, 0, 2, 2}
+	if n := imageWriteBytes(&req, 4); n != 0 {
+		t.Fatalf("short payload accepted: %d", n)
+	}
+}
+
+func TestDisjointImageCopies(t *testing.T) {
+	rect := func(x, y int32, w, h uint32) vk.BufferImageCopy {
+		return vk.BufferImageCopy{ImageOffset: vk.Offset3D{X: x, Y: y}, ImageExtent: vk.Extent3D{Width: w, Height: h, Depth: 1}}
+	}
+	regions := []vk.BufferImageCopy{
+		rect(0, 0, 128, 128), rect(0, 128, 128, 1), rect(128, 0, 1, 128),
+		rect(1, 127, 1, 2), rect(0, 0, 1, 1),
+		rect(0, 0, 1, 1),
+		rect(0, 0, 128, 256),
+	}
+	for _, want := range []int{3, 2, 1, 1, 0} {
+		if got := disjointImageCopies(regions); got != want {
+			t.Fatalf("disjoint prefix %d, want %d", got, want)
+		}
+		regions = regions[want:]
 	}
 }

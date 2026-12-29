@@ -30,13 +30,7 @@ type Transform struct {
 	workGroup                 *concurrent.WorkGroup
 	position, rotation, scale Vec3
 	relativePosition          Vec3
-	isDirty                   bool
-	frameDirty                bool
-	childFlags                transformChildFlags
-	// invWorldValid reports whether invWorldMatrix matches worldMatrix. The
-	// inverse is computed on first use rather than with every world matrix,
-	// since most transforms (every leaf UI element) never need it.
-	invWorldValid bool
+	flags                     atomic.Uint32
 	// movesSeen is the count of deferred changes (see deferredMoves) when
 	// worldMatrix was last computed, or 0 when no ancestor defers its
 	// children's changes (see DeferChildMoves).
@@ -44,15 +38,17 @@ type Transform struct {
 	mutex     sync.Mutex
 }
 
-// transformChildFlags are settings for how a transform treats its children.
-// They share a byte to keep Transform, which every entity and UI element
-// holds, from growing.
-type transformChildFlags uint8
-
+// Two workers can reach the same parent through different children. Publish
+// the parent's matrices before clearing transformPending. Keep these
+// bits in one word so Transform fits the pooled UI's existing stride.
 const (
-	// childrenOrdered keeps the order of the other children when one is
-	// removed.
-	childrenOrdered transformChildFlags = 1 << iota
+	// A lazy read updates the matrices but leaves IsDirty true for the frame.
+	frameDirty uint32 = 1 << iota
+	transformPending
+	// The inverse is computed only on first use.
+	invWorldValid
+	// childrenOrdered keeps the order of the other children on removal.
+	childrenOrdered
 	// childMovesDeferred is set by DeferChildMoves.
 	childMovesDeferred
 )
@@ -76,7 +72,6 @@ func (t *Transform) setup() {
 	t.localMatrix = Mat4Identity()
 	t.worldMatrix = Mat4Identity()
 	t.invWorldMatrix = Mat4Identity()
-	t.invWorldValid = true
 	t.position = Vec3Zero()
 	t.rotation = Vec3Zero()
 	t.scale = Vec3One()
@@ -101,8 +96,8 @@ type transformResetTask Transform
 func (t *transformUpdateTask) Run() { (*Transform)(t).updateMatrices() }
 func (t *transformResetTask) Run()  { (*Transform)(t).ResetDirty() }
 
-func (t *Transform) SetChildrenOrdered()   { t.childFlags |= childrenOrdered }
-func (t *Transform) SetChildrenUnordered() { t.childFlags &^= childrenOrdered }
+func (t *Transform) SetChildrenOrdered()   { t.flags.Or(childrenOrdered) }
+func (t *Transform) SetChildrenUnordered() { t.flags.And(^childrenOrdered) }
 
 func (t *Transform) LocalPosition() Vec3 { return t.position }
 func (t *Transform) Rotation() Vec3      { return t.rotation }
@@ -115,7 +110,7 @@ func (t *Transform) Position() Vec3      { return t.relativePosition }
 // changes (see DeferChildMoves), it does not report a change of that child
 // or of the transforms above it.
 func (t *Transform) IsDirty() bool {
-	return t.frameDirty
+	return t.flags.Load()&frameDirty != 0
 }
 
 func (t *Transform) Right() Vec3 {
@@ -145,7 +140,7 @@ func (t *Transform) ViewForward() Vec3  { return t.NegativeZ() }
 func (t *Transform) removeChild(child *Transform) {
 	for i, c := range t.children {
 		if c == child {
-			if t.childFlags&childrenOrdered != 0 {
+			if t.flags.Load()&childrenOrdered != 0 {
 				t.children = slices.Delete(t.children, i, i+1)
 			} else {
 				t.children = klib.RemoveUnordered(t.children, i)
@@ -193,12 +188,12 @@ func (t *Transform) SetParent(parent *Transform) {
 // it when they are read (see DeferChildMoves).
 func (t *Transform) SetDirty() {
 	t.markDirty()
-	if t.parent != nil && t.parent.childFlags&childMovesDeferred != 0 {
+	if t.parent != nil && t.parent.flags.Load()&childMovesDeferred != 0 {
 		countDeferredMove()
 		return
 	}
 	for _, child := range t.children {
-		if !child.isDirty {
+		if !child.pending() {
 			child.SetDirty()
 		}
 	}
@@ -207,14 +202,15 @@ func (t *Transform) SetDirty() {
 // markDirty marks the transform alone, and queues it on its work group the
 // first time it changes in a frame.
 func (t *Transform) markDirty() {
-	if !t.isDirty {
-		if !t.frameDirty && t.workGroup != nil {
-			t.workGroup.AddTask(TransformWorkGroup, (*transformUpdateTask)(t))
-			t.workGroup.AddTask(TransformResetWorkGroup, (*transformResetTask)(t))
-		}
-		t.isDirty = true
-		t.frameDirty = true
+	flags := t.flags.Load()
+	if flags&transformPending != 0 {
+		return
 	}
+	if flags&frameDirty == 0 && t.workGroup != nil {
+		t.workGroup.AddTaskPair(TransformWorkGroup, (*transformUpdateTask)(t),
+			TransformResetWorkGroup, (*transformResetTask)(t))
+	}
+	t.flags.Store(flags | frameDirty | transformPending)
 }
 
 // DeferChildMoves sets whether a change of one of the transform's children
@@ -235,10 +231,14 @@ func (t *Transform) markDirty() {
 //
 // Turning it on or off marks the descendants whose reach it changes dirty.
 func (t *Transform) DeferChildMoves(deferred bool) {
-	if (t.childFlags&childMovesDeferred != 0) == deferred {
+	if (t.flags.Load()&childMovesDeferred != 0) == deferred {
 		return
 	}
-	t.childFlags ^= childMovesDeferred
+	if deferred {
+		t.flags.Or(childMovesDeferred)
+	} else {
+		t.flags.And(^childMovesDeferred)
+	}
 	if t.isDeferred() {
 		return // The children stay in the reach of an ancestor.
 	}
@@ -253,7 +253,7 @@ func (t *Transform) isDeferred() bool { return t.movesSeen.Load() != 0 }
 // defersBelow reports whether the children are in the reach of a transform
 // that defers its children's changes: this one or an ancestor.
 func (t *Transform) defersBelow() bool {
-	return t.childFlags&childMovesDeferred != 0 || t.isDeferred()
+	return t.flags.Load()&childMovesDeferred != 0 || t.isDeferred()
 }
 
 // setDeferred puts the transform, and the descendants it takes along, into
@@ -270,7 +270,7 @@ func (t *Transform) setDeferred(deferred bool) {
 		t.movesSeen.Store(0)
 	}
 	t.markDirty()
-	if t.childFlags&childMovesDeferred != 0 {
+	if t.flags.Load()&childMovesDeferred != 0 {
 		// The descendants stay in this transform's reach. Counting a change
 		// leaves them stale, as the descendants of a dirty transform must be.
 		countDeferredMove()
@@ -281,23 +281,26 @@ func (t *Transform) setDeferred(deferred bool) {
 	}
 }
 
+func (t *Transform) pending() bool { return t.flags.Load()&transformPending != 0 }
+
 // stale reports whether the world matrix must be recomputed: the transform
 // is dirty, or it is below a deferring transform and a change was deferred
 // since the world matrix was computed.
 func (t *Transform) stale() bool {
-	if t.isDirty {
-		return true
-	}
+	return t.pending() || t.deferredStale()
+}
+
+func (t *Transform) deferredStale() bool {
 	seen := t.movesSeen.Load()
 	return seen != 0 && seen != deferredMoves.Load()
 }
 
 func (t *Transform) ResetDirty() {
-	if t.isDirty {
-		t.updateMatrices()
-		t.isDirty = false
+	if t.pending() {
+		t.refresh(true)
+	} else {
+		t.flags.And(^frameDirty)
 	}
-	t.frameDirty = false
 }
 
 func (t *Transform) SetLocalPosition(position Vec3) {
@@ -345,12 +348,13 @@ func (t *Transform) SetScale(scale Vec3) {
 
 func (t *Transform) updateMatrix() { t.localMatrix = t.composeLocalMatrix() }
 
-// composeLocalMatrix builds the local matrix from the position, rotation and
-// scale without storing it. A zero rotation is the identity, so it is skipped
-// rather than built from trigonometry; UI transforms almost never rotate.
+// composeLocalMatrix builds the local matrix without storing it. Skip
+// identity scales and rotations, which are common during UI layout.
 func (t *Transform) composeLocalMatrix() Mat4 {
 	m := Mat4Identity()
-	m.Scale(t.scale)
+	if t.scale != Vec3One() {
+		m.Scale(t.scale)
+	}
 	if t.rotation != (Vec3{}) {
 		m.Rotate(t.rotation)
 	}
@@ -375,28 +379,45 @@ func (t *Transform) updateWorldMatrix() {
 	} else {
 		t.worldMatrix = t.localMatrix
 	}
-	t.invWorldValid = false
 	if deferred {
 		t.movesSeen.Store(moves)
 	}
 }
 
 func (t *Transform) updateMatrices() {
+	t.refresh(false)
+}
+
+// refresh publishes both matrices together. A reset that has to compute
+// them can go straight to clean, even if a child got to this update first.
+func (t *Transform) refresh(reset bool) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
-	if !t.stale() {
+	flags := t.flags.Load()
+	// Only a change of the transform itself changes its local matrix.
+	if flags&transformPending == 0 {
+		// A deferred move can overlap ResetDirty's fast path. Leave
+		// its frame flag alone while invalidating the inverse.
+		if t.deferredStale() {
+			t.updateWorldMatrix()
+			t.flags.And(^invWorldValid)
+		}
+		if reset {
+			t.flags.And(^frameDirty)
+		}
 		return
 	}
-	// Only a change of the transform itself changes its local matrix.
-	if t.isDirty {
-		t.updateMatrix()
-	}
+	t.updateMatrix()
 	t.updateWorldMatrix()
-	t.isDirty = false
+	flags &^= transformPending | invWorldValid
+	if reset {
+		flags &^= frameDirty
+	}
+	t.flags.Store(flags)
 }
 
 func (t *Transform) Matrix() Mat4 {
-	if t.isDirty {
+	if t.pending() {
 		t.updateMatrices()
 	}
 	return t.localMatrix
@@ -410,15 +431,22 @@ func (t *Transform) WorldMatrix() Mat4 {
 }
 
 func (t *Transform) InverseWorldMatrix() Mat4 {
+	// A sibling may have just computed this parent's inverse. Its state
+	// is published after the matrix. Deferred changes can invalidate
+	// it without first marking this transform pending.
+	if !t.isDeferred() && t.flags.Load()&(transformPending|invWorldValid) == invWorldValid {
+		return t.invWorldMatrix
+	}
+
 	if t.stale() {
 		t.updateMatrices()
 	}
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
-	if !t.invWorldValid {
+	if t.flags.Load()&invWorldValid == 0 {
 		t.invWorldMatrix = t.worldMatrix
 		t.invWorldMatrix.Inverse()
-		t.invWorldValid = true
+		t.flags.Or(invWorldValid)
 	}
 	return t.invWorldMatrix
 }

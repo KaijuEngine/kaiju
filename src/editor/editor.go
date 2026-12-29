@@ -208,6 +208,7 @@ func (ed *Editor) earlyLoadUI() {
 }
 
 func (ed *Editor) UpdateSettings() {
+	ed.host.Window.SetUIScaleOverride(float32(ed.settings.UIScalePercent) / 100)
 	ed.setFrameRateLimitForPowerStatus(ed.queryAndCachePowerStatus())
 	if matrix.Approx(ed.settings.UIScrollSpeed, 0) {
 		ed.settings.UIScrollSpeed = 1
@@ -674,25 +675,9 @@ func (ed *Editor) updatePowerState(deltaTime float64) {
 
 func processWorkspaceHotkeys(ed *Editor, kb *hid.Keyboard) {
 	for _, hk := range ed.currentWorkspace.Hotkeys() {
-		if hk.Ctrl && !kb.HasCtrl() {
-			continue
-		}
-		if hk.Meta && !kb.HasMeta() {
-			continue
-		}
-		if hk.Shift && !kb.HasShift() {
-			continue
-		}
-		if hk.Alt && !kb.HasAlt() {
-			continue
-		}
-		down := false
-		valid := true
-		for i := 0; i < len(hk.Keys) && valid; i++ {
-			valid = kb.KeyHeld(hk.Keys[i])
-			down = down || kb.KeyDown(hk.Keys[i])
-		}
-		if valid && down {
+		if matchesKeyPress(kb, hk.Keys, func(p hid.KeyPress) bool {
+			return (!hk.Ctrl || p.Ctrl) && (!hk.Meta || p.Meta) && (!hk.Shift || p.Shift) && (!hk.Alt || p.Alt)
+		}) {
 			hk.Call()
 		}
 	}

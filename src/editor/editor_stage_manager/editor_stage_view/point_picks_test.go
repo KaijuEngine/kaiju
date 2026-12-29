@@ -90,7 +90,7 @@ func TestCycleAndMenuUseSameHits(t *testing.T) {
 }
 
 func TestStationaryRightRelease(t *testing.T) {
-	for _, gesture := range []string{"click", "move", "locked", "wheel", "camera", "alt", "outside"} {
+	for _, gesture := range []string{"click", "tap", "move", "locked", "wheel", "camera", "alt", "outside"} {
 		t.Run(gesture, func(t *testing.T) {
 			v := stageViewWithTestWindow()
 			v.displayContext = stageDisplay
@@ -103,6 +103,17 @@ func TestStationaryRightRelease(t *testing.T) {
 				m.SetPosition(850, 150, 800, 600)
 			}
 			m.SetDown(hid.MouseButtonRight)
+			if gesture == "tap" {
+				m.SetUp(hid.MouseButtonRight)
+				if req := p.trackRightClick(); req == nil || req.point != (matrix.Vec2{100, 450}) {
+					t.Fatal("expected menu at the tap position")
+				}
+				m.EndUpdate()
+				if p.trackRightClick() != nil || p.right != nil {
+					t.Fatal("tap left a pending menu")
+				}
+				return
+			}
 			if p.trackRightClick() != nil {
 				t.Fatal("opened on press")
 			}

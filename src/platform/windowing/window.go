@@ -93,6 +93,7 @@ type Window struct {
 	resizedFromNativeAPI     bool
 	isFullScreen             bool
 	displayScale             float32
+	uiScaleOverride          float32
 	automaticScaling         bool
 	hidden                   bool
 	lastResize               atomic.Pointer[time.Time]
@@ -301,7 +302,7 @@ func (w *Window) Poll() {
 func (w *Window) EndUpdate() {
 	defer tracing.NewRegion("Window.EndUpdate").End()
 	// A modal or a workspace change may have skipped the drag owner's update.
-	if d := w.cursorDrag; d != nil && !w.Mouse.Pressed(d.button) && !w.Mouse.Held(d.button) {
+	if d := w.cursorDrag; d != nil && !w.Mouse.Down(d.button) {
 		d.End()
 	}
 	w.Keyboard.EndUpdate()
@@ -604,7 +605,7 @@ type CursorDrag struct {
 // BeginCursorDrag locks at the current client position. It returns nil if
 // capture is unavailable or another lock already owns the cursor.
 func (w *Window) BeginCursorDrag(button int) *CursorDrag {
-	if button < 0 || button >= hid.MouseButtonLast || (!w.Mouse.Pressed(button) && !w.Mouse.Held(button)) ||
+	if !w.Mouse.Down(button) ||
 		w.lockRequested || w.isClosed || w.IsMinimized() || w.dialogOpen || w.scriptedInput ||
 		(w.hasNative() && !w.isFocused) {
 		return nil

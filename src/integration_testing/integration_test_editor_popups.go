@@ -8,8 +8,11 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_logging"
+	"kaijuengine.com/editor/editor_overlay/context_menu"
+	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/editor/editor_overlay/reference_viewer"
 	"kaijuengine.com/editor/global_interface/status_bar"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/engine/ui"
@@ -108,6 +111,7 @@ func testEditorPopups(host *engine.Host) {
 	host.RunAfterFrames(23, func() {
 		logs.OnNewLog(editor_logging.Message{Category: "warn", Message: strings.Repeat("Missing texture ", 30)})
 	})
+	var navigated string
 	host.RunAfterFrames(28, func() {
 		checkCounts("1", "2", "101")
 		takeScreenshotToFile(host, "integration_test_editor_counts.png")
@@ -125,8 +129,9 @@ func testEditorPopups(host *engine.Host) {
 		checkCounts("0", "0", "0")
 		closeLog, _ := doc.GetElementById("closeLog")
 		closeLog.UI.ExecuteEvent(ui.EventTypeClick)
-		_, err := reference_viewer.Show(host, ed.Project(), "oak-tree")
+		viewer, err := reference_viewer.Show(host, ed.Project(), "oak-tree")
 		must(err)
+		viewer.OnNavigate = func(root, ref project.ContentReference) { navigated = ref.Id }
 		markup.InspectDocument = previous
 	})
 	host.RunAfterFrames(48, func() {
@@ -136,7 +141,48 @@ func testEditorPopups(host *engine.Host) {
 		if status.UI.IsActive() || len(list.Children) != 4 || !list.Children[2].UI.IsActive() || !list.Children[3].UI.IsActive() {
 			panic("expected two visible source references")
 		}
-		doc.GetElementsByClass("modalClose")[0].UI.ExecuteEvent(ui.EventTypeClick)
+		count, _ := doc.GetElementById("resultCount")
+		if count.InnerLabel().Text() != "2 sources" {
+			panic("unexpected reference count")
+		}
+		list.Children[2].Children[0].Children[3].UI.ExecuteEvent(ui.EventTypeClick)
+		if !strings.HasSuffix(navigated, ".go") {
+			panic("reference didn't navigate to source")
+		}
+	})
+	var choice string
+	openMenu := func() {
+		_, err := context_menu.Show(host, []context_menu.ContextMenuOption{
+			{Label: "Open", Shortcut: "Ctrl+O", Call: func() { choice = "open" }},
+			{Label: "Delete", Destructive: true, Call: func() { choice = "delete" }},
+		}, host.Window.Cursor.ScreenPosition(), func() {})
+		must(err)
+	}
+	host.RunAfterFrames(51, openMenu)
+	host.RunAfterFrames(54, func() {
+		host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyUp)
+		host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyDown)
+		host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyEnter)
+	})
+	host.RunAfterFrames(58, func() {
+		if choice != "open" || context_menu.IsOpen() {
+			panic("menu keyboard navigation failed")
+		}
+		openMenu()
+		host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyEscape)
+	})
+	host.RunAfterFrames(62, func() {
+		if context_menu.IsOpen() {
+			panic("Escape did not dismiss menu")
+		}
+		_, err := input_prompt.Show(host, input_prompt.Config{Title: "Test", OnCancel: func() { choice = "cancel" }})
+		must(err)
+		host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyEscape)
+	})
+	host.RunAfterFrames(66, func() {
+		if choice != "cancel" {
+			panic("Escape did not cancel input prompt")
+		}
 		ed.project.FileSystem().Close()
 		ed.cleanup()
 		os.Exit(0)

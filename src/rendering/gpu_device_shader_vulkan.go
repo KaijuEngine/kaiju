@@ -108,7 +108,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	vertStage.Stage = vulkan_const.ShaderStageVertexBit
 	vertStage.Module = vert
 	vertStage.PName = (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0]))
-	shader.RenderId.vertModule.Handle = unsafe.Pointer(vert)
+	shader.RenderId.vertModule.Handle = uint64(vert)
 
 	fragStage := vk.PipelineShaderStageCreateInfo{}
 	fMem, err = shader.data.readStage(assetDB, "Fragment", shader.data.Fragment)
@@ -133,7 +133,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	fragStage.Stage = vulkan_const.ShaderStageFragmentBit
 	fragStage.Module = frag
 	fragStage.PName = (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0]))
-	shader.RenderId.fragModule.Handle = unsafe.Pointer(frag)
+	shader.RenderId.fragModule.Handle = uint64(frag)
 
 	geomStage := vk.PipelineShaderStageCreateInfo{}
 	if len(shader.data.Geometry) > 0 {
@@ -149,7 +149,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 		geomStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 		geomStage.Stage = vulkan_const.ShaderStageGeometryBit
 		geomStage.Module = geom
-		shader.RenderId.geomModule.Handle = unsafe.Pointer(geom)
+		shader.RenderId.geomModule.Handle = uint64(geom)
 		geomStage.PName = (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0]))
 	}
 
@@ -168,7 +168,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 		tescStage.Stage = vulkan_const.ShaderStageTessellationControlBit
 		tescStage.Module = tesc
 		tescStage.PName = (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0]))
-		shader.RenderId.tescModule.Handle = unsafe.Pointer(tesc)
+		shader.RenderId.tescModule.Handle = uint64(tesc)
 	}
 
 	teseStage := vk.PipelineShaderStageCreateInfo{}
@@ -186,7 +186,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 		teseStage.Stage = vulkan_const.ShaderStageTessellationEvaluationBit
 		teseStage.Module = tese
 		teseStage.PName = (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0]))
-		shader.RenderId.teseModule.Handle = unsafe.Pointer(tese)
+		shader.RenderId.teseModule.Handle = uint64(tese)
 	}
 
 	id := &shader.RenderId
@@ -243,7 +243,7 @@ func (g *GPUDevice) createComputeModule(shader *Shader, cMem []byte) error {
 	if !ok {
 		return fmt.Errorf("failed to load compute module %s", shader.data.Compute)
 	}
-	shader.RenderId.compModule.Handle = unsafe.Pointer(comp)
+	shader.RenderId.compModule.Handle = uint64(comp)
 	id := &shader.RenderId
 	shader.DriverData.setup(&shader.data)
 	id.descriptorSetLayout, err = g.createDescriptorSetLayout(shader.DriverData.DescriptorSetLayoutStructure)
@@ -281,9 +281,9 @@ func (g *GPUDevice) createComputePipeline(id *ShaderId, pc ShaderPipelinePushCon
 		slog.Error("Failed to create pipeline layout")
 		return errors.New("failed to create pipeline layout")
 	} else {
-		g.LogicalDevice.dbg.track(unsafe.Pointer(pLayout))
+		g.LogicalDevice.dbg.track(uint64(pLayout))
 	}
-	id.pipelineLayout.Handle = unsafe.Pointer(pLayout)
+	id.pipelineLayout.Handle = uint64(pLayout)
 	pipelineInfo := vk.ComputePipelineCreateInfo{
 		SType:  vulkan_const.StructureTypeComputePipelineCreateInfo,
 		Stage:  compStage,
@@ -294,9 +294,9 @@ func (g *GPUDevice) createComputePipeline(id *ShaderId, pc ShaderPipelinePushCon
 		slog.Error("Failed to create compute pipeline")
 		return errors.New("failed to create compute pipeline")
 	} else {
-		g.LogicalDevice.dbg.track(unsafe.Pointer(pipelines[0]))
+		g.LogicalDevice.dbg.track(uint64(pipelines[0]))
 	}
-	id.computePipeline.Handle = unsafe.Pointer(pipelines[0])
+	id.computePipeline.Handle = uint64(pipelines[0])
 	return nil
 }
 
@@ -312,7 +312,7 @@ func (g *GPUDevice) createSpvModule(mem []byte) (vk.ShaderModule, bool) {
 		slog.Error("Failed to create shader module", slog.String("module", string(mem)))
 		return outModule, false
 	} else {
-		g.LogicalDevice.dbg.track(unsafe.Pointer(outModule))
+		g.LogicalDevice.dbg.track(uint64(outModule))
 		return outModule, true
 	}
 }
@@ -408,15 +408,15 @@ func (g *GPUDevice) createDescriptorSetLayout(structure DescriptorSetLayoutStruc
 	if vk.CreateDescriptorSetLayout(vk.Device(g.LogicalDevice.Handle), &info, nil, &layout) != vulkan_const.Success {
 		return gpu_types.DescriptorSetLayout{}, errors.New("failed to create descriptor set layout")
 	}
-	handle := unsafe.Pointer(layout)
+	handle := uint64(layout)
 	g.LogicalDevice.dbg.track(handle)
 	if updateAfterBind {
 		if g.Painter.updateAfterBindLayouts == nil {
-			g.Painter.updateAfterBindLayouts = make(map[unsafe.Pointer]struct{})
+			g.Painter.updateAfterBindLayouts = make(map[uint64]struct{})
 		}
 		g.Painter.updateAfterBindLayouts[handle] = struct{}{}
 	}
-	return gpu_types.DescriptorSetLayout{gpu_types.GpuHandle{handle}}, nil
+	return gpu_types.DescriptorSetLayout{GpuHandle: gpu_types.GpuHandle{Handle: handle}}, nil
 }
 
 func bufferInfo(buffer vk.Buffer, bufferSize vk.DeviceSize) vk.DescriptorBufferInfo {
@@ -442,8 +442,8 @@ func prepareSetWriteBuffer(set vk.DescriptorSet, bufferInfos []vk.DescriptorBuff
 func imageInfo(view vk.ImageView, sampler vk.Sampler) gpu_types.DescriptorImageInfo {
 	imageInfo := gpu_types.DescriptorImageInfo{}
 	imageInfo.ImageLayout.FromVulkan(vulkan_const.ImageLayoutShaderReadOnlyOptimal)
-	imageInfo.ImageView.Handle = unsafe.Pointer(view)
-	imageInfo.Sampler.Handle = unsafe.Pointer(sampler)
+	imageInfo.ImageView.Handle = uint64(view)
+	imageInfo.Sampler.Handle = uint64(sampler)
 	return imageInfo
 }
 

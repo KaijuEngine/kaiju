@@ -266,7 +266,7 @@ func (r *rayRenderer) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView
 	} else {
 		top, err = r.accel.build(g, cmd, g.Painter.currentFrame, r.instances)
 	}
-	hasScene := top != nil || r.software != nil && r.accel.stats.Instances > 0
+	hasScene := top != 0 || r.software != nil && r.accel.stats.Instances > 0
 	if err == nil && hasScene {
 		err = r.masks.upload(g, g.Painter.currentFrame)
 	}
@@ -277,7 +277,7 @@ func (r *rayRenderer) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView
 	}
 	timer.end()
 	visibility, indirect := false, false
-	if err == nil && top != nil && r.settings.visibility() {
+	if err == nil && top != 0 && r.settings.visibility() {
 		timer = g.beginGPUTiming(cmd, "ray_effects")
 		err = r.effects.record(g, cmd, key, textures, top, r.settings)
 		timer.end()

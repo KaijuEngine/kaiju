@@ -186,8 +186,11 @@
     </div>
     {{template "paramValue" "Default"}}
     {{template "paramValue" "Preview"}}
-    <div class="toolRow" title="The slider overrides the selected float in the preview. Reset all clears every preview override and restores the saved defaults.">
+    <div class="toolRow" id="fxParamSliderRow" title="Adjust this float in the preview without changing its saved default.">
      <input id="fxParamSlider" type="range" title="Adjust the preview without editing the saved default" onchange="fxParamSlide" />
+    </div>
+    <div class="toolRow" title="Reset preview values without changing the saved defaults.">
+     <button class="paramReset grow" id="fxParamResetSelected" title="Reset only this preview parameter to its saved default" onclick="fxParamResetSelected">Reset selected</button>
      <button class="paramReset" id="fxParamReset" title="Clear all preview overrides" onclick="fxParamReset">Reset all</button>
     </div>
    </div>

@@ -52,7 +52,7 @@ type TextureCache struct {
 	filterSource    textureFilterSource
 	textures        [textures.TextureFilterMax]map[string]*Texture
 	loading         [textures.TextureFilterMax]map[string]*textureLoadCall
-	svgVariants     [textures.TextureFilterMax]map[string][]string
+	variants        [textures.TextureFilterMax]map[string][]string
 	pendingTextures []pendingTextureUpload
 	pendingFree     []TextureId
 	uploadBudget    TextureUploadBudget
@@ -75,7 +75,7 @@ func NewTextureCache(device *GPUDevice, assetDatabase assets.Database) TextureCa
 	for i := range tc.textures {
 		tc.textures[i] = make(map[string]*Texture)
 		tc.loading[i] = make(map[string]*textureLoadCall)
-		tc.svgVariants[i] = make(map[string][]string)
+		tc.variants[i] = make(map[string][]string)
 	}
 	return tc
 }
@@ -110,7 +110,11 @@ func (t *TextureCache) TexturePixels(textureKey string, filter textures.Filter) 
 			texture.pendingDataMutex.Unlock()
 			return data, nil
 		}
+		encoded := texture.encodedImage
 		texture.pendingDataMutex.Unlock()
+		if encoded != nil {
+			return textures.ReadImage(encoded, textures.InferFileFormat(textureKey, encoded))
+		}
 	}
 	return TexturePixelsFromAsset(t.assetDatabase, textureKey)
 }
@@ -133,6 +137,29 @@ func (t *TextureCache) SVG(key string, width, height int, filter textures.Filter
 }
 
 const svgSizePrefix = "#svg/"
+const premultipliedPrefix = "#premul/"
+
+// PremultipliedTexture keeps a separately filtered copy of decoded RGBA8
+// images. Generated raw textures must already be premultiplied and are
+// shared so subsequent pixel writes remain visible.
+func (t *TextureCache) PremultipliedTexture(key string, filter textures.Filter) (*Texture, error) {
+	original, ok := t.Find(key, filter)
+	if ok && original.UsesRawPixels() {
+		return original, nil
+	}
+	tex, err := t.Texture(premultipliedPrefix+key, filter)
+	if err != nil && ok {
+		// A directly inserted GPU texture may have no CPU source.
+		return original, nil
+	}
+	return tex, err
+}
+
+func textureSource(key string) string {
+	key = strings.TrimPrefix(key, premultipliedPrefix)
+	source, _, _, _ := svgSizeKey(key)
+	return source
+}
 
 func svgSizeKey(key string) (string, int, int, bool) {
 	if size, ok := strings.CutPrefix(key, svgSizePrefix); ok {
@@ -169,13 +196,14 @@ func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Fi
 	}
 	call := &textureLoadCall{done: make(chan struct{})}
 	t.loading[filter][textureKey] = call
-	source, _, _, variant := svgSizeKey(textureKey)
+	source := textureSource(textureKey)
+	variant := source != textureKey
 	if variant {
-		t.svgVariants[filter][source] = append(t.svgVariants[filter][source], textureKey)
+		t.variants[filter][source] = append(t.variants[filter][source], textureKey)
 	}
 	t.mutex.Unlock()
 
-	texture, err := NewTexture(t.assetDatabase, textureKey, filter)
+	texture, err := t.loadTexture(textureKey, filter)
 
 	t.mutex.Lock()
 	if err == nil {
@@ -198,7 +226,21 @@ func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Fi
 	return texture, err
 }
 
-// ReloadTexture refreshes live textures in place, including sized SVGs.
+func (t *TextureCache) loadTexture(key string, filter textures.Filter) (*Texture, error) {
+	source, ok := strings.CutPrefix(key, premultipliedPrefix)
+	if !ok {
+		return NewTexture(t.assetDatabase, key, filter)
+	}
+	data, err := t.TexturePixels(source, filter)
+	if err != nil {
+		return nil, err
+	}
+	tex := &Texture{Key: key, Filter: filter}
+	tex.replacePixels(data.PremultipliedRGBA())
+	return tex, nil
+}
+
+// ReloadTexture refreshes live textures in place, including derived variants.
 // A failed decode leaves the last successfully uploaded texture intact.
 func (t *TextureCache) ReloadTexture(textureKey string, filter textures.Filter) error {
 	if err := t.reloadStream(textureKey); err != nil {
@@ -206,7 +248,7 @@ func (t *TextureCache) ReloadTexture(textureKey string, filter textures.Filter) 
 	}
 	filter = t.contentFilter(textureKey, filter)
 	t.mutex.Lock()
-	keys := slices.Clone(t.svgVariants[filter][textureKey])
+	keys := slices.Clone(t.variants[filter][textureKey])
 	t.mutex.Unlock()
 	if len(keys) == 0 {
 		return t.reloadOne(textureKey, filter)
@@ -256,6 +298,10 @@ func (t *TextureCache) PreviewPixels(key string, data textures.TextureData) erro
 		return errors.New("expected decoded RGBA8 pixels")
 	}
 	t.refreshPixels(key, filter, texture, data)
+	variantKey := premultipliedPrefix + key
+	if variant, ok := t.Find(variantKey, filter); ok {
+		t.refreshPixels(variantKey, filter, variant, data.PremultipliedRGBA())
+	}
 	return nil
 }
 
@@ -368,6 +414,10 @@ func (t *TextureCache) InsertImageTextureWithPriority(key string, imageData []by
 	if err != nil {
 		return nil, err
 	}
+	// These images have no asset to decode again after GPU upload.
+	if !tex.UsesRawPixels() {
+		tex.encodedImage = slices.Clone(imageData)
+	}
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	if texture, ok := t.textures[filter][key]; ok {
@@ -388,6 +438,11 @@ func (t *TextureCache) ForceRemoveTexture(key string, filter textures.Filter) {
 	filter = t.contentFilter(key, filter)
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
+	t.removeTextureLocked(premultipliedPrefix+key, filter)
+	t.removeTextureLocked(key, filter)
+}
+
+func (t *TextureCache) removeTextureLocked(key string, filter textures.Filter) {
 	texture, ok := t.textures[filter][key]
 	if !ok {
 		return
@@ -402,8 +457,8 @@ func (t *TextureCache) ForceRemoveTexture(key string, filter textures.Filter) {
 }
 
 func (t *TextureCache) removeVariantLocked(key string, filter textures.Filter) {
-	if id, _, _, ok := svgSizeKey(key); ok {
-		variants := t.svgVariants[filter]
+	if id := textureSource(key); id != key {
+		variants := t.variants[filter]
 		keys := variants[id]
 		if i := slices.Index(keys, key); i >= 0 {
 			variants[id] = slices.Delete(keys, i, i+1)
@@ -461,7 +516,7 @@ func (t *TextureCache) Destroy() {
 			t.device.LogicalDevice.FreeTexture(&tex.TextureId)
 		}
 		t.textures[i] = make(map[string]*Texture)
-		clear(t.svgVariants[i])
+		clear(t.variants[i])
 	}
 }
 
@@ -557,13 +612,13 @@ func textureUploadBudgetExceeded(budget TextureUploadBudget, selected int, bytes
 }
 
 func (t *TextureCache) contentFilter(key string, filter textures.Filter) textures.Filter {
+	key = textureSource(key)
 	// A data bake owns its filter. Avoid querying the project database with
 	// a potentially large embedded payload or a namespaced publication ID.
 	if textures.IsEmbeddedBaked(key) || strings.HasPrefix(key, textures.BakedData) {
 		return filter
 	}
 	if db := t.filterSource; db != nil {
-		key, _, _, _ = svgSizeKey(key)
 		switch db.ContentFilter(key) {
 		case "Nearest":
 			return textures.TextureFilterNearest

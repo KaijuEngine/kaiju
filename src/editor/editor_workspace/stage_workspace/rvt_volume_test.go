@@ -59,6 +59,32 @@ func TestRVTStageInspectorAndFit(t *testing.T) {
 	if !found {
 		t.Fatal("RVT content picker did not resolve the asset")
 	}
+	group := w.detailsUI.boundEntityDataList.Children[1]
+	input, _ := w.detailsDoc.GetElementById("componentSearch")
+	funcs := w.detailsUI.setupFuncs()
+	search := func(q string) {
+		input.UI.ToInput().SetTextWithoutEvent(q)
+		funcs["filterComponents"](input)
+	}
+	funcs["togglePropertyGroup"](group.Children[0].Children[0])
+	search("unknown field")
+	if group.UI.IsActive() {
+		t.Fatal("no-match search kept component")
+	}
+	search("MiNiMuM")
+	visible := 0
+	for _, row := range group.Children[1].Children {
+		if row.UI.IsActive() {
+			visible++
+		}
+	}
+	if visible != 1 || !group.UI.IsActive() || !group.Children[1].UI.IsActive() {
+		t.Fatalf("expected only the minimum field, got %d", visible)
+	}
+	search("")
+	if !group.UI.IsActive() || group.Children[1].UI.IsActive() {
+		t.Fatal("clearing search lost collapsed state")
+	}
 	m.ClearSelection()
 	target := m.AddEntity("Rock", matrix.Vec3{8, 0, 0})
 	target.StageData.Description.Mesh = string(rendering.PrimitiveMeshTexturableCube)

@@ -9,11 +9,11 @@ package confirm_prompt
 import (
 	"log/slog"
 
+	"kaijuengine.com/editor/editor_overlay"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -21,7 +21,7 @@ type ConfirmPrompt struct {
 	doc    *document.Document
 	uiMan  ui.Manager
 	config Config
-	escape hid.KeyCallbackId
+	unbind func()
 }
 
 type Config struct {
@@ -55,12 +55,8 @@ func Show(host *engine.Host, config Config) (*ConfirmPrompt, error) {
 		ip.doc.EnableKeyboardNavigation()
 		cancel, _ := ip.doc.GetElementById("cancel")
 		ip.doc.FocusElement(cancel)
-		ip.escape = host.Window.Keyboard.AddKeyCallback(func(key int, state hid.KeyState) {
-			if key == hid.KeyboardKeyEscape && (state == hid.KeyStateDown || state == hid.KeyStatePressedAndReleased) {
-				host.RunNextFrame(func() { ip.cancel(nil) })
-			}
-		})
 	}
+	ip.unbind = editor_overlay.OnEscape(host, func() { ip.cancel(nil) })
 	return ip, err
 }
 
@@ -69,9 +65,7 @@ func (ip *ConfirmPrompt) Close() {
 	if ip.doc == nil {
 		return
 	}
-	if ip.config.OnDiscard != nil {
-		ip.uiMan.Host.Window.Keyboard.RemoveKeyCallback(ip.escape)
-	}
+	ip.unbind()
 	ip.doc.Destroy()
 	ip.doc = nil
 	ip.uiMan.Host.RunNextFrame(ip.uiMan.Shutdown)

@@ -23,6 +23,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -739,17 +740,7 @@ func shortcutRowMatchesFilter(row *document.Element, query string) bool {
 }
 
 func shortcutTextMatchesFilter(haystack, query string) bool {
-	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" {
-		return true
-	}
-	haystack = strings.ToLower(haystack)
-	for _, token := range strings.Fields(query) {
-		if !strings.Contains(haystack, token) {
-			return false
-		}
-	}
-	return true
+	return klib.ContainsAllTokens(haystack, query)
 }
 
 func shortcutRowSearchText(row *document.Element) string {

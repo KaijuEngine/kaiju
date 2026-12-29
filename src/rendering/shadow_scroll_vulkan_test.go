@@ -3,7 +3,6 @@ package rendering
 import (
 	"os"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
@@ -98,9 +97,9 @@ func TestShadowScrollBuiltInPassesAndFallback(t *testing.T) {
 		}
 		g := &GPUDevice{shadowScroll: gpuShadowScroll{tried: true, block: &geometryBlock{}}}
 		p := RenderPass{construction: raw.Compile(g), textures: make([]Texture, 1)}
-		p.Buffer.Handle = unsafe.Pointer(&p)
+		p.Buffer.Handle = 1
 		tex := &p.textures[0].TextureId
-		tex.Image.Handle = unsafe.Pointer(tex)
+		tex.Image.Handle = 2
 		tex.Width, tex.Height = lightDepthMapWidth, lightDepthMapHeight
 		tex.Format, tex.Layout = gpu_types.FormatD16Unorm, gpu_types.ImageLayoutShaderReadOnlyOptimal
 		if !g.ensureShadowScroll(&p) {

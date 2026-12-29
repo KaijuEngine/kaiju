@@ -8,7 +8,8 @@ import (
 	"kaijuengine.com/platform/filesystem"
 )
 
-func TestSystemFileBrowserPreference(t *testing.T) {
+func useTestSettingsDirectory(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	t.Setenv("APPDATA", filepath.Join(root, "Roaming"))
 	t.Setenv("HOME", root)
@@ -20,6 +21,11 @@ func TestSystemFileBrowserPreference(t *testing.T) {
 	if rel, err := filepath.Rel(root, dir); err != nil || !filepath.IsLocal(rel) {
 		t.Fatal("settings path is outside the test directory")
 	}
+	return dir
+}
+
+func TestSystemFileBrowserPreference(t *testing.T) {
+	dir := useTestSettingsDirectory(t)
 	var settings Settings
 	if err := settings.Load(); err != nil {
 		t.Fatal(err)

@@ -25,6 +25,10 @@
 				color: var(--text);
 				cursor: pointer;
 			}
+			.contextOption.selected { background-color: var(--selected); color: white; }
+			.contextOption .shortcut { color: var(--subtle); margin-left: auto; pointer-events: none; }
+			.contextOption.withKey { display: flex; align-items: center; gap: 4px; }
+			.withKey span { pointer-events: none; }
 			.contextOption:hover { background-color: var(--hover); color: white; }
 			.destructive { color: var(--hot); }
 			.destructive:hover { background-color: var(--selected); color: white; }
@@ -41,7 +45,7 @@
 			{{range $i, $v := .}}
 			{{if and $i (ne $destructive $v.Destructive)}}<div class="divider"></div>{{end}}
 			{{$destructive = $v.Destructive}}
-			<div class="contextOption{{if $v.Destructive}} destructive{{end}}" data-idx="{{$i}}" onclick="clickOption">{{$v.Label}}</div>
+			<div class="contextOption{{if $v.Destructive}} destructive{{end}}{{if $v.Shortcut}} withKey{{end}}" data-idx="{{$i}}" onclick="clickOption">{{if $v.Shortcut}}<span>{{$v.Label}}</span><span class="shortcut">{{$v.Shortcut}}</span>{{else}}{{$v.Label}}{{end}}</div>
 			{{end}}
 		</div>
 	</body>

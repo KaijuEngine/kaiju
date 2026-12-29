@@ -2,6 +2,9 @@
 	width: var(--stage-tree);
 	border-right: 1px solid var(--line); display: flex; flex-direction: column;
 }
+#hierarchyCounts { font-size: 11px; color: var(--subtle); }
+#hierarchyArea .edSearch input[type="text"] { flex: 1; min-width: 0; }
+#clearHierarchySearch { width: var(--control); padding: 0; font-family: 'MaterialIcons-Regular'; }
 #entityList { width: 100%; flex: 1; min-height: 0; padding: 0 0 4px; overflow-y: auto; }
 .hierarchyEntry, .entryHeader { width: 100%; }
 .entryHeader {

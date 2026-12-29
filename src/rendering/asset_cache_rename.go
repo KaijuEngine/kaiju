@@ -12,7 +12,7 @@ func (t *TextureCache) RenameTexture(from, to string) {
 			tex.Key = to
 			cache[to] = tex
 		}
-		variants := t.svgVariants[i]
+		variants := t.variants[i]
 		remaining := variants[from][:0]
 		for _, key := range variants[from] {
 			next := strings.TrimSuffix(key, from) + to

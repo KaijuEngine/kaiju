@@ -83,7 +83,7 @@ For a saved Lua route see [Run a saved playtest](automation_mcp.md#run-a-saved-p
 
 ## Start as an agent
 
-Run the editor executable with `--help` for commands, `guide` for a standalone Markdown walkthrough or `help stage` for JSON examples from this build. None needs a project. New games include the walkthrough in `AGENTS.md` and a `CLAUDE.md` pointer. Templates can supply their own instructions. Opening and upgrading a project leave these files alone.
+Run the editor executable with `--help` for commands, `guide` for a standalone Markdown walkthrough or `help stage` for JSON examples from this build. None needs a project. New games include the walkthrough in `AGENTS.md` unless the template supplies its own copy. Opening or upgrading a project leaves this file alone.
 
 With an existing MCP connection, call `inspect` with `{"query":"session"}`. Check the mode and capabilities. Search `help` for `stage`, `assets`, `animation`, `vfx`, `ui` or `game` as appropriate. A command such as `inspect stage.summary --project DIR` reads a saved stage. Use `--attach` to read unsaved editor state. For the full documentation map, see [llms.txt](../llms.txt).
 

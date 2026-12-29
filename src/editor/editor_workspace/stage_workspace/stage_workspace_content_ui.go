@@ -676,29 +676,18 @@ func (w *StageWorkspace) openTerrain(id string) {
 }
 
 func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key string) []context_menu.ContextMenuOption {
-	ref := id
-	if key != "" {
-		ref = kaiju_mesh.MeshRefString(id, key)
-	}
-	options := []context_menu.ContextMenuOption{
-		{
-			Label: "Copy ID to clipboard",
-			Call:  func() { w.Host.Window.CopyToClipboard(ref) },
+	options := content_workspace.AssetActions(w.ed, id, key)
+	options = append(options, context_menu.ContextMenuOption{
+		Label: "Open in content workspace",
+		Call: func() {
+			w.ed.SelectWorkspace("content")
+			w.ed.Events().OnFocusContent.Execute(id)
 		},
-		{
-			Label: "Find references",
-			Call:  func() { w.ed.ShowReferences(ref) },
-		},
-		{
-			Label: "Open in content workspace",
-			Call: func() {
-				w.ed.SelectWorkspace("content")
-				w.ed.Events().OnFocusContent.Execute(id)
-			},
-		},
-	}
+	})
 	if cc, err := w.ed.Cache().Read(id); err == nil {
-		options = append(options, content_workspace.SourcePathActions(w.ed, cc)...)
+		if !cc.Missing && cc.Path != "" {
+			options = append(options, context_menu.ContextMenuOption{Label: "Open file in explorer", Call: func() { content_workspace.RevealSource(w.ed, cc) }})
+		}
 		if key == "" {
 			if cc.IsTerrain() && !cc.Missing {
 				options = append([]context_menu.ContextMenuOption{{

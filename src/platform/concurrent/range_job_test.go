@@ -112,6 +112,23 @@ func TestWorkGroupRunsEachTaskOnceThenClears(t *testing.T) {
 	}
 }
 
+func TestWorkGroupTaskPairKeepsPhasesSeparate(t *testing.T) {
+	threads := startedThreads(t)
+	var group WorkGroup
+	group.Init()
+	var update, reset countTask
+	group.AddTaskPair("update", &update, "reset", &reset)
+	group.Execute("update", threads)
+	if update.runs.Load() != 1 || reset.runs.Load() != 0 {
+		t.Fatal("update must run on its own")
+	}
+	group.Execute("reset", threads)
+	group.Execute("reset", threads)
+	if update.runs.Load() != 1 || reset.runs.Load() != 1 {
+		t.Fatal("expected one update and one reset")
+	}
+}
+
 func TestWorkGroupAddTaskDoesNotAllocate(t *testing.T) {
 	threads := startedThreads(t)
 	var group WorkGroup

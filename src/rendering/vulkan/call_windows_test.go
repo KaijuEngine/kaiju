@@ -51,7 +51,7 @@ func mockDraw(t testing.TB) CommandBuffer {
 	var table dispatch
 	table[vkCmdDrawIndexed] = syscall.NewCallback(func(cb, count, instances, first, offset, base uintptr) uintptr { return 0 })
 	cb := CommandBuffer(unsafe.Pointer(new(int)))
-	bind(cb, &table, nil, nil)
+	bind(cb, &table, nil, 0)
 	t.Cleanup(func() { bindings.Delete(cb) })
 	return cb
 }
@@ -67,9 +67,9 @@ func TestDrawIndexedIndirectCountKHR(t *testing.T) {
 	var table dispatch
 	physical := PhysicalDevice(unsafe.Pointer(new(int)))
 	cb := CommandBuffer(unsafe.Pointer(new(int)))
-	buffer := Buffer(unsafe.Pointer(new(int)))
-	bind(physical, &table, nil, nil)
-	bind(cb, &table, nil, nil)
+	buffer := Buffer(1<<32 | 3)
+	bind(physical, &table, nil, 0)
+	bind(cb, &table, nil, 0)
 	defer bindings.Delete(physical)
 	defer bindings.Delete(cb)
 	if HasDrawIndexedIndirectCountKHR(physical) {

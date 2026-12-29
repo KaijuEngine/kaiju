@@ -7,6 +7,7 @@
 package table_of_contents_overlay
 
 import (
+	"kaijuengine.com/editor/editor_overlay"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets/table_of_contents"
 	"kaijuengine.com/engine/ui"
@@ -20,6 +21,7 @@ type TableOfContentsOverlay struct {
 	uiMan   ui.Manager
 	config  Config
 	changed bool
+	unbind  func()
 }
 
 type Config struct {
@@ -43,12 +45,19 @@ func Show(host *engine.Host, config Config) (*TableOfContentsOverlay, error) {
 	if err != nil {
 		return o, err
 	}
+	o.unbind = editor_overlay.OnEscape(host, func() { o.clickMiss(nil) })
 	return o, err
 }
 
 func (o *TableOfContentsOverlay) Close() {
 	defer tracing.NewRegion("TableOfContentsOverlay.Close").End()
+	if o.doc == nil {
+		return
+	}
+	o.unbind()
 	o.doc.Destroy()
+	o.doc = nil
+	o.uiMan.Host.RunNextFrame(o.uiMan.Shutdown)
 }
 
 func (o *TableOfContentsOverlay) clickRemove(e *document.Element) {

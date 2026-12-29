@@ -158,8 +158,14 @@ func (a *xScaling) recordResize(w *Window, width, height int) {
 		return
 	}
 	// Retain the unrounded logical dimensions across our own ConfigureNotify events.
-	a.logicalWidth = float64(width) / float64(w.UIScale())
-	a.logicalHeight = float64(height) / float64(w.UIScale())
+	a.recordClientSize(w, width, height)
+}
+
+func (a *xScaling) recordClientSize(w *Window, width, height int) {
+	// A per-window UI override leaves the client size alone. Keep the size
+	// used for future desktop DPI changes in desktop logical pixels.
+	a.logicalWidth = float64(width) / float64(w.DisplayScale())
+	a.logicalHeight = float64(height) / float64(w.DisplayScale())
 	a.requested = image.Pt(width, height)
 }
 
@@ -204,9 +210,15 @@ func (s *xWindow) refreshScale(w *Window) {
 	a.dirty = false
 	w.invalidateMonitorCache()
 	old := w.UIScale()
+	oldDisplay := w.DisplayScale()
 	scale, source := s.readScale()
 	w.displayScale = scale
 	if w.UIScale() == old {
+		if w.automaticScaling && w.uiScaleOverride > 0 && oldDisplay != w.DisplayScale() && !s.managedSize(w) {
+			// Returning to Automatic after a monitor change must use the
+			// current client size as the baseline for the next DPI change.
+			a.recordClientSize(w, w.width, w.height)
+		}
 		return
 	}
 	if !s.managedSize(w) && w.automaticScaling && !w.game.configured {

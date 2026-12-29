@@ -277,6 +277,27 @@ func TestSetSwapChainClearColorUpdatesCachedFinalPasses(t *testing.T) {
 	}
 }
 
+func TestTransparentPassLoadsOpaqueColor(t *testing.T) {
+	data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/passes/transparent.renderpass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass, err := NewRenderPassData(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Subpass zero reads opaque.color as an input attachment. Its load
+	// also reads the image at the color attachment output stage.
+	for _, dep := range pass.SubpassDependencies {
+		if dep.SrcSubpass == -1 && dep.DstSubpass == 0 &&
+			dep.DstStageMaskToGpu()&gpu_types.PipelineStageColorAttachmentOutputBit != 0 &&
+			dep.DstAccessMaskToGpu()&gpu_types.AccessColorAttachmentReadBit != 0 {
+			return
+		}
+	}
+	t.Fatal("transparent pass does not synchronize loading opaque color")
+}
+
 func TestEditorPickRenderPassAsset(t *testing.T) {
 	data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/passes/editor_pick.renderpass")
 	if err != nil {

@@ -99,6 +99,42 @@ func TestPasswordInputMasksDisplayText(t *testing.T) {
 	}
 }
 
+func TestInputLineBoundaries(t *testing.T) {
+	host := newHeadlessUIHost(t)
+	man := &Manager{}
+	man.Init(host)
+	field := man.Add().ToInput()
+	field.Init("")
+	field.SetText("café猫")
+	field.Focus()
+	kb := &host.Window.Keyboard
+	press := func(key hid.KeyboardKey) {
+		kb.SetKeyDownUp(key)
+		host.Update(uiPerfFrameDelta)
+	}
+	field.SetCursorOffset(2)
+	press(hid.KeyboardKeyHome)
+	if got := field.InputData().cursorOffset; got != 0 {
+		t.Fatalf("Home left the cursor at %d", got)
+	}
+	press(hid.KeyboardKeyEnd)
+	if got := field.InputData().cursorOffset; got != 5 {
+		t.Fatalf("End left the cursor at rune %d", got)
+	}
+	field.SetCursorOffset(2)
+	kb.SetKeyDown(hid.KeyboardKeyLeftShift)
+	press(hid.KeyboardKeyHome)
+	if got := field.InputData(); got.selectStart != 0 || got.selectEnd != 2 {
+		t.Fatalf("Shift+Home selected %d:%d", got.selectStart, got.selectEnd)
+	}
+	press(hid.KeyboardKeyEnd)
+	kb.SetKeyUp(hid.KeyboardKeyLeftShift)
+	field.InsertText("t")
+	if got := field.Text(); got != "cat" {
+		t.Fatalf("moving past the starting point lost the selection anchor: %q", got)
+	}
+}
+
 // Tab moves the focus a frame after the press. The focused field, or the one
 // that would get the focus, can be destroyed in between.
 func TestTabWithDestroyedField(t *testing.T) {

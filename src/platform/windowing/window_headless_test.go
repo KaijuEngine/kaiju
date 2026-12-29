@@ -39,6 +39,15 @@ func TestNativeSurfaceRevision(t *testing.T) {
 	}
 }
 
+func TestCompletedClickCannotStartCursorDrag(t *testing.T) {
+	w := NewHeadless(800, 600)
+	w.processMouseButtonEvent(&MouseButtonWindowEvent{nativeMouseButtonRight, windowEventButtonTypeDown, 43, 78})
+	w.processMouseButtonEvent(&MouseButtonWindowEvent{nativeMouseButtonRight, windowEventButtonTypeUp, 43, 78})
+	if w.BeginCursorDrag(hid.MouseButtonRight) != nil || w.IsCursorLocked() {
+		t.Fatal("completed click captured the pointer")
+	}
+}
+
 func TestCursorDragInterruptions(t *testing.T) {
 	w := NewHeadless(800, 600)
 	begin := func() *CursorDrag {

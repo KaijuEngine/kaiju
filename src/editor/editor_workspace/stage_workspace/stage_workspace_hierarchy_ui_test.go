@@ -70,6 +70,45 @@ func newHierarchyWorkspace(t *testing.T) (*StageWorkspace, *propertyEditor) {
 	return w, editor
 }
 
+func TestHierarchyCombinedFiltersAndCount(t *testing.T) {
+	w, _ := newHierarchyWorkspace(t)
+	m, h := w.stageView.Manager(), &w.hierarchyUI
+	camera := m.AddEntity("Front Lens", matrix.Vec3Zero())
+	other := m.AddEntity("Other Lens", matrix.Vec3Zero())
+	data := engine_entity_data_camera.NewCameraDataBinding()
+	entry := entity_data_binding.ToDataBinding("", &data)
+	entry.Gen.RegisterKey = engine_entity_data_camera.BindingKey()
+	camera.AddDataBinding(&entry)
+	m.SelectEntity(other)
+	h.update()
+	if got := h.counts.InnerLabel().Text(); got != "1/2" {
+		t.Fatal(got)
+	}
+	input, _ := h.doc.GetElementById("hierarchySearch")
+	input.UI.ToInput().SetTextWithoutEvent("Lens component:CAMERA locked:false hidden:false")
+	h.hierarchySearch(input)
+	a, _ := h.entityRow(camera)
+	b, _ := h.entityRow(other)
+	if !a.UI.IsActive() || b.UI.IsActive() {
+		t.Fatal("expected just the camera")
+	}
+	m.SetEntityLocked(camera, true)
+	h.update()
+	if a.UI.IsActive() {
+		t.Fatal("locked camera still visible")
+	}
+	camera.Deactivate()
+	input.UI.ToInput().SetTextWithoutEvent("locked:true hidden:true")
+	h.hierarchySearch(input)
+	if !a.UI.IsActive() || b.UI.IsActive() {
+		t.Fatal("missing hidden camera")
+	}
+	h.setupFuncs()["clearHierarchySearch"](nil)
+	if h.isSearching() || !a.UI.IsActive() || !b.UI.IsActive() || input.UI.ToInput().Text() != "" {
+		t.Fatal("clear did not restore rows")
+	}
+}
+
 func TestHierarchyBulkRowsRespectUndoSearchAndSelection(t *testing.T) {
 	w, editor := newHierarchyWorkspace(t)
 	man, hui := w.stageView.Manager(), &w.hierarchyUI
@@ -139,8 +178,9 @@ func TestHierarchyKeyboardLeftRightNavigation(t *testing.T) {
 	}
 	press := func(key hid.KeyboardKey) bool {
 		host.Window.Keyboard.SetKeyDown(key)
-		handled := hui.updateKeyboardSelection()
 		host.Window.Keyboard.SetKeyUp(key)
+		handled := hui.updateKeyboardSelection()
+		host.Window.Keyboard.EndUpdate()
 		return handled
 	}
 	expectSelected := func(want *editor_stage_manager.StageEntity) {
@@ -153,6 +193,16 @@ func TestHierarchyKeyboardLeftRightNavigation(t *testing.T) {
 	// Left from a child goes to its parent, then collapses that parent,
 	// then goes to the parent's parent.
 	man.SelectEntity(first)
+	kb := &host.Window.Keyboard
+	kb.SetKeyDown(hid.KeyboardKeyLeftShift)
+	kb.SetKeyDown(hid.KeyboardKeyLeft)
+	kb.SetKeyUp(hid.KeyboardKeyLeft)
+	kb.SetKeyUp(hid.KeyboardKeyLeftShift)
+	if hui.updateKeyboardSelection() {
+		t.Fatal("modified tap navigated the hierarchy")
+	}
+	kb.EndUpdate()
+	expectSelected(first)
 	if !press(hid.KeyboardKeyLeft) {
 		t.Fatal("left from child was not handled")
 	}

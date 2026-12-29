@@ -230,7 +230,7 @@ fn shapeDistance(p: vec2f, shape: vec4f, ellipse: bool) -> f32 {
         }
     } else if (fin.mode.x == 3.0) {
         var image = img;
-        if (image.a > 0.0) {
+        if (fin.shape.x != 0.0 && image.a > 0.0) {
             image = vec4f(image.rgb / image.a, image.a);
         }
         color *= image;
