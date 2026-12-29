@@ -121,6 +121,24 @@ func TestReadRawTextureDataRaw(t *testing.T) {
 	}
 }
 
+func TestRawPixelsSurviveUploadAndResetOnReload(t *testing.T) {
+	tex, err := NewTextureFromMemory("sprite", []byte{128, 0, 0, 128}, 1, 1, textures.TextureFilterLinear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tex.pendingData = nil // The renderer releases this after uploading.
+	if !tex.UsesRawPixels() {
+		t.Fatal("lost the origin of generated pixels")
+	}
+	png := testPNG(t, []color.RGBA{{R: 128, A: 128}}, 1, 1)
+	if err := tex.Reload(assets.NewMockDB(map[string][]byte{"sprite": png})); err != nil {
+		t.Fatal(err)
+	}
+	if tex.UsesRawPixels() {
+		t.Fatal("decoded replacement still marked as raw")
+	}
+}
+
 func TestReadRawTextureDataASTC(t *testing.T) {
 	mem := make([]byte, 20)
 	mem[4], mem[5] = 5, 4
