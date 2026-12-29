@@ -164,9 +164,12 @@ func (v *Video) Decode(ctx context.Context, times []float64, w, h int) ([]Frame,
 		tests[i] = fmt.Sprintf("eq(n\\,%d)", n)
 	}
 	filter := "select=" + strings.Join(tests, "+") + fmt.Sprintf(",scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", w, h, w, h)
+	// Review returns a packed sequence. Close gaps left by select so the
+	// raw video output cannot repeat a frame to fill the skipped time.
+	filter += fmt.Sprintf(",setpts=N/(%d*TB)", v.FPS)
 	pixels := make([]byte, w*h*4*len(indices))
 	dst := frameBuffer{data: pixels}
-	err := v.run(ctx, "ffmpeg", &dst, "-map", "0:v:0", "-vf", filter, "-vsync", "0", "-frames:v", strconv.Itoa(len(indices)),
+	err := v.run(ctx, "ffmpeg", &dst, "-map", "0:v:0", "-vf", filter, "-r", strconv.Itoa(v.FPS), "-frames:v", strconv.Itoa(len(indices)),
 		"-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1")
 	if err != nil {
 		return nil, err
