@@ -42,6 +42,22 @@ func TestBrowserWindow(t *testing.T) {
 	if !w.WebCanvas().Equal(canvas) || w.Width() != 640 || w.Height() != 360 || canvas.Get("width").Int() != 640 {
 		t.Fatal("wrong initial canvas or backing dimensions")
 	}
+	style := canvas.Get("style")
+	w.HideCursor()
+	w.ApplyCSSCursor(&CSSCursor{Fallback: "pointer"})
+	if got := style.Get("cursor").String(); got != "none" {
+		t.Fatalf("cursor after hover while hidden = %q, want none", got)
+	}
+	w.ShowCursor()
+	if got := style.Get("cursor").String(); got != "pointer" {
+		t.Fatalf("cursor when shown = %q, want pointer", got)
+	}
+	w.HideCursor()
+	w.ApplyCSSCursor(nil)
+	w.ShowCursor()
+	if got := style.Get("cursor").String(); got != "default" {
+		t.Fatalf("cursor after leaving while hidden = %q, want default", got)
+	}
 	event := func(target js.Value, name string, properties map[string]any) {
 		e := g.Get("Event").New(name)
 		for key, val := range properties {
