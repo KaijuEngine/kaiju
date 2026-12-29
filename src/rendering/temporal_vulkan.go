@@ -13,6 +13,7 @@ import (
 // the swapchain image index and the number of frames in flight.
 type gpuTemporal struct {
 	tried, active, recorded, ready bool
+	historyFailed                  bool
 	rigidPrepared                  bool
 	paused                         bool
 	pool                           gpu_types.DescriptorPool
@@ -180,23 +181,42 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 	if w != t.width || h != t.height || !t.sets[g.Painter.currentFrame].IsValid() {
 		return
 	}
+	inFlight := t.history[0] != nil
+	if !t.prepareResolve(v, u, func() *geometryBlock {
+		return allocateGeometryBlock(g, w*h*12, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
+	}) {
+		t.release(g, inFlight)
+	}
+}
+
+func (t *gpuTemporal) prepareResolve(v RenderViewFrame, u *GlobalShaderData, allocate func() *geometryBlock) bool {
+	if t.history[0] == nil {
+		t.history[0] = allocate()
+		if t.history[0] == nil {
+			return false
+		}
+	}
 	if t.history[1] == nil {
-		// Exact spatial frames write one output and never read history.
-		// Keep both slots once allocated so toggling AA stays cheap.
-		_, spatial := t.sceneRaster(v)
-		inFlight := t.history[0] != nil
-		for i := range t.history {
-			if t.history[i] != nil || i == 1 && spatial {
-				continue
+		explicit, spatial := t.sceneRaster(v)
+		// Suppress retries only while the same spatial fallback is active.
+		if spatial || !explicit || t.key.revision != v.Options.temporalRevision {
+			t.historyFailed = false
+		}
+		if !spatial && !t.historyFailed {
+			t.history[1] = allocate()
+			t.historyFailed = t.history[1] == nil
+		}
+		if t.historyFailed {
+			if !explicit {
+				return false
 			}
-			t.history[i] = allocateGeometryBlock(g, w*h*12, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
-			if t.history[i] == nil {
-				t.release(g, inFlight)
-				return
-			}
+			// Only the explicit scene raster can resolve without history.
+			// Disable jitter and history reads on this frame's copy.
+			v.Options.TemporalAA = false
 		}
 	}
 	t.jitter(v, u)
+	return true
 }
 
 func (t *gpuTemporal) sceneRaster(v RenderViewFrame) (explicit, spatial bool) {
