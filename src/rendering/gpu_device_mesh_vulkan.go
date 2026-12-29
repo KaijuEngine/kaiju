@@ -116,7 +116,16 @@ func (b *meshUploadBatch) stage(indices []byte, vertices []Vertex, shadow shadow
 	} else {
 		copy(data, indices)
 	}
-	shadow.write(unsafe.Pointer(&data[0]), layout)
+	if layout.rigid {
+		src := unsafe.Slice((*gpuVertex)(unsafe.Pointer(&data[0])), len(vertices))
+		dst := unsafe.Slice((*rigidVertex)(unsafe.Pointer(&data[layout.offset])), len(vertices))
+		for i := range src {
+			v := &src[i]
+			dst[i] = rigidVertex{v.Position, v.Normal, v.UV0, v.Color}
+		}
+	} else {
+		shadow.write(unsafe.Pointer(&data[0]), layout)
+	}
 	region := vk.BufferCopy{SrcOffset: vk.DeviceSize(b.used), Size: vk.DeviceSize(size)}
 	b.used += size
 	return region

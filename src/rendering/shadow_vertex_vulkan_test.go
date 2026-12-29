@@ -10,6 +10,30 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+func TestRootDepthIndices(t *testing.T) {
+	v := make([]Vertex, 300)
+	idx := make([]uint32, len(v))
+	for i := range v {
+		v[i].Position[0] = matrix.Float(i % 9)
+		v[i].Normal[0] = matrix.Float(i)
+		idx[i] = uint32(len(v) - 1 - i)
+	}
+	v[0].Position[0] = matrix.Float(math.Copysign(0, -1))
+	depth := rootDepthIndices(v, idx)
+	if len(depth) != len(idx) || slices.Equal(depth, idx) {
+		t.Fatal("expected welded indices without changing any ranges")
+	}
+	for i, id := range depth {
+		if softwareWord(v[id].Position[0]) != softwareWord(v[idx[i]].Position[0]) {
+			t.Fatalf("changed position at index %d", i)
+		}
+	}
+	idx[0] = uint32(len(v))
+	if rootDepthIndices(v, idx) != nil {
+		t.Fatal("invalid mesh got a shadow index stream")
+	}
+}
+
 func TestShadowTriangleInputs(t *testing.T) {
 	v := make([]Vertex, 300)
 	for i := range v {

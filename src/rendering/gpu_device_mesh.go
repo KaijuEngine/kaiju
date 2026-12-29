@@ -87,6 +87,9 @@ func (g *GPUDevice) vertexUploadComplete(mesh *Mesh, verts []Vertex) {
 	// A formerly shared shadow vertex may split. Keep the allocation
 	// until retirement, but use the updated interleaved mesh for depth.
 	mesh.MeshId.shadow.offset = 0
+	mesh.MeshId.depthIndices = false
+	mesh.MeshId.occluders = nil
+	mesh.MeshId.compactOffset = 0
 	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
 		mesh.sky.captureUV(verts)
 	}
@@ -186,6 +189,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 	id.indexCount = iNum
 	id.vertexCount = vNum
 	id.shadow = shadowLayout{}
+	id.compactOffset = 0
 	if mesh.packShadow && useShadowStream() {
 		stream := buildShadowStream(verts, indices)
 		if len(stream.vertices) > 0 {
@@ -198,14 +202,51 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 	}
 	var err error
 	if id.shadow.offset == 0 {
-		id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, shadowStream{})
+		if mesh.virtual != nil && mesh.virtual.rootsOnly && !mesh.dynamic && useRigidStream() {
+			id.vertexBuffer, id.vertexBufferMemory, err = uploads.upload(nil, verts, shadowStream{}, rigidLayout(len(verts)), gpu_types.BufferUsageVertexBufferBit)
+			if err == nil {
+				id.compactOffset = uintptr(geometryStride * len(verts))
+			}
+		}
+		if id.compactOffset == 0 {
+			id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, shadowStream{})
+		}
 		if err != nil {
 			slog.Error("failed to create mesh vertices", "error", err)
 			*id = MeshId{}
 			return false
 		}
 	}
-	id.indexBuffer, id.indexBufferMemory, err = uploads.indices(indices)
+	id.depthIndices = false
+	id.occluders = nil
+	if mesh.virtual != nil && !mesh.dynamic && useShadowStream() {
+		depth := rootDepthIndices(verts, indices)
+		var large []uint32
+		var table *occluderTable
+		if id.compactOffset != 0 {
+			// Only the rigid position affects depth. Reuse position-equivalent
+			// vertices across normal and UV seams for the prepass too.
+			source := indices
+			if depth != nil {
+				source = depth
+			}
+			large, table = rootOccluders(mesh, source)
+		}
+		if len(depth)+len(large) > 0 {
+			all := make([]uint32, 0, len(indices)+len(depth)+len(large))
+			all = append(all, indices...)
+			all = append(all, depth...)
+			all = append(all, large...)
+			id.indexBuffer, id.indexBufferMemory, err = uploads.indices(all)
+			if err == nil {
+				id.depthIndices = depth != nil
+				id.occluders = table
+			}
+		}
+	}
+	if !id.depthIndices && id.occluders == nil {
+		id.indexBuffer, id.indexBufferMemory, err = uploads.indices(indices)
+	}
 	if err != nil {
 		// The queued vertex copy still references its destination.
 		uploads.flush()

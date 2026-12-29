@@ -16,6 +16,7 @@ import (
 // In the editor the full CPU mesh supports exact picking and snapping.
 // Packaged stages only load the metadata and roots before the first draw.
 type virtualMesh struct {
+	rootsOnly       bool
 	shadowBounds    *virtualShadowBounds
 	hierarchy       geometryHierarchyHandle
 	commands        geometryCommandPlan
@@ -48,8 +49,10 @@ func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.
 	a := &virtualMesh{h: h, sourceTriangles: len(indices) / 3, vertices: vertices, indices: indices, pages: make([]geometryPage, len(h.Groups))}
 	a.shadowBounds = buildVirtualShadowBounds(vertices, h)
 	var roots geometryScratch
+	a.rootsOnly = true
 	for i := range h.Groups {
 		if !h.Root(i) {
+			a.rootsOnly = false
 			continue
 		}
 		a.pages[i].first = uint32(len(roots.indices))
@@ -74,8 +77,10 @@ func (m *MeshCache) ArchivedGeometry(key string, source func() ([]Vertex, []uint
 	h := data.Hierarchy
 	a := &virtualMesh{h: h, sourceTriangles: data.SourceTriangles, archive: data, loadSource: source, pages: make([]geometryPage, len(h.Groups))}
 	mesh := &Mesh{key: key, bounds: geometry.AABBFromMinMax(data.Min, data.Max), virtual: a}
+	a.rootsOnly = true
 	for i := range h.Groups {
 		if !h.Root(i) {
+			a.rootsOnly = false
 			continue
 		}
 		vertices, indices, err := data.ReadPage(i)

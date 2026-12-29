@@ -343,10 +343,10 @@ func (c *geometryCompute) take(page *geometryPage, runs uint32) uint32 {
 	return at
 }
 
-// Shadow cuts have already been resolved on the CPU for the cascade.
+// Cuts already resolved on the CPU can share one multi-draw per block.
 // Write indirect records directly into coherent frame storage. No dispatch
 // or additional GPU fence is needed for these host writes before submit.
-func (c *geometryCompute) shadow(g *GPUDevice, s *geometryDrawState) {
+func (c *geometryCompute) packRanges(g *GPUDevice, s *geometryDrawState) {
 	if len(s.ranges) < 2 {
 		return
 	}

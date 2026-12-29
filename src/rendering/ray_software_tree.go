@@ -15,6 +15,7 @@ import (
 type softwareRayTree struct {
 	words                  []uint32
 	sceneOffset            int
+	refits                 int
 	revision, meshRevision uint64
 	maxBytes               uint64
 	meshes                 map[softwareMeshKey]*softwareMesh
@@ -74,6 +75,7 @@ func (t *softwareRayTree) update(instances []rayInstance) error {
 		t.meshes = make(map[softwareMeshKey]*softwareMesh)
 	}
 	changed := len(t.words) == 0
+	reuse := !changed && t.refits < 31
 	n := 0
 	for i := range instances {
 		item := &instances[i]
@@ -94,9 +96,11 @@ func (t *softwareRayTree) update(instances []rayInstance) error {
 		m.active = true
 		p := softwarePlacement{m, item.model, item.mask}
 		if n == len(t.placements) {
+			reuse = false
 			t.placements = append(t.placements, p)
 			changed = true
 		} else if p != t.placements[n] {
+			reuse = reuse && p.mesh == t.placements[n].mesh
 			t.placements[n] = p
 			changed = true
 		}
@@ -108,6 +112,7 @@ func (t *softwareRayTree) update(instances []rayInstance) error {
 		}
 		return nil
 	}
+	reuse = reuse && n == len(t.placements)
 	clear(t.placements[n:])
 	t.placements = t.placements[:n]
 	if len(t.words) == 0 {
@@ -168,8 +173,19 @@ func (t *softwareRayTree) update(instances []rayInstance) error {
 			}
 			t.scratch[i] = b
 		}
-		if _, err := t.emit(t.scratch, true); err != nil {
+		// Every placement still addresses the same mesh. The packed tree
+		// has exactly the same length, so its links and IDs are intact.
+		// Periodically repartition to bound the cost of separating movers.
+		if reuse && !meshesChanged {
+			t.words = t.words[:t.sceneOffset+n*32-8]
+			if _, err := t.refit(t.sceneOffset); err != nil {
+				return err
+			}
+			t.refits++
+		} else if _, err := t.emit(t.scratch, true); err != nil {
 			return err
+		} else {
+			t.refits = 0
 		}
 	}
 	t.revision++
@@ -297,33 +313,14 @@ func (t *softwareRayTree) emit(items []softwareBound, scene bool) (softwareBound
 	if !t.fits(8) {
 		return b, errSoftwareTreeSize
 	}
-	// Allow float32 rounding of the ray and transformed bounds, including
-	// coplanar triangles whose exact box has zero thickness.
-	var pad matrix.Vec3
-	for a := range 3 {
-		pad[a] = max(1, matrix.Abs(b.lo[a]), matrix.Abs(b.hi[a])) * (8.0 / (1 << 23))
-		if !(pad[a] <= math.MaxFloat32) {
-			return b, errors.New("invalid software ray bounds")
-		}
+	t.words = append(t.words, 0, 0, 0, 0, 0, 0, 0, 0)
+	if err := t.writeBounds(start, b); err != nil {
+		return b, err
 	}
-	t.appendVector(b.lo.Subtract(pad))
-	t.words = append(t.words, 0)
-	t.appendVector(b.hi.Add(pad))
-	t.words = append(t.words, 0)
 	if scene && len(items) == 1 {
-		p := &t.placements[b.id]
-		t.words[start+7] = b.id + 1
-		t.words = append(t.words, uint32(p.mesh.root), uint32(p.mesh.vertices), uint32(p.mesh.indices), p.mask)
-		inv := p.model
-		inv.Inverse()
-		for col := range 4 {
-			for _, v := range inv[4*col : 4*col+3] {
-				if !(matrix.Abs(v) <= math.MaxFloat32) {
-					return b, errors.New("invalid software ray transform")
-				}
-				t.words = append(t.words, softwareWord(v))
-			}
-		}
+		t.words = append(t.words, make([]uint32, 16)...)
+		t.words[start+3] = 24
+		return b, t.writePlacement(start, b.id)
 	} else if !scene && len(items) <= 4 {
 		if !t.fits(uint64(len(items))) {
 			return b, errSoftwareTreeSize
@@ -333,17 +330,7 @@ func (t *softwareRayTree) emit(items []softwareBound, scene bool) (softwareBound
 			t.words = append(t.words, p.id)
 		}
 	} else {
-		// Split the widest center interval. Bound depth even with coincident
-		// centers or extreme outliers by requiring a minimum child size.
-		span := hi.Subtract(lo)
-		axis := 0
-		if span[1] > span[axis] {
-			axis = 1
-		}
-		if span[2] > span[axis] {
-			axis = 2
-		}
-		pivot := lo[axis] + span[axis]*0.5
+		axis, pivot := softwareSplit(items, lo, hi)
 		cut := 0
 		for j, p := range items {
 			if p.lo[axis]+p.hi[axis] < pivot {
@@ -363,4 +350,135 @@ func (t *softwareRayTree) emit(items []softwareBound, scene bool) (softwareBound
 	}
 	t.words[start+3] = uint32(len(t.words) - start)
 	return b, nil
+}
+
+func (t *softwareRayTree) writeBounds(start int, b softwareBound) error {
+	// Allow float32 rounding of the ray and transformed bounds, including
+	// coplanar triangles whose exact box has zero thickness.
+	for a := range 3 {
+		pad := max(1, matrix.Abs(b.lo[a]), matrix.Abs(b.hi[a])) * (8.0 / (1 << 23))
+		if !(pad <= math.MaxFloat32) {
+			return errors.New("invalid software ray bounds")
+		}
+		t.words[start+a] = softwareWord(b.lo[a] - pad)
+		t.words[start+4+a] = softwareWord(b.hi[a] + pad)
+	}
+	return nil
+}
+
+func (t *softwareRayTree) writePlacement(start int, id uint32) error {
+	p := &t.placements[id]
+	t.words[start+7] = id + 1
+	t.words[start+8] = uint32(p.mesh.root)
+	t.words[start+9] = uint32(p.mesh.vertices)
+	t.words[start+10] = uint32(p.mesh.indices)
+	t.words[start+11] = p.mask
+	inv := p.model
+	inv.Inverse()
+	for col := range 4 {
+		for row, v := range inv[4*col : 4*col+3] {
+			if !(matrix.Abs(v) <= math.MaxFloat32) {
+				return errors.New("invalid software ray transform")
+			}
+			t.words[start+12+3*col+row] = softwareWord(v)
+		}
+	}
+	return nil
+}
+
+// Merge unpadded boxes bottom-up. Reusing the stored, padded bounds would
+// expand ancestors on every refit and reduce traversal efficiency.
+func (t *softwareRayTree) refit(start int) (softwareBound, error) {
+	var b softwareBound
+	if tag := t.words[start+7]; tag != 0 {
+		b = t.scratch[tag-1]
+		if err := t.writePlacement(start, b.id); err != nil {
+			return b, err
+		}
+	} else {
+		left := start + 8
+		l, err := t.refit(left)
+		if err != nil {
+			return b, err
+		}
+		r, err := t.refit(left + int(t.words[left+3]))
+		if err != nil {
+			return b, err
+		}
+		b.lo, b.hi = matrix.Vec3Min(l.lo, r.lo), matrix.Vec3Max(l.hi, r.hi)
+	}
+	return b, t.writeBounds(start, b)
+}
+
+// Use the surface area heuristic to separate large overlapping bounds from
+// small, densely packed geometry. Keep the midpoint for small subtrees and
+// limit skew so outliers cannot produce an arbitrarily deep tree.
+func softwareSplit(items []softwareBound, lo, hi matrix.Vec3) (int, matrix.Float) {
+	span := hi.Subtract(lo)
+	axis := 0
+	for a := 1; a < 3; a++ {
+		if span[a] > span[axis] {
+			axis = a
+		}
+	}
+	pivot := lo[axis] + span[axis]*0.5
+	const bins = 8
+	if len(items) < bins {
+		return axis, pivot
+	}
+	best := matrix.Float(matrix.FloatMax)
+	for a, width := range span {
+		if !(width > 0 && width <= matrix.FloatMax) {
+			continue
+		}
+		var bucket [bins]softwareBin
+		scale := bins / width
+		if !(scale <= matrix.FloatMax) {
+			continue
+		}
+		for _, p := range items {
+			i := min(bins-1, max(0, int((p.lo[a]+p.hi[a]-lo[a])*scale)))
+			bucket[i].add(p, 1)
+		}
+		var left, right softwareBin
+		var suffix [bins]matrix.Float
+		for i := bins - 1; i > 0; i-- {
+			right.add(bucket[i].bounds, bucket[i].n)
+			suffix[i] = right.cost()
+		}
+		for i := 1; i < bins; i++ {
+			left.add(bucket[i-1].bounds, bucket[i-1].n)
+			if min(left.n, len(items)-left.n)*8 < len(items) {
+				continue
+			}
+			if cost := left.cost() + suffix[i]; cost < best {
+				best = cost
+				axis, pivot = a, lo[a]+width*(matrix.Float(i)/bins)
+			}
+		}
+	}
+	return axis, pivot
+}
+
+type softwareBin struct {
+	bounds softwareBound
+	n      int
+}
+
+func (b *softwareBin) add(p softwareBound, n int) {
+	if n == 0 {
+		return
+	}
+	if b.n == 0 {
+		b.bounds = p
+	} else {
+		b.bounds.lo = matrix.Vec3Min(b.bounds.lo, p.lo)
+		b.bounds.hi = matrix.Vec3Max(b.bounds.hi, p.hi)
+	}
+	b.n += n
+}
+
+func (b *softwareBin) cost() matrix.Float {
+	d := b.bounds.hi.Subtract(b.bounds.lo)
+	return (d[0]*d[1] + d[1]*d[2] + d[2]*d[0]) * matrix.Float(b.n)
 }

@@ -355,6 +355,9 @@ func (r *RenderPass) beginSubpass(g *GPUDevice, extent vk.Extent2D, clearColors 
 			viewport.Width = float32(scissor.Extent.Width)
 			viewport.Height = float32(scissor.Extent.Height)
 		}
+		if b := g.passes.base; b != nil && b.reuse && r.IsShadowPass() {
+			b.transfer(r, cmd.buffer)
+		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.beginInfo.PClearValues = nil
 		r.activeSecondaryCommand().Begin(viewport, scissor)
@@ -708,16 +711,16 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 	}
 	p.Handle = handle
 	device.LogicalDevice.dbg.track(unsafe.Pointer(p.Handle))
-	if r.Name == "light_offscreen" && p.supportsLocalAtlas() {
-		// The local atlas uses the same caster pipelines as the first split.
-		// Load cached depth once and clear only the scheduled face rectangles.
+	if _, ok := shadowCascadeIndex(r.Name); ok && p.supportsLocalAtlas() {
+		// Resume a directional split from its retained rigid depth. The
+		// first split also serves the persistent local shadow atlas.
 		attachments[0].LoadOp = vulkan_const.AttachmentLoadOpLoad
 		var atlas vk.RenderPass
 		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &atlas) == vulkan_const.Success {
 			p.atlasLoad = atlas
 			device.LogicalDevice.dbg.track(unsafe.Pointer(atlas))
 		} else {
-			slog.Warn("Could not create local shadow atlas pass, disabling local shadows")
+			slog.Warn("Could not create shadow load pass", "pass", r.Name)
 		}
 	} else if r.Name == "light_offscreen" {
 		slog.Warn("Local shadows require a persistent, single-sample D16 or D32 depth pass")

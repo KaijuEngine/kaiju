@@ -207,6 +207,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		s.shadowDepth = shadowDepthVolume{}
 		s.shadowCoverage = shadowUpdate{}
 		s.shadowEyeOverride = false
+		s.base = nil
 		s.shadowUpdate = shadowUpdate{}
 		s.shadowFullSelection = false
 		s.shadowPatches.count = 0
@@ -401,8 +402,14 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	publishOrigin()
 	before := len(g.Painter.writtenCommands)
 	s.shadowFailed = false
+	if ok {
+		s.base = g.selectShadowBase(view, pass, cascade, key)
+	}
 	g.DrawView(pass.renderPass, pass.draws, lights, s.shadows[:], view, view.LayerMask())
 	if !ok || s.shadowFailed || len(g.Painter.writtenCommands) == before {
+		if s.base != nil {
+			s.base.valid = false
+		}
 		if counters != nil {
 			counters.Fallback++
 		}

@@ -214,6 +214,11 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		device.LogicalDevice.dbg.track(unsafe.Pointer(pipelines[0]))
 	}
 	shader.RenderId.graphicsPipeline.Handle = unsafe.Pointer(pipelines[0])
+	if success && hasDepth && renderPass.construction.Name == "opaque" &&
+		shader.data.modules != nil && shader.data.modules.opaqueDepth && len(stages) == 2 &&
+		useRigidStream() {
+		device.createOccluderPipeline(shader, pipelineInfo)
+	}
 	// Keep the ordinary pipeline for mixed static and dynamic draw groups.
 	// MoltenVK's portability subset can restrict zero-stride inputs.
 	if success && runtime.GOOS != "darwin" && runtime.GOOS != "ios" && os.Getenv("KAIJU_STATIC_SPLIT") != "0" {

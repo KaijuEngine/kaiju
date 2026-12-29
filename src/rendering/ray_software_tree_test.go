@@ -208,6 +208,66 @@ func TestSoftwareRayTreeRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestSoftwareSplitOverlappingBounds(t *testing.T) {
+	// Long, overlapping X extents favor separating the two thin Y slabs
+	// despite their smaller centroid spread.
+	var items [16]softwareBound
+	for i := range items {
+		x, y := matrix.Float(i/2), matrix.Float(i%2)
+		items[i] = softwareBound{lo: matrix.Vec3{x, y, 0}, hi: matrix.Vec3{x + 50, y + .1, 1}}
+	}
+	axis, pivot := softwareSplit(items[:], matrix.Vec3{50, .1, 1}, matrix.Vec3{64, 2.1, 1})
+	if axis != 1 || !(pivot > .1 && pivot <= 2.1) {
+		t.Fatalf("expected separate slabs, got axis %d pivot %g", axis, pivot)
+	}
+}
+
+func TestSoftwareRayTreeRefit(t *testing.T) {
+	item := softwareTestInstance()
+	var tree softwareRayTree
+	var items []rayInstance
+	for i := range 12 {
+		item.model[12] = matrix.Float(i * 4)
+		items = append(items, item)
+		// Growing by another instance of the same mesh also changes
+		// topology, even when all the mesh offsets remain unchanged.
+		if _, err := tree.build(items); err != nil || tree.refits != 0 {
+			t.Fatalf("growing tree: %v, refits %d", err, tree.refits)
+		}
+	}
+	rev := tree.meshRevision
+	for frame := range 34 {
+		x := matrix.Float(60 + frame)
+		items[0].model[12], items[0].mask = x, uint32(frame+1)
+		words, err := tree.build(items)
+		if err != nil || tree.meshRevision != rev || tree.refits != (frame+1)%32 {
+			t.Fatalf("frame %d: %v, refits %d", frame, err, tree.refits)
+		}
+		root := tree.sceneOffset
+		if math.Float32frombits(words[root+4]) < float32(x+9) {
+			t.Fatal("moved placement escaped the root")
+		}
+		found := false
+		for node := root; node < len(words); {
+			tag := words[node+7]
+			if tag == 0 {
+				node += 8
+				continue
+			}
+			if tag == 1 {
+				found = true
+				if words[node+11] != items[0].mask || words[node+21] != softwareWord(-x) {
+					t.Fatal("stale mask or inverse transform")
+				}
+			}
+			node += 24
+		}
+		if !found {
+			t.Fatal("missing moved placement")
+		}
+	}
+}
+
 func TestSoftwareRayTreeVulkan(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1 for software traversal on a real driver")
@@ -218,6 +278,7 @@ func TestSoftwareRayTreeVulkan(t *testing.T) {
 	}
 	const shader = `#version 450
 #define KAIJU_SOFTWARE_GI
+#define KAIJU_DIFFUSE_RESPONSE
 layout(local_size_x=1) in;
 layout(std430,binding=0) buffer Probe { vec4 results[]; };
 layout(std430,binding=1) readonly buffer SoftwareTree { uint words[]; } softTree;
@@ -267,7 +328,7 @@ void main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var hits rayMaterials
+	hits := rayMaterials{diffuseOnly: true}
 	hits.packWith(items, func(item *rayInstance) uint32 {
 		v, i := tree.meshOffsets(item)
 		return hits.appendHit(item, v, i)

@@ -65,6 +65,7 @@ type materialModules struct {
 	ray              *materials.RaySurface
 	rvt              *materials.RVTProgram
 	rigidShadow      bool
+	opaqueDepth      bool
 }
 
 func (s *Shader) loadStudioDXIL(vs, fs []byte) error {
@@ -144,6 +145,10 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 		surface.modules.ray = p.RaySurface
 	}
 	data := surface.Compile()
+	surface.modules.opaqueDepth = d.RenderPass == "opaque.renderpass" &&
+		(d.ShaderPipeline == "basic.shaderpipeline" || d.ShaderPipeline == "pbr_opaque.shaderpipeline") &&
+		p.Motion == nil && p.VirtualFeedback == nil &&
+		data.DescriptorCount(jointBinding, vulkan_const.DescriptorTypeStorageBuffer) == 0
 	n := data.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
 	if err := d.validateVirtualTextures(surface); err != nil {
 		return empty, empty, err
