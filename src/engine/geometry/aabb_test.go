@@ -89,16 +89,28 @@ func TestAABBUnion(t *testing.T) {
 	}
 }
 
-func TestFrustimInAABB(t *testing.T) {
-	v := matrix.Mat4Identity()
-	var p matrix.Mat4
-	p.Orthographic(-10*0.5, 10*0.5, -10*0.5, 10*0.5, 0.01, 100)
-	vp := matrix.Mat4Multiply(v, p)
-	var f Frustum
-	f.ExtractPlanes(vp)
-	b := NewAABB(matrix.Vec3Zero(), matrix.Vec3{50, 50, 0})
-	if !b.IntersectsFrustum(f) {
-		t.Fail()
+func TestAABBIntersectsFrustumNearPlane(t *testing.T) {
+	var ortho, perspective matrix.Mat4
+	ortho.Orthographic(-5, 5, -5, 5, 0.1, 100)
+	perspective.Perspective(matrix.Deg2Rad(60), 1, 0.1, 100)
+	eye := matrix.Vec3{3, 1, 2}
+	view := matrix.Mat4LookAt(eye, matrix.Vec3{2, 1, 2}, matrix.Vec3{0, 1, 0})
+	for _, p := range []matrix.Mat4{ortho, perspective} {
+		var f Frustum
+		f.ExtractPlanes(matrix.Mat4Multiply(view, p))
+		box := AABBFromWidth(matrix.Vec3{2.9, 1, 2}, 0.01)
+		if !box.IntersectsFrustum(f) {
+			t.Errorf("box crossing near plane culled for %v", p)
+		}
+		box.Center[0] = 2.92
+		if box.IntersectsFrustum(f) {
+			t.Errorf("box before near plane visible for %v", p)
+		}
+		// A flat surface can fill the view with every corner off screen.
+		panel := NewAABB(matrix.Vec3{2, 1, 2}, matrix.Vec3{0, 50, 50})
+		if !panel.IntersectsFrustum(f) {
+			t.Errorf("flat panel culled for %v", p)
+		}
 	}
 }
 

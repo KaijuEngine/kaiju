@@ -625,16 +625,26 @@ func meshCube(vertColor matrix.Color) []Vertex {
 	return verts
 }
 
+// The frustum wire shader and the CPU mesh both unproject the same
+// clip volume, with X and Y in [-1, 1] and depth in [0, 1].
+func frustumVertices() []Vertex {
+	verts := meshCube(matrix.ColorWhite())
+	for i := range verts {
+		p := &verts[i].Position
+		p[0] *= 2
+		p[1] *= 2
+		p[2] += 0.5
+	}
+	return verts
+}
+
 func NewMeshFrustumBox(cache *MeshCache, inverseProjection matrix.Mat4) *Mesh {
 	defer tracing.NewRegion("rendering.NewMeshFrustum").End()
 	const key = "frustum_box"
 	if mesh, ok := cache.FindMesh(key); ok {
 		return mesh
 	} else {
-		verts := meshCube(matrix.ColorWhite())
-		for i := 0; i < 8; i++ {
-			verts[i].Position.ScaleAssign(2.0)
-		}
+		verts := frustumVertices()
 		indexes := []uint32{
 			0, 1, 1, 2, 2, 3, 3, 0,
 			4, 5, 5, 6, 6, 7, 7, 4,
@@ -649,9 +659,8 @@ func NewMeshFrustum(cache *MeshCache, key string, inverseProjection matrix.Mat4)
 	if mesh, ok := cache.FindMesh(key); ok {
 		return mesh
 	} else {
-		verts := meshCube(matrix.ColorWhite())
-		for i := 0; i < 8; i++ {
-			verts[i].Position.ScaleAssign(2.0)
+		verts := frustumVertices()
+		for i := range verts {
 			verts[i].Position = inverseProjection.TransformPoint(verts[i].Position)
 		}
 		indexes := []uint32{
