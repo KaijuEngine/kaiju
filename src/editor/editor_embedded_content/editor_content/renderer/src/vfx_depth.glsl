@@ -36,6 +36,9 @@ bool sweepContact(vec3 from, vec3 to, out vec3 hit, out vec3 normal, out float t
     vec2 pb = (b.xy/b.w+1.)*scale;
     vec2 span = abs(pb-pa);
     int steps = int(clamp(ceil(max(span.x,span.y)),1.,8.));
+    // Carry the accepted plane out of the search. Normalizing inside the
+    // divergent loop produces NaNs on D3D12 WARP. A hit has Z of +/-1.
+    vec4 contactPlane = vec4(0.);
     for (int i=0; i<=steps; i++) {
         vec2 screen = mix(pa,pb,float(i)/float(steps));
         if (any(lessThan(screen,vec2(0.))) || any(greaterThanEqual(screen,vec2(extent)))) continue;
@@ -53,9 +56,11 @@ bool sweepContact(vec3 from, vec3 to, out vec3 hit, out vec3 normal, out float t
         vec4 contact = mix(a,b,t);
         vec2 at = (contact.xy/contact.w+1.)*scale;
         if (any(greaterThan(abs(at-(vec2(p)+.5)),vec2(1.25)))) continue;
-        normal = normalize((plane*vp).xyz);
-        hit = mix(from,to,t);
-        return true;
+        contactPlane = plane;
+        break;
     }
-    return false;
+    if (contactPlane.z == 0.) return false;
+    normal = normalize((contactPlane*vp).xyz);
+    hit = mix(from,to,t);
+    return true;
 }
