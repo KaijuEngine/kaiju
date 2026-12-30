@@ -955,6 +955,9 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		var vertexOffset vk.DeviceSize
 		if state.geometry.usingRoots && group.Mesh.MeshId.compactOffset != 0 && s.RenderId.rigidPipeline.IsValid() && count == 0 && state.static == nil {
 			active = vk.Pipeline(s.RenderId.rigidPipeline.Handle)
+			if s.RenderId.sunPipeline.IsValid() && g.singleSunView(view.Key()) {
+				active = vk.Pipeline(s.RenderId.sunPipeline.Handle)
+			}
 			vertexOffset = vk.DeviceSize(group.Mesh.MeshId.compactOffset)
 		}
 		if compact {

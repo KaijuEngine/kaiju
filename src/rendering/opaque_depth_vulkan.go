@@ -102,6 +102,9 @@ func (g *GPUDevice) createOccluderPipeline(s *Shader, info vk.GraphicsPipelineCr
 	}
 	s.RenderId.rigidPipeline.Handle = unsafe.Pointer(rigid)
 	g.LogicalDevice.dbg.track(unsafe.Pointer(rigid))
+	if s.data.modules.sunLighting && os.Getenv("KAIJU_SUN_PIPELINE") != "0" {
+		g.createSunPipeline(s, info)
+	}
 	// Keep the exact vertex module, cull mode, sample pattern and clipping.
 	// A small positive bias lets the original LESS pass resolve ties in
 	// author order. No color attachment may be touched by this draw.
@@ -120,6 +123,45 @@ func (g *GPUDevice) createOccluderPipeline(s *Shader, info vk.GraphicsPipelineCr
 	var pipeline vk.Pipeline
 	if vk.CreateGraphicsPipelines(vk.Device(g.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &info, nil, &pipeline) == vc.Success {
 		s.RenderId.occluderPipeline.Handle = unsafe.Pointer(pipeline)
+		g.LogicalDevice.dbg.track(unsafe.Pointer(pipeline))
+	}
+}
+
+// Match pbrSingleSun in pbr_lighting.glsl. Ray handoff can still change
+// the light ranges after recording, so both pipelines keep ray weighting.
+func (g *GPUDevice) singleSunView(view *RenderView) bool {
+	state := g.globalUniformsForView(view)
+	if state == nil || state.mapped[g.Painter.currentFrame] == nil {
+		return false
+	}
+	u := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
+	return u.singleSunLighting(&state.localGrid)
+}
+
+func (u *GlobalShaderData) singleSunLighting(grid *LocalLightGrid) bool {
+	return len(grid.Words) >= localLightHeaderWords && grid.Words[8] == 1 &&
+		grid.Words[1] == 0 && !grid.hasShadowCaster &&
+		u.LightInfos[0].Type == int32(LightTypeDirectional) && u.LightInfos[0].ShadowIndex == 0 &&
+		u.SceneSky[3] > 0 &&
+		u.settings[0] > 0 && u.settings[3] == 0 && u.environment[3] == 0
+}
+
+func (g *GPUDevice) createSunPipeline(s *Shader, info vk.GraphicsPipelineCreateInfo) {
+	stages := [2]vk.PipelineShaderStageCreateInfo{}
+	copy(stages[:], unsafe.Slice(info.PStages, 2))
+	if stages[1].Stage != vc.ShaderStageFragmentBit || stages[1].PSpecializationInfo != nil {
+		return
+	}
+	// VkBool32 for constant_id 0. Never mutate the shared stages.
+	enabled := uint32(1)
+	entry := vk.SpecializationMapEntry{ConstantID: 0, Size: 4}
+	stages[1].PSpecializationInfo = &vk.SpecializationInfo{
+		MapEntryCount: 1, PMapEntries: &entry, DataSize: 4, PData: unsafe.Pointer(&enabled),
+	}
+	info.PStages = &stages[0]
+	var pipeline vk.Pipeline
+	if vk.CreateGraphicsPipelines(vk.Device(g.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &info, nil, &pipeline) == vc.Success {
+		s.RenderId.sunPipeline.Handle = unsafe.Pointer(pipeline)
 		g.LogicalDevice.dbg.track(unsafe.Pointer(pipeline))
 	}
 }

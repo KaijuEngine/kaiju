@@ -35,11 +35,16 @@ bool softwareBox(SoftwareRay ray, uint node, float limit) {
 
 // Solve a + u(b-a) + v(c-a) = origin + t*direction by scalar triple
 // products. Keep both face orientations and reject degenerate triangles.
-bool softwareTriangle(SoftwareRay ray, uint vertices, uint indices, float limit,
+bool softwareTriangle(SoftwareRay ray, uint vertices, uint indices, uint positions, float limit,
                       out float t, out vec2 uv) {
-    vec3 a = softwarePoint(vertices + 9u*softTree.words[indices]);
-    vec3 ab = softwarePoint(vertices + 9u*softTree.words[indices+1u]) - a;
-    vec3 ac = softwarePoint(vertices + 9u*softTree.words[indices+2u]) - a;
+    uvec3 address = positions + uvec3(0,3,6);
+    if (positions == 0u) {
+        address = vertices + 9u*uvec3(softTree.words[indices],
+            softTree.words[indices+1u], softTree.words[indices+2u]);
+    }
+    vec3 a = softwarePoint(address.x);
+    vec3 ab = softwarePoint(address.y) - a;
+    vec3 ac = softwarePoint(address.z) - a;
     vec3 normal = cross(ab,ac);
     float denominator = dot(ray.direction,normal);
     if (denominator == 0.0) return false;
@@ -96,11 +101,15 @@ bool softwareTrace(vec3 origin, vec3 direction, float limit, bool visibilityOnly
             meshEnd = node + softTree.words[node+3u];
             continue;
         }
+        // Indexed leaves end after the IDs. Larger leaves also contain
+        // three contiguous xyz positions per triangle in the same order.
+        uint positions = node + 8u + tag;
         for (uint j = 0u; j < tag; ++j) {
             uint primitive = softTree.words[node+8u+j];
             float t;
             vec2 uv;
-            if (!softwareTriangle(ray,vertices,indices+3u*primitive,distanceToHit,t,uv)) continue;
+            uint at = positions < next ? positions + 9u*j : 0u;
+            if (!softwareTriangle(ray,vertices,indices+3u*primitive,at,distanceToHit,t,uv)) continue;
             if (!rayMaskedHit(mask,primitive,uv)) continue;
             if (visibilityOnly) return true;
             distanceToHit = t;

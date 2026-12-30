@@ -18,6 +18,7 @@ type softwareRayTree struct {
 	refits                 int
 	revision, meshRevision uint64
 	maxBytes               uint64
+	compact                bool
 	meshes                 map[softwareMeshKey]*softwareMesh
 	order                  []*softwareMesh
 	placements             []softwarePlacement
@@ -62,7 +63,14 @@ func (t *softwareRayTree) meshOffsets(item *rayInstance) (vertices, indices uint
 }
 
 func (t *softwareRayTree) build(instances []rayInstance) ([]uint32, error) {
-	if err := t.update(instances); err != nil {
+	err := t.update(instances)
+	if err == errSoftwareTreeSize && !t.compact {
+		// A cached position stream is optional. Retry with indexed leaves
+		// and keep that layout until the scene is released.
+		*t = softwareRayTree{compact: true, maxBytes: t.maxBytes, revision: t.revision, meshRevision: t.meshRevision, words: t.words[:0]}
+		err = t.update(instances)
+	}
+	if err != nil {
 		// A partial write must never become the next frame's reusable prefix.
 		*t = softwareRayTree{maxBytes: t.maxBytes, revision: t.revision, meshRevision: t.meshRevision}
 		return nil, err
@@ -182,7 +190,7 @@ func (t *softwareRayTree) update(instances []rayInstance) error {
 				return err
 			}
 			t.refits++
-		} else if _, err := t.emit(t.scratch, true); err != nil {
+		} else if _, err := t.emit(t.scratch, nil); err != nil {
 			return err
 		} else {
 			t.refits = 0
@@ -240,12 +248,16 @@ func softwareSkin(v *Vertex, pose *rayPose) (matrix.Vec3, matrix.Vec3) {
 }
 
 const softwareVertexWords = 9
+const softwareTriangleWords = 3 * 3 // three xyz positions
 
 func (t *softwareRayTree) packMesh(m *softwareMesh) error {
 	verts, indices := m.key.data.dynamic, m.key.data.softwareIndices
 	count := len(indices) / 3
 	// At least ceil(count/4) leaves and one fewer branch nodes.
 	minWords := uint64(len(verts))*softwareVertexWords + uint64(len(indices)) + uint64(count) + 16*((uint64(count)+3)/4) - 8
+	if !t.compact {
+		minWords += uint64(count) * softwareTriangleWords
+	}
 	if !t.fits(minWords) {
 		return errSoftwareTreeSize
 	}
@@ -290,7 +302,7 @@ func (t *softwareRayTree) packMesh(m *softwareMesh) error {
 		}
 		t.scratch[i] = b
 	}
-	b, err := t.emit(t.scratch, false)
+	b, err := t.emit(t.scratch, m)
 	m.end, m.bounds = len(t.words), b
 	return err
 }
@@ -298,7 +310,7 @@ func (t *softwareRayTree) packMesh(m *softwareMesh) error {
 // Preorder header: lo.xyz, subtree word count, hi.xyz, leaf tag.
 // A missed node jumps over all descendants. No traversal stack is
 // allocated per invocation. Mesh leaves keep original primitive IDs.
-func (t *softwareRayTree) emit(items []softwareBound, scene bool) (softwareBound, error) {
+func (t *softwareRayTree) emit(items []softwareBound, mesh *softwareMesh) (softwareBound, error) {
 	b := items[0]
 	lo := b.lo.Add(b.hi)
 	hi := lo
@@ -317,17 +329,33 @@ func (t *softwareRayTree) emit(items []softwareBound, scene bool) (softwareBound
 	if err := t.writeBounds(start, b); err != nil {
 		return b, err
 	}
-	if scene && len(items) == 1 {
+	if mesh == nil && len(items) == 1 {
 		t.words = append(t.words, make([]uint32, 16)...)
 		t.words[start+3] = 24
 		return b, t.writePlacement(start, b.id)
-	} else if !scene && len(items) <= 4 {
-		if !t.fits(uint64(len(items))) {
+	} else if mesh != nil && len(items) <= 4 {
+		extra := len(items)
+		if !t.compact {
+			extra += len(items) * softwareTriangleWords
+		}
+		if !t.fits(uint64(extra)) {
 			return b, errSoftwareTreeSize
 		}
 		t.words[start+7] = uint32(len(items))
 		for _, p := range items {
 			t.words = append(t.words, p.id)
+		}
+		// Preserve the original ID list and skip links for indexed readers.
+		// Traversal can now fetch all positions without dependent index and
+		// vertex loads. Copy the exact posed bits used by hit shading.
+		if !t.compact {
+			for _, p := range items {
+				first := mesh.indices + 3*int(p.id)
+				for _, id := range t.words[first : first+3] {
+					v := mesh.vertices + softwareVertexWords*int(id)
+					t.words = append(t.words, t.words[v:v+3]...)
+				}
+			}
 		}
 	} else {
 		axis, pivot := softwareSplit(items, lo, hi)
@@ -341,10 +369,10 @@ func (t *softwareRayTree) emit(items []softwareBound, scene bool) (softwareBound
 		if min(cut, len(items)-cut)*8 < len(items) {
 			cut = len(items) / 2
 		}
-		if _, err := t.emit(items[:cut], scene); err != nil {
+		if _, err := t.emit(items[:cut], mesh); err != nil {
 			return b, err
 		}
-		if _, err := t.emit(items[cut:], scene); err != nil {
+		if _, err := t.emit(items[cut:], mesh); err != nil {
 			return b, err
 		}
 	}

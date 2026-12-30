@@ -81,7 +81,7 @@ func RefreshVirtual(ctx context.Context, data *rendering.MaterialData, state ms.
 	if !rebuildRVT && p.LightingVersion == rendering.MaterialLightingVersion && slices.Equal(p.VirtualTextures, bindings) {
 		return nil
 	}
-	if p.Version != rendering.MaterialProgramVersion || (p.LightingVersion != 0 && p.LightingVersion != rendering.MaterialLightingVersion) ||
+	if p.Version != rendering.MaterialProgramVersion || p.LightingVersion < 0 || p.LightingVersion > rendering.MaterialLightingVersion ||
 		state.Doc.Version != materials.Version || state.Doc.Domain == materials.DomainCamera {
 		return fmt.Errorf("unsupported Studio material or lighting version")
 	}

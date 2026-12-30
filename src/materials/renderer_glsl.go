@@ -259,6 +259,9 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		}
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
+			if !e.Skinned && !IsBlended(e.Blend) && e.Blend != "masked" && e.DiagnosticOutput == nil {
+				e.write("#define KAIJU_SPECIALIZE_SUN")
+			}
 			// Depth-writing Studio surfaces share the native PBR receiver contract.
 			// The view decides at runtime whether it needs the payload.
 			if !IsBlended(e.Blend) && e.DiagnosticOutput == nil {

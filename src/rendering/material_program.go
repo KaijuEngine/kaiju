@@ -17,8 +17,9 @@ const MaterialProgramVersion = 1
 
 // MaterialLightingVersion tracks the lighting interface compiled into Studio
 // programs independently of the serialized material format. Zero predates the
-// view-local light buffers.
-const MaterialLightingVersion = 1
+// view-local light buffers. Version 2 adds a default-off specialization for
+// opaque surfaces lit by one sun and unshadowed local lights.
+const MaterialLightingVersion = 2
 
 // MaterialRVTVersion tracks decoding of dense and adaptive RVT directories.
 // Older receivers understand dense tables only.
@@ -66,6 +67,7 @@ type materialModules struct {
 	rvt              *materials.RVTProgram
 	rigidShadow      bool
 	opaqueDepth      bool
+	sunLighting      bool
 }
 
 func (s *Shader) loadStudioDXIL(vs, fs []byte) error {
@@ -149,6 +151,7 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 		(d.ShaderPipeline == "basic.shaderpipeline" || d.ShaderPipeline == "pbr_opaque.shaderpipeline") &&
 		p.Motion == nil && p.VirtualFeedback == nil &&
 		data.DescriptorCount(jointBinding, vulkan_const.DescriptorTypeStorageBuffer) == 0
+	surface.modules.sunLighting = surface.modules.opaqueDepth && d.ReceivesShadows && p.LightingVersion == 2
 	n := data.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
 	if err := d.validateVirtualTextures(surface); err != nil {
 		return empty, empty, err
