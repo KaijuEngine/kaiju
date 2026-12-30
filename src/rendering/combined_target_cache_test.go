@@ -7,22 +7,70 @@
 package rendering
 
 import (
+	"os"
 	"testing"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/rendering/textures"
 )
 
 type combinedTargetTestCaches struct {
-	meshCache *MeshCache
+	meshCache    *MeshCache
+	textureCache *TextureCache
 }
 
 func (c combinedTargetTestCaches) ShaderCache() *ShaderCache     { return nil }
-func (c combinedTargetTestCaches) TextureCache() *TextureCache   { return nil }
+func (c combinedTargetTestCaches) TextureCache() *TextureCache   { return c.textureCache }
 func (c combinedTargetTestCaches) MeshCache() *MeshCache         { return c.meshCache }
 func (c combinedTargetTestCaches) FontCache() *FontCache         { return nil }
 func (c combinedTargetTestCaches) MaterialCache() *MaterialCache { return nil }
 func (c combinedTargetTestCaches) AssetDatabase() assets.Database {
 	return nil
+}
+
+func TestCombinedUITargets(t *testing.T) {
+	device := &GPUDevice{reversedZ: true}
+	cache := NewTextureCache(device, nil)
+	cache.InsertTexture(&Texture{Key: assets.TextureSquare, Filter: textures.TextureFilterLinear})
+	device.Painter.caches = combinedTargetTestCaches{textureCache: &cache}
+	check := func(pass RenderPassData, premultiplied bool) {
+		t.Helper()
+		p := &RenderPass{construction: pass.Compile(device), textures: make([]Texture, len(pass.AttachmentDescriptions))}
+		specs := device.combinedTargetSpecs([]*RenderPass{p})
+		if len(specs) != 1 || specs[0].premultiplied != premultiplied {
+			t.Errorf("%s combine targets = %+v, want one with premultiplied=%t", pass.Name, specs, premultiplied)
+		}
+	}
+	for _, name := range []string{"ui_opaque", "ui_css"} {
+		data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/passes/" + name + ".renderpass")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pass, err := NewRenderPassData(string(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Both UI passes weight RGB by alpha before combine.
+		if len(pass.AttachmentDescriptions) == 0 {
+			t.Fatalf("%s has no color attachment", name)
+		}
+		if pass.AttachmentDescriptions[0].Image.Clear != (RenderPassAttachmentImageClear{}) {
+			t.Errorf("%s must clear to transparent black", name)
+		}
+		check(pass, true)
+		if name == "ui_opaque" {
+			// Pass names alone do not imply coverage.
+			check(RenderPassData{
+				Name:                   name,
+				AttachmentDescriptions: pass.AttachmentDescriptions,
+				SubpassDescriptions:    pass.SubpassDescriptions,
+			}, false)
+			pass.Name = "custom_overlay"
+			check(pass, true)
+			pass.Name = "opaque"
+			check(pass, false)
+		}
+	}
 }
 
 func TestCombinedTargetDrawCacheKeepsAlternatingSignatures(t *testing.T) {
