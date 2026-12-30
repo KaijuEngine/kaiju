@@ -106,11 +106,6 @@ type Manager struct {
 	// pointer input did before targeted updates. Tests set it to check that
 	// targeted updates behave exactly like full ones.
 	fullUpdates bool
-	// yielded are native parents that gave their hover to a child and got
-	// it back, to check again on the next hover update (see
-	// UI.recheckHover).
-	yieldMu sync.Mutex
-	yielded []*UI
 	// tickers are elements that need an update every frame even when nothing
 	// changed and there is no input, such as animated images. The focused
 	// element is updated on those frames too (see updateIdle).
@@ -196,12 +191,6 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	// All element workers have joined. Apply visibility and position changes
 	// before this frame's input dispatch and paint.
-	// A child cannot clear its parent's hover while the parent updates.
-	man.yieldMu.Lock()
-	for _, parent := range man.yielded {
-		parent.flags.resetHovering()
-	}
-	man.yieldMu.Unlock()
 	for _, panel := range man.scrollPanels {
 		panel.updateScrollBars()
 	}
@@ -308,13 +297,9 @@ func (man *Manager) updatesEveryElement(in pointerInput) bool {
 	return !inside
 }
 
-// updateAll updates every element, which covers the queued updates and the
-// hover rechecks too.
+// updateAll updates every element, including the queued updates.
 func (man *Manager) updateAll(threads *concurrent.Threads) {
 	man.takeUpdates()
-	man.yieldMu.Lock()
-	man.yielded = klib.WipeSlice(man.yielded)
-	man.yieldMu.Unlock()
 	man.resetEngaged(threads.ThreadCount())
 	// Only a full update needs to check the whole manager. Layout may
 	// have reactivated an element since the last frame.
@@ -331,7 +316,6 @@ func (man *Manager) updateAll(threads *concurrent.Threads) {
 //   - the focused element and the tickers, which have timers;
 //   - the engaged elements (see uiBitsEngaged), which may lose their hover
 //     and are the only ones that releases, the wheel and drags reach;
-//   - the parents whose hover a child gave back;
 //   - the elements under the cursor (see hitIndex) when elements check
 //     whether it is over them: it moved, a button went down, or layout
 //     moved elements;
@@ -373,12 +357,6 @@ func (man *Manager) updateTargets(threads *concurrent.Threads, in pointerInput) 
 			targets = addTarget(targets, elm)
 		}
 	}
-	man.yieldMu.Lock()
-	for _, elm := range man.yielded {
-		targets = addTarget(targets, elm)
-	}
-	man.yielded = klib.WipeSlice(man.yielded)
-	man.yieldMu.Unlock()
 	if in.buttons() {
 		man.holdMu.Lock()
 		for _, elm := range man.holders {

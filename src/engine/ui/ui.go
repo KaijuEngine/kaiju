@@ -1251,18 +1251,6 @@ func (ui *UI) requestEvent(evtType EventType) bool {
 	return true
 }
 
-// A child can request an exit while the parent's worker updates its flags.
-// Group.lateUpdate checks disabled state after all the workers have joined.
-func (parent *UI) requestParentExit(evtType EventType) {
-	if man := parent.man.Value(); man != nil {
-		if parent.hasEvent(evtType) {
-			man.Group.requestEvent(parent, evtType)
-		}
-	} else {
-		parent.requestEvent(evtType)
-	}
-}
-
 func (ui *UI) eventUpdates() {
 	defer tracing.NewFineRegion("UI.eventUpdates").End()
 	host := ui.Host()
@@ -1463,16 +1451,11 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		}
 		// Native widgets transfer hover to their interactive children. A CSS
 		// parent stays hovered as the pointer moves across its descendants.
-		if ui.requestEvent(EventTypeEnter) && ui.entity.Parent != nil {
-			parent := FirstOnEntity(ui.entity.Parent)
-			if !parent.usesCSSHover() {
-				parent.requestParentExit(EventTypeExit)
-			}
+		if ui.requestEvent(EventTypeEnter) {
+			ui.requestParentHover(EventTypeExit)
 		}
-		if windowing.HasDragData() {
-			if ui.requestEvent(EventTypeDropEnter) && ui.entity.Parent != nil {
-				FirstOnEntity(ui.entity.Parent).requestParentExit(EventTypeDropExit)
-			}
+		if windowing.HasDragData() && ui.requestEvent(EventTypeDropEnter) {
+			ui.requestParentHover(EventTypeDropExit)
 		}
 	} else if ui.flags.hovering() && !contained {
 		ui.flags.resetHovering()
@@ -1481,14 +1464,14 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		}
 		ui.requestEvent(EventTypeExit)
 		// A native parent that yielded hover can now receive enter again.
-		if ui.hasEvent(EventTypeEnter) && ui.entity.Parent != nil {
-			parent := FirstOnEntity(ui.entity.Parent)
-			if !parent.usesCSSHover() {
-				parent.recheckHover()
-			}
+		if ui.hasEvent(EventTypeEnter) {
+			ui.requestParentHover(EventTypeEnter)
 		}
 		if windowing.HasDragData() {
 			ui.requestEvent(EventTypeDropExit)
+			if ui.hasEvent(EventTypeDropEnter) {
+				ui.requestParentHover(EventTypeDropEnter)
+			}
 		}
 	} else if ui.flags.hovering() && contained {
 		if ui.IsDisabled() {
@@ -1507,18 +1490,33 @@ func (ui *UI) containsPoint(point matrix.Vec2) bool {
 		point.Y() >= p.Y()-s.Y()*0.5 && point.Y() <= p.Y()+s.Y()*0.5
 }
 
-// recheckHover makes ui's manager check ui's hover on the next frame that
-// updates hover. containedCheck takes hover from a native parent when the
-// cursor leaves the child it yielded to, and the parent must take it back
-// while the cursor is still over it, even if the cursor does not move.
-func (ui *UI) recheckHover() {
-	if man := ui.man.Value(); man != nil {
-		man.yieldMu.Lock()
-		man.yielded = append(man.yielded, ui)
-		man.yieldMu.Unlock()
-	} else {
-		ui.flags.resetHovering()
+// The parent's worker owns its hover and button flags. Even checking whether
+// the parent is disabled reads that same word. Let the group handle the
+// transfer after both elements have tested the cursor.
+func (ui *UI) requestParentHover(evtType EventType) {
+	parent := ui.parentUI()
+	if parent == nil || !parent.hasEvent(evtType) {
+		return
 	}
+	// CSS ancestors keep ordinary hover, but yield drop hover to a child.
+	if (evtType == EventTypeEnter || evtType == EventTypeExit) && parent.usesCSSHover() {
+		return
+	}
+	if man := parent.man.Value(); man != nil {
+		group := &man.Group
+		group.lock.Lock()
+		group.parentHover = append(group.parentHover, groupRequest{target: parent, eventType: evtType})
+		group.lock.Unlock()
+	} else if parent.canReceiveHoverTransfer(evtType) {
+		parent.requestEvent(evtType)
+	}
+}
+
+func (ui *UI) canReceiveHoverTransfer(evtType EventType) bool {
+	if evtType == EventTypeEnter || evtType == EventTypeDropEnter {
+		return ui.IsActive() && ui.flags.hovering()
+	}
+	return true
 }
 
 func (ui *UI) changed() {

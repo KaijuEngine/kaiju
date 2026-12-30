@@ -494,7 +494,9 @@ func (h *hitIndex) noteMoved(elm *UI) {
 		return
 	}
 	if len(h.pending) >= max(256, h.total/8) {
-		h.reset()
+		// Other layout workers may still be changing flags on elements
+		// in pending or moved. Let build reset them after layout joins.
+		h.built = false
 		return
 	}
 	elm.flags |= uiBitsHitPending

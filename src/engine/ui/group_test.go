@@ -116,3 +116,25 @@ func TestGroupClearFocusDispatchesMiss(t *testing.T) {
 		t.Fatal("clearing focus retained the focused element")
 	}
 }
+
+func TestGroupConcurrentRequests(t *testing.T) {
+	man := &Manager{}
+	group := &man.Group
+	group.SetThreaded()
+	calls := 0
+	var workers sync.WaitGroup
+	for range 2 {
+		target := &UI{man: weak.Make(man)}
+		target.AddEvent(EventTypeExit, func() { calls++ })
+		workers.Go(func() { target.requestEvent(EventTypeExit) })
+	}
+	workers.Wait()
+	group.lateUpdate()
+	if calls != 2 || !group.HasRequests() {
+		t.Fatalf("dispatched %d exits, group active = %v", calls, group.HasRequests())
+	}
+	group.lateUpdate()
+	if group.HasRequests() {
+		t.Fatal("an idle frame did not clear the group's request state")
+	}
+}

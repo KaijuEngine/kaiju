@@ -49,6 +49,9 @@ type Group struct {
 	// hoveredScratch holds the hovered elements lateUpdate sorts to find the
 	// topmost one, reused between runs like requestScratch.
 	hoveredScratch []*UI
+	// parentHover holds hover transfers from interactive children until
+	// each parent's own hover state is known (see UI.requestParentHover).
+	parentHover []groupRequest
 }
 
 func (group *Group) HasRequests() bool {
@@ -239,6 +242,16 @@ func dispatchHover(requests []groupRequest, top *UI) {
 
 func (group *Group) lateUpdate() {
 	defer tracing.NewRegion("ui.Group.lateUpdate").End()
+	for _, r := range group.parentHover {
+		if !r.target.canReceiveHoverTransfer(r.eventType) {
+			continue
+		}
+		// The parent or another child may already have requested this edge.
+		if !slices.Contains(group.requests, r) {
+			r.target.requestEvent(r.eventType)
+		}
+	}
+	group.parentHover = klib.WipeSlice(group.parentHover)
 	if len(group.requests) > 0 {
 		// slices.SortStableFunc is allocation-free; sort.Slice builds a
 		// reflect swapper every call.

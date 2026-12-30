@@ -2531,6 +2531,11 @@ func (p *Panel) createScrollBar() *Panel {
 	sb.layout.SetPositioning(PositioningAbsolute)
 	sb.layout.Scale(scrollBarWidth, scrollBarWidth)
 	sb.layout.SetZ(10)
+	sb.entity.OnDeactivate.Add(func() {
+		// A hidden bar misses the release. Its panel still owns the drag
+		// until the button comes up (see holdPointer).
+		sb.flags &^= uiBitsIsDown | uiBitsIsRightDown | uiBitsDrag | uiBitsCantMiss
+	})
 	sb.Base().AddEvent(EventTypeEnter, func() {
 		sb.EnforceColor(matrix.NewColor(0.575, 0.575, 0.575, 1.0))
 	})
