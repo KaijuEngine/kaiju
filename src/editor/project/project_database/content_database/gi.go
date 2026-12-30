@@ -40,9 +40,6 @@ func PackageGI(root *pfs.FileSystem, stage, platform string, raw []byte, cfg lig
 	if !cfg.Resolve(stage, platform).BakedGI.Enabled {
 		return nil, nil
 	}
-	if platform == "js" {
-		return nil, fmt.Errorf("baked GI for Stage %q on Web: the WebGPU renderer cannot sample probes. Disable baked GI for this build", stage)
-	}
 	b := cfg.GIFor(stage, platform)
 	check := func() ([]byte, error) {
 		if err := b.Validate(); err != nil {

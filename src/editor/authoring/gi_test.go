@@ -13,6 +13,12 @@ import (
 )
 
 func TestGIProductionLifecycle(t *testing.T) {
+	for _, platform := range []string{"android", "js"} {
+		t.Run(platform, func(t *testing.T) { testGIProductionLifecycle(t, platform) })
+	}
+}
+
+func testGIProductionLifecycle(t *testing.T, platform string) {
 	root := fixture(t)
 	d := open(t, root, "")
 	call(t, d, "stage.create", args{"kind": "cube", "name": "Wall"})
@@ -24,8 +30,8 @@ func TestGIProductionLifecycle(t *testing.T) {
 	cfg := lighting.Default()
 	p := cfg.Default
 	p.BakedGI = lighting.BakedGI{Backend: "cpu", Samples: 8, MemoryMiB: 1}
-	cfg = cfg.With(d.Stage.Id, "android", p, false)
-	preview, err := d.BakeGI(ctx, cfg, "android", true, nil)
+	cfg = cfg.With(d.Stage.Id, platform, p, false)
+	preview, err := d.BakeGI(ctx, cfg, platform, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,18 +40,18 @@ func TestGIProductionLifecycle(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := d.BakeGI(canceled, cfg, "android", false, nil); !errors.Is(err, context.Canceled) {
+	if _, err := d.BakeGI(canceled, cfg, platform, false, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel: %v", err)
 	}
 	var done, total int
-	final, err := d.BakeGI(ctx, cfg, "android", false, func(n, count int) { done, total = n, count })
+	final, err := d.BakeGI(ctx, cfg, platform, false, func(n, count int) { done, total = n, count })
 	if err != nil {
 		t.Fatal(err)
 	}
 	if done != total || total == 0 {
 		t.Fatalf("progress %d/%d", done, total)
 	}
-	b := final.GIFor(d.Stage.Id, "android")
+	b := final.GIFor(d.Stage.Id, platform)
 	if b == nil || b.Field == nil || b.Preview {
 		t.Fatal("production result not attached")
 	}
@@ -57,7 +63,7 @@ func TestGIProductionLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := c.GIFor(loaded.Stage.Id, "android")
+	saved := c.GIFor(loaded.Stage.Id, platform)
 	if saved == nil || saved.Field != nil {
 		t.Fatal("manifest did not round trip independently")
 	}
@@ -68,7 +74,7 @@ func TestGIProductionLifecycle(t *testing.T) {
 	if len(f.Words) != len(b.Field.Words) {
 		t.Fatal("saved field changed size")
 	}
-	if err = loaded.CheckGI(ctx, c, "android"); err != nil {
+	if err = loaded.CheckGI(ctx, c, platform); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := loaded.Files.ReadFile(loaded.source.path)
@@ -78,7 +84,7 @@ func TestGIProductionLifecycle(t *testing.T) {
 	packageStage := func(platform string) ([]byte, error) {
 		return db.PackageGI(loaded.Files, loaded.Stage.Id, platform, raw, c)
 	}
-	data, err := packageStage("android")
+	data, err := packageStage(platform)
 	if err != nil || len(data) != saved.Bytes {
 		t.Fatalf("release data %d bytes: %v", len(data), err)
 	}
@@ -88,14 +94,14 @@ func TestGIProductionLifecycle(t *testing.T) {
 	if err := loaded.Files.WriteFile(saved.Path(), data[:len(data)-1], 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := packageStage("android"); err == nil {
+	if _, err := packageStage(platform); err == nil {
 		t.Fatal("corrupt GI data reached archive")
 	}
 	if err := loaded.Files.WriteFile(saved.Path(), data, 0644); err != nil {
 		t.Fatal(err)
 	}
 	loaded.Stage.Entities[0].Position[0] += 2
-	if err := loaded.CheckGI(ctx, c, "android"); err == nil || !strings.Contains(err.Error(), "static geometry") {
+	if err := loaded.CheckGI(ctx, c, platform); err == nil || !strings.Contains(err.Error(), "static geometry") {
 		t.Fatal("moved wall did not invalidate bake")
 	}
 	report, err := loaded.ValidateProject(ctx)
@@ -104,7 +110,7 @@ func TestGIProductionLifecycle(t *testing.T) {
 	}
 	found := false
 	for _, w := range report.Warnings {
-		if w.Code == "gi.bake" && w.Asset == loaded.Stage.Id && strings.Contains(w.Message, "android") && strings.Contains(w.Message, "stale") {
+		if w.Code == "gi.bake" && w.Asset == loaded.Stage.Id && strings.Contains(w.Message, platform) && strings.Contains(w.Message, "stale") {
 			found = true
 		}
 	}
@@ -118,10 +124,10 @@ func TestGIProductionLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := packageStage("android"); err == nil || !strings.Contains(err.Error(), "stale") {
+	if _, err := packageStage(platform); err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("stale release: %v", err)
 	}
-	next, err := loaded.BakeGI(ctx, c, "android", false, nil)
+	next, err := loaded.BakeGI(ctx, c, platform, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,14 +135,14 @@ func TestGIProductionLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = next
-	if _, err := packageStage("android"); err != nil {
+	if _, err := packageStage(platform); err != nil {
 		t.Fatal(err)
 	}
 	if prev, err := loaded.Files.ReadFile(saved.Path()); err != nil || !bytes.Equal(prev, data) {
 		t.Fatal("previous product overwritten")
 	}
 	// An in-memory field is absent from disk and must not cause a false conflict.
-	if err := loaded.SaveLighting(next, next.WithGI(loaded.Stage.Id, "android", nil)); err != nil {
+	if err := loaded.SaveLighting(next, next.WithGI(loaded.Stage.Id, platform, nil)); err != nil {
 		t.Fatal(err)
 	}
 }

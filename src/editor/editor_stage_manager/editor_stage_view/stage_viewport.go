@@ -545,6 +545,10 @@ func (v *StageView) GITransient() (*lighting.GIBake, string) {
 
 func (v *StageView) PreviewLightingGI(p lighting.Profile, bake *lighting.Bake, gi *lighting.GIBake, platform string) {
 	v.giStage, v.giPlatform = v.manager.StageId(), platform
+	// Match the target's automatic path without persisting an override.
+	if (platform == "js" || platform == "android") && (p.BakedGI.Sampling == "" || p.BakedGI.Sampling == "auto") {
+		p.BakedGI.Sampling = "vertex"
+	}
 	field := v.probeField(gi)
 	if view := v.cameraPreview.renderView; view != nil {
 		view.SetProbeField(field)

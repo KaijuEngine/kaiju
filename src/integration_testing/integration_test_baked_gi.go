@@ -130,6 +130,16 @@ func integrationBakedGI(host *engine.Host) {
 			}
 			main(1, func() { ed.StageView().Manager().SelectEntities(nil, editor_stage_manager.SelectionModeReplace) })
 			main(2, func() { must(ed.SelectWorkspace(w.ID())) })
+			run(`kaiju.viewport.gi_probes{section="review",platform="js",enabled=true}`)
+			run(`local status=kaiju.viewport.gi_status()
+ assert(status.enabled and status.platform=="js" and status.total==kaiju.render.gi_inspect{platform="js",layout=true}.layout.probes)`)
+			main(2, func() {
+				if element("platform").ToSelect().Value() != "js" {
+					panic("WebGPU lighting scope not selected")
+				}
+			})
+			shot("gi-web")
+			run(`kaiju.viewport.gi_probes{enabled=false,section="main",platform=""}`)
 			run(`kaiju.render.configure{stage=true,bakedGI={quality="high",backend="cpu"}}`)
 			run(`kaiju.viewport.gi_probes{section="quality",platform=""}`)
 			run(`assert(kaiju.viewport.gi_status().section=="quality" and kaiju.render.gi_inspect{platform=""}.quality=="high")`)

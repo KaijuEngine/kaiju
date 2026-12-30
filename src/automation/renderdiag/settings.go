@@ -16,6 +16,7 @@ import (
 type Args = map[string]any
 
 const GIHelp = `Set maxAnisotropy at the top level to 0 for device defaults, 1 for trilinear filtering or 2, 4, 8 or 16 for an anisotropy limit. Device and application limits still apply. giTargetFPS is an editor budget reference (0 for auto or 1 to 1000), with no frame cap.
+Use platform="js" for WebGPU. The browser loads the Stage-wide bake unless a WebGPU override is saved. Automatic sampling uses vertex probes on WebGPU.
 Use bakedGI={quality="high"} to set tracing samples and bounces. Choose draft, medium, high or production. Explicit samples or bounces override a preset. Spacing, backend and platform budgets stay unchanged.
 Use bakedGI={sampling="auto"} for automatic selection, "vertex" for lighting interpolated from mesh vertices or "pixel" for finer detail on large faces. Switching sampling modes uses the same bake.
 Set streamingPoolMiB (1 to 4096) for the shared streaming texture atlas target and streamingUploadsPerFrame (1 to 1024) for the page issue limit. Zero selects platform defaults. Active coarse pages are always retained.

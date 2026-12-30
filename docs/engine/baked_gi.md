@@ -78,7 +78,7 @@ configuration. Save Lighting to keep the selection.
 
 | Setting | Behavior |
 | --- | --- |
-| Automatic (`auto`) | Use vertex sampling on Android and integrated GPUs, pixel sampling on other supported GPUs. |
+| Automatic (`auto`) | Use vertex sampling on WebGPU, Android and integrated GPUs, pixel sampling on other supported GPUs. |
 | Per vertex (`vertex`) | Blend up to eight neighbors per region at mesh vertices, then interpolate diffuse lighting and coverage across each triangle. |
 | Per pixel (`pixel`) | Blend at the shaded point with the final material normal, including normal maps. |
 
@@ -374,10 +374,18 @@ again and save Lighting.
 
 ## Measure the cost and check limitations
 
-Vulkan and Windows amd64 D3D12 use the shared PBR shading path. Rebuild
-older generated Material Studio shaders. Unlit surfaces and custom shaders
-that implement their own lighting do not automatically receive probes.
-WebGPU lacks this sampling path. A lightmap UV set is unnecessary.
+Vulkan, Windows amd64 D3D12 and WebGPU sample the same packed probe field.
+Rebuild older generated Material Studio shaders and re-export Web builds
+to link the new WGSL. Unlit surfaces and custom shaders that implement their
+own lighting do not automatically receive probes. A lightmap UV set is unnecessary.
+
+Choose **WebGPU** in the Lighting platform menu or use `platform="js"`
+in MCP. Web builds inherit the Stage-wide field unless a WebGPU bake is saved.
+The desktop editor performs all tracing. Web players upload the field once
+and share it across views. The browser needs a storage binding large enough
+for the GPU copy. If the adapter cannot hold it, the player logs the required
+and available sizes and uses live lighting. Reduce the WebGPU memory budget
+and rebake for that device. See [Web export](webgpu.md#baked-diffuse-lighting).
 
 At runtime the entire field is resident. Each of up to 128 regions has a
 separate directory entry and checksum for independent reads. The game

@@ -55,7 +55,11 @@ func CookWebMaterial(program *MaterialProgram, graph materials.Program, opt mate
 		if err != nil {
 			return err
 		}
-		sd.WGSL = webLinkMesh(body, sd.InstanceLayout.Stride, count, shadow, opt.Skinned, opt.PBR)
+		var flags uint32
+		if sd.InstanceLayout.ReceiverFlags {
+			flags = sd.InstanceLayout.Stride/4 - 1
+		}
+		sd.WGSL = webLinkMesh(body, sd.InstanceLayout.Stride, count, shadow, opt.Skinned, opt.PBR, flags)
 	}
 	program.VirtualFeedback = nil
 	for i := range program.VirtualTextures {
@@ -115,14 +119,14 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 			if strings.Contains(d.Name, "masked") {
 				body.Fragment += "\n    if (pixel.a * tint.a < 0.5) { discard; }"
 			}
-			body.Fragment += "\n    let rgb = shade(fin.worldPos,n,linearColor(pixel.rgb)*tint.rgb,orm.b*info.x,orm.g*info.y,orm.r,emission,0.0);"
+			body.Fragment += "\n    let rgb = shade(fin.vertexGI,fin.worldPos,n,linearColor(pixel.rgb)*tint.rgb,orm.b*info.x,orm.g*info.y,orm.r,emission,0.0);"
 			if strings.Contains(d.Name, "transparent") {
 				body.Fragment += "\n    return vec4f(rgb, pixel.a * tint.a);"
 			} else {
 				body.Fragment += "\n    return vec4f(rgb, 1.0);"
 			}
 		case lit:
-			body.Fragment += "\n    return vec4f(shade(fin.worldPos, normalize(fin.worldNormal), linearColor(pixel.rgb)*tint.rgb, 0.0, 0.6, 1.0, vec3f(0.0), 0.0), pixel.a*tint.a);"
+			body.Fragment += "\n    return vec4f(shade(fin.vertexGI,fin.worldPos, normalize(fin.worldNormal), linearColor(pixel.rgb)*tint.rgb, 0.0, 0.6, 1.0, vec3f(0.0), 0.0), pixel.a*tint.a);"
 		default:
 			body.Fragment += "\n    let col = select(pixel.rgb, linearColor(pixel.rgb), g[680].w > 0.0);"
 			if strings.HasPrefix(name, "unlit") && !strings.Contains(name, "transparent") {
@@ -131,7 +135,11 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 			body.Fragment += "\n    return vec4f(col,pixel.a)*tint;"
 		}
 	}
-	return webLinkMesh(body, stride, textureCount, shadow, skinned, lit), nil
+	flags := uint32(20)
+	if strings.HasPrefix(name, "pbr") {
+		flags = 24
+	}
+	return webLinkMesh(body, stride, textureCount, shadow, skinned, lit, flags), nil
 }
 
 // Material texture/sampler pairs use distinct slots. Array declarations of
@@ -161,7 +169,7 @@ func webBindingsForStride(textures int, stride uint32) string {
 	return b.String()
 }
 
-func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, skinned, lit bool) string {
+func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, skinned, lit bool, flags uint32) string {
 	var b strings.Builder
 	b.WriteString(webBindingsForStride(textures, stride))
 	b.WriteString(webLightingInputs)
@@ -171,6 +179,7 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
 	if lit && !shadow {
 		b.WriteString(webSkySample)
 		b.WriteString(webLighting)
+		b.WriteString(webMeshShade)
 	}
 	if skinned {
 		b.WriteString(webSkin)
@@ -181,15 +190,60 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
 	// position, even when the graph displaces vertices along the normal.
 	b.WriteString("struct Varyings {\n    @builtin(position) clip: vec4f,\n")
 	var outputs strings.Builder
-	for _, field := range webMeshFields {
+	slot := 15
+	front := strings.Contains(body.Fragment, "!front")
+	inputs := strings.Count(body.Varyings, "@location(")
+	if front {
+		inputs++
+	}
+	var used [len(webMeshFields)]bool
+	for i, field := range webMeshFields {
 		ref := "fin." + field.name
 		if field.name == "base" {
 			ref = "base"
 		}
-		if strings.Contains(body.Fragment, ref) {
-			b.WriteString(field.decl)
-			fmt.Fprintf(&outputs, "    vout.%s = %s;\n", field.name, field.value)
+		used[i] = strings.Contains(body.Fragment, ref)
+		if !used[i] {
+			slot = i
+		} else {
+			inputs++
 		}
+	}
+	// Graph varyings occupy slots 7..15. Front-facing also counts toward
+	// the fragment input limit. At capacity, use spare mesh vector lanes.
+	packGI := lit && !shadow && inputs >= 16
+	if lit && !shadow {
+		value := "0u"
+		if flags != 0 && flags < stride/4 {
+			value = fmt.Sprintf("instanceWord(base+%du)", flags)
+		}
+		fmt.Fprintf(&outputs, "    let probeValue = vertexProbe(point.xyz,vertexNormal,%s);\n", value)
+		if !packGI {
+			fmt.Fprintf(&b, "    @location(%d) vertexGI: vec4f,\n", slot)
+			outputs.WriteString("    vout.vertexGI = probeValue;\n")
+		}
+	}
+	var lanes []string
+	for i, field := range webMeshFields {
+		if !used[i] {
+			continue
+		}
+		if packGI && len(lanes) < 4 && (strings.Contains(field.decl, "vec3f") || field.name == "uv0") {
+			ref := "fin." + field.name
+			from, to, mask, lane := "vec3f", "vec4f", ".xyz", ".w"
+			if field.name == "uv0" {
+				from, to, mask, lane = "vec2f", "vec3f", ".xy", ".z"
+			}
+			body.Fragment = strings.ReplaceAll(body.Fragment, ref, ref+mask)
+			field.decl = strings.Replace(field.decl, from, to, 1)
+			field.value = fmt.Sprintf("%s(%s,probeValue[%d])", to, field.value, len(lanes))
+			lanes = append(lanes, ref+lane)
+		}
+		b.WriteString(field.decl)
+		fmt.Fprintf(&outputs, "    vout.%s = %s;\n", field.name, field.value)
+	}
+	if packGI {
+		body.Fragment = strings.ReplaceAll(body.Fragment, "fin.vertexGI", "vec4f("+strings.Join(lanes, ",")+")")
 	}
 	b.WriteString(body.Varyings)
 	b.WriteString("}\n")
@@ -207,7 +261,7 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
 	} else {
 		b.WriteString("    let world = modelMatrix(base);\n")
 	}
-	if strings.Contains(body.Vertex, "vertexNormal") || strings.Contains(body.Fragment, "fin.worldNormal") {
+	if lit && !shadow || strings.Contains(body.Vertex, "vertexNormal") || strings.Contains(body.Fragment, "fin.worldNormal") {
 		b.WriteString(`    let cofactor = mat3x3f(cross(world[1].xyz, world[2].xyz), cross(world[2].xyz, world[0].xyz), cross(world[0].xyz, world[1].xyz));
     let vertexNormal = unit(cofactor * meshNormal * sign(dot(world[0].xyz, cofactor[0])), vec3f(0,1,0));
 `)
@@ -238,7 +292,11 @@ func webLinkMesh(body materials.MeshCode, stride uint32, textures int, shadow, s
 	if shadow && strings.TrimSpace(body.Fragment) == "" {
 		return b.String()
 	}
-	b.WriteString("@fragment fn fsMain(fin: Varyings, @builtin(front_facing) front: bool)")
+	b.WriteString("@fragment fn fsMain(fin: Varyings")
+	if front {
+		b.WriteString(", @builtin(front_facing) front: bool")
+	}
+	b.WriteString(")")
 	if !shadow {
 		b.WriteString(" -> @location(0) vec4f")
 	}

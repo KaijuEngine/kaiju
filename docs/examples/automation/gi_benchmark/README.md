@@ -24,6 +24,31 @@ The setup script refuses an existing directory. It validates the blank project, 
 
 The Route camera and moving meshes have inspectable `bench.Route` and `bench.Move` components. Move their linked end markers to change the path. Adjust Repeats on Route. The path interpolates by frame and returns to its origin. Save Stage and bake again after changing static inputs. The scripts only create benchmark content in the new project.
 
+## WebGPU
+
+Create a fresh project with the setup script above, then run the following
+from the checkout root with Python Playwright and Edge installed.
+
+```powershell
+.\kaijuengine.com.exe build --project $project --target web
+python "$dir/web.py" "$project/build/web" --output .cache/web-route
+python "$dir/web.py" "$project/build/web" --output .cache/web-long --width 1920 --height 1080 --sustain
+```
+
+The runner serves the export on loopback, records the adapter returned
+to the game and collects the frame report and a browser screenshot.
+On Windows, pass `--adapter-luid HighPart,LowPart` with the current
+decimal DXGI adapter ID to request a particular Edge GPU. Check
+`WebAdapter` in the report. IDs can change across reboots.
+
+The default 1280×720 run measures no sampling, Automatic, per pixel, per
+vertex and live lights. Each pass measures 300 frames after 120 warmup
+frames. Open the export with `?sustain` or pass `--sustain` for one
+uninterrupted 5,400-frame Automatic run over 18 laps. Browser timings are
+wall-clock intervals between game updates. Check the actual raster size,
+95th percentile and frames over 25 ms alongside FPS. A display-capped
+result cannot establish the GPU's maximum throughput.
+
 ## Android
 
 For a native run leave **Settings → Project → Display → Android render scale** at 0. To test the 60 FPS profile on a separate copy, save 50 before packaging. The equivalent command in an authorized editor or headless session is `kaiju.project.set_android_render{percent=50}`. Both runs use the same probe product. Compare the recorded `Raster` and `Extent` fields and inspect HUD readability when choosing a scale for a game.

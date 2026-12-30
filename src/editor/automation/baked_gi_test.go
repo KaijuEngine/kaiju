@@ -110,6 +110,10 @@ func TestBakedGIAutomation(t *testing.T) {
  r.configure{stage=true,bakedGI={sampling="pixel"}}
  local x=r.gi_inspect()
  assert(x.current and x.digest==result.digest and x.fingerprint==result.fingerprint)
+ assert(r.gi_inspect{platform="js"}.current)
+ r.configure{stage=true,platform="js",bakedGI={sampling="vertex",quality="draft",debug="coverage",strength=1.25}}
+ local web=r.gi_bake{platform="js"}
+ assert(web.available and web.settings.samples==16 and web.settings.sampling=="vertex")
  r.save{}`)
 	fresh := Session("headless", offline, Permissions{Save: true})
 	defer fresh.Shutdown()
@@ -119,6 +123,11 @@ func TestBakedGIAutomation(t *testing.T) {
  local x=r.gi_inspect()
  assert(x.available and x.current and x.settings.enabled and x.backend=="cpu")
  assert(x.settings.sampling=="pixel")
+ local web=r.gi_inspect{platform="js",layout=true}
+ assert(web.current and web.settings.strength==1.25 and web.settings.debug=="coverage")
+ assert(web.settings.sampling=="vertex" and web.layout.probes>0)
+ r.configure{stage=true,platform="js",bakedGI={sampling="pixel",debug="gi"}}
+ assert(r.gi_inspect{platform="js"}.current and r.gi_inspect{platform="js"}.digest==web.digest)
  local job=r.gi_bake{async=true}
  assert(job.state=="running" and r.gi_status().jobId==job.jobId)`)
 	deadline := time.Now().Add(10 * time.Second)

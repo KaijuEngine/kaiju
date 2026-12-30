@@ -21,7 +21,7 @@ type ProbeStats struct {
 // UsesVertexProbes selects the same policy for Stage mesh preparation and
 // shader dispatch. Explicit overrides allow quality comparisons on one GPU.
 func (g *GPUDevice) UsesVertexProbes(cfg lighting.BakedGI) bool {
-	if !cfg.Enabled || runtime.GOOS == "js" {
+	if !cfg.Enabled {
 		return false
 	}
 	switch cfg.Sampling {
@@ -30,7 +30,15 @@ func (g *GPUDevice) UsesVertexProbes(cfg lighting.BakedGI) bool {
 	case "pixel":
 		return false
 	}
-	return runtime.GOOS == "android" || g.PhysicalDevice.Properties.DeviceType == gpu_types.PhysicalDeviceTypeIntegratedGpu
+	return runtime.GOOS == "android" || runtime.GOOS == "js" || g.PhysicalDevice.Properties.DeviceType == gpu_types.PhysicalDeviceTypeIntegratedGpu
+}
+
+// CheckProbeCapacity runs before a view drops its fallback lights.
+func (g *GPUDevice) CheckProbeCapacity(field *lighting.ProbeField) error {
+	if b, ok := g.LogicalDevice.backend.(interface{ probeLimit() int }); ok && len(field.Words)*4 > b.probeLimit() {
+		return fmt.Errorf("probe field requires %d bytes, storage binding limit is %d", len(field.Words)*4, b.probeLimit())
+	}
+	return nil
 }
 
 // SetProbeSamplingDisabled isolates shader cost for matched diagnostic
@@ -81,9 +89,7 @@ func (v RenderViewFrame) discardFailedProbes() {
 }
 
 func (o *RenderViewOptions) ActiveProbeField() *lighting.ProbeField {
-	// The browser uses a separate WGSL lighting path without the field
-	// binding. Keep its lights live instead of filtering away baked fixtures.
-	if runtime.GOOS == "js" || o.UIIsolation || o.NativeUI || o.SkyLightOnly || !o.Lighting.BakedGI.Enabled || o.probeField == nil || len(o.probeField.Words) < 4 {
+	if o.UIIsolation || o.NativeUI || o.SkyLightOnly || !o.Lighting.BakedGI.Enabled || o.probeField == nil || len(o.probeField.Words) < 4 {
 		return nil
 	}
 	return o.probeField

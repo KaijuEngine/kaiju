@@ -32,6 +32,7 @@ type webPipeline struct {
 	pipeline, layout js.Value
 	err              error
 	localLighting    bool
+	probes           bool
 	compact          bool
 }
 
@@ -83,6 +84,7 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	}
 	shadow := key.pass == "shadow"
 	p.localLighting = !shadow && strings.Contains(code, webLightGridBinding)
+	p.probes = !shadow && strings.Contains(code, webProbeBinding)
 	if !shadow {
 		for i := range MaxCascades {
 			bind(19+i, "texture", webDict{"sampleType": "depth"})
@@ -92,8 +94,18 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 		// particle light selection alongside all six deformation slots.
 		bindings = append(bindings, webDict{"binding": 26, "visibility": 2, "buffer": webDict{"type": "read-only-storage"}})
 		if p.localLighting {
-			bind(27, "buffer", webDict{"type": "read-only-storage", "hasDynamicOffset": true})
+			// PBR uses the grid only in fragments. Its vertex stage has
+			// instances, probes and up to six deformation buffers. Cinematic
+			// particles use the grid in both stages and have no GI binding.
+			stages := 3
+			if p.probes {
+				stages = 2
+			}
+			bindings = append(bindings, webDict{"binding": 27, "visibility": stages, "buffer": webDict{"type": "read-only-storage", "hasDynamicOffset": true}})
 			bindings = append(bindings, webDict{"binding": 28, "visibility": 2, "texture": webDict{"sampleType": "depth"}})
+		}
+		if p.probes {
+			bind(29, "buffer", webDict{"type": "read-only-storage"})
 		}
 		if isVFXVertex(key.shader.data.Vertex) || key.shader.data.samplesScene {
 			bind(23, "texture", webDict{"sampleType": "depth"})
@@ -380,6 +392,9 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	}
 	if p.cascade < 0 {
 		k.sky = b.sky.current
+		if pipeline.probes {
+			k.probes = b.probes.binding(b)
+		}
 		if pipeline.localLighting {
 			k.lightGrid, k.localDepth = p.lightGrid, p.localDepth
 			if k.lightGrid.size == 0 {
@@ -482,6 +497,7 @@ type webBindingKey struct {
 	lightGrid                webRange
 	localDepth               *webTexture
 	sky                      *webSkyBuffer
+	probes                   *webProbeBuffer
 	extra                    [6]webStorage
 	textures                 [webMaxTextures]*webTexture
 	linear                   uint8
@@ -540,6 +556,9 @@ func (b *webGPU) createBindings(k webBindingKey) js.Value {
 		}
 		entries = append(entries, webEntry(22, b.comparison))
 		entries = append(entries, webEntry(26, webDict{"buffer": k.sky.field}))
+		if k.probes != nil {
+			entries = append(entries, webEntry(29, webDict{"buffer": k.probes.buffer}))
+		}
 	}
 	if k.localDepth != nil {
 		entries = append(entries, webEntry(27, k.lightGrid.resource(b)), webEntry(28, k.localDepth.view))

@@ -19,10 +19,10 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-const (
-	warmup = 120
-	frames = 300
-)
+const warmup = 120
+const routeFrames = 300
+
+var frames = routeFrames
 
 // Motion is indexed by frame, including on slower devices. Each run visits
 // the same locations. The linked end marker and both transforms live in Stage.
@@ -36,7 +36,8 @@ func (p *path) start(c engine.Context, end engine.EntityId) {
 	p.from, p.to = c.Entity.Transform.WorldPosition(), e.Transform.WorldPosition()
 }
 func (p path) place(c engine.Context, frame int) {
-	t := matrix.Float(min(frame, frames-frame)) / (frames / 2)
+	frame %= routeFrames
+	t := matrix.Float(min(frame, routeFrames-frame)) / (routeFrames / 2)
 	c.Entity.Transform.SetWorldPosition(matrix.Vec3Lerp(p.from, p.to, t))
 }
 
@@ -99,6 +100,7 @@ var modes = []mode{{"baseline", func(*rendering.RenderView) error { return nil }
 var probes = func(*rendering.RenderView) (any, int) { return nil, 0 }
 var validateRun = func(sample) error { return nil }
 var processTime = func() (time.Duration, bool) { return 0, false }
+var configureRun = func(*Route) {}
 
 const settle = 48
 
@@ -121,6 +123,7 @@ type Route struct {
 func (r *Route) Start(c engine.Context) {
 	r.path.start(c, r.EndPoint)
 	r.Repeats = max(1, min(20, r.Repeats))
+	configureRun(r)
 	h := c.Host
 	r.view, _ = h.RenderViews.Default()
 	h.SetFrameRateLimit(0)
@@ -129,6 +132,9 @@ func (r *Route) Start(c engine.Context) {
 	p := d.PhysicalDevice.Properties
 	r.report = report{Device: p.DeviceName, Adapter: fmt.Sprintf("%04x:%04x", p.VendorID, p.DeviceID), Backend: d.Backend(),
 		Platform: runtime.GOOS, Driver: p.DriverVersion, API: p.ApiVersion, Warmup: warmup, Frames: frames, RequestedPresentation: "auto"}
+	if runtime.GOOS == "js" {
+		return
+	}
 	if runtime.GOOS == "windows" {
 		request := os.Getenv("KAIJU_GI_PRESENT")
 		if request != "" && request != "auto" {
@@ -240,14 +246,14 @@ func (r *Route) Update(c engine.Context, _ matrix.Float) {
 			r.finish(h, fmt.Errorf("invalid wall timer"))
 			return
 		}
-		s.FPS = 1000 * frames / sum
+		s.FPS = 1000 * float64(frames) / sum
 		if r.timedCPU {
-			ms := float64(r.cpuElapsed) / frames / 1e6
+			ms := float64(r.cpuElapsed) / float64(frames) / 1e6
 			s.ProcessMSPerFrame = &ms
 		}
 		s.WallMS = metrics(r.wall)
 		s.addGPU(r.data)
-		if s.Iteration == 1 {
+		if s.Iteration == 1 && runtime.GOOS != "js" {
 			if err := r.capture(h, s.Mode); err != nil {
 				s.CaptureError = err.Error()
 			}
@@ -262,7 +268,7 @@ func (r *Route) Update(c engine.Context, _ matrix.Float) {
 			r.finish(h, nil)
 			return
 		}
-		if runtime.GOOS == "android" {
+		if runtime.GOOS == "android" || runtime.GOOS == "js" {
 			r.save("progress.json")
 		}
 		r.frame = 0
@@ -325,9 +331,20 @@ func (r *Route) finish(h *engine.Host, err error) {
 	}
 	r.frame = -1
 	r.save("report.json")
+	if runtime.GOOS == "js" {
+		return
+	}
 	h.Close()
 }
 func (r *Route) save(filename string) {
+	if runtime.GOOS == "js" {
+		data, err := json.Marshal(r.report)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("GI %s %s\n", filename, data)
+		return
+	}
 	data, err := json.MarshalIndent(r.report, "", "  ")
 	if err != nil {
 		panic(err)

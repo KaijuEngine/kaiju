@@ -3,12 +3,15 @@
 package rendering
 
 import (
+	"fmt"
 	"testing"
 	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
+	"kaijuengine.com/rendering/lighting"
 )
 
 // Exercise real browser pipeline creation, buffer uploads, shadow rendering
@@ -36,6 +39,31 @@ func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
 			t.Fatalf("%s lighting pipeline: %v", tc.vertex, err)
 		}
 	}
+	t.Run("full interstage layout", func(t *testing.T) {
+		// All seven mesh varyings and nine graph slots leave no free location.
+		body := materials.MeshCode{
+			Vertex: "    let vertexPosition=meshPosition; let vertexUV=meshUV;",
+			Fragment: `    let tint=fin.objPos+fin.objNormal+fin.meshTint.rgb+vec3f(fin.uv0,1)+read3(base);
+    return vec4f(shade(fin.vertexGI,fin.worldPos,fin.worldNormal,tint,0.,.5,1.,vec3f(0),0.),1.);`,
+		}
+		for i := 7; i < 16; i++ {
+			body.Varyings += fmt.Sprintf("@location(%d) graph%d:f32,\n", i, i)
+		}
+		sd := ShaderData{Name: "pbr", InstanceLayout: stockInstanceLayout("pbr")}
+		sd.WGSL = webLinkMesh(body, sd.InstanceLayout.Stride, 0, false, false, true, 24)
+		p, err := b.pipeline(webPipelineKey{shader: &Shader{data: sd.Compile()}, pass: "opaque", format: "rgba8unorm", topology: gpu_enums.PrimitiveTopologyTriangleList})
+		if err != nil || !p.probes {
+			t.Fatalf("full probe pipeline: %v", err)
+		}
+		body.Fragment = `    let tint=fin.objPos+fin.meshTint.rgb+vec3f(fin.uv0,1)+read3(base);
+    var n=fin.worldNormal;
+    if (!front) {n=-n;}
+    return vec4f(shade(fin.vertexGI,fin.worldPos,n,tint,0.,.5,1.,vec3f(0),0.),1.);`
+		sd.WGSL = webLinkMesh(body, sd.InstanceLayout.Stride, 0, false, false, true, 24)
+		if _, err := b.pipeline(webPipelineKey{shader: &Shader{data: sd.Compile()}, pass: "opaque", format: "rgba8unorm", topology: gpu_enums.PrimitiveTopologyTriangleList}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	target := newRenderTarget(RenderTargetOptions{Name: "local lights", Width: 32, Height: 32, Depth: true}, nil)
 	if err := device.PrepareRenderTarget(target); err != nil {
 		t.Fatal(err)
@@ -92,6 +120,98 @@ func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
 	receiver := group("pbr", -2, 1)
 	receiver.MaterialInstance.ReceivesShadows = true
 	defer receiver.Mesh.MeshId.native.Close()
+	t.Run("baked GI", func(t *testing.T) {
+		field, err := lighting.NewProbeField([]lighting.ProbeGrid{{Origin: matrix.Vec3{-3, -3, -5}, Spacing: 1, Size: [3]int{8, 8, 8}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 8 * 8 * 8 {
+			if err := field.SetProbe(i, [4]matrix.Vec3{{.25, .125, 0}, {}, {}, {.25, 0, 0}}, [6]matrix.Float{1, 1, 1, 1, 1, 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st := receiver.viewStates[view.Key()]
+		v := view
+		v.Options.probeField = field
+		cfg := &v.Options.Lighting.BakedGI
+		cfg.Enabled = true
+		draw := func(mode, debug string, disabled bool) []byte {
+			t.Helper()
+			cfg.Sampling, cfg.Debug = mode, debug
+			st.frameData.raw[24*4] = 0
+			if disabled {
+				st.frameData.raw[24*4] = 4
+			}
+			if err := b.Begin(32, 32, [4]float32{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			data := *u
+			ubo := (*GlobalShaderData)(unsafe.Pointer(&data))
+			b.sky.prepare(b, v, ubo)
+			b.probes.prepare(b, device, v, ubo, LightsForRender{BakedCount: 1})
+			viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), unsafe.Pointer(&data))
+			pass := b.beginPass(color.native.(*webTexture), depth.native.(*webTexture), b.upload(b.packed), -1, [4]float32{}, false)
+			if err := pass.draw(&receiver, st, 0, 1); err != nil {
+				t.Fatal(err)
+			}
+			pass.encoder.Call("end")
+			if err := b.End(); err != nil {
+				t.Fatal(err)
+			}
+			pixel, err := device.TextureReadRegion(color, matrix.Vec4i{16, 16, 1, 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pixel
+		}
+		for i, mode := range []string{"pixel", "vertex", "auto"} {
+			p := draw(mode, "gi", false)
+			stats := v.View.ProbeStats()
+			if p[0] < 126 || p[0] > 129 || p[1] < 30 || p[1] > 34 || p[2] != 0 || stats.Regions != 1 || stats.VertexSampling != (mode != "pixel") || (stats.UploadedBytes > 0) != (i == 0) {
+				t.Fatalf("%s irradiance %v stats %+v", mode, p, stats)
+			}
+			if p = draw(mode, "coverage", false); p[1] < 253 || p[0] > 2 {
+				t.Fatalf("%s coverage %v", mode, p)
+			}
+			if p = draw(mode, "coverage", true); p[0] < 253 || p[1] > 2 {
+				t.Fatalf("%s excluded receiver %v", mode, p)
+			}
+		}
+		// A fine region fades half-way into the coarse field at z=-2.
+		fine := lighting.ProbeGrid{Origin: matrix.Vec3{-2, -2, -2.25}, Spacing: .5, Size: [3]int{9, 9, 4}}
+		coarse := lighting.ProbeGrid{Origin: matrix.Vec3{-3, -3, -5}, Spacing: 1, Size: [3]int{8, 8, 8}}
+		mixed, err := lighting.NewProbeField([]lighting.ProbeGrid{fine, coarse})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 9*9*4 + 8*8*8 {
+			var sh [4]matrix.Vec3
+			if i < 9*9*4 {
+				sh[0][0] = 1
+			} else {
+				sh[0][2] = .5
+			}
+			if err := mixed.SetProbe(i, sh, [6]matrix.Float{1, 1, 1, 1, 1, 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		v.Options.probeField = mixed
+		cfg.Strength = .5
+		expected, _ := mixed.Sample(matrix.Vec3{0, 0, -2}, matrix.Vec3{0, 0, 1})
+		got := draw("pixel", "gi", false)
+		for i, c := range expected {
+			if matrix.Abs(matrix.Float(got[i])-c*cfg.Strength*255) > 1.5 {
+				t.Fatalf("WebGPU mixed field %v, CPU %v at strength %g", got, expected, cfg.Strength)
+			}
+		}
+		cfg.Enabled = false
+		draw("auto", "off", false)
+		draw("auto", "off", false)
+		if len(b.probes.resident) != 0 || v.View.ProbeStats().Regions != 0 {
+			t.Fatal("unloaded GI field retained")
+		}
+		viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), unsafe.Pointer(u))
+	})
 	caster := group("light_depth", -1.75, .35)
 	defer caster.Mesh.MeshId.native.Close()
 	casters := &RenderPassGroup{renderPass: &RenderPass{}, draws: []ShaderDraw{{instanceGroups: []DrawInstanceGroup{caster}}}}

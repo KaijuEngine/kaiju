@@ -244,7 +244,7 @@ func ReadProject(files interface{ ReadFile(string) ([]byte, error) }) (Config, e
 }
 func ValidPlatform(platform string) bool {
 	switch platform {
-	case "", "windows", "linux", "darwin", "android":
+	case "", "windows", "linux", "darwin", "android", "js":
 		return true
 	}
 	return false

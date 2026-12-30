@@ -47,7 +47,9 @@ $settings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $config -Encodin
 $game = New-Item -ItemType Directory -Path "$Project/src/bench"
 Copy-Item -LiteralPath "$PSScriptRoot/project/route.go" -Destination $game.FullName
 Copy-Item -LiteralPath "$PSScriptRoot/project/cpu_windows.go" -Destination $game.FullName
-if (!$Baseline) { Copy-Item -LiteralPath "$PSScriptRoot/project/probes.go" -Destination $game.FullName }
+if (!$Baseline) {
+    Copy-Item -LiteralPath "$PSScriptRoot/project/probes.go","$PSScriptRoot/project/probes_js.go" -Destination $game.FullName
+}
 
 # Alternating opaque and transparent stripes exercise nearest mask filtering.
 New-Item -ItemType Directory -Path "$Project/Imports" -Force | Out-Null

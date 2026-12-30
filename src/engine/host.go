@@ -373,9 +373,15 @@ func (host *Host) ApplyStageLighting(id string) {
 			return
 		}
 		var field *profiles.ProbeField
-		if id != "" && profile.BakedGI.Enabled && runtime.GOOS != "js" {
+		if id != "" && profile.BakedGI.Enabled {
 			var err error
 			field, err = host.LightingProfiles.GIFor(id, runtime.GOOS).Load(host.AssetDatabase())
+			if err == nil && field != nil && host.HasRenderer() {
+				err = host.Window.GpuInstance.PrimaryDevice().CheckProbeCapacity(field)
+				if err != nil {
+					field = nil
+				}
+			}
 			if err != nil {
 				slog.Warn("baked GI unavailable, using live lights", "stage", id, "error", err)
 			}

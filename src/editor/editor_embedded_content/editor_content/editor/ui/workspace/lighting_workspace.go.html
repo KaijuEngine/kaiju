@@ -84,7 +84,7 @@
  <div id="bakeMainGroup" class="group">
  <div class="propertyRow" title="Sample a saved probe field on surfaces. Baked lights have no live highlights or moving shadows."><label>Use baked GI</label><input id="bakeEnabled" type="checkbox" onchange="bakeEdit" /></div>
  <div class="propertyRow" title="Show surface lighting, isolate baked diffuse light or inspect probe coverage."><label>Show</label><select id="bakeDebug" onchange="bakeEdit"></select></div>
- <div class="propertyRow" title="Automatic uses vertex lighting on Android and integrated GPUs. Per vertex interpolates lighting across triangles using mesh normals. Per pixel preserves detail on large faces. Switch without rebaking."><label>Sampling</label><select id="bakeSampling" onchange="bakeEdit"></select></div>
+ <div class="propertyRow" title="Automatic uses vertex lighting on WebGPU, Android and integrated GPUs. Per vertex interpolates lighting across triangles using mesh normals. Per pixel preserves detail on large faces. Switch without rebaking."><label>Sampling</label><select id="bakeSampling" onchange="bakeEdit"></select></div>
  <div class="propertyRow" title="Refresh a temporary preview after edits while this tab is open. Automatic previews cannot overwrite production data."><label>Auto preview</label><input id="bakeAuto" type="checkbox" onchange="bakeEdit" /></div>
  <div class="giReadout">
  <div id="bakeSummary">No production bake</div>

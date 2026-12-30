@@ -140,7 +140,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		}
 		s.PickOptionWithoutEvent(0)
 	}
-	options("platform", []string{"All platforms", "Windows", "Linux", "macOS", "Android"}, []string{"", "windows", "linux", "darwin", "android"})
+	options("platform", []string{"All platforms", "Windows", "Linux", "macOS", "Android", "WebGPU"}, []string{"", "windows", "linux", "darwin", "android", "js"})
 	options("memory", []string{"32 MiB", "64 MiB", "96 MiB"}, []string{"32", "64", "96"})
 	options("debug", []string{"Shaded", "Cascades", "Contact"}, debugModes)
 	options("skyMode", []string{"Off", "Dynamic", "Static", "Baked"}, skyModes)
@@ -409,7 +409,7 @@ func (w *Workspace) selectEffective(c lighting.Config) {
 func (w *Workspace) selectScope(s, t string) {
 	w.resetGIView()
 	w.el("stage").UI.ToCheckbox().SetCheckedWithoutEvent(s != "")
-	w.el("platform").UI.ToSelect().PickOptionWithoutEvent(slices.Index([]string{"", "windows", "linux", "darwin", "android"}, t))
+	w.el("platform").UI.ToSelect().PickOptionWithoutEvent(slices.Index([]string{"", "windows", "linux", "darwin", "android", "js"}, t))
 }
 func (w *Workspace) scope() (string, string) {
 	stage := ""
