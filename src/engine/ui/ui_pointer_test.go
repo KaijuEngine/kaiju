@@ -649,6 +649,46 @@ func TestDragStartsFromPressedElement(t *testing.T) {
 	sc.step(leftUp)
 }
 
+func TestParentTakesDropHoverBack(t *testing.T) {
+	t.Run("native", func(t *testing.T) { checkParentDropHover(t, false) })
+	t.Run("CSS", func(t *testing.T) { checkParentDropHover(t, true) })
+}
+
+func checkParentDropHover(t *testing.T, css bool) {
+	sc := newPointerScene(t, false)
+	sc.man.Group.SetThreaded()
+	parent, child := sc.elems["outer"], sc.elems["inner"]
+	if css {
+		parent.ToPanel().EnableCSSPaint()
+		defer sc.man.paint.release(parent.ToPanel().PanelData().paint)
+	}
+	entered, exited, childEntered := 0, 0, 0
+	parent.AddEvent(EventTypeDropEnter, func() { entered++ })
+	parent.AddEvent(EventTypeDropExit, func() { exited++ })
+	child.AddEvent(EventTypeDropEnter, func() { childEntered++ })
+
+	sc.step(over("source", 0, 0))
+	sc.step(leftDown)
+	sc.step(over("source", 15, 0))
+	sc.step(over("outer", 100, 0))
+	sc.step(over("inner", 0, 0))
+	if entered != 1 || exited != 1 || childEntered != 1 {
+		t.Fatalf("parent entered %d times and exited %d times, child entered %d times", entered, exited, childEntered)
+	}
+
+	sc.step(over("outer", 100, 0))
+	if entered != 2 {
+		t.Fatalf("returning to the parent produced %d total drop enters, want 2", entered)
+	}
+	// Leaving both targets at once must not restore the parent's highlight.
+	sc.step(over("inner", 0, 0))
+	sc.step(outside)
+	if entered != 2 {
+		t.Fatalf("leaving both targets produced %d total drop enters, want 2", entered)
+	}
+	sc.step(leftUp)
+}
+
 // The list and its scroll bar update in separate chunks. Leaving the list
 // before release hides the bar, which must still take the next press.
 func TestParallelListScrollBarDrag(t *testing.T) {

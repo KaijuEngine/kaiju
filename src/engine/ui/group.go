@@ -242,7 +242,7 @@ func dispatchHover(requests []groupRequest, top *UI) {
 func (group *Group) lateUpdate() {
 	defer tracing.NewRegion("ui.Group.lateUpdate").End()
 	for _, r := range group.parentHover {
-		if r.eventType == EventTypeEnter && (!r.target.IsActive() || !r.target.flags.hovering()) {
+		if !r.target.canReceiveHoverTransfer(r.eventType) {
 			continue
 		}
 		// The parent or another child may already have requested this edge.

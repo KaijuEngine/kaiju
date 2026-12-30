@@ -1469,6 +1469,9 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		}
 		if windowing.HasDragData() {
 			ui.requestEvent(EventTypeDropExit)
+			if ui.hasEvent(EventTypeDropEnter) {
+				ui.requestParentHover(EventTypeDropEnter)
+			}
 		}
 	} else if ui.flags.hovering() && contained {
 		if ui.IsDisabled() {
@@ -1492,7 +1495,11 @@ func (ui *UI) containsPoint(point matrix.Vec2) bool {
 // transfer after both elements have tested the cursor.
 func (ui *UI) requestParentHover(evtType EventType) {
 	parent := ui.parentUI()
-	if parent == nil || !parent.hasEvent(evtType) || evtType != EventTypeDropExit && parent.usesCSSHover() {
+	if parent == nil || !parent.hasEvent(evtType) {
+		return
+	}
+	// CSS ancestors keep ordinary hover, but yield drop hover to a child.
+	if (evtType == EventTypeEnter || evtType == EventTypeExit) && parent.usesCSSHover() {
 		return
 	}
 	if man := parent.man.Value(); man != nil {
@@ -1500,9 +1507,16 @@ func (ui *UI) requestParentHover(evtType EventType) {
 		group.lock.Lock()
 		group.parentHover = append(group.parentHover, groupRequest{target: parent, eventType: evtType})
 		group.lock.Unlock()
-	} else if evtType != EventTypeEnter || parent.flags.hovering() {
+	} else if parent.canReceiveHoverTransfer(evtType) {
 		parent.requestEvent(evtType)
 	}
+}
+
+func (ui *UI) canReceiveHoverTransfer(evtType EventType) bool {
+	if evtType == EventTypeEnter || evtType == EventTypeDropEnter {
+		return ui.IsActive() && ui.flags.hovering()
+	}
+	return true
 }
 
 func (ui *UI) changed() {
