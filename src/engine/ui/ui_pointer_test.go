@@ -1035,3 +1035,41 @@ func TestClickEventFramesAllocationFree(t *testing.T) {
 		t.Errorf("%v allocations per frame after a GC, want 0", allocs)
 	}
 }
+
+// Native parents yield hover to interactive children, then receive it back
+// even if the cursor stops as soon as it leaves the child.
+func TestNativeParentTakesHoverBack(t *testing.T) {
+	s := newUIPerfScene(t, 100, false)
+	s.man.Group.SetThreaded()
+	parent, child := s.root().Base(), s.content.Base()
+	setTestBackground(parent.ToPanel())
+	setTestBackground(child.ToPanel())
+	// Start over the right margin of the root, outside its content.
+	s.pointAt(parent, 920, 0)
+	s.frame()
+	entered, exited, returned := 0, 0, 0
+	child.AddEvent(EventTypeEnter, func() { entered++ })
+	parent.AddEvent(EventTypeExit, func() { exited++ })
+	parent.AddEvent(EventTypeEnter, func() { returned++ })
+
+	// Laying out the whole list puts its content and the root in
+	// different update chunks.
+	s.pointAt(s.leaf.Base(), 0, 0)
+	parent.SetDirty(DirtyTypeLayout)
+	s.frame()
+	s.man.Group.lateUpdate()
+	if entered != 1 || exited != 1 || returned != 0 {
+		t.Fatalf("child entered %d times, parent exited %d times and reentered %d times", entered, exited, returned)
+	}
+
+	s.pointAt(parent, 920, 0)
+	parent.SetDirty(DirtyTypeLayout)
+	s.frame()
+	s.man.Group.lateUpdate()
+	s.settleCursor()
+	s.frame()
+	s.man.Group.lateUpdate()
+	if !parent.flags.hovering() || child.flags.hovering() || returned != 1 {
+		t.Fatalf("parent hovered %v, child hovered %v, parent reentered %d times", parent.flags.hovering(), child.flags.hovering(), returned)
+	}
+}

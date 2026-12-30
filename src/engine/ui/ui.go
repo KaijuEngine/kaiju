@@ -1451,16 +1451,11 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		}
 		// Native widgets transfer hover to their interactive children. A CSS
 		// parent stays hovered as the pointer moves across its descendants.
-		if ui.requestEvent(EventTypeEnter) && ui.entity.Parent != nil {
-			parent := FirstOnEntity(ui.entity.Parent)
-			if !parent.usesCSSHover() {
-				parent.requestEvent(EventTypeExit)
-			}
+		if ui.requestEvent(EventTypeEnter) {
+			ui.requestParentHover(EventTypeExit)
 		}
-		if windowing.HasDragData() {
-			if ui.requestEvent(EventTypeDropEnter) && ui.entity.Parent != nil {
-				FirstOnEntity(ui.entity.Parent).requestEvent(EventTypeDropExit)
-			}
+		if windowing.HasDragData() && ui.requestEvent(EventTypeDropEnter) {
+			ui.requestParentHover(EventTypeDropExit)
 		}
 	} else if ui.flags.hovering() && !contained {
 		ui.flags.resetHovering()
@@ -1469,12 +1464,8 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		}
 		ui.requestEvent(EventTypeExit)
 		// A native parent that yielded hover can now receive enter again.
-		if ui.hasEvent(EventTypeEnter) && ui.entity.Parent != nil {
-			parent := FirstOnEntity(ui.entity.Parent)
-			if !parent.usesCSSHover() {
-				parent.flags.resetHovering()
-				parent.recheckHover()
-			}
+		if ui.hasEvent(EventTypeEnter) {
+			ui.requestParentHover(EventTypeEnter)
 		}
 		if windowing.HasDragData() {
 			ui.requestEvent(EventTypeDropExit)
@@ -1496,15 +1487,21 @@ func (ui *UI) containsPoint(point matrix.Vec2) bool {
 		point.Y() >= p.Y()-s.Y()*0.5 && point.Y() <= p.Y()+s.Y()*0.5
 }
 
-// recheckHover makes ui's manager check ui's hover on the next frame that
-// updates hover. containedCheck takes hover from a native parent when the
-// cursor leaves the child it yielded to, and the parent must take it back
-// while the cursor is still over it, even if the cursor does not move.
-func (ui *UI) recheckHover() {
-	if man := ui.man.Value(); man != nil {
-		man.yieldMu.Lock()
-		man.yielded = append(man.yielded, ui)
-		man.yieldMu.Unlock()
+// The parent's worker owns its hover and button flags. Even checking whether
+// the parent is disabled reads that same word. Let the group handle the
+// transfer after both elements have tested the cursor.
+func (ui *UI) requestParentHover(evtType EventType) {
+	parent := ui.parentUI()
+	if parent == nil || !parent.hasEvent(evtType) || evtType != EventTypeDropExit && parent.usesCSSHover() {
+		return
+	}
+	if man := parent.man.Value(); man != nil {
+		group := &man.Group
+		group.lock.Lock()
+		group.parentHover = append(group.parentHover, groupRequest{target: parent, eventType: evtType})
+		group.lock.Unlock()
+	} else if evtType != EventTypeEnter || parent.flags.hovering() {
+		parent.requestEvent(evtType)
 	}
 }
 
