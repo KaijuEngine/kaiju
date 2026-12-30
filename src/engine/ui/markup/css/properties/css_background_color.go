@@ -26,7 +26,7 @@ func (p BackgroundColor) Process(panel *ui.Panel, elm *document.Element, values 
 		return p.Reset(panel, elm, host)
 	}
 	isLabel := elm.UI.IsType(ui.ElementTypeLabel)
-	// Images used for background are not colored
+	// Native textures and CSS URL images keep their own modulation.
 	applyPanelColor := false
 	if !isLabel {
 		bg := elm.UI.ToPanel().Background()
@@ -44,12 +44,16 @@ func (p BackgroundColor) Process(panel *ui.Panel, elm *document.Element, values 
 			// transparent makes the text track whatever the parent renders.
 			return nil
 		}
-		if applyPanelColor {
+		if applyPanelColor || panel.HasCSSBackgroundImage() {
 			pBase := panel.Base()
 			pBase.AddEvent(ui.EventTypeRender, func() {
 				if pBase.Entity().Parent != nil {
 					p := ui.FirstPanelOnEntity(pBase.Entity().Parent)
-					panel.SetColor(p.Base().ShaderData().FgColor)
+					c := p.CSSBackgroundColor()
+					panel.SetCSSBackgroundColor(c)
+					if !panel.HasCSSBackgroundImage() {
+						panel.SetColor(c)
+					}
 				}
 			})
 		}
@@ -65,8 +69,8 @@ func (p BackgroundColor) Process(panel *ui.Panel, elm *document.Element, values 
 		elm.UI.ToLabel().SetBGColor(color)
 		return nil
 	}
-	if panel.Base().IsType(ui.ElementTypeCheckbox) {
-		panel.SetCheckBackground(color)
+	panel.SetCSSBackgroundColor(color)
+	if panel.Base().IsType(ui.ElementTypeCheckbox) || panel.HasCSSBackgroundImage() {
 		return nil
 	}
 	if applyPanelColor || panel.Base().Type() == ui.ElementTypeImage {
