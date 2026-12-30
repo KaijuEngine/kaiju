@@ -15,6 +15,57 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+func TestSurfaceFormatRetry(t *testing.T) {
+	want := vk.SurfaceFormat{Format: vulkan_const.FormatB8g8r8a8Unorm, ColorSpace: vulkan_const.ColorSpaceSrgbNonlinear}
+	var attempts uint32
+	query := func(_ vk.PhysicalDevice, _ vk.Surface, count *uint32, out *vk.SurfaceFormat) vulkan_const.Result {
+		if out == nil {
+			attempts++
+			*count = attempts
+			return vulkan_const.Success
+		}
+		if *count != attempts {
+			t.Fatalf("buffer size %d, want %d", *count, attempts)
+		}
+		if attempts == 1 {
+			*out = vk.SurfaceFormat{Format: want.Format, ColorSpace: vulkan_const.ColorSpacePassThrough}
+			return vulkan_const.Incomplete
+		}
+		// The list shrank again after the second count query.
+		*count = 1
+		*out = want
+		return vulkan_const.Success
+	}
+	got, err := querySurfaceList(nil, 0, "surface format", query)
+	if err != nil || attempts != 2 || len(got) != 1 || got[0] != want {
+		t.Fatalf("after %d attempts got %v, %v, want only %v after two attempts", attempts, got, err, want)
+	}
+}
+
+func TestSurfaceFormatQueryFailure(t *testing.T) {
+	for _, tc := range []struct {
+		result       vulkan_const.Result
+		wantAttempts int
+	}{
+		{vulkan_const.Incomplete, 3},
+		{vulkan_const.ErrorSurfaceLost, 1},
+	} {
+		attempts := 0
+		query := func(_ vk.PhysicalDevice, _ vk.Surface, count *uint32, out *vk.SurfaceFormat) vulkan_const.Result {
+			if out == nil {
+				*count = 1
+				return vulkan_const.Success
+			}
+			attempts++
+			return tc.result
+		}
+		got, err := querySurfaceList(nil, 0, "surface format", query)
+		if err == nil || got != nil || attempts != tc.wantAttempts {
+			t.Errorf("result %v: got %v, %v after %d attempts, want failure after %d", tc.result, got, err, attempts, tc.wantAttempts)
+		}
+	}
+}
+
 func TestSwapchainColorSpaces(t *testing.T) {
 	rgba := vk.SurfaceFormat{Format: vulkan_const.FormatR8g8b8a8Unorm, ColorSpace: vulkan_const.ColorSpaceSrgbNonlinear}
 	bgra := vk.SurfaceFormat{Format: vulkan_const.FormatB8g8r8a8Unorm, ColorSpace: vulkan_const.ColorSpaceSrgbNonlinear}

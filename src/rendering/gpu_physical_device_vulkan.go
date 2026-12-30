@@ -78,39 +78,47 @@ func (g *GPUInstance) surfaceFormats(formats []vk.SurfaceFormat) []gpu_types.Sur
 	return supported
 }
 
-// Present modes belong to the physical device and surface pair. The
-// advertised list can grow or shrink between the two Vulkan queries.
-func (g *GPUPhysicalDevice) refreshPresentModes(surface vk.Surface) error {
-	device := vk.PhysicalDevice(g.handle)
+// Surface formats and present modes can change between queries. On
+// VK_INCOMPLETE the count is the number written, so query the size again.
+func querySurfaceList[T any](device vk.PhysicalDevice, surface vk.Surface, name string,
+	query func(vk.PhysicalDevice, vk.Surface, *uint32, *T) vulkan_const.Result) ([]T, error) {
 	for range 3 {
 		var count uint32
-		if res := vk.GetPhysicalDeviceSurfacePresentModes(device, surface, &count, nil); res != vulkan_const.Success {
-			return fmt.Errorf("query Vulkan presentation mode count: %v", res)
+		if res := query(device, surface, &count, nil); res != vulkan_const.Success {
+			return nil, fmt.Errorf("query Vulkan %s count: %v", name, res)
 		}
 		if count == 0 {
-			return errors.New("surface has no Vulkan presentation modes")
+			return nil, fmt.Errorf("empty Vulkan %s list", name)
 		}
-		modes := make([]vulkan_const.PresentMode, count)
-		res := vk.GetPhysicalDeviceSurfacePresentModes(device, surface, &count, &modes[0])
+		items := make([]T, count)
+		res := query(device, surface, &count, &items[0])
 		if res == vulkan_const.Incomplete {
 			continue
 		}
 		if res != vulkan_const.Success {
-			return fmt.Errorf("query Vulkan presentation modes: %v", res)
+			return nil, fmt.Errorf("query Vulkan %s list: %v", name, res)
 		}
-		supported := make([]gpu_types.PresentMode, 0, count)
-		for _, mode := range modes[:count] {
-			if m, ok := gpu_types.PresentModeFromVulkan[mode]; ok {
-				supported = append(supported, m)
-			}
-		}
-		if len(supported) == 0 {
-			return errors.New("surface has no recognized Vulkan presentation modes")
-		}
-		g.PresentModes = supported
-		return nil
+		return items[:count], nil
 	}
-	return errors.New("incomplete Vulkan presentation mode list")
+	return nil, fmt.Errorf("incomplete Vulkan %s list", name)
+}
+
+func (g *GPUPhysicalDevice) refreshPresentModes(surface vk.Surface) error {
+	modes, err := querySurfaceList(vk.PhysicalDevice(g.handle), surface, "presentation mode", vk.GetPhysicalDeviceSurfacePresentModes)
+	if err != nil {
+		return err
+	}
+	supported := make([]gpu_types.PresentMode, 0, len(modes))
+	for _, mode := range modes {
+		if m, ok := gpu_types.PresentModeFromVulkan[mode]; ok {
+			supported = append(supported, m)
+		}
+	}
+	if len(supported) == 0 {
+		return errors.New("surface has no recognized Vulkan presentation modes")
+	}
+	g.PresentModes = supported
+	return nil
 }
 
 func listPhysicalGpuDevicesImpl(inst *GPUApplicationInstance) ([]GPUPhysicalDevice, error) {
@@ -184,15 +192,12 @@ func listPhysicalGpuDevicesImpl(inst *GPUApplicationInstance) ([]GPUPhysicalDevi
 			continue
 		}
 		// Surface formats
-		var formatCount uint32
-		res := vk.GetPhysicalDeviceSurfaceFormats(vkDevices[i], vkSurface, &formatCount, nil)
-		if res == vulkan_const.Success && formatCount > 0 {
-			formats := make([]vk.SurfaceFormat, formatCount)
-			res = vk.GetPhysicalDeviceSurfaceFormats(vkDevices[i], vkSurface, &formatCount, &formats[0])
-			if res == vulkan_const.Success || res == vulkan_const.Incomplete {
-				devices[i].SurfaceFormats = inst.surfaceFormats(formats[:formatCount])
-			}
+		formats, err := querySurfaceList(vkDevices[i], vkSurface, "surface format", vk.GetPhysicalDeviceSurfaceFormats)
+		if err != nil {
+			slog.Warn("GPU cannot query surface formats", "device", i, "error", err)
+			continue
 		}
+		devices[i].SurfaceFormats = inst.surfaceFormats(formats)
 		if err := devices[i].refreshPresentModes(vkSurface); err != nil {
 			slog.Warn("GPU cannot present to this surface", "device", i, "error", err)
 		}
