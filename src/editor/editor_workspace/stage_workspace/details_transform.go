@@ -92,8 +92,8 @@ func (d *WorkspaceDetailsUI) refreshTransforms() {
 }
 
 func parseTransform(text string) (matrix.Float, bool) {
-	n, err := strconv.ParseFloat(strings.TrimSpace(text), 32)
-	return matrix.Float(n), err == nil && !matrix.IsNaN(n) && !matrix.IsInf(n, 0)
+	n, err := strconv.ParseFloat(strings.TrimSpace(text), matrix.FloatBits)
+	return matrix.Float(n), err == nil && !matrix.IsNaN(n) && !matrix.IsInf(float32(n), 0)
 }
 
 func (d *WorkspaceDetailsUI) markInvalid(e *document.Element, invalid bool) {
