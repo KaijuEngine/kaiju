@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"log/slog"
 	"slices"
+	"weak"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -130,6 +131,7 @@ type requestScroll struct {
 }
 
 type panelData struct {
+	paintManager     weak.Pointer[Manager]
 	pendingStyle     pendingStyleCache
 	customMaterial   bool
 	cssViewport      bool

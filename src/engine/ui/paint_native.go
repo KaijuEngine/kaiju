@@ -233,10 +233,8 @@ func (man *Manager) visitPaintRoot(u *UI) {
 		n.rootZ = rootZ
 		return
 	}
+	u.restoreNativePaint()
 	if u.IsType(ElementTypeLabel) {
-		for _, sd := range u.ToLabel().LabelData().runeShaderData {
-			sd.SetUIPaintReplaced(false)
-		}
 		if d := u.ToLabel().LabelData(); d.selectable || d.decoration != nil || d.sortKey != 0 {
 			rootZ := man.native.rootZ
 			man.native.rootZ += d.sortKey
@@ -245,11 +243,20 @@ func (man *Manager) visitPaintRoot(u *UI) {
 		}
 		return
 	}
-	u.shaderData.SetUIPaintReplaced(false)
 	for _, e := range u.entity.Children {
 		if c := FirstOnEntity(e); c != nil {
 			man.visitPaintRoot(c)
 		}
+	}
+}
+
+func (u *UI) restoreNativePaint() {
+	if u.IsType(ElementTypeLabel) {
+		for _, sd := range u.ToLabel().LabelData().runeShaderData {
+			sd.SetUIPaintReplaced(false)
+		}
+	} else {
+		u.shaderData.SetUIPaintReplaced(false)
 	}
 }
 

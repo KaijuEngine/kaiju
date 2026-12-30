@@ -369,6 +369,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	ui.entity.OnActivate.Add(func() {
 		ui.invalidateAbsoluteScroll()
 		ui.flags.resetHidden()
+		ui.syncPaintVisibility()
 		ui.noteChange()
 		ui.paintChanged()
 	})
@@ -377,6 +378,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
 			ui.flags.setHidden()
 		}
+		ui.syncPaintVisibility()
 		ui.noteChange()
 		ui.paintChanged()
 		ui.releaseTextCursor()

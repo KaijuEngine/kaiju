@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 	"unicode/utf8"
+	"weak"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -31,6 +32,7 @@ type colorRange struct {
 type glyphBox struct{ Model matrix.Mat4 }
 
 type labelData struct {
+	paintManager    weak.Pointer[Manager]
 	pendingStyle    pendingStyleCache
 	decoration      *textDecoration
 	sortKey         float32

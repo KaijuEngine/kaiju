@@ -384,6 +384,79 @@ func (s *paintScene) requirePaintMatchesFullWalk(name string) {
 	}
 }
 
+// A host updater can hide or show a panel after the UI paint pass, before
+// the renderer captures the frame. Count both native and ordered drawings.
+func TestRetainedPaintVisibilityBeforeCapture(t *testing.T) {
+	s := newPaintRoot(t)
+	root := s.man.Add().ToPanel()
+	root.Init(nil, ElementTypePanel)
+	root.DontFitContent()
+	root.layout.Scale(280, 110)
+	label := s.man.Add().ToLabel()
+	label.Init("")
+	label.layout.Scale(100, 20)
+	label.SetSelectable(true)
+	root.AddChild(label.Base())
+	s.settle()
+	s.setGlyphs(label, 5, 0)
+	s.frame()
+
+	draws := label.LabelData().runeDrawings
+	group := rendering.NewDrawInstanceGroup(draws[0].Mesh, draws[0].ShaderData.Size(), nil)
+	group.MaterialInstance = draws[0].Material
+	group.Layer = rendering.RenderLayerUI
+	for _, d := range draws {
+		group.AddInstance(d.ShaderData)
+	}
+	check := func(want int) {
+		t.Helper()
+		group.CaptureDataForView(rendering.LightsForRender{}, rendering.RenderViewFrame{})
+		got := group.VisibleCount()
+		for k := range snapshotPaint(s.man) {
+			if k.ui == label.Base() {
+				got++
+			}
+		}
+		if got != want {
+			t.Errorf("visible glyphs: got %d, want %d", got, want)
+		}
+	}
+	check(5)
+	root.Base().Hide()
+	check(0)
+	root.Base().Show()
+	check(5)
+	root.Base().Hide()
+	s.man.Suspend()
+	check(0)
+	root.Base().Show()
+	s.man.EnableUpdate()
+	check(5)
+	s.man.paintFrame()
+	check(5)
+}
+
+func TestRetainedPaintDetachedPreview(t *testing.T) {
+	s := newPaintRoot(t)
+	guest := &Manager{Host: s.host}
+	p := guest.Add().ToPanel()
+	p.Init(nil, ElementTypePanel)
+	p.DontFitContent()
+	p.layout.Scale(80, 30)
+	s.giveBackground(p)
+	s.content.AddChild(p.Base())
+	s.settle()
+	key := primitiveKey{p.Base(), 0}
+	if _, ok := snapshotPaint(s.man)[key]; !ok {
+		t.Fatal("preview was not painted")
+	}
+	s.content.RemoveChild(p.Base())
+	p.Base().Hide()
+	if _, ok := snapshotPaint(s.man)[key]; ok {
+		t.Fatal("hidden preview still paints in its former manager")
+	}
+}
+
 // TestRetainedPaintMatchesFullWalk changes the scene in each way paint has
 // to follow, then checks that the retained paint is what a full walk would
 // paint. Changes to paint inputs only must not walk; structural changes
