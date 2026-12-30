@@ -78,6 +78,8 @@ func (p *webPass) finishBatch() {
 
 func (p *webPass) flushBatch() {
 	if l := p.batch; l != nil && len(l.data) != 0 {
+		// A partial replay cannot be replaced with a cached attachment.
+		p.cache = nil
 		js.CopyBytesToJS(l.bytes, webBytes(l.data))
 		l.replay.Invoke(p.encoder, l.refs, l.words, len(l.data))
 		l.data = l.data[:0]

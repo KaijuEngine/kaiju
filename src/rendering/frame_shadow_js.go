@@ -177,6 +177,7 @@ func (b *webGPU) drawSun(device *GPUDevice, view RenderViewFrame, lights LightsF
 		stats.ShadowPagesReused += shadowPages
 		return nil
 	}
+	depth.revision++
 	var p webPass
 	if area.w != 0 && w == limit && h == limit {
 		p = b.sun.patch(b, depth, area, globals, cascade)

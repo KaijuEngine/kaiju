@@ -43,6 +43,7 @@ type webGPU struct {
 	bindings                            map[webBindingKey]*webBinding
 	bindingFrame                        uint64
 	primedOpaque                        bool
+	opaque, afterTarget                 webOpaqueCache
 	offsets                             js.Value
 	packed                              []byte
 	geometryScratch                     []byte
@@ -229,6 +230,8 @@ func (b *webGPU) End() error {
 		b.inFlight[0], b.inFlight[1] = b.inFlight[1], b.queue.Call("onSubmittedWorkDone")
 	}
 	b.encoder = js.Undefined()
+	b.opaque.retire(b.bindingFrame)
+	b.afterTarget.retire(b.bindingFrame)
 	keep := b.spares[:0]
 	for _, a := range b.spares {
 		if a.frame == b.bindingFrame {
@@ -251,6 +254,8 @@ func (b *webGPU) WaitIdle() error {
 	return err
 }
 func (b *webGPU) Close() {
+	b.opaque.close()
+	b.afterTarget.close()
 	b.sky.close()
 	b.probes.close()
 	b.locals.close()
@@ -345,6 +350,7 @@ func (b *webGPU) upload(data []byte) webRange {
 }
 
 type webMesh struct {
+	revision          uint64
 	vertices, indices js.Value
 	ref               webDrawRef
 	compact           bool
@@ -369,6 +375,7 @@ func (b *webGPU) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) error 
 	}
 	old, _ := mesh.MeshId.native.(*webMesh)
 	if old != nil && len(indices) == 0 && uint32(len(verts)) == mesh.MeshId.vertexCount {
+		old.revision++
 		b.writeBuffer(old.vertices, data)
 		mesh.captureVertexUpdate(verts)
 		return nil

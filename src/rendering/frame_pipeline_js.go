@@ -29,6 +29,7 @@ type webPipelineKey struct {
 	alphaSrc, alphaDst string
 }
 type webPipeline struct {
+	reusable         bool
 	ref              webDrawRef
 	pipeline, layout js.Value
 	err              error
@@ -63,6 +64,7 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 		return nil, err
 	}
 	var vertexLayout webDict
+	p.reusable = webReusableShader(key, code)
 	if key.compact {
 		code, p.compact = webStaticShader(code)
 	}
@@ -206,6 +208,7 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 }
 
 type webPass struct {
+	cache         *webOpaqueCache
 	b             *webGPU
 	batch         *webDrawList
 	device        *GPUDevice
@@ -435,6 +438,9 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 			k.extra[n] = webStorage{i, b.upload(data)}
 			n++
 		}
+	}
+	if p.cache != nil {
+		p.recordOpaque(k, mesh, instances, ranges, num, uint32(count), first)
 	}
 	p.depthMode(sampleDepth)
 	if p.active != pipeline {

@@ -14,6 +14,7 @@ import (
 )
 
 type webTexture struct {
+	revision, rendered         uint64
 	handle, view               js.Value
 	width, height, levels, bpp int
 	format                     string
@@ -42,6 +43,11 @@ func (b *webGPU) newTarget(w, h int, depth bool) (backendResource, error) {
 		return b.texture(w, h, 1, "depth32float", 4), nil
 	}
 	return b.texture(w, h, 1, "rgba8unorm", 4), nil
+}
+
+func (t *webTexture) renderTarget(frame uint64) {
+	t.revision++
+	t.rendered = frame
 }
 
 func (b *webGPU) uploadTexture(t *Texture, d *textures.TextureData) error {
@@ -129,6 +135,7 @@ func (b *webGPU) uploadTexture(t *Texture, d *textures.TextureData) error {
 }
 
 func (b *webGPU) writePixels(image *webTexture, x, y, w, h int, data []byte) {
+	image.revision++
 	b.queue.Call("writeTexture", webDict{"texture": image.handle, "origin": []any{x, y, 0}}, webArray(data), webDict{"bytesPerRow": w * image.bpp}, []any{w, h, 1})
 }
 func (b *webGPU) writeTexture(t *Texture, requests []GPUImageWriteRequest) error {
@@ -163,6 +170,7 @@ func (b *webGPU) mips(t *webTexture) {
 	if t.levels <= 1 {
 		return
 	}
+	t.revision++
 	enc := b.device.Call("createCommandEncoder")
 	prev := t.handle.Call("createView", webDict{"baseMipLevel": 0, "mipLevelCount": 1})
 	for i := 1; i < t.levels; i++ {

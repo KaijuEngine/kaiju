@@ -96,6 +96,7 @@ func (s *webLocalShadows) draw(b *webGPU, view RenderViewFrame, casters *RenderP
 			"depthStencil": webDict{"format": depth.format, "depthWriteEnabled": true, "depthCompare": "always"},
 		})
 	}
+	depth.revision++
 	encoder := b.loadDepth(depth.view)
 	defer encoder.Call("end")
 	encoder.Call("setPipeline", s.clearPipeline)

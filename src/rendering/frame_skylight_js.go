@@ -10,12 +10,13 @@ import (
 // Probe density and damage tracking are shared with native. The output
 // half of the buffer stays resident and is updated only over dirty volumes.
 type webSkyBuffer struct {
-	field js.Value
-	bind  js.Value
-	world skyCache
-	slot  skySlot
-	words []uint32
-	used  uint64
+	revision uint64
+	field    js.Value
+	bind     js.Value
+	world    skyCache
+	slot     skySlot
+	words    []uint32
+	used     uint64
 }
 
 type webSkylight struct {
@@ -110,6 +111,9 @@ func (s *webSkylight) prepare(b *webGPU, view RenderViewFrame, u *GlobalShaderDa
 			}
 			slot.revision = sky.world.revision
 		}
+	}
+	if stats.UploadedBytes != 0 {
+		sky.revision++
 	}
 	slot.applySkylight(u, cfg)
 	v.mutex.Lock()

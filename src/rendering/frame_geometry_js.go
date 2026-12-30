@@ -145,6 +145,7 @@ func (buf *webGeometryBuffer) upload(offset, size int, vertices []Vertex, indice
 	// has more than enough room for the padding and its original indices.
 	base := (offset + webStaticStride - 1) / webStaticStride
 	data := b.staticVertices(vertices, indices, base)
+	buf.mesh.revision++
 	b.queue.Call("writeBuffer", buf.mesh.vertices, base*webStaticStride, webArray(data))
 	return uint32((base + len(vertices)) * webStaticStride / 4)
 }

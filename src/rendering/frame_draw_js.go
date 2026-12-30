@@ -126,6 +126,8 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 			depth = target.privateDepth.(*webTexture)
 		}
 		target.mutex.RUnlock()
+		color.renderTarget(b.bindingFrame)
+		depth.renderTarget(b.bindingFrame)
 	} else {
 		if r := view.GameArea; !r.Empty() && (r.Dx() != b.width || r.Dy() != b.height) {
 			color = b.resize(&b.area, r.Dx(), r.Dy(), b.format, 4)
@@ -221,6 +223,7 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	p.lightGrid = b.upload(webBytes(state.localGrid.Words))
 	p.localDepth = localDepth
 	var first error
+	initial := true
 	for _, step := range d.plan {
 		if step.shadow {
 			continue
@@ -228,6 +231,12 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		group := &d.renderPassGroups[step.group]
 		if !group.activeForView(&view) || webUIGroup(group) {
 			continue
+		}
+		if initial {
+			initial = false
+			if view.Target() == nil && group.renderPass.construction.Name == "opaque" {
+				p.beginOpaque(bg)
+			}
 		}
 		if err := p.groups(group, view); err != nil && first == nil {
 			first = err
@@ -324,6 +333,9 @@ func (p *webPass) groups(pass *RenderPassGroup, view RenderViewFrame) error {
 	}
 	p.startBatch()
 	defer p.finishBatch()
+	if p.cache != nil {
+		defer p.finishOpaque()
+	}
 	sun := p.cascade >= 0 && p.device != nil && len(p.localFaces) == 0
 	var frusta casterFrusta
 	if sun {
