@@ -138,10 +138,20 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	doDrawings, viewMaterials := scratch.active, scratch.materials
 	defer clear(viewMaterials)
 	var split opaqueSplit
-	if renderPass.continuation != nil {
+	if renderPass.continuation != 0 && renderPass.construction.currentDepth {
 		split.pass = renderPass
 	}
 	shared := drawShadowBindings{shadows: shadows}
+	if cascade, ok := shadowCascadeIndex(renderPass.construction.Name); ok {
+		if light := lights.directionalShadowLightIndex(); light >= 0 {
+			shared.directional = true
+			area := g.passes.shadowUpdate
+			if area.w == 0 {
+				area = g.passes.shadowCoverage
+			}
+			shared.casters.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], area)
+		}
+	}
 	for i := range drawings {
 		d := &drawings[i]
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
@@ -167,12 +177,16 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		Width:  uint32(w),
 		Height: uint32(h),
 	}
-	// Shared attachments stay at output resolution. Only scene passes use
-	// the reduced rectangle. Shadows, UI and the composite keep their sizes.
-	switch renderPass.construction.Name {
-	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass:
-		if state := g.globalUniformsForView(view.Key()); state != nil && state.temporal.upscaling() {
-			ext = state.temporal.rasterExtent()
+	// Temporal reconstruction returns to the full composite extent.
+	// A direct offscreen view keeps its rectangle through the final blit.
+	switch name := renderPass.construction.Name; name {
+	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine", "gizmo_overlay":
+		if state := g.globalUniformsForView(view.Key()); state != nil {
+			if state.targetSubrect {
+				ext = vk.Extent2D{Width: uint32(state.raster[0]), Height: uint32(state.raster[1])}
+			} else if name != "combine" && name != "gizmo_overlay" && state.temporal.upscaling() {
+				ext = state.temporal.rasterExtent()
+			}
 		}
 	}
 	clears := scratch.clears
@@ -191,7 +205,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 	}
 	if renderPass.construction.Name == reducedPass {
-		renderPass.reduction.prepare(drawings, view, ext)
+		renderPass.reduction.prepare(drawings, view, ext, g.reversedZ)
 	}
 	var attachment uiAttachment
 	if view.Options.NativeUI {
@@ -204,7 +218,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		ext = vk.Extent2D{Width: uint32(attachment.color.Width), Height: uint32(attachment.color.Height)}
 	}
 	renderPass.beginSubpass(g, ext, clears, &g.geometry.compute, attachment)
-	if g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
+	if g.passes.base == nil && g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
 		// Reserve the primary's place in submission order now. The render
 		// thread closes it after joining the independent depth recorders.
 		g.Painter.forceQueueCommand(*renderPass.activePrimaryCommand(), false)
@@ -255,8 +269,38 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			}
 			renderPass.queries.selectClass(cmd, noDrawClass)
 		}
-		record(renderPass.activeSecondaryCommand().buffer, false)
-		renderPass.ExecuteSecondaryCommands()
+		var roots *rootOcclusion
+		if renderPass.construction.Name == "opaque" && split.frame == nil && view.ViewMode() == RenderViewModeNormal {
+			if renderPass.construction.rootDepth && renderPass.continuation != 0 && view.Target() == nil {
+				roots = &g.geometry.depthPyramid.roots
+				roots.candidates = roots.candidates[:0]
+				roots.hasDepth = false
+			}
+			if renderPass.queries.slot != nil {
+				renderPass.queries.selectClass(renderPass.activeSecondaryCommand().buffer, earlySolid)
+			}
+			g.drawOccluders(renderPass.activeSecondaryCommand().buffer, view, drawings, scratch, layerMask, roots)
+		}
+		base := g.passes.base
+		if base != nil {
+			scratch.subset = baseCasters
+			if base.reuse {
+				scratch.subset = liveCasters
+			}
+		}
+		if roots != nil && roots.prepare(g, renderPass, view) {
+			record(renderPass.beginContinuation(), false)
+		} else if base != nil && shadow {
+			record(renderPass.activePrimaryCommand().buffer, false)
+		} else {
+			record(renderPass.activeSecondaryCommand().buffer, false)
+			renderPass.ExecuteSecondaryCommands()
+		}
+		if base != nil && !base.reuse {
+			scratch.subset = liveCasters
+			record(base.beginLive(renderPass), false)
+		}
+		scratch.subset = allCasters
 		if len(g.static.late) != 0 {
 			// Finish storing the actual occluders before consuming their
 			// depth. Keep both phases inside the opaque GPU timing interval.
@@ -451,6 +495,9 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	if !ok || !img.IsValid() || !targetTexture.TextureId.IsValid() {
 		return
 	}
+	if state := g.globalUniformsForView(view.Key()); state != nil && state.targetSubrect {
+		region.SrcOffsets[1].X, region.SrcOffsets[1].Y = int32(state.raster[0]), int32(state.raster[1])
+	}
 	g.TransitionImageLayout(&targetTexture.TextureId,
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
 		gpu_types.AccessTransferWriteBit, cmd)
@@ -481,12 +528,14 @@ func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewS
 // A pass's receivers all use the same shadow and cube arrays. Resolve and
 // hash them once on first use, before extending the signature per group.
 type drawShadowBindings struct {
-	shadows   []TextureId
-	fallback  [2]vk.DescriptorImageInfo
-	images    [2][MaxLocalLights]vk.DescriptorImageInfo
-	signature DescriptorWriteSignature
-	ready     bool
-	static    staticPassInputs
+	directional bool
+	casters     casterFrusta
+	shadows     []TextureId
+	fallback    [2]vk.DescriptorImageInfo
+	images      [2][MaxLocalLights]vk.DescriptorImageInfo
+	signature   DescriptorWriteSignature
+	ready       bool
+	static      staticPassInputs
 }
 
 func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
@@ -508,6 +557,26 @@ func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
 
 func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, inputs []vk.DescriptorImageInfo, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
+	// Delayed shader creation already reported the failure. Until a reload
+	// succeeds, skip descriptor setup but still retire empty static groups
+	// and keep incomplete shadows out of the cache.
+	if !material.Shader.RenderId.IsValid() {
+		for i := range groups {
+			group := &groups[i]
+			if !group.MatchesLayer(layerMask) {
+				continue
+			}
+			if !group.IsReady() {
+				group.retireEmptyStatic(g.LogicalDevice.destroyGroupViewState)
+				continue
+			}
+			if state := group.viewStates[view.Key()]; state != nil {
+				state.visibleCount = 0
+			}
+			g.passes.shadowFailed = true
+		}
+		return false
+	}
 	batch := &g.Painter.drawScratch.descriptors
 	frame := g.Painter.currentFrame
 	sd := &material.Shader.data
@@ -540,7 +609,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		return false
 	}
 	for _, b := range bindings {
-		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == nil || (sd.samplesScene && inputs[b.index].Sampler == nil) {
+		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == 0 || (sd.samplesScene && inputs[b.index].Sampler == 0) {
 			slog.Error("skipping draw with missing input attachment", "material", material.Id, "input", b.index)
 			return false
 		}
@@ -567,6 +636,11 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		state := group.viewStateForView(view.Key())
+		if base := g.passes.base; base != nil && base.reuse && state.geometry.caster.base {
+			// selectShadowBase already checked this rigid, non-streaming
+			// group. Only live casters need buffers, cuts and descriptors.
+			continue
+		}
 		if err := g.resizeBuffers(material, group, state); err != nil {
 			slog.Error("failed to resize draw instance buffers", "error", err)
 			state.visibleCount = 0
@@ -598,6 +672,14 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 		} else {
 			g.prepareGeometry(group, state, view, lights, false)
+			// Virtual meshes already select against the light's frustum.
+			// For ordinary rigid meshes reject entire captured groups before
+			// binding descriptors, including on small shadow page repairs.
+			if shadows.directional && group.Mesh.virtual == nil &&
+				!state.directionalShadowVisible(group, &shadows.casters) {
+				state.geometry.culled = true
+				continue
+			}
 		}
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		var globalBuffer gpu_types.Buffer
@@ -654,9 +736,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		for _, b := range bindings {
 			seed.AddUint64(uint64(b.binding))
-			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
-			if inputs[b.index].Sampler != nil {
-				seed.AddPointer(unsafe.Pointer(inputs[b.index].Sampler))
+			seed.AddUint64(uint64(inputs[b.index].ImageView))
+			if inputs[b.index].Sampler != 0 {
+				seed.AddUint64(uint64(inputs[b.index].Sampler))
 			}
 			seed.AddInt(int(inputs[b.index].ImageLayout))
 		}
@@ -746,7 +828,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		for _, b := range bindings {
 			kind := vulkan_const.DescriptorTypeInputAttachment
-			if inputs[b.index].Sampler != nil {
+			if inputs[b.index].Sampler != 0 {
 				kind = vulkan_const.DescriptorTypeCombinedImageSampler
 			}
 			batch.addImages(ds, b.binding, kind, 1)[0] = inputs[b.index]
@@ -882,6 +964,12 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 	frame := g.Painter.currentFrame
 	var boundPipeline vk.Pipeline
 	var shadowBindings shadowDrawBindings
+	positionOnly := s.positionOnlyShadow()
+	singleSun := s.RenderId.sunPipeline.IsValid() && g.singleSunView(view.Key())
+	if singleSun && !s.RenderId.rigidPipeline.IsValid() {
+		// Transparent materials specialize the ordinary vertex stream.
+		pipeline = s.RenderId.sunPipeline
+	}
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -891,6 +979,9 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			continue
 		}
 		state := group.viewStateForView(view.Key())
+		if scratch.subset != allCasters && state.geometry.caster.base != (scratch.subset == baseCasters) {
+			continue
+		}
 		if state.visibleCount == 0 {
 			continue
 		}
@@ -905,6 +996,13 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		groupLayout := layout
 		var vertexOffset vk.DeviceSize
+		if state.geometry.usingRoots && group.Mesh.MeshId.compactOffset != 0 && s.RenderId.rigidPipeline.IsValid() && count == 0 && state.static == nil {
+			active = vk.Pipeline(s.RenderId.rigidPipeline.Handle)
+			if singleSun {
+				active = vk.Pipeline(s.RenderId.sunPipeline.Handle)
+			}
+			vertexOffset = vk.DeviceSize(group.Mesh.MeshId.compactOffset)
+		}
 		if compact {
 			groupLayout = s.RenderId.pagedLayout
 			// The welded shadow stream can reorder triangles. Only a whole
@@ -937,7 +1035,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)
 		if vertexOffset == 0 {
-			shadowBindings.source = nil
+			shadowBindings.source = 0
 		}
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)
@@ -1050,23 +1148,23 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		if !pair {
 			scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instances, offset)
 		}
-		bindMesh := func(vertices, indices vk.Buffer) {
+		bindMesh := func(vertices, indices vk.Buffer, indexOffset vk.DeviceSize) {
 			if pair {
 				scratch.buffers[0], scratch.buffers[1] = vertices, instances
-				scratch.offsets[0], scratch.offsets[1] = 0, offset
+				scratch.offsets[0], scratch.offsets[1] = vertexOffset, offset
 				vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])
 				pair = false
 			} else {
-				scratch.bindVertex(cmd, 0, vertices, 0)
+				scratch.bindVertex(cmd, 0, vertices, vertexOffset)
 			}
-			vk.CmdBindIndexBuffer(cmd, indices, 0, vulkan_const.IndexTypeUint32)
+			vk.CmdBindIndexBuffer(cmd, indices, indexOffset, vulkan_const.IndexTypeUint32)
 		}
 		if count > 0 || (len(state.geometry.ranges) == 0 && len(state.geometry.indirect) == 0) {
 			meshId := group.Mesh.MeshId
 			if state.geometry.original != nil {
 				meshId = state.geometry.original.MeshId
 			}
-			bindMesh(vk.Buffer(meshId.vertexBuffer.Handle), vk.Buffer(meshId.indexBuffer.Handle))
+			bindMesh(vk.Buffer(meshId.vertexBuffer.Handle), vk.Buffer(meshId.indexBuffer.Handle), 0)
 			n := count
 			if n == 0 {
 				n = uint32(state.visibleCount)
@@ -1079,11 +1177,14 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			if bound == nil || bound.block != page.block {
 				bound = page
 				vertex, index := group.Mesh.MeshId.vertexBuffer, group.Mesh.MeshId.indexBuffer
+				var indexOffset vk.DeviceSize
 				if bound.block != nil {
 					vertex = bound.block.buffer
 					index = vertex
+				} else if positionOnly && !debug && group.Mesh.MeshId.depthIndices {
+					indexOffset = vk.DeviceSize(group.Mesh.MeshId.indexCount) * 4
 				}
-				bindMesh(vk.Buffer(vertex.Handle), vk.Buffer(index.Handle))
+				bindMesh(vk.Buffer(vertex.Handle), vk.Buffer(index.Handle), indexOffset)
 			}
 		}
 		if len(state.geometry.indirect) > 0 {

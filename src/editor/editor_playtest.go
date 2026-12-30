@@ -59,6 +59,13 @@ func playtestNames(root *os.Root) ([]string, error) {
 	return names, nil
 }
 
+func validatePlaytestTimeout(seconds int) error {
+	if seconds < 1 || seconds > aidriver.MaxPlaytestSeconds {
+		return fmt.Errorf("playtest timeoutSeconds must be 1..%d", aidriver.MaxPlaytestSeconds)
+	}
+	return nil
+}
+
 func loadPlaytest(root *os.Root, name string) (*playtestPlan, error) {
 	names, err := playtestNames(root)
 	if err != nil {
@@ -105,8 +112,11 @@ func loadPlaytest(root *os.Root, name string) (*playtestPlan, error) {
 			return nil, err
 		}
 	}
-	if cfg.Width < 64 || cfg.Width > 4096 || cfg.Height < 64 || cfg.Height > 4096 || cfg.TimeoutSeconds < 1 || cfg.TimeoutSeconds > 30 || cfg.FixedHz < 0 || cfg.FixedHz > 240 || cfg.Stage == "" {
-		return nil, errors.New("playtest requires width and height 64..4096, timeoutSeconds 1..30, fixedHz 0..240 and stage current, entry or a saved ID")
+	if err := validatePlaytestTimeout(cfg.TimeoutSeconds); err != nil {
+		return nil, err
+	}
+	if cfg.Width < 64 || cfg.Width > 4096 || cfg.Height < 64 || cfg.Height > 4096 || cfg.FixedHz < 0 || cfg.FixedHz > 240 || cfg.Stage == "" {
+		return nil, errors.New("playtest requires width and height 64..4096, fixedHz 0..240 and stage current, entry or a saved ID")
 	}
 	source, err := readCheckpoint(dir, name+".lua", 1<<20)
 	if err != nil {
@@ -205,7 +215,9 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 		ed.buildJobs.publish(*job)
 		cmd := exec.Command(path, "-startStage="+job.Stage)
 		cmd.Dir = fs.Name()
-		cmd.Env = append(cmd.Environ(), "AI_DRIVER_PAUSED=1", "AI_DRIVER_SCRIPTED_INPUT=1", fmt.Sprintf("AI_DRIVER_FIXED_HZ=%d", plan.FixedHz))
+		cmd.Env = append(cmd.Environ(), "AI_DRIVER_PAUSED=1", "AI_DRIVER_SCRIPTED_INPUT=1",
+			fmt.Sprintf("AI_DRIVER_FIXED_HZ=%d", plan.FixedHz),
+			fmt.Sprintf("AI_DRIVER_TIMEOUT_SECONDS=%d", plan.TimeoutSeconds))
 		cmd.Stderr = &log
 		var launchErr error
 		game, launchErr = startInstrumentedGame(context.Background(), cmd, token)
@@ -219,7 +231,7 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 		job.PID = game.cmd.Process.Pid
 		ed.buildJobs.publish(*job)
 		report.Result, err = plan.execute(game.Handler, out, artifacts)
-		game.Close()
+		err = errors.Join(err, game.Close())
 	} else if report.BuildMS == 0 {
 		report.BuildMS = time.Since(start).Milliseconds()
 	}

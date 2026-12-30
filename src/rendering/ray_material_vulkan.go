@@ -20,19 +20,45 @@ func rayMeshBuffer(usage gpu_types.BufferUsageFlags) bool {
 
 type rayMeshData struct {
 	softwareIndices   []uint32
+	rigid             []softwareVertex
 	vertices, indices vk.DeviceAddress
 	dynamic           []Vertex
 }
 
+// Compute traversal needs only these attributes for rigid triangle hits.
+// Preserve the full vertex format when skinning may need joints or weights.
+type softwareVertex struct {
+	position, normal matrix.Vec3
+	uv               matrix.Vec2
+	color            matrix.Color
+}
+
+func (d *rayMeshData) softwareVertexCount() int {
+	return len(d.rigid) + len(d.dynamic)
+}
+
 func (g *GPUDevice) captureRayMesh(id *MeshId, verts []Vertex, indices []uint32) *rayMeshData {
 	if g.rays.software != nil {
-		return &rayMeshData{dynamic: slices.Clone(verts), softwareIndices: slices.Clone(indices)}
+		d := &rayMeshData{softwareIndices: slices.Clone(indices)}
+		for i := range verts {
+			if verts[i].JointWeights != (matrix.Vec4{}) {
+				d.captureDynamic(verts)
+				return d
+			}
+		}
+		d.rigid = make([]softwareVertex, len(verts))
+		for i := range verts {
+			v := &verts[i]
+			d.rigid[i] = softwareVertex{v.Position, v.Normal, v.UV0, v.Color}
+		}
+		return d
 	}
 	return g.rayMeshAddresses(id)
 }
 
 func (d *rayMeshData) captureDynamic(verts []Vertex) {
 	if d != nil {
+		d.rigid = nil
 		d.dynamic = append(d.dynamic[:0], verts...)
 	}
 }
@@ -69,6 +95,7 @@ type rayVertexPatch struct {
 }
 
 type rayMaterials struct {
+	atlasRevision  uint64
 	slots          [maxFramesInFlight]rayMaterialSlot
 	records, atlas []uint32
 	tiles          map[*rayImage]uint32
@@ -215,6 +242,7 @@ func (m *rayMaterials) appendHit(item *rayInstance, vertices, indices uint64) ui
 }
 
 func (m *rayMaterials) resetAtlas() {
+	m.atlasRevision++
 	clear(m.responses)
 	if m.tiles == nil {
 		m.tiles = make(map[*rayImage]uint32)

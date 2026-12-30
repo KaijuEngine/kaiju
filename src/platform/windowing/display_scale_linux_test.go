@@ -156,6 +156,19 @@ func TestX11DesktopScale(t *testing.T) {
 	w.isFullScreen = true
 	publish(manager, 96)
 	check(1, 630, 480, 7)
+	w.isFullScreen = false
+	w.SetUIScaleOverride(1.6)
+	w.setSize(480, 360)
+	check(1.6, 480, 360, 8)
+	publish(manager, 144)
+	for deadline := time.Now().Add(time.Second); w.DisplayScale() != 1.5 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		w.poll()
+	}
+	check(1.6, 480, 360, 8)
+	w.SetUIScaleOverride(0)
+	check(1.5, 480, 360, 9)
+	publish(manager, 96)
+	check(1, 320, 240, 10)
 }
 
 func x11TestEditor(t *testing.T) string {

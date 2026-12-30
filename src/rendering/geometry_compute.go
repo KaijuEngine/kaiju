@@ -343,10 +343,10 @@ func (c *geometryCompute) take(page *geometryPage, runs uint32) uint32 {
 	return at
 }
 
-// Shadow cuts have already been resolved on the CPU for the cascade.
+// Cuts already resolved on the CPU can share one multi-draw per block.
 // Write indirect records directly into coherent frame storage. No dispatch
 // or additional GPU fence is needed for these host writes before submit.
-func (c *geometryCompute) shadow(g *GPUDevice, s *geometryDrawState) {
+func (c *geometryCompute) packRanges(g *GPUDevice, s *geometryDrawState) {
 	if len(s.ranges) < 2 {
 		return
 	}
@@ -511,7 +511,7 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 		clear(w[geometryStatsOffset:geometryHeaderWords])
 		if history != nil {
 			k := &history.key
-			w[5], w[6] = uint32(k.width), uint32(k.height)
+			w[5], w[6] = k.packedWidth(), uint32(k.height)
 			for i, x := range matrix.Mat4Multiply(k.camera, k.projection) {
 				w[60+i] = floatWord(x)
 			}

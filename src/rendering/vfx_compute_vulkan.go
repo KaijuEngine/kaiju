@@ -323,7 +323,7 @@ func (c *vfxCompute) prepare(g *GPUDevice, v *vfxView, indices uint32, live int,
 	}
 	frame := g.Painter.currentFrame
 	f := &v.frames[frame]
-	if f.set == nil {
+	if f.set == 0 {
 		if err := c.allocate(g, v, frame); err != nil {
 			return err
 		}
@@ -462,7 +462,7 @@ func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit),
 			vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
-	if c.depth.Image != nil {
+	if c.depth.Image != 0 {
 		c.transitionDepth(cmd, true)
 	}
 	for _, v := range c.jobs {
@@ -492,9 +492,9 @@ func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 		}
 		v.last = v
 	}
-	if c.depth.Image != nil {
+	if c.depth.Image != 0 {
 		c.transitionDepth(cmd, false)
-		c.depth.Image = nil
+		c.depth.Image = 0
 	}
 	clear(c.jobs)
 	c.jobs = c.jobs[:0]

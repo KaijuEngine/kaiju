@@ -34,9 +34,11 @@ type inspectorField struct {
 
 func (f inspectorField) Kind() string {
 	switch f.Path {
+	case "UIScalePercent":
+		return "uiScale"
 	case "EntryPointStage":
 		return "stage"
-	case "Renderer", "CrashReporting.Destination", "TouchpadMode":
+	case "Renderer", "CrashReporting.Destination", "TouchpadMode", "StagePreview":
 		return "select"
 	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
@@ -102,13 +104,21 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 }
 
 func editorGroups(e *editor_settings.Settings) []inspectorGroup {
+	scaleLabel := "UI scale"
+	scaleHelp := "Change the editor font size, icons and controls. Automatic follows the display. Custom accepts whole percentages from 100 to 300."
+	if rendering.HasUIScaleOverride() {
+		scaleLabel += fmt.Sprintf(" (override %g%%)", rendering.UIScale*100)
+		scaleHelp = "KAIJU_UI_SCALE overrides this setting. Restart without it to use the saved preference. " + scaleHelp
+	}
 	return []inspectorGroup{
 		{"display", "Display", []inspectorField{
 			{"RefreshRate", "Refresh rate", "Caps the editor at up to 320 fps unless the battery rate applies. Zero removes the cap.", e.RefreshRate, "fps"},
+			{"StagePreview", "Stage preview", "On Vulkan GPUs without hardware ray queries, Ask when slow offers a faster preview below 30 FPS. Standard keeps native resolution. Faster lowers 3D resolution and skips some effects. Full quality and Camera passes override Faster.", e.StagePreview, ""},
 			{"UseBatteryRefreshRate", "Use battery refresh rate", "Switches to the battery frame rate when the computer runs on battery power. Turn off to use the normal rate on all power sources.", e.UseBatteryRefreshRate, ""},
 			{"BatteryRefreshRate", "Battery refresh rate", "Caps the editor frame rate on battery power when the override is enabled. Zero removes the cap. The maximum is 320 fps.", e.BatteryRefreshRate, "fps"},
 		}},
 		{"interface", "Interface", []inspectorField{
+			{"UIScalePercent", scaleLabel, scaleHelp, e.UIScalePercent, "%"},
 			{"TouchpadMode", "Touchpad detection", "Automatic uses native gestures. Prefer touchpad to pan on unidentified scrolling, or prefer mouse for wheel zoom.", e.TouchpadMode, ""},
 			{"UIScrollSpeed", "UI scroll speed", "Multiplies mouse wheel movement when scrolling editor panels. Larger values scroll farther per step. Zero uses 1.", e.UIScrollSpeed, ""},
 			{"ShowGrid", "Show viewport grid", "Shows or hides the placement grid in the editor viewport. Snapping works independently.", e.ShowGrid, ""},
@@ -153,6 +163,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"MCP.Enabled", "Enable MCP", "Starts or stops the editor’s local automation server at /mcp. Clients must authenticate with the API key.", e.MCP.Enabled, ""},
 			{"MCP.AllowSave", "Allow saving", "Allows connected automation clients to write project changes, including saving stages and UI files and importing assets.", e.MCP.AllowSave, ""},
 			{"MCP.AllowBuild", "Allow builds", "Allows connected automation clients to compile project code. Launching the result requires separate permission.", e.MCP.AllowBuild, ""},
+			{"MCP.AllowPluginRebuild", "Allow plugin rebuilds and editor restarts", "Allows MCP to replace the editor with a build of enabled Go plugins. Requires Build and Launch.", e.MCP.AllowPluginRebuild, ""},
 			{"MCP.AllowLaunch", "Allow launching", "Allows connected automation clients to start the game or a playtest. Actions that compile code also need build permission.", e.MCP.AllowLaunch, ""},
 			{"MCP.Port", "Port", fmt.Sprintf("Sets the local port clients connect to for editor automation. Values outside 1–65535 use port %d.", editor_settings.DefaultMCPPort), e.MCP.Port, ""},
 			{"MCP.APIKey", "API key", "Sets the bearer token clients use to connect. Rotate replaces the key immediately. A blank field generates a new key.", e.MCP.APIKey, ""},
@@ -165,12 +176,22 @@ func (w *SettingsWorkspace) element(id string) *document.Element {
 	return e
 }
 
+func (w *SettingsWorkspace) syncStagePreview() {
+	values := []string{editor_settings.StagePreviewAsk, editor_settings.StagePreviewStandard, editor_settings.StagePreviewFaster}
+	w.element("StagePreview").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(values, w.editorSettings.StagePreview)))
+}
+
 func (w *SettingsWorkspace) setupProjectSelectors() {
 	sel := w.element("TouchpadMode").UI.ToSelect()
 	sel.AddOption("Automatic", "")
 	sel.AddOption("Prefer touchpad", "touchpad")
 	sel.AddOption("Prefer mouse", "mouse")
 	sel.PickOptionWithoutEvent(max(0, slices.Index([]string{"", "touchpad", "mouse"}, w.editorSettings.TouchpadMode)))
+	sel = w.element("StagePreview").UI.ToSelect()
+	sel.AddOption("Ask when slow", editor_settings.StagePreviewAsk)
+	sel.AddOption("Standard", editor_settings.StagePreviewStandard)
+	sel.AddOption("Faster", editor_settings.StagePreviewFaster)
+	w.syncStagePreview()
 	sel = w.element("Renderer").UI.ToSelect()
 	sel.AddOption("Vulkan", rendering.BackendVulkan)
 	sel.AddOption("D3D12", rendering.BackendD3D12)

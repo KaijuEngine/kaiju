@@ -13,7 +13,8 @@ import (
 	"kaijuengine.com/engine/motion"
 )
 
-func TestVideoReview(t *testing.T) {
+func requireVideoReviewTools(t *testing.T) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("encodes and decodes video")
 	}
@@ -22,6 +23,10 @@ func TestVideoReview(t *testing.T) {
 			t.Skip(err)
 		}
 	}
+}
+
+func TestVideoReview(t *testing.T) {
+	requireVideoReviewTools(t)
 	c := motion.New(96, 64).OnFrame(func(c *motion.Canvas, seconds float64) error {
 		if seconds < .1 {
 			c.Rect(0, 0, 96, 64).Fill("#FF0000")
@@ -67,6 +72,59 @@ func TestVideoReview(t *testing.T) {
 			cancel()
 			if _, err := video.Decode(ctx, []float64{0}, 96, 64); !errors.Is(err, context.Canceled) {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestVideoReviewSparseFrames(t *testing.T) {
+	requireVideoReviewTools(t)
+	const fps = 30
+	// Only the requested frames have color. An adjacent frame or a repeat
+	// inserted by FFmpeg to fill a timestamp gap must fail the pixel check.
+	c := motion.New(64, 48).OnFrame(func(c *motion.Canvas, seconds float64) error {
+		fill := "#000000"
+		switch int(math.Round(seconds * fps)) {
+		case 2:
+			fill = "#FF0000"
+		case 45:
+			fill = "#00FF00"
+		case 90:
+			fill = "#0000FF"
+		}
+		c.Rect(0, 0, 64, 48).Fill(fill)
+		return nil
+	})
+	root := destination(t)
+	for _, name := range []string{"sparse.mp4", "sparse.webm"} {
+		t.Run(name, func(t *testing.T) {
+			opts := Options{Width: 64, Height: 48, FPS: fps, Frames: 96}
+			if _, err := Write(t.Context(), c, root, name, opts); err != nil {
+				t.Fatal(err)
+			}
+			video, err := OpenVideo(t.Context(), root, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer video.Close()
+			want := []int{90, 2, 45, 90}
+			times := make([]float64, len(want))
+			for i, index := range want {
+				times[i] = float64(index) / fps
+			}
+			frames, err := video.Decode(t.Context(), times, 64, 48)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(frames) != len(want) {
+				t.Fatalf("got %d frames, want %d", len(frames), len(want))
+			}
+			for i, index := range want {
+				px := frames[i].Image.RGBAAt(32, 24)
+				if frames[i].Index != index || (index == 2 && px.R < 245) ||
+					(index == 45 && px.G < 245) || (index == 90 && px.B < 245) {
+					t.Errorf("sample %d: want frame %d, got index %d with color %#v", i, index, frames[i].Index, px)
+				}
 			}
 		})
 	}

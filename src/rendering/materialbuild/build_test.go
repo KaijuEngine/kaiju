@@ -2,6 +2,7 @@ package materialbuild
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -63,6 +64,40 @@ func testSurface() materials.Document {
 		materials.Apply("albedoRGB", "rgb", "sample"), materials.Apply("color", "mul", "albedoRGB", "tint"), materials.Apply("alpha", "w", "sample"))
 	d.Outputs = map[string]string{"color": "color", "opacity": "alpha", "roughness": "fabric.roughness"}
 	return d
+}
+
+func TestSharedStageCompilation(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	cache := new(StageCache)
+	opt := Options{ID: "first", IncludeDir: renderer + "/src", PBR: true, Picking: true, StageCache: cache, IncludeDigest: [32]byte{1}}
+	a, err := Build(t.Context(), testSurface(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(cache.code)
+	if n == 0 {
+		t.Fatal("compiled no stages")
+	}
+	// Emulate a caller mutating the returned bytes. A later build must
+	// still receive the original SPIR-V with its own shader identity.
+	a.Program.Surface.Vertex[0] ^= 255
+	opt.ID = "second"
+	b, err := Build(t.Context(), testSurface(), opt)
+	if err != nil || len(cache.code) != n || a.Program.Surface.Shader.Name == b.Program.Surface.Shader.Name ||
+		bytes.Equal(a.Program.Surface.Vertex, b.Program.Surface.Vertex) {
+		t.Fatalf("cached build shared material data or recompiled stages: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Build(ctx, testSurface(), opt); err == nil {
+		t.Fatal("cache hit ignored cancellation")
+	}
+	opt.IncludeDigest[0]++
+	if _, err := Build(t.Context(), testSurface(), opt); err != nil || len(cache.code) != 2*n {
+		t.Fatalf("changed headers did not invalidate compiled stages: %v", err)
+	}
 }
 
 func TestCookedMotion(t *testing.T) {

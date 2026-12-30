@@ -27,7 +27,7 @@ void main() {
     float falloff = 1.0 - smoothstep(.08, 1.0, dot(p, p));
     if (effect.w > 0.0) {
         float z = subpassLoad(opaqueDepth).r;
-        if (z < 1.0) {
+        if (cameraHasDepth(z)) {
             float separation = eyeDepth(z) - eyeDepth(gl_FragCoord.z);
             falloff *= smoothstep(0.0, 1.0, separation * effect.w);
         }

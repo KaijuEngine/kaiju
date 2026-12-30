@@ -45,11 +45,11 @@ func TestOptimizedSkinnedInstanceRecord(t *testing.T) {
 
 func TestDrawResourcesUseOnlyDeclaredShadowSlots(t *testing.T) {
 	var shadows drawShadowBindings
-	shadows.fallback[1].Sampler = vk.Sampler(unsafe.Pointer(new(int)))
-	shadows.images[1][0].Sampler = vk.Sampler(unsafe.Pointer(new(int)))
+	shadows.fallback[1].Sampler = vk.Sampler(1)
+	shadows.images[1][0].Sampler = vk.Sampler(2)
 	for _, receive := range []bool{true, false} {
 		var batch descriptorBatch
-		batch.addDrawResources(nil, &DrawInstanceViewState{}, 0, &shadows, [2]int{0, 2}, receive)
+		batch.addDrawResources(0, &DrawInstanceViewState{}, 0, &shadows, [2]int{0, 2}, receive)
 		want := shadows.fallback[1]
 		if receive {
 			want = shadows.images[1][0]
@@ -181,7 +181,7 @@ func TestSkinnedStorageUpload(t *testing.T) {
 		}
 	}
 	var batch descriptorBatch
-	batch.addDrawResources(nil, state, 0, nil, [2]int{}, false)
+	batch.addDrawResources(0, state, 0, nil, [2]int{}, false)
 	if len(batch.writes) != 1 || batch.writes[0].DstBinding != 4 ||
 		batch.writes[0].DescriptorType != vulkan_const.DescriptorTypeStorageBuffer || int(batch.buffers[0].Range) != len(joints) {
 		t.Fatal("storage descriptor missing without a texture")

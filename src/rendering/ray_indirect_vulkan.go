@@ -3,7 +3,6 @@ package rendering
 import (
 	"errors"
 	"log/slog"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
@@ -33,12 +32,12 @@ func (e *rayEffects) initSurfaceResolve(g *GPUDevice, stages vk.ShaderStageFlags
 		return errors.New("creating surface GI resolve module")
 	}
 	var id ShaderId
-	id.compModule.Handle = unsafe.Pointer(mod)
+	id.compModule.Handle = uint64(mod)
 	id.descriptorSetLayout = e.id.descriptorSetLayout
 	err = g.createComputePipeline(&id, ShaderPipelinePushConstantCompiled{
 		Size: rayPushBytes, StageFlags: gpu_enums.ShaderStageFlags(stages),
 	})
-	id.descriptorSetLayout.Handle = nil // owned by e.id
+	id.descriptorSetLayout.Handle = 0 // owned by e.id
 	if err != nil {
 		g.releaseShaderHandle(id)
 		return err
@@ -83,7 +82,7 @@ func (e *rayIndirect) selectPipeline(g *GPUDevice, backend lighting.RayBackend, 
 	if backend == lighting.RayBackendQuery || !g.LogicalDevice.RayPipelineEnabled() || e.pipelineFailure != "" {
 		return false
 	}
-	if e.pipeline.handle == nil {
+	if e.pipeline.handle == 0 {
 		if err := e.pipeline.init(g, vk.PipelineLayout(e.id.pipelineLayout.Handle)); err != nil {
 			e.pipelineFailure = "dedicated pipeline initialization failed: " + err.Error()
 			slog.Warn("Ray tracing pipeline unavailable, using indirect ray queries", "error", err)

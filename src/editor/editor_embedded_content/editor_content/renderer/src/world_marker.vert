@@ -26,7 +26,7 @@ void main() {
 	// Keep the normal clip limits. Clickable see-through markers sort
 	// ahead of scene geometry while preserving their relative depths.
 	if (style.z < 1.5 && center.z >= 0.0 && center.z <= center.w)
-		center.z *= 0.001;
+		center.z = cameraReversedZ() ? mix(center.w, center.z, 0.001) : center.z * 0.001;
 #endif
 	// Pixel offsets are relative to this camera's target, including split
 	// panes. Multiplying by W cancels perspective division for the icon.

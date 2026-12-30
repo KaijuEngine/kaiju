@@ -77,6 +77,12 @@ func TestWebGPUFrame(t *testing.T) {
 	sd := ShaderData{Name: "unlit", InstanceLayout: stockInstanceLayout("unlit")}
 	mat := &Material{renderPass: &RenderPass{}, Shader: &Shader{data: sd.Compile()}, Textures: []*Texture{tex}}
 	mat.renderPass.construction.Name = "opaque"
+	// A greater test at z=.5 only passes if camera depth clears to zero.
+	b.reversedZ = true
+	mat.pipelineInfo.DepthStencil.DepthTestEnable = true
+	mat.pipelineInfo.DepthStencil.DepthWriteEnable = true
+	mat.pipelineInfo.DepthStencil.DepthCompareOp = gpu_enums.CompareOpLess
+	mat.pipelineInfo.reverseDepth()
 	mat.pipelineInfo.InputAssembly.Topology = gpu_enums.PrimitiveTopologyTriangleList
 	n := int(sd.InstanceLayout.Stride)
 	group := &DrawInstanceGroup{Mesh: &mesh, MaterialInstance: mat, instanceSize: n}
@@ -219,6 +225,7 @@ func TestWebGPUFrame(t *testing.T) {
 	if err = b.Dispatch(code, buf, [3]uint32{1, 1, 1}); err != nil || binary.LittleEndian.Uint32(buf) != 42 {
 		t.Fatalf("compute %x: %v", buf, err)
 	}
+	b.reversedZ = false
 	t.Run("sun_receiver", func(t *testing.T) { testWebSunReceiver(t, b) })
 	testWebGPUMotion(t, b, &device, tex)
 	testWebGPULocalLights(t, b, &device)
@@ -275,6 +282,23 @@ func testWebGPUMotion(t *testing.T, b *webGPU, device *GPUDevice, tex *Texture) 
 	}
 	defer multMesh.MeshId.native.Close()
 
+	// Sample identical half-alpha bytes with the two image encodings.
+	// The straight image contributes half as much red as the raw one.
+	pixels := bytes.Repeat([]byte{128, 0, 0, 128}, 16)
+	if err := b.writeTexture(tex, []GPUImageWriteRequest{{Region: matrix.Vec4i{0, 0, 4, 4}, Pixels: pixels}}); err != nil {
+		t.Fatal(err)
+	}
+	var imageMesh Mesh
+	images := makeMotionQuad(26, 0, 29, 32, matrix.Vec3{3}, matrix.ColorWhite(), matrix.Vec2{})
+	images = append(images, makeMotionQuad(29, 0, 32, 32, matrix.Vec3{3}, matrix.ColorWhite(), matrix.Vec2{1})...)
+	for i := range images {
+		images[i].UV0 = matrix.Vec2{.5, .5}
+	}
+	if err := b.uploadMesh(&imageMesh, images, []uint32{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}); err != nil {
+		t.Fatal(err)
+	}
+	defer imageMesh.MeshId.native.Close()
+
 	sd := ShaderData{Name: "motion", InstanceLayout: modelRecord()}
 	shader := &Shader{data: sd.Compile()}
 
@@ -328,6 +352,11 @@ func testWebGPUMotion(t *testing.T, b *webGPU, device *GPUDevice, tex *Texture) 
 		pass.encoder.Call("end")
 		t.Fatal(err)
 	}
+	imageGroup := &DrawInstanceGroup{Mesh: &imageMesh, MaterialInstance: matNormal, instanceSize: int(sd.InstanceLayout.Stride)}
+	if err := pass.draw(imageGroup, &state, 0, 1); err != nil {
+		pass.encoder.Call("end")
+		t.Fatal(err)
+	}
 	pass.encoder.Call("end")
 	if err := b.End(); err != nil {
 		t.Fatal(err)
@@ -348,5 +377,11 @@ func testWebGPUMotion(t *testing.T, b *webGPU, device *GPUDevice, tex *Texture) 
 	}
 	if right[0] != 0 || right[1] != 0 || right[2] != 0 || right[3] != 0 {
 		t.Fatalf("motion multiplied transparent pixel = %v, want [0 0 0 0]", right)
+	}
+	for x, red := range map[int32]byte{27: 64, 30: 128} {
+		got, err := device.TextureReadRegion(colorTex, matrix.Vec4i{x, 16, 1, 1})
+		if err != nil || got[0] < red-1 || got[0] > red+1 || got[3] != 128 {
+			t.Fatalf("motion image at x=%d: %v, %v, want red %d and alpha 128", x, got, err, red)
+		}
 	}
 }

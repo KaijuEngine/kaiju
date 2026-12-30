@@ -93,6 +93,7 @@ type Window struct {
 	resizedFromNativeAPI     bool
 	isFullScreen             bool
 	displayScale             float32
+	uiScaleOverride          float32
 	automaticScaling         bool
 	hidden                   bool
 	lastResize               atomic.Pointer[time.Time]

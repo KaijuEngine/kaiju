@@ -327,8 +327,7 @@ func newRenderTargetColorTexture(device *GPUDevice, options RenderTargetOptions,
 }
 
 func newRenderTargetDepthTexture(device *GPUDevice, options RenderTargetOptions, width, height int) (*Texture, error) {
-	format := device.PhysicalDevice.FindSupportedFormat(depthFormatCandidates(),
-		gpu_types.ImageTilingOptimal, gpu_types.FormatFeatureDepthStencilAttachmentBit)
+	format := device.cameraDepthFormat()
 	tex := &Texture{
 		Key:    renderTargetTextureKey(options.Name, RenderTargetOutputDepth),
 		Filter: textures.TextureFilterLinear,

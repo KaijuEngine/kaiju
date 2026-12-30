@@ -122,7 +122,7 @@ func (ed *Editor) MCPStatus() string {
 }
 func (ed *Editor) automationSession() session.Session {
 	cfg := ed.settings.MCP
-	permissions := automation.Permissions{Save: cfg.AllowSave, Build: cfg.AllowBuild, Launch: cfg.AllowLaunch}
+	permissions := automation.Permissions{Save: cfg.AllowSave, Build: cfg.AllowBuild, Launch: cfg.AllowLaunch, PluginRebuild: cfg.AllowPluginRebuild}
 	live := &liveAdapter{ed, permissions}
 	s := automation.Session("editor", live, permissions)
 	s.Metadata = live.sessionMetadata
@@ -427,6 +427,20 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 }
 
 func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args) (any, error) {
+	// Rebuild status must be available while the replacement is loading Stage.
+	if name == "actions.status" {
+		return l.onEditorThread(ctx, func() (any, error) {
+			id, _ := args["id"].(string)
+			job, ok := l.ed.buildJobs.lookup(id)
+			if !ok {
+				return nil, errors.New("unknown or expired build job")
+			}
+			if err := l.authorize(job.action); err != nil {
+				return nil, err
+			}
+			return job, nil
+		})
+	}
 	if name == "playtest.results" {
 		r, err := l.readPlaytest(ctx, args, false)
 		return r.Data, err
@@ -540,16 +554,6 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 		case "actions.list":
 			q, _ := args["query"].(string)
 			return ed.Actions().Search(q), nil
-		case "actions.status":
-			id, _ := args["id"].(string)
-			job, ok := ed.buildJobs.lookup(id)
-			if !ok {
-				return nil, errors.New("unknown or expired build job")
-			}
-			if err := l.authorize(job.action); err != nil {
-				return nil, err
-			}
-			return job, nil
 		case "selection":
 			return stageEntityIDs(m.Selection()), nil
 		case "navigation.overlay", "navigation.overlay_status":
@@ -652,7 +656,7 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return ed.Actions().CanRun(req), nil
 			}
 			switch req.ID {
-			case ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish:
+			case ActionEditorRebuildPlugins, ActionMeshTerrainSave, ActionMeshTerrainSaveAs, ActionMeshTerrainCompile, ActionMeshTerrainPublish:
 				if err := mcp.BeginCommit(ctx); err != nil {
 					return nil, err
 				}
@@ -672,6 +676,7 @@ func (l *liveAdapter) effectivePermissions() automation.Permissions {
 	p.Save = p.Save && cfg.AllowSave
 	p.Build = p.Build && cfg.AllowBuild
 	p.Launch = p.Launch && cfg.AllowLaunch
+	p.PluginRebuild = p.PluginRebuild && cfg.AllowPluginRebuild
 	return p
 }
 
@@ -680,6 +685,9 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 	required, ok := actionAccess(id)
 	if !ok {
 		return fmt.Errorf("action %q unavailable through automation", id)
+	}
+	if required.PluginRebuild && !p.PluginRebuild {
+		return errors.New("pluginRebuild permission required")
 	}
 	if required.Launch && !p.Launch {
 		return errors.New("launch permission required")
@@ -701,6 +709,8 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 	// Build actions also save the current stage before compiling.
 	switch id {
+	case ActionEditorRebuildPlugins:
+		return automation.Permissions{PluginRebuild: true, Build: true, Launch: true}, true
 	case ActionEditorBuildAndOpen, ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage, ActionEditorRunPlaytest:
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
@@ -756,6 +766,9 @@ func (l *liveAdapter) ActionHelp(query string) []session.Args {
 		}
 		if p.Launch {
 			requires = append(requires, "launch")
+		}
+		if p.PluginRebuild {
+			requires = append(requires, "pluginRebuild")
 		}
 		topics = append(topics, session.Args{
 			"name": id, "description": def.Description, "parameters": def.Parameters,

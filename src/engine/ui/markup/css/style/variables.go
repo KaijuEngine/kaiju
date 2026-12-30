@@ -39,13 +39,14 @@ func references(values Values, visit func(string)) {
 // CascadeVariables takes the winning local declarations in cascade order.
 // References, including those in fallbacks, form a graph on this element only.
 func CascadeVariables(parent Variables, declarations []Rule) Variables {
-	var local map[string]Rule
-	for _, r := range declarations {
+	var local map[string]*Rule
+	for i := range declarations {
+		r := &declarations[i]
 		if strings.HasPrefix(r.Property, "--") {
 			if local == nil {
-				local = make(map[string]Rule)
+				local = make(map[string]*Rule, len(declarations))
 			}
-			if prior, ok := local[r.Property]; !r.Invalid && (!ok || CompareCascade(r, prior) >= 0) {
+			if prior, ok := local[r.Property]; !r.Invalid && (!ok || CompareCascade(*r, *prior) >= 0) {
 				local[r.Property] = r
 			}
 		}
@@ -68,7 +69,7 @@ func CascadeVariables(parent Variables, declarations []Rule) Variables {
 				delete(local, name)
 				break
 			}
-			winner = *lower
+			winner = lower
 			local[name] = winner
 		}
 	}
@@ -83,11 +84,11 @@ func CascadeVariables(parent Variables, declarations []Rule) Variables {
 	var resolve func(string) (Values, bool)
 	resolve = func(name string) (Values, bool) {
 		r, defined := local[name]
-		values := r.Values
 		if !defined || done[name] {
 			v, ok := computed[name]
 			return v, ok
 		}
+		values := r.Values
 		if index, ok := visiting[name]; ok {
 			for _, k := range path[index:] {
 				invalid[k] = true

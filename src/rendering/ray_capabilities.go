@@ -93,7 +93,7 @@ func (r *rayRenderer) dispatchOutcome() rayOutcome {
 	case (s.Reflections || s.GlobalIllumination) && !s.DedicatedPipeline && o.backend != lighting.RayBackendQuery:
 		if r.indirect.pipelineFailure != "" {
 			o.reason = r.indirect.pipelineFailure
-		} else if r.indirect.pipeline.handle != nil {
+		} else if r.indirect.pipeline.handle != 0 {
 			o.reason = "view exceeds dedicated pipeline dispatch limits"
 		}
 	}

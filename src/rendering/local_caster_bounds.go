@@ -14,6 +14,13 @@ type localCasterBounds struct {
 	regions      *localShadowRegions
 }
 
+// A diagonal cascade scroll draws two disjoint strips. Missing the first
+// strip is insufficient to reject a caster from the whole pass.
+func (s *DrawInstanceViewState) directionalShadowVisible(group *DrawInstanceGroup, lights *casterFrusta) bool {
+	return !s.frameData.ready || s.localShadowVisible(group, lights.frustum) ||
+		(lights.twoStrips && s.localShadowVisible(group, lights.otherFrustum()))
+}
+
 func (s *DrawInstanceViewState) localShadowVisible(group *DrawInstanceGroup, frustum geometry.Frustum) bool {
 	f := &s.frameData
 	if f.visibleCount <= 0 {

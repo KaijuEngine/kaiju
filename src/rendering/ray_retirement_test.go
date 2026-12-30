@@ -163,7 +163,7 @@ func TestRayRetirementBuildBuffers(t *testing.T) {
 	f.staging.allocated, f.bottomScratch.allocated = 4096, 8192
 	// A different slot may still be in flight.
 	s.frames[1].staging.allocated = 512
-	if top, err := s.build(g, nil, 0, nil); err != nil || top != nil {
+	if top, err := s.build(g, nil, 0, nil); err != nil || top != 0 {
 		t.Fatal("empty slot recorded a build", top, err)
 	}
 	w := s.retirement.worker
@@ -185,7 +185,7 @@ func TestRayRetirementLargeTopDefersCopies(t *testing.T) {
 	g, s, items := cachedRayScene(1)
 	g.LogicalDevice.Handle = unsafe.Pointer(new(byte))
 	f := &s.frames[0]
-	f.top.handle = nil // Drop the dummy handle before retirement.
+	f.top.handle = 0 // Drop the dummy handle before retirement.
 	defer s.destroy(g)
 	f.top.backing.allocated = rayCompactBudget
 	f.previous = nil // The empty slot's grace visit already passed.
@@ -193,7 +193,7 @@ func TestRayRetirementLargeTopDefersCopies(t *testing.T) {
 	key := items[0].meshKey(0)
 	b := s.cache[key]
 	b.structure.backing.allocated, b.compactSize = 1024, 512
-	if top, err := s.build(g, nil, 0, nil); err != nil || top != nil {
+	if top, err := s.build(g, nil, 0, nil); err != nil || top != 0 {
 		t.Fatal("unexpected work retiring a large TLAS", top, err)
 	}
 	if f.top != (rayStructure{}) || s.stats.RetirementBytes != rayCompactBudget ||

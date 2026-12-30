@@ -55,10 +55,10 @@ void main() {
 			color.a *= clamp(0.5 - d / aa, 0, 1);
 		}
 	} else if (mode.x == 3) {
-		// The image loader uploads premultiplied RGBA. Our UI pipeline
-		// applies source alpha after tinting.
+		// Generated images and premultiplied RGBA variants are filtered
+		// before tinting. The UI blend applies source alpha afterwards.
 		vec4 image = texture(texSampler, local.xy);
-		if (image.a > 0) image.rgb /= image.a;
+		if (shape.x != 0 && image.a > 0) image.rgb /= image.a;
 		color *= image;
 	} else if (mode.x == 4) {
 		color.a *= glyphCoverage(local.xy, color.rgb);

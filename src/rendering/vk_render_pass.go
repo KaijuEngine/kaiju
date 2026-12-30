@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"unsafe"
 
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -91,7 +90,7 @@ func (r *RenderPass) setClearColor(color matrix.Color) bool {
 
 func (r *RenderPass) IsShadowPass() bool {
 	// TODO:  Need another way to denote this is a shadow pass
-	return strings.HasPrefix(r.construction.Name, "light_offscreen")
+	return isShadowPass(r.construction.Name)
 }
 
 func shadowCascadeIndex(renderPassName string) (int, bool) {
@@ -198,6 +197,9 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 			return err
 		}
 		sp.shaderPipeline = pipe.Compile(&device.PhysicalDevice)
+		if r.construction.reversedZ {
+			sp.shaderPipeline.reverseDepth()
+		}
 		shaderCache := device.Painter.caches.ShaderCache()
 		shader := rawSD.Compile()
 		sp.shader, err = shaderCache.pipelineShader(shader, r, sp.shaderPipeline)
@@ -355,9 +357,22 @@ func (r *RenderPass) beginSubpass(g *GPUDevice, extent vk.Extent2D, clearColors 
 			viewport.Width = float32(scissor.Extent.Width)
 			viewport.Height = float32(scissor.Extent.Height)
 		}
-		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
+		if b := g.passes.base; b != nil && r.IsShadowPass() {
+			// A retained split has just one subpass. Record both sides of
+			// its transfer inline with identical viewport and scissor state.
+			if b.reuse {
+				// Outside the receiver scissor the shared attachment can still
+				// belong to a different view. Neither load nor store it here.
+				r.beginInfo.RenderArea = scissor
+				b.transfer(r, cmd.buffer)
+			}
+			b.viewport, b.scissor = viewport, scissor
+			b.beginInline(r, cmd.buffer)
+		} else {
+			vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
+			r.activeSecondaryCommand().Begin(viewport, scissor)
+		}
 		r.beginInfo.PClearValues = nil
-		r.activeSecondaryCommand().Begin(viewport, scissor)
 	} else {
 		spCmd := r.activeSubpassCommand(r.subpassIdx - 1)
 		vk.CmdNextSubpass(r.activePrimaryCommand().buffer, vulkan_const.SubpassContentsSecondaryCommandBuffers)
@@ -707,22 +722,22 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 		return errors.New("failed to create the render pass")
 	}
 	p.Handle = handle
-	device.LogicalDevice.dbg.track(unsafe.Pointer(p.Handle))
-	if r.Name == "light_offscreen" && p.supportsLocalAtlas() {
-		// The local atlas uses the same caster pipelines as the first split.
-		// Load cached depth once and clear only the scheduled face rectangles.
+	device.LogicalDevice.dbg.track(uint64(p.Handle))
+	if _, ok := shadowCascadeIndex(r.Name); ok && p.supportsLocalAtlas() {
+		// Resume a directional split from its retained rigid depth. The
+		// first split also serves the persistent local shadow atlas.
 		attachments[0].LoadOp = vulkan_const.AttachmentLoadOpLoad
 		var atlas vk.RenderPass
 		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &atlas) == vulkan_const.Success {
 			p.atlasLoad = atlas
-			device.LogicalDevice.dbg.track(unsafe.Pointer(atlas))
+			device.LogicalDevice.dbg.track(uint64(atlas))
 		} else {
-			slog.Warn("Could not create local shadow atlas pass, disabling local shadows")
+			slog.Warn("Could not create shadow load pass", "pass", r.Name)
 		}
 	} else if r.Name == "light_offscreen" {
 		slog.Warn("Local shadows require a persistent, single-sample D16 or D32 depth pass")
 	}
-	if r.currentDepth && r.canContinueOpaque() {
+	if (r.currentDepth || r.rootDepth) && r.canContinueOpaque() {
 		// Load ops do not affect render pass compatibility. Reuse the
 		// framebuffer and all pipelines, including project overrides.
 		for i := range attachments {
@@ -731,7 +746,7 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 		var continuation vk.RenderPass
 		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &continuation) == vulkan_const.Success {
 			p.continuation = continuation
-			device.LogicalDevice.dbg.track(unsafe.Pointer(continuation))
+			device.LogicalDevice.dbg.track(uint64(continuation))
 		} else {
 			slog.Warn("Could not create opaque continuation, disabling current-frame depth culling")
 		}
@@ -814,16 +829,16 @@ func (p *RenderPass) Destroy(device *GPUDevice) {
 	}
 	if p.atlasLoad != vk.NullRenderPass {
 		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.atlasLoad, nil)
-		device.LogicalDevice.dbg.remove(unsafe.Pointer(p.atlasLoad))
+		device.LogicalDevice.dbg.remove(uint64(p.atlasLoad))
 		p.atlasLoad = vk.NullRenderPass
 	}
 	if p.continuation != vk.NullRenderPass {
 		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.continuation, nil)
-		device.LogicalDevice.dbg.remove(unsafe.Pointer(p.continuation))
+		device.LogicalDevice.dbg.remove(uint64(p.continuation))
 		p.continuation = vk.NullRenderPass
 	}
 	vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.Handle, nil)
-	device.LogicalDevice.dbg.remove(unsafe.Pointer(p.Handle))
+	device.LogicalDevice.dbg.remove(uint64(p.Handle))
 	p.Handle = vk.NullRenderPass
 	device.DestroyFrameBuffer(p.Buffer)
 	device.LogicalDevice.dbg.remove(p.Buffer.Handle)
@@ -839,7 +854,7 @@ func (p *RenderPass) Destroy(device *GPUDevice) {
 		// setupSubpass allocates a descriptor set + pool for every render-pass
 		// (re)construction. Without freeing them here, each swap-chain remake
 		// (which reconstructs every render pass) leaks one descriptor set per
-		// subpass — the combine/composite subpass in particular — growing the
+		// subpass â€” the combine/composite subpass in particular â€” growing the
 		// descriptor pool's backing argument buffer until a draw binds past its
 		// end and the Metal driver faults (the climbing spvDescriptorSet0 offset).
 		if sp.descriptorPool.IsValid() || len(validDescriptorSets(sp.descriptorSets)) > 0 {

@@ -223,7 +223,7 @@ Each call returns `configured`, `effective` and `lighting`. In Lighting, the gri
 | --- | --- |
 | `grid` | `visible`, `axes`, `contrast` (auto, light, dark, custom), `color` (RGB 0–1), `opacity` and `axisOpacity` (0–1) |
 | Grid spacing and weight | `scale` (adaptive, fixed, snap), positive `spacing`, `majorDivisions` (2–100), `thickness` (0.5–3) |
-| `environment` | `background` (sky, neutral, custom, hidden), `color` (RGB 0–1), `brightness` (0–2), `fog`, `shafts`, `cameraEffects`, `cameraPasses` |
+| `environment` | `background` (sky, neutral, custom, hidden), `color` (RGB 0–1), `brightness` (0–2), `fog`, `shafts`, `cameraEffects`, `cameraPasses`, `fullQuality` |
 | `markers` | `enabled`, `lights`, `cameras`, `effects` (all default to true), `size` (12–96 logical pixels, default 24), `occlusion` (ghost, visible, occluded) |
 | `helpers` | Boolean toggle for editor helpers, including markers |
 | `viewDistance` | Editor camera far clipping distance in world units (1–10,000). Display presets preserve the current distance. |
@@ -235,7 +235,11 @@ production captures retain their own clipping planes.
 
 For [world markers](../editor/settings.md#world-markers) behind geometry, `"ghost"` fades the icon, `"visible"` keeps it visible and `"occluded"` hides it. Turning off `helpers` hides all markers and preserves their individual settings.
 
-`viewport.preset("editing")` keeps exposure, bloom and grading but skips the full-screen camera stack to keep picking aligned. `"modeling"` uses a neutral background and disables fog, shafts and camera effects. `"production"` restores the authored stack and hides the grid and helpers. To preview the stack while editing, use `kaiju.viewport.configure{environment={cameraEffects=true,cameraPasses=true}}`. The lighting profile's own bypass still applies. `viewport.reset()` restores the artist's saved display in an attached editor and editing defaults headlessly.
+Choose **Settings → Editor → Display → Stage preview** to set a preference across projects. Faster previews and slowdown prompts apply to Vulkan devices without hardware ray queries, unless a ray tracing override is forced. **Ask when slow** starts at standard detail and offers a faster preview after 12 consecutive GPU samples over 33.3 ms. **Not now**, Escape and closing the dialog dismiss the suggestion for this editor session. **Keep standard** and **Use faster preview** save the corresponding preference and stop future prompts.
+
+**Standard** keeps native resolution. **Faster** renders the scene at two-thirds of the viewport width and height and skips directional shadow maps, temporal smoothing, metering, bloom, light shafts and screen-space lighting. The editor UI, picking, Lighting, Play and saved project settings stay unchanged. Editing normally skips software global illumination (GI) in either mode. In Stage, **Display → Environment → Full quality** or `kaiju.viewport.configure{environment={fullQuality=true}}` restores full resolution and authored software GI for this session. Enabling camera passes also restores full resolution.
+
+`viewport.preset("editing")` normally keeps exposure, bloom and grading but skips the full-screen camera stack to keep picking aligned. `"modeling"` uses a neutral background and disables fog, shafts and camera effects. `"production"` restores the authored stack and hides the grid and helpers. To preview the stack while editing, use `kaiju.viewport.configure{environment={cameraEffects=true,cameraPasses=true}}`. The lighting profile's own bypass still applies. `viewport.reset()` restores the artist's saved display in an attached editor and editing defaults headlessly.
 
 Run the [viewport example](../examples/automation/viewport.lua) with a fresh PNG path. Omit `--out` to check the settings without rendering.
 

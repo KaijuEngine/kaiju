@@ -156,6 +156,8 @@ func (w *SettingsWorkspace) Open() {
 	grid := w.element("ShowGrid")
 	grid.UI.ToCheckbox().SetCheckedWithoutEvent(w.editorSettings.ShowGrid)
 	w.syncToggle(grid)
+	// A Stage prompt can change the preference while Settings is closed.
+	w.syncStagePreview()
 	w.refreshMCPStatus()
 	w.refreshStages()
 	w.reviewPackaging()
@@ -359,6 +361,8 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		}
 		common_workspace.SetObjectValueFromUI(w.editorSettings, e)
 		switch path {
+		case "StagePreview":
+			w.editor.StageView().SetPreviewPromptShown(false)
 		case "EditorCamera.ViewDistance":
 			camera := &w.editorSettings.EditorCamera
 			if distance := camera.EffectiveViewDistance(); camera.ViewDistance != distance {
@@ -641,6 +645,8 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"fieldHelp":              w.fieldHelp,
 		"toggleSecret":           w.toggleSecret,
 		"valueChanged":           w.valueChanged,
+		"selectUIScale":          w.selectUIScale,
+		"submitUIScale":          w.submitUIScale,
 		"showPackaging":          w.showPackaging,
 		"previewCrash":           w.previewCrash,
 		"openPluginWebsite":      w.openPluginWebsite,
@@ -675,6 +681,7 @@ func (w *SettingsWorkspace) previewCrash(*document.Element) {
 func (w *SettingsWorkspace) reloadedUI() {
 	defer tracing.NewRegion("SettingsWorkspace.reloadedUI").End()
 	w.setupProjectSelectors()
+	w.setupUIScale()
 	w.tooltips.Bind(w.Doc, "propertyRow", "listRow", "shortcutRow", "actionRow")
 	w.reloadRequested = false
 	if w.collapsed == nil {

@@ -34,7 +34,7 @@ func (r *RenderPassDataCompiled) canContinueOpaque() bool {
 				a.InitialLayout == gpu_types.ImageLayoutDepthStencilAttachmentOptimal &&
 				a.StencilLoadOp == gpu_types.AttachmentLoadOpDontCare && a.StencilStoreOp == gpu_types.AttachmentStoreOpDontCare &&
 				a.Image.Name == "opaque.depth" && a.Image.Aspect == gpu_types.ImageAspectDepthBit &&
-				a.Image.Usage&gpu_types.ImageUsageSampledBit != 0 && r.ImageClears[i].IsDepth && r.ImageClears[i].Depth == 1
+				a.Image.Usage&gpu_types.ImageUsageSampledBit != 0 && r.ImageClears[i].IsDepth && r.ImageClears[i].Depth == cameraClearDepth(r.reversedZ)
 		}
 		ref := s.ColorAttachmentReferences[i]
 		if ref.Attachment != uint32(i) || ref.Layout != a.InitialLayout ||

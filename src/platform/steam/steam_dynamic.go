@@ -199,7 +199,7 @@ func steamRestartAppIfNecessary(unOwnAppID uint32) bool {
 		defer releaseLibrary()
 	}
 	fn, err := lib.Lookup("SteamAPI_RestartAppIfNecessary")
-	return err == nil && byte(dynlib.Call1(fn, uintptr(unOwnAppID))) != 0
+	return err == nil && byte(dynlib.Call1(fn, dynlib.Uint32(unOwnAppID))) != 0
 }
 
 func steamRunCallbacks() {

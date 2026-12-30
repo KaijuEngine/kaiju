@@ -7,6 +7,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
 
 func TestSelectPopupBounds(t *testing.T) {
@@ -48,15 +49,23 @@ func TestSelectCaptionInsets(t *testing.T) {
 			t.Fatalf("caption inset %g, width %g, want 38 and %g", layout.Offset().X(), caption.MaxWidth(), width)
 		}
 	}
-	check(128)
+	withArrow := max(float32(1), 150-22*man.Host.UIScale())
+	check(withArrow)
 	sel.SetNativeArrow(false)
 	check(150)
 	sel.SetNativeArrow(true)
-	check(128)
+	check(withArrow)
 	sel.Base().ToPanel().SetCSSDisplay(CSSDisplayInlineBlock)
 	caption.Base().cleanDirty()
 	sel.Base().ToPanel().layoutHTMLChildren(matrix.Vec2{})
 	if caption.Base().dirty() != DirtyTypeNone {
 		t.Fatal("HTML flow resized a caption already sized by the select")
+	}
+	if !rendering.HasUIScaleOverride() {
+		man.Host.Window.SetUIScaleOverride(2)
+		check(106)
+		if sel.rowHeight() != 52 {
+			t.Fatal("dropdown rows did not follow the scale change")
+		}
 	}
 }

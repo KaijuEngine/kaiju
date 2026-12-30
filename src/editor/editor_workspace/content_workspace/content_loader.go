@@ -21,6 +21,51 @@ type BatchedContentLoader struct {
 	running    bool
 	generation int
 	process    func([]string)
+	previews   map[string]bool
+	lastArea   [6]float32
+	checkTiles bool
+}
+
+// Generating a mesh or material preview can require a synchronous GPU
+// readback. Keep cached icons, but only request renders for visible tiles.
+func (l *BatchedContentLoader) DeferPreview(id string) {
+	if l.previews == nil {
+		l.previews = make(map[string]bool)
+	}
+	l.previews[id] = true
+	l.InvalidateTiles()
+}
+
+func (l *BatchedContentLoader) InvalidateTiles() { l.checkTiles = true }
+
+func (l *BatchedContentLoader) VisiblePreviews(area *document.Element) []string {
+	if len(l.previews) == 0 || area == nil || !area.UI.IsActive() {
+		return nil
+	}
+	x, y, width, height := area.UI.ScreenBounds()
+	bounds := [6]float32{x, y, width, height, area.UIPanel.ScrollX(), area.UIPanel.ScrollY()}
+	if width <= 0 || height <= 0 || (!l.checkTiles && bounds == l.lastArea) {
+		return nil
+	}
+	l.checkTiles, l.lastArea = false, bounds
+	var ids []string
+	for _, e := range area.Children {
+		id := e.Attribute("id")
+		if !l.previews[id] || !e.UI.IsActive() {
+			continue
+		}
+		left, top, w, h := e.UI.ScreenBounds()
+		if w <= 0 || h <= 0 {
+			// The first layout can finish on the following UI update.
+			l.checkTiles = true
+			continue
+		}
+		if left < x+width && left+w > x && top < y+height && top+h > y {
+			ids = append(ids, id)
+			delete(l.previews, id)
+		}
+	}
+	return ids
 }
 
 func (l *BatchedContentLoader) Configure(host *engine.Host, batchSize int, process func([]string)) {
@@ -58,6 +103,10 @@ func (l *BatchedContentLoader) Enqueue(ids []string) {
 
 // Remap keeps selected tiles and their submeshes alive in both asset browsers.
 func (l *BatchedContentLoader) Remap(doc *document.Document, from, to string) {
+	if l.previews[from] {
+		delete(l.previews, from)
+		l.DeferPreview(to)
+	}
 	if _, ok := l.queued[from]; ok {
 		delete(l.queued, from)
 		l.queued[to] = struct{}{}
@@ -85,6 +134,7 @@ func (l *BatchedContentLoader) Remap(doc *document.Document, from, to string) {
 func (l *BatchedContentLoader) Stop() {
 	l.pending = l.pending[:0]
 	clear(l.queued)
+	clear(l.previews)
 	l.running = false
 	l.generation++
 }

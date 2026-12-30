@@ -16,6 +16,17 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestStageMeshGroups(t *testing.T) {
+	entities := []stages.EntityDescription{
+		{Mesh: "tree#mesh=leaves", Children: []stages.EntityDescription{{Mesh: "rock"}, {Mesh: "tree#mesh=trunk"}}},
+		{Mesh: "rock"}, {}, {Mesh: "tree#mesh=leaves"}, {Mesh: "tree"},
+	}
+	want := [][]string{{"tree#mesh=leaves", "tree#mesh=trunk", "tree"}, {"rock"}}
+	if got := stageMeshGroups(entities); !reflect.DeepEqual(got, want) {
+		t.Fatalf("grouped mesh references %v, want %v", got, want)
+	}
+}
+
 func TestStageImportPublishesSpriteBindingsForPreview(t *testing.T) {
 	m, p := undiscoveredStage(t)
 	p.LoadBuiltInBindings()

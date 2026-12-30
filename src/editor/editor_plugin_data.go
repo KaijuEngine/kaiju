@@ -468,7 +468,7 @@ func compilePlugins(plugins []editor_plugin.PluginInfo, to, output string, persi
 			getCmd.Env = append(getCmd.Env, "GOWORK=off")
 			if output, getErr := getCmd.CombinedOutput(); getErr != nil {
 				slog.Error("failed to get git plugin module", "module", moduleRef, "error", getErr, "output", string(output))
-				return getErr
+				return fmt.Errorf("fetch plugin %s: %w\n%s", moduleRef, getErr, output)
 			}
 
 			if _, err := registry.WriteString(fmt.Sprintf("\t_ %q\n", modulePath)); err != nil {
@@ -539,7 +539,7 @@ func compilePlugins(plugins []editor_plugin.PluginInfo, to, output string, persi
 	tidyCmd.Stderr = &tidyOutput
 	if err := tidyCmd.Run(); err != nil {
 		slog.Error("failed to run go mod tidy on plugin-augmented editor build", "error", err, "output", tidyOutput.String())
-		return fmt.Errorf("go mod tidy: %w", err)
+		return fmt.Errorf("go mod tidy: %w\n%s", err, tidyOutput.String())
 	}
 	if out := tidyOutput.String(); out != "" {
 		slog.Warn("go mod tidy emitted diagnostics on plugin-augmented editor build", "output", out)
@@ -751,6 +751,11 @@ func copyEditorCodeForRecompile(to string, efs project_file_system.EngineFileSys
 		}
 		for i := range dir {
 			name := dir[i].Name()
+			// A raw checkout can contain gigabytes of local Go caches.
+			// Packaged editors exclude these from their source archive.
+			if path == "." && (name == ".cache" || name == "src.zip") {
+				continue
+			}
 			entryPath := filepath.ToSlash(filepath.Join(path, name))
 			if dir[i].IsDir() {
 				if copyFolder(entryPath); err != nil {

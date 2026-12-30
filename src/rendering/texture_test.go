@@ -121,6 +121,24 @@ func TestReadRawTextureDataRaw(t *testing.T) {
 	}
 }
 
+func TestRawPixelsSurviveUploadAndResetOnReload(t *testing.T) {
+	tex, err := NewTextureFromMemory("sprite", []byte{128, 0, 0, 128}, 1, 1, textures.TextureFilterLinear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tex.pendingData = nil // The renderer releases this after uploading.
+	if !tex.UsesRawPixels() {
+		t.Fatal("lost the origin of generated pixels")
+	}
+	png := testPNG(t, []color.RGBA{{R: 128, A: 128}}, 1, 1)
+	if err := tex.Reload(assets.NewMockDB(map[string][]byte{"sprite": png})); err != nil {
+		t.Fatal(err)
+	}
+	if tex.UsesRawPixels() {
+		t.Fatal("decoded replacement still marked as raw")
+	}
+}
+
 func TestReadRawTextureDataASTC(t *testing.T) {
 	mem := make([]byte, 20)
 	mem[4], mem[5] = 5, 4
@@ -139,6 +157,37 @@ func TestReadRawTextureDataASTC(t *testing.T) {
 	}
 	if !bytes.Equal(data.Mem, []byte{9, 8, 7, 6}) {
 		t.Fatalf("ASTC payload = %v", data.Mem)
+	}
+}
+
+func TestSizedTextureUsesRawPixels(t *testing.T) {
+	// The first two pixels happen to match an encoded PNG signature.
+	data := []byte{137, 80, 78, 71, 13, 10, 26, 10}
+	tex, err := NewTextureFromMemory("water.png", data, 2, 1, textures.TextureFilterLinear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := tex.takePendingData()
+	if raw == nil || raw.Width != 2 || raw.Height != 1 || raw.InputType != textures.FileFormatRaw ||
+		raw.InternalFormat != textures.TextureInputTypeRgba8 || raw.Format != textures.TextureColorFormatRgbaUnorm ||
+		!bytes.Equal(raw.Mem, data) {
+		t.Fatalf("lost raw pixels: %+v", raw)
+	}
+}
+
+func TestMemoryTextureDecodesEncodedBytes(t *testing.T) {
+	// Some callers pass fallback dimensions alongside an encoded image.
+	data := testPNG(t, []color.RGBA{{R: 80, G: 29, A: 255}}, 1, 1)
+	for _, size := range []int{0, 1, 32} {
+		tex, err := NewTextureFromMemory("opaque-id", data, size, size, textures.TextureFilterLinear)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded := tex.takePendingData()
+		if decoded == nil || decoded.Width != 1 || decoded.Height != 1 ||
+			!bytes.Equal(decoded.Mem, []byte{80, 29, 0, 255}) {
+			t.Fatalf("expected a decoded image with fallback size %d, got %+v", size, decoded)
+		}
 	}
 }
 
@@ -225,6 +274,25 @@ func TestTextureSetPendingDataDimensions(t *testing.T) {
 	tex.SetPendingDataDimensions(textures.TextureDimensionsCube)
 	if tex.pendingData.Dimensions != textures.TextureDimensionsCube {
 		t.Fatalf("Dimensions = %v, want cube", tex.pendingData.Dimensions)
+	}
+}
+
+func TestTextureReadBeforeFirstUse(t *testing.T) {
+	var g GPUDevice
+	var tex Texture
+	tex.Width, tex.Height = 2, 2
+	tex.Format = gpu_types.FormatR8g8b8a8Unorm
+	for _, layout := range []gpu_types.ImageLayout{gpu_types.ImageLayoutUndefined, gpu_types.ImageLayoutPreinitialized} {
+		tex.Layout = layout
+		if data, err := g.TextureRead(&tex); err == nil || len(data) != 0 {
+			t.Fatalf("layout %v read %d bytes, err %v", layout, len(data), err)
+		}
+		if data, err := g.TextureReadRegion(&tex, matrix.Vec4i{0, 0, 1, 1}); err == nil || len(data) != 0 {
+			t.Fatalf("layout %v read %d region bytes, err %v", layout, len(data), err)
+		}
+		if got := g.TextureReadPixel(&tex, 0, 0); got != (matrix.Color{}) || tex.Layout != layout {
+			t.Fatalf("layout %v read %v, now %v", layout, got, tex.Layout)
+		}
 	}
 }
 

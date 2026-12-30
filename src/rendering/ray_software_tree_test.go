@@ -31,6 +31,40 @@ func softwareTestInstance() rayInstance {
 	return rayInstance{mesh: m, model: matrix.Mat4Identity(), material: rayMaterialSource{tint: 0xffffffff}}
 }
 
+func TestSoftwareRayRigidSnapshot(t *testing.T) {
+	g := GPUDevice{rays: &rayRenderer{software: new(softwareRayScene)}}
+	item := softwareTestInstance()
+	mesh := item.mesh
+	source := mesh.rayData
+	capture := func() *rayMeshData {
+		return g.captureRayMesh(&mesh.MeshId, source.dynamic, source.softwareIndices)
+	}
+	if capture().dynamic == nil {
+		t.Fatal("skinned mesh lost joint data")
+	}
+	for i := range source.dynamic {
+		source.dynamic[i].JointWeights = matrix.Vec4{}
+	}
+	build := func() []uint32 {
+		var tree softwareRayTree
+		words, err := tree.build([]rayInstance{item})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return words
+	}
+	want := build()
+	mesh.rayData = capture()
+	source.dynamic[0].Position[0]++
+	if mesh.rayData.dynamic != nil || !slices.Equal(want, build()) {
+		t.Fatal("rigid snapshot is not compact and independent")
+	}
+	mesh.rayData.captureDynamic(source.dynamic)
+	if mesh.rayData.rigid != nil || slices.Equal(want, build()) {
+		t.Fatal("vertex edit retained a stale rigid snapshot")
+	}
+}
+
 func TestSoftwareRaySceneEmptyTransition(t *testing.T) {
 	var scene softwareRayScene
 	var g GPUDevice
@@ -107,7 +141,7 @@ func TestSoftwareRayTreePoseAndRevision(t *testing.T) {
 	joint := matrix.Mat4Identity()
 	joint[0], joint[2], joint[8], joint[10], joint[12] = 0, -2, 3, 0, 7
 	item.pose = &rayPose{world: []matrix.Mat4{joint}}
-	var tree softwareRayTree
+	tree := softwareRayTree{compact: true}
 	items := []rayInstance{item}
 	check := func(x, z matrix.Float) {
 		t.Helper()
@@ -175,9 +209,53 @@ func TestSoftwareRayTreeStreaming(t *testing.T) {
 	}
 }
 
+func TestSoftwareRayLeafPositions(t *testing.T) {
+	items := []rayInstance{softwareTestInstance()}
+	var tree softwareRayTree
+	words, err := tree.build(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := tree.order[0]
+	count := 0
+	for node := m.root; node < m.end; {
+		n := int(words[node+7])
+		if n == 0 {
+			node += 8
+			continue
+		}
+		if int(words[node+3]) != 8+n*(1+softwareTriangleWords) {
+			t.Fatal("missing triangle stream")
+		}
+		for j := range n {
+			first := m.indices + 3*int(words[node+8+j])
+			for k, id := range words[first : first+3] {
+				src := m.vertices + softwareVertexWords*int(id)
+				dst := node + 8 + n + softwareTriangleWords*j + 3*k
+				if !slices.Equal(words[src:src+3], words[dst:dst+3]) {
+					t.Fatal("wrong cached position")
+				}
+			}
+		}
+		count += n
+		node += int(words[node+3])
+	}
+	if count != len(m.key.data.softwareIndices)/3 {
+		t.Fatal("missing triangles")
+	}
+	// Force the optional stream out of the budget during a refit.
+	limit := len(words) - count*softwareTriangleWords
+	tree.maxBytes = uint64(4 * limit)
+	prev := tree.meshRevision
+	items[0].model[12]++
+	if w, err := tree.build(items); err != nil || !tree.compact || len(w) != limit || tree.meshRevision == prev {
+		t.Fatal("failed to rebuild the indexed tree", err)
+	}
+}
+
 func TestSoftwareRayTreeRejectsInvalidInput(t *testing.T) {
 	item := softwareTestInstance()
-	var tree softwareRayTree
+	tree := softwareRayTree{compact: true}
 	items := []rayInstance{item}
 	words, err := tree.build(items)
 	if err != nil {
@@ -208,6 +286,66 @@ func TestSoftwareRayTreeRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestSoftwareSplitOverlappingBounds(t *testing.T) {
+	// Long, overlapping X extents favor separating the two thin Y slabs
+	// despite their smaller centroid spread.
+	var items [16]softwareBound
+	for i := range items {
+		x, y := matrix.Float(i/2), matrix.Float(i%2)
+		items[i] = softwareBound{lo: matrix.Vec3{x, y, 0}, hi: matrix.Vec3{x + 50, y + .1, 1}}
+	}
+	axis, pivot := softwareSplit(items[:], matrix.Vec3{50, .1, 1}, matrix.Vec3{64, 2.1, 1})
+	if axis != 1 || !(pivot > .1 && pivot <= 2.1) {
+		t.Fatalf("expected separate slabs, got axis %d pivot %g", axis, pivot)
+	}
+}
+
+func TestSoftwareRayTreeRefit(t *testing.T) {
+	item := softwareTestInstance()
+	var tree softwareRayTree
+	var items []rayInstance
+	for i := range 12 {
+		item.model[12] = matrix.Float(i * 4)
+		items = append(items, item)
+		// Growing by another instance of the same mesh also changes
+		// topology, even when all the mesh offsets remain unchanged.
+		if _, err := tree.build(items); err != nil || tree.refits != 0 {
+			t.Fatalf("growing tree: %v, refits %d", err, tree.refits)
+		}
+	}
+	rev := tree.meshRevision
+	for frame := range 34 {
+		x := matrix.Float(60 + frame)
+		items[0].model[12], items[0].mask = x, uint32(frame+1)
+		words, err := tree.build(items)
+		if err != nil || tree.meshRevision != rev || tree.refits != (frame+1)%32 {
+			t.Fatalf("frame %d: %v, refits %d", frame, err, tree.refits)
+		}
+		root := tree.sceneOffset
+		if math.Float32frombits(words[root+4]) < float32(x+9) {
+			t.Fatal("moved placement escaped the root")
+		}
+		found := false
+		for node := root; node < len(words); {
+			tag := words[node+7]
+			if tag == 0 {
+				node += 8
+				continue
+			}
+			if tag == 1 {
+				found = true
+				if words[node+11] != items[0].mask || words[node+21] != softwareWord(-x) {
+					t.Fatal("stale mask or inverse transform")
+				}
+			}
+			node += 24
+		}
+		if !found {
+			t.Fatal("missing moved placement")
+		}
+	}
+}
+
 func TestSoftwareRayTreeVulkan(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1 for software traversal on a real driver")
@@ -218,6 +356,7 @@ func TestSoftwareRayTreeVulkan(t *testing.T) {
 	}
 	const shader = `#version 450
 #define KAIJU_SOFTWARE_GI
+#define KAIJU_DIFFUSE_RESPONSE
 layout(local_size_x=1) in;
 layout(std430,binding=0) buffer Probe { vec4 results[]; };
 layout(std430,binding=1) readonly buffer SoftwareTree { uint words[]; } softTree;
@@ -262,44 +401,46 @@ void main() {
 	masks.reserve()
 	front.mask = masks.pack(key)
 	items := []rayInstance{back, {}, front}
-	var tree softwareRayTree
-	words, err := tree.build(items)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var hits rayMaterials
-	hits.packWith(items, func(item *rayInstance) uint32 {
-		v, i := tree.meshOffsets(item)
-		return hits.appendHit(item, v, i)
-	})
-	tests := []struct {
-		input [8]matrix.Float
-		want  []matrix.Float
-	}{
-		{[8]matrix.Float{-.5, .5, 3, 8, 0, 0, -1, 3}, []matrix.Float{1, 1, 2, 0, 1, 3, .25, .25, 0, 1, 0, 1}},
-		{[8]matrix.Float{-1.25, .25, 3, 8, 0, 0, -1, 3}, []matrix.Float{1, 0, 5, 0, 0, 3, .625, .125, 0, 1, 0, 1}},
-		{[8]matrix.Float{-.5, .5, 3, 1, 0, 0, -1, 1}, []matrix.Float{0, 0, 1}},
-		{[8]matrix.Float{2, .5, 3, 8, 0, 0, -1, 8}, []matrix.Float{0, 0, 8}},
-		{[8]matrix.Float{0, .5, 3, 8, 0, 0, -1, 8}, []matrix.Float{1, 1, 2, 0, 1, 3, 0, .25}},
-		{[8]matrix.Float{-16.5, .5, -3, 8, 0, 0, 1, 8}, []matrix.Float{1, 1, 1, 0, 0, 8, .25, .25, 0, 1, 0, -1}},
-		{[8]matrix.Float{1, .5, 3, 8, -.6, 0, -.8, 2}, []matrix.Float{1, 0, 2.5, 0, 1, 3, .25, .25}},
-		{[8]matrix.Float{-.5, .5, 1, 8, 1, 0, 0, 8}, []matrix.Float{0, 0, 8}},
-	}
-	probes := make([]uint32, len(tests)*12)
-	for j, test := range tests {
-		for i, v := range test.input {
-			probes[j*12+i] = softwareWord(v)
+	for _, compact := range []bool{false, true} {
+		tree := softwareRayTree{compact: compact}
+		words, err := tree.build(items)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	bindings := [][]uint32{probes, words, {0}, {0}, {0}, {0}, {0}, masks.words, hits.records, hits.atlas}
-	if err := offscreen.RunBindings(spv, bindings, uint32(len(tests)), 1); err != nil {
-		t.Fatal(err)
-	}
-	for j, test := range tests {
-		for i, want := range test.want {
-			got := matrix.Float(math.Float32frombits(probes[j*12+i]))
-			if !(matrix.Abs(got-want) < 1e-5) {
-				t.Errorf("ray %d field %d got %g want %g", j, i, got, want)
+		hits := rayMaterials{diffuseOnly: true}
+		hits.packWith(items, func(item *rayInstance) uint32 {
+			v, i := tree.meshOffsets(item)
+			return hits.appendHit(item, v, i)
+		})
+		tests := []struct {
+			input [8]matrix.Float
+			want  []matrix.Float
+		}{
+			{[8]matrix.Float{-.5, .5, 3, 8, 0, 0, -1, 3}, []matrix.Float{1, 1, 2, 0, 1, 3, .25, .25, 0, 1, 0, 1}},
+			{[8]matrix.Float{-1.25, .25, 3, 8, 0, 0, -1, 3}, []matrix.Float{1, 0, 5, 0, 0, 3, .625, .125, 0, 1, 0, 1}},
+			{[8]matrix.Float{-.5, .5, 3, 1, 0, 0, -1, 1}, []matrix.Float{0, 0, 1}},
+			{[8]matrix.Float{2, .5, 3, 8, 0, 0, -1, 8}, []matrix.Float{0, 0, 8}},
+			{[8]matrix.Float{0, .5, 3, 8, 0, 0, -1, 8}, []matrix.Float{1, 1, 2, 0, 1, 3, 0, .25}},
+			{[8]matrix.Float{-16.5, .5, -3, 8, 0, 0, 1, 8}, []matrix.Float{1, 1, 1, 0, 0, 8, .25, .25, 0, 1, 0, -1}},
+			{[8]matrix.Float{1, .5, 3, 8, -.6, 0, -.8, 2}, []matrix.Float{1, 0, 2.5, 0, 1, 3, .25, .25}},
+			{[8]matrix.Float{-.5, .5, 1, 8, 1, 0, 0, 8}, []matrix.Float{0, 0, 8}},
+		}
+		probes := make([]uint32, len(tests)*12)
+		for j, test := range tests {
+			for i, v := range test.input {
+				probes[j*12+i] = softwareWord(v)
+			}
+		}
+		bindings := [][]uint32{probes, words, {0}, {0}, {0}, {0}, {0}, masks.words, hits.records, hits.atlas}
+		if err := offscreen.RunBindings(spv, bindings, uint32(len(tests)), 1); err != nil {
+			t.Fatal(err)
+		}
+		for j, test := range tests {
+			for i, want := range test.want {
+				got := matrix.Float(math.Float32frombits(probes[j*12+i]))
+				if !(matrix.Abs(got-want) < 1e-5) {
+					t.Errorf("compact=%v ray %d field %d got %g want %g", compact, j, i, got, want)
+				}
 			}
 		}
 	}

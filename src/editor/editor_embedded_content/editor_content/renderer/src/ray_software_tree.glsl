@@ -22,22 +22,29 @@ SoftwareRay softwareRay(vec3 origin, vec3 direction) {
 bool softwareBox(SoftwareRay ray, uint node, float limit) {
     vec3 a = softwarePoint(node) - ray.origin;
     vec3 b = softwarePoint(node+4u) - ray.origin;
-    if (any(greaterThan(mix(vec3(0.0), max(a,-b), ray.parallel), vec3(0.0)))) return false;
     a *= ray.reciprocal;
     b *= ray.reciprocal;
-    vec3 enter = mix(min(a,b), vec3(0.001), ray.parallel);
-    vec3 leave = mix(max(a,b), vec3(limit), ray.parallel);
+    // A parallel axis has reciprocal 1. Keep the interval nonempty
+    // exactly when its slab contains the origin, including either face.
+    vec3 enter = mix(min(a,b), vec3(0.0), ray.parallel);
+    vec3 leave = mix(max(a,b), mix(vec3(0.0), vec3(limit),
+                     lessThanEqual(max(a,-b),vec3(0.0))), ray.parallel);
     return max(max(enter.x, enter.y), max(enter.z, 0.001)) <=
            min(min(leave.x, leave.y), min(leave.z, limit));
 }
 
 // Solve a + u(b-a) + v(c-a) = origin + t*direction by scalar triple
 // products. Keep both face orientations and reject degenerate triangles.
-bool softwareTriangle(SoftwareRay ray, uint vertices, uint indices, float limit,
+bool softwareTriangle(SoftwareRay ray, uint vertices, uint indices, uint positions, float limit,
                       out float t, out vec2 uv) {
-    vec3 a = softwarePoint(vertices + 9u*softTree.words[indices]);
-    vec3 ab = softwarePoint(vertices + 9u*softTree.words[indices+1u]) - a;
-    vec3 ac = softwarePoint(vertices + 9u*softTree.words[indices+2u]) - a;
+    uvec3 address = positions + uvec3(0,3,6);
+    if (positions == 0u) {
+        address = vertices + 9u*uvec3(softTree.words[indices],
+            softTree.words[indices+1u], softTree.words[indices+2u]);
+    }
+    vec3 a = softwarePoint(address.x);
+    vec3 ab = softwarePoint(address.y) - a;
+    vec3 ac = softwarePoint(address.z) - a;
     vec3 normal = cross(ab,ac);
     float denominator = dot(ray.direction,normal);
     if (denominator == 0.0) return false;
@@ -55,57 +62,69 @@ bool softwareTrace(vec3 origin, vec3 direction, float limit, bool visibilityOnly
     distanceToHit = limit;
     uint node = softTree.words[0];
     if (node == 0u || limit <= 0.001) return false;
-    SoftwareRay world = softwareRay(origin,direction);
-    uint end = node + softTree.words[node+3u];
+    uint scene = node;
+    uint end = scene + softTree.words[scene+3u];
+    SoftwareRay ray = softwareRay(origin,direction);
+    uint resume = 0u, meshEnd = 0u, placement = 0u, hit = 0u;
+    uint vertices = 0u, indices = 0u, mask = 0u;
+    // Use one traversal loop for both trees. A lane that misses a mesh
+    // can continue through placements while its neighbors are in a mesh.
+    // Meshes precede the placement tree, with just one return address.
     while (node < end) {
+        if (node == meshEnd) {
+            node = resume;
+            meshEnd = 0u;
+            ray = softwareRay(origin,direction);
+            continue;
+        }
         uint next = node + softTree.words[node+3u];
-        if (!softwareBox(world,node,distanceToHit)) {
-            node = next;
-            continue;
-        }
+        // Both misses and interior hits advance without touching leaf data.
+        // Make that the common path so mixed lanes can rejoin immediately.
         uint tag = softTree.words[node+7u];
-        if (tag == 0u) {
-            node += 8u;
+        bool inside = softwareBox(ray,node,distanceToHit);
+        if (!inside || tag == 0u) {
+            node = inside ? node+8u : next;
             continue;
         }
-        uint mesh = softTree.words[node+8u];
-        uint vertices = softTree.words[node+9u];
-        uint indices = softTree.words[node+10u];
-        uint mask = softTree.words[node+11u];
-        mat4x3 transform = mat4x3(softwarePoint(node+12u), softwarePoint(node+15u),
-                                  softwarePoint(node+18u), softwarePoint(node+21u));
-        // Preserve the world ray parameter through scale and shear.
-        SoftwareRay local = softwareRay(transform * vec4(origin,1.0), mat3(transform) * direction);
-        uint meshEnd = mesh + softTree.words[mesh+3u];
-        while (mesh < meshEnd) {
-            uint skip = mesh + softTree.words[mesh+3u];
-            if (!softwareBox(local,mesh,distanceToHit)) {
-                mesh = skip;
-                continue;
-            }
-            uint count = softTree.words[mesh+7u];
-            if (count == 0u) {
-                mesh += 8u;
-                continue;
-            }
-            for (uint j = 0u; j < count; ++j) {
-                uint primitive = softTree.words[mesh+8u+j];
-                float t;
-                vec2 uv;
-                if (!softwareTriangle(local,vertices,indices+3u*primitive,distanceToHit,t,uv)) continue;
-                if (!rayMaskedHit(mask,primitive,uv)) continue;
-                if (visibilityOnly) return true;
-                distanceToHit = t;
-                instanceID = tag-1u;
-                primitiveID = primitive;
-                bary = uv;
-                worldToObject = transform;
-            }
-            mesh = skip;
+        if (node >= scene) {
+            placement = node;
+            resume = next;
+            vertices = softTree.words[node+9u];
+            indices = softTree.words[node+10u];
+            mask = softTree.words[node+11u];
+            mat4x3 transform = mat4x3(softwarePoint(node+12u), softwarePoint(node+15u),
+                                      softwarePoint(node+18u), softwarePoint(node+21u));
+            // Preserve the world ray parameter through scale and shear.
+            ray = softwareRay(transform * vec4(origin,1.0), mat3(transform) * direction);
+            node = softTree.words[node+8u];
+            meshEnd = node + softTree.words[node+3u];
+            continue;
+        }
+        // Indexed leaves end after the IDs. Larger leaves also contain
+        // three contiguous xyz positions per triangle in the same order.
+        uint positions = node + 8u + tag;
+        for (uint j = 0u; j < tag; ++j) {
+            uint primitive = softTree.words[node+8u+j];
+            float t;
+            vec2 uv;
+            uint at = positions < next ? positions + 9u*j : 0u;
+            if (!softwareTriangle(ray,vertices,indices+3u*primitive,at,distanceToHit,t,uv)) continue;
+            if (!rayMaskedHit(mask,primitive,uv)) continue;
+            if (visibilityOnly) return true;
+            distanceToHit = t;
+            hit = placement;
+            primitiveID = primitive;
+            bary = uv;
         }
         node = next;
     }
-    return distanceToHit < limit;
+    if (hit == 0u) return false;
+    // Only the closest hit needs a normal transform. Avoid carrying
+    // two complete matrices through traversal for every ray.
+    instanceID = softTree.words[hit+7u]-1u;
+    worldToObject = mat4x3(softwarePoint(hit+12u), softwarePoint(hit+15u),
+                            softwarePoint(hit+18u), softwarePoint(hit+21u));
+    return true;
 }
 
 bool softwareHit(vec3 origin, vec3 direction, float limit, out float distanceToHit,

@@ -47,7 +47,7 @@ void shadeVolume(inout vec3 rgb, inout float alpha) {
     if (min(vfxCenter.w,vfxAxes.z) <= 0.) discard;
     // Proxy interpolates NDC. Start on the near plane, including when
     // the camera is inside. The ray parameter is distance in world units.
-    vec3 nearPoint = unprojectVolume(fragTexCoords, -eyeDepth(0.));
+    vec3 nearPoint = unprojectVolume(fragTexCoords, -eyeDepth(cameraReversedZ() ? 1. : 0.));
     vec3 axis = cameraPosition.w == 0. ? normalize(nearPoint) : vec3(0.,0.,-1.);
     vec3 ray = transpose(mat3(view)) * axis;
     vec3 center = (view * vec4(vfxCenter.xyz,1.)).xyz;
@@ -61,7 +61,7 @@ void shadeVolume(inout vec3 rgb, inout float alpha) {
     float halfPath = sqrt(disc/a);
     float first = max(0.,middle-halfPath), last = middle+halfPath;
     float z = vfxReadDepth();
-    if (z < 1.) last = min(last,(-eyeDepth(z)-nearPoint.z)/axis.z);
+    if (cameraHasDepth(z)) last = min(last,(-eyeDepth(z)-nearPoint.z)/axis.z);
     if (last <= first) discard;
 
     // Evaluate the incident light along the clipped ray less often than

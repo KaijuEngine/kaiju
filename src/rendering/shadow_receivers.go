@@ -36,6 +36,31 @@ func receiverSlice(c *cascadeCameraKey, cascade int, m matrix.Mat4, size matrix.
 	return shadowReceiverSlice{toLight: toLight, near: matrix.Float(near), far: matrix.Float(far), px: p[0], py: p[5], guardX: 1 + 1/size[0], guardY: 1 + 1/size[1]}, true
 }
 
+// A render target can have an off-axis lens. In view space at depth d,
+// x = d * (ndc.x + p[8]) / p[0], with the same relation for y. Fold
+// that shear into the light transform so span, depth and hull all use
+// the same eight corners. Leave the ordinary camera path unchanged.
+func targetReceiverSlice(c *cascadeCameraKey, cascade int, m matrix.Mat4, size matrix.Vec2) (shadowReceiverSlice, bool) {
+	if c == nil || cascade < 0 || cascade >= c.count || cascade >= MaxCascades {
+		return shadowReceiverSlice{}, false
+	}
+	centered := *c
+	p := &centered.projections[cascade]
+	dx, dy := p[8], p[9]
+	p[8], p[9] = 0, 0
+	s, ok := receiverSlice(&centered, cascade, m, size)
+	if !ok {
+		return shadowReceiverSlice{}, false
+	}
+	for i := range 3 {
+		s.toLight[8+i] -= (dx/s.px)*s.toLight[i] + (dy/s.py)*s.toLight[4+i]
+		if !(matrix.Abs(s.toLight[8+i]) <= matrix.FloatMax) {
+			return shadowReceiverSlice{}, false
+		}
+	}
+	return s, true
+}
+
 // At each depth the four corners are symmetric around the optical axis.
 // Extrema of this affine projection occur on the two end faces.
 func (s *shadowReceiverSlice) span(i int) (matrix.Float, matrix.Float) {

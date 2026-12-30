@@ -1,7 +1,10 @@
 package editor_stage_view
 
 import (
+	"time"
+
 	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/rendering"
 )
 
@@ -17,6 +20,7 @@ const (
 // grid without inheriting a muted sky or disabled post-processing.
 func (v *StageView) OpenStage() {
 	v.displayContext = stageDisplay
+	v.previewSpeed.device = v.previewDevice()
 	v.Open()
 }
 
@@ -97,9 +101,10 @@ func (v *StageView) refreshViewportDisplay() {
 }
 
 type paneDisplay struct {
-	display rendering.ViewportDisplay
-	plane   rendering.GridPlane
-	snap    float32
+	display        rendering.ViewportDisplay
+	plane          rendering.GridPlane
+	snap           float32
+	stage, reduced bool
 }
 
 func (v *StageView) paneDisplaySettings() rendering.ViewportDisplay {
@@ -116,10 +121,111 @@ func (v *StageView) applyViewportDisplay(p *stageRenderViewport) {
 		return
 	}
 	d := v.paneDisplaySettings()
-	next := paneDisplay{d, cameraGridPlane(p.camera.Mode()), v.ViewportSnap()}
+	next := paneDisplay{d, cameraGridPlane(p.camera.Mode()), v.ViewportSnap(), v.displayContext == stageDisplay, v.ReducedPreview()}
 	if next != p.applied {
-		if err := p.renderView.SetViewportDisplay(d, next.plane, next.snap); err == nil {
+		var err error
+		if next.stage {
+			err = p.renderView.SetStageViewportDisplay(d, next.plane, next.snap, next.reduced)
+		} else {
+			err = p.renderView.SetViewportDisplay(d, next.plane, next.snap)
+		}
+		if err == nil {
 			p.applied = next
 		}
 	}
+}
+
+// Loading and building components can stall the CPU even on a fast graphics
+// card. Only completed GPU frames can trigger a suggestion. Quality always
+// comes from the developer's preference.
+type previewSpeed struct {
+	device     *rendering.GPUDevice
+	stage      string
+	release    func()
+	sequence   uint64
+	slowFrames int
+	pending    bool
+	offered    bool
+}
+
+func (p *previewSpeed) stop() {
+	if p.release != nil {
+		p.release()
+		p.release = nil
+	}
+	p.slowFrames = 0
+	p.pending = false
+}
+
+func (p *previewSpeed) sample(t rendering.GPUFrameTiming) {
+	if t.Sequence == 0 || t.Sequence == p.sequence || p.pending || p.offered {
+		return
+	}
+	p.sequence = t.Sequence
+	if t.Duration <= time.Second/30 {
+		p.slowFrames = 0
+		return
+	}
+	p.slowFrames++
+	if p.slowFrames >= 12 {
+		p.stop()
+		p.pending = true
+	}
+}
+
+// Recheck when entering Stage so a saved choice cannot partially disable
+// effects on a device where the reduced raster path is unavailable.
+func (v *StageView) previewDevice() *rendering.GPUDevice {
+	if v.host == nil || v.host.Window == nil || v.host.Window.GpuInstance == nil || len(v.host.Window.GpuInstance.Devices) == 0 {
+		return nil
+	}
+	g := v.host.Window.GpuInstance.PrimaryDevice()
+	caps := g.RayTracingCapabilities()
+	if g.Backend() != rendering.BackendVulkan || caps.Forced || caps.DeviceEnabled {
+		return nil
+	}
+	return g
+}
+
+func (v *StageView) canReducePreview() bool {
+	e := v.display.Environment
+	return v.displayContext == stageDisplay && v.previewSpeed.device != nil && !e.FullQuality && !e.CameraPasses
+}
+
+func (v *StageView) ReducedPreview() bool {
+	return v.canReducePreview() && v.settings != nil && v.settings.StagePreview == editor_settings.StagePreviewFaster
+}
+
+// Switching stages keeps a dismissal. Explicitly changing the preference
+// in Settings lets the developer re-enable suggestions for this session.
+func (v *StageView) SetPreviewPromptShown(shown bool) {
+	v.previewSpeed.stop()
+	v.previewSpeed.offered = shown
+}
+
+func (v *StageView) SlowPreviewPending() bool {
+	return v.previewSpeed.pending && v.canOrient()
+}
+
+func (v *StageView) updatePreviewSpeed() {
+	p := &v.previewSpeed
+	if stage := v.manager.StageId(); stage != p.stage {
+		p.stop()
+		p.stage = stage
+	}
+	if p.offered || !v.canReducePreview() || v.settings == nil || v.settings.StagePreview != editor_settings.StagePreviewAsk ||
+		v.manager.CheckStageReady() != nil {
+		p.stop()
+		return
+	}
+	if p.pending {
+		return
+	}
+	g := p.device
+	if p.release == nil {
+		p.release = g.ObserveGPUTiming()
+		p.sequence = g.GPUTiming().Sequence
+		return
+	}
+	p.sample(g.GPUTiming())
 }

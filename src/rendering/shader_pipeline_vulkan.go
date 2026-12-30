@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
-	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/coordinates"
@@ -65,9 +64,9 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		slog.Error("Failed to create pipeline layout")
 		return false
 	} else {
-		device.LogicalDevice.dbg.track(unsafe.Pointer(pLayout))
+		device.LogicalDevice.dbg.track(uint64(pLayout))
 	}
-	shader.RenderId.pipelineLayout.Handle = unsafe.Pointer(pLayout)
+	shader.RenderId.pipelineLayout.Handle = uint64(pLayout)
 	vertexInputInfo := vk.PipelineVertexInputStateCreateInfo{
 		SType:                           vulkan_const.StructureTypePipelineVertexInputStateCreateInfo,
 		VertexBindingDescriptionCount:   bDescCount,
@@ -211,9 +210,18 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		success = false
 		slog.Error("Failed to create graphics pipeline")
 	} else {
-		device.LogicalDevice.dbg.track(unsafe.Pointer(pipelines[0]))
+		device.LogicalDevice.dbg.track(uint64(pipelines[0]))
 	}
-	shader.RenderId.graphicsPipeline.Handle = unsafe.Pointer(pipelines[0])
+	shader.RenderId.graphicsPipeline.Handle = uint64(pipelines[0])
+	if success && hasDepth && renderPass.construction.Name == "opaque" &&
+		shader.data.modules != nil && shader.data.modules.opaqueDepth && len(stages) == 2 &&
+		useRigidStream() {
+		device.createOccluderPipeline(shader, pipelineInfo)
+	}
+	if success && renderPass.construction.Name == "transparent" && len(stages) == 2 &&
+		shader.data.modules != nil && shader.data.modules.sunLighting && os.Getenv("KAIJU_SUN_PIPELINE") != "0" {
+		device.createSunPipeline(shader, pipelineInfo)
+	}
 	// Keep the ordinary pipeline for mixed static and dynamic draw groups.
 	// MoltenVK's portability subset can restrict zero-stride inputs.
 	if success && runtime.GOOS != "darwin" && runtime.GOOS != "ios" && os.Getenv("KAIJU_STATIC_SPLIT") != "0" {
@@ -222,8 +230,8 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 			vertexInputInfo.PVertexBindingDescriptions = &split[0]
 			var variant vk.Pipeline
 			if vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &variant) == vulkan_const.Success {
-				shader.RenderId.staticPipeline.Handle = unsafe.Pointer(variant)
-				device.LogicalDevice.dbg.track(unsafe.Pointer(variant))
+				shader.RenderId.staticPipeline.Handle = uint64(variant)
+				device.LogicalDevice.dbg.track(uint64(variant))
 			} else {
 				slog.Warn("Failed to create static PBR pipeline, using interleaved instances")
 			}

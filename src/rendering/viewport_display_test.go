@@ -10,6 +10,52 @@ import (
 	"kaijuengine.com/rendering/lighting"
 )
 
+func TestStagePreviewRaster(t *testing.T) {
+	if !build.Editor {
+		t.Skip("editor-only preview")
+	}
+	profile := lighting.Default().Default
+	v := newRenderView(RenderViewOptions{Target: &RenderTarget{}, LayerMask: RenderLayerWorld | RenderLayerEditor, Lighting: profile}, 0)
+	r := &rayRenderer{software: new(softwareRayScene), advanced: true, defaults: RayTracingSettings{GlobalIllumination: true}}
+	g := GPUDevice{rays: r}
+	check := func(wantReduced, wantGI bool) {
+		t.Helper()
+		f := newRenderViewFrame(v)
+		w, h, reduced := g.stagePreviewRaster(f, 1088, 754, 1920, 1080)
+		if reduced != wantReduced || reduced && (w != 725 || h != 503) || r.selectSettings(&f) != wantGI {
+			t.Fatalf("raster %dx%d, reduced %v, GI %v", w, h, reduced, r.settings.GlobalIllumination)
+		}
+		if v.Lighting() != profile || (!r.forced && f.Options.Lighting.Enabled == wantReduced) {
+			t.Fatal("shadow change missing or escaped the reduced frame")
+		}
+	}
+	d := DefaultViewportDisplay()
+	set := func(slow bool) {
+		t.Helper()
+		if err := v.SetStageViewportDisplay(d, GridXZ, 1, slow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(false)
+	check(false, false)
+	set(true)
+	check(true, false)
+	r.forced = true
+	check(false, true)
+	r.forced = false
+	d.Environment.CameraPasses = true
+	set(true)
+	check(false, false)
+	d.Environment.CameraPasses = false
+	d.Environment.FullQuality = true
+	set(true)
+	check(false, true)
+	if err := v.SetViewportDisplay(DefaultViewportDisplay(), GridXZ, 1); err != nil {
+		t.Fatal(err)
+	}
+	check(false, true)
+}
+
 func TestViewportDisplayControls(t *testing.T) {
 	defaults := DefaultViewportDisplay()
 	authored := AuthoredViewportDisplay()

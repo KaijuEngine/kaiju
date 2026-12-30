@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"math"
 	"os"
 	"runtime"
 	"unsafe"
@@ -21,6 +22,57 @@ type shadowVertex struct {
 type shadowStream struct {
 	vertices []shadowVertex
 	indices  []uint32
+}
+
+// Root page ranges can be selected independently, so they cannot use the
+// reordered shadow stream. Keep the same ranges and primitive order and
+// index an existing vertex with exactly the same position at each corner.
+func rootDepthIndices(verts []Vertex, indices []uint32) []uint32 {
+	if len(verts) < 256 || len(indices) == 0 || len(indices)%3 != 0 || len(indices) > 3*len(verts) {
+		return nil
+	}
+	type bits [3]uint32
+	unique := make(map[bits]uint32, len(verts)/2)
+	remap := make([]uint32, len(indices))
+	for i, id := range indices {
+		if uint64(id) >= uint64(len(verts)) {
+			return nil
+		}
+		p := verts[id].Position
+		key := bits{math.Float32bits(float32(p[0])), math.Float32bits(float32(p[1])), math.Float32bits(float32(p[2]))}
+		at, found := unique[key]
+		if !found {
+			at = id
+			unique[key] = id
+		}
+		remap[i] = at
+	}
+	// Limit the extra buffer space to heavily split meshes.
+	if len(unique)*2 > len(verts) {
+		return nil
+	}
+	return remap
+}
+
+func (s *Shader) positionOnlyShadow() bool {
+	if !s.clipsShadowDepth() {
+		return false
+	}
+	vertex := s.data.SelectLayout("Vertex")
+	if vertex == nil {
+		return false
+	}
+	position := false
+	for _, l := range vertex.Layouts {
+		if l.Source != "in" || l.Location >= baseVertexAttributeCount {
+			continue
+		}
+		if l.Location != 0 || l.Type != "vec3" {
+			return false
+		}
+		position = true
+	}
+	return position
 }
 
 func useShadowStream() bool {
@@ -121,6 +173,7 @@ func orderShadowTriangles(verts []shadowVertex, indices []uint32) shadowStream {
 }
 
 type shadowLayout struct {
+	rigid                bool
 	offset, index, bytes uintptr
 	narrow               bool
 }

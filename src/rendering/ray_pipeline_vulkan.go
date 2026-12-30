@@ -60,16 +60,16 @@ type rayPipeline struct {
 }
 
 func (p *rayPipeline) supports(w, h uint32) bool {
-	return p.handle != nil && w > 0 && h > 0 && uint64(w) <= p.maxX && uint64(h) <= p.maxY && uint64(w)*uint64(h) <= p.maxInvocations
+	return p.handle != 0 && w > 0 && h > 0 && uint64(w) <= p.maxX && uint64(h) <= p.maxY && uint64(w)*uint64(h) <= p.maxInvocations
 }
 
 // The caller owns the layout and drains the device before retirement.
 func (p *rayPipeline) destroy(g *GPUDevice) {
 	dev := vk.Device(g.LogicalDevice.Handle)
 	p.sbt.free(dev)
-	if p.handle != nil {
+	if p.handle != 0 {
 		vk.DestroyPipeline(dev, p.handle, nil)
-		g.LogicalDevice.dbg.remove(unsafe.Pointer(p.handle))
+		g.LogicalDevice.dbg.remove(uint64(p.handle))
 	}
 	*p = rayPipeline{}
 }
@@ -102,7 +102,7 @@ func rayShaderGroups() [3]vk.RayTracingShaderGroupCreateInfoKHR {
 
 func (p *rayPipeline) init(g *GPUDevice, layout vk.PipelineLayout) (err error) {
 	props := g.LogicalDevice.rayPipelineLimits
-	if props == nil || layout == nil || g.Painter.caches == nil {
+	if props == nil || layout == 0 || g.Painter.caches == nil {
 		return errors.New("ray pipeline unavailable")
 	}
 	binding, ok := rayBindingLayoutFor(props)
@@ -113,9 +113,9 @@ func (p *rayPipeline) init(g *GPUDevice, layout vk.PipelineLayout) (err error) {
 	var stages [len(rayPipelineModules)]vk.PipelineShaderStageCreateInfo
 	defer func() {
 		for _, s := range stages {
-			if s.Module != nil {
+			if s.Module != 0 {
 				vk.DestroyShaderModule(dev, s.Module, nil)
-				g.LogicalDevice.dbg.remove(unsafe.Pointer(s.Module))
+				g.LogicalDevice.dbg.remove(uint64(s.Module))
 			}
 		}
 		if err != nil {
@@ -145,14 +145,14 @@ func (p *rayPipeline) init(g *GPUDevice, layout vk.PipelineLayout) (err error) {
 		Layout: layout, BasePipelineIndex: -1,
 	}
 	var handle vk.Pipeline
-	if res := vk.CreateRayTracingPipelinesKHR(dev, nil, 1, &info, nil, &handle); res != vc.Success {
-		if handle != nil {
+	if res := vk.CreateRayTracingPipelinesKHR(dev, 0, 1, &info, nil, &handle); res != vc.Success {
+		if handle != 0 {
 			vk.DestroyPipeline(dev, handle, nil)
 		}
 		return fmt.Errorf("creating ray tracing pipeline: %d", res)
 	}
 	p.handle = handle
-	g.LogicalDevice.dbg.track(unsafe.Pointer(handle))
+	g.LogicalDevice.dbg.track(uint64(handle))
 	handles := make([]byte, binding.handle*uint64(len(groups)))
 	if res := vk.GetRayTracingShaderGroupHandlesKHR(dev, handle, 0, uint32(len(groups)), uintptr(len(handles)), unsafe.Pointer(&handles[0])); res != vc.Success {
 		return fmt.Errorf("reading ray tracing shader handles: %d", res)

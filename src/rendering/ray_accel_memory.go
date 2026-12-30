@@ -28,10 +28,10 @@ func (b *rayBuffer) free(device vk.Device) {
 	if b.mapped != nil {
 		vk.UnmapMemory(device, b.memory)
 	}
-	if b.handle != nil {
+	if b.handle != 0 {
 		vk.DestroyBuffer(device, b.handle, nil)
 	}
-	if b.memory != nil {
+	if b.memory != 0 {
 		vk.FreeMemory(device, b.memory, nil)
 	}
 	*b = rayBuffer{}
@@ -130,9 +130,9 @@ type rayStructure struct {
 }
 
 func (a *rayStructure) free(device vk.Device) {
-	if a.handle != nil {
+	if a.handle != 0 {
 		vk.DestroyAccelerationStructureKHR(device, a.handle, nil)
-		a.handle = nil
+		a.handle = 0
 	}
 	a.backing.free(device)
 }
@@ -142,7 +142,7 @@ func (a *rayStructure) ensure(g *GPUDevice, size vk.DeviceSize, kind int32) erro
 }
 
 func (a *rayStructure) ensureStructure(g *GPUDevice, size vk.DeviceSize, kind int32, allowEviction bool) error {
-	if a.handle != nil && a.backing.size >= size {
+	if a.handle != 0 && a.backing.size >= size {
 		return nil
 	}
 	device := vk.Device(g.LogicalDevice.Handle)

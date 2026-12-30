@@ -43,7 +43,7 @@ float density(vec3 p) {
 
 void main() {
 	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
-	ivec2 size = textureSize(inputs[0],0);
+	ivec2 size = postLens.w < 0.0 ? ivec2(screenSize) : textureSize(inputs[0],0);
 	ivec2 reduced = (size+3)/4;
 	if (any(greaterThanEqual(q,reduced))) return;
 	ivec2 pixel = min(q*4+ivec2(2),size-1);

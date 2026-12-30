@@ -8,7 +8,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 )
@@ -68,8 +67,8 @@ func TestDescriptorWriteCacheInvalidates(t *testing.T) {
 func TestDescriptorSignatureChangesAcrossDescriptorGenerationOnReusedHandle(t *testing.T) {
 	var cache DescriptorWriteCache
 	var state DrawInstanceViewState
-	set := gpu_types.DescriptorSet{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(uintptr(0x1000))}}
-	globalBuffer := gpu_types.Buffer{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(uintptr(0x2000))}}
+	set := gpu_types.DescriptorSet{GpuHandle: gpu_types.GpuHandle{Handle: 0x1000}}
+	globalBuffer := gpu_types.Buffer{GpuHandle: gpu_types.GpuHandle{Handle: 0x2000}}
 	var device GPUDevice
 
 	sig0 := descriptorSignatureForDrawGroup(nil, nil, &state, 1, device.descriptorGeneration, set, globalBuffer, nil, NewDescriptorWriteSignature())

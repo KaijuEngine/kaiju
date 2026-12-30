@@ -325,6 +325,9 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 		c.renderPass = pass
 	}
 	c.pipelineInfo = sp.Compile(&device.PhysicalDevice)
+	if c.renderPass.construction.reversedZ {
+		c.pipelineInfo.reverseDepth()
+	}
 	if isVFXVertex(c.shaderInfo.Vertex) {
 		if err := c.validateVFXDepth(); err != nil {
 			return c, err

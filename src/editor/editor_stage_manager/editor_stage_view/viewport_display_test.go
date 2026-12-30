@@ -2,6 +2,7 @@ package editor_stage_view
 
 import (
 	"testing"
+	"time"
 
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_settings"
@@ -9,6 +10,79 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
+
+func TestPreviewSpeedRequiresSustainedGPUCost(t *testing.T) {
+	v := StageView{displayContext: stageDisplay, display: rendering.DefaultViewportDisplay(), settings: &editor_settings.Settings{}}
+	p := &v.previewSpeed
+	p.device = new(rendering.GPUDevice)
+	released := 0
+	p.release = func() { released++ }
+	for i := range 24 {
+		n := uint64(i + 1)
+		d := 50 * time.Millisecond
+		if n == 12 {
+			d = 10 * time.Millisecond
+		}
+		for range 2 {
+			p.sample(rendering.GPUFrameTiming{Sequence: n, Duration: d})
+		}
+		if v.SlowPreviewPending() != (n == 24) || v.ReducedPreview() {
+			t.Fatalf("sample %d: pending=%t reduced=%t", n, v.SlowPreviewPending(), v.ReducedPreview())
+		}
+	}
+	if released != 1 {
+		t.Fatal("GPU timing subscription was not released exactly once")
+	}
+	v.SetPreviewPromptShown(true)
+	p.stop() // Leaving Stage must preserve "Not now".
+	for i := range 24 {
+		p.sample(rendering.GPUFrameTiming{Sequence: uint64(25 + i), Duration: 50 * time.Millisecond})
+	}
+	if v.SlowPreviewPending() || v.ReducedPreview() {
+		t.Fatal("dismissal should keep standard detail without another prompt")
+	}
+	v.SetPreviewPromptShown(false)
+	for i := range 12 {
+		p.sample(rendering.GPUFrameTiming{Sequence: uint64(49 + i), Duration: 50 * time.Millisecond})
+	}
+	if !v.SlowPreviewPending() || v.ReducedPreview() {
+		t.Fatal("selecting Ask when slow should re-enable the suggestion only")
+	}
+	v.display.Environment.FullQuality = true
+	v.updatePreviewSpeed()
+	if v.SlowPreviewPending() {
+		t.Fatal("a queued suggestion survived a switch to full quality")
+	}
+}
+
+func TestStagePreviewNeedsConsent(t *testing.T) {
+	v := StageView{displayContext: stageDisplay, display: rendering.DefaultViewportDisplay(), settings: &editor_settings.Settings{}}
+	v.settings.StagePreview = editor_settings.StagePreviewFaster
+	if v.ReducedPreview() {
+		t.Fatal("a saved preference should not reduce quality on an unsupported device")
+	}
+	v.previewSpeed.device = new(rendering.GPUDevice)
+	for _, mode := range []string{editor_settings.StagePreviewAsk, editor_settings.StagePreviewStandard, editor_settings.StagePreviewFaster} {
+		v.settings.StagePreview = mode
+		if v.ReducedPreview() != (mode == editor_settings.StagePreviewFaster) {
+			t.Fatalf("unexpected preview for %q", mode)
+		}
+	}
+	v.display.Environment.FullQuality = true
+	if v.ReducedPreview() {
+		t.Fatal("full quality did not override the faster preview")
+	}
+	v.display.Environment.FullQuality = false
+	v.display.Environment.CameraPasses = true
+	if v.ReducedPreview() {
+		t.Fatal("camera passes did not override the faster preview")
+	}
+	v.display.Environment.CameraPasses = false
+	v.displayContext = lightingDisplay
+	if v.ReducedPreview() {
+		t.Fatal("preview quality leaked into Lighting")
+	}
+}
 
 func TestGridPlaneByCamera(t *testing.T) {
 	for mode, want := range map[editor_controls.EditorCameraMode]rendering.GridPlane{

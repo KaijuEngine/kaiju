@@ -28,6 +28,9 @@ type IntegrationGame struct {
 func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
 		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale" || testName == "font-scaled"}
+		if testName == "settings-scale-4k" {
+			g.width, g.height = 3840, 2160
+		}
 		if testName == "present-mode" {
 			g.presentMode = display.PresentModeVSync
 		}

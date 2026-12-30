@@ -181,7 +181,10 @@ For repeatable editor tests, save `Playtest/default.lua` in the game project.
 Optionally add `Playtest/default.json` containing
 `{"stage":"current","width":1280,"height":720,"fixedHz":60,"timeoutSeconds":30}`.
 Use `entry` or a saved stage ID for a different target. Omit fixedHz to
-keep the game's own timestep. With authorization to save, build and launch,
+keep the game's own timestep. Resize and script execution share 1–600 seconds
+of wall time (default 30). For a single longer run, pass `timeoutSeconds=180`
+alongside `profile` in both calls below and verify `data.timeoutSeconds`. This
+requires a matching game SDK. With authorization to save, build and launch,
 check `actions.can_run("editor.runPlaytest",{profile="default"})` in the
 editor and review `data.willSave`. Dispatch
 `actions.run("editor.runPlaytest",{profile="default"})` separately.

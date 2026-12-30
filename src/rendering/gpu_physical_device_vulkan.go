@@ -47,7 +47,7 @@ func (g *GPUPhysicalDevice) findMemoryTypeImpl(typeFilter uint32, properties gpu
 	return found
 }
 
-func (g *GPUPhysicalDevice) refreshSurfaceCapabilitiesImpl(surface unsafe.Pointer) error {
+func (g *GPUPhysicalDevice) refreshSurfaceCapabilitiesImpl(surface uint64) error {
 	defer tracing.NewRegion("GPUPhysicalDevice.refreshSurfaceCapabilitiesImpl").End()
 	var capabilities vk.SurfaceCapabilities
 	if res := vk.GetPhysicalDeviceSurfaceCapabilities(vk.PhysicalDevice(g.handle), vk.Surface(surface), &capabilities); res != vulkan_const.Success {

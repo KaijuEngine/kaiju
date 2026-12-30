@@ -76,8 +76,8 @@ func TestRayQueryDispatchOptIn(t *testing.T) {
 		}
 		pd := PhysicalDevice(unsafe.Pointer(new(int)))
 		table := dispatchFor(instance)
-		bind(pd, table, nil, nil)
-		defer release(table, nil, nil)
+		bind(pd, table, nil, 0)
+		defer release(table, nil, 0)
 		if HasRayCompactionCommands(pd) != compact {
 			t.Fatalf("unexpected compaction availability, ray queries requested=%t, missing=%q", requested, missing)
 		}

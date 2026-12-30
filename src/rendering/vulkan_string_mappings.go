@@ -644,11 +644,7 @@ func sampleCountToGpu(val string, device *GPUPhysicalDevice) gpu_types.SampleCou
 
 func formatToGpu(val string, device *GPUDevice) gpu_types.Format {
 	if val == detectDepthFormatKey {
-		if device.LogicalDevice.backend != nil {
-			return gpu_types.FormatD32Sfloat
-		}
-		return device.PhysicalDevice.FindSupportedFormat(
-			depthFormatCandidates(), gpu_types.ImageTilingOptimal, gpu_types.FormatFeatureDepthStencilAttachmentBit)
+		return device.cameraDepthFormat()
 	} else if val == swapChainFormatKey {
 		return device.LogicalDevice.SwapChain.attachmentFormat()
 	} else if res, ok := StringVkFormat[val]; ok {

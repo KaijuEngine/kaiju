@@ -16,6 +16,7 @@ import (
 // In the editor the full CPU mesh supports exact picking and snapping.
 // Packaged stages only load the metadata and roots before the first draw.
 type virtualMesh struct {
+	rootsOnly       bool
 	shadowBounds    *virtualShadowBounds
 	hierarchy       geometryHierarchyHandle
 	commands        geometryCommandPlan
@@ -47,9 +48,24 @@ func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.
 	m := newMesh(key, vertices, indices)
 	a := &virtualMesh{h: h, sourceTriangles: len(indices) / 3, vertices: vertices, indices: indices, pages: make([]geometryPage, len(h.Groups))}
 	a.shadowBounds = buildVirtualShadowBounds(vertices, h)
-	var roots geometryScratch
+	// Count root indices before gathering them. Growing vertex slices by
+	// append repeatedly copies the whole mesh during a project open.
+	count := 0
+	for i := range h.Groups {
+		if h.Root(i) {
+			for _, c := range h.Groups[i].Clusters {
+				count += int(c.Count)
+			}
+		}
+	}
+	roots := geometryScratch{
+		vertices: make([]Vertex, 0, min(len(vertices), count)),
+		indices:  make([]uint32, 0, count),
+	}
+	a.rootsOnly = true
 	for i := range h.Groups {
 		if !h.Root(i) {
+			a.rootsOnly = false
 			continue
 		}
 		a.pages[i].first = uint32(len(roots.indices))
@@ -59,8 +75,8 @@ func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.
 	}
 	m.pendingVerts = roots.vertices
 	m.pendingIndexes = roots.indices
-	m.setVisibilityGeometry(roots.vertices, roots.indices)
 	m.virtual = a
+	m.setVisibilityGeometry(roots.vertices, roots.indices)
 	return m
 }
 
@@ -74,8 +90,10 @@ func (m *MeshCache) ArchivedGeometry(key string, source func() ([]Vertex, []uint
 	h := data.Hierarchy
 	a := &virtualMesh{h: h, sourceTriangles: data.SourceTriangles, archive: data, loadSource: source, pages: make([]geometryPage, len(h.Groups))}
 	mesh := &Mesh{key: key, bounds: geometry.AABBFromMinMax(data.Min, data.Max), virtual: a}
+	a.rootsOnly = true
 	for i := range h.Groups {
 		if !h.Root(i) {
+			a.rootsOnly = false
 			continue
 		}
 		vertices, indices, err := data.ReadPage(i)
@@ -113,27 +131,27 @@ func (a *virtualMesh) ensureSource() bool {
 type geometryScratch struct {
 	vertices []Vertex
 	indices  []uint32
-	local    map[uint32]uint32
+	local    []uint32 // one-based root index for each source vertex
 }
 
 func (s *geometryScratch) appendGroup(a *virtualMesh, i int) {
 	if s.local == nil {
-		s.local = make(map[uint32]uint32)
+		s.local = make([]uint32, len(a.vertices))
 	}
 	for _, c := range a.h.Groups[i].Clusters {
 		for _, v := range a.h.Indices[c.First : c.First+c.Count] {
-			local, ok := s.local[v]
-			if !ok {
-				local = uint32(len(s.vertices))
+			local := s.local[v]
+			if local == 0 {
 				s.vertices = append(s.vertices, a.vertices[v])
+				local = uint32(len(s.vertices))
 				s.local[v] = local
 			}
-			s.indices = append(s.indices, local)
+			s.indices = append(s.indices, local-1)
 		}
 	}
 }
 
-// Root groups share one unbounded vertex map. Each streamed page is
+// Root groups share one vertex remap. Each streamed page is
 // independent and can reference at most one vertex per validated index.
 // A small reusable table avoids allocating or hashing through a Go map for
 // every index on the render thread. Zero is empty, local indices are 1-based.

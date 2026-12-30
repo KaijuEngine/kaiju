@@ -97,7 +97,7 @@ func TestVFXPassAttachments(t *testing.T) {
 		views[ref.Attachment].Handle = testReadyMeshID().vertexBuffer.Handle
 		pass.setDrawInputs(views)
 		if in := pass.drawInputs[0]; in.ImageView != vk.ImageView(views[ref.Attachment].Handle) ||
-			in.ImageLayout != vc.ImageLayoutDepthStencilReadOnlyOptimal || in.Sampler != nil {
+			in.ImageLayout != vc.ImageLayoutDepthStencilReadOnlyOptimal || in.Sampler != 0 {
 			t.Fatalf("%s bound the wrong input %+v", p.Name, in)
 		}
 	}

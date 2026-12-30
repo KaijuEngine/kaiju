@@ -82,6 +82,22 @@ func TestMaterialLightingUpgrade(t *testing.T) {
 			t.Fatal("unnecessary rebuild")
 		}
 	}
+	// A program with local light buffers but no sun specialization should
+	// be regenerated once, with the same graph and shader identity.
+	data.Program.LightingVersion = 1
+	v1, err := json.Marshal(struct {
+		rendering.MaterialData
+		Studio ms.State
+	}{data, s})
+	must(err)
+	data.Program.LightingVersion = 0
+	productV1, changed, err := materialcook.Upgrade(t.Context(), v1)
+	must(err)
+	if !changed {
+		t.Fatal("lighting v1 was not refreshed")
+	}
+	check(productV1, false)
+
 	editor := editor_embedded_content.EditorContent{Pfs: p.FileSystem()}
 	editor.SetProjectContentIndex(p.CacheDatabase().List())
 	preview, err := editor.Read("lens")

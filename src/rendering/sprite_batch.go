@@ -93,12 +93,6 @@ func spriteFrustum(camera any) (geometry.Frustum, bool) {
 				b.Dot += d
 			}
 		}
-		// ExtractPlanes uses -w <= z. Vulkan clips at z=0, whose plane is
-		// proportional to (w+z)-(w-z). This especially matters for orthographic
-		// cameras, where the looser plane admits an entire view behind the eye.
-		near, far := &frustum.Planes[4], &frustum.Planes[5]
-		near.Normal = near.Normal.Subtract(far.Normal)
-		near.Dot -= far.Dot
 	}
 	// ExtractPlanes returns unnormalized planes. Normalize just once per
 	// view, so the sphere test can compare world-space distances.

@@ -4,6 +4,7 @@ package materialcook
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,6 +29,8 @@ func Options(s ms.State, id string) materialbuild.Options {
 	}
 }
 
+var rendererStages materialbuild.StageCache
+
 // Build builds previews and published assets with the matching SDK headers.
 // A packaged editor has no on-disk shader checkout. Each job owns its temporary
 // include directory so cancelling a preview cannot disturb a concurrent save.
@@ -50,6 +53,7 @@ func Build(ctx context.Context, doc materials.Document, opt materialbuild.Option
 		return empty, err
 	}
 	defer os.RemoveAll(dir)
+	headers := sha256.New()
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return empty, err
@@ -61,10 +65,14 @@ func Build(ctx context.Context, doc materials.Document, opt materialbuild.Option
 		if err != nil {
 			return empty, err
 		}
+		fmt.Fprintf(headers, "%s\x00%d\x00", entry.Name(), len(data))
+		headers.Write(data)
 		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0600); err != nil {
 			return empty, err
 		}
 	}
 	opt.IncludeDir = dir
+	opt.StageCache = &rendererStages
+	copy(opt.IncludeDigest[:], headers.Sum(nil))
 	return materialbuild.Build(ctx, doc, opt)
 }

@@ -170,7 +170,15 @@ The traversal uses a tolerance of 0.002 in prototype space. Placement scale mult
 
 The renderer compiles pass order when a pass or shader group is added. Named attachment imports, material prepasses and shadow receivers create ordering dependencies. The sort value breaks ties between ready passes. Uploads precede graphics work, and each view submits its passes in compiled order. Vulkan attachment layouts and barriers remain explicit. The scheduler does not alias transient attachments.
 
-### Optional depth occlusion
+### Depth occlusion
+
+#### Current-frame rigid mesh occlusion
+
+On Vulkan, the default shaded view can use its rigid depth prepass to cull opaque geometry before surface shading. This applies to rigid Material Studio draws with only resident root pages. The renderer requires a compatible single-sample pass, a full-size raster, compute and indirect draws. It skips the extra pass when there are no occluder draws or fewer than one candidate triangle per four pixels. Set `KAIJU_ROOT_HIZ=0` before launch to disable this path. Explicit instance or history modes described below take precedence.
+
+The GPU builds a depth pyramid from this frame's large opaque triangles. It projects each local cluster box using the current placement and jittered camera. A cluster survives near or far plane crossings, gaps and depth ties. Only fully covered boxes behind the farthest depth in the padded rectangle can be rejected. Each indirect command covers up to four consecutive clusters of 48 triangles. The GPU trims hidden clusters at either end, preserving draw order. No previous-frame visibility or CPU readback is needed. If a shader or buffer is unavailable, the renderer keeps the original draw ranges.
+
+Geometry selection statistics describe the candidate cut. To measure actual triangles, enable `KAIJU_GPU_STATS=1` with GPU timing and compare opaque pipeline counts, including the depth prepass. The `opaque-depth`, `opaque-cull` and `opaque-late` intervals are part of the enclosing `opaque` time.
 
 #### Current-frame instance occlusion
 
@@ -218,6 +226,7 @@ glslc -O -DKAIJU_PAGED_VERTEX src/depth.vert -o spv/depth_paged.vert.spv
 glslc -O -DKAIJU_PAGED_VERTEX -DMASKED src/depth.vert -o spv/depth_masked_paged.vert.spv
 # Rebuild this consumer too when changing depth_occlusion.glsl.
 glslc -O src/virtual_geometry.comp -o spv/virtual_geometry.comp.spv
+glslc --target-env=vulkan1.1 -O src/root_occlusion.comp -o spv/root_occlusion.comp.spv
 ```
 
 `GeometryStats.IndirectPages` counts page records submitted for compute selection, including records that resolve to empty draws. `IndirectBatches` counts the corresponding multi-draw calls. `ShadowBatches` includes direct and indirect virtual geometry batches across cascades. The original comparison mode uses the source mesh in both the shaded and shadow passes.

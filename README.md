@@ -87,6 +87,12 @@ Run the executable without `guide` to open the editor. If you cloned without sub
 
 ### Breaking changes
 
+**2026-12-29 — Vulkan handles** ([#994](https://github.com/KaijuEngine/kaiju/pull/994))
+
+Only code that uses Vulkan handles directly needs updating. Non-dispatchable handles such as images, image views and fences now use `uint64` so Go’s garbage collector won’t treat GPU IDs as pointers. Replace `view != nil` with `view != 0` or `view != vk.NullImageView`. Keep using `nil` for instances, physical devices, devices, queues and command buffers.
+
+`gpu_types.GpuHandle.Handle` and the surface argument to `GPUPhysicalDevice.RefreshSurfaceCapabilities` now use `uint64`. If you access the embedded field on `gpu_types.Queue` or `GPULogicalDevice` directly, use `DispatchHandle` in place of `GpuHandle`. The promoted `Handle` field and methods are still available.
+
 **2026-12-11 — Project Content layout** ([`27dc09542`](https://github.com/KaijuEngine/kaiju/commit/27dc095427130dcc6103d9d3f0198f173646b269))
 
 Projects using the old Content database and separate configuration folders are incompatible with this version. **There is no automatic migration.** Create a new project and place your source files directly in `Content/`.

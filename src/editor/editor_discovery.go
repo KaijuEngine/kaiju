@@ -25,7 +25,7 @@ type projectIdentity struct {
 }
 
 func identity(fs *pfs.FileSystem, project projectIdentity, grants automation.Permissions, paths bool) session.Args {
-	info := session.Args{"editorVersion": EditorVersion, "permissions": session.Args{"save": grants.Save, "build": grants.Build, "launch": grants.Launch}}
+	info := session.Args{"editorVersion": EditorVersion, "permissions": session.Args{"save": grants.Save, "build": grants.Build, "launch": grants.Launch, "pluginRebuild": grants.PluginRebuild}}
 	info["nightly"] = session.Args{"tag": updater.Tag, "revision": updater.Revision, "enabled": updater.Enabled()}
 	if b, ok := debug.ReadBuildInfo(); ok {
 		for _, v := range b.Settings {

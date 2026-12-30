@@ -412,7 +412,7 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 		f.compaction.resolve(device, &s.retirement)
 	}
 	defer func() {
-		if result == nil {
+		if result == 0 {
 			f.previous = f.previous[:0]
 		}
 		s.retire(device)
@@ -425,11 +425,11 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 	limits := g.LogicalDevice.RayTracingLimits()
 	alignment := limits.MinAccelerationStructureScratchOffsetAlignment
 	if uint64(len(instances)) > limits.MaxInstanceCount {
-		return nil, errors.New("ray scene exceeds Vulkan instance limit")
+		return 0, errors.New("ray scene exceeds Vulkan instance limit")
 	}
 	inputBytes, scratchBytes, err := s.collect(g, slot, instances, limits)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	s.stats.Instances = len(s.packed)
 	if s.stats.AnimatedInstances == 0 {
@@ -446,7 +446,7 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 			busy = busy || f.top.backing.allocated >= rayCompactBudget ||
 				len(f.previous) != 0 && len(s.cache) > rayCompactCopies
 			f.retireIdleTop(device, &s.retirement)
-			return nil, nil
+			return 0, nil
 		}
 		if s.stats.AnimatedInstances == 0 {
 			f.staging.free(device)
@@ -457,16 +457,16 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 		}
 	} else {
 		if err := f.prepareBottom(g, s.pending, alignment, inputBytes, scratchBytes); err != nil {
-			return nil, err
+			return 0, err
 		}
 		if err := s.prepareSkin(g, f); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
 	count := uint32(len(s.packed))
 	top, err := f.prepareTop(g, s.packed, alignment)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	copy(unsafe.Slice((*vk.AccelerationStructureInstanceKHR)(f.input.mapped), len(s.packed)), s.packed)
 	f.previous = append(f.previous[:0], s.packed...)

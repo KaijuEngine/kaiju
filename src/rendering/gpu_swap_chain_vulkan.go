@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -87,7 +86,7 @@ func (g *GPUSwapChain) setupImpl(window RenderingContainer, inst *GPUApplication
 	if res := vk.CreateSwapchain(vk.Device(ld.Handle), &info, nil, &swapChain); res != vulkan_const.Success {
 		return fmt.Errorf("create Vulkan swapchain: %v", res)
 	}
-	g.Handle = unsafe.Pointer(swapChain)
+	g.Handle = uint64(swapChain)
 	device.LogicalDevice.dbg.track(g.Handle)
 	var swapImgCount uint32
 
@@ -104,7 +103,7 @@ func (g *GPUSwapChain) setupImpl(window RenderingContainer, inst *GPUApplication
 	}
 	g.Images = make([]TextureId, swapImgCount)
 	for i := range swapImgCount {
-		g.Images[i].Image.Handle = unsafe.Pointer(swapImageList[i])
+		g.Images[i].Image.Handle = uint64(swapImageList[i])
 		g.Images[i].Width = int(extent.Width())
 		g.Images[i].Height = int(extent.Height())
 		g.Images[i].LayerCount = 1
@@ -166,8 +165,7 @@ func (g *GPUSwapChain) createColorImpl(device *GPUDevice) error {
 func (g *GPUSwapChain) createDepthImpl(device *GPUDevice) error {
 	defer tracing.NewRegion("GPUSwapChain.createDepthImpl").End()
 	slog.Info("creating vulkan depth resources")
-	fmt := device.PhysicalDevice.FindSupportedFormat(depthFormatCandidates(),
-		gpu_types.ImageTilingOptimal, gpu_types.FormatFeatureDepthStencilAttachmentBit)
+	fmt := device.cameraDepthFormat()
 	err := device.CreateImage(&g.Depth, gpu_types.MemoryPropertyDeviceLocalBit, GPUImageCreateRequest{
 		ImageType:   gpu_types.ImageType2d,
 		MipLevels:   uint32(1),
@@ -249,20 +247,20 @@ func (g *GPUSwapChain) setupSyncObjectsImpl(device *GPUDevice) error {
 		if vk.CreateSemaphore(vkDevice, &sInfo, nil, &imgSemaphore) != vulkan_const.Success {
 			return errors.New("failed to create image semaphore")
 		}
-		dbg.track(unsafe.Pointer(imgSemaphore))
-		g.imageSemaphores[i].Handle = unsafe.Pointer(imgSemaphore)
+		dbg.track(uint64(imgSemaphore))
+		g.imageSemaphores[i].Handle = uint64(imgSemaphore)
 		if vk.CreateFence(vkDevice, &fInfo, nil, &fence) != vulkan_const.Success {
 			return errors.New("failed to create render fence")
 		}
-		dbg.track(unsafe.Pointer(fence))
-		g.renderFences[i].Handle = unsafe.Pointer(fence)
+		dbg.track(uint64(fence))
+		g.renderFences[i].Handle = uint64(fence)
 		var finishedSemaphore vk.Semaphore
 		if vk.CreateSemaphore(vkDevice, &sInfo, nil, &finishedSemaphore) != vulkan_const.Success {
 			slog.Error("Failed to create render finished semaphores")
 			return errors.New("failed to create render finished semaphores")
 		}
-		dbg.track(unsafe.Pointer(finishedSemaphore))
-		g.renderFinishedSemaphores[i].Handle = unsafe.Pointer(finishedSemaphore)
+		dbg.track(uint64(finishedSemaphore))
+		g.renderFinishedSemaphores[i].Handle = uint64(finishedSemaphore)
 	}
 	return nil
 }

@@ -1,5 +1,8 @@
 #version 450
 #define KAIJU_SOFTWARE_GI
+// softwareGISettings always selects the diffuse surface atlas. Specialize
+// away the reflection material and tangent-space normal map code.
+#define KAIJU_DIFFUSE_RESPONSE
 layout(local_size_x=8,local_size_y=8) in;
 layout(std430, binding=1) readonly buffer SoftwareTree { uint words[]; } softTree;
 #include "ray_masked.glsl"

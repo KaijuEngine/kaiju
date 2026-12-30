@@ -14,8 +14,8 @@ import (
 func TestBuiltinComputeLayouts(t *testing.T) {
 	const dir = "../editor/editor_embedded_content/editor_content/renderer/spv"
 	paths, err := filepath.Glob(filepath.Join(dir, "*.comp.spv"))
-	if err != nil || len(paths) != 32 {
-		t.Fatalf("expected 32 embedded compute variants, found %d: %v", len(paths), err)
+	if err != nil || len(paths) != 33 {
+		t.Fatalf("expected 33 embedded compute variants, found %d: %v", len(paths), err)
 	}
 	for _, path := range paths {
 		file := filepath.Base(path)
@@ -29,8 +29,11 @@ func TestBuiltinComputeLayouts(t *testing.T) {
 			case rayResolveShader:
 				checkRayIndirectLayout(t, code, spirv.Compute, 0, 6, false)
 				return
-			case rayIndirectShader, raySoftwareShader:
-				checkRayIndirectLayout(t, code, spirv.Compute, 0, 8, file == raySoftwareShader)
+			case rayIndirectShader:
+				checkRayIndirectLayout(t, code, spirv.Compute, 0, 8, false)
+				return
+			case raySoftwareShader:
+				checkRayIndirectLayout(t, code, spirv.Compute, 0, 9, true)
 				return
 			case rayEffectsShader:
 				checkRayEffectsLayout(t, code)

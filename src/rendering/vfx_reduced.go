@@ -36,10 +36,10 @@ func (r *vfxReduction) extent(full vk.Extent2D) vk.Extent2D {
 // All opt-in layers share one weighted resolve. Respect the finest explicit
 // quality requested among visible groups. Adaptive uses total projected area
 // (including overlaps), so tiny footprints keep full-resolution detail.
-func (r *vfxReduction) prepare(draws []ShaderDraw, view RenderViewFrame, extent vk.Extent2D) {
+func (r *vfxReduction) prepare(draws []ShaderDraw, view RenderViewFrame, extent vk.Extent2D, reversed bool) {
 	proj := matrix.Mat4Identity()
 	if cam := renderViewCameraForGlobals(view, nil); cam != nil {
-		proj = cam.Projection()
+		proj = rasterProjection(cam, reversed)
 	}
 	div := 4
 	adaptive := false

@@ -49,6 +49,15 @@ Editor Settings control the behavior and appearance of the Kaiju Engine Editor i
 - Enable **Use battery refresh rate** to set a separate frame rate on battery power.
 
 ### Interface
+
+Use **Settings → Editor → Interface → UI scale** to resize the editor's text, icons and controls across projects. You can also search Settings for **font size**. This preference leaves game UI unchanged.
+
+- **Automatic** follows the display scale and is the default.
+- Choose **100% to 300%** in steps of 25 percentage points for a fixed size. For example, 175% sets the editor to 175% even if the desktop uses 150%.
+- Choose **Custom** and enter a whole percentage such as **160**. Press Enter or leave the field to apply it. Press Escape to cancel an edit.
+
+The editor updates immediately and saves your choice when you leave Settings. If the controls are hard to reach, launch with `KAIJU_UI_SCALE=1` to force 100%. Choose **Automatic**, leave Settings, then restart without the variable. While the variable is set, it overrides the saved value.
+
 Adjust **UI scroll speed**, show or hide the viewport grid, and choose whether to show first-time tips.
 
 ### Viewport Display

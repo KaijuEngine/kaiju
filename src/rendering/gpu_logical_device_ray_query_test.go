@@ -245,8 +245,8 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	*(*[3]gpuVertex)(verts.mapped) = [3]gpuVertex{{}, {Position: [3]float32{1, 0, 0}}, {Position: [3]float32{0, 1, 0}}}
 	*(*[3]uint32)(indices.mapped) = [3]uint32{0, 1, 2}
 	mesh := &Mesh{MeshId: MeshId{vertexCount: 3, indexCount: 3}}
-	mesh.MeshId.vertexBuffer.Handle = unsafe.Pointer(verts.handle)
-	mesh.MeshId.indexBuffer.Handle = unsafe.Pointer(indices.handle)
+	mesh.MeshId.vertexBuffer.Handle = uint64(verts.handle)
+	mesh.MeshId.indexBuffer.Handle = uint64(indices.handle)
 	scene := []rayInstance{{mesh: mesh, model: matrix.Mat4Identity()}, {mesh: mesh, model: matrix.Mat4Identity()}}
 	scene[1].model[12] = 1
 	var accel rayAccel
@@ -265,10 +265,10 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 				vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit), vk.AccessFlags(vulkan_const.AccessShaderWriteBit|vulkan_const.AccessTransferWriteBit), vk.AccessFlags(vulkan_const.AccessHostReadBit))
 		}
 		check(vk.EndCommandBuffer(cmd))
-		check(vk.QueueSubmit(queue, 1, &vk.SubmitInfo{SType: vulkan_const.StructureTypeSubmitInfo, CommandBufferCount: 1, PCommandBuffers: &cmd}, nil))
+		check(vk.QueueSubmit(queue, 1, &vk.SubmitInfo{SType: vulkan_const.StructureTypeSubmitInfo, CommandBufferCount: 1, PCommandBuffers: &cmd}, 0))
 		accel.retirement.submitted()
 		check(vk.QueueWaitIdle(queue))
-		if (top == nil) != (len(instances) == 0) || accel.stats.Instances != len(instances) || accel.stats.BLASBuilds != blas || accel.stats.TLASBuilds != tlas {
+		if (top == 0) != (len(instances) == 0) || accel.stats.Instances != len(instances) || accel.stats.BLASBuilds != blas || accel.stats.TLASBuilds != tlas {
 			t.Fatalf("expected %d BLAS, %d TLAS builds for %d instances, got %+v", blas, tlas, len(instances), accel.stats)
 		}
 	}
@@ -278,7 +278,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	record(scene, 0, 1) // rigid motion refits the TLAS
 	record(scene[:1], 0, 1)
 	opaque := accel.cache[scene[0].meshKey(slot)]
-	if opaque == nil || opaque.structure.handle == nil {
+	if opaque == nil || opaque.structure.handle == 0 {
 		t.Fatal("missing opaque BLAS")
 	}
 	scene[1].mask = 7
@@ -286,7 +286,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	scene[1].mask = 9
 	record(scene, 0, 1)
 	masked := accel.cache[scene[1].meshKey(slot)]
-	if masked == nil || masked == opaque || masked.structure.handle == nil {
+	if masked == nil || masked == opaque || masked.structure.handle == 0 {
 		t.Fatal("missing masked BLAS")
 	}
 
@@ -298,14 +298,14 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		slot = i
 		record(nil, 0, 0)
 	}
-	if opaque.slots != 0 || masked.slots != 0 || opaque.structure.handle == nil || masked.structure.handle == nil {
+	if opaque.slots != 0 || masked.slots != 0 || opaque.structure.handle == 0 || masked.structure.handle == 0 {
 		t.Fatal("static geometry did not survive the cut independently of slot ownership")
 	}
 	if want := uint64(opaque.structure.backing.allocated + masked.structure.backing.allocated); want == 0 || accel.stats.WarmBytes != want {
 		t.Fatalf("idle BLAS bytes = %d, want %d", accel.stats.WarmBytes, want)
 	}
 	record(nil, 0, 0)
-	if f := &accel.frames[slot]; f.top.handle != nil || f.input.handle != nil || f.scratch.handle != nil {
+	if f := &accel.frames[slot]; f.top.handle != 0 || f.input.handle != 0 || f.scratch.handle != 0 {
 		t.Fatal("empty slot retained its TLAS after the grace period")
 	}
 	worker := accel.retirement.worker
@@ -348,7 +348,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	default:
 		t.Fatal("device reset did not join the retirement worker")
 	}
-	if accel.bytes() != 0 || opaque.structure.handle != nil || masked.structure.handle != nil || edited.structure.handle != nil {
+	if accel.bytes() != 0 || opaque.structure.handle != 0 || masked.structure.handle != 0 || edited.structure.handle != 0 {
 		t.Fatal("device reset leaked retained acceleration structures")
 	}
 
@@ -370,7 +370,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	record(batch, len(batch), 2)
 	record(batch, 0, 0)
 	record(nil, 0, 0)
-	if frame.top.handle != reserved || frame.input.handle != nil || frame.scratch.handle != nil {
+	if frame.top.handle != reserved || frame.input.handle != 0 || frame.scratch.handle != 0 {
 		t.Fatal("expected only the large TLAS to survive the first empty visit")
 	}
 	batch[0].model[12] = -1
@@ -408,7 +408,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 			}
 		}
 		m := &Mesh{MeshId: MeshId{vertexCount: 3 * n, indexCount: 3 * n}}
-		m.MeshId.vertexBuffer.Handle, m.MeshId.indexBuffer.Handle = unsafe.Pointer(v.handle), unsafe.Pointer(idx.handle)
+		m.MeshId.vertexBuffer.Handle, m.MeshId.indexBuffer.Handle = uint64(v.handle), uint64(idx.handle)
 		large := []rayInstance{{mesh: m, model: matrix.Mat4Identity()}}
 		record(large, 1, 2)
 		b := accel.cache[large[0].meshKey(slot)]
@@ -434,7 +434,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		}
 		slot = 0
 		record(nil, 0, 0)
-		if accel.stats.CompactionBytes != 0 || b.copying != nil || b.structure.handle == nil {
+		if accel.stats.CompactionBytes != 0 || b.copying != nil || b.structure.handle == 0 {
 			t.Fatal("incorrect release after copy fence", accel.stats)
 		}
 		accel.destroy(g)
@@ -533,7 +533,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		t.Fatal("skinning modified raster vertex data")
 	}
 	record(nil, 0, 0)
-	if len(accel.cache) != 1 || f.palette.handle != nil {
+	if len(accel.cache) != 1 || f.palette.handle != 0 {
 		t.Fatal("wrong lifetime after first slot retired")
 	}
 	slot = maxFramesInFlight - 1

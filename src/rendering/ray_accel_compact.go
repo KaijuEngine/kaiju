@@ -41,7 +41,7 @@ func (f *rayFrame) querySizes(device vk.Device, cmd vk.CommandBuffer, pending []
 			f.compaction = new(rayCompactSlot)
 		}
 		c := f.compaction
-		if c.pool == nil {
+		if c.pool == 0 {
 			info := vk.QueryPoolCreateInfo{SType: vc.StructureTypeQueryPoolCreateInfo, QueryType: vc.QueryTypeAccelerationStructureCompactedSizeKHR, QueryCount: rayCompactQueries}
 			var pool vk.QueryPool
 			if vk.CreateQueryPool(device, &info, nil, &pool) != vc.Success {
@@ -123,7 +123,7 @@ func (c *rayCompactSlot) resolve(device vk.Device, q *rayRetirement) {
 
 func (c *rayCompactSlot) destroy(device vk.Device) {
 	c.releaseCopies(device, nil)
-	if c.pool != nil {
+	if c.pool != 0 {
 		vk.DestroyQueryPool(device, c.pool, nil)
 	}
 }
