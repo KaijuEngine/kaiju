@@ -49,6 +49,15 @@ wall-clock intervals between game updates. Check the actual raster size,
 95th percentile and frames over 25 ms alongside FPS. A display-capped
 result cannot establish the GPU's maximum throughput.
 
+For mobile comparisons, record the maximum interval and compare a cooled
+run with a back-to-back run at the same raster size. Keep the full route
+and use the same sampling mode. When GPU timestamps are unavailable the
+route skips the per-frame GPU records and reports that in `TimingError`.
+Older fixtures kept about 12 MiB of unused timing records alive during a
+5,400-frame Web run, adding work to each garbage collection. Refresh
+`src/bench/route.go` from this example and rebuild the Web export before
+comparing frame pacing.
+
 ## Android
 
 For a native run leave **Settings → Project → Display → Android render scale** at 0. To test the 60 FPS profile on a separate copy, save 50 before packaging. The equivalent command in an authorized editor or headless session is `kaiju.project.set_android_render{percent=50}`. Both runs use the same probe product. Compare the recorded `Raster` and `Extent` fields and inspect HUD readability when choosing a scale for a game.

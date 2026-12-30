@@ -35,6 +35,7 @@ type webWindowState struct {
 	cursorHidden bool
 	cursor       string
 	padConnected [hid.GamepadMaxDevices]bool
+	navigator    js.Value
 	noGamepads   bool
 
 	eventsMu sync.Mutex
@@ -508,10 +509,13 @@ func destroyWindow(handle unsafe.Pointer) {
 
 // Browsers may expose navigator.getGamepads in an embedded page but reject
 // its use with SecurityError. Keep keyboard, pointer and touch usable.
-func browserGamepads() (result js.Value) {
-	navigator := js.Global().Get("navigator")
-	if !navigator.Truthy() || navigator.Get("getGamepads").Type() != js.TypeFunction {
-		return js.Undefined()
+func (st *webWindowState) browserGamepads() (result js.Value) {
+	// Cache the capability, never the changing gamepad array.
+	if st.navigator.IsUndefined() {
+		st.navigator = js.Global().Get("navigator")
+		if !st.navigator.Truthy() || st.navigator.Get("getGamepads").Type() != js.TypeFunction {
+			return js.Undefined()
+		}
 	}
 	defer func() {
 		if err := recover(); err != nil {
@@ -521,7 +525,7 @@ func browserGamepads() (result js.Value) {
 			result = js.Undefined()
 		}
 	}()
-	return navigator.Call("getGamepads")
+	return st.navigator.Call("getGamepads")
 }
 
 func (w *Window) pollGamepad() {
@@ -529,7 +533,7 @@ func (w *Window) pollGamepad() {
 	if st == nil || st.noGamepads {
 		return
 	}
-	pads := browserGamepads()
+	pads := st.browserGamepads()
 	if !pads.Truthy() {
 		st.noGamepads = true
 		return

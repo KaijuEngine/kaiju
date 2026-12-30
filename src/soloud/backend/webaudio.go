@@ -64,7 +64,7 @@ type webAudioData struct {
 	// channels is the output channel count (1 or 2).
 	channels int
 	// onaudio is the queue refill callback (released on cleanup).
-	onaudio js.Func
+	onaudio, onstate js.Func
 	// gestureFuncs are the autoplay-policy resume listeners (released and
 	// removed on cleanup).
 	gestureFuncs []js.Func
@@ -208,11 +208,6 @@ func webaudioRefill(data *webAudioData) js.Func {
 		if len(args) > 0 {
 			data.frame = js.Global().Call("requestAnimationFrame", data.onaudio)
 		}
-		state := data.ctx.Get("state")
-		data.status.Set("state", state)
-		if state.String() != "running" {
-			return nil
-		}
 		now := data.ctx.Get("currentTime").Float()
 		seconds := float64(data.samples) / float64(data.rate)
 		until := now + max(.115, seconds)
@@ -223,6 +218,34 @@ func webaudioRefill(data *webAudioData) js.Func {
 	})
 }
 
+// Autoplay and background tabs can leave the audio clock stopped indefinitely.
+// Avoid two browser callbacks and JS string conversions every frame while idle.
+func (data *webAudioData) updateClock() {
+	state := data.ctx.Get("state")
+	data.status.Set("state", state)
+	if state.String() != "running" {
+		data.stopClock()
+		return
+	}
+	if data.timer.IsUndefined() {
+		data.timer = js.Global().Call("setInterval", data.onaudio, 40)
+		if js.Global().Get("requestAnimationFrame").Truthy() {
+			data.frame = js.Global().Call("requestAnimationFrame", data.onaudio)
+		}
+	}
+}
+
+func (data *webAudioData) stopClock() {
+	if !data.timer.IsUndefined() {
+		js.Global().Call("clearInterval", data.timer)
+		data.timer = js.Undefined()
+	}
+	if !data.frame.IsUndefined() {
+		js.Global().Call("cancelAnimationFrame", data.frame)
+		data.frame = js.Undefined()
+	}
+}
+
 // webaudioCleanup mirrors the C++ xxxCleanup(Soloud*) contract.
 func webaudioCleanup(aSoloud *soloud.Soloud) {
 	if aSoloud.BackendData() == nil {
@@ -230,10 +253,9 @@ func webaudioCleanup(aSoloud *soloud.Soloud) {
 	}
 	data := aSoloud.BackendData().(*webAudioData)
 
-	js.Global().Call("clearInterval", data.timer)
-	if data.frame.Truthy() {
-		js.Global().Call("cancelAnimationFrame", data.frame)
-	}
+	data.ctx.Call("removeEventListener", "statechange", data.onstate)
+	data.onstate.Release()
+	data.stopClock()
 	data.onaudio.Release()
 
 	// Remove and release the autoplay-policy gesture listeners.
@@ -311,10 +333,6 @@ func webaudioInit(aSoloud *soloud.Soloud, aFlags uint, aSamplerate uint, aBuffer
 	// Persistent mix-health status object (window.__kaijuSoloudStatus).
 	status := js.Global().Get("Object").New()
 	status.Set("backend", "webaudio")
-	state := ctx.Get("state")
-	if state.Type() == js.TypeString {
-		status.Set("state", state.String())
-	}
 	status.Set("sampleRate", deviceRate)
 	status.Set("bufferSize", samples)
 	status.Set("channels", channels)
@@ -333,10 +351,12 @@ func webaudioInit(aSoloud *soloud.Soloud, aFlags uint, aSamplerate uint, aBuffer
 	aSoloud.SetBackendString("WebAudio")
 
 	data.onaudio = webaudioRefill(data)
-	data.timer = js.Global().Call("setInterval", data.onaudio, 40)
-	if js.Global().Get("requestAnimationFrame").Truthy() {
-		data.frame = js.Global().Call("requestAnimationFrame", data.onaudio)
-	}
+	data.onstate = js.FuncOf(func(js.Value, []js.Value) any {
+		data.updateClock()
+		return nil
+	})
+	ctx.Call("addEventListener", "statechange", data.onstate)
+	data.updateClock()
 	webaudioWireGestureListeners(data)
 	webaudioResume(data)
 	return soloud.SO_NO_ERROR

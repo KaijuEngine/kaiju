@@ -5,6 +5,7 @@ package rendering
 import (
 	"encoding/binary"
 	"fmt"
+	"syscall/js"
 	"unsafe"
 
 	"kaijuengine.com/matrix"
@@ -39,6 +40,23 @@ func (b *webGPU) resize(slot **webTexture, w, h int, format string, bpp int) *we
 
 func (b *webGPU) beginPass(color, depth *webTexture, globals webRange, cascade int, bg [4]float32, load bool) webPass {
 	p := webPass{b: b, globals: globals, cascade: cascade, color: color, depth: depth}
+	var dst, z js.Value
+	if color != nil {
+		dst, p.format = color.view, color.format
+	}
+	if depth != nil {
+		z = depth.view
+		p.width, p.height = depth.width, depth.height
+	}
+	if cascade >= 0 {
+		binary.LittleEndian.PutUint32(p.push[:], uint32(cascade))
+	}
+	clearDepth := cameraClearDepth(b.reversedZ && cascade < 0)
+	if b.frameOps.Truthy() {
+		b.frameOps.Call("beginPass", b.encoder, dst, z, bg[0], bg[1], bg[2], bg[3], load, clearDepth)
+		p.encoder = b.frameOps
+		return p
+	}
 	colors := []any{}
 	if color != nil {
 		op := "clear"
@@ -46,19 +64,24 @@ func (b *webGPU) beginPass(color, depth *webTexture, globals webRange, cascade i
 			op = "load"
 		}
 		colors = append(colors, webDict{"view": color.view, "loadOp": op, "storeOp": "store", "clearValue": []any{bg[0], bg[1], bg[2], bg[3]}})
-		p.format = color.format
 	}
 	desc := webDict{"colorAttachments": colors}
 	if depth != nil {
-		p.width, p.height = depth.width, depth.height
-		clearDepth := cameraClearDepth(b.reversedZ && cascade < 0)
 		desc["depthStencilAttachment"] = webDict{"view": depth.view, "depthLoadOp": "clear", "depthStoreOp": "store", "depthClearValue": clearDepth}
-	}
-	if cascade >= 0 {
-		binary.LittleEndian.PutUint32(p.push[:], uint32(cascade))
 	}
 	p.encoder = b.encoder.Call("beginRenderPass", desc)
 	return p
+}
+
+func (b *webGPU) loadDepth(view js.Value) js.Value {
+	if b.frameOps.Truthy() {
+		b.frameOps.Call("loadDepth", b.encoder, view)
+		return b.frameOps
+	}
+	return b.encoder.Call("beginRenderPass", webDict{
+		"colorAttachments":       []any{},
+		"depthStencilAttachment": webDict{"view": view, "depthLoadOp": "load", "depthStoreOp": "store"},
+	})
 }
 
 func (b *webGPU) render(d *Drawings, device *GPUDevice, views []RenderViewFrame) error {

@@ -4,8 +4,32 @@ package backend
 
 import (
 	"math"
+	"syscall/js"
 	"testing"
 )
+
+func TestWebAudioSuspension(t *testing.T) {
+	g := js.Global()
+	ctx := g.Get("Object").New()
+	d := webAudioData{ctx: ctx, status: g.Get("Object").New()}
+	d.onaudio = webaudioRefill(&d)
+	defer d.onaudio.Release()
+	defer d.stopClock()
+	for _, state := range []string{"suspended", "running", "running", "suspended", "running", "closed"} {
+		ctx.Set("state", state)
+		previous := d.timer
+		d.updateClock()
+		if d.status.Get("state").String() != state || d.timer.IsUndefined() != (state != "running") {
+			t.Fatalf("refill timer did not follow %s", state)
+		}
+		if state == "running" && !previous.IsUndefined() && !previous.Equal(d.timer) {
+			t.Fatal("duplicate refill timer")
+		}
+		if state != "running" && !d.frame.IsUndefined() {
+			t.Fatal("inactive audio still requests animation frames")
+		}
+	}
+}
 
 func TestWebAudioBlockClock(t *testing.T) {
 	for _, rate := range []int{44100, 48000, 96000} {

@@ -96,10 +96,7 @@ func (s *webLocalShadows) draw(b *webGPU, view RenderViewFrame, casters *RenderP
 			"depthStencil": webDict{"format": depth.format, "depthWriteEnabled": true, "depthCompare": "always"},
 		})
 	}
-	encoder := b.encoder.Call("beginRenderPass", webDict{
-		"colorAttachments":       []any{},
-		"depthStencilAttachment": webDict{"view": depth.view, "depthLoadOp": "load", "depthStoreOp": "store"},
-	})
+	encoder := b.loadDepth(depth.view)
 	defer encoder.Call("end")
 	encoder.Call("setPipeline", s.clearPipeline)
 	s.faces = s.faces[:0]

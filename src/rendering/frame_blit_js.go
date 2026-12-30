@@ -102,12 +102,18 @@ func (b *webGPU) blit(encoder, src, dst js.Value, format string, u *GlobalShader
 			bloomView = t.view
 			b.filter(encoder, t.view, t.format, "bloom", webBloom, append(entries, webEntry(2, b.upload(webBytes(words[16:20])).resource(b))))
 		}
-		entries = append(entries, webEntry(2, b.upload(webBytes(words[:])).resource(b)), webEntry(3, bloomView))
+		r := b.upload(webBytes(words[:]))
+		if b.frameOps.Truthy() {
+			p := b.filterPipeline(format, key, wgsl)
+			b.frameOps.Call("display", encoder, p, dst, src, b.sceneSampler, b.arena[r.page].buffer, r.offset, r.size, bloomView)
+			return
+		}
+		entries = append(entries, webEntry(2, r.resource(b)), webEntry(3, bloomView))
 	}
 	b.filter(encoder, dst, format, key, wgsl, entries)
 }
 
-func (b *webGPU) filter(encoder, dst js.Value, format, key, wgsl string, entries []any) {
+func (b *webGPU) filterPipeline(format, key, wgsl string) js.Value {
 	p := b.blits[key]
 	if !p.Truthy() {
 		module := b.device.Call("createShaderModule", webDict{"code": webTriangle + wgsl, "label": key})
@@ -117,6 +123,11 @@ func (b *webGPU) filter(encoder, dst js.Value, format, key, wgsl string, entries
 		})
 		b.blits[key] = p
 	}
+	return p
+}
+
+func (b *webGPU) filter(encoder, dst js.Value, format, key, wgsl string, entries []any) {
+	p := b.filterPipeline(format, key, wgsl)
 	group := b.device.Call("createBindGroup", webDict{"layout": p.Call("getBindGroupLayout", 0), "entries": entries})
 	pass := encoder.Call("beginRenderPass", webDict{"colorAttachments": []any{webDict{"view": dst, "loadOp": "clear", "storeOp": "store"}}})
 	pass.Call("setPipeline", p)

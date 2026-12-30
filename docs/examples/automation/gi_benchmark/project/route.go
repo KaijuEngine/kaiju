@@ -176,7 +176,7 @@ func (r *Route) Update(c engine.Context, _ matrix.Float) {
 	mode := modes[index]
 	if i == 0 {
 		r.uploads = 0
-		r.data = make([]rendering.GPUFrameTiming, frames)
+		r.data = nil
 		r.wall = make([]float64, frames)
 		r.path.place(c, 0)
 		if err := mode.apply(v); err != nil {
@@ -194,6 +194,9 @@ func (r *Route) Update(c engine.Context, _ matrix.Float) {
 			}
 			r.report.Extent, r.report.Raster = extent, raster
 			if d.GPUTiming().Supported {
+				// A long run holds thousands of pointer-bearing pass records.
+				// Don't make GC scan them on backends without timestamps.
+				r.data = make([]rendering.GPUFrameTiming, frames)
 				d.CaptureGPUTimings(r.data)
 			}
 		})
@@ -277,6 +280,10 @@ func (r *Route) Update(c engine.Context, _ matrix.Float) {
 	r.frame++
 }
 func (s *sample) addGPU(data []rendering.GPUFrameTiming) {
+	if len(data) == 0 {
+		s.TimingError = "GPU timestamps unavailable"
+		return
+	}
 	var whole, opaque []float64
 	var prev uint64
 	for _, v := range data {

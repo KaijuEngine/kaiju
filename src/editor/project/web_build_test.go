@@ -20,6 +20,49 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
+func TestWebFrameBacklog(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("optional Node.js not installed")
+	}
+	_, commands, ok := strings.Cut(string(webLoader), "// Kaiju WebGPU command stream v1")
+	if !ok {
+		t.Fatal("missing WebGPU command stream")
+	}
+	// Simulate three frames in flight, completion before reuse, then a
+	// rejected fence. The JS fast path must preserve webGPU.End semantics.
+	script := commands + `
+const assert = require("node:assert/strict");
+const fences = [];
+const queue = {
+    submit() {},
+    onSubmittedWorkDone() {
+        const f = {};
+        f.promise = new Promise((resolve, reject) => { f.resolve = resolve; f.reject = reject; });
+        fences.push(f);
+        return f.promise;
+    }
+};
+const ops = kaijuWebFrameV1({queue}, {getCurrentTexture() {}});
+const submit = () => ops.submit({copyTextureToTexture() {}, finish() {}}, {}, 8, 8);
+(async () => {
+    assert.equal(submit(), undefined);
+    assert.equal(submit(), undefined);
+    const pending = submit();
+    assert.equal(pending, fences[0].promise);
+    fences[0].resolve();
+    fences[1].resolve();
+    fences[2].reject(new Error("queue lost"));
+    await pending;
+    assert.equal(submit(), undefined);
+    await assert.rejects(submit(), /queue lost/);
+})().catch(e => { console.error(e); process.exitCode = 1; });
+`
+	if out, err := exec.Command(node, "-e", script).CombinedOutput(); err != nil {
+		t.Fatalf("frame submission: %v\n%s", err, out)
+	}
+}
+
 func TestWebChunkSetting(t *testing.T) {
 	fs, err := pfs.New(t.TempDir())
 	if err != nil {

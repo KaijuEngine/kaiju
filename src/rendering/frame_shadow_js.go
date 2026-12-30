@@ -144,10 +144,7 @@ func (s *webSunShadows) patch(b *webGPU, depth *webTexture, area shadowUpdate, g
 			"depthStencil": webDict{"format": depth.format, "depthWriteEnabled": true, "depthCompare": "always"},
 		})
 	}
-	encoder := b.encoder.Call("beginRenderPass", webDict{
-		"colorAttachments":       []any{},
-		"depthStencilAttachment": webDict{"view": depth.view, "depthLoadOp": "load", "depthStoreOp": "store"},
-	})
+	encoder := b.loadDepth(depth.view)
 	scale := lightDepthMapWidth / depth.width
 	encoder.Call("setScissorRect", area.x/scale, area.y/scale, area.w/scale, area.h/scale)
 	encoder.Call("setPipeline", s.clear)

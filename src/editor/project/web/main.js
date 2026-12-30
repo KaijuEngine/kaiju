@@ -116,9 +116,79 @@ async function startGame() {
 startGame().catch(showError);
 
 // Kaiju WebGPU command stream v1
+// Keep short-lived WebGPU descriptors and completed fences in JS. Passing
+// each object through syscall/js would queue a Go finalizer for every one.
+globalThis.kaijuWebFrameV1 = function (device, context) {
+    const queue = device.queue;
+    let older, newer;
+    // Only one pass can be open on the frame encoder. Keep that transient
+    // handle here so even a cached shadow draw needs no new Go reference.
+    const ops = {
+        activePass: null,
+        beginPass(encoder, color, depth, r, g, b, a, load, clearDepth) {
+            const desc = { colorAttachments: [] };
+            if (color) desc.colorAttachments.push({
+                view: color, clearValue: [r, g, b, a],
+                loadOp: load ? "load" : "clear", storeOp: "store"
+            });
+            if (depth) desc.depthStencilAttachment = {
+                view: depth, depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: clearDepth
+            };
+            this.activePass = encoder.beginRenderPass(desc);
+        },
+        loadDepth(encoder, view) {
+            this.activePass = encoder.beginRenderPass({
+                colorAttachments: [],
+                depthStencilAttachment: { view, depthLoadOp: "load", depthStoreOp: "store" }
+            });
+        },
+        end() {
+            this.activePass.end();
+            this.activePass = null;
+        },
+        display(encoder, pipeline, dst, src, sampler, buffer, offset, size, bloom) {
+            const group = device.createBindGroup({
+                layout: pipeline.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: src }, { binding: 1, resource: sampler },
+                    { binding: 2, resource: { buffer, offset, size } }, { binding: 3, resource: bloom }
+                ]
+            });
+            const pass = encoder.beginRenderPass({
+                colorAttachments: [{ view: dst, loadOp: "clear", storeOp: "store" }]
+            });
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, group);
+            pass.draw(3);
+            pass.end();
+        },
+        submit(encoder, screen, width, height) {
+            encoder.copyTextureToTexture({ texture: screen }, { texture: context.getCurrentTexture() },
+                [width, height, 1]);
+            queue.submit([encoder.finish()]);
+            // Match the two-frame backlog limit. Only cross back to Go with
+            // a promise if the oldest submission is still pending or failed.
+            const wait = older?.pending;
+            older = newer;
+            const fence = { pending: queue.onSubmittedWorkDone() };
+            newer = fence;
+            fence.pending.then(() => { fence.pending = undefined; }, () => {});
+            return wait;
+        }
+    };
+    // Direct draws interleaved with scissor and viewport updates share
+    // the same pass as the batched command stream below.
+    for (const name of ["setPipeline", "setBindGroup", "setVertexBuffer", "setIndexBuffer",
+        "setScissorRect", "setViewport", "draw", "drawIndexed"]) {
+        ops[name] = (...args) => ops.activePass[name](...args);
+    }
+    return ops;
+};
+
 // Synchronously replay one draw list. The caller reuses the words immediately
 // after this function returns. Keep opcodes in sync with frame_commands_js.go.
 globalThis.kaijuWebDrawsV1 = function (pass, refs, words, length) {
+    pass = pass.activePass ?? pass;
     let i = 0;
     while (i < length) {
         switch (words[i++]) {
