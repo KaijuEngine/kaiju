@@ -19,6 +19,8 @@ import (
 // editor thread. Preparation does not publish any Stage edits.
 type StageImport struct {
 	reader    kaiju_mesh.MeshReader
+	loaded    map[string]stageMesh
+	failed    map[string]error
 	pending   []string
 	textures  []string
 	decoded   chan decodedMesh
@@ -33,6 +35,51 @@ const drawsPerFrame = 16
 type stageMesh struct {
 	mesh *rendering.Mesh
 	snap []matrix.Vec3
+}
+
+// A stage often interleaves parts of several large models. Keep entity and
+// draw order intact, but decode each file once with the single-model reader.
+func stageMeshGroups(entities []stages.EntityDescription) [][]string {
+	var groups [][]string
+	index := make(map[string]int)
+	seen := make(map[string]bool)
+	var visit func([]stages.EntityDescription)
+	visit = func(list []stages.EntityDescription) {
+		for i := range list {
+			e := &list[i]
+			if key := e.Mesh; key != "" && !seen[key] {
+				seen[key] = true
+				asset := kaiju_mesh.ParseMeshRef(key).Asset
+				n, ok := index[asset]
+				if !ok {
+					n = len(groups)
+					index[asset] = n
+					groups = append(groups, nil)
+				}
+				groups[n] = append(groups[n], key)
+			}
+			visit(e.Children)
+		}
+	}
+	visit(entities)
+	return groups
+}
+
+func (task *StageImport) loadStageMeshes(host *engine.Host, entities []stages.EntityDescription) {
+	task.loaded = make(map[string]stageMesh)
+	task.failed = make(map[string]error)
+	for _, group := range stageMeshGroups(entities) {
+		var reader kaiju_mesh.MeshReader
+		for _, key := range group {
+			data := decodeStageMesh(key, host, &reader)
+			if data.err != nil {
+				// Preserve the normal per-entity missing mesh policy.
+				task.failed[key] = data.err
+				continue
+			}
+			task.loaded[key] = data.upload(host)
+		}
+	}
 }
 
 func NewStageImport(before, after stages.Stage) *StageImport {
@@ -224,6 +271,10 @@ func (task *StageImport) SubmitDraws(host *engine.Host) <-chan struct{} {
 }
 
 func (task *StageImport) load(key string, host *engine.Host) (stageMesh, error) {
+	if task.loaded != nil {
+		// Immutable snap positions are shared only within this load.
+		return task.loaded[key], task.failed[key]
+	}
 	if data, ok := task.ready[key]; ok {
 		if mesh, _ := host.MeshCache().FindMesh(key); mesh != data.mesh {
 			return stageMesh{}, errors.New("mesh changed during Stage import")

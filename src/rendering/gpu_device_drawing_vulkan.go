@@ -180,11 +180,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	// Temporal reconstruction returns to the full composite extent.
 	// A direct offscreen view keeps its rectangle through the final blit.
 	switch name := renderPass.construction.Name; name {
-	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine":
+	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine", "gizmo_overlay":
 		if state := g.globalUniformsForView(view.Key()); state != nil {
 			if state.targetSubrect {
 				ext = vk.Extent2D{Width: uint32(state.raster[0]), Height: uint32(state.raster[1])}
-			} else if name != "combine" && state.temporal.upscaling() {
+			} else if name != "combine" && name != "gizmo_overlay" && state.temporal.upscaling() {
 				ext = state.temporal.rasterExtent()
 			}
 		}

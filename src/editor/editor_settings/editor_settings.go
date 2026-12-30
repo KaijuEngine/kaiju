@@ -30,10 +30,16 @@ const (
 	MaxUIScalePercent      = 300
 	settingsFileName       = "settings.json"
 	maxRecentProjectsCount = 5
+
+	// Existing installations start at standard detail and ask before reducing it.
+	StagePreviewAsk      = ""
+	StagePreviewStandard = "standard"
+	StagePreviewFaster   = "faster"
 )
 
 type Settings struct {
 	TouchpadMode          string
+	StagePreview          string
 	LastBuildMode         string   `visible:"false"`
 	RecentProjects        []string `visible:"false"`
 	RefreshRate           int32    `clamp:"60,0,320"`
@@ -324,6 +330,9 @@ func (s *Settings) decodeSettings(decoder *json.Decoder) error {
 		percent = 0
 	}
 	s.UIScalePercent = percent
+	if s.StagePreview != StagePreviewStandard && s.StagePreview != StagePreviewFaster {
+		s.StagePreview = StagePreviewAsk
+	}
 	if stored.WebAPI != nil {
 		s.MCP = MCPSettings{Port: stored.WebAPI.Port, APIKey: stored.WebAPI.APIKey}
 	}

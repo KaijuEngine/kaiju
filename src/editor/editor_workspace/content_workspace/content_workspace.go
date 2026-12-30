@@ -280,6 +280,11 @@ func (w *ContentWorkspace) Hotkeys() []common_workspace.HotKey {
 }
 
 func (w *ContentWorkspace) Update(deltaTime float64) {
+	if ids := w.contentLoader.VisiblePreviews(w.contentList); len(ids) != 0 {
+		if previewer := w.editor.ContentPreviewer(); previewer != nil {
+			previewer.GeneratePreviews(ids)
+		}
+	}
 	w.audio.update(deltaTime)
 }
 
@@ -354,6 +359,7 @@ func ImportPaths(paths []string, pfs *project_file_system.FileSystem, cache *con
 }
 
 func (w *ContentWorkspace) toggleListView(e *document.Element) {
+	w.contentLoader.InvalidateTiles()
 	w.isListMode = e.Attribute("id") == "listView"
 	w.Doc.SetElementClassesWithoutApply(w.el("gridView"), "icon", "view")
 	w.Doc.SetElementClassesWithoutApply(w.el("listView"), "icon", "view")
@@ -424,14 +430,10 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	w.orderEntries()
 	w.refreshFilters()
 	w.runFilter()
-	previewIDs := make([]string, 0, len(ccAll))
 	for _, cc := range ccAll {
 		if !cc.Missing && !cc.IsTexture() {
-			previewIDs = append(previewIDs, cc.Id())
+			w.contentLoader.DeferPreview(cc.Id())
 		}
-	}
-	if previewer := w.editor.ContentPreviewer(); previewer != nil {
-		previewer.GeneratePreviews(previewIDs)
 	}
 }
 

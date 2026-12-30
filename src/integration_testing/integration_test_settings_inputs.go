@@ -136,6 +136,8 @@ func testSettingsInputs(host *engine.Host) {
 	if err := w.Initialize(extensions); err != nil {
 		panic(err)
 	}
+	// A prompt in Stage can set the preference after Settings was initialized.
+	ed.settings.StagePreview = editor_settings.StagePreviewFaster
 	w.Open()
 	updateID := host.Updater.AddUpdate(w.Update)
 	doc := w.Doc
@@ -264,6 +266,16 @@ func testSettingsInputs(host *engine.Host) {
 	}
 	clickNav(20, "navEditor")
 	host.RunAfterFrames(23, func() {
+		preview := element("StagePreview").UI.ToSelect()
+		if preview.Name() != "Faster" {
+			panic("Stage preview choice missing from Settings")
+		}
+		for i, want := range []string{editor_settings.StagePreviewAsk, editor_settings.StagePreviewStandard, editor_settings.StagePreviewFaster, editor_settings.StagePreviewAsk} {
+			preview.PickOption(i % 3)
+			if ed.settings.StagePreview != want {
+				panic("Stage preview preference did not follow picker")
+			}
+		}
 		picker := element("TouchpadMode").UI.ToSelect()
 		if picker.Name() != "Automatic" {
 			panic("wrong initial touchpad mode")

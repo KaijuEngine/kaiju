@@ -623,7 +623,8 @@ func deserializeGLBSet(data []byte) (KaijuMeshSet, error) {
 	if err != nil {
 		return KaijuMeshSet{}, err
 	}
-	meshes := LoadedResultToKaijuMesh(res)
+	// This private decode result has no other owner.
+	meshes := convertMeshes(res, true)
 	if len(meshes) == 0 {
 		return KaijuMeshSet{}, errors.New("glb contains no meshes")
 	}

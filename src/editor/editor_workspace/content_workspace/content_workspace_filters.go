@@ -218,6 +218,7 @@ func (w *ContentWorkspace) applyFilters() {
 }
 
 func (w *ContentWorkspace) filterEntries() {
+	w.contentLoader.InvalidateTiles()
 	prefix := w.cache.Destination() + "/"
 	count, total := 0, 0
 	changed := false

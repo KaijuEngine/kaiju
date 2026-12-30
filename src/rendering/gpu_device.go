@@ -588,6 +588,19 @@ func renderViewsForGlobalUniforms(views []RenderViewFrame) func(func(RenderViewF
 	}
 }
 
+// Use the existing direct-to-subrectangle path. Only the 3D passes and
+// their composite shrink. Picking and the editor UI have separate passes.
+func (g *GPUDevice) stagePreviewRaster(v RenderViewFrame, w, h, width, height int) (int, int, bool) {
+	d := v.Options.viewportDisplay()
+	if d == nil || !d.reduced || v.ViewMode() != RenderViewModeNormal ||
+		v.Target() == nil || v.SceneSize.X != 0 || v.SceneSize.Y != 0 ||
+		w <= 0 || h <= 0 || width <= 0 || height <= 0 ||
+		(g.rays != nil && (g.rays.forced || g.rays.software == nil)) {
+		return w, h, false
+	}
+	return min(width, (2*w+1)/3), min(height, (2*h+1)/3), true
+}
+
 // Small world textures can use a subrectangle of the shared Vulkan
 // attachments. Keep four samples per axis, the original projection and
 // full-size shadow maps. Only the final blit changes the output size.
@@ -625,9 +638,18 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	viewCamera := renderViewCameraForGlobals(view, camera)
 	pixels := cameras.LayoutOf(viewCamera)
 	state.targetSubrect = false
+	reduced := false
 	if ld.backend == nil && view.Target() != nil && !pixels.Active() && !view.IsDestroyed() &&
 		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
-		w, h, ok := view.targetRaster(int(screenSize[0]), int(screenSize[1]), int(ld.SwapChain.Extent.Width()), int(ld.SwapChain.Extent.Height()))
+		width, height := int(ld.SwapChain.Extent.Width()), int(ld.SwapChain.Extent.Height())
+		w, h := int(screenSize[0]), int(screenSize[1])
+		w, h, reduced = g.stagePreviewRaster(view, w, h, width, height)
+		ok := reduced
+		if reduced {
+			view.Options.TemporalAA = false
+		} else {
+			w, h, ok = view.targetRaster(w, h, width, height)
+		}
 		if ok {
 			screenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
 			state.targetSubrect = true
@@ -752,6 +774,12 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	background := matrix.Vec4{0, 0, 0, 1}
 	if display := view.Options.viewportDisplay(); display != nil {
 		display.apply(&ubo, &state.request)
+		if reduced {
+			// Keep grading, fog and direct light. Avoid full-frame history,
+			// metering, bloom, shafts and screen-space lighting in this preview.
+			state.request = postRequest{}
+			ubo.SceneIndirect = matrix.Vec4{}
+		}
 		if !display.environment.CameraPasses {
 			// Only override this frame's copy. Keep grading and temporal resolve.
 			profile.Post.BypassPasses = true

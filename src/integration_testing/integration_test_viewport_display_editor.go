@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
@@ -33,6 +34,7 @@ func testViewportDisplayEditor(host *engine.Host) {
 		panic(err)
 	}
 	ed.settings.ShowGrid = true
+	ed.settings.StagePreview = editor_settings.StagePreviewStandard
 	if err := ed.contentPreview.Initialize(ed); err != nil {
 		panic(err)
 	}
@@ -46,6 +48,9 @@ func testViewportDisplayEditor(host *engine.Host) {
 	}
 	stage.Open()
 	view := ed.StageView()
+	gpu := host.Window.GpuInstance.PrimaryDevice()
+	caps := gpu.RayTracingCapabilities()
+	canReduce := gpu.Backend() == rendering.BackendVulkan && !caps.Forced && !caps.DeviceEnabled
 	view.SetLightingProfiles(lighting.Default(), false)
 	const output = ".cache/viewport/editor/"
 	if err := os.MkdirAll(output, 0755); err != nil {
@@ -116,6 +121,19 @@ func testViewportDisplayEditor(host *engine.Host) {
 		}
 		click(s, "environmentTab")
 		click(s, "editing")
+		quality, ok := s.GetElementById("fullQuality")
+		if !ok || quality.UI.ToCheckbox().IsChecked() || view.ReducedPreview() {
+			panic("Editing should respect standard Stage preview detail")
+		}
+		ed.settings.StagePreview = editor_settings.StagePreviewFaster
+		if view.ReducedPreview() != canReduce {
+			panic("Stage did not apply the faster preview preference")
+		}
+		quality.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+		quality.UI.ExecuteEvent(ui.EventTypeChange)
+		if !view.ViewportDisplay().Environment.FullQuality || view.ReducedPreview() {
+			panic("full quality checkbox did not update the viewport")
+		}
 		passes, ok := s.GetElementById("cameraPasses")
 		if !ok || passes.UI.ToCheckbox().IsChecked() || !view.ViewportDisplay().Environment.CameraEffects {
 			panic("Editing should bypass only the camera passes")
@@ -130,7 +148,7 @@ func testViewportDisplayEditor(host *engine.Host) {
 			panic("RGB input did not enable custom background")
 		}
 		click(s, "resetEnvironment")
-		if view.ViewportDisplay().Environment != rendering.DefaultViewportDisplay().Environment || passes.UI.ToCheckbox().IsChecked() {
+		if view.ViewportDisplay().Environment != rendering.DefaultViewportDisplay().Environment || passes.UI.ToCheckbox().IsChecked() || quality.UI.ToCheckbox().IsChecked() {
 			panic("environment did not reset")
 		}
 		click(s, "modeling")
@@ -165,7 +183,7 @@ func testViewportDisplayEditor(host *engine.Host) {
 		stage.Close()
 		light.Open()
 		active = light.Update
-		if view.EffectiveViewportDisplay() != configured.Effective(true) || view.ViewportDisplay() != configured {
+		if view.EffectiveViewportDisplay() != configured.Effective(true) || view.ViewportDisplay() != configured || view.ReducedPreview() {
 			panic("Stage override leaked into Lighting")
 		}
 		click(light.Doc, "lightingDisplay")
@@ -183,7 +201,7 @@ func testViewportDisplayEditor(host *engine.Host) {
 		light.Close()
 		stage.Open()
 		active = stage.Update
-		if view.EffectiveViewportDisplay() != configured || view.SavedViewportDisplay().Grid.Opacity == .4 {
+		if view.EffectiveViewportDisplay() != configured || view.SavedViewportDisplay().Grid.Opacity == .4 || view.ReducedPreview() != canReduce {
 			panic("session edit or Stage restoration failed")
 		}
 		if err := view.SetViewportDisplay(rendering.DefaultViewportDisplay()); err != nil {

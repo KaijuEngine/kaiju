@@ -156,6 +156,8 @@ func (w *SettingsWorkspace) Open() {
 	grid := w.element("ShowGrid")
 	grid.UI.ToCheckbox().SetCheckedWithoutEvent(w.editorSettings.ShowGrid)
 	w.syncToggle(grid)
+	// A Stage prompt can change the preference while Settings is closed.
+	w.syncStagePreview()
 	w.refreshMCPStatus()
 	w.refreshStages()
 	w.reviewPackaging()
@@ -359,6 +361,8 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		}
 		common_workspace.SetObjectValueFromUI(w.editorSettings, e)
 		switch path {
+		case "StagePreview":
+			w.editor.StageView().SetPreviewPromptShown(false)
 		case "EditorCamera.ViewDistance":
 			camera := &w.editorSettings.EditorCamera
 			if distance := camera.EffectiveViewDistance(); camera.ViewDistance != distance {

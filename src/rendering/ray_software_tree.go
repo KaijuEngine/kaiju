@@ -94,7 +94,7 @@ func (t *softwareRayTree) update(instances []rayInstance) error {
 		m := t.meshes[k]
 		if m == nil {
 			id := &item.mesh.MeshId
-			if k.data == nil || len(k.data.dynamic) != int(id.vertexCount) || len(k.data.softwareIndices) != int(id.indexCount) {
+			if k.data == nil || k.data.softwareVertexCount() != int(id.vertexCount) || len(k.data.softwareIndices) != int(id.indexCount) {
 				return errors.New("software ray mesh has no matching vertex and index snapshot")
 			}
 			m = &softwareMesh{key: k}
@@ -251,10 +251,11 @@ const softwareVertexWords = 9
 const softwareTriangleWords = 3 * 3 // three xyz positions
 
 func (t *softwareRayTree) packMesh(m *softwareMesh) error {
-	verts, indices := m.key.data.dynamic, m.key.data.softwareIndices
+	data := m.key.data
+	vertexCount, indices := data.softwareVertexCount(), data.softwareIndices
 	count := len(indices) / 3
 	// At least ceil(count/4) leaves and one fewer branch nodes.
-	minWords := uint64(len(verts))*softwareVertexWords + uint64(len(indices)) + uint64(count) + 16*((uint64(count)+3)/4) - 8
+	minWords := uint64(vertexCount)*softwareVertexWords + uint64(len(indices)) + uint64(count) + 16*((uint64(count)+3)/4) - 8
 	if !t.compact {
 		minWords += uint64(count) * softwareTriangleWords
 	}
@@ -263,8 +264,14 @@ func (t *softwareRayTree) packMesh(m *softwareMesh) error {
 	}
 	t.words = slices.Grow(t.words, int(minWords))
 	m.vertices = len(t.words)
-	for i := range verts {
-		v := &verts[i]
+	for i := range vertexCount {
+		var v *Vertex
+		if data.rigid != nil {
+			r := &data.rigid[i]
+			v = &Vertex{Position: r.position, Normal: r.normal, UV0: r.uv, Color: r.color}
+		} else {
+			v = &data.dynamic[i]
+		}
 		p, n := v.Position, v.Normal
 		if m.key.pose != nil {
 			p, n = softwareSkin(v, m.key.pose)
@@ -285,7 +292,7 @@ func (t *softwareRayTree) packMesh(m *softwareMesh) error {
 		var b softwareBound
 		b.id = uint32(i)
 		for j, id := range indices[3*i : 3*i+3] {
-			if id >= uint32(len(verts)) {
+			if id >= uint32(vertexCount) {
 				return errors.New("invalid software ray triangle index")
 			}
 			k := m.vertices + int(id)*softwareVertexWords
