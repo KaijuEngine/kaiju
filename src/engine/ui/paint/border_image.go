@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/textures"
 )
 
 // Metric distinguishes numeric border factors, source/destination percentages,
@@ -26,6 +27,26 @@ func DefaultBorderImage() BorderImage {
 	for i := range 4 {
 		b.Slice[i] = Metric{100, "%"}
 		b.Width[i] = Metric{1, ""}
+	}
+	return b
+}
+
+// BackgroundSlices shares source cuts and destination widths between the
+// texture editor preview and the UI rasterizer. CSS border images have
+// their own explicit widths and do not use texture display scale.
+func BackgroundSlices(src *image.NRGBA, ns textures.NineSlice) BorderImage {
+	b := DefaultBorderImage()
+	b.Source, b.Fill = src, !ns.OmitCenter
+	if ns.Repeat != "" {
+		b.Repeat = [2]string{ns.Repeat, ns.Repeat}
+	}
+	scale := ns.EffectiveDisplayScale()
+	for i, n := range [4]int{ns.Top, ns.Right, ns.Bottom, ns.Left} {
+		b.Slice[i] = Metric{Value: float32(n)}
+		b.Width[i] = Metric{Unit: "auto"}
+		if scale != 1 {
+			b.Width[i] = Metric{Unit: "px", Value: float32(n) * scale}
+		}
 	}
 	return b
 }

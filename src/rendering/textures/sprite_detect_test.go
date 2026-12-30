@@ -9,6 +9,7 @@ package textures
 import (
 	"image"
 	"image/color"
+	"math"
 	"testing"
 )
 
@@ -88,6 +89,23 @@ func TestSliceGridSkipEmpty(t *testing.T) {
 	}
 	if sprites[0].X != 0 || sprites[0].Y != 0 || sprites[1].X != 16 || sprites[1].Y != 16 {
 		t.Fatalf("unexpected grid rects: %+v", sprites)
+	}
+}
+
+func TestNineSliceDisplayScale(t *testing.T) {
+	ns := NineSlice{Left: 8, Top: 8, Right: 8, Bottom: 8}
+	if ns.EffectiveDisplayScale() != 1 {
+		t.Fatal("existing textures should keep their source corner size")
+	}
+	ns.DisplayScale = 0.44
+	if ns.EffectiveDisplayScale() != 0.44 || ns.BorderImageSliceCSS() != "8 8 8 8 fill" {
+		t.Fatal("display scale should leave border-image source cuts unchanged")
+	}
+	for _, invalid := range []float32{-1, float32(math.NaN()), float32(math.Inf(1))} {
+		ns.DisplayScale = invalid
+		if err := ns.Validate(); err == nil {
+			t.Errorf("accepted invalid scale %v", invalid)
+		}
 	}
 }
 

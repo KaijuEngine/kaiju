@@ -43,7 +43,6 @@ var PropertyMap = map[string]document.CSSProperty{
 	"background-position":         BackgroundPosition{},
 	"background-position-x":       BackgroundPositionX{},
 	"background-position-y":       BackgroundPositionY{},
-	"background-slice-scale":      BackgroundSliceScale{},
 	"background-repeat":           BackgroundRepeat{},
 	"background-size":             BackgroundSize{},
 	"block-size":                  BlockSize{},
