@@ -159,6 +159,11 @@ func ValidateMetadata(next State) error {
 func (e Edit) apply(s *State, resolve func(string) (State, error)) error {
 	d := &s.Doc
 	switch e.Op {
+	case "bake.output":
+		if e.Scope != "" {
+			return errors.New("bake.output needs the main graph")
+		}
+		return ConnectBakeOutput(d)
 	case "rvt.sample":
 		if e.Scope != "" || e.ID == "" {
 			return errors.New("rvt.sample needs an explicit id in the main graph")

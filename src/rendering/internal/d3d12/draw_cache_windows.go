@@ -139,16 +139,20 @@ func (v descriptorView) samplerIndex(limit uint32) int {
 }
 
 type descriptorSnapshot struct {
-	maxAnisotropy          int
-	single                 singleTextureView
-	sampler                uintptr
-	views                  []descriptorView
-	sky, post, localLights cameraBuffer
-	valid                  bool
+	maxAnisotropy                  int
+	single                         singleTextureView
+	sampler                        uintptr
+	views                          []descriptorView
+	sky, post, localLights, probes cameraBuffer
+	valid                          bool
 }
 
 func (b Bindings) bufferView(index uint32) cameraBuffer {
 	switch index {
+	case 14: // Baked GI field
+		if b.Probes != nil {
+			return b.Probes.data
+		}
 	case 8:
 		if b.Sky != nil {
 			return b.Sky.data
@@ -167,7 +171,7 @@ func (b Bindings) bufferView(index uint32) cameraBuffer {
 
 func (s *descriptorSnapshot) matches(layout []binding, b Bindings) bool {
 	if !s.valid || s.single.id != 0 || s.maxAnisotropy != b.MaxAnisotropy || s.sky != b.bufferView(8) || s.post != b.bufferView(9) ||
-		s.localLights != b.bufferView(localLightBinding) {
+		s.localLights != b.bufferView(localLightBinding) || s.probes != b.bufferView(14) {
 		return false
 	}
 	i := 0

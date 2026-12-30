@@ -52,6 +52,8 @@ type productionRequest struct {
 	StageThumbnail                string `json:",omitempty"`
 	Profile                       lighting.Profile
 	Bake                          *lighting.Bake
+	GI                            *lighting.GIBake `json:",omitempty"`
+	GIPayload                     bool             `json:",omitempty"`
 	Camera                        string
 	OverridePose                  bool
 	Eye, At, Up                   matrix.Vec3
@@ -110,6 +112,7 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	req := productionRequest{
 		Display: display, Root: d.Files.Root.Name(), Stage: d.Stage,
 		Profile: cfg.Resolve(d.Stage.Id, runtime.GOOS), Bake: cfg.BakeFor(d.Stage.Id, runtime.GOOS),
+		GI:     cfg.GIFor(d.Stage.Id, runtime.GOOS),
 		Camera: o.Camera, OverridePose: o.Eye != nil || o.LookAt != nil,
 		Eye: scene.eye, At: scene.at, Up: scene.up, FOV: scene.fov,
 		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
@@ -134,9 +137,58 @@ func productionCamera(ctx context.Context, d *Document, o previewOptions) (previ
 	return scene, nil
 }
 
+// A private draft has no disk asset. Keep its binary archive separate from
+// the size-limited control JSON so a large field never needs a base64 copy.
+func productionInput(req productionRequest) (io.Reader, error) {
+	var payload []byte
+	if req.Profile.BakedGI.Enabled && req.GI != nil && req.GI.Field != nil {
+		var err error
+		payload, err = req.GI.Field.MarshalBinary()
+		if err != nil {
+			return nil, err
+		}
+	}
+	req.GIPayload = len(payload) > 0
+	data, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	return io.MultiReader(bytes.NewReader(data), bytes.NewReader(payload)), nil
+}
+
+func readProductionInput(in io.Reader, maxJSON int64, r *productionRequest) error {
+	dec := json.NewDecoder(io.LimitReader(in, maxJSON))
+	if err := dec.Decode(r); err != nil {
+		return err
+	}
+	if !r.GIPayload {
+		return nil
+	}
+	if r.GI == nil || !r.Profile.BakedGI.Enabled {
+		return errors.New("unexpected production GI data")
+	}
+	// Validate against the production format without marking a temporary
+	// preview as publishable. The original manifest keeps its preview flag.
+	header := *r.GI
+	header.Preview = false
+	if err := header.Validate(); err != nil {
+		return err
+	}
+	raw := make([]byte, header.Bytes)
+	if _, err := io.ReadFull(io.MultiReader(dec.Buffered(), in), raw); err != nil {
+		return fmt.Errorf("read production GI: %w", err)
+	}
+	field, err := header.Decode(raw)
+	if err != nil {
+		return err
+	}
+	r.GI.Field = field
+	return nil
+}
+
 func runProduction(ctx context.Context, req productionRequest) (mcp.Result, error) {
 	var empty mcp.Result
-	data, err := json.Marshal(req)
+	input, err := productionInput(req)
 	if err != nil {
 		return empty, err
 	}
@@ -151,7 +203,7 @@ func runProduction(ctx context.Context, req productionRequest) (mcp.Result, erro
 		// UI scale is initialized before main. Pin only the isolated worker.
 		cmd.Env = append(os.Environ(), "KAIJU_UI_SCALE="+strconv.FormatFloat(req.UI.DPR, 'g', -1, 64))
 	}
-	cmd.Stdin = bytes.NewReader(data)
+	cmd.Stdin = input
 	var logs bytes.Buffer
 	cmd.Stderr = &logs
 	out, err := cmd.Output()
@@ -216,7 +268,7 @@ func RunProductionWorker() error {
 	writer := os.Stdout
 	os.Stdout = os.Stderr
 	var r productionRequest
-	if err := json.NewDecoder(io.LimitReader(os.Stdin, 128<<20)).Decode(&r); err != nil {
+	if err := readProductionInput(os.Stdin, 128<<20, &r); err != nil {
 		return err
 	}
 	if r.UI != nil {
@@ -278,6 +330,13 @@ func RunProductionWorker() error {
 		}{caps})
 	}
 	v, _ := host.RenderViews.Default()
+	if r.Profile.BakedGI.Enabled && r.GI != nil {
+		r.GI.Field, err = r.GI.ReadField(d.Files)
+		if err != nil {
+			return fmt.Errorf("production GI: %w", err)
+		}
+		host.LightingProfiles = host.LightingProfiles.WithGI(r.Stage.Id, runtime.GOOS, r.GI)
+	}
 	host.ApplyStageLighting(r.Stage.Id)
 	if r.Studio != nil {
 		v.SetIsolatedSky(host.Window.GpuInstance.PrimaryDevice(), r.Studio.Sky)
@@ -415,6 +474,10 @@ func (r *productionRequest) loadStage(host *engine.Host, cam *cameras.StandardCa
 				}
 			}
 			for _, b := range s.DataBinding {
+				if b.RegistraionKey == lights.GIContributionKey() {
+					mode, _ := b.Fields["Mode"].(string)
+					lights.GIContribution{Mode: mode}.Init(e, host)
+				}
 				if b.RegistraionKey == engine_entity_data_sprite.BindingKey() {
 					var cfg engine_entity_data_sprite.SpriteEntityData
 					raw, err := json.Marshal(b.Fields)
@@ -589,6 +652,9 @@ func (r *productionRequest) renderStage(host *engine.Host, cam *cameras.Standard
 		}
 	}
 	data := LightingTimings(samples)
+	if v, ok := host.RenderViews.Default(); ok {
+		data["bakedGI"] = v.ProbeStats()
+	}
 	if r.Studio == nil {
 		c := host.PrimaryCamera()
 		data["camera"] = Args{"view": c.View(), "projection": c.Projection()}

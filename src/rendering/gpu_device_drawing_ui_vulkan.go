@@ -25,9 +25,10 @@ import (
 // a static UI is not batched again every frame. Only the render thread uses
 // it.
 type orderedUIPass struct {
-	sources []orderedUISource
-	extent  vk.Extent2D
-	runs    []uiDrawRun
+	clipSpace matrix.Vec2i
+	sources   []orderedUISource
+	extent    vk.Extent2D
+	runs      []uiDrawRun
 	// segments are the stretches of instances that joined runs together,
 	// and segOf holds, per source, the segment of each captured instance.
 	segments []uiSegment

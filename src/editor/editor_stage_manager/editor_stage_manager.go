@@ -69,6 +69,8 @@ type StageManager struct {
 	spritePicks  map[*StageEntity]spritePick
 	bindingLoad  *BindingLoad
 	stageLoadErr error
+	probeView    *rendering.RenderView
+	probeSpacing matrix.Float
 }
 
 // StageEntityEditorData is the structure holding all the uniquely identifiable
@@ -89,6 +91,7 @@ func (m *StageManager) Initialize(host *engine.Host, history *memento.History, e
 	m.host = host
 	m.history = history
 	m.editorUI = editorUI
+	m.OnTransformsChanged.Add(m.refreshProbeReceivers)
 	m.SetMarkerDisplay(rendering.DefaultViewportDisplay())
 }
 
@@ -940,7 +943,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 		})
 		draw := rendering.Drawing{
 			Material:   e.StageMaterial(mat),
-			Mesh:       mesh,
+			Mesh:       m.probeMesh(e),
 			ShaderData: e.StageData.ShaderData,
 			Transform:  &e.Transform,
 			ViewCuller: &host.Cameras.Primary,

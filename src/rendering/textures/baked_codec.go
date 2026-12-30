@@ -14,6 +14,8 @@ import (
 	"io"
 	"math"
 	"strings"
+
+	"kaijuengine.com/matrix"
 )
 
 const BakedKTX = "baked-ktx:"
@@ -116,7 +118,7 @@ func EncodeBaked(format string, width, height int, rgba []float32) ([]byte, erro
 					if !(x >= -65504 && x <= 65504) {
 						return nil, fmt.Errorf("texel %d channel %d (%g) outside finite binary16", i, ch, x)
 					}
-					binary.LittleEndian.PutUint16(pixels[pos:], packHalf(x))
+					binary.LittleEndian.PutUint16(pixels[pos:], matrix.PackHalf(x))
 				case 4:
 					if !(x >= -math.MaxFloat32 && x <= math.MaxFloat32) {
 						return nil, fmt.Errorf("texel %d channel %d is not finite", i, ch)
@@ -142,7 +144,7 @@ func (f bakedFormat) pixel(data []byte) [4]float32 {
 		case 1:
 			p[i] = float32(data[i]) / 255
 		case 2:
-			p[i] = unpackHalf(binary.LittleEndian.Uint16(data[2*i:]))
+			p[i] = matrix.UnpackHalf(binary.LittleEndian.Uint16(data[2*i:]))
 		case 4:
 			p[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[4*i:]))
 		}

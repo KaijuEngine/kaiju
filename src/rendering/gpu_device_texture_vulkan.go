@@ -551,6 +551,9 @@ func (g *GPUDevice) textureReadRegionImpl(id *TextureId, rect matrix.Vec4i) ([]b
 
 func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSize uintptr) ([]byte, error) {
 	g.flushPendingImageWritesSync()
+	if err := g.FrameError(); err != nil {
+		return nil, err
+	}
 	// A queued upload can establish the first usable layout. A readback
 	// must restore that layout, and neither initial layout is a valid
 	// destination for the return transition.
@@ -562,6 +565,9 @@ func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSiz
 	const transferSrcLayout = gpu_types.ImageLayoutTransferSrcOptimal
 	if origLayout != transferSrcLayout {
 		g.TransitionImageLayout(id, transferSrcLayout, gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, nil)
+	}
+	if err := g.FrameError(); err != nil {
+		return nil, err
 	}
 	width, height := int(rect.Width()), int(rect.Height())
 	stagingBuf, stagingMem, err := g.CreateBuffer(bufferSize,
@@ -595,11 +601,18 @@ func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSiz
 		transferSrcLayout.ToVulkan(), vk.Buffer(stagingBuf.Handle), 1, &region)
 	g.endSingleTimeCommands(cmd)
 	var mapped unsafe.Pointer
-	if err = g.MapMemory(stagingMem, 0, bufferSize, 0, &mapped); err != nil {
+	err = g.FrameError()
+	if err == nil {
+		err = g.MapMemory(stagingMem, 0, bufferSize, 0, &mapped)
+	}
+	if err != nil {
 		g.DestroyBuffer(stagingBuf)
 		g.LogicalDevice.dbg.remove(stagingBuf.Handle)
 		g.FreeMemory(stagingMem)
 		g.LogicalDevice.dbg.remove(stagingMem.Handle)
+		if failure := g.FrameError(); failure != nil {
+			return nil, failure
+		}
 		if origLayout != transferSrcLayout {
 			g.TransitionImageLayout(id, origLayout, gpu_types.ImageAspectColorBit, origAccess, nil)
 		}

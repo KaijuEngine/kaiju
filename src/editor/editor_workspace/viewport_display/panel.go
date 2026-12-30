@@ -3,7 +3,9 @@
 package viewport_display
 
 import (
+	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 
@@ -19,6 +21,7 @@ import (
 )
 
 type Panel struct {
+	ProbePlatform           func() string
 	Document                *document.Document
 	ed                      editor_workspace.WorkspaceEditorInterface
 	trigger                 *document.Element
@@ -39,6 +42,29 @@ func (p *Panel) el(id string) *document.Element {
 func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manager, trigger *document.Element, lighting bool) error {
 	p.ed, p.trigger, p.lighting = ed, trigger, lighting
 	callbacks := map[string]func(*document.Element){
+		"toggleProbes": func(*document.Element) {
+			v := ed.StageView()
+			if !p.el("probeMarkers").UI.ToCheckbox().IsChecked() {
+				v.HideProbeLayout()
+				p.status("Probe overlay hidden.")
+				return
+			}
+			_, platform := ed.Host().LightingProfiles.Scope(v.Manager().StageId(), runtime.GOOS)
+			if p.ProbePlatform != nil {
+				platform = p.ProbePlatform()
+			}
+			plan, err := v.PlanGI(context.Background(), platform)
+			if err == nil {
+				err = v.ShowProbeLayout(platform, plan, "")
+			}
+			if err != nil {
+				p.status(err.Error())
+				p.refresh()
+				return
+			}
+			state := v.ProbeDisplay()
+			p.status(fmt.Sprintf("Showing %d of %d probes", state.Shown, state.Total))
+		},
 		"close":     func(*document.Element) { p.Close() },
 		"edit":      func(*document.Element) { p.edit() },
 		"pickColor": p.pickColor,
@@ -179,7 +205,7 @@ func (p *Panel) Update() bool {
 	if !p.open {
 		return false
 	}
-	if p.shown != p.ed.StageView().ViewportDisplay() {
+	if p.shown != p.ed.StageView().ViewportDisplay() || p.el("probeMarkers").UI.ToCheckbox().IsChecked() != p.ed.StageView().ProbeDisplay().Enabled {
 		p.refresh()
 	}
 	win := p.ed.Host().Window
@@ -246,6 +272,7 @@ func (p *Panel) refresh() {
 		}
 	}
 	check("helpers", p.shown.Helpers)
+	check("probeMarkers", p.ed.StageView().ProbeDisplay().Enabled)
 	m := p.shown.Markers
 	check("markersEnabled", m.Enabled)
 	check("markerLights", m.Lights)

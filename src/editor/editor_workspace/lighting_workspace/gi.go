@@ -317,7 +317,13 @@ func (w *Workspace) previewGI() {
 		}
 		w.el("giViewHelp").InnerLabel().SetText(help)
 	}
-	w.ed.StageView().PreviewLighting(p, w.config.BakeFor(stage, platform))
+	current := w.ed.StageView().Manager().StageId()
+	probes := w.config.GIFor(current, platform)
+	if w.probes.preview != nil && w.probes.stage == current && w.probes.platform == platform {
+		probes = w.probes.preview
+		p.BakedGI.Enabled = true
+	}
+	w.ed.StageView().PreviewLightingGI(p, w.config.BakeFor(stage, platform), probes, platform)
 	w.delay = 0
 }
 

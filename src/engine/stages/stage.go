@@ -291,8 +291,8 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 	crashreport.Breadcrumb("Loading stage")
 	if s.Id != "" {
 		host.BeginNavigationStage(s.Id)
+		host.ApplyStageLighting(s.Id)
 	}
-	host.ApplyStageLighting(s.Id)
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
 	}
@@ -507,6 +507,15 @@ func setupDrawing(e *engine.Entity, host *engine.Host, se *EntityDescription, mo
 		return nil, err
 	}
 	draw.Mesh = mesh
+	if view, ok := host.RenderViews.Default(); ok && draw.Material.IsLit && draw.ShaderData.SkinningHeader() == nil {
+		opts := view.Options()
+		if opts.ActiveProbeField() != nil && !shader_data_registry.StandardShaderDataFlagsTest(draw.ShaderData, shader_data_registry.ShaderDataStandardFlagNoBakedGI) {
+			draw.Mesh = host.MeshCache().ProbeReceiver(mesh, opts, e.Transform.WorldMatrix(), func() ([]rendering.Vertex, []uint32) {
+				km, _ := readDrawingMesh(host, se.Mesh, models)
+				return km.Verts, km.Indexes
+			})
+		}
+	}
 	host.Drawings.AddDrawing(*draw)
 	return draw.ShaderData, nil
 }
@@ -526,15 +535,7 @@ func loadDrawingMesh(host *engine.Host, meshId string, models *kaiju_mesh.MeshRe
 		err = nil
 	}
 	if !cached {
-		var km kaiju_mesh.KaijuMesh
-		var builtIn bool
-		meshRef := kaiju_mesh.ParseMeshRef(meshId)
-		if meshRef.Key == "" {
-			km.Verts, km.Indexes, builtIn = rendering.BuiltInMeshData(meshId)
-		}
-		if !builtIn {
-			km, err = models.Read(meshId, host)
-		}
+		km, err := readDrawingMesh(host, meshId, models)
 		if err != nil {
 			slog.Error("failed to deserialize the mesh data", "id", meshId, "error", err)
 			return nil, err
@@ -542,6 +543,15 @@ func loadDrawingMesh(host *engine.Host, meshId string, models *kaiju_mesh.MeshRe
 		mesh = host.MeshCache().MeshWithGeometry(meshId, km.Verts, km.Indexes, km.VirtualizedGeometry)
 	}
 	return mesh, nil
+}
+
+func readDrawingMesh(host *engine.Host, meshId string, models *kaiju_mesh.MeshReader) (kaiju_mesh.KaijuMesh, error) {
+	if kaiju_mesh.ParseMeshRef(meshId).Key == "" {
+		if verts, indices, ok := rendering.BuiltInMeshData(meshId); ok {
+			return kaiju_mesh.KaijuMesh{Verts: verts, Indexes: indices}, nil
+		}
+	}
+	return models.Read(meshId, host)
 }
 
 func prepareSurface(e *engine.Entity, host *engine.Host, se *EntityDescription, dynamic, proxy bool) (*rendering.Drawing, error) {

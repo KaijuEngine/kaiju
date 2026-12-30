@@ -36,6 +36,7 @@ type Workspace struct {
 	slots        [3]int
 	passIndex    int
 	giExpanded   bool
+	probes       probeUI
 	vtChoices    []string
 	tooltips     common_workspace.RowTooltips
 	DisplayPanel viewport_display.Panel
@@ -110,7 +111,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 			}
 			w.editEnvironment(e.Attribute("data-panel"))
 		},
-		"giCompare": func(*document.Element) { w.previewGI() },
+		"giCompare":   func(*document.Element) { w.previewGI() },
+		"probeAction": func(e *document.Element) { w.probeAction(e.Attribute("data-action")) },
+		"bakeSection": func(e *document.Element) { w.probeSection(e.Attribute("data-section")) },
+		"bakeEdit":    func(e *document.Element) { w.editProbes(e.Attribute("id")) },
 		"giExpand": func(*document.Element) {
 			w.giExpanded = !w.giExpanded
 			w.showGIOptions()
@@ -124,7 +128,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"unbake":    func(*document.Element) { w.bake(true) },
 	}
 	forms := w.environmentForms(&lighting.Profile{})
-	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
+	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "ProbeFields": probeNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
 		return err
 	}
 	w.tooltips.Init(&w.UiMan)
@@ -153,6 +157,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("giView", []string{"Shaded", "GI only", "Coverage", "GI off"}, []string{"shaded", "gi", "coverage", "off"})
 	options("giFiltering", []string{"Device default", "Trilinear", "2× anisotropic", "4× anisotropic", "8× anisotropic", "16× anisotropic"}, giLimits)
 	options("giBackend", []string{"Auto", "Ray queries", "Ray pipeline"}, []string{"auto", "query", "pipeline"})
+	options("bakeBackend", []string{"Automatic", "CPU", "GPU compute", "GPU hardware RT"}, probeBackends)
+	options("bakeQuality", []string{"Draft", "Medium", "High", "Production", "Custom"}, probeQualities)
+	options("bakeDebug", []string{"Shaded", "Baked GI only", "Coverage"}, probeDebug)
+	options("bakeSampling", []string{"Automatic", "Per pixel", "Per vertex"}, probeSampling)
 	for _, form := range forms {
 		if form.Slots == 0 {
 			continue
@@ -163,11 +171,15 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		}
 		s.PickOptionWithoutEvent(0)
 	}
+	w.DisplayPanel.ProbePlatform = func() string { _, platform := w.scope(); return platform }
 	return w.DisplayPanel.Init(ed, &w.UiMan, w.el("lightingDisplay"), true)
 }
 func (w *Workspace) panel(active string) {
+	if active != "probes" && w.el("probesTab").HasClass("active") {
+		w.ed.StageView().HideProbeLayout()
+	}
 	leaveGI := w.el("giTab").HasClass("active") && active != "gi"
-	for _, name := range []string{"profile", "sky", "shadow", "atmosphere", "reflections", "post", "rayTracing", "gi"} {
+	for _, name := range []string{"profile", "sky", "shadow", "atmosphere", "reflections", "post", "rayTracing", "gi", "probes"} {
 		if name == active {
 			w.Doc.SetElementClasses(w.el(name+"Panel"), "group")
 			w.Doc.SetElementClasses(w.el(name+"Tab"), "tab", "active")
@@ -182,6 +194,13 @@ func (w *Workspace) panel(active string) {
 	}
 	if leaveGI || active == "gi" {
 		w.previewGI()
+	}
+	if active == "probes" {
+		if stage, platform := w.scope(); stage == "" && w.ed.StageView().Manager().StageId() != "" {
+			w.selectScope(w.ed.StageView().Manager().StageId(), platform)
+			w.refresh()
+		}
+		w.probes.pending = 0.6
 	}
 	w.delay = 0
 	if w.invalid {
@@ -305,6 +324,14 @@ func (w *Workspace) Open() {
 		w.commit(c)
 		w.status("Lighting updated by automation")
 	}
+	v.OnGIPreview = func(platform string, preview *lighting.GIBake) {
+		w.selectScope(v.Manager().StageId(), platform)
+		w.refresh()
+		w.probes.preview, w.probes.pending = preview, 0
+		w.previewGI()
+		w.probeSummary(preview)
+		w.probeMessage("Temporary preview. Bake production to save.")
+	}
 }
 
 func (w *Workspace) requestReload() {
@@ -343,6 +370,7 @@ func (w *Workspace) reload() {
 	w.Host.LightingProfiles = c
 	w.selectEffective(c)
 	w.refresh()
+	w.probeMessage("Inspect coverage before baking.")
 	w.status("Preview live. Save to apply to the game.")
 }
 func (w *Workspace) Blur() {
@@ -350,6 +378,7 @@ func (w *Workspace) Blur() {
 	w.CommonWorkspace.Blur()
 }
 func (w *Workspace) Close() {
+	w.probes.preview = nil
 	w.tooltips.Hide()
 	w.DisplayPanel.Close()
 	if w.stop != nil {
@@ -358,12 +387,14 @@ func (w *Workspace) Close() {
 	}
 	v := w.ed.StageView()
 	v.OnLightingChange = nil
+	v.OnGIPreview = nil
 	v.PreviewLighting(w.config.Resolve(v.Manager().StageId(), runtime.GOOS), w.config.BakeFor(v.Manager().StageId(), runtime.GOOS))
 	v.SetViewportUI(nil)
 	v.Close()
 	w.CommonClose()
 }
 func (w *Workspace) Shutdown() {
+	w.ed.StageView().GIJobs.Shutdown()
 	if w.stop != nil {
 		w.Close()
 	}
@@ -397,6 +428,7 @@ func (w *Workspace) refresh() {
 	w.el("streamingCompression").UI.ToCheckbox().SetCheckedWithoutEvent(p.StreamingCompression)
 	w.refreshNumber("streamingUploadsPerFrame", matrix.Float(p.StreamingUploadsPerFrame))
 	w.refreshSky(p.Skylight)
+	w.refreshProbes(p.BakedGI)
 	w.refreshEnvironment(p)
 	w.refreshPasses(p.Post)
 	for i, val := range []matrix.Float{p.Near, p.Distance, p.Blend, p.Contact, p.Detail, p.MinRadius, matrix.Float(p.Pages), p.Azimuth, p.Elevation} {
@@ -517,7 +549,7 @@ func (w *Workspace) save() error {
 		w.status(message)
 		return errors.New(message)
 	}
-	d := authoring.Document{Files: w.ed.ProjectFileSystem()}
+	d := w.probeDocument()
 	if err := d.SaveLighting(w.base, w.config); err != nil {
 		w.status(err.Error())
 		return err
@@ -532,6 +564,9 @@ func (w *Workspace) save() error {
 		return err
 	}
 	w.status("Saved game lighting")
+	if w.stop != nil && w.probes.preview == nil {
+		w.probeMessage("Lighting saved.")
+	}
 	return nil
 }
 func (w *Workspace) Update(dt float64) {
@@ -551,6 +586,7 @@ func (w *Workspace) Update(dt float64) {
 		v.Update(dt, w.ed.Project())
 	}
 	w.delay -= dt
+	w.updateProbes(dt)
 	if w.delay <= 0 {
 		w.delay = .3
 		if w.el("profileTab").HasClass("active") {

@@ -380,6 +380,11 @@ func constraintDrawArc(host *engine.Host, key string, center, axis matrix.Vec3, 
 }
 
 func addWireDrawing(host *engine.Host, mesh *rendering.Mesh, transform *matrix.Transform, color matrix.Color) (rendering.DrawInstance, error) {
+	return AddWireDrawing(host, mesh, transform, color)
+}
+
+// AddWireDrawing binds a line list to the editor-only helper layer.
+func AddWireDrawing(host *engine.Host, mesh *rendering.Mesh, transform *matrix.Transform, color matrix.Color) (rendering.DrawInstance, error) {
 	material, err := host.MaterialCache().Material(assets.MaterialDefinitionEdTransformWire)
 	if err != nil {
 		slog.Error("failed to load gizmo wire material", "error", err)

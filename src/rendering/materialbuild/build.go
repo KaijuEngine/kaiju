@@ -148,6 +148,9 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if err != nil {
 		return empty, err
 	}
+	if opt.PBR {
+		sd.InstanceLayout.AppendReceiverFlags()
+	}
 	for i, pair := range layout.Samplers {
 		id := pair.Texture.Name
 		slot := id

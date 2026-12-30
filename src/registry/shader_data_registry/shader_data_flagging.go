@@ -17,6 +17,8 @@ type StandardShaderDataFlags = uint32
 
 const (
 	ShaderDataStandardFlagOutline = StandardShaderDataFlags(1 << iota)
+	// Bit 1 is reserved for PBR transmission. Bit 2 is a surface input only.
+	ShaderDataStandardFlagNoBakedGI = StandardShaderDataFlags(1 << 2)
 	// Enable bit will be set anytime there are flags. This is needed because
 	// bits at the extremes of the float will be truncated to 0 otherwise. By
 	// setting this bit (largest exponent bit 2^1) this issue can be prevented.
@@ -77,6 +79,9 @@ func StandardShaderDataFlagsSet(target rendering.DrawInstance, flag StandardShad
 	flags := fieldVal.Interface().(StandardShaderDataFlags)
 	fieldVal.SetUint(uint64(flags | flag))
 	updateStandardShaderDataFlagEnableStatus(fieldVal)
+	if instance, ok := target.(*rendering.PropertyDrawInstance); ok && flags&flag != flag {
+		instance.MarkDataChanged()
+	}
 }
 
 func StandardShaderDataFlagsClear(target rendering.DrawInstance, flag StandardShaderDataFlags) {
@@ -87,6 +92,9 @@ func StandardShaderDataFlagsClear(target rendering.DrawInstance, flag StandardSh
 	flags := fieldVal.Interface().(StandardShaderDataFlags)
 	fieldVal.SetUint(uint64(flags &^ flag))
 	updateStandardShaderDataFlagEnableStatus(fieldVal)
+	if instance, ok := target.(*rendering.PropertyDrawInstance); ok && flags&flag != 0 {
+		instance.MarkDataChanged()
+	}
 }
 
 // StandardShaderDataOutlineGroupSet replaces the outline group of the target,

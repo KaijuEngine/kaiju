@@ -12,12 +12,13 @@ import (
 type LightingPreview struct {
 	view                                                *RenderView
 	bake                                                *lighting.Bake
+	probes                                              *lighting.ProbeField
 	original, applied                                   lighting.Profile
 	incremental, ring, receivers, disableScroll, static bool
 }
 
 func (p *LightingPreview) matches(v *RenderView) bool {
-	return p.view == v && p.applied == v.options.Lighting && p.bake == v.options.skyBake
+	return p.view == v && p.applied == v.options.Lighting && p.bake == v.options.skyBake && p.probes == v.options.probeField
 }
 
 // Active drops stale previews when the game supplies another stage or profile.
@@ -45,7 +46,7 @@ func (p *LightingPreview) Apply(v *RenderView, next lighting.Profile) error {
 	}
 	if !p.matches(v) {
 		*p = LightingPreview{
-			view: v, bake: v.options.skyBake, original: v.options.Lighting,
+			view: v, bake: v.options.skyBake, probes: v.options.probeField, original: v.options.Lighting,
 			incremental: v.options.incrementalShadows, ring: v.options.shadowRing,
 			receivers: v.options.shadowReceivers, disableScroll: v.options.disableShadowScroll,
 			static: v.geometry.staticShadows,

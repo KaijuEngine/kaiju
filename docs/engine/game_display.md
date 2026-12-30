@@ -11,10 +11,34 @@ display settings. Leave the fields empty to keep the original startup behavior.
 | Startup size | `1600x900` | Request this client size in pixels. |
 | Resolutions | `1280x720, 1600x900, 1920x1080` | Offer these sizes through the window API. Locked projects require matching proportions. |
 | Only listed sizes | On | Disable free resizing and require listed resolutions for player choices. Leave off for fluid resizing. |
+| Android render scale | `50` | Render the scene, camera effects and HUD at half width and height, then enlarge to the native surface. |
 | Preview presets | `Desktop=16:9, Phone=9:20, Tablet=4:3` | Define named framing choices for the editor. Bare ratios such as `4:3` also work. |
 
 On mobile the game fills the available surface, including devices whose
 ratios are absent from the presets. For example, a 19:9 device uses 19:9.
+
+## Android render scale
+
+Choose a whole percentage from 25 through 100 and rebuild the Android game.
+The default of 0 uses native pixels. At 50%, Vulkan renders a 1344 × 1892
+surface at 672 × 946 and scales the composite during the final presentation
+blit. The window, touch coordinates and screenshot dimensions stay unchanged.
+Width and height follow the surface when the phone rotates. Smaller values
+reduce fill and attachment memory at the cost of softer details, including
+text. Check the HUD and frame time on the intended device. Fixed-size shadow
+maps keep their own dimensions.
+
+From headless or attached Lua and MCP, inspect the value and save a change
+independently of Stage edits.
+
+```lua
+local current = kaiju.project.android_render().percent
+assert(kaiju.project.set_android_render{percent=50})
+```
+
+A game can override the packaged setting before GPU initialization by
+implementing `AndroidRenderPercent() int` on its bootstrap game. Use 0 to
+force native rendering. Desktop and iOS ignore this setting.
 
 ## Check the game runtime
 
@@ -95,14 +119,17 @@ the order of the modes reported by the driver no longer affects the result.
 
 | Preference | Vulkan, in priority order | Direct3D 12 |
 | --- | --- | --- |
-| `PresentModeAuto` | Mailbox, FIFO | DXGI flip |
+| `PresentModeAuto` | Mailbox, Immediate, FIFO | DXGI flip |
 | `PresentModeVSync` | FIFO | VSync |
 | `PresentModeNoVSync` | Immediate, Mailbox, FIFO | Allow tearing if supported, otherwise DXGI flip |
 | `PresentModeMailbox` | Mailbox, FIFO | DXGI flip |
 
 Mailbox replaces a waiting frame with the newest frame before refresh.
-[DXGI flip](direct3d12.md#presentation) approximates this behavior. No VSync
-permits tearing. These controls leave the game's frame rate limit unchanged.
+[DXGI flip](direct3d12.md#presentation) approximates this behavior. On Vulkan,
+Auto can tear if Mailbox is unavailable and Immediate is supported. Choose
+`PresentModeMailbox` for a tear-free fallback to FIFO, or `PresentModeVSync`
+to always request FIFO. No VSync permits tearing. These controls leave the
+game's frame rate limit unchanged.
 
 Embed a settings value like this one in your game or implement
 `bootstrap.PresentModeProvider` directly on the game. Load the saved choice

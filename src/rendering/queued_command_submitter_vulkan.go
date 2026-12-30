@@ -75,6 +75,9 @@ type queuedCommandSubmitOptions struct {
 }
 
 func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (submitted bool) {
+	if s.device != nil && s.device.FrameError() != nil {
+		return false
+	}
 	if s.device == nil || len(s.device.Painter.writtenCommands) == 0 {
 		return true
 	}
@@ -169,6 +172,7 @@ func (s QueuedCommandSubmitter) submitBatch(options queuedCommandSubmitOptions) 
 	vkDevice := vk.Device(s.device.LogicalDevice.Handle)
 	scratch := &s.device.submission
 	if res := vk.ResetFences(vkDevice, 1, &scratch.fence); res != vulkan_const.Success {
+		s.device.recordDeviceLoss("resetting submission fence", res)
 		slog.Error("failed to reset queued command fence",
 			slog.String("context", options.errorContext),
 			slog.Int("count", len(scratch.commands)),
@@ -177,6 +181,7 @@ func (s QueuedCommandSubmitter) submitBatch(options queuedCommandSubmitOptions) 
 	}
 	eCode := vk.QueueSubmit(vk.Queue(s.device.LogicalDevice.graphicsQueue), 1, &scratch.info, scratch.fence)
 	if eCode != vulkan_const.Success {
+		s.device.recordDeviceLoss("submitting queued commands", eCode)
 		slog.Error("failed to submit queued command buffers",
 			slog.String("context", options.errorContext),
 			slog.Int("count", len(scratch.commands)),
@@ -190,12 +195,17 @@ func (s QueuedCommandSubmitter) submitBatch(options queuedCommandSubmitOptions) 
 	res := vk.WaitForFences(vkDevice, 1, &scratch.fence, vulkan_const.True, math.MaxUint64)
 	wait.End()
 	if res != vulkan_const.Success {
+		s.device.recordDeviceLoss("waiting for readback", res)
 		slog.Error("failed to wait for queued command buffers",
 			slog.String("context", options.errorContext),
 			slog.Int("count", len(scratch.commands)),
 			slog.Int("code", int(res)))
 		return false
 	}
-	vk.ResetFences(vkDevice, 1, &scratch.fence)
+	if res := vk.ResetFences(vkDevice, 1, &scratch.fence); res != vulkan_const.Success {
+		s.device.recordDeviceLoss("resetting readback fence", res)
+		slog.Error("failed to reset readback fence", "result", res)
+		return false
+	}
 	return true
 }

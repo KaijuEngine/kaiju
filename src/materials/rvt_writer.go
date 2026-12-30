@@ -62,6 +62,20 @@ func (w *RVTProgram) Validate(slots int) error {
 	if w.Stage != Fragment || len(w.Instructions) > 512 || len(w.Outputs) == 0 {
 		return fmt.Errorf("RVT Output requires a fragment graph with 1–512 instructions")
 	}
+	if err := w.validateOperations(slots, false); err != nil {
+		return err
+	}
+	for name, id := range w.Outputs {
+		if id < 0 || id >= len(w.Instructions) || !slices.Contains(RVTOutputs(), Port{name, w.Instructions[id].Type}) {
+			return fmt.Errorf("RVT Output: invalid %s", name)
+		}
+	}
+	return nil
+}
+
+// Both the page writer and the offline bake interpreter evaluate typed
+// expressions at a surface sample, with different available mesh inputs.
+func (w *RVTProgram) validateOperations(slots int, bake bool) error {
 	for i, slot := range w.Samples {
 		if i < 0 || i >= len(w.Instructions) || slot < 0 || slot >= slots || w.Instructions[i].Op != "sample" && w.Instructions[i].Op != "sample_level" {
 			return fmt.Errorf("RVT Output: invalid texture reference")
@@ -79,6 +93,11 @@ func (w *RVTProgram) Validate(slots int) error {
 			return fmt.Errorf("RVT Output: unsupported type %s", ins.Type)
 		}
 		switch ins.Op {
+		case "position", "object_normal":
+			if !bake || len(types) != 0 {
+				return fmt.Errorf("RVT Output cannot evaluate %q on a projected surface", ins.Op)
+			}
+			continue
 		case "const":
 			if len(types) != 0 || checkValue("RVT Output", ins.Type, ins.Value) != nil {
 				return fmt.Errorf("RVT Output: invalid constant")
@@ -102,11 +121,6 @@ func (w *RVTProgram) Validate(slots int) error {
 		}
 		if actual, err := Infer(ins.Op, Fragment, types); err != nil || actual != ins.Type {
 			return fmt.Errorf("RVT Output: invalid %s instruction", ins.Op)
-		}
-	}
-	for name, id := range w.Outputs {
-		if id < 0 || id >= len(w.Instructions) || !slices.Contains(RVTOutputs(), Port{name, w.Instructions[id].Type}) {
-			return fmt.Errorf("RVT Output: invalid %s", name)
 		}
 	}
 	return nil

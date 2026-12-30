@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
 )
@@ -79,6 +80,14 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 	r := &v.report
 	r.Issues = []ValidationIssue{}
 	r.RoundTrips = []string{}
+	if copyDoc.Lighting.Default.MemoryMiB == 0 {
+		cfg, err := lighting.ReadProject(d.Files)
+		if err != nil {
+			v.issue(ValidationIssue{Path: lighting.ProjectPath}, "lighting.invalid", "%v", err)
+		} else {
+			copyDoc.Lighting = cfg
+		}
+	}
 	missing := map[string]bool{}
 	err := d.Cache.SourceGaps(d.Files, func(file, id string) {
 		missing[file] = true
@@ -156,6 +165,7 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 		loc := ValidationIssue{Path: active, Asset: d.Stage.Id}
 		v.hierarchy(loc, d.Stage, true)
 		v.navigation(ctx, loc, d.Stage)
+		v.giBakes(ctx, loc, d.Stage)
 	}
 	for _, cc := range saved {
 		if err := ctx.Err(); err != nil {
@@ -183,6 +193,7 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 		}
 		v.hierarchy(loc, stage, true)
 		v.navigation(ctx, loc, stage)
+		v.giBakes(ctx, loc, stage)
 	}
 	slices.Sort(r.RoundTrips)
 	slices.SortFunc(r.Issues, func(a, b ValidationIssue) int {

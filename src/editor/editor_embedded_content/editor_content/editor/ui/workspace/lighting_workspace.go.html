@@ -45,6 +45,13 @@
  #giViewHelp { width:100%; color:var(--subtle); }
  #giPanel .propertyRow > label { width:140px; }
  #giNotice { border-left:2px solid var(--hot); padding-left:6px; }
+ #bakeHint, #bakeLayout, #bakeLegend { width:100%; height:auto; padding:4px 6px; color:var(--subtle); }
+ #bakeWarning { width:100%; height:27px; background-color:#48321b; color:#ffcf86; }
+ #bakeSections { margin-bottom:4px; }
+ #bakeMessage, #bakeSummary, #bakeEntities, #bakeLive { width:100%; height:auto; user-select:text; }
+ #bakeMeter { width:100%; height:5px; margin:4px 0; background-color:var(--edge); }
+ #bakeMeter::-webkit-progress-bar { background-color:var(--edge); }
+ #bakeMeter::-webkit-progress-value { background-color:var(--hot); }
  </style>
 </head>
 <body>
@@ -61,10 +68,54 @@
  <button id="skyTab" class="tab active" onclick="panel" data-panel="sky">Sky &amp; AO</button>
  <button id="shadowTab" class="tab" onclick="panel" data-panel="shadow">Shadows</button>
  <button id="giTab" class="tab" onclick="panel" data-panel="gi" title="Global illumination">GI</button>
+ <button id="probesTab" class="tab" onclick="panel" data-panel="probes" title="Bake global illumination for this Stage">Bake</button>
  </div>
  <div class="propertyRow" title="Choose a group to edit atmosphere and fog, material reflections, camera processing or ray tracing." id="environmentTabs">{{range .Forms}}{{if ne .ID "gi"}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}{{end}}</div>
  </div>
  <div id="controls">
+ <div id="probesPanel" class="group hidden">
+ <div class="propertyRow" id="bakeSections" title="Choose runtime settings, tracing quality or coverage review.">
+ <button class="tab active" id="bakeMainTab" onclick="bakeSection" data-section="main">Bake</button>
+ <button class="tab" id="bakeQualityTab" onclick="bakeSection" data-section="quality">Quality</button>
+ <button class="tab" id="bakeReviewTab" onclick="bakeSection" data-section="review">Review</button>
+ </div>
+ <div class="propertyRow" title="Set tracing quality without changing the probe spacing, platform memory budget or device. Fine-tune individual values in Quality."><label>Quality preset</label><select id="bakeQuality" onchange="bakeEdit"></select></div>
+ <div id="bakeHint">64 samples · 2 bounces</div>
+ <div id="bakeMainGroup" class="group">
+ <div class="propertyRow" title="Sample a saved probe field on surfaces. Baked lights have no live highlights or moving shadows."><label>Use baked GI</label><input id="bakeEnabled" type="checkbox" onchange="bakeEdit" /></div>
+ <div class="propertyRow" title="Show surface lighting, isolate baked diffuse light or inspect probe coverage."><label>Show</label><select id="bakeDebug" onchange="bakeEdit"></select></div>
+ <div class="propertyRow" title="Automatic uses vertex lighting on Android and integrated GPUs. Per vertex interpolates lighting across triangles using mesh normals. Per pixel preserves detail on large faces. Switch without rebaking."><label>Sampling</label><select id="bakeSampling" onchange="bakeEdit"></select></div>
+ <div class="propertyRow" title="Refresh a temporary preview after edits while this tab is open. Automatic previews cannot overwrite production data."><label>Auto preview</label><input id="bakeAuto" type="checkbox" onchange="bakeEdit" /></div>
+ <div class="giReadout">
+ <div id="bakeSummary">No production bake</div>
+ <div id="bakeLive">No probes bound in this view</div>
+ </div>
+ <div class="propertyRow" title="Remove this scope's baked data. Save to persist removal."><button id="bakeClear" onclick="probeAction" data-action="clear">Clear bake</button></div>
+ </div>
+ <div id="bakeQualityGroup" class="group hidden">
+ <div class="propertyHeading">Tracing and storage</div>
+ <div class="propertyRow" title="Automatic selects available acceleration. A forced backend reports an error if unavailable."><label>Device</label><select id="bakeBackend" onchange="bakeEdit"></select></div>
+ {{range .ProbeFields}}
+ <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="bakeEdit" /></div>
+ {{end}}
+ </div>
+ <div id="bakeIssues" class="group hidden">
+ <button id="bakeWarning" onclick="probeAction" data-action="focus" title="Frame the affected area and show probe spacing">Locate warning</button>
+ <div class="propertyRow" id="bakeIssueNav" title="Browse coverage warnings. Choose Locate to frame the selected area."><button onclick="probeAction" data-action="prevIssue">Previous warning</button><button onclick="probeAction" data-action="nextIssue">Next warning</button></div>
+ </div>
+ <div id="bakeReviewGroup" class="group hidden">
+ <div class="propertyRow" title="Calculate coverage, memory and warnings before tracing. Inspect geometry classification reasons below."><button id="bakeInspect" onclick="probeAction" data-action="inspect">Inspect layout</button><button id="bakeCheck" onclick="probeAction" data-action="check">Check bake</button></div>
+ <div class="giReadout" id="bakeLayout">Inspect the planned layout before tracing.</div>
+ <div class="propertyRow" title="Show the planned positions as crosses in the editor. Cyan is base spacing, gold is denser and violet is coarser."><label>Show probes</label><input id="bakeMarkers" type="checkbox" onchange="probeAction" data-action="markers" /></div>
+ <div id="bakeLegend">Cyan · Base    Gold · Dense    Violet · Coarse</div>
+ <div class="propertyHeading">Mesh contributors</div>
+ <div class="giReadout" id="bakeEntities">Inspect layout to list contributors.</div>
+ <div class="propertyRow" id="bakeContributorNav" title="Browse the Stage objects and their resolved GI contribution."><button id="bakePrev" onclick="probeAction" data-action="previous">Previous</button><button id="bakeNext" onclick="probeAction" data-action="next">Next</button></div>
+ </div>
+ <div class="propertyRow" title="Preview, create production data or stop an active job. Only a completed production bake can be saved."><button id="bakeCancel" onclick="probeAction" data-action="cancel">Cancel</button><button id="bakePreview" onclick="probeAction" data-action="preview">Preview</button><button class="primary" id="bakeFinal" onclick="probeAction" data-action="production">Bake production</button></div>
+ <progress id="bakeMeter" value="0" max="1"></progress>
+ <div id="bakeMessage">Inspect coverage before baking.</div>
+ </div>
  <div id="profilePanel" class="group hidden">
  <div class="propertyHeading">Replace profile</div>
  <div class="help">Presets replace this profile, including imported maps, grading, camera passes and local volumes.</div>
@@ -129,6 +180,7 @@
  <div class="propertyRow" title="Open the GI tab to preview bounced light and adjust its quality, range and cost."><button id="openGI" onclick="panel" data-panel="gi">Global illumination settings</button></div>
  {{else if eq .Kind "giIntro"}}
  <div class="propertyHeading">Global illumination <span id="giScope">· Shared profile</span></div>
+ <div class="propertyRow" title="Open the Stage probe baker. The controls below this link configure live ray tracing."><button id="openGIBake" onclick="panel" data-panel="probes">Baked GI probes</button></div>
  {{else if eq .Kind "giPresets"}}
  <div id="giDescription" class="giInfo">Indirect light</div>
  <div class="propertyRow" title="Apply the suggested GI quality to this profile. Other settings remain unchanged. The suggestion is a starting point, not a performance guarantee.">

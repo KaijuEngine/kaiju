@@ -68,15 +68,25 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 	if p, ok := game.(PresentModeProvider); ok {
 		container.Host.InitialPresentMode = p.InitialPresentMode()
 	}
+	var settings display.Settings
+	// Android opens its archive in PostWindowCreate. The window loads the
+	// project scale there before it creates the swapchain.
 	if runtime.GOOS != "android" && runtime.GOOS != "ios" && adb.Exists(display.AssetKey) {
 		raw, err := adb.Read(display.AssetKey)
 		if err != nil {
 			return err
 		}
-		var settings display.Settings
 		if err = json.Unmarshal(raw, &settings); err != nil {
 			return err
 		}
+	}
+	settings.AndroidRenderPercent = 0
+	p, override := game.(AndroidRenderProvider)
+	override = override && runtime.GOOS == "android"
+	if override {
+		settings.AndroidRenderPercent = p.AndroidRenderPercent()
+	}
+	if override || settings != (display.Settings{}) {
 		config, err := settings.Parse()
 		if err != nil {
 			return err

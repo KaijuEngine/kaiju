@@ -5,7 +5,10 @@ For a walkthrough of the editor controls, start with the
 see [Preview and automate](#preview-and-automate) and
 [Lighting diagnostics](#lighting-diagnostics).
 
-Use [GI](#global-illumination) for diffuse bounce and [Rays](#rays) for traced shadows, ambient occlusion and reflections.
+Use [Bake](baked_gi.md) for precomputed diffuse lighting, [GI](#global-illumination)
+for traced bounce and [Rays](#rays) for traced shadows, ambient occlusion and
+reflections. A baked probe field can light moving objects without tracing
+rays during play.
 
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
 

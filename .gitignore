@@ -61,4 +61,6 @@ game_content/
 package-lock.json
 *.ps1
 !docs/examples/automation/mesh_terrain_compare.ps1
+!docs/examples/automation/gi_benchmark/setup.ps1
+!docs/examples/automation/gi_benchmark/desktop.ps1
 src/editor/internal/updater/helper.bin
