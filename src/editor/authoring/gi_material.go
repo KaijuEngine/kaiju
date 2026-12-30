@@ -35,6 +35,24 @@ type GIMaterial struct {
 // ResolveGIMaterial reads source and overrides once. Nothing in Sample needs a
 // host, an active viewport, access to the asset database or a graphics device.
 func (d *Document) ResolveGIMaterial(e stages.EntityDescription, preview bool) (GIMaterial, []string, error) {
+	return (&giMaterialResolver{Document: d}).resolve(e, preview)
+}
+
+type giSamplerKey struct{ texture, filter string }
+
+type giSamplerEntry struct {
+	sample terrainvt.TextureSample
+	digest string
+}
+
+// Keep samplers local to one scene snapshot. Overrides such as a tint can
+// produce thousands of distinct materials backed by the same few textures.
+type giMaterialResolver struct {
+	*Document
+	samplers map[giSamplerKey]giSamplerEntry
+}
+
+func (d *giMaterialResolver) resolve(e stages.EntityDescription, preview bool) (GIMaterial, []string, error) {
 	deps := map[string]string{}
 	mat, err := d.giMaterial(e, deps)
 	var warnings []string
@@ -66,7 +84,7 @@ func (d *Document) ResolveGIMaterial(e stages.EntityDescription, preview bool) (
 	return mat, warnings, nil
 }
 
-func (d *Document) giMaterial(e stages.EntityDescription, deps map[string]string) (GIMaterial, error) {
+func (d *giMaterialResolver) giMaterial(e stages.EntityDescription, deps map[string]string) (GIMaterial, error) {
 	switch e.Material {
 	case "", assets.MaterialDefinitionPBROpaque, assets.MaterialDefinitionPBR, assets.MaterialDefinitionBasic, assets.MaterialDefinitionBasicTransparent, assets.MaterialDefinitionUnlit, assets.MaterialDefinitionUnlitTransparent, "pbr_masked.material", "pbr_transparent.material":
 		return d.giStockMaterial(e, deps)
@@ -184,9 +202,22 @@ func (m GIMaterial) displacedVertices(ctx context.Context, model matrix.Mat4, ve
 	return result, nil
 }
 
-func (d *Document) giSampler(key, filter string, deps map[string]string) (terrainvt.TextureSample, error) {
+func (d *giMaterialResolver) giSampler(key, filter string, deps map[string]string) (terrainvt.TextureSample, error) {
 	if key == assets.TextureSquare {
 		return func(matrix.Vec2, matrix.Float) matrix.Vec4 { return matrix.Vec4{1, 1, 1, 1} }, nil
+	}
+	k := giSamplerKey{key, filter}
+	if entry, ok := d.samplers[k]; ok {
+		// Each material's fingerprint must include the texture even when
+		// a previous material performed the file read.
+		if entry.digest != "" {
+			id := ms.TextureID(key)
+			if prev, ok := deps[id]; ok && prev != entry.digest {
+				return nil, fmt.Errorf("conflicting reads of bake input %s", id)
+			}
+			deps[id] = entry.digest
+		}
+		return entry.sample, nil
 	}
 	raw, assetFilter, err := d.studioTextureSource(key, deps)
 	if err != nil {
@@ -204,10 +235,14 @@ func (d *Document) giSampler(key, filter string, deps map[string]string) (terrai
 	if err != nil {
 		return nil, err
 	}
-	return rendering.NewBakeTextureSampler(data, strings.EqualFold(filter, "nearest"))
+	sample, err := rendering.NewBakeTextureSampler(data, strings.EqualFold(filter, "nearest"))
+	if err == nil && d.samplers != nil {
+		d.samplers[k] = giSamplerEntry{sample, deps[ms.TextureID(key)]}
+	}
+	return sample, err
 }
 
-func (d *Document) giStockMaterial(e stages.EntityDescription, deps map[string]string) (GIMaterial, error) {
+func (d *giMaterialResolver) giStockMaterial(e stages.EntityDescription, deps map[string]string) (GIMaterial, error) {
 	tint := matrix.Vec4{1, 1, 1, 1}
 	factors := matrix.Vec4{1, 1, 0, 1}
 	for _, f := range e.ShaderData {

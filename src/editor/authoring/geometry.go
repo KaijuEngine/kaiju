@@ -20,10 +20,14 @@ import (
 // host. Reuse a processed mesh in the live editor. A read-only project can
 // load its source geometry directly, without generating import products.
 func (d *Document) Geometry(key string) ([]rendering.Vertex, []uint32, error) {
+	return d.geometryCached(key, nil)
+}
+
+func (d *Document) geometryCached(key string, sets map[string]kaiju_mesh.KaijuMeshSet) ([]rendering.Vertex, []uint32, error) {
 	if vertices, indices, ok := rendering.BuiltInMeshData(key); ok {
 		return vertices, indices, nil
 	}
-	mesh, err := d.projectMesh(key)
+	mesh, err := d.projectMeshCached(key, sets)
 	if err != nil {
 		return nil, nil, err
 	}

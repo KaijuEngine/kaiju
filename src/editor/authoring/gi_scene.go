@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 // Stage fields may contain typed editor values or untyped JSON from disk.
@@ -336,7 +337,11 @@ func (d *Document) GIScene(ctx context.Context, cfg lighting.Config, platform st
 		indices  []uint32
 	}
 	cache := map[string]geometry{}
+	// Multiple submesh keys can refer to one large source model. Decode
+	// each model once per walk, without retaining it across project edits.
+	sets := map[string]kaiju_mesh.KaijuMeshSet{}
 	materials := map[string]GIMaterial{}
+	resolver := giMaterialResolver{Document: d, samplers: make(map[giSamplerKey]giSamplerEntry)}
 	err := d.giWalk(ctx, func(e *entity, world matrix.Mat4, c gibake.Classification) error {
 		for _, b := range e.DataBinding {
 			switch b.RegistraionKey {
@@ -373,7 +378,7 @@ func (d *Document) GIScene(ctx context.Context, cfg lighting.Config, platform st
 		g, ok := cache[e.Mesh]
 		if !ok {
 			var err error
-			g.vertices, g.indices, err = d.Geometry(e.Mesh)
+			g.vertices, g.indices, err = d.geometryCached(e.Mesh, sets)
 			if err != nil {
 				return err
 			}
@@ -388,7 +393,7 @@ func (d *Document) GIScene(ctx context.Context, cfg lighting.Config, platform st
 		mat, ok := materials[string(key)]
 		if !ok {
 			var warnings []string
-			mat, warnings, err = d.ResolveGIMaterial(*e, preview)
+			mat, warnings, err = resolver.resolve(*e, preview)
 			if err != nil {
 				return err
 			}

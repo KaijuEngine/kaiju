@@ -2,6 +2,9 @@
 package authoring
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -12,6 +15,37 @@ import (
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/terrainvt"
 )
+
+func TestGISamplerSnapshot(t *testing.T) {
+	root := fixture(t)
+	write(t, root, "Content/.kaiju.json", `{"id":"root","files":{"Tile.png":{"id":"tile"}}}`)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "Content/Tile.png", encoded.String())
+	d := open(t, root, "")
+	r := giMaterialResolver{Document: d, samplers: make(map[giSamplerKey]giSamplerEntry)}
+	first := map[string]string{}
+	if _, err := r.giSampler("tile", "linear", first); err != nil || first["tile"] == "" {
+		t.Fatalf("first texture dependency %v: %v", first, err)
+	}
+	write(t, root, "Content/Tile.png", "invalid")
+	next := map[string]string{}
+	if _, err := r.giSampler("tile", "linear", next); err != nil || next["tile"] != first["tile"] {
+		t.Fatalf("shared sampler lost texture dependency %v: %v", next, err)
+	}
+	if _, err := r.giSampler("tile", "linear", map[string]string{"tile": "changed"}); err == nil {
+		t.Fatal("cache masked a conflicting dependency")
+	}
+	if _, err := r.giSampler("tile", "nearest", next); err == nil {
+		t.Fatal("reused sampler for another filter")
+	}
+	fresh := giMaterialResolver{Document: d}
+	if _, err := fresh.giSampler("tile", "linear", map[string]string{}); err == nil {
+		t.Fatal("a new snapshot reused stale data")
+	}
+}
 
 func TestGIMaterialDisplacement(t *testing.T) {
 	d := m.New("Rising", m.DomainSurface)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 func TestGeometry(t *testing.T) {
@@ -45,6 +46,22 @@ f 1/1/1 2/2/2 3/3/3`)
 	}
 	if _, err := d.PreviewMesh(&cache, "triangle#mesh=missing"); err == nil {
 		t.Fatal("preview accepted missing submesh")
+	}
+	// A GI walk can encounter paths, IDs and submesh names for one model.
+	sets := map[string]kaiju_mesh.KaijuMeshSet{}
+	first, _, err := d.geometryCached("triangle", sets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := d.geometryCached("Content/Triangle.obj#mesh=tri", sets)
+	if err != nil || len(sets) != 1 || &first[0] != &other[0] {
+		t.Fatalf("geometry did not reuse the source model: %v", err)
+	}
+	if _, _, err := d.geometryCached("triangle#mesh=missing", sets); err == nil {
+		t.Fatal("cached model accepted missing submesh")
+	}
+	if _, _, err := d.geometryCached("plane", sets); err != nil || len(sets) != 1 {
+		t.Fatalf("primitive should bypass project mesh lookup: %v", err)
 	}
 }
 
