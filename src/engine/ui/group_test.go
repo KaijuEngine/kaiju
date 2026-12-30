@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"sync"
 	"testing"
 	"weak"
 )
@@ -23,8 +24,8 @@ func TestGroupRejectsInvalidEventType(t *testing.T) {
 	if len(group.requests) != 0 {
 		t.Fatalf("invalid event was queued")
 	}
-	if group.hadRequests != requestStateNone {
-		t.Fatalf("invalid event changed request state to %d", group.hadRequests)
+	if group.hadRequests.Load() != requestStateNone {
+		t.Fatalf("invalid event changed request state to %d", group.hadRequests.Load())
 	}
 }
 
@@ -93,5 +94,27 @@ func TestGroupClearFocusDispatchesMiss(t *testing.T) {
 	}
 	if group.focus != nil {
 		t.Fatal("clearing focus retained the focused element")
+	}
+}
+
+func TestGroupConcurrentRequests(t *testing.T) {
+	man := &Manager{}
+	group := &man.Group
+	group.SetThreaded()
+	calls := 0
+	var workers sync.WaitGroup
+	for range 2 {
+		target := &UI{man: weak.Make(man)}
+		target.AddEvent(EventTypeExit, func() { calls++ })
+		workers.Go(func() { target.requestEvent(EventTypeExit) })
+	}
+	workers.Wait()
+	group.lateUpdate()
+	if calls != 2 || !group.HasRequests() {
+		t.Fatalf("dispatched %d exits, group active = %v", calls, group.HasRequests())
+	}
+	group.lateUpdate()
+	if group.HasRequests() {
+		t.Fatal("an idle frame did not clear the group's request state")
 	}
 }

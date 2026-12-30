@@ -18,10 +18,8 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
-type requestState = int
-
 const (
-	requestStateNone = requestState(iota)
+	requestStateNone int32 = iota
 	requestStateStarted
 	requestStateProcessed
 )
@@ -40,7 +38,7 @@ type Group struct {
 	textCursor   atomic.Pointer[UI]
 	updateId     engine.UpdateId
 	lock         sync.Mutex
-	hadRequests  requestState
+	hadRequests  atomic.Int32
 	isThreaded   bool
 	isProcessing bool
 	// requestScratch is the persistent per-event-type grouping used by
@@ -54,15 +52,13 @@ type Group struct {
 }
 
 func (group *Group) HasRequests() bool {
-	return group.hadRequests != requestStateNone ||
+	return group.hadRequests.Load() != requestStateNone ||
 		group.IsFocusedOnInput()
 }
 
 func (group *Group) triggerRequestStartState() {
-	if group.hadRequests != requestStateStarted {
-		group.lock.Lock()
-		group.hadRequests = requestStateStarted
-		group.lock.Unlock()
+	if group.hadRequests.Load() != requestStateStarted {
+		group.hadRequests.Store(requestStateStarted)
 	}
 }
 
@@ -71,10 +67,8 @@ func (group *Group) requestEvent(ui *UI, eType EventType) {
 		slog.Error("Invalid UI event type", "eventType", eType)
 		return
 	}
-	if group.hadRequests != requestStateStarted {
-		if eType != EventTypeMiss {
-			group.triggerRequestStartState()
-		}
+	if eType != EventTypeMiss {
+		group.triggerRequestStartState()
 	}
 	if !ui.hasEvent(eType) {
 		return
@@ -337,11 +331,11 @@ func (group *Group) lateUpdate() {
 			}
 		}
 	}
-	switch group.hadRequests {
+	switch group.hadRequests.Load() {
 	case requestStateStarted:
-		group.hadRequests = requestStateProcessed
+		group.hadRequests.Store(requestStateProcessed)
 	case requestStateProcessed:
-		group.hadRequests = requestStateNone
+		group.hadRequests.Store(requestStateNone)
 	}
 }
 
