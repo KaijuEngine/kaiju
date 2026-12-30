@@ -218,6 +218,10 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		useRigidStream() {
 		device.createOccluderPipeline(shader, pipelineInfo)
 	}
+	if success && renderPass.construction.Name == "transparent" && len(stages) == 2 &&
+		shader.data.modules != nil && shader.data.modules.sunLighting && os.Getenv("KAIJU_SUN_PIPELINE") != "0" {
+		device.createSunPipeline(shader, pipelineInfo)
+	}
 	// Keep the ordinary pipeline for mixed static and dynamic draw groups.
 	// MoltenVK's portability subset can restrict zero-stride inputs.
 	if success && runtime.GOOS != "darwin" && runtime.GOOS != "ios" && os.Getenv("KAIJU_STATIC_SPLIT") != "0" {

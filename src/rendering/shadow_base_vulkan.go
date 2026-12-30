@@ -17,12 +17,14 @@ import (
 // No previous dynamic depth is retained, including beneath a moving caster.
 type shadowBaseKey struct {
 	staticShadowKey
-	area, coverage shadowUpdate
+	area shadowUpdate
 }
 
 type shadowBase struct {
 	key                  shadowBaseKey
 	block                *geometryBlock
+	viewport             vk.Viewport
+	scissor              vk.Rect2D
 	valid, reuse, failed bool
 }
 
@@ -45,10 +47,20 @@ func (h *casterHistory) classify(revision uint64, rigid bool) bool {
 	return h.base
 }
 
+func (s *gpuShadowScroll) baseFor(cascade int, offscreen bool) *shadowBase {
+	if offscreen {
+		if cascade != 0 {
+			return nil
+		}
+		return &s.bases[MaxCascades]
+	}
+	return &s.bases[cascade]
+}
+
 func (g *GPUDevice) selectShadowBase(view RenderViewFrame, pass *RenderPassGroup, cascade int, key staticShadowKey) *shadowBase {
 	s, r := &g.passes, pass.renderPass
 	u := s.shadowUpdate
-	if !key.paged || key.refining || view.Target() != nil || g.LogicalDevice.backend != nil ||
+	if !key.paged || key.refining || g.LogicalDevice.backend != nil ||
 		u.dx != 0 || u.dy != 0 || s.shadowPatches.count > 1 || s.shadowCache[cascade].origin != (shadowOrigin{}) ||
 		r.atlasLoad == vk.NullRenderPass || !r.canRetainShadow() ||
 		r.construction.AttachmentDescriptions[0].Image.Usage&shadowTransferUsage != shadowTransferUsage ||
@@ -58,8 +70,11 @@ func (g *GPUDevice) selectShadowBase(view RenderViewFrame, pass *RenderPassGroup
 	if u.w == 0 {
 		u = shadowUpdate{w: lightDepthMapWidth, h: lightDepthMapHeight}
 	}
-	base := &g.shadowScroll.bases[cascade]
-	if base.failed {
+	// An offscreen view shares the pass attachment with the main view.
+	// Keep one independent base for its nearest cascade. The key includes
+	// the view and light transform, so multiple targets only lose reuse.
+	base := g.shadowScroll.baseFor(cascade, view.Target() != nil)
+	if base == nil || base.failed {
 		return nil
 	}
 	key.instances = NewDescriptorWriteSignature()
@@ -86,9 +101,11 @@ func (g *GPUDevice) selectShadowBase(view RenderViewFrame, pass *RenderPassGroup
 	if indices < 300000 {
 		return nil
 	}
-	// The receiver depth limit only applies to static instance fields,
-	// excluded above. The scissor and render area still affect the stored depth.
-	next := shadowBaseKey{key, u, s.shadowCoverage}
+	// The render area still matters for a partial repair. For a full update,
+	// cache the whole light-space cut. A receiver scissor can move by a page
+	// every frame even when the light matrix and the rigid mesh cut agree.
+	// Receiver-dependent static instance fields are excluded above.
+	next := shadowBaseKey{key, u}
 	if base.key != next {
 		base.key = next
 		base.valid = false
@@ -105,6 +122,9 @@ func (g *GPUDevice) selectShadowBase(view RenderViewFrame, pass *RenderPassGroup
 	if size > base.block.capacity {
 		return nil
 	}
+	// Do not bake a transient receiver scissor into the cached depth.
+	// A repair still uses the exact patch in shadowUpdate.
+	s.shadowCoverage = shadowUpdate{}
 	base.reuse = base.valid
 	return base
 }
@@ -149,14 +169,17 @@ func (b *shadowBase) transfer(r *RenderPass, cmd vk.CommandBuffer) {
 	r.beginInfo.ClearValueCount = 0
 }
 
+func (b *shadowBase) beginInline(r *RenderPass, cmd vk.CommandBuffer) {
+	vk.CmdBeginRenderPass(cmd, &r.beginInfo, vc.SubpassContentsInline)
+	vk.CmdSetViewport(cmd, 0, 1, &b.viewport)
+	vk.CmdSetScissor(cmd, 0, 1, &b.scissor)
+}
+
 func (b *shadowBase) beginLive(r *RenderPass) vk.CommandBuffer {
 	cmd := r.activePrimaryCommand().buffer
 	vk.CmdEndRenderPass(cmd)
 	b.transfer(r, cmd)
-	vk.CmdBeginRenderPass(cmd, &r.beginInfo, vc.SubpassContentsInline)
-	secondary := r.activeSecondaryCommand()
-	vk.CmdSetViewport(cmd, 0, 1, &secondary.viewport)
-	vk.CmdSetScissor(cmd, 0, 1, &secondary.scissor)
+	b.beginInline(r, cmd)
 	b.valid = true
 	return cmd
 }

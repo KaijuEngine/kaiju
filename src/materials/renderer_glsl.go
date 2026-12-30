@@ -256,10 +256,13 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#define fragFlags 0u")
 		if e.Blend == "transparent" && e.DiagnosticOutput == nil {
 			e.write("#define OIT")
+			if lit && !e.Skinned {
+				e.write("layout(early_fragment_tests) in;")
+			}
 		}
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
-			if !e.Skinned && !IsBlended(e.Blend) && e.Blend != "masked" && e.DiagnosticOutput == nil {
+			if !e.Skinned && (e.Blend == "" || e.Blend == "opaque" || e.Blend == "transparent") && e.DiagnosticOutput == nil {
 				e.write("#define KAIJU_SPECIALIZE_SUN")
 			}
 			// Depth-writing Studio surfaces share the native PBR receiver contract.
@@ -609,6 +612,10 @@ func (e *rendererEmitter) fragment() error {
 	}
 	e.write("    vec4 materialValue = %s;", val)
 	if e.PBR {
+		if e.Blend == "transparent" && !e.Skinned && e.DiagnosticOutput == nil {
+			// Reject the same sub-threshold fragments as processFinalColor, after all derivatives.
+			e.write("    if (materialValue.a < 0.001) discard;")
+		}
 		e.write("    float roughness = clamp(%s, PBR_MIN_ROUGHNESS, 1.0);", e.output("roughness", "0.5"))
 		e.write("    float metallic = clamp(%s, 0.0, 1.0);", e.output("metallic", "0.0"))
 		e.write("    float occlusion = clamp(%s, 0.0, 1.0);", e.output("occlusion", "1.0"))

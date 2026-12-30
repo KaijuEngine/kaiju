@@ -79,6 +79,26 @@ func TestRootOccluderSpans(t *testing.T) {
 	}
 }
 
+func TestOffscreenShadowBaseIsolation(t *testing.T) {
+	var scroll gpuShadowScroll
+	secondary := scroll.baseFor(0, true)
+	if secondary == nil {
+		t.Fatal("missing secondary view cache")
+	}
+	secondary.valid = true
+	for split := range MaxCascades {
+		if scroll.baseFor(split, false).valid {
+			t.Fatalf("secondary view overwrote main cascade %d", split)
+		}
+		if split != 0 && scroll.baseFor(split, true) != nil {
+			t.Fatal("offscreen cache should only retain the nearest split")
+		}
+	}
+	if !scroll.baseFor(0, true).valid {
+		t.Fatal("lost the secondary depth between main draws")
+	}
+}
+
 func TestShadowBaseRevision(t *testing.T) {
 	var c casterHistory
 	if c.classify(0, true) || !c.classify(0, true) || c.classify(1, true) || c.classify(1, false) {

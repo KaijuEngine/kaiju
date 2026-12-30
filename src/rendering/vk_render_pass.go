@@ -354,12 +354,19 @@ func (r *RenderPass) beginSubpass(g *GPUDevice, extent vk.Extent2D, clearColors 
 			viewport.Width = float32(scissor.Extent.Width)
 			viewport.Height = float32(scissor.Extent.Height)
 		}
-		if b := g.passes.base; b != nil && b.reuse && r.IsShadowPass() {
-			b.transfer(r, cmd.buffer)
+		if b := g.passes.base; b != nil && r.IsShadowPass() {
+			// A retained split has just one subpass. Record both sides of
+			// its transfer inline with identical viewport and scissor state.
+			if b.reuse {
+				b.transfer(r, cmd.buffer)
+			}
+			b.viewport, b.scissor = viewport, scissor
+			b.beginInline(r, cmd.buffer)
+		} else {
+			vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
+			r.activeSecondaryCommand().Begin(viewport, scissor)
 		}
-		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.beginInfo.PClearValues = nil
-		r.activeSecondaryCommand().Begin(viewport, scissor)
 	} else {
 		spCmd := r.activeSubpassCommand(r.subpassIdx - 1)
 		vk.CmdNextSubpass(r.activePrimaryCommand().buffer, vulkan_const.SubpassContentsSecondaryCommandBuffers)

@@ -282,6 +282,8 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 		if roots != nil && roots.prepare(g, renderPass, view) {
 			record(renderPass.beginContinuation(), false)
+		} else if base != nil && shadow {
+			record(renderPass.activePrimaryCommand().buffer, false)
 		} else {
 			record(renderPass.activeSecondaryCommand().buffer, false)
 			renderPass.ExecuteSecondaryCommands()
@@ -947,6 +949,11 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 	var boundPipeline vk.Pipeline
 	var shadowBindings shadowDrawBindings
 	positionOnly := s.positionOnlyShadow()
+	singleSun := s.RenderId.sunPipeline.IsValid() && g.singleSunView(view.Key())
+	if singleSun && !s.RenderId.rigidPipeline.IsValid() {
+		// Transparent materials specialize the ordinary vertex stream.
+		pipeline = s.RenderId.sunPipeline
+	}
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -975,7 +982,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		var vertexOffset vk.DeviceSize
 		if state.geometry.usingRoots && group.Mesh.MeshId.compactOffset != 0 && s.RenderId.rigidPipeline.IsValid() && count == 0 && state.static == nil {
 			active = vk.Pipeline(s.RenderId.rigidPipeline.Handle)
-			if s.RenderId.sunPipeline.IsValid() && g.singleSunView(view.Key()) {
+			if singleSun {
 				active = vk.Pipeline(s.RenderId.sunPipeline.Handle)
 			}
 			vertexOffset = vk.DeviceSize(group.Mesh.MeshId.compactOffset)

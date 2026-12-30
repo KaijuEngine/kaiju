@@ -200,7 +200,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		g.recordShafts(cmd, state, pos, current, previous, valid)
 	}
 	if (r.meter || r.bloom) && g.postPipeline(p) {
-		defer g.beginGPUTiming(cmd, "meter and bloom").end()
+		meterTiming := g.beginGPUTiming(cmd, "meter and bloom")
 		p.set = vk.DescriptorSet(p.sets[frame].Handle)
 		p.images[0] = imageInfoVk(vk.ImageView(color.View.Handle), vk.Sampler(color.Sampler.Handle))
 		p.writes[0] = prepareSetWriteImage(p.set, p.images[:], 0, false)
@@ -235,6 +235,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &p.set, 0, nil)
 		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, 16, unsafe.Pointer(&p.push))
 		vk.CmdDispatch(cmd, uint32(gx), uint32(gy), 1)
+		meterTiming.end()
 	}
 	p.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &p.barrier, 0, nil, 0, nil)
