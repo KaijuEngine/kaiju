@@ -124,6 +124,15 @@ func (fs *FileSystem) SetupStructure(engineRoot string) error {
 
 // RefreshStock updates editor-owned assets without regenerating project code.
 func (fs *FileSystem) RefreshStock() error {
+	return fs.RefreshStockForEngine(EngineConfig{}, "")
+}
+
+// RefreshStockForEngine checks the SDK selected for a new template project
+// before its engine configuration has been written.
+func (fs *FileSystem) RefreshStockForEngine(cfg EngineConfig, root string) error {
+	if err := fs.CheckUIRefresh(cfg, root); err != nil {
+		return err
+	}
 	return fs.copyStockContent()
 }
 

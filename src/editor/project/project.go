@@ -153,6 +153,9 @@ func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion 
 	if err != nil {
 		return err
 	}
+	if err := p.fileSystem.CheckUIRefresh(config, engineRoot); err != nil {
+		return err
+	}
 	if template != nil {
 		if err = filesystem.UnzipReaderExcept(&template.Reader, path, ".git"); err != nil {
 			return err
@@ -165,7 +168,7 @@ func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion 
 				return err
 			}
 		}
-		if err = p.fileSystem.RefreshStock(); err != nil {
+		if err = p.fileSystem.RefreshStockForEngine(config, engineRoot); err != nil {
 			return err
 		}
 	} else if err = p.fileSystem.SetupStructure(engineRoot); err != nil {
@@ -523,7 +526,7 @@ type archiveTarget struct {
 
 func (p *Project) packageTarget(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, target archiveTarget) error {
 	defer tracing.NewRegion("Project.Package").End()
-	if err := p.fileSystem.CheckLightingCompatibility(); err != nil {
+	if err := p.fileSystem.CheckStockCompatibility(); err != nil {
 		return err
 	}
 	byID := bindingsByID(bindings)
@@ -984,6 +987,8 @@ func (p *Project) TryUpgrade() error {
 	} else if err := p.fileSystem.CheckLightingRuntime(); err != nil {
 		// An upgrade preserves custom and embedded sources. Do not leave
 		// their existing games with stock shaders they cannot load.
+		return err
+	} else if err := p.fileSystem.CheckUIRefresh(config, ""); err != nil {
 		return err
 	}
 	if err := p.configureEngine(config, true); err != nil {

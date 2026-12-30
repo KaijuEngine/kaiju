@@ -27,7 +27,7 @@ import (
 // therefore reject even a project with no saved lighting settings.
 func (p *Project) CheckEngineCompatibility() error {
 	fs := &p.fileSystem
-	if err := fs.CheckLightingCompatibility(); err != nil {
+	if err := fs.CheckStockCompatibility(); err != nil {
 		return err
 	}
 	if !fs.Exists(pfs.EngineConfigFile) {

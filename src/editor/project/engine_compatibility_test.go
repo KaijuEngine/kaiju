@@ -10,6 +10,83 @@ import (
 	pfs "kaijuengine.com/editor/project/project_file_system"
 )
 
+func TestNativeUIStockCompatibility(t *testing.T) {
+	src := engineFixture(t)
+	const runtimeFile = "rendering/render_pass.go"
+	const oldRuntime = "package rendering\ntype RenderPassData struct { Name string }\n"
+	const stock = "editor/editor_embedded_content/editor_content/renderer/"
+	const pass = pfs.StockFolder + "/ui_opaque.renderpass"
+	const pipeline = pfs.StockFolder + "/ui.shaderpipeline"
+	const oldPass = `{"Name":"ui_opaque"}`
+	src[runtimeFile] = &fstest.MapFile{Data: []byte(oldRuntime)}
+	src[stock+"passes/ui_opaque.renderpass"] = &fstest.MapFile{Data: []byte(oldPass)}
+	src[stock+"pipelines/ui.shaderpipeline"] = &fstest.MapFile{Data: []byte("{}")}
+	p := testEngineProject(t)
+	pin, err := p.EngineConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.configureEngine(EngineConfig{Mode: "embedded"}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{runtimeFile, stock + "passes/ui_opaque.renderpass", stock + "pipelines/ui.shaderpipeline"} {
+		data, err := os.ReadFile("../../" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src[path] = &fstest.MapFile{Data: data}
+	}
+	for _, cfg := range []EngineConfig{{Mode: "embedded"}, {Mode: "custom", Path: "kaiju"}} {
+		if err := p.configureEngine(cfg, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.CheckEngineCompatibility(); err != nil {
+			t.Fatalf("legacy pass should remain usable: %v", err)
+		}
+		for _, refresh := range []func() error{p.TryUpgrade, p.FileSystem().RefreshStock} {
+			if err := refresh(); err == nil || !strings.Contains(err.Error(), cfg.Mode) || !strings.Contains(err.Error(), "ui_opaque.renderpass") {
+				t.Fatalf("expected %s UI compatibility warning, got %v", cfg.Mode, err)
+			}
+		}
+		if readProjectFile(t, p, pass) != oldPass || readProjectFile(t, p, pipeline) != "{}" ||
+			readProjectFile(t, p, "kaiju/"+runtimeFile) != oldRuntime {
+			t.Fatal("failed upgrade changed the UI pair or engine sources")
+		}
+	}
+
+	// Creating a project with an older pin must fail before writing stock.
+	var fresh Project
+	dir := t.TempDir()
+	err = fresh.InitializeWithEngine(dir, "", 1, pin)
+	defer fresh.FileSystem().Close()
+	if err == nil || !strings.Contains(err.Error(), pin.Version) || fresh.FileSystem().Exists(pass) {
+		t.Fatalf("expected the old pin to be rejected before initialization, got %v", err)
+	}
+
+	// Managed upgrades must check the incoming SDK, not the old pin.
+	if err := p.configureEngine(pin, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.TryUpgrade(); err != nil {
+		t.Fatal(err)
+	}
+	if readProjectFile(t, p, pass) != string(src[stock+"passes/ui_opaque.renderpass"].Data) ||
+		readProjectFile(t, p, pipeline) != string(src[stock+"pipelines/ui.shaderpipeline"].Data) {
+		t.Fatal("managed upgrade did not refresh both UI assets")
+	}
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.configureEngine(pin, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []func() error{p.CheckEngineCompatibility, p.PackageDebug, func() error { return p.Package(nil) }} {
+		if err := check(); err == nil || !strings.Contains(err.Error(), pin.Version) || !strings.Contains(err.Error(), "-upgradeproject=") {
+			t.Fatalf("expected upgrade guidance after reverting the SDK, got %v", err)
+		}
+	}
+}
+
 func TestLightingRuntimeAndStockUpgrade(t *testing.T) {
 	src := engineFixture(t)
 	const runtimeFile = "rendering/material_program.go"

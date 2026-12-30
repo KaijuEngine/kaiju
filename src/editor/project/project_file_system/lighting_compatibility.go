@@ -28,16 +28,9 @@ func SupportsLocalLighting(root fs.FS) (bool, error) {
 // with the local light buffer and atlas bindings. The previous SDK accepted
 // the same lighting JSON but could not load those descriptors.
 func (fs *FileSystem) CheckLightingRuntime() error {
-	cfg, err := fs.EngineConfig()
+	cfg, root, err := fs.stockRuntime()
 	if err != nil {
 		return err
-	}
-	root := fs.FullPath(KaijuSrcFolder)
-	if cfg.Mode != "embedded" {
-		root, err = fs.EngineRoot()
-		if err != nil {
-			return err
-		}
 	}
 	supported, err := SupportsLocalLighting(os.DirFS(root))
 	if errors.Is(err, os.ErrNotExist) {
