@@ -479,28 +479,14 @@ func (p *Panel) scrollsAlone() bool {
 	return p.scrollsInPlace(pd.scrollDelta())
 }
 
-// scrollInPlace applies p's scroll once scrollsAlone reports true: it moves
-// p's children and places its scroll bars (see scrollChildren), renders the
-// scroll bars, and queues p and its scroll bars for an update. What p
-// scrolls is not walked: the renderer moves it by p's node, and its
-// scissors, paint and hit index entries are in the node's content space.
-// p is not marked as the top of a subtree laid out this frame, so the
-// changes queued below it are handled by their own layout starts.
+// scrollInPlace moves the content through its render node. The panel
+// places its scroll bars after the pointer update. Any other changes
+// below it are handled by their own layout starts.
 func (p *Panel) scrollInPlace(by *Manager) {
-	scratch := cleanScratches.get()
-	defer scratch.release()
-	pd := p.PanelData()
-	tree := append(scratch.tree, p.Base())
-	for _, bar := range [...]*Panel{pd.scrollBarX, pd.scrollBarY} {
-		if bar != nil && bar.entity.Parent == &p.entity {
-			tree = appendUITree(append(tree, bar.Base()), &bar.entity)
-		}
-	}
-	scratch.tree = tree
+	tree := []*UI{p.Base()}
 	beginClean(tree)
 	p.scrollChildren()
 	markLayoutChanged(tree)
-	renderPaintTargets(tree)
 	endClean(tree)
 	queueElementUpdates(tree, by)
 }

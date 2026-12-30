@@ -687,6 +687,13 @@ func TestLayoutDoesNotRevealScrollBars(t *testing.T) {
 	}
 	checkEdges()
 	s.root().Base().Hide()
+	s.root().Base().Show()
+	s.root().Base().Clean()
+	if !x.IsActive() || !y.IsActive() {
+		t.Error("showing the list under the cursor lost its handles")
+	}
+	checkEdges()
+	s.root().Base().Hide()
 	s.pointAt(s.root().Base(), 920, 0)
 	s.root().Base().Show()
 	s.root().Base().Clean()
@@ -702,6 +709,38 @@ func TestLayoutDoesNotRevealScrollBars(t *testing.T) {
 	if x.IsActive() || y.IsActive() {
 		t.Error("layout revealed a bar after the pointer left")
 	}
+}
+
+func TestScrollBarPaintKeepsListLayout(t *testing.T) {
+	s := newScrollScene(t, 32)
+	bar := s.list.PanelData().scrollBarY
+	s.giveBackground(bar)
+	renders := 0
+	s.rows[0].Base().AddEvent(EventTypeRender, func() { renders++ })
+	check := func(name string) {
+		t.Helper()
+		size := bar.layout.PixelSize()
+		if !bar.Base().IsActive() || bar.shaderData.Size2D[0] != size.X() || bar.shaderData.Size2D[1] != size.Y() {
+			t.Errorf("%s: expected a visible %v handle, got shader size %v", name, size, bar.shaderData.Size2D)
+		}
+		s.requirePaintMatchesFullWalk(name)
+		before := renders
+		s.settleCursor()
+		s.frame()
+		if renders != before {
+			t.Errorf("%s: the handle re-rendered a settled row %d times", name, renders-before)
+		}
+	}
+	s.pointAt(s.list.Base(), 0, 0)
+	s.frame()
+	check("enter")
+	s.list.layout.Scale(400, 240)
+	s.frame()
+	check("resize")
+	s.list.layout.Scale(400, 256)
+	s.root().Base().Clean()
+	s.man.paintFrame()
+	check("direct clean")
 }
 
 func TestDragStartsFromPressedElement(t *testing.T) {

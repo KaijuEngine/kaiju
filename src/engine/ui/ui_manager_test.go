@@ -110,6 +110,8 @@ func TestParallelScrollBarVisibility(t *testing.T) {
 	for _, root := range man.itrRoots {
 		p := root.ToPanel()
 		p.SetScrollDirection(PanelScrollDirectionVertical)
+		// Start with a visible thumb so this update must hide it.
+		p.PanelData().scrollBarY.Base().Show()
 		p.SetScrollbarsVisible(false)
 		bars = append(bars, p.PanelData().scrollBarY.Base())
 	}

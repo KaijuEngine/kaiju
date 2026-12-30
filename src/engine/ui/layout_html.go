@@ -393,14 +393,12 @@ func (p *Panel) scrollChildren() (inPlace bool) {
 		if u == nil || !u.IsActive() || child.IsDestroyed() {
 			continue
 		}
-		if !p.isScrollBar(u) {
-			if delta == (matrix.Vec2{}) || !p.scrollsChild(u) {
-				continue
-			}
-			u.layout.rowLayoutOffset.AddAssign(delta)
+		if delta == (matrix.Vec2{}) || !p.scrollsChild(u) {
+			continue
 		}
+		u.layout.rowLayoutOffset.AddAssign(delta)
 		layoutFloating(&u.layout)
-		if !inPlace || p.isScrollBar(u) {
+		if !inPlace {
 			u.refreshMovedSubtree()
 		}
 	}

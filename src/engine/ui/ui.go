@@ -1449,11 +1449,14 @@ func (ui *UI) cursorPos(cursor *hid.Cursor) matrix.Vec2 {
 
 // containsCursor tests a pointer in UI space without changing hover state.
 func (ui *UI) containsCursor(cp matrix.Vec2) bool {
-	contained := ui.containsPoint(cp)
+	var contained bool
 	if ui.cssPaintOwner() != nil {
 		contained = ui.PaintContainsPoint(cp)
-	} else if contained && ui.hasScissor() {
-		contained = ui.shaderData.Scissor.ScreenAreaContains(cp.X(), cp.Y())
+	} else {
+		contained = ui.containsPoint(cp)
+		if contained && ui.hasScissor() {
+			contained = ui.shaderData.Scissor.ScreenAreaContains(cp.X(), cp.Y())
+		}
 	}
 	if contained {
 		w := ui.Host().Window
