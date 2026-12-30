@@ -103,6 +103,7 @@ type Host struct {
 	frameRunner                 []frameRun
 	preRenderRunner             []func()
 	afterUIRunner, afterUICalls []func()
+	afterUpdate                 concurrent.MessageQueue[func()]
 	postRenderRunner            []afterRenderRun
 	plugins                     []*plugins.LuaVM
 	Window                      *windowing.Window
@@ -562,6 +563,11 @@ func (host *Host) Update(deltaTime float64) {
 	if !host.OnFrameEnd.IsEmpty() {
 		host.OnFrameEnd.Execute()
 	}
+	calls := host.afterUpdate.Flush()
+	for _, call := range calls {
+		call()
+	}
+	clear(calls)
 	host.primitives.flush(host)
 	if host.Window.IsClosed() || host.Window.IsCrashed() {
 		host.Closing = true
@@ -960,6 +966,15 @@ func (host *Host) applySwapChainClearColorToRenderer() {
 		return
 	}
 	host.Window.GpuInstance.PrimaryDevice().SetSwapChainClearColor(color)
+}
+
+// RunAfterUpdate schedules a one-shot callback on the host thread after
+// simulation and OnFrameEnd, before either rendering path captures drawings.
+// Unlike RunBeforeRender, it also runs before capture in render-thread mode.
+func (host *Host) RunAfterUpdate(call func()) {
+	if call != nil {
+		host.afterUpdate.Enqueue(call)
+	}
 }
 
 func (host *Host) RunAfterUI(call func()) {

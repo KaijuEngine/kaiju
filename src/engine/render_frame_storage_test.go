@@ -11,6 +11,26 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestRunAfterUpdate(t *testing.T) {
+	h := NewHost("after update", nil, nil)
+	h.Window = windowing.NewHeadless(320, 240)
+	h.SetSimulationPaused(true)
+	var order string
+	h.OnFrameEnd.Add(func() { order += "end " })
+	h.RunAfterUpdate(func() {
+		order += "first "
+		h.RunAfterUpdate(func() { order += "second " })
+	})
+	h.Update(0)
+	if order != "end first " {
+		t.Fatalf("first frame order = %q", order)
+	}
+	h.Update(0)
+	if order != "end first end second " {
+		t.Fatalf("second frame order = %q", order)
+	}
+}
+
 func TestRenderCallbacksIndependentOfHostTimers(t *testing.T) {
 	h := &Host{}
 	// The next host update may be advancing timers while the render

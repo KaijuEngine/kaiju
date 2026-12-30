@@ -111,7 +111,8 @@ type nativePaint struct {
 	// manager, whose marks go to that manager.
 	foreign bool
 
-	marks paintMarks
+	marks         paintMarks
+	restoreQueued atomic.Bool
 	// headless keeps the paint marks without a renderer, for tests that call
 	// paintFrame themselves.
 	headless bool
@@ -121,6 +122,7 @@ func comparePaintPhase(a, b cssPaintEntry) int { return cmp.Compare(a.phase, b.p
 
 func (man *Manager) clearPaint() {
 	n := &man.native
+	n.restoreQueued.Store(false)
 	for u, rec := range n.records {
 		rec.destroy(u)
 	}
@@ -157,10 +159,30 @@ func (man *Manager) updatePaint() {
 	}
 }
 
+// A full walk or Suspend can retire a hidden subtree's ordered drawings.
+// Activation may run on a worker, partway through showing that subtree.
+// Let the normal paint satisfy the request if it still runs this frame,
+// otherwise rebuild once after all updaters have finished.
+func (man *Manager) requestPaintRestore() {
+	if man.native.restoreQueued.CompareAndSwap(false, true) {
+		// A preview's own dirty marks go to its manager, which need
+		// not be the one painting this tree.
+		man.native.marks.structure.Store(true)
+		man.Host.RunAfterUpdate(man.restorePaint)
+	}
+}
+
+func (man *Manager) restorePaint() {
+	if man.native.restoreQueued.Load() {
+		man.paintFrame()
+	}
+}
+
 // paintFrame brings the CSS primitives up to date with the UI: with a full
 // walk when the paint structure may have changed, otherwise by repainting
 // the elements marked since the last paint (see paint_retained.go).
 func (man *Manager) paintFrame() {
+	man.native.restoreQueued.Store(false)
 	dirty := man.native.marks.take()
 	walk := man.walkNeeded()
 	// Whatever moved an element may have moved or resized a scroll node.
@@ -354,7 +376,7 @@ func (man *Manager) layerFor(u *UI, depth int) *isolationLayer {
 func (u *UI) suppressPaintSubtree() {
 	// Zero opacity or an empty clip can suppress the original drawing
 	// even before the first retained box has been painted.
-	u.paintLink().restoreNative = true
+	u.paintLink().needsRestore = true
 	if u.IsType(ElementTypeLabel) {
 		for _, sd := range u.ToLabel().LabelData().runeShaderData {
 			sd.SetUIPaintReplaced(true)

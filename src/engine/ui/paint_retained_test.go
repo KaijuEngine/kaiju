@@ -392,9 +392,18 @@ func (s *paintScene) requirePaintMatchesFullWalk(name string) {
 // A host updater can hide or show a panel after the UI paint pass, before
 // the renderer captures the frame. Count both native and ordered drawings.
 func TestRetainedPaintVisibilityBeforeCapture(t *testing.T) {
+	t.Run("native", func(t *testing.T) { testVisibilityBeforeCapture(t, nil) })
+	t.Run("css", func(t *testing.T) { testVisibilityBeforeCapture(t, (*Panel).EnableCSSPaint) })
+	t.Run("markup", func(t *testing.T) { testVisibilityBeforeCapture(t, (*Panel).EnableMarkupOrder) })
+}
+
+func testVisibilityBeforeCapture(t *testing.T, configure func(*Panel)) {
 	s := newPaintRoot(t)
 	root := s.man.Add().ToPanel()
 	root.Init(nil, ElementTypePanel)
+	if configure != nil {
+		configure(root)
+	}
 	root.DontFitContent()
 	root.layout.Scale(280, 110)
 	label := s.man.Add().ToLabel()
@@ -417,6 +426,9 @@ func TestRetainedPaintVisibilityBeforeCapture(t *testing.T) {
 		t.Helper()
 		group.CaptureDataForView(rendering.LightsForRender{}, rendering.RenderViewFrame{})
 		got := group.VisibleCount()
+		if configure != nil && got != 0 {
+			t.Errorf("CSS paint bypassed by %d native glyphs", got)
+		}
 		for k := range snapshotPaint(s.man) {
 			if k.ui == label.Base() {
 				got++
@@ -435,20 +447,70 @@ func TestRetainedPaintVisibilityBeforeCapture(t *testing.T) {
 	root.Base().Hide()
 	root.Base().Show()
 	check(4) // The clipped glyph must stay clipped.
+
+	// Native drawings return immediately. For CSS, reopen from a host
+	// updater after the normal paint and check the frame it produces.
+	reopen := func(show func()) {
+		if configure == nil {
+			show()
+			return
+		}
+		id := s.host.Updater.AddUpdate(func(float64) { show() })
+		s.host.Update(uiPerfFrameDelta)
+		s.host.Updater.RemoveUpdate(&id)
+	}
 	root.Base().Hide()
 	s.man.Suspend()
 	check(0)
-	root.Base().Show()
-	s.man.EnableUpdate()
+	reopen(func() {
+		root.Base().Show()
+		s.man.EnableUpdate()
+	})
 	check(5)
 	s.man.paintFrame()
 	check(5)
 	s.man.Suspend()
 	root.Base().Hide()
 	check(0)
-	s.man.EnableUpdate()
-	root.Base().Show()
+	reopen(func() {
+		s.man.EnableUpdate()
+		root.Base().Show()
+	})
 	check(5)
+	if configure == nil {
+		return
+	}
+
+	for _, suppress := range []func(){
+		func() { root.SetCSSOpacity(0) },
+		func() { root.SetPaintClipEmpty(true) },
+	} {
+		root.Base().SetDocumentHidden(true)
+		s.man.Suspend()
+		reopen(func() {
+			suppress()
+			root.Base().SetDocumentHidden(false)
+			s.man.EnableUpdate()
+		})
+		check(0)
+		root.SetCSSOpacity(1)
+		root.SetPaintClipEmpty(false)
+		s.man.paintFrame()
+		check(5)
+	}
+
+	root.Base().SetDocumentHidden(true)
+	s.man.Suspend()
+	reopen(func() {
+		root.Base().SetDocumentHidden(false)
+		s.man.EnableUpdate()
+		root.Base().SetDocumentHidden(true)
+		s.man.Suspend()
+	})
+	check(0)
+	if s.man.native.records != nil {
+		t.Fatal("pending restore repainted a suspended manager")
+	}
 }
 
 // Zero opacity suppresses native drawings even when the CSS tree has
@@ -495,6 +557,16 @@ func TestRetainedPaintDetachedPreview(t *testing.T) {
 	key := primitiveKey{p.Base(), 0}
 	if _, ok := snapshotPaint(s.man)[key]; !ok {
 		t.Fatal("preview was not painted")
+	}
+	p.Base().Hide()
+	s.man.paintFrame() // The full walk retires the last foreign record.
+	if s.man.native.records[p.Base()] != nil {
+		t.Fatal("hidden preview still has a record")
+	}
+	s.host.LateUpdater.AddUpdate(func(float64) { p.Base().Show() })
+	s.host.Update(uiPerfFrameDelta)
+	if _, ok := snapshotPaint(s.man)[key]; !ok {
+		t.Fatal("preview missing from the root manager before capture")
 	}
 	s.content.RemoveChild(p.Base())
 	p.Base().Hide()

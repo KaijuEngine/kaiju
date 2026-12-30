@@ -64,8 +64,8 @@ type elementPaint struct {
 // A preview can be painted by a different manager and detached before
 // the next paint. Keep a link to the record that actually painted it.
 type paintLink struct {
-	record        *elementPaint
-	restoreNative bool
+	record       *elementPaint
+	needsRestore bool // Native drawings may still be suppressed without a record.
 }
 
 func (u *UI) paintLink() *paintLink {
@@ -78,7 +78,7 @@ func (u *UI) paintLink() *paintLink {
 func (rec *elementPaint) destroy(u *UI) {
 	if u.IsValid() {
 		if link := u.paintLink(); link.record == rec {
-			*link = paintLink{restoreNative: true}
+			*link = paintLink{needsRestore: true}
 		}
 	}
 	for _, p := range rec.slots {

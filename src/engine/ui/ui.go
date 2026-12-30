@@ -360,11 +360,14 @@ func (ui *UI) activated(link *paintLink) {
 	ui.flags.resetHidden()
 	if rec := link.record; rec != nil {
 		rec.show()
-	} else if link.restoreNative && ui.cssPaintOwner() == nil {
-		// Suspend or a full walk may have retired the replacement.
-		// Keep CSS-owned drawings suppressed until their next paint.
-		ui.restoreNativePaint()
-		link.restoreNative = false
+	} else if link.needsRestore {
+		if ui.cssPaintOwner() == nil {
+			ui.restoreNativePaint()
+			link.needsRestore = false
+		} else if man := ui.rootUI().man.Value(); man != nil {
+			// Only the tree's painter can restore CSS order, clips and opacity.
+			man.requestPaintRestore()
+		}
 	}
 	ui.SetDirty(DirtyTypeLayout)
 }
