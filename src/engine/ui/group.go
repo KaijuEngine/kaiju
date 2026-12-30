@@ -197,8 +197,8 @@ func (group *Group) Focus(target *UI) {
 func (group *Group) Attach(host *engine.Host) {
 	wGroup := weak.Make(group)
 	group.updateId = host.UILateUpdater.AddUpdate(func(dt float64) {
-		if wGroup.Value() != nil {
-			wGroup.Value().lateUpdate()
+		if g := wGroup.Value(); g != nil {
+			g.lateUpdate()
 		}
 	})
 }

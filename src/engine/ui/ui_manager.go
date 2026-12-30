@@ -29,6 +29,7 @@ import (
 )
 
 type Manager struct {
+	cleanup                    runtime.Cleanup
 	native                     nativePaint
 	timelineMu                 sync.Mutex
 	timelines, timelineScratch []StyleTimeline
@@ -666,8 +667,8 @@ func (man *Manager) Init(host *engine.Host) {
 		registerHUDManager(man)
 	}
 	man.updateId = host.UIUpdater.AddUpdate(func(deltaTime float64) {
-		if wMan.Value() != nil {
-			wMan.Value().update(deltaTime)
+		if m := wMan.Value(); m != nil {
+			m.update(deltaTime)
 		}
 	})
 	man.Group.Attach(man.Host)
@@ -691,19 +692,21 @@ func (man *Manager) Init(host *engine.Host) {
 	}
 	clean := manCleanup{weak.Make(host), weak.Make(host.Window),
 		man.updateId, man.resizeEvtId, man.scaleEvtId, man.Group.updateId}
-	runtime.AddCleanup(man, func(c manCleanup) {
+	man.cleanup = runtime.AddCleanup(man, func(c manCleanup) {
 		h := c.host.Value()
 		if h == nil {
 			return
 		}
-		h.UIUpdater.RemoveUpdate(&c.updateId)
-		h.UILateUpdater.RemoveUpdate(&c.groupUpdateId)
-		w := c.win.Value()
-		if w == nil {
-			return
-		}
-		w.OnResize.Remove(c.resizeId)
-		w.OnDisplayScaleChanged.Remove(c.scaleId)
+		// Window events belong to the host. Cleanups can run concurrently
+		// with other listeners being added, removed or called.
+		h.RunOnMainThread(func() {
+			h.UIUpdater.RemoveUpdate(&c.updateId)
+			h.UILateUpdater.RemoveUpdate(&c.groupUpdateId)
+			if w := c.win.Value(); w != nil {
+				w.OnResize.Remove(c.resizeId)
+				w.OnDisplayScaleChanged.Remove(c.scaleId)
+			}
+		})
 	}, clean)
 }
 
@@ -795,6 +798,7 @@ func (man *Manager) Shutdown() {
 	if man.Host == nil {
 		return
 	}
+	man.cleanup.Stop()
 	man.Clear()
 	man.Group.Detach(man.Host)
 	man.Host.UIUpdater.RemoveUpdate(&man.updateId)
