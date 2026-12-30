@@ -180,12 +180,17 @@ func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylize
 	if previous == host && d.onWindowResizeId != 0 {
 		return
 	}
-	wd := weak.Make(d)
+	wd, wh := weak.Make(d), d.host
+	// A resize can outlive the document or its binding to this host.
+	// Check the binding when the host runs the callback.
+	apply := func() {
+		if sd := wd.Value(); sd != nil && sd.host == wh {
+			sd.ApplyStyles()
+		}
+	}
 	reflow := func() {
-		if sd := wd.Value(); sd != nil {
-			if h := sd.host.Value(); h != nil {
-				h.RunOnMainThread(sd.ApplyStyles)
-			}
+		if h := wh.Value(); h != nil {
+			h.RunOnMainThread(apply)
 		}
 	}
 	d.onWindowResizeId = host.Window.OnResize.Add(reflow)

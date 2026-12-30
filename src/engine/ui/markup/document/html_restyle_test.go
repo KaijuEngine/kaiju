@@ -4,7 +4,10 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/platform/windowing"
 )
 
 // restyleRecorder is a Stylizer that only records what a document restyles.
@@ -78,4 +81,30 @@ func TestRestyleOutsideTheDocumentCoversDocument(t *testing.T) {
 	if rec.full != 1 || len(rec.elements) != 0 {
 		t.Fatalf("restyled %d elements and the document %d times, want the document once", len(rec.elements), rec.full)
 	}
+}
+
+func TestQueuedReflowAfterHostChange(t *testing.T) {
+	newHost := func() *engine.Host {
+		h := engine.NewHost("reflow", nil, assets.NewMockDB(nil))
+		h.Window = windowing.NewHeadless(800, 600)
+		return h
+	}
+	a, b := newHost(), newHost()
+	var d Document
+	rec := &restyleRecorder{}
+	d.SetupStyle(style.StyleSheet{}, a, rec)
+	a.Window.OnResize.Execute()
+	d.SetupStyle(style.StyleSheet{}, b, rec)
+	a.Update(0)
+	if rec.full != 2 {
+		t.Errorf("old host applied styles again, got %d applications", rec.full)
+	}
+	b.Window.OnDisplayScaleChanged.Execute()
+	b.Update(0)
+	if rec.full != 3 {
+		t.Errorf("new host should reflow once, got %d applications", rec.full)
+	}
+	b.Window.OnResize.Execute()
+	d.Destroy()
+	b.Update(0)
 }
