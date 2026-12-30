@@ -61,7 +61,7 @@ func (d *Device) initHistory(h *History, w, height int) error {
 // The caller owns history until the last submission using it completes.
 func (d *Device) Temporal(h *History, slot int, push []byte, historyOnly bool) error {
 	t := d.world.active
-	if !d.recording || t == nil || slot < 0 || slot > 1 || len(push) != 104 {
+	if !d.recording || t == nil || slot < 0 || slot > 1 || len(push) != 108 {
 		return errors.New("D3D12 invalid temporal pass")
 	}
 	if err := d.ResolveOIT(); err != nil {

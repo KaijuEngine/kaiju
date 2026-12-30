@@ -221,9 +221,12 @@ From the repository root, the following tests read back rendered pixels without 
 .\kaijuengine.com.exe -integrationtest=pbr-indirect
 .\kaijuengine.com.exe -integrationtest=clustered-lights
 .\kaijuengine.com.exe -integrationtest=temporal-aa
+.\kaijuengine.com.exe -integrationtest=temporal-specular
 .\kaijuengine.com.exe -integrationtest=temporal-silhouette
 .\kaijuengine.com.exe -integrationtest=temporal-fog
 ```
+
+`temporal-specular` orbits a ridged metallic surface under a directional light. It checks for a brightness jump when the camera starts or stops and compares moving ridge contrast with the settled eight-sample image. At native resolution, the interior resolve weights each history tap and the final blend by exposure-adjusted luminance. Fractional motion reduces history reuse where repeated interpolation would blur high-contrast details.
 
 `temporal-silhouette` compares a slanted quad against sky and dense fog. During a one-pixel pan it shifts consecutive readbacks into alignment and measures the remaining changes in the green channel. A flip exceeds 80% of the surface-to-background contrast. The residual is the sum of absolute changes divided by that contrast. The test also checks coverage during a quarter-pixel pan, an orbit, a stop and a history reset.
 

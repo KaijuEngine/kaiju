@@ -135,7 +135,11 @@ func TestTemporalPauseRetainsStorageAndRestartsHistory(t *testing.T) {
 
 func TestTemporalSubmissionAndReset(t *testing.T) {
 	taa := gpuTemporal{width: 1280, height: 720}
-	if packedOffset(taa.push, unsafe.Offsetof(taa.push.depth)) != 64 || packedOffset(taa.push, unsafe.Offsetof(taa.push.jitter)) != 80 || packedOffset(taa.push, unsafe.Offsetof(taa.push.valid)) != 96 || packedOffset(taa.push, unsafe.Offsetof(taa.push.raster))+4 != temporalPushBytes {
+	if packedOffset(taa.push, unsafe.Offsetof(taa.push.depth)) != 64 ||
+		packedOffset(taa.push, unsafe.Offsetof(taa.push.jitter)) != 80 ||
+		packedOffset(taa.push, unsafe.Offsetof(taa.push.valid)) != 96 ||
+		packedOffset(taa.push, unsafe.Offsetof(taa.push.raster)) != 100 ||
+		packedOffset(taa.push, unsafe.Offsetof(taa.push.exposure))+4 != temporalPushBytes {
 		t.Fatal("temporal push layout differs from temporal.comp")
 	}
 	view := newRenderView(RenderViewOptions{TemporalAA: true}, 0)
@@ -143,9 +147,13 @@ func TestTemporalSubmissionAndReset(t *testing.T) {
 	cam := cameras.NewStandardCamera(1280, 720, 1280, 720, matrix.Vec3{0, 0, 4})
 	cam.SetLookAt(matrix.Vec3Zero())
 	src := globalShaderDataForCamera(cam, nil, LightsForRender{}, 0, matrix.Vec2{1280, 720})
+	src.setSky(SkyEnvironment{Exposure: .035})
 	jitter := func() {
 		u := src
 		taa.jitter(frame, &u)
+		if taa.push.exposure != src.SceneHorizon[3] {
+			t.Fatal("temporal resolve did not receive the view exposure")
+		}
 		if u.UIProjection != src.UIProjection || u.View != src.View || u.Projection == src.Projection {
 			t.Fatal("expected only camera projection jitter")
 		}

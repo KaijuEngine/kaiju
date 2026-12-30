@@ -10,6 +10,7 @@ layout(push_constant) uniform Temporal {
 	vec4 jitter; // current.xy and previous.zw raster offsets in pixels
 	uint valid; // 0 reset, 1 camera motion, 2 stationary, 3 objects only, bit 2 particles, bit 3 rigid velocities, bit 4 OIT
 	uint raster; // reduced width | height << 16, or zero at native resolution
+	float exposure;
 };
 
 // Weighted OIT revealage starts at one and accumulates (1 - alpha). The
@@ -36,7 +37,7 @@ vec4 historyColor(int i) {
 	return vec4(unpackHalf2x16(history[2*i]), unpackHalf2x16(history[2*i+1]));
 }
 
-vec4 clipHistory(ivec2 p, ivec2 size, vec4 current, vec4 prior, float reuse) {
+vec4 clipHistory(ivec2 p, ivec2 size, vec4 current, vec4 prior) {
 	vec4 lo = current, hi = current;
 	for (int y = -1; y <= 1; ++y) {
 		for (int x = -1; x <= 1; ++x) {
@@ -46,7 +47,7 @@ vec4 clipHistory(ivec2 p, ivec2 size, vec4 current, vec4 prior, float reuse) {
 			hi = max(hi, c);
 		}
 	}
-	return mix(current, clamp(prior, lo, hi), reuse);
+	return clamp(prior, lo, hi);
 }
 
 // Transparent layers have no single depth. Reproject with their coverage-
@@ -59,7 +60,8 @@ vec4 particleHistory(ivec2 p, ivec2 size, vec4 current, vec4 motion) {
 	vec4 prior = mix(
 		mix(historyColor(a.y * size.x + a.x), historyColor(a.y * size.x + b.x), f.x),
 		mix(historyColor(b.y * size.x + a.x), historyColor(b.y * size.x + b.x), f.x), f.y);
-	return clipHistory(p, size, current, prior, mix(0.45, 0.75, min(motion.a, 1.0)));
+	float reuse = mix(0.45, 0.75, min(motion.a, 1.0));
+	return mix(current, clipHistory(p, size, current, prior), reuse);
 }
 
 // Both sources yield a previous jittered texel center and its expected depth.
@@ -86,6 +88,21 @@ vec3 previousRaster(ivec2 p, ivec2 size, vec4 position, out bool rigid) {
 // to pass depth tolerance. A moving object can have been still last frame.
 bool rejectsHistory(uint bits, float depth, float z, bool rigid) {
 	return reactiveHistory(bits) || (!rigid && (bits & 1u) != 0u) || abs(depth-z) > 0.02 + 0.01*z;
+}
+
+// A reciprocal luma weight approximates the display shoulder without
+// baking the tone curve into HDR history. Scale by the view exposure so
+// the knee stays near middle gray as scene radiance changes.
+float toneWeight(vec3 c) {
+	return 1.0 / (1.0 + 4.5 * exposure * max(0.0, dot(c, vec3(.2126, .7152, .0722))));
+}
+
+// Normalizing the weights undoes the compression without subtracting
+// nearly equal values when both samples are very bright.
+vec3 blendRadiance(vec3 current, vec3 prior, float reuse) {
+	float a = (1.0 - reuse) * toneWeight(current);
+	float b = reuse * toneWeight(prior);
+	return (a * current + b * prior) / (a + b);
 }
 
 // Interior history is on the unjittered pixel grid. Both camera projection
@@ -118,14 +135,14 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 			if (error > tolerance) return current;
 		}
 		vec4 prior = historyColor(i);
-		return mix(current, clamp(prior.rgb / max(prior.a, 1e-6), lo, hi), prior.a * 0.875);
+		return blendRadiance(current, clamp(prior.rgb / max(prior.a, 1e-6), lo, hi), prior.a * 0.875);
 	}
 	vec2 q = previous.xy + (jitter.xy - jitter.zw);
 	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
 	ivec2 base = ivec2(floor(q));
 	vec2 f = fract(q);
 	vec3 sum = vec3(0.0);
-	float weight = 0.0;
+	float weight = 0.0, coverage = 0.0;
 	for (int y = 0; y < 2; ++y) {
 		for (int x = 0; x < 2; ++x) {
 			ivec2 tap = clamp(base + ivec2(x,y), ivec2(0), size - 1);
@@ -135,15 +152,25 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 			if (depth <= 0.0 || rejectsHistory(bits, depth, previous.z, rigid)) continue;
 			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
 			vec4 prior = historyColor(i);
+			// Weight each tap before a bright neighbor can dominate
+			// the interpolation. Keep geometric coverage independent.
+			coverage += w * prior.a;
+			w *= toneWeight(prior.rgb / max(prior.a, 1e-6));
 			sum += w * prior.rgb;
 			weight += w * prior.a;
 		}
 	}
-	if (weight < 0.05) return current;
+	if (coverage < 0.05) return current;
 
 	float speed = length(q - vec2(p));
 	float reuse = mix(0.875, 0.55, smoothstep(1.0, 16.0, speed));
-	return mix(current, clamp(sum / weight, lo, hi), weight * reuse);
+	// Repeated fractional translations diffuse high-contrast detail.
+	// Scale by the filter's standard deviation, saturating at a
+	// half-pixel shift along one axis. Integer motion keeps full reuse.
+	float contrast = toneWeight(lo) - toneWeight(hi);
+	float footprint = sqrt(min(1.0, 4.0 * dot(f, 1.0-f)));
+	reuse *= 1.0 - 0.75 * smoothstep(0.0, 0.5, contrast) * footprint;
+	return blendRadiance(current, clamp(sum / weight, lo, hi), coverage * reuse);
 }
 
 // Coverage lives on the unjittered pixel grid. Empty taps contribute zero
@@ -274,7 +301,14 @@ void main() {
 	if (motion.a >= 0.01) color = particleHistory(p, size, color, motion);
 	else if (!reactive && (valid & 1u) != 0u) color = moving(p, size, color, position, depth, rigid);
 	else if (!reactive && (valid & 3u) == 2u && !reactiveHistory(history[2*size.x*size.y+i])) {
-		color = clipHistory(p, size, color, historyColor(i), 0.875);
+		// Seed the next moving frame with the same radiance blend.
+		// At silhouettes keep premultiplied color and coverage together.
+		vec4 prior = clipHistory(p, size, color, historyColor(i));
+		if (color.a >= 0.999 && prior.a >= 0.999) {
+			color.rgb = blendRadiance(color.rgb, prior.rgb, 0.875);
+		} else {
+			color = mix(color, prior, 0.875);
+		}
 	}
 	outputWords[2*i] = packHalf2x16(color.rg);
 	outputWords[2*i+1] = packHalf2x16(color.ba);

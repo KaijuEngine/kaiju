@@ -1177,7 +1177,7 @@
   ],
   "temporal.comp.spv": [
     "comp main 8x8x1",
-    "push [0,104) {0:mat4/m16 64:vec4 80:vec4 96:uint 100:uint}",
+    "push [0,108) {0:mat4/m16 64:vec4 80:vec4 96:uint 100:uint 104:float}",
     "set 0 binding 0 combined image sampler x5[5] 2D",
     "set 0 binding 1 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uint/a4} runtime=0/4"

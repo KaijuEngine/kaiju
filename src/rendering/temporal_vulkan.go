@@ -64,9 +64,10 @@ type temporalPush struct {
 	jitter   matrix.Vec4 // current and last submitted raster offsets, in pixels
 	valid    uint32
 	raster   uint32 // active width and height, each 16 bits. Zero means native.
+	exposure matrix.Float
 }
 
-const temporalPushBytes = 104
+const temporalPushBytes = 108
 
 func (t *gpuTemporal) upscaling() bool {
 	return t != nil && t.active && t.push.raster != 0
@@ -250,6 +251,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 		mask: v.LayerMask(), projection: u.Projection, sky: v.Options.Sky, clustered: v.Options.clusteredLighting(),
 	}
 	t.push.valid = 0
+	t.push.exposure = u.SceneHorizon[3]
 	if spatial || !t.ready || t.key != key {
 		t.phase = 0
 	} else if t.camera == u.View {
