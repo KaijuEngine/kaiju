@@ -141,6 +141,12 @@ func testSpriteGuides(host *engine.Host) {
 		input.ExecuteEvent(ui.EventTypeSubmit)
 	}
 	then(func() { reopen(want) })
+	then(func() {
+		if get("nsPreserve").ToCheckbox().IsChecked() {
+			panic("existing slices should keep the background fill")
+		}
+		get("nsPreserve").ToCheckbox().SetChecked(true)
+	})
 	then(func() { setScale("44%") })
 	then(func() {
 		check("Top", 12, true)
@@ -161,12 +167,19 @@ func testSpriteGuides(host *engine.Host) {
 	then(func() {
 		scaled := want
 		scaled.DisplayScale = .44
+		scaled.PreserveTransparency = true
 		reopen(scaled)
 	})
 	then(func() {
 		if got := get("nsScale").ToInput().Text(); got != "0.44" {
 			panic("incorrect display scale after reopening: " + got)
 		}
+		if !get("nsPreserve").ToCheckbox().IsChecked() {
+			panic("preserve transparency lost after reopening")
+		}
+		get("nsPreserve").ToCheckbox().SetChecked(false)
+	})
+	then(func() {
 		setScale("1")
 		get("saveSprite").ExecuteEvent(ui.EventTypeClick)
 	})

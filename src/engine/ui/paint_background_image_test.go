@@ -16,7 +16,8 @@ func TestBackgroundMultiplyAndIndependentBorder(t *testing.T) {
 	s.giveBackground(p)
 	p.EnableCSSPaint()
 	p.SetCSSBackgroundColor(matrix.ColorRed())
-	p.SetCSSBackgroundImage(s.tex, &textures.NineSlice{Left: 3, Right: 3, Top: 2, Bottom: 2})
+	ns := textures.NineSlice{Left: 3, Right: 3, Top: 2, Bottom: 2}
+	p.SetCSSBackgroundImage(s.tex, &ns)
 	p.SetBackgroundMultiply(true)
 	s.settle()
 	draw := func(slot int) *orderedPanel {
@@ -27,7 +28,14 @@ func TestBackgroundMultiplyAndIndependentBorder(t *testing.T) {
 		}
 		return r.slots[slot].instance.(*orderedPanel)
 	}
-	// Multiply draws no fill: the image is slot 0, not slot 1.
+	// Existing nine-slices keep the fill beneath the tinted image.
+	if draw(0).FgColor != matrix.ColorRed() || draw(0).BorderLen != (matrix.Vec2{}) || draw(1).BorderLen != (matrix.Vec2{3, 2}) {
+		t.Fatal("multiply lost the default nine-slice fill")
+	}
+	ns.PreserveTransparency = true
+	p.SetCSSBackgroundImage(s.tex, &ns)
+	s.frame()
+	// With preservation enabled the image becomes the first draw.
 	if got := draw(0); got.FgColor != matrix.ColorRed() || got.BorderLen != (matrix.Vec2{3, 2}) || got.UVs != (matrix.Vec4{0, 0, 1, 1}) {
 		t.Fatalf("wrong slice tint %v edges %v UVs %v", got.FgColor, got.BorderLen, got.UVs)
 	}
@@ -53,7 +61,7 @@ func TestBackgroundMultiplyAndIndependentBorder(t *testing.T) {
 	}
 	p.SetCSSBackgroundColor(matrix.Color{0, 0, 1, 0.5})
 	s.frame()
-	// No fill under multiply: the image carries the modulation alone.
+	// A partial tint changes RGB without reducing the image's opacity.
 	if draw(0).FgColor != (matrix.Color{0.5, 0.5, 1, 1}) {
 		t.Error("partial backdrop alpha applied incorrectly")
 	}
@@ -67,15 +75,16 @@ func TestBackgroundMultiplyAndIndependentBorder(t *testing.T) {
 	p.SetCSSBackgroundColor(matrix.ColorRed())
 	p.SetBackgroundMultiply(false)
 	s.frame()
-	if draw(1).FgColor != matrix.ColorWhite() {
-		t.Error("normal must leave image untinted")
+	if draw(0).FgColor != matrix.ColorRed() || draw(1).FgColor != matrix.ColorWhite() {
+		t.Error("normal must keep the fill and leave the image untinted")
 	}
 	s.requirePaintMatchesFullWalk("normal")
 	p.SetCSSBackgroundImage(s.tex, nil)
+	p.SetBackgroundMultiply(true)
 	p.shaderData.UVs = matrix.Vec4{0.25, 0, 0.5, 1}
 	s.frame()
-	if got := draw(1); got.BorderLen != (matrix.Vec2{}) || got.UVs != p.shaderData.UVs {
-		t.Error("plain image retained previous slices or lost atlas UVs")
+	if got := draw(1); draw(0).FgColor != matrix.ColorRed() || got.FgColor != matrix.ColorRed() || got.BorderLen != (matrix.Vec2{}) || got.UVs != p.shaderData.UVs {
+		t.Error("plain multiply image must keep its fill, tint and atlas UVs without slicing")
 	}
 	p.ClearCSSBackgroundImage()
 	s.frame()

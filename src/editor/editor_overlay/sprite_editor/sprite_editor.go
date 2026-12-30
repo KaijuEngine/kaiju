@@ -499,9 +499,10 @@ func (o *SpriteEditorOverlay) sliceOptions() textures.NineSlice {
 		repeat = ""
 	}
 	return textures.NineSlice{
-		OmitCenter:   !o.el("nsFill").UI.ToCheckbox().IsChecked(),
-		Repeat:       repeat,
-		DisplayScale: o.currentSlice().DisplayScale,
+		OmitCenter:           !o.el("nsFill").UI.ToCheckbox().IsChecked(),
+		Repeat:               repeat,
+		DisplayScale:         o.currentSlice().DisplayScale,
+		PreserveTransparency: o.el("nsPreserve").UI.ToCheckbox().IsChecked(),
 	}
 }
 
@@ -550,7 +551,7 @@ func (o *SpriteEditorOverlay) changeNineSliceInput(*document.Element) {
 	} else {
 		*ptr = nil
 	}
-	o.el("nsEnabled").UI.ToCheckbox().SetCheckedWithoutEvent(ns.HasBorders())
+	o.syncSliceOptions(ns)
 	o.layoutCanvas()
 	o.updateNineSlicePreview()
 }
@@ -600,9 +601,15 @@ func (o *SpriteEditorOverlay) currentSlice() textures.NineSlice {
 	return textures.NineSlice{}
 }
 
-func (o *SpriteEditorOverlay) syncSliceBorders(ns textures.NineSlice) {
-	o.el("nsScale").UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(ns.EffectiveDisplayScale()), 'f', -1, 32))
+func (o *SpriteEditorOverlay) syncSliceOptions(ns textures.NineSlice) {
 	o.el("nsEnabled").UI.ToCheckbox().SetCheckedWithoutEvent(ns.HasBorders())
+	o.el("nsPreserveRow").UI.SetVisibility(o.sliceScope == "texture" && ns.HasBorders())
+	o.el("nsPreserve").UI.ToCheckbox().SetCheckedWithoutEvent(ns.HasBorders() && ns.PreserveTransparency)
+}
+
+func (o *SpriteEditorOverlay) syncSliceBorders(ns textures.NineSlice) {
+	o.syncSliceOptions(ns)
+	o.el("nsScale").UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(ns.EffectiveDisplayScale()), 'f', -1, 32))
 	o.el("nsLeft").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Left))
 	o.el("nsRight").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Right))
 	o.el("nsTop").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Top))

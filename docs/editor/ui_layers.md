@@ -51,7 +51,9 @@ In the Sprite & Nine-Slice Editor, save the four insets on the **whole texture**
 }
 ```
 
-The sliced image fills the panel. By default the corners keep their source size while the panel has room for them. Textures without slice metadata use the usual background size and position. Use a white or grayscale texture for predictable tints. With `multiply`, transparent pixels reveal whatever is behind the panel, preserving the image's shape; with `normal`, transparent pixels reveal the background color. Use `normal` (the default) to keep the original image colors.
+The sliced image fills the panel. By default the corners keep their source size while the panel has room for them. Textures without slice metadata use the usual background size and position. Use a white or grayscale texture for predictable tints. Transparent pixels normally reveal the background color. Use `normal` (the default) to keep the original image colors.
+
+For a button with cut-out corners, select **Nine-Slice → Whole Texture**, enable **Preserve Transparency** and save. With `background-blend-mode: multiply`, the background color now tints the image without filling its transparent areas. The scene behind the panel shows through the cutouts and partially transparent edges. This setting (`nineSlice.preserveTransparency`) defaults to off and has no effect on `normal` backgrounds.
 
 For small buttons, open the texture's **Nine-Slice** tab, select **Whole Texture**, and set **Display Scale** to `0.44` or `44%`. Save the texture and keep using the same `background-image` rule. The UI draws all 12 pixels of a 12-pixel corner in 5.28 pixels of panel space. The source guides stay at 12. Values above `1` enlarge the corners.
 

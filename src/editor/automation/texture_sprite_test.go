@@ -129,7 +129,7 @@ func TestTextureSpriteAutomationAndValidation(t *testing.T) {
 	`)
 
 	// 4. Configure whole-texture nine-slice, PPU, upsert a manual sprite, and create an animation clip.
-	run(t, h, `assert(kaiju.texture.set_meta{path="`+texPath+`", pixelsPerUnit=32, nineSlice={left=4, top=5, right=6, bottom=7, displayScale=0.44}})`)
+	run(t, h, `assert(kaiju.texture.set_meta{path="`+texPath+`", pixelsPerUnit=32, nineSlice={left=4, top=5, right=6, bottom=7, displayScale=0.44, preserveTransparency=true}})`)
 	run(t, h, `assert(kaiju.texture.upsert_sprite{path="`+texPath+`", key="manual", name="Manual Box", x=4, y=24, width=16, height=16, pivot={0.5, 1.0}})`)
 	run(t, h, `
 		local m = kaiju.texture.meta{path="`+texPath+`"}
@@ -150,6 +150,7 @@ func TestTextureSpriteAutomationAndValidation(t *testing.T) {
 		assert(m.pixelsPerUnit == 32)
 		assert(m.nineSlice.left == 4 and m.nineSlice.bottom == 7)
 		assert(math.abs(m.nineSlice.displayScale - 0.44) < 0.00001)
+		assert(m.nineSlice.preserveTransparency == true)
 		assert(m.spriteCount == 3)
 		assert(m.sprites[1].width == 26)
 		assert(#m.animations == 1 and m.animations[1].name == "walk" and #m.animations[1].frames == 2)

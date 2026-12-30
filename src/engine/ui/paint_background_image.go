@@ -104,8 +104,7 @@ func (p *Panel) ClearCSSBackgroundImage() {
 
 // For multiply against a solid backdrop, the source RGB multiplier is
 // (1 - backdropAlpha) + backdropAlpha * backdropRGB. Source alpha stays
-// intact, and no fill is drawn beneath the image: transparent pixels
-// reveal whatever is behind the panel, preserving the image's shape.
+// intact whether or not the texture requests a separate fill.
 func (s *paintState) backgroundModulation() matrix.Color {
 	if !s.backgroundMultiply {
 		return matrix.ColorWhite()
@@ -114,7 +113,14 @@ func (s *paintState) backgroundModulation() matrix.Color {
 }
 
 func (p *Panel) paintBackgroundImage(man *Manager, s *paintState, data *ShaderData, model matrix.Mat4, size matrix.Vec2) *rendering.Texture {
-	if s.backgroundColor.A() > 0 && !s.backgroundMultiply {
+	bg := s.backgroundImage
+	// image-rendering can select a different sampler for the same URL.
+	tex := p.Background()
+	ns := bg.slice
+	sliced := ns.HasBorders() && tex.Key == bg.texture.Key
+	// A cut-out plate can use the background color solely as its tint.
+	tintOnly := sliced && ns.PreserveTransparency && s.backgroundMultiply
+	if s.backgroundColor.A() > 0 && !tintOnly {
 		fill := *data
 		fill.FgColor = s.backgroundColor
 		fill.UVs = matrix.Vec4{0, 0, 1, 1}
@@ -122,12 +128,8 @@ func (p *Panel) paintBackgroundImage(man *Manager, s *paintState, data *ShaderDa
 		p.Base().submitPanel(man, man.whiteTexture(), &fill, model, nil)
 	}
 	data.FgColor.MultiplyAssign(s.backgroundModulation())
-	bg := s.backgroundImage
-	// image-rendering can select a different sampler for the same URL.
-	tex := p.Background()
 	data.Size2D[2], data.Size2D[3] = matrix.Float(tex.Width), matrix.Float(tex.Height)
-	ns := bg.slice
-	if !ns.HasBorders() || tex.Key != bg.texture.Key {
+	if !sliced {
 		return tex
 	}
 	// A whole-texture nine-slice maps to the panel box, not an atlas window.

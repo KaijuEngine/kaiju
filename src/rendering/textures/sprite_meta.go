@@ -32,6 +32,8 @@ type NineSlice struct {
 	Repeat     string `json:"repeat,omitempty"` // "", "stretch", "repeat", "round", "space"
 	// DisplayScale scales UI background corners only. Zero (absent) means 1:1.
 	DisplayScale float32 `json:"displayScale,omitempty"`
+	// PreserveTransparency skips the solid fill beneath a multiply-tinted UI background.
+	PreserveTransparency bool `json:"preserveTransparency,omitempty"`
 }
 
 func (n NineSlice) EffectiveDisplayScale() float32 {
