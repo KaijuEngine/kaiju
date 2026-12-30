@@ -2554,37 +2554,46 @@ func (p *Panel) positionScrollBar(bar *Panel, x, y, width, height float32) {
 	bar.Base().Show()
 }
 
+func (pd *panelData) hideScrollBars() {
+	if pd.scrollBarX != nil {
+		pd.scrollBarX.Base().Hide()
+	}
+	if pd.scrollBarY != nil {
+		pd.scrollBarY.Base().Hide()
+	}
+}
+
 func (p *Panel) updateScrollBars() {
+	p.placeScrollBars(true)
+}
+
+func (p *Panel) placeScrollBars(drag bool) {
 	pd := p.PanelData()
 	if pd.scrollBarX == nil && pd.scrollBarY == nil {
 		return
 	}
 	if pd.scrollBarsHidden {
-		if pd.scrollBarX != nil {
-			pd.scrollBarX.Base().Hide()
-		}
-		if pd.scrollBarY != nil {
-			pd.scrollBarY.Base().Hide()
-		}
+		pd.hideScrollBars()
 		return
 	}
-	if !p.flags.hovering() {
-		if pd.scrollBarX != nil {
-			pd.scrollBarX.Base().Hide()
-		}
-		if pd.scrollBarY != nil {
-			pd.scrollBarY.Base().Hide()
-		}
+	hover := p.flags.hovering()
+	if !drag && hover {
+		// A hidden list can reopen after the pointer has moved away.
+		base := p.Base()
+		hover = base.containsCursor(base.cursorPos(&base.Host().Window.Cursor))
+	}
+	if !hover {
+		pd.hideScrollBars()
 		return
 	}
 	ps := p.layout.PixelSize()
 	panelW, panelH := ps.X(), ps.Y()
-	if pd.scrollBarX != nil && p.flags.hovering() {
+	if pd.scrollBarX != nil {
 		y := panelH - scrollBarWidth
 		maxX := pd.maxScroll.X()
 		if maxX > 0 {
 			barW := max(1, panelW*(panelW/(panelW+maxX)))
-			if !matrix.Approx(pd.scrollBarDrag.X(), 0) && panelW > barW {
+			if drag && !matrix.Approx(pd.scrollBarDrag.X(), 0) && panelW > barW {
 				dx := p.Base().Host().Window.Cursor.Position().X() - pd.scrollBarDrag.X()
 				x := matrix.Clamp((matrix.Float(pd.scrollBarStart)+dx)/(panelW-barW), 0, 1) * maxX
 				if x != pd.scroll.X() {
@@ -2598,7 +2607,7 @@ func (p *Panel) updateScrollBars() {
 			pd.scrollBarX.Base().Hide()
 		}
 	}
-	if pd.scrollBarY != nil && (p.flags.hovering() || pd.cssViewport) {
+	if pd.scrollBarY != nil {
 		x := panelW - matrix.Float(max(scrollBarWidth, pd.scrollGutter))
 		if pd.cssViewport {
 			x = panelW - matrix.Float(pd.cssGutter) + 2
@@ -2606,7 +2615,7 @@ func (p *Panel) updateScrollBars() {
 		maxY := pd.maxScroll.Y()
 		if maxY > 0 {
 			barH := max(1, panelH*(panelH/(panelH+maxY)))
-			if !matrix.Approx(pd.scrollBarDrag.Y(), 0) && panelH > barH {
+			if drag && !matrix.Approx(pd.scrollBarDrag.Y(), 0) && panelH > barH {
 				dy := pd.scrollBarDrag.Y() - p.Base().Host().Window.Cursor.Position().Y()
 				y := -matrix.Clamp((matrix.Float(pd.scrollBarStart)+dy)/(panelH-barH), 0, 1) * maxY
 				if y != pd.scroll.Y() {

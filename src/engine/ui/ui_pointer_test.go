@@ -667,7 +667,31 @@ func TestLayoutDoesNotRevealScrollBars(t *testing.T) {
 	list.layout.Scale(580, 140)
 	s.frame()
 	checkEdges()
+	list.layout.Scale(540, 100)
+	s.root().Base().Clean()
+	checkEdges()
+	list.SetScrollX(32)
+	list.SetScrollY(73)
+	s.root().Base().Clean()
+	checkEdges()
+	list.layout.Scale(1920, 840)
+	s.root().Base().Clean()
+	if x.IsActive() || y.IsActive() {
+		t.Error("scroll bars remained after the list fit")
+	}
+	list.layout.Scale(540, 100)
+	s.root().Base().Clean()
+	if !x.IsActive() || !y.IsActive() {
+		t.Error("list started to overflow under the pointer without handles")
+	}
+	checkEdges()
+	s.root().Base().Hide()
 	s.pointAt(s.root().Base(), 920, 0)
+	s.root().Base().Show()
+	s.root().Base().Clean()
+	if x.IsActive() || y.IsActive() {
+		t.Error("showing a list away from the cursor restored a stale hover")
+	}
 	s.frame()
 	if x.IsActive() || y.IsActive() {
 		t.Fatal("leaving the list did not hide both bars")
