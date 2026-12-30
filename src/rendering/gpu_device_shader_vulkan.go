@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/spirv"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -90,6 +91,18 @@ func (g *GPUDevice) CreateShader(shader *Shader, assetDB assets.Database) error 
 	return errors.New("unhandled shader type")
 }
 
+// On Windows Radeon driver 24.30.18, even a single static indexed
+// draw can intermittently connect unrelated vertices with Studio materials
+// (#985). Passing triangles through a geometry stage avoids the affected
+// pipeline. Keep the extra stage off other drivers and out of depth/pick passes.
+func (p *GPUPhysicalDevice) needsMaterialPassthrough(s *Shader) bool {
+	return runtime.GOOS == "windows" && p.Properties.VendorID == 0x1002 &&
+		p.Properties.DeviceID == 0x164e && p.Properties.DriverVersion == vk.MakeVersion(2, 0, 331) &&
+		p.Features.GeometryShader && s.data.modules != nil && s.data.modules.opaqueDepth &&
+		s.data.Geometry == "" && s.data.TessellationControl == "" && s.data.TessellationEvaluation == "" &&
+		s.pipelineInfo.InputAssembly.Topology.ToVulkan() == vulkan_const.PrimitiveTopologyTriangleList
+}
+
 func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database) error {
 	defer tracing.NewRegion("GPUDevice.createGraphicsShader").End()
 	var vert, frag, geom, tesc, tese vk.ShaderModule
@@ -142,9 +155,19 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 			slog.Error("Failed to load geometry shader", "module", shader.data.Geometry, "error", err)
 			return err
 		}
+	} else if g.PhysicalDevice.needsMaterialPassthrough(shader) {
+		module, err := spirv.Parse(vMem)
+		if err != nil {
+			return err
+		}
+		limits := &g.PhysicalDevice.Properties.Limits
+		gMem = module.TrianglePassthrough(min(limits.MaxGeometryInputComponents,
+			limits.MaxGeometryOutputComponents, limits.MaxGeometryTotalOutputComponents/3))
+	}
+	if len(gMem) != 0 {
 		geom, ok = g.createSpvModule(gMem)
 		if !ok {
-			return fmt.Errorf("failed to load geometry module %s", shader.data.Geometry)
+			return fmt.Errorf("failed to load geometry module for shader %q", shader.data.Name)
 		}
 		geomStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 		geomStage.Stage = vulkan_const.ShaderStageGeometryBit
