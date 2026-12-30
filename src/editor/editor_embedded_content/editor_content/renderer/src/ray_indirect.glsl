@@ -29,7 +29,7 @@ layout(push_constant) uniform Settings {
     vec4 reflection; // distance, strength (software reuse bank), max roughness (GI pitch), samples
     vec4 camera;     // position and receiver cutoff
     vec4 gi;         // distance, strength, sample phase, surface quality
-    vec4 tuning;     // lights, history weight, pass (0 raw, 1 trace, 2 output, 3 grid, 4 queue, 5 clear), view
+    vec4 tuning;     // lights, history weight, pass (0 raw, 1 trace, 2 output, 3 grid, 4 queue, 5 clear, 6/7 bounces), view
 };
 
 const float pi = 3.14159265;
@@ -254,7 +254,7 @@ void main() {
 #ifdef KAIJU_SOFTWARE_GI
     if (reflection.y > 0.0) {
         if (tuning.z == 5.0) {
-            if (gl_LocalInvocationIndex == 0u) nextHistory[0].x = 0u;
+            if (gl_LocalInvocationIndex == 0u) nextHistory[0] = uvec2(0u);
             return;
         }
         if (tuning.z == 4.0) {
@@ -262,8 +262,8 @@ void main() {
             return;
         }
         uint item = (gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x)*64u+gl_LocalInvocationIndex;
-        if (item >= nextHistory[0].x) return;
-        pixel = ivec2(nextHistory[1u+item]);
+        traceSurfaceQueue(item,size);
+        return;
     }
 #endif
     int pitch = surfacePitch();
@@ -318,13 +318,6 @@ void main() {
         }
         if (tuning.z==1.0) {
             raw[index]=packF2x11_1x10(value);
-#ifdef KAIJU_SOFTWARE_GI
-            if (reflection.y > 0.0) {
-                int cells = extent.x*extent.y;
-                int bank = (int(reflection.y)-1)&1;
-                raw[cells+(bank*cells+index)*sampleWords+6] = raw[index];
-            }
-#endif
             return;
         }
 #endif

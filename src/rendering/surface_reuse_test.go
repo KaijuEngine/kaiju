@@ -12,6 +12,9 @@ func TestSoftwareGIReuse(t *testing.T) {
 	t.Setenv("KAIJU_GI_REUSE", "1")
 	var cache surfaceReuse
 	e := rayEffects{filtered: true, raw: &geometryBlock{capacity: 1280 * 720 * 4}}
+	for i := range e.history {
+		e.history[i] = &geometryBlock{capacity: 1280 * 720 * 8}
+	}
 	data := rayLighting{raster: [4]uint32{1280, 720, 2, 1}}
 	materials := rayMaterials{records: []uint32{1, 2, 3}}
 	e.push.ao[2], e.push.shadows[3], e.push.filter[0] = 4, 2, 1
@@ -81,10 +84,20 @@ func TestSoftwareGIReuseCapacity(t *testing.T) {
 			t.Fatalf("size %dx%d capacity %d got %v", w, h, capacity, got)
 		}
 	}
+	check(4, 4, 64, false) // missing destination
+	e.history[0] = &geometryBlock{capacity: 16 * 8}
 	check(4, 4, 60, true)
 	check(4, 4, 59, false)
 	check(5, 4, 80, false)
+	// Two partial cells need 30 entries plus the counter pair. Check the
+	// actual destination bank, including when only the raw buffer fits.
+	e.history[0].capacity = 30 * 8
+	check(5, 4, 120, false)
+	e.history[0].capacity = 31 * 8
 	check(5, 4, 120, true)
+	e.dst = 1
+	check(5, 4, 120, false)
+	e.history[1] = &geometryBlock{capacity: 1280 * 720 * 8}
 	check(1, 1, 4, false)
 	check(1280, 720, 1280*720*4, true)
 	e.push.filter[3] = 2

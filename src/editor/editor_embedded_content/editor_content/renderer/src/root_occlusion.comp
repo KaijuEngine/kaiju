@@ -11,7 +11,8 @@ layout(push_constant) uniform Dispatch {
     uint count;
     uint stepIndices;
 };
-const uint tile = 4u;
+// Each job spans up to two four-cluster indirect draws.
+const uint tile = 8u;
 shared uint visible[64];
 
 vec4 vectorAt(uint p) {
@@ -21,11 +22,20 @@ vec3 tripleAt(uint p) {
     return uintBitsToFloat(uvec3(words[p], words[p+1], words[p+2]));
 }
 
+void writeCommand(uint dst, uint first, uint instance, uint count, uint begin, uint end) {
+    uint offset = min(count,begin*stepIndices);
+    words[dst] = min(count,end*stepIndices)-offset;
+    words[dst+1u] = 1u;
+    words[dst+2u] = first+offset;
+    words[dst+3u] = 0u;
+    words[dst+4u] = instance;
+}
+
 void main() {
     uint lane = gl_LocalInvocationIndex;
     uint job = gl_GlobalInvocationID.x / tile;
     uint i = lane % tile;
-    uint at = jobs + job*4u;
+    uint at = jobs + job*6u;
     uint n = 0u;
     bool keep = false;
     if (job < count) {
@@ -39,22 +49,34 @@ void main() {
             keep = !depthBoxOccluded(c-e, c+e, clip, size);
         }
     }
-    visible[lane] = keep ? 1u : 0u;
+    visible[lane] = uint(keep) << i;
     barrier();
     if (i != 0u || job >= count) return;
 
-    uint begin = tile, end = 0u;
-    for (uint j=0; j<tile; ++j) {
-        if (visible[lane+j] != 0u) {
-            begin = min(begin, j);
-            end = j+1u;
-        }
-    }
+    uint mask = 0u;
+    for (uint j=0u; j<tile; ++j) mask |= visible[lane+j];
+    uint first = words[at+4u];
+    uint instance = words[at+5u];
     uint dst = words[at];
-    if (end == 0u) {
-        words[dst] = 0u;
-    } else {
-        words[dst] = min(n, end*stepIndices) - begin*stepIndices;
-        words[dst+2] += begin*stepIndices;
+    uint begin = mask == 0u ? 0u : uint(findLSB(mask));
+    uint end = uint(findMSB(mask)+1);
+    uint gap = end;
+    uint second = end;
+    if (n > (tile/2u)*stepIndices) {
+        // Only consider holes between visible clusters. Each has a set
+        // bit after it. Skipping the longest one removes at least as much
+        // hidden geometry as trimming each four-cluster half separately.
+        uint holes = ((1u<<end)-1u) & ~mask & (~0u<<begin);
+        while (holes != 0u) {
+            uint left = uint(findLSB(holes));
+            uint right = uint(findLSB(mask & (~0u<<left)));
+            if (right-left > second-gap) {
+                gap = left;
+                second = right;
+            }
+            holes &= ~0u<<right;
+        }
+        writeCommand(dst+5u,first,instance,n,second,end);
     }
+    writeCommand(dst,first,instance,n,begin,gap);
 }

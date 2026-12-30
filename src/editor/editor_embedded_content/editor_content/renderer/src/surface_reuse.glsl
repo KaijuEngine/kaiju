@@ -101,3 +101,111 @@ void queueSurfaceGrid(ivec2 cell, ivec2 size) {
     barrier();
     if (todo >= 0) nextHistory[1u+pendingStart+offset] = uvec2(cell);
 }
+
+// High uses two paths near the eye and one at the outer edge. Trace one
+// segment per invocation. Only first hits queue work for the second pass,
+// so misses no longer leave lanes idle through an entire second traversal.
+//
+// nextHistory is scratch until the display pass. Its uvec2 entries hold
+// two counts, one address per pending cell, two continuation tickets per
+// cell, then two six-entry path records. Keep the ticket order independent
+// of the sample order. All path data stays at full float precision.
+void storePair(uint slot, vec3 a, vec3 b) {
+    nextHistory[slot] = floatBitsToUint(a.xy);
+    nextHistory[slot+1u] = floatBitsToUint(vec2(a.z,b.x));
+    nextHistory[slot+2u] = floatBitsToUint(b.yz);
+}
+
+vec3 loadFirst(uint slot) {
+    return uintBitsToFloat(uvec3(nextHistory[slot],nextHistory[slot+1u].x));
+}
+
+vec3 loadSecond(uint slot) {
+    return uintBitsToFloat(uvec3(nextHistory[slot+1u].y,nextHistory[slot+2u]));
+}
+
+// On completion replace the throughput with the second contribution.
+// The position and normal are now dead. Use that space for the path count.
+void finishPath(uint slot, vec3 light, int paths) {
+    nextHistory[slot+1u].y = floatBitsToUint(light.x);
+    nextHistory[slot+2u] = floatBitsToUint(light.yz);
+    nextHistory[slot+3u].x = uint(paths);
+}
+
+void resolvePaths(uint slot, int index, int cells) {
+    int paths = int(nextHistory[slot+3u].x);
+    vec3 sum = vec3(0);
+    // Match solveSurface's path and bounce order before rounding to RGB11.
+    for (int i=0; i<paths; ++i) {
+        sum += loadFirst(slot);
+        sum += loadSecond(slot);
+        slot += 6u;
+    }
+    uint value = packF2x11_1x10(clamp(sum*(gi.y/float(paths)),vec3(0),vec3(512)));
+    int bank = (int(reflection.y)-1)&1;
+    raw[index] = value;
+    raw[cells+(bank*cells+index)*sampleWords+6] = value;
+}
+
+void traceSurfaceQueue(uint item, ivec2 size) {
+    ivec2 extent = (size+3)/4;
+    uint cells = uint(extent.x*extent.y);
+    uint tickets = 1u+cells;
+    uint records = tickets+2u*cells;
+    if (tuning.z == 1.0) {
+        if (item >= nextHistory[0].x) return;
+        ivec2 cell = ivec2(nextHistory[1u+item]);
+        resolvePaths(records+12u*item,cell.y*extent.x+cell.x,int(cells));
+        return;
+    }
+
+    bool secondary = tuning.z == 7.0;
+    if (item >= (secondary ? nextHistory[0].y : 2u*nextHistory[0].x)) return;
+    uint path = secondary ? nextHistory[tickets+item].x : item;
+    uint slot = records+6u*path;
+    ivec2 address = ivec2(nextHistory[1u+path/2u]);
+    vec3 p, axis, throughput;
+    int paths;
+    if (secondary) {
+        paths = int(nextHistory[tickets+item].y);
+        p = loadFirst(slot+3u);
+        axis = loadSecond(slot+3u);
+        throughput = loadSecond(slot);
+    } else {
+        ivec2 pixel = surfaceCenter(address,size,4);
+        p = texelFetch(scene[1],pixel,0).xyz;
+        vec3 toEye = camera.xyz-p;
+        paths = length(toEye) > camera.w*0.7 ? 1 : 2;
+        if (int(path%2u) >= paths) return;
+        vec3 normal = normalize(texelFetch(scene[2],pixel,0).xyz);
+        axis = dot(normal,toEye) < 0.0 ? -normal : normal;
+        // Software grid lighting applies the receiver albedo at display.
+        throughput = vec3(0.96);
+    }
+    vec4 pathStep;
+    vec4 shift = surfaceRotation(address)+surfaceSequence(paths,pathStep);
+    vec4 xi = fract(shift+pathStep*float(path%2u));
+    vec3 omega = surfaceDirection(axis,secondary ? xi.zw : xi.xy);
+    vec3 start = p+axis*bias(p);
+    IndirectHit h = queryIndirect(start,omega,gi.x);
+    bool hit = h.distanceToHit > 0.0;
+    vec3 light = vec3(0);
+    if (hit) {
+        p = start+omega*h.distanceToHit;
+        light = throughput*shadeHit(h.surface,p,-omega,true,secondary);
+    } else if (secondary) {
+        light = throughput*ambient.rgb;
+    }
+    if (secondary) {
+        finishPath(slot,light,paths);
+    } else if (hit) {
+        vec3 reflectance = h.surface.albedo*((1.0-h.surface.metallic)*h.surface.ao);
+        storePair(slot,light,throughput*(reflectance*0.96));
+        storePair(slot+3u,p,h.surface.normal);
+        uint offset = atomicAdd(nextHistory[0].y,1u);
+        nextHistory[tickets+offset] = uvec2(path,paths);
+    } else {
+        storePair(slot,vec3(0),vec3(0));
+        nextHistory[slot+3u].x = uint(paths);
+    }
+}

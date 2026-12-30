@@ -15,7 +15,11 @@ import (
 const rootDepthShader = "root_occlusion.comp.spv"
 
 // One lane per cluster. Match root_occlusion.comp and divide its workgroup evenly.
-const rootTile = 4
+const (
+	rootTile     = 4 // clusters per draw slot
+	rootJobLanes = 2 * rootTile
+	rootJobWords = 6
+)
 
 func rootDepthEnabled(g *GPUDevice, depth *RenderPassAttachmentDescriptionCompiled) bool {
 	return g != nil && g.PhysicalDevice.IsValid() && depth.storedOpaqueDepth() &&
@@ -60,25 +64,26 @@ func (r *rootOcclusion) destroy(g *GPUDevice) {
 	}
 }
 
-// Every job trims just the leading and trailing invisible clusters of a
-// contiguous run. Retain all interior triangles and original placement
-// order, even on devices without variable-count indirect draws.
+// Pair adjacent draw slots within a placement. One GPU job can split at
+// the largest hidden gap, even inside either half. Retain the original
+// draw budget, index order and support for fixed-count indirect draws.
 func (r *rootOcclusion) pack(f *geometryCommands, s *geometryDrawState, clip matrix.Mat4, limit uint32) {
 	const step = skyClusterIndices * rootTile
-	var runs uint64
+	const batch = 2 * step
+	var runs, jobs uint64
 	for _, span := range s.ranges {
 		if span.count == 0 || span.first%skyClusterIndices != 0 {
 			return
 		}
+		jobs += uint64((span.count-1)/batch+1) * uint64(span.instances)
 		runs += uint64((span.count-1)/step+1) * uint64(span.instances)
 	}
 	if runs == 0 || runs > uint64(limit) {
 		return
 	}
 	boxes := s.rootCut.surface.clusters
-	// Shared local bounds, one clip transform per instance, five output
-	// words and four input words per job. Reserve the pending job list too.
-	need := uint64(len(boxes))*6 + uint64(len(s.models))*16 + runs*9
+	// Reserve GPU output and all pending input, including earlier groups.
+	need := uint64(len(boxes))*6 + uint64(len(s.models))*16 + runs*5 + jobs*rootJobWords
 	f.demandWords += need
 	if need+uint64(len(r.jobs)) > uint64(cap(f.words)-len(f.words)-len(f.jobs)) {
 		return
@@ -95,17 +100,21 @@ func (r *rootOcclusion) pack(f *geometryCommands, s *geometryDrawState, clip mat
 		}
 	}
 	start := uint32(len(f.words))
+	out := start
 	for _, span := range s.ranges {
 		for i := range span.instances {
 			instance := span.instance + i
 			for first, end := span.first, span.first+span.count; first < end; {
-				n := min(end-first, uint32(step))
-				r.jobs = append(r.jobs, uint32(len(f.words)), models+16*instance, base+6*(first/skyClusterIndices), n)
-				f.words = append(f.words, n, 1, first, 0, instance)
+				n := min(end-first, uint32(batch))
+				r.jobs = append(r.jobs, out, models+16*instance, base+6*(first/skyClusterIndices), n, first, instance)
+				out += 5 * ((n-1)/step + 1)
 				first += n
 			}
 		}
 	}
+	// The dispatch writes all five words, including empty draws. Avoid
+	// initializing mapped command memory only to overwrite it on the GPU.
+	f.words = f.words[:out]
 	s.indirect = append(s.indirect[:0], geometryIndirect{page: s.ranges[0].page, offset: start, runs: uint32(runs)})
 }
 
@@ -186,12 +195,12 @@ func (r *rootOcclusion) record(g *GPUDevice, cmd vk.CommandBuffer, f *geometryCo
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &set, 0, nil)
 	start := uint32(len(f.words))
 	f.words = append(f.words, r.jobs...)
-	for left := uint32(len(r.jobs) / 4); left > 0; {
-		n := min(left, uint32(65535*(64/rootTile)))
+	for left := uint32(len(r.jobs) / rootJobWords); left > 0; {
+		n := min(left, uint32(65535*(64/rootJobLanes)))
 		push := [5]uint32{uint32(d.key.width), uint32(d.key.height), start, n, skyClusterIndices}
 		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, 20, unsafe.Pointer(&push))
-		vk.CmdDispatch(cmd, (n*rootTile+63)/64, 1, 1)
-		start += 4 * n
+		vk.CmdDispatch(cmd, (n*rootJobLanes+63)/64, 1, 1)
+		start += rootJobWords * n
 		left -= n
 	}
 	barrier := vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessIndirectCommandReadBit)}
