@@ -3,6 +3,7 @@
 package rendering
 
 import (
+	"math"
 	"math/bits"
 	"os"
 	"os/exec"
@@ -178,7 +179,7 @@ func checkRootOcclusion(t *testing.T, spv []byte, reversed bool) {
 	}
 	var depth []uint32
 	for _, d := range referenceDepth(key.width, key.height, pixels) {
-		depth = append(depth, floatWord(d.low), floatWord(d.high))
+		depth = append(depth, math.Float32bits(d.low), math.Float32bits(d.high))
 	}
 	groups := uint32((len(cases)*rootJobLanes + 63) / 64)
 	if err := offscreen.RunBindings(spv, [][]uint32{f.words, header, depth}, groups, 1); err != nil {

@@ -238,7 +238,7 @@ func giMaterial(m GIMaterial, model matrix.Mat4) gibake.Material {
 		result.Sample = func(p gibake.Inputs) gibake.Surface {
 			n := matrix.Mat4MultiplyVec4(transpose, matrix.Vec4{p.Normal[0], p.Normal[1], p.Normal[2], 0})
 			return giSurface(m.Sample(GISurfacePoint{
-				UV: p.UV, Position: p.Position, Normal: p.Normal, Color: matrix.Vec4(p.Color),
+				UV: p.UV, Position: p.Position, Normal: p.Normal, Color: matrix.Vec4FromArray(p.Color),
 				ObjectPosition: inv.TransformPoint(p.Position),
 				ObjectNormal:   matrix.Vec3{n[0], n[1], n[2]}.Normal(),
 			}))
@@ -270,9 +270,14 @@ func giLight(id string, world matrix.Mat4, b stages.EntityDataBinding) (gibake.L
 	return gibake.Light{
 		ID: id, Type: types[c.Type], Mode: c.BakeMode,
 		Position: world.ExtractPosition(), Direction: up.Normal().Negative(), Color: c.Diffuse,
-		Intensity: c.Intensity, Range: rendering.EffectiveLightRange(rendering.LightType(c.Type), c.Range),
-		Constant: c.Constant, Linear: c.Linear, Quadratic: c.Quadratic,
-		Cutoff: c.Cutoff, OuterCutoff: c.OuterCutoff, CastsShadows: c.CastsShadows,
+		Intensity:    matrix.Float(c.Intensity),
+		Range:        matrix.Float(rendering.EffectiveLightRange(rendering.LightType(c.Type), c.Range)),
+		Constant:     matrix.Float(c.Constant),
+		Linear:       matrix.Float(c.Linear),
+		Quadratic:    matrix.Float(c.Quadratic),
+		Cutoff:       matrix.Float(c.Cutoff),
+		OuterCutoff:  matrix.Float(c.OuterCutoff),
+		CastsShadows: c.CastsShadows,
 	}, nil
 }
 
@@ -309,7 +314,7 @@ func giEnvironment(s *gibake.Scene, p lighting.Profile, lights []gibake.Light) {
 		s.Sky = matrix.Vec3One()
 	}
 	if p.Skylight.Active() {
-		s.Sky = s.Sky.Multiply(p.Skylight.Color).Scale(p.Skylight.Intensity)
+		s.Sky = s.Sky.Multiply(p.Skylight.Color).Scale(matrix.Float(p.Skylight.Intensity))
 	}
 	for _, l := range lights {
 		if l.Mode == "mixed" || l.Mode == "baked" {
@@ -356,7 +361,7 @@ func (d *Document) GIScene(ctx context.Context, cfg lighting.Config, platform st
 				if box.Extent.IsNaN() || box.Extent.IsInf(0) || box.Extent[0] <= 0 || box.Extent[1] <= 0 || box.Extent[2] <= 0 {
 					return fmt.Errorf("GI volume has invalid world bounds")
 				}
-				s.Volumes = append(s.Volumes, gibake.Volume{ID: e.Id, Mode: v.Mode, Min: box.Min(), Max: box.Max(), Spacing: v.Spacing})
+				s.Volumes = append(s.Volumes, gibake.Volume{ID: e.Id, Mode: v.Mode, Min: box.Min(), Max: box.Max(), Spacing: matrix.Float(v.Spacing)})
 			}
 		}
 		if e.Mesh != "" || hasBinding(e, light.GIContributionKey()) {

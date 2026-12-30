@@ -62,12 +62,13 @@ func TestGIMaterialInputDigest(t *testing.T) {
 	if read().DependencyHash != base.DependencyHash {
 		t.Fatal("empty arrays changed the digest")
 	}
+	tint := matrix.Color{1, .4, .8, 1}
 	e.ShaderData = []stages.EntityDescriptionShaderDataField{
-		{Name: "VertColors", Value: matrix.Color{1, .4, .8, 1}},
+		{Name: "VertColors", Value: tint},
 		{Name: "MeRoEmAo", Value: matrix.Vec4{0, .4, 0, 1}},
 	}
 	tinted := read()
-	if tinted.Color != (matrix.Vec3{1, .4, .8}) || tinted.DependencyHash == base.DependencyHash {
+	if tinted.Color != matrix.Vec4FromArray(tint).AsVec3() || tinted.DependencyHash == base.DependencyHash {
 		t.Fatalf("tint %+v", tinted)
 	}
 	e.ShaderData = []stages.EntityDescriptionShaderDataField{

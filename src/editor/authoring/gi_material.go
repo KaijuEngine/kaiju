@@ -174,7 +174,7 @@ func (m GIMaterial) displacedVertices(ctx context.Context, model matrix.Mat4, ve
 			normal = normal.Normal()
 		}
 		v.Position = m.displace(GISurfacePoint{
-			UV: v.UV0, Position: model.TransformPoint(v.Position), Normal: normal, Color: matrix.Vec4(v.Color),
+			UV: v.UV0, Position: model.TransformPoint(v.Position), Normal: normal, Color: matrix.Vec4FromArray(v.Color),
 			ObjectPosition: v.Position, ObjectNormal: v.Normal,
 		}).ObjectPosition
 		if v.Position.IsNaN() || v.Position.IsInf(0) {
