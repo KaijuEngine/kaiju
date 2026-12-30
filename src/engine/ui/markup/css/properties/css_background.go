@@ -23,6 +23,8 @@ func (p Background) Process(panel *ui.Panel, elm *document.Element, values style
 	var problems []error
 	if len(bg.Image) > 0 {
 		problems = append(problems, (BackgroundImage{}).Process(panel, elm, bg.Image, host))
+	} else if panel.HasCSSBackgroundImage() {
+		panel.ClearCSSBackgroundImage()
 	}
 	if len(bg.Position) > 0 {
 		problems = append(problems, (BackgroundPosition{}).Process(panel, elm, bg.Position, host))

@@ -21,14 +21,9 @@ type paintEffect struct {
 	size       matrix.Vec2
 	border     matrix.Vec4
 	foreground matrix.Color
-	// tint, when tinted, multiplies the raster at paint time (border
-	// images only): the raster is baked from the untinted source, so
-	// without it a background-color tint on the element is lost.
-	tint     matrix.Color
-	tinted   bool
-	bounds   image.Rectangle
-	texture  *rendering.Texture
-	material *rendering.Material
+	bounds     image.Rectangle
+	texture    *rendering.Texture
+	material   *rendering.Material
 
 	failed bool
 }
@@ -96,17 +91,6 @@ func (p *Panel) queueBorderImage(man *Manager) {
 			return
 		}
 	}
-	// Tint is applied at paint time, so a background-color change
-	// repaints without re-rasterizing. A fully transparent FgColor is
-	// the CSS-initial state, not a tint: fall back to untinted white.
-	// Semi-transparent tints keep their RGB at full opacity, matching
-	// how the same color tints the element's own drawing.
-	if tint := p.Color(); tint.A() > 0 {
-		tint.SetA(1)
-		e.tint, e.tinted = tint, true
-	} else {
-		e.tinted = false
-	}
 	p.queuePaintEffect(man, e)
 }
 
@@ -129,6 +113,10 @@ func (p *Panel) effectPaintBox() (matrix.Vec2, matrix.Vec3) {
 }
 
 func (p *Panel) queuePaintEffect(man *Manager, e *paintEffect) {
+	p.queuePaintEffectColor(man, e, matrix.ColorWhite())
+}
+
+func (p *Panel) queuePaintEffectColor(man *Manager, e *paintEffect, color matrix.Color) {
 	if e.texture == nil || e.failed {
 		return
 	}
@@ -137,10 +125,6 @@ func (p *Panel) queuePaintEffect(man *Manager, e *paintEffect) {
 	model := matrix.Mat4Identity()
 	model.Scale(matrix.NewVec3(float32(r.Dx()), float32(r.Dy()), 1))
 	model.Translate(matrix.NewVec3(wp.X()-size.X()/2+matrix.Float(r.Min.X+r.Max.X)/2, wp.Y()+size.Y()/2-matrix.Float(r.Min.Y+r.Max.Y)/2, wp.Z()))
-	color := matrix.ColorWhite()
-	if e.tinted {
-		color = e.tint
-	}
 	p.Base().paintQuad(man, e.texture, model, color)
 }
 

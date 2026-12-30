@@ -7,7 +7,7 @@
 package properties
 
 import (
-	"errors"
+	"fmt"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -16,7 +16,18 @@ import (
 )
 
 func (p BackgroundBlendMode) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
-	problems := []error{errors.New("BackgroundBlendMode not implemented")}
+	switch values.Keyword() {
+	case "multiply":
+		panel.SetBackgroundMultiply(true)
+	case "normal", "initial", "unset":
+		return p.Reset(panel, elm, host)
+	default:
+		return fmt.Errorf("unsupported background-blend-mode %q", values.CSS())
+	}
+	return nil
+}
 
-	return problems[0]
+func (BackgroundBlendMode) Reset(panel *ui.Panel, _ *document.Element, _ *engine.Host) error {
+	panel.SetBackgroundMultiply(false)
+	return nil
 }
