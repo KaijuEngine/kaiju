@@ -5,6 +5,7 @@ import (
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
+	vk "kaijuengine.com/rendering/vulkan"
 )
 
 // Form the reference hierarchy directly from original pixels, independently
@@ -87,6 +88,34 @@ func TestCurrentDepthView(t *testing.T) {
 	v.Options.Name = "other"
 	if _, ok := rasterDepthKey(v, 641, 359, false); ok {
 		t.Fatal("secondary view used the main depth attachment")
+	}
+}
+
+func TestDepthPyramidActiveRaster(t *testing.T) {
+	attachment := depthKey{width: 1280, height: 720, reversedZ: true}
+	for _, size := range []vk.Extent2D{{Width: 640, Height: 360}, {Width: 833, Height: 469}} {
+		key := attachment
+		if !key.useRaster(vk.Rect2D{Extent: size}, size) || key.width != int(size.Width) || key.height != int(size.Height) {
+			t.Fatalf("depth pyramid uses %dx%d for raster %v", key.width, key.height, size)
+		}
+		if key.packedWidth() != size.Width|1<<31 {
+			t.Fatal("active raster lost the reversed-Z flag")
+		}
+	}
+	for _, area := range []vk.Rect2D{
+		{},
+		{Extent: vk.Extent2D{Width: 1281, Height: 720}},
+		{Extent: vk.Extent2D{Width: 1280, Height: 721}},
+		{Offset: vk.Offset2D{X: 1}, Extent: vk.Extent2D{Width: 640, Height: 360}},
+	} {
+		key := attachment
+		if key.useRaster(area, area.Extent) || key != attachment {
+			t.Fatalf("accepted unsupported render area %v", area)
+		}
+	}
+	key := attachment
+	if key.useRaster(vk.Rect2D{Extent: vk.Extent2D{Width: 640, Height: 360}}, vk.Extent2D{Width: 960, Height: 540}) {
+		t.Fatal("accepted a pyramid extent different from the render area")
 	}
 }
 

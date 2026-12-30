@@ -31,8 +31,13 @@ bool depthBoxOccluded(vec3 low, vec3 high, mat4 clipFromWorld, uvec2 size) {
     lo = max(lo, vec2(-1.0));
     hi = min(hi, vec2(1.0));
     if (any(greaterThan(lo, hi))) return false;
-    // A finer level reduces leakage from holes outside thin foliage bounds.
+    // A rigid cluster can straddle an opening. Use a finer level to
+    // avoid admitting it because of distant depth outside the rectangle.
+#ifdef KAIJU_ROOT_HIZ
+    const uint span = 8u;
+#else
     const uint span = 4u;
+#endif
 #else
     // Virtual clusters retain the same footprint as their CPU verifier.
     const uint span = 2u;

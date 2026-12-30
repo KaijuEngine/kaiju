@@ -156,7 +156,11 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 	if color.Width != pos.Width || color.Height != pos.Height || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
 		return
 	}
-	w, h := (color.Width+3)/4, (color.Height+3)/4
+	width, height := color.Width, color.Height
+	if state.targetSubrect {
+		width, height = state.raster[0], state.raster[1]
+	}
+	w, h := (width+3)/4, (height+3)/4
 	prefix := 0
 	if r.shafts {
 		prefix = 2 * w * h
@@ -188,7 +192,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 	if p.recorded {
 		return
 	}
-	if err := g.preparePostUniforms(state, frame, matrix.Vec2{matrix.Float(color.Width), matrix.Float(color.Height)}); err != nil {
+	if err := g.preparePostUniforms(state, frame, matrix.Vec2{matrix.Float(width), matrix.Float(height)}); err != nil {
 		slog.Error("post-processing uniforms", "error", err)
 		return
 	}
@@ -200,7 +204,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		g.recordShafts(cmd, state, pos, current, previous, valid)
 	}
 	if (r.meter || r.bloom) && g.postPipeline(p) {
-		defer g.beginGPUTiming(cmd, "meter and bloom").end()
+		meterTiming := g.beginGPUTiming(cmd, "meter and bloom")
 		p.set = vk.DescriptorSet(p.sets[frame].Handle)
 		p.images[0] = imageInfoVk(vk.ImageView(color.View.Handle), vk.Sampler(color.Sampler.Handle))
 		p.writes[0] = prepareSetWriteImage(p.set, p.images[:], 0, false)
@@ -235,6 +239,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &p.set, 0, nil)
 		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, 16, unsafe.Pointer(&p.push))
 		vk.CmdDispatch(cmd, uint32(gx), uint32(gy), 1)
+		meterTiming.end()
 	}
 	p.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &p.barrier, 0, nil, 0, nil)

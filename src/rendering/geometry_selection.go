@@ -364,6 +364,12 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 					// Root-only meshes have no streaming requests to preserve.
 					area = shadowUpdate{}
 				}
+				// A root-only mesh has no refinement feedback. On a full
+				// redraw its cluster cuts can follow the same receiver scissor
+				// as rasterization, including a cropped base restore.
+				if area.w == 0 && g.passes.shadowCoverage.w > 0 && a.rootsOnly && !frozen && group.tightRootCut(true) {
+					area = g.passes.shadowCoverage
+				}
 				p.shadowFrusta(m, area)
 				p.ortho = true
 				p.pixelScale = shadowPixelScale(m)

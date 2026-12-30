@@ -113,6 +113,15 @@ func rasterDepthKey(v RenderViewFrame, width, height int, reversed bool) (depthK
 	}, true
 }
 
+func (k *depthKey) useRaster(area vk.Rect2D, size vk.Extent2D) bool {
+	if area.Offset != (vk.Offset2D{}) || area.Extent != size || size.Width == 0 || size.Height == 0 ||
+		size.Width > uint32(k.width) || size.Height > uint32(k.height) {
+		return false
+	}
+	k.width, k.height = int(size.Width), int(size.Height)
+	return true
+}
+
 type depthFrame struct {
 	key                        depthKey
 	feedback                   occlusionFeedback
@@ -264,9 +273,16 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 		// Use the exact matrices sent to the vertex shader including any
 		// temporal jitter. A view can request TAA even when it is unavailable.
 		u := g.globalUniformsForView(view.Key())
-		// The depth pyramid currently addresses the full attachment.
-		if u == nil || u.mapped[idx] == nil || u.temporal.upscaling() {
+		if u == nil || u.mapped[idx] == nil {
 			return nil, nil
+		}
+		if u.temporal.upscaling() {
+			// Root culling reads this pass only. Its top-left raster can be
+			// smaller than the backing image. Never resize a buffer already
+			// bound by a history consumer in the same command buffer.
+			if !pass.construction.rootDepth || p.static || !key.useRaster(pass.beginInfo.RenderArea, u.temporal.rasterExtent()) {
+				return nil, nil
+			}
 		}
 		globals := (*GlobalShaderData)(u.mapped[idx])
 		key.camera, key.projection = globals.View, globals.Projection
@@ -338,7 +354,7 @@ func (f *depthFrame) reduce(cmd vk.CommandBuffer, tex *TextureId, shader *Shader
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(shader.computePipeline.Handle))
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &f.set, 0, nil)
 	f.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
-	w, h := uint32(tex.Width), uint32(tex.Height)
+	w, h := uint32(f.key.width), uint32(f.key.height)
 	var src, dst uint32
 	for {
 		f.push = [4]uint32{w, h, src, dst}

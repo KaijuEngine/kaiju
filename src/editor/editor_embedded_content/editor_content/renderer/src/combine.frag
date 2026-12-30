@@ -35,7 +35,7 @@ bool anyOutlineNearby(ivec2 texel, ivec2 size) {
 	// A scaled raster maps each output tap separately. In that case keep
 	// selectionCoverage's exact coordinate mapping.
 	vec2 extent = abs(postRuntime.xy);
-	if (outlineReach != 2 || (max(extent.x, extent.y) > 1.0 && any(notEqual(extent, vec2(size))))) {
+	if (outlineReach != 2 || (postLens.w >= 0.0 && max(extent.x, extent.y) > 1.0 && any(notEqual(extent, vec2(size))))) {
 		return true;
 	}
 
@@ -64,13 +64,10 @@ void main() {
 		outColor = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 	}
-	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
-#ifdef KAIJU_VIEWPORT_DISPLAY
-	// Faster Stage previews share a smaller grid for geometry and color.
-	// Only the final blit expands it to the full viewport.
-	bool reducedPreview = postLens.w < 0.0;
-	if (reducedPreview) gBufferMax = ivec2(screenSize) - 1;
-#endif
+	// Small direct targets use the upper-left rectangle of each shared
+	// attachment. Keep sky rays and depth taps on the same local grid.
+	bool subrect = postLens.w < 0.0;
+	ivec2 gBufferMax = (subrect ? ivec2(screenSize) : textureSize(textures[1], 0)) - 1;
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
 #ifdef VFX_DISTORTION
 	// Sample the scene after temporal resolve. Keep the G-buffer, indirect
@@ -105,16 +102,10 @@ void main() {
 #endif
 #ifdef VFX_DISTORTION
 	vec2 colorUV = uv;
-#ifdef KAIJU_VIEWPORT_DISPLAY
-	if (reducedPreview) colorUV = clamp(uv * screenSize, vec2(.5), screenSize - .5) / vec2(textureSize(textures[0], 0));
-#endif
+	if (subrect) colorUV = clamp(uv * screenSize, vec2(.5), screenSize - .5) / vec2(textureSize(textures[0], 0));
 	vec4 sceneColor = texture(textures[0], colorUV);
 #else
-#ifdef KAIJU_VIEWPORT_DISPLAY
-	vec4 sceneColor = reducedPreview ? texelFetch(textures[0], texel, 0) : texture(textures[0], fragTexCoords);
-#else
-	vec4 sceneColor = texture(textures[0], fragTexCoords);
-#endif
+	vec4 sceneColor = subrect ? texelFetch(textures[0], texel, 0) : texture(textures[0], fragTexCoords);
 #endif
 	if (fragColor.a < 0.0) {
 		outColor = sceneColor.a > 0.0 ? vec4(sceneColor.rgb/sceneColor.a,sceneColor.a) : vec4(0.0);

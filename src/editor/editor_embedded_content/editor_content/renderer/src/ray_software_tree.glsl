@@ -78,13 +78,12 @@ bool softwareTrace(vec3 origin, vec3 direction, float limit, bool visibilityOnly
             continue;
         }
         uint next = node + softTree.words[node+3u];
-        if (!softwareBox(ray,node,distanceToHit)) {
-            node = next;
-            continue;
-        }
+        // Both misses and interior hits advance without touching leaf data.
+        // Make that the common path so mixed lanes can rejoin immediately.
         uint tag = softTree.words[node+7u];
-        if (tag == 0u) {
-            node += 8u;
+        bool inside = softwareBox(ray,node,distanceToHit);
+        if (!inside || tag == 0u) {
+            node = inside ? node+8u : next;
             continue;
         }
         if (node >= scene) {

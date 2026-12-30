@@ -116,6 +116,10 @@ func (s *geometryDrawState) cachedRootRanges(mesh *Mesh, p geometryProjection) G
 // the visibility clusters, preserving source order across page boundaries.
 func (s *geometryDrawState) rootRanges(mesh *Mesh, p geometryProjection) GeometryStats {
 	a, surface := mesh.virtual, mesh.sky
+	boxes, stride := surface.clusters, skyClusterIndices
+	if len(surface.pairs) != 0 {
+		boxes, stride = surface.pairs, frustumClusterIndices
+	}
 	stats := GeometryStats{SourceTriangles: a.sourceTriangles * len(s.models), TotalPages: len(a.pages), ResidentPages: len(a.pages)}
 	for i := range a.pages {
 		stats.ResidentBytes += a.pages[i].size
@@ -130,13 +134,13 @@ func (s *geometryDrawState) rootRanges(mesh *Mesh, p geometryProjection) Geometr
 		}
 		start := len(s.ranges)
 		begin := -1
-		for i, box := range surface.clusters {
+		for i, box := range boxes {
 			if first.visible(box) || (p.twoStrips && second.visible(box)) {
 				if begin < 0 {
-					begin = i * skyClusterIndices
+					begin = i * stride
 				}
 			} else if begin >= 0 {
-				s.appendRoot(a, j, begin, i*skyClusterIndices)
+				s.appendRoot(a, j, begin, i*stride)
 				begin = -1
 			}
 		}

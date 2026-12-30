@@ -137,6 +137,40 @@ func TestViewVisibilityAndWebScale(t *testing.T) {
 	}
 }
 
+func TestShadowCapturePreservesCameraCull(t *testing.T) {
+	mesh := NewMesh("caster", testVerts(), []uint32{0, 1})
+	caster := newTestDrawInstance()
+	var transform matrix.Transform
+	transform.SetupRawTransform()
+	caster.setTransform(&transform)
+	view := newRenderView(RenderViewOptions{}, 0)
+	shadow := NewDrawInstanceGroup(mesh, int(ShaderBaseDataSize), nil)
+	shadow.MaterialInstance = &Material{renderPass: &RenderPass{}}
+	shadow.MaterialInstance.renderPass.construction.Name = "light_offscreen"
+	camera := &testViewCuller{viewChanged: true}
+	if caster.UpdateModelForView(view, camera, mesh.Bounds()) {
+		t.Fatal("expected the camera to reject this caster")
+	}
+	transform.ResetDirty()
+	camera.viewChanged = false
+	if !shadow.visibleInView(caster, view, false, nil) {
+		t.Fatal("shadow pass lost an off-camera caster")
+	}
+	if caster.IsInViewForView(view) || caster.UpdateModelForView(view, camera, mesh.Bounds()) {
+		t.Fatal("shadow capture overwrote the stationary camera's culling decision")
+	}
+
+	// A transform change observed first by the light still invalidates
+	// the old answer, even if the camera itself doesn't move.
+	transform.SetPosition(matrix.Vec3{4, 0, 0})
+	shadow.visibleInView(caster, view, false, nil)
+	transform.ResetDirty()
+	camera.inView = true
+	if !caster.UpdateModelForView(view, camera, mesh.Bounds()) {
+		t.Fatal("camera missed movement captured by a shadow pass")
+	}
+}
+
 func TestViewCullerUsesCapturedPlanes(t *testing.T) {
 	camera := cameras.NewStandardCamera(320, 240, 320, 240, matrix.Vec3Backward())
 	snapshot := cameras.NewSnapshotCamera(camera)

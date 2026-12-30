@@ -75,7 +75,8 @@ func (g *GPUDevice) recordShafts(cmd vk.CommandBuffer, state *globalUniformBuffe
 	if !c.active || ubo.Atmosphere.Controls[0] <= 0 || ubo.Atmosphere.Controls[1] <= 0 ||
 		ubo.SceneSunRadiance[3] <= 0 || ubo.CascadeCount <= 0 || ubo.SceneSun[1] < 0 ||
 		ubo.CameraPosition[3] != 0 || pos == nil || pos.Key != "opaque.position" ||
-		pos.Width != int(ubo.ScreenSize[0]) || pos.Height != int(ubo.ScreenSize[1]) {
+		pos.Width < int(ubo.ScreenSize[0]) || pos.Height < int(ubo.ScreenSize[1]) ||
+		(!state.targetSubrect && (pos.Width != int(ubo.ScreenSize[0]) || pos.Height != int(ubo.ScreenSize[1]))) {
 		return
 	}
 	for i := range min(int(ubo.CascadeCount), MaxCascades) {
@@ -97,7 +98,7 @@ func (g *GPUDevice) recordShafts(cmd vk.CommandBuffer, state *globalUniformBuffe
 	s.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(globalUniformBytes))
 	s.writes[0] = prepareSetWriteBuffer(s.set, s.buffers[0:1], 0, vc.DescriptorTypeUniformBuffer)
 	s.writes[1] = prepareSetWriteImage(s.set, s.images[:], 1, false)
-	w, h := (pos.Width+3)/4, (pos.Height+3)/4
+	w, h := (int(ubo.ScreenSize[0])+3)/4, (int(ubo.ScreenSize[1])+3)/4
 	for i, b := range [2]*geometryBlock{previous, current} {
 		s.buffers[i+1] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(w*h*8))
 		s.writes[i+2] = prepareSetWriteBuffer(s.set, s.buffers[i+1:i+2], uint32(i+2), vc.DescriptorTypeStorageBuffer)

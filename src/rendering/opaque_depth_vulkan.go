@@ -154,6 +154,9 @@ func (u *GlobalShaderData) singleSunLighting(grid *LocalLightGrid) bool {
 }
 
 func (g *GPUDevice) createSunPipeline(s *Shader, info vk.GraphicsPipelineCreateInfo) {
+	if info.StageCount != 2 {
+		return
+	}
 	stages := [2]vk.PipelineShaderStageCreateInfo{}
 	copy(stages[:], unsafe.Slice(info.PStages, 2))
 	if stages[1].Stage != vc.ShaderStageFragmentBit || stages[1].PSpecializationInfo != nil {

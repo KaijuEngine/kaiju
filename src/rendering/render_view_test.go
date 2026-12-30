@@ -12,6 +12,35 @@ import (
 	"kaijuengine.com/rendering/gpu_types"
 )
 
+func TestSmallWorldTargetRaster(t *testing.T) {
+	v := RenderViewFrame{Options: RenderViewOptions{Target: &RenderTarget{}, LayerMask: RenderLayerWorld}}
+	v.Options.Sky.Exposure = 1
+	v.Options.Lighting.Post.BypassPasses = true
+	v.Options.Lighting.Debug = "off"
+	if w, h, ok := v.targetRaster(128, 96, 1280, 720); !ok || w != 512 || h != 384 {
+		t.Fatalf("unexpected world raster %d x %d, active %v", w, h, ok)
+	}
+	for _, change := range []func(*RenderViewOptions){
+		func(o *RenderViewOptions) { o.Target = nil },
+		func(o *RenderViewOptions) { o.UIIsolation = true },
+		func(o *RenderViewOptions) { o.LayerMask |= RenderLayerUI },
+		func(o *RenderViewOptions) { o.TemporalAA = true },
+		func(o *RenderViewOptions) { o.Lighting.RayTracing.Enabled = true },
+		func(o *RenderViewOptions) { o.Lighting.Post.BypassPasses = false },
+		func(o *RenderViewOptions) { o.Lighting.Post.Enabled = true; o.Lighting.Post.AutoExposure = true },
+		func(o *RenderViewOptions) { o.Lighting.Debug = "cascades" },
+	} {
+		other := v
+		change(&other.Options)
+		if _, _, ok := other.targetRaster(128, 96, 1280, 720); ok {
+			t.Fatal("incompatible view used a partial raster")
+		}
+	}
+	if _, _, ok := v.targetRaster(128, 192, 1280, 720); ok {
+		t.Fatal("raster exceeds shared attachment")
+	}
+}
+
 func TestRenderViewManagerSortsDeterministically(t *testing.T) {
 	manager := NewRenderViewManager(RenderViewOptions{
 		Name:      DefaultRenderViewName,

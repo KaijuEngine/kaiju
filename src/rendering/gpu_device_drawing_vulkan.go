@@ -145,7 +145,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	if cascade, ok := shadowCascadeIndex(renderPass.construction.Name); ok {
 		if light := lights.directionalShadowLightIndex(); light >= 0 {
 			shared.directional = true
-			shared.casters.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], g.passes.shadowUpdate)
+			area := g.passes.shadowUpdate
+			if area.w == 0 {
+				area = g.passes.shadowCoverage
+			}
+			shared.casters.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], area)
 		}
 	}
 	for i := range drawings {
@@ -178,7 +182,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	switch name := renderPass.construction.Name; name {
 	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine", "gizmo_overlay":
 		if state := g.globalUniformsForView(view.Key()); state != nil {
-			if state.reducedPreview {
+			if state.targetSubrect {
 				ext = vk.Extent2D{Width: uint32(state.raster[0]), Height: uint32(state.raster[1])}
 			} else if name != "combine" && name != "gizmo_overlay" && state.temporal.upscaling() {
 				ext = state.temporal.rasterExtent()
@@ -286,6 +290,8 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 		if roots != nil && roots.prepare(g, renderPass, view) {
 			record(renderPass.beginContinuation(), false)
+		} else if base != nil && shadow {
+			record(renderPass.activePrimaryCommand().buffer, false)
 		} else {
 			record(renderPass.activeSecondaryCommand().buffer, false)
 			renderPass.ExecuteSecondaryCommands()
@@ -489,7 +495,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	if !ok || !img.IsValid() || !targetTexture.TextureId.IsValid() {
 		return
 	}
-	if state := g.globalUniformsForView(view.Key()); state != nil && state.reducedPreview {
+	if state := g.globalUniformsForView(view.Key()); state != nil && state.targetSubrect {
 		region.SrcOffsets[1].X, region.SrcOffsets[1].Y = int32(state.raster[0]), int32(state.raster[1])
 	}
 	g.TransitionImageLayout(&targetTexture.TextureId,
@@ -630,6 +636,11 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		state := group.viewStateForView(view.Key())
+		if base := g.passes.base; base != nil && base.reuse && state.geometry.caster.base {
+			// selectShadowBase already checked this rigid, non-streaming
+			// group. Only live casters need buffers, cuts and descriptors.
+			continue
+		}
 		if err := g.resizeBuffers(material, group, state); err != nil {
 			slog.Error("failed to resize draw instance buffers", "error", err)
 			state.visibleCount = 0
@@ -954,6 +965,11 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 	var boundPipeline vk.Pipeline
 	var shadowBindings shadowDrawBindings
 	positionOnly := s.positionOnlyShadow()
+	singleSun := s.RenderId.sunPipeline.IsValid() && g.singleSunView(view.Key())
+	if singleSun && !s.RenderId.rigidPipeline.IsValid() {
+		// Transparent materials specialize the ordinary vertex stream.
+		pipeline = s.RenderId.sunPipeline
+	}
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -982,7 +998,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		var vertexOffset vk.DeviceSize
 		if state.geometry.usingRoots && group.Mesh.MeshId.compactOffset != 0 && s.RenderId.rigidPipeline.IsValid() && count == 0 && state.static == nil {
 			active = vk.Pipeline(s.RenderId.rigidPipeline.Handle)
-			if s.RenderId.sunPipeline.IsValid() && g.singleSunView(view.Key()) {
+			if singleSun {
 				active = vk.Pipeline(s.RenderId.sunPipeline.Handle)
 			}
 			vertexOffset = vk.DeviceSize(group.Mesh.MeshId.compactOffset)

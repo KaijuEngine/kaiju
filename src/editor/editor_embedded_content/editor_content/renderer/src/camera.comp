@@ -1,4 +1,5 @@
 #version 460
+#extension GL_EXT_control_flow_attributes : require
 #define KAIJU_GLOBALS_ONLY
 #define KAIJU_CAMERA_COMPUTE
 #include "kaiju.glsl"

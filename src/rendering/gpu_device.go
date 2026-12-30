@@ -61,20 +61,20 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
-	localSources   LightsForRender
-	localGrid      LocalLightGrid
-	localShadows   localShadowAtlas
-	localDepth     localAtlasDepth
-	localUploads   [maxFramesInFlight]*geometryBlock
-	raster         [2]int
-	reducedPreview bool
-	temporal       *gpuTemporal
-	request        postRequest
-	camera         cameraPlan
-	post           *postGPU
-	grade          gradeCache
-	sky            *skyGPU
-	lights         viewLights
+	localSources  LightsForRender
+	localGrid     LocalLightGrid
+	localShadows  localShadowAtlas
+	localDepth    localAtlasDepth
+	localUploads  [maxFramesInFlight]*geometryBlock
+	raster        [2]int
+	targetSubrect bool
+	temporal      *gpuTemporal
+	request       postRequest
+	camera        cameraPlan
+	post          *postGPU
+	grade         gradeCache
+	sky           *skyGPU
+	lights        viewLights
 	viewUniforms
 }
 
@@ -589,8 +589,8 @@ func renderViewsForGlobalUniforms(views []RenderViewFrame) func(func(RenderViewF
 	}
 }
 
-// Only the Stage scene uses a smaller region of the shared attachments.
-// Keep the full render target for picking and the editor UI.
+// Use the existing direct-to-subrectangle path. Only the 3D passes and
+// their composite shrink. Picking and the editor UI have separate passes.
 func (g *GPUDevice) stagePreviewRaster(v RenderViewFrame, w, h, width, height int) (int, int, bool) {
 	d := v.Options.viewportDisplay()
 	if d == nil || !d.reduced || v.ViewMode() != RenderViewModeNormal ||
@@ -600,6 +600,23 @@ func (g *GPUDevice) stagePreviewRaster(v RenderViewFrame, w, h, width, height in
 		return w, h, false
 	}
 	return min(width, (2*w+1)/3), min(height, (2*h+1)/3), true
+}
+
+// Small world textures can use a subrectangle of the shared Vulkan
+// attachments. Keep four samples per axis, the original projection and
+// full-size shadow maps. Only the final blit changes the output size.
+func (v RenderViewFrame) targetRaster(w, h, width, height int) (int, int, bool) {
+	const scale = 4
+	o := &v.Options
+	p := &o.Lighting
+	if v.Target() == nil || w <= 0 || h <= 0 || w > width/scale || h > height/scale ||
+		v.LayerMask() != RenderLayerWorld || !v.hasSky() || o.NativeUI || o.viewportDisplay() != nil ||
+		o.TemporalAA || v.SceneSize.X != 0 || v.SceneSize.Y != 0 || p.RayTracing.Enabled ||
+		!p.Post.BypassPasses || (p.Debug != "" && p.Debug != "off") ||
+		(p.Post.Enabled && (p.Post.AutoExposure || p.Post.Bloom > 0)) {
+		return w, h, false
+	}
+	return scale * w, scale * h, true
 }
 
 func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
@@ -621,15 +638,22 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
 	pixels := cameras.LayoutOf(viewCamera)
-	state.reducedPreview = false
+	state.targetSubrect = false
+	reduced := false
 	if ld.backend == nil && view.Target() != nil && !pixels.Active() && !view.IsDestroyed() &&
 		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
-		w, h, reduced := g.stagePreviewRaster(view, int(screenSize[0]), int(screenSize[1]),
-			int(ld.SwapChain.Extent.Width()), int(ld.SwapChain.Extent.Height()))
+		width, height := int(ld.SwapChain.Extent.Width()), int(ld.SwapChain.Extent.Height())
+		w, h := int(screenSize[0]), int(screenSize[1])
+		w, h, reduced = g.stagePreviewRaster(view, w, h, width, height)
+		ok := reduced
 		if reduced {
-			screenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
-			state.reducedPreview = true
 			view.Options.TemporalAA = false
+		} else {
+			w, h, ok = view.targetRaster(w, h, width, height)
+		}
+		if ok {
+			screenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
+			state.targetSubrect = true
 		}
 	}
 	if view.Options.NativeUI {
@@ -759,7 +783,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	background := matrix.Vec4{0, 0, 0, 1}
 	if display := view.Options.viewportDisplay(); display != nil {
 		display.apply(&ubo, &state.request)
-		if state.reducedPreview {
+		if reduced {
 			// Keep grading, fog and direct light. Avoid full-frame history,
 			// metering, bloom, shafts and screen-space lighting in this preview.
 			state.request = postRequest{}
@@ -780,13 +804,13 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	}
 	// Keep the global shader layout stable. The signs enable metering and
 	// bloom, the magnitudes locate the reduced G-buffer after reconstruction.
-	if state.temporal.upscaling() {
+	if state.targetSubrect || state.temporal.upscaling() {
 		ubo.Post.Runtime[0], ubo.Post.Runtime[1] = -ubo.ScreenSize[0], -ubo.ScreenSize[1]
 	}
 	state.camera.prepare(&ubo, &profile.Post, background)
-	// The viewport composite samples this rectangle directly. Positive
-	// values are reserved for output slots of the camera pass stack.
-	if state.reducedPreview {
+	// Positive values select a camera output slot. A negative value
+	// identifies a direct subrectangle with no temporal reconstruction.
+	if state.targetSubrect {
 		ubo.Post.Lens[3] = -1
 	}
 	if profile.RayTracing.Enabled && profile.RayTracing.Debug != 0 {

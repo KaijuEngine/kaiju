@@ -246,9 +246,16 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		// Replay the entire cut once credit returns or an urgent change arrives.
 		*entry = staticShadowEntry{}
 	}
-	if !anchor && ok && scroll && view.Options.shadowReceivers && view.Target() == nil && state.lights.receiverLensMatches(cascade) {
+	// Orbiting a Stage camera moves the receiver rectangle every frame.
+	// Retain the full cascade there so a moving crop cannot force repairs.
+	display := view.Options.viewportDisplay()
+	if !anchor && ok && scroll && view.Options.shadowReceivers && (display == nil || !display.stageEditing) && state.lights.receiverLensMatches(cascade) {
 		ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
-		if projected, valid := receiverSlice(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize); valid {
+		project := receiverSlice
+		if view.Target() != nil {
+			project = targetReceiverSlice
+		}
+		if projected, valid := project(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize); valid {
 			slice = projected
 			coverage = slice.coverage()
 			cropped = coverage.w < lightDepthMapWidth || coverage.h < lightDepthMapHeight

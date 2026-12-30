@@ -75,8 +75,8 @@ func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.
 	}
 	m.pendingVerts = roots.vertices
 	m.pendingIndexes = roots.indices
-	m.setVisibilityGeometry(roots.vertices, roots.indices)
 	m.virtual = a
+	m.setVisibilityGeometry(roots.vertices, roots.indices)
 	return m
 }
 
