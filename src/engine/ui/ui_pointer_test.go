@@ -743,6 +743,49 @@ func TestScrollBarPaintKeepsListLayout(t *testing.T) {
 	check("direct clean")
 }
 
+func TestScrollBarDragTracksContent(t *testing.T) {
+	for axis, name := range []string{"horizontal", "vertical"} {
+		t.Run(name, func(t *testing.T) {
+			sc := newPointerScene(t, false)
+			list := sc.elems["list"].ToPanel()
+			list.EnableCSSPaint() // Keep the list hovered when entering the thumb.
+			list.SetScrollDirection(PanelScrollDirectionBoth)
+			row := sc.elems["row0"]
+			row.Layout().ScaleWidth(400)
+			pd := list.PanelData()
+			bar, drag := pd.scrollBarX, matrix.Vec2{20, 0}
+			if axis == matrix.Vy {
+				bar, drag = pd.scrollBarY, matrix.Vec2{0, -20}
+			}
+			sc.name(bar.Base(), "thumb")
+			sc.step(over("list", 0, 0))
+			sc.step(over("thumb", 0, 0))
+			sc.step(leftDown)
+
+			start := bar.entity.Transform.WorldPosition()[axis]
+			rowStart := row.entity.Transform.WorldPosition()[axis]
+			sc.step(over("thumb", float32(drag.X()), float32(drag.Y())))
+			// Check both the input frame and the frame that applies the scroll.
+			check := func() {
+				t.Helper()
+				moved := bar.entity.Transform.WorldPosition()[axis] - start
+				content := row.entity.Transform.WorldPosition()[axis] - rowStart
+				want := -content * bar.layout.PixelSize()[axis] / list.layout.PixelSize()[axis]
+				if !bar.Base().IsActive() || !matrix.ApproxTo(moved, want, fractionOfPixel) {
+					t.Errorf("thumb moved %v pixels, want %v for content movement %v", moved, want, content)
+				}
+			}
+			check()
+			sc.step(idle)
+			check()
+			if moved := bar.entity.Transform.WorldPosition()[axis] - start; !matrix.ApproxTo(moved, drag[axis], fractionOfPixel) {
+				t.Errorf("thumb moved %v pixels after a %v pixel drag", moved, drag[axis])
+			}
+			sc.step(leftUp)
+		})
+	}
+}
+
 func TestDragStartsFromPressedElement(t *testing.T) {
 	sc := newPointerScene(t, false)
 	sc.step(over("source", 0, 0))

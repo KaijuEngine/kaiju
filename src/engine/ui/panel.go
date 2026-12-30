@@ -2593,6 +2593,8 @@ func (p *Panel) placeScrollBars(drag bool) {
 	}
 	ps := p.layout.PixelSize()
 	panelW, panelH := ps.X(), ps.Y()
+	// Dragging requests a scroll after layout. Keep the thumbs aligned with
+	// the content on screen until layout applies the request.
 	if pd.scrollBarX != nil {
 		y := panelH - scrollBarWidth
 		maxX := pd.maxScroll.X()
@@ -2606,7 +2608,7 @@ func (p *Panel) placeScrollBars(drag bool) {
 					p.invalidateScroll()
 				}
 			}
-			offsetX := (pd.scroll.X() / maxX) * (panelW - barW)
+			offsetX := (pd.layoutScroll.X() / maxX) * (panelW - barW)
 			pd.scrollBarX.positionScrollBar(float32(offsetX), float32(y), float32(barW), 12)
 		} else {
 			pd.scrollBarX.Base().Hide()
@@ -2628,7 +2630,7 @@ func (p *Panel) placeScrollBars(drag bool) {
 					p.invalidateScroll()
 				}
 			}
-			offsetY := (-pd.scroll.Y() / maxY) * (panelH - barH)
+			offsetY := (-pd.layoutScroll.Y() / maxY) * (panelH - barH)
 			pd.scrollBarY.positionScrollBar(float32(x), float32(offsetY), scrollThumbThickness, float32(barH))
 		} else {
 			pd.scrollBarY.Base().Hide()
