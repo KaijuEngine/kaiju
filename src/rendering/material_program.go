@@ -21,8 +21,9 @@ const MaterialProgramVersion = 1
 // opaque surfaces lit by one sun and unshadowed local lights. Version 3
 // shipped separately with weighted transparency or baked probe receivers.
 // Version 4 added vertex probes and directional shadow tap corrections.
-// Version 5 combines both paths.
-const MaterialLightingVersion = 5
+// Version 5 combines both paths. Version 6 corrects receiver depth at each
+// local shadow tap for point and spot lights.
+const MaterialLightingVersion = 6
 
 // MaterialRVTVersion tracks decoding of dense and adaptive RVT directories.
 // Older receivers understand dense tables only.

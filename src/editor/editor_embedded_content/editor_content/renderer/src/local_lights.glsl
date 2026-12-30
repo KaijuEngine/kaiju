@@ -42,13 +42,14 @@ bool localAtlasBound(uint face) {
     return float(textureSize(localShadowAtlas,0).x) * uintBitsToFloat(localLights.words[face+27u]) == 1.0;
 }
 
-float localVisibility(uint face, LightInfo light, vec3 position, float cosine) {
+float localVisibility(uint face, LightInfo light, vec3 position, vec3 plane) {
     // A spot cone of 180 degrees or more needs the same six faces as a point.
     if (light.type == 1 || (light.type == 2 && light.outerCutoff <= 0.001))
         face += 28u * localPointFace(position - light.position);
     vec4 info = localVec4(face+24u);
     if (info.y == 0.0) return 0.0;
-    vec4 clip = localProjection(face) * vec4(position,1.0);
+    mat4 projection = localProjection(face);
+    vec4 clip = projection * vec4(position,1.0);
     if (clip.w <= 0.0) return 1.0;
     vec3 ndc = clip.xyz/clip.w;
     if (ndc.z <= 0.0 || ndc.z > 1.0 || any(greaterThan(abs(ndc.xy),vec2(1.0)))) return 1.0;
@@ -59,16 +60,31 @@ float localVisibility(uint face, LightInfo light, vec3 position, float cosine) {
     vec4 tile = localVec4(face+16u);
     // Clamp the four taps to this tile even at a cube face boundary.
     vec2 size = tile.xy / info.w;
-    vec2 texel = clamp(ndc.xy * size, 1.0-size, size-1.0) + tile.zw/info.w - 0.5;
+    vec2 center = ndc.xy * size;
+    vec2 clamped = clamp(center, 1.0-size, size-1.0);
+    vec2 texel = clamped + tile.zw/info.w - 0.5;
     ivec2 pixel = ivec2(floor(texel));
     vec2 f = fract(texel);
-    float bias = max(0.000015, (1.0-ndc.z) * (0.6 + 2.0*(1.0-cosine)) / size.x);
-    float z = ndc.z-bias;
+    // Perspective depth is A + B/w. On the receiver, 1/w is affine in
+    // NDC with slope dot(plane, axis)/(|axis|^2 * planeDistance).
+    // Recover B from (z-A)*w to avoid subtracting world translations.
+    mat3 axes = transpose(mat3(projection));
+    vec3 forward = vec3(projection[0].w, projection[1].w, projection[2].w);
+    float b = (ndc.z-dot(axes[2],forward))*clip.w;
+    float h = dot(plane, position-light.position);
+    float denom = max(abs(h), max(1e-20, clip.w*length(plane)/64.0));
+    vec2 dz = vec2(dot(plane,axes[0]),dot(plane,axes[1])) *
+        (b*sign(h)/denom) / (size * vec2(dot(axes[0],axes[0]),dot(axes[1],axes[1])));
+    // Compare each PCF tap at its own texel center. Leave one D16 step
+    // for rounding rather than moving the entire shadow off its caster.
+    float z = ndc.z + dot(clamped-center-f,dz) - 1.0/65535.0;
+    vec4 reference = z + vec4(0.0,dz.x,dz.y,dz.x+dz.y);
     vec4 depth = vec4(texelFetch(localShadowAtlas,pixel,0).r,
         texelFetch(localShadowAtlas,pixel+ivec2(1,0),0).r,
         texelFetch(localShadowAtlas,pixel+ivec2(0,1),0).r,
         texelFetch(localShadowAtlas,pixel+ivec2(1,1),0).r);
-    vec4 lit = step(vec4(z),depth);
+    // A tap extrapolated beyond the far plane must still pass clear depth.
+    vec4 lit = step(min(reference,vec4(1.0)),depth);
     return mix(mix(lit.x,lit.y,f.x),mix(lit.z,lit.w,f.x),f.y);
 }
 #endif

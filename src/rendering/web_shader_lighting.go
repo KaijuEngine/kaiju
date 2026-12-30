@@ -130,14 +130,15 @@ fn pointFace(d:vec3f)->u32 {
     if(a.y>=a.z){return select(2u,3u,d.y<0.0);}
     return select(4u,5u,d.z<0.0);
 }
-fn localVisibility(p:vec3f,info:LightFields,ndotl:f32)->f32 {
+fn localVisibility(p:vec3f,info:LightFields,plane:vec3f)->f32 {
     var k=info.extra.w;
     if(k==0u || textureDimensions(localDepth).x<=1u){return 1.0;}
     let kind=bitcast<i32>(info.falloff.w);
     if(kind==1 || (kind==2 && info.ambient.w<=0.001)){k+=28u*pointFace(p-info.pos.xyz);}
     let flags=gridVec(k+24u);
     if(flags.y<=0.0){return 0.0;}
-    let clip=mat4x4f(gridVec(k),gridVec(k+4u),gridVec(k+8u),gridVec(k+12u))*vec4f(p,1);
+    let projection=mat4x4f(gridVec(k),gridVec(k+4u),gridVec(k+8u),gridVec(k+12u));
+    let clip=projection*vec4f(p,1);
     if(clip.w<=0.0){return 1.0;}
     let q=clip.xyz/clip.w;
     if(any(abs(q.xy)>vec2f(1))||q.z<=0.0||q.z>1.0){return 1.0;}
@@ -146,10 +147,32 @@ fn localVisibility(p:vec3f,info:LightFields,ndotl:f32)->f32 {
         if(all(q.xy>=rect.xy)&&all(q.xy<=rect.zw)){return 0.0;}
     }
     let tile=gridVec(k+16u);
-    let extent=tile.xy-vec2f(flags.w);
-    let uv=clamp(q.xy*tile.xy,-extent,extent)+tile.zw;
-    let bias=max(0.000015,(1.0-q.z)*(0.6+2.0*(1.0-ndotl))*flags.w/tile.x);
-    return textureSampleCompareLevel(localDepth,shadowSampler,uv,q.z-bias);
+    let size=tile.xy/flags.w;
+    let center=q.xy*size;
+    let bounded=clamp(center,1.0-size,size-1.0);
+    let texel=bounded+tile.zw/flags.w-0.5;
+    let pixel=vec2i(floor(texel));
+    let f=fract(texel);
+    // As in local_lights.glsl, depth = A + B/w. The receiver plane gives
+    // the slope of 1/w in NDC. Limit it for nearly edge-on receivers.
+    let axes=transpose(projection);
+    let x=axes[0].xyz;
+    let y=axes[1].xyz;
+    let b=(q.z-dot(axes[2].xyz,axes[3].xyz))*clip.w;
+    let h=dot(plane,p-info.pos.xyz);
+    let denom=max(abs(h),max(1e-20,clip.w*length(plane)/64.0));
+    let dz=vec2f(dot(plane,x),dot(plane,y))*(b*sign(h)/denom)/(size*vec2f(dot(x,x),dot(y,y)));
+    // A comparison sampler has only one reference for all four taps.
+    // Test the depth at each texel center before bilinear interpolation.
+    let z=q.z+dot(bounded-center-f,dz)-1.0/65535.0;
+    let reference=z+vec4f(0.0,dz.x,dz.y,dz.x+dz.y);
+    let depths=vec4f(textureLoad(localDepth,pixel,0),
+        textureLoad(localDepth,pixel+vec2i(1,0),0),
+        textureLoad(localDepth,pixel+vec2i(0,1),0),
+        textureLoad(localDepth,pixel+vec2i(1,1),0));
+    // A tap extrapolated beyond the far plane must still pass clear depth.
+    let lit=step(min(reference,vec4f(1)),depths);
+    return mix(mix(lit.x,lit.y,f.x),mix(lit.z,lit.w,f.x),f.y);
 }
 
 // reflectionUniforms already carries RGB9E5 octahedral grids and a
@@ -353,7 +376,7 @@ fn shade(vertexGI:vec4f,p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,a
         if(bitcast<i32>(info.falloff.w)==0) {
             if(bitcast<i32>(info.extra.x)>=0){visibility=shadowVisibility(p,i,receiver);}
         } else {
-            visibility=localVisibility(p,info,abs(nl));
+            visibility=localVisibility(p,info,receiver);
         }
         if(visibility==0.0){continue;}
         if (nl<=0.0) {

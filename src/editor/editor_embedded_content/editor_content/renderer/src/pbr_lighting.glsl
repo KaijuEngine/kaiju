@@ -176,7 +176,11 @@ void pbrAccumulateLight(LightInfo light, int lightIndex, uint face, vec3 albedo,
 		if (!localAtlasBound(face)) {
 			rayWeight = 0.0;
 		} else if (rayWeight < 1.0) {
-			visibility = localVisibility(face,light,fragPos,abs(nDotL));
+			#if defined(KAIJU_RECEIVER_PLANE) || defined(KAIJU_OPAQUE)
+			visibility = localVisibility(face,light,fragPos,receiverPlane);
+			#else
+			visibility = localVisibility(face,light,fragPos,shadowNormal);
+			#endif
 		}
 	} else if (rayWeight < 1.0) {
 		visibility = pbrLightVisibility(light.type, lightIndex, shadowNormal, lightDirection, light);

@@ -312,7 +312,8 @@ fn particleLight(fin:Particle,normal:vec3f,positive:vec3f,negative:vec3f,opacity
             let fade=lightFade(fin.world,info);
             if(fade<=0.0||info.pos.w<=0.0){continue;}
             light=readLight(fin.world,info,fade);
-            vis=localVisibility(fin.world,info,1.);
+            // Particles receive shadows without a solid receiver plane.
+            vis=localVisibility(fin.world,info,vec3f(0));
         }
         let nl=dot(n,light.direction);
         var response=.2+.8*max(0.,.75*nl+.25);

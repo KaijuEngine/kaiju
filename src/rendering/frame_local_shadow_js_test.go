@@ -370,6 +370,47 @@ func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
 	}
 	t.Logf("%s: lamp 512 open %d, shadowed %d; point seam %v", b.AdapterName(), open, closed, seam)
 
+	t.Run("grazing local shadows", func(t *testing.T) {
+		// Render the receiver itself into the atlas. An oblique lamp
+		// creates a steep depth gradient across each 2x2 PCF footprint.
+		// With no other occluders it must match the unshadowed image.
+		floor := group("light_depth", -2, 1)
+		defer floor.Mesh.MeshId.native.Close()
+		casters.draws[0].instanceGroups[0] = floor
+		state.localShadows.budget = 12
+		read := func(shadow bool) []byte {
+			lamp.SetCastsShadows(shadow)
+			render()
+			img, err := device.TextureReadRegion(color, matrix.Vec4i{8, 8, 16, 16})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return img
+		}
+		for i, kind := range []LightType{LightTypePoint, LightTypeSpot} {
+			*lamp = NewLight(device, nil, nil, kind)
+			lamp.SetStableID(uint64(516 + i))
+			lamp.SetAmbient(matrix.Vec3{})
+			lamp.SetPosition(matrix.Vec3{-1.1, -.3, -1.85})
+			lamp.SetDirection(matrix.Vec3{1.1, .3, -.15}.Normal())
+			lamp.SetIntensity(4)
+			lamp.SetRange(6)
+			open, self := read(false), read(true)
+			lit := 0
+			for j := 0; j < len(open); j += 4 {
+				if open[j] > 32 {
+					lit++
+				}
+				if int(open[j])-int(self[j]) > 2 {
+					t.Fatalf("light %d self-shadowed pixel %d: %d -> %d", kind, j/4, open[j], self[j])
+				}
+			}
+			if lit < 32 || state.localShadows.stats.Draws == 0 {
+				t.Fatalf("light %d: insufficient coverage (%d lit), %+v", kind, lit, state.localShadows.stats)
+			}
+		}
+	})
+
 	t.Run("directional cache", func(t *testing.T) {
 		moving := group("light_depth", .25, .07)
 		defer moving.Mesh.MeshId.native.Close()
