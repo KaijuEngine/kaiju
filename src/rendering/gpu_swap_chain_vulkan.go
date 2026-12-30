@@ -165,8 +165,7 @@ func (g *GPUSwapChain) createColorImpl(device *GPUDevice) error {
 func (g *GPUSwapChain) createDepthImpl(device *GPUDevice) error {
 	defer tracing.NewRegion("GPUSwapChain.createDepthImpl").End()
 	slog.Info("creating vulkan depth resources")
-	fmt := device.PhysicalDevice.FindSupportedFormat(depthFormatCandidates(),
-		gpu_types.ImageTilingOptimal, gpu_types.FormatFeatureDepthStencilAttachmentBit)
+	fmt := device.cameraDepthFormat()
 	err := device.CreateImage(&g.Depth, gpu_types.MemoryPropertyDeviceLocalBit, GPUImageCreateRequest{
 		ImageType:   gpu_types.ImageType2d,
 		MipLevels:   uint32(1),

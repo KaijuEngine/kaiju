@@ -16,6 +16,7 @@ layout(binding = 1) uniform sampler2D texSampler;
 
 layout(location = 0) out vec4 outColor;
 #ifdef OIT
+#include "inc_default.inl"
 layout(location = 1) out float reveal;
 #endif
 

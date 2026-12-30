@@ -144,7 +144,7 @@ fn stroke(d:f32, width:f32, aa:f32)->f32 {
     let aa = max(fwidth(d),.004);
     if (fin.effect.w>0.) {
         let z=textureLoad(sceneDepth,vec2i(fin.clip.xy),0);
-        if (z<1.) {
+        if (select((z < 1.), (z > 0.), g[6].z > 0.)) {
             let separation=eyeDepth(z)-eyeDepth(fin.clip.z);
             alpha *= smoothstep(0.,1.,separation*fin.effect.w);
         }

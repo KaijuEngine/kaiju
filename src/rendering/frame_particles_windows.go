@@ -102,7 +102,11 @@ func (b *direct3D) queueParticles(view RenderViewFrame, draw directDraw) error {
 		if b.temporal.upscaling() {
 			w, h = b.temporal.rasterSize()
 		}
-		vp := matrix.Mat4Multiply(readMat4(b.globals), readMat4(b.globals[mat4Size:]))
+		projection := readMat4(b.globals[mat4Size:])
+		vp := matrix.Mat4Multiply(readMat4(b.globals), projection)
+		if projection[10] > 0 {
+			w = -w // vfx_depth.glsl: signed width selects reversed depth.
+		}
 		header := (*vfxLayerHeader)(unsafe.Pointer(&v.words[0]))
 		for i := range 8 {
 			header.curve[7+i].Reserved = [2]float32{float32(vp[2*i]), float32(vp[2*i+1])}

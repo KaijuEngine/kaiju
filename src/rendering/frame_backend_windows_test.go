@@ -14,6 +14,45 @@ import (
 	"kaijuengine.com/rendering/internal/d3d12"
 )
 
+func TestDirectSelectionRequiresWorldResolve(t *testing.T) {
+	// The basic material packs color between the model and flags. Even
+	// without a sky or editor ID pass, selected instances need compositing.
+	shader := &Shader{data: ShaderDataCompiled{
+		InstanceLayout: stockInstanceLayout("basic"),
+		LayoutGroups: []ShaderLayoutGroup{{Type: "Vertex", Layouts: []ShaderLayout{
+			{Location: 13, Name: "flags", Type: "uint", Source: "in"},
+		}}},
+	}}
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{LayerMask: RenderLayerWorld}, 0))
+	stride := int(shader.data.InstanceLayout.Stride)
+	state := &DrawInstanceViewState{}
+	frame := &state.frameData
+	frame.raw, frame.visibleCount = make([]byte, 2*stride), 2
+	group := DrawInstanceGroup{instanceSize: stride, Layer: RenderLayerWorld,
+		viewStates: map[*RenderView]*DrawInstanceViewState{view.Key(): state}}
+	pass := RenderPassGroup{draws: []ShaderDraw{{
+		material: &Material{Shader: shader}, instanceGroups: []DrawInstanceGroup{group},
+	}}}
+	frame.raw[stride-4] = 2
+	frame.raw[2*stride-1] = 0x40
+	if pass.hasSelectionOutline(view) {
+		t.Fatal("unselected material forced an extra resolve")
+	}
+	frame.raw[2*stride-4] = 1
+	if !pass.hasSelectionOutline(view) {
+		t.Fatal("missed second selected instance")
+	}
+	frame.visibleCount = 1
+	if pass.hasSelectionOutline(view) {
+		t.Fatal("stale instance forced a resolve")
+	}
+	frame.visibleCount = 2
+	pass.draws[0].instanceGroups[0].Layer = RenderLayerUI
+	if pass.hasSelectionOutline(view) {
+		t.Fatal("selection leaked across view layers")
+	}
+}
+
 func TestDirectProgramKeepsOptimizedInstanceOffsets(t *testing.T) {
 	// A removed model and color must not shift the remaining attribute.
 	shader := Shader{data: ShaderDataCompiled{

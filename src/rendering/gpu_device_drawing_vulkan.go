@@ -197,7 +197,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 	}
 	if renderPass.construction.Name == reducedPass {
-		renderPass.reduction.prepare(drawings, view, ext)
+		renderPass.reduction.prepare(drawings, view, ext, g.reversedZ)
 	}
 	var attachment uiAttachment
 	if view.Options.NativeUI {

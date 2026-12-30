@@ -511,7 +511,7 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 		clear(w[geometryStatsOffset:geometryHeaderWords])
 		if history != nil {
 			k := &history.key
-			w[5], w[6] = uint32(k.width), uint32(k.height)
+			w[5], w[6] = k.packedWidth(), uint32(k.height)
 			for i, x := range matrix.Mat4Multiply(k.camera, k.projection) {
 				w[60+i] = floatWord(x)
 			}

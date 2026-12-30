@@ -1,4 +1,5 @@
 #version 460
+#include "inc_default.inl"
 
 layout(binding = 1) uniform sampler2D atlas[1];
 layout(location = 0) in vec2 uv;
@@ -29,7 +30,7 @@ void main() {
 #else
 	float alpha = smoothstep(-0.65, 0.65, max(edge,ring)) * tint.a;
 	if (alpha <= 0.0) discard;
-	if (markerStyle.z > 0.5 && gl_FragCoord.z > subpassLoad(opaqueDepth).x) {
+	if (markerStyle.z > 0.5 && cameraBehind(gl_FragCoord.z, subpassLoad(opaqueDepth).x)) {
 		if (markerStyle.z > 1.5) discard;
 		alpha *= 0.25;
 	}

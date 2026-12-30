@@ -6,9 +6,11 @@ layout(std430, set = 0, binding = 2) readonly buffer DepthPyramid { vec2 limits[
 // With positive w, projected edges reach their extrema at the endpoints.
 // Never occlude across the near or far plane.
 bool depthBoxOccluded(vec3 low, vec3 high, mat4 clipFromWorld, uvec2 size) {
+    bool reversed = (size.x & 0x80000000u) != 0u;
+    size.x &= 0x7fffffffu;
     if (!all(lessThanEqual(low, high)) || any(equal(size, uvec2(0)))) return false;
     vec2 lo = vec2(1.0), hi = vec2(-1.0);
-    float nearest = 1.0;
+    float nearest = reversed ? 0.0 : 1.0;
     for (int i = 0; i < 8; ++i) {
         vec3 corner = mix(low, high, notEqual(ivec3(i) & ivec3(1,2,4), ivec3(0)));
         vec4 p = clipFromWorld * vec4(corner, 1.0);
@@ -21,7 +23,7 @@ bool depthBoxOccluded(vec3 low, vec3 high, mat4 clipFromWorld, uvec2 size) {
 #endif
         lo = min(lo, q.xy);
         hi = max(hi, q.xy);
-        nearest = min(nearest, q.z);
+        nearest = reversed ? max(nearest, q.z) : min(nearest, q.z);
     }
 #ifdef KAIJU_STATIC_HIZ
     // Only the on-screen part of a static box can contribute fragments.
@@ -50,9 +52,9 @@ bool depthBoxOccluded(vec3 low, vec3 high, mat4 clipFromWorld, uvec2 size) {
     for (uint y = first.y; y <= last.y; ++y) {
         for (uint x = first.x; x <= last.x; ++x) {
             vec2 d = hiz.limits[base + y * size.x + x];
-            // Forward Z, clear=1. Reject only behind the farthest covered
-            // depth. The bias exceeds two 16-bit depth quantization steps.
-            if (!(0.0 <= d.x && d.x <= d.y && nearest > d.y + 0.00005)) return false;
+            // A clear pixel always wins the farthest-depth reduction.
+            bool behind = reversed ? nearest < d.x - 0.00005 : nearest > d.y + 0.00005;
+            if (!(0.0 <= d.x && d.x <= d.y && d.y <= 1.0 && behind)) return false;
         }
     }
     return true;

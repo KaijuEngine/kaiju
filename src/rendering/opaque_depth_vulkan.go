@@ -60,7 +60,11 @@ func rootOccluders(m *Mesh, indices []uint32) ([]uint32, *occluderTable) {
 }
 
 func (g *GPUDevice) createOccluderPipeline(s *Shader, info vk.GraphicsPipelineCreateInfo) {
-	if info.PStages.Stage != vc.ShaderStageVertexBit || info.PDepthStencilState.DepthCompareOp != vc.CompareOpLess ||
+	compare := vc.CompareOpLess
+	if g.reversedZ {
+		compare = vc.CompareOpGreater
+	}
+	if info.PStages.Stage != vc.ShaderStageVertexBit || info.PDepthStencilState.DepthCompareOp != compare ||
 		info.PDepthStencilState.DepthWriteEnable == 0 || info.PDepthStencilState.DepthTestEnable == 0 ||
 		info.PDepthStencilState.StencilTestEnable != 0 || info.PRasterizationState.DepthBiasEnable != 0 {
 		return
@@ -106,12 +110,15 @@ func (g *GPUDevice) createOccluderPipeline(s *Shader, info vk.GraphicsPipelineCr
 		g.createSunPipeline(s, info)
 	}
 	// Keep the exact vertex module, cull mode, sample pattern and clipping.
-	// A small positive bias lets the original LESS pass resolve ties in
+	// Bias away from the camera so the surface pass resolves ties in
 	// author order. No color attachment may be touched by this draw.
 	info.StageCount = 1
 	raster := *info.PRasterizationState
 	raster.DepthBiasEnable = 1
 	raster.DepthBiasConstantFactor = 8
+	if g.reversedZ {
+		raster.DepthBiasConstantFactor = -8
+	}
 	info.PRasterizationState = &raster
 	blend := *info.PColorBlendState
 	attachments := make([]vk.PipelineColorBlendAttachmentState, blend.AttachmentCount)

@@ -90,7 +90,7 @@ func (r *RenderPass) setClearColor(color matrix.Color) bool {
 
 func (r *RenderPass) IsShadowPass() bool {
 	// TODO:  Need another way to denote this is a shadow pass
-	return strings.HasPrefix(r.construction.Name, "light_offscreen")
+	return isShadowPass(r.construction.Name)
 }
 
 func shadowCascadeIndex(renderPassName string) (int, bool) {
@@ -197,6 +197,9 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 			return err
 		}
 		sp.shaderPipeline = pipe.Compile(&device.PhysicalDevice)
+		if r.construction.reversedZ {
+			sp.shaderPipeline.reverseDepth()
+		}
 		shaderCache := device.Painter.caches.ShaderCache()
 		shader := rawSD.Compile()
 		sp.shader, err = shaderCache.pipelineShader(shader, r, sp.shaderPipeline)

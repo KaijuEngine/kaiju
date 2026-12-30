@@ -49,10 +49,10 @@ func TestPixelCameraRaysAndMovement(t *testing.T) {
 		}
 	}
 	for i := 0; i <= 4; i++ {
-		point := matrix.NewVec3(float32(i)/128, 0, 0)
+		point := matrix.NewVec3(matrix.Float(i)/128, 0, 0)
 		p.ScreenSnap = false
 		got := point.Add(p.SpriteOffset(cam, point))
-		if got[0] != matrix.Round(float32(i)/4)/32 {
+		if got[0] != matrix.Round(matrix.Float(i)/4)/32 {
 			t.Fatal(i, got)
 		}
 		p.ScreenSnap = true

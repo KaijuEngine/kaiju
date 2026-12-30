@@ -34,12 +34,12 @@ func TestVFXResolutionSelection(t *testing.T) {
 		groups[i] = g
 	}
 	draws := []ShaderDraw{{instanceGroups: groups}}
-	reduction.prepare(draws, view, ext)
+	reduction.prepare(draws, view, ext, false)
 	if got := reduction.extent(ext); got.Width != 640 || got.Height != 361 {
 		t.Fatalf("mixed budgets should honor the finest resolution, got %v", got)
 	}
 	groups[1].viewStates[view.Key()].visibleCount = 0
-	reduction.prepare(draws, view, ext)
+	reduction.prepare(draws, view, ext, false)
 	if got := reduction.extent(ext); got.Width != 320 || got.Height != 181 {
 		t.Fatalf("hidden sprites changed the requested resolution, got %v", got)
 	}

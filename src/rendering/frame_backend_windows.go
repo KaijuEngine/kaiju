@@ -68,8 +68,8 @@ type direct3D struct {
 	temporal         *gpuTemporal
 }
 
-func newD3D12(window RenderingContainer, w, h int32, warp bool) (frameBackend, error) {
-	dev, err := d3d12.New(uintptr(window.PlatformWindow()), int(w), int(h), warp)
+func newD3D12(window RenderingContainer, w, h int32, warp, reversed bool) (frameBackend, error) {
+	dev, err := d3d12.NewWithDepth(uintptr(window.PlatformWindow()), int(w), int(h), warp, reversed)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +223,8 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		}
 		resolve := b.temporal.upscaling() || b.rays.active || view.Options.viewportDisplay() != nil || view.hasSky() || slices.ContainsFunc(d.renderPassGroups, func(p RenderPassGroup) bool {
 			name := p.renderPass.construction.Name
-			return (name == "editor_selection" || name == "vfx_distortion") && p.activeForView(&view)
+			return p.activeForView(&view) && (name == "editor_selection" || name == "vfx_distortion" ||
+				name == "opaque" && p.hasSelectionOutline(view))
 		})
 		viewportUniformLayout.pack(unsafe.Pointer(&b.globals[0]), state.mapped[0])
 		lights := LightsForRender{Lights: state.lights.values[:state.lights.count]}

@@ -46,7 +46,8 @@ void main() {
             // foreground silhouette. Missing depth is a separate surface.
             float delta = abs(eyeZ(sampleZ)-center) / max(.01, center);
             float similarity = 1. - smoothstep(.01,.05,delta);
-            if ((sampleZ == 1.) != (z == 1.)) similarity = 0.;
+            float clearZ = pc.projectionZW.x > 0. ? 0. : 1.;
+            if ((sampleZ == clearZ) != (z == clearZ)) similarity = 0.;
             vec2 w = mix(1.-f,f,vec2(corner));
             float weight = w.x*w.y*similarity;
             weights += weight;

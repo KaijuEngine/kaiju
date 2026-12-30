@@ -71,6 +71,9 @@ func (c *vfxCompute) bindVFXDepth(g *GPUDevice, view RenderViewFrame, set vk.Des
 	if u.temporal.upscaling() {
 		w, height = u.temporal.rasterSize()
 	}
+	if g.reversedZ {
+		w = -w // vfx_depth.glsl: signed width selects reversed depth.
+	}
 	h.curve[15].Reserved = [2]float32{float32(w), float32(height)}
 	batch := &g.Painter.drawScratch.descriptors
 	batch.addImages(set, 3, vc.DescriptorTypeCombinedImageSampler, 1)[0] =

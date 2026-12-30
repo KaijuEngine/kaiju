@@ -6,7 +6,6 @@ package d3d12
 
 import (
 	"errors"
-	"math"
 	"syscall"
 	"unsafe"
 
@@ -89,7 +88,7 @@ func (d *Device) beginPrivateDepth(s *sceneImages) (uintptr, error) {
 	}
 	d.transition(s.pickDepth.image, targetRead, depthWrite)
 	dsv := cpuStart(s.pickDepth.views)
-	scalarCall(d.list, 47, dsv, 1, uintptr(math.Float32bits(1)), 0, 0, 0)
+	scalarCall(d.list, 47, dsv, 1, uintptr(d.cameraClearBits()), 0, 0, 0)
 	return dsv, nil
 }
 

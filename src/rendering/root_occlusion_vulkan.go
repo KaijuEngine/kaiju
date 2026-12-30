@@ -188,7 +188,7 @@ func (r *rootOcclusion) record(g *GPUDevice, cmd vk.CommandBuffer, f *geometryCo
 	f.words = append(f.words, r.jobs...)
 	for left := uint32(len(r.jobs) / 4); left > 0; {
 		n := min(left, uint32(65535*(64/rootTile)))
-		push := [5]uint32{uint32(d.key.width), uint32(d.key.height), start, n, skyClusterIndices}
+		push := [5]uint32{d.key.packedWidth(), uint32(d.key.height), start, n, skyClusterIndices}
 		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, 20, unsafe.Pointer(&push))
 		vk.CmdDispatch(cmd, (n*rootTile+63)/64, 1, 1)
 		start += 4 * n

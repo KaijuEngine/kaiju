@@ -144,7 +144,11 @@ func (d *Device) beginTarget(color, depth *Target, clear [4]float32, rect *[4]in
 		count = 1
 		syscall.SyscallN(method(d.list, 22), d.list, 1, uintptr(unsafe.Pointer(rect)))
 	}
-	syscall.SyscallN(method(d.list, 47), d.list, dsv, 1, uintptr(math.Float32bits(1)), 0, count, uintptr(unsafe.Pointer(rect)))
+	clearBits := d.cameraClearBits()
+	if color == nil {
+		clearBits = math.Float32bits(1) // Shadow depth is always forward.
+	}
+	syscall.SyscallN(method(d.list, 47), d.list, dsv, 1, uintptr(clearBits), 0, count, uintptr(unsafe.Pointer(rect)))
 	d.activeColor, d.activeDepth = color, depth
 	return nil
 }
