@@ -251,7 +251,10 @@ fn fog(p:vec3f,color:vec3f)->vec3f {
     }
     return mix(scatter/max(1e-6,tau),color,exp(-tau));
 }
-fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:vec3f,transmission:f32)->vec3f {
+`
+
+const webMeshShade = webProbeSample + `
+fn shade(vertexGI:vec4f,p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:vec3f,transmission:f32)->vec3f {
     // Compute derivatives before divergent light selection. Normal maps
     // affect shading but do not change the surface rasterized into depth.
     let receiver = cross(dpdx(p),dpdy(p));
@@ -292,6 +295,20 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         if(g[698].w==1.0){return vec3f(field.w);}
         if(g[698].w==2.0){return bent*0.5+0.5;}
         if(g[698].w>0.0){return vec3f(1.0-min(visibility,ao));}
+    }
+    // Same packed mode and diagnostic precedence as pbr_shade.glsl.
+    var mode=-g[685].z;
+    if(mode>0. && g[698].w<=0.){
+        var gi=vec4f(0);
+        let vertex=mode>=128.;
+        if(vertex){mode-=128.;}
+        if(vertexGI.w>=0.){
+            if(vertex){gi=vertexGI;}else{gi=bakedIrradiance(p,n);}
+        }
+        let bounce=gi.rgb*(mode%32.);
+        if(mode>64.){return vec3f(1.-gi.w,gi.w,0);}
+        if(mode>32.){return bounce;}
+        ambient+=bounce*albedo*((1.-metal)*(1.-transmission)*saturate(ao));
     }
     var radiance = ambient+emission;
     let a2=rough*rough*rough*rough;

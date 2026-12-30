@@ -29,6 +29,7 @@ import (
 )
 
 type Manager struct {
+	cleanup                    runtime.Cleanup
 	native                     nativePaint
 	timelineMu                 sync.Mutex
 	timelines, timelineScratch []StyleTimeline
@@ -43,6 +44,7 @@ type Manager struct {
 	updateId                   engine.UpdateId
 	skipUpdate                 int
 	pendingDisable             int
+	listenerWindow             weak.Pointer[windowing.Window]
 	resizeEvtId, scaleEvtId    events.Id
 	rootBGColor                matrix.Color
 	windowResized              bool
@@ -86,6 +88,10 @@ type Manager struct {
 	// engaged lists, per update chunk, the elements that were hovered, held
 	// down or dragged after their last update (see uiBitsEngaged).
 	engaged [][]*UI
+	// Workers queue panels here because each scrollbar is itself an element
+	// that another worker may be updating.
+	scrollMu     sync.Mutex
+	scrollPanels []*Panel
 	// missWatchers are the elements that a press updates wherever it is,
 	// because their miss handlers may act on it (see miss_watch.go). The
 	// list may still hold elements that lost their reason since the last
@@ -188,6 +194,18 @@ func (man *Manager) update(deltaTime float64) {
 	default:
 		man.updateIdle()
 	}
+	// All element workers have joined. Apply visibility and position changes
+	// before this frame's input dispatch and paint.
+	// A child cannot clear its parent's hover while the parent updates.
+	man.yieldMu.Lock()
+	for _, parent := range man.yielded {
+		parent.flags.resetHovering()
+	}
+	man.yieldMu.Unlock()
+	for _, panel := range man.scrollPanels {
+		panel.updateScrollBars()
+	}
+	man.scrollPanels = klib.WipeSlice(man.scrollPanels)
 	if input.pressed {
 		man.Group.dragSource = man.pressedDragSource()
 	}
@@ -666,19 +684,20 @@ func (man *Manager) Init(host *engine.Host) {
 		registerHUDManager(man)
 	}
 	man.updateId = host.UIUpdater.AddUpdate(func(deltaTime float64) {
-		if wMan.Value() != nil {
-			wMan.Value().update(deltaTime)
+		if m := wMan.Value(); m != nil {
+			m.update(deltaTime)
 		}
 	})
 	man.Group.Attach(man.Host)
 	man.Group.SetThreaded()
+	man.listenerWindow = weak.Make(host.Window)
 	man.resizeEvtId = host.Window.OnResize.Add(func() {
-		if m := wMan.Value(); m != nil {
+		if m := wMan.Value(); m != nil && m.Host != nil && m.listenerWindow.Value() == m.Host.Window {
 			m.onWindowResize()
 		}
 	})
 	man.scaleEvtId = host.Window.OnDisplayScaleChanged.Add(func() {
-		if m := wMan.Value(); m != nil && m.Host != nil {
+		if m := wMan.Value(); m != nil && m.Host != nil && m.listenerWindow.Value() == m.Host.Window {
 			m.refreshScale()
 		}
 	})
@@ -689,21 +708,23 @@ func (man *Manager) Init(host *engine.Host) {
 		resizeId, scaleId events.Id
 		groupUpdateId     engine.UpdateId
 	}
-	clean := manCleanup{weak.Make(host), weak.Make(host.Window),
+	clean := manCleanup{weak.Make(host), man.listenerWindow,
 		man.updateId, man.resizeEvtId, man.scaleEvtId, man.Group.updateId}
-	runtime.AddCleanup(man, func(c manCleanup) {
+	man.cleanup = runtime.AddCleanup(man, func(c manCleanup) {
 		h := c.host.Value()
 		if h == nil {
 			return
 		}
-		h.UIUpdater.RemoveUpdate(&c.updateId)
-		h.UILateUpdater.RemoveUpdate(&c.groupUpdateId)
-		w := c.win.Value()
-		if w == nil {
-			return
-		}
-		w.OnResize.Remove(c.resizeId)
-		w.OnDisplayScaleChanged.Remove(c.scaleId)
+		// Window events belong to the host. Cleanups can run concurrently
+		// with other listeners being added, removed or called.
+		h.RunOnMainThread(func() {
+			h.UIUpdater.RemoveUpdate(&c.updateId)
+			h.UILateUpdater.RemoveUpdate(&c.groupUpdateId)
+			if w := c.win.Value(); w != nil {
+				w.OnResize.Remove(c.resizeId)
+				w.OnDisplayScaleChanged.Remove(c.scaleId)
+			}
+		})
 	}, clean)
 }
 
@@ -795,12 +816,13 @@ func (man *Manager) Shutdown() {
 	if man.Host == nil {
 		return
 	}
+	man.cleanup.Stop()
 	man.Clear()
 	man.Group.Detach(man.Host)
 	man.Host.UIUpdater.RemoveUpdate(&man.updateId)
-	if man.Host.Window != nil {
-		man.Host.Window.OnResize.Remove(man.resizeEvtId)
-		man.Host.Window.OnDisplayScaleChanged.Remove(man.scaleEvtId)
+	if w := man.listenerWindow.Value(); w != nil {
+		w.OnResize.Remove(man.resizeEvtId)
+		w.OnDisplayScaleChanged.Remove(man.scaleEvtId)
 	}
 	man.Host = nil
 }

@@ -1,10 +1,10 @@
 package authoring
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"reflect"
 
 	"kaijuengine.com/rendering/lighting"
 )
@@ -23,7 +23,16 @@ func (d *Document) SaveLighting(base, next lighting.Config) error {
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(current, base) {
+	// Compare persisted state only. Drafts may also hold decoded GI fields.
+	before, err := json.Marshal(base)
+	if err != nil {
+		return err
+	}
+	now, err := json.Marshal(current)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, before) {
 		return errors.New("lighting changed, reload before saving")
 	}
 	data, err := json.MarshalIndent(next, "", "  ")
@@ -31,6 +40,9 @@ func (d *Document) SaveLighting(base, next lighting.Config) error {
 		return err
 	}
 	if _, err = lighting.Decode(data); err != nil {
+		return err
+	}
+	if err = d.saveGI(base, next); err != nil {
 		return err
 	}
 	tmp := lighting.ProjectPath + "." + rand.Text()

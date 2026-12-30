@@ -148,6 +148,9 @@ func (r *rayRenderer) selectSettings(v *RenderViewFrame) bool {
 			settings = RayTracingSettings{}
 		}
 	}
+	if v.Options.ActiveProbeField() != nil {
+		settings.GlobalIllumination = false
+	}
 	indirectRequested := settings.indirect()
 	if !r.advanced || r.indirectFailed {
 		settings.Reflections, settings.GlobalIllumination = false, false

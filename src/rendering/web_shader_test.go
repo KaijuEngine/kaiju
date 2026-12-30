@@ -97,13 +97,13 @@ func TestWebMeshVaryings(t *testing.T) {
 	body := materials.MeshCode{
 		Vertex: "    let vertexPosition = meshPosition + .01 * vertexNormal; let vertexUV = meshUV;",
 	}
-	source := webLinkMesh(body, 64, 0, true, false, false)
+	source := webLinkMesh(body, 64, 0, true, false, false, 0)
 	checkWebOpaqueDepth(t, source)
 	if !strings.Contains(source, "let vertexNormal") || strings.Contains(source, "vout.worldNormal") {
 		t.Fatal("displacement needs the normal locally, not as an interpolated output")
 	}
 	body.Fragment = "    if (textureSample(tex0, smp0, fin.uv0).a < read1(base+16u)) { discard; }"
-	source = webLinkMesh(body, 80, 1, true, false, false)
+	source = webLinkMesh(body, 80, 1, true, false, false, 0)
 	checkWebModule(t, source)
 	for _, required := range []string{"vout.uv0 = vertexUV", "vout.base = base", "let base = fin.base;", "discard;"} {
 		if !strings.Contains(source, required) {
@@ -126,7 +126,7 @@ func TestWebMeshInstanceAlignment(t *testing.T) {
 		stride  uint32
 		storage string
 	}{{80, "vec4u"}, {84, "u32"}, {88, "vec2u"}, {92, "u32"}, {96, "vec4u"}} {
-		source := webLinkMesh(body, tc.stride, 0, false, false, false)
+		source := webLinkMesh(body, tc.stride, 0, false, false, false, 0)
 		checkWebModule(t, source)
 		if !strings.Contains(source, "instances: array<"+tc.storage+">;") {
 			t.Errorf("stride %d needs %s storage", tc.stride, tc.storage)
@@ -181,6 +181,9 @@ func TestWebMaterial(t *testing.T) {
 			t.Fatal("lost packed field, alpha cutoff or skinning")
 		}
 		checkWebModule(t, d.WGSL)
+	}
+	if !strings.Contains(mp.Surface.Shader.WGSL, webProbeBinding) || !strings.Contains(mp.Surface.Shader.WGSL, "shade(fin.vertexGI") || strings.Contains(mp.Shadow.Shader.WGSL, webProbeBinding) {
+		t.Fatal("expected baked GI only on the cooked surface")
 	}
 	if !strings.Contains(mp.Surface.Shader.WGSL, "read3(base + 17u)") || strings.Contains(mp.Shadow.Shader.WGSL, "read3(base + 17u)") {
 		t.Fatal("wrong surface/shadow parameter set")

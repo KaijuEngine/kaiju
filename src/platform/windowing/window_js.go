@@ -32,6 +32,8 @@ type webWindowState struct {
 	canvas       js.Value
 	owned        bool
 	locked       bool
+	cursorHidden bool
+	cursor       string
 	padConnected [hid.GamepadMaxDevices]bool
 	noGamepads   bool
 
@@ -103,7 +105,7 @@ func (w *Window) createWindow(windowName string, x, y int, platformState any) {
 	canvas.Set("width", w.width)
 	canvas.Set("height", w.height)
 	w.right, w.bottom = w.width, w.height
-	st := &webWindowState{canvas: canvas, owned: owned}
+	st := &webWindowState{canvas: canvas, owned: owned, cursor: "default"}
 	w.handle = unsafe.Pointer(st)
 	w.lookupId = nextLookupId.Add(1)
 	windowLookup.Store(w.lookupId, w)
@@ -635,7 +637,10 @@ func (w *Window) cursorSizeWE()   { w.setCanvasCursor("ew-resize") }
 
 func (w *Window) setCanvasCursor(cursor string) {
 	if st := w.web(); st != nil {
-		st.canvas.Get("style").Set("cursor", cursor)
+		st.cursor = cursor
+		if !st.cursorHidden {
+			st.canvas.Get("style").Set("cursor", cursor)
+		}
 	}
 }
 
@@ -741,8 +746,19 @@ func (w *Window) setSize(width, height int) {
 func (w *Window) removeBorder() {}
 func (w *Window) addBorder()    {}
 
-func (w *Window) showCursor() { w.setCanvasCursor("default") }
-func (w *Window) hideCursor() { w.setCanvasCursor("none") }
+func (w *Window) showCursor() {
+	if st := w.web(); st != nil {
+		st.cursorHidden = false
+		st.canvas.Get("style").Set("cursor", st.cursor)
+	}
+}
+
+func (w *Window) hideCursor() {
+	if st := w.web(); st != nil {
+		st.cursorHidden = true
+		st.canvas.Get("style").Set("cursor", "none")
+	}
+}
 
 func (w *Window) lockCursor(x, y int) {
 	st := w.web()

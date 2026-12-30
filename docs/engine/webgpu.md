@@ -35,6 +35,39 @@ If you customized startup, keep your changes and check the SDK's
 `main_js.go` for the browser entry points. Use `//go:build !js` on the native
 launcher so only one implementation is compiled for each target.
 
+## Baked diffuse lighting
+
+Bake [GI probes](baked_gi.md) on the desktop before exporting. Use
+**Lighting → Bake** to publish a Stage-wide field or select **WebGPU**
+for a separate budget and quality setting. Save Lighting and rebuild for
+Web. Release validation checks the actual field against the saved Stage.
+Sky visibility is a separate bake and can be enabled alongside diffuse GI.
+
+In MCP, open the saved Stage and use `execute` with the following Lua.
+The example creates an 8 MiB Web override. Saving needs the save grant.
+
+```lua
+local r = kaiju.render
+r.configure{stage=true, platform="js", bakedGI={
+    enabled=true, quality="medium", sampling="auto", memoryMiB=8}}
+local result = r.gi_bake{platform="js"}
+assert(result.available and not result.preview)
+r.save{}
+```
+
+Use `render.gi_inspect{platform="js",layout=true}` to check coverage,
+memory and freshness. In attached Lighting, use a separate call to
+`kaiju.viewport.gi_probes{platform="js",enabled=true,section="review"}`.
+Use `editor.buildWeb` with the usual build grants for the export.
+
+The browser samples the packed field in stock lit meshes and cooked PBR
+materials. Automatic sampling uses the vertex path. Select `pixel` to
+evaluate against the final normal at each fragment. Both support GI-only
+and coverage views, strength, receiver exclusions and adaptive grids.
+Keep moving lights Real-time. Mixed lights keep direct lighting and shadows
+live, and Baked fixtures leave the live list while the field is active.
+This uses raster rendering and requires no ray tracing in the browser.
+
 ## Hosting
 
 Publish the contents of `build/web` together on HTTPS. The editor copies

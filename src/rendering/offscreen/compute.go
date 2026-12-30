@@ -68,6 +68,10 @@ func RunSequence(passes []Pass, words []uint32, replay Replay) error {
 }
 
 func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int, pushes []uint32, replay Replay) error {
+	return runKernel(passes, bindings, readback, pushes, replay, nil)
+}
+
+func runKernel[T uint32 | float32](passes []Pass, bindings [][]T, readback int, pushes []uint32, replay Replay, batch *batchKernel) error {
 	if len(bindings) == 0 || len(passes) == 0 {
 		return errors.New("empty compute buffer or dispatch")
 	}
@@ -99,6 +103,13 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 		SType:            c.StructureTypeInstanceCreateInfo,
 		PApplicationInfo: &vk.ApplicationInfo{SType: c.StructureTypeApplicationInfo, ApiVersion: c.ApiVersion11},
 	}
+	queries := batch != nil && len(batch.vertices) != 0
+	if queries {
+		if unsafe.Sizeof(uintptr(0)) != 8 || !vk.LoaderSupports12() {
+			return errors.New("hardware ray queries require a 64-bit Vulkan 1.2 loader")
+		}
+		info.PApplicationInfo.ApiVersion = c.ApiVersion12
+	}
 	defer info.Free()
 	if runtime.GOOS == "darwin" && os.Getenv("KAIJU_VULKAN_USE_LOADER") != "" {
 		info.Flags = 1
@@ -109,7 +120,7 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 		return fmt.Errorf("create offscreen instance: %w", err)
 	}
 	defer vk.DestroyInstance(instance, nil)
-	if err := vk.InitInstance(instance); err != nil {
+	if err := vk.InitInstanceWithRayQueries(instance, queries); err != nil {
 		return err
 	}
 	var n uint32
@@ -136,10 +147,20 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 		var props vk.PhysicalDeviceProperties
 		vk.GetPhysicalDeviceProperties(pd, &props)
 		id := gpuid.ID{Vendor: props.VendorID, Device: props.DeviceID}
+		if batch != nil {
+			if props.DeviceType == c.PhysicalDeviceTypeCpu {
+				continue
+			}
+			batch.adapter = vk.ToString(props.DeviceName[:]) + " (" + id.String() + ")"
+		}
 		if requested != nil && (id != *requested || props.DeviceType == c.PhysicalDeviceTypeCpu) {
 			continue
 		}
 		matched = true
+		if queries && (props.ApiVersion < c.ApiVersion12 || !vk.HasRayQueryCommands(pd)) {
+			last = errors.New("hardware ray query extensions unavailable")
+			continue
+		}
 		limits := props.Limits
 		if largest > uint64(limits.MaxStorageBufferRange) || groupsX > limits.MaxComputeWorkGroupCount[0] || groupsY > limits.MaxComputeWorkGroupCount[1] ||
 			len(bindings) > int(min(limits.MaxPerStageDescriptorStorageBuffers, limits.MaxDescriptorSetStorageBuffers)) {
@@ -153,11 +174,11 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 			if q.QueueCount == 0 || q.QueueFlags&vk.QueueFlags(c.QueueComputeBit) == 0 {
 				continue
 			}
-			last = runDevice(pd, uint32(i), passes, bindings, readback, limits.MinStorageBufferOffsetAlignment, pushes, replay)
+			last = runDevice(pd, uint32(i), passes, bindings, readback, limits.MinStorageBufferOffsetAlignment, pushes, replay, batch)
 			if requested != nil && last == nil {
 				slog.Info("Completed Vulkan compute", "adapter", vk.ToString(props.DeviceName[:]), "gpuID", id.String())
 			}
-			if last == nil || started {
+			if last == nil || started || (batch != nil && batch.started) {
 				return last
 			}
 			break
@@ -172,7 +193,7 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 	return fmt.Errorf("offscreen compute: %w", last)
 }
 
-func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]T, readback int, alignment vk.DeviceSize, pushes []uint32, replay Replay) error {
+func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]T, readback int, alignment vk.DeviceSize, pushes []uint32, replay Replay, batch *batchKernel) error {
 	priority := float32(1)
 	info := vk.DeviceCreateInfo{
 		SType: c.StructureTypeDeviceCreateInfo, QueueCreateInfoCount: 1,
@@ -182,7 +203,13 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 		},
 	}
 	defer info.Free()
-	if runtime.GOOS == "darwin" {
+	var acceleration rayScene
+	queries := batch != nil && len(batch.vertices) != 0
+	if queries {
+		if err := acceleration.enableQueries(pd, &info, len(batch.vertices)/9); err != nil {
+			return err
+		}
+	} else if runtime.GOOS == "darwin" {
 		info.SetEnabledExtensionNames([]string{"VK_KHR_portability_subset"})
 	}
 	var dev vk.Device
@@ -190,6 +217,12 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 		return err
 	}
 	defer vk.DestroyDevice(dev, nil)
+	if queries {
+		defer acceleration.destroy(dev)
+		if err := acceleration.build(dev, pd, family, batch.vertices); err != nil {
+			return err
+		}
+	}
 
 	// Keep a single coherent allocation and align each binding's range.
 	infos := make([]vk.DescriptorBufferInfo, len(bindings))
@@ -201,6 +234,9 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 	}
 	var buffer vk.Buffer
 	bi := vk.BufferCreateInfo{SType: c.StructureTypeBufferCreateInfo, Size: size, Usage: vk.BufferUsageFlags(c.BufferUsageStorageBufferBit)}
+	if batch != nil {
+		bi.Usage |= vk.BufferUsageFlags(c.BufferUsageIndirectBufferBit)
+	}
 	if err := vk.Error(vk.CreateBuffer(dev, &bi, nil, &buffer)); err != nil {
 		return err
 	}
@@ -216,6 +252,13 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 	vk.GetBufferMemoryRequirements(dev, buffer, &req)
 	vk.GetPhysicalDeviceMemoryProperties(pd, &props)
 	flags := vk.MemoryPropertyFlags(c.MemoryPropertyHostVisibleBit | c.MemoryPropertyHostCoherentBit)
+	// The software traversal tree is read repeatedly and benefits from a
+	// device-local heap. Ray queries already keep the BLAS/TLAS there, so
+	// prefer cached memory for the CPU's per-ray hit readback instead.
+	preferred := vk.MemoryPropertyFlags(c.MemoryPropertyDeviceLocalBit)
+	if queries {
+		preferred = vk.MemoryPropertyFlags(c.MemoryPropertyHostCachedBit)
+	}
 	index := props.MemoryTypeCount
 	for i := uint32(0); i < props.MemoryTypeCount; i++ {
 		properties := props.MemoryTypes[i].PropertyFlags
@@ -225,9 +268,7 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 		if index == props.MemoryTypeCount {
 			index = i
 		}
-		// Replayed commands repeatedly read the same input. Prefer a mapped
-		// device-local heap where available to avoid crossing PCIe per fetch.
-		if replay == nil || properties&vk.MemoryPropertyFlags(c.MemoryPropertyDeviceLocalBit) != 0 {
+		if (replay == nil && batch == nil) || properties&preferred != 0 {
 			index = i
 			break
 		}
@@ -252,7 +293,20 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 		infos[i].Buffer = buffer
 		copy(mapped[infos[i].Offset/4:], words)
 	}
-	if err := runPipeline(dev, family, passes, infos, pushes, replay); err != nil {
+	if batch != nil {
+		replay = func(submit func() error) error {
+			batch.started = true
+			work := unsafe.Slice((*uint32)(ptr), len(bindings[0]))
+			return batch.run(batch.adapter, work[3:], func(x uint32) error {
+				if x == 0 || x > passes[0].GroupsX {
+					return errors.New("batch exceeds dispatch limit")
+				}
+				work[0], work[1], work[2] = x, 1, 1
+				return submit()
+			})
+		}
+	}
+	if err := runPipeline(dev, family, passes, infos, pushes, replay, batch != nil, acceleration.top); err != nil {
 		return err
 	}
 	for i, words := range bindings[:readback] {
@@ -261,16 +315,21 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 	return nil
 }
 
-func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.DescriptorBufferInfo, pushes []uint32, replay Replay) error {
+func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.DescriptorBufferInfo, pushes []uint32, replay Replay, indirect bool, tlas vk.AccelerationStructureKHR) error {
 	const storage = c.DescriptorTypeStorageBuffer
 	n := uint32(len(infos))
 	bindings := make([]vk.DescriptorSetLayoutBinding, n)
 	for i := range bindings {
 		bindings[i] = vk.DescriptorSetLayoutBinding{Binding: uint32(i), DescriptorType: storage, DescriptorCount: 1, StageFlags: vk.ShaderStageFlags(c.ShaderStageComputeBit)}
 	}
+	poolSizes := []vk.DescriptorPoolSize{{Type: storage, DescriptorCount: n}}
+	if tlas != 0 {
+		bindings = append(bindings, vk.DescriptorSetLayoutBinding{Binding: n, DescriptorType: c.DescriptorTypeAccelerationStructureKHR, DescriptorCount: 1, StageFlags: vk.ShaderStageFlags(c.ShaderStageComputeBit)})
+		poolSizes = append(poolSizes, vk.DescriptorPoolSize{Type: c.DescriptorTypeAccelerationStructureKHR, DescriptorCount: 1})
+	}
 	var layout vk.DescriptorSetLayout
 	li := vk.DescriptorSetLayoutCreateInfo{
-		SType: c.StructureTypeDescriptorSetLayoutCreateInfo, BindingCount: n, PBindings: &bindings[0],
+		SType: c.StructureTypeDescriptorSetLayoutCreateInfo, BindingCount: uint32(len(bindings)), PBindings: &bindings[0],
 	}
 	if err := vk.Error(vk.CreateDescriptorSetLayout(dev, &li, nil, &layout)); err != nil {
 		return err
@@ -278,8 +337,8 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 	defer vk.DestroyDescriptorSetLayout(dev, layout, nil)
 	var pool vk.DescriptorPool
 	di := vk.DescriptorPoolCreateInfo{
-		SType: c.StructureTypeDescriptorPoolCreateInfo, MaxSets: 1, PoolSizeCount: 1,
-		PPoolSizes: &vk.DescriptorPoolSize{Type: storage, DescriptorCount: n},
+		SType: c.StructureTypeDescriptorPoolCreateInfo, MaxSets: 1, PoolSizeCount: uint32(len(poolSizes)),
+		PPoolSizes: &poolSizes[0],
 	}
 	if err := vk.Error(vk.CreateDescriptorPool(dev, &di, nil, &pool)); err != nil {
 		return err
@@ -294,7 +353,11 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 	for i := range writes {
 		writes[i] = vk.WriteDescriptorSet{SType: c.StructureTypeWriteDescriptorSet, DstSet: set, DstBinding: uint32(i), DescriptorCount: 1, DescriptorType: storage, PBufferInfo: &infos[i]}
 	}
-	vk.UpdateDescriptorSets(dev, n, &writes[0], 0, nil)
+	if tlas != 0 {
+		as := vk.WriteDescriptorSetAccelerationStructureKHR{SType: c.StructureTypeWriteDescriptorSetAccelerationStructureKHR, AccelerationStructureCount: 1, PAccelerationStructures: &tlas}
+		writes = append(writes, vk.WriteDescriptorSet{SType: c.StructureTypeWriteDescriptorSet, PNext: unsafe.Pointer(&as), DstSet: set, DstBinding: n, DescriptorCount: 1, DescriptorType: c.DescriptorTypeAccelerationStructureKHR})
+	}
+	vk.UpdateDescriptorSets(dev, uint32(len(writes)), &writes[0], 0, nil)
 
 	var pl vk.PipelineLayout
 	pli := vk.PipelineLayoutCreateInfo{SType: c.StructureTypePipelineLayoutCreateInfo, SetLayoutCount: 1, PSetLayouts: &layout}
@@ -338,7 +401,11 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 		if pushes != nil {
 			vk.CmdPushConstants(cmd, pl, computeStage, 0, 4, unsafe.Pointer(&pushes[i]))
 		}
-		vk.CmdDispatch(cmd, pass.GroupsX, pass.GroupsY, 1)
+		if indirect {
+			vk.CmdDispatchIndirect(cmd, infos[0].Buffer, infos[0].Offset)
+		} else {
+			vk.CmdDispatch(cmd, pass.GroupsX, pass.GroupsY, 1)
+		}
 	}
 	// Make earlier writes available both for host readback and the next replay.
 	barrier.DstAccessMask |= vk.AccessFlags(c.AccessHostReadBit)

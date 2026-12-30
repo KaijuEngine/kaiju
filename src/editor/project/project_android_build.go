@@ -73,7 +73,8 @@ func (p *Project) BuildAndroidTo(reader content_archive.FileReader, ndkHome, jav
 		defer os.RemoveAll(tmp)
 		archive = filepath.Join(tmp, "game.dat")
 	}
-	target := archiveTarget{platform: "android", debugConsole: slices.Contains(tags, "debug")}
+	debugArchive := slices.Contains(tags, "debug")
+	target := archiveTarget{platform: "android", debugConsole: debugArchive, development: debugArchive}
 	if err := p.packageTarget(reader, bindings, archive, target); err != nil {
 		return err
 	}

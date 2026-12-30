@@ -94,7 +94,7 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 	}
 	switch l.Kind {
 	case spirv.StorageBuffer:
-		if (stage == "Vertex" || stage == "Fragment") && l.isLocalLightField() {
+		if (stage == "Vertex" || stage == "Fragment") && (l.isLocalLightField() || l.isProbeField()) {
 			return nil
 		}
 		if stage == "Fragment" && (l.isSkyField() || l.isPostField() || l.isVirtualFeedback()) {

@@ -107,6 +107,7 @@ func newPointerScene(t *testing.T, fullUpdates bool) *pointerScene {
 		names:  map[*UI]string{},
 		styled: map[string]bool{},
 	}
+	t.Cleanup(sc.man.Group.ClearFocus)
 	sc.root = sc.panel(nil, "root", 0, 0, 1200, 800)
 
 	button := sc.panel(sc.root, "button", 20, 20, 160, 40)

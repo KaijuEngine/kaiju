@@ -261,6 +261,11 @@ func (c *checked) checkOutputs() error {
 			}
 		}
 	}
+	if SupportsBakeOutput(c.doc.Domain) {
+		for _, port := range BakeOutputs() {
+			allowed[port.ID] = port.Type
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(outputs)) {
 		id := outputs[name]
 		t, ok := allowed[name]
@@ -269,6 +274,12 @@ func (c *checked) checkOutputs() error {
 		}
 		if actual := c.root.types[id]; actual != t {
 			return problem("outputs/"+name, "node %q has type %q, expected %s", id, actual, t)
+		}
+		if name == "bake_time" {
+			n := c.root.nodes[id]
+			if n.Op != "const" || len(n.Value) != 1 || n.Value[0] < 0 || n.Value[0] > 86400 {
+				return problem("outputs/"+name, "connect a constant snapshot time in [0,86400] seconds")
+			}
 		}
 	}
 	return nil

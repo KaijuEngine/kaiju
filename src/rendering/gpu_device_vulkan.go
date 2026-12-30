@@ -27,6 +27,7 @@ func (g *GPUDevice) mapMemoryImpl(memory gpu_types.DeviceMemory, offset uintptr,
 	res := vk.MapMemory(vk.Device(g.LogicalDevice.Handle), vk.DeviceMemory(memory.Handle),
 		vk.DeviceSize(offset), vk.DeviceSize(size), vk.MemoryMapFlags(flags.ToVulkan()), out)
 	if res != vulkan_const.Success {
+		g.recordDeviceLoss("mapping memory", res)
 		slog.Error("Failed to map memory", "code", res)
 		return fmt.Errorf("failed to map memory: %d", res)
 	}
@@ -218,6 +219,9 @@ func (g *GPUDevice) beginSingleTimeCommandsImpl() *CommandRecorder {
 func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
 	defer tracing.NewRegion("GPUDevice.endSingleTimeCommandsImpl").End()
 	cmd.End()
+	if g.FrameError() != nil {
+		return
+	}
 	buff := cmd.buffer
 	submitInfo := vk.SubmitInfo{
 		SType:              vulkan_const.StructureTypeSubmitInfo,
@@ -225,6 +229,7 @@ func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
 		PCommandBuffers:    &buff,
 	}
 	if res := vk.QueueSubmit(vk.Queue(g.LogicalDevice.graphicsQueue), 1, &submitInfo, cmd.fence); res != vulkan_const.Success {
+		g.recordDeviceLoss("submitting single-use commands", res)
 		slog.Error("failed to submit single-use command buffer", "result", res)
 		return
 	}
@@ -233,10 +238,12 @@ func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
 	// reclaims staging memory on return, and the next pool user resets
 	// this command buffer. Both require a completed submission.
 	if res := vk.WaitForFences(vkDevice, 1, &cmd.fence, vulkan_const.True, math.MaxUint64); res != vulkan_const.Success {
+		g.recordDeviceLoss("waiting for single-use commands", res)
 		slog.Error("failed to wait for single-use command buffer", "result", res)
 		return
 	}
 	if res := vk.ResetFences(vkDevice, 1, &cmd.fence); res != vulkan_const.Success {
+		g.recordDeviceLoss("resetting single-use fence", res)
 		slog.Error("failed to reset single-use command fence", "result", res)
 		return
 	}
@@ -356,6 +363,13 @@ func (g *GPUDevice) createDescriptorSet(layout gpu_types.DescriptorSetLayout, po
 	}
 }
 
+func (g *GPUDevice) recordDeviceLoss(op string, res vulkan_const.Result) {
+	if res == vulkan_const.ErrorDeviceLost {
+		f := &frameFailure{fmt.Errorf("%s: %w", op, vk.Error(res))}
+		g.frameFailure.CompareAndSwap(nil, f)
+	}
+}
+
 func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
 	defer tracing.NewRegion("Vulkan.SwapFrame").End()
 	scratch := &g.submission
@@ -415,10 +429,15 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		t.checkpoint()
 	}
 	res := vk.QueuePresent(vk.Queue(g.LogicalDevice.presentQueue), &scratch.present)
+	g.recordDeviceLoss("presenting swapchain image", res)
 	if t != nil && t.active != nil {
 		t.active.cpu.Present = t.checkpoint()
 	}
 	qPresent.End()
+	if res == vulkan_const.ErrorDeviceLost {
+		slog.Error("Failed to present swap chain image", "result", res)
+		return false
+	}
 	// Let presentation finish before ray resource destruction can contend
 	// for the driver's device lock. Submission succeeded even on a resize.
 	if g.rays != nil {
@@ -444,11 +463,9 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		// preventing an infinite rebuild loop on compositors where presentation is permanently suboptimal.
 		w, h := window.GetDrawableSize()
 		if int32(w) != g.LogicalDevice.SwapChain.Extent.Width() || int32(h) != g.LogicalDevice.SwapChain.Extent.Height() {
-			g.invalidateSwapChain()
 			return false
 		}
 	case vulkan_const.ErrorOutOfDate:
-		g.invalidateSwapChain()
 		return false
 	default:
 		slog.Error("Failed to present swap chain image", "result", res)
@@ -508,6 +525,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	cpu := RenderCPUTiming{Between: t.checkpoint()}
 	if res := vk.WaitForFences(vk.Device(ld.Handle), 1, &g.submission.fence, vulkan_const.True, math.MaxUint64); res != vulkan_const.Success {
+		g.recordDeviceLoss("waiting for frame slot", res)
 		slog.Error("failed to wait for frame slot", "result", res)
 		return false
 	}
@@ -547,6 +565,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		time.Sleep(time.Millisecond)
 		return false
 	default:
+		g.recordDeviceLoss("acquiring swapchain image", res)
 		slog.Error("Failed to acquire swap chain image", "result", res)
 		return false
 	}
@@ -561,8 +580,10 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 			t.rigidTexture = nil
 		}
 	}
-	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
-	if err != nil {
+	if err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime); err != nil {
+		// Acquire succeeded but no submission will wait on its semaphore.
+		g.invalidateSwapChain()
+		slog.Error("Failed to update global uniforms after acquire", "error", err)
 		return false
 	}
 	if painter.caches != nil {

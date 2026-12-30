@@ -37,6 +37,14 @@ func CompileWriters(p *m.RVTProgram, parameter func(string) (any, bool), texture
 	if err := p.Validate(len(textures)); err != nil {
 		return nil, nil, err
 	}
+	initial, ops, err := prepareWriter(p, parameter, textures)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pageWriter(p, initial, ops, textures, images)
+}
+
+func prepareWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures []TextureSample) ([]matrix.Vec4, []writerOp, error) {
 	initial := make([]matrix.Vec4, len(p.Instructions))
 	ops := make([]writerOp, 0, len(initial))
 	for i, ins := range p.Instructions {
@@ -99,6 +107,10 @@ func CompileWriters(p *m.RVTProgram, parameter func(string) (any, bool), texture
 			initial[i] = splat(initial[i][0])
 		}
 	}
+	return initial, ops, nil
+}
+
+func pageWriter(p *m.RVTProgram, initial []matrix.Vec4, ops []writerOp, textures []TextureSample, images []GPUWriterTexture) (Writer, *GPUWriter, error) {
 	var gpu *GPUWriter
 	if images != nil {
 		gpu = packGPUWriter(p, initial, textures, images)

@@ -39,6 +39,17 @@ func (w *Workspace) items() []paletteItem {
 			items[len(items)-1].drag = e.ID
 		}
 	case "Nodes":
+		if w.graph.Scope() == "" && m.SupportsBakeOutput(w.state.Doc.Domain) {
+			add("Connect Bake Output", "Baked GI", "Link surface channels to empty bake pins. Replace individual links to change only the baked lighting.", func() {
+				if w.tab != "graph" {
+					w.showTab("graph")
+				}
+				if w.graph.edit(func(_ *ms.Graph, s *ms.State) error { return ms.ConnectBakeOutput(&s.Doc) }) {
+					w.graph.Select(ms.GraphOutput)
+					w.status("Edit the bake pins on Material output. Connect a float constant to bake_time for a static snapshot.")
+				}
+			})
+		}
 		if w.graph.Scope() == "" && w.state.Doc.Domain == m.DomainSurface {
 			add("RVT Sample group", "Runtime Virtual Texture", "Add the page table, atlas, world position and decoded sample outputs.", func() { w.addRVT(false) })
 			add("Connect RVT Output", "Runtime Virtual Texture", "Wire the surface color, roughness and normal to available runtime virtual texture output pins.", func() { w.addRVT(true) })

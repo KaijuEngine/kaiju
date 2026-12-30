@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
+	shaders "kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
 
@@ -229,6 +231,18 @@ func TestCookedMeshVariants(t *testing.T) {
 				inst := s.NewPropertyDrawInstance()
 				if inst == nil || (inst.SkinningHeader() != nil) != skinned {
 					t.Fatal("incorrect draw schema")
+				}
+				if !m.Shader.InstanceLayout.ReceiverFlags || len(m.Shader.Properties) != 2 {
+					t.Fatal("private receiver flags leaked into the editable material controls")
+				}
+				shaders.StandardShaderDataFlagsSet(inst, shaders.ShaderDataStandardFlagNoBakedGI)
+				flags := func() uint32 { return *(*uint32)(unsafe.Add(inst.DataPointer(), inst.Size()-4)) }
+				if flags()&shaders.ShaderDataStandardFlagNoBakedGI == 0 {
+					t.Fatal("receiver disabled state missing from Studio instance")
+				}
+				shaders.StandardShaderDataFlagsClear(inst, shaders.ShaderDataStandardFlagNoBakedGI)
+				if flags() != 0 {
+					t.Fatal("receiver opt-in failed")
 				}
 				if value, ok := inst.Property("fabric.roughness"); !ok || value != float32(.7) {
 					t.Fatalf("roughness=%v", value)

@@ -240,9 +240,13 @@ func (b *BVH) leaf(id uint32, q *query) bool {
 			r.Origin = inst.inverse.TransformPoint(r.Origin)
 			r.Direction = matrix.Mat4MultiplyVec4(inst.inverse, r.Direction.AsVec4WithW(0)).AsVec3()
 			r.Instance = prim
-			local := query{ray: r, any: q.any}
-			ok = inst.BLAS.trace(&local)
-			h = local.hit
+			// Reuse the caller's scratch. Passing a new query by pointer
+			// through the recursive trace allocates once per instance hit.
+			world := *q
+			*q = query{ray: r, any: world.any}
+			ok = inst.BLAS.trace(q)
+			h = q.hit
+			*q = world
 			h.Instance = prim
 		}
 		if ok {

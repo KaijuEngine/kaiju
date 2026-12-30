@@ -16,6 +16,8 @@
 #define LAYOUT_FRAG_EMISSIVE 7
 
 #include "kaiju.glsl"
+#define LAYOUT_BAKED_PROBE 9
+#include "baked_probes.glsl"
 
 layout(location = 8) out flat ivec4 fragLightIds;
 
@@ -35,6 +37,7 @@ void main() {
 	fragPos = position.xyz;
 	gl_Position = projection * view * position;
 	fragNormal = normalize(transpose(inverse(mat3(world))) * Normal);
+	sampleVertexProbe(fragPos, fragNormal);
 	// PBR reconstructs its tangent frame from screen derivatives. Keep
 	// lighting in world space and pass only the four instance light IDs.
 	fragLightIds = ivec4(lightIds[0], lightIds[1], lightIds[2], lightIds[3]);

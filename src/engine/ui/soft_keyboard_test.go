@@ -77,7 +77,7 @@ func checkSelectionAfterCancel(t *testing.T, pencil bool) {
 	sc.step(nil)
 	w := sc.host.Window
 	pos := field.entity.Transform.WorldPosition()
-	x, y := pos.X()+uiPerfWindowWidth/2, uiPerfWindowHeight/2-pos.Y()
+	x, y := float32(pos.X())+uiPerfWindowWidth/2, uiPerfWindowHeight/2-float32(pos.Y())
 	if pencil {
 		w.Stylus.Set(x, y, 1, 0, uiPerfWindowHeight)
 		w.Stylus.SetActionState(hid.StylusActionDown)

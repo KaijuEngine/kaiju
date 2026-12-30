@@ -103,6 +103,7 @@ func TestInputLineBoundaries(t *testing.T) {
 	host := newHeadlessUIHost(t)
 	man := &Manager{}
 	man.Init(host)
+	t.Cleanup(man.Group.ClearFocus)
 	field := man.Add().ToInput()
 	field.Init("")
 	field.SetText("café猫")
@@ -166,6 +167,7 @@ func TestTabWithDestroyedField(t *testing.T) {
 			host := newHeadlessUIHost(t)
 			man := &Manager{}
 			man.Init(host)
+			t.Cleanup(man.Group.ClearFocus)
 			field, linkField := tt.add(man)
 			neighbor, linkNeighbor := tt.add(man)
 			linkField(neighbor)

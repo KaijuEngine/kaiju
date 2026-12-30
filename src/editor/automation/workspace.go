@@ -53,6 +53,8 @@ var editorOperations = []session.Operation{
 	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins Stage preview at 64..4096 px per axis. Use {preset='Phone'} for a named project preset. Follows the main camera, or the engine default if none. Pass {} to restore selection preview. Capture camera_preview for the world image, editor to include the inset."},
 	{Name: "viewport.camera_status", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.camera_status() returns pinned, source (default, main, selection or none), width, height, mainCount and optional entity and name. Stage only. Game code may override the runtime camera."},
 	{Name: "viewport.mode", Effect: session.Command, Usage: "kaiju.viewport.mode('wireframe') in its own script. Also normal, unlit or profile."},
+	{Name: "viewport.gi_probes", Effect: session.Command, Bind: true, Usage: "kaiju.viewport.gi_probes{enabled=true,platform='android'} toggles the live editor probe overlay in Stage or Lighting. Use focus=issue.id from render.gi_inspect{layout=true} to frame an affected area. Optional section='main', 'quality' or 'review' opens the matching Lighting Bake controls. Run separately. Capture viewport or editor and inspect viewport.gi_status."},
+	{Name: "viewport.gi_status", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.gi_status() reports the live probe overlay, platform, focused issue, shown and total probes, and current Bake section."},
 	{Name: "viewport.frame_all", Effect: session.Command, Usage: "kaiju.viewport.frame_all() fits the stage. Capture target viewport or editor."},
 }
 
@@ -108,7 +110,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
-	caps = append(caps, "render.regression", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs", "motion.content")
+	caps = append(caps, "render.regression", "render.bakedGI", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs", "motion.content")
 	for _, m := range slices.Concat(motionMethods, motionReviewMethods, motionJobMethods) {
 		register(m)
 	}
@@ -159,6 +161,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
 	s.Shutdown = func() {
+		w.giJobs.Shutdown()
 		if j := w.compressionJob; j != nil {
 			j.cancel()
 			<-j.done
@@ -258,6 +261,7 @@ type variation struct {
 	terrainSources  terrainSources
 }
 type workspace struct {
+	giJobs            authoring.GIJobs
 	compressionJob    *textureJob
 	jobs              motionJobs
 	motionPreview     *motionPreview
@@ -387,9 +391,9 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			out = append(out, Args{"name": k, "version": v.version, "stage": info, "changes": authoring.Changes(v.base, v.doc), "script": v.source})
 		}
 		return out, nil
-	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "playtest.results", "viewport.pick", "viewport.pick_all", "viewport.camera_status":
+	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "playtest.results", "viewport.pick", "viewport.pick_all", "viewport.camera_status", "viewport.gi_status":
 		return b.a.Invoke(b.ctx, name, a)
-	case "actions.run", "history.undo", "history.redo", "viewport.camera", "viewport.mode":
+	case "actions.run", "history.undo", "history.redo", "viewport.camera", "viewport.mode", "viewport.gi_probes":
 		if b.base != nil || b.frame {
 			return nil, errors.New("cannot mix UI actions with stage operations")
 		}
@@ -526,7 +530,7 @@ func (b *batch) commitChanges() error {
 			return errors.New("preview lighting separately")
 		}
 		if b.live {
-			if _, err := b.a.Invoke(b.ctx, "render.configure", Args{"lighting": b.light.config, "before": b.base.Lighting}); err != nil {
+			if _, err := b.a.Invoke(b.ctx, "render.configure", Args{"lighting": b.light.config, "before": b.base.Lighting, "previewGI": b.light.previewGI, "giPlatform": b.light.giPlatform}); err != nil {
 				return err
 			}
 		}
@@ -682,9 +686,9 @@ func (o *Offline) Invoke(_ context.Context, k string, _ Args) (any, error) {
 	i := len(*from) - 1
 	o.currentMu.Lock()
 	defer o.currentMu.Unlock()
-	ppu := o.Current.ProjectPPU
+	ppu, display := o.Current.ProjectPPU, o.Current.ProjectDisplay
 	o.Current = (*from)[i]
-	o.Current.ProjectPPU = ppu
+	o.Current.ProjectPPU, o.Current.ProjectDisplay = ppu, display
 	*from = (*from)[:i]
 	return true, nil
 }
