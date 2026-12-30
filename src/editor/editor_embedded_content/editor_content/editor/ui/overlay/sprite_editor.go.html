@@ -91,6 +91,10 @@
 						<label>Display Scale</label>
 						<input id="nsScale" type="text" value="1" onsubmit="changeDisplayScale" />
 					</div>
+					<div id="nsPreserveRow" class="propertyRow" title="With background-blend-mode: multiply, tint the image and let the scene show through transparent pixels.">
+						<label style="width: 152px;">Preserve Transparency</label>
+						<input id="nsPreserve" type="checkbox" onchange="changeNineSliceInput" />
+					</div>
 					<div class="propertyRow">
 						<label>Fill Center</label>
 						<input id="nsFill" type="checkbox" checked onchange="changeNineSliceInput" />
