@@ -30,6 +30,15 @@ type NineSlice struct {
 	Bottom     int    `json:"bottom,omitempty"`
 	OmitCenter bool   `json:"omitCenter,omitempty"`
 	Repeat     string `json:"repeat,omitempty"` // "", "stretch", "repeat", "round", "space"
+	// DisplayScale scales UI background corners only. Zero (absent) means 1:1.
+	DisplayScale float32 `json:"displayScale,omitempty"`
+}
+
+func (n NineSlice) EffectiveDisplayScale() float32 {
+	if n.DisplayScale == 0 {
+		return 1
+	}
+	return n.DisplayScale
 }
 
 func (n *NineSlice) HasBorders() bool {
@@ -42,6 +51,9 @@ func (n *NineSlice) Validate() error {
 	}
 	if n.Left < 0 || n.Top < 0 || n.Right < 0 || n.Bottom < 0 {
 		return errors.New("nine-slice borders must be non-negative")
+	}
+	if n.DisplayScale < 0 || math.IsNaN(float64(n.DisplayScale)) || math.IsInf(float64(n.DisplayScale), 0) {
+		return errors.New("nine-slice display scale must be finite and non-negative")
 	}
 	switch n.Repeat {
 	case "", "stretch", "repeat", "round", "space":
