@@ -11,6 +11,12 @@ import (
 // Compile validates the entire document and lowers only reachable expressions.
 // Neither the document nor global state is modified.
 func Compile(d Document) (Program, error) {
+	return compileGraph(d, nil)
+}
+
+// An explicit selection lets the offline compiler lower just the bake roots
+// without adding extra samplers, varyings or instance fields to the live shader.
+func compileGraph(d Document, selection map[string]string) (Program, error) {
 	checked, err := check(d)
 	if err != nil {
 		return Program{}, err
@@ -24,7 +30,14 @@ func Compile(d Document) (Program, error) {
 		b.stages[stage] = &stageBuilder{Module: Module{Stage: stage, Outputs: map[string]int{}}, seen: map[string]int{}}
 	}
 	root := instance{graph: checked.root, path: "nodes", memo: make(map[use]int)}
-	for _, name := range slices.Sorted(maps.Keys(d.Outputs)) {
+	roots := selection
+	if roots == nil {
+		roots = d.Outputs
+	}
+	for _, name := range slices.Sorted(maps.Keys(roots)) {
+		if selection == nil && IsBakeOutput(name) {
+			continue
+		}
 		stage := Fragment
 		if d.Domain == DomainCamera {
 			stage = Compute
@@ -35,13 +48,13 @@ func Compile(d Document) (Program, error) {
 		case "value":
 			stage = Compute
 		}
-		id, err := b.lower(&root, d.Outputs[name], stage)
+		id, err := b.lower(&root, roots[name], stage)
 		if err != nil {
 			return Program{}, err
 		}
 		b.stages[stage].Outputs[name] = id
 	}
-	if b.stages[Vertex] != nil && !hasRVTOutput(d) {
+	if selection == nil && b.stages[Vertex] != nil && !hasRVTOutput(d) {
 		planUV(b.stages[Vertex], b.stages[Fragment])
 	}
 	p := Program{Domain: d.Domain}

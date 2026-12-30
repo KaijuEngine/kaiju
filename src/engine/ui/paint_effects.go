@@ -113,6 +113,10 @@ func (p *Panel) effectPaintBox() (matrix.Vec2, matrix.Vec3) {
 }
 
 func (p *Panel) queuePaintEffect(man *Manager, e *paintEffect) {
+	p.queuePaintEffectColor(man, e, matrix.ColorWhite())
+}
+
+func (p *Panel) queuePaintEffectColor(man *Manager, e *paintEffect, color matrix.Color) {
 	if e.texture == nil || e.failed {
 		return
 	}
@@ -121,7 +125,7 @@ func (p *Panel) queuePaintEffect(man *Manager, e *paintEffect) {
 	model := matrix.Mat4Identity()
 	model.Scale(matrix.NewVec3(float32(r.Dx()), float32(r.Dy()), 1))
 	model.Translate(matrix.NewVec3(wp.X()-size.X()/2+matrix.Float(r.Min.X+r.Max.X)/2, wp.Y()+size.Y()/2-matrix.Float(r.Min.Y+r.Max.Y)/2, wp.Z()))
-	p.Base().paintQuad(man, e.texture, model, matrix.ColorWhite())
+	p.Base().paintQuad(man, e.texture, model, color)
 }
 
 func InlineSVGTexture(host *engine.Host, source string) (*rendering.Texture, error) {

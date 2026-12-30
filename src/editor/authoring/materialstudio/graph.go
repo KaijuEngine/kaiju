@@ -71,6 +71,9 @@ func OpenGraph(d *m.Document, scope string) (*Graph, error) {
 			g.outputs = append(g.outputs, []m.Port{{ID: "normal", Type: m.WorldNormal}, {ID: "roughness", Type: m.Float}, {ID: "metallic", Type: m.Float}, {ID: "occlusion", Type: m.Float}, {ID: "emission", Type: m.Color}, {ID: "transmission", Type: m.Float}, {ID: "normal_map", Type: m.Vec4}}...)
 			g.outputs = append(g.outputs, m.RVTOutputs()...)
 		}
+		if m.SupportsBakeOutput(d.Domain) {
+			g.outputs = append(g.outputs, m.BakeOutputs()...)
+		}
 	}
 	for i := range *g.list {
 		n := &(*g.list)[i]
@@ -314,9 +317,9 @@ func (g *Graph) Connect(src, dst string, pin int) error {
 			delete(g.doc.Outputs, key)
 			return nil
 		}
-		if key != "position" {
+		if key != "position" && !m.IsBakeOutput(key) {
 			for i, p := range g.outputs {
-				if p.ID != "position" && (p.ID == "surface") != (key == "surface") {
+				if p.ID != "position" && !m.IsBakeOutput(p.ID) && (p.ID == "surface") != (key == "surface") {
 					delete(g.doc.Outputs, p.ID)
 					n.Args[i] = ""
 				}

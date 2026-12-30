@@ -21,11 +21,13 @@ import (
 )
 
 type GPUSwapChain struct {
-	requested    display.PresentMode
-	presentMode  gpu_types.PresentMode
-	outOfDate    bool
-	fitted       *Texture
-	fittedActive bool
+	presentNearest bool
+	renderPercent  int
+	requested      display.PresentMode
+	presentMode    gpu_types.PresentMode
+	outOfDate      bool
+	fitted         *Texture
+	fittedActive   bool
 	gpu_types.GpuHandle
 	Images                   []TextureId
 	lastFormat               gpu_types.Format
@@ -41,6 +43,16 @@ type GPUSwapChain struct {
 	renderFences             [maxFramesInFlight]gpu_types.Fence
 }
 
+// renderExtent sizes the shared intermediate attachments. Extent is always
+// the native surface size, including during resize and screenshot readback.
+func (g *GPUSwapChain) renderExtent() matrix.Vec2i {
+	if n := g.renderPercent; n >= 25 && n < 100 {
+		pixels := func(v int32) int32 { return max(1, int32((int64(v)*int64(n)+50)/100)) }
+		return matrix.Vec2i{pixels(g.Extent.Width()), pixels(g.Extent.Height())}
+	}
+	return g.Extent
+}
+
 // UI materials can load between Android's TERM_WINDOW and INIT_WINDOW.
 // Attachment creation needs the last drawable format and dimensions even
 // after the surface images themselves have been released.
@@ -54,6 +66,7 @@ func (g *GPUSwapChain) attachmentFormat() gpu_types.Format {
 func (g *GPUSwapChain) CopyAndReset() GPUSwapChain {
 	cpy := *g
 	*g = GPUSwapChain{
+		renderPercent:         cpy.renderPercent,
 		Extent:                cpy.Extent,
 		lastFormat:            cpy.attachmentFormat(),
 		clearColorOverride:    cpy.clearColorOverride,
@@ -169,6 +182,11 @@ func selectPresentMode(request display.PresentMode, modes []gpu_types.PresentMod
 	}
 	if request != display.PresentModeVSync && slices.Contains(modes, gpu_types.PresentModeMailbox) {
 		return gpu_types.PresentModeMailbox, nil
+	}
+	// Auto prefers Immediate over waiting for refresh without Mailbox.
+	// An explicit Mailbox request keeps its tear-free FIFO fallback.
+	if request == display.PresentModeAuto && slices.Contains(modes, gpu_types.PresentModeImmediate) {
+		return gpu_types.PresentModeImmediate, nil
 	}
 	if slices.Contains(modes, gpu_types.PresentModeFifo) {
 		return gpu_types.PresentModeFifo, nil

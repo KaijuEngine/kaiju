@@ -99,6 +99,12 @@ func TestInstancing(t *testing.T) {
 			t.Fatal("lost BLAS sharing")
 		}
 		r := Ray{Origin: matrix.Vec3{2.5, 3.25, 9}, Direction: matrix.Vec3{0, 0, -2}, Limit: 5}
+		if n := testing.AllocsPerRun(100, func() {
+			b.Intersect(r)
+			b.IsOccluded(r)
+		}); n != 0 {
+			t.Fatalf("layout %d: %g allocations tracing instances", layout, n)
+		}
 		rays := []Ray{r, r, r, r}
 		rays[1].Mask = 1
 		rays[2].Mask = 2

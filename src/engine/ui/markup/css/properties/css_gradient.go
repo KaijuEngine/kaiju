@@ -13,8 +13,7 @@ import (
 
 func (p BackgroundImage) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if k := values.Keyword(); k == "none" || k == "initial" || k == "unset" {
-		panel.SetGradients("", nil)
-		return nil
+		return p.Reset(panel, elm, host)
 	}
 	if len(values) == 0 {
 		return fmt.Errorf("empty background image")
@@ -41,6 +40,7 @@ func (p BackgroundImage) Process(panel *ui.Panel, elm *document.Element, values 
 		}
 		images = append(images, image)
 	}
+	panel.ClearCSSBackgroundImage()
 	panel.SetGradients(values.CSS(), images)
 	return nil
 }

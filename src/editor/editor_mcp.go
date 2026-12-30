@@ -202,6 +202,9 @@ func (l *liveAdapter) onEditorThread(ctx context.Context, fn func() (any, error)
 func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
 	d := &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
+	d.GIJobs = &l.ed.stageView.GIJobs
+	d.ProjectDisplay = l.ed.project.Settings.Display
+	d.GIPreview, d.GIPlatform = l.ed.stageView.GITransient()
 	return d.Clone()
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
@@ -214,7 +217,7 @@ func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error)
 
 func (l *liveAdapter) ProjectSnapshot(ctx context.Context) (*authoring.Document, error) {
 	v, err := l.main(ctx, func() (any, error) {
-		return &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
+		return &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, ProjectDisplay: l.ed.project.Settings.Display, Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -365,6 +368,10 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 			return nil, errors.New("lighting changed while script ran, inspect and retry")
 		}
 		previousPPU := before.ProjectPPU
+		previousDisplay := before.ProjectDisplay
+		if previousDisplay != ed.project.Settings.Display {
+			return nil, errors.New("project display settings changed, inspect and retry")
+		}
 		if previousPPU != ed.project.Settings.PixelsPerUnit {
 			return nil, errors.New("project PPU changed, inspect and retry")
 		}
@@ -375,6 +382,11 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		if before.ProjectPPU != previousPPU {
 			ed.project.Settings.PixelsPerUnit = before.ProjectPPU
 			data_binding_renderer.ApplyProjectPPU(ed.host, ed.stageView.Manager(), before.ProjectPPU)
+		}
+		if before.ProjectDisplay != previousDisplay {
+			ed.project.Settings.Display = before.ProjectDisplay
+		}
+		if before.ProjectPPU != previousPPU || before.ProjectDisplay != previousDisplay {
 			if w, ok := workspaceAs[*settings_workspace.SettingsWorkspace](ed, settings_workspace.ID); ok {
 				w.RequestReload()
 			}
@@ -470,6 +482,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return true, view.SetViewportDisplay(display)
 		case "render.virtualTextures":
 			return virtual_texture_stats.Read(ed.host), nil
+		case "render.gi_stats":
+			return ed.stageView.ProbeStats(), nil
 		case "render.capabilities":
 			if len(args) != 0 {
 				return nil, errors.New("render.capabilities takes no options")
@@ -484,6 +498,16 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return nil, errors.New("invalid lighting preview")
 			}
 			ed.stageView.SetLightingProfiles(cfg, false)
+			if preview, ok := args["previewGI"].(*lighting.GIBake); ok && preview != nil {
+				platform, _ := args["giPlatform"].(string)
+				if ed.stageView.OnGIPreview != nil {
+					ed.stageView.OnGIPreview(platform, preview)
+				} else {
+					p := cfg.Resolve(m.StageId(), platform)
+					p.BakedGI.Enabled = true
+					ed.stageView.PreviewLightingGI(p, cfg.BakeFor(m.StageId(), platform), preview, platform)
+				}
+			}
 			return true, nil
 		case "animation.current", "animation.preview":
 			return l.invokeAnimation(name, args)
@@ -564,6 +588,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return ed.stageView.Navigation.Inspect(ed.stageView.OnNavigationPanel), nil
 			}
 			return ed.stageView.Navigation.Apply(args, ed.stageView.OnNavigationPanel)
+		case "viewport.gi_probes", "viewport.gi_status":
+			return ed.probeViewport(ctx, name, args)
 		case "viewport.camera_status":
 			if len(args) != 0 {
 				return nil, errors.New("viewport.camera_status takes no options")

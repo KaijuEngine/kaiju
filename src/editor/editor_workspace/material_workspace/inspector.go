@@ -280,6 +280,13 @@ func (w *Workspace) settings(r controls) {
 	if !m.IsBlended(s.Blend) {
 		r.check("Cast shadows", "Build a shadow pass for the material. Masked surfaces use the alpha cutoff to shape their shadow.", s.Shadows, func(b bool) { w.edit(func(s *ms.State) error { s.Shadows = b; return nil }) })
 	}
+	if m.SupportsBakeOutput(s.Doc.Domain) {
+		r.heading("Bake Output")
+		r.hint("Empty bake pins inherit the surface. Use Nodes → Connect Bake Output to edit the links. Connect bake_time to a constant in seconds to freeze animation for GI.")
+		if _, _, err := s.CompileBakeInputs(); err != nil {
+			r.hint(err.Error())
+		}
+	}
 	r.heading("Preview exposure")
 	r.field("HDR path", "Load an HDR panorama for reflections in the local preview rigs. Clear the path to remove the panorama.", w.preview.environmentPath, func(path string) { w.report(w.preview.environment(path)) })
 	r.slider("Adjust brightness in the local preview rigs. Higher values brighten the view. Stage uses its own environment.", w.preview.exposure, .05, 5, false, func(v matrix.Float, _ bool) { w.preview.lighting(w.preview.rig, v) })

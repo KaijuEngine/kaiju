@@ -116,6 +116,7 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	}
 	u := (*GlobalShaderData)(state.mapped[0])
 	b.sky.prepare(b, view, u)
+	b.probes.prepare(b, device, view, u, state.localSources)
 	if view.Options.NativeUI {
 		viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), state.mapped[0])
 		globals := b.upload(b.packed)

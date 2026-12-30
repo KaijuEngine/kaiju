@@ -165,8 +165,9 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		g.static.jobs = slices.Grow(g.static.jobs, len(g.static.late))
 	}
 	scratch.descriptors.submit(vk.Device(g.LogicalDevice.Handle))
-	w := g.LogicalDevice.SwapChain.Extent.Width()
-	h := g.LogicalDevice.SwapChain.Extent.Height()
+	extent := g.LogicalDevice.SwapChain.renderExtent()
+	w := extent.Width()
+	h := extent.Height()
 	if renderPass.construction.Width > 0 {
 		w = int32(renderPass.construction.Width)
 	}
@@ -399,6 +400,7 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 		return
 	}
 	r := view.GameArea
+	swapChain.presentNearest = presentationFilter(view) == vulkan_const.FilterNearest
 	swapChain.fittedActive = false
 	if !r.Empty() && swapChain.fitted == nil {
 		var err error
@@ -683,7 +685,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		var globalBuffer gpu_types.Buffer
-		if hasGlobal || sd.skyField || sd.postField {
+		if hasGlobal || sd.skyField || sd.probeField || sd.postField {
 			var err error
 			globalBuffer, err = g.globalUniformBuffer(view.Key(), frame, material.renderPass.construction.Name == "gizmo_overlay")
 			if err != nil {
@@ -763,6 +765,14 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			seed.AddHandle(skyBuffer.GpuHandle)
 		}
+		probeBuffer, probeSize := globalBuffer, 16
+		if sd.probeField {
+			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.probes != nil {
+				b := uniforms.probes.block
+				probeBuffer, probeSize = b.buffer, b.capacity
+			}
+			seed.AddHandle(probeBuffer.GpuHandle)
+		}
 		var atlas *TextureId
 		if sd.virtualFeedback && feedback == nil {
 			// Fully culled batches don't need a storage buffer, barrier or
@@ -814,6 +824,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		if sd.skyField {
 			batch.addBuffer(ds, skyProbeBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(skyBuffer.Handle), vk.DeviceSize(skySize)))
+		}
+		if sd.probeField {
+			batch.addBuffer(ds, probeFieldBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(probeBuffer.Handle), vk.DeviceSize(probeSize)))
 		}
 		if feedback != nil {
 			batch.addBuffer(ds, virtualFeedbackBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(feedback.buffer.Handle), vk.DeviceSize(feedback.capacity)))

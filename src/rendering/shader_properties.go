@@ -94,8 +94,8 @@ func (d *ShaderData) resolveProperties() error {
 	for i := range fields {
 		fields[i].Active = false
 	}
-	for _, attr := range d.InstanceLayout.Attributes {
-		if attr.Location < 12 {
+	for i, attr := range d.InstanceLayout.Attributes {
+		if attr.Location < 12 || d.InstanceLayout.ReceiverFlags && i == len(d.InstanceLayout.Attributes)-1 {
 			continue
 		}
 		l, err := data.propertyInput(attr.Location)
@@ -158,11 +158,17 @@ func (sd *ShaderDataCompiled) validateProperties() error {
 	if err := sd.ValidateInstanceLayout(); err != nil {
 		return err
 	}
+	if r.ReceiverFlags {
+		last := r.Attributes[len(r.Attributes)-1]
+		if len(r.Attributes) != len(sd.Properties)+5 || last.Type != "uint" || last.Offset+4 != r.Stride || last.Location != uint32(len(sd.Properties)+12) {
+			return fmt.Errorf("invalid material receiver flag slot")
+		}
+	}
 	var seen [maxAttributeSlots]bool
 	ids := make(map[string]bool, len(sd.Properties))
 	for _, p := range sd.Properties {
 		validID := p.Parameter && parameterID.MatchString(p.ID) || !p.Parameter && p.ID == fmt.Sprintf("loc%d", p.Location)
-		if p.Location < 12 || p.Location >= maxAttributeSlots || seen[p.Location] || !validID || ids[p.ID] {
+		if p.Location < 12 || p.Location >= maxAttributeSlots || seen[p.Location] || !validID || ids[p.ID] || r.ReceiverFlags && p.Location >= uint32(len(sd.Properties)+12) {
 			return fmt.Errorf("invalid or duplicate shader property %q at location %d", p.ID, p.Location)
 		}
 		ids[p.ID] = true

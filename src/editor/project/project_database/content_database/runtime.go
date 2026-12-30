@@ -211,6 +211,7 @@ func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stag
 		return err
 	}
 	paths[lighting.AssetKey] = pfs.DebugFolder + "/" + lighting.AssetKey
+	lights = c.debugGI(root, lights, paths)
 	if err := writeJSON(root, paths[lighting.AssetKey], lights); err != nil {
 		return err
 	}

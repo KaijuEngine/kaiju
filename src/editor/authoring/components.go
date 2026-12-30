@@ -41,6 +41,8 @@ var componentTypes = map[string]engine.EntityData{
 	"camera":           camera.CameraEntityData{},
 	"reference":        gameplay.StageReference{},
 	"light":            light.LightEntityData{},
+	"giContribution":   light.GIContribution{},
+	"giVolume":         light.GIVolume{},
 	"materialResponse": response.MaterialResponse{},
 	"spatialMesh":      response.SpatialMesh{},
 	"terrainVT":        response.TerrainVT{},
@@ -380,6 +382,7 @@ func (d *Document) editComponents(e *entity, a args) error {
 		for _, field := range schema.Fields {
 			binding.Fields[field.Name] = go_binding.FieldValue(instance, field.Name).Interface()
 		}
+		_, gi := instance.Interface().(interface{ ValidateGI() error })
 		for key, value := range fields {
 			f, ok := go_binding.LookupField(typ, key)
 			if !ok || value == nil {
@@ -399,10 +402,15 @@ func (d *Document) editComponents(e *entity, a args) error {
 				return fmt.Errorf("%s.%s: %w", name, key, err)
 			}
 			binding.Fields[key] = converted
-			if schema.ID == response.TerrainVTKey() || schema.ID == response.RVTVolumeKey() || schema.ID == response.SpatialMeshKey() {
+			if schema.ID == response.TerrainVTKey() || schema.ID == response.RVTVolumeKey() || schema.ID == response.SpatialMeshKey() || gi {
 				if err := engine.TrySetEntityDataValue(go_binding.FieldValue(instance, key), converted); err != nil {
 					return fmt.Errorf("%s.%s: %w", name, key, err)
 				}
+			}
+		}
+		if config, ok := instance.Interface().(interface{ ValidateGI() error }); ok {
+			if err := config.ValidateGI(); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
 		if config, ok := instance.Interface().(response.SpatialMesh); ok {

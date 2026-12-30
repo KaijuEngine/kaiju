@@ -24,6 +24,7 @@ type MeshCache struct {
 	pendingMeshes    []*Mesh
 	pendingFree      []retiredMesh
 	geometrySettings vg.Settings
+	probeTriangles   int
 	refresh          map[*Mesh]*Mesh
 	mutex            sync.Mutex
 }
@@ -74,6 +75,17 @@ func (m *MeshCache) RemoveMesh(key string) {
 	mesh, ok := m.meshes[key]
 	if !ok {
 		return
+	}
+	if m.probeTriangles > 0 {
+		for depth := 1; depth <= probeLevels; depth++ {
+			k := probeMeshKey(key, depth)
+			if variant := m.meshes[k]; variant != nil {
+				m.probeTriangles -= len(variant.sky.indices) / 3
+				m.release(variant)
+				m.removePendingMeshLocked(variant)
+				delete(m.meshes, k)
+			}
+		}
 	}
 	m.release(mesh)
 	delete(m.refresh, mesh)
@@ -265,6 +277,7 @@ func (m *MeshCache) ProcessPending() {
 
 func (m *MeshCache) Destroy() {
 	m.pendingMeshes = klib.WipeSlice(m.pendingMeshes)
+	m.probeTriangles = 0
 	for _, mesh := range m.meshes {
 		m.release(mesh)
 	}

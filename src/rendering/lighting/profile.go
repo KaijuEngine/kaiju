@@ -19,6 +19,7 @@ const AssetKey = "lighting.json"
 const ProjectPath = "database/" + AssetKey
 
 type Profile struct {
+	BakedGI BakedGI `json:"bakedGI,omitzero"`
 	// MaxAnisotropy limits mipmapped material filtering in this view.
 	// Zero preserves the device default. One selects trilinear filtering.
 	MaxAnisotropy int `json:"maxAnisotropy,omitempty"`
@@ -58,6 +59,7 @@ type Profile struct {
 // Config holds full profile snapshots. Stage wins over platform, with an
 // optional combined override for an individual stage on one platform.
 type Config struct {
+	GIBakes   map[string]*GIBake `json:"giBakes,omitempty"`
 	Bakes     map[string]*Bake   `json:"bakes,omitempty"`
 	Default   Profile            `json:"default"`
 	Overrides map[string]Profile `json:"overrides,omitempty"`
@@ -87,6 +89,9 @@ func Preset(name string) (Profile, error) {
 func Default() Config { p, _ := Preset("balanced"); return Config{Default: p} }
 
 func (p Profile) Validate() error {
+	if err := p.BakedGI.Validate(); err != nil {
+		return err
+	}
 	switch p.MaxAnisotropy {
 	case 0, 1, 2, 4, 8, 16:
 	default:
@@ -181,6 +186,9 @@ func (c Config) With(stage, platform string, p Profile, remove bool) Config {
 		if stage != "" && c.Bakes[key] != nil {
 			c = c.WithBake(stage, platform, nil)
 		}
+		if c.GIBakes[key] != nil {
+			c = c.WithGI(stage, platform, nil)
+		}
 	} else {
 		m[key] = p
 	}
@@ -236,7 +244,7 @@ func ReadProject(files interface{ ReadFile(string) ([]byte, error) }) (Config, e
 }
 func ValidPlatform(platform string) bool {
 	switch platform {
-	case "", "windows", "linux", "darwin", "android":
+	case "", "windows", "linux", "darwin", "android", "js":
 		return true
 	}
 	return false

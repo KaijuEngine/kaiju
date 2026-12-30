@@ -21,7 +21,9 @@ type paintState struct {
 	shadows                       []paint.Shadow
 	foreground                    matrix.Color
 	hasForeground                 bool
-	checkBackground               matrix.Color
+	backgroundColor               matrix.Color
+	backgroundImage               *cssBackgroundImage
+	backgroundMultiply            bool
 	accent                        matrix.Color
 	hasAccent, autoAccent         bool
 	checkMaterial                 *rendering.Material
@@ -207,8 +209,14 @@ func (p *Panel) SetNativeAppearance(visible bool) {
 // Checkboxes and radios have an intrinsic atlas. Its tint is independent of
 // the CSS fill used when the native appearance is suppressed.
 func (p *Panel) SetCheckBackground(color matrix.Color) {
-	if s := p.paintState(true); s != nil {
-		s.checkBackground = color
+	p.SetCSSBackgroundColor(color)
+}
+
+// Store the CSS backdrop independently of a texture's white modulation.
+// Either declaration can be applied first or change on hover.
+func (p *Panel) SetCSSBackgroundColor(color matrix.Color) {
+	if s := p.paintState(true); s != nil && s.backgroundColor != color {
+		s.backgroundColor = color
 		p.Base().paintChanged()
 	}
 }
@@ -221,10 +229,8 @@ func (p *Panel) SetCSSAutoOutline(auto bool) {
 }
 
 func (p *Panel) CSSBackgroundColor() matrix.Color {
-	if p.Base().IsType(ElementTypeCheckbox) {
-		if s := p.paintState(false); s != nil {
-			return s.checkBackground
-		}
+	if s := p.paintState(false); s != nil && (s.backgroundImage != nil || p.Base().IsType(ElementTypeCheckbox)) {
+		return s.backgroundColor
 	}
 	if p.HasBackground() {
 		return p.Color()

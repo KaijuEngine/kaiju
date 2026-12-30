@@ -8,10 +8,13 @@ package rendering
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"unsafe"
+
+	"golang.org/x/image/draw"
 
 	"kaijuengine.com/build"
 	"kaijuengine.com/engine/cameras"
@@ -19,9 +22,11 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/lighting"
 )
 
 type GPUDevice struct {
+	frameFailure               atomic.Pointer[frameFailure]
 	reversedZ                  bool
 	presentation               presentationState
 	rays                       *rayRenderer
@@ -29,6 +34,7 @@ type GPUDevice struct {
 	cameraShader               *Shader
 	cameraRevision             atomic.Uint64
 	skyShader                  *Shader
+	probeBuffers               map[*lighting.ProbeField]*residentProbeField
 	shadowCapacity             int
 	passes                     passScratch
 	submission                 submissionScratch
@@ -74,6 +80,7 @@ type globalUniformBufferSet struct {
 	post          *postGPU
 	grade         gradeCache
 	sky           *skyGPU
+	probes        *residentProbeField
 	lights        viewLights
 	viewUniforms
 }
@@ -180,12 +187,15 @@ func (g *GPUDevice) SceneRasterSize(view *RenderView) (int, int) {
 	if state := g.globalUniformsForView(view); state != nil && state.raster[0] > 0 {
 		return state.raster[0], state.raster[1]
 	}
-	e := g.LogicalDevice.SwapChain.Extent
+	e := g.LogicalDevice.SwapChain.renderExtent()
 	return int(e.Width()), int(e.Height())
 }
 
 func (g *GPUDevice) Screenshot() ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.Screenshot").End()
+	if err := g.FrameError(); err != nil {
+		return nil, err
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		pixels, _, _, err := b.ScreenshotRGBA()
 		return pixels, err
@@ -206,10 +216,32 @@ func (g *GPUDevice) Screenshot() ([]byte, error) {
 		color = s.fitted
 	}
 	id := &color.TextureId
-	if !id.IsValid() || id.Width != int(s.Extent.X()) || id.Height != int(s.Extent.Y()) || id.Format != s.Images[0].Format {
+	size := s.renderExtent()
+	if !id.IsValid() || id.Width != int(size.X()) || id.Height != int(size.Y()) || id.Format != s.Images[0].Format {
 		return nil, fmt.Errorf("screenshot composite does not match the current swap chain")
 	}
-	return g.TextureRead(color)
+	pixels, err := g.TextureRead(color)
+	if err != nil || size == s.Extent {
+		return pixels, err
+	}
+	// Mirror the final filtered presentation blit only when a capture is
+	// requested. The normal frame needs no additional surface-sized copy.
+	return s.scaleScreenshot(pixels, size)
+}
+
+func (s *GPUSwapChain) scaleScreenshot(pixels []byte, size matrix.Vec2i) ([]byte, error) {
+	w, h := int(size.X()), int(size.Y())
+	if w < 1 || h < 1 || len(pixels) != w*h*4 {
+		return nil, fmt.Errorf("expected a 32-bit screenshot for %dx%d composite", w, h)
+	}
+	src := image.RGBA{Pix: pixels, Rect: image.Rect(0, 0, w, h), Stride: w * 4}
+	dst := image.NewRGBA(image.Rect(0, 0, int(s.Extent.X()), int(s.Extent.Y())))
+	var filter draw.Scaler = draw.ApproxBiLinear
+	if s.presentNearest {
+		filter = draw.NearestNeighbor
+	}
+	filter.Scale(dst, dst.Rect, &src, src.Rect, draw.Src, nil)
+	return dst.Pix, nil
 }
 
 // ScreenshotRGBA captures the last presented frame and returns its pixels in
@@ -337,6 +369,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	g.releaseSky(state, false)
+	g.releaseProbeField(state, false)
 	state.localDepth.destroy(g)
 	for _, b := range state.localUploads {
 		if b != nil {
@@ -384,6 +417,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 		return
 	}
 	g.releaseSky(state, true)
+	g.releaseProbeField(state, true)
 	state.localDepth.retire(g)
 	for _, b := range state.localUploads {
 		if b != nil {
@@ -498,7 +532,21 @@ func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) {
 	g.endSingleTimeCommandsImpl(cmd)
 }
 
+type frameFailure struct{ err error }
+
+// FrameError reports a terminal renderer error. A device lost during a
+// frame must still be destroyed, but cannot accept another submission.
+func (g *GPUDevice) FrameError() error {
+	if f := g.frameFailure.Load(); f != nil {
+		return f.err
+	}
+	return nil
+}
+
 func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
+	if g.FrameError() != nil {
+		return false
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		var err error
 		if presenter, ok := b.(framePresenter); ok {
@@ -530,13 +578,23 @@ func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationIns
 		return true
 	}
 	defer tracing.NewRegion("Vulkan.SwapFrame").End()
-	if !g.LogicalDevice.SwapChain.IsValid() || len(g.Painter.writtenCommands) == 0 {
+	if !g.LogicalDevice.SwapChain.IsValid() {
 		return false
 	}
-	return g.swapFrameImpl(window, inst, width, height)
+	if len(g.Painter.writtenCommands) == 0 || !g.swapFrameImpl(window, inst, width, height) {
+		// An abandoned acquire can leave a signaled binary semaphore, a
+		// reset fence with no submission, or an unconsumed present signal.
+		// Rebuild the whole set before waiting on this frame slot again.
+		g.invalidateSwapChain()
+		return false
+	}
+	return true
 }
 
 func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingContainer, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32, views []RenderViewFrame) bool {
+	if g.FrameError() != nil {
+		return false
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		w, h := window.GetDrawableSize()
 		if w <= 0 || h <= 0 {
@@ -622,10 +680,8 @@ func (v RenderViewFrame) targetRaster(w, h, width, height int) (int, int, bool) 
 func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
 	defer tracing.NewRegion("Vulkan.updateGlobalUniformBuffer").End()
 	ld := &g.LogicalDevice
-	screenSize := matrix.Vec2{
-		matrix.Float(ld.SwapChain.Extent.Width()),
-		matrix.Float(ld.SwapChain.Extent.Height()),
-	}
+	extent := ld.SwapChain.renderExtent()
+	screenSize := matrix.Vec2{matrix.Float(extent.Width()), matrix.Float(extent.Height())}
 	if !view.IsDestroyed() {
 		if target := view.Target(); target != nil {
 			w, h := target.Size()
@@ -642,7 +698,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	reduced := false
 	if ld.backend == nil && view.Target() != nil && !pixels.Active() && !view.IsDestroyed() &&
 		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
-		width, height := int(ld.SwapChain.Extent.Width()), int(ld.SwapChain.Extent.Height())
+		width, height := int(extent.Width()), int(extent.Height())
 		w, h := int(screenSize[0]), int(screenSize[1])
 		w, h, reduced = g.stagePreviewRaster(view, w, h, width, height)
 		ok := reduced

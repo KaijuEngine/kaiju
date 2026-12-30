@@ -166,6 +166,11 @@ func (d *Device) initializeDesktop(hwnd uintptr, width, height int, warp bool) e
 	if err := d.createCommands(); err != nil {
 		return err
 	}
+	// Windowless compute jobs use the same hardware adapter and queue,
+	// without creating swap-chain or depth resources.
+	if hwnd == 0 {
+		return nil
+	}
 	if err := d.createSwapChain(factory, hwnd, width, height); err != nil {
 		return err
 	}

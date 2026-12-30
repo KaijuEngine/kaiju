@@ -164,6 +164,12 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
 		}
 	}
+	if config, ok := instance.Interface().(interface{ ValidateGI() error }); ok {
+		if err := config.ValidateGI(); err != nil {
+			loc.Field = ""
+			v.issue(loc, "gi.binding", "%v", err)
+		}
+	}
 	if config, ok := instance.Interface().(response.SpatialMesh); ok {
 		if err := config.Validate(); err != nil {
 			loc.Field = ""

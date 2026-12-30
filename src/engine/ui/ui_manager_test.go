@@ -12,6 +12,27 @@ import (
 	"kaijuengine.com/platform/windowing"
 )
 
+func TestManagerShutdownAfterWindowReplacement(t *testing.T) {
+	host := engine.NewHost("replacement", nil, assets.NewMockDB(nil))
+	old := windowing.NewHeadless(800, 600)
+	host.Window = old
+	var man Manager
+	man.Init(host)
+	host.Window = windowing.NewHeadless(800, 600)
+	var calls int
+	host.Window.OnResize.Add(func() { calls++ })
+	host.Window.OnDisplayScaleChanged.Add(func() { calls++ })
+	man.Shutdown()
+	if !old.OnResize.IsEmpty() || !old.OnDisplayScaleChanged.IsEmpty() {
+		t.Error("manager left listeners on its original window")
+	}
+	host.Window.OnResize.Execute()
+	host.Window.OnDisplayScaleChanged.Execute()
+	if calls != 2 {
+		t.Errorf("replacement window received %d callbacks, want 2", calls)
+	}
+}
+
 func TestConcurrentManagerAdd(t *testing.T) {
 	// Independent layout roots can create controls in the same manager.
 	// Cross a pool boundary, then allocate again as the hierarchy does.
@@ -76,6 +97,27 @@ func TestIdlePanelsDoNotAllocate(t *testing.T) {
 	}
 	if n := testing.AllocsPerRun(500, func() { man.update(1. / 60) }); n != 0 {
 		t.Fatalf("idle UI allocated %g objects per update", n)
+	}
+}
+
+func TestParallelScrollBarVisibility(t *testing.T) {
+	// All children precede the roots in a full update. Make enough panels
+	// that the bars and their owners run on different workers.
+	man := idlePanelManager(t, elementsPerChunk*2)
+	man.Group.SetThreaded()
+	man.fullUpdates = true
+	var bars []*UI
+	for _, root := range man.itrRoots {
+		p := root.ToPanel()
+		p.SetScrollDirection(PanelScrollDirectionVertical)
+		p.SetScrollbarsVisible(false)
+		bars = append(bars, p.PanelData().scrollBarY.Base())
+	}
+	man.update(0)
+	for _, bar := range bars {
+		if bar.IsActive() {
+			t.Fatal("scrollbar still active at the end of the update")
+		}
 	}
 }
 

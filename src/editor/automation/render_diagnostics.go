@@ -144,6 +144,7 @@ func (b *batch) renderDiagnostics(name string, a Args, cfg lighting.Config) (any
 	}
 	first := shots[0]
 	req := productionRequest{Root: d.Files.Root.Name(), Stage: d.Stage, Profile: cfg.Resolve(d.Stage.Id, runtime.GOOS), Bake: cfg.BakeFor(d.Stage.Id, runtime.GOOS),
+		GI:     cfg.GIFor(d.Stage.Id, runtime.GOOS),
 		Camera: first.Camera, OverridePose: o.Eye != nil || o.LookAt != nil,
 		Eye: first.Eye, At: first.At, Up: first.Up, FOV: first.FOV, Width: o.Width, Height: o.Height, Settle: o.Settle, Frames: n, Shots: shots, Budgets: o.Budgets}
 	if name == "render.compare" {

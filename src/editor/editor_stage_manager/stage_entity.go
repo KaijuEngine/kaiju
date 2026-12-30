@@ -171,7 +171,7 @@ func (e *StageEntity) SetMaterial(mat *rendering.Material, manager *StageManager
 	e.StageData.ShaderData = next
 	draw := rendering.Drawing{
 		Material:   e.StageMaterial(mat),
-		Mesh:       e.StageData.Mesh,
+		Mesh:       manager.probeMesh(e),
 		ShaderData: e.StageData.ShaderData,
 		Transform:  &e.Transform,
 		ViewCuller: &manager.host.Cameras.Primary,

@@ -1,0 +1,98 @@
+#version 460
+// One shader, two intersection paths. ID 0xffffffff denotes a miss.
+#ifdef HARDWARE
+#extension GL_EXT_ray_query : require
+layout(set=0, binding=1) uniform accelerationStructureEXT scene;
+#else
+layout(std430, set=0, binding=1) readonly buffer Tree { uint tree[]; };
+
+// Position triples are tightly packed in the same space as the rays.
+vec3 load3(uint i) {
+    return uintBitsToFloat(uvec3(tree[i], tree[i+1], tree[i+2]));
+}
+
+// Use an inclusive slab test. In particular, avoid 0*infinity for a
+// parallel ray whose origin coincides with a zero-thickness leaf.
+bool intersects(vec3 origin, vec3 direction, vec3 low, vec3 high, float limit) {
+    float start = 0.0;
+    for (int k = 0; k < 3; k++) {
+        if (direction[k] == 0.0) {
+            if (origin[k] < low[k] || origin[k] > high[k]) return false;
+        } else {
+            float a = (low[k] - origin[k]) / direction[k];
+            float b = (high[k] - origin[k]) / direction[k];
+            start = max(start, min(a,b));
+            limit = min(limit, max(a,b));
+        }
+    }
+    return start <= limit;
+}
+#endif
+
+layout(local_size_x=64) in;
+// first three words = indirect dispatch command, fourth = count
+layout(std430, set=0, binding=0) buffer Rays { uint work[]; };
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= work[3]) return;
+    uint at = 4 + i * 8;
+    vec3 origin = uintBitsToFloat(uvec3(work[at],work[at+1],work[at+2]));
+    float limit = uintBitsToFloat(work[at+3]);
+    vec3 dir = uintBitsToFloat(uvec3(work[at+4],work[at+5],work[at+6]));
+    uint hit = 0xffffffffu;
+    vec2 uv = vec2(0);
+    if (limit > 0.0 && any(notEqual(dir, vec3(0)))) {
+#ifdef HARDWARE
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xff, origin, 0.0, dir, limit);
+        while (rayQueryProceedEXT(query)) {}
+        if (rayQueryGetIntersectionTypeEXT(query,true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+            float t = rayQueryGetIntersectionTEXT(query,true);
+            if (t < limit) {
+                hit = rayQueryGetIntersectionPrimitiveIndexEXT(query,true);
+                uv = rayQueryGetIntersectionBarycentricsEXT(query,true);
+                limit = t;
+            }
+        }
+#else
+        // Preorder tree. Each node has an absolute escape offset just
+        // beyond the subtree. Traversal needs no per-thread stack.
+        uint pos = 1;
+        while (pos < tree[0]) {
+            uint jump = tree[pos+3];
+            if (!intersects(origin,dir,load3(pos),load3(pos+4),limit)) {
+                pos = jump;
+                continue;
+            }
+            pos += 8;
+            if (tree[pos-1] == 0) continue;
+            while (pos < jump) {
+                uint tri = pos;
+                pos += 10;
+                vec3 a = load3(tri);
+                vec3 e1 = load3(tri+3) - a;
+                vec3 e2 = load3(tri+6) - a;
+                vec3 p = cross(dir,e2);
+                float det = dot(e1,p);
+                if (det == 0.0) continue;
+                vec3 s = origin - a;
+                float u = dot(s,p) / det;
+                if (u < 0.0 || u > 1.0) continue;
+                vec3 q = cross(s,e1);
+                float v = dot(dir,q) / det;
+                if (v < 0.0 || u+v > 1.0) continue;
+                float t = dot(e2,q) / det;
+                if (t >= 0.0 && t < limit) {
+                    hit = tree[tri+9];
+                    uv = vec2(u,v);
+                    limit = t;
+                }
+            }
+        }
+#endif
+    }
+    work[at] = hit;
+    work[at+1] = floatBitsToUint(limit);
+    work[at+2] = floatBitsToUint(uv.x);
+    work[at+3] = floatBitsToUint(uv.y);
+}

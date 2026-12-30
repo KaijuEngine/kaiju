@@ -499,13 +499,10 @@ func (p *Panel) update(deltaTime float64) {
 		pd.scrollBarStart = -1
 	}
 	if pd.scrollBarX != nil || pd.scrollBarY != nil {
-		if man := p.man.Value(); man != nil {
-			man.updateMu.Lock()
-			man.scrollPanels = append(man.scrollPanels, p)
-			man.updateMu.Unlock()
-		} else {
-			p.updateScrollBars()
-		}
+		man := p.man.Value()
+		man.scrollMu.Lock()
+		man.scrollPanels = append(man.scrollPanels, p)
+		man.scrollMu.Unlock()
 	}
 	if !pd.flags.isFrozen() {
 		if p.flags.isDown() && pd.flags.isDragging() {
@@ -2572,6 +2569,9 @@ func (p *Panel) positionScrollBar(bar *Panel, x, y float32) {
 
 func (p *Panel) updateScrollBars() {
 	pd := p.PanelData()
+	if pd.scrollBarX == nil && pd.scrollBarY == nil {
+		return
+	}
 	if pd.scrollBarsHidden {
 		if pd.scrollBarX != nil {
 			pd.scrollBarX.Base().Hide()

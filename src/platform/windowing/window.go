@@ -197,6 +197,12 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 		w.Destroy()
 		return nil, err
 	}
+	if runtime.GOOS == "android" && options.Display == nil {
+		if err := w.loadAndroidRenderScale(adb); err != nil {
+			w.Destroy()
+			return nil, err
+		}
+	}
 	w.x, w.y = w.position()
 	return w, nil
 }

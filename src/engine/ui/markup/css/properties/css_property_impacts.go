@@ -72,15 +72,20 @@ func (TextShadow) StyleImpact() document.StyleImpact              { return docum
 func (UserSelect) StyleImpact() document.StyleImpact              { return document.StyleImpactPaint }
 
 func (Background) Reset(panel *ui.Panel, elm *document.Element, host *engine.Host) error {
+	if err := (BackgroundImage{}).Reset(panel, elm, host); err != nil {
+		return err
+	}
 	return (BackgroundColor{}).Reset(panel, elm, host)
 }
 
 func (BackgroundColor) Reset(panel *ui.Panel, elm *document.Element, _ *engine.Host) error {
 	if elm.UI.IsType(ui.ElementTypeLabel) {
 		elm.UI.ToLabel().SetBGColor(matrix.ColorTransparent())
-	} else if elm.UI.IsType(ui.ElementTypeCheckbox) {
-		panel.SetCheckBackground(matrix.Color{})
 	} else {
+		panel.SetCSSBackgroundColor(matrix.Color{})
+		if elm.UI.IsType(ui.ElementTypeCheckbox) || panel.HasCSSBackgroundImage() {
+			return nil
+		}
 		color := matrix.ColorTransparent()
 		if panel.UsesCSSPaint() {
 			// The CSS initial color is transparent black. The native UI

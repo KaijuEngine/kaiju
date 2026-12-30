@@ -357,7 +357,7 @@ func (w *workspace) renderStage(ctx context.Context, d *Document, args Args) (mc
 	if d.Lighting.Default.MemoryMiB > 0 {
 		cfg = d.Lighting
 	} else if w.previewLights != nil {
-		cfg = w.previewLights.config
+		cfg = w.previewLights.forPreview(d.Stage.Id)
 	} else {
 		var err error
 		cfg, err = lighting.ReadProject(d.Files)

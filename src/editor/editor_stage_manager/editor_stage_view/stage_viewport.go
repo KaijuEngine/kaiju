@@ -479,6 +479,8 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 				if v.host.LightingProfiles.Default.MemoryMiB > 0 {
 					view.SetLighting(v.host.LightingProfiles.Resolve(v.manager.StageId(), runtime.GOOS))
 					view.SetSkyBake(v.host.LightingProfiles.BakeFor(v.manager.StageId(), runtime.GOOS))
+					view.SetProbeField(v.probeField(v.host.LightingProfiles.GIFor(v.manager.StageId(), runtime.GOOS)))
+					v.manager.SetProbeView(view)
 				}
 				view.SetGeometryView(viewport.geometryMode)
 				view.SetGeometryFrozen(viewport.geometryFrozen)
@@ -509,14 +511,57 @@ func (v *StageView) SetLightingProfiles(cfg lighting.Config, saved bool) {
 	v.PreviewLighting(cfg.Resolve(v.manager.StageId(), runtime.GOOS), cfg.BakeFor(v.manager.StageId(), runtime.GOOS))
 }
 func (v *StageView) PreviewLighting(p lighting.Profile, bake *lighting.Bake) {
+	v.PreviewLightingGI(p, bake, v.host.LightingProfiles.GIFor(v.manager.StageId(), runtime.GOOS), runtime.GOOS)
+}
+
+func (v *StageView) probeField(src *lighting.GIBake) *lighting.ProbeField {
+	if src != v.giSource {
+		v.giSource, v.giField = src, nil
+		if src != nil && v.giProject != nil {
+			field, err := src.ReadField(v.giProject.ProjectFileSystem())
+			if err != nil {
+				slog.Warn("GI data unavailable, using live lighting", "error", err)
+			} else {
+				v.giField = field
+			}
+		}
+	}
+	return v.giField
+}
+
+func (v *StageView) ProbeStats() rendering.ProbeStats {
+	if active := v.activeStageViewport(); active != nil && active.renderView != nil {
+		return active.renderView.ProbeStats()
+	}
+	return rendering.ProbeStats{}
+}
+
+func (v *StageView) GITransient() (*lighting.GIBake, string) {
+	if v.giSource != nil && v.giSource.Preview && v.giStage == v.manager.StageId() {
+		return v.giSource, v.giPlatform
+	}
+	return nil, ""
+}
+
+func (v *StageView) PreviewLightingGI(p lighting.Profile, bake *lighting.Bake, gi *lighting.GIBake, platform string) {
+	v.giStage, v.giPlatform = v.manager.StageId(), platform
+	// Match the target's automatic path without persisting an override.
+	if (platform == "js" || platform == "android") && (p.BakedGI.Sampling == "" || p.BakedGI.Sampling == "auto") {
+		p.BakedGI.Sampling = "vertex"
+	}
+	field := v.probeField(gi)
 	if view := v.cameraPreview.renderView; view != nil {
+		view.SetProbeField(field)
 		view.SetLighting(p)
 		view.SetSkyBake(bake)
+		v.manager.SetProbeView(view)
 	}
 	for i := range v.stageViewports {
 		if view := v.stageViewports[i].renderView; view != nil {
+			view.SetProbeField(field)
 			view.SetLighting(p)
 			view.SetSkyBake(bake)
+			v.manager.SetProbeView(view)
 		}
 	}
 }

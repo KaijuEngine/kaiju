@@ -176,7 +176,7 @@ func (g *GPUDevice) depthBinding() *depthFrame {
 	if !p.static || !f.ready || f.recorded || f.block == nil {
 		return nil
 	}
-	ext := g.LogicalDevice.SwapChain.Extent
+	ext := g.LogicalDevice.SwapChain.renderExtent()
 	if f.key.width == int(ext.Width()) && f.key.height == int(ext.Height()) {
 		return f
 	}
@@ -264,7 +264,7 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 	// A history descriptor may have been recorded earlier in this command
 	// buffer. Its dimensions already match the swapchain, so only permit
 	// replacement when the earlier lookup necessarily failed.
-	ext := g.LogicalDevice.SwapChain.Extent
+	ext := g.LogicalDevice.SwapChain.renderExtent()
 	key, ok := rasterDepthKey(view, tex.Width, tex.Height, g.reversedZ)
 	if !ok || tex.Width != int(ext.Width()) || tex.Height != int(ext.Height()) {
 		return nil, nil

@@ -24,8 +24,28 @@ func TestGroupRejectsInvalidEventType(t *testing.T) {
 	if len(group.requests) != 0 {
 		t.Fatalf("invalid event was queued")
 	}
-	if group.hadRequests.Load() != requestStateNone {
-		t.Fatalf("invalid event changed request state to %d", group.hadRequests.Load())
+	if state := group.hadRequests.Load(); state != requestStateNone {
+		t.Fatalf("invalid event changed request state to %d", state)
+	}
+}
+
+func TestGroupConcurrentRequestState(t *testing.T) {
+	var group Group
+	group.SetThreaded()
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			group.requestEvent(&UI{}, EventTypeEnter)
+		})
+	}
+	wg.Wait()
+	group.lateUpdate()
+	if !group.HasRequests() {
+		t.Fatal("lost requests from element workers")
+	}
+	group.lateUpdate()
+	if group.HasRequests() {
+		t.Fatal("request state persisted into an idle frame")
 	}
 }
 

@@ -31,9 +31,29 @@ Studio keeps the selected default when you edit the list if the label still exis
 - Select a group, enter a new filename under **Reusable component** and choose **Save component as**. Confirm to create a sibling `.kui` asset and replace the selection with an instance. Studio keeps inline values, linked stylesheets and the data contract. It copies simple class rules for the subtree as scoped defaults. Theme tokens, keyframes and ancestor-dependent selectors stay in the original screen. Use shared CSS to make these available elsewhere.
 - Check the resulting layout because the instance and component root introduce new boxes. Undo restores the selection's source and leaves the created asset available. Components should use self-contained data, since a field from an outer repeat cannot be accessed directly inside the new component.
 - In **Assets**, search project paths and click or drag a component or texture onto the canvas. Dropping an image onto an image changes its texture. Choosing a stylesheet links it to the document. Components use matching typed inputs from the parent when possible. For required lists, objects and textures declare a matching parent field first. Inspect **Data** on the instance to set its properties and fill named slots. Use **Edit component** to open the definition and **Back** to return after saving or undoing its edits.
-- Hold **Shift** when dropping a texture to set it as a nine-slice frame. The frame starts with 25% slices and a filled center. Choose **Slices** to adjust the guides.
+- Hold **Shift** when dropping a texture to set it as a nine-slice frame. The frame starts with the texture's slice settings or defaults to 25% slices and a filled center. Choose **Slices** to adjust the guides.
 - Saving a nested component checks the containing screens and their current sample data. If adding a required input would break an existing instance, provide a compatible default or update the contract in coordinated source edits. If a file changes externally, Back can recover the retained parent text in Source. Copy your edits before reopening.
 - In **Events**, choose a declared action or enter a new Go handler name. Selecting an existing **Remove** entry unbinds that event without deleting the declaration. Use **ID** and **Link dialog** to connect a button to a dialog by its HTML ID. This ID is separate from a layer's source key.
+
+## Tint a nine-slice background
+
+In the Sprite & Nine-Slice Editor, save the four insets on the **whole texture**. For example, if your frame used `border-image-slice: 8 fill`, set each inset to 8 source pixels and keep the center. Remove the old `border-image-*` declarations from the panel. In KUI, use the texture's project ID in place of `plate-id`.
+
+```css
+.plate {
+    background-image: url("plate-id");
+    background-color: #4287f5;
+    background-blend-mode: multiply;
+}
+
+.plate:hover {
+    background-color: #f56c42;
+}
+```
+
+The sliced image fills the panel. The corners keep their source size while the panel has room for them. Textures without slice metadata use the usual background size and position. Use a white or grayscale texture for predictable tints. Transparent pixels reveal the background color. Use `normal` (the default) to keep the original image colors.
+
+KUI supports a single blend mode, `normal` or `multiply`. A separate `border-image` always draws in its own colors above the background, including its center when `fill` is present.
 
 ## Automate structural edits
 

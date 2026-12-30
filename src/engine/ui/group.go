@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	requestStateNone int32 = iota
+	requestStateNone = iota
 	requestStateStarted
 	requestStateProcessed
 )
@@ -38,7 +38,7 @@ type Group struct {
 	textCursor   atomic.Pointer[UI]
 	updateId     engine.UpdateId
 	lock         sync.Mutex
-	hadRequests  atomic.Int32
+	hadRequests  atomic.Uint32
 	isThreaded   bool
 	isProcessing bool
 	// requestScratch is the persistent per-event-type grouping used by
@@ -60,6 +60,7 @@ func (group *Group) HasRequests() bool {
 }
 
 func (group *Group) triggerRequestStartState() {
+	// Multiple element workers can start the same frame's requests.
 	if group.hadRequests.Load() != requestStateStarted {
 		group.hadRequests.Store(requestStateStarted)
 	}
@@ -194,8 +195,8 @@ func (group *Group) Focus(target *UI) {
 func (group *Group) Attach(host *engine.Host) {
 	wGroup := weak.Make(group)
 	group.updateId = host.UILateUpdater.AddUpdate(func(dt float64) {
-		if wGroup.Value() != nil {
-			wGroup.Value().lateUpdate()
+		if g := wGroup.Value(); g != nil {
+			g.lateUpdate()
 		}
 	})
 }

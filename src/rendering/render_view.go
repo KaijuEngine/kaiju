@@ -50,13 +50,15 @@ func (v *RenderView) SetWorldVisibility(test ViewCuller) {
 }
 
 type RenderViewOptions struct {
-	worldVisibility   ViewCuller
-	visibilityVersion uint64
-	viewport          *viewportState
-	skyBake           *lighting.Bake
-	skyVersion        uint64
-	Lighting          lighting.Profile
-	UIIsolation       bool // Render only CSS instances owned by this offscreen view.
+	worldVisibility       ViewCuller
+	visibilityVersion     uint64
+	viewport              *viewportState
+	skyBake               *lighting.Bake
+	probeField            *lighting.ProbeField
+	probeSamplingDisabled bool
+	skyVersion            uint64
+	Lighting              lighting.Profile
+	UIIsolation           bool // Render only CSS instances owned by this offscreen view.
 	// NativeUI uses the view's camera for UI and rasterizes directly at
 	// target resolution on creation and after each InvalidateUI call.
 	// Ordinary isolation layers use the window UI camera every frame.
@@ -97,6 +99,7 @@ type RenderView struct {
 	uiRevision, uiRendered uint64
 	skyScene               skyScene
 	skyStats               SkylightStats
+	probeStats             ProbeStats
 	shadowLimit            *int // Immutable depth allocation for packaged games.
 	geometry               geometryViewState
 	options                RenderViewOptions
@@ -273,6 +276,11 @@ func (v *RenderView) SetIsolatedSky(device *GPUDevice, env SkyEnvironment) {
 
 func (v *RenderViewOptions) localLights(scene LightsForRender) LightsForRender {
 	if !v.SkyLightOnly {
+		if v.ActiveProbeField() != nil && scene.HasBaked {
+			scene.Lights = scene.Live
+		} else {
+			scene.BakedSun = SkyEnvironment{}
+		}
 		return scene
 	}
 	if v.skyKey == nil {
@@ -462,6 +470,8 @@ func (v *RenderView) setOptions(options RenderViewOptions) {
 	if options.Lighting.MemoryMiB == 0 {
 		options.Lighting = v.options.Lighting
 		options.skyBake = v.options.skyBake
+		options.probeField = v.options.probeField
+		options.probeSamplingDisabled = v.options.probeSamplingDisabled
 	}
 	v.options = options
 	if options.Lighting.MemoryMiB != 0 {

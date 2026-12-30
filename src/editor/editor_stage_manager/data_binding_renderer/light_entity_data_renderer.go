@@ -152,7 +152,9 @@ func (c *LightEntityDataRenderer) Update(host *engine.Host, target *editor_stage
 	// Missing optional controls have the same zero values as Automatic.
 	reach, _ := data.FieldValueByName("Range").(float32)
 	priority, _ := data.FieldValueByName("ShadowPriority").(float32)
+	mode, _ := data.FieldValueByName("BakeMode").(string)
 	engine_entity_data_light.LightEntityData{
+		BakeMode:       mode,
 		Ambient:        data.FieldValueByName("Ambient").(matrix.Vec3),
 		Diffuse:        data.FieldValueByName("Diffuse").(matrix.Vec3),
 		Specular:       data.FieldValueByName("Specular").(matrix.Vec3),

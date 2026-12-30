@@ -306,6 +306,14 @@ func materialCall(b *batch, name string, a Args) (any, error) {
 		return nil, err
 	}
 	info := materialInfo(d, b.studio.locks[d.ID])
+	if materials.SupportsBakeOutput(d.State.Doc.Domain) {
+		_, _, err := d.State.CompileBakeInputs()
+		bake := Args{"valid": err == nil}
+		if err != nil {
+			bake["diagnostic"] = err.Error()
+		}
+		info["bakeOutput"] = bake
+	}
 	if a["compact"] == true {
 		delete(info, "source")
 		masks := []Args{}
@@ -411,6 +419,7 @@ func materialPatch(b *batch, name string, a Args) (any, error) {
 var materialEditGuide = Args{
 	"terrain.sample":                    "id, source=channel name from material.library().terrainChannels, optional position={x,y}. Inserts a scalar in the main graph. Wire at least one channel on each atlas page into the material before publishing.",
 	"rvt.sample":                        "id and optional position={x,y}. Inserts editable runtime virtual texture nodes. Connect id..'Color', 'Normal', 'Roughness', 'Specular', 'Height', 'Mask', 'Displacement' and 'Valid' to your graph.",
+	"bake.output":                       "Wire available material channels to empty Bake Output pins. Connect target=@output pins bake_albedo, bake_emission, bake_metallic, bake_opacity, bake_normal or bake_position to override individual GI inputs. Connect bake_time to a constant snapshot time in seconds.",
 	"rvt.output":                        "Wire available surface color, normal and roughness to empty RVT Output pins. Use connect with target=@output for individual rvt_color, rvt_normal, rvt_roughness, rvt_specular, rvt_height, rvt_mask and rvt_displacement pins.",
 	"lighting.set":                      "lighting={layer,axis,stops}",
 	"mask.set":                          "mask={layer,resolution=512,origin={0,0},tiles={2,1},strokes={{points={{0.9,0.5},{1.1,0.5}},pressure={0.5,1},radius=0.05,hardness=0.7,strength=1,spacing=0.2}}}",
