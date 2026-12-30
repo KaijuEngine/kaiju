@@ -895,7 +895,6 @@ func (p *Panel) panelPostLayoutUpdate() {
 			p.Base().SetDirty(DirtyTypeLayout)
 		}
 	}
-	last := pd.maxScroll
 	ws := p.layout.PixelSize()
 	yScroll := bounds.Y() - ws.Y()
 	if pd.cssViewport {
@@ -920,20 +919,6 @@ func (p *Panel) panelPostLayoutUpdate() {
 	}
 	if pd.cssViewport {
 		p.syncScrollEvent(pd)
-	}
-	// Reveal the scroll bars only when maxScroll moves by at least the same
-	// fraction of a pixel that Scale/ScaleWidth/ScaleHeight need to apply a
-	// resize, so sub-pixel content drift can't keep this panel changing.
-	// maxScroll is still stored precisely above, so scrolling stays exact.
-	// The bars take their new size when the panel next updates, which
-	// follows its layout; the children don't need laying out again.
-	if !matrix.Vec2ApproxTo(last, pd.maxScroll, fractionOfPixel) {
-		if pd.scrollBarX != nil {
-			pd.scrollBarX.Base().Show()
-		}
-		if pd.scrollBarY != nil {
-			pd.scrollBarY.Base().Show()
-		}
 	}
 }
 
@@ -2521,6 +2506,8 @@ func (p *Panel) createScrollBar() *Panel {
 	scrollBarTex := controlTexture(man.Host, assets.TextureSquare)
 	sb := man.Add().ToPanel()
 	sb.Init(scrollBarTex, ElementTypePanel)
+	// updateScrollBars gives the bar its size and position before showing it.
+	sb.Base().Hide()
 	sb.DontFitContent()
 	sb.SetColor(matrix.ColorGray())
 	sb.layout.SetPositioning(PositioningAbsolute)

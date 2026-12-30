@@ -625,6 +625,39 @@ func checkCaretOnPress(t *testing.T, sc *pointerScene, control *UI, cursor *Pane
 	}
 }
 
+// A layout can run between pointer updates, for example after a resize.
+func TestLayoutDoesNotRevealScrollBars(t *testing.T) {
+	s := newUIPerfScene(t, 12, false)
+	list := s.content
+	list.DontFitContent()
+	list.layout.Scale(600, 170)
+	list.SetScrollDirection(PanelScrollDirectionBoth)
+	x, y := list.PanelData().scrollBarX.Base(), list.PanelData().scrollBarY.Base()
+	s.root().Base().Clean()
+	if extent := list.MaxScroll(); extent.X() <= 0 || extent.Y() <= 0 {
+		t.Fatal("list must scroll on both axes", extent)
+	}
+	if x.IsActive() || y.IsActive() {
+		t.Error("layout showed a new scroll bar before its first update", x.Layout().PixelSize(), y.Layout().PixelSize())
+	}
+
+	s.pointAt(list.Base(), 0, 0)
+	s.frame()
+	if !x.IsActive() || !y.IsActive() || x.Layout().PixelSize().X() <= scrollBarWidth || y.Layout().PixelSize().Y() <= scrollBarWidth {
+		t.Fatal("hovering did not size and show both bars")
+	}
+	s.pointAt(s.root().Base(), 920, 0)
+	s.frame()
+	if x.IsActive() || y.IsActive() {
+		t.Fatal("leaving the list did not hide both bars")
+	}
+	list.layout.Scale(500, 140)
+	s.root().Base().Clean()
+	if x.IsActive() || y.IsActive() {
+		t.Error("layout revealed a bar after the pointer left")
+	}
+}
+
 func TestDragStartsFromPressedElement(t *testing.T) {
 	sc := newPointerScene(t, false)
 	sc.step(over("source", 0, 0))
