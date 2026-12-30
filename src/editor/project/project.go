@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -513,6 +514,7 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 
 type archiveTarget struct {
 	dxil, web    bool
+	development  bool
 	platform     string
 	variants     *[]webPart
 	geometry     *webGeometrySources
@@ -558,6 +560,19 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 	}
 	aliases := map[string]string{}
 	embedded := map[string]bool{}
+	profiles, err := lighting.ReadProject(&p.fileSystem)
+	if err != nil {
+		return err
+	}
+	lights := profiles
+	lights.GIBakes = nil
+	giAssets := map[string]bool{}
+	platform := target.platform
+	if target.web {
+		platform = "js"
+	} else if platform == "" {
+		platform = runtime.GOOS
+	}
 	var webTextures []int
 	for i := range allReferencedContent {
 		relPath := allReferencedContent[i].ContentPath()
@@ -622,6 +637,23 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 				sc.RawData, err = p.fileSystem.ReadFile(relPath)
 				if err != nil {
 					return err
+				}
+				gi, err := content_database.PackageGI(&p.fileSystem, sc.Key, platform, sc.RawData, profiles)
+				if err != nil {
+					if !target.development {
+						return err
+					}
+					slog.Warn("Development archive uses live lighting", "stage", sc.Key, "reason", err)
+				} else if gi != nil {
+					bake := profiles.GIFor(sc.Key, platform)
+					if lights.GIBakes == nil {
+						lights.GIBakes = make(map[string]*lighting.GIBake)
+					}
+					lights.GIBakes[sc.Key+"@"+platform] = bake
+					if key := bake.AssetKey(); !giAssets[key] {
+						files = append(files, content_archive.SourceContent{Key: key, RawData: gi})
+						giAssets[key] = true
+					}
 				}
 				products, err := p.cacheDatabase.NavigationProducts(&p.fileSystem, sc.Key, sc.RawData)
 				if err != nil {
@@ -708,10 +740,6 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 		return err
 	}
 	files = append(files, content_archive.SourceContent{Key: ".content-paths", RawData: aliasData})
-	lights, err := lighting.ReadProject(&p.fileSystem)
-	if err != nil {
-		return err
-	}
 	lightData, err := json.Marshal(lights)
 	if err != nil {
 		return err
@@ -911,6 +939,8 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.StageReference{}), gameplay.StageReference{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_camera.BindingKey(), engine_entity_data_camera.CameraEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_light.GIContributionKey(), engine_entity_data_light.GIContribution{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_light.GIVolumeKey(), engine_entity_data_light.GIVolume{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.SpatialMeshKey(), engine_entity_data_material.SpatialMesh{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.TerrainVTKey(), engine_entity_data_material.TerrainVT{}),

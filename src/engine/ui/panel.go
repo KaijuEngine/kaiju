@@ -500,7 +500,12 @@ func (p *Panel) update(deltaTime float64) {
 		pd.scrollBarDrag = matrix.Vec2Zero()
 		pd.scrollBarStart = -1
 	}
-	p.updateScrollBars()
+	if pd.scrollBarX != nil || pd.scrollBarY != nil {
+		man := p.man.Value()
+		man.scrollMu.Lock()
+		man.scrollPanels = append(man.scrollPanels, p)
+		man.scrollMu.Unlock()
+	}
 	if !pd.flags.isFrozen() {
 		if p.flags.isDown() && pd.flags.isDragging() {
 			if pd.flags.allowClickThrough() {

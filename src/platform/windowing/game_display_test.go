@@ -1,10 +1,32 @@
 package windowing
 
 import (
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/platform/hid"
 	"testing"
 )
+
+func TestAndroidRenderScaleFromArchive(t *testing.T) {
+	var w Window
+	db := assets.NewMockDB(map[string][]byte{})
+	if err := w.loadAndroidRenderScale(db); err != nil || w.game.Config.AndroidRenderPercent != 0 {
+		t.Fatal("missing display settings should preserve native resolution", err)
+	}
+	db.AddFile(display.AssetKey, []byte(`{"AndroidRenderPercent":50,"Locked":true,"Aspect":"16:9","Restricted":true}`))
+	if err := w.loadAndroidRenderScale(db); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.game.Config; c.AndroidRenderPercent != 50 || c.Locked || c.Restricted || c.Aspect.Valid() {
+		t.Fatalf("unexpected Android configuration: %+v", c)
+	}
+	for _, invalid := range []string{`{"AndroidRenderPercent":24}`, `{"AndroidRenderPercent":`} {
+		db.AddFile(display.AssetKey, []byte(invalid))
+		if err := w.loadAndroidRenderScale(db); err == nil || w.game.Config.AndroidRenderPercent != 50 {
+			t.Fatalf("invalid setting %q changed the running window", invalid)
+		}
+	}
+}
 
 func TestDisplayChoices(t *testing.T) {
 	w := Window{width: 2560, height: 1080, isFullScreen: true}

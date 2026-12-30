@@ -18,6 +18,7 @@ type webDict = map[string]any
 type webGPU struct {
 	reversedZ                           bool
 	sky                                 webSkylight
+	probes                              webProbes
 	locals                              webLocalShadows
 	sun                                 webSunShadows
 	device, queue, context, encoder     js.Value
@@ -97,6 +98,9 @@ func newWebGPU(window RenderingContainer) (frameBackend, error) {
 		return nil, errors.New("cannot create WebGPU canvas context")
 	}
 	opts := webDict{}
+	// A 512 MiB resident budget includes both the CPU and GPU copies.
+	limit := int(min(256<<20, adapter.Get("limits").Get("maxStorageBufferBindingSize").Float()))
+	opts["requiredLimits"] = webDict{"maxStorageBufferBindingSize": limit}
 	var required []any
 	for _, feature := range []string{"float32-filterable", "texture-compression-bc", "texture-compression-astc"} {
 		if adapter.Get("features").Call("has", feature).Bool() {
@@ -171,6 +175,7 @@ func (*webGPU) loadProgram(s *Shader, db assets.Database) error {
 func (b *webGPU) Begin(width, height int, clear [4]float32, _ *gpuTimer) error {
 	b.draws.begin()
 	b.sky.begin()
+	b.probes.begin()
 	b.locals.begin()
 	b.sun.begin()
 	if b.width != width || b.height != height {
@@ -238,6 +243,7 @@ func (b *webGPU) WaitIdle() error {
 }
 func (b *webGPU) Close() {
 	b.sky.close()
+	b.probes.close()
 	b.locals.close()
 	for _, a := range b.spares {
 		a.texture.Close()

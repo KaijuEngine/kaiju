@@ -122,8 +122,8 @@ type Document struct {
 	Elements          []*Element
 	TopElements       []*Element
 	HeadElements      []*Element
-	onWindowResizeId  events.Id
-	onScaleId         events.Id
+	cleanup           runtime.Cleanup
+	reflow            *reflowBinding
 	groups            map[string][]*Element
 	ids               map[string]*Element
 	idsMutex          sync.RWMutex
@@ -148,6 +148,7 @@ type Document struct {
 	StyleTrace        func(style.Rule, error)
 	cursorCache       map[string]*windowing.CSSCursor
 	keyboardCallback  hid.KeyCallbackId
+	keyboardWindow    weak.Pointer[windowing.Window]
 	keyboardBound     bool
 	navigationPaused  bool
 	pointerFocus      bool
@@ -165,39 +166,67 @@ type Document struct {
 	//}
 }
 
+// Each registration has its own identity, even when returning to a previous
+// host. Event IDs belong to the window that issued them.
+type reflowBinding struct {
+	host          weak.Pointer[engine.Host]
+	win           weak.Pointer[windowing.Window]
+	resize, scale events.Id
+}
+
+func (b *reflowBinding) remove() {
+	if w := b.win.Value(); w != nil {
+		w.OnResize.Remove(b.resize)
+		w.OnDisplayScaleChanged.Remove(b.scale)
+	}
+}
+
+func (d *Document) detachReflow() {
+	if d.reflow != nil {
+		d.cleanup.Stop()
+		d.reflow.remove()
+		d.reflow = nil
+	}
+}
+
 func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylizer Stylizer) {
-	previous := d.host.Value()
-	if previous != nil && previous != host && previous.Window != nil {
-		previous.Window.OnResize.Remove(d.onWindowResizeId)
-		previous.Window.OnDisplayScaleChanged.Remove(d.onScaleId)
+	if b := d.reflow; b != nil && (b.host.Value() != host || b.win.Value() != host.Window) {
+		d.detachReflow()
 	}
 	d.style = style
 	d.stylizer = stylizer
 	d.host = weak.Make(host)
 	d.ApplyStyles()
-	if previous == host && d.onWindowResizeId != 0 {
+	if d.keyboardBound && d.uiMan.Host == host && d.keyboardWindow.Value() != host.Window {
+		d.bindKeyboard(host.Window)
+	}
+	if d.reflow != nil {
 		return
 	}
+	b := &reflowBinding{host: d.host, win: weak.Make(host.Window)}
+	d.reflow = b
 	wd := weak.Make(d)
-	reflow := func() {
+	apply := func() {
 		sd := wd.Value()
-		if sd != nil && sd.host.Value() != nil {
-			sd.host.Value().RunOnMainThread(sd.ApplyStyles)
+		if sd == nil || sd.reflow != b {
+			return
+		}
+		if h := b.host.Value(); h != nil && h.Window != nil && h.Window == b.win.Value() {
+			sd.ApplyStyles()
 		}
 	}
-	d.onWindowResizeId = host.Window.OnResize.Add(reflow)
-	d.onScaleId = host.Window.OnDisplayScaleChanged.Add(reflow)
-	type documentCleanup struct {
-		host         weak.Pointer[engine.Host]
-		eid, scaleID events.Id
-	}
-	runtime.AddCleanup(d, func(dc documentCleanup) {
-		h := dc.host.Value()
-		if h != nil && h.Window != nil {
-			h.Window.OnResize.Remove(dc.eid)
-			h.Window.OnDisplayScaleChanged.Remove(dc.scaleID)
+	reflow := func() {
+		if h := b.host.Value(); h != nil {
+			h.RunOnMainThread(apply)
 		}
-	}, documentCleanup{d.host, d.onWindowResizeId, d.onScaleId})
+	}
+	b.resize = host.Window.OnResize.Add(reflow)
+	b.scale = host.Window.OnDisplayScaleChanged.Add(reflow)
+	d.cleanup = runtime.AddCleanup(d, func(b *reflowBinding) {
+		if h := b.host.Value(); h != nil {
+			h.RunOnMainThread(b.remove)
+		}
+	}, b)
 }
 
 func (h *Document) GetElementById(id string) (*Element, bool) {
@@ -679,12 +708,9 @@ func (d *Document) Destroy() {
 	if d.motionDestroyed {
 		return
 	}
-	if host := d.host.Value(); host != nil && host.Window != nil {
-		host.Window.OnResize.Remove(d.onWindowResizeId)
-		host.Window.OnDisplayScaleChanged.Remove(d.onScaleId)
-	}
-	if d.keyboardBound {
-		d.uiMan.Host.Window.Keyboard.RemoveKeyCallback(d.keyboardCallback)
+	d.detachReflow()
+	if w := d.keyboardWindow.Value(); w != nil {
+		w.Keyboard.RemoveKeyCallback(d.keyboardCallback)
 	}
 	if d.modal != nil {
 		d.CloseDialog(d.modal)

@@ -65,6 +65,7 @@
  <div class="row" title="Save the current grid as an editor preference or restore the saved grid settings."><button id="gridSave" onclick="saveGrid">Save grid defaults</button><button id="gridReset" onclick="resetGrid">Restore grid</button></div>
  </div>
  <div class="section hidden" id="markersFields">
+ <div class="propertyRow" title="Show planned probes in this viewport. Cyan is base density, gold is denser and violet is coarser. Changes to the Stage hide the overlay."><label>GI probe layout</label><input type="checkbox" id="probeMarkers" onchange="toggleProbes" /></div>
  <div class="propertyRow" title="Show icons for the enabled entity types when Helpers is on."><label>Show markers</label><input type="checkbox" id="markersEnabled" onchange="edit" /></div>
  <div class="propertyRow" title="Set the on-screen size of marker icons in pixels, independent of camera distance."><label>Size (12–96 px)</label><input type="number" id="markerSize" onchange="edit" /></div>
  <div class="propertyRow" title="Ghost fades obscured markers to 25% opacity. Visible shows them through geometry. Hidden blocks them behind geometry."><label>Behind geometry</label><select id="markerOcclusion" onchange="edit"></select></div>

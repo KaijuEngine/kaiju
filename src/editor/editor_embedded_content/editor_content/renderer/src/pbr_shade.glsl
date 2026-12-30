@@ -22,7 +22,24 @@ if (skyParams.x > 0.0) {
 	diagnostic = skyTint.w == 1.0 ? vec3(field.w) :
 		skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
 }
-vec3 color = skyTint.w > 0.0 ? diagnostic : pbrFinalColor(ambient, Lo, emission);
+float probeMode = -sceneIndirect.z;
+bool useVertexProbe = probeMode >= vertexProbeMode;
+if (useVertexProbe) probeMode -= vertexProbeMode;
+if (probeMode > 0. && skyTint.w <= 0.) {
+	vec4 probe = vec4(0.);
+	if (useVertexProbe)
+		probe = vertexProbe;
+	else if ((fragFlags & 4u) == 0u)
+		probe = bakedIrradiance(fragPos,N);
+	vec3 bounce = probe.rgb * mod(probeMode,32.);
+	if (probeMode > 64.)
+		diagnostic = vec3(1.-probe.a,probe.a,0.);
+	else if (probeMode > 32.)
+		diagnostic = bounce;
+	else
+		ambient += bounce * albedo * ((1.-metallic)*(1.-transmission)*occlusion);
+}
+vec3 color = skyTint.w > 0.0 || probeMode > 32. ? diagnostic : pbrFinalColor(ambient, Lo, emission);
 #if !defined(OIT) && !defined(KAIJU_ADDITIVE)
 outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion), localResponse);
 #endif

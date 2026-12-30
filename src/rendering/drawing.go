@@ -158,6 +158,7 @@ type Drawings struct {
 	// PreparePending last took, kept for reuse.
 	backDraws      []Drawing
 	spareDraws     []Drawing
+	probeReceivers map[*ShaderDataBase]*Mesh
 	pendingMu      sync.Mutex
 	retiredShadows []*DrawInstanceViewState
 	mutex          sync.RWMutex
@@ -351,7 +352,12 @@ func (d *Drawings) PreparePending(_ uint8) {
 	d.pendingMu.Lock()
 	pending := d.backDraws
 	d.backDraws = d.spareDraws
+	receivers := d.probeReceivers
+	d.probeReceivers = nil
 	d.pendingMu.Unlock()
+	if len(receivers) > 0 {
+		d.regroupProbeReceivers(receivers, pending)
+	}
 	recompile := false
 	for i := 0; i < len(pending); i++ {
 		drawing := &pending[i]
@@ -645,13 +651,19 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		scratch.geometry = GeometryStats{}
 		device.collectShadowFeedback(view.Key(), &scratch.geometry)
 		viewLights, shadowLightIndex := lights, sceneShadow
-		if view.Options.SkyLightOnly {
+		if view.Options.SkyLightOnly || view.Options.ActiveProbeField() != nil {
 			viewLights = view.Options.localLights(lights)
 			shadowLightIndex = viewLights.directionalShadowLightIndex()
 		}
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
 			device.prepareSkylight(state, view)
+			if err := device.prepareProbeField(state, view); err != nil {
+				// Keep drawing the scene with ambient this frame. The next
+				// snapshot falls back to live fixtures without retrying allocation.
+				slog.Error("disabling baked GI for view", "error", err)
+				view.discardFailedProbes()
+			}
 		}
 		view.updateGeometryProjection()
 		target := view.Target()

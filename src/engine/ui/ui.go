@@ -1253,6 +1253,18 @@ func (ui *UI) requestEvent(evtType EventType) bool {
 	return true
 }
 
+// A child can request an exit while the parent's worker updates its flags.
+// Group.lateUpdate checks disabled state after all the workers have joined.
+func (parent *UI) requestParentExit(evtType EventType) {
+	if man := parent.man.Value(); man != nil {
+		if parent.hasEvent(evtType) {
+			man.Group.requestEvent(parent, evtType)
+		}
+	} else {
+		parent.requestEvent(evtType)
+	}
+}
+
 func (ui *UI) eventUpdates() {
 	defer tracing.NewFineRegion("UI.eventUpdates").End()
 	host := ui.Host()
@@ -1456,12 +1468,12 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		if ui.requestEvent(EventTypeEnter) && ui.entity.Parent != nil {
 			parent := FirstOnEntity(ui.entity.Parent)
 			if !parent.usesCSSHover() {
-				parent.requestEvent(EventTypeExit)
+				parent.requestParentExit(EventTypeExit)
 			}
 		}
 		if windowing.HasDragData() {
 			if ui.requestEvent(EventTypeDropEnter) && ui.entity.Parent != nil {
-				FirstOnEntity(ui.entity.Parent).requestEvent(EventTypeDropExit)
+				FirstOnEntity(ui.entity.Parent).requestParentExit(EventTypeDropExit)
 			}
 		}
 	} else if ui.flags.hovering() && !contained {
@@ -1474,7 +1486,6 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		if ui.hasEvent(EventTypeEnter) && ui.entity.Parent != nil {
 			parent := FirstOnEntity(ui.entity.Parent)
 			if !parent.usesCSSHover() {
-				parent.flags.resetHovering()
 				parent.recheckHover()
 			}
 		}
@@ -1507,6 +1518,8 @@ func (ui *UI) recheckHover() {
 		man.yieldMu.Lock()
 		man.yielded = append(man.yielded, ui)
 		man.yieldMu.Unlock()
+	} else {
+		ui.flags.resetHovering()
 	}
 }
 

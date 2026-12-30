@@ -7,7 +7,7 @@ package display
 type PresentMode uint8
 
 const (
-	PresentModeAuto PresentMode = iota // Prefer Mailbox, then VSync.
+	PresentModeAuto PresentMode = iota // Vulkan prefers Mailbox, then Immediate (may tear), then FIFO.
 	PresentModeVSync
 	PresentModeNoVSync // Allow tearing when supported.
 	PresentModeMailbox

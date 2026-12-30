@@ -185,6 +185,12 @@ type rvtMip struct {
 }
 
 func rvtSampler(d textures.TextureData, nearest bool) (terrainvt.TextureSample, error) {
+	return NewBakeTextureSampler(d, nearest)
+}
+
+// NewBakeTextureSampler shares the page writer's repeat addressing, filtering
+// and thread-safe, lazy mip levels with offline surface lighting jobs.
+func NewBakeTextureSampler(d textures.TextureData, nearest bool) (terrainvt.TextureSample, error) {
 	texel, err := d.ColorReader()
 	if err != nil {
 		return nil, err

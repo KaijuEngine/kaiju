@@ -191,7 +191,7 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 			}
 			rgb := "value.rgb"
 			if opt.PBR {
-				rgb = callExpr("shade", "fin.worldPos", "n", "value.rgb", e.output("metallic", "0.0"), e.output("roughness", "0.5"),
+				rgb = callExpr("shade", "fin.vertexGI", "fin.worldPos", "n", "value.rgb", e.output("metallic", "0.0"), e.output("roughness", "0.5"),
 					e.output("occlusion", "1.0"), e.output("emission", "vec3f(0.0)"), e.output("transmission", "0.0"))
 			}
 			alpha := "1.0"

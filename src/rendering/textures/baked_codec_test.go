@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"math"
 	"testing"
+
+	"kaijuengine.com/matrix"
 )
 
 func TestBakeFormats(t *testing.T) {
@@ -84,8 +86,8 @@ func TestBakedHalfRounding(t *testing.T) {
 		if bits&0x7c00 == 0x7c00 {
 			continue
 		}
-		v := unpackHalf(uint16(bits))
-		if int(packHalf(v)) != bits {
+		v := matrix.UnpackHalf(uint16(bits))
+		if int(matrix.PackHalf(v)) != bits {
 			t.Fatalf("%04x decoded %g", bits, v)
 		}
 	}
@@ -96,7 +98,7 @@ func TestBakedHalfRounding(t *testing.T) {
 		{0x1p-25, 0}, {0x1.8p-25, 1}, {0x1p-24, 1}, {0x1p-14, 1024},
 		{1 + 0x1p-11, 0x3c00}, {1 + 3*0x1p-11, 0x3c02}, {-65504, 0xfbff},
 	} {
-		if got := packHalf(p.x); got != p.bits {
+		if got := matrix.PackHalf(p.x); got != p.bits {
 			t.Fatalf("%g got %04x want %04x", p.x, got, p.bits)
 		}
 	}

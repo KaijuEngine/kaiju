@@ -366,7 +366,27 @@ func (host *Host) ApplyStageLighting(id string) {
 		return
 	}
 	if v, ok := host.RenderViews.Default(); ok {
-		v.SetLighting(host.LightingProfiles.Resolve(id, runtime.GOOS))
+		profile := host.LightingProfiles.Resolve(id, runtime.GOOS)
+		if err := v.SetLighting(profile); err != nil {
+			slog.Warn("stage lighting unavailable", "stage", id, "error", err)
+			v.SetProbeField(nil)
+			return
+		}
+		var field *profiles.ProbeField
+		if id != "" && profile.BakedGI.Enabled {
+			var err error
+			field, err = host.LightingProfiles.GIFor(id, runtime.GOOS).Load(host.AssetDatabase())
+			if err == nil && field != nil && host.HasRenderer() {
+				err = host.Window.GpuInstance.PrimaryDevice().CheckProbeCapacity(field)
+				if err != nil {
+					field = nil
+				}
+			}
+			if err != nil {
+				slog.Warn("baked GI unavailable, using live lights", "stage", id, "error", err)
+			}
+		}
+		v.SetProbeField(field)
 		v.SetSkyBake(host.LightingProfiles.BakeFor(id, runtime.GOOS))
 		v.InvalidateSkylight()
 	}
@@ -673,6 +693,9 @@ func (host *Host) Render() {
 	host.Drawings.CaptureFrameData(slot.frame.Lights, slot.frame.Views)
 	if !host.renderCapturedFrame(slot.frame) {
 		host.renderSlot = slot
+	}
+	if host.frameError() != nil {
+		host.Close()
 	}
 	host.workGroup.Execute(matrix.TransformResetWorkGroup, &host.threads)
 }

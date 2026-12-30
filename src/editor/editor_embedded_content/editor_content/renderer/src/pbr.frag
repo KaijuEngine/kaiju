@@ -10,6 +10,7 @@ layout(early_fragment_tests) in;
 
 #define SAMPLER_COUNT   4 // color, normal, metallicRoughness, emissive
 #define SHADOW_SAMPLERS
+#define KAIJU_RECEIVER_PLANE
 
 #define LAYOUT_FRAG_COLOR 0
 #define LAYOUT_FRAG_FLAGS 1
@@ -21,6 +22,8 @@ layout(early_fragment_tests) in;
 #define LAYOUT_FRAG_EMISSIVE 7
 
 #include "kaiju.glsl"
+#define LAYOUT_BAKED_PROBE 9
+#include "baked_probes.glsl"
 #include "pbr_lighting.glsl"
 #include "scene_indirect.glsl"
 #include "sky_visibility.glsl"
@@ -41,11 +44,7 @@ void main() {
 	// remaining texture fetches after the discard, with explicit gradients.
 	vec3 dpdx = dFdx(fragPos);
 	vec3 dpdy = dFdy(fragPos);
-#ifdef KAIJU_OPAQUE
-	// Use the actual triangle, independent of the normal map or smoothing.
-	vec3 face = cross(dpdx, dpdy);
-	receiverPlane = face * inversesqrt(max(dot(face, face), 1e-30));
-#endif
+	setShadowReceiverPlane(dpdx, dpdy);
 	vec2 duvdx = dFdx(fragTexCoords);
 	vec2 duvdy = dFdy(fragTexCoords);
 	float variance = 0.0;

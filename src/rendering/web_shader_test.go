@@ -45,6 +45,36 @@ func checkWebSyntax(t *testing.T, source string) {
 	}
 }
 
+func TestWebVertexOnlyGI(t *testing.T) {
+	// Match the encoded strength, sampling and diagnostic flags in applyProbes.
+	for _, tc := range []struct {
+		name string
+		mode matrix.Float
+		want bool
+	}{
+		{"off", 0, true},
+		{"pixel", -1, false},
+		{"pixel GI only", -33, false},
+		{"pixel coverage", -80, false},
+		{"vertex", -129, true},
+		{"vertex GI only", -161, true},
+		{"vertex coverage", -208, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var u GlobalShaderData
+			u.SceneIndirect[2] = tc.mode
+			u.SkyParams[0] = 32 // sky visibility stays available in both variants
+			if webVertexOnlyGI(&u) != tc.want {
+				t.Fatalf("wrong pipeline for mode %v", tc.mode)
+			}
+			u.reflectionUniforms.settings[0] = 1
+			if webVertexOnlyGI(&u) {
+				t.Fatal("reflections require fragment sampling")
+			}
+		})
+	}
+}
+
 func TestWebStockShaders(t *testing.T) {
 	t.Run("skylight", func(t *testing.T) { checkWebSyntax(t, webSkySolve) })
 	t.Run("vfx", func(t *testing.T) {
@@ -97,13 +127,13 @@ func TestWebMeshVaryings(t *testing.T) {
 	body := materials.MeshCode{
 		Vertex: "    let vertexPosition = meshPosition + .01 * vertexNormal; let vertexUV = meshUV;",
 	}
-	source := webLinkMesh(body, 64, 0, true, false, false)
+	source := webLinkMesh(body, 64, 0, true, false, false, 0)
 	checkWebOpaqueDepth(t, source)
 	if !strings.Contains(source, "let vertexNormal") || strings.Contains(source, "vout.worldNormal") {
 		t.Fatal("displacement needs the normal locally, not as an interpolated output")
 	}
 	body.Fragment = "    if (textureSample(tex0, smp0, fin.uv0).a < read1(base+16u)) { discard; }"
-	source = webLinkMesh(body, 80, 1, true, false, false)
+	source = webLinkMesh(body, 80, 1, true, false, false, 0)
 	checkWebModule(t, source)
 	for _, required := range []string{"vout.uv0 = vertexUV", "vout.base = base", "let base = fin.base;", "discard;"} {
 		if !strings.Contains(source, required) {
@@ -126,7 +156,7 @@ func TestWebMeshInstanceAlignment(t *testing.T) {
 		stride  uint32
 		storage string
 	}{{80, "vec4u"}, {84, "u32"}, {88, "vec2u"}, {92, "u32"}, {96, "vec4u"}} {
-		source := webLinkMesh(body, tc.stride, 0, false, false, false)
+		source := webLinkMesh(body, tc.stride, 0, false, false, false, 0)
 		checkWebModule(t, source)
 		if !strings.Contains(source, "instances: array<"+tc.storage+">;") {
 			t.Errorf("stride %d needs %s storage", tc.stride, tc.storage)
@@ -181,6 +211,9 @@ func TestWebMaterial(t *testing.T) {
 			t.Fatal("lost packed field, alpha cutoff or skinning")
 		}
 		checkWebModule(t, d.WGSL)
+	}
+	if !strings.Contains(mp.Surface.Shader.WGSL, webProbeBinding) || !strings.Contains(mp.Surface.Shader.WGSL, "shade(fin.vertexGI") || strings.Contains(mp.Shadow.Shader.WGSL, webProbeBinding) {
+		t.Fatal("expected baked GI only on the cooked surface")
 	}
 	if !strings.Contains(mp.Surface.Shader.WGSL, "read3(base + 17u)") || strings.Contains(mp.Shadow.Shader.WGSL, "read3(base + 17u)") {
 		t.Fatal("wrong surface/shadow parameter set")

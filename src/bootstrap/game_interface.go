@@ -49,6 +49,12 @@ type WindowScalingProvider interface {
 	AutomaticWindowScaling() bool
 }
 
+// AndroidRenderProvider overrides the project's Android Vulkan raster scale
+// before GPU initialization. Use 25 through 100 percent, or 0 for native.
+type AndroidRenderProvider interface {
+	AndroidRenderPercent() int
+}
+
 // PresentModeProvider optionally supplies the game's saved setting before
 // GPU initialization. Games without this method start in Auto.
 type PresentModeProvider interface {

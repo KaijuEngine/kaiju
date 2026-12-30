@@ -442,7 +442,7 @@ func (p *Panel) paintPanel(man *Manager) {
 		if s != nil && s.nativeHidden && u.IsType(ElementTypeCheckbox) {
 			tex = man.whiteTexture()
 			data.UVs = matrix.Vec4{0, 0, 1, 1}
-			data.FgColor = s.checkBackground
+			data.FgColor = s.backgroundColor
 			data.BorderLen = matrix.Vec2{}
 		}
 		data.Scissor = p.clipBackground(man.native.space.clip)
@@ -477,6 +477,10 @@ func (p *Panel) paintPanel(man *Manager) {
 			custom = pd.drawing.Material
 		}
 		model = u.applyPaintTransform(model)
+		if s != nil && s.backgroundImage != nil && custom == nil && !u.IsType(ElementTypeCheckbox) {
+			tex = p.paintBackgroundImage(man, s, &data, model, size)
+			data.Size2D[2], data.Size2D[3] = matrix.Float(tex.Width), matrix.Float(tex.Height)
+		}
 		if u.IsType(ElementTypeCheckbox) && s != nil && !s.nativeHidden && custom == nil && u.ToCheckbox().paintAccent(man, &data, model) {
 			p.shaderData.SetUIPaintReplaced(true)
 		} else if u.submitPanel(man, tex, &data, model, custom) {

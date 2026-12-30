@@ -4,7 +4,12 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
 )
 
 // restyleRecorder is a Stylizer that only records what a document restyles.
@@ -77,5 +82,95 @@ func TestRestyleOutsideTheDocumentCoversDocument(t *testing.T) {
 	doc.SetElementClasses(detached, "open")
 	if rec.full != 1 || len(rec.elements) != 0 {
 		t.Fatalf("restyled %d elements and the document %d times, want the document once", len(rec.elements), rec.full)
+	}
+}
+
+func newReflowHost() *engine.Host {
+	h := engine.NewHost("reflow", nil, assets.NewMockDB(nil))
+	h.Window = windowing.NewHeadless(800, 600)
+	return h
+}
+
+func TestQueuedReflowAfterHostChange(t *testing.T) {
+	a, b := newReflowHost(), newReflowHost()
+	var d Document
+	rec := &restyleRecorder{}
+	d.SetupStyle(style.StyleSheet{}, a, rec)
+	a.Window.OnResize.Execute()
+	d.SetupStyle(style.StyleSheet{}, b, rec)
+	a.Update(0)
+	if rec.full != 2 {
+		t.Errorf("old host applied styles again, got %d applications", rec.full)
+	}
+	b.Window.OnDisplayScaleChanged.Execute()
+	b.Update(0)
+	if rec.full != 3 {
+		t.Errorf("new host should reflow once, got %d applications", rec.full)
+	}
+	b.Window.OnResize.Execute()
+	d.Destroy()
+	b.Update(0)
+}
+
+func TestQueuedReflowAfterReturningToHost(t *testing.T) {
+	a, b := newReflowHost(), newReflowHost()
+	var d Document
+	defer d.Destroy()
+	rec := &restyleRecorder{}
+	d.SetupStyle(style.StyleSheet{}, a, rec)
+	a.Window.OnResize.Execute()
+	d.SetupStyle(style.StyleSheet{}, b, rec)
+	d.SetupStyle(style.StyleSheet{}, a, rec)
+	a.Update(0)
+	if rec.full != 3 {
+		t.Errorf("obsolete resize survived rebinding, got %d applications, want 3", rec.full)
+	}
+	a.Window.OnDisplayScaleChanged.Execute()
+	a.Update(0)
+	if rec.full != 4 {
+		t.Errorf("new binding should reflow once, got %d applications, want 4", rec.full)
+	}
+}
+
+func TestDocumentWindowReplacement(t *testing.T) {
+	for _, rebind := range []bool{false, true} {
+		h := newReflowHost()
+		old := h.Window
+		d := Document{uiMan: &ui.Manager{Host: h}}
+		rec := &restyleRecorder{}
+		d.SetupStyle(style.StyleSheet{}, h, rec)
+		d.EnableKeyboardNavigation()
+		old.OnResize.Execute()
+		h.Window = windowing.NewHeadless(800, 600)
+		var calls int
+		h.Window.OnResize.Add(func() { calls++ })
+		h.Window.OnDisplayScaleChanged.Add(func() { calls++ })
+		h.Window.Keyboard.AddKeyCallback(func(int, hid.KeyState) { calls++ })
+		h.Update(0)
+		if rec.full != 1 {
+			t.Error("resize from the replaced window applied styles")
+		}
+		if rebind {
+			d.SetupStyle(style.StyleSheet{}, h, rec)
+			if d.keyboardWindow.Value() != h.Window {
+				t.Error("keyboard navigation stayed on the old window")
+			}
+			h.Window.OnResize.Execute()
+			h.Update(0)
+			if rec.full != 3 {
+				t.Errorf("expected one reflow on the new window, got %d applications", rec.full)
+			}
+			calls = 0
+		}
+		d.Destroy()
+		if !old.OnResize.IsEmpty() || !old.OnDisplayScaleChanged.IsEmpty() {
+			t.Errorf("document left listeners on original window (rebind=%t)", rebind)
+		}
+		h.Window.OnResize.Execute()
+		h.Window.OnDisplayScaleChanged.Execute()
+		h.Window.Keyboard.SetKeyDown(hid.KeyboardKeyTab)
+		if calls != 3 {
+			t.Errorf("replacement window received %d callbacks, want 3 (rebind=%t)", calls, rebind)
+		}
 	}
 }

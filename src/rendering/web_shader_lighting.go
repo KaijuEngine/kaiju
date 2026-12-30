@@ -251,7 +251,20 @@ fn fog(p:vec3f,color:vec3f)->vec3f {
     }
     return mix(scatter/max(1e-6,tau),color,exp(-tau));
 }
-fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:vec3f,transmission:f32)->vec3f {
+`
+
+// Even uniform branches can reserve registers for all eight probe taps
+// and environment lookups on mobile GPUs. Specialize only two variants.
+// Use the final uploaded values so absent fields and diagnostics follow
+// the same decisions in the pipeline key and the shader.
+func webVertexOnlyGI(u *GlobalShaderData) bool {
+	mode := -u.SceneIndirect[2]
+	return (mode <= 0 || mode >= 128) && u.reflectionUniforms.settings[0] <= 0
+}
+
+const webMeshShade = webProbeSample + `
+override sampleFragmentProbes:bool = true;
+fn shade(vertexGI:vec4f,p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:vec3f,transmission:f32)->vec3f {
     // Compute derivatives before divergent light selection. Normal maps
     // affect shading but do not change the surface rasterized into depth.
     let receiver = cross(dpdx(p),dpdy(p));
@@ -269,7 +282,7 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         let reflected=mix(mix(g[681].rgb,select(g[682].rgb,g[680].rgb,y>0.0),abs(y)),front,rough*rough);
         var spec:vec3f;
         var env=Environment(mix(front,irradiance(-n.y),transmission),reflected);
-        if(g[699].x>0.0) {
+        if(sampleFragmentProbes && g[699].x>0.0) {
             spec=envFresnel(f0,nv,rough);
             env=localEnvironment(p,n,reflect(-v,n),rough,transmission,env);
         } else {
@@ -292,6 +305,20 @@ fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:
         if(g[698].w==1.0){return vec3f(field.w);}
         if(g[698].w==2.0){return bent*0.5+0.5;}
         if(g[698].w>0.0){return vec3f(1.0-min(visibility,ao));}
+    }
+    // Same packed mode and diagnostic precedence as pbr_shade.glsl.
+    var mode=-g[685].z;
+    if(mode>0. && g[698].w<=0.){
+        var gi=vec4f(0);
+        let vertex=mode>=128.;
+        if(vertex){mode-=128.;}
+        if(vertexGI.w>=0.){
+            if(vertex){gi=vertexGI;}else if(sampleFragmentProbes){gi=bakedIrradiance(p,n);}
+        }
+        let bounce=gi.rgb*(mode%32.);
+        if(mode>64.){return vec3f(1.-gi.w,gi.w,0);}
+        if(mode>32.){return bounce;}
+        ambient+=bounce*albedo*((1.-metal)*(1.-transmission)*saturate(ao));
     }
     var radiance = ambient+emission;
     let a2=rough*rough*rough*rough;

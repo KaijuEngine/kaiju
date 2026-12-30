@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -73,6 +74,8 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 	}
 	g.handle = unsafe.Pointer(instance)
 	g.validationEnabled = validationEnabled
+	const colors = vulkan_const.ExtSwapchainColorSpaceExtensionName
+	g.extendedColorSpace = slices.Contains(extensions, colors) || slices.Contains(extensions, colors+"\x00")
 	return nil
 }
 

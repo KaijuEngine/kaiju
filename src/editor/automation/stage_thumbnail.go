@@ -22,6 +22,7 @@ func RenderStageThumbnail(ctx context.Context, root, id string, cfg lighting.Con
 	frame, err := runProduction(ctx, productionRequest{
 		Root: root, StageThumbnail: id, Width: 640, Height: 360, Frames: 1, Settle: 12,
 		Profile: cfg.Resolve(id, runtime.GOOS), Bake: cfg.BakeFor(id, runtime.GOOS),
+		GI:  cfg.GIFor(id, runtime.GOOS),
 		Eye: matrix.Vec3{1, 1, 1}, Up: matrix.Vec3Up(), FOV: 55,
 	})
 	return frame.PNG, err

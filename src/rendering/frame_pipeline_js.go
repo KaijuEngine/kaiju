@@ -23,6 +23,7 @@ type webPipelineKey struct {
 	compare            gpu_enums.CompareOp
 	test, write, blend bool
 	geometryDebug      bool
+	vertexOnlyGI       bool
 	compact            bool
 	src, dst           string
 	alphaSrc, alphaDst string
@@ -32,6 +33,7 @@ type webPipeline struct {
 	pipeline, layout js.Value
 	err              error
 	localLighting    bool
+	probes           bool
 	compact          bool
 }
 
@@ -83,6 +85,7 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	}
 	shadow := key.pass == "shadow"
 	p.localLighting = !shadow && strings.Contains(code, webLightGridBinding)
+	p.probes = !shadow && strings.Contains(code, webProbeBinding)
 	if !shadow {
 		for i := range MaxCascades {
 			bind(19+i, "texture", webDict{"sampleType": "depth"})
@@ -92,8 +95,18 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 		// particle light selection alongside all six deformation slots.
 		bindings = append(bindings, webDict{"binding": 26, "visibility": 2, "buffer": webDict{"type": "read-only-storage"}})
 		if p.localLighting {
-			bind(27, "buffer", webDict{"type": "read-only-storage", "hasDynamicOffset": true})
+			// PBR uses the grid only in fragments. Its vertex stage has
+			// instances, probes and up to six deformation buffers. Cinematic
+			// particles use the grid in both stages and have no GI binding.
+			stages := 3
+			if p.probes {
+				stages = 2
+			}
+			bindings = append(bindings, webDict{"binding": 27, "visibility": stages, "buffer": webDict{"type": "read-only-storage", "hasDynamicOffset": true}})
 			bindings = append(bindings, webDict{"binding": 28, "visibility": 2, "texture": webDict{"sampleType": "depth"}})
+		}
+		if p.probes {
+			bind(29, "buffer", webDict{"type": "read-only-storage"})
 		}
 		if isVFXVertex(key.shader.data.Vertex) || key.shader.data.samplesScene {
 			bind(23, "texture", webDict{"sampleType": "depth"})
@@ -181,7 +194,12 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	// Opaque casters output only clip position. Alpha-tested casters and
 	// older cooked shaders still provide their original fragment stage.
 	if !shadow || strings.Contains(code, "@fragment") {
-		desc["fragment"] = webDict{"module": module, "entryPoint": fragment, "targets": targets}
+		stage := webDict{"module": module, "entryPoint": fragment, "targets": targets}
+		// Previously cooked material shaders have no specialization constant.
+		if key.vertexOnlyGI && !key.geometryDebug && p.probes && strings.Contains(code, "override sampleFragmentProbes:") {
+			stage["constants"] = webDict{"sampleFragmentProbes": 0}
+		}
+		desc["fragment"] = stage
 	}
 	p.pipeline = b.device.Call("createRenderPipeline", desc)
 	return p, nil
@@ -206,6 +224,7 @@ type webPass struct {
 	mesh          *webMesh
 	color, depth  *webTexture
 	readOnly      bool
+	vertexOnlyGI  bool
 }
 
 // WebGPU permits sampling the pass depth attachment only in read-only mode.
@@ -237,6 +256,7 @@ func (p *webPass) pipelineKey(mat *Material, debug bool) webPipelineKey {
 	pipe := &mat.pipelineInfo
 	key := webPipelineKey{shader: mat.Shader, pass: mat.renderPass.construction.Name, format: p.format, textures: len(mat.Textures),
 		geometryDebug: debug,
+		vertexOnlyGI:  p.vertexOnlyGI,
 		raster:        pipe.Rasterization, topology: pipe.InputAssembly.Topology, compare: pipe.DepthStencil.DepthCompareOp,
 		test: pipe.DepthStencil.DepthTestEnable, write: pipe.DepthStencil.DepthWriteEnable,
 		src: "src-alpha", dst: "one-minus-src-alpha", alphaSrc: "one", alphaDst: "one-minus-src-alpha"}
@@ -380,6 +400,9 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	}
 	if p.cascade < 0 {
 		k.sky = b.sky.current
+		if pipeline.probes {
+			k.probes = b.probes.binding(b)
+		}
 		if pipeline.localLighting {
 			k.lightGrid, k.localDepth = p.lightGrid, p.localDepth
 			if k.lightGrid.size == 0 {
@@ -482,6 +505,7 @@ type webBindingKey struct {
 	lightGrid                webRange
 	localDepth               *webTexture
 	sky                      *webSkyBuffer
+	probes                   *webProbeBuffer
 	extra                    [6]webStorage
 	textures                 [webMaxTextures]*webTexture
 	linear                   uint8
@@ -540,6 +564,9 @@ func (b *webGPU) createBindings(k webBindingKey) js.Value {
 		}
 		entries = append(entries, webEntry(22, b.comparison))
 		entries = append(entries, webEntry(26, webDict{"buffer": k.sky.field}))
+		if k.probes != nil {
+			entries = append(entries, webEntry(29, webDict{"buffer": k.probes.buffer}))
+		}
 	}
 	if k.localDepth != nil {
 		entries = append(entries, webEntry(27, k.lightGrid.resource(b)), webEntry(28, k.localDepth.view))

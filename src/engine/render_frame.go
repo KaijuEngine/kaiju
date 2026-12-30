@@ -79,8 +79,8 @@ func (host *Host) captureRenderFrame(slot *renderFrameStorage) {
 	slot.window = renderWindowSnapshot{window: host.Window, width: width, height: height}
 	slot.primary.Capture(host.Cameras.Primary.Camera)
 	slot.ui.Capture(host.Cameras.UI.Camera)
-	lights := host.lighting.Lights.Capture(slot.frame.Lights.Lights)
 	views := host.captureRenderViews(slot)
+	lights := host.lighting.Lights.CaptureViews(slot.frame.Lights, views)
 	slot.frame = RenderFrame{
 		ID:            host.Frame(),
 		Window:        &slot.window,
