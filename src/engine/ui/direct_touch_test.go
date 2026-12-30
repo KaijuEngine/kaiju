@@ -22,7 +22,7 @@ func TestTouchButtonNavigation(t *testing.T) {
 	clicks := 0
 	button.AddEvent(EventTypeClick, func() { clicks++ })
 	pos := button.entity.Transform.WorldPosition()
-	x, y := pos.X()+uiPerfWindowWidth/2, uiPerfWindowHeight/2-pos.Y()
+	x, y := float32(pos.X())+uiPerfWindowWidth/2, uiPerfWindowHeight/2-float32(pos.Y())
 	w.Touch.SetDown(1, x, y, uiPerfWindowHeight)
 	sc.touchFrame()
 	w.Touch.SetUp(1, x, y, uiPerfWindowHeight)
@@ -61,7 +61,7 @@ func TestDirectSliderDrag(t *testing.T) {
 			sc.step(nil)
 		}
 		pos := s.entity.Transform.WorldPosition()
-		x, y := pos.X()+uiPerfWindowWidth/2, uiPerfWindowHeight/2-pos.Y()
+		x, y := float32(pos.X())+uiPerfWindowWidth/2, uiPerfWindowHeight/2-float32(pos.Y())
 		w.Touch.SetDown(7, x, y, uiPerfWindowHeight)
 		sc.touchFrame()
 		if s.Value() < .49 || s.Value() > .51 {
