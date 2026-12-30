@@ -14,10 +14,10 @@ a wall or turning off a fixed lamp cannot change the stored light.
 2. Open **Lighting → Bake** or follow **Baked GI probes** from **GI**.
    Choose the Stage and target platform. Baking creates an override for this
    Stage. For a phone build, choose Android explicitly.
-3. Choose **Inspect layout**. Review probe count, memory and spacing. Use
+3. Choose **Review → Inspect layout**. Review probe count, memory and spacing. Use
    **Previous** and **Next** to check how each mesh participates and why.
    Fix any moving object listed as static before starting production.
-4. Select **Preview**. Keep editing while the job runs or choose **Cancel job**.
+4. Select **Preview**. Keep editing while the job runs or choose **Cancel**.
    For repeated edits, enable **Auto preview** on the Bake tab. A preview uses
    at most 16 samples per probe and one bounce. It never replaces the saved
    production field.
@@ -27,7 +27,7 @@ a wall or turning off a fixed lamp cannot change the stored light.
    of thin walls and the thresholds between rooms. Restore `off` for normal
    shading before saving.
 6. Choose **Bake production**. Check the device, warnings and result size.
-   Save the Lighting profile. Reopen the Stage and use **Check bake** to
+   Save the Lighting profile. Reopen the Stage and use **Review → Check bake** to
    verify the saved result. Run Play with the matching platform profile.
 
 The **Use baked GI** switch controls sampling. A production bake enables it.
@@ -35,6 +35,40 @@ The **Use baked GI** switch controls sampling. A production bake enables it.
 there after Save. The [sky visibility bake](lighting.md#bake-a-fixed-area)
 in **Sky & AO** controls how much sky reaches a point. It remains separate
 from diffuse GI probes.
+
+## Choose quality and review placement
+
+Open **Lighting → Bake**. The **Bake** section shows runtime settings and
+the last result. **Quality** contains the device, spacing, memory and tracing
+controls. **Review** shows the layout, warnings and mesh contributions.
+
+| Quality preset | Samples per probe | Bounces |
+| --- | ---: | ---: |
+| Draft | 16 | 1 |
+| Medium | 64 | 2 |
+| High | 128 | 3 |
+| Production | 256 | 4 |
+
+A preset changes only samples and bounces. Device, spacing, seed and platform
+memory limits stay as configured. Editing the counts selects the matching
+preset or displays **Custom**. The Production preset sets tracing effort.
+**Bake production** runs a savable bake using the current settings, including
+custom values. **Preview** still uses the faster preview limits.
+
+In **Review**, turn on **Show probes**. In Stage, use **Viewport Display →
+Markers → GI probe layout**. Keep Helpers enabled. Each cross marks a planned
+probe, with cyan for base spacing, gold for finer spacing and violet for
+coarser spacing. Large layouts show a representative subset of at most
+8,192 markers. The readout gives the displayed and planned counts.
+After a Stage edit, inspect again to refresh the layout. These editor
+helpers have no effect on the baked data or the game.
+
+Use **Locate** to frame a coverage warning and draw its bounds in red.
+With multiple warnings, browse them with **Previous warning** and **Next
+warning**, then choose **Locate**. A local light warning shows the line
+from the light to the first uncovered axis endpoint of its range, with
+padding for visibility. This is a placement hint. Check the baked
+**coverage** view to see the actual contribution on surfaces.
 
 ## Choose where to sample the field
 
@@ -99,7 +133,7 @@ otherwise classified as static.
 The layout uses the bounds of static geometry and contributing local lights.
 It adds detail around groups of objects, emissive surfaces and local lights.
 An object outside the current camera view can still cast a shadow or bounce
-light. To adjust placement, add **GI Volume** to a named Stage entity. Set
+light. To adjust placement, add **GI Probe Volume** to a named Stage entity. Set
 **Size** in local units. Its world bounds enclose the transformed box.
 Switch **Enabled** off to ignore the volume.
 
@@ -243,6 +277,37 @@ Use the same `platform` for all operations. An empty string means the
 Stage-wide scope. Omitting it from `gi_bake` targets the whole Stage, while
 `gi_inspect` defaults to the host platform. A Stage and platform override
 wins over the Stage-wide profile.
+
+### Control quality, markers and warning navigation over MCP
+
+Use `execute` with this Lua to set a preset and inspect placement. Explicit
+`samples` or `bounces` in the same patch override the preset. Inspect
+`quality` for the resolved name and `qualities` for the available presets.
+
+```lua
+kaiju.render.configure{stage=true, platform="android", bakedGI={quality="high"}}
+return kaiju.render.gi_inspect{platform="android", layout=true, limit=50}
+```
+
+`layout.grids` provides each grid's origin, dimensions, spacing, zero-based
+offset and count in the complete list of non-excluded positions. Read
+`layout.issues` for warning IDs, messages, optional entity IDs, centers
+and half-extents. Positions and issues use the same pagination as mesh
+classifications. The marker limit does not affect these results.
+
+For visual navigation attach to Stage or Lighting and use separate
+`execute` calls. In Stage omit `section`. In Lighting choose `main`,
+`quality` or `review`. For example, show the Android layout in Lighting
+with `kaiju.viewport.gi_probes{platform="android",section="review",enabled=true}`.
+To frame a warning, pass its returned ID as `focus` in a new call, such as
+`kaiju.viewport.gi_probes{platform="android",focus="range/<light-id>"}`.
+Replace the example ID with one from the current layout. Unknown IDs fail.
+Read `kaiju.viewport.gi_status()` for the section, platform, visibility,
+focus ID and shown/total counts. Capture the viewport and hide the markers
+with `kaiju.viewport.gi_probes{enabled=false}`. These commands affect only
+the editor view.
+
+### Inspect, bake and save
 
 - **Inspect layout and Check bake** use `render.gi_inspect`. Read
   `classifications` for the reason behind each contribution and

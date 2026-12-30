@@ -196,6 +196,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
 		"KaijuLightingPatch":  lightingPatch,
 		"KaijuBakedGI": {
+			opt("quality", "'draft'|'medium'|'high'|'production'"),
 			opt("sampling", "'auto'|'pixel'|'vertex'"),
 			opt("enabled", "boolean"), opt("autoPreview", "boolean"),
 			opt("backend", "'auto'|'cpu'|'compute'|'hardware'"), opt("debug", "'off'|'gi'|'coverage'"),
@@ -203,6 +204,7 @@ func extensionClasses() map[string][]luaField {
 			opt("samples", "integer"), opt("bounces", "integer"), opt("workers", "integer"), opt("seed", "integer"),
 		},
 		"KaijuGIBake":        {opt("platform", "string"), opt("preview", "boolean"), opt("async", "boolean"), opt("remove", "boolean")},
+		"KaijuGIOverlay":     {opt("enabled", "boolean"), opt("platform", "string"), opt("focus", "string"), opt("section", "'main'|'quality'|'review'")},
 		"KaijuGIInspect":     {opt("platform", "string"), opt("entity", "string"), opt("offset", "integer"), opt("limit", "integer"), opt("layout", "boolean")},
 		"KaijuGIJob":         {field("jobId", "string")},
 		"KaijuGIStatus":      {opt("jobId", "string")},
@@ -464,7 +466,9 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuGIStatus", "table", true
 		case "viewport.configure":
 			options, result, optional = "KaijuDisplayOptions", "table", false
-		case "viewport.display", "viewport.reset", "viewport.camera_status":
+		case "viewport.gi_probes":
+			options, result, optional = "KaijuGIOverlay", "boolean", false
+		case "viewport.display", "viewport.reset", "viewport.camera_status", "viewport.gi_status":
 			return []luaFunction{fn("kaiju."+op.Name, "table")}
 		case "render.environment":
 			options, result, optional = "KaijuEnvironment", "table", false

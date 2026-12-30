@@ -113,6 +113,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		},
 		"giCompare":   func(*document.Element) { w.previewGI() },
 		"probeAction": func(e *document.Element) { w.probeAction(e.Attribute("data-action")) },
+		"bakeSection": func(e *document.Element) { w.probeSection(e.Attribute("data-section")) },
 		"bakeEdit":    func(e *document.Element) { w.editProbes(e.Attribute("id")) },
 		"giExpand": func(*document.Element) {
 			w.giExpanded = !w.giExpanded
@@ -157,6 +158,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("giFiltering", []string{"Device default", "Trilinear", "2× anisotropic", "4× anisotropic", "8× anisotropic", "16× anisotropic"}, giLimits)
 	options("giBackend", []string{"Auto", "Ray queries", "Ray pipeline"}, []string{"auto", "query", "pipeline"})
 	options("bakeBackend", []string{"Automatic", "CPU", "GPU compute", "GPU hardware RT"}, probeBackends)
+	options("bakeQuality", []string{"Draft", "Medium", "High", "Production", "Custom"}, probeQualities)
 	options("bakeDebug", []string{"Shaded", "Baked GI only", "Coverage"}, probeDebug)
 	options("bakeSampling", []string{"Automatic", "Per pixel", "Per vertex"}, probeSampling)
 	for _, form := range forms {
@@ -169,9 +171,13 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		}
 		s.PickOptionWithoutEvent(0)
 	}
+	w.DisplayPanel.ProbePlatform = func() string { _, platform := w.scope(); return platform }
 	return w.DisplayPanel.Init(ed, &w.UiMan, w.el("lightingDisplay"), true)
 }
 func (w *Workspace) panel(active string) {
+	if active != "probes" && w.el("probesTab").HasClass("active") {
+		w.ed.StageView().HideProbeLayout()
+	}
 	leaveGI := w.el("giTab").HasClass("active") && active != "gi"
 	for _, name := range []string{"profile", "sky", "shadow", "atmosphere", "reflections", "post", "rayTracing", "gi", "probes"} {
 		if name == active {

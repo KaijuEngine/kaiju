@@ -24,7 +24,7 @@ func TestLayoutAutomaticAndOverrides(t *testing.T) {
 		Volumes: []Volume{
 			{Mode: "include", Min: matrix.Vec3{20, 0, 0}, Max: matrix.Vec3{21, 2, 1}},
 			{Mode: "density", Min: matrix.Vec3{9, 1, -1}, Max: matrix.Vec3{11, 3, 1}, Spacing: .25},
-			{Mode: "exclude", Min: matrix.Vec3{8, 1, -1}, Max: matrix.Vec3{9, 3, 1}},
+			{ID: "door", Mode: "exclude", Min: matrix.Vec3{8, 1, -1}, Max: matrix.Vec3{9, 3, 1}},
 		},
 	}
 	settings := lighting.BakedGI{Spacing: 1, MemoryMiB: 1}
@@ -36,6 +36,19 @@ func TestLayoutAutomaticAndOverrides(t *testing.T) {
 		t.Fatalf("unexpected grids: %+v, warnings: %v", p.Grids, p.Warnings)
 	}
 	again, err := Layout(t.Context(), scene, settings)
+	if len(p.Issues) < 2 || p.Issues[0].ID != "overlap/door" || p.Issues[1].ID != "exclude/door" || p.Issues[1].Center != (matrix.Vec3{8.5, 2, 0}) {
+		t.Fatalf("missing volume diagnostics: %+v", p.Issues)
+	}
+	n := 0
+	for i, r := range p.Regions {
+		if r.Offset != n || r.Spacing != p.Grids[i].Spacing {
+			t.Fatal("probe range does not match filtered layout")
+		}
+		n += r.Count
+	}
+	if n != len(p.Positions) {
+		t.Fatal("excluded probes in overlay")
+	}
 	if err != nil || !slices.Equal(p.Grids, again.Grids) || !slices.Equal(p.Positions, again.Positions) {
 		t.Fatal("nondeterministic layout", err)
 	}
@@ -158,6 +171,9 @@ func TestLayoutWarnsWhenLightExtendsOutsideCoverage(t *testing.T) {
 	p, err := Layout(t.Context(), s, cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(p.Issues) != 1 || p.Issues[0].Extent.Length() == 0 {
+		t.Fatalf("missing light focus: %+v", p.Issues)
 	}
 	if len(p.Warnings) == 0 || p.MemoryBytes > 1<<20 {
 		t.Fatalf("live lamp altered coverage or range warning absent: %v", p.Warnings)

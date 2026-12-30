@@ -33,6 +33,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
+	lightComponent "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	motionComponent "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -517,6 +518,19 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			entityIdInput = fields[i].Children[9]
 		}
 		label := propertyWordBoundary.ReplaceAllString(g.Fields[i].Name, "$1 $2")
+		switch g.Gen.RegisterKey {
+		case lightComponent.GIVolumeKey():
+			switch field.Name {
+			case "Mode":
+				label = "Placement"
+			case "Size", "Spacing":
+				label += " (m)"
+			}
+		case lightComponent.GIContributionKey():
+			if field.Name == "Mode" {
+				label = "Participation"
+			}
+		}
 		nameSpan.InnerLabel().SetText(label)
 		fields[i].SetAttribute("data-search", strings.ToLower(label+" "+field.Name))
 		slot := g.Fields[i].Idx
@@ -530,8 +544,16 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				sel.ClearOptions()
 				opts := []ui.SelectOption{}
 				if len(optionsSelect) > 0 {
-					for i := range optionsSelect {
-						opts = append(opts, ui.SelectOption{Name: optionsSelect[i], Value: optionsSelect[i]})
+					for _, value := range optionsSelect {
+						name := value
+						if value != "" && ((g.Gen.RegisterKey == lightComponent.BindingKey() && field.Name == "BakeMode") ||
+							((g.Gen.RegisterKey == lightComponent.GIVolumeKey() || g.Gen.RegisterKey == lightComponent.GIContributionKey()) && field.Name == "Mode")) {
+							name = strings.ToUpper(value[:1]) + value[1:]
+							if value == "realtime" {
+								name = "Real-time"
+							}
+						}
+						opts = append(opts, ui.SelectOption{Name: name, Value: value})
 					}
 				} else {
 					for k, raw := range field.Enum {
@@ -1456,6 +1478,14 @@ func (dui *WorkspaceDetailsUI) removeEntityData(e *document.Element) {
 }
 
 func componentTitle(name string, g codegen.GeneratedType) string {
+	switch g.RegisterKey {
+	case lightComponent.GIContributionKey():
+		return "GI Contribution"
+	case lightComponent.GIVolumeKey():
+		return "GI Probe Volume"
+	case lightComponent.BindingKey():
+		return "Light"
+	}
 	if g.RegisterKey == motionComponent.BindingKey() {
 		return "Motion FX"
 	}

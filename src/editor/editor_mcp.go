@@ -588,6 +588,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return ed.stageView.Navigation.Inspect(ed.stageView.OnNavigationPanel), nil
 			}
 			return ed.stageView.Navigation.Apply(args, ed.stageView.OnNavigationPanel)
+		case "viewport.gi_probes", "viewport.gi_status":
+			return ed.probeViewport(ctx, name, args)
 		case "viewport.camera_status":
 			if len(args) != 0 {
 				return nil, errors.New("viewport.camera_status takes no options")

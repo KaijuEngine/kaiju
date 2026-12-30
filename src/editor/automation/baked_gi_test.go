@@ -67,11 +67,22 @@ func TestBakedGIAutomation(t *testing.T) {
 	run(t, h, `
  local r=kaiju.render
  assert(r.gi_status().state=="idle")
+ r.configure{stage=true,platform="android",bakedGI={quality="draft"}}
+ assert(r.gi_inspect{platform="android"}.quality=="draft")
+ r.configure{stage=true,platform="android",bakedGI={quality="high",spacing=.5,memoryMiB=3,seed=12}}
+ local android=r.gi_inspect{platform="android"}
+ assert(android.quality=="high" and android.settings.samples==128 and android.settings.bounces==3)
+ assert(#android.qualities==4 and r.gi_inspect{platform=""}.quality=="medium")
+ r.configure{stage=true,platform="android",bakedGI={quality="draft",samples=7}}
+ android=r.gi_inspect{platform="android"}
+ assert(android.quality=="custom" and android.settings.samples==7 and android.settings.bounces==1)
+ assert(android.settings.spacing==.5 and android.settings.memoryMiB==3 and android.settings.seed==12)
  r.configure{stage=true,bakedGI={backend="cpu",samples=2,bounces=1,spacing=1,memoryMiB=1,seed=51,workers=1}}
  r.configure{stage=true,bakedGI={debug="coverage"}}
  assert(r.settings().effective.bakedGI.samples==2)
  local x=r.gi_inspect{layout=true,limit=1}
  assert(x.layout.probes>0 and x.layout.bytes>0 and x.nextOffset==1)
+ assert(x.layout.grids[1].offset==0 and x.layout.grids[1].count>0)
  assert(x.classifications[1].mode=="static")
  local preview=r.gi_bake{preview=true}
  assert(preview.preview and preview.backend=="cpu" and preview.bytes>0)
@@ -88,6 +99,7 @@ func TestBakedGIAutomation(t *testing.T) {
 	}
 	reject("kaiju.render.save{}")
 	reject("kaiju.render.configure{bakedGI={backend='unknown'}}")
+	reject("kaiju.render.configure{bakedGI={quality='unknown'}}")
 	reject("kaiju.render.configure{bakedGI={sampling='unknown'}}")
 	reject("kaiju.render.gi_inspect{limit=201}")
 	reject("kaiju.render.gi_cancel{jobId='not-mine'}")

@@ -18,6 +18,7 @@ import (
 var probeBackends = []string{"auto", "cpu", "compute", "hardware"}
 var probeDebug = []string{"off", "gi", "coverage"}
 var probeSampling = []string{"auto", "pixel", "vertex"}
+var probeQualities = []string{"draft", "medium", "high", "production", "custom"}
 var probeNumbers = []numberField{
 	{"bakeSpacing", "Spacing (m)", "Base distance between samples. Smaller spacing can improve detail and increase memory use."},
 	{"bakeMemory", "Memory (MiB)", "Set to 0 for platform defaults, or 1 to 512 MiB. The baker reduces density to fit both the CPU field and the shared GPU buffer."},
@@ -29,6 +30,13 @@ var probeNumbers = []numberField{
 }
 
 type probeUI struct {
+	section         string
+	issues          []gibake.CoverageIssue
+	issue           int
+	inspected       bool
+	warnings        []string
+	spacing         matrix.Float
+	memory          int
 	job             *authoring.GIJob
 	observed        string
 	regions         int
@@ -52,6 +60,19 @@ func (w *Workspace) editProbes(id string) {
 	p := w.config.Resolve(w.scope())
 	g := &p.BakedGI
 	switch id {
+	case "bakeQuality":
+		name := w.el(id).UI.ToSelect().Value()
+		if name == "custom" {
+			w.invalid = false
+			w.probeSection("quality")
+			w.refreshQuality(*g)
+			w.probeMessage("Edit samples or bounces for custom quality.")
+			return
+		}
+		if err := g.SetQuality(name); err != nil {
+			w.status(err.Error())
+			return
+		}
 	case "bakeEnabled":
 		g.Enabled = w.el(id).UI.ToCheckbox().IsChecked()
 	case "bakeAuto":
@@ -103,16 +124,20 @@ func (w *Workspace) refreshProbes(s lighting.BakedGI) {
 	state := &w.probes
 	stage := w.ed.StageView().Manager().StageId()
 	if state.stage != stage || state.platform != platform {
+		w.resetLayout()
 		state.stage, state.platform = stage, platform
-		state.classes, state.offset = nil, 0
 		state.pending = .6
 		w.probeMessage("Inspect coverage before baking.")
-		w.el("bakeEntities").InnerLabel().SetText("Inspect layout to list contributors.")
 	}
 	state.preview = nil
 	w.el("bakeEnabled").UI.ToCheckbox().SetCheckedWithoutEvent(s.Enabled)
 	w.el("bakeAuto").UI.ToCheckbox().SetCheckedWithoutEvent(s.AutoPreview)
 	g := s.Defaults(platform)
+	if state.inspected && (state.spacing != g.Spacing || state.memory != g.MemoryMiB) {
+		w.resetLayout()
+	}
+	state.spacing, state.memory = g.Spacing, g.MemoryMiB
+	w.refreshQuality(g)
 	w.el("bakeBackend").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(probeBackends, g.Backend)))
 	w.el("bakeDebug").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(probeDebug, g.Debug)))
 	w.el("bakeSampling").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(probeSampling, g.Sampling)))
@@ -142,17 +167,22 @@ func (w *Workspace) probeSummary(g *lighting.GIBake) {
 		if g.Fallback != "" {
 			text += "\n" + g.Fallback
 		}
-		if len(g.Warnings) > 0 {
-			text += "\n" + strings.Join(g.Warnings, "\n")
-		}
 	}
+	w.probes.warnings = nil
+	if g != nil {
+		w.probes.warnings = g.Warnings
+	}
+	w.refreshIssues()
 	w.el("bakeSummary").InnerLabel().SetText(text)
 }
+
+const contributorsPerPage = 2
 
 func (w *Workspace) showClassifications() {
 	s := &w.probes
 	var buf strings.Builder
-	end := min(len(s.classes), s.offset+6)
+	end := min(len(s.classes), s.offset+contributorsPerPage)
+	w.el("bakeContributorNav").UI.SetVisibility(len(s.classes) > contributorsPerPage)
 	if len(s.classes) == 0 {
 		buf.WriteString("No geometry")
 	}
@@ -179,11 +209,14 @@ func (w *Workspace) probeAction(action string) {
 		return
 	}
 	switch action {
+	case "focus", "prevIssue", "nextIssue", "markers", "inspect":
+		w.reviewAction(action)
+		return
 	case "previous", "next":
 		if action == "previous" {
-			s.offset = max(0, s.offset-6)
-		} else if s.offset+6 < len(s.classes) {
-			s.offset += 6
+			s.offset = max(0, s.offset-contributorsPerPage)
+		} else if s.offset+contributorsPerPage < len(s.classes) {
+			s.offset += contributorsPerPage
 		}
 		w.showClassifications()
 		return
@@ -219,29 +252,6 @@ func (w *Workspace) probeAction(action string) {
 			return
 		}
 		w.probeMessage("Production bake matches the Stage.")
-	case "inspect":
-		classes, err := d.GIClassifications(ctx)
-		if err != nil {
-			w.probeMessage(err.Error())
-			return
-		}
-		s.classes, s.offset = classes, 0
-		w.showClassifications()
-		scene, err := d.GIScene(ctx, w.config, platform, true)
-		if err != nil {
-			w.probeMessage(err.Error())
-			return
-		}
-		plan, err := gibake.Layout(ctx, scene, w.config.Resolve(stage, platform).BakedGI.Defaults(platform))
-		if err != nil {
-			w.probeMessage(err.Error())
-			return
-		}
-		msg := fmt.Sprintf("%d planned probes · %d regions · %.2f m spacing\n%.2f MiB CPU + GPU · %.2f MiB on disk", len(plan.Positions), plan.RegionCount, plan.Spacing, float64(plan.MemoryBytes)/(1<<20), float64(plan.ArchiveBytes)/(1<<20))
-		for _, warning := range append(scene.Warnings, plan.Warnings...) {
-			msg += "\n" + warning
-		}
-		w.probeMessage(msg)
 	case "preview", "production":
 		j, err := jobs.Start(d, w.config, platform, action == "preview")
 		if err != nil {
@@ -261,6 +271,9 @@ func (w *Workspace) updateProbes(dt float64) {
 		return
 	}
 	if rev := w.ed.History().Revision(); s.revision != rev {
+		if s.inspected {
+			w.resetLayout()
+		}
 		s.revision, s.pending = rev, .6
 		if s.preview != nil {
 			s.preview = nil
@@ -296,6 +309,9 @@ func (w *Workspace) updateProbes(dt float64) {
 		return
 	}
 	stats := w.ed.StageView().ProbeStats()
+	if w.delay <= 0 {
+		w.refreshMarkers()
+	}
 	if w.delay <= 0 || stats.Regions != s.regions {
 		s.regions = stats.Regions
 		message := "No probes bound in this view"

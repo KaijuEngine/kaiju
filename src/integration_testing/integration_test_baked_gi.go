@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor"
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -92,12 +93,78 @@ func integrationBakedGI(host *engine.Host) {
 			must(e)
 			run(`local s=kaiju.stage.current()
  s:create("cube",{name="Floor",scale=vec3(5,.25,5)})
- s:create("cube",{name="Wall",position=vec3(1,1,0),scale=vec3(.25,2,3)})
+ s:create("cube",{name="Wall",position=vec3(1,1,0),scale=vec3(.25,2,3),components={giContribution={Mode="static"}}})
  s:create("light",{name="Lamp",position=vec3(0,2,0),fields={Type=1,BakeMode="baked",Range=6,Intensity=5}})
  s:create("giVolume",{name="Hall",position=vec3(0,1,0),fields={Size=vec3(3,2,3),Enabled=true,Mode="density",Spacing=0.5}})
  kaiju.viewport.frame_all()
  s:save("Main")`)
+			must(os.MkdirAll(".cache/lighting", 0755))
+			shot := func(name string) {
+				main(10, func() {
+					img, err := captureScreenshotImage(host)
+					must(err)
+					must(writeScreenshotImage(img, ".cache/lighting/"+name+".png"))
+				})
+			}
+			run(`kaiju.viewport.gi_probes{enabled=true,platform=""}`)
+			run(`local s=kaiju.viewport.gi_status();assert(s.enabled and s.shown==s.total and s.total>0)`)
+			shot("gi-stage")
+			run(`kaiju.stage.current():get("Hall").position=vec3(0,1.25,0)`)
+			main(5, func() {})
+			run(`assert(not kaiju.viewport.gi_status().enabled)`)
+			run(`local s=kaiju.stage.current()
+ s:get("Hall").position=vec3(0,1,0)
+ s:save("Main")`)
+			for _, name := range []string{"Hall", "Lamp", "Wall"} {
+				main(2, func() {
+					m := ed.StageView().Manager()
+					for _, e := range m.Entities() {
+						if e.Name() == name {
+							m.SelectEntities([]*editor_stage_manager.StageEntity{e}, editor_stage_manager.SelectionModeReplace)
+							return
+						}
+					}
+					panic("missing GI entity " + name)
+				})
+				shot("gi-" + name)
+			}
+			main(1, func() { ed.StageView().Manager().SelectEntities(nil, editor_stage_manager.SelectionModeReplace) })
 			main(2, func() { must(ed.SelectWorkspace(w.ID())) })
+			run(`kaiju.render.configure{stage=true,bakedGI={quality="high",backend="cpu"}}`)
+			run(`kaiju.viewport.gi_probes{section="quality",platform=""}`)
+			run(`assert(kaiju.viewport.gi_status().section=="quality" and kaiju.render.gi_inspect{platform=""}.quality=="high")`)
+			main(2, func() {
+				if element("bakeQuality").ToSelect().Value() != "high" {
+					panic("preset not synced")
+				}
+				element("bakeQuality").ToSelect().PickOption(3)
+			})
+			run(`local i=kaiju.render.gi_inspect{platform=""};assert(i.quality=="production" and i.settings.samples==256)`)
+			shot("gi-quality")
+			main(1, func() { click("bakeQuality") })
+			shot("gi-presets")
+			main(1, func() {
+				if !element("bakeQuality").ToSelect().IsOpen() {
+					panic("quality menu did not open")
+				}
+				click("bakeQuality")
+			})
+			main(1, func() { click("bakeReviewTab"); click("bakeInspect") })
+			shot("gi-review")
+			main(1, func() { click("bakeWarning") })
+			run(`local s=kaiju.viewport.gi_status()
+ local i=kaiju.render.gi_inspect{layout=true,platform=""}
+ assert(s.enabled and i.layout.issueCount>0 and i.layout.issues[1].id==s.focus)`)
+			var focus string
+			main(2, func() { focus = ed.StageView().ProbeDisplay().Focus })
+			shot("gi-warning")
+			run(`kaiju.viewport.gi_probes{enabled=false}`)
+			if call(`kaiju.viewport.gi_probes{focus="missing"}`) == nil {
+				panic("accepted an unknown issue")
+			}
+			run(fmt.Sprintf(`kaiju.viewport.gi_probes{focus=%q,platform="",section="review"}`, focus))
+			run(fmt.Sprintf(`local s=kaiju.viewport.gi_status();assert(s.enabled and s.focus==%q and s.section=="review")`, focus))
+			run(`kaiju.viewport.gi_probes{enabled=false,section="main",platform=""}`)
 			run(`local r=kaiju.render
  r.configure{stage=true,bakedGI={samples=65536,workers=1,backend="cpu",memoryMiB=1}}
  local j=r.gi_bake{async=true}
@@ -155,7 +222,7 @@ func integrationBakedGI(host *engine.Host) {
 			})
 			run(`local x=kaiju.render.gi_inspect()
  assert(x.current and x.settings.sampling=="pixel")`)
-			must(os.MkdirAll(".cache/lighting", 0755))
+			main(2, func() { click("bakeMainTab") })
 			for i, name := range []string{"shaded", "gi", "coverage"} {
 				main(1, func() { element("bakeDebug").ToSelect().PickOption(i) })
 				main(8, func() {

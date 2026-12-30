@@ -18,12 +18,55 @@ import (
 // ordered by priority, then X-fastest within each rectangular region.
 // Omitted samples are never traced and keep zero validity in the field.
 type Plan struct {
+	Classifications                        []Classification
+	Regions                                []RegionInfo
+	Issues                                 []CoverageIssue
 	Grids                                  []lighting.ProbeGrid
 	Positions                              []matrix.Vec3
 	Warnings                               []string
 	RegionCount, MemoryBytes, ArchiveBytes int
 	Spacing                                matrix.Float
 	slots                                  []int
+}
+
+// Offset and Count index the unexcluded positions, not packed field slots.
+type RegionInfo struct {
+	Offset  int          `json:"offset"`
+	Count   int          `json:"count"`
+	Spacing matrix.Float `json:"spacing"`
+	Origin  matrix.Vec3  `json:"origin"`
+	Size    [3]int       `json:"size"`
+}
+
+// CoverageIssue is transient. Resolve IDs against the current layout so
+// camera navigation never uses coordinates from a stale bake.
+type CoverageIssue struct {
+	ID      string      `json:"id"`
+	Entity  string      `json:"entity,omitempty"`
+	Message string      `json:"message"`
+	Center  matrix.Vec3 `json:"center"`
+	Extent  matrix.Vec3 `json:"extent"`
+}
+
+func (p *Plan) issue(kind, entity, message string, b bounds) {
+	id := kind
+	if entity != "" {
+		id += "/" + entity
+	}
+	p.Issues = append(p.Issues, CoverageIssue{ID: id, Entity: entity, Message: message, Center: b.lo.Scale(.5).Add(b.hi.Scale(.5)), Extent: b.hi.Subtract(b.lo).Scale(.5)})
+}
+
+// FocusIssue resolves a transient warning against the live layout.
+func (p *Plan) FocusIssue(id string) (*CoverageIssue, error) {
+	if id == "" {
+		return nil, nil
+	}
+	for i := range p.Issues {
+		if p.Issues[i].ID == id {
+			return &p.Issues[i], nil
+		}
+	}
+	return nil, errors.New("unknown coverage warning, inspect layout again")
 }
 
 type bounds struct{ lo, hi matrix.Vec3 }
@@ -249,7 +292,7 @@ func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{Warnings: warnings}
+	p := &Plan{Warnings: warnings, Classifications: scene.Classifications}
 	count := 0
 	add := func(req regionRequest, scale matrix.Float) bool {
 		grid, ok := req.grid(scale)
@@ -289,10 +332,17 @@ func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan
 	p.Spacing = settings.Spacing * scale
 	if scale > 1 {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("GI memory budget increased base spacing to %.3g m. Check coverage near walls.", p.Spacing))
+		area := required[0].bounds
+		for _, r := range required[1:] {
+			area.lo = matrix.Vec3Min(area.lo, r.lo)
+			area.hi = matrix.Vec3Max(area.hi, r.hi)
+		}
+		p.issue("budget", "", "Coarser base spacing", area)
 	}
 	for _, req := range extra {
 		if !add(req, 1) {
 			p.Warnings = append(p.Warnings, "GI memory or region budget limited automatic local detail.")
+			p.issue("detail", "", "Local detail exceeds budget", req.bounds)
 			break
 		}
 	}
@@ -313,7 +363,9 @@ func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan
 		p.slots = make([]int, 0, count)
 	}
 	slot := 0
+	omitted := make([]int, len(exclude))
 	for _, g := range p.Grids {
+		start := len(p.Positions)
 		for z := range g.Size[2] {
 			for y := range g.Size[1] {
 				for x := range g.Size[0] {
@@ -322,8 +374,9 @@ func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan
 					}
 					pos := g.Origin.Add(matrix.NewVec3(x, y, z).Scale(g.Spacing))
 					omit := false
-					for _, box := range exclude {
+					for k, box := range exclude {
 						if box.contains(pos) {
+							omitted[k]++
 							omit = true
 							break
 						}
@@ -338,12 +391,34 @@ func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan
 				}
 			}
 		}
+		p.Regions = append(p.Regions, RegionInfo{start, len(p.Positions) - start, g.Spacing, g.Origin, g.Size})
 	}
 	if len(p.Positions) == 0 {
 		return nil, errors.New("all GI probes are excluded")
 	}
 	if slot > len(p.Positions) {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("%d excluded probes. Check GI coverage at exclusion boundaries.", slot-len(p.Positions)))
+	}
+	// Include intersections even if a very thin exclusion misses all samples.
+	k := 0
+	for _, v := range scene.Volumes {
+		if v.Mode != "exclude" {
+			continue
+		}
+		b, n := exclude[k], omitted[k]
+		k++
+		for _, other := range scene.Volumes {
+			if other.Mode == "exclude" {
+				continue
+			}
+			if b.intersects(bounds{other.Min, other.Max}) {
+				p.issue("overlap", v.ID, "Overlapping volumes", bounds{matrix.Vec3Max(b.lo, other.Min), matrix.Vec3Min(b.hi, other.Max)})
+				break
+			}
+		}
+		if n > 0 {
+			p.issue("exclude", v.ID, fmt.Sprintf("%d excluded probes", n), b)
+		}
 	}
 	// A surface beyond all region bounds fades to ambient. Check the
 	// cardinal limits of each local Baked light as a quick placement hint.
@@ -352,8 +427,9 @@ func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan
 		if l.Mode != "baked" || l.Type == "directional" || l.Range <= 0 {
 			continue
 		}
-		if !p.coversRange(l.Position, l.Range) {
+		if gap, ok := p.rangeGap(l.Position, l.Range); ok {
 			gaps++
+			p.issue("range", l.ID, "Light exceeds coverage", bounds{matrix.Vec3Min(gap, l.Position), matrix.Vec3Max(gap, l.Position)})
 		}
 	}
 	if gaps != 0 {
@@ -366,7 +442,7 @@ func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan
 	return p, nil
 }
 
-func (p *Plan) coversRange(origin matrix.Vec3, radius matrix.Float) bool {
+func (p *Plan) rangeGap(origin matrix.Vec3, radius matrix.Float) (matrix.Vec3, bool) {
 	for i := range 6 {
 		point := origin
 		point[i/2] += radius * (1 - 2*matrix.Float(i%2))
@@ -380,10 +456,10 @@ func (p *Plan) coversRange(origin matrix.Vec3, radius matrix.Float) bool {
 			}
 		}
 		if !covered {
-			return false
+			return point, true
 		}
 	}
-	return true
+	return matrix.Vec3{}, false
 }
 
 func (p *Plan) Encode(results []Result) ([]byte, error) {

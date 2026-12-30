@@ -24,7 +24,10 @@ func (l *lightDraft) forPreview(stage string) lighting.Config {
 
 func giReport(c lighting.Config, stage, platform string) Args {
 	g := c.GIFor(stage, platform)
-	out := Args{"available": g != nil, "stage": stage, "platform": platform, "settings": c.Resolve(stage, platform).BakedGI.Defaults(platform)}
+	settings := c.Resolve(stage, platform).BakedGI.Defaults(platform)
+	out := Args{"available": g != nil, "stage": stage, "platform": platform, "settings": settings}
+	out["quality"] = settings.Quality()
+	out["qualities"] = lighting.ProbeQualities()
 	if g != nil {
 		out["preview"], out["probes"], out["regions"], out["bytes"] = g.Preview, g.Probes, g.Regions, g.Bytes
 		out["residentBytes"] = lighting.ProbeResidentBytes(g.Regions, g.Probes)
@@ -99,11 +102,12 @@ func (b *batch) inspectGI(a Args) (any, error) {
 			return nil, err
 		}
 		out["layout"] = Args{
+			"grids": layout.Regions, "issues": giSlice(layout.Issues, q.Offset, q.Limit), "issueCount": len(layout.Issues),
 			"regions": layout.RegionCount, "bytes": layout.MemoryBytes, "archiveBytes": layout.ArchiveBytes,
 			"spacing": layout.Spacing, "probes": len(layout.Positions),
 			"positions": giSlice(layout.Positions, q.Offset, q.Limit), "warnings": append(scene.Warnings, layout.Warnings...),
 		}
-		total = max(total, len(layout.Positions))
+		total = max(total, len(layout.Positions), len(layout.Issues))
 	}
 	if q.Offset < total-q.Limit {
 		out["nextOffset"] = q.Offset + q.Limit

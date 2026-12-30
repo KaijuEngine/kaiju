@@ -30,6 +30,7 @@ import (
 )
 
 type StageView struct {
+	probeOverlay      probeOverlay
 	GIJobs            authoring.GIJobs
 	giProject         EditorStageViewWorkspaceInterface
 	giSource          *lighting.GIBake
@@ -251,6 +252,7 @@ func (v *StageView) Open() {
 func (v *StageView) HideOrientation() { v.orientation.Hide() }
 
 func (v *StageView) Close() {
+	v.HideProbeLayout()
 	defer tracing.NewRegion("StageView.Close").End()
 	v.previewSpeed.stop()
 	v.previewSpeed.device = nil
@@ -282,6 +284,7 @@ func (v *StageView) Close() {
 // returns true, then the caller shouldn't process any hotkeys or other types
 // of keyboard actions.
 func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
+	v.updateProbeLayout()
 	defer tracing.NewRegion("StageView.Update").End()
 	v.updatePreviewSpeed()
 	if v.transformTool.IsActive() {
