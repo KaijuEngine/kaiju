@@ -27,7 +27,8 @@ func TestBackgroundMultiplyAndIndependentBorder(t *testing.T) {
 		}
 		return r.slots[slot].instance.(*orderedPanel)
 	}
-	if got := draw(1); got.FgColor != matrix.ColorRed() || got.BorderLen != (matrix.Vec2{3, 2}) || got.UVs != (matrix.Vec4{0, 0, 1, 1}) {
+	// Multiply draws no fill: the image is slot 0, not slot 1.
+	if got := draw(0); got.FgColor != matrix.ColorRed() || got.BorderLen != (matrix.Vec2{3, 2}) || got.UVs != (matrix.Vec4{0, 0, 1, 1}) {
 		t.Fatalf("wrong slice tint %v edges %v UVs %v", got.FgColor, got.BorderLen, got.UVs)
 	}
 	// A white frame on a dark panel must remain white, even with multiply.
@@ -44,15 +45,16 @@ func TestBackgroundMultiplyAndIndependentBorder(t *testing.T) {
 	p.SetBorderImage(b)
 	p.SetCSSBackgroundColor(matrix.ColorRGBInt(33, 37, 41))
 	s.frame()
-	if got := draw(2).FgColor; got != matrix.ColorWhite() {
+	if got := draw(1).FgColor; got != matrix.ColorWhite() {
 		t.Errorf("border tinted %v", got)
 	}
-	if got := draw(1); got.FgColor != p.CSSBackgroundColor() || got.BorderLen != (matrix.Vec2{3, 2}) {
+	if got := draw(0); got.FgColor != p.CSSBackgroundColor() || got.BorderLen != (matrix.Vec2{3, 2}) {
 		t.Errorf("lost background tint or slices %v %v", got.FgColor, got.BorderLen)
 	}
 	p.SetCSSBackgroundColor(matrix.Color{0, 0, 1, 0.5})
 	s.frame()
-	if draw(0).FgColor != p.CSSBackgroundColor() || draw(1).FgColor != (matrix.Color{0.5, 0.5, 1, 1}) {
+	// No fill under multiply: the image carries the modulation alone.
+	if draw(0).FgColor != (matrix.Color{0.5, 0.5, 1, 1}) {
 		t.Error("partial backdrop alpha applied incorrectly")
 	}
 	s.requirePaintMatchesFullWalk("partial backdrop")

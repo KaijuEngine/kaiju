@@ -104,7 +104,8 @@ func (p *Panel) ClearCSSBackgroundImage() {
 
 // For multiply against a solid backdrop, the source RGB multiplier is
 // (1 - backdropAlpha) + backdropAlpha * backdropRGB. Source alpha stays
-// intact. Source-over then exposes the fill through transparent pixels.
+// intact, and no fill is drawn beneath the image: transparent pixels
+// reveal whatever is behind the panel, preserving the image's shape.
 func (s *paintState) backgroundModulation() matrix.Color {
 	if !s.backgroundMultiply {
 		return matrix.ColorWhite()
@@ -113,7 +114,7 @@ func (s *paintState) backgroundModulation() matrix.Color {
 }
 
 func (p *Panel) paintBackgroundImage(man *Manager, s *paintState, data *ShaderData, model matrix.Mat4, size matrix.Vec2) *rendering.Texture {
-	if s.backgroundColor.A() > 0 {
+	if s.backgroundColor.A() > 0 && !s.backgroundMultiply {
 		fill := *data
 		fill.FgColor = s.backgroundColor
 		fill.UVs = matrix.Vec4{0, 0, 1, 1}
