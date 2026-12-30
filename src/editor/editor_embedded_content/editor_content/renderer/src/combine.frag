@@ -65,6 +65,12 @@ void main() {
 		return;
 	}
 	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	// Faster Stage previews share a smaller grid for geometry and color.
+	// Only the final blit expands it to the full viewport.
+	bool reducedPreview = postLens.w < 0.0;
+	if (reducedPreview) gBufferMax = ivec2(screenSize) - 1;
+#endif
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
 #ifdef VFX_DISTORTION
 	// Sample the scene after temporal resolve. Keep the G-buffer, indirect
@@ -91,16 +97,24 @@ void main() {
 		uint sum = (pairs & 65535u) + (pairs >> 16u);
 		outlineAlpha = float((sum & 255u) + (sum >> 8u)) / (15.0 * float(samples));
 	} else {
-		outlineAlpha = anyOutlineNearby(texel, gBufferMax + 1)
+		outlineAlpha = anyOutlineNearby(texel, textureSize(textures[1], 0))
 			? selectionCoverage(texel, gBufferMax, centerPos) : 0.0;
 	}
 #ifdef KAIJU_VIEWPORT_DISPLAY
 	if (viewportScale.w > 0.0) outlineAlpha = 0.0;
 #endif
 #ifdef VFX_DISTORTION
-	vec4 sceneColor = texture(textures[0], uv);
+	vec2 colorUV = uv;
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	if (reducedPreview) colorUV = clamp(uv * screenSize, vec2(.5), screenSize - .5) / vec2(textureSize(textures[0], 0));
+#endif
+	vec4 sceneColor = texture(textures[0], colorUV);
+#else
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	vec4 sceneColor = reducedPreview ? texelFetch(textures[0], texel, 0) : texture(textures[0], fragTexCoords);
 #else
 	vec4 sceneColor = texture(textures[0], fragTexCoords);
+#endif
 #endif
 	if (fragColor.a < 0.0) {
 		outColor = sceneColor.a > 0.0 ? vec4(sceneColor.rgb/sceneColor.a,sceneColor.a) : vec4(0.0);

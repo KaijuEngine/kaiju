@@ -61,19 +61,20 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
-	localSources LightsForRender
-	localGrid    LocalLightGrid
-	localShadows localShadowAtlas
-	localDepth   localAtlasDepth
-	localUploads [maxFramesInFlight]*geometryBlock
-	raster       [2]int
-	temporal     *gpuTemporal
-	request      postRequest
-	camera       cameraPlan
-	post         *postGPU
-	grade        gradeCache
-	sky          *skyGPU
-	lights       viewLights
+	localSources   LightsForRender
+	localGrid      LocalLightGrid
+	localShadows   localShadowAtlas
+	localDepth     localAtlasDepth
+	localUploads   [maxFramesInFlight]*geometryBlock
+	raster         [2]int
+	reducedPreview bool
+	temporal       *gpuTemporal
+	request        postRequest
+	camera         cameraPlan
+	post           *postGPU
+	grade          gradeCache
+	sky            *skyGPU
+	lights         viewLights
 	viewUniforms
 }
 
@@ -588,6 +589,19 @@ func renderViewsForGlobalUniforms(views []RenderViewFrame) func(func(RenderViewF
 	}
 }
 
+// Only the Stage scene uses a smaller region of the shared attachments.
+// Keep the full render target for picking and the editor UI.
+func (g *GPUDevice) stagePreviewRaster(v RenderViewFrame, w, h, width, height int) (int, int, bool) {
+	d := v.Options.viewportDisplay()
+	if d == nil || !d.reduced || v.ViewMode() != RenderViewModeNormal ||
+		v.Target() == nil || v.SceneSize.X != 0 || v.SceneSize.Y != 0 ||
+		w <= 0 || h <= 0 || width <= 0 || height <= 0 ||
+		(g.rays != nil && (g.rays.forced || g.rays.software == nil)) {
+		return w, h, false
+	}
+	return min(width, (2*w+1)/3), min(height, (2*h+1)/3), true
+}
+
 func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
 	defer tracing.NewRegion("Vulkan.updateGlobalUniformBuffer").End()
 	ld := &g.LogicalDevice
@@ -607,6 +621,17 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
 	pixels := cameras.LayoutOf(viewCamera)
+	state.reducedPreview = false
+	if ld.backend == nil && view.Target() != nil && !pixels.Active() && !view.IsDestroyed() &&
+		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
+		w, h, reduced := g.stagePreviewRaster(view, int(screenSize[0]), int(screenSize[1]),
+			int(ld.SwapChain.Extent.Width()), int(ld.SwapChain.Extent.Height()))
+		if reduced {
+			screenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
+			state.reducedPreview = true
+			view.Options.TemporalAA = false
+		}
+	}
 	if view.Options.NativeUI {
 		uiCamera = viewCamera
 	}
@@ -734,6 +759,12 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	background := matrix.Vec4{0, 0, 0, 1}
 	if display := view.Options.viewportDisplay(); display != nil {
 		display.apply(&ubo, &state.request)
+		if state.reducedPreview {
+			// Keep grading, fog and direct light. Avoid full-frame history,
+			// metering, bloom, shafts and screen-space lighting in this preview.
+			state.request = postRequest{}
+			ubo.SceneIndirect = matrix.Vec4{}
+		}
 		if !display.environment.CameraPasses {
 			// Only override this frame's copy. Keep grading and temporal resolve.
 			profile.Post.BypassPasses = true
@@ -753,6 +784,11 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		ubo.Post.Runtime[0], ubo.Post.Runtime[1] = -ubo.ScreenSize[0], -ubo.ScreenSize[1]
 	}
 	state.camera.prepare(&ubo, &profile.Post, background)
+	// The viewport composite samples this rectangle directly. Positive
+	// values are reserved for output slots of the camera pass stack.
+	if state.reducedPreview {
+		ubo.Post.Lens[3] = -1
+	}
 	if profile.RayTracing.Enabled && profile.RayTracing.Debug != 0 {
 		state.camera.count = 0
 	} else if ubo.SceneSky[3] > 0 && ubo.SkyTint[3] <= 0 && ubo.SceneIndirect[3] >= 0 {

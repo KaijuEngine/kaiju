@@ -144,6 +144,9 @@ func (r *rayRenderer) selectSettings(v *RenderViewFrame) bool {
 	}
 	if r.software != nil {
 		settings = softwareGISettings(settings)
+		if display := v.Options.viewportDisplay(); !r.forced && display != nil && display.stageEditing {
+			settings = RayTracingSettings{}
+		}
 	}
 	indirectRequested := settings.indirect()
 	if !r.advanced || r.indirectFailed {

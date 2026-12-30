@@ -355,6 +355,9 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.updateToolbar()
+	if ids := w.contentUI.contentLoader.VisiblePreviews(w.contentUI.contentPreviewArea); len(ids) != 0 {
+		w.ed.ContentPreviewer().GeneratePreviews(ids)
+	}
 	w.hierarchyUI.update()
 	resizing := w.updatePanelSizes()
 	// Styles (including responsive media queries) settle in the UI update,
@@ -397,6 +400,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	if w.DisplayPanel.Update() {
+		w.stageView.HideOrientation()
 		return
 	}
 	if w.updateDiagnostics(deltaTime) || w.NavigationPanel.intercepts() {
@@ -416,8 +420,11 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		w.hierarchyUI.updateKeyboardSelection()
 	}
 	w.detailsUI.update()
-	w.stageView.Update(deltaTime, w.ed.Project())
+	busy := w.stageView.Update(deltaTime, w.ed.Project())
 	w.cameraPreview.updatePlacement(w)
+	if !busy && w.stageView.SlowPreviewPending() {
+		w.offerFasterPreview()
+	}
 }
 
 func (w *StageWorkspace) ToggleViewportSplitFocus() bool {
@@ -593,7 +600,9 @@ func (w *StageWorkspace) updateToolbar() {
 	overridden := d.Environment != rendering.DefaultViewportDisplay().Environment || !d.Helpers
 	setActive(display, w.DisplayPanel.IsOpen() || overridden)
 	title := "Viewport Display"
-	if overridden {
+	if w.stageView.ReducedPreview() {
+		title += " · Faster preview · Environment for full quality"
+	} else if overridden {
 		title += " · Override active"
 	}
 	if display.Attribute("title") != title {

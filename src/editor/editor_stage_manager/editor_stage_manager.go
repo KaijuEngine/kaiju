@@ -706,6 +706,7 @@ func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_da
 	m.Clear()
 	m.bulkLoading = true
 	var models StageImport
+	models.loadStageMeshes(host, s.Entities)
 	for i := range s.Entities {
 		if _, err := m.importEntity(host, proj, nil, &s.Entities[i], &models); err != nil {
 			m.finishWorldLoad()

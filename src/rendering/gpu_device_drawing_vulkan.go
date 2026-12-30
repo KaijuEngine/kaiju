@@ -173,12 +173,16 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		Width:  uint32(w),
 		Height: uint32(h),
 	}
-	// Shared attachments stay at output resolution. Only scene passes use
-	// the reduced rectangle. Shadows, UI and the composite keep their sizes.
-	switch renderPass.construction.Name {
-	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass:
-		if state := g.globalUniformsForView(view.Key()); state != nil && state.temporal.upscaling() {
-			ext = state.temporal.rasterExtent()
+	// Temporal reconstruction returns to the full composite extent.
+	// A direct offscreen view keeps its rectangle through the final blit.
+	switch name := renderPass.construction.Name; name {
+	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine", "gizmo_overlay":
+		if state := g.globalUniformsForView(view.Key()); state != nil {
+			if state.reducedPreview {
+				ext = vk.Extent2D{Width: uint32(state.raster[0]), Height: uint32(state.raster[1])}
+			} else if name != "combine" && name != "gizmo_overlay" && state.temporal.upscaling() {
+				ext = state.temporal.rasterExtent()
+			}
 		}
 	}
 	clears := scratch.clears
@@ -484,6 +488,9 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	region, ok := colorBlitRegion(img, int32(targetTexture.Width), int32(targetTexture.Height))
 	if !ok || !img.IsValid() || !targetTexture.TextureId.IsValid() {
 		return
+	}
+	if state := g.globalUniformsForView(view.Key()); state != nil && state.reducedPreview {
+		region.SrcOffsets[1].X, region.SrcOffsets[1].Y = int32(state.raster[0]), int32(state.raster[1])
 	}
 	g.TransitionImageLayout(&targetTexture.TextureId,
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
