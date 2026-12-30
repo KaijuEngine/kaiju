@@ -8,12 +8,20 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+
+	"kaijuengine.com/rendering"
 )
 
 // SupportsLocalLighting checks a resolved SDK without executing project code.
 func SupportsLocalLighting(root fs.FS) (bool, error) {
 	raw, err := fs.ReadFile(root, "rendering/material_program.go")
-	return bytes.Contains(raw, []byte("const MaterialLightingVersion ")), err
+	want := fmt.Sprintf("const MaterialLightingVersion = %d", rendering.MaterialLightingVersion)
+	for line := range bytes.Lines(raw) {
+		if string(bytes.TrimSpace(line)) == want {
+			return true, nil
+		}
+	}
+	return false, err
 }
 
 // CheckLightingRuntime checks the selected runtime before publishing shaders
@@ -39,9 +47,9 @@ func (fs *FileSystem) CheckLightingRuntime() error {
 		return err
 	}
 	if cfg.Mode == "managed" {
-		return fmt.Errorf("managed SDK %s cannot load local lighting shaders. Upgrade with \"-upgradeproject=%s\" or use the matching editor", cfg.Version, fs.Name())
+		return fmt.Errorf("managed SDK %s cannot load the current lighting shaders. Upgrade with \"-upgradeproject=%s\" or use the matching editor", cfg.Version, fs.Name())
 	}
-	return fmt.Errorf("%s engine cannot load local lighting shaders. Update its sources or select a compatible SDK before refreshing stock content", cfg.Mode)
+	return fmt.Errorf("%s engine cannot load the current lighting shaders. Update its sources or select a compatible SDK before refreshing stock content", cfg.Mode)
 }
 
 // CheckLightingCompatibility also catches switching to a current SDK without
@@ -54,13 +62,13 @@ func (fs *FileSystem) CheckLightingCompatibility() error {
 	if path, err := fs.OutdatedLightingShader(); err != nil {
 		return err
 	} else if path != "" {
-		return fmt.Errorf("%s predates local lighting. Refresh stock content with \"-upgradeproject=%s\" using the matching editor", path, fs.Name())
+		return fmt.Errorf("%s predates the current lighting shaders. Refresh stock content with \"-upgradeproject=%s\" using the matching editor", path, fs.Name())
 	}
 	return nil
 }
 
 func (fs *FileSystem) OutdatedLightingShader() (string, error) {
-	for _, name := range []string{"light_depth.shader", "pbr.shader"} {
+	for _, name := range []string{"light_depth.shader", "pbr.shader", "pbr_opaque.shader", "pbr_masked.shader", "pbr_skinned.shader", "pbr_transparent.shader"} {
 		path := StockFolder + "/" + name
 		raw, err := fs.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -78,16 +86,17 @@ func (fs *FileSystem) OutdatedLightingShader() (string, error) {
 		if err := json.Unmarshal(raw, &shader); err != nil {
 			return path, nil // A refresh can also repair truncated stock.
 		}
-		var buffer, atlas bool
+		var buffer, atlas, probes bool
 		for _, group := range shader.LayoutGroups {
 			for _, layout := range group.Layouts {
 				if layout.Set == 0 {
 					buffer = buffer || layout.Binding == 12
 					atlas = atlas || layout.Binding == 13
+					probes = probes || layout.Binding == 14
 				}
 			}
 		}
-		if !buffer || (name == "pbr.shader" && !atlas) {
+		if !buffer || (name != "light_depth.shader" && (!atlas || !probes)) {
 			return path, nil
 		}
 	}

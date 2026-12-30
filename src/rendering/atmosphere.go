@@ -19,6 +19,7 @@ type atmosphereUniforms struct {
 }
 
 type atmosphereCache struct {
+	bakedSun  SkyEnvironment
 	active    bool
 	stageSun  bool
 	backdrop  string
@@ -53,9 +54,17 @@ func (c *atmosphereCache) prepare(p lighting.Profile, runtime matrix.Float, ligh
 		}
 	}
 	dir := p.Sun()
+	c.bakedSun = lights.BakedSun
+	if c.bakedSun.SunDirection != (matrix.Vec3{}) {
+		c.light = -1
+		dir = c.bakedSun.SunDirection.Negative()
+		*override = matrix.Vec3{}
+	}
 	if a.Clock {
 		dir = a.Sun(p.Azimuth, p.Elevation, runtime)
-		*override = dir
+		if c.bakedSun.SunDirection == (matrix.Vec3{}) {
+			*override = dir
+		}
 	} else if !p.OverrideSun && c.light >= 0 {
 		if beam := lights.Lights[c.light].direction; beam.LengthSquared() > 1e-8 {
 			dir = beam.Normal()
@@ -84,6 +93,9 @@ func (c *atmosphereCache) prepare(p lighting.Profile, runtime matrix.Float, ligh
 	u.Fog = matrix.Vec4{a.FogDensity, a.FogHeight, a.FogFalloff, 1}
 	u.Color = a.FogColor.Multiply(fogLight).AsVec4WithW(a.FogStart)
 	u.Controls = matrix.Vec4{a.Shafts, matrix.Float(a.Samples), 0, 0}
+	if c.bakedSun.SunDirection != (matrix.Vec3{}) {
+		u.Controls[0] = 0
+	}
 	if a.FogSquared {
 		u.Controls[3] = 1
 	}
@@ -129,7 +141,7 @@ func (c *atmosphereCache) apply(ubo *GlobalShaderData) {
 		env.AerialDensity = 0
 	}
 	if c.stageSun {
-		env.SunRadiance = matrix.Vec3{}
+		env.SunRadiance = c.bakedSun.SunRadiance
 		if c.light >= 0 {
 			l := &ubo.LightInfos[c.light]
 			env.SunRadiance = l.Diffuse.Scale(matrix.Float(l.Intensity))

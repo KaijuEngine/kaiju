@@ -9,8 +9,17 @@ import (
 // before any device-specific stride padding. It includes locations which a
 // particular variant of the shader may have optimized away.
 type ShaderInstanceLayout struct {
-	Stride     uint32
-	Attributes []ShaderInstanceAttribute
+	Stride        uint32
+	Attributes    []ShaderInstanceAttribute
+	ReceiverFlags bool `json:",omitempty"`
+}
+
+// AppendReceiverFlags adds the private Studio PBR receiver word after all
+// public parameters, so their locations and offsets never change. Selection
+// draws append their own ID after this word.
+func (r *ShaderInstanceLayout) AppendReceiverFlags() {
+	r.appendField("uint")
+	r.ReceiverFlags = true
 }
 
 type ShaderInstanceAttribute struct {
@@ -113,7 +122,7 @@ func (d *ShaderData) ResolveInstanceLayout() error {
 	if record == nil {
 		record = &ShaderInstanceLayout{}
 		if d.InstanceLayout != nil {
-			record.Stride = d.InstanceLayout.Stride
+			*record = *d.InstanceLayout
 			record.Attributes = slices.Clone(d.InstanceLayout.Attributes)
 		}
 		// The first optimized build may have no surviving instance inputs.

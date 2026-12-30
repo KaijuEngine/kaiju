@@ -33,6 +33,7 @@ type Options struct {
 	StreamingUploadsPerFrame   *int   `json:"streamingUploadsPerFrame"`
 	Shadows                    Args   `json:"shadows"`
 	Skylight                   Args   `json:"skylight"`
+	BakedGI                    Args   `json:"bakedGI"`
 	Atmosphere                 Args   `json:"atmosphere"`
 	Reflections                Args   `json:"reflections"`
 	Post                       Args   `json:"post"`
@@ -104,6 +105,7 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 		dst   any
 	}{
 		{"shadows", opts.Shadows, &p}, {"skylight", opts.Skylight, &p.Skylight},
+		{"bakedGI", opts.BakedGI, &p.BakedGI},
 		{"rayTracing", opts.RayTracing, &p.RayTracing},
 		{"atmosphere", opts.Atmosphere, &p.Atmosphere}, {"reflections", opts.Reflections, &p.Reflections}, {"post", opts.Post, &p.Post},
 	} {

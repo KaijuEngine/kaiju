@@ -84,6 +84,7 @@ func extensionClasses() map[string][]luaField {
 		opt("streamingCompression", "boolean"), opt("streamingCompressedPoolMiB", "integer"),
 		opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"),
 		opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing"),
+		opt("bakedGI", "KaijuBakedGI"),
 	}
 	renderOptions := []luaField{opt("width", "integer"), opt("height", "integer"), opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("time", "number"), opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table<string, number>")}
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
@@ -194,13 +195,23 @@ func extensionClasses() map[string][]luaField {
 		"KaijuOperation":      {field("name", "string")},
 		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
 		"KaijuLightingPatch":  lightingPatch,
-		"KaijuPost":           {opt("enabled", "boolean"), opt("autoExposure", "boolean"), opt("toneMap", "'aces'|'neutral'|'reinhard'|'none'"), opt("exposure", "number"), opt("bloom", "number"), opt("threshold", "number"), opt("contrast", "number"), opt("saturation", "number"), opt("vignette", "number"), opt("tint", "number[]"), opt("lutStrength", "number"), opt("volumes", "table[]"), opt("bypassPasses", "boolean"), opt("passes", "KaijuCameraPass[]")},
-		"KaijuCameraPass":     {field("id", "string"), field("effect", "string"), opt("asset", "string"), opt("params", "table"), opt("disabled", "boolean")},
-		"KaijuRenderProbe":    {opt("probe", "boolean")},
-		"KaijuRenderPose":     {opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("hold", "integer")},
-		"KaijuRenderProfile":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]")),
-		"KaijuRenderRoute":    append(slices.Clone(renderOptions), field("poses", "KaijuRenderPose[]")),
-		"KaijuRenderCompare":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]"), opt("before", "KaijuLightingPatch"), field("after", "KaijuLightingPatch"), opt("maxRMSE", "number")),
+		"KaijuBakedGI": {
+			opt("enabled", "boolean"), opt("autoPreview", "boolean"),
+			opt("backend", "'auto'|'cpu'|'compute'|'hardware'"), opt("debug", "'off'|'gi'|'coverage'"),
+			opt("spacing", "number"), opt("strength", "number"), opt("memoryMiB", "integer"),
+			opt("samples", "integer"), opt("bounces", "integer"), opt("workers", "integer"), opt("seed", "integer"),
+		},
+		"KaijuGIBake":        {opt("platform", "string"), opt("preview", "boolean"), opt("async", "boolean"), opt("remove", "boolean")},
+		"KaijuGIInspect":     {opt("platform", "string"), opt("entity", "string"), opt("offset", "integer"), opt("limit", "integer"), opt("layout", "boolean")},
+		"KaijuGIJob":         {field("jobId", "string")},
+		"KaijuGIStatus":      {opt("jobId", "string")},
+		"KaijuPost":          {opt("enabled", "boolean"), opt("autoExposure", "boolean"), opt("toneMap", "'aces'|'neutral'|'reinhard'|'none'"), opt("exposure", "number"), opt("bloom", "number"), opt("threshold", "number"), opt("contrast", "number"), opt("saturation", "number"), opt("vignette", "number"), opt("tint", "number[]"), opt("lutStrength", "number"), opt("volumes", "table[]"), opt("bypassPasses", "boolean"), opt("passes", "KaijuCameraPass[]")},
+		"KaijuCameraPass":    {field("id", "string"), field("effect", "string"), opt("asset", "string"), opt("params", "table"), opt("disabled", "boolean")},
+		"KaijuRenderProbe":   {opt("probe", "boolean")},
+		"KaijuRenderPose":    {opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("hold", "integer")},
+		"KaijuRenderProfile": append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]")),
+		"KaijuRenderRoute":   append(slices.Clone(renderOptions), field("poses", "KaijuRenderPose[]")),
+		"KaijuRenderCompare": append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]"), opt("before", "KaijuLightingPatch"), field("after", "KaijuLightingPatch"), opt("maxRMSE", "number")),
 		"KaijuRayTracing": {
 			opt("backend", "'auto'|'query'|'pipeline'"), opt("debug", "'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'|'coverage'"),
 			opt("enabled", "boolean"), opt("quality", "'off'|'low'|'medium'|'high'|'advanced'"),
@@ -442,6 +453,14 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuRenderCompare", "table", false
 		case "render.configure":
 			options, result = "KaijuLighting", "table"
+		case "render.gi_bake":
+			options, result, optional = "KaijuGIBake", "table", true
+		case "render.gi_inspect":
+			options, result, optional = "KaijuGIInspect", "table", true
+		case "render.gi_cancel", "render.gi_apply":
+			options, result, optional = "KaijuGIJob", "table", false
+		case "render.gi_status":
+			options, result, optional = "KaijuGIStatus", "table", true
 		case "viewport.configure":
 			options, result, optional = "KaijuDisplayOptions", "table", false
 		case "viewport.display", "viewport.reset", "viewport.camera_status":

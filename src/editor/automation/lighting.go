@@ -15,6 +15,9 @@ import (
 )
 
 type lightDraft struct {
+	previewGI    *lighting.GIBake
+	giPlatform   string
+	giStage      string
 	base, config lighting.Config
 	changed      bool
 }
@@ -34,9 +37,11 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 	}
 	if b.light == nil {
 		if b.doc.Lighting.Default.MemoryMiB > 0 {
-			b.light = &lightDraft{base: b.doc.SavedLighting, config: b.doc.Lighting}
+			b.light = &lightDraft{base: b.doc.SavedLighting, config: b.doc.Lighting, previewGI: b.doc.GIPreview, giPlatform: b.doc.GIPlatform, giStage: b.doc.Stage.Id}
 		} else if b.previewLights != nil {
-			b.light = &lightDraft{base: b.previewLights.base, config: b.previewLights.config}
+			draft := *b.previewLights
+			draft.changed = false
+			b.light = &draft
 		} else {
 			cfg, err := lighting.ReadProject(b.doc.Files)
 			if err != nil {
@@ -47,6 +52,8 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 	}
 	draft := b.light
 	switch name {
+	case "render.gi_bake", "render.gi_status", "render.gi_cancel", "render.gi_apply", "render.gi_inspect":
+		return b.giCall(name, a)
 	case "render.settings":
 		var scope struct{ Platform string }
 		scope.Platform = runtime.GOOS
@@ -56,7 +63,7 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 		if !lighting.ValidPlatform(scope.Platform) {
 			return nil, errors.New("invalid platform")
 		}
-		cfg := draft.config
+		cfg := draft.forPreview(b.doc.Stage.Id)
 		bake := cfg.BakeFor(b.doc.Stage.Id, scope.Platform)
 		cfg.Bakes = nil
 		p := cfg.Resolve(b.doc.Stage.Id, scope.Platform)
@@ -81,7 +88,7 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 				return nil, err
 			}
 		}
-		return Args{"config": profiles, "bake": info, "slotBytes": p.Skylight.SlotBytes(), "effective": renderdiag.Settings(p), "stage": b.doc.Stage.Id, "platform": scope.Platform, "reservedMiB": 32 * draft.config.CapacityFor(scope.Platform), "virtualTextures": vt}, nil
+		return Args{"config": profiles, "bake": info, "bakedGI": giReport(cfg, b.doc.Stage.Id, scope.Platform), "slotBytes": p.Skylight.SlotBytes(), "effective": renderdiag.Settings(p), "stage": b.doc.Stage.Id, "platform": scope.Platform, "reservedMiB": 32 * draft.config.CapacityFor(scope.Platform), "virtualTextures": vt}, nil
 	case "render.environment", "render.lut":
 		if err := b.independent(); err != nil {
 			return nil, err
@@ -128,6 +135,9 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 		draft.config = cfg
 		return Args{"stage": b.doc.Stage.Id, "baked": !opts.Remove}, nil
 	case "render.save":
+		if draft.previewGI != nil {
+			return nil, errors.New("a GI preview cannot be saved, run render.gi_bake without preview first")
+		}
 		if err := b.independent(); err != nil {
 			return nil, err
 		}
@@ -148,7 +158,7 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 			return b.a.Invoke(b.ctx, name, a)
 		}
 
-		return b.renderDiagnostics(name, a, draft.config)
+		return b.renderDiagnostics(name, a, draft.forPreview(b.doc.Stage.Id))
 	}
 	if err := b.independent(); err != nil {
 		return nil, err
@@ -195,6 +205,9 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 		}
 	}
 	draft.config = draft.config.With(stage, opts.Platform, p, opts.Remove)
+	if opts.BakedGI != nil || opts.Remove || opts.Preset != "" {
+		draft.previewGI = nil
+	}
 	draft.changed = true
 	return renderdiag.Settings(draft.config.Resolve(stage, opts.Platform)), nil
 }
@@ -214,6 +227,11 @@ To enable only global illumination use kaiju.render.configure{rayTracing={qualit
 Up to 4 fog volumes, 8 reflection probes (2 active per view) and 2 post volumes. Use {} to skip a slot, radius=0 to disable. Use render.environment and render.lut to import maps. Tone maps are aces, neutral, reinhard and none. With post enabled, none skips only the tone curve.`
 
 var lightMethods = []method{
+	table("render.gi_bake", session.Draft, "kaiju.render.gi_bake{platform='android'} computes production GI for the current Stage. Optional platform (default all), preview=true for temporary low quality, async=true for a session job, remove=true to clear this scope. Use render.gi_status and render.gi_apply for async jobs. Use render.save to publish production results. Configure with render.configure{stage=true,bakedGI={enabled=true,backend='auto',samples=64,bounces=2,spacing=1,memoryMiB=32,strength=1,workers=0,seed=0,autoPreview=false,debug='off'}}. Backend auto/cpu/compute/hardware and debug off/gi/coverage.", (*batch).lightingCall),
+	table("render.gi_inspect", session.Read, "kaiju.render.gi_inspect{platform='android',layout=true,offset=0,limit=50} checks baked GI freshness and reports the resolved settings. Optional layout calculates probe coverage, classifications, positions, warnings and memory before tracing. Set entity to a static mesh ID for resolved instance material inputs at the first triangle center. Limit 1..200.", (*batch).lightingCall),
+	table("render.gi_status", session.Read, "kaiju.render.gi_status{} reports the latest GI job and progress. Optional jobId checks the exact job.", (*batch).lightingCall),
+	table("render.gi_cancel", session.Draft, "kaiju.render.gi_cancel{jobId=id} cancels a GI job. The last saved bake remains unchanged.", (*batch).lightingCall),
+	table("render.gi_apply", session.Draft, "kaiju.render.gi_apply{jobId=id} checks a completed GI job against the current Stage and installs its draft. Call render.save separately for production.", (*batch).lightingCall),
 	table("render.camera_passes", session.Read, cameraPassHelp, (*batch).lightingCall),
 	table("render.regression", session.Read, renderdiag.RegressionHelp, (*batch).lightingCall),
 	table("render.capabilities", session.Read, "kaiju.render.capabilities{} reports Vulkan or DXR ray capabilities, negotiated features, backend, limits and fallback reason. Headless checks the current profile without rendering. Use probe=true headlessly to try Advanced without changing the draft. Use render.profile to check actual dispatch.", (*batch).lightingCall),

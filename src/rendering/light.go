@@ -78,9 +78,16 @@ type GPULightInfo struct {
 type LightsForRender struct {
 	Lights     []Light
 	HasChanges bool
+	// Live excludes fixtures represented by a valid probe field. Both
+	// slices are immutable for the lifetime of the frame.
+	Live       []Light
+	HasBaked   bool
+	BakedCount int
+	BakedSun   SkyEnvironment
 }
 
 type Light struct {
+	baked            bool
 	stableID         uint64
 	rangeOverride    float32
 	shadowPriority   float32
@@ -255,6 +262,18 @@ func (l *Light) FrameDirty() bool { return l.frameDirty || l.reset }
 
 func (l *Light) Type() LightType { return l.lightType }
 func (l *Light) IsValid() bool   { return l.device != nil }
+
+func (l *Light) SetBakeMode(mode string) { l.baked = mode == "baked" }
+func (l *Light) IsBaked() bool           { return l.baked }
+
+// BakedSun captures the environment without keeping the direct source in
+// the renderer's light lists. Its direction points from the surface to the sun.
+func (l *Light) BakedSun() SkyEnvironment {
+	if l.lightType != LightTypeDirectional || !l.baked {
+		return SkyEnvironment{}
+	}
+	return SkyEnvironment{SunDirection: l.direction.Negative(), SunRadiance: l.diffuse.Scale(matrix.Float(l.intensity))}
+}
 func (l *Light) CastsShadows() bool {
 	return l.castsShadows
 }
@@ -529,15 +548,21 @@ func (l *Light) SetRange(radius float32) {
 		radius = 0
 	}
 	l.rangeOverride = radius
-	if radius == 0 {
-		switch l.lightType {
-		case LightTypePoint:
-			radius = 50
-		case LightTypeSpot:
-			radius = 10
-		}
+	l.setEffectiveRange(EffectiveLightRange(l.lightType, radius))
+}
+
+// EffectiveLightRange shares the automatic cutoff with the offline baker.
+func EffectiveLightRange(kind LightType, radius float32) float32 {
+	if radius > 0 && !matrix.IsInf(radius, 0) {
+		return radius
 	}
-	l.setEffectiveRange(radius)
+	switch kind {
+	case LightTypePoint:
+		return 50
+	case LightTypeSpot:
+		return 10
+	}
+	return 0
 }
 
 // ShadowPriority biases shadow refresh scheduling without changing intensity.

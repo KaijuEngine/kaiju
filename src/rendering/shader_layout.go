@@ -119,7 +119,11 @@ func (l *ShaderLayout) FullName() string {
 // Binding 4 is a runtime uvec4 stream. Each visible instance has a header
 // followed, after the header table, by its column-major matrix data.
 func isJointBlock(b *spirv.Block) bool {
-	if b == nil || b.RuntimeOffset != 0 || b.RuntimeStride != jointHeaderSize ||
+	return jointHeaderSize == 16 && isUVec4Stream(b)
+}
+
+func isUVec4Stream(b *spirv.Block) bool {
+	if b == nil || b.RuntimeOffset != 0 || b.RuntimeStride != 16 ||
 		b.Type == nil || b.Type.Kind != spirv.Struct || len(b.Type.Members) != 1 {
 		return false
 	}
@@ -139,6 +143,7 @@ const (
 	postDataBinding        = 9
 	localLightBinding      = 12
 	localAtlasBinding      = 13
+	probeFieldBinding      = 14
 	virtualFeedbackBinding = 30
 )
 
@@ -154,6 +159,11 @@ func (l *ShaderLayout) isLocalShadowAtlas() bool {
 
 func (l *ShaderLayout) isSkyField() bool {
 	return l.isViewBuffer(skyProbeBinding, "skyProbes")
+}
+
+func (l *ShaderLayout) isProbeField() bool {
+	return l.Binding == probeFieldBinding && l.Set == 0 && l.Source == "buffer" &&
+		l.Kind == spirv.StorageBuffer && l.Count == 1 && l.NonWritable && isUVec4Stream(l.Block)
 }
 
 func (l *ShaderLayout) isPostField() bool {
@@ -194,7 +204,7 @@ func (l *ShaderLayout) IsBuffer() bool {
 		return l.Kind == spirv.StorageBuffer && l.Set == 0 && l.Binding == jointBinding && isJointBlock(l.Block)
 	}
 	// Preserve legacy serialized field lists.
-	if l.isSkyField() || l.isPostField() || l.isLocalLightField() {
+	if l.isSkyField() || l.isPostField() || l.isLocalLightField() || l.isProbeField() {
 		return false
 	}
 	if l.Type == "StorageBuffer" || l.Source == "buffer" {

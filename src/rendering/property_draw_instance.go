@@ -15,13 +15,14 @@ type propertySource struct {
 }
 
 type propertySchema struct {
-	revision  uint64
-	fields    []ShaderProperty
-	offsets   []int // in 32-bit words
-	defaults  []uint32
-	byID      map[string]int
-	skinned   bool
-	responses []Response
+	revision      uint64
+	fields        []ShaderProperty
+	offsets       []int // in 32-bit words
+	defaults      []uint32
+	byID          map[string]int
+	skinned       bool
+	receiverFlags bool
+	responses     []Response
 }
 
 func (sd *ShaderDataCompiled) propertySchema() (*propertySchema, error) {
@@ -32,13 +33,14 @@ func (sd *ShaderDataCompiled) propertySchema() (*propertySchema, error) {
 		return nil, err
 	}
 	schema := &propertySchema{
-		responses: sd.Responses,
-		revision:  1,
-		fields:    cloneProperties(sd.Properties),
-		offsets:   make([]int, len(sd.Properties)),
-		defaults:  make([]uint32, sd.InstanceLayout.Stride/4),
-		byID:      make(map[string]int, len(sd.Properties)),
-		skinned:   len(sd.DrawBuffers()) != 0,
+		responses:     sd.Responses,
+		revision:      1,
+		fields:        cloneProperties(sd.Properties),
+		offsets:       make([]int, len(sd.Properties)),
+		defaults:      make([]uint32, sd.InstanceLayout.Stride/4),
+		byID:          make(map[string]int, len(sd.Properties)),
+		skinned:       len(sd.DrawBuffers()) != 0,
+		receiverFlags: sd.InstanceLayout.ReceiverFlags,
 	}
 	for i, p := range schema.fields {
 		schema.byID[p.ID] = i
@@ -87,6 +89,7 @@ func (s *Shader) UsesProperties() bool { return s.data.UsesProperties() }
 // registered Go type. Only this draw allocates variable-length vertex data.
 type PropertyDrawInstance struct {
 	ShaderDataBase         `visible:"false"`
+	ReceiverFlags          uint32 `visible:"false"`
 	source                 *propertySource
 	schema                 *propertySchema
 	record                 []uint32
@@ -162,6 +165,9 @@ func (d *PropertyDrawInstance) DataPointer() unsafe.Pointer {
 	// its current model at capture time, including model changes via ModelPtr.
 	ptr := unsafe.Pointer(&d.record[0])
 	*(*gpuMat4)(ptr) = packMat4(d.model)
+	if d.schema.receiverFlags {
+		d.record[len(d.record)-1] = d.ReceiverFlags
+	}
 	return ptr
 }
 

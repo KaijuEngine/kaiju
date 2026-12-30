@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"weak"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager"
@@ -29,6 +30,13 @@ import (
 )
 
 type StageView struct {
+	GIJobs            authoring.GIJobs
+	giProject         EditorStageViewWorkspaceInterface
+	giSource          *lighting.GIBake
+	giPlatform        string
+	giStage           string
+	OnGIPreview       func(string, *lighting.GIBake)
+	giField           *lighting.ProbeField
 	previewConfig     [5]string
 	projectPreview    [2]int
 	lightingStage     string
@@ -158,6 +166,8 @@ func (v *StageView) RefreshTransformGizmoVisibility() {
 func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInterface) {
 	defer tracing.NewRegion("StageView.Initialize").End()
 	v.manager.Initialize(host, ed.History(), ed)
+	v.giProject = ed
+	host.OnClose.Add(v.GIJobs.Shutdown)
 	v.host = host
 	host.OnClose.Add(v.StopInteractiveTool)
 	v.settings = ed.Settings()

@@ -707,6 +707,7 @@
     "set 0 binding 1 combined image sampler x4[4] 2D",
     "set 0 binding 12 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 13 combined image sampler x1 2D",
+    "set 0 binding 14 storage buffer x1 read=true write=false [0,0) {0:[]uvec4/a16} runtime=0/16",
     "set 0 binding 2 combined image sampler x20[20] 2D",
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
@@ -750,6 +751,7 @@
     "set 0 binding 1 combined image sampler x4[4] 2D",
     "set 0 binding 12 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 13 combined image sampler x1 2D",
+    "set 0 binding 14 storage buffer x1 read=true write=false [0,0) {0:[]uvec4/a16} runtime=0/16",
     "set 0 binding 2 combined image sampler x20[20] 2D",
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
@@ -771,6 +773,7 @@
     "set 0 binding 1 combined image sampler x4[4] 2D",
     "set 0 binding 12 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 13 combined image sampler x1 2D",
+    "set 0 binding 14 storage buffer x1 read=true write=false [0,0) {0:[]uvec4/a16} runtime=0/16",
     "set 0 binding 2 combined image sampler x20[20] 2D",
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
@@ -826,6 +829,7 @@
   "pbr_transparent.frag.spv": [
     "frag main 0x0x0",
     "in 0+1 vec4",
+    "in 1+1 uint",
     "in 2+1 vec3",
     "in 3+1 vec2",
     "in 4+1 vec3",
@@ -838,6 +842,7 @@
     "set 0 binding 1 combined image sampler x4[4] 2D",
     "set 0 binding 12 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 13 combined image sampler x1 2D",
+    "set 0 binding 14 storage buffer x1 read=true write=false [0,0) {0:[]uvec4/a16} runtime=0/16",
     "set 0 binding 2 combined image sampler x20[20] 2D",
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
@@ -912,6 +917,7 @@
     "set 0 binding 1 combined image sampler x4[4] 2D",
     "set 0 binding 12 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 13 combined image sampler x1 2D",
+    "set 0 binding 14 storage buffer x1 read=true write=false [0,0) {0:[]uvec4/a16} runtime=0/16",
     "set 0 binding 2 combined image sampler x20[20] 2D",
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
@@ -933,6 +939,7 @@
     "set 0 binding 1 combined image sampler x4[4] 2D",
     "set 0 binding 12 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 13 combined image sampler x1 2D",
+    "set 0 binding 14 storage buffer x1 read=true write=false [0,0) {0:[]uvec4/a16} runtime=0/16",
     "set 0 binding 2 combined image sampler x20[20] 2D",
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
@@ -954,6 +961,7 @@
     "set 0 binding 1 combined image sampler x4[4] 2D",
     "set 0 binding 12 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 13 combined image sampler x1 2D",
+    "set 0 binding 14 storage buffer x1 read=true write=false [0,0) {0:[]uvec4/a16} runtime=0/16",
     "set 0 binding 2 combined image sampler x20[20] 2D",
     "set 0 binding 3 combined image sampler x20[20] Cube",
     "set 0 binding 8 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"

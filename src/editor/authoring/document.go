@@ -22,6 +22,10 @@ import (
 )
 
 type Document struct {
+	// GIJobs is supplied by a live editor to share cancellable work with MCP.
+	GIJobs     *GIJobs
+	GIPreview  *lighting.GIBake
+	GIPlatform string
 	ProjectPPU float32
 	KeepAssets string
 	// Live settings share immutable override maps with the editor.

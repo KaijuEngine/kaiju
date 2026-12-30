@@ -56,6 +56,9 @@ func (v *RenderView) applyLightingLocked(p lighting.Profile) {
 		return
 	}
 	v.options.Lighting = p
+	if !p.BakedGI.Enabled {
+		v.probeStats = ProbeStats{}
+	}
 	v.options.incrementalShadows = p.Cache
 	v.options.shadowRing = p.Cache
 	v.options.shadowReceivers = p.Cache

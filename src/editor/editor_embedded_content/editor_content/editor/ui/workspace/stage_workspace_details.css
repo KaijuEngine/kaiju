@@ -20,11 +20,11 @@
 .asset .icon { display: flex; align-items: center; position: absolute; height: 100%; left: 5px; top: 0; pointer-events: none; }
 .asset .arrow { left: calc(100% - 20px); }
 .asset .dataContentId { padding: 0 22px 0 25px; }
-.dataContentId, .dataEntityId {
+.dataContentId, .dataEntityId, #detailsGI {
 	width: 100%; cursor: pointer;
 	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dataContentId:hover, .dataEntityId:hover { border-bottom: 1px solid var(--hot); }
+.dataContentId:hover, .dataEntityId:hover, #detailsGI:hover { border-bottom: 1px solid var(--hot); }
 .dataEntityIdInvalid { color: var(--error); }
 .entityDataField > span { width: 32%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entityDataField > div { flex: 1; min-width: 0; height: var(--property-control); }

@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"unsafe"
 
@@ -156,6 +157,9 @@ func (b *direct3D) Close() {
 	b.rays.close(b)
 	b.shadowScroll.Close()
 	b.timer.Close()
+	for _, p := range b.skylight.probes {
+		p.buffer.Close()
+	}
 	for _, s := range b.skylight.views {
 		s.field.Close()
 	}
@@ -209,6 +213,10 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		}
 		if err := b.prepareSkyField(view, globals); err != nil {
 			return err
+		}
+		if err := b.prepareProbes(view, globals, state.localSources); err != nil {
+			slog.Error("disabling baked GI for view", "error", err)
+			view.discardFailedProbes()
 		}
 		globals.Post.Lens[3] = 0
 		b.temporal = state.temporal
@@ -557,6 +565,11 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 			case spirv.StorageBuffer:
 				if l.isLocalLightField() {
 					bindings.LocalLights = &b.local.lights
+					bindings.Buffers[key] = nil
+					continue
+				}
+				if l.isProbeField() {
+					bindings.Probes = b.skylight.activeProbes
 					bindings.Buffers[key] = nil
 					continue
 				}

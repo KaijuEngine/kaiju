@@ -49,6 +49,7 @@ type LightEntityData struct {
 	CastsShadows   bool        `default:"true" tip:"Allow geometry to cast shadows from this light when shadow rendering is enabled."`
 	Range          float32     `default:"0" tip:"Set how far this point or spot light reaches in world units. Enter 0 for Automatic. The light fades out near the edge."`
 	ShadowPriority float32     `default:"0" tip:"Enter 0 for Automatic. Positive values favor this light when shadows compete for updates. Negative values lower its priority. Requires Casts Shadows."`
+	BakeMode       string      `default:"realtime" options:"realtime,mixed,baked" tip:"Real-time keeps the light live. Mixed bakes bounce and keeps direct light, shadows and highlights live. Baked stores diffuse light in probes and skips all live work for this light."`
 }
 
 // WithLegacyColorDefaults repairs light bindings written by editor versions
@@ -76,6 +77,16 @@ type LightModule struct {
 func (c LightEntityData) Init(e *engine.Entity, host *engine.Host) {
 	lm := &LightModule{entity: e, host: host, Data: c.WithLegacyColorDefaults()}
 	e.AddNamedData("LightModule", lm)
+	if c.BakeMode == "baked" {
+		// Fixed fixtures are only needed by views with no valid field. No
+		// pose follower or live light registration for normal baked play.
+		l := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightType(c.Type))
+		lm.Data.Apply(&l)
+		ApplyPose(&l, &e.Transform)
+		remove := host.Lighting().Lights.AddBaked(l)
+		e.OnDestroy.Add(remove)
+		return
+	}
 	lm.update(0)
 	// Sample the final pose after physics and gameplay. The light pool belongs
 	// to the host thread, including registration changes on activation.
@@ -88,6 +99,7 @@ func (c LightEntityData) Init(e *engine.Entity, host *engine.Host) {
 
 // Apply sets the authored controls shared by Stage previews and Play.
 func (c LightEntityData) Apply(light *rendering.Light) {
+	light.SetBakeMode(c.BakeMode)
 	light.SetAmbient(c.Ambient)
 	light.SetDiffuse(c.Diffuse)
 	light.SetSpecular(c.Specular)

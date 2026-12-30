@@ -178,6 +178,7 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 		if cfg.Default.MemoryMiB > 0 {
 			v.cameraPreview.renderView.SetLighting(cfg.Resolve(v.manager.StageId(), runtime.GOOS))
 			v.cameraPreview.renderView.SetSkyBake(cfg.BakeFor(v.manager.StageId(), runtime.GOOS))
+			v.cameraPreview.renderView.SetProbeField(v.probeField(cfg.GIFor(v.manager.StageId(), runtime.GOOS)))
 		}
 	}
 	if p.status.Entity != status.Entity || p.status.Source != status.Source {

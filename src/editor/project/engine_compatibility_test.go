@@ -16,7 +16,7 @@ func TestLightingRuntimeAndStockUpgrade(t *testing.T) {
 	const stock = "editor/editor_embedded_content/editor_content/renderer/shaders/"
 	const depth = pfs.StockFolder + "/light_depth.shader"
 	const previous = `{"LayoutGroups":[{"Layouts":[{"Binding":0,"Set":0}]}]}`
-	src[runtimeFile] = &fstest.MapFile{Data: []byte("package rendering\nconst MaterialProgramVersion = 1\n")}
+	src[runtimeFile] = &fstest.MapFile{Data: []byte("package rendering\nconst MaterialProgramVersion = 1\nconst MaterialLightingVersion = 2\n")}
 	src[stock+"light_depth.shader"] = &fstest.MapFile{Data: []byte(previous)}
 	p := testEngineProject(t)
 	pin, err := p.EngineConfig()
@@ -60,6 +60,14 @@ func TestLightingRuntimeAndStockUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A checkout can also change under an existing project without a switch.
+	const pbr = pfs.StockFolder + "/pbr.shader"
+	const oldPBR = `{"LayoutGroups":[{"Layouts":[{"Binding":12,"Set":0},{"Binding":13,"Set":0}]}]}`
+	if err := p.FileSystem().WriteFile(pbr, []byte(oldPBR), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), pbr) {
+		t.Fatalf("accepted stock PBR without probe binding: %v", err)
+	}
 	if err := p.FileSystem().WriteFile(depth, []byte(previous), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +84,8 @@ func TestLightingRuntimeAndStockUpgrade(t *testing.T) {
 	}
 	defer reopened.FileSystem().Close()
 	if got, err := reopened.EngineConfig(); err != nil || got != current ||
-		readProjectFile(t, &reopened, depth) != string(src[stock+"light_depth.shader"].Data) {
+		readProjectFile(t, &reopened, depth) != string(src[stock+"light_depth.shader"].Data) ||
+		readProjectFile(t, &reopened, pbr) != string(src[stock+"pbr.shader"].Data) {
 		t.Fatal("opening should repair stale lighting shaders without changing the SDK")
 	}
 	if err := p.FileSystem().WriteFile(depth, []byte(previous), 0644); err != nil {

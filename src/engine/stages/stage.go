@@ -291,8 +291,8 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 	crashreport.Breadcrumb("Loading stage")
 	if s.Id != "" {
 		host.BeginNavigationStage(s.Id)
+		host.ApplyStageLighting(s.Id)
 	}
-	host.ApplyStageLighting(s.Id)
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
 	}

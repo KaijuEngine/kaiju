@@ -35,7 +35,11 @@ func CookWebMaterial(program *MaterialProgram, graph materials.Program, opt mate
 			continue
 		}
 		sd := &module.Shader
-		if sd.InstanceLayout == nil || len(sd.InstanceLayout.Attributes) != 4+len(layout.Attributes) || len(sd.SamplerLabels) != count {
+		want := 4 + len(layout.Attributes)
+		if sd.InstanceLayout != nil && sd.InstanceLayout.ReceiverFlags {
+			want++
+		}
+		if sd.InstanceLayout == nil || len(sd.InstanceLayout.Attributes) != want || len(sd.SamplerLabels) != count {
 			return fmt.Errorf("%s: stale material layout, save in Material Studio", sd.Name)
 		}
 		offsets := make([]uint32, len(layout.Attributes))

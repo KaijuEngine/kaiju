@@ -13,9 +13,11 @@ import (
 )
 
 type directSkylight struct {
-	views   map[*RenderView]*directSkyView
-	current *d3d12.SkyField
-	frame   uint64
+	probes       map[*lighting.ProbeField]*directProbes
+	activeProbes *d3d12.SkyField
+	views        map[*RenderView]*directSkyView
+	current      *d3d12.SkyField
+	frame        uint64
 }
 
 type directSkyView struct {
@@ -26,7 +28,50 @@ type directSkyView struct {
 	used  bool
 }
 
+type directProbes struct {
+	buffer *d3d12.SkyField
+	used   bool
+}
+
+func (b *direct3D) prepareProbes(view RenderViewFrame, u *GlobalShaderData, lights LightsForRender) error {
+	s := &b.skylight
+	s.activeProbes = nil
+	field := view.Options.ActiveProbeField()
+	if field == nil {
+		return nil
+	}
+	p := s.probes[field]
+	uploaded := 0
+	if p == nil {
+		raw := probeBytes(field)
+		buffer, err := b.NewSkyField(len(raw), true)
+		if err != nil {
+			return err
+		}
+		if err = b.UpdateSky(buffer, raw, 0); err != nil {
+			buffer.Close()
+			return err
+		}
+		p = &directProbes{buffer: buffer}
+		if s.probes == nil {
+			s.probes = make(map[*lighting.ProbeField]*directProbes)
+		}
+		s.probes[field] = p
+		uploaded = len(raw)
+	}
+	s.activeProbes, p.used = p.buffer, true
+	view.applyProbes(u, field, uploaded, lights)
+	return nil
+}
+
 func (s *directSkylight) reset() {
+	for f, p := range s.probes {
+		if !p.used {
+			p.buffer.Close()
+			delete(s.probes, f)
+		}
+		p.used = false
+	}
 	s.frame++
 	for key, v := range s.views {
 		if !v.used {

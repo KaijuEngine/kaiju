@@ -253,7 +253,9 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		if e.TwoSided {
 			e.write("#define KAIJU_TWO_SIDED")
 		}
-		e.write("#define fragFlags 0u")
+		if !lit {
+			e.write("#define fragFlags 0u")
+		}
 		if e.Blend == "transparent" && e.DiagnosticOutput == nil {
 			e.write("#define OIT")
 		}
@@ -290,6 +292,13 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#define LAYOUT_FRAG_POS %d", location)
 		location++
 	}
+	if lit {
+		e.write("#define LAYOUT_FRAG_FLAGS %d", location)
+		location++
+		if vertex {
+			e.write("layout(location = %d) in uint receiverFlags;", 12+len(e.Attributes))
+		}
+	}
 	e.write("#include \"kaiju.glsl\"")
 	if !vertex && e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
 		e.write("layout(location = 3) out vec4 probeMaterial;")
@@ -310,7 +319,11 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 	}
 	if e.Picking {
 		if vertex {
-			e.write("layout(location = %d) in uint pickID;", 12+len(e.Attributes))
+			pickLocation := 12 + len(e.Attributes)
+			if e.PBR {
+				pickLocation++
+			}
+			e.write("layout(location = %d) in uint pickID;", pickLocation)
 		} else {
 			e.write("layout(location = 0) out uint outPickID;")
 		}
@@ -491,6 +504,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		e.write("    vec4 point = world * vec4(%s, 1.0);", pos)
 		if active.world {
 			e.write("    fragPos = point.xyz;")
+		}
+		if e.PBR && !e.coverageOnly() {
+			e.write("    fragFlags = receiverFlags & 4u;")
 		}
 		if e.Shadow {
 			e.block(meshShadowPosition)

@@ -104,7 +104,7 @@ func (g *LocalLightGrid) Legacy(camera cameras.Camera, lights LightsForRender) L
 		g.LegacySlots[key.source] = slot
 		g.legacy[slot] = src[key.source]
 	}
-	return LightsForRender{Lights: g.legacy, HasChanges: lights.HasChanges}
+	return LightsForRender{Lights: g.legacy, HasChanges: lights.HasChanges, BakedSun: lights.BakedSun}
 }
 
 func (g *LocalLightGrid) Record(i int) []uint32 {

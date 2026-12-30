@@ -9,6 +9,27 @@ import (
 	"unsafe"
 )
 
+func TestBakedProbeDescriptorIdentity(t *testing.T) {
+	layout := []binding{{8, 1, viewBuffer}, {14, 1, viewBuffer}}
+	b := Bindings{
+		Sky:     &SkyField{data: cameraBuffer{resource: 1, bytes: 64}},
+		Probes:  &SkyField{data: cameraBuffer{resource: 2, bytes: 512}},
+		Buffers: map[uint32][]byte{8: nil, 14: nil},
+	}
+	snapshot := descriptorSnapshot{valid: true, sky: b.bufferView(8), probes: b.bufferView(14)}
+	if !snapshot.matches(layout, b) {
+		t.Fatal("unchanged probe field missed")
+	}
+	b.Probes.data.resource++
+	if snapshot.matches(layout, b) {
+		t.Fatal("reused old Stage's probe descriptor")
+	}
+	b.Probes = nil
+	if snapshot.matches(layout, b) || b.bufferView(14).resource != 0 || b.bufferView(8) != snapshot.sky {
+		t.Fatal("disabling probes failed to preserve the independent sky field")
+	}
+}
+
 func TestDrawCacheIdentity(t *testing.T) {
 	var g graphicsCache
 	code := []byte{1, 2, 3}

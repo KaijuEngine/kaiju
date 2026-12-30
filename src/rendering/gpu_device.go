@@ -19,6 +19,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/lighting"
 )
 
 type GPUDevice struct {
@@ -28,6 +29,7 @@ type GPUDevice struct {
 	cameraShader               *Shader
 	cameraRevision             atomic.Uint64
 	skyShader                  *Shader
+	probeBuffers               map[*lighting.ProbeField]*residentProbeField
 	shadowCapacity             int
 	passes                     passScratch
 	submission                 submissionScratch
@@ -72,6 +74,7 @@ type globalUniformBufferSet struct {
 	post         *postGPU
 	grade        gradeCache
 	sky          *skyGPU
+	probes       *residentProbeField
 	lights       viewLights
 	viewUniforms
 }
@@ -335,6 +338,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	g.releaseSky(state, false)
+	g.releaseProbeField(state, false)
 	state.localDepth.destroy(g)
 	for _, b := range state.localUploads {
 		if b != nil {
@@ -382,6 +386,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 		return
 	}
 	g.releaseSky(state, true)
+	g.releaseProbeField(state, true)
 	state.localDepth.retire(g)
 	for _, b := range state.localUploads {
 		if b != nil {

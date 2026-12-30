@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
+	"slices"
 )
 
 type LightEntry struct {
@@ -22,6 +23,11 @@ type LightEntry struct {
 }
 
 type LightCollection struct {
+	// Baked fixtures stay outside the active pool. Only a fallback view
+	// requests the full list. The editor may also mark active lights Baked.
+	fixed       []rendering.Light
+	fixedSun    rendering.SkyEnvironment
+	editorBaked int
 	// Cache holds all registered lights, with directional lights first. The
 	// constructor's size is a minimum for callers using fixed cache indices.
 	Cache      []rendering.Light
@@ -58,11 +64,97 @@ func (c *LightCollection) Remove(light *LightEntry) {
 }
 
 func (c *LightCollection) Clear() {
+	c.fixed = nil
+	c.fixedSun = rendering.SkyEnvironment{}
 	c.pools.Each(func(entry *LightEntry) { *entry = LightEntry{} })
 	c.pools.Clear()
 	clear(c.Cache)
 	c.Cache = c.Cache[:c.minCache]
 	c.hasChanges = true
+}
+
+// AddBaked stores a fallback light for the duration of the Stage. Removing
+// a fixture only occurs on an authoring or Stage lifecycle event.
+func (c *LightCollection) AddBaked(l rendering.Light) func() {
+	c.nextID++
+	id := c.nextID
+	l.SetStableID(id)
+	l.SetBakeMode("baked")
+	c.fixed = append(c.fixed, l)
+	if l.Type() == rendering.LightTypeDirectional && c.fixedSun.SunDirection == (matrix.Vec3{}) {
+		c.fixedSun = l.BakedSun()
+	}
+	c.hasChanges = true
+	return func() {
+		for i := range c.fixed {
+			if c.fixed[i].StableID() != id {
+				continue
+			}
+			last := len(c.fixed) - 1
+			c.fixed[i], c.fixed[last] = c.fixed[last], rendering.Light{}
+			c.fixed = c.fixed[:last]
+			if l.Type() == rendering.LightTypeDirectional {
+				c.fixedSun = rendering.SkyEnvironment{}
+				for j := range c.fixed {
+					if c.fixed[j].Type() == rendering.LightTypeDirectional {
+						c.fixedSun = c.fixed[j].BakedSun()
+						break
+					}
+				}
+			}
+			c.hasChanges = true
+			break
+		}
+	}
+}
+
+// CaptureViews materializes the fallback list only when a participating
+// view actually needs it. No per-fixture work is done for baked-only views.
+func (c *LightCollection) CaptureViews(prev rendering.LightsForRender, views []rendering.RenderViewFrame) rendering.LightsForRender {
+	base := c.Capture(prev.Lights)
+	if len(c.fixed)+c.editorBaked == 0 {
+		return base
+	}
+	base.HasBaked = true
+	base.BakedCount = len(c.fixed) + c.editorBaked
+	base.BakedSun = c.fixedSun
+	fallback := false
+	for i := range views {
+		o := &views[i].Options
+		if views[i].Enabled && !o.NativeUI && !o.UIIsolation && !o.SkyLightOnly && o.ActiveProbeField() == nil {
+			fallback = true
+			break
+		}
+	}
+	if !fallback && c.editorBaked == 0 {
+		base.Live = base.Lights
+		return base
+	}
+	// Live may alias Lights from a previous all-baked frame. Build a
+	// separate prefix for the active set before appending fallback lights.
+	live := prev.Live[:0]
+	if cap(prev.Live) > 0 && cap(prev.Lights) > 0 && &prev.Live[:1][0] == &prev.Lights[:1][0] {
+		live = nil
+	}
+	for i := range base.Lights {
+		l := &base.Lights[i]
+		if !l.IsBaked() {
+			live = append(live, *l)
+		} else if l.Type() == rendering.LightTypeDirectional && base.BakedSun.SunDirection == (matrix.Vec3{}) {
+			base.BakedSun = l.BakedSun()
+		}
+	}
+	base.Live = live
+	if fallback {
+		base.Lights = append(base.Lights, c.fixed...)
+		// Keep directional sources ahead of local lights in the legacy slots.
+		if len(c.fixed) > 0 {
+			slices.SortStableFunc(base.Lights, func(a, b rendering.Light) int { return int(a.Type()) - int(b.Type()) })
+		}
+	} else {
+		base.Lights = append(base.Lights[:0], live...)
+	}
+	return base
 }
 
 func (c *LightCollection) HasChanges() bool {
@@ -123,7 +215,11 @@ func (c *LightCollection) refresh(consume bool) (int, bool) {
 	// Preserve directional shadow ownership in pool order. Fill local lights
 	// from the other end, avoiding sorting and a second pass over the pool.
 	front, back := 0, count
+	c.editorBaked = 0
 	c.pools.Each(func(entry *LightEntry) {
+		if entry.IsBaked() {
+			c.editorBaked++
+		}
 		// Replacing the embedded Light must preserve this registration's ID.
 		if entry.StableID() != entry.stableID {
 			entry.SetStableID(entry.stableID)

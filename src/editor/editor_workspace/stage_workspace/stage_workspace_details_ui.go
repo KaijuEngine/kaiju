@@ -139,6 +139,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"showColorPicker":         dui.showColorPicker,
 		"changeShaderData":        dui.changeShaderData,
 		"clickSelectMesh":         dui.clickSelectMesh,
+		"inspectGI":               dui.inspectGI,
 		"openMesh":                dui.openMesh,
 		"meshIdDrop":              dui.meshIdDrop,
 		"meshIdDragEnter":         dui.meshIdDragEnter,
@@ -849,6 +850,7 @@ func (dui *WorkspaceDetailsUI) setEntityIdInputValue(e *document.Element, id eng
 }
 
 func (dui *WorkspaceDetailsUI) setMeshInputValue(meshId string) {
+	dui.resetGI(meshId)
 	dui.detailsMesh.SetAttribute("data-contentid", meshId)
 	if meshId == "" {
 		dui.detailsMesh.InnerLabel().SetText("empty (Mesh)")
@@ -1202,6 +1204,7 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 					return
 				}
 				data_binding_renderer.Updated(target, weak.Make(w.Host), entity)
+				dui.resetGI(entity.StageData.Description.Mesh)
 				if reload, ok := dui.TargetedElementValueReload[v]; ok && !rebuild {
 					reload()
 				} else {
@@ -1211,6 +1214,7 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 			h.From = v.Interface()
 			if ok := reflectAssignChanges(e, v); ok {
 				data_binding_renderer.Updated(target, weak.Make(w.Host), entity)
+				dui.resetGI(entity.StageData.Description.Mesh)
 				success = true
 				h.To = v.Interface()
 				if rebuild && h.From != h.To {

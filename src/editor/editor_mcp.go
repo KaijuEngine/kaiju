@@ -202,6 +202,8 @@ func (l *liveAdapter) onEditorThread(ctx context.Context, fn func() (any, error)
 func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
 	d := &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
+	d.GIJobs = &l.ed.stageView.GIJobs
+	d.GIPreview, d.GIPlatform = l.ed.stageView.GITransient()
 	return d.Clone()
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
@@ -470,6 +472,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return true, view.SetViewportDisplay(display)
 		case "render.virtualTextures":
 			return virtual_texture_stats.Read(ed.host), nil
+		case "render.gi_stats":
+			return ed.stageView.ProbeStats(), nil
 		case "render.capabilities":
 			if len(args) != 0 {
 				return nil, errors.New("render.capabilities takes no options")
@@ -484,6 +488,16 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return nil, errors.New("invalid lighting preview")
 			}
 			ed.stageView.SetLightingProfiles(cfg, false)
+			if preview, ok := args["previewGI"].(*lighting.GIBake); ok && preview != nil {
+				platform, _ := args["giPlatform"].(string)
+				if ed.stageView.OnGIPreview != nil {
+					ed.stageView.OnGIPreview(platform, preview)
+				} else {
+					p := cfg.Resolve(m.StageId(), platform)
+					p.BakedGI.Enabled = true
+					ed.stageView.PreviewLightingGI(p, cfg.BakeFor(m.StageId(), platform), preview, platform)
+				}
+			}
 			return true, nil
 		case "animation.current", "animation.preview":
 			return l.invokeAnimation(name, args)

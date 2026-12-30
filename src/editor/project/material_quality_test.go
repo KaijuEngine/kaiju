@@ -54,6 +54,10 @@ func TestMaterialLightingUpgrade(t *testing.T) {
 	must(err)
 	data.Program.LightingVersion = 0
 	data.Program.Surface.Fragment = []byte("obsolete")
+	// A pre-probe program has the same authored slots without the private
+	// receiver word. Keep the fixture representative of projects on disk.
+	data.Program.Surface.Shader.InstanceLayout, err = rendering.MaterialRecord(data.Program.Surface.Shader.Properties)
+	must(err)
 	raw, err := json.Marshal(struct {
 		rendering.MaterialData
 		Studio ms.State
@@ -69,6 +73,15 @@ func TestMaterialLightingUpgrade(t *testing.T) {
 			archive != (out.Program.Picking == nil) || out.Program.Surface.Shader.Name != data.Program.Surface.Shader.Name {
 			t.Fatal("lost lighting, identity, picking or shadow program")
 		}
+		found := false
+		for _, group := range out.Program.Surface.Shader.LayoutGroups {
+			for _, layout := range group.Layouts {
+				found = found || layout.Set == 0 && layout.Binding == 14 && layout.NonWritable
+			}
+		}
+		if !found || !out.Program.Surface.Shader.InstanceLayout.ReceiverFlags {
+			t.Fatal("upgraded PBR shader lacks a read-only baked irradiance field")
+		}
 		if !archive {
 			got, err := ms.ReadSource(raw)
 			must(err)
@@ -82,21 +95,23 @@ func TestMaterialLightingUpgrade(t *testing.T) {
 			t.Fatal("unnecessary rebuild")
 		}
 	}
-	// A program with local light buffers but no sun specialization should
-	// be regenerated once, with the same graph and shader identity.
-	data.Program.LightingVersion = 1
-	v1, err := json.Marshal(struct {
-		rendering.MaterialData
-		Studio ms.State
-	}{data, s})
-	must(err)
-	data.Program.LightingVersion = 0
-	productV1, changed, err := materialcook.Upgrade(t.Context(), v1)
-	must(err)
-	if !changed {
-		t.Fatal("lighting v1 was not refreshed")
+	// Programs predating sun specialization or the probe field regenerate
+	// exactly once with the original graph, public slots and shader identity.
+	for _, version := range []int{1, 2} {
+		data.Program.LightingVersion = version
+		old, err := json.Marshal(struct {
+			rendering.MaterialData
+			Studio ms.State
+		}{data, s})
+		must(err)
+		product, changed, err := materialcook.Upgrade(t.Context(), old)
+		must(err)
+		if !changed {
+			t.Fatalf("lighting v%d was not refreshed", version)
+		}
+		check(product, false)
 	}
-	check(productV1, false)
+	data.Program.LightingVersion = 0
 
 	editor := editor_embedded_content.EditorContent{Pfs: p.FileSystem()}
 	editor.SetProjectContentIndex(p.CacheDatabase().List())

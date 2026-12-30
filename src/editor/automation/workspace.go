@@ -108,7 +108,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
-	caps = append(caps, "render.regression", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs", "motion.content")
+	caps = append(caps, "render.regression", "render.bakedGI", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs", "motion.content")
 	for _, m := range slices.Concat(motionMethods, motionReviewMethods, motionJobMethods) {
 		register(m)
 	}
@@ -159,6 +159,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
 	s.Shutdown = func() {
+		w.giJobs.Shutdown()
 		if j := w.compressionJob; j != nil {
 			j.cancel()
 			<-j.done
@@ -258,6 +259,7 @@ type variation struct {
 	terrainSources  terrainSources
 }
 type workspace struct {
+	giJobs            authoring.GIJobs
 	compressionJob    *textureJob
 	jobs              motionJobs
 	motionPreview     *motionPreview
@@ -526,7 +528,7 @@ func (b *batch) commitChanges() error {
 			return errors.New("preview lighting separately")
 		}
 		if b.live {
-			if _, err := b.a.Invoke(b.ctx, "render.configure", Args{"lighting": b.light.config, "before": b.base.Lighting}); err != nil {
+			if _, err := b.a.Invoke(b.ctx, "render.configure", Args{"lighting": b.light.config, "before": b.base.Lighting, "previewGI": b.light.previewGI, "giPlatform": b.light.giPlatform}); err != nil {
 				return err
 			}
 		}

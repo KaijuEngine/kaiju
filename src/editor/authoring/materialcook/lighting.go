@@ -124,7 +124,17 @@ func RefreshVirtual(ctx context.Context, data *rendering.MaterialData, state ms.
 		a.Active, b.Active = false, false
 		return reflect.DeepEqual(a, b)
 	})
-	if !sameProperties || shader.Name != old.Name || !reflect.DeepEqual(old.InstanceLayout, shader.InstanceLayout) ||
+	sameLayout := reflect.DeepEqual(old.InstanceLayout, shader.InstanceLayout)
+	if !sameLayout && p.LightingVersion < 3 && shader.InstanceLayout.ReceiverFlags {
+		// Version 3 appends one private receiver word. Compare every public
+		// byte, including offsets and inactive slots, against the old asset.
+		prior := *shader.InstanceLayout
+		prior.Attributes = prior.Attributes[:len(prior.Attributes)-1]
+		prior.Stride -= 4
+		prior.ReceiverFlags = false
+		sameLayout = reflect.DeepEqual(old.InstanceLayout, &prior)
+	}
+	if !sameProperties || shader.Name != old.Name || !sameLayout ||
 		!reflect.DeepEqual(old.Responses, shader.Responses) || len(shader.SamplerLabels) < public ||
 		!slices.Equal(old.SamplerLabels[:public], shader.SamplerLabels[:public]) || !slices.Equal(next.Textures[:public], slots) {
 		return fmt.Errorf("%s: Studio graph does not match the saved shader or parameter layout", old.Name)

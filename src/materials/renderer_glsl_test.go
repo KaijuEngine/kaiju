@@ -344,7 +344,7 @@ func TestRendererModules(t *testing.T) {
 		{"stock-opaque", compileOK(t, StockPBR()), RendererGLSL{PBR: true, ReceiverPlane: true}, "meshColor = Color", "receiverPlane = face"},
 		{"stock-masked", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true}, "skinMatrix()", "materialNormal("},
 		{"stock-shadow", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Shadow: true}, "CascadeIndex", "discard;"},
-		{"stock-picking", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true, Picking: true}, "layout(location = 18) in uint pickID;", "texture(textures[0]"},
+		{"stock-picking", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true, Picking: true}, "layout(location = 19) in uint pickID;", "texture(textures[0]"},
 		{"camera", masked, RendererGLSL{PBR: true, Blend: "masked", DepthOnly: true}, "projection * view * point", " < 0.5) discard;"},
 		{"cascade", masked, RendererGLSL{PBR: true, Blend: "masked", Skinned: true, Shadow: true}, "matrix[CascadeIndex] * point", " < 0.5) discard;"},
 		{"solid-shadow", compileOK(t, meshFixture()), RendererGLSL{Shadow: true}, "matrix[CascadeIndex] * point", "#define KAIJU_GLOBALS_ONLY"},
@@ -444,9 +444,9 @@ func TestRendererPicking(t *testing.T) {
 				t.Fatal(err)
 			}
 			vertex, frag := src[0].Code, src[1].Code
-			// The ID follows the full mesh record including attributes that
-			// the picking vertex shader does not consume.
-			idInput := fmt.Sprintf("layout(location = %d) in uint pickID;", 12+len(r.Attributes))
+			// The ID follows the full mesh record including the private
+			// PBR receiver flags and inactive attributes.
+			idInput := fmt.Sprintf("layout(location = %d) in uint pickID;", 13+len(r.Attributes))
 			for _, part := range []string{idInput, "flat FRAG_INOUT uint fragPickID;", "fragPickID = pickID;", "projection * view * point", " + n"} {
 				if !strings.Contains(vertex, part) {
 					t.Fatalf("missing %s in %s", part, vertex)

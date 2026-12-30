@@ -97,7 +97,7 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 		if (stage == "Vertex" || stage == "Fragment") && l.isLocalLightField() {
 			return nil
 		}
-		if stage == "Fragment" && (l.isSkyField() || l.isPostField() || l.isVirtualFeedback()) {
+		if stage == "Fragment" && (l.isSkyField() || l.isProbeField() || l.isPostField() || l.isVirtualFeedback()) {
 			return nil
 		}
 		if l.Count == 1 && l.IsBuffer() && l.NonWritable {
