@@ -22,7 +22,7 @@ const (
 func Operations() []session.Operation {
 	return []session.Operation{
 		{Name: List, Effect: session.Read, Bind: true, Usage: "kaiju.components.list{query='Light*',limit=10} lists component IDs, names, versions and languages. Filter by ID or name, or omit options for all."},
-		{Name: Describe, Effect: session.Read, Bind: true, Usage: "kaiju.components.describe{id='gameplay.Spinner'} returns the schema and ordered fields for an exact ID from components.list."},
+		{Name: Describe, Effect: session.Read, Bind: true, Usage: "kaiju.components.describe{id='gameplay.Spinner'} returns the schema and ordered fields for an exact ID from components.list. Descend into struct.fields and list/array.element (array.length is fixed). Edit a copy of entity:describe().components and assign the complete changed field via entity.components."},
 	}
 }
 

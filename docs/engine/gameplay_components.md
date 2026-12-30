@@ -51,6 +51,52 @@ tag sets the authored field key. Preserve these keys when renaming Go
 declarations. Assigning a new key does not migrate existing content. Keep
 the underlying POD names unique too. Release archives use the current layout.
 
+## Edit nested records and lists
+
+A component can own a list of records, each with its own list of effects.
+The records need no separate registration. Use a Stage entity when an
+entry has a transform, a lifecycle or an identity other objects should link to.
+
+```go
+package gameplay
+
+import "kaijuengine.com/engine"
+
+type Effect struct {
+    Amount int             `field:"amount" clamp:"5,0,100"`
+    Target engine.EntityId `field:"target"`
+}
+
+type Skill struct {
+    Name    string   `field:"name"`
+    Cost    int      `field:"cost" default:"10"`
+    Effects []Effect `field:"effects"`
+}
+
+//kaiju:component skill-book
+type SkillBook struct {
+    Skills []Skill `field:"skills"`
+}
+```
+
+In Stage, attach **SkillBook**, expand **skills** and click **+**. Enter
+a name, expand **effects**, append an effect and choose a target. New
+records inherit their field defaults. Use the arrows to move entries,
+the copy button to duplicate a slice entry and the trash button to remove
+one. Undo and redo include the entire edited field. A fixed array such as
+`[3]Effect` supports reordering and editing with a constant length. Vector
+and color fields keep their dedicated controls.
+
+Use exported fields and stable `field` keys at every depth. `formerly`
+handles a renamed member. Explicit zero, false and empty lists override
+defaults. A composite `default` tag takes JSON using authored keys, for
+example `default:"[1,2]"` on `[]int`. Keep recursive graphs out of inline
+records. Link entities by `engine.EntityId` and assets by typed content IDs.
+Only direct fields are animation targets. Maps and pointers have no generic
+inspector control.
+
+[Edit the same list through Lua or MCP](automation.md#edit-nested-component-values).
+
 ## Animate Go fields and call cues
 
 Use `animate:"true"` on a direct exported field of a marked Go component.
@@ -209,6 +255,35 @@ to resolve an entity ID, checking for `nil`. Entity handles expose `id()`,
 `name()`, `position()`, `rotation()` and `scale()`. Transform getters return
 three numbers. Use `setPosition`, `setRotation`, `setScale`, `translate` or
 `rotate` with three numbers. Angles are in degrees.
+
+### Lua record declarations
+
+Use `type="struct"` with keyed `fields`, `type="list"` with an `element`
+declaration, or `type="array"` with `element` and a fixed `length`.
+A generated wrapper stores the typed values. Gameplay receives records
+keyed by name and one-based tables for lists and arrays.
+
+```lua
+return {
+    id="limits",
+    fields={
+        groups={type="list", element={type="struct", fields={
+            threshold={type="float", default=3, min=0, max=10},
+            order={type="array", length=2, element={type="int"}}
+        }}}
+    },
+    start=function(self)
+        for _, group in ipairs(self.groups) do
+            if group.threshold > 0 then
+                self.entity:translate(group.order[1], group.order[2], 0)
+            end
+        end
+    end
+}
+```
+
+Saving a Lua source file changes the declaration. Rebuild the game before
+Play. Runtime changes to `self.groups` stay local to that attachment.
 
 ## Choose the lifetime
 

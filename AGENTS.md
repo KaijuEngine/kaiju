@@ -64,6 +64,16 @@ select an object, discover what drives it and tune it without editing Go.
 - Expose tuning values as exported fields with sensible defaults and
   stable field keys. Keep runtime state private. Start from authored
   transforms and respect inspector values when Play begins.
+- Use nested Go structs, slices and fixed arrays for records owned by a
+  component. Stage supports list add, duplicate, move, remove and undo.
+  Inspect `kaiju.components.describe{id=id}` and follow `fields` and `element`.
+  Lua declarations support `struct`, `list` and `array`. In MCP `execute`,
+  edit a copy from `e:describe().components[id]` and assign the complete
+  changed field with `e.components={[id]={skills=values}}`. Use actual
+  authored keys, one-based indices and typed references. Verify a nested
+  edit after reopening and in Play. Check the active editor and SDK versions
+  if the schema reports `opaque`.
+
 - Use editor-authored paths, waypoints, animations and timelines where
   supported. Use Stage references to connect entities and components.
 - Put shared coordination in controller components on named Stage

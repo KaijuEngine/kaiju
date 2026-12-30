@@ -160,7 +160,10 @@ fields in key order. The Go
 adapter includes exported direct fields and omits private and promoted fields.
 
 The portable types are `int`, `uint`, `float`, `bool`, `string`, `vec2`,
-`vec3`, `vec4`, `color`, `entity`, `content`, and `opaque`. Content references
+`vec3`, `vec4`, `color`, `entity`, `content`, `struct`, `list`, `array` and `opaque`. A struct contains ordered `fields`.
+A list or array has a recursive `element` schema. An array has a fixed
+`length` (zero when omitted). See [nested field examples](../../engine/gameplay_components.md#edit-nested-records-and-lists).
+Content references
 carry a `contentType` such as `Texture`. Enum names map to their underlying
 values when source discovery provides them. Opaque fields keep their Go
 binding and have no generic editor control.

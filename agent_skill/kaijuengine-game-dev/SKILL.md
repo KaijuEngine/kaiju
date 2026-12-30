@@ -111,6 +111,23 @@ Each frame the host runs, in order:
 5. **LateUpdate** — physics, collision (`host.LateUpdater`)
 6. **EndUpdate** — internal frame preparation (input state transitions)
 
+## Nested component fields
+
+- Use nested Go structs, slices and fixed arrays for records owned by a
+  component. Stage supports list add, duplicate, move, remove and undo.
+  Inspect `kaiju.components.describe{id=id}` and follow `fields` and `element`.
+  Lua declarations support `struct`, `list` and `array`. In MCP `execute`,
+  edit a copy from `e:describe().components[id]` and assign the complete
+  changed field with `e.components={[id]={skills=values}}`. Use actual
+  authored keys, one-based indices and typed references. Verify a nested
+  edit after reopening and in Play. Check the active editor and SDK versions
+  if the schema reports `opaque`.
+
+See [Go and Lua declarations](../../docs/engine/gameplay_components.md#edit-nested-records-and-lists)
+and [a complete MCP script](../../docs/engine/automation.md#edit-nested-component-values).
+For fixed arrays preserve `length`. Use `{}` to clear a list. Re-read the
+binding after assigning it and check `kaiju.project.validate()`.
+
 ## Gameplay controls
 
 Use [input actions](../../docs/engine/automation.md#input-actions) for keyboard

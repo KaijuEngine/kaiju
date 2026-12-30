@@ -6,6 +6,14 @@ The examples use PowerShell and an editor build named `kaijuengine.com.exe`. A `
 
 For [lighting diagnostics](lighting.md#lighting-diagnostics), check for `lighting` in the session capabilities. Use `execute` with `return kaiju.render.capabilities{}` to inspect the device. Use `render.configure` and `render.profile` to measure a preview. In the game, call `render.reset{}` to restore the original view. Use `render.compare` in the editor or headless session for isolated before and after renders.
 
+## Inspect nested components
+
+After inspecting `session`, query `components.list`, then
+`{"query":"components.describe","params":{"id":"skill-book"}}` using the
+actual ID. Follow `fields` on records and `element` on lists and arrays.
+Use `execute` to [read, edit and reassign a complete nested field](automation.md#edit-nested-component-values).
+The editor groups a script's Stage edits into one undo step.
+
 ## Identify the project and preview
 
 Start with MCP `inspect` using `{"query":"session"}`. In a local editor or headless project, check `project.root` before writing Go files or exporting from Blender. Compare `editorVersion`, optional `editorRevision` and `editorModified` from Go build metadata, the project's saved `project.editorVersion`, `sdk.mode` and the managed `sdk.version` pin. Embedded and custom engines have no managed pin. A missing project means there is no open project to target. The game driver reports its own capabilities. A local CLI and an attached editor can run different builds, so query the one you will use.

@@ -138,6 +138,15 @@ Mouse buttons include `left`, `middle`, `right`, `x1`, and `x2`. Key names
 include `Return`, `Escape`, `Space`, arrow keys, letters, digits, function
 keys and modifiers. Release any held keys and reset axes after the test.
 
+## Test a nested component edit
+
+In the authoring session inspect `components.describe`, follow `fields`
+and `element`, and [edit a nested field](../../docs/engine/automation.md#edit-nested-component-values).
+Check the value after reopening the saved Stage. In a fresh Play session
+assert the resulting behavior using a transform, game state or checkpoint.
+Restore the original field and repeat. Lua gameplay gets one-based tables
+on attachment. Changes made in Play do not save back to Stage.
+
 ## Simulation and diagnostics
 
 For [navigation in Play](../../docs/engine/automation_navigation.md#draw-the-live-planner),

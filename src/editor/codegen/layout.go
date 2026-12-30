@@ -7,10 +7,12 @@
 package codegen
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/constant"
 	"go/types"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -39,6 +41,7 @@ func componentLayout(named *types.Named) (g GeneratedType, err error) {
 			continue
 		}
 		g.Fields = append(g.Fields, g.Type.Field(len(g.Fields)))
+		g.collectNestedEnums(f.Type(), strconv.Itoa(len(g.Fields)-1), false)
 		g.FieldGens = append(g.FieldGens, GeneratedType{EnumValues: enumValues(f.Type())})
 	}
 	return g, nil
@@ -200,4 +203,36 @@ func enumValues(t types.Type) map[string]any {
 		result[name] = value
 	}
 	return result
+}
+
+// Numeric paths follow exported declaration order, never user-provided
+// names. Preserve constants through discovery even for lists of named scalars.
+func (g *GeneratedType) collectNestedEnums(t types.Type, path string, nested bool) {
+	t = types.Unalias(t)
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		slot := 0
+		for i := range u.NumFields() {
+			if f := u.Field(i); f.Exported() {
+				g.collectNestedEnums(f.Type(), path+"/"+strconv.Itoa(slot), true)
+				slot++
+			}
+		}
+	case *types.Slice:
+		g.collectNestedEnums(u.Elem(), path+"/e", true)
+	case *types.Array:
+		g.collectNestedEnums(u.Elem(), path+"/e", true)
+	case *types.Basic:
+		if nested {
+			for name, v := range enumValues(t) {
+				if g.NestedEnums == nil {
+					g.NestedEnums = make(map[string]map[string]json.RawMessage)
+				}
+				if g.NestedEnums[path] == nil {
+					g.NestedEnums[path] = make(map[string]json.RawMessage)
+				}
+				g.NestedEnums[path][name], _ = json.Marshal(v)
+			}
+		}
+	}
 }

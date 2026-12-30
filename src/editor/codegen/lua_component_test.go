@@ -88,3 +88,24 @@ type Broken struct{}`,
 		t.Fatalf("%v %v", s, err)
 	}
 }
+
+func TestNestedLuaSchemaValidation(t *testing.T) {
+	L := lua.LuaL_NewState()
+	defer L.Close()
+	for _, bad := range []string{
+		"type='list'",
+		"type='list',element={type='array',length=3,element={type='int'},default={1}}",
+		"type='array',element={type='float'}",
+		"type='array',length=-1,element={type='int'}",
+		"type='array',length=2,element={type='int'},default={1}",
+		"type='struct',fields={a={type='wrong'}}",
+		"type='struct',fields={a={type='float',min=4,max=1}}",
+		"type='list',element={type='struct',fields={a={type='int'}}},default={{other=1}}",
+		"type='int',element={type='int'}",
+	} {
+		src := "return {id='bad',fields={items={" + bad + "}}}"
+		if _, err := luaComponent(L, "bad.component.lua", []byte(src)); err == nil {
+			t.Error("accepted", bad)
+		}
+	}
+}

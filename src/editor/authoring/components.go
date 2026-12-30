@@ -117,7 +117,7 @@ func bindingDefaults(schema component_schema.Component, t reflect.Type) (args, e
 		if !dst.IsValid() {
 			return nil, fmt.Errorf("%s: missing field %q", schema.ID, field.Name)
 		}
-		fields[field.Name] = dst.Interface()
+		fields[field.Name] = go_binding.SavedValue(dst, field)
 	}
 	return fields, nil
 }
@@ -202,22 +202,9 @@ func (d *Document) regenerateIDs(root *entity) {
 			if alias, ok := componentNames[name]; ok {
 				name = alias
 			}
-			for key, value := range b.Fields {
-				s, ok := value.(string)
-				if !ok {
-					continue
-				}
-				id, ok := ids[engine.EntityId(s)]
-				if !ok {
-					continue
-				}
-				schema, _, err := d.componentLayout(name)
-				if err != nil {
-					continue
-				}
-				if field, ok := schema.SavedField(b.Version, key); ok && field.Kind == component_schema.Entity {
-					b.Fields[key] = id
-				}
+			schema, _, err := d.componentLayout(name)
+			if err == nil {
+				stages.RewriteBindingIDs(&b, schema, ids)
 			}
 		}
 		for i := range e.Children {
@@ -374,13 +361,13 @@ func (d *Document) editComponents(e *entity, a args) error {
 				dst := go_binding.FieldValue(instance, key)
 				if !dst.IsValid() {
 					binding.Fields[key] = value // preserve unknown fields on edit
-				} else if err := engine.TrySetEntityDataValue(dst, value); err != nil {
+				} else if err := go_binding.AssignField(instance, schema, key, value); err != nil {
 					return fmt.Errorf("%s.%s: %w", name, key, err)
 				}
 			}
 		}
 		for _, field := range schema.Fields {
-			binding.Fields[field.Name] = go_binding.FieldValue(instance, field.Name).Interface()
+			binding.Fields[field.Name] = go_binding.SavedValue(go_binding.FieldValue(instance, field.Name), field)
 		}
 		_, gi := instance.Interface().(interface{ ValidateGI() error })
 		for key, value := range fields {
@@ -396,6 +383,18 @@ func (d *Document) editComponents(e *entity, a args) error {
 					}
 					value = string(data)
 				}
+			}
+			field, _ := schema.Field(key)
+			if field.Composite() {
+				dst := go_binding.FieldValue(instance, key)
+				if err := go_binding.Assign(dst, field, value, d.fieldValue); err != nil {
+					return fmt.Errorf("%s.%s: %w", name, key, err)
+				}
+				if err := go_binding.ValidateBounds(dst, field, key); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+				binding.Fields[key] = go_binding.SavedValue(dst, field)
+				continue
 			}
 			converted, err := d.fieldValue(f.Type, value)
 			if err != nil {

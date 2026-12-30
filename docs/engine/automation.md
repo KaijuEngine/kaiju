@@ -597,6 +597,44 @@ if the entity has multiple instances of the requested component. Stage edits
 participate in the usual script transaction and require an explicit save to
 persist to disk. Gameplay callbacks run when the game loads the stage.
 
+## Edit nested component values
+
+Use [SkillBook](gameplay_components.md#edit-nested-records-and-lists) in a
+test project. In MCP, inspect `{"query":"components.describe","params":{"id":"skill-book"}}`
+and send this Lua script to `execute`. The same script works with `kaiju run`.
+Verify the schema in the session you are editing. Older editors may report
+`opaque` and need a rebuild together with the project's SDK.
+
+```lua
+local id = "skill-book"
+local field = kaiju.components.describe{id=id}.fields[1]
+assert(field.name == "skills" and field.type == "list")
+assert(field.element.type == "struct")
+local stage = kaiju.stage.current()
+local book = stage:create("entity", {name="Book", components={
+    [id]={skills={{name="Dash", effects={{amount=7}}}}}
+}})
+local skills = book:describe().components[id].skills
+assert(skills[1].cost == 10)
+skills[1].effects[1].amount = 12
+table.insert(skills, {name="Jump", cost=0, effects={}})
+table.insert(skills, 1, table.remove(skills, 2))
+book.components = {[id]={skills=skills}}
+local saved = book:describe().components[id].skills
+assert(saved[1].cost == 0 and saved[2].effects[1].amount == 12)
+return book.id
+```
+
+For an existing entity use `stage:get(id)` with its entity ID. Read the
+current table before editing. The assignment replaces each supplied
+top-level field in full and preserves other top-level fields. Missing
+members of a replacement record take their defaults. Keep lists dense
+and one-based. Assign `skills={}` to clear a list. For fixed arrays provide
+exactly `length` values. Use entity IDs and asset IDs for reference leaves.
+An unknown member, invalid reference or out-of-range nested number fails
+the edit. Check `kaiju.project.validate()` and save the Stage explicitly
+when authorized. Reopen and inspect the same object to verify persistence.
+
 ## Work with project content
 
 | Task | Start here | How changes persist |

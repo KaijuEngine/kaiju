@@ -78,3 +78,64 @@ func TestReflectedInspectorLeavesExistingValuesIntact(t *testing.T) {
 		t.Fatalf("unexpected shader initialization: %+v", data)
 	}
 }
+
+func TestNestedFieldKeysAndAtomicLoad(t *testing.T) {
+	type Point struct {
+		Count   uint64 `field:"count" formerly:"quantity" json:"n" default:"10"`
+		Enabled bool   `default:"true"`
+		private int
+	}
+	type Route struct {
+		Lines   [2][]Point
+		Default []int `default:"[2,4]"`
+	}
+	g := codegen.GeneratedTypeFromValue("route", Route{})
+	defer pod.UnregisterGenerated(g.Pkg, g.Name)
+	var entry EntityDataEntry
+	saved := map[string]any{"Lines": []any{[]any{map[string]any{"quantity": uint64(1) << 63, "Enabled": false}, map[string]any{"n": 0}}, []any{map[string]any{}}}}
+	if err := entry.LoadSaved(g, 1, saved, true); err != nil {
+		t.Fatal(err)
+	}
+	got := entry.BoundData.(*Route)
+	if got.Lines[0][0].Count != uint64(1)<<63 || got.Lines[0][0].Enabled || got.Lines[0][1].Count != 0 || got.Lines[1][0].Count != 10 || !got.Lines[1][0].Enabled || got.Default[1] != 4 {
+		t.Fatal(got)
+	}
+	snapshot := entry.SavedFields()
+	got.Lines[0][0].Count = 1
+	row := snapshot["Lines"].([]any)[0].([]any)[0].(map[string]any)
+	if len(row) != 2 || row["count"] != uint64(1)<<63 {
+		t.Fatal(row)
+	}
+	for _, bad := range []any{
+		[]any{[]any{}},
+		[]any{[]any{}, []any{map[string]any{"count": -1}}},
+		[]any{[]any{}, []any{map[string]any{"count": 2, "quantity": 3}}},
+		[]any{[]any{}, []any{map[string]any{"removed": 2}}},
+	} {
+		if err := entry.LoadSaved(g, 1, map[string]any{"Lines": bad}, true); err == nil || entry.BoundData != got || got.Lines[0][0].Count != 1 {
+			t.Fatal("changed on failed load", bad)
+		}
+	}
+}
+
+func TestNestedTagErrorPreservesLayout(t *testing.T) {
+	type invalid struct {
+		Rows []struct {
+			Bad int `default:"invalid"`
+			OK  int `default:"6"`
+		}
+	}
+	g := codegen.GeneratedTypeFromValue("invalid", invalid{})
+	defer pod.UnregisterGenerated(g.Pkg, g.Name)
+	if _, err := g.ComponentSchema(); err == nil {
+		t.Fatal("expected bad default diagnostic")
+	}
+	e := new(EntityDataEntry).ReadEntityDataBindingType(g)
+	if err := e.TrySetFieldByName("Rows", []any{map[string]any{"Bad": 5}}); err != nil {
+		t.Fatal(err)
+	}
+	row := e.BoundData.(*invalid).Rows[0]
+	if row.Bad != 5 || row.OK != 6 {
+		t.Fatal(row)
+	}
+}

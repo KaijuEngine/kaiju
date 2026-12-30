@@ -93,6 +93,13 @@ func luaComponent(L *lua.State, path string, source []byte) (GeneratedType, erro
 		Migrations []component_schema.Migration      `json:"migrations"`
 	}
 	decl.Version = 1
+	if fields, ok := obj["fields"].(map[string]any); ok {
+		for _, field := range fields {
+			if err := normalizeLuaField(field); err != nil {
+				return g, err
+			}
+		}
+	}
 	raw, err := json.Marshal(obj)
 	if err != nil {
 		return g, err
@@ -132,7 +139,7 @@ func luaComponent(L *lua.State, path string, source []byte) (GeneratedType, erro
 		if t == nil {
 			return g, fmt.Errorf("field %s: unsupported Lua field type %q (%s)", key, f.Kind, f.ContentType)
 		}
-		if err := go_binding.ApplyDefault(reflect.New(t).Elem(), f); err != nil {
+		if err := checkLuaDefaults(t, f); err != nil {
 			return g, err
 		}
 		meta.LuaFields = append(meta.LuaFields, f)
@@ -161,10 +168,62 @@ func luaComponent(L *lua.State, path string, source []byte) (GeneratedType, erro
 	return g, c.Validate()
 }
 
+// Check even the element of an initially empty list. This catches
+// malformed defaults before an artist tries adding the first record.
+func checkLuaDefaults(t reflect.Type, f component_schema.Field) error {
+	if f.Default != nil {
+		if err := go_binding.ApplyDefault(reflect.New(t).Elem(), f); err != nil {
+			return fmt.Errorf("%s: %w", f.Name, err)
+		}
+	}
+	if f.Element != nil {
+		return checkLuaDefaults(t.Elem(), *f.Element)
+	}
+	for i, c := range f.Fields {
+		if err := checkLuaDefaults(t.Field(i).Type, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Go type spellings are selected only from known runtime types. Lua keys
 // and arbitrary script text are never interpolated as Go identifiers.
 func luaFieldStorage(f component_schema.Field) (reflect.Type, string) {
 	switch f.Kind {
+	case component_schema.List, component_schema.Array:
+		if f.Element == nil {
+			return nil, ""
+		}
+		elem, spelling := luaFieldStorage(*f.Element)
+		if elem == nil {
+			return nil, ""
+		}
+		if f.Kind == component_schema.List {
+			return reflect.SliceOf(elem), "[]" + spelling
+		}
+		if f.Length < 0 || f.Length > 65535 || uintptr(f.Length)*elem.Size() > 16<<20 {
+			return nil, ""
+		}
+		return reflect.ArrayOf(f.Length, elem), fmt.Sprintf("[%d]%s", f.Length, spelling)
+	case component_schema.Struct:
+		if len(f.Fields) == 0 || len(f.Fields) > 255 {
+			return nil, ""
+		}
+		var slots []reflect.StructField
+		var code strings.Builder
+		code.WriteString("struct {")
+		for i, child := range f.Fields {
+			t, name := luaFieldStorage(child)
+			if t == nil {
+				return nil, ""
+			}
+			slot := reflect.StructField{Name: fmt.Sprintf("F%d", i), Type: t, Tag: reflect.StructTag(fmt.Sprintf("field:%q", child.Name))}
+			slots = append(slots, slot)
+			fmt.Fprintf(&code, "%s %s %q;", slot.Name, name, string(slot.Tag))
+		}
+		code.WriteString("}")
+		return reflect.StructOf(slots), code.String()
 	case component_schema.Int:
 		return reflect.TypeFor[int64](), "int64"
 	case component_schema.Uint:
@@ -192,4 +251,46 @@ func luaFieldStorage(f component_schema.Field) (reflect.Type, string) {
 		}
 	}
 	return nil, ""
+}
+
+// Lua declarations use keyed fields at every depth. Normalize them to
+// deterministic storage order before strict JSON decoding.
+func normalizeLuaField(value any) error {
+	field, ok := value.(map[string]any)
+	if !ok {
+		return errors.New("expected a field declaration")
+	}
+	if elem, ok := field["element"]; ok {
+		if err := normalizeLuaField(elem); err != nil {
+			return err
+		}
+	}
+	if raw, ok := field["fields"]; ok {
+		children, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("expected keyed struct fields")
+		}
+		ordered := make([]any, 0, len(children))
+		for _, k := range slices.Sorted(maps.Keys(children)) {
+			child, ok := children[k].(map[string]any)
+			if !ok || child["name"] != nil {
+				return fmt.Errorf("invalid struct field %q", k)
+			}
+			if err := normalizeLuaField(child); err != nil {
+				return fmt.Errorf("%s: %w", k, err)
+			}
+			child["name"] = k
+			ordered = append(ordered, child)
+		}
+		field["fields"] = ordered
+	}
+	if field["type"] == "array" && field["length"] == nil {
+		return errors.New("array requires length")
+	}
+	if field["type"] == "list" {
+		if m, ok := field["default"].(map[string]any); ok && len(m) == 0 {
+			field["default"] = []any{}
+		}
+	}
+	return nil
 }

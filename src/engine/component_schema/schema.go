@@ -25,6 +25,9 @@ const (
 	Color   Kind = "color"
 	Entity  Kind = "entity"
 	Content Kind = "content"
+	Struct  Kind = "struct"
+	List    Kind = "list"
+	Array   Kind = "array"
 	// Opaque fields stay in the binding but have no portable editor control.
 	Opaque Kind = "opaque"
 )
@@ -47,6 +50,10 @@ type Component struct {
 // the language's zero value. Raw JSON preserves explicit false, zero, empty
 // strings and integer values that cannot round-trip through float64.
 type Field struct {
+	Fields  []Field `json:"fields,omitempty"`
+	Element *Field  `json:"element,omitempty"`
+	Length  int     `json:"length,omitempty"`
+
 	Name          string                     `json:"name"`
 	Formerly      []string                   `json:"formerly,omitempty"`
 	Kind          Kind                       `json:"type"`
@@ -125,12 +132,31 @@ func (f Field) Validate() error {
 			return errors.New("only numeric fields support bounds")
 		}
 	}
+	if f.Kind != Struct && len(f.Fields) > 0 || f.Kind != Array && f.Length != 0 ||
+		(f.Kind == List || f.Kind == Array) != (f.Element != nil) {
+		return fmt.Errorf("incompatible child metadata for %s", f.Kind)
+	}
 	switch f.Kind {
+	case Struct:
+		if err := (Component{ID: f.Name, Name: f.Name, Language: "nested", Version: 1, Fields: f.Fields}).Validate(); err != nil {
+			return err
+		}
+	case List, Array:
+		if f.Length < 0 {
+			return fmt.Errorf("negative array length")
+		}
+		child := *f.Element
+		if child.Name == "" {
+			child.Name = "item"
+		}
+		if err := child.Validate(); err != nil {
+			return fmt.Errorf("element: %w", err)
+		}
 	case Int, Uint, Float, String, Bool, Entity, Content, Vec2, Vec3, Vec4, Color, Opaque:
 	default:
 		return fmt.Errorf("unknown field type %q", f.Kind)
 	}
-	if f.Default != nil && !f.Kind.accepts(f.Default) {
+	if f.Default != nil && !f.Composite() && !f.Kind.accepts(f.Default) {
 		return fmt.Errorf("invalid %s default %s", f.Kind, f.Default)
 	}
 	for name, value := range f.Enum {

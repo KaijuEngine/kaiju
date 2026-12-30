@@ -110,3 +110,28 @@ func TestValidateProjectStudio(t *testing.T) {
 		t.Fatal("probe modified the source", err)
 	}
 }
+
+func TestNestedReferenceValidation(t *testing.T) {
+	type links struct {
+		Rows []struct {
+			Target engine.EntityId
+			Clip   content_id.Sound
+		}
+	}
+	d := open(t, fixture(t), "")
+	d.Bindings = project.ComponentBindings{codegen.GeneratedTypeFromValue("links", links{})}
+	d.Stage.Entities = []stages.EntityDescription{{Id: "owner", DataBinding: []stages.EntityDataBinding{
+		{RegistraionKey: "links", Fields: args{"Rows": []any{args{"Target": "missing", "Clip": "bad"}}}},
+	}}}
+	report, err := d.ValidateProject(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, issue := range report.Issues {
+		got[issue.Field] = issue.Code
+	}
+	if got["Rows[1].Target"] != "entity.reference" || got["Rows[1].Clip"] != "asset.reference" {
+		t.Fatal(report.Issues)
+	}
+}

@@ -371,8 +371,19 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 				}
 				nb := reflect.New(typ).Elem()
 				nb.Set(data.initial)
+				// A cached default can contain slices several levels down.
+				for _, f := range data.schema.Fields {
+					if _, saved := fields[f.Name]; !saved && f.Composite() {
+						dst := go_binding.FieldValue(nb, f.Name)
+						dst.SetZero()
+						if err := go_binding.ApplyDefault(dst, f); err != nil {
+							slog.Error("invalid component default", "error", err)
+							continue bindings
+						}
+					}
+				}
 				for k, v := range fields {
-					if err := engine.TrySetEntityDataValue(go_binding.FieldValue(nb, k), v); err != nil {
+					if err := go_binding.AssignField(nb, data.schema, k, v); err != nil {
 						slog.Error("invalid binding", "entity", se.Id, "key", binding.RegistraionKey, "field", k, "error", err)
 						continue bindings
 					}

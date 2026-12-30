@@ -50,6 +50,11 @@ func (d Decoder) decodeValue(val reflect.Value, typeLookup, fieldLookup []string
 		return fmt.Errorf("failed to read type id: %w", err)
 	}
 	switch typeId {
+	case kindTypeInline:
+		if val.Kind() != reflect.Struct {
+			return fmt.Errorf("expected a concrete struct for inline POD, got %s", val.Kind())
+		}
+		return d.decodeStruct(val, typeLookup, fieldLookup)
 	case kindTypeSliceArray:
 		return d.decodeSliceOrArray(val, typeLookup, fieldLookup)
 	case kindTypeMap:

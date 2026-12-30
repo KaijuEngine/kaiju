@@ -71,7 +71,7 @@ func (de *EntityDataEntry) SavedFields() map[string]any {
 	fields := make(map[string]any, len(de.Fields)+len(de.UnresolvedFields))
 	maps.Copy(fields, de.UnresolvedFields)
 	for _, f := range de.Fields {
-		fields[f.Name] = de.FieldValue(f.Idx)
+		fields[f.Name] = go_binding.SavedValue(reflect.ValueOf(de.BoundData).Elem().Field(f.Idx), f.Schema)
 	}
 	return fields
 }
@@ -85,7 +85,7 @@ func (de *EntityDataEntry) Refresh(lookup func(string) (codegen.GeneratedType, b
 	}
 	g, ok := lookup(key)
 	if !ok || (de.BoundData != nil && de.Gen.Type == g.Type && de.Gen.Name == g.Name &&
-		de.Gen.Metadata == g.Metadata && reflect.DeepEqual(de.Gen.FieldGens, g.FieldGens)) {
+		de.Gen.Metadata == g.Metadata && reflect.DeepEqual(de.Gen.NestedEnums, g.NestedEnums) && reflect.DeepEqual(de.Gen.FieldGens, g.FieldGens)) {
 		return false
 	}
 	if err := de.LoadSaved(g, de.Version, de.SavedFields(), true); err != nil {
@@ -102,7 +102,7 @@ func (de *EntityDataEntry) TrySetFieldByName(name string, value any) error {
 	for _, field := range de.Fields {
 		if field.Name == name {
 			f := reflect.ValueOf(de.BoundData).Elem().Field(field.Idx)
-			if err := engine.TrySetEntityDataValue(f, value); err != nil {
+			if err := go_binding.Assign(f, field.Schema, value, nil); err != nil {
 				return fmt.Errorf("field %q: %w", name, err)
 			}
 			return nil
@@ -113,12 +113,21 @@ func (de *EntityDataEntry) TrySetFieldByName(name string, value any) error {
 
 // SetFieldByName assigns an already validated editor value.
 func (de *EntityDataEntry) SetFieldByName(name string, value any) {
-	f := go_binding.FieldValue(reflect.ValueOf(de.BoundData).Elem(), name)
-	engine.ReflectValueFromJson(value, f)
+	if err := de.TrySetFieldByName(name, value); err != nil {
+		slog.Warn("cannot set field", "error", err)
+	}
 }
 
 func (de *EntityDataEntry) SetField(idx int, value any) {
 	f := reflect.ValueOf(de.BoundData).Elem().Field(idx)
+	for _, field := range de.Fields {
+		if field.Idx == idx && field.Schema.Composite() {
+			if err := go_binding.Assign(f, field.Schema, value, nil); err != nil {
+				slog.Warn("cannot paste field", "error", err)
+			}
+			return
+		}
+	}
 	engine.ReflectValueFromJson(value, f)
 }
 

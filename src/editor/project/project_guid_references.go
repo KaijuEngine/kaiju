@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/vfx"
@@ -200,15 +201,28 @@ func (w *guidFields) entity(obj map[string]any) {
 				}
 			}
 			fields, _ := binding["Fields"].(map[string]any)
+			schema := w.project.referenceSchema(name)
 			for field, v := range fields {
+				f, known := schema.SavedField(version, field)
+				if known && f.Composite() {
+					if !f.Contains(component_schema.Content) {
+						continue
+					}
+					fields[field] = f.MapLeaves(field, v, func(_ string, c component_schema.Field, x any) any {
+						if c.Kind == component_schema.Content {
+							return w.value(x)
+						}
+						return x
+					})
+					continue
+				}
 				s, ok := v.(string)
 				if !ok || kaiju_mesh.ParseMeshRef(s).Asset != w.change.From {
 					continue
 				}
-				content, known := w.project.contentReferenceField(name, version, field)
 				if !known {
 					w.unknown = true
-				} else if content {
+				} else if f.Kind == component_schema.Content {
 					fields[field] = w.value(v)
 				}
 			}

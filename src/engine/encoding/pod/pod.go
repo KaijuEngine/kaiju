@@ -18,8 +18,9 @@ import (
 const (
 	kindTypeSliceArray = uint8(0xFF)
 	kindTypeMap        = uint8(0xFE)
+	kindTypeInline     = uint8(0xFD) // always outside the registry (strict limit below)
 	kindTypeLimit      = kindTypeMap
-	// 0x00 - 0xFD are reserved for the registration keys
+	// 0x00 - 0xFC are reserved for the registration keys
 )
 
 var (

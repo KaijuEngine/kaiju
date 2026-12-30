@@ -136,6 +136,14 @@
 									<div class="edInput dataEntityId" data-entityid="" onclick="clickSelectEntityId" onrightclick="selectLinkedEntity" ondrop="entityIdDrop" ondragenter="entityIdDragEnter" ondragleave="entityIdDragExit">empty &lpar;Entity&rpar;</div>
 									<button class="dataEntityIdClear icon" onclick="clearEntityId">&#xE14C;</button>
 								</div>
+								<div class="nestedTools">
+									<div class="groupTitle" onclick="nestedAction" data-op="toggle"><span class="icon">&#xE5CF;</span><span class="titleText">Items</span></div>
+									<button class="icon" title="Append item" data-op="add" onclick="nestedAction">&#xE145;</button>
+									<button class="icon" title="Move up" data-op="up" onclick="nestedAction">&#xE5D8;</button>
+									<button class="icon" title="Move down" data-op="down" onclick="nestedAction">&#xE5DB;</button>
+									<button class="icon" title="Duplicate item" data-op="duplicate" onclick="nestedAction">&#xE14D;</button>
+									<button class="icon deleteButton" title="Remove item" data-op="remove" onclick="nestedAction">&#xE872;</button>
+								</div>
 								<button class="dataEntityIdClear icon" title="Restore effect default" onclick="resetEffectParameter">&#xE042;</button>
 							</div>
 						</div>

@@ -95,7 +95,7 @@ func DefaultsFor(c component_schema.Component, t reflect.Type) (reflect.Value, e
 	v := reflect.New(t).Elem()
 	var err error
 	for _, f := range c.Fields {
-		if f.Default != nil {
+		if f.Default != nil || f.Composite() {
 			err = errors.Join(err, ApplyDefault(FieldValue(v, f.Name), f))
 		}
 	}
@@ -104,15 +104,48 @@ func DefaultsFor(c component_schema.Component, t reflect.Type) (reflect.Value, e
 
 // DescribeField translates Go inspector tags into portable JSON metadata.
 func DescribeField(f reflect.StructField, enumValues map[string]any) (component_schema.Field, error) {
+	return describeField(f, enumValues, map[reflect.Type]bool{})
+}
+
+func describeField(f reflect.StructField, enumValues map[string]any, active map[reflect.Type]bool) (component_schema.Field, error) {
 	field := component_schema.Field{Name: FieldKey(f), Tip: f.Tag.Get("tip"), Kind: component_schema.Opaque}
 	if f.Type == nil {
 		return field, errors.New("missing field type")
 	}
+	if active[f.Type] {
+		return field, fmt.Errorf("recursive component field %s", f.Type)
+	}
+	var errs []error
 	field.Kind = KindOf(f.Type)
+	if field.Composite() {
+		active[f.Type] = true
+		defer delete(active, f.Type)
+		switch field.Kind {
+		case component_schema.Struct:
+			for child := range f.Type.Fields() {
+				if !child.IsExported() {
+					continue
+				}
+				c, err := describeField(child, nil, active)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%s: %w", child.Name, err))
+				}
+				field.Fields = append(field.Fields, c)
+			}
+		default:
+			elem, err := describeField(reflect.StructField{Name: "item", Type: f.Type.Elem()}, nil, active)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("element: %w", err))
+			}
+			field.Element = &elem
+			if field.Kind == component_schema.Array {
+				field.Length = f.Type.Len()
+			}
+		}
+	}
 	if field.Kind == component_schema.Content {
 		field.ContentType = f.Type.Name()
 	}
-	var errs []error
 	if animate, ok := f.Tag.Lookup("animate"); ok {
 		switch animate {
 		case "true":
@@ -156,7 +189,16 @@ func DescribeField(f reflect.StructField, enumValues map[string]any) (component_
 		}
 	}
 	if hasDefault {
-		raw, err := componentValue(f.Type, field.Kind, def)
+		var raw json.RawMessage
+		var err error
+		if field.Composite() {
+			raw = json.RawMessage(def)
+			candidate := field
+			candidate.Default = raw
+			err = ApplyDefault(reflect.New(f.Type).Elem(), candidate)
+		} else {
+			raw, err = componentValue(f.Type, field.Kind, def)
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("default: %w", err))
 		} else {
@@ -209,6 +251,12 @@ func KindOf(t reflect.Type) component_schema.Kind {
 		return component_schema.Color
 	}
 	switch t.Kind() {
+	case reflect.Struct:
+		return component_schema.Struct
+	case reflect.Slice:
+		return component_schema.List
+	case reflect.Array:
+		return component_schema.Array
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return component_schema.Int
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
@@ -297,6 +345,12 @@ func componentValue(t reflect.Type, kind component_schema.Kind, raw string) (jso
 // ApplyDefault initializes a new Go field from portable metadata, preserving
 // named types and integer precision. Saved values are applied afterwards.
 func ApplyDefault(dst reflect.Value, field component_schema.Field) error {
+	if field.Composite() {
+		if !dst.CanSet() {
+			return fmt.Errorf("cannot initialize field %q", field.Name)
+		}
+		return initialize(dst, field)
+	}
 	if field.Default == nil {
 		return nil
 	}

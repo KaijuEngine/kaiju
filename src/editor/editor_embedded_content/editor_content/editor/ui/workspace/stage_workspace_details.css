@@ -46,3 +46,7 @@ button.deleteButton:hover { color: var(--hot); }
 .entityDataListEntry:hover { background-color: var(--hover); color: white; }
 
 .edVector input.invalidNumber { border: 1px solid var(--error); color: var(--error); }
+
+.nestedTools { display: flex; flex-direction: row; align-items: center; gap: 2px; }
+.nestedTools .groupTitle { font-weight: bold; }
+.nestedTools button:hover { color: var(--hot); }

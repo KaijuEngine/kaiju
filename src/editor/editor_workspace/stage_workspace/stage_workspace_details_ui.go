@@ -71,6 +71,9 @@ type WorkspaceDetailsUI struct {
 	shaderInstanceDataList     *document.Element
 	boundEntityDataList        *document.Element
 	componentQuery             string
+	nestedRows                 map[*document.Element]componentRow
+	nestedOpen                 map[string]bool
+	nestedOwner                *editor_stage_manager.StageEntity
 	entityDataSelectorOverlay  *document.Element
 	entityDataSearch           *document.Element
 	entityDataList             *document.Element
@@ -93,6 +96,10 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
 		"filterComponents": func(input *document.Element) {
 			dui.componentQuery = strings.ToLower(strings.TrimSpace(input.UI.ToInput().Text()))
+			if len(dui.nestedRows) > 0 {
+				dui.reload()
+				return
+			}
 			for _, group := range dui.boundEntityDataList.Children[1:] {
 				dui.filterComponent(group)
 			}
@@ -130,6 +137,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"searchEntityData":        dui.searchEntityData,
 		"addEntityData":           dui.addEntityData,
 		"changeData":              dui.changeData,
+		"nestedAction":            dui.nestedAction,
 		"resetEffectParameter":    dui.resetEffectParameter,
 		"pasteEntityDataAsNew":    dui.pasteEntityDataAsNew,
 		"pasteEntityData":         dui.pasteEntityData,
@@ -468,11 +476,12 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		}
 	}
 	fieldDiv := rows.Children[0]
+	plan := dui.componentRows(g, tpl == dui.boundEntityDataTemplate)
 	fields := []*document.Element{fieldDiv}
-	if len(g.Fields) == 0 {
+	if len(plan) == 0 {
 		fieldDiv.UI.Hide()
-	} else if len(g.Fields) > 1 {
-		fields = append(fields, dui.doc.DuplicateElementRepeatWithoutApplyStyles(fieldDiv, len(g.Fields)-1)...)
+	} else if len(plan) > 1 {
+		fields = append(fields, dui.doc.DuplicateElementRepeatWithoutApplyStyles(fieldDiv, len(plan)-1)...)
 	}
 	if g.BoundData == nil {
 		dui.doc.ApplySubtreeStyles(cpy)
@@ -480,13 +489,22 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	}
 	dui.effectParameterRows(g, fieldDiv, bindIdx)
 	dui.motionParameterRows(g, fieldDiv, bindIdx)
-	for i := range g.Fields {
+	for i, desc := range plan {
 		for _, c := range fields[i].Children {
 			c.UI.Hide()
 		}
-		fields[i].SetAttribute("data-fieldidx", strconv.Itoa(i))
+		fields[i].SetAttribute("data-fieldidx", strconv.Itoa(desc.index))
 		fields[i].SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
-		field := g.Fields[i].Schema
+		field := desc.schema
+		binding := entity_data_binding.EntityDataField{Schema: field, Name: field.Name}
+		if desc.nested {
+			fields[i].SetAttribute("data-nested", "true")
+			dui.nestedRows[fields[i]] = desc
+			if desc.header {
+				dui.showNestedHeader(fields[i], desc)
+				continue
+			}
+		}
 		if field.Hidden || motionFieldHidden(g, field.Name) {
 			fields[i].UI.Hide()
 			continue
@@ -517,7 +535,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		if len(fields[i].Children) > 9 {
 			entityIdInput = fields[i].Children[9]
 		}
-		label := propertyWordBoundary.ReplaceAllString(g.Fields[i].Name, "$1 $2")
+		label := propertyWordBoundary.ReplaceAllString(binding.Name, "$1 $2")
 		switch g.Gen.RegisterKey {
 		case lightComponent.GIVolumeKey():
 			switch field.Name {
@@ -531,10 +549,12 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				label = "Participation"
 			}
 		}
+		if desc.nested {
+			label = desc.indent() + desc.label
+		}
 		nameSpan.InnerLabel().SetText(label)
-		fields[i].SetAttribute("data-search", strings.ToLower(label+" "+field.Name))
-		slot := g.Fields[i].Idx
-		v := reflect.ValueOf(g.BoundData).Elem().Field(slot)
+		fields[i].SetAttribute("data-search", strings.ToLower(label+" "+field.Name+" "+desc.path))
+		v := desc.value
 		var valReload func()
 		if len(optionsSelect) > 0 || len(field.Enum) > 0 {
 			selectInput.UI.Show()
@@ -574,12 +594,12 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				}
 				sel.PickOptionByLabelWithoutEvent(fmt.Sprint(v.Interface()))
 			}
-		} else if g.Fields[i].IsContentId() {
+		} else if binding.IsContentId() {
 			contentIdInput.UI.Show()
 			child := contentIdInput.Children[0]
 			child.SetAttribute("data-type", field.ContentType)
 			valReload = func() {
-				id := g.FieldString(slot)
+				id := v.String()
 				child.SetAttribute("data-contentid", id)
 				str := id
 				if str == "" {
@@ -592,29 +612,29 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				}
 				child.InnerLabel().SetText(str)
 			}
-		} else if g.Fields[i].IsEntityId() && entityIdInput != nil {
+		} else if binding.IsEntityId() && entityIdInput != nil {
 			entityIdInput.UI.Show()
 			child := entityIdInput.Children[0]
 			valReload = func() {
-				dui.setEntityIdInputValue(child, engine.EntityId(g.FieldString(slot)))
+				dui.setEntityIdInputValue(child, engine.EntityId(v.String()))
 			}
-		} else if g.Fields[i].IsInput() {
+		} else if binding.IsInput() {
 			textInput.UI.Show()
 			valReload = func() {
 				u := textInput.Children[0].UI.ToInput()
-				u.SetPlaceholder(g.Fields[i].Name + "...")
-				if g.Fields[i].IsNumber() {
-					u.SetTextWithoutEvent(g.FieldNumberAsString(i))
+				u.SetPlaceholder(binding.Name + "...")
+				if binding.IsNumber() {
+					u.SetTextWithoutEvent(fmt.Sprint(v.Interface()))
 				} else {
-					u.SetTextWithoutEvent(g.FieldString(slot))
+					u.SetTextWithoutEvent(v.String())
 				}
 			}
-		} else if g.Fields[i].IsCheckbox() {
+		} else if binding.IsCheckbox() {
 			checkInput.UI.Show()
 			valReload = func() {
-				checkInput.Children[0].UI.ToCheckbox().SetCheckedWithoutEvent(g.FieldBool(slot))
+				checkInput.Children[0].UI.ToCheckbox().SetCheckedWithoutEvent(v.Bool())
 			}
-		} else if g.Fields[i].IsVec2() || g.Fields[i].IsVec3() || g.Fields[i].IsVec4() {
+		} else if binding.IsVec2() || binding.IsVec3() || binding.IsVec4() {
 			vector := vectors[v.Len()-2]
 			vector.UI.Show()
 			for j, input := range vector.Children {
@@ -622,15 +642,15 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			}
 			valReload = func() {
 				for j, input := range vector.Children {
-					input.UI.ToInput().SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
+					input.UI.ToInput().SetTextWithoutEvent(fmt.Sprint(v.Index(j).Interface()))
 				}
 			}
-		} else if g.Fields[i].IsColor() {
+		} else if binding.IsColor() {
 			colorInput.UI.Show()
 			valReload = func() {
 				color := matrix.Color{}
 				for j := range 4 {
-					color[j] = g.FieldVectorComponent(slot, j)
+					color[j] = matrix.Float(v.Index(j).Float())
 				}
 				setColorField(colorInput.Children[0], color)
 			}
@@ -1174,6 +1194,13 @@ func (dui *WorkspaceDetailsUI) reloadTargetedValues() {
 
 func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderData bool) bool {
 	root := e.Parent.Value().Parent.Value()
+	if desc, ok := dui.nestedRows[root]; ok {
+		return dui.changeNested(desc, e, "")
+	}
+	// A picker can outlive the row that opened it.
+	if root.Attribute("data-nested") == "true" {
+		return false
+	}
 	if !isShaderData && root.Attribute("data-parameter") != "" {
 		return dui.changeParameter(root, e)
 	}
@@ -1270,7 +1297,7 @@ func reflectAssignChanges(e *document.Element, v reflect.Value) bool {
 		inputText = e.UI.ToSelect().Value()
 	case ui.ElementTypePanel:
 		if e.HasClass("dataContentId") {
-			inputText = e.InnerLabel().Text()
+			inputText = e.Attribute("data-contentid")
 		} else if e.HasClass("dataEntityId") {
 			inputText = e.Attribute("data-entityid")
 		}
@@ -1297,7 +1324,15 @@ func reflectAssignChanges(e *document.Element, v reflect.Value) bool {
 	case reflect.String:
 		v.SetString(inputText)
 	case reflect.Bool:
-		v.SetBool(e.UI.ToCheckbox().IsChecked())
+		if e.UI.Type() == ui.ElementTypeSelect {
+			b, err := strconv.ParseBool(inputText)
+			if err != nil {
+				return false
+			}
+			v.SetBool(b)
+		} else {
+			v.SetBool(e.UI.ToCheckbox().IsChecked())
+		}
 	case reflect.Array, reflect.Slice:
 		if e.HasClass("edColorPickInput") {
 			color := e.UI.ToPanel().Color()
@@ -1340,6 +1375,14 @@ func (dui *WorkspaceDetailsUI) reload() {
 	dui.propertyDraw, dui.propertyEdit, dui.propertyInput = nil, nil, nil
 	// Hidden rows must not keep callbacks pointing at a previous layout.
 	clear(dui.TargetedElementValueReload)
+	dui.nestedRows = make(map[*document.Element]componentRow)
+	if len(sel) != 1 || dui.nestedOwner != sel[0] {
+		dui.nestedOwner = nil
+		if len(sel) == 1 {
+			dui.nestedOwner = sel[0]
+		}
+		dui.nestedOpen = make(map[string]bool)
+	}
 	if len(sel) == 0 {
 		dui.closeEntityDataSelector(nil)
 		return
@@ -1445,6 +1488,12 @@ func (dui *WorkspaceDetailsUI) pasteEntityDataTo(src, dst *entity_data_binding.E
 		dst.SetField(field.Idx, src.FieldValue(src.Fields[i].Idx))
 		if r, ok := dui.TargetedElementValueReload[v.Field(field.Idx)]; ok {
 			r()
+		}
+	}
+	for _, field := range dst.Fields {
+		if field.Schema.Composite() {
+			dui.reload()
+			break
 		}
 	}
 	slog.Info("pasted entity data values")

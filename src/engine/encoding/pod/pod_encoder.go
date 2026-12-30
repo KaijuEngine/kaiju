@@ -55,13 +55,8 @@ func (e Encoder) Encode(from any) error {
 }
 
 func (e Encoder) encodeValue(val reflect.Value, typeLookup, fieldLookup []string) error {
-	// We don't encode empty arrays, slices, or maps
-	switch val.Kind() {
-	case reflect.Array, reflect.Slice, reflect.Map:
-		if val.Len() == 0 {
-			return nil
-		}
-	}
+	// Struct fields already omit empty containers in encodeField.
+	// A container nested in an array must still occupy its element slot.
 	// First, we need to determine what we are about to encode. We use an int
 	// for this identification. Negative numbers are reserved for Go primitives
 	// while 0+ are directly mapped to the typeLookup. We write this type id so
@@ -86,6 +81,11 @@ func (e Encoder) encodeTypeId(val reflect.Value, typeLookup []string) error {
 		kindType = kindTypeMap
 	default:
 		qn := qualifiedName(t)
+		// An inline anonymous record has no registry name. Its concrete
+		// destination is known from the containing field or element.
+		if t.Kind() == reflect.Struct && qn == "" {
+			return klib.BinaryWrite(e.w, kindTypeInline)
+		}
 		k := slices.Index(typeLookup, qn)
 		if k < 0 || k > math.MaxUint8 {
 			return fmt.Errorf("encoding type '%s' was never registered with pod", qn)
@@ -246,12 +246,17 @@ func collectQualifiedNames(src reflect.Value, set map[string]struct{}) {
 			return
 		}
 		// Get the concrete value stored in the interface and recurse.
+		if src.Kind() == reflect.Interface {
+			t := src.Elem().Type()
+			for t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+			if t.Kind() == reflect.Struct && qualifiedName(t) == "" {
+				set[""] = struct{}{}
+			}
+		}
 		collectQualifiedNames(src.Elem(), set)
 	case reflect.Slice, reflect.Array:
-		if src.Len() == 0 {
-			// We don't pack empty arrays anyway
-			return
-		}
 		for i := range src.Len() {
 			collectQualifiedNames(src.Index(i), set)
 		}
@@ -263,7 +268,9 @@ func collectQualifiedNames(src reflect.Value, set map[string]struct{}) {
 	case reflect.Struct:
 		t := src.Type()
 		qn := qualifiedName(t)
-		set[qn] = struct{}{}
+		if qn != "" {
+			set[qn] = struct{}{}
+		}
 		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
 			// Unexported fields are ignored

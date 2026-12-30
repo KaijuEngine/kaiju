@@ -46,18 +46,41 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	}, false)
 }
 
+func (bindings stageBindings) hasNestedFields(desc *stages.EntityDescription) bool {
+	for _, binding := range desc.DataBinding {
+		if g := bindings[binding.RegistraionKey]; g != nil {
+			schema, _ := g.ComponentSchema()
+			for _, f := range schema.Fields {
+				if f.Composite() {
+					return true
+				}
+			}
+		}
+	}
+	for i := range desc.Children {
+		if bindings.hasNestedFields(&desc.Children[i]) {
+			return true
+		}
+	}
+	return false
+}
+
 func (bindings stageBindings) serializeHierarchy(reader content_archive.FileReader, rawData []byte, load AnimationLoader, template bool) ([]byte, error) {
 	var ss stages.StageJson
 	var s stages.Stage
 	if template {
-		// Both animation and navigation templates carry typed references.
-		// SpawnTemplate remaps packed EntityIds on each instance.
-		if !hasAnimationBindings(rawData) && !bytes.Contains(rawData, []byte("engine_entity_data_navigation")) {
+		// SpawnTemplate remaps typed EntityIds on each instance, including
+		// links inside records. Preserve unrelated template formats.
+		pack := hasAnimationBindings(rawData) || bytes.Contains(rawData, []byte("engine_entity_data_navigation"))
+		if !pack && !bytes.Contains(rawData, []byte("RegistraionKey")) {
 			return rawData, nil
 		}
 		var root stages.EntityDescription
 		if err := json.Unmarshal(rawData, &root); err != nil {
 			return rawData, err
+		}
+		if !pack && !bindings.hasNestedFields(&root) {
+			return rawData, nil
 		}
 		s = stages.Stage{Id: root.Id, Entities: []stages.EntityDescription{root}}
 		ss = s.ToMinimized()

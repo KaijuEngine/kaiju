@@ -35,7 +35,7 @@ func ApplyMetadata(c *component_schema.Component, raw string) error {
 		}
 		for i, f := range m.LuaFields {
 			s := c.Fields[i]
-			if f.Name != s.Name || f.Kind != s.Kind || f.ContentType != s.ContentType {
+			if f.Name != s.Name || !sameStorage(f, s) {
 				return fmt.Errorf("%s: incompatible storage for Lua field %q", c.ID, f.Name)
 			}
 		}
@@ -63,4 +63,19 @@ func RegisteredSchema(id string, t reflect.Type) (component_schema.Component, er
 		err = c.Validate()
 	}
 	return c, err
+}
+
+func sameStorage(a, b component_schema.Field) bool {
+	if a.Kind != b.Kind || a.ContentType != b.ContentType || a.Length != b.Length || len(a.Fields) != len(b.Fields) || (a.Element == nil) != (b.Element == nil) {
+		return false
+	}
+	if a.Element != nil && !sameStorage(*a.Element, *b.Element) {
+		return false
+	}
+	for i, f := range a.Fields {
+		if f.Name != b.Fields[i].Name || !sameStorage(f, b.Fields[i]) {
+			return false
+		}
+	}
+	return true
 }

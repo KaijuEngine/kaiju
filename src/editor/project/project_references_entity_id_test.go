@@ -7,11 +7,13 @@
 package project
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
 )
@@ -95,5 +97,61 @@ func TestReferencesFollowHistoricalKeysWithoutMigratingStage(t *testing.T) {
 	w.entity(map[string]any{"Data": []any{map[string]any{"RegistraionKey": g.RegisterKey, "Fields": fields}}})
 	if w.unknown || !w.changed || fields["old"] != "updated" || fields["Label"] != "asset" || len(fields) != 2 {
 		t.Fatalf("rewritten fields: %+v", fields)
+	}
+}
+
+func TestNestedReferenceKinds(t *testing.T) {
+	type links struct{ Rows []referenceScanBindingData }
+	g := codegen.GeneratedTypeFromValue("links", links{})
+	p := Project{entityDataMap: stageBindings{g.RegisterKey: &g}}
+	original := map[string]any{"Target": "old", "Texture": "old", "Label": "old"}
+	fields := map[string]any{"Rows": []any{original}}
+	binding := stages.EntityDataBinding{RegistraionKey: g.RegisterKey, Fields: fields}
+	d := stages.EntityDescription{DataBinding: []stages.EntityDataBinding{binding}}
+	refs := p.findEntityRefs(&d, "old")
+	if len(refs) != 1 || len(refs[0].SubReference) != 1 || refs[0].SubReference[0].Name != "Rows[1].Texture" {
+		t.Fatal(refs)
+	}
+	w := guidFields{project: &p, change: ContentGuidChange{From: "old", To: "art"}}
+	w.entity(map[string]any{"Data": []any{map[string]any{"RegistraionKey": "links", "Fields": fields}}})
+	c, err := g.ComponentSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stages.RewriteBindingIDs(&binding, c, map[engine.EntityId]engine.EntityId{"old": "entity"})
+	row := fields["Rows"].([]any)[0].(map[string]any)
+	if row["Target"] != engine.EntityId("entity") || row["Texture"] != "art" || row["Label"] != "old" || original["Texture"] != "old" || original["Target"] != "old" {
+		t.Fatal(row, original)
+	}
+}
+
+func TestNestedTemplateLinksInRelease(t *testing.T) {
+	type nestedTemplateLinks struct {
+		Links []struct {
+			Target engine.EntityId
+			Label  string
+		}
+	}
+	g := codegen.GeneratedTypeFromValue("template-links", nestedTemplateLinks{})
+	defer pod.UnregisterGenerated(g.Pkg, g.Name)
+	owner := stages.EntityDescription{Id: "owner", Children: []stages.EntityDescription{{Id: "child", DataBinding: []stages.EntityDataBinding{{
+		RegistraionKey: g.RegisterKey, Fields: map[string]any{"Links": []any{map[string]any{"Target": "owner", "Label": "owner"}}},
+	}}}}}
+	raw, err := json.Marshal(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := bindingsByID([]codegen.GeneratedType{g}).serializeHierarchy(nil, raw, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc, err := stages.EntityDescriptionArchiveDeserializer(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stages.RegenerateEntityIdsAndRewriteReferences(&desc)
+	got := desc.Children[0].RawDataBinding[0].(nestedTemplateLinks).Links[0]
+	if got.Target != engine.EntityId(desc.Id) || got.Target == "owner" || got.Label != "owner" {
+		t.Fatal(got, desc.Id)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"kaijuengine.com/editor/project"
-	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
@@ -144,25 +143,34 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			v.issue(loc, "component.field", "Unknown saved field %q.", name)
 			continue
 		}
-		if err := engine.TrySetEntityDataValue(dst, value); err != nil {
+		if err := go_binding.AssignField(instance, schema, name, value); err != nil {
 			v.issue(loc, "component.field", "%v", err)
 		}
 	}
 	for _, f := range schema.Fields {
-		if f.Kind != component_schema.Entity && f.Kind != component_schema.Content {
-			continue
-		}
 		field := go_binding.FieldValue(instance, f.Name)
 		if !field.IsValid() {
 			continue
 		}
-		id := fmt.Sprint(field.Interface())
-		loc.Field = f.Name
-		if f.Kind == component_schema.Content {
-			v.asset(loc, id, f.ContentType)
-		} else if id != "" && !ids[id] && key != "reference" {
-			v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
+		if f.Composite() {
+			loc.Field = f.Name
+			if err := go_binding.ValidateBounds(field, f, f.Name); err != nil {
+				v.issue(loc, "component.field", "%v", err)
+			}
 		}
+		if !f.Contains(component_schema.Content) && !f.Contains(component_schema.Entity) {
+			continue
+		}
+		f.MapLeaves(f.Name, go_binding.SavedValue(field, f), func(path string, leaf component_schema.Field, value any) any {
+			loc.Field = path
+			id := fmt.Sprint(value)
+			if leaf.Kind == component_schema.Content {
+				v.asset(loc, id, leaf.ContentType)
+			} else if leaf.Kind == component_schema.Entity && id != "" && !ids[id] && key != "reference" {
+				v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
+			}
+			return value
+		})
 	}
 	if config, ok := instance.Interface().(interface{ ValidateGI() error }); ok {
 		if err := config.ValidateGI(); err != nil {

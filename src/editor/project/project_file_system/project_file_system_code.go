@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -99,7 +100,7 @@ func NewGameHost(host *engine.Host) *GameHost {
 }
 
 func (g *GameHost) MainLoaded(host *engine.Host, mainStage stages.LoadResult) {
-	// Define actions in Settings → Input actions, save and rebuild.
+	// Define actions in Settings â†’ Input actions, save and rebuild.
 	// Read host.Input.Pressed(name), Held(name) or Value(name) in a gameplay update.
 }`
 
@@ -329,14 +330,7 @@ func bindingRegistrySource(bindings []codegen.GeneratedType) ([]byte, error) {
 				imports["kaijuengine.com/engine/component_schema/go_binding"] = "kaijuSchema"
 			}
 			if g.Lua != nil {
-				for _, t := range g.Lua.Types {
-					if strings.HasPrefix(t, "kaijuContent.") {
-						imports["kaijuengine.com/engine_entity_data/content_id"] = "kaijuContent"
-					}
-					if strings.HasPrefix(t, "kaijuMatrix.") {
-						imports["kaijuengine.com/matrix"] = "kaijuMatrix"
-					}
-				}
+				addLuaImports(imports, g.Type)
 			}
 			if g.Lifecycle.HasTicks() {
 				imports["kaijuengine.com/matrix"] = "kaijuMatrix"
@@ -402,6 +396,28 @@ package main
 		f.WriteString("}\n")
 	}
 	return format.Source([]byte(f.String()))
+}
+
+// Follow actual field types. A quoted record key in generated source
+// can itself contain a package alias.
+func addLuaImports(imports map[string]string, t reflect.Type) {
+	switch t.PkgPath() {
+	case "kaijuengine.com/engine_entity_data/content_id":
+		imports[t.PkgPath()] = "kaijuContent"
+	case "kaijuengine.com/matrix":
+		imports[t.PkgPath()] = "kaijuMatrix"
+	default:
+		switch t.Kind() {
+		case reflect.Float32, reflect.Float64:
+			imports["kaijuengine.com/matrix"] = "kaijuMatrix"
+		case reflect.Struct:
+			for f := range t.Fields() {
+				addLuaImports(imports, f.Type)
+			}
+		case reflect.Array, reflect.Slice:
+			addLuaImports(imports, t.Elem())
+		}
+	}
 }
 
 // Give each Lua component a typed POD layout and the same scheduling path as

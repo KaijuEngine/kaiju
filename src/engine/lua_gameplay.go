@@ -223,7 +223,23 @@ func pushGameplayField(L *lua.State, value any) error {
 		lua.PushInteger(L, lua.Integer(v.Uint()))
 	case reflect.Float32, reflect.Float64:
 		lua.PushNumber(L, v.Float())
-	case reflect.Array:
+	case reflect.Struct:
+		lua.NewTable(L, 0, v.NumField())
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			key := f.Tag.Get("field")
+			if key == "" {
+				key = f.Name
+			}
+			if err := pushGameplayField(L, v.Field(i).Interface()); err != nil {
+				return err
+			}
+			lua.SetField(L, -2, lua.StringToBytes(key))
+		}
+	case reflect.Array, reflect.Slice:
 		lua.NewTable(L, v.Len(), 0)
 		for i := range v.Len() {
 			if err := pushGameplayField(L, v.Index(i).Interface()); err != nil {

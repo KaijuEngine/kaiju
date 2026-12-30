@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -267,11 +268,26 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 		})
 	}
 	for i := range e.DataBinding {
-		for k, v := range e.DataBinding[i].Fields {
+		binding := &e.DataBinding[i]
+		schema := p.referenceSchema(binding.RegistraionKey)
+		for k, v := range binding.Fields {
+			field, known := schema.SavedField(binding.Version, k)
+			if known && field.Composite() {
+				if !field.Contains(component_schema.Content) {
+					continue
+				}
+				field.MapLeaves(k, v, func(path string, c component_schema.Field, x any) any {
+					if c.Kind == component_schema.Content && kaiju_mesh.ParseMeshRef(fmt.Sprint(x)).Asset == id {
+						sub.SubReference = append(sub.SubReference, ContentReference{Id: id, Name: path, Source: "databind"})
+					}
+					return x
+				})
+				continue
+			}
 			if s, ok := dataBindingReferenceString(v); !ok || s != id {
 				continue
 			}
-			if content, known := p.contentReferenceField(e.DataBinding[i].RegistraionKey, e.DataBinding[i].Version, k); content || !known {
+			if field.Kind == component_schema.Content || !known {
 				sub.SubReference = append(sub.SubReference, ContentReference{
 					Id:     id,
 					Name:   k,
@@ -294,14 +310,13 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 
 // Missing bindings are possible references during search but must never be
 // rewritten. A malformed default doesn't change the field's reference kind.
-func (p *Project) contentReferenceField(key string, version int, fieldName string) (content, knownBinding bool) {
+func (p *Project) referenceSchema(key string) component_schema.Component {
 	g, ok := p.EntityDataBinding(key)
 	if !ok {
-		return false, false
+		return component_schema.Component{}
 	}
 	schema, _ := g.ComponentSchema()
-	field, known := schema.SavedField(version, fieldName)
-	return field.Kind == component_schema.Content, known
+	return schema
 }
 
 func dataBindingReferenceString(value any) (string, bool) {

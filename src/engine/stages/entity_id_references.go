@@ -7,6 +7,7 @@
 package stages
 
 import (
+	"fmt"
 	"reflect"
 	"uuid"
 
@@ -67,33 +68,11 @@ func RewriteEntityIdReferences(desc *EntityDescription, idMap map[engine.EntityI
 }
 
 func rewriteEntityDataBindingReferences(binding *EntityDataBinding, idMap map[engine.EntityId]engine.EntityId) {
-	for name, value := range binding.Fields {
-		if id, ok := value.(engine.EntityId); ok {
-			if newId, exists := idMap[id]; exists {
-				binding.Fields[name] = newId
-			}
-			continue
-		}
-		if s, ok := value.(string); ok && isRegisteredEntityIdField(binding.RegistraionKey, binding.Version, name) {
-			if newId, exists := idMap[engine.EntityId(s)]; exists {
-				binding.Fields[name] = newId
-			}
-		}
+	var schema component_schema.Component
+	if data, ok := engine.DebugEntityDataRegistry[binding.RegistraionKey]; ok {
+		schema, _ = go_binding.RegisteredSchema(binding.RegistraionKey, reflect.TypeOf(data))
 	}
-}
-
-func isRegisteredEntityIdField(registrationKey string, version int, fieldName string) bool {
-	data, ok := engine.DebugEntityDataRegistry[registrationKey]
-	if !ok {
-		return false
-	}
-	t := reflect.TypeOf(data)
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	schema, _ := go_binding.RegisteredSchema(registrationKey, t)
-	field, ok := schema.SavedField(version, fieldName)
-	return ok && field.Kind == component_schema.Entity
+	RewriteBindingIDs(binding, schema, idMap)
 }
 
 func rewriteEntityIdsInData(data any, idMap map[engine.EntityId]engine.EntityId) any {
@@ -157,5 +136,31 @@ func rewriteEntityIdsInValue(v reflect.Value, idMap map[engine.EntityId]engine.E
 		for i := 0; i < v.Len(); i++ {
 			rewriteEntityIdsInValue(v.Index(i), idMap)
 		}
+	}
+}
+
+// RewriteBindingIDs also works in authoring hosts without a game registry.
+func RewriteBindingIDs(binding *EntityDataBinding, schema component_schema.Component, ids map[engine.EntityId]engine.EntityId) {
+	for k, v := range binding.Fields {
+		f, ok := schema.SavedField(binding.Version, k)
+		if !ok {
+			if id, typed := v.(engine.EntityId); typed {
+				if next, exists := ids[id]; exists {
+					binding.Fields[k] = next
+				}
+			}
+			continue
+		}
+		if !f.Contains(component_schema.Entity) {
+			continue
+		}
+		binding.Fields[k] = f.MapLeaves(k, v, func(_ string, c component_schema.Field, x any) any {
+			if c.Kind == component_schema.Entity {
+				if id, ok := ids[engine.EntityId(fmt.Sprint(x))]; ok {
+					return id
+				}
+			}
+			return x
+		})
 	}
 }

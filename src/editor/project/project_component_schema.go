@@ -81,7 +81,7 @@ func compareCompiledBindings(bindings []codegen.GeneratedType, compiled []compon
 		// enums for the inspector and compare everything else.
 		if expected.Language == "go" {
 			for i := range expected.Fields {
-				expected.Fields[i].Enum = nil
+				clearGoEnums(&expected.Fields[i])
 			}
 		}
 		if !reflect.DeepEqual(expected, actual) {
@@ -98,6 +98,16 @@ func compareCompiledBindings(bindings []codegen.GeneratedType, compiled []compon
 		return fmt.Errorf("component %q was registered but missing from source discovery", id)
 	}
 	return nil
+}
+
+func clearGoEnums(f *component_schema.Field) {
+	f.Enum = nil
+	if f.Element != nil {
+		clearGoEnums(f.Element)
+	}
+	for i := range f.Fields {
+		clearGoEnums(&f.Fields[i])
+	}
 }
 
 // ComponentBindings is a read-only discovery snapshot. Hold one across a

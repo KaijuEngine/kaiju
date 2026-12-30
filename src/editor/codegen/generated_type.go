@@ -7,6 +7,7 @@
 package codegen
 
 import (
+	"encoding/json"
 	"path"
 	"reflect"
 )
@@ -19,6 +20,7 @@ type GeneratedType struct {
 	FieldGens   []GeneratedType
 	Type        reflect.Type
 	EnumValues  map[string]any
+	NestedEnums map[string]map[string]json.RawMessage
 	RegisterKey string
 	registered  bool
 	// AutoRegister is false for types already registered by game code.

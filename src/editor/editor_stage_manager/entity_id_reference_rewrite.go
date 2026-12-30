@@ -9,7 +9,6 @@ package editor_stage_manager
 import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/stages"
 )
 
@@ -33,15 +32,7 @@ func rewriteProjectEntityIdReferences(desc *stages.EntityDescription, proj *proj
 				continue
 			}
 			schema, _ := g.ComponentSchema()
-			for key, value := range binding.Fields {
-				field, ok := schema.SavedField(binding.Version, key)
-				if !ok || field.Kind != component_schema.Entity {
-					continue
-				}
-				if newId, ok := idMap[entityIdFromBindingValue(value)]; ok {
-					binding.Fields[key] = newId
-				}
-			}
+			stages.RewriteBindingIDs(binding, schema, idMap)
 		}
 		for i := range d.Children {
 			rewrite(&d.Children[i])
