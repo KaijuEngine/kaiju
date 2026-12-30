@@ -88,6 +88,10 @@ type Manager struct {
 	// engaged lists, per update chunk, the elements that were hovered, held
 	// down or dragged after their last update (see uiBitsEngaged).
 	engaged [][]*UI
+	// Workers queue panels here because each scrollbar is itself an element
+	// that another worker may be updating.
+	scrollMu     sync.Mutex
+	scrollPanels []*Panel
 	// missWatchers are the elements that a press updates wherever it is,
 	// because their miss handlers may act on it (see miss_watch.go). The
 	// list may still hold elements that lost their reason since the last
@@ -190,6 +194,18 @@ func (man *Manager) update(deltaTime float64) {
 	default:
 		man.updateIdle()
 	}
+	// All element workers have joined. Apply visibility and position changes
+	// before this frame's input dispatch and paint.
+	// A child cannot clear its parent's hover while the parent updates.
+	man.yieldMu.Lock()
+	for _, parent := range man.yielded {
+		parent.flags.resetHovering()
+	}
+	man.yieldMu.Unlock()
+	for _, panel := range man.scrollPanels {
+		panel.updateScrollBars()
+	}
+	man.scrollPanels = klib.WipeSlice(man.scrollPanels)
 	if input.pressed {
 		man.Group.dragSource = man.pressedDragSource()
 	}

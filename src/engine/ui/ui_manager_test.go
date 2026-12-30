@@ -100,6 +100,27 @@ func TestIdlePanelsDoNotAllocate(t *testing.T) {
 	}
 }
 
+func TestParallelScrollBarVisibility(t *testing.T) {
+	// All children precede the roots in a full update. Make enough panels
+	// that the bars and their owners run on different workers.
+	man := idlePanelManager(t, elementsPerChunk*2)
+	man.Group.SetThreaded()
+	man.fullUpdates = true
+	var bars []*UI
+	for _, root := range man.itrRoots {
+		p := root.ToPanel()
+		p.SetScrollDirection(PanelScrollDirectionVertical)
+		p.SetScrollbarsVisible(false)
+		bars = append(bars, p.PanelData().scrollBarY.Base())
+	}
+	man.update(0)
+	for _, bar := range bars {
+		if bar.IsActive() {
+			t.Fatal("scrollbar still active at the end of the update")
+		}
+	}
+}
+
 func TestHiddenManagerSkipsInputWorkers(t *testing.T) {
 	man := idlePanelManager(t, elementsPerChunk+1)
 	last := man.itrAll[len(man.itrAll)-1]
