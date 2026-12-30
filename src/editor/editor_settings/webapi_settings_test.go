@@ -25,6 +25,28 @@ func TestLegacyCredentialsNeverActivateMCP(t *testing.T) {
 	}
 }
 
+func TestPluginRebuildRequiresExplicitOptIn(t *testing.T) {
+	var s Settings
+	if err := s.decodeSettings(json.NewDecoder(strings.NewReader(`{"MCP":{"Enabled":true,"AllowBuild":true,"AllowLaunch":true}}`))); err != nil {
+		t.Fatal(err)
+	}
+	if s.MCP.AllowPluginRebuild {
+		t.Fatal("existing build and launch grants enabled plugin replacement")
+	}
+	s.MCP.AllowPluginRebuild = true
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reopened Settings
+	if err := reopened.decodeSettings(json.NewDecoder(strings.NewReader(string(raw)))); err != nil {
+		t.Fatal(err)
+	}
+	if !reopened.MCP.AllowPluginRebuild {
+		t.Fatal("lost explicit plugin rebuild permission on restart")
+	}
+}
+
 func TestNormalizeMCPUsesDefaultPortAndGeneratesKey(t *testing.T) {
 	settings := Settings{}
 	settings.NormalizeMCP()

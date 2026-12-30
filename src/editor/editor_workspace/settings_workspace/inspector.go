@@ -162,6 +162,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"MCP.Enabled", "Enable MCP", "Starts or stops the editor’s local automation server at /mcp. Clients must authenticate with the API key.", e.MCP.Enabled, ""},
 			{"MCP.AllowSave", "Allow saving", "Allows connected automation clients to write project changes, including saving stages and UI files and importing assets.", e.MCP.AllowSave, ""},
 			{"MCP.AllowBuild", "Allow builds", "Allows connected automation clients to compile project code. Launching the result requires separate permission.", e.MCP.AllowBuild, ""},
+			{"MCP.AllowPluginRebuild", "Allow plugin rebuilds and editor restarts", "Allows MCP to replace the editor with a build of enabled Go plugins. Requires Build and Launch.", e.MCP.AllowPluginRebuild, ""},
 			{"MCP.AllowLaunch", "Allow launching", "Allows connected automation clients to start the game or a playtest. Actions that compile code also need build permission.", e.MCP.AllowLaunch, ""},
 			{"MCP.Port", "Port", fmt.Sprintf("Sets the local port clients connect to for editor automation. Values outside 1–65535 use port %d.", editor_settings.DefaultMCPPort), e.MCP.Port, ""},
 			{"MCP.APIKey", "API key", "Sets the bearer token clients use to connect. Rotate replaces the key immediately. A blank field generates a new key.", e.MCP.APIKey, ""},

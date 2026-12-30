@@ -133,12 +133,13 @@ type BuildToolSettings struct {
 }
 
 type MCPSettings struct {
-	AllowSave   bool
-	AllowBuild  bool
-	AllowLaunch bool
-	Enabled     bool
-	Port        int32  `default:"39393"`
-	APIKey      string `label:"API Key"`
+	AllowSave          bool
+	AllowBuild         bool
+	AllowLaunch        bool
+	AllowPluginRebuild bool
+	Enabled            bool
+	Port               int32  `default:"39393"`
+	APIKey             string `label:"API Key"`
 }
 
 // setDefaults explicitly sets default values for all settings.

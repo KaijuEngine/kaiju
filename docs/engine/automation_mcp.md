@@ -297,6 +297,29 @@ For clients that use an `mcpServers` configuration, register the executable dire
 
 To connect to the editor instead, change `args` to `["mcp", "--attach", "--port", "39393"]` and give the client process the editor key as `KAIJU_MCP_TOKEN` through its environment or secret store. For direct HTTP, configure the client with the loopback URL and an `Authorization: Bearer <token>` header. Keep credentials out of shared configuration files. Editor settings control save, build and launch permissions. Migrating old Web API settings preserves the key and port and leaves MCP disabled until enabled explicitly.
 
+### Rebuild Go plugins and restart the editor
+
+Use this action from an attached editor with a project open. In **Settings → MCP**, enable **Allow plugin rebuilds and editor restarts**, **Allow builds** and **Allow launching**. The new grant defaults to off. It lets a connected client replace the editor executable and run all enabled native plugins. Only enable it for trusted clients and plugin sources. Save permission is optional.
+
+Inspect `session` for editor mode and the `pluginRebuild`, `build` and `launch` capabilities. Check `help` for `actions.run.editor.rebuildPlugins`. Send each Lua request separately.
+
+1. Check `return actions.can_run('editor.rebuildPlugins', {})`. A blocked request identifies pending work or a conflicting operation. Resolve it separately and check again.
+2. Run `actions.run('editor.rebuildPlugins', {})` once. Keep the returned `action.data.jobId`. The editor compiles enabled Go plugins from disk without changing plugin selection. It checks for edits again before closing.
+3. Poll with the MCP `inspect` tool using `{"query":"actions.status","params":{"id":"<jobId>"}}`. Replace the placeholder with the returned ID. A standalone Lua request such as `return actions.status('plugin-...')` also works.
+4. After success, inspect `session` and `editor.state` to see the project and restored workspace. A fresh editor has a new Lua session. Recreate any session-only tools or previews you need.
+
+| Job result | Meaning |
+| --- | --- |
+| `building` | The original editor is compiling plugins. A compiler error leaves it open and returns diagnostics in `error`. |
+| `restarting` | Wait for the replacement to open the project and initialize the workspace. |
+| `recovering` | The replacement could not launch or exited during startup. Kaiju is reopening the previous executable once. |
+| `succeeded` | The replacement opened the project and restored the workspace. The job includes `pid` and `workspace`. |
+| `failed` | Read `error`. When `recovery` is `succeeded`, the old editor is usable again and the plugin source still needs attention. A live plugin launch or workspace error can also be reported without a process crash. |
+
+The local HTTP endpoint briefly disappears during replacement. `mcp --attach` retries interrupted plugin status reads for up to 90 seconds, subject to the client's deadline. Use the structured inspection above or a single literal Lua status read. Direct HTTP clients retry that read at the same URL with the same credentials. Never replay the rebuild command on a timeout. A timeout leaves readiness unconfirmed.
+
+The temporary installer carries the active job into the new process. Normal in-memory job history does not survive a restart. If recovery itself cannot launch an editor, check the `<editor executable>.kaiju-update` directory for the job's `-failure.txt` and any retained backup.
+
 ### Build and play from the attached editor
 
 Use a trusted project. Enable **Save** and **Build** in the editor's MCP settings. Playing also requires **Launch**. Both the session and the current editor settings must grant these permissions for preflight, dispatch and status queries. Inspect the editor session first and check `mode` and `capabilities`. Supply the editor key through `KAIJU_MCP_TOKEN`.

@@ -296,6 +296,8 @@ Plugins are listed in the **Plugin Settings** pane of the editor (accessed via t
 
 Click **Recompile editor** after toggling a checkbox, editing plugin files or fixing a build failure. You can rebuild with the same plugins enabled. A successful build replaces and restarts the editor.
 
+While iterating on an enabled Go plugin, you can also [rebuild through MCP](../engine/automation_mcp.md#rebuild-go-plugins-and-restart-the-editor). The action reopens the same project and workspace. It blocks if the editor detects unsaved changes, including in inactive tabs. Implement `editor_workspace.UnsavedWorkspace` for documents your plugin owns so Kaiju can report them. Private changes that your plugin does not expose are invisible to the editor.
+
 ---
 
 ## Loading plugins at runtime

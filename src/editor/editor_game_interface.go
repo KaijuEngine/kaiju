@@ -28,7 +28,7 @@ import (
 type EditorGame struct{}
 
 func (EditorGame) CrashReporting() crashreport.Config {
-	if updater.Trial() {
+	if updater.Trial() || pendingPluginTrial != nil {
 		return crashreport.Config{}
 	}
 	return editorCrashConfig()
@@ -65,6 +65,10 @@ func (EditorGame) Launch(host *engine.Host) {
 	host.Window.Navigation.Mode = func() windowing.ScrollMode { return windowing.ScrollMode(ed.settings.TouchpadMode) }
 	ed.initializeActions()
 	ed.initializeMCP()
+	if pendingPluginTrial != nil {
+		ed.pluginTrial, pendingPluginTrial = pendingPluginTrial, nil
+		ed.buildJobs.publish(ed.pluginTrial.job())
+	}
 	// goroutine
 	go func() {
 		data, err := host.AssetDatabase().Read("kaiju-icon.png")
@@ -92,6 +96,12 @@ func (EditorGame) Launch(host *engine.Host) {
 	// Wait 2 frames to blur so the UI is updated properly before being disabled
 	host.RunAfterFrames(2, func() {
 		ed.BlurInterface()
+		if ed.pluginTrial != nil {
+			// The staged build is verified by digest. In recovery the source
+			// is intentionally newer than the restored executable.
+			ed.openProject(ed.pluginTrial.Project, nil)
+			return
+		}
 		if updater.Trial() {
 			ed.launchTrial()
 			return

@@ -266,6 +266,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 			token = gameJobToken(token, *job)
 		}
 		h = mcp.Client(fmt.Sprintf("http://127.0.0.1:%d/mcp", *port), token)
+		if *job == "" {
+			h = resumePluginStatus(h)
+		}
 	} else {
 		var adapter automation.Adapter
 		if cmd != "help" {

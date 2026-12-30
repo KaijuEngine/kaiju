@@ -39,6 +39,8 @@ type buildJob struct {
 	Profile     string `json:"profile,omitempty"`
 	Report      string `json:"report,omitempty"`
 	DurationMS  int64  `json:"durationMS,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
+	Recovery    string `json:"recovery,omitempty"`
 	playtest    *playtestPlan
 	artifacts   *playtestArtifacts
 
@@ -129,7 +131,9 @@ func (jobs *buildJobs) finish(job buildJob, err error) {
 			jobs.publish(job)
 			return
 		}
-		if job.Profile != "" {
+		if job.action == ActionEditorRebuildPlugins {
+			slog.Error("plugin rebuild failed", "job", job.ID, "error", err)
+		} else if job.Profile != "" {
 			slog.Error("playtest failed", "profile", job.Profile, "report", job.Report, "error", err)
 		} else {
 			slog.Error("project build failed", "job", job.ID, "error", err)

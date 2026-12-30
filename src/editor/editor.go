@@ -8,6 +8,7 @@ package editor
 
 import (
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -77,6 +78,8 @@ type Editor struct {
 	opening               *openingStage
 	contentScan           contentScan
 	buildJobs             buildJobs
+	pluginWriter          *os.File
+	pluginTrial           *pluginTrial
 	audioMonitor          *gameAudioMonitor
 	buildDialog           *build_dialog.Dialog
 	host                  *engine.Host
@@ -332,6 +335,9 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		finish := func() {
 			ed.finishProjectLoad(blank)
 			ed.FocusInterface()
+			if ed.pluginTrial != nil {
+				ed.resumePluginWorkspace()
+			}
 		}
 		if load != nil {
 			ed.showStagePreview(load, finish)
@@ -359,6 +365,9 @@ func (ed *Editor) finishProjectLoad(blank bool) {
 	for k, v := range editorPluginRegistry {
 		if err := v.Launch(ed); err != nil {
 			slog.Error("failed to launch plugin", "key", k, "error", err)
+			if ed.pluginTrial != nil {
+				ed.pluginTrial.failed(k, err)
+			}
 			continue
 		}
 		ed.plugins = append(ed.plugins, v)

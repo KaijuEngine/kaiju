@@ -37,15 +37,15 @@ type Adapter interface {
 	Invoke(context.Context, string, Args) (any, error)
 }
 
-type Permissions struct{ Save, Build, Launch bool }
+type Permissions struct{ Save, Build, Launch, PluginRebuild bool }
 
 var editorOperations = []session.Operation{
 	{Name: "editor.state", Effect: session.Read, Bind: true, Usage: "kaiju.editor.state() reports active workspace, Stage, pending changes, preview status and capture readiness without switching workspaces."},
 	{Name: "actions.list", Effect: session.Read, Usage: "actions.list(query) searches the editor action registry."},
 	{Name: "actions.definitions", Effect: session.Read, Usage: "actions.definitions() returns registered editor actions. Search help for an action ID, label or tag to see automation topics with parameters, required workspace and permissions. Check actions.can_run before dispatch."},
 	{Name: "actions.can_run", Effect: session.Read, Usage: "actions.can_run(id,params) checks current permissions and availability."},
-	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Builds save pending stage changes first. Check actions.can_run(id,params).data.willSave before dispatch. Use actions.run('editor.build',{mode='release'}), actions.run('editor.buildAndRun',{mode='debug',aiDriver=true}), actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true}) or actions.run('editor.runPlaytest',{profile='default'}) for Playtest/default.lua. On macOS, set platform='ios' or 'ios-simulator' on editor.build, editor.buildAndOpen or editor.buildAndRun. Poll action.data.jobId with actions.status."},
-	{Name: "actions.status", Effect: session.Read, Usage: "actions.status(jobId) or inspect actions.status with params.id returns the build state (saving, building, launching, testing, succeeded or failed), revision, paths, playtest report and error. For an interactive instrumented launch use --attach --job ID --port PORT with the editor's KAIJU_MCP_TOKEN."},
+	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Game builds save pending stage changes first. editor.rebuildPlugins blocks on unsaved changes, recompiles enabled Go plugins and restarts the editor. Check actions.can_run(id,params).data.willSave before dispatch. Use actions.run('editor.build',{mode='release'}), actions.run('editor.buildAndRun',{mode='debug',aiDriver=true}), actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true}) or actions.run('editor.runPlaytest',{profile='default'}) for Playtest/default.lua. On macOS, set platform='ios' or 'ios-simulator' on editor.build, editor.buildAndOpen or editor.buildAndRun. Poll action.data.jobId with actions.status."},
+	{Name: "actions.status", Effect: session.Read, Usage: "actions.status(jobId) or inspect actions.status with params.id returns the build state (saving, building, restarting, recovering, launching, testing, succeeded or failed), revision, paths, playtest report and error. For an interactive instrumented launch use --attach --job ID --port PORT with the editor's KAIJU_MCP_TOKEN."},
 	{Name: "playtest.results", Effect: session.Read, Bind: true, Requires: []string{"actions", "save", "build", "launch"}, Usage: "kaiju.playtest.results{jobId=id} returns the completed editor.runPlaytest report and ready capture options in captures.final, captures.frames[name] and captures.sheet when available. Pass captures.sheet to kaiju.render.capture for labeled checkpoints. Set against to a baseline jobId for state, RMS and pixel differences."},
 	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
 	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
@@ -90,6 +90,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	if p.Launch {
 		caps = append(caps, "launch")
+	}
+	if mode == "editor" && p.PluginRebuild {
+		caps = append(caps, "pluginRebuild")
 	}
 	ops := slices.Clone(workspaceOperations)
 	caps = append(caps, "navigation", "navigation.stage", "navigation.overlay")
