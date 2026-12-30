@@ -260,3 +260,38 @@ func TestHitIndexWithoutElements(t *testing.T) {
 		t.Errorf("an empty hit index found %v", found)
 	}
 }
+
+// A layout worker that invalidates the index must leave the flags of other
+// roots alone. Their own workers may still be laying them out.
+func TestHitIndexLeavesMovedFlagsUntilRebuild(t *testing.T) {
+	s := newUIPerfScene(t, 100, false)
+	other := s.man.Add().ToPanel()
+	other.Init(nil, ElementTypePanel)
+	other.DontFitContent()
+	other.layout.Scale(80, 40)
+	s.pointAt(s.leaf.Base(), 0, 0)
+	s.frame()
+	s.settleCursor()
+	other.layout.SetOffset(5, 0)
+	s.frame()
+	if other.flags&uiBitsHitMoved == 0 {
+		t.Fatal("the hit index did not record a moved panel")
+	}
+
+	// Moving the entire list overflows the pending list. A full update
+	// runs both layouts but does not query the hit index afterwards.
+	s.man.fullUpdates = true
+	other.Base().SetDirty(DirtyTypeLayout)
+	s.shiftContent(1)
+	s.frame()
+	if s.man.hits.built || other.flags&uiBitsHitMoved == 0 {
+		t.Fatal("layout must invalidate the index without clearing the other root's flags")
+	}
+
+	s.man.fullUpdates = false
+	s.pointAt(other.Base(), 0, 0)
+	s.frame()
+	if !s.man.hits.built || other.flags&(uiBitsHitPending|uiBitsHitMoved) != 0 || !other.flags.hovering() {
+		t.Fatal("the next lookup did not rebuild the index and find the moved panel")
+	}
+}
