@@ -543,7 +543,7 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 	case "scene_color":
 		return callExpr("textureLod", "sceneColor", args[0], "0.0") + ".rgb", nil
 	case "scene_depth":
-		return callExpr("textureLod", "sceneDepth", args[0], "0.0") + ".r", nil
+		return callExpr("cameraForwardDepth", callExpr("textureLod", "sceneDepth", args[0], "0.0")+".r"), nil
 	case "rvt_sample", "rvt_attributes", "rvt_extra":
 		return e.emitRVT(ins.Op, args, e.slots)
 	case "sample", "sample_level":

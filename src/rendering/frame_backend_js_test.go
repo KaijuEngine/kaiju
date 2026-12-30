@@ -77,6 +77,12 @@ func TestWebGPUFrame(t *testing.T) {
 	sd := ShaderData{Name: "unlit", InstanceLayout: stockInstanceLayout("unlit")}
 	mat := &Material{renderPass: &RenderPass{}, Shader: &Shader{data: sd.Compile()}, Textures: []*Texture{tex}}
 	mat.renderPass.construction.Name = "opaque"
+	// A greater test at z=.5 only passes if camera depth clears to zero.
+	b.reversedZ = true
+	mat.pipelineInfo.DepthStencil.DepthTestEnable = true
+	mat.pipelineInfo.DepthStencil.DepthWriteEnable = true
+	mat.pipelineInfo.DepthStencil.DepthCompareOp = gpu_enums.CompareOpLess
+	mat.pipelineInfo.reverseDepth()
 	mat.pipelineInfo.InputAssembly.Topology = gpu_enums.PrimitiveTopologyTriangleList
 	n := int(sd.InstanceLayout.Stride)
 	group := &DrawInstanceGroup{Mesh: &mesh, MaterialInstance: mat, instanceSize: n}
@@ -219,6 +225,7 @@ func TestWebGPUFrame(t *testing.T) {
 	if err = b.Dispatch(code, buf, [3]uint32{1, 1, 1}); err != nil || binary.LittleEndian.Uint32(buf) != 42 {
 		t.Fatalf("compute %x: %v", buf, err)
 	}
+	b.reversedZ = false
 	t.Run("sun_receiver", func(t *testing.T) { testWebSunReceiver(t, b) })
 	testWebGPUMotion(t, b, &device, tex)
 	testWebGPULocalLights(t, b, &device)

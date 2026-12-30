@@ -51,7 +51,8 @@ func (b *webGPU) beginPass(color, depth *webTexture, globals webRange, cascade i
 	desc := webDict{"colorAttachments": colors}
 	if depth != nil {
 		p.width, p.height = depth.width, depth.height
-		desc["depthStencilAttachment"] = webDict{"view": depth.view, "depthLoadOp": "clear", "depthStoreOp": "store", "depthClearValue": 1}
+		clearDepth := cameraClearDepth(b.reversedZ && cascade < 0)
+		desc["depthStencilAttachment"] = webDict{"view": depth.view, "depthLoadOp": "clear", "depthStoreOp": "store", "depthClearValue": clearDepth}
 	}
 	if cascade >= 0 {
 		binary.LittleEndian.PutUint32(p.push[:], uint32(cascade))
@@ -61,6 +62,7 @@ func (b *webGPU) beginPass(color, depth *webTexture, globals webRange, cascade i
 }
 
 func (b *webGPU) render(d *Drawings, device *GPUDevice, views []RenderViewFrame) error {
+	b.reversedZ = device.reversedZ
 	b.beginGeometry(device, device.Painter.caches.MeshCache().GeometrySettings())
 	for _, view := range views {
 		state := device.globalUniformsForView(view.Key())

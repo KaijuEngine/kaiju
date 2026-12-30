@@ -18,7 +18,7 @@ func referenceDepth(width, height int, pixels []float32) []depthInterval {
 				for j := y; j < min(y+span, height); j++ {
 					for i := x; i < min(x+span, width); i++ {
 						z := pixels[j*width+i]
-						d.near, d.far = min(d.near, z), max(d.far, z)
+						d.low, d.high = min(d.low, z), max(d.high, z)
 					}
 				}
 				result = append(result, d)
@@ -42,11 +42,11 @@ func TestDepthPyramidOcclusion(t *testing.T) {
 		if len(limits) != depthPyramidElements(w, h) {
 			t.Fatalf("incorrect storage for %dx%d", w, h)
 		}
-		if !depthOccluded(limits, w, h, matrix.Vec3{0, 0, .7}, .1, clip) {
+		if !depthOccluded(limits, w, h, matrix.Vec3{0, 0, .7}, .1, clip, false) {
 			t.Fatalf("fully covered bounds survived at %dx%d", w, h)
 		}
 		for _, c := range []matrix.Vec3{{0, 0, .35001}, {0, 0, .09}, {0, 0, .94}, {.95, 0, .5}, {matrix.Inf(1), 0, .5}} {
-			if depthOccluded(limits, w, h, c, .1, clip) {
+			if depthOccluded(limits, w, h, c, .1, clip, false) {
 				t.Fatalf("unsafe rejection of %v", c)
 			}
 		}
@@ -54,7 +54,7 @@ func TestDepthPyramidOcclusion(t *testing.T) {
 		for i := range pixels {
 			pixels[i] = 1
 			c := matrix.Vec3{(matrix.Float(i%w)+.5)*2/matrix.Float(w) - 1, (matrix.Float(i/w)+.5)*2/matrix.Float(h) - 1, .7}
-			if depthOccluded(referenceDepth(w, h, pixels), w, h, c, 0, clip) {
+			if depthOccluded(referenceDepth(w, h, pixels), w, h, c, 0, clip, false) {
 				t.Fatalf("dropped clear edge at %dx%d, pixel %d", w, h, i)
 			}
 			pixels[i] = .25
@@ -66,26 +66,26 @@ func TestCurrentDepthView(t *testing.T) {
 	cam := cameras.NewStandardCamera(641, 359, 641, 359, matrix.Vec3Backward())
 	snapshot := cameras.NewSnapshotCamera(cam)
 	v := newRenderViewFrame(newRenderView(RenderViewOptions{Camera: snapshot, TemporalAA: true}, 0))
-	if _, ok := depthViewKey(v, 641, 359); ok {
+	if _, ok := depthViewKey(v, 641, 359, false); ok {
 		t.Fatal("jittered view accepted previous-frame depth")
 	}
-	if _, ok := rasterDepthKey(v, 641, 359); !ok {
+	if _, ok := rasterDepthKey(v, 641, 359, false); !ok {
 		t.Fatal("jittered view cannot use current-frame depth")
 	}
 	for _, mode := range []GeometryViewMode{GeometryOriginal, GeometryClusters} {
 		v.View.SetGeometryView(mode)
-		if _, ok := rasterDepthKey(v, 641, 359); ok {
+		if _, ok := rasterDepthKey(v, 641, 359, false); ok {
 			t.Fatal("comparison mode used depth rejection")
 		}
 	}
 	v.View.SetGeometryView(GeometryShaded)
 	v.Options.ViewMode = RenderViewModeWireframe
-	if _, ok := rasterDepthKey(v, 641, 359); ok {
+	if _, ok := rasterDepthKey(v, 641, 359, false); ok {
 		t.Fatal("wireframe view used depth rejection")
 	}
 	v.Options.ViewMode = RenderViewModeNormal
 	v.Options.Name = "other"
-	if _, ok := rasterDepthKey(v, 641, 359); ok {
+	if _, ok := rasterDepthKey(v, 641, 359, false); ok {
 		t.Fatal("secondary view used the main depth attachment")
 	}
 }
@@ -99,7 +99,7 @@ func TestDepthPyramidHistory(t *testing.T) {
 	v := newRenderViewFrame(newRenderView(RenderViewOptions{Camera: snapshot}, 0))
 	p := &g.geometry.depthPyramid
 	f := &p.frames[0]
-	f.key, _ = depthViewKey(v, 640, 360)
+	f.key, _ = depthViewKey(v, 640, 360, g.reversedZ)
 	f.block = &geometryBlock{}
 	f.recorded = true
 	p.static = true

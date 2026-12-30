@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
 	vk "kaijuengine.com/rendering/vulkan"
 )
@@ -60,6 +61,7 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 	}
 	g.FinalizeLogicalDeviceSetup()
 	device := g.PrimaryDevice()
+	device.reversedZ = cameraReversedZ(device.PhysicalDevice.FormatProperties(gpu_types.FormatD32Sfloat).OptimalTilingFeatures)
 	device.presentation.init(app.InitialPresentMode)
 	if err := device.CreateSwapChain(window, g); err != nil {
 		return err

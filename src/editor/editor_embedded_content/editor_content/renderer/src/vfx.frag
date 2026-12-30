@@ -205,7 +205,7 @@ vec4 eclipse(vec2 p, vec3 tint) {
 // never receive the decal, even if the proxy quad overlaps them.
 vec2 decalUV(inout float alpha) {
     float z = vfxReadDepth();
-    if (z >= 1.) discard;
+    if (!cameraHasDepth(z)) discard;
     float eyeZ = -eyeDepth(z);
     vec4 axis = projection * vec4(0.,0.,eyeZ,1.);
     vec2 xy = (fragTexCoords * axis.w - axis.xy) / vec2(projection[0][0],projection[1][1]);
@@ -267,7 +267,7 @@ void main() {
 #endif
     if (effect.w > 0.0) {
         float z = vfxReadDepth();
-        if (z < 1.0) {
+        if (cameraHasDepth(z)) {
             float separation = eyeDepth(z) - eyeDepth(gl_FragCoord.z);
             alpha *= smoothstep(0.0,1.0,separation * effect.w);
         }
@@ -387,7 +387,7 @@ void main() {
 
 void main() {
 #ifdef VFX_REDUCED
-    if (gl_FragCoord.z > vfxReadDepth()) discard;
+    if (cameraBehind(gl_FragCoord.z, vfxReadDepth())) discard;
 #endif
     vec3 rgb = fragColor.rgb;
     float alpha = fragColor.a;

@@ -1,7 +1,11 @@
 layout(set=0,binding=3) uniform sampler2D opaqueDepth;
 
+// The sign of the packed width carries the camera convention.
+bool reversedDepth() { return layer.curve[15].size.z < 0.; }
+bool emptyDepth(float d) { return reversedDepth() ? d <= 0. : d >= 1.; }
+
 float depthAt(ivec2 p, ivec2 extent) {
-    if (any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,extent))) return 1.;
+    if (any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,extent))) return reversedDepth() ? 0. : 1.;
     return texelFetch(opaqueDepth,p,0).r;
 }
 
@@ -10,8 +14,8 @@ float depthAt(ivec2 p, ivec2 extent) {
 // sides leaves a camera-facing patch on that axis.
 float slopeAt(ivec2 p, ivec2 axis, ivec2 extent, float d) {
     float a = depthAt(p-axis,extent), b = depthAt(p+axis,extent);
-    if (a >= 1.) return b >= 1. ? 0. : b-d;
-    if (b >= 1.) return d-a;
+    if (emptyDepth(a)) return emptyDepth(b) ? 0. : b-d;
+    if (emptyDepth(b)) return d-a;
     return abs(d-a) < abs(b-d) ? d-a : b-d;
 }
 
@@ -26,7 +30,7 @@ bool sweepContact(vec3 from, vec3 to, out vec3 hit, out vec3 normal, out float t
     vec4 a = vp*vec4(from,1.), b = vp*vec4(to,1.);
     if (min(a.w,b.w) <= 0.) return false;
     // Temporal upscaling rasterizes into the top-left of the shared image.
-    ivec2 extent = ivec2(layer.curve[15].size.zw);
+    ivec2 extent = ivec2(abs(layer.curve[15].size.zw));
     vec2 scale = vec2(extent)*.5;
     vec2 pa = (a.xy/a.w+1.)*scale;
     vec2 pb = (b.xy/b.w+1.)*scale;
@@ -37,11 +41,12 @@ bool sweepContact(vec3 from, vec3 to, out vec3 hit, out vec3 normal, out float t
         if (any(lessThan(screen,vec2(0.))) || any(greaterThanEqual(screen,vec2(extent)))) continue;
         ivec2 p = ivec2(screen);
         float d = depthAt(p,extent);
-        if (d >= 1.) continue;
+        if (emptyDepth(d)) continue;
         vec2 slope = vec2(slopeAt(p,ivec2(1,0),extent,d),slopeAt(p,ivec2(0,1),extent,d));
         // The clip-space plane is positive on the camera side. Work in
         // homogeneous coordinates to recover the original segment fraction.
         vec4 plane = vec4(slope*scale,-1.,d+dot(slope,scale-(vec2(p)+.5)));
+        if (reversedDepth()) plane = -plane;
         float start = dot(a,plane), end = dot(b,plane);
         if (start < -1.e-6*a.w || end > 0. || end >= start) continue;
         t = clamp(start/(start-end),0.,1.);

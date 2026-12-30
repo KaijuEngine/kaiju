@@ -93,7 +93,7 @@ func TestOcclusionScheduleCut(t *testing.T) {
 	p := gpuDepthPyramid{adaptive: true}
 	cam := cameras.NewStandardCamera(3840, 2160, 3840, 2160, matrix.Vec3Backward())
 	view := newRenderView(RenderViewOptions{Camera: cameras.NewSnapshotCamera(cam)}, 0)
-	k, ok := rasterDepthKey(newRenderViewFrame(view), 3840, 2160)
+	k, ok := rasterDepthKey(newRenderViewFrame(view), 3840, 2160, false)
 	if !ok {
 		t.Fatal("missing initial camera key")
 	}
@@ -106,7 +106,7 @@ func TestOcclusionScheduleCut(t *testing.T) {
 	previous := depthFrame{key: k, submitted: true}
 	previous.feedback.streams = []*staticInstanceFrame{depthCounters(100, 0)}
 	view.ResetTemporalHistory()
-	k, ok = rasterDepthKey(newRenderViewFrame(view), 3840, 2160)
+	k, ok = rasterDepthKey(newRenderViewFrame(view), 3840, 2160, false)
 	if !ok || s.bypass(k) || s.cooling || s.skip != 0 {
 		t.Fatal("new shot inherited the old visibility prediction")
 	}

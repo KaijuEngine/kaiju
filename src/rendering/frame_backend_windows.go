@@ -68,8 +68,8 @@ type direct3D struct {
 	temporal         *gpuTemporal
 }
 
-func newD3D12(window RenderingContainer, w, h int32, warp bool) (frameBackend, error) {
-	dev, err := d3d12.New(uintptr(window.PlatformWindow()), int(w), int(h), warp)
+func newD3D12(window RenderingContainer, w, h int32, warp, reversed bool) (frameBackend, error) {
+	dev, err := d3d12.NewWithDepth(uintptr(window.PlatformWindow()), int(w), int(h), warp, reversed)
 	if err != nil {
 		return nil, err
 	}

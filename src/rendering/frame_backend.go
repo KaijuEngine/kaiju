@@ -91,11 +91,12 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 		w, h := window.GetDrawableSize()
 		var backend frameBackend
 		var err error
+		reversed := reversedZRequested()
 		warp := os.Getenv("KAIJU_D3D12_WARP") == "1"
 		if name == BackendWebGPU {
 			backend, err = newWebGPU(window)
 		} else {
-			backend, err = newD3D12(window, w, h, warp)
+			backend, err = newD3D12(window, w, h, warp, reversed)
 		}
 		if err != nil {
 			return fmt.Errorf("initializing %s: %w", name, err)
@@ -107,6 +108,7 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 		p.VendorID, p.DeviceID = backend.AdapterID()
 		device.PhysicalDevice.Features.FillModeNonSolid = name == BackendD3D12
 		device.PhysicalDevice.Properties.Limits.MaxColorAttachments = 8
+		device.reversedZ = reversed
 		device.LogicalDevice.backend = backend
 		if _, ok := backend.(framePresenter); ok {
 			device.presentation.init(app.InitialPresentMode)

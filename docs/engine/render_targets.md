@@ -9,6 +9,31 @@ which camera, layer mask, target, sort order, and debug view mode should be used
 for a render pass. The most common use is an editor or game viewport that renders
 3D content into a texture and then displays that texture in the UI.
 
+## Camera depth
+
+Kaiju uses reversed-Z with 32-bit floating-point depth by default on D3D12,
+WebGPU and Vulkan devices that support sampling D32 depth attachments.
+Near maps to 1, far maps to 0, and the usual depth test keeps the greater
+value. This gives perspective cameras more precision at long distances
+while retaining the configured near and far clipping planes. Vulkan falls
+back to conventional depth if D32 lacks the required support.
+
+Use `GPUDevice.ReversedZ()` to check the active mode. For comparison runs,
+set `KAIJU_REVERSED_Z=0` before device creation. The `reversed-z`
+integration test exercises both modes in separate runs.
+
+- Camera projections returned to Go, frustum culling, picking rays and
+  shadow maps keep their conventional depth range. The renderer converts
+  world and UI projections when preparing GPU uniforms.
+- Keep authoring depth comparisons, clears and depth bias in conventional
+  depth. The renderer translates camera pass state. Material Studio scene
+  depth still reads near as 0 and far as 1.
+- In custom GLSL, use raw camera depth with the inverse GPU projection
+  for position reconstruction. Use `cameraHasDepth(z)` to detect geometry,
+  `cameraBehind(z, other)` to compare samples and `cameraForwardDepth(z)`
+  for effects that expect conventional nonlinear depth. These helpers in
+  `kaiju.glsl` apply to camera depth only.
+
 ## Create a target and view
 
 ```go
