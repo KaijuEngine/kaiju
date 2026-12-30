@@ -4,13 +4,55 @@ package rendering
 
 import (
 	"errors"
+	"runtime"
 	"slices"
 	"testing"
 
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	"kaijuengine.com/rendering/vulkan_const"
 )
+
+func TestSwapchainColorSpaces(t *testing.T) {
+	rgba := vk.SurfaceFormat{Format: vulkan_const.FormatR8g8b8a8Unorm, ColorSpace: vulkan_const.ColorSpaceSrgbNonlinear}
+	bgra := vk.SurfaceFormat{Format: vulkan_const.FormatB8g8r8a8Unorm, ColorSpace: vulkan_const.ColorSpaceSrgbNonlinear}
+	pass := vk.SurfaceFormat{Format: rgba.Format, ColorSpace: vulkan_const.ColorSpacePassThrough}
+	hdr := vk.SurfaceFormat{Format: vulkan_const.FormatA2b10g10r10UnormPack32, ColorSpace: vulkan_const.ColorSpaceHdr10St2084}
+	var inst GPUInstance
+	var chain GPUSwapChain
+	for _, tc := range []struct {
+		pairs []vk.SurfaceFormat
+		want  gpu_types.Format
+	}{
+		{[]vk.SurfaceFormat{bgra, rgba, pass}, gpu_types.FormatR8g8b8a8Unorm},
+		{[]vk.SurfaceFormat{pass, bgra}, gpu_types.FormatB8g8r8a8Unorm},
+	} {
+		d := GPUPhysicalDevice{SurfaceFormats: inst.surfaceFormats(tc.pairs)}
+		if len(d.SurfaceFormats) == 0 {
+			t.Fatalf("no usable pairs in %v", tc.pairs)
+		}
+		if got := chain.SelectSurfaceFormat(&d); got.Format != tc.want || got.ColorSpace != gpu_types.ColorSpaceSrgbNonlinear {
+			t.Errorf("from %v chose %v", tc.pairs, got)
+		}
+	}
+	if got := inst.surfaceFormats([]vk.SurfaceFormat{pass, hdr}); len(got) != 0 {
+		t.Errorf("accepted a color space without its extension: %v", got)
+	}
+	inst.extendedColorSpace = true
+	var want []gpu_types.SurfaceFormat
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+		want = []gpu_types.SurfaceFormat{
+			{Format: gpu_types.FormatR8g8b8a8Unorm, ColorSpace: gpu_types.ColorSpacePassThrough},
+			{Format: gpu_types.FormatA2b10g10r10UnormPack32, ColorSpace: gpu_types.ColorSpaceHdr10St2084},
+		}
+	}
+	unknown := vk.SurfaceFormat{Format: rgba.Format, ColorSpace: vulkan_const.ColorSpace(0x7fffffff)}
+	if got := inst.surfaceFormats([]vk.SurfaceFormat{unknown, pass, hdr}); !slices.Equal(got, want) {
+		t.Errorf("with extension got %v, want %v", got, want)
+	}
+}
 
 func TestPresentModeSelection(t *testing.T) {
 	const fifo, mailbox, immediate = gpu_types.PresentModeFifo, gpu_types.PresentModeMailbox, gpu_types.PresentModeImmediate
