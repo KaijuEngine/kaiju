@@ -395,13 +395,24 @@ func (d *Document) EnableKeyboardNavigation() {
 			setNextFocusableElement(e.UI, nil)
 		}
 	}
+	d.bindKeyboard(d.uiMan.Host.Window)
+}
+
+func (d *Document) bindKeyboard(w *windowing.Window) {
+	if old := d.keyboardWindow.Value(); old != nil {
+		old.Keyboard.RemoveKeyCallback(d.keyboardCallback)
+	}
 	owner := weak.Make(d)
-	d.keyboardCallback = d.uiMan.Host.Window.Keyboard.AddKeyCallback(func(key int, state hid.KeyState) {
+	d.keyboardWindow = weak.Make(w)
+	d.keyboardCallback = w.Keyboard.AddKeyCallback(func(key int, state hid.KeyState) {
 		if state != hid.KeyStateDown && state != hid.KeyStatePressedAndReleased {
 			return
 		}
 		d := owner.Value()
 		if d == nil || d.navigationPaused || d.uiMan == nil || d.uiMan.IsUpdateDisabled() || !d.IsActive() {
+			return
+		}
+		if d.uiMan.Host == nil || d.uiMan.Host.Window != w {
 			return
 		}
 		focused := d.uiMan.Group.Focused()
@@ -421,7 +432,7 @@ func (d *Document) EnableKeyboardNavigation() {
 		switch key {
 		case hid.KeyboardKeyTab:
 			name = "Tab"
-			if d.uiMan.Host.Window.Keyboard.HasShift() {
+			if w.Keyboard.HasShift() {
 				name = "Shift+Tab"
 			}
 		case hid.KeyboardKeyEscape:
@@ -437,7 +448,8 @@ func (d *Document) EnableKeyboardNavigation() {
 			return
 		}
 		d.uiMan.Host.RunNextFrame(func() {
-			if !d.navigationPaused && d.uiMan != nil && !d.uiMan.IsUpdateDisabled() {
+			if !d.navigationPaused && d.uiMan != nil && !d.uiMan.IsUpdateDisabled() &&
+				d.uiMan.Host != nil && d.uiMan.Host.Window == w {
 				d.HandleKey(name)
 			}
 		})

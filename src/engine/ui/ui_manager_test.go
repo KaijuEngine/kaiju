@@ -12,6 +12,27 @@ import (
 	"kaijuengine.com/platform/windowing"
 )
 
+func TestManagerShutdownAfterWindowReplacement(t *testing.T) {
+	host := engine.NewHost("replacement", nil, assets.NewMockDB(nil))
+	old := windowing.NewHeadless(800, 600)
+	host.Window = old
+	var man Manager
+	man.Init(host)
+	host.Window = windowing.NewHeadless(800, 600)
+	var calls int
+	host.Window.OnResize.Add(func() { calls++ })
+	host.Window.OnDisplayScaleChanged.Add(func() { calls++ })
+	man.Shutdown()
+	if !old.OnResize.IsEmpty() || !old.OnDisplayScaleChanged.IsEmpty() {
+		t.Error("manager left listeners on its original window")
+	}
+	host.Window.OnResize.Execute()
+	host.Window.OnDisplayScaleChanged.Execute()
+	if calls != 2 {
+		t.Errorf("replacement window received %d callbacks, want 2", calls)
+	}
+}
+
 func TestConcurrentManagerAdd(t *testing.T) {
 	// Independent layout roots can create controls in the same manager.
 	// Cross a pool boundary, then allocate again as the hierarchy does.

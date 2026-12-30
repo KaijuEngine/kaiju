@@ -44,6 +44,7 @@ type Manager struct {
 	updateId                   engine.UpdateId
 	skipUpdate                 int
 	pendingDisable             int
+	listenerWindow             weak.Pointer[windowing.Window]
 	resizeEvtId, scaleEvtId    events.Id
 	rootBGColor                matrix.Color
 	windowResized              bool
@@ -673,13 +674,14 @@ func (man *Manager) Init(host *engine.Host) {
 	})
 	man.Group.Attach(man.Host)
 	man.Group.SetThreaded()
+	man.listenerWindow = weak.Make(host.Window)
 	man.resizeEvtId = host.Window.OnResize.Add(func() {
-		if m := wMan.Value(); m != nil {
+		if m := wMan.Value(); m != nil && m.Host != nil && m.listenerWindow.Value() == m.Host.Window {
 			m.onWindowResize()
 		}
 	})
 	man.scaleEvtId = host.Window.OnDisplayScaleChanged.Add(func() {
-		if m := wMan.Value(); m != nil && m.Host != nil {
+		if m := wMan.Value(); m != nil && m.Host != nil && m.listenerWindow.Value() == m.Host.Window {
 			m.refreshScale()
 		}
 	})
@@ -690,7 +692,7 @@ func (man *Manager) Init(host *engine.Host) {
 		resizeId, scaleId events.Id
 		groupUpdateId     engine.UpdateId
 	}
-	clean := manCleanup{weak.Make(host), weak.Make(host.Window),
+	clean := manCleanup{weak.Make(host), man.listenerWindow,
 		man.updateId, man.resizeEvtId, man.scaleEvtId, man.Group.updateId}
 	man.cleanup = runtime.AddCleanup(man, func(c manCleanup) {
 		h := c.host.Value()
@@ -802,9 +804,9 @@ func (man *Manager) Shutdown() {
 	man.Clear()
 	man.Group.Detach(man.Host)
 	man.Host.UIUpdater.RemoveUpdate(&man.updateId)
-	if man.Host.Window != nil {
-		man.Host.Window.OnResize.Remove(man.resizeEvtId)
-		man.Host.Window.OnDisplayScaleChanged.Remove(man.scaleEvtId)
+	if w := man.listenerWindow.Value(); w != nil {
+		w.OnResize.Remove(man.resizeEvtId)
+		w.OnDisplayScaleChanged.Remove(man.scaleEvtId)
 	}
 	man.Host = nil
 }
