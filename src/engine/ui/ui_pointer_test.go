@@ -626,6 +626,166 @@ func checkCaretOnPress(t *testing.T, sc *pointerScene, control *UI, cursor *Pane
 	}
 }
 
+// A layout can run between pointer updates, for example after a resize.
+func TestLayoutDoesNotRevealScrollBars(t *testing.T) {
+	s := newUIPerfScene(t, 12, false)
+	list := s.content
+	list.DontFitContent()
+	list.layout.Scale(600, 170)
+	list.SetScrollDirection(PanelScrollDirectionBoth)
+	x, y := list.PanelData().scrollBarX.Base(), list.PanelData().scrollBarY.Base()
+	s.root().Base().Clean()
+	if extent := list.MaxScroll(); extent.X() <= 0 || extent.Y() <= 0 {
+		t.Fatal("list must scroll on both axes", extent)
+	}
+	if x.IsActive() || y.IsActive() {
+		t.Error("layout showed a new scroll bar before its first update", x.Layout().PixelSize(), y.Layout().PixelSize())
+	}
+
+	s.pointAt(list.Base(), 0, 0)
+	s.frame()
+	if !x.IsActive() || !y.IsActive() || x.Layout().PixelSize().X() <= scrollBarWidth || y.Layout().PixelSize().Y() <= scrollBarWidth {
+		t.Fatal("hovering did not size and show both bars")
+	}
+	checkEdges := func() {
+		t.Helper()
+		firstX, firstY := x.entity.Transform.WorldPosition(), y.entity.Transform.WorldPosition()
+		clipX, clipY := x.selfScissor(), y.selfScissor()
+		s.settleCursor()
+		s.frame()
+		if x.entity.Transform.WorldPosition() != firstX || x.selfScissor() != clipX {
+			t.Error("horizontal bar moved or changed its clip a frame late")
+		}
+		if y.entity.Transform.WorldPosition() != firstY || y.selfScissor() != clipY {
+			t.Error("vertical bar moved or changed its clip a frame late")
+		}
+	}
+	checkEdges()
+	list.SetScrollY(50)
+	list.SetScrollX(28)
+	s.frame()
+	checkEdges()
+	list.layout.Scale(580, 140)
+	s.frame()
+	checkEdges()
+	list.layout.Scale(540, 100)
+	s.root().Base().Clean()
+	checkEdges()
+	list.SetScrollX(32)
+	list.SetScrollY(73)
+	s.root().Base().Clean()
+	checkEdges()
+	list.layout.Scale(1920, 840)
+	s.root().Base().Clean()
+	if x.IsActive() || y.IsActive() {
+		t.Error("scroll bars remained after the list fit")
+	}
+	list.layout.Scale(540, 100)
+	s.root().Base().Clean()
+	if !x.IsActive() || !y.IsActive() {
+		t.Error("list started to overflow under the pointer without handles")
+	}
+	checkEdges()
+	s.root().Base().Hide()
+	s.root().Base().Show()
+	s.root().Base().Clean()
+	if !x.IsActive() || !y.IsActive() {
+		t.Error("showing the list under the cursor lost its handles")
+	}
+	checkEdges()
+	s.root().Base().Hide()
+	s.pointAt(s.root().Base(), 920, 0)
+	s.root().Base().Show()
+	s.root().Base().Clean()
+	if x.IsActive() || y.IsActive() {
+		t.Error("showing a list away from the cursor restored a stale hover")
+	}
+	s.frame()
+	if x.IsActive() || y.IsActive() {
+		t.Fatal("leaving the list did not hide both bars")
+	}
+	list.layout.Scale(500, 140)
+	s.root().Base().Clean()
+	if x.IsActive() || y.IsActive() {
+		t.Error("layout revealed a bar after the pointer left")
+	}
+}
+
+func TestScrollBarPaintKeepsListLayout(t *testing.T) {
+	s := newScrollScene(t, 32)
+	bar := s.list.PanelData().scrollBarY
+	s.giveBackground(bar)
+	renders := 0
+	s.rows[0].Base().AddEvent(EventTypeRender, func() { renders++ })
+	check := func(name string) {
+		t.Helper()
+		size := bar.layout.PixelSize()
+		if !bar.Base().IsActive() || bar.shaderData.Size2D[0] != size.X() || bar.shaderData.Size2D[1] != size.Y() {
+			t.Errorf("%s: expected a visible %v handle, got shader size %v", name, size, bar.shaderData.Size2D)
+		}
+		s.requirePaintMatchesFullWalk(name)
+		before := renders
+		s.settleCursor()
+		s.frame()
+		if renders != before {
+			t.Errorf("%s: the handle re-rendered a settled row %d times", name, renders-before)
+		}
+	}
+	s.pointAt(s.list.Base(), 0, 0)
+	s.frame()
+	check("enter")
+	s.list.layout.Scale(400, 240)
+	s.frame()
+	check("resize")
+	s.list.layout.Scale(400, 256)
+	s.root().Base().Clean()
+	s.man.paintFrame()
+	check("direct clean")
+}
+
+func TestScrollBarDragTracksContent(t *testing.T) {
+	for axis, name := range []string{"horizontal", "vertical"} {
+		t.Run(name, func(t *testing.T) {
+			sc := newPointerScene(t, false)
+			list := sc.elems["list"].ToPanel()
+			list.EnableCSSPaint() // Keep the list hovered when entering the thumb.
+			list.SetScrollDirection(PanelScrollDirectionBoth)
+			row := sc.elems["row0"]
+			row.Layout().ScaleWidth(400)
+			pd := list.PanelData()
+			bar, drag := pd.scrollBarX, matrix.Vec2{20, 0}
+			if axis == matrix.Vy {
+				bar, drag = pd.scrollBarY, matrix.Vec2{0, -20}
+			}
+			sc.name(bar.Base(), "thumb")
+			sc.step(over("list", 0, 0))
+			sc.step(over("thumb", 0, 0))
+			sc.step(leftDown)
+
+			start := bar.entity.Transform.WorldPosition()[axis]
+			rowStart := row.entity.Transform.WorldPosition()[axis]
+			sc.step(over("thumb", float32(drag.X()), float32(drag.Y())))
+			// Check both the input frame and the frame that applies the scroll.
+			check := func() {
+				t.Helper()
+				moved := bar.entity.Transform.WorldPosition()[axis] - start
+				content := row.entity.Transform.WorldPosition()[axis] - rowStart
+				want := -content * bar.layout.PixelSize()[axis] / list.layout.PixelSize()[axis]
+				if !bar.Base().IsActive() || !matrix.ApproxTo(moved, want, fractionOfPixel) {
+					t.Errorf("thumb moved %v pixels, want %v for content movement %v", moved, want, content)
+				}
+			}
+			check()
+			sc.step(idle)
+			check()
+			if moved := bar.entity.Transform.WorldPosition()[axis] - start; !matrix.ApproxTo(moved, drag[axis], fractionOfPixel) {
+				t.Errorf("thumb moved %v pixels after a %v pixel drag", moved, drag[axis])
+			}
+			sc.step(leftUp)
+		})
+	}
+}
+
 func TestDragStartsFromPressedElement(t *testing.T) {
 	sc := newPointerScene(t, false)
 	sc.step(over("source", 0, 0))

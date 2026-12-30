@@ -774,6 +774,15 @@ func (top *UI) layoutTree(by *Manager, force bool) (parentLayout, sizeChanged bo
 	top.layoutElements(scratch, force)
 	noteScrollWalks(scratch.tree)
 	parentLayout, sizeChanged = endClean(scratch.tree)
+	if by == nil {
+		// A direct Clean can be followed by a draw before the next
+		// pointer update. Place bars of hovered lists without dragging.
+		for _, t := range scratch.tree {
+			if t.flags.hovering() && t.IsActive() && t.IsValid() && !t.IsType(ElementTypeLabel) {
+				t.ToPanel().placeScrollBars(false)
+			}
+		}
+	}
 	if after, _ := top.flowBaseline(); readsBaseline && after != baseline {
 		parentLayout = true
 	}
@@ -1443,15 +1452,16 @@ func (ui *UI) cursorPos(cursor *hid.Cursor) matrix.Vec2 {
 	return pos
 }
 
-// containedCheck updates the hover state for the cursor at cp, in UI space
-// (see cursorPos), and requests the enter, exit and move events.
-func (ui *UI) containedCheck(cp matrix.Vec2) {
-	defer tracing.NewFineRegion("UI.containedCheck").End()
-	contained := ui.containsPoint(cp)
+// containsCursor tests a pointer in UI space without changing hover state.
+func (ui *UI) containsCursor(cp matrix.Vec2) bool {
+	var contained bool
 	if ui.cssPaintOwner() != nil {
 		contained = ui.PaintContainsPoint(cp)
-	} else if contained && ui.hasScissor() {
-		contained = ui.shaderData.Scissor.ScreenAreaContains(cp.X(), cp.Y())
+	} else {
+		contained = ui.containsPoint(cp)
+		if contained && ui.hasScissor() {
+			contained = ui.shaderData.Scissor.ScreenAreaContains(cp.X(), cp.Y())
+		}
 	}
 	if contained {
 		w := ui.Host().Window
@@ -1461,6 +1471,14 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 			contained = x >= matrix.Float(r.Min.X) && x < matrix.Float(r.Max.X) && y >= matrix.Float(r.Min.Y) && y < matrix.Float(r.Max.Y)
 		}
 	}
+	return contained
+}
+
+// containedCheck updates the hover state for the cursor at cp, in UI space
+// (see cursorPos), and requests the enter, exit and move events.
+func (ui *UI) containedCheck(cp matrix.Vec2) {
+	defer tracing.NewFineRegion("UI.containedCheck").End()
+	contained := ui.containsCursor(cp)
 	if !ui.flags.hovering() && contained {
 		ui.flags.setHovering()
 		if ui.IsDisabled() {

@@ -904,7 +904,6 @@ func (p *Panel) panelPostLayoutUpdate() {
 			p.Base().SetDirty(DirtyTypeLayout)
 		}
 	}
-	last := pd.maxScroll
 	ws := p.layout.PixelSize()
 	yScroll := bounds.Y() - ws.Y()
 	if pd.cssViewport {
@@ -929,20 +928,6 @@ func (p *Panel) panelPostLayoutUpdate() {
 	}
 	if pd.cssViewport {
 		p.syncScrollEvent(pd)
-	}
-	// Reveal the scroll bars only when maxScroll moves by at least the same
-	// fraction of a pixel that Scale/ScaleWidth/ScaleHeight need to apply a
-	// resize, so sub-pixel content drift can't keep this panel changing.
-	// maxScroll is still stored precisely above, so scrolling stays exact.
-	// The bars take their new size when the panel next updates, which
-	// follows its layout; the children don't need laying out again.
-	if !matrix.Vec2ApproxTo(last, pd.maxScroll, fractionOfPixel) {
-		if pd.scrollBarX != nil {
-			pd.scrollBarX.Base().Show()
-		}
-		if pd.scrollBarY != nil {
-			pd.scrollBarY.Base().Show()
-		}
 	}
 }
 
@@ -2530,6 +2515,8 @@ func (p *Panel) createScrollBar() *Panel {
 	scrollBarTex := controlTexture(man.Host, assets.TextureSquare)
 	sb := man.Add().ToPanel()
 	sb.Init(scrollBarTex, ElementTypePanel)
+	// updateScrollBars gives the bar its size and position before showing it.
+	sb.Base().Hide()
 	sb.DontFitContent()
 	sb.SetColor(matrix.ColorGray())
 	sb.layout.SetPositioning(PositioningAbsolute)
@@ -2567,41 +2554,62 @@ func (p *Panel) createScrollBar() *Panel {
 	return sb
 }
 
-func (p *Panel) positionScrollBar(bar *Panel, x, y float32) {
+// A scroll bar is an absolute child that takes no space in the list.
+// Lay out just the handle before paint so its clip, size and position
+// agree without another layout of the list on the next frame.
+func (bar *Panel) positionScrollBar(x, y, width, height float32) {
+	previous := bar.layout.Offset()
+	resized := bar.layout.Scale(width, height)
 	bar.layout.SetOffset(x, y)
+	base := bar.Base()
+	if resized || bar.layout.Offset() != previous || !base.IsActive() {
+		base.Show()
+		base.layoutTree(nil, false)
+	}
+}
+
+func (pd *panelData) hideScrollBars() {
+	if pd.scrollBarX != nil {
+		pd.scrollBarX.Base().Hide()
+	}
+	if pd.scrollBarY != nil {
+		pd.scrollBarY.Base().Hide()
+	}
 }
 
 func (p *Panel) updateScrollBars() {
+	p.placeScrollBars(true)
+}
+
+func (p *Panel) placeScrollBars(drag bool) {
 	pd := p.PanelData()
 	if pd.scrollBarX == nil && pd.scrollBarY == nil {
 		return
 	}
 	if pd.scrollBarsHidden {
-		if pd.scrollBarX != nil {
-			pd.scrollBarX.Base().Hide()
-		}
-		if pd.scrollBarY != nil {
-			pd.scrollBarY.Base().Hide()
-		}
+		pd.hideScrollBars()
 		return
 	}
-	if !p.flags.hovering() {
-		if pd.scrollBarX != nil {
-			pd.scrollBarX.Base().Hide()
-		}
-		if pd.scrollBarY != nil {
-			pd.scrollBarY.Base().Hide()
-		}
+	hover := p.flags.hovering()
+	if !drag && hover {
+		// A hidden list can reopen after the pointer has moved away.
+		base := p.Base()
+		hover = base.containsCursor(base.cursorPos(&base.Host().Window.Cursor))
+	}
+	if !hover {
+		pd.hideScrollBars()
 		return
 	}
 	ps := p.layout.PixelSize()
 	panelW, panelH := ps.X(), ps.Y()
-	if pd.scrollBarX != nil && p.flags.hovering() {
+	// Dragging requests a scroll after layout. Keep the thumbs aligned with
+	// the content on screen until layout applies the request.
+	if pd.scrollBarX != nil {
 		y := panelH - scrollBarWidth
 		maxX := pd.maxScroll.X()
 		if maxX > 0 {
 			barW := max(1, panelW*(panelW/(panelW+maxX)))
-			if !matrix.Approx(pd.scrollBarDrag.X(), 0) && panelW > barW {
+			if drag && !matrix.Approx(pd.scrollBarDrag.X(), 0) && panelW > barW {
 				dx := p.Base().Host().Window.Cursor.Position().X() - pd.scrollBarDrag.X()
 				x := matrix.Clamp((matrix.Float(pd.scrollBarStart)+dx)/(panelW-barW), 0, 1) * maxX
 				if x != pd.scroll.X() {
@@ -2609,15 +2617,13 @@ func (p *Panel) updateScrollBars() {
 					p.invalidateScroll()
 				}
 			}
-			offsetX := (pd.scroll.X() / maxX) * (panelW - barW)
-			pd.scrollBarX.layout.Scale(float32(barW), 12)
-			p.positionScrollBar(pd.scrollBarX, float32(offsetX), float32(y))
-			pd.scrollBarX.Base().Show()
+			offsetX := (pd.layoutScroll.X() / maxX) * (panelW - barW)
+			pd.scrollBarX.positionScrollBar(float32(offsetX), float32(y), float32(barW), 12)
 		} else {
 			pd.scrollBarX.Base().Hide()
 		}
 	}
-	if pd.scrollBarY != nil && (p.flags.hovering() || pd.cssViewport) {
+	if pd.scrollBarY != nil {
 		x := panelW - matrix.Float(max(scrollBarWidth, pd.scrollGutter))
 		if pd.cssViewport {
 			x = panelW - matrix.Float(pd.cssGutter) + 2
@@ -2625,7 +2631,7 @@ func (p *Panel) updateScrollBars() {
 		maxY := pd.maxScroll.Y()
 		if maxY > 0 {
 			barH := max(1, panelH*(panelH/(panelH+maxY)))
-			if !matrix.Approx(pd.scrollBarDrag.Y(), 0) && panelH > barH {
+			if drag && !matrix.Approx(pd.scrollBarDrag.Y(), 0) && panelH > barH {
 				dy := pd.scrollBarDrag.Y() - p.Base().Host().Window.Cursor.Position().Y()
 				y := -matrix.Clamp((matrix.Float(pd.scrollBarStart)+dy)/(panelH-barH), 0, 1) * maxY
 				if y != pd.scroll.Y() {
@@ -2633,10 +2639,8 @@ func (p *Panel) updateScrollBars() {
 					p.invalidateScroll()
 				}
 			}
-			offsetY := (-pd.scroll.Y() / maxY) * (panelH - barH)
-			pd.scrollBarY.layout.Scale(scrollThumbThickness, float32(barH))
-			p.positionScrollBar(pd.scrollBarY, float32(x), float32(offsetY))
-			pd.scrollBarY.Base().Show()
+			offsetY := (-pd.layoutScroll.Y() / maxY) * (panelH - barH)
+			pd.scrollBarY.positionScrollBar(float32(x), float32(offsetY), scrollThumbThickness, float32(barH))
 		} else {
 			pd.scrollBarY.Base().Hide()
 		}
