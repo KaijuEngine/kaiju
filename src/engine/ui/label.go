@@ -11,7 +11,6 @@ import (
 	"slices"
 	"time"
 	"unicode/utf8"
-	"weak"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -32,7 +31,7 @@ type colorRange struct {
 type glyphBox struct{ Model matrix.Mat4 }
 
 type labelData struct {
-	paintManager    weak.Pointer[Manager]
+	retained        paintLink
 	pendingStyle    pendingStyleCache
 	decoration      *textDecoration
 	sortKey         float32
@@ -165,10 +164,11 @@ func (label *Label) Init(text string) {
 	label.Base().SetDirty(DirtyTypeGenerated)
 	label.entity.OnActivate.Add(func() {
 		label.activateDrawings()
-		label.Base().SetDirty(DirtyTypeLayout)
+		label.Base().activated(&label.LabelData().retained)
 		label.LabelData().renderRequired = true
 	})
 	label.entity.OnDeactivate.Add(func() {
+		label.Base().deactivated(&label.LabelData().retained)
 		label.deactivateDrawings()
 	})
 	label.Base().AddEvent(EventTypeDestroy, func() {
@@ -188,15 +188,15 @@ func (label *Label) Hide() {
 
 func (label *Label) activateDrawings() {
 	ld := label.LabelData()
-	for i := range ld.runeDrawings {
-		ld.runeDrawings[i].ShaderData.Activate()
+	for _, sd := range ld.runeShaderData {
+		sd.Activate()
 	}
 }
 
 func (label *Label) deactivateDrawings() {
 	ld := label.LabelData()
-	for i := range ld.runeDrawings {
-		ld.runeDrawings[i].ShaderData.Deactivate()
+	for _, sd := range ld.runeShaderData {
+		sd.Deactivate()
 	}
 }
 

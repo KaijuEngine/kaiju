@@ -254,15 +254,15 @@ var uiChanges atomic.Uint64
 // update, unless ui is in a tree that Clean is laying out right now: that
 // Clean handles the change itself (see endClean).
 func (ui *UI) noteChange() {
-	if ui.flags&uiBitsCleaning != 0 {
+	// A queued element has already signaled its manager. takeChanges
+	// clears this bit before layout so later changes wake the next frame.
+	if ui.flags&(uiBitsCleaning|uiBitsQueued) != 0 {
 		return
 	}
-	uiChanges.Add(1)
-	if ui.flags&uiBitsQueued == 0 {
-		if man := ui.man.Value(); man != nil {
-			man.queueChange(ui)
-		}
+	if man := ui.man.Value(); man != nil {
+		man.queueChange(ui)
 	}
+	uiChanges.Add(1)
 }
 
 // StyleChanged tells the UI that its layout stylizer has a new pending style
@@ -352,6 +352,38 @@ func (ui *UI) IsActive() bool { return ui.entity.IsActive() }
 func (ui *UI) IsDown() bool   { return ui.flags.isDown() }
 func (ui *UI) IsValid() bool  { return ui.elmData != nil }
 
+// Entity activation remains public and some callers use it directly. Keep
+// that path represented in the UI visibility layer so a later CSS refresh
+// cannot accidentally undo an application-requested deactivation.
+func (ui *UI) activated(link *paintLink) {
+	ui.invalidateAbsoluteScroll()
+	ui.flags.resetHidden()
+	if rec := link.record; rec != nil {
+		rec.show()
+	} else if link.restoreNative && ui.cssPaintOwner() == nil {
+		// Suspend or a full walk may have retired the replacement.
+		// Keep CSS-owned drawings suppressed until their next paint.
+		ui.restoreNativePaint()
+		link.restoreNative = false
+	}
+	ui.SetDirty(DirtyTypeLayout)
+}
+
+func (ui *UI) deactivated(link *paintLink) {
+	ui.invalidateAbsoluteScroll()
+	if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
+		ui.flags.setHidden()
+	}
+	if rec := link.record; rec != nil {
+		rec.hide()
+		if rec.layer != nil {
+			ui.paintChanged()
+		}
+	}
+	ui.noteChange()
+	ui.releaseTextCursor()
+}
+
 func (ui *UI) init(textureSize matrix.Vec2) {
 	defer tracing.NewRegion("UI.init").End()
 	if ui.postLayoutUpdate == nil {
@@ -363,26 +395,6 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	ui.shaderData = &ShaderData{
 		ShaderDataBase: rendering.NewShaderDataBase(),
 	}
-	// Entity activation remains public and some callers use it directly. Keep
-	// that path represented in the UI visibility layer so a later CSS refresh
-	// cannot accidentally undo an application-requested deactivation.
-	ui.entity.OnActivate.Add(func() {
-		ui.invalidateAbsoluteScroll()
-		ui.flags.resetHidden()
-		ui.syncPaintVisibility()
-		ui.noteChange()
-		ui.paintChanged()
-	})
-	ui.entity.OnDeactivate.Add(func() {
-		ui.invalidateAbsoluteScroll()
-		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
-			ui.flags.setHidden()
-		}
-		ui.syncPaintVisibility()
-		ui.noteChange()
-		ui.paintChanged()
-		ui.releaseTextCursor()
-	})
 	ui.shaderData.Scissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
 	ui.entity.SetOwner(ui)
 	ui.entity.AddNamedData(EntityDataName, ui)
@@ -1668,7 +1680,8 @@ func (ui *UI) syncVisibility() {
 		ui.entity.SetActive(false)
 		return
 	}
-	if !ui.hasInactiveParent() {
+	// Activating a parent already activates its inherited children.
+	if !ui.IsActive() && !ui.hasInactiveParent() {
 		ui.entity.Activate()
 	}
 }
