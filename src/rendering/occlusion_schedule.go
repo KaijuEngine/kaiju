@@ -27,8 +27,8 @@ func (v *RenderView) OcclusionTotals() OcclusionTotals {
 	return v.geometry.occlusion
 }
 
-// Only the shaded default swapchain view can split. Keep a single schedule
-// across camera motion and temporal jitter. An explicit history reset marks
+// Keep a schedule across camera motion and temporal jitter. The adaptive
+// main-camera and Stage root paths are mutually exclusive. A history reset marks
 // a discontinuity. Re-evaluate the new view before skipping any depth work
 // and ignore feedback still in flight from the previous shot.
 type occlusionSchedule struct {
@@ -66,6 +66,7 @@ func (s *occlusionSchedule) bypass(k depthKey) bool {
 // draws and groups rejected by the depth path's compatibility checks.
 type occlusionFeedback struct {
 	streams []*staticInstanceFrame
+	roots   []geometryCount
 	probe   bool
 }
 
@@ -75,10 +76,14 @@ func (p *gpuDepthPyramid) trackSplit(f *depthFrame, late []*staticInstanceFrame,
 		return
 	}
 	f.feedback.streams = append(f.feedback.streams[:0], late...)
-	f.feedback.probe = p.schedule.cooling
+	p.schedule.track(f, stats)
+}
+
+func (s *occlusionSchedule) track(f *depthFrame, stats *StaticInstanceStats) {
+	f.feedback.probe = s.cooling
 	if f.feedback.probe {
 		stats.DepthProbes++
-		p.schedule.skip = probeDelay
+		s.skip = probeDelay
 	}
 }
 
@@ -106,10 +111,13 @@ func (s *occlusionSchedule) consume(f *depthFrame) {
 		visible += uint64(b.Words[b.CommandOffset(0)+1])
 		rejected += uint64(b.Words[b.RejectionOffset(0)])
 	}
+	s.observe(visible+rejected, rejected)
+}
+
+func (s *occlusionSchedule) observe(total, rejected uint64) {
 	// Use the aggregate post-frustum, post-LOD rejection fraction as a
 	// proxy for savings. Empty cuts are unprofitable. Hysteresis keeps a
 	// workload near the 10% threshold from bouncing between paths.
-	total := visible + rejected
 	if s.cooling {
 		if total != 0 && rejected*5 >= total {
 			s.cooling, s.skip = false, 0

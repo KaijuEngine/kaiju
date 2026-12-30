@@ -122,6 +122,18 @@ func (t *RenderTarget) uiAttachment(g *GPUDevice, pass *RenderPass) (uiAttachmen
 	return uiAttachment{color, t.uiBuffer}, nil
 }
 
+// Depth reduction must cover exactly the pixels written by the opaque pass.
+// A pane's output dimensions can differ from all three of these extents.
+func (s *globalUniformBufferSet) sceneRasterExtent(full vk.Extent2D) vk.Extent2D {
+	if s.targetSubrect {
+		return vk.Extent2D{Width: uint32(s.raster[0]), Height: uint32(s.raster[1])}
+	}
+	if s.temporal.upscaling() {
+		return s.temporal.rasterExtent()
+	}
+	return full
+}
+
 func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) {
 	defer tracing.NewRegion("GPUDevice.drawImpl").End()
 	if view.Target() != nil {
@@ -183,10 +195,8 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	switch name := renderPass.construction.Name; name {
 	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine", "gizmo_overlay":
 		if state := g.globalUniformsForView(view.Key()); state != nil {
-			if state.targetSubrect {
-				ext = vk.Extent2D{Width: uint32(state.raster[0]), Height: uint32(state.raster[1])}
-			} else if name != "combine" && name != "gizmo_overlay" && state.temporal.upscaling() {
-				ext = state.temporal.rasterExtent()
+			if state.targetSubrect || (name != "combine" && name != "gizmo_overlay") {
+				ext = state.sceneRasterExtent(ext)
 			}
 		}
 	}
@@ -272,7 +282,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 		var roots *rootOcclusion
 		if renderPass.construction.Name == "opaque" && split.frame == nil && view.ViewMode() == RenderViewModeNormal {
-			if renderPass.construction.rootDepth && renderPass.continuation != 0 && view.Target() == nil {
+			if renderPass.construction.rootDepth && renderPass.continuation != 0 && (view.Target() == nil || view.stageRootDepth()) {
 				roots = &g.geometry.depthPyramid.roots
 				roots.candidates = roots.candidates[:0]
 				roots.hasDepth = false

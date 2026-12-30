@@ -97,8 +97,22 @@ func depthViewKey(v RenderViewFrame, width, height int, reversed bool) (depthKey
 }
 
 func rasterDepthKey(v RenderViewFrame, width, height int, reversed bool) (depthKey, bool) {
-	if v.Target() != nil || v.Name() != DefaultRenderViewName || !v.IsEnabled() ||
-		v.ViewMode() != RenderViewModeNormal || width < 1 || height < 1 ||
+	if v.Target() != nil || v.Name() != DefaultRenderViewName {
+		return depthKey{}, false
+	}
+	return opaqueDepthKey(v, width, height, reversed)
+}
+
+// The perspective Stage pane renders opaque geometry into the shared
+// attachment before copying the result to its target. Only its current
+// prepass is usable. Never publish a target as main-camera history.
+func (v RenderViewFrame) stageRootDepth() bool {
+	return v.Target() != nil && v.Name() == "stage-main" && v.Options.viewportDisplay() != nil &&
+		!v.Options.UIIsolation && !v.Options.NativeUI
+}
+
+func opaqueDepthKey(v RenderViewFrame, width, height int, reversed bool) (depthKey, bool) {
+	if !v.IsEnabled() || v.ViewMode() != RenderViewModeNormal || width < 1 || height < 1 ||
 		v.View == nil || v.View.GeometryView() != GeometryShaded || v.View.GeometryFrozen() {
 		return depthKey{}, false
 	}
@@ -148,6 +162,9 @@ func (p *gpuDepthPyramid) beginFrame(g *GPUDevice) {
 	f := &p.frames[g.Painter.currentFrame]
 	if p.adaptive {
 		p.schedule.consume(f)
+	} else if len(f.feedback.roots) != 0 {
+		// The slot's coherent commands are still mapped until compute.beginFrame.
+		p.schedule.consumeRoots(f, g.geometry.compute.frames[g.Painter.currentFrame].words)
 	}
 	f.ready = f.submitted
 	f.submitted, f.recorded = false, false
@@ -265,7 +282,13 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 	// buffer. Its dimensions already match the swapchain, so only permit
 	// replacement when the earlier lookup necessarily failed.
 	ext := g.LogicalDevice.SwapChain.renderExtent()
-	key, ok := rasterDepthKey(view, tex.Width, tex.Height, g.reversedZ)
+	var key depthKey
+	stage := pass.construction.rootDepth && view.stageRootDepth()
+	if stage {
+		key, ok = opaqueDepthKey(view, tex.Width, tex.Height, g.reversedZ)
+	} else {
+		key, ok = rasterDepthKey(view, tex.Width, tex.Height, g.reversedZ)
+	}
 	if !ok || tex.Width != int(ext.Width()) || tex.Height != int(ext.Height()) {
 		return nil, nil
 	}
@@ -276,11 +299,12 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 		if u == nil || u.mapped[idx] == nil {
 			return nil, nil
 		}
-		if u.temporal.upscaling() {
+		if stage || u.temporal.upscaling() {
 			// Root culling reads this pass only. Its top-left raster can be
 			// smaller than the backing image. Never resize a buffer already
 			// bound by a history consumer in the same command buffer.
-			if !pass.construction.rootDepth || p.static || !key.useRaster(pass.beginInfo.RenderArea, u.temporal.rasterExtent()) {
+			full := vk.Extent2D{Width: uint32(tex.Width), Height: uint32(tex.Height)}
+			if !pass.construction.rootDepth || p.static || !key.useRaster(pass.beginInfo.RenderArea, u.sceneRasterExtent(full)) {
 				return nil, nil
 			}
 		}
@@ -302,7 +326,7 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 		uint32((key.height+15)/16) > limits.MaxComputeWorkGroupCount[1] {
 		return nil, nil
 	}
-	if p.adaptive && p.schedule.bypass(key) {
+	if (p.adaptive || stage) && p.schedule.bypass(key) {
 		g.passes.geometry.Static.DepthBypasses++
 		return nil, nil
 	}

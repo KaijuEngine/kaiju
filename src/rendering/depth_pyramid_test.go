@@ -3,6 +3,7 @@ package rendering
 import (
 	"testing"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -88,6 +89,61 @@ func TestCurrentDepthView(t *testing.T) {
 	v.Options.Name = "other"
 	if _, ok := rasterDepthKey(v, 641, 359, false); ok {
 		t.Fatal("secondary view used the main depth attachment")
+	}
+}
+
+func TestStageRootDepth(t *testing.T) {
+	cam := cameras.NewStandardCamera(1088, 754, 1088, 754, matrix.Vec3Backward())
+	v := newRenderViewFrame(newRenderView(RenderViewOptions{
+		Name: "stage-main", Camera: cameras.NewSnapshotCamera(cam),
+		Target: &RenderTarget{}, viewport: &viewportState{},
+	}, 0))
+	if v.stageRootDepth() != build.Editor {
+		t.Fatal("unexpected Stage depth selection")
+	}
+	if _, ok := depthViewKey(v, 1088, 754, false); ok {
+		t.Fatal("target accepted as main camera history")
+	}
+	for _, reversed := range []bool{false, true} {
+		key, ok := opaqueDepthKey(v, 1088, 754, reversed)
+		if !ok || key.view != v.View || key.reversedZ != reversed {
+			t.Fatal("current Stage depth lost its view or depth convention")
+		}
+	}
+	for _, change := range []func(*RenderViewOptions){
+		func(o *RenderViewOptions) { o.Name = "stage-top" },
+		func(o *RenderViewOptions) { o.Target = nil },
+		func(o *RenderViewOptions) { o.viewport = nil },
+		func(o *RenderViewOptions) { o.NativeUI = true },
+		func(o *RenderViewOptions) { o.UIIsolation = true },
+	} {
+		other := v
+		change(&other.Options)
+		if other.stageRootDepth() {
+			t.Fatal("non-Stage target selected for root depth")
+		}
+	}
+	v.View.SetGeometryFrozen(true)
+	if _, ok := opaqueDepthKey(v, 1088, 754, false); ok {
+		t.Fatal("frozen selection used depth rejection")
+	}
+}
+
+func TestSceneRasterExtent(t *testing.T) {
+	full := vk.Extent2D{Width: 1898, Height: 1072}
+	u := globalUniformBufferSet{raster: [2]int{1088, 754}}
+	if u.sceneRasterExtent(full) != full {
+		t.Fatal("used pane size for a full attachment draw")
+	}
+	u.temporal = &gpuTemporal{active: true}
+	u.temporal.push.raster = 754<<16 | 1088
+	if got := u.sceneRasterExtent(full); got.Width != 1088 || got.Height != 754 {
+		t.Fatalf("temporal extent = %v", got)
+	}
+	u.targetSubrect = true
+	u.raster = [2]int{725, 503}
+	if got := u.sceneRasterExtent(full); got.Width != 725 || got.Height != 503 {
+		t.Fatalf("direct Stage extent = %v", got)
 	}
 }
 

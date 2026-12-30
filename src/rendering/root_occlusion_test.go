@@ -233,3 +233,51 @@ func TestRootOcclusionWorkload(t *testing.T) {
 		t.Fatal("small cut should use ordinary draws")
 	}
 }
+
+func TestStageRootDepthFeedback(t *testing.T) {
+	g := &GPUDevice{}
+	p := &g.geometry.depthPyramid
+	f := &p.frames[0]
+	s := &p.schedule
+	var stats StaticInstanceStats
+	key := depthKey{view: &RenderView{}, width: 725, height: 503}
+	// One short job then a pair of commands. Missing the second output
+	// would make a completely open view look like a high rejection rate.
+	const step = skyClusterIndices * rootTile
+	jobs := []uint32{0, 0, 0, 3, 0, 0, 5, 0, 0, 2 * step, 0, 0}
+	words := make([]uint32, 15)
+	words[0], words[5], words[10] = 3, step, step
+	g.geometry.compute.frames[0].words = words
+	sample := func(submit bool) {
+		t.Helper()
+		if s.bypass(key) {
+			t.Fatal("unexpected bypass")
+		}
+		s.trackRoots(f, jobs, &stats)
+		f.key, f.recorded = key, true
+		if submit {
+			p.submitted(g)
+		}
+		p.beginFrame(g)
+		if len(f.feedback.roots) != 0 {
+			t.Fatal("retained feedback from a previous frame")
+		}
+	}
+	sample(false)
+	if s.poor != 0 {
+		t.Fatal("unsubmitted commands changed the schedule")
+	}
+	for range poorSamples {
+		sample(true)
+	}
+	for range probeDelay {
+		if !s.bypass(key) {
+			t.Fatal("unproductive Stage split did not back off")
+		}
+	}
+	words[10] = 0
+	sample(true)
+	if s.cooling || stats.DepthProbes != 1 || s.bypass(key) {
+		t.Fatal("strong occlusion did not restore Stage depth testing")
+	}
+}

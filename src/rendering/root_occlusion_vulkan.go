@@ -177,9 +177,53 @@ func (r *rootOcclusion) prepare(g *GPUDevice, pass *RenderPass, view RenderViewF
 	pass.nextOpaqueTiming(g, cmd, "opaque-depth")
 	depth.reduce(cmd, &tex.TextureId, &p.shader.RenderId, p.verify)
 	pass.nextOpaqueTiming(g, cmd, "opaque-cull")
+	if view.stageRootDepth() {
+		p.schedule.trackRoots(depth, r.jobs, &g.passes.geometry.Static)
+	}
 	r.record(g, cmd, f, depth)
 	pass.nextOpaqueTiming(g, cmd, "opaque-late")
 	return true
+}
+
+// An open view can have many triangles and almost no occlusion. Sample
+// evenly across the existing indirect commands so checking the benefit
+// has bounded cost. Feedback only schedules work, never hides geometry.
+func (s *occlusionSchedule) trackRoots(f *depthFrame, jobs []uint32, stats *StaticInstanceStats) {
+	stats.DepthSplits++
+	s.track(f, stats)
+	count := len(jobs) / rootJobWords
+	n := min(count, 64)
+	for i := range n {
+		job := jobs[((2*i+1)*count/(2*n))*rootJobWords:]
+		f.feedback.roots = append(f.feedback.roots, geometryCount{at: job[0], capacity: job[3]})
+	}
+}
+
+func (s *occlusionSchedule) consumeRoots(f *depthFrame, words []uint32) {
+	samples := f.feedback.roots
+	f.feedback.roots = samples[:0]
+	if !f.submitted || !s.matches(f.key) || f.feedback.probe != s.cooling {
+		return
+	}
+	var total, visible uint64
+	for _, sample := range samples {
+		// Each job writes one or two VkDrawIndexedIndirectCommands.
+		last := sample.at
+		if sample.capacity > rootTile*skyClusterIndices {
+			last += 5
+		}
+		if int(last) >= len(words) {
+			return
+		}
+		total += uint64(sample.capacity)
+		visible += uint64(words[sample.at])
+		if last != sample.at {
+			visible += uint64(words[last])
+		}
+	}
+	if visible <= total {
+		s.observe(total, total-visible)
+	}
 }
 
 func (r *rootOcclusion) record(g *GPUDevice, cmd vk.CommandBuffer, f *geometryCommands, d *depthFrame) {
@@ -204,5 +248,10 @@ func (r *rootOcclusion) record(g *GPUDevice, cmd vk.CommandBuffer, f *geometryCo
 		left -= n
 	}
 	barrier := vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessIndirectCommandReadBit)}
-	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vc.PipelineStageDrawIndirectBit), 0, 1, &barrier, 0, nil, 0, nil)
+	dst := vk.PipelineStageFlags(vc.PipelineStageDrawIndirectBit)
+	if len(d.feedback.roots) != 0 {
+		dst |= vk.PipelineStageFlags(vc.PipelineStageHostBit)
+		barrier.DstAccessMask |= vk.AccessFlags(vc.AccessHostReadBit)
+	}
+	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), dst, 0, 1, &barrier, 0, nil, 0, nil)
 }
