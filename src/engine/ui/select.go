@@ -74,7 +74,7 @@ func (s SelectTextStylizer) ProcessStyle(layout *Layout) []error {
 		padding := parent.layout.Padding()
 		width := size.X()
 		if parent.IsType(ElementTypeSelect) && !parent.ToSelect().SelectData().chevron.flags.cssDisplayHidden() {
-			width -= selectIconSize + 6
+			width -= matrix.Float(parent.Host().Window.ScalePixels(selectIconSize + 6))
 		}
 		layoutSelectLabel(layout, float32(padding.Left()), float32(padding.Top()), float32(width), float32(size.Y()))
 	}
@@ -91,8 +91,10 @@ func (s SelectOptionStylizer) ProcessStyle(layout *Layout) []error {
 
 func (s SelectCheckStylizer) ProcessStyle(layout *Layout) []error {
 	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
-		layout.Scale(selectIconSize, selectIconSize)
-		layout.SetOffset(7, float32((parent.layout.PixelSize().Y()-selectIconSize)*0.5))
+		scale := parent.Host().UIScale()
+		side := selectIconSize * scale
+		layout.Scale(side, side)
+		layout.SetOffset(7*scale, (float32(parent.layout.PixelSize().Y())-side)*0.5)
 	}
 	return nil
 }
@@ -100,7 +102,8 @@ func (s SelectCheckStylizer) ProcessStyle(layout *Layout) []error {
 func (s SelectOptionTextStylizer) ProcessStyle(layout *Layout) []error {
 	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
 		size := parent.layout.ContentSize()
-		layoutSelectLabel(layout, selectOptionTextInset, 0, float32(size.X()-selectOptionTextInset-12), float32(size.Y()))
+		scale := parent.Host().UIScale()
+		layoutSelectLabel(layout, selectOptionTextInset*scale, 0, float32(size.X())-(selectOptionTextInset+12)*scale, float32(size.Y()))
 	}
 	return nil
 }
@@ -109,7 +112,7 @@ func (s SelectChevronStylizer) ProcessStyle(layout *Layout) []error {
 	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
 		size := parent.layout.ContentSize()
 		padding := parent.layout.Padding()
-		side := min(float32(selectIconSize), float32(max(1, size.Y()+padding.Vertical())))
+		side := min(parent.Host().Window.ScalePixels(selectIconSize), float32(max(1, size.Y()+padding.Vertical())))
 		layout.Scale(side, side)
 		layout.SetOffset(float32(max(0, padding.Left()+size.X()-matrix.Float(side))), float32((size.Y()+padding.Vertical()-matrix.Float(side))*0.5))
 	}
@@ -583,7 +586,8 @@ func (s *Select) expandedListWorldZ() float32 {
 }
 
 func (s *Select) rowHeight() float32 {
-	return max(26, s.Caption().FontSize()+12, float32(s.layout.PixelSize().Y()))
+	scale := s.Base().Host().UIScale()
+	return max(26*scale, s.Caption().FontSize()+12*scale, float32(s.layout.PixelSize().Y()))
 }
 
 // Position the popup against the field, flipping above it when necessary.

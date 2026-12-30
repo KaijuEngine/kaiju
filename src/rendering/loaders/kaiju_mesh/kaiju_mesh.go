@@ -94,17 +94,25 @@ type MeshRef struct {
 // [KaijuMesh]. This is typically used for the editor, but games/applications
 // may find some use for it.
 func LoadedResultToKaijuMesh(res load_result.Result) []KaijuMesh {
+	return convertMeshes(res, false)
+}
+
+func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 	defer tracing.NewRegion("kaiju_mesh.LoadedResultToKaijuMesh").End()
 	out := make([]KaijuMesh, len(res.Meshes))
 	keys := meshKeysForResult(res)
 	build := func(meshIndex int) {
 		m := &res.Meshes[meshIndex]
+		verts, indexes := m.Verts, m.Indexes
+		if !takeOwnership {
+			verts, indexes = slices.Clone(verts), slices.Clone(indexes)
+		}
 		out[meshIndex] = KaijuMesh{
 			Key:        keys[meshIndex],
 			Name:       m.MeshName,
 			Node:       meshNodeFromLoadResult(m.Node),
-			Verts:      slices.Clone(m.Verts),
-			Indexes:    slices.Clone(m.Indexes),
+			Verts:      verts,
+			Indexes:    indexes,
 			Textures:   cloneStringMap(m.Textures),
 			Animations: make([]KaijuMeshAnimation, len(res.Animations)),
 			Joints:     make([]KaijuMeshJoint, len(res.Joints)),

@@ -12,7 +12,15 @@ import (
 // Retain only positions, topology and simple cluster bounds. Streamed meshes
 // use the always-resident root LOD. A terrain tile's bounding box can enclose
 // the whole camera volume, so only rasterize its actual surface.
-const skyClusterIndices = 3 * 48
+// These bounds also feed rigid frustum cuts and the GPU depth test.
+// Keep the groups small enough that a visible edge doesn't pull a large
+// section of an otherwise hidden mesh into the opaque pass.
+const skyClusterIndices = 3 * 24
+
+// Frustum cuts run on the CPU for every moving camera and shadow cascade.
+// Test adjacent pairs together there. The depth pass can still reject
+// either half of a visible pair independently.
+const frustumClusterIndices = 2 * skyClusterIndices
 
 type skySurface struct {
 	picking  surfaceCache
@@ -20,6 +28,7 @@ type skySurface struct {
 	points   []matrix.Vec3
 	indices  []uint32
 	clusters []geometry.AABB
+	pairs    []geometry.AABB
 	rayFaded bool // UV0 coverage alone cannot represent vertex alpha
 }
 
@@ -48,7 +57,17 @@ func (m *Mesh) setVisibilityGeometry(verts []Vertex, indices []uint32) {
 		}
 		clusters = append(clusters, geometry.AABBFromMinMax(lo, hi))
 	}
-	m.sky = &skySurface{points: p, indices: slices.Clone(indices), clusters: clusters}
+	s := &skySurface{points: p, indices: slices.Clone(indices), clusters: clusters}
+	if m.virtual != nil && m.virtual.rootsOnly && len(clusters) > 1 {
+		s.pairs = make([]geometry.AABB, (len(clusters)+1)/2)
+		for i := range s.pairs {
+			s.pairs[i] = clusters[2*i]
+			if 2*i+1 < len(clusters) {
+				s.pairs[i] = geometry.AABBUnion(s.pairs[i], clusters[2*i+1])
+			}
+		}
+	}
+	m.sky = s
 }
 
 // Mesh placements are affine. Avoid a homogeneous divide for every vertex.

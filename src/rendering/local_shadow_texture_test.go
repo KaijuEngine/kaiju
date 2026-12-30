@@ -5,7 +5,6 @@ package rendering
 import (
 	"errors"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 )
@@ -39,11 +38,11 @@ func TestLocalShadowMaskUpload(t *testing.T) {
 	}
 	mask.TextureId = TextureId{}
 	check("release")
-	mask.Image.Handle = unsafe.Pointer(new(byte))
-	mask.View.Handle = unsafe.Pointer(new(byte))
-	mask.Sampler.Handle = unsafe.Pointer(new(byte))
+	mask.Image.Handle = 1
+	mask.View.Handle = 2
+	mask.Sampler.Handle = 3
 	check("Vulkan mask ready")
-	mask.View.Handle = unsafe.Pointer(new(byte))
+	mask.View.Handle = 4
 	check("Vulkan view replacement")
 }
 

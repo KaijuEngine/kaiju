@@ -49,6 +49,7 @@ func (r *RenderPass) beginNextShadowPatch(patch shadowPatch, clears []vk.ClearVa
 // Persistent depth stays in the pass attachments. Copying via scratch permits
 // overlapping source and destination rectangles without overlapping image copies.
 type gpuShadowScroll struct {
+	bases        [MaxCascades + 1]shadowBase
 	tried        bool
 	block        *geometryBlock
 	copy         vk.BufferImageCopy
@@ -57,6 +58,11 @@ type gpuShadowScroll struct {
 }
 
 func (s *gpuShadowScroll) destroy(g *GPUDevice) {
+	for i := range s.bases {
+		if b := s.bases[i].block; b != nil {
+			b.destroy(g)
+		}
+	}
 	if s.block != nil {
 		s.block.destroy(g)
 	}

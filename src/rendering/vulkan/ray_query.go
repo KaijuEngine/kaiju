@@ -73,5 +73,5 @@ func GetAccelerationStructureBuildSizesKHR(device Device, kind int32, info *Acce
 
 func CmdBuildAccelerationStructuresKHR(cmd CommandBuffer, count uint32, infos *AccelerationStructureBuildGeometryInfoKHR, ranges **AccelerationStructureBuildRangeInfoKHR) {
 	fn := dispatchFor(cmd).required(vkCmdBuildAccelerationStructuresKHR)
-	dynlib.Call4(fn, uintptr(cmd), uintptr(count), uintptr(unsafe.Pointer(infos)), uintptr(unsafe.Pointer(ranges)))
+	dynlib.Call4(fn, uintptr(cmd), dynlib.Uint32(count), uintptr(unsafe.Pointer(infos)), uintptr(unsafe.Pointer(ranges)))
 }

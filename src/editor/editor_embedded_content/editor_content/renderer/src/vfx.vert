@@ -40,7 +40,7 @@ void projectDecal(vec3 center, vec2 dimensions) {
     vec2 side = Position.xy * vec2(projection[0][0], projection[1][1]);
     vec2 ndc = mix(min(a,b), max(a,b), greaterThan(side,vec2(0.)));
     fragTexCoords = clamp(ndc, vec2(-1.), vec2(1.));
-    gl_Position = vec4(fragTexCoords, max(0.,front.z/front.w), 1.);
+    gl_Position = vec4(fragTexCoords, cameraReversedZ() ? min(1., front.z/front.w) : max(0., front.z/front.w), 1.);
 }
 
 void main() {

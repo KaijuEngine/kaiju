@@ -36,6 +36,9 @@ type ShaderId struct {
 	instanceCount       int
 	currentUBSizes      [maxFramesInFlight]uint64
 	graphicsPipeline    gpu_types.Pipeline
+	rigidPipeline       gpu_types.Pipeline
+	sunPipeline         gpu_types.Pipeline
+	occluderPipeline    gpu_types.Pipeline
 	staticPipeline      gpu_types.Pipeline
 	pagedPipeline       gpu_types.Pipeline
 	pagedShadowPipeline gpu_types.Pipeline
@@ -75,6 +78,9 @@ func (t TextureId) IsValid() bool { return t.native != nil || t.Image.IsValid() 
 type MeshId struct {
 	native             backendResource
 	shadow             shadowLayout
+	compactOffset      uintptr
+	depthIndices       bool
+	occluders          *occluderTable
 	vertexCount        uint32
 	indexCount         uint32
 	vertexBuffer       gpu_types.Buffer

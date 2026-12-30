@@ -12,21 +12,19 @@ import (
 type Tooltip struct {
 	panel *ui.Panel
 	label *ui.Label
+	scale float32
 }
 
 func (t *Tooltip) Init(man *ui.Manager) { t.InitAt(man, 20) }
 
 // InitAt places tooltips above the owning modal.
 func (t *Tooltip) InitAt(man *ui.Manager, z float32) {
+	t.scale = 0
 	t.panel = man.Add().ToPanel()
 	t.panel.Init(nil, ui.ElementTypePanel)
 	t.panel.EnableMarkupOrder()
 	t.panel.SetPointerEvents(-1)
 	t.panel.SetColor(editor_theme.Header)
-	border := man.Host.Window.ScalePixels(1)
-	radius := man.Host.Window.ScalePixels(2)
-	t.panel.SetBorderSize(border, border, border, border)
-	t.panel.SetBorderRadius(radius, radius, radius, radius)
 	t.panel.SetBorderStyle(ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid)
 	edge := editor_theme.Edge
 	t.panel.SetBorderColor(edge, edge, edge, edge)
@@ -35,7 +33,6 @@ func (t *Tooltip) InitAt(man *ui.Manager, z float32) {
 	layout.SetZ(z)
 	t.label = man.Add().ToLabel()
 	t.label.Init("")
-	t.label.SetFontSize(man.Host.Window.ScalePixels(12))
 	t.label.SetColor(editor_theme.Text)
 	t.panel.AddChild(t.label.Base())
 	t.Hide()
@@ -50,6 +47,13 @@ func (t *Tooltip) Show(text string, maxWidth float32) {
 	panel := t.panel.Base()
 	layout := panel.Layout()
 	win := panel.Host().Window
+	if t.scale != win.UIScale() {
+		t.scale = win.UIScale()
+		border, radius := win.ScalePixels(1), win.ScalePixels(2)
+		t.panel.SetBorderSize(border, border, border, border)
+		t.panel.SetBorderRadius(radius, radius, radius, radius)
+		t.label.SetFontSize(win.ScalePixels(12))
+	}
 	px, py := win.ScalePixels(8), win.ScalePixels(4)
 	layout.SetPadding(px, py, px, py)
 	width := float32(win.Width()) - float32(layout.Padding().Horizontal()) - float32(layout.Border().Horizontal())

@@ -8,6 +8,8 @@ package textures
 
 import (
 	"errors"
+	"image"
+	"image/draw"
 	"strings"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -44,6 +46,23 @@ type TextureData struct {
 }
 
 func (t *TextureData) IsValid() bool { return len(t.Mem) == 0 }
+
+// PremultipliedRGBA converts decoded RGBA8 to a private raw upload so linear
+// filtering and mip generation weight colors by coverage. Raw pixels are
+// already caller-prepared. Other formats retain their original encoding.
+func (d TextureData) PremultipliedRGBA() TextureData {
+	// Cooked block chains are RGB-only. Preserve their compressed mip levels.
+	if d.InputType == FileFormatRaw || d.Blocks != nil || d.InternalFormat != TextureInputTypeRgba8 ||
+		d.Width <= 0 || d.Height <= 0 || len(d.Mem)/4/d.Width < d.Height {
+		return d
+	}
+	rect := image.Rect(0, 0, d.Width, d.Height)
+	src := &image.NRGBA{Pix: d.Mem, Stride: d.Width * 4, Rect: rect}
+	dst := image.NewRGBA(rect)
+	draw.Draw(dst, rect, src, rect.Min, draw.Src)
+	d.Mem, d.InputType = dst.Pix, FileFormatRaw
+	return d
+}
 
 func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
 	if len(mem) > len(BaseRaster) && string(mem[:len(BaseRaster)]) == BaseRaster {

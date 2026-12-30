@@ -157,7 +157,7 @@ func (m *StageManager) NewPickingDrawing(e *StageEntity, material *rendering.Mat
 				return rendering.Drawing{}, nil, false
 			}
 			material = variant
-			sd = rendering.WithSkinning(sd, source.SkinningHeader())
+			sd = rendering.WithSurfaceSkin(sd, source)
 		}
 	}
 	var culler rendering.ViewCuller

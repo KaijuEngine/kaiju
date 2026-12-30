@@ -14,6 +14,7 @@ import (
 // arguments during the call, so consecutive passes and views can reuse them.
 // They never contain mapped per-frame GPU data.
 type vulkanDrawScratch struct {
+	subset      shadowSubset
 	active      []bool
 	materials   []*Material
 	clears      []vk.ClearValue
@@ -44,7 +45,7 @@ type shadowDrawBindings struct {
 // the placement source and is independent of the mesh or material tail.
 func (b *shadowDrawBindings) first(source vk.DescriptorSet, state *DrawInstanceViewState, receives bool) uint32 {
 	if receives || len(state.boundBuffers) != 0 || len(state.imageInfos) > 1 {
-		b.source = nil
+		b.source = 0
 		return 0
 	}
 	next := shadowDrawBindings{source: source, masked: len(state.imageInfos) == 1}
@@ -53,7 +54,7 @@ func (b *shadowDrawBindings) first(source vk.DescriptorSet, state *DrawInstanceV
 	}
 	prev := *b
 	*b = next
-	if prev.source == nil || prev.masked != next.masked || prev.image != next.image {
+	if prev.source == 0 || prev.masked != next.masked || prev.image != next.image {
 		return 0
 	}
 	if prev.source != source {

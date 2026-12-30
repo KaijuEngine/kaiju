@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"strconv"
+	"strings"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
@@ -108,6 +109,7 @@ type RenderPassSubpassImageData struct {
 }
 
 type RenderPassDataCompiled struct {
+	reversedZ              bool
 	Name                   string
 	Sort                   int
 	Width                  int
@@ -120,6 +122,7 @@ type RenderPassDataCompiled struct {
 	SkipCombine            bool
 	depthPyramid           bool
 	currentDepth           bool
+	rootDepth              bool
 }
 
 func (r *RenderPassDataCompiled) setClearColor(color matrix.Color) bool {
@@ -201,8 +204,13 @@ func NewRenderPassData(src string) (RenderPassData, error) {
 	return rp, err
 }
 
+func isShadowPass(name string) bool {
+	return strings.HasPrefix(name, "light_offscreen")
+}
+
 func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 	c := RenderPassDataCompiled{
+		reversedZ:              device.reversedZ && !isShadowPass(d.Name),
 		Name:                   d.Name,
 		Sort:                   d.Sort,
 		Width:                  d.Width,
@@ -246,9 +254,14 @@ func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 				a.Image.Usage |= gpu_types.ImageUsageInputAttachmentBit
 				c.depthPyramid = configureOpaqueDepth(device, a)
 				c.currentDepth = c.depthPyramid && currentDepthEnabled()
+				c.rootDepth = !c.depthPyramid && rootDepthEnabled(device, a)
 			}
-			b.Image.Clear.IsDepth = a.IsDepthFormat()
-			c.ImageClears = append(c.ImageClears, b.Image.Clear)
+			clear := b.Image.Clear
+			clear.IsDepth = a.IsDepthFormat()
+			if clear.IsDepth && c.reversedZ {
+				clear.Depth = 1 - clear.Depth
+			}
+			c.ImageClears = append(c.ImageClears, clear)
 		}
 	}
 	c.Subpass = make([]RenderPassSubpassDataCompiled, 0, max(len(d.SubpassDependencies)-1, 0))

@@ -125,7 +125,8 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	if y < 0 {
 		y = (s.metric("Height") - w.height) / 2
 	}
-	s.id = dynlib.Call9(xlib["XCreateSimpleWindow"], s.d, s.root, uintptr(x), uintptr(y), uintptr(w.width), uintptr(w.height), 0, 0, 0)
+	s.id = dynlib.Call9(xlib["XCreateSimpleWindow"], s.d, s.root, uintptr(x), uintptr(y),
+		dynlib.Uint32(uint32(w.width)), dynlib.Uint32(uint32(w.height)), 0, 0, 0)
 	if s.id == 0 {
 		dynlib.Call1(xlib["XCloseDisplay"], s.d)
 		fail(errors.New("XCreateSimpleWindow failed"))
@@ -251,7 +252,7 @@ func (w *Window) setPosition(x, y int) {
 }
 func (w *Window) setSize(x, y int) {
 	s := w.x11()
-	dynlib.Call4(xlib["XResizeWindow"], s.d, s.id, uintptr(max(1, x)), uintptr(max(1, y)))
+	dynlib.Call4(xlib["XResizeWindow"], s.d, s.id, dynlib.Uint32(uint32(max(1, x))), dynlib.Uint32(uint32(max(1, y))))
 	s.flush()
 }
 func (w *Window) setCursorPosition(x, y int) {

@@ -33,7 +33,7 @@ func TestLiveHelpUsesActionRegistry(t *testing.T) {
 					t.Errorf("%s incorrect execution policy", def.ID)
 				}
 				grants := topic["requires"].([]string)
-				if slices.Contains(grants, "launch") != p.Launch || slices.Contains(grants, "build") != p.Build || slices.Contains(grants, "save") != p.Save {
+				if slices.Contains(grants, "launch") != p.Launch || slices.Contains(grants, "build") != p.Build || slices.Contains(grants, "save") != p.Save || slices.Contains(grants, "pluginRebuild") != p.PluginRebuild {
 					t.Errorf("%s grants %v", def.ID, grants)
 				}
 			}

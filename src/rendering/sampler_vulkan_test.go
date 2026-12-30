@@ -4,7 +4,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/internal/texfilter"
@@ -39,7 +38,7 @@ func TestMaterialAnisotropy(t *testing.T) {
 func TestProfileSampler(t *testing.T) {
 	var g GPUDevice
 	var original, trilinear gpu_types.Sampler
-	original.Handle, trilinear.Handle = unsafe.Pointer(new(int)), unsafe.Pointer(new(int))
+	original.Handle, trilinear.Handle = 1, 2
 	var tex Texture
 	tex.MipLevels, tex.Sampler, tex.profileFilter = 6, original, true
 	g.LogicalDevice.profileSamplers = map[profileSamplerKey]gpu_types.Sampler{

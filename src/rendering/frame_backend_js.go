@@ -16,6 +16,7 @@ import (
 // JS callbacks never wait for a promise: only the host goroutine does.
 type webDict = map[string]any
 type webGPU struct {
+	reversedZ                           bool
 	sky                                 webSkylight
 	locals                              webLocalShadows
 	sun                                 webSunShadows

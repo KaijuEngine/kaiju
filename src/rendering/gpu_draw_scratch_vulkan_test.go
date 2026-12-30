@@ -2,8 +2,8 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -12,9 +12,9 @@ import (
 func TestStaticVertexBindings(t *testing.T) {
 	var scratch vulkanDrawScratch
 	var slot, resident geometryBlock
-	slot.buffer.Handle = unsafe.Pointer(new(int))
-	resident.buffer.Handle = unsafe.Pointer(new(int))
-	vertices := vk.Buffer(unsafe.Pointer(new(int)))
+	slot.buffer.Handle = 1
+	resident.buffer.Handle = 2
+	vertices := vk.Buffer(3)
 	chunk := staticInstanceChunk{resident: &resident}
 	chunk.template.GroupsY = 1
 	chunk.template.Words = []uint32{0, 0, 0, 12, 1, 0, 20, 0, 100, 16}
@@ -61,9 +61,9 @@ func TestStaticVertexBindings(t *testing.T) {
 func TestPassShadowBindings(t *testing.T) {
 	texture := func() TextureId {
 		var id TextureId
-		id.Image.Handle = unsafe.Pointer(new(int))
-		id.View.Handle = unsafe.Pointer(new(int))
-		id.Sampler.Handle = unsafe.Pointer(new(int))
+		id.Image.Handle = 4
+		id.View.Handle = 5
+		id.Sampler.Handle = 6
 		return id
 	}
 	fallback, cube, cascade := texture(), texture(), texture()
@@ -89,11 +89,104 @@ func TestPassShadowBindings(t *testing.T) {
 	}
 	for _, id := range []*TextureId{&fallback, &cube, &shared.shadows[1]} {
 		prev := sig()
-		id.View.Handle = unsafe.Pointer(new(int))
+		id.View.Handle = 7
 		shared.prepare(&fallback, &cube)
 		if prev.Equal(sig()) {
 			t.Fatal("replacement shadow map failed to invalidate receiver descriptors")
 		}
+	}
+}
+
+func TestRejectedShaderSkipsDrawDescriptors(t *testing.T) {
+	mat := &Material{Shader: &Shader{}, renderPass: &RenderPass{}}
+	mesh := &Mesh{MeshId: testReadyMeshID()}
+	groups := []DrawInstanceGroup{{Mesh: mesh}, {Mesh: mesh}, {Mesh: mesh, spriteBatch: true}}
+	for i := range 2 {
+		groups[i].MaterialInstance = mat
+		groups[i].AddInstance(newTestDrawInstance())
+	}
+	previous := groups[1].viewStateForView(nil)
+	previous.visibleCount = 1
+
+	g := &GPUDevice{}
+	g.LogicalDevice.SwapChain.Images = make([]TextureId, 3)
+	draw := func(mask RenderLayerMask) bool {
+		return g.writeDrawingDescriptors(mat, groups, nil, LightsForRender{}, &drawShadowBindings{}, RenderViewFrame{}, mask, &opaqueSplit{}, 0)
+	}
+	if draw(RenderLayerUI) || g.passes.shadowFailed || previous.visibleCount != 1 || groups[2].destroyed {
+		t.Fatal("unrelated layer affected by missing pipeline")
+	}
+	if draw(RenderLayerAll) || len(groups[0].viewStates) != 0 || previous.visibleCount != 0 {
+		t.Fatal("missing pipeline prepared a new draw or exposed old instances")
+	}
+	if !g.passes.shadowFailed || !groups[2].destroyed {
+		t.Fatal("missing caster cached or empty sprite batch retained")
+	}
+}
+
+// CheckRejectedShaderReload exercises the private descriptor path on the
+// Vulkan device created by the external windowing test.
+func CheckRejectedShaderReload(t *testing.T, g *GPUDevice, db assets.Database, instance DrawInstance) {
+	t.Helper()
+	cache := NewShaderCache(g, db)
+	defer cache.Destroy()
+	g.Painter.caches = materialCacheFixture{shaders: &cache}
+	data := MaterialData{
+		Shader:         "shaders/editor_pick.shader",
+		RenderPass:     "passes/editor_pick.renderpass",
+		ShaderPipeline: "pipelines/editor_pick.shaderpipeline",
+	}
+	mat, err := data.Compile(db, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The reflected layout still describes editor_pick, but the binary
+	// was replaced before the render thread processed the pending shader.
+	db.Cache(mat.shaderInfo.Vertex, stockStage(t, "basic.vert"))
+	db.Cache(mat.shaderInfo.Fragment, stockStage(t, "editor_pick.frag"))
+	cache.CreatePending()
+	if mat.Shader.RenderId.IsValid() {
+		t.Fatal("stale vertex binary was accepted")
+	}
+
+	groups := []DrawInstanceGroup{NewDrawInstanceGroup(&Mesh{MeshId: testReadyMeshID()}, instance.Size(), nil)}
+	group := &groups[0]
+	group.MaterialInstance = mat.CreateInstance(nil)
+	group.AddInstance(instance)
+	defer g.LogicalDevice.DestroyGroup(group)
+	draw := func() bool {
+		g.passes.shadowFailed = false
+		return g.writeDrawingDescriptors(mat, groups, nil, LightsForRender{}, &drawShadowBindings{}, RenderViewFrame{}, RenderLayerAll, &opaqueSplit{}, 0)
+	}
+	for range 2 {
+		if draw() || !g.passes.shadowFailed || len(group.viewStates) != 0 {
+			t.Fatal("rejected shader did not skip the draw cleanly")
+		}
+	}
+
+	db.Cache(mat.shaderInfo.Vertex, stockStage(t, "editor_pick.vert"))
+	if err := cache.ReloadShaders(mat.shaderInfo); err != nil {
+		t.Fatal(err)
+	}
+	cache.CreatePending()
+	if !mat.Shader.RenderId.IsValid() {
+		t.Fatal("corrected shader did not create a graphics pipeline")
+	}
+	batch := &g.Painter.drawScratch.descriptors
+	for i := range g.LogicalDevice.SwapChain.Images {
+		g.Painter.currentFrame = i
+		if !draw() || g.passes.shadowFailed {
+			t.Fatalf("draw did not recover for frame slot %d", i)
+		}
+		state := group.viewStates[nil]
+		if state == nil || state.visibleCount != 1 || state.descriptorLayout != mat.Shader.RenderId.descriptorSetLayout {
+			t.Fatalf("missing instance or wrong descriptor layout for frame slot %d", i)
+		}
+		set := state.descriptorSets[i]
+		if !set.IsValid() || len(batch.writes) == 0 || batch.writes[0].DstSet != vk.DescriptorSet(set.Handle) {
+			t.Fatalf("missing descriptor write for frame slot %d", i)
+		}
+		batch.submit(vk.Device(g.LogicalDevice.Handle))
 	}
 }
 
@@ -103,13 +196,13 @@ func TestDrawScratchDescriptorGrowthAndReuse(t *testing.T) {
 	record := func() {
 		s.begin(19, 4)
 		for i := range 32 {
-			b.addBuffer(nil, 0, vulkan_const.DescriptorTypeUniformBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 1)})
-			imgs := b.addImages(nil, 1, vulkan_const.DescriptorTypeCombinedImageSampler, MaxLocalLights)
+			b.addBuffer(0, 0, vulkan_const.DescriptorTypeUniformBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 1)})
+			imgs := b.addImages(0, 1, vulkan_const.DescriptorTypeCombinedImageSampler, MaxLocalLights)
 			for j := range imgs {
 				imgs[j] = vk.DescriptorImageInfo{ImageLayout: vulkan_const.ImageLayout(i*MaxLocalLights + j)}
 			}
-			b.addBuffer(nil, 2, vulkan_const.DescriptorTypeStorageBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 100)})
-			b.addImages(nil, 3, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = vk.DescriptorImageInfo{}
+			b.addBuffer(0, 2, vulkan_const.DescriptorTypeStorageBuffer, vk.DescriptorBufferInfo{Range: vk.DeviceSize(i + 100)})
+			b.addImages(0, 3, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = vk.DescriptorImageInfo{}
 		}
 		b.link()
 	}
@@ -183,7 +276,7 @@ func TestDrawScratchStorageBufferInvalidation(t *testing.T) {
 	if initial.Equal(changed) {
 		t.Fatal("new storage binding did not invalidate the cache")
 	}
-	state.boundBuffers[0].buffers[0].Handle = unsafe.Pointer(new(int))
+	state.boundBuffers[0].buffers[0].Handle = 8
 	if changed.Equal(sig()) {
 		t.Fatal("replaced storage buffer did not invalidate the cache")
 	}

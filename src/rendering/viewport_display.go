@@ -51,6 +51,7 @@ type ViewportGrid struct {
 }
 
 type ViewportEnvironment struct {
+	FullQuality   bool        `json:"fullQuality"`
 	Background    string      `json:"background"`
 	Color         matrix.Vec3 `json:"color"`
 	Brightness    float32     `json:"brightness"`
@@ -72,6 +73,7 @@ const (
 // scene. Full-screen camera passes can move pixels after projection.
 func DefaultViewportDisplay() ViewportDisplay {
 	d := AuthoredViewportDisplay()
+	d.Environment.FullQuality = false
 	d.Environment.CameraPasses = false
 	return d
 }
@@ -90,7 +92,8 @@ func AuthoredViewportDisplay() ViewportDisplay {
 			Scale: "adaptive", Spacing: 1, MajorDivisions: 10, Thickness: 1, Axes: true, AxisOpacity: .9,
 		},
 		Environment: ViewportEnvironment{
-			Background: "sky", Color: matrix.Vec3{.32, .32, .32}, Brightness: 1,
+			FullQuality: true,
+			Background:  "sky", Color: matrix.Vec3{.32, .32, .32}, Brightness: 1,
 			Fog: true, Shafts: true, CameraEffects: true, CameraPasses: true,
 		},
 	}
@@ -198,14 +201,26 @@ func (o *RenderViewOptions) viewportDisplay() *viewportState {
 }
 
 type viewportState struct {
-	uniforms    ViewportUniforms
-	environment ViewportEnvironment
-	hideHelpers bool
+	uniforms     ViewportUniforms
+	environment  ViewportEnvironment
+	hideHelpers  bool
+	stageEditing bool
+	reduced      bool
 }
 
 // SetViewportDisplay snapshots an immutable configuration. The render thread
 // may still be processing the preceding display when this call returns.
 func (v *RenderView) SetViewportDisplay(d ViewportDisplay, plane GridPlane, snap float32) error {
+	return v.setViewportDisplay(d, plane, snap, false, false)
+}
+
+// SetStageViewportDisplay applies the interactive preview policy only to
+// Stage panes. Captures and other tools using the same display stay authored.
+func (v *RenderView) SetStageViewportDisplay(d ViewportDisplay, plane GridPlane, snap float32, slow bool) error {
+	return v.setViewportDisplay(d, plane, snap, true, slow)
+}
+
+func (v *RenderView) setViewportDisplay(d ViewportDisplay, plane GridPlane, snap float32, stage, slow bool) error {
 	if !build.Editor {
 		return errors.New("viewport display requires an editor build")
 	}
@@ -216,6 +231,8 @@ func (v *RenderView) SetViewportDisplay(d ViewportDisplay, plane GridPlane, snap
 		return errors.New("unknown viewport grid plane")
 	}
 	next := viewportState{environment: d.Environment, hideHelpers: !d.Helpers}
+	next.stageEditing = stage && !d.Environment.FullQuality
+	next.reduced = next.stageEditing && slow && !d.Environment.CameraPasses
 	g, u := d.Grid, &next.uniforms
 	if g.Visible {
 		u.Grid = matrix.NewVec4(matrix.Float(plane), g.Opacity, g.Thickness, 0)

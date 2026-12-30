@@ -7,8 +7,6 @@
 package rendering
 
 import (
-	"unsafe"
-
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -59,7 +57,7 @@ type bufferTrashReleaser interface {
 	UnmapMemory(memory gpu_types.DeviceMemory)
 	DestroyBuffer(buffer gpu_types.Buffer)
 	FreeMemory(memory gpu_types.DeviceMemory)
-	RemoveDebug(handle unsafe.Pointer)
+	RemoveDebug(handle uint64)
 }
 
 type gpuBufferTrashReleaser struct {
@@ -245,8 +243,8 @@ func (r gpuBufferTrashReleaser) FreeMemory(memory gpu_types.DeviceMemory) {
 	}
 }
 
-func (r gpuBufferTrashReleaser) RemoveDebug(handle unsafe.Pointer) {
-	if r.dbg != nil && handle != nil {
+func (r gpuBufferTrashReleaser) RemoveDebug(handle uint64) {
+	if r.dbg != nil && handle != 0 {
 		r.dbg.remove(handle)
 	}
 }

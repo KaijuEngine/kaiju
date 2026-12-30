@@ -9,6 +9,7 @@ import (
 // Compute traversal needs no acceleration structure handles or device
 // addresses. The mesh prefix stays resident when only placements change.
 type softwareRayScene struct {
+	reuse surfaceReuse
 	tree  softwareRayTree
 	slots [maxFramesInFlight]struct {
 		data                   *geometryBlock

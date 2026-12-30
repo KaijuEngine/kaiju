@@ -46,6 +46,9 @@ func (ed *Editor) newProjectOverlay() {
 }
 
 func (ed *Editor) retryNewProjectOverlay(err error) {
+	if ed.pluginTrial != nil {
+		ed.finishPluginTrial(err)
+	}
 	if autoTestEnabled() {
 		failAutoTestStartup(err)
 	}
@@ -155,7 +158,7 @@ func (ed *Editor) openProject(path string, closeFunc func()) {
 			}
 			// Shift or Ctrl/Cmd requests a refresh even on the current editor version.
 			kb := &ed.host.Window.Keyboard
-			forceRefresh := kb.HasShift() || kb.HasCtrlOrMeta()
+			forceRefresh := ed.pluginTrial == nil && (kb.HasShift() || kb.HasCtrlOrMeta())
 			if projectVersion != EditorVersion || !hasEngineSource || forceRefresh {
 				title := "Upgrade project"
 				description := "Refresh stock content and update managed projects to this editor's SDK? Existing embedded and custom engine sources will be preserved. Back up your project before continuing."

@@ -3,7 +3,6 @@ package rendering
 import (
 	"slices"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/scene_visibility"
@@ -81,7 +80,7 @@ func TestSharedCasterDrawCommand(t *testing.T) {
 func TestShadowDrawBindings(t *testing.T) {
 	var b shadowDrawBindings
 	var state DrawInstanceViewState
-	a, c := vk.DescriptorSet(unsafe.Pointer(new(int))), vk.DescriptorSet(unsafe.Pointer(new(int)))
+	a, c := vk.DescriptorSet(1), vk.DescriptorSet(2)
 	check := func(source vk.DescriptorSet, expected uint32) {
 		t.Helper()
 		if first := b.first(source, &state, false); first != expected {
@@ -94,9 +93,9 @@ func TestShadowDrawBindings(t *testing.T) {
 	state.imageInfos = make([]gpu_types.DescriptorImageInfo, 1)
 	check(c, 0)
 	check(c, 2)
-	state.imageInfos[0].ImageView.Handle = unsafe.Pointer(new(int))
+	state.imageInfos[0].ImageView.Handle = 3
 	check(c, 0)
-	state.imageInfos[0].Sampler.Handle = unsafe.Pointer(new(int))
+	state.imageInfos[0].Sampler.Handle = 4
 	check(c, 0)
 	check(a, 1)
 	check(a, 2)

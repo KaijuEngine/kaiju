@@ -1,6 +1,14 @@
 const float PBR_MIN_ROUGHNESS = 0.045;
 const float PBR_DEFAULT_AMBIENT_STRENGTH = 0.03;
 
+// Vulkan may specialize rigid opaque materials per view. Other backends
+// and the general pipeline always use the complete lighting path.
+#ifdef KAIJU_SPECIALIZE_SUN
+layout(constant_id = 0) const bool pbrSingleSun = false;
+#else
+const bool pbrSingleSun = false;
+#endif
+
 #include "reflection.glsl"
 #include "local_lights.glsl"
 
@@ -33,7 +41,7 @@ vec3 pbrEnvironmentFresnel(vec3 f0, float nDotV, float roughness) {
 
 vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
 	float metallic, float roughness, float occlusion, float transmission) {
-	if (sceneSky.w <= 0.0) return vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
+	if (!pbrSingleSun && sceneSky.w <= 0.0) return vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
 	float nDotV = clamp(dot(normal, viewDirection), 0.0, 1.0);
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
 	vec3 frontIrradiance = pbrSkyIrradianceOverPi(normal.y);
@@ -48,9 +56,14 @@ vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
 	vec3 reflected = mix(sceneHorizon.rgb, y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(y));
 	reflected = mix(reflected, frontIrradiance, roughness * roughness);
 	vec3 specular;
-	if (reflectionSettings.x > 0.0) {
+	if (pbrSingleSun || reflectionSettings.x > 0.0) {
 		specular = reflectionFresnel(f0, nDotV, roughness);
-		reflectionLighting(fragPos, normal, ray, roughness, transmission, irradiance, reflected);
+		if (pbrSingleSun) {
+			irradiance *= reflectionMap.x;
+			reflected *= reflectionMap.x;
+		} else {
+			reflectionLighting(fragPos, normal, ray, roughness, transmission, irradiance, reflected);
+		}
 	} else {
 		specular = pbrEnvironmentFresnel(f0, nDotV, roughness);
 	}
@@ -133,7 +146,7 @@ void pbrAccumulateLight(LightInfo light, int lightIndex, uint face, vec3 albedo,
 		return;
 	}
 	// Apply the same finite support to legacy fill to avoid tile seams.
-	if (sceneSky.w <= 0.0) {
+	if (!pbrSingleSun && sceneSky.w <= 0.0) {
 		ambientLighting += max(light.ambient, vec3(0.0)) * albedo * (occlusion * influence);
 	}
 
@@ -212,24 +225,32 @@ void pbrAccumulateLight(LightInfo light, int lightIndex, uint face, vec3 albedo,
 void pbrAccumulateLights(vec3 albedo, vec3 normal,
 	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
-	uint mask = localLights.words[8];
+	if (pbrSingleSun) {
+		LightInfo sun = lightInfos[0];
+		sun.type = 0;
+		sun.shadowIndex = 0;
+		pbrAccumulateLight(sun, 0, 0u, albedo, normal, viewDirection,
+			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
+	}
+	uint mask = pbrSingleSun ? 0u : localLights.words[8];
 	while (mask != 0u) {
 		int index = findLSB(mask);
 		mask &= mask - 1u;
 		pbrAccumulateLight(lightInfos[index], index, 0u, albedo, normal, viewDirection,
 			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
 	}
-	uvec2 cell = localCell(fragPos);
+	uvec2 cell = pbrSingleSun ? uvec2(0u, localLights.words[0]) : localCell(fragPos);
 	for (uint i = 0u; i < cell.y; ++i) {
 		uint record = localRecord(cell.x, i);
-		pbrAccumulateLight(readLocalLight(record), 0, localLights.words[record+27u], albedo, normal, viewDirection,
+		uint face = pbrSingleSun ? 0u : localLights.words[record+27u];
+		pbrAccumulateLight(readLocalLight(record), 0, face, albedo, normal, viewDirection,
 			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
 	}
 }
 
 vec3 pbrFinalColor(vec3 ambientLighting, vec3 directLighting, vec3 emission) {
 	vec3 radiance = ambientLighting + directLighting + emission;
-	if (sceneSky.w > 0.0) {
+	if (pbrSingleSun || sceneSky.w > 0.0) {
 #ifdef OIT
 		// Leave room for 32 full-weight contributions in the FP16 sum.
 		return clamp(radiance, 0.0, 65504.0 / 32.0);

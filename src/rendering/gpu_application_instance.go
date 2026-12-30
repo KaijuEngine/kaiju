@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
 	vk "kaijuengine.com/rendering/vulkan"
 )
@@ -45,7 +46,7 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 	if err := g.Setup(window, app); err != nil {
 		return err
 	}
-	g.dbg.track(g.handle)
+	g.dbg.track(uint64(uintptr(g.handle)))
 	if err := g.Surface.Create(&g.GPUInstance, window); err != nil {
 		return err
 	}
@@ -60,6 +61,7 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 	}
 	g.FinalizeLogicalDeviceSetup()
 	device := g.PrimaryDevice()
+	device.reversedZ = cameraReversedZ(device.PhysicalDevice.FormatProperties(gpu_types.FormatD32Sfloat).OptimalTilingFeatures)
 	device.presentation.init(app.InitialPresentMode)
 	if err := device.CreateSwapChain(window, g); err != nil {
 		return err
@@ -135,7 +137,7 @@ func (g *GPUApplicationInstance) Destroy() {
 	if g.dbg == nil {
 		return
 	}
-	g.dbg.remove(g.handle)
+	g.dbg.remove(uint64(uintptr(g.handle)))
 	for i := range g.Devices {
 		device := &g.Devices[i]
 		if !device.LogicalDevice.IsValid() {

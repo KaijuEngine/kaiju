@@ -261,11 +261,11 @@ func TestCurrentDepthCandidate(t *testing.T) {
 
 func TestCurrentDepthRequiresAllGPUChunks(t *testing.T) {
 	v := staticInstanceView{chunks: make([]staticInstanceChunk, 2)}
-	v.chunks[0].sets[0].Handle = unsafe.Pointer(new(int))
+	v.chunks[0].sets[0].Handle = 1
 	if v.canDefer(0) {
 		t.Fatal("partial GPU path must not split a group")
 	}
-	v.chunks[1].sets[0].Handle = unsafe.Pointer(new(int))
+	v.chunks[1].sets[0].Handle = 2
 	if !v.canDefer(0) || v.canDefer(1) {
 		t.Fatal("expected all chunks ready only on the first slot")
 	}
@@ -357,7 +357,7 @@ func TestStaticShadowSkipsEmptyRepair(t *testing.T) {
 		f := &ch.frames[0]
 		f.chunk, f.batch = ch, b
 		f.block = &geometryBlock{mapped: make([]byte, len(b.Words)*4)}
-		f.set = vk.DescriptorSet(unsafe.Pointer(new(int)))
+		f.set = vk.DescriptorSet(3)
 		partial := shadowUpdate{w: shadowPageSize, h: lightDepthMapHeight}
 		diagonal := partial
 		diagonal.dx, diagonal.dy = shadowPageSize, shadowPageSize

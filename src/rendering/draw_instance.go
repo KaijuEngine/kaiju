@@ -98,7 +98,12 @@ type DrawInstance interface {
 	SetModel(model matrix.Mat4)
 	UpdateModel(viewCuller ViewCuller, container geometry.AABB)
 	DataPointer() unsafe.Pointer
-	// Returns true if it should write the data, otherwise false
+	// UpdateBoundData prepares the data at BoundDataPointer and reports
+	// whether the renderer should copy it for this draw. The renderer may
+	// call this method multiple times per frame, including for shadow
+	// cascades and picking passes before the surface draws. Repeated calls
+	// with unchanged inputs must produce the same pose. Advance animation
+	// time in the game update loop.
 	UpdateBoundData() bool
 	BoundDataPointer() unsafe.Pointer
 	InstanceBoundDataSize() int
@@ -364,11 +369,8 @@ func (s *ShaderDataBase) UpdateModel(viewCuller ViewCuller, container geometry.A
 	s.UpdateModelForView(nil, viewCuller, container)
 }
 
-func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCuller, container geometry.AABB) bool {
+func (s *ShaderDataBase) updateModelBounds(container geometry.AABB) bool {
 	recalcCulling := false
-	if viewCuller != nil {
-		recalcCulling = viewCuller.ViewChanged()
-	}
 	if s.transform != nil && (s.transform.IsDirty() || s.viewCullStates == nil) {
 		s.forceUpdateTransformModel()
 		bounds := container.Transform(s.model)
@@ -392,11 +394,16 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	if s.viewCullStates == nil {
 		s.viewCullStates = make(map[*RenderView]bool)
 	}
+	return recalcCulling
+}
+
+func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCuller, container geometry.AABB) bool {
+	recalcCulling := s.updateModelBounds(container)
 	previous, known := s.viewCullStates[view]
 	culled := previous
 	if viewCuller == nil {
 		culled = false
-	} else if recalcCulling || !known {
+	} else if recalcCulling || !known || viewCuller.ViewChanged() {
 		culled = !viewCuller.IsInView(s.aabb)
 	}
 	if !known || previous != culled {
@@ -717,6 +724,13 @@ func (d *DrawInstanceGroup) visibleInView(instance DrawInstance, view *RenderVie
 				return false
 			}
 		}
+	}
+	// A shadow pass shares its instance with the camera. It needs every
+	// active caster, even outside the camera, but must never publish that
+	// answer as camera visibility for the next stationary frame.
+	if mat := d.MaterialInstance; viewCuller == nil && mat != nil && mat.renderPass != nil && mat.renderPass.IsShadowPass() {
+		base.updateModelBounds(d.Mesh.Bounds())
+		return base.isActive()
 	}
 	return base.UpdateModelForView(view, viewCuller, d.Mesh.Bounds())
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"time"
 
 	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/mcp"
@@ -17,6 +18,9 @@ import (
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/rendering"
 )
+
+// MaxPlaytestSeconds bounds wall time for an editor-launched scripted game.
+const MaxPlaytestSeconds = 600
 
 // Start is called only by the ai_driver bootstrap. An instrumented game still
 // requires a secret from its launcher before accepting requests.
@@ -33,7 +37,13 @@ func Start(host *engine.Host) {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	srv, err := session.Listen(ctx, port, os.Getenv("KAIJU_MCP_TOKEN"), NewSession(host).Handler())
+	s := NewSession(host)
+	if port == 0 && os.Getenv("AI_DRIVER_PAUSED") == "1" && os.Getenv("AI_DRIVER_SCRIPTED_INPUT") == "1" {
+		if seconds, err := strconv.Atoi(os.Getenv("AI_DRIVER_TIMEOUT_SECONDS")); err == nil && seconds > 0 && seconds <= MaxPlaytestSeconds {
+			s.ExecuteTimeout = time.Duration(seconds) * time.Second
+		}
+	}
+	srv, err := session.Listen(ctx, port, os.Getenv("KAIJU_MCP_TOKEN"), s.Handler())
 	if err != nil {
 		cancel()
 		slog.Error("Game MCP disabled", "error", err)

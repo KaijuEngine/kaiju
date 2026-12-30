@@ -145,6 +145,13 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 // Vertex shader layouts
 ////////////////////////////////////////////////////////////////////////////////
 
+// Camera depth is raw in the attachment. Use forward depth only for
+// effects authored in near=0, far=1 space, never for depth reconstruction.
+bool cameraReversedZ() { return projection[2][2] > 0.0; }
+float cameraForwardDepth(float z) { return cameraReversedZ() ? 1.0 - z : z; }
+bool cameraHasDepth(float z) { return cameraReversedZ() ? z > 0.0 : z < 1.0; }
+bool cameraBehind(float z, float other) { return cameraReversedZ() ? z < other : z > other; }
+
 #ifdef VERTEX_SHADER
 	#ifdef SKINNING
 		layout(set = 0, binding = 4) readonly buffer SkinnedSSBO {
@@ -467,7 +474,7 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 		if (reveal < 0.001) {
 			discard;
 		}
-		float weight = clamp(pow(min(1.0, inColor.a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - gl_FragCoord.z * 0.9, 3.0), 1e-2, 3e3);
+		float weight = clamp(pow(min(1.0, inColor.a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - cameraForwardDepth(gl_FragCoord.z) * 0.9, 3.0), 1e-2, 3e3);
 		// Common scaling cancels in the resolve and leaves FP16 headroom
 		// for bright surfaces behind multiple layers of transparency.
 		if (sceneSky.w > 0.0) weight *= 1.0 / 3000.0;

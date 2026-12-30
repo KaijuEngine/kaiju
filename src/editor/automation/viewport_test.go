@@ -19,6 +19,8 @@ assert(editing.effective.viewDistance==10000)
 assert(v.configure{viewDistance=1350}.effective.viewDistance==1350)
 assert(editing.configured.grid.visible and editing.effective.environment.fog)
 assert(editing.effective.environment.cameraEffects and editing.effective.environment.cameraPasses==false)
+assert(editing.effective.environment.fullQuality==false)
+assert(v.configure{environment={fullQuality=true}}.configured.environment.fullQuality)
 assert(v.configure{environment={cameraPasses=true}}.effective.environment.cameraPasses)
 assert(v.preset("editing").effective.environment.cameraPasses==false)
 assert(v.display().configured.viewDistance==1350)
@@ -51,6 +53,7 @@ assert(x.configured.environment.background=="neutral" and x.effective.environmen
 		`kaiju.viewport.configure{grid={unknown=true}}`, `kaiju.viewport.configure{environment={color={1,2}}}`,
 		`kaiju.viewport.configure{helpers=1}`, `kaiju.viewport.configure{environment={brightness=3}}`,
 		`kaiju.viewport.configure{environment={cameraPasses=1}}`,
+		`kaiju.viewport.configure{environment={fullQuality=1}}`,
 		`kaiju.viewport.configure{markers={enabled=1}}`, `kaiju.viewport.configure{markers={camera=true}}`,
 		`kaiju.viewport.configure{markers={size=11}}`, `kaiju.viewport.configure{markers={size=97}}`,
 		`kaiju.viewport.configure{markers={occlusion="bad"}}`, `kaiju.viewport.configure{markers=false}`,

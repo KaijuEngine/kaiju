@@ -28,6 +28,14 @@ func TestOpaqueContinuationCompatibility(t *testing.T) {
 	if !stock.canContinueOpaque() {
 		t.Fatal("stock opaque pass rejected")
 	}
+	reversed := pass.Compile(&GPUDevice{reversedZ: true})
+	if !reversed.canContinueOpaque() {
+		t.Fatal("reversed-Z opaque pass rejected")
+	}
+	reversed.ImageClears[depth].Depth = 1
+	if reversed.canContinueOpaque() {
+		t.Fatal("reversed-Z pass accepted a forward depth clear")
+	}
 	for name, change := range map[string]func(*RenderPassDataCompiled){
 		"discarded color": func(p *RenderPassDataCompiled) {
 			p.AttachmentDescriptions[0].StoreOp = gpu_types.AttachmentStoreOpDontCare

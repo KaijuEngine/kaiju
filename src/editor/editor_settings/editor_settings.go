@@ -26,12 +26,20 @@ import (
 
 const (
 	DefaultMCPPort         = 39393
+	MinUIScalePercent      = 100
+	MaxUIScalePercent      = 300
 	settingsFileName       = "settings.json"
 	maxRecentProjectsCount = 5
+
+	// Existing installations start at standard detail and ask before reducing it.
+	StagePreviewAsk      = ""
+	StagePreviewStandard = "standard"
+	StagePreviewFaster   = "faster"
 )
 
 type Settings struct {
 	TouchpadMode          string
+	StagePreview          string
 	LastBuildMode         string   `visible:"false"`
 	RecentProjects        []string `visible:"false"`
 	RefreshRate           int32    `clamp:"60,0,320"`
@@ -42,6 +50,7 @@ type Settings struct {
 	SVGEditor             string
 	MeshEditor            string
 	AudioEditor           string
+	UIScalePercent        int                       // Zero follows the display.
 	UIScrollSpeed         float32                   `default:"20" label:"UI Scroll Speed"`
 	ShowGrid              bool                      `default:"true" label:"Show Viewport Grid"`
 	ViewportGrid          rendering.ViewportGrid    `visible:"false"`
@@ -130,12 +139,13 @@ type BuildToolSettings struct {
 }
 
 type MCPSettings struct {
-	AllowSave   bool
-	AllowBuild  bool
-	AllowLaunch bool
-	Enabled     bool
-	Port        int32  `default:"39393"`
-	APIKey      string `label:"API Key"`
+	AllowSave          bool
+	AllowBuild         bool
+	AllowLaunch        bool
+	AllowPluginRebuild bool
+	Enabled            bool
+	Port               int32  `default:"39393"`
+	APIKey             string `label:"API Key"`
 }
 
 // setDefaults explicitly sets default values for all settings.
@@ -146,6 +156,7 @@ func (s *Settings) setDefaults() {
 	s.RefreshRate = 60
 	s.BatteryRefreshRate = 60
 	s.CodeEditor = "code"
+	s.UIScalePercent = 0
 	s.UIScrollSpeed = 20
 	s.ShowGrid = true
 	s.ViewportGrid = rendering.DefaultViewportDisplay().Grid
@@ -307,11 +318,21 @@ func (s *Settings) decodeSettings(decoder *json.Decoder) error {
 	// Import credentials only. Legacy enablement never opts a user into MCP.
 	var stored struct {
 		*Settings
-		WebAPI *MCPSettings
+		WebAPI         *MCPSettings
+		UIScalePercent json.RawMessage
 	}
 	stored.Settings = s
 	if err := decoder.Decode(&stored); err != nil {
 		return err
+	}
+	// A malformed scale must not prevent loading the rest of the preferences.
+	var percent int
+	if json.Unmarshal(stored.UIScalePercent, &percent) != nil || percent < MinUIScalePercent || percent > MaxUIScalePercent {
+		percent = 0
+	}
+	s.UIScalePercent = percent
+	if s.StagePreview != StagePreviewStandard && s.StagePreview != StagePreviewFaster {
+		s.StagePreview = StagePreviewAsk
 	}
 	if stored.WebAPI != nil {
 		s.MCP = MCPSettings{Port: stored.WebAPI.Port, APIKey: stored.WebAPI.APIKey}

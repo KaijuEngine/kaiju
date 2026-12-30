@@ -47,7 +47,10 @@ func (c Camera) validate() error {
 	}
 	if c.Projection != nil {
 		p := c.projection()
+		// Blender exports Y up and clip depth in [-W, W].
 		p[5] = matrix.Abs(p[5])
+		p[10] = 2*p[10] - p[11]
+		p[14] *= 2
 		for row, values := range c.Projection {
 			for col, got := range values {
 				want := p[col*4+row]

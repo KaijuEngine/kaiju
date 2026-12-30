@@ -1,7 +1,7 @@
 // A visible surface cache. Each entry belongs to one raster footprint,
-// identified by the position and normal attachments. The first pass solves
-// it independently; only the final display pass reconstructs missing pixels.
-// The trace never reads a neighbor's illumination or a retained light path.
+// identified by the position and normal attachments. Software High may
+// reuse a verified sample for this receiver. Only the final display pass
+// reconstructs missing pixels. New paths never use retained illumination.
 int surfacePitch() {
     if (gi.x <= 0.0 || reflection.x > 0.0 || tuning.z == 0.0) return 1;
     return max(int(reflection.z),1);

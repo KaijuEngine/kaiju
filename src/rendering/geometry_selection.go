@@ -181,6 +181,9 @@ func (p *geometryProjection) want(h *vg.Hierarchy, i int, model matrix.Mat4, sca
 }
 
 type geometryDrawState struct {
+	caster         casterHistory
+	rootCut        *rootCutCache
+	usingRoots     bool
 	gpuStats       GeometryStats
 	shadowPending  bool
 	reference      bool
@@ -328,6 +331,7 @@ func (s *geometryDrawState) selectRanges(pool *geometryPool, a *virtualMesh, p g
 
 func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, feedbackOnly bool) {
 	s := &state.geometry
+	s.usingRoots = false
 	s.ranges = s.ranges[:0]
 	s.original = nil
 	s.culled = false
@@ -354,10 +358,17 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 			if light := lights.directionalShadowLightIndex(); light >= 0 && cascade < MaxCascades {
 				m := lights.Lights[light].lightSpaceMatrix[cascade]
 				area := g.passes.shadowUpdate
-				if g.passes.shadowFullSelection {
+				if g.passes.shadowFullSelection && !a.rootsOnly {
 					// The raster scissor still limits the write. Keep the full
 					// request set alive until the resident cut has settled.
+					// Root-only meshes have no streaming requests to preserve.
 					area = shadowUpdate{}
+				}
+				// A root-only mesh has no refinement feedback. On a full
+				// redraw its cluster cuts can follow the same receiver scissor
+				// as rasterization, including a cropped base restore.
+				if area.w == 0 && g.passes.shadowCoverage.w > 0 && a.rootsOnly && !frozen && group.tightRootCut(true) {
+					area = g.passes.shadowCoverage
 				}
 				p.shadowFrusta(m, area)
 				p.ortho = true
@@ -382,6 +393,17 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		}
 		stats.SourceTriangles = a.sourceTriangles * state.visibleCount
 		stats.Triangles = stats.SourceTriangles
+	} else if a.rootsOnly && !frozen && !feedbackOnly && mode == GeometryShaded &&
+		g.LogicalDevice.backend == nil && !g.geometry.compute.verify && group.tightRootCut(shadow) {
+		if !shadow && view.Options.TemporalAA {
+			if u := g.globalUniformsForView(v); u != nil && u.temporal != nil && u.temporal.active {
+				p.padRootFrustum(u.temporal.rasterSize())
+			}
+		}
+		stats = s.cachedRootRanges(group.Mesh, p)
+		if !shadow {
+			g.geometry.compute.packRanges(g, s)
+		}
 	} else if g.LogicalDevice.backend == nil && !frozen && mode == GeometryShaded && g.geometry.compute.prepare(g, s, a, p, view, shadow) {
 		stats = s.gpuStats
 	} else {
@@ -400,7 +422,7 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 			return
 		}
 		if len(s.indirect) == 0 && g.LogicalDevice.backend == nil {
-			g.geometry.compute.shadow(g, s)
+			g.geometry.compute.packRanges(g, s)
 		} else if len(s.indirect) != 0 {
 			g.passes.geometry.ShadowGPUPlacements += len(s.models)
 		}

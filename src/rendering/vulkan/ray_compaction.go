@@ -23,7 +23,7 @@ func HasRayCompactionCommands(pd PhysicalDevice) bool {
 
 func CmdWriteAccelerationStructuresPropertiesKHR(cmd CommandBuffer, count uint32, structures *AccelerationStructureKHR, kind vulkan_const.QueryType, pool QueryPool, first uint32) {
 	fn := dispatchFor(cmd).required(vkCmdWriteAccelerationStructuresPropertiesKHR)
-	dynlib.Call6(fn, uintptr(cmd), uintptr(count), uintptr(unsafe.Pointer(structures)), uintptr(kind), uintptr(pool), uintptr(first))
+	dynlib.Call6(fn, uintptr(cmd), dynlib.Uint32(count), uintptr(unsafe.Pointer(structures)), uintptr(kind), uintptr(pool), dynlib.Uint32(first))
 }
 
 func CmdCopyAccelerationStructureKHR(cmd CommandBuffer, info *CopyAccelerationStructureInfoKHR) {

@@ -49,7 +49,9 @@ type Texture struct {
 	Filter            int
 	pendingDataMutex  sync.Mutex
 	pendingData       *textures.TextureData
+	encodedImage      []byte // Source for variants of memory-only images after upload.
 	hasTransparency   transparencyReadState
+	rawPixels         bool
 	grayView          bool
 	profileFilter     bool   // Vulkan upload supports linear filtering across mip levels.
 	contentRevision   uint64 // advanced when pixel writes are recorded for GPU consumption
@@ -84,12 +86,21 @@ func NewTextureFromImage(key string, data []byte, filter textures.Filter) (*Text
 	return tex, nil
 }
 
+// NewTextureFromMemory treats data matching the supplied RGBA8 dimensions
+// as pixels. Pass zero dimensions for an encoded image.
 func NewTextureFromMemory(key string, data []byte, width, height int, filter textures.Filter) (*Texture, error) {
 	defer tracing.NewRegion("rendering.NewTextureFromMemory").End()
 	key = selectKey(key)
 	tex := &Texture{Key: key, Filter: filter}
-	// Explicitly sized raw RGBA can begin with arbitrary bytes, including
-	// an XML signature. Never parse those pixels as an SVG document.
+	// Match a complete RGBA8 buffer without multiplying untrusted dimensions.
+	// Its first pixels can look like a file header, even to the raw reader.
+	pixels := len(data) / 4
+	if width > 0 && height > 0 && len(data)%4 == 0 && pixels/width == height && pixels%width == 0 {
+		raw := textures.ImageRaw{}.Read(data)
+		raw.Width, raw.Height, raw.InputType = width, height, textures.FileFormatRaw
+		tex.replacePixels(raw)
+		return tex, nil
+	}
 	format := textures.InferFileFormat(key, data)
 	if width > 0 && height > 0 && format == textures.FileFormatSVG {
 		format = textures.FileFormatRaw
@@ -109,6 +120,15 @@ func NewTextureFromMemory(key string, data []byte, width, height int, filter tex
 func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.TextureData, error) {
 	defer tracing.NewRegion("rendering.TexturePixelsFromAsset").End()
 	key = selectKey(key)
+	source, premultiply := strings.CutPrefix(key, premultipliedPrefix)
+	data, err := texturePixelsFromSource(assetDb, source)
+	if err == nil && premultiply {
+		data = data.PremultipliedRGBA()
+	}
+	return data, err
+}
+
+func texturePixelsFromSource(assetDb assets.Database, key string) (textures.TextureData, error) {
 	if source, w, h, ok := svgSizeKey(key); ok {
 		raw, err := assetDb.Read(source)
 		if err != nil {
@@ -129,7 +149,7 @@ func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.Textu
 		}
 		return textures.ReadBaked(raw)
 	}
-	if assetDb.Exists(key) {
+	if assetDb != nil && assetDb.Exists(key) {
 		if imgBuff, err := assetDb.Read(key); err != nil {
 			return textures.TextureData{}, err
 		} else if len(imgBuff) == 0 {
@@ -161,7 +181,17 @@ func (t *Texture) replacePixels(d textures.TextureData) {
 	t.grayView = false
 	t.profileFilter = false
 	t.hasTransparency = transparencyReadStateNone
+	t.encodedImage = nil
+	t.rawPixels = d.InputType == textures.FileFormatRaw
 	t.pendingData = &d
+}
+
+// UsesRawPixels reports whether the upload used raw pixels, including
+// explicitly converted RGBA variants. It remains available after upload.
+func (t *Texture) UsesRawPixels() bool {
+	t.pendingDataMutex.Lock()
+	defer t.pendingDataMutex.Unlock()
+	return t.rawPixels
 }
 
 func (t *Texture) ReadPendingDataForTransparency() bool {
@@ -310,6 +340,7 @@ func (t *Texture) create(imgBuff []byte, format textures.TextureFileFormat) erro
 	}
 	t.pendingDataMutex.Lock()
 	t.pendingData = &data
+	t.rawPixels = data.InputType == textures.FileFormatRaw
 	t.hasTransparency = transparencyReadStateNone
 	t.pendingDataMutex.Unlock()
 	t.Width = data.Width

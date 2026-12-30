@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -139,22 +140,32 @@ func startInstrumentedGame(ctx context.Context, cmd *exec.Cmd, token string) (*a
 	}
 }
 
-func (g *automationGame) Close() {
+func (g *automationGame) Close() error {
 	select {
-	case <-g.exit:
-		return
+	case err := <-g.exit:
+		return err
 	default:
 	}
 	if g.Handler != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_, _ = g.Handler(ctx, "execute", json.RawMessage(`{"script":"kaiju.game.quit()"}`))
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, quitErr := g.Handler(ctx, "execute", json.RawMessage(`{"script":"kaiju.game.quit()"}`))
+		cancel()
+		// Quit is acknowledged before the remaining frames and renderer
+		// teardown. Give the process its own bounded window to exit.
+		ack := time.Since(start)
+		timer := time.NewTimer(10 * time.Second)
+		defer timer.Stop()
 		select {
-		case <-g.exit:
-			return
-		case <-ctx.Done():
+		case err := <-g.exit:
+			slog.Info("automation game exited", "pid", g.cmd.Process.Pid, "request", ack, "total", time.Since(start), "quitError", quitErr, "exitError", err)
+			return err
+		case <-timer.C:
+			slog.Warn("automation game shutdown timed out, forcing exit", "pid", g.cmd.Process.Pid, "request", ack, "quitError", quitErr)
 		}
 	}
-	_ = g.cmd.Process.Kill()
-	<-g.exit
+	if err := g.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return fmt.Errorf("stop automation game: %w", err)
+	}
+	return <-g.exit
 }

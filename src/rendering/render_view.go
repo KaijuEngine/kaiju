@@ -140,7 +140,7 @@ func newRenderViewFrame(view *RenderView) RenderViewFrame {
 	}
 	view.mutex.RLock()
 	defer view.mutex.RUnlock()
-	return RenderViewFrame{
+	frame := RenderViewFrame{
 		uiRevision:           view.uiRevision,
 		shadowBoundsRevision: view.geometry.shadowBounds.revision,
 		View:                 view,
@@ -149,6 +149,14 @@ func newRenderViewFrame(view *RenderView) RenderViewFrame {
 		Enabled:              view.enabled && (!view.options.NativeUI || view.uiRendered != view.uiRevision),
 		Destroyed:            view.destroyed,
 	}
+	// Capture and rendering must agree on the number of shadow passes.
+	// Keep the saved profile and all other views intact. Camera movement
+	// can otherwise force expensive cascade rebuilds on a slow GPU.
+	if d := frame.Options.viewportDisplay(); d != nil && d.reduced && frame.ViewMode() == RenderViewModeNormal &&
+		view.geometry.mode == GeometryShaded && !view.geometry.frozen {
+		frame.Options.Lighting.Enabled = false
+	}
+	return frame
 }
 
 func (v RenderViewFrame) Name() string {

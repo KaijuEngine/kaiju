@@ -9,12 +9,9 @@ package rendering
 import (
 	"fmt"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 )
-
-var bufferDestroyerTestHandles [32]byte
 
 type recordingBufferTrashReleaser struct {
 	events []string
@@ -36,7 +33,7 @@ func (r *recordingBufferTrashReleaser) FreeMemory(gpu_types.DeviceMemory) {
 	r.events = append(r.events, "free-memory")
 }
 
-func (r *recordingBufferTrashReleaser) RemoveDebug(unsafe.Pointer) {
+func (r *recordingBufferTrashReleaser) RemoveDebug(uint64) {
 	r.events = append(r.events, "remove-debug")
 }
 
@@ -176,27 +173,27 @@ func TestGeometryRetirementReusesStorage(t *testing.T) {
 }
 
 func testDescriptorPoolHandle(index int) gpu_types.DescriptorPool {
-	return gpu_types.DescriptorPool{gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
+	return gpu_types.DescriptorPool{GpuHandle: gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
 }
 
 func testDescriptorSetHandle(index int) gpu_types.DescriptorSet {
-	return gpu_types.DescriptorSet{gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
+	return gpu_types.DescriptorSet{GpuHandle: gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
 }
 
 func testDescriptorSetLayoutHandle(index int) gpu_types.DescriptorSetLayout {
-	return gpu_types.DescriptorSetLayout{gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
+	return gpu_types.DescriptorSetLayout{GpuHandle: gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
 }
 
 func testBufferHandle(index int) gpu_types.Buffer {
-	return gpu_types.Buffer{gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
+	return gpu_types.Buffer{GpuHandle: gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
 }
 
 func testMemoryHandle(index int) gpu_types.DeviceMemory {
-	return gpu_types.DeviceMemory{gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
+	return gpu_types.DeviceMemory{GpuHandle: gpu_types.GpuHandle{Handle: testBufferDestroyerHandle(index)}}
 }
 
-func testBufferDestroyerHandle(index int) unsafe.Pointer {
-	return unsafe.Pointer(&bufferDestroyerTestHandles[index])
+func testBufferDestroyerHandle(index int) uint64 {
+	return uint64(index + 1)
 }
 
 func indexString(values []string, target string) int {

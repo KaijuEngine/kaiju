@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 )
@@ -92,8 +91,8 @@ func TestShadowDescriptorsFollowViewLayers(t *testing.T) {
 	lights := LightsForRender{Lights: []Light{{lightType: LightTypeDirectional, castsShadows: true, device: g}}}
 	pass := &RenderPass{textures: make([]Texture, 1)}
 	pass.construction.Name = "light_offscreen"
-	pass.Buffer.Handle = unsafe.Pointer(new(byte))
-	pass.textures[0].Image.Handle = unsafe.Pointer(new(byte))
+	pass.Buffer.Handle = 1
+	pass.textures[0].Image.Handle = 2
 	d := NewDrawings()
 	d.renderPassGroups = []RenderPassGroup{{renderPass: pass, layers: RenderLayerWorld}}
 	d.compilePasses()
@@ -129,7 +128,7 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	tex := &Texture{}
 	mat := &Material{Textures: []*Texture{tex}, Shader: &Shader{}}
 	mesh := &Mesh{}
-	handle := unsafe.Pointer(new(byte))
+	handle := uint64(1)
 	tex.Image.Handle = handle
 	mat.Shader.RenderId.graphicsPipeline.Handle = handle
 	mesh.MeshId.vertexBuffer.Handle, mesh.MeshId.indexBuffer.Handle = handle, handle

@@ -6,12 +6,21 @@ import (
 	"log/slog"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/internal/pluginrestart"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 )
 
 // CLI handles commands before the editor starts a graphical session.
 func CLI(args []string) (bool, error) {
+	if len(args) == 1 && args[0] == pluginrestart.InstallArg {
+		return true, pluginrestart.Install()
+	}
+	if len(args) == 1 && args[0] == pluginrestart.TrialArg {
+		if err := readPluginTrial(); err != nil {
+			return true, err
+		}
+	}
 	if len(args) == 1 && args[0] == buildUpdateArg {
 		return true, buildUpdate()
 	}

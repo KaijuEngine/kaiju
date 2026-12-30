@@ -8,6 +8,29 @@ float cameraDepth(vec4 pos) {
 	return abs((view * vec4(pos.xyz, 1.0)).z);
 }
 
+#ifdef KAIJU_CAMERA_COMPUTE
+// When traced GI supplies the bounce term, the three taps along a spoke
+// only contribute their maximum elevation. Fetch them independently on
+// a 1:1 raster. Border taps must still count as open sky.
+float cameraHorizon(ivec2 center, ivec2 last, vec2 axis, vec3 steps,
+		vec3 pos, vec3 normal, float invRadius2) {
+	vec3 horizon = vec3(0);
+	[[unroll]] for (int j = 0; j < 3; ++j) {
+		ivec2 q = center + ivec2(round(axis * steps[j]));
+		vec4 neighbor = texelFetch(textures[1], clamp(q, ivec2(0), last), 0);
+		vec3 delta = neighbor.xyz - pos;
+		float d2 = dot(delta, delta);
+		float falloff = 1.0 - d2 * invRadius2;
+		vec3 direction = delta * inversesqrt(max(d2, 1e-10));
+		float elevation = (dot(normal, direction) - 0.06) * falloff * falloff;
+		bool valid = all(lessThanEqual(uvec2(q), uvec2(last))) &&
+			isOccupied(gBufferFlags(neighbor)) && d2 > 1e-10 && falloff > 0.0;
+		horizon[j] = valid ? elevation : 0.0;
+	}
+	return max(0.0, max(horizon.x, max(horizon.y, horizon.z)));
+}
+#endif
+
 // Resolve the current frame in linear HDR after temporal filtering, before fog or
 // display transforms. Only opaque surfaces with a lit material participate.
 vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMax) {
@@ -30,6 +53,13 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 	const mat2 turn = mat2(0.5, 0.866025, -0.866025, 0.5);
 	float blocked = 0.0;
 	vec3 bounce = vec3(0.0);
+#ifdef KAIJU_CAMERA_COMPUTE
+	if (bounceGain <= 0.0 && max(abs(postRuntime.x), abs(postRuntime.y)) <= 1.0) {
+		for (int i = 0; i < 6; ++i, axis = turn * axis) {
+			blocked += cameraHorizon(texel, gBufferMax, axis, steps, position.xyz, normal.xyz, invRadius2);
+		}
+	} else
+#endif
 	for (int i = 0; i < 6; ++i, axis = turn * axis) {
 		float horizon = 0.0;
 		for (int j = 0; j < 3; ++j) {

@@ -3,7 +3,6 @@ package rendering
 import (
 	"runtime"
 	"testing"
-	"unsafe"
 
 	vk "kaijuengine.com/rendering/vulkan"
 )
@@ -68,8 +67,8 @@ func TestRayWarmEligibility(t *testing.T) {
 	}{
 		{"slot", func(key *rayMeshKey) { key.slot = 1 }},
 		{"masked", func(key *rayMeshKey) { key.masked = true }},
-		{"vertices", func(key *rayMeshKey) { key.vertices = vk.Buffer(unsafe.Pointer(new(int))) }},
-		{"indices", func(key *rayMeshKey) { key.indices = vk.Buffer(unsafe.Pointer(new(int))) }},
+		{"vertices", func(key *rayMeshKey) { key.vertices = vk.Buffer(3) }},
+		{"indices", func(key *rayMeshKey) { key.indices = vk.Buffer(4) }},
 		{"revision", func(key *rayMeshKey) { key.revision++ }},
 		{"identity", func(key *rayMeshKey) { key.mesh = new(Mesh) }},
 	} {
@@ -171,7 +170,7 @@ func TestRayWarmCacheRoundTrip(t *testing.T) {
 	if allocs := testing.AllocsPerRun(100, revisit); allocs != 0 {
 		t.Fatal("steady-state cut allocated", allocs)
 	}
-	s.frames[0].top.handle = nil // cachedRayScene uses a dummy TLAS.
+	s.frames[0].top.handle = 0 // cachedRayScene uses a dummy TLAS.
 	s.destroy(g)
 	if s.bytes() != 0 || s.warm.entries != nil || s.cache != nil {
 		t.Fatal("retained data after device teardown")

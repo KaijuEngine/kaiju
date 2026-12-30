@@ -8,6 +8,7 @@ package editor
 
 import (
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -77,6 +78,9 @@ type Editor struct {
 	opening               *openingStage
 	contentScan           contentScan
 	buildJobs             buildJobs
+	pluginWriter          *os.File
+	pluginTrial           *pluginTrial
+	playtestThrottled     bool
 	audioMonitor          *gameAudioMonitor
 	buildDialog           *build_dialog.Dialog
 	host                  *engine.Host
@@ -208,6 +212,7 @@ func (ed *Editor) earlyLoadUI() {
 }
 
 func (ed *Editor) UpdateSettings() {
+	ed.host.Window.SetUIScaleOverride(float32(ed.settings.UIScalePercent) / 100)
 	ed.setFrameRateLimitForPowerStatus(ed.queryAndCachePowerStatus())
 	if matrix.Approx(ed.settings.UIScrollSpeed, 0) {
 		ed.settings.UIScrollSpeed = 1
@@ -257,7 +262,12 @@ func (ed *Editor) effectiveRefreshRate(status platformPower.Status) int32 {
 	if ed.settings.UseBatteryRefreshRate && status.OnBattery() {
 		refreshRate = ed.settings.BatteryRefreshRate
 	}
-	return klib.Clamp(refreshRate, 0, 320)
+	refreshRate = klib.Clamp(refreshRate, 0, 320)
+	const playtestFPS = 3
+	if ed.playtestThrottled && (refreshRate == 0 || refreshRate > playtestFPS) {
+		return playtestFPS
+	}
+	return refreshRate
 }
 
 func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
@@ -331,6 +341,9 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		finish := func() {
 			ed.finishProjectLoad(blank)
 			ed.FocusInterface()
+			if ed.pluginTrial != nil {
+				ed.resumePluginWorkspace()
+			}
 		}
 		if load != nil {
 			ed.showStagePreview(load, finish)
@@ -358,6 +371,9 @@ func (ed *Editor) finishProjectLoad(blank bool) {
 	for k, v := range editorPluginRegistry {
 		if err := v.Launch(ed); err != nil {
 			slog.Error("failed to launch plugin", "key", k, "error", err)
+			if ed.pluginTrial != nil {
+				ed.pluginTrial.failed(k, err)
+			}
 			continue
 		}
 		ed.plugins = append(ed.plugins, v)
@@ -651,6 +667,12 @@ func (ed *Editor) update(deltaTime float64) {
 }
 
 func (ed *Editor) updatePowerState(deltaTime float64) {
+	// Only the editor thread may change the host ticker. Keep polling input
+	// and attached commands while leaving most GPU time to the child.
+	if active := ed.buildJobs.playtestRunning(); active != ed.playtestThrottled {
+		ed.playtestThrottled = active
+		ed.setFrameRateLimitForPowerStatus(ed.power.lastStatus)
+	}
 	if !ed.settings.UseBatteryRefreshRate {
 		return
 	}

@@ -42,6 +42,7 @@ func configureOpaqueDepth(g *GPUDevice, a *RenderPassAttachmentDescriptionCompil
 }
 
 type gpuDepthPyramid struct {
+	roots                 rootOcclusion
 	static, verify, tried bool
 	adaptive              bool
 	schedule              occlusionSchedule
@@ -69,6 +70,7 @@ func (d *depthDescriptor) bind(g *GPUDevice, set vk.DescriptorSet, buffer gpu_ty
 }
 
 type depthKey struct {
+	reversedZ          bool
 	view               *RenderView
 	mask               RenderLayerMask
 	width, height      int
@@ -76,15 +78,25 @@ type depthKey struct {
 	revision           uint64
 }
 
-func depthViewKey(v RenderViewFrame, width, height int) (depthKey, bool) {
+// Keep the push layout shared by all three culling kernels. Widths use
+// only the low 31 bits. The pyramid itself stores raw min/max in either mode.
+func (k depthKey) packedWidth() uint32 {
+	width := uint32(k.width)
+	if k.reversedZ {
+		width |= 1 << 31
+	}
+	return width
+}
+
+func depthViewKey(v RenderViewFrame, width, height int, reversed bool) (depthKey, bool) {
 	// The static history assumes exactly the same raster projection.
 	if v.Options.TemporalAA {
 		return depthKey{}, false
 	}
-	return rasterDepthKey(v, width, height)
+	return rasterDepthKey(v, width, height, reversed)
 }
 
-func rasterDepthKey(v RenderViewFrame, width, height int) (depthKey, bool) {
+func rasterDepthKey(v RenderViewFrame, width, height int, reversed bool) (depthKey, bool) {
 	if v.Target() != nil || v.Name() != DefaultRenderViewName || !v.IsEnabled() ||
 		v.ViewMode() != RenderViewModeNormal || width < 1 || height < 1 ||
 		v.View == nil || v.View.GeometryView() != GeometryShaded || v.View.GeometryFrozen() {
@@ -94,7 +106,20 @@ func rasterDepthKey(v RenderViewFrame, width, height int) (depthKey, bool) {
 	if !ok || cam == nil {
 		return depthKey{}, false
 	}
-	return depthKey{v.View, v.LayerMask(), width, height, cam.View(), cam.Projection(), v.Options.temporalRevision}, true
+	return depthKey{
+		view: v.View, mask: v.LayerMask(), width: width, height: height,
+		camera: cam.View(), projection: rasterProjection(cam, reversed),
+		reversedZ: reversed, revision: v.Options.temporalRevision,
+	}, true
+}
+
+func (k *depthKey) useRaster(area vk.Rect2D, size vk.Extent2D) bool {
+	if area.Offset != (vk.Offset2D{}) || area.Extent != size || size.Width == 0 || size.Height == 0 ||
+		size.Width > uint32(k.width) || size.Height > uint32(k.height) {
+		return false
+	}
+	k.width, k.height = int(size.Width), int(size.Height)
+	return true
 }
 
 type depthFrame struct {
@@ -160,7 +185,7 @@ func (g *GPUDevice) depthBinding() *depthFrame {
 
 func (g *GPUDevice) depthHistory(v RenderViewFrame) *depthFrame {
 	if f := g.depthBinding(); f != nil {
-		if key, ok := depthViewKey(v, f.key.width, f.key.height); ok && f.key == key {
+		if key, ok := depthViewKey(v, f.key.width, f.key.height, g.reversedZ); ok && f.key == key {
 			return f
 		}
 	}
@@ -175,7 +200,7 @@ func (f *depthFrame) occluded(center matrix.Vec3, radius matrix.Float) bool {
 	}
 	limits := unsafe.Slice((*depthInterval)(unsafe.Pointer(&f.block.mapped[0])), f.bytes/8)
 	k := &f.key
-	return depthOccluded(limits, k.width, k.height, center, radius, matrix.Mat4Multiply(k.camera, k.projection))
+	return depthOccluded(limits, k.width, k.height, center, radius, matrix.Mat4Multiply(k.camera, k.projection), k.reversedZ)
 }
 
 func (p *gpuDepthPyramid) init(g *GPUDevice) {
@@ -201,6 +226,7 @@ func (p *gpuDepthPyramid) init(g *GPUDevice) {
 }
 
 func (p *gpuDepthPyramid) destroy(g *GPUDevice) {
+	p.roots.destroy(g)
 	if p.shader != nil {
 		gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(p.pool, validDescriptorSets(p.sets))
 		g.destroyShaderHandleImpl(p.shader.RenderId)
@@ -239,17 +265,24 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 	// buffer. Its dimensions already match the swapchain, so only permit
 	// replacement when the earlier lookup necessarily failed.
 	ext := g.LogicalDevice.SwapChain.Extent
-	key, ok := rasterDepthKey(view, tex.Width, tex.Height)
+	key, ok := rasterDepthKey(view, tex.Width, tex.Height, g.reversedZ)
 	if !ok || tex.Width != int(ext.Width()) || tex.Height != int(ext.Height()) {
 		return nil, nil
 	}
-	if pass.construction.currentDepth {
+	if pass.construction.currentDepth || pass.construction.rootDepth {
 		// Use the exact matrices sent to the vertex shader including any
 		// temporal jitter. A view can request TAA even when it is unavailable.
 		u := g.globalUniformsForView(view.Key())
-		// The depth pyramid currently addresses the full attachment.
-		if u == nil || u.mapped[idx] == nil || u.temporal.upscaling() {
+		if u == nil || u.mapped[idx] == nil {
 			return nil, nil
+		}
+		if u.temporal.upscaling() {
+			// Root culling reads this pass only. Its top-left raster can be
+			// smaller than the backing image. Never resize a buffer already
+			// bound by a history consumer in the same command buffer.
+			if !pass.construction.rootDepth || p.static || !key.useRaster(pass.beginInfo.RenderArea, u.temporal.rasterExtent()) {
+				return nil, nil
+			}
 		}
 		globals := (*GlobalShaderData)(u.mapped[idx])
 		key.camera, key.projection = globals.View, globals.Projection
@@ -321,7 +354,7 @@ func (f *depthFrame) reduce(cmd vk.CommandBuffer, tex *TextureId, shader *Shader
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(shader.computePipeline.Handle))
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &f.set, 0, nil)
 	f.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
-	w, h := uint32(tex.Width), uint32(tex.Height)
+	w, h := uint32(f.key.width), uint32(f.key.height)
 	var src, dst uint32
 	for {
 		f.push = [4]uint32{w, h, src, dst}

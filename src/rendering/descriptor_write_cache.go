@@ -50,7 +50,7 @@ func (s *DescriptorWriteSignature) AddPointer(value unsafe.Pointer) {
 }
 
 func (s *DescriptorWriteSignature) AddHandle(handle gpu_types.GpuHandle) {
-	s.AddPointer(handle.Handle)
+	s.AddUint64(handle.Handle)
 }
 
 func (s DescriptorWriteSignature) Equal(other DescriptorWriteSignature) bool {

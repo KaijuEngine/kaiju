@@ -130,7 +130,12 @@ func declaresCustomProperties(group *style.SelectorGroup) bool {
 }
 
 func elementVariables(parent style.Variables, rules []style.Rule, owner, subject *document.Element) style.Variables {
+	// match returns a fresh slice. Compact the active declarations in
+	// place on ancestors. The subject still needs its ordinary rules.
 	var local []style.Rule
+	if owner != subject {
+		local = rules[:0]
+	}
 	for _, r := range rules {
 		if strings.HasPrefix(r.Property, "--") && owner.ObserveSelectorState(subject, r.Invocation) {
 			local = append(local, r)

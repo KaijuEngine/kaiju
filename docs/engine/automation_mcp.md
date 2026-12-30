@@ -297,6 +297,29 @@ For clients that use an `mcpServers` configuration, register the executable dire
 
 To connect to the editor instead, change `args` to `["mcp", "--attach", "--port", "39393"]` and give the client process the editor key as `KAIJU_MCP_TOKEN` through its environment or secret store. For direct HTTP, configure the client with the loopback URL and an `Authorization: Bearer <token>` header. Keep credentials out of shared configuration files. Editor settings control save, build and launch permissions. Migrating old Web API settings preserves the key and port and leaves MCP disabled until enabled explicitly.
 
+### Rebuild Go plugins and restart the editor
+
+Use this action from an attached editor with a project open. In **Settings → MCP**, enable **Allow plugin rebuilds and editor restarts**, **Allow builds** and **Allow launching**. The new grant defaults to off. It lets a connected client replace the editor executable and run all enabled native plugins. Only enable it for trusted clients and plugin sources. Save permission is optional.
+
+Inspect `session` for editor mode and the `pluginRebuild`, `build` and `launch` capabilities. Check `help` for `actions.run.editor.rebuildPlugins`. Send each Lua request separately.
+
+1. Check `return actions.can_run('editor.rebuildPlugins', {})`. A blocked request identifies pending work or a conflicting operation. Resolve it separately and check again.
+2. Run `actions.run('editor.rebuildPlugins', {})` once. Keep the returned `action.data.jobId`. The editor compiles enabled Go plugins from disk without changing plugin selection. It checks for edits again before closing.
+3. Poll with the MCP `inspect` tool using `{"query":"actions.status","params":{"id":"<jobId>"}}`. Replace the placeholder with the returned ID. A standalone Lua request such as `return actions.status('plugin-...')` also works.
+4. After success, inspect `session` and `editor.state` to see the project and restored workspace. A fresh editor has a new Lua session. Recreate any session-only tools or previews you need.
+
+| Job result | Meaning |
+| --- | --- |
+| `building` | The original editor is compiling plugins. A compiler error leaves it open and returns diagnostics in `error`. |
+| `restarting` | Wait for the replacement to open the project and initialize the workspace. |
+| `recovering` | The replacement could not launch or exited during startup. Kaiju is reopening the previous executable once. |
+| `succeeded` | The replacement opened the project and restored the workspace. The job includes `pid` and `workspace`. |
+| `failed` | Read `error`. When `recovery` is `succeeded`, the old editor is usable again and the plugin source still needs attention. A live plugin launch or workspace error can also be reported without a process crash. |
+
+The local HTTP endpoint briefly disappears during replacement. `mcp --attach` retries interrupted plugin status reads for up to 90 seconds, subject to the client's deadline. Use the structured inspection above or a single literal Lua status read. Direct HTTP clients retry that read at the same URL with the same credentials. Never replay the rebuild command on a timeout. A timeout leaves readiness unconfirmed.
+
+The temporary installer carries the active job into the new process. Normal in-memory job history does not survive a restart. If recovery itself cannot launch an editor, check the `<editor executable>.kaiju-update` directory for the job's `-failure.txt` and any retained backup.
+
 ### Build and play from the attached editor
 
 Use a trusted project. Enable **Save** and **Build** in the editor's MCP settings. Playing also requires **Launch**. Both the session and the current editor settings must grant these permissions for preflight, dispatch and status queries. Inspect the editor session first and check `mode` and `capabilities`. Supply the editor key through `KAIJU_MCP_TOKEN`.
@@ -390,7 +413,9 @@ An optional sibling `Playtest/default.json` configures that route. The following
 {"stage":"current","width":1280,"height":720,"fixedHz":60,"timeoutSeconds":30,"params":{"level":1}}
 ```
 
-Use `current` (default), `entry` or a saved Stage asset ID. Width and height default to 1280 × 720, with 64–4096 per axis. The driver starts paused. Omit `fixedHz` or set it to zero to keep the game's step. A value of 1–240 requests and checks a rate on current SDKs. Read `params` with `kaiju.params()`. The route and resize share a 1–30 second timeout, separate from compilation and startup. Use the per-job report for errors, including older SDKs that ignore a requested rate.
+Use `current` (default), `entry` or a saved Stage asset ID. Width and height default to 1280 × 720, with 64–4096 per axis. The driver starts paused. Omit `fixedHz` or set it to zero to keep the game's step. A value of 1–240 requests and checks a rate on current SDKs. Read `params` with `kaiju.params()`. The route and resize share a wall-clock deadline of 1–600 seconds, defaulting to 30. Compilation, startup, final capture and shutdown have separate budgets. The editor caps its refresh rate at 3 fps while the game launches and runs. This leaves GPU time for the game without changing the saved refresh rate or simulation step.
+
+For a longer run, set `timeoutSeconds` in the profile or pass `{profile="default",timeoutSeconds=180}` to both calls below. The action override applies only to that job. Check `data.timeoutSeconds` for the effective limit. Rebuild the game with the matching SDK for tests longer than 30 seconds. Older game SDKs still enforce their own 30-second Lua deadline.
 
 On current SDKs the editor sets `AI_DRIVER_SCRIPTED_INPUT=1` for this paused child. The driver owns gameplay input so focus changes cannot release held keys and physical input cannot steer the route. The game still receives window close and focus events. Use an ordinary Play session for manual input.
 
@@ -405,6 +430,10 @@ actions.run("editor.runPlaytest",{profile="default"})
 ```
 
 Poll `actions.status(id)` with the returned `action.data.jobId` until `succeeded` or `failed`. A running route reports `testing`. Instrumented builds publish `build/game-instrumented` (with .exe on Windows). Choose **File → Open playtest results** and open the job folder under `build/playtests/<jobId>/`. The report includes the stage, revision, effective settings, build and total times in milliseconds, Lua output or error. Review `report.json`, `game.log` (up to 1 MiB) and `final.png`. A failing assertion still requests a final frame when the game responds. Successful checkpoint calls in a completed script also produce `frames/checkpoints.json` and PNGs. These files are separate from approved baselines. Use the CLI checkpoint comparison workflow to compare references.
+
+The editor log records the child PID, quit request time and total shutdown time. It allows up to three seconds for the request and another ten for teardown. A forced exit fails the job.
+
+On Linux, launch the editor from the engine checkout with `tools/trace-editor-signals.sh ./kaijuengine.com -openproject=/path/to/project` to investigate unexpected exits. This optional launcher requires `strace` with permission to trace child processes. It prints the editor PID and a temporary log path to stderr. Match the PID and timestamps to the editor log. For a userspace SIGTERM, look for `si_pid` and `si_uid` on the signal delivery line. A SIGKILL may only show an exit unless the sender was also traced.
 
 Retrieve the saved report and frames through the same attached editor, including failures that produced artifacts. Replace `JOB` with the job ID from the run action. These requests require the playtest grants and a retained job in the same open project. Edited files are rejected. The editor retains the last 32 jobs.
 
@@ -614,5 +643,5 @@ Kaiju supports the [2026-07-28 discovery model](https://modelcontextprotocol.io/
 - To stop a tool on either transport, send `notifications/cancelled` with the original `params.requestId`. For HTTP use the same session header if supplied. Use unique request IDs across concurrent calls. The server ignores ambiguous cancellations. Closing the HTTP request also cancels work.
 - Large Stage placements decode assets in the background and prepare new entities across frames. You can keep using the editor. Changing the Stage before placement commits causes the script to fail its conflict check. Drawing registration and hierarchy rows can finish appearing after commit. Wide groups initially fold during bulk placement.
 - Cancellation is cooperative. An individual decode or conversion can finish first. If the server processes the cancellation before the Stage starts saving or committing, it discards the placement and rolls back any partial changes. Once that step starts, the server ignores late cancellation notifications and returns the tool result. Already saved assets remain.
-- Requests are limited to 2 MiB. Lua has a 1 MiB source limit, 64 KiB print budget, 64 MiB VM arena and 20 million instruction budget. Session work has a 30-second deadline. Split long gameplay tests across calls to a persistent game when necessary.
+- Requests are limited to 2 MiB. Lua has a 1 MiB source limit, 64 KiB print budget, 64 MiB VM arena and 20 million instruction budget. Ordinary session requests have a 30-second deadline. A saved editor playtest can extend the execution deadline in its private game. For other long gameplay tests, split the work across calls to a persistent game.
 - Input batches allow up to 512 actions and a combined budget of 4096 text bytes and requested frame counts. Settling is limited to 300 frames. Capture requires a presented frame and can time out if presentation stops.

@@ -1,0 +1,83 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define KAIJU_STATIC_HIZ
+#define KAIJU_ROOT_HIZ
+#include "depth_occlusion.glsl"
+
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) buffer Commands { uint words[]; };
+layout(push_constant) uniform Dispatch {
+    uvec2 size;
+    uint jobs;
+    uint count;
+    uint stepIndices;
+};
+// Each job spans up to two four-cluster indirect draws.
+const uint tile = 8u;
+shared uint visible[64];
+
+vec4 vectorAt(uint p) {
+    return uintBitsToFloat(uvec4(words[p], words[p+1], words[p+2], words[p+3]));
+}
+vec3 tripleAt(uint p) {
+    return uintBitsToFloat(uvec3(words[p], words[p+1], words[p+2]));
+}
+
+void writeCommand(uint dst, uint first, uint instance, uint count, uint begin, uint end) {
+    uint offset = min(count,begin*stepIndices);
+    words[dst] = min(count,end*stepIndices)-offset;
+    words[dst+1u] = 1u;
+    words[dst+2u] = first+offset;
+    words[dst+3u] = 0u;
+    words[dst+4u] = instance;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    uint job = gl_GlobalInvocationID.x / tile;
+    uint i = lane % tile;
+    uint at = jobs + job*6u;
+    uint n = 0u;
+    bool keep = false;
+    if (job < count) {
+        n = words[at+3u];
+        if (i*stepIndices < n) {
+            uint m = words[at+1u];
+            mat4 clip = mat4(vectorAt(m), vectorAt(m+4), vectorAt(m+8), vectorAt(m+12));
+            uint b = words[at+2u] + 6u*i;
+            vec3 c = tripleAt(b);
+            vec3 e = tripleAt(b+3u);
+            keep = !depthBoxOccluded(c-e, c+e, clip, size);
+        }
+    }
+    visible[lane] = uint(keep) << i;
+    barrier();
+    if (i != 0u || job >= count) return;
+
+    uint mask = 0u;
+    for (uint j=0u; j<tile; ++j) mask |= visible[lane+j];
+    uint first = words[at+4u];
+    uint instance = words[at+5u];
+    uint dst = words[at];
+    uint begin = mask == 0u ? 0u : uint(findLSB(mask));
+    uint end = uint(findMSB(mask)+1);
+    uint gap = end;
+    uint second = end;
+    if (n > (tile/2u)*stepIndices) {
+        // Only consider holes between visible clusters. Each has a set
+        // bit after it. Skipping the longest one removes at least as much
+        // hidden geometry as trimming each four-cluster half separately.
+        uint holes = ((1u<<end)-1u) & ~mask & (~0u<<begin);
+        while (holes != 0u) {
+            uint left = uint(findLSB(holes));
+            uint right = uint(findLSB(mask & (~0u<<left)));
+            if (right-left > second-gap) {
+                gap = left;
+                second = right;
+            }
+            holes &= ~0u<<right;
+        }
+        writeCommand(dst+5u,first,instance,n,second,end);
+    }
+    writeCommand(dst,first,instance,n,begin,gap);
+}

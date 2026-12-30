@@ -19,6 +19,7 @@ func init() { tests["confirm-prompt-long"] = testConfirmPromptLong }
 // A long tag can wrap the title while the list of affected files scrolls.
 // The confirmation buttons must remain accessible at either end of the list.
 func testConfirmPromptLong(host *engine.Host) {
+	host.Window.EnableScriptedInput()
 	var doc *document.Document
 	previous := markup.InspectDocument
 	defer func() { markup.InspectDocument = previous }()

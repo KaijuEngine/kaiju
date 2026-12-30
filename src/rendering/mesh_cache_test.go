@@ -8,23 +8,19 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 )
-
-var testReadyMeshHandle byte
 
 func testVerts() []Vertex {
 	return []Vertex{{Position: matrix.Vec3{0, 0, 0}}, {Position: matrix.Vec3{1, 1, 1}}}
 }
 
 func testReadyMeshID() MeshId {
-	ptr := unsafe.Pointer(&testReadyMeshHandle)
 	return MeshId{
-		vertexBuffer: gpu_types.Buffer{gpu_types.GpuHandle{Handle: ptr}},
-		indexBuffer:  gpu_types.Buffer{gpu_types.GpuHandle{Handle: ptr}},
+		vertexBuffer: gpu_types.Buffer{GpuHandle: gpu_types.GpuHandle{Handle: 1}},
+		indexBuffer:  gpu_types.Buffer{GpuHandle: gpu_types.GpuHandle{Handle: 1}},
 	}
 }
 

@@ -26,12 +26,13 @@ const (
 )
 
 type buildActionArgs struct {
-	Platform     string `json:"platform,omitempty"`
-	Profile      string `json:"profile,omitempty"`
-	AIDriver     bool   `json:"aiDriver,omitempty"`
-	StartPaused  bool   `json:"startPaused,omitempty"`
-	Mode         string `json:"mode"`
-	CurrentStage bool   `json:"currentStage"`
+	Platform       string `json:"platform,omitempty"`
+	Profile        string `json:"profile,omitempty"`
+	TimeoutSeconds *int   `json:"timeoutSeconds,omitempty"`
+	AIDriver       bool   `json:"aiDriver,omitempty"`
+	StartPaused    bool   `json:"startPaused,omitempty"`
+	Mode           string `json:"mode"`
+	CurrentStage   bool   `json:"currentStage"`
 }
 
 func init() {
@@ -60,8 +61,11 @@ func registerBuildActions(ed *Editor, mustRegister editorActionRegistrar) {
 		ID: ActionEditorRunPlaytest, Label: "Run Playtest",
 		Description: "Save pending changes, build a private debug game, run a saved Playtest route and collect results.",
 		Category:    "Editor", Tags: []string{"test", "build", "play", "automation"},
-		NewParams:  func() any { return &buildActionArgs{} },
-		Parameters: []editor_action.Parameter{{Name: "profile", Label: "Playtest name", Type: "string", Description: "Name in Playtest/ without extension. Defaults to default or the only route."}},
+		NewParams: func() any { return &buildActionArgs{} },
+		Parameters: []editor_action.Parameter{
+			{Name: "profile", Label: "Playtest name", Type: "string", Description: "Name in Playtest/ without extension. Defaults to default or the only route."},
+			{Name: "timeoutSeconds", Label: "Timeout (seconds)", Type: "integer", Description: "Override this run's resize and route deadline (1–600 seconds)."},
+		},
 		UndoPolicy: editor_action.UndoPolicyNone, Visible: true,
 	}, ed.actionBuild, ed.canBuild)
 	mustRegister(editor_action.Definition{

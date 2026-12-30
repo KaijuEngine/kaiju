@@ -135,7 +135,11 @@ RayMaterial rayMaterial(uint instanceID, uint primitive, vec2 barycentrics,
     float strength = uintBitsToFloat(hitData.words[rec+13u]);
     // GI-only draws use a single persistent surface response lookup.
     // A missing texture is white before application of instance factors.
+#ifdef KAIJU_DIFFUSE_RESPONSE
+    const bool response = true;
+#else
     bool response = (flags & 512u) != 0u;
+#endif
     uint tile = hitData.words[rec+6u];
     vec3 diffuse = vec3(1.0), orm = vec3(1.0);
     if (response) {

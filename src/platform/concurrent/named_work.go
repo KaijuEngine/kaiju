@@ -52,6 +52,15 @@ func (w *WorkGroup) AddTask(name string, task Task) {
 	w.mutex.Unlock()
 }
 
+// AddTaskPair queues two tasks under one lock. Use it when scheduling
+// both phases of the same work, such as a transform update and reset.
+func (w *WorkGroup) AddTaskPair(name string, task Task, nextName string, next Task) {
+	w.mutex.Lock()
+	w.work[name] = append(w.work[name], task)
+	w.work[nextName] = append(w.work[nextName], next)
+	w.mutex.Unlock()
+}
+
 // Execute runs every task queued under name across threads, waits for them,
 // and then clears the queue. It must not run concurrently with itself.
 func (w *WorkGroup) Execute(name string, threads *Threads) {

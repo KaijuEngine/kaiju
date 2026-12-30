@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
@@ -63,7 +66,11 @@ func TestPlaytestProfile(t *testing.T) {
 			t.Errorf("accepted %s", name)
 		}
 	}
-	for _, data := range []string{`{"width":0}`, `{"timeoutSeconds":45}`, `{"typo":1}`, `{"fixedHz":-1}`, "null", "{} true"} {
+	save("default.json", `{"timeoutSeconds":600}`)
+	if plan, err := loadPlaytest(root, "default"); err != nil || plan.TimeoutSeconds != 600 {
+		t.Fatal(plan, err)
+	}
+	for _, data := range []string{`{"width":0}`, `{"timeoutSeconds":0}`, `{"timeoutSeconds":601}`, `{"typo":1}`, `{"fixedHz":-1}`, "null", "{} true"} {
 		save("default.json", data)
 		if _, err := loadPlaytest(root, "default"); err == nil {
 			t.Errorf("accepted %q", data)
@@ -93,9 +100,15 @@ func TestPlaytestActionPermissions(t *testing.T) {
 	if err := root.WriteFile("Playtest/test.json", []byte(`{"stage":"entry"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	for _, seconds := range []int{0, 180, 601} {
+		r := ed.actions.CanRun(editor_action.Request{ID: ActionEditorRunPlaytest, Source: editor_action.SourceMCP, Params: buildActionArgs{TimeoutSeconds: &seconds}})
+		if r.OK != (seconds == 180) || r.OK && r.Data["timeoutSeconds"] != seconds {
+			t.Fatal(seconds, r)
+		}
+	}
 	for _, source := range []editor_action.Source{editor_action.SourceMenu, editor_action.SourceMCP, editor_action.SourcePalette} {
 		r := ed.actions.CanRun(editor_action.Request{ID: ActionEditorRunPlaytest, Source: source})
-		if !r.OK || r.Data["profile"] != "test" || r.Data["stage"] != "saved" || r.Data["aiDriver"] != true || r.Data["startPaused"] != true || ed.buildJobs.active() {
+		if !r.OK || r.Data["timeoutSeconds"] != 30 || r.Data["profile"] != "test" || r.Data["stage"] != "saved" || r.Data["aiDriver"] != true || r.Data["startPaused"] != true || ed.buildJobs.active() {
 			t.Fatal(r)
 		}
 	}
@@ -114,6 +127,26 @@ func TestPlaytestActionPermissions(t *testing.T) {
 			live.permissions.Save = true
 		}
 	}
+}
+
+func TestAutomationGameAllowsTeardownAfterQuit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		game := &automationGame{cmd: &exec.Cmd{Process: &os.Process{}}, exit: make(chan error, 1)}
+		game.Handler = func(ctx context.Context, name string, args json.RawMessage) (mcp.Result, error) {
+			if name != "execute" || !strings.Contains(string(args), "game.quit") {
+				t.Fatal(name, string(args))
+			}
+			time.Sleep(time.Second)
+			go func() {
+				time.Sleep(4 * time.Second)
+				game.exit <- nil
+			}()
+			return mcp.Result{}, ctx.Err()
+		}
+		if err := game.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestPlaytestFailureKeepsFrame(t *testing.T) {

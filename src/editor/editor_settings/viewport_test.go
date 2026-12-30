@@ -8,6 +8,31 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestStagePreviewPreferences(t *testing.T) {
+	for input, want := range map[string]string{
+		"{}":                          StagePreviewAsk,
+		`{"StagePreview":"other"}`:    StagePreviewAsk,
+		`{"StagePreview":"standard"}`: StagePreviewStandard,
+		`{"StagePreview":"faster"}`:   StagePreviewFaster,
+	} {
+		data := []byte(input)
+		for range 2 {
+			var s Settings
+			if err := s.decodeSettings(json.NewDecoder(bytes.NewReader(data))); err != nil {
+				t.Fatal(err)
+			}
+			if s.StagePreview != want {
+				t.Fatalf("%s: got %q, want %q", input, s.StagePreview, want)
+			}
+			var err error
+			data, err = json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestViewDistancePreferences(t *testing.T) {
 	for _, tc := range []struct {
 		input string

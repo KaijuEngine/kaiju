@@ -16,6 +16,13 @@
 					{{if eq .Kind "checkbox"}}
 					<input id="{{.Path}}" type="checkbox" data-page="{{$.ID}}" data-path="{{.Path}}" {{if .Value}}checked{{end}} onchange="valueChanged" onfocus="fieldHelp" />
 					<label class="state" for="{{.Path}}" id="{{.Path}}State">{{if .Value}}On{{else}}Off{{end}}</label>
+					{{else if eq .Kind "uiScale"}}
+					<select id="{{.Path}}" onchange="selectUIScale" onfocus="fieldHelp"></select>
+					<div id="customScale" class="number">
+						<input id="customScalePercent" type="number" placeholder="100–300" onsubmit="submitUIScale" onfocus="fieldHelp" />
+						<span class="unit">%</span>
+					</div>
+					<span id="scaleError">100–300%</span>
 					{{else if eq .Kind "select"}}
 					<select id="{{.Path}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp"></select>
 					{{else if eq .Kind "stage"}}
@@ -100,6 +107,9 @@
 		.state { cursor: pointer; margin-left: 6px; }
 		.number, .secret { position: relative; width: 100%; height: var(--property-control); }
 		.number { width: 116px; max-width: 100%; }
+		#UIScalePercent { flex: 1; min-width: 0; }
+		#customScale { width: 96px; margin-left: 6px; }
+		#scaleError { color: var(--hot); margin-left: 6px; }
 		.content .number input, .content .secret input { padding-right: 32px; }
 		.unit { position: absolute; pointer-events: none; top: 2px; right: 6px; }
 		.withAction { width: calc(100% - 72px); }
@@ -151,6 +161,9 @@
 			.toolbar { flex-wrap: wrap; height: auto; }
 			.toolbarText { width: 100%; flex: none; }
 			.actionId { display: none; }
+		}
+		@media (max-height: 420px) {
+			#help { display: none; }
 		}
 	</style>
 </head>

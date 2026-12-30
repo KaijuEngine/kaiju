@@ -7,6 +7,7 @@
 package content_workspace
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,38 @@ func newFocusWorkspace(t *testing.T, cache *content_database.Cache) *ContentWork
 	t.Cleanup(w.Shutdown)
 	w.Open()
 	return &w
+}
+
+func TestContentPreviewsFollowVisibleTiles(t *testing.T) {
+	cache := content_database.New()
+	w := newFocusWorkspace(t, &cache)
+	var ids []string
+	for i := range 80 {
+		id := fmt.Sprintf("tile-%02d", i)
+		ids = append(ids, id)
+		cache.IndexCachedContent(content_database.CachedContent{
+			Path:   "Content/" + id + ".glb",
+			Config: content_database.ContentConfig{ID: id, Name: id, Type: "Mesh"},
+		})
+	}
+	w.addContentBatch(ids)
+	w.Doc.Clean()
+	first := w.contentLoader.VisiblePreviews(w.contentList)
+	if len(first) == 0 || len(first) == len(ids) {
+		t.Fatalf("initial visible tiles %v", first)
+	}
+	if next := w.contentLoader.VisiblePreviews(w.contentList); len(next) != 0 {
+		t.Fatalf("requeued %v", next)
+	}
+	w.contentList.UIPanel.SetScrollY(10000)
+	w.Doc.Clean()
+	if next := w.contentLoader.VisiblePreviews(w.contentList); len(next) == 0 {
+		t.Fatal("did not request newly visible previews")
+	}
+	w.contentLoader.Stop()
+	if len(w.contentLoader.previews) != 0 {
+		t.Fatal("kept tiles after close")
+	}
 }
 
 func TestLargeSVGTile(t *testing.T) {

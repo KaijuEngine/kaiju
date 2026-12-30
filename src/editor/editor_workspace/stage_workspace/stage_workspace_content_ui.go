@@ -124,6 +124,7 @@ func (cui *WorkspaceContentUI) element(id string) *document.Element {
 }
 
 func (cui *WorkspaceContentUI) setShelfView(e *document.Element) {
+	cui.contentLoader.InvalidateTiles()
 	if cui.collapsed {
 		cui.workspace.Value().ToggleContentPanel()
 	}
@@ -194,7 +195,6 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 	w := cui.workspace.Value()
 	w.removeFtde()
 	ccAll := make([]content_database.CachedContent, 0, len(ids))
-	var previews []string
 	for i := range ids {
 		if _, ok := cui.doc.GetElementById(ids[i]); !ok {
 			cc, err := w.ed.Cache().Read(ids[i])
@@ -205,7 +205,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 			if !cc.Missing && cc.ImportError() == nil {
 				ccAll = append(ccAll, cc)
 				if !cc.IsTexture() {
-					previews = append(previews, cc.Id())
+					cui.contentLoader.DeferPreview(cc.Id())
 				}
 			}
 		}
@@ -231,7 +231,6 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 	cui.doc.ApplyStyles()
 	cui.runFilter()
 	cui.deactivateDocumentWhenWorkspaceClosed()
-	w.ed.ContentPreviewer().GeneratePreviews(previews)
 }
 
 func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh content_database.MeshSubmeshConfig) {
@@ -467,6 +466,7 @@ func (cui *WorkspaceContentUI) searchFilters(e *document.Element) {
 }
 
 func (cui *WorkspaceContentUI) runFilter() {
+	cui.contentLoader.InvalidateTiles()
 	defer tracing.NewRegion("WorkspaceContentUI.runFilter").End()
 	w := cui.workspace.Value()
 	button := cui.element("filterToggle")
