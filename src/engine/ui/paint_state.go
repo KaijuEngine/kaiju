@@ -24,6 +24,7 @@ type paintState struct {
 	backgroundColor               matrix.Color
 	backgroundImage               *cssBackgroundImage
 	backgroundMultiply            bool
+	backgroundSliceScale          float32
 	accent                        matrix.Color
 	hasAccent, autoAccent         bool
 	checkMaterial                 *rendering.Material

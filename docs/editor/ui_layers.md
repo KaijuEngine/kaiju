@@ -53,6 +53,8 @@ In the Sprite & Nine-Slice Editor, save the four insets on the **whole texture**
 
 The sliced image fills the panel. The corners keep their source size while the panel has room for them. Textures without slice metadata use the usual background size and position. Use a white or grayscale texture for predictable tints. Transparent pixels reveal the background color. Use `normal` (the default) to keep the original image colors.
 
+Add `background-slice-scale` to draw the corners smaller or larger than their source size, for example `background-slice-scale: 0.44;` for proportional corners on small panels. The texture metadata still holds the source insets; the scale only changes how large the corner tiles are drawn. The default is `1`.
+
 KUI supports a single blend mode, `normal` or `multiply`. A separate `border-image` always draws in its own colors above the background, including its center when `fill` is present.
 
 ## Automate structural edits

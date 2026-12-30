@@ -32,6 +32,26 @@ func (p *Panel) SetBackgroundMultiply(multiply bool) {
 	}
 }
 
+// SetBackgroundSliceScale scales the destination size of a CSS
+// background image's nine-slice borders. The texture metadata holds
+// source insets; a scale of 1 (or unset) draws them at source size.
+func (p *Panel) SetBackgroundSliceScale(scale float32) {
+	if scale <= 0 {
+		scale = 1
+	}
+	if s := p.paintState(scale != 1); s != nil && s.backgroundSliceScale != scale {
+		s.backgroundSliceScale = scale
+		p.Base().paintChanged()
+	}
+}
+
+func (s *paintState) sliceScale() float32 {
+	if s.backgroundSliceScale <= 0 {
+		return 1
+	}
+	return s.backgroundSliceScale
+}
+
 func (p *Panel) SetCSSBackgroundImage(tex *rendering.Texture, slice *textures.NineSlice) {
 	s := p.paintState(true)
 	if s == nil || tex == nil {
@@ -115,19 +135,23 @@ func (p *Panel) paintBackgroundImage(man *Manager, s *paintState, data *ShaderDa
 	}
 	// A whole-texture nine-slice maps to the panel box, not an atlas window.
 	data.UVs = matrix.Vec4{0, 0, 1, 1}
+	scale := s.sliceScale()
+	destLeft, destTop := matrix.Float(ns.Left)*scale, matrix.Float(ns.Top)*scale
 	if ns.Left == ns.Right && ns.Top == ns.Bottom && !ns.OmitCenter &&
 		(ns.Repeat == "" || ns.Repeat == "stretch") &&
-		matrix.Float(ns.Left)*2 < min(size.X(), matrix.Float(tex.Width)) &&
-		matrix.Float(ns.Top)*2 < min(size.Y(), matrix.Float(tex.Height)) {
-		data.BorderLen = matrix.Vec2{matrix.Float(ns.Left), matrix.Float(ns.Top)}
+		matrix.Float(ns.Left)*2 < matrix.Float(tex.Height) &&
+		destLeft*2 < min(size.X(), matrix.Float(tex.Width)) &&
+		destTop*2 < min(size.Y(), matrix.Float(tex.Height)) {
+		data.BorderLen = matrix.Vec2{destLeft, destTop}
 		return tex
 	}
 	// The panel shader only supports symmetric stretch. Reuse the CSS
 	// rasterizer for other modes and for boxes smaller than their corners.
+	// Width scales the source insets to the destination corner size.
 	e := &bg.effect
 	if e.size != size || e.texture == nil && !e.failed {
 		*e = paintEffect{size: size}
-		img, err := bg.raster(man, size)
+		img, err := bg.raster(man, size, s.sliceScale())
 		if err == nil {
 			err = e.upload(man.Host, img)
 		}
@@ -142,7 +166,7 @@ func (p *Panel) paintBackgroundImage(man *Manager, s *paintState, data *ShaderDa
 	return tex
 }
 
-func (bg *cssBackgroundImage) raster(man *Manager, size matrix.Vec2) (*image.NRGBA, error) {
+func (bg *cssBackgroundImage) raster(man *Manager, size matrix.Vec2, scale float32) (*image.NRGBA, error) {
 	pixels, err := man.Host.TextureCache().TexturePixels(bg.texture.Key, bg.texture.Filter)
 	if err != nil {
 		return nil, err
@@ -171,7 +195,7 @@ func (bg *cssBackgroundImage) raster(man *Manager, size matrix.Vec2) (*image.NRG
 	b.Repeat = [2]string{ns.Repeat, ns.Repeat}
 	for i, n := range [4]int{ns.Top, ns.Right, ns.Bottom, ns.Left} {
 		b.Slice[i] = paint.Metric{Value: float32(n)}
-		b.Width[i] = paint.Metric{Unit: "auto"}
+		b.Width[i] = paint.Metric{Unit: "px", Value: float32(n) * scale}
 	}
 	return paint.RasterBorderImage(b, float32(size.X()), float32(size.Y()), matrix.Vec4{})
 }

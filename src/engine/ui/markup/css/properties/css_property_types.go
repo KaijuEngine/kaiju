@@ -128,6 +128,13 @@ type BackgroundBlendMode struct{ PropertyBase }
 
 func (p BackgroundBlendMode) Key() string { return "background-blend-mode" }
 
+// Scales the destination size of a texture's nine-slice borders. The
+// texture metadata holds source insets; this scales only how large
+// the corner tiles are drawn.
+type BackgroundSliceScale struct{ PropertyBase }
+
+func (p BackgroundSliceScale) Key() string { return "background-slice-scale" }
+
 // Defines how far the background (color or image) should extend within an element
 type BackgroundClip struct{ PropertyBase }
 

@@ -82,6 +82,48 @@ func TestBackgroundMultiplyAndIndependentBorder(t *testing.T) {
 	}
 }
 
+func TestBackgroundSliceScale(t *testing.T) {
+	s := newPaintRoot(t)
+	p := s.addPanel(s.content, 100, 50, false)
+	s.giveBackground(p)
+	p.EnableCSSPaint()
+	p.SetCSSBackgroundColor(matrix.ColorRed())
+	p.SetCSSBackgroundImage(s.tex, &textures.NineSlice{Left: 4, Right: 4, Top: 4, Bottom: 4})
+	p.SetBackgroundSliceScale(0.44)
+	s.settle()
+	r := s.man.native.records[p.Base()]
+	if r == nil || len(r.slots) < 2 || r.slots[1] == nil || !r.slots[1].instance.Base().IsInView() {
+		t.Fatalf("missing scaled slice slot")
+	}
+	draw := r.slots[1].instance.(*orderedPanel)
+	if got := draw.BorderLen; got != (matrix.Vec2{1.76, 1.76}) {
+		t.Fatalf("scaled BorderLen = %v, want {1.76 1.76}", got)
+	}
+	// The raster path must draw corners at slice*scale, not slice.
+	cache := s.host.TextureCache()
+	*cache = rendering.NewTextureCache(nil, s.host.AssetDatabase())
+	px := make([]byte, 8*8*4)
+	for i := 0; i < 64; i++ {
+		px[i*4] = byte(i % 8)
+		px[i*4+1] = byte(i / 8)
+		px[i*4+3] = 255
+	}
+	tex, err := cache.InsertRawTexture("slice-scale.png", px, 8, 8, textures.TextureFilterNearest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bg := cssBackgroundImage{texture: tex, slice: textures.NineSlice{Left: 4, Right: 4, Top: 4, Bottom: 4, OmitCenter: true}}
+	im, err := bg.raster(s.man, matrix.Vec2{20, 20}, 0.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Corner tiles are 2px (4 * 0.5): pixel (0,0) is the corner, (3,3)
+	// is the first center pixel (OmitCenter -> transparent).
+	if im.NRGBAAt(0, 0).A != 255 || im.NRGBAAt(3, 3).A != 0 {
+		t.Fatalf("scaled raster corners wrong: (0,0) alpha %d, (3,3) alpha %d", im.NRGBAAt(0, 0).A, im.NRGBAAt(3, 3).A)
+	}
+}
+
 func TestAsymmetricBackgroundSlice(t *testing.T) {
 	s := newPaintRoot(t)
 	cache := s.host.TextureCache()
@@ -97,7 +139,7 @@ func TestAsymmetricBackgroundSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 	bg := cssBackgroundImage{texture: tex, slice: textures.NineSlice{Left: 1, Right: 3, Top: 2, Bottom: 1, OmitCenter: true, Repeat: "repeat"}}
-	im, err := bg.raster(s.man, matrix.Vec2{20, 14})
+	im, err := bg.raster(s.man, matrix.Vec2{20, 14}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
