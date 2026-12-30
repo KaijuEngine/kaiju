@@ -26,6 +26,9 @@ type Batch interface {
 	Commit() error
 }
 type Session struct {
+	// ExecuteTimeout is set by the launcher, never by an incoming request.
+	// Zero keeps the standard script deadline.
+	ExecuteTimeout time.Duration
 	// Shutdown cancels pending background work and waits for cleanup, if supplied.
 	Shutdown func()
 	// Metadata snapshots project identity on demand, inside the request gate.
@@ -102,7 +105,11 @@ func (s Session) Handler() mcp.Handler {
 		}
 		info := Args{"mode": s.Mode, "apiVersion": 1, "capabilities": s.Capabilities}
 		request := ctx
-		ctx, cancel := context.WithTimeout(request, 30*time.Second)
+		timeout := scripting.DefaultTimeout
+		if tool == "execute" && s.ExecuteTimeout > 0 {
+			timeout = s.ExecuteTimeout
+		}
+		ctx, cancel := context.WithTimeout(request, timeout)
 		defer cancel()
 		select {
 		case gate <- struct{}{}:
@@ -244,7 +251,7 @@ func (s Session) Handler() mcp.Handler {
 				source.SetSource(script)
 			}
 			pending := &toolRun{registry: s.Tools, catalog: bindings}
-			v, out, e := scripting.Run(ctx, script, bindings.prelude, pending.wrap(ctx, script, call))
+			v, out, e := scripting.RunWithTimeout(ctx, timeout, script, bindings.prelude, pending.wrap(ctx, script, call))
 			if e == nil {
 				e = pending.failure
 			}

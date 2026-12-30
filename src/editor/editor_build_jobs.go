@@ -79,6 +79,16 @@ func (jobs *buildJobs) active() bool {
 	return state != "succeeded" && state != "failed"
 }
 
+func (jobs *buildJobs) playtestRunning() bool {
+	jobs.mu.Lock()
+	defer jobs.mu.Unlock()
+	if len(jobs.recent) == 0 {
+		return false
+	}
+	job := &jobs.recent[len(jobs.recent)-1]
+	return job.action == ActionEditorRunPlaytest && (job.State == "launching" || job.State == "testing")
+}
+
 func (jobs *buildJobs) runStageProgress() string {
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
@@ -222,6 +232,12 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 		if err != nil {
 			return job, err
 		}
+		if args.TimeoutSeconds != nil {
+			if err := validatePlaytestTimeout(*args.TimeoutSeconds); err != nil {
+				return job, err
+			}
+			plan.TimeoutSeconds = *args.TimeoutSeconds
+		}
 		job.playtest, job.Profile = plan, plan.name
 		job.currentStage = plan.Stage == "current"
 	} else if job.AIDriver && job.Play {
@@ -251,10 +267,14 @@ func (ed *Editor) canBuild(_ editor_action.Context, req editor_action.Request) e
 	if err != nil {
 		return editor_action.Failure(err.Error())
 	}
-	return editor_action.Result{OK: true, Data: map[string]any{
+	data := map[string]any{
 		"willSave": job.WillSave, "stage": job.Stage, "mode": job.Mode, "play": job.Play,
 		"aiDriver": job.AIDriver, "startPaused": job.StartPaused, "profile": job.Profile,
-	}}
+	}
+	if job.playtest != nil {
+		data["timeoutSeconds"] = job.playtest.TimeoutSeconds
+	}
+	return editor_action.Result{OK: true, Data: data}
 }
 
 func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request) editor_action.Result {

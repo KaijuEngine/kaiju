@@ -127,3 +127,28 @@ func TestEditorPowerPollQueriesAndCachesSourceChanges(t *testing.T) {
 		t.Fatalf("expected battery status change to be cached, count=%d status=%#v", queryCount, ed.power.lastStatus)
 	}
 }
+
+func TestPlaytestFrameRate(t *testing.T) {
+	ed := &Editor{}
+	status := power.Status{Source: power.SourceAC}
+	for _, end := range []string{"failed", "succeeded"} {
+		ed.settings.RefreshRate = 0
+		job := buildJob{ID: end, action: ActionEditorRunPlaytest}
+		check := func(state string, want int32) {
+			t.Helper()
+			job.State = state
+			ed.buildJobs.publish(job)
+			ed.updatePowerState(0)
+			if got := ed.effectiveRefreshRate(status); got != want {
+				t.Fatalf("%s refresh = %d, want %d", state, got, want)
+			}
+		}
+		check("building", 0)
+		check("launching", 3)
+		ed.settings.RefreshRate = 1
+		check("testing", 1)
+		ed.settings.RefreshRate = 60
+		check("testing", 3)
+		check(end, 60)
+	}
+}
