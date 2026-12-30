@@ -60,19 +60,20 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
-	localSources LightsForRender
-	localGrid    LocalLightGrid
-	localShadows localShadowAtlas
-	localDepth   localAtlasDepth
-	localUploads [maxFramesInFlight]*geometryBlock
-	raster       [2]int
-	temporal     *gpuTemporal
-	request      postRequest
-	camera       cameraPlan
-	post         *postGPU
-	grade        gradeCache
-	sky          *skyGPU
-	lights       viewLights
+	localSources  LightsForRender
+	localGrid     LocalLightGrid
+	localShadows  localShadowAtlas
+	localDepth    localAtlasDepth
+	localUploads  [maxFramesInFlight]*geometryBlock
+	raster        [2]int
+	targetSubrect bool
+	temporal      *gpuTemporal
+	request       postRequest
+	camera        cameraPlan
+	post          *postGPU
+	grade         gradeCache
+	sky           *skyGPU
+	lights        viewLights
 	viewUniforms
 }
 
@@ -587,6 +588,23 @@ func renderViewsForGlobalUniforms(views []RenderViewFrame) func(func(RenderViewF
 	}
 }
 
+// Small world textures can use a subrectangle of the shared Vulkan
+// attachments. Keep four samples per axis, the original projection and
+// full-size shadow maps. Only the final blit changes the output size.
+func (v RenderViewFrame) targetRaster(w, h, width, height int) (int, int, bool) {
+	const scale = 4
+	o := &v.Options
+	p := &o.Lighting
+	if v.Target() == nil || w <= 0 || h <= 0 || w > width/scale || h > height/scale ||
+		v.LayerMask() != RenderLayerWorld || !v.hasSky() || o.NativeUI || o.viewportDisplay() != nil ||
+		o.TemporalAA || v.SceneSize.X != 0 || v.SceneSize.Y != 0 || p.RayTracing.Enabled ||
+		!p.Post.BypassPasses || (p.Debug != "" && p.Debug != "off") ||
+		(p.Post.Enabled && (p.Post.AutoExposure || p.Post.Bloom > 0)) {
+		return w, h, false
+	}
+	return scale * w, scale * h, true
+}
+
 func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
 	defer tracing.NewRegion("Vulkan.updateGlobalUniformBuffer").End()
 	ld := &g.LogicalDevice
@@ -606,6 +624,15 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
 	pixels := cameras.LayoutOf(viewCamera)
+	state.targetSubrect = false
+	if ld.backend == nil && view.Target() != nil && !pixels.Active() && !view.IsDestroyed() &&
+		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
+		w, h, ok := view.targetRaster(int(screenSize[0]), int(screenSize[1]), int(ld.SwapChain.Extent.Width()), int(ld.SwapChain.Extent.Height()))
+		if ok {
+			screenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
+			state.targetSubrect = true
+		}
+	}
 	if view.Options.NativeUI {
 		uiCamera = viewCamera
 	}
@@ -740,10 +767,15 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	}
 	// Keep the global shader layout stable. The signs enable metering and
 	// bloom, the magnitudes locate the reduced G-buffer after reconstruction.
-	if state.temporal.upscaling() {
+	if state.targetSubrect || state.temporal.upscaling() {
 		ubo.Post.Runtime[0], ubo.Post.Runtime[1] = -ubo.ScreenSize[0], -ubo.ScreenSize[1]
 	}
 	state.camera.prepare(&ubo, &profile.Post, background)
+	// Positive values select a camera output slot. A negative value
+	// identifies a direct subrectangle with no temporal reconstruction.
+	if state.targetSubrect {
+		ubo.Post.Lens[3] = -1
+	}
 	if profile.RayTracing.Enabled && profile.RayTracing.Debug != 0 {
 		state.camera.count = 0
 	} else if ubo.SceneSky[3] > 0 && ubo.SkyTint[3] <= 0 && ubo.SceneIndirect[3] >= 0 {

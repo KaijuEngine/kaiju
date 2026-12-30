@@ -358,6 +358,9 @@ func (r *RenderPass) beginSubpass(g *GPUDevice, extent vk.Extent2D, clearColors 
 			// A retained split has just one subpass. Record both sides of
 			// its transfer inline with identical viewport and scissor state.
 			if b.reuse {
+				// Outside the receiver scissor the shared attachment can still
+				// belong to a different view. Neither load nor store it here.
+				r.beginInfo.RenderArea = scissor
 				b.transfer(r, cmd.buffer)
 			}
 			b.viewport, b.scissor = viewport, scissor

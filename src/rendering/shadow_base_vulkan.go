@@ -122,11 +122,28 @@ func (g *GPUDevice) selectShadowBase(view RenderViewFrame, pass *RenderPassGroup
 	if size > base.block.capacity {
 		return nil
 	}
-	// Do not bake a transient receiver scissor into the cached depth.
-	// A repair still uses the exact patch in shadowUpdate.
-	s.shadowCoverage = shadowUpdate{}
+	// Always populate the complete base. Once valid, restore only the
+	// current receiver footprint. A partial repair already specifies its
+	// own area and never has a receiver scissor.
 	base.reuse = base.valid
+	if !base.reuse {
+		s.shadowCoverage = shadowUpdate{}
+	}
 	return base
+}
+
+// Depth rows retain the pitch of the saved D16 rectangle even when the
+// receiving view reads a smaller rectangle at a nonzero page offset.
+func (b *shadowBase) copyRegion(rect vk.Rect2D) vk.BufferImageCopy {
+	saved := b.key.area
+	offset := (int(rect.Offset.Y)-saved.y)*saved.w + int(rect.Offset.X) - saved.x
+	return vk.BufferImageCopy{
+		BufferOffset:     vk.DeviceSize(offset * 2),
+		BufferRowLength:  uint32(saved.w),
+		ImageSubresource: vk.ImageSubresourceLayers{AspectMask: vk.ImageAspectFlags(vc.ImageAspectDepthBit), LayerCount: 1},
+		ImageOffset:      vk.Offset3D{X: rect.Offset.X, Y: rect.Offset.Y},
+		ImageExtent:      vk.Extent3D{Width: rect.Extent.Width, Height: rect.Extent.Height, Depth: 1},
+	}
 }
 
 func (b *shadowBase) transfer(r *RenderPass, cmd vk.CommandBuffer) {
@@ -150,12 +167,7 @@ func (b *shadowBase) transfer(r *RenderPass, cmd vk.CommandBuffer) {
 	// The buffer is shared by frame slots on the same graphics queue.
 	mb := vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: read | write, DstAccessMask: read | write}
 	vk.CmdPipelineBarrier(cmd, all, transfer, 0, 1, &mb, 0, nil, 1, &ib)
-	rect := r.beginInfo.RenderArea
-	region := vk.BufferImageCopy{
-		ImageSubresource: vk.ImageSubresourceLayers{AspectMask: vk.ImageAspectFlags(vc.ImageAspectDepthBit), LayerCount: 1},
-		ImageOffset:      vk.Offset3D{X: rect.Offset.X, Y: rect.Offset.Y},
-		ImageExtent:      vk.Extent3D{Width: rect.Extent.Width, Height: rect.Extent.Height, Depth: 1},
-	}
+	region := b.copyRegion(r.beginInfo.RenderArea)
 	if b.reuse {
 		vk.CmdCopyBufferToImage(cmd, buffer, image, ib.NewLayout, 1, &region)
 	} else {

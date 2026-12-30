@@ -156,7 +156,11 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 	if color.Width != pos.Width || color.Height != pos.Height || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
 		return
 	}
-	w, h := (color.Width+3)/4, (color.Height+3)/4
+	width, height := color.Width, color.Height
+	if state.targetSubrect {
+		width, height = state.raster[0], state.raster[1]
+	}
+	w, h := (width+3)/4, (height+3)/4
 	prefix := 0
 	if r.shafts {
 		prefix = 2 * w * h
@@ -188,7 +192,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 	if p.recorded {
 		return
 	}
-	if err := g.preparePostUniforms(state, frame, matrix.Vec2{matrix.Float(color.Width), matrix.Float(color.Height)}); err != nil {
+	if err := g.preparePostUniforms(state, frame, matrix.Vec2{matrix.Float(width), matrix.Float(height)}); err != nil {
 		slog.Error("post-processing uniforms", "error", err)
 		return
 	}
