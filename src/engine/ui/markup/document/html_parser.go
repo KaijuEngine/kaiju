@@ -122,6 +122,7 @@ type Document struct {
 	Elements          []*Element
 	TopElements       []*Element
 	HeadElements      []*Element
+	cleanup           runtime.Cleanup
 	onWindowResizeId  events.Id
 	onScaleId         events.Id
 	groups            map[string][]*Element
@@ -168,6 +169,7 @@ type Document struct {
 func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylizer Stylizer) {
 	previous := d.host.Value()
 	if previous != nil && previous != host && previous.Window != nil {
+		d.cleanup.Stop()
 		previous.Window.OnResize.Remove(d.onWindowResizeId)
 		previous.Window.OnDisplayScaleChanged.Remove(d.onScaleId)
 	}
@@ -180,24 +182,29 @@ func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylize
 	}
 	wd := weak.Make(d)
 	reflow := func() {
-		sd := wd.Value()
-		if sd != nil && sd.host.Value() != nil {
-			sd.host.Value().RunOnMainThread(sd.ApplyStyles)
+		if sd := wd.Value(); sd != nil {
+			if h := sd.host.Value(); h != nil {
+				h.RunOnMainThread(sd.ApplyStyles)
+			}
 		}
 	}
 	d.onWindowResizeId = host.Window.OnResize.Add(reflow)
 	d.onScaleId = host.Window.OnDisplayScaleChanged.Add(reflow)
 	type documentCleanup struct {
 		host         weak.Pointer[engine.Host]
+		win          weak.Pointer[windowing.Window]
 		eid, scaleID events.Id
 	}
-	runtime.AddCleanup(d, func(dc documentCleanup) {
-		h := dc.host.Value()
-		if h != nil && h.Window != nil {
-			h.Window.OnResize.Remove(dc.eid)
-			h.Window.OnDisplayScaleChanged.Remove(dc.scaleID)
+	d.cleanup = runtime.AddCleanup(d, func(dc documentCleanup) {
+		if h := dc.host.Value(); h != nil {
+			h.RunOnMainThread(func() {
+				if w := dc.win.Value(); w != nil {
+					w.OnResize.Remove(dc.eid)
+					w.OnDisplayScaleChanged.Remove(dc.scaleID)
+				}
+			})
 		}
-	}, documentCleanup{d.host, d.onWindowResizeId, d.onScaleId})
+	}, documentCleanup{d.host, weak.Make(host.Window), d.onWindowResizeId, d.onScaleId})
 }
 
 func (h *Document) GetElementById(id string) (*Element, bool) {
@@ -679,6 +686,7 @@ func (d *Document) Destroy() {
 	if d.motionDestroyed {
 		return
 	}
+	d.cleanup.Stop()
 	if host := d.host.Value(); host != nil && host.Window != nil {
 		host.Window.OnResize.Remove(d.onWindowResizeId)
 		host.Window.OnDisplayScaleChanged.Remove(d.onScaleId)
