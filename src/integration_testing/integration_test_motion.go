@@ -1,8 +1,12 @@
 package integration_testing
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"time"
@@ -10,6 +14,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/motion"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/textures"
 )
 
 func init() { tests["motion"] = integrationTestMotion }
@@ -186,7 +191,48 @@ func checkMotionBatches(h *engine.Host, c *motion.Canvas) {
 	check(4096, func() {
 		check(1, func() {
 			c.Close()
-			h.RunAfterFrames(3, func() { os.Exit(0) })
+			checkMotionImageAlpha(h)
 		})
+	})
+}
+
+// The middle pixel interpolates between opaque red and transparent blue.
+// It must match a generated premultiplied image even after tinting.
+func checkMotionImageAlpha(h *engine.Host) {
+	src := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	copy(src.Pix, []byte{255, 0, 0, 255, 0, 0, 255, 0})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		panic(err)
+	}
+	key := textures.EmbedBaked(buf.Bytes())
+	raw, err := h.TextureCache().InsertRawTexture("motion-edge", []byte{255, 0, 0, 255, 0, 0, 0, 0}, 2, 1, textures.TextureFilterLinear)
+	if err != nil {
+		panic(err)
+	}
+	c := motion.New(800, 600)
+	c.SetAssets(h.AssetDatabase())
+	c.Rect(0, 0, 800, 600).Fill("#386898")
+	c.Image(key, 100, 100, 201, 100).Fill("#80ffff")
+	cpu, err := c.Preview(context.Background(), 800, 600)
+	if err != nil {
+		panic(err)
+	}
+	c.Image(raw.Key, 100, 300, 201, 100).Fill("#80ffff")
+	if err := c.Draw(h); err != nil {
+		panic(err)
+	}
+	h.RunAfterFrames(5, func() {
+		gpu, err := captureScreenshotImage(h)
+		if err != nil {
+			panic(err)
+		}
+		for _, got := range []color.RGBA{cpu.RGBAAt(200, 150), gpu.RGBAAt(200, 150), gpu.RGBAAt(200, 350)} {
+			if got.R < 90 || got.R > 94 || got.G < 50 || got.G > 54 || got.B < 74 || got.B > 78 {
+				panic(fmt.Sprintf("motion: tinted edge %v, expected RGB (92, 52, 76)", got))
+			}
+		}
+		c.Close()
+		h.RunAfterFrames(3, func() { os.Exit(0) })
 	})
 }

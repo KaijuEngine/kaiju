@@ -9,11 +9,9 @@
 
 package vulkan
 
-import "unsafe"
-
 var (
 	// NullHandle defines a platform-specfic NULL handle.
-	NullHandle         unsafe.Pointer
+	NullHandle         uint64
 	NullInstance       Instance
 	NullPhysicalDevice PhysicalDevice
 	NullDevice         Device

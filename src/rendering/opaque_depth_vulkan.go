@@ -100,8 +100,8 @@ func (g *GPUDevice) createOccluderPipeline(s *Shader, info vk.GraphicsPipelineCr
 	if vk.CreateGraphicsPipelines(vk.Device(g.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &info, nil, &rigid) != vc.Success {
 		return
 	}
-	s.RenderId.rigidPipeline.Handle = unsafe.Pointer(rigid)
-	g.LogicalDevice.dbg.track(unsafe.Pointer(rigid))
+	s.RenderId.rigidPipeline.Handle = uint64(rigid)
+	g.LogicalDevice.dbg.track(uint64(rigid))
 	if s.data.modules.sunLighting && os.Getenv("KAIJU_SUN_PIPELINE") != "0" {
 		g.createSunPipeline(s, info)
 	}
@@ -122,8 +122,8 @@ func (g *GPUDevice) createOccluderPipeline(s *Shader, info vk.GraphicsPipelineCr
 	info.PColorBlendState = &blend
 	var pipeline vk.Pipeline
 	if vk.CreateGraphicsPipelines(vk.Device(g.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &info, nil, &pipeline) == vc.Success {
-		s.RenderId.occluderPipeline.Handle = unsafe.Pointer(pipeline)
-		g.LogicalDevice.dbg.track(unsafe.Pointer(pipeline))
+		s.RenderId.occluderPipeline.Handle = uint64(pipeline)
+		g.LogicalDevice.dbg.track(uint64(pipeline))
 	}
 }
 
@@ -161,8 +161,8 @@ func (g *GPUDevice) createSunPipeline(s *Shader, info vk.GraphicsPipelineCreateI
 	info.PStages = &stages[0]
 	var pipeline vk.Pipeline
 	if vk.CreateGraphicsPipelines(vk.Device(g.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &info, nil, &pipeline) == vc.Success {
-		s.RenderId.sunPipeline.Handle = unsafe.Pointer(pipeline)
-		g.LogicalDevice.dbg.track(unsafe.Pointer(pipeline))
+		s.RenderId.sunPipeline.Handle = uint64(pipeline)
+		g.LogicalDevice.dbg.track(uint64(pipeline))
 	}
 }
 
@@ -175,7 +175,7 @@ func (g *GPUDevice) drawOccluders(cmd vk.CommandBuffer, view RenderViewFrame, dr
 		}
 		shader := scratch.materials[i].Shader
 		pipeline := vk.Pipeline(shader.RenderId.occluderPipeline.Handle)
-		if pipeline == nil {
+		if pipeline == 0 {
 			continue
 		}
 		for j := range draws[i].instanceGroups {

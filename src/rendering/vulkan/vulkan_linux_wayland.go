@@ -34,5 +34,5 @@ func CreateWaylandSurface(instance Instance, info *WaylandSurfaceCreateInfo, pAl
 
 func GetPhysicalDeviceWaylandPresentationSupport(physicalDevice PhysicalDevice, queueFamilyIndex uint32, display uintptr) bool {
 	fn := dispatchFor(physicalDevice)[vkGetPhysicalDeviceWaylandPresentationSupportKHR]
-	return fn != 0 && uint32(dynlib.Call3(fn, uintptr(physicalDevice), uintptr(queueFamilyIndex), display)) != 0
+	return fn != 0 && uint32(dynlib.Call3(fn, uintptr(physicalDevice), dynlib.Uint32(queueFamilyIndex), display)) != 0
 }

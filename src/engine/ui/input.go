@@ -396,7 +396,6 @@ func (input *Input) findNextBreak(start, dir int) int {
 
 func (input *Input) arrowMoveCursor(kb *hid.Keyboard, dir int) {
 	data := input.InputData()
-	currentPos := data.cursorOffset
 	newPos := data.cursorOffset + dir
 	if kb.HasMeta() {
 		if dir < 0 {
@@ -407,26 +406,25 @@ func (input *Input) arrowMoveCursor(kb *hid.Keyboard, dir int) {
 	} else if kb.HasCtrl() || kb.HasAlt() {
 		newPos = input.findNextBreak(newPos, dir)
 	}
-	input.moveCursor(newPos)
-	if kb.HasShift() {
-		if currentPos != data.cursorOffset {
-			start := data.selectStart
-			end := data.selectEnd
-			if !data.highlight.entity.IsActive() {
-				start = currentPos
-				end = currentPos
-			}
-			if (data.cursorOffset == start && dir < 0) || (data.cursorOffset == end && dir > 0) {
-				start = end
-			} else if data.cursorOffset < start || (dir > 0 && data.cursorOffset < end) {
-				start = data.cursorOffset
-			} else if data.cursorOffset > end || (dir < 0 && data.cursorOffset > start) {
-				end = data.cursorOffset
-			}
-			input.setSelect(start, end)
-		}
-	} else {
+	input.moveCursorTo(newPos, kb.HasShift())
+}
+
+func (input *Input) moveCursorTo(pos int, extend bool) {
+	data := input.InputData()
+	previous := data.cursorOffset
+	input.moveCursor(pos)
+	if !extend {
 		input.resetSelect()
+	} else if previous != data.cursorOffset {
+		// Keep the other end fixed even when one keystroke crosses it.
+		anchor := previous
+		if data.selectStart != data.selectEnd {
+			anchor = data.selectStart
+			if previous == anchor {
+				anchor = data.selectEnd
+			}
+		}
+		input.setSelect(anchor, data.cursorOffset)
 	}
 	input.showCursor()
 }
@@ -1035,6 +1033,10 @@ func (input *Input) keyPressed(keyId int, keyState hid.KeyState) {
 					input.arrowMoveCursor(kb, 1)
 				case hid.KeyboardKeyLeft:
 					input.arrowMoveCursor(kb, -1)
+				case hid.KeyboardKeyHome:
+					input.moveCursorTo(0, kb.HasShift())
+				case hid.KeyboardKeyEnd:
+					input.moveCursorTo(editableTextRuneCount(data.text), kb.HasShift())
 				case hid.KeyboardKeyUp:
 					//input.exec_evt(input.onUpDown) // 1
 				case hid.KeyboardKeyDown:

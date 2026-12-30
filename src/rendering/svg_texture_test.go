@@ -59,7 +59,7 @@ func TestSVGTextureVariantsAndReload(t *testing.T) {
 		}
 	}
 	cache.ForceRemoveTexture(large.Key, filter)
-	if len(cache.svgVariants[filter]) != 0 {
+	if len(cache.variants[filter]) != 0 {
 		t.Fatal("evicted variant still indexed")
 	}
 }

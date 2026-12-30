@@ -13,6 +13,7 @@ import (
 // the swapchain image index and the number of frames in flight.
 type gpuTemporal struct {
 	tried, active, recorded, ready bool
+	historyFailed                  bool
 	rigidPrepared                  bool
 	paused                         bool
 	pool                           gpu_types.DescriptorPool
@@ -106,13 +107,6 @@ func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 		return
 	}
 	t.sets, t.pool = sets, pool
-	for i := range t.history {
-		t.history[i] = allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
-		if t.history[i] == nil {
-			t.release(g, false)
-			return
-		}
-	}
 	t.width, t.height = w, h
 }
 
@@ -187,7 +181,49 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 	if w != t.width || h != t.height || !t.sets[g.Painter.currentFrame].IsValid() {
 		return
 	}
+	inFlight := t.history[0] != nil
+	if !t.prepareResolve(v, u, func() *geometryBlock {
+		return allocateGeometryBlock(g, w*h*12, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
+	}) {
+		t.release(g, inFlight)
+	}
+}
+
+func (t *gpuTemporal) prepareResolve(v RenderViewFrame, u *GlobalShaderData, allocate func() *geometryBlock) bool {
+	if t.history[0] == nil {
+		t.history[0] = allocate()
+		if t.history[0] == nil {
+			return false
+		}
+	}
+	if t.history[1] == nil {
+		explicit, spatial := t.sceneRaster(v)
+		// Suppress retries only while the same spatial fallback is active.
+		if spatial || !explicit || t.key.revision != v.Options.temporalRevision {
+			t.historyFailed = false
+		}
+		if !spatial && !t.historyFailed {
+			t.history[1] = allocate()
+			t.historyFailed = t.history[1] == nil
+		}
+		if t.historyFailed {
+			if !explicit {
+				return false
+			}
+			// Only the explicit scene raster can resolve without history.
+			// Disable jitter and history reads on this frame's copy.
+			v.Options.TemporalAA = false
+		}
+	}
 	t.jitter(v, u)
+	return true
+}
+
+func (t *gpuTemporal) sceneRaster(v RenderViewFrame) (explicit, spatial bool) {
+	explicit = v.SceneSize.X > 0 && v.SceneSize.Y > 0 && v.SceneSize.X <= t.width && v.SceneSize.Y <= t.height &&
+		(v.SceneSize.X < t.width || v.SceneSize.Y < t.height)
+	spatial = explicit && (!v.Options.TemporalAA || v.Options.TemporalAAPaused)
+	return
 }
 
 func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
@@ -197,9 +233,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	t.glass.reset()
 	// Keep the allocations, but skip both the projection offset and the
 	// temporal dispatch. No sample from before the pause can be reused.
-	explicit := v.SceneSize.X > 0 && v.SceneSize.Y > 0 && v.SceneSize.X <= t.width && v.SceneSize.Y <= t.height &&
-		(v.SceneSize.X < t.width || v.SceneSize.Y < t.height)
-	spatial := explicit && (!v.Options.TemporalAA || v.Options.TemporalAAPaused)
+	explicit, spatial := t.sceneRaster(v)
 	t.paused = v.Options.TemporalAAPaused && !explicit
 	t.push.raster = 0
 	if t.paused {
@@ -277,6 +311,15 @@ func (t *gpuTemporal) stationary() bool {
 	return t.hadReveal && t.glass.still()
 }
 
+func (t *gpuTemporal) historyBuffers() (previous, output *geometryBlock) {
+	// Both bindings must be valid even when the spatial path skips
+	// every history read. Alias the descriptor, not buffer ownership.
+	if t.history[1] == nil {
+		return t.history[0], t.history[0]
+	}
+	return t.history[t.dst^1], t.history[t.dst]
+}
+
 func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Texture, historyOnly bool) {
 	if !t.active || t.recorded || color.Key != "opaque.color" || pos.Key != "opaque.position" ||
 		color.Format != gpu_types.FormatR16g16b16a16Sfloat || color.Width != t.width || color.Height != t.height ||
@@ -305,7 +348,8 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 		t.push.valid |= 4
 	}
 	t.writes[0] = prepareSetWriteImage(t.set, t.images[:], 0, false)
-	for i, b := range [2]*geometryBlock{t.history[t.dst^1], t.history[t.dst]} {
+	previous, output := t.historyBuffers()
+	for i, b := range [2]*geometryBlock{previous, output} {
 		t.buffers[i] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(t.width*t.height*12))
 		t.writes[i+1] = prepareSetWriteBuffer(t.set, t.buffers[i:i+1], uint32(i+1), vc.DescriptorTypeStorageBuffer)
 	}
@@ -342,7 +386,7 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	t.barrier.DstAccessMask = vk.AccessFlags(vc.AccessTransferReadBit)
 	vk.CmdPipelineBarrier(cmd, compute, transfer, 0, 1, &t.barrier, 0, nil, 1, ib)
 	t.region = vk.BufferImageCopy{ImageSubresource: vk.ImageSubresourceLayers{AspectMask: vk.ImageAspectFlags(vc.ImageAspectColorBit), LayerCount: 1}, ImageExtent: vk.Extent3D{Width: w, Height: h, Depth: 1}}
-	vk.CmdCopyBufferToImage(cmd, vk.Buffer(t.history[t.dst].buffer.Handle), ib.Image, ib.NewLayout, 1, &t.region)
+	vk.CmdCopyBufferToImage(cmd, vk.Buffer(output.buffer.Handle), ib.Image, ib.NewLayout, 1, &t.region)
 	ib.OldLayout, ib.NewLayout = ib.NewLayout, ib.OldLayout
 	ib.SrcAccessMask, ib.DstAccessMask = ib.DstAccessMask, ib.SrcAccessMask
 	// Both compute post effects and the fragment compositor read this copy.

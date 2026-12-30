@@ -58,12 +58,12 @@ func cachedRayScene(n int) (*GPUDevice, *rayAccel, []rayInstance) {
 	g := &GPUDevice{}
 	g.LogicalDevice.rayLimits = &rayQueryLimits{MaxInstanceCount: 1 << 20, MaxPrimitiveCount: 1 << 20, MinAccelerationStructureScratchOffsetAlignment: 256}
 	m := &Mesh{MeshId: MeshId{vertexCount: 3, indexCount: 3}}
-	m.MeshId.vertexBuffer.Handle = unsafe.Pointer(new(int))
-	m.MeshId.indexBuffer.Handle = unsafe.Pointer(new(int))
+	m.MeshId.vertexBuffer.Handle = 1
+	m.MeshId.indexBuffer.Handle = 2
 	const address = 0x100000000
 	key := (&rayInstance{mesh: m}).meshKey(0)
 	s := &rayAccel{cache: map[rayMeshKey]*rayBLAS{key: {address: address, built: true, slots: 1}}, packed: make([]vk.AccelerationStructureInstanceKHR, 0, n)}
-	s.frames[0].top.handle = vk.AccelerationStructureKHR(unsafe.Pointer(new(int)))
+	s.frames[0].top.handle = vk.AccelerationStructureKHR(3)
 	items := make([]rayInstance, n)
 	for i := range items {
 		model := matrix.Mat4Identity()
@@ -78,8 +78,8 @@ func TestRayAccelerationCachedFrame(t *testing.T) {
 	g, s, instances := cachedRayScene(64)
 	if got := testing.AllocsPerRun(100, func() {
 		handle, err := s.build(g, nil, 0, instances)
-		if err != nil || handle == nil || handle != s.frames[0].top.handle {
-			t.Fatalf("reuse failed %p, %v", handle, err)
+		if err != nil || handle == 0 || handle != s.frames[0].top.handle {
+			t.Fatalf("reuse failed %#x, %v", handle, err)
 		}
 	}); got != 0 {
 		t.Fatalf("cached allocations %f", got)
@@ -138,20 +138,20 @@ func TestRayAccelerationChanges(t *testing.T) {
 func TestRayAccelerationLimitsAndInvalidInput(t *testing.T) {
 	g, s, items := cachedRayScene(4)
 	g.LogicalDevice.rayLimits.MaxInstanceCount = 3
-	if handle, err := s.build(g, nil, 0, items); err == nil || handle != nil {
+	if handle, err := s.build(g, nil, 0, items); err == nil || handle != 0 {
 		t.Fatal("missing instance overflow fallback")
 	}
 	if len(s.frames[0].previous) != 0 {
 		t.Fatal("failed slot left stale cached instances")
 	}
 	g.LogicalDevice.rayLimits.MaxPrimitiveCount = 0
-	if handle, err := s.build(g, nil, 0, items[:1]); err == nil || handle != nil {
+	if handle, err := s.build(g, nil, 0, items[:1]); err == nil || handle != 0 {
 		t.Fatal("missing primitive overflow fallback")
 	}
 	items[0].mesh.MeshId.indexCount = 4
 	items[1].mesh = nil
 	items[2].mesh = &Mesh{}
-	if handle, err := s.build(g, nil, 0, items[:3]); err != nil || handle != nil || s.stats.Instances != 0 {
+	if handle, err := s.build(g, nil, 0, items[:3]); err != nil || handle != 0 || s.stats.Instances != 0 {
 		t.Fatal("invalid geometry accepted")
 	}
 }
@@ -160,7 +160,7 @@ func BenchmarkRayAccelerationCached(b *testing.B) {
 	g, s, items := cachedRayScene(10000)
 	b.ReportAllocs()
 	for b.Loop() {
-		if handle, err := s.build(g, nil, 0, items); err != nil || handle == nil {
+		if handle, err := s.build(g, nil, 0, items); err != nil || handle == 0 {
 			b.Fatal(err)
 		}
 	}

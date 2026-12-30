@@ -25,8 +25,8 @@ type BoneTransform struct {
 	Skin      matrix.Mat4
 }
 
-// WithSkinning lets a depth or picking pass use the surface's current pose
-// without changing its own vertex record, visibility or instance order.
+// WithSkinning attaches a standalone palette to a pass. Use WithSurfaceSkin
+// when a surface owns the pose update.
 func WithSkinning(pass DrawInstance, skin *SkinnedShaderDataHeader) DrawInstance {
 	if pass == nil || skin == nil {
 		return pass
@@ -34,13 +34,33 @@ func WithSkinning(pass DrawInstance, skin *SkinnedShaderDataHeader) DrawInstance
 	return &skinnedPassInstance{DrawInstance: pass, skin: skin}
 }
 
+// WithSurfaceSkin gives a linked pass the same pose update as the surface.
+// A shadow or picking pass can request the joints before the surface draws.
+func WithSurfaceSkin(pass, surface DrawInstance) DrawInstance {
+	if pass == nil || surface == nil {
+		return pass
+	}
+	skin := surface.SkinningHeader()
+	if skin == nil {
+		return pass
+	}
+	return &skinnedPassInstance{DrawInstance: pass, skin: skin, surface: surface}
+}
+
 type skinnedPassInstance struct {
 	DrawInstance
-	skin *SkinnedShaderDataHeader
+	skin    *SkinnedShaderDataHeader
+	surface DrawInstance
+}
+
+func (d *skinnedPassInstance) UpdateBoundData() bool {
+	if d.surface != nil {
+		return d.surface.UpdateBoundData()
+	}
+	return d.skin.SkinUpdateNamedData()
 }
 
 func (d *skinnedPassInstance) SkinningHeader() *SkinnedShaderDataHeader { return d.skin }
-func (d *skinnedPassInstance) UpdateBoundData() bool                    { return d.skin.SkinUpdateNamedData() }
 func (d *skinnedPassInstance) InstanceBoundDataSize() int               { return d.skin.SkinNamedDataInstanceSize() }
 func (d *skinnedPassInstance) BoundDataPointer() unsafe.Pointer         { return d.skin.SkinNamedDataPointer() }
 

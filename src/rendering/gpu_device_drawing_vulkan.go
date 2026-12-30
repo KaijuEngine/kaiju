@@ -138,7 +138,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	doDrawings, viewMaterials := scratch.active, scratch.materials
 	defer clear(viewMaterials)
 	var split opaqueSplit
-	if renderPass.continuation != nil && renderPass.construction.currentDepth {
+	if renderPass.continuation != 0 && renderPass.construction.currentDepth {
 		split.pass = renderPass
 	}
 	shared := drawShadowBindings{shadows: shadows}
@@ -263,7 +263,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 		var roots *rootOcclusion
 		if renderPass.construction.Name == "opaque" && split.frame == nil && view.ViewMode() == RenderViewModeNormal {
-			if renderPass.construction.rootDepth && renderPass.continuation != nil && view.Target() == nil {
+			if renderPass.construction.rootDepth && renderPass.continuation != 0 && view.Target() == nil {
 				roots = &g.geometry.depthPyramid.roots
 				roots.candidates = roots.candidates[:0]
 				roots.hasDepth = false
@@ -544,6 +544,26 @@ func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
 
 func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, inputs []vk.DescriptorImageInfo, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
+	// Delayed shader creation already reported the failure. Until a reload
+	// succeeds, skip descriptor setup but still retire empty static groups
+	// and keep incomplete shadows out of the cache.
+	if !material.Shader.RenderId.IsValid() {
+		for i := range groups {
+			group := &groups[i]
+			if !group.MatchesLayer(layerMask) {
+				continue
+			}
+			if !group.IsReady() {
+				group.retireEmptyStatic(g.LogicalDevice.destroyGroupViewState)
+				continue
+			}
+			if state := group.viewStates[view.Key()]; state != nil {
+				state.visibleCount = 0
+			}
+			g.passes.shadowFailed = true
+		}
+		return false
+	}
 	batch := &g.Painter.drawScratch.descriptors
 	frame := g.Painter.currentFrame
 	sd := &material.Shader.data
@@ -576,7 +596,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		return false
 	}
 	for _, b := range bindings {
-		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == nil || (sd.samplesScene && inputs[b.index].Sampler == nil) {
+		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == 0 || (sd.samplesScene && inputs[b.index].Sampler == 0) {
 			slog.Error("skipping draw with missing input attachment", "material", material.Id, "input", b.index)
 			return false
 		}
@@ -698,9 +718,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		for _, b := range bindings {
 			seed.AddUint64(uint64(b.binding))
-			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
-			if inputs[b.index].Sampler != nil {
-				seed.AddPointer(unsafe.Pointer(inputs[b.index].Sampler))
+			seed.AddUint64(uint64(inputs[b.index].ImageView))
+			if inputs[b.index].Sampler != 0 {
+				seed.AddUint64(uint64(inputs[b.index].Sampler))
 			}
 			seed.AddInt(int(inputs[b.index].ImageLayout))
 		}
@@ -790,7 +810,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		for _, b := range bindings {
 			kind := vulkan_const.DescriptorTypeInputAttachment
-			if inputs[b.index].Sampler != nil {
+			if inputs[b.index].Sampler != 0 {
 				kind = vulkan_const.DescriptorTypeCombinedImageSampler
 			}
 			batch.addImages(ds, b.binding, kind, 1)[0] = inputs[b.index]
@@ -992,7 +1012,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)
 		if vertexOffset == 0 {
-			shadowBindings.source = nil
+			shadowBindings.source = 0
 		}
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)

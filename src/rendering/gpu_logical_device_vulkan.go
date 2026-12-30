@@ -122,7 +122,7 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	}
 	g.updateAfterBind = updateAfterBind
 	g.Handle = unsafe.Pointer(device)
-	g.dbg.track(g.Handle)
+	g.dbg.track(uint64(uintptr(g.Handle)))
 	var graphicsQueue vk.Queue
 	var computeQueue vk.Queue
 	var presentQueue vk.Queue
@@ -216,7 +216,7 @@ func (g *GPULogicalDevice) createMappedImageView(id *TextureId, aspectFlags gpu_
 		slog.Error("Failed to create image view", "code", res)
 		return fmt.Errorf("failed to create the image view: %d", res)
 	}
-	id.View.Handle = unsafe.Pointer(idView)
+	id.View.Handle = uint64(idView)
 	g.dbg.track(id.View.Handle)
 	return nil
 }
@@ -349,5 +349,5 @@ func (g *GPULogicalDevice) destroyImpl() {
 	vk.DestroyDevice(vk.Device(g.Handle), nil)
 	g.rayLimits = nil
 	g.rayPipelineLimits = nil
-	g.dbg.remove(g.Handle)
+	g.dbg.remove(uint64(uintptr(g.Handle)))
 }

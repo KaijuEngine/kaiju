@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"log/slog"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_enums"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -91,7 +90,7 @@ func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreat
 	device := vk.Device(g.LogicalDevice.Handle)
 	defer func() {
 		vk.DestroyShaderModule(device, module, nil)
-		g.LogicalDevice.dbg.remove(unsafe.Pointer(module))
+		g.LogicalDevice.dbg.remove(uint64(module))
 	}()
 
 	// Set zero and the push constants remain compatible with ordinary
@@ -109,7 +108,7 @@ func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreat
 		slog.Warn("Cannot create paged pipeline layout", "shader", path)
 		return
 	}
-	id.pagedLayout.Handle = unsafe.Pointer(pipelineLayout)
+	id.pagedLayout.Handle = uint64(pipelineLayout)
 	g.LogicalDevice.dbg.track(id.pagedLayout.Handle)
 	info.Layout = pipelineLayout
 	input := *info.PVertexInputState
@@ -124,7 +123,7 @@ func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreat
 		slog.Warn("Paged vertex pipeline unavailable, using matrix instances", "shader", path, "result", result)
 		return
 	}
-	id.pagedPipeline.Handle = unsafe.Pointer(pipeline)
+	id.pagedPipeline.Handle = uint64(pipeline)
 	g.LogicalDevice.dbg.track(id.pagedPipeline.Handle)
 	if s.clipsShadowDepth() && s.pipelineInfo.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList &&
 		!s.pipelineInfo.InputAssembly.PrimitiveRestart && info.PColorBlendState.AttachmentCount == 0 && useShadowStream() {
@@ -132,7 +131,7 @@ func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreat
 		input.VertexAttributeDescriptionCount = uint32(len(attrs))
 		var shadow vk.Pipeline
 		if vk.CreateGraphicsPipelines(device, vk.PipelineCache(vk.NullHandle), 1, &info, nil, &shadow) == vulkan_const.Success {
-			id.pagedShadowPipeline.Handle = unsafe.Pointer(shadow)
+			id.pagedShadowPipeline.Handle = uint64(shadow)
 			g.LogicalDevice.dbg.track(id.pagedShadowPipeline.Handle)
 		} else {
 			slog.Warn("Compact shadow vertex pipeline unavailable", "shader", path)

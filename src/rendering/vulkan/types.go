@@ -39,67 +39,67 @@ type Device unsafe.Pointer
 type Queue unsafe.Pointer
 
 // Semaphore as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSemaphore.html
-type Semaphore unsafe.Pointer
+type Semaphore uint64
 
 // CommandBuffer as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkCommandBuffer.html
 type CommandBuffer unsafe.Pointer
 
 // Fence as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkFence.html
-type Fence unsafe.Pointer
+type Fence uint64
 
 // DeviceMemory as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDeviceMemory.html
-type DeviceMemory unsafe.Pointer
+type DeviceMemory uint64
 
 // Buffer as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkBuffer.html
-type Buffer unsafe.Pointer
+type Buffer uint64
 
 // Image as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkImage.html
-type Image unsafe.Pointer
+type Image uint64
 
 // Event as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkEvent.html
-type Event unsafe.Pointer
+type Event uint64
 
 // QueryPool as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkQueryPool.html
-type QueryPool unsafe.Pointer
+type QueryPool uint64
 
 // BufferView as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkBufferView.html
-type BufferView unsafe.Pointer
+type BufferView uint64
 
 // ImageView as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkImageView.html
-type ImageView unsafe.Pointer
+type ImageView uint64
 
 // ShaderModule as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkShaderModule.html
-type ShaderModule unsafe.Pointer
+type ShaderModule uint64
 
 // PipelineCache as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPipelineCache.html
-type PipelineCache unsafe.Pointer
+type PipelineCache uint64
 
 // PipelineLayout as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPipelineLayout.html
-type PipelineLayout unsafe.Pointer
+type PipelineLayout uint64
 
 // RenderPass as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkRenderPass.html
-type RenderPass unsafe.Pointer
+type RenderPass uint64
 
 // Pipeline as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPipeline.html
-type Pipeline unsafe.Pointer
+type Pipeline uint64
 
 // DescriptorSetLayout as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorSetLayout.html
-type DescriptorSetLayout unsafe.Pointer
+type DescriptorSetLayout uint64
 
 // Sampler as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSampler.html
-type Sampler unsafe.Pointer
+type Sampler uint64
 
 // DescriptorPool as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorPool.html
-type DescriptorPool unsafe.Pointer
+type DescriptorPool uint64
 
 // DescriptorSet as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorSet.html
-type DescriptorSet unsafe.Pointer
+type DescriptorSet uint64
 
 // Framebuffer as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkFramebuffer.html
-type Framebuffer unsafe.Pointer
+type Framebuffer uint64
 
 // CommandPool as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkCommandPool.html
-type CommandPool unsafe.Pointer
+type CommandPool uint64
 
 // InstanceCreateFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkInstanceCreateFlags.html
 type InstanceCreateFlags uint32
@@ -1486,10 +1486,10 @@ type BaseInStructure struct {
 }
 
 // SamplerYcbcrConversion as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSamplerYcbcrConversion.html
-type SamplerYcbcrConversion unsafe.Pointer
+type SamplerYcbcrConversion uint64
 
 // DescriptorUpdateTemplate as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorUpdateTemplate.html
-type DescriptorUpdateTemplate unsafe.Pointer
+type DescriptorUpdateTemplate uint64
 
 // SubgroupFeatureFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSubgroupFeatureFlags.html
 type SubgroupFeatureFlags uint32
@@ -2083,7 +2083,7 @@ type PhysicalDeviceShaderDrawParameterFeatures struct {
 }
 
 // Surface as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSurfaceKHR
-type Surface unsafe.Pointer
+type Surface uint64
 
 // SurfaceTransformFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSurfaceTransformFlagsKHR
 type SurfaceTransformFlags uint32
@@ -2112,7 +2112,7 @@ type SurfaceFormat struct {
 }
 
 // Swapchain as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSwapchainKHR
-type Swapchain unsafe.Pointer
+type Swapchain uint64
 
 // SwapchainCreateFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSwapchainCreateFlagsKHR
 type SwapchainCreateFlags uint32
@@ -2205,10 +2205,10 @@ type DeviceGroupSwapchainCreateInfo struct {
 }
 
 // Display as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDisplayKHR
-type Display unsafe.Pointer
+type Display uint64
 
 // DisplayMode as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDisplayModeKHR
-type DisplayMode unsafe.Pointer
+type DisplayMode uint64
 
 // DisplayPlaneAlphaFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDisplayPlaneAlphaFlagsKHR
 type DisplayPlaneAlphaFlags uint32
@@ -2578,7 +2578,7 @@ type PhysicalDeviceVulkanMemoryModelFeatures struct {
 }
 
 // DebugReportCallback as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDebugReportCallbackEXT.html
-type DebugReportCallback unsafe.Pointer
+type DebugReportCallback uint64
 
 // DebugReportFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDebugReportFlagsEXT.html
 type DebugReportFlags uint32
@@ -3325,7 +3325,7 @@ type ImageDrmFormatModifierProperties struct {
 }
 
 // ValidationCache as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkValidationCacheEXT.html
-type ValidationCache unsafe.Pointer
+type ValidationCache uint64
 
 // ValidationCacheCreateFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkValidationCacheCreateFlagsEXT.html
 type ValidationCacheCreateFlags uint32
@@ -3484,7 +3484,7 @@ type PipelineViewportCoarseSampleOrderStateCreateInfoNV struct {
 }
 
 // AccelerationStructureNVX as declared in https://www.khronos.org/registry/vulkan/specs/1.0-extensions/xhtml/vkspec.html#VkAccelerationStructureNVX
-type AccelerationStructureNVX unsafe.Pointer
+type AccelerationStructureNVX uint64
 
 // GeometryFlagsNVX type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-extensions/xhtml/vkspec.html#VkGeometryFlagsNVX
 type GeometryFlagsNVX uint32

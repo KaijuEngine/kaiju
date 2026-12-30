@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"fmt"
-	"unsafe"
 
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -14,6 +13,6 @@ func (g *GPUSurface) createImpl(instance *GPUInstance, window RenderingContainer
 	if result != vulkan_const.Success {
 		return fmt.Errorf("vkCreateMetalSurfaceEXT: %d", result)
 	}
-	g.handle = unsafe.Pointer(surface)
+	g.handle = uint64(surface)
 	return nil
 }

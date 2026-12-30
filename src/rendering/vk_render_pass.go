@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"unsafe"
 
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -710,7 +709,7 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 		return errors.New("failed to create the render pass")
 	}
 	p.Handle = handle
-	device.LogicalDevice.dbg.track(unsafe.Pointer(p.Handle))
+	device.LogicalDevice.dbg.track(uint64(p.Handle))
 	if _, ok := shadowCascadeIndex(r.Name); ok && p.supportsLocalAtlas() {
 		// Resume a directional split from its retained rigid depth. The
 		// first split also serves the persistent local shadow atlas.
@@ -718,7 +717,7 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 		var atlas vk.RenderPass
 		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &atlas) == vulkan_const.Success {
 			p.atlasLoad = atlas
-			device.LogicalDevice.dbg.track(unsafe.Pointer(atlas))
+			device.LogicalDevice.dbg.track(uint64(atlas))
 		} else {
 			slog.Warn("Could not create shadow load pass", "pass", r.Name)
 		}
@@ -734,7 +733,7 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 		var continuation vk.RenderPass
 		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &continuation) == vulkan_const.Success {
 			p.continuation = continuation
-			device.LogicalDevice.dbg.track(unsafe.Pointer(continuation))
+			device.LogicalDevice.dbg.track(uint64(continuation))
 		} else {
 			slog.Warn("Could not create opaque continuation, disabling current-frame depth culling")
 		}
@@ -817,16 +816,16 @@ func (p *RenderPass) Destroy(device *GPUDevice) {
 	}
 	if p.atlasLoad != vk.NullRenderPass {
 		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.atlasLoad, nil)
-		device.LogicalDevice.dbg.remove(unsafe.Pointer(p.atlasLoad))
+		device.LogicalDevice.dbg.remove(uint64(p.atlasLoad))
 		p.atlasLoad = vk.NullRenderPass
 	}
 	if p.continuation != vk.NullRenderPass {
 		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.continuation, nil)
-		device.LogicalDevice.dbg.remove(unsafe.Pointer(p.continuation))
+		device.LogicalDevice.dbg.remove(uint64(p.continuation))
 		p.continuation = vk.NullRenderPass
 	}
 	vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.Handle, nil)
-	device.LogicalDevice.dbg.remove(unsafe.Pointer(p.Handle))
+	device.LogicalDevice.dbg.remove(uint64(p.Handle))
 	p.Handle = vk.NullRenderPass
 	device.DestroyFrameBuffer(p.Buffer)
 	device.LogicalDevice.dbg.remove(p.Buffer.Handle)
@@ -842,7 +841,7 @@ func (p *RenderPass) Destroy(device *GPUDevice) {
 		// setupSubpass allocates a descriptor set + pool for every render-pass
 		// (re)construction. Without freeing them here, each swap-chain remake
 		// (which reconstructs every render pass) leaks one descriptor set per
-		// subpass — the combine/composite subpass in particular — growing the
+		// subpass â€” the combine/composite subpass in particular â€” growing the
 		// descriptor pool's backing argument buffer until a draw binds past its
 		// end and the Metal driver faults (the climbing spvDescriptorSet0 offset).
 		if sp.descriptorPool.IsValid() || len(validDescriptorSets(sp.descriptorSets)) > 0 {

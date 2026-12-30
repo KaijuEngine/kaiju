@@ -98,7 +98,12 @@ type DrawInstance interface {
 	SetModel(model matrix.Mat4)
 	UpdateModel(viewCuller ViewCuller, container geometry.AABB)
 	DataPointer() unsafe.Pointer
-	// Returns true if it should write the data, otherwise false
+	// UpdateBoundData prepares the data at BoundDataPointer and reports
+	// whether the renderer should copy it for this draw. The renderer may
+	// call this method multiple times per frame, including for shadow
+	// cascades and picking passes before the surface draws. Repeated calls
+	// with unchanged inputs must produce the same pose. Advance animation
+	// time in the game update loop.
 	UpdateBoundData() bool
 	BoundDataPointer() unsafe.Pointer
 	InstanceBoundDataSize() int

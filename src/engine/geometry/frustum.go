@@ -14,6 +14,8 @@ type Frustum struct {
 	Planes [6]Plane
 }
 
+// ExtractPlanes sets the six inward-facing planes for a view-projection
+// matrix with clip depth between zero and W. Planes are not normalized.
 func (f *Frustum) ExtractPlanes(vp matrix.Mat4) {
 	// Left
 	f.Planes[0].Normal = matrix.Vec3{vp[3] + vp[0], vp[7] + vp[4], vp[11] + vp[8]}
@@ -27,9 +29,9 @@ func (f *Frustum) ExtractPlanes(vp matrix.Mat4) {
 	// Top
 	f.Planes[3].Normal = matrix.Vec3{vp[3] - vp[1], vp[7] - vp[5], vp[11] - vp[9]}
 	f.Planes[3].Dot = vp[15] - vp[13]
-	// Near
-	f.Planes[4].Normal = matrix.Vec3{vp[3] + vp[2], vp[7] + vp[6], vp[11] + vp[10]}
-	f.Planes[4].Dot = vp[15] + vp[14]
+	// Near (clip Z >= 0)
+	f.Planes[4].Normal = matrix.Vec3{vp[2], vp[6], vp[10]}
+	f.Planes[4].Dot = vp[14]
 	// Far
 	f.Planes[5].Normal = matrix.Vec3{vp[3] - vp[2], vp[7] - vp[6], vp[11] - vp[10]}
 	f.Planes[5].Dot = vp[15] - vp[14]

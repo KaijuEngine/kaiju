@@ -551,6 +551,12 @@ func (g *GPUDevice) textureReadRegionImpl(id *TextureId, rect matrix.Vec4i) ([]b
 
 func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSize uintptr) ([]byte, error) {
 	g.flushPendingImageWritesSync()
+	// A queued upload can establish the first usable layout. A readback
+	// must restore that layout, and neither initial layout is a valid
+	// destination for the return transition.
+	if id.Layout == gpu_types.ImageLayoutUndefined || id.Layout == gpu_types.ImageLayoutPreinitialized {
+		return nil, errors.New("cannot read a texture before its first upload or render")
+	}
 	origLayout := id.Layout
 	origAccess := id.Access
 	const transferSrcLayout = gpu_types.ImageLayoutTransferSrcOptimal

@@ -52,7 +52,7 @@ func TestLocalAtlasVulkanFallbackUpload(t *testing.T) {
 	device := &GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{view.Key(): state}}
 	limits := &device.PhysicalDevice.Properties.Limits
 	limits.MaxImageDimension2D, limits.MaxFramebufferWidth, limits.MaxFramebufferHeight = 4096, 4096, 2048
-	pass := &RenderPass{atlasLoad: vk.RenderPass(unsafe.Pointer(new(byte)))}
+	pass := &RenderPass{atlasLoad: vk.RenderPass(1)}
 	pass.construction.AttachmentDescriptions = []RenderPassAttachmentDescriptionCompiled{{Format: gpu_types.FormatD16Unorm}}
 	d := &Drawings{plan: []passStep{{shadow: true}}, renderPassGroups: []RenderPassGroup{{renderPass: pass, layers: RenderLayerWorld}}}
 	if err := device.drawLocalShadows(d, view, state); err != nil {

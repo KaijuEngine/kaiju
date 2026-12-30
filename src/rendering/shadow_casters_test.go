@@ -27,6 +27,7 @@ func TestShadowCasterFrustum(t *testing.T) {
 	inv.Inverse()
 	var full geometry.Frustum
 	full.ExtractPlanes(m)
+	full.Planes[4].Dot = 1 + m[14] // Include the upstream caster margin.
 	if shadowCasterFrustum(m, shadowUpdate{}) != full {
 		t.Fatal("full draw must use the entire cascade")
 	}

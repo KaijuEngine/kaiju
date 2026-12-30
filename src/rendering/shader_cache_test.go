@@ -8,7 +8,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 )
@@ -17,7 +16,7 @@ func TestShaderCacheReloadQueuesDestroyForCreatePending(t *testing.T) {
 	cache := NewShaderCache(nil, nil)
 	shader := NewShader(ShaderDataCompiled{Name: "test"})
 	shader.RenderId = ShaderId{
-		graphicsPipeline: gpu_types.Pipeline{gpu_types.GpuHandle{Handle: unsafe.Pointer(&testReadyMeshHandle)}},
+		graphicsPipeline: gpu_types.Pipeline{GpuHandle: gpu_types.GpuHandle{Handle: 1}},
 	}
 	cache.shaders[shader.data.Name] = shader
 

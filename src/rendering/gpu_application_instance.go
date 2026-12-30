@@ -45,7 +45,7 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 	if err := g.Setup(window, app); err != nil {
 		return err
 	}
-	g.dbg.track(g.handle)
+	g.dbg.track(uint64(uintptr(g.handle)))
 	if err := g.Surface.Create(&g.GPUInstance, window); err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (g *GPUApplicationInstance) Destroy() {
 	if g.dbg == nil {
 		return
 	}
-	g.dbg.remove(g.handle)
+	g.dbg.remove(uint64(uintptr(g.handle)))
 	for i := range g.Devices {
 		device := &g.Devices[i]
 		if !device.LogicalDevice.IsValid() {

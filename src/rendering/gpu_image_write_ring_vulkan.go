@@ -73,6 +73,10 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 		if uintptr(len(requests[i].Pixels)) < need {
 			continue
 		}
+		if n := len(cloned); n > 0 && cloned[n-1].Region == rect {
+			cloned[n-1].Pixels = requests[i].Pixels[:need]
+			continue
+		}
 		cloned = append(cloned, stagedImageWrite{GPUImageWriteRequest: GPUImageWriteRequest{
 			Region: rect, Pixels: requests[i].Pixels[:need],
 		}})
@@ -90,17 +94,33 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	if texture.rayImage != nil && bpp == 4 && !packed {
 		texture.rayImage = texture.rayImage.updated(cloned)
 	}
+	// Fold consecutive replacements into the last owned payload. Keep
+	// intervening writes in order even if they cover only part of a tile.
+	var pending *pendingImageWrite
+	for i := range g.pendingImageWrites {
+		pw := &g.pendingImageWrites[i]
+		if pw.texture == texture && pw.current() {
+			pending = pw
+			break
+		}
+	}
+	if pending != nil {
+		last := pending.requests[len(pending.requests)-1]
+		if last.Region == cloned[0].Region && len(last.Pixels) == len(cloned[0].Pixels) {
+			copy(last.Pixels, cloned[0].Pixels)
+			totalBytes -= uintptr(len(last.Pixels))
+			cloned = cloned[1:]
+		}
+	}
 	slab := make([]byte, totalBytes)
 	for i := range cloned {
 		n := copy(slab, cloned[i].Pixels)
 		cloned[i].Pixels = slab[:n:n]
 		slab = slab[n:]
 	}
-	for i := range g.pendingImageWrites {
-		if g.pendingImageWrites[i].texture == texture && g.pendingImageWrites[i].current() {
-			g.pendingImageWrites[i].requests = append(g.pendingImageWrites[i].requests, cloned...)
-			return nil
-		}
+	if pending != nil {
+		pending.requests = append(pending.requests, cloned...)
+		return nil
 	}
 	g.pendingImageWrites = append(g.pendingImageWrites, pendingImageWrite{
 		texture:  texture,
@@ -265,8 +285,7 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 		}
 		g.TransitionImageLayout(id, gpu_types.ImageLayoutTransferDstOptimal,
 			gpu_types.ImageAspectColorBit, gpu_types.AccessTransferWriteBit, cmd)
-		vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuf.Handle), vk.Image(id.Image.Handle),
-			vulkan_const.ImageLayoutTransferDstOptimal, uint32(len(regions)), &regions[0])
+		recordImageRegionCopies(cmd, stagingBuf, id.Image, regions)
 		pw.texture.contentRevision++
 		if id.MipLevels > 1 {
 			filter := gpu_types.FilterLinear

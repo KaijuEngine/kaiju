@@ -316,7 +316,7 @@ func (g *GPUPhysicalDevice) PadBufferSize(size uintptr) uintptr {
 	return alignedSize
 }
 
-func (g *GPUPhysicalDevice) RefreshSurfaceCapabilities(surface unsafe.Pointer) {
+func (g *GPUPhysicalDevice) RefreshSurfaceCapabilities(surface uint64) {
 	defer tracing.NewRegion("GPUPhysicalDevice.RefreshSurfaceCapabilities").End()
 	if err := g.refreshSurfaceCapabilitiesImpl(surface); err != nil {
 		slog.Warn("failed to refresh surface capabilities", "error", err)

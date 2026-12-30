@@ -270,16 +270,18 @@ func (m *Mat4) Orthographic(left, right, bottom, top, near, far Float) {
 	m[x3y3] = 1.0
 }
 
+// Perspective maps the view-space planes at -nearVal and -farVal
+// to depths 0 and 1 after the perspective divide.
 func (m *Mat4) Perspective(fovy, aspect, nearVal, farVal Float) {
 	var f, fn Float
 	m.Zero()
 	f = 1.0 / Tan(fovy*0.5)
-	fn = 1.0 / (nearVal - farVal)
+	fn = farVal / (nearVal - farVal)
 	m[x0y0] = f / aspect
 	m[x1y1] = projectionY(f)
-	m[x2y2] = (nearVal + farVal) * fn
+	m[x2y2] = fn
 	m[x3y2] = -1.0
-	m[x2y3] = 2.0 * nearVal * farVal * fn
+	m[x2y3] = nearVal * fn
 }
 
 func (m *Mat4) Translate(translation Vec3) {

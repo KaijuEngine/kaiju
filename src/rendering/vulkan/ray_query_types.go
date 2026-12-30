@@ -11,7 +11,7 @@ import (
 type DeviceAddress = uint64
 type DeviceOrHostAddressKHR struct{ DeviceAddress DeviceAddress }
 type DeviceOrHostAddressConstKHR = DeviceOrHostAddressKHR
-type AccelerationStructureKHR unsafe.Pointer
+type AccelerationStructureKHR uint64
 
 type PhysicalDeviceBufferDeviceAddressFeatures struct {
 	SType                            vulkan_const.StructureType
