@@ -16,6 +16,15 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
+func (fs *FileSystem) stockRuntime() (EngineConfig, string, error) {
+	cfg, err := fs.EngineConfig()
+	if err != nil || cfg.Mode == "embedded" {
+		return cfg, fs.FullPath(KaijuSrcFolder), err
+	}
+	root, err := fs.EngineRoot()
+	return cfg, root, err
+}
+
 func (pfs *FileSystem) copyStockContent() error {
 	defer tracing.NewRegion("FileSystem.copyStockContent").End()
 	slog.Info("copying stock content to the project database")

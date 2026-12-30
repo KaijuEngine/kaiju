@@ -1288,7 +1288,7 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 			nTex = blankTex
 		}
 		specs = append(specs, combinedTargetSpec{
-			premultiplied: p.construction.Name == "ui_css",
+			premultiplied: p.construction.premultiplied,
 			scene:         p.construction.Name == "opaque",
 			sort:          passes[i].construction.Sort,
 			color:         tex,

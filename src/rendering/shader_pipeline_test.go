@@ -190,6 +190,29 @@ func TestShaderPipelineCompile(t *testing.T) {
 	}
 }
 
+func TestUIPipelinePreservesCoverage(t *testing.T) {
+	data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/pipelines/ui.shaderpipeline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pipeline ShaderPipelineData
+	if err := json.Unmarshal(data, &pipeline); err != nil {
+		t.Fatal(err)
+	}
+	// A translucent fragment from a custom control must leave an opaque
+	// panel beneath it opaque when the UI is combined with the scene.
+	if len(pipeline.ColorBlendAttachments) != 1 {
+		t.Fatalf("UI blend attachments = %d, want 1", len(pipeline.ColorBlendAttachments))
+	}
+	b := pipeline.ColorBlendAttachments[0]
+	if !b.BlendEnable || b.SrcColorBlendFactor != "SrcAlpha" ||
+		b.DstColorBlendFactor != "OneMinusSrcAlpha" || b.ColorBlendOp != "Add" ||
+		b.SrcAlphaBlendFactor != "One" ||
+		b.DstAlphaBlendFactor != "OneMinusSrcAlpha" || b.AlphaBlendOp != "Add" {
+		t.Fatalf("UI blend loses destination coverage: %+v", b)
+	}
+}
+
 func TestEditorPickShaderPipelineAsset(t *testing.T) {
 	data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/pipelines/editor_pick.shaderpipeline")
 	if err != nil {

@@ -28,6 +28,9 @@ type RenderPassData struct {
 	Width                  int
 	Height                 int
 	SkipCombine            bool
+	// Premultiplied tells the compositor that the overlay's RGB already
+	// includes its alpha. The default is straight alpha.
+	Premultiplied bool `json:",omitempty"`
 }
 
 type RenderPassAttachmentDescription struct {
@@ -120,6 +123,7 @@ type RenderPassDataCompiled struct {
 	ImageClears            []RenderPassAttachmentImageClear
 	Subpass                []RenderPassSubpassDataCompiled
 	SkipCombine            bool
+	premultiplied          bool
 	depthPyramid           bool
 	currentDepth           bool
 	rootDepth              bool
@@ -219,6 +223,8 @@ func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 		SubpassDescriptions:    make([]RenderPassSubpassDescriptionCompiled, len(d.SubpassDescriptions)),
 		SubpassDependencies:    make([]RenderPassSubpassDependencyCompiled, len(d.SubpassDependencies)),
 		SkipCombine:            d.SkipCombine,
+		// CSS predates this flag. The scene has its own path.
+		premultiplied: d.Name == "ui_css" || d.Premultiplied && d.Name != "opaque",
 	}
 	c.ImageClears = make([]RenderPassAttachmentImageClear, 0, len(d.AttachmentDescriptions))
 	for i := range d.AttachmentDescriptions {
