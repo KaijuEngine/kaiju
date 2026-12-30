@@ -649,6 +649,58 @@ func TestDragStartsFromPressedElement(t *testing.T) {
 	sc.step(leftUp)
 }
 
+// The list and its scroll bar update in separate chunks. Leaving the list
+// before release hides the bar, which must still take the next press.
+func TestParallelListScrollBarDrag(t *testing.T) {
+	s := newUIPerfScene(t, 50, false)
+	s.man.Group.SetThreaded()
+	s.man.fullUpdates = true
+	list := s.content
+	list.EnableCSSPaint()
+	defer s.man.paint.release(list.PanelData().paint)
+	list.DontFitContent()
+	list.layout.Scale(1800, 500)
+	list.SetScrollDirection(PanelScrollDirectionVertical)
+	bar := list.PanelData().scrollBarY.Base()
+	s.frame()
+	w := s.host.Window
+
+	for range 2 {
+		s.pointAt(list.Base(), 0, 0)
+		s.frame()
+		s.settleCursor()
+		s.frame()
+		if !bar.IsActive() {
+			t.Fatal("hovering the list did not show the scroll bar")
+		}
+
+		s.pointAt(bar, 0, 0)
+		w.Mouse.SetDown(hid.MouseButtonLeft)
+		w.Cursor.Poll()
+		s.frame()
+		s.man.Group.lateUpdate()
+		before := list.ScrollY()
+		s.pointAt(bar, 0, -20)
+		s.frame()
+		s.man.Group.lateUpdate()
+		if list.ScrollY() <= before {
+			t.Fatal("dragging the scroll bar did not scroll the list")
+		}
+
+		s.pointAt(s.root().Base(), 920, 0)
+		s.frame()
+		s.man.Group.lateUpdate()
+		s.settleCursor()
+		w.Mouse.SetUp(hid.MouseButtonLeft)
+		w.Cursor.Poll()
+		s.frame()
+		s.man.Group.lateUpdate()
+		if bar.IsActive() || bar.IsDown() || len(s.man.holders) != 0 {
+			t.Fatalf("after release, bar active %v, pressed %v, holders %d", bar.IsActive(), bar.IsDown(), len(s.man.holders))
+		}
+	}
+}
+
 func TestPointerFramesMatchFullUpdates(t *testing.T) {
 	scripts := []struct {
 		name  string

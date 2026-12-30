@@ -498,7 +498,15 @@ func (p *Panel) update(deltaTime float64) {
 		pd.scrollBarDrag = matrix.Vec2Zero()
 		pd.scrollBarStart = -1
 	}
-	p.updateScrollBars()
+	if pd.scrollBarX != nil || pd.scrollBarY != nil {
+		if man := p.man.Value(); man != nil {
+			man.updateMu.Lock()
+			man.scrollPanels = append(man.scrollPanels, p)
+			man.updateMu.Unlock()
+		} else {
+			p.updateScrollBars()
+		}
+	}
 	if !pd.flags.isFrozen() {
 		if p.flags.isDown() && pd.flags.isDragging() {
 			if pd.flags.allowClickThrough() {
@@ -2526,6 +2534,11 @@ func (p *Panel) createScrollBar() *Panel {
 	sb.layout.SetPositioning(PositioningAbsolute)
 	sb.layout.Scale(scrollBarWidth, scrollBarWidth)
 	sb.layout.SetZ(10)
+	sb.entity.OnDeactivate.Add(func() {
+		// A hidden bar misses the release. Its panel still owns the drag
+		// until the button comes up (see holdPointer).
+		sb.flags &^= uiBitsIsDown | uiBitsIsRightDown | uiBitsDrag | uiBitsCantMiss
+	})
 	sb.Base().AddEvent(EventTypeEnter, func() {
 		sb.EnforceColor(matrix.NewColor(0.575, 0.575, 0.575, 1.0))
 	})
@@ -2559,9 +2572,6 @@ func (p *Panel) positionScrollBar(bar *Panel, x, y float32) {
 
 func (p *Panel) updateScrollBars() {
 	pd := p.PanelData()
-	if pd.scrollBarX == nil && pd.scrollBarY == nil {
-		return
-	}
 	if pd.scrollBarsHidden {
 		if pd.scrollBarX != nil {
 			pd.scrollBarX.Base().Hide()

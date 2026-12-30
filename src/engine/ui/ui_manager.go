@@ -77,6 +77,9 @@ type Manager struct {
 	updateMu            sync.Mutex
 	updates, updateWork []*UI
 	hits                hitIndex
+	// Panels with scroll bars updated this frame. A bar has its own
+	// update, so each panel moves or hides it only after all workers finish.
+	scrollPanels []*Panel
 	// targets are the elements this frame updates when it does not update
 	// every element (see updateTargets).
 	targets []*UI
@@ -188,6 +191,10 @@ func (man *Manager) update(deltaTime float64) {
 	default:
 		man.updateIdle()
 	}
+	for _, panel := range man.scrollPanels {
+		panel.updateScrollBars()
+	}
+	man.scrollPanels = klib.WipeSlice(man.scrollPanels)
 	if input.pressed {
 		man.Group.dragSource = man.pressedDragSource()
 	}
