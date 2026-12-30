@@ -646,6 +646,27 @@ func TestLayoutDoesNotRevealScrollBars(t *testing.T) {
 	if !x.IsActive() || !y.IsActive() || x.Layout().PixelSize().X() <= scrollBarWidth || y.Layout().PixelSize().Y() <= scrollBarWidth {
 		t.Fatal("hovering did not size and show both bars")
 	}
+	checkEdges := func() {
+		t.Helper()
+		firstX, firstY := x.entity.Transform.WorldPosition(), y.entity.Transform.WorldPosition()
+		clipX, clipY := x.selfScissor(), y.selfScissor()
+		s.settleCursor()
+		s.frame()
+		if x.entity.Transform.WorldPosition() != firstX || x.selfScissor() != clipX {
+			t.Error("horizontal bar moved or changed its clip a frame late")
+		}
+		if y.entity.Transform.WorldPosition() != firstY || y.selfScissor() != clipY {
+			t.Error("vertical bar moved or changed its clip a frame late")
+		}
+	}
+	checkEdges()
+	list.SetScrollY(50)
+	list.SetScrollX(28)
+	s.frame()
+	checkEdges()
+	list.layout.Scale(580, 140)
+	s.frame()
+	checkEdges()
 	s.pointAt(s.root().Base(), 920, 0)
 	s.frame()
 	if x.IsActive() || y.IsActive() {

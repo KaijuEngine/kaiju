@@ -2540,8 +2540,18 @@ func (p *Panel) createScrollBar() *Panel {
 	return sb
 }
 
-func (p *Panel) positionScrollBar(bar *Panel, x, y float32) {
+// Scroll bars move after layout. Place the handle and clip it at the
+// edge before this frame's paint, just as we do for the pressed caret.
+func (p *Panel) positionScrollBar(bar *Panel, x, y, width, height float32) {
+	previous := bar.layout.Offset()
+	resized := bar.layout.Scale(width, height)
 	bar.layout.SetOffset(x, y)
+	if resized || bar.layout.Offset() != previous || !bar.Base().IsActive() {
+		layoutFloating(&bar.layout)
+		bar.Base().GenerateScissor()
+		bar.Base().paintChanged()
+	}
+	bar.Base().Show()
 }
 
 func (p *Panel) updateScrollBars() {
@@ -2583,9 +2593,7 @@ func (p *Panel) updateScrollBars() {
 				}
 			}
 			offsetX := (pd.scroll.X() / maxX) * (panelW - barW)
-			pd.scrollBarX.layout.Scale(float32(barW), 12)
-			p.positionScrollBar(pd.scrollBarX, float32(offsetX), float32(y))
-			pd.scrollBarX.Base().Show()
+			p.positionScrollBar(pd.scrollBarX, float32(offsetX), float32(y), float32(barW), 12)
 		} else {
 			pd.scrollBarX.Base().Hide()
 		}
@@ -2607,9 +2615,7 @@ func (p *Panel) updateScrollBars() {
 				}
 			}
 			offsetY := (-pd.scroll.Y() / maxY) * (panelH - barH)
-			pd.scrollBarY.layout.Scale(scrollThumbThickness, float32(barH))
-			p.positionScrollBar(pd.scrollBarY, float32(x), float32(offsetY))
-			pd.scrollBarY.Base().Show()
+			p.positionScrollBar(pd.scrollBarY, float32(x), float32(offsetY), scrollThumbThickness, float32(barH))
 		} else {
 			pd.scrollBarY.Base().Hide()
 		}
