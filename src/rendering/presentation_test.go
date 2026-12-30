@@ -16,20 +16,21 @@ func TestPresentModeSelection(t *testing.T) {
 	const fifo, mailbox, immediate = gpu_types.PresentModeFifo, gpu_types.PresentModeMailbox, gpu_types.PresentModeImmediate
 	type modes = []gpu_types.PresentMode
 	for _, tc := range []struct {
-		list      modes
-		auto, off gpu_types.PresentMode
+		list                        modes
+		auto, off, requestedMailbox gpu_types.PresentMode
 	}{
-		{modes{fifo}, fifo, fifo},
-		{modes{fifo, immediate}, fifo, immediate},
-		{modes{fifo, mailbox}, mailbox, mailbox},
-		{modes{fifo, mailbox, immediate}, mailbox, immediate},
-		{modes{mailbox, fifo, immediate}, mailbox, immediate},
-		{modes{mailbox, immediate, fifo}, mailbox, immediate},
-		{modes{-1, fifo, fifo, gpu_types.PresentModeFifoRelaxed}, fifo, fifo},
+		{modes{fifo}, fifo, fifo, fifo},
+		{modes{fifo, immediate}, immediate, immediate, fifo},
+		{modes{immediate, fifo, gpu_types.PresentModeFifoRelaxed}, immediate, immediate, fifo},
+		{modes{fifo, mailbox}, mailbox, mailbox, mailbox},
+		{modes{fifo, mailbox, immediate}, mailbox, immediate, mailbox},
+		{modes{mailbox, fifo, immediate}, mailbox, immediate, mailbox},
+		{modes{mailbox, immediate, fifo}, mailbox, immediate, mailbox},
+		{modes{-1, fifo, fifo, gpu_types.PresentModeFifoRelaxed}, fifo, fifo, fifo},
 	} {
 		for range 2 {
 			for request, want := range map[display.PresentMode]gpu_types.PresentMode{
-				display.PresentModeAuto: tc.auto, display.PresentModeMailbox: tc.auto,
+				display.PresentModeAuto: tc.auto, display.PresentModeMailbox: tc.requestedMailbox,
 				display.PresentModeNoVSync: tc.off, display.PresentModeVSync: fifo,
 			} {
 				got, err := selectPresentMode(request, tc.list)
@@ -44,6 +45,27 @@ func TestPresentModeSelection(t *testing.T) {
 		if _, err := selectPresentMode(display.PresentModeAuto, list); err == nil {
 			t.Fatalf("accepted invalid list %v", list)
 		}
+	}
+}
+
+func TestAutoPresentationWithoutMailbox(t *testing.T) {
+	var d GPUDevice
+	d.presentation.init(display.PresentModeAuto)
+	d.PhysicalDevice.PresentModes = []gpu_types.PresentMode{gpu_types.PresentModeFifo, gpu_types.PresentModeImmediate}
+	chain := &d.LogicalDevice.SwapChain
+	chain.Handle = 1
+	chain.Extent = matrix.Vec2i{640, 480}
+	chain.presentMode = chain.SelectPresentMode(&d.PhysicalDevice)
+	if chain.presentMode != gpu_types.PresentModeImmediate || d.needsSwapChain(640, 480) {
+		t.Fatal("Auto did not select the available Immediate mode at startup")
+	}
+	if err := d.SetPresentMode(display.PresentModeMailbox); err != nil || !d.needsSwapChain(640, 480) {
+		t.Fatal("an explicit Mailbox preference should switch to FIFO")
+	}
+	chain.presentMode = gpu_types.PresentModeFifo
+	d.presentation.finish(display.PresentModeMailbox, chain.policy(), nil)
+	if err := d.SetPresentMode(display.PresentModeAuto); err != nil || !d.needsSwapChain(640, 480) {
+		t.Fatal("returning to Auto should switch back to Immediate")
 	}
 }
 

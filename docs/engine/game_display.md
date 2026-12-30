@@ -119,14 +119,17 @@ the order of the modes reported by the driver no longer affects the result.
 
 | Preference | Vulkan, in priority order | Direct3D 12 |
 | --- | --- | --- |
-| `PresentModeAuto` | Mailbox, FIFO | DXGI flip |
+| `PresentModeAuto` | Mailbox, Immediate, FIFO | DXGI flip |
 | `PresentModeVSync` | FIFO | VSync |
 | `PresentModeNoVSync` | Immediate, Mailbox, FIFO | Allow tearing if supported, otherwise DXGI flip |
 | `PresentModeMailbox` | Mailbox, FIFO | DXGI flip |
 
 Mailbox replaces a waiting frame with the newest frame before refresh.
-[DXGI flip](direct3d12.md#presentation) approximates this behavior. No VSync
-permits tearing. These controls leave the game's frame rate limit unchanged.
+[DXGI flip](direct3d12.md#presentation) approximates this behavior. On Vulkan,
+Auto can tear if Mailbox is unavailable and Immediate is supported. Choose
+`PresentModeMailbox` for a tear-free fallback to FIFO, or `PresentModeVSync`
+to always request FIFO. No VSync permits tearing. These controls leave the
+game's frame rate limit unchanged.
 
 Embed a settings value like this one in your game or implement
 `bootstrap.PresentModeProvider` directly on the game. Load the saved choice

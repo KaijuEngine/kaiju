@@ -23,6 +23,11 @@ try {
         $game = Start-Process -FilePath "$p/build/game.exe" -WorkingDirectory "$p/build" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$dir/stdout.log" -RedirectStandardError "$dir/stderr.log"
         if (!$game.WaitForExit(900000)) { throw "Timed out on $adapter, check PID $($game.Id)" }
         if ($game.ExitCode -ne 0) { throw "Game exit $($game.ExitCode), see $dir" }
+        # Older renderers continued updating after a device loss and could
+        # write a successful report with implausibly high CPU-only FPS.
+        if (Select-String -LiteralPath "$dir/stderr.log" -Quiet -Pattern 'VK_ERROR_DEVICE_LOST|"(result|code)"\s*:\s*-4\b') {
+            throw "Vulkan device lost on $adapter, discard the run in $dir"
+        }
         $r = Get-Content -Raw -LiteralPath "$dir/report.json" | ConvertFrom-Json
         if ($r.Adapter -ne $adapter) { throw "Wrong GPU selected, got $($r.Adapter)" }
         if ($r.Error) { throw $r.Error }
@@ -30,7 +35,9 @@ try {
         Write-Output "$($r.Device) $($r.Raster -join 'x') $($r.RequestedPresentation) $dir"
         $r.Runs | ForEach-Object {
             if ($_.CaptureError) { Write-Warning $_.CaptureError }
-            if ($_.TimingError) { Write-Warning $_.TimingError }
+            if ($_.TimingError -or $_.TimestampFrames -ne $r.Frames) {
+                throw "Incomplete GPU timings for $($_.Mode) run $($_.Iteration), see $dir"
+            }
             [pscustomobject]@{
                 Mode=$_.Mode; Run=$_.Iteration; Present=$_.Presentation; FPS=$_.FPS; WallP95=$_.WallMS.P95; CPU=$_.ProcessMSPerFrame
                 GPU=$_.GPUMS.Median; GPUP95=$_.GPUMS.P95; ResidentGPU=$_.Probes.BufferBytes

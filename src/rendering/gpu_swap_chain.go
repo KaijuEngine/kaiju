@@ -183,6 +183,11 @@ func selectPresentMode(request display.PresentMode, modes []gpu_types.PresentMod
 	if request != display.PresentModeVSync && slices.Contains(modes, gpu_types.PresentModeMailbox) {
 		return gpu_types.PresentModeMailbox, nil
 	}
+	// Auto prefers Immediate over waiting for refresh without Mailbox.
+	// An explicit Mailbox request keeps its tear-free FIFO fallback.
+	if request == display.PresentModeAuto && slices.Contains(modes, gpu_types.PresentModeImmediate) {
+		return gpu_types.PresentModeImmediate, nil
+	}
 	if slices.Contains(modes, gpu_types.PresentModeFifo) {
 		return gpu_types.PresentModeFifo, nil
 	}

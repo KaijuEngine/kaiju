@@ -72,6 +72,9 @@ func (g *GPUDevice) FlushQueuedCommands() bool {
 
 func (g *GPUDevice) FlushForReadback() bool {
 	defer tracing.NewRegion("GPUDevice.FlushForReadback").End()
+	if g.FrameError() != nil {
+		return false
+	}
 	if len(g.Painter.writtenCommands) == 0 && len(g.rvtRaster.pending) == 0 {
 		return true
 	}

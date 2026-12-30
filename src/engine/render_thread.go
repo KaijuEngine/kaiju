@@ -39,11 +39,16 @@ type RenderThread struct {
 	drainWait   renderWait
 	// The automatic frame producer acquires this slot only after the
 	// previous submission and pending resource processing have completed.
-	prepared     chan *renderFrameStorage
+	prepared     chan framePreparation
 	preparedWait renderWait
 	spare        *renderFrameStorage
 	timing       *FramePreparationTiming
 	clock        chrono.HighResolutionTimer
+}
+
+type framePreparation struct {
+	slot *renderFrameStorage
+	err  error
 }
 
 // FramePreparationTiming measures the main-thread barrier and capture.
@@ -76,7 +81,7 @@ func NewRenderThread(host *Host) *RenderThread {
 		initDone: make(chan error, 1),
 		done:     make(chan error, 1),
 		stopped:  make(chan struct{}),
-		prepared: make(chan *renderFrameStorage, 1),
+		prepared: make(chan framePreparation, 1),
 		drained:  make(chan error, 1),
 	}
 }
@@ -88,7 +93,7 @@ func (host *Host) RenderThreadNextFrame() error {
 	r := host.renderThread
 	if r == nil {
 		host.Render()
-		return nil
+		return host.frameError()
 	}
 	if r.timing != nil {
 		r.clock.Start()
@@ -96,10 +101,14 @@ func (host *Host) RenderThreadNextFrame() error {
 	if err := r.enqueue(renderThreadRequest{prepare: true}); err != nil {
 		return err
 	}
-	slot, ok := renderReceive(&r.preparedWait, r.prepared)
+	prepared, ok := renderReceive(&r.preparedWait, r.prepared)
 	if !ok {
 		return errors.New("render thread stopped during frame preparation")
 	}
+	if prepared.err != nil {
+		return prepared.err
+	}
+	slot := prepared.slot
 	if r.timing != nil {
 		r.timing.Wait = r.clock.Elapsed()
 	}
@@ -160,7 +169,7 @@ func (host *Host) RenderThreadProcessPending() error {
 func (host *Host) SubmitRenderFrame(frame RenderFrame) error {
 	if host.renderThread == nil {
 		host.renderCapturedFrame(frame)
-		return nil
+		return host.frameError()
 	}
 	return host.renderThread.Submit(frame)
 }
@@ -168,7 +177,7 @@ func (host *Host) SubmitRenderFrame(frame RenderFrame) error {
 func (host *Host) SubmitRenderFrameAndWait(frame RenderFrame) error {
 	if host.renderThread == nil {
 		host.renderCapturedFrame(frame)
-		return nil
+		return host.frameError()
 	}
 	return host.renderThread.SubmitAndWait(frame)
 }
@@ -306,6 +315,16 @@ func (r *RenderThread) loop() {
 
 func (r *RenderThread) processRequest(request renderThreadRequest) error {
 	err := r.handleRequest(request)
+	// A failed preparation still owes the automatic producer a reply.
+	// Keep servicing requests until Stop tears down the renderer.
+	if request.prepare {
+		reply := framePreparation{err: err}
+		if err == nil {
+			reply.slot, r.spare = r.spare, nil
+		}
+		r.prepared <- reply
+		r.preparedWait.notify()
+	}
 	if request.done != nil {
 		request.done <- err
 		if request.done == r.drained {
@@ -315,10 +334,20 @@ func (r *RenderThread) processRequest(request renderThreadRequest) error {
 	return err
 }
 
+func (host *Host) frameError() error {
+	if host.hasValidRenderer() {
+		return host.Window.GpuInstance.PrimaryDevice().FrameError()
+	}
+	return nil
+}
+
 func (r *RenderThread) handleRequest(request renderThreadRequest) error {
 	if request.stop {
 		r.host.TeardownRenderer()
 		return nil
+	}
+	if err := r.host.frameError(); err != nil {
+		return err
 	}
 	if request.call != nil {
 		device := r.host.Window.GpuInstance.PrimaryDevice()
@@ -329,10 +358,7 @@ func (r *RenderThread) handleRequest(request renderThreadRequest) error {
 		if r.spare == nil {
 			r.spare = &renderFrameStorage{}
 		}
-		r.prepared <- r.spare
-		r.preparedWait.notify()
-		r.spare = nil
-		return nil
+		return r.host.frameError()
 	}
 	if request.slot != nil {
 		request.frame = &request.slot.frame
@@ -343,6 +369,7 @@ func (r *RenderThread) handleRequest(request renderThreadRequest) error {
 		if !r.host.renderCapturedFrame(*request.frame) && request.slot != nil {
 			r.spare = request.slot
 		}
+		return r.host.frameError()
 	}
 	return nil
 }

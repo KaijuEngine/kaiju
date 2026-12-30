@@ -71,7 +71,27 @@ Check the top-level error, each capture and timing error, the actual adapter, sw
 
 On Windows, `ProcessMSPerFrame` sums kernel and user time across game process threads over the measured interval and divides by 300. The process clock resolution, scheduling and driver workload limit precision. Treat small differences from a single run as inconclusive. Other platforms leave this metric empty.
 
-## Desktop verification with automatic sampling
+## Radeon automatic presentation retest
+
+On Windows, the Ryzen 9 7900X integrated Radeon (`1002:164e`) listed Immediate, FIFO and FIFO Relaxed in that order. The selector in `5004da663` chose Immediate. Commit `d155f4fd8` added explicit presentation preferences for [issue 894](https://github.com/KaijuEngine/kaiju/issues/894) and changed Auto to choose FIFO on this surface.
+
+The pre-probe terrain renderer at `df1c38005` reproduced the timeout on Vulkan driver 2.0.353 after a Windows restart. Use `setup.ps1 -Baseline -Repeats 9` with that checkout and the current route component. Six 300-frame rounds completed at 60.19–60.20 FPS under FIFO. Round seven stalled for 33.48 seconds and stopped producing GPU timestamps. Windows logged a watchdog reset. Restoring only the old Auto fallback in that build selected Immediate and passed nine rounds with an identical capture. A 36-round repeat measured 134.39–136.13 FPS with all 10,800 timestamps. This isolates a change in exposure to the timeout. The underlying FIFO hang remains unresolved.
+
+Vulkan Auto now prefers Mailbox, then Immediate, then FIFO on all devices. Immediate can tear. Explicit VSync and the explicit Mailbox fallback still use FIFO. The desktop script rejects runs with logged device loss or incomplete GPU timings.
+
+The current Windows GI build requested Auto at 1280 × 720. The Radeon selected Immediate and used vertex probe sampling. All 15 standard runs had 300 consecutive timestamps apiece. Baked mode averaged 132.61–133.31 FPS outdoors, 156.42 FPS with one lamp and 156.62 FPS with 100 lamps. The 100-lamp live control ran at 45.09 FPS. A separate 7,200-frame baked run repeated the 300-frame outdoor path without pausing between loops. It averaged 132.92 FPS with an 8.92 ms p95 update interval and a 12.03 ms maximum.
+
+A second baked run measured 18,000 consecutive frames at 132.84 FPS. The p95 update interval was 9.14 ms. One interval exceeded 16.67 ms and reached 16.83 ms. Both sustained tests used one 120-frame warmup and one final 48-frame readback period. To reproduce them in an isolated fixture, set `frames` to the desired count, use only baked mode and one repetition, and keep both motion paths on a 300-frame cycle by using `frame %= 300` and `min(frame, 300-frame) / 150` with floating-point division in `path.place`. The same binaries on the RTX 4080 SUPER selected Mailbox and completed all 15 standard runs and the 7,200-frame test. No new Windows watchdog reports appeared during the final suite.
+
+### Earlier diagnostics
+
+Windows reported GPU watchdog timeouts on the Ryzen 9 7900X integrated Radeon (`1002:164e`, Vulkan driver 2.0.331). Vulkan reported device loss at different calls, including image acquisition and queue submission. Waiting for graphics completion before presenting and waiting for acquisition on the CPU both failed to prevent it. Neither wait is in the renderer.
+
+Disabling driver optimization for affected Studio material pipelines completed a 7,200-frame outdoor test at 60.01 FPS, with nine intervals over 25 ms. It also reduced the 100-lamp live control to 16.26 FPS. A variant restoring optimization for local lights recovered 42.96 FPS in the live hall but lost the device on the next outdoor test. Both experiments were removed.
+
+The separate pixel-sampling outdoor test also failed with device loss. Automatic sampling still uses the vertex path on this GPU. The renderer now retains the first device-loss error, stops submitting frames and rejects subsequent screenshot requests. Recreating a lost Vulkan device in a running game remains unsupported.
+
+## Earlier desktop verification with automatic sampling
 
 Fresh Windows release builds used the same Vulkan adapters, 1280 × 720 scene and swapchain, performance preset, cameras and routes as the initial tests below. The AMD integrated GPU used vertex sampling. The RTX 4080 SUPER used pixel sampling. The report confirmed `Probes.VertexSampling` in every run. Both retained the Mixed spotlight and one local shadow face in the halls.
 
@@ -88,7 +108,7 @@ Times are in milliseconds per frame. The first three numeric columns give median
 
 Both GPUs met their sampling and average throughput targets in the reported runs. The AMD outdoor test used `-Presentation immediate` and delivered 123.86–124.66 FPS, with no measured baked update interval over 25 ms. The RTX used Mailbox. FPS measures game throughput, which can exceed the number of frames displayed.
 
-Two final AMD outdoor attempts with automatic presentation failed during swapchain image acquisition with `VK_ERROR_DEVICE_LOST`. The first stalled and then crashed. The isolated retry captured all three modes before reporting device loss after 61 seconds. The harness stopped that process. Neither attempt produced a complete timing report, and the cause remains unresolved. Before the final grazing-angle shadow offset, automatic presentation selected FIFO and delivered 60.20, 60.20 and 60.19 FPS on the same route. The successful Immediate run establishes GPU throughput. Stable 60 FPS with default AMD presentation remains unverified.
+Two AMD outdoor attempts with automatic presentation failed during swapchain image acquisition with `VK_ERROR_DEVICE_LOST`. The first stalled and then crashed. The isolated retry captured all three modes before reporting device loss after 61 seconds. The harness stopped that process. Neither attempt produced a complete timing report. Before the final grazing-angle shadow offset, automatic presentation selected FIFO and delivered 60.20, 60.20 and 60.19 FPS on the same route. See the Radeon retest above for subsequent results.
 
 The AMD one-lamp run had four baked update intervals over 25 ms. The 100-lamp live run averaged 41.94 FPS on AMD with 2.29 ms of process CPU time per frame. On RTX it averaged 939 FPS with 0.63 ms of process CPU time. CPU and wall time are sensitive to scheduling, particularly during concurrent builds.
 

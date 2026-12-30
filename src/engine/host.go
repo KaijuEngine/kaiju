@@ -688,6 +688,9 @@ func (host *Host) Render() {
 	if !host.renderCapturedFrame(slot.frame) {
 		host.renderSlot = slot
 	}
+	if host.frameError() != nil {
+		host.Close()
+	}
 	host.workGroup.Execute(matrix.TransformResetWorkGroup, &host.threads)
 }
 

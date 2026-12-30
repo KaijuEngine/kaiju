@@ -26,6 +26,7 @@ import (
 )
 
 type GPUDevice struct {
+	frameFailure               atomic.Pointer[frameFailure]
 	presentation               presentationState
 	rays                       *rayRenderer
 	shaftsShader, postShader   *Shader
@@ -190,6 +191,9 @@ func (g *GPUDevice) SceneRasterSize(view *RenderView) (int, int) {
 
 func (g *GPUDevice) Screenshot() ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.Screenshot").End()
+	if err := g.FrameError(); err != nil {
+		return nil, err
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		pixels, _, _, err := b.ScreenshotRGBA()
 		return pixels, err
@@ -526,7 +530,21 @@ func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) {
 	g.endSingleTimeCommandsImpl(cmd)
 }
 
+type frameFailure struct{ err error }
+
+// FrameError reports a terminal renderer error. A device lost during a
+// frame must still be destroyed, but cannot accept another submission.
+func (g *GPUDevice) FrameError() error {
+	if f := g.frameFailure.Load(); f != nil {
+		return f.err
+	}
+	return nil
+}
+
 func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
+	if g.FrameError() != nil {
+		return false
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		var err error
 		if presenter, ok := b.(framePresenter); ok {
@@ -558,13 +576,23 @@ func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationIns
 		return true
 	}
 	defer tracing.NewRegion("Vulkan.SwapFrame").End()
-	if !g.LogicalDevice.SwapChain.IsValid() || len(g.Painter.writtenCommands) == 0 {
+	if !g.LogicalDevice.SwapChain.IsValid() {
 		return false
 	}
-	return g.swapFrameImpl(window, inst, width, height)
+	if len(g.Painter.writtenCommands) == 0 || !g.swapFrameImpl(window, inst, width, height) {
+		// An abandoned acquire can leave a signaled binary semaphore, a
+		// reset fence with no submission, or an unconsumed present signal.
+		// Rebuild the whole set before waiting on this frame slot again.
+		g.invalidateSwapChain()
+		return false
+	}
+	return true
 }
 
 func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingContainer, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32, views []RenderViewFrame) bool {
+	if g.FrameError() != nil {
+		return false
+	}
 	if b := g.LogicalDevice.backend; b != nil {
 		w, h := window.GetDrawableSize()
 		if w <= 0 || h <= 0 {

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -206,6 +207,29 @@ func TestRenderThreadRejectsRequestsDuringTeardown(t *testing.T) {
 	close(r.stopped)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestThreadedFramePreparationFailure(t *testing.T) {
+	h := &Host{Window: &windowing.Window{GpuInstance: &rendering.GPUApplicationInstance{
+		Devices: make([]rendering.GPUDevice, 1),
+	}}}
+	r := NewRenderThread(h)
+	h.renderThread = r
+	r.requestWait.initialize()
+	r.preparedWait.initialize()
+	want := errors.New("device lost")
+	go func() {
+		req, _ := renderReceive(&r.requestWait, r.requests)
+		// Inject a failure on the render thread without a Vulkan device.
+		req.call = func(*rendering.GPUDevice) error { return want }
+		r.processRequest(req)
+	}()
+	if err := h.RenderThreadNextFrame(); err != want {
+		t.Fatalf("preparation error = %v, want %v", err, want)
+	}
+	if len(r.requests) != 0 {
+		t.Fatal("queued a frame after a failed preparation")
 	}
 }
 
