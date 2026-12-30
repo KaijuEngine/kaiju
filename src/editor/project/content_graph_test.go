@@ -41,7 +41,7 @@ func TestContentInDebugAndPackage(t *testing.T) {
 	}
 	p.Settings.PixelsPerUnit = 32
 	p.Settings.EntryPointStage = "test"
-	p.Settings.Display = display.Settings{Aspect: "4:3", Locked: true, Startup: "640x480"}
+	p.Settings.Display = display.Settings{Aspect: "4:3", Locked: true, Startup: "640x480", AndroidRenderPercent: 50}
 	p.Settings.PreviewPresets = "Phone=9:20"
 	if err := p.Settings.Save(root); err != nil {
 		t.Fatal(err)

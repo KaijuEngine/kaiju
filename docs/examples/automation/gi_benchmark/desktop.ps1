@@ -1,7 +1,8 @@
 # Run on a project generated with setup.ps1, after building the game.
 param(
     [Parameter(Mandatory)] [string] $Project,
-    [Parameter(Mandatory)] [string[]] $Adapters
+    [Parameter(Mandatory)] [string[]] $Adapters,
+    [ValidateSet('auto','immediate','vsync')] [string] $Presentation = 'auto'
 )
 $ErrorActionPreference = 'Stop'
 $p = (Resolve-Path -LiteralPath $Project).Path
@@ -10,7 +11,9 @@ if ($settings.Android.ApplicationId -notmatch '^com\.kaijuengine\.giprobe\.bench
     throw 'Expected an isolated GI fixture'
 }
 $oldAdapter, $oldResults = $env:KAIJU_GPU_ID, $env:KAIJU_GI_RESULTS
+$oldPresentation = $env:KAIJU_GI_PRESENT
 try {
+    $env:KAIJU_GI_PRESENT = $Presentation.ToLowerInvariant()
     foreach ($adapter in $Adapters) {
         if ($adapter -notmatch '^[0-9a-f]{4}:[0-9a-f]{4}$') { throw 'Specify vendor:device in hex' }
         $env:KAIJU_GPU_ID = $adapter
@@ -23,12 +26,13 @@ try {
         $r = Get-Content -Raw -LiteralPath "$dir/report.json" | ConvertFrom-Json
         if ($r.Adapter -ne $adapter) { throw "Wrong GPU selected, got $($r.Adapter)" }
         if ($r.Error) { throw $r.Error }
-        Write-Output "$($r.Device) $($r.Raster -join 'x') $dir"
+        if ($r.RequestedPresentation -ne $Presentation) { throw 'Rebuild the fixture with the current route component' }
+        Write-Output "$($r.Device) $($r.Raster -join 'x') $($r.RequestedPresentation) $dir"
         $r.Runs | ForEach-Object {
             if ($_.CaptureError) { Write-Warning $_.CaptureError }
             if ($_.TimingError) { Write-Warning $_.TimingError }
             [pscustomobject]@{
-                Mode=$_.Mode; Run=$_.Iteration; FPS=$_.FPS; WallP95=$_.WallMS.P95; CPU=$_.ProcessMSPerFrame
+                Mode=$_.Mode; Run=$_.Iteration; Present=$_.Presentation; FPS=$_.FPS; WallP95=$_.WallMS.P95; CPU=$_.ProcessMSPerFrame
                 GPU=$_.GPUMS.Median; GPUP95=$_.GPUMS.P95; ResidentGPU=$_.Probes.BufferBytes
                 Live=$_.Probes.LiveLights; Baked=$_.Probes.BakedLights; Upload=$_.UploadPeakBytes
             }
@@ -36,4 +40,5 @@ try {
     }
 } finally {
     $env:KAIJU_GPU_ID, $env:KAIJU_GI_RESULTS = $oldAdapter, $oldResults
+    $env:KAIJU_GI_PRESENT = $oldPresentation
 }

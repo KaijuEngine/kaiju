@@ -205,7 +205,15 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 		}
 	}
 	draft.config = draft.config.With(stage, opts.Platform, p, opts.Remove)
-	if opts.BakedGI != nil || opts.Remove || opts.Preset != "" {
+	// Viewing the same temporary field at a different sampling rate, debug
+	// mode or intensity does not change the traced result.
+	for key := range opts.BakedGI {
+		if key != "sampling" && key != "debug" && key != "strength" {
+			draft.previewGI = nil
+			break
+		}
+	}
+	if opts.Remove || opts.Preset != "" {
 		draft.previewGI = nil
 	}
 	draft.changed = true

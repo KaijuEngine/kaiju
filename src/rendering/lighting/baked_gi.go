@@ -17,6 +17,7 @@ type BakedGI struct {
 	Enabled     bool         `json:"enabled"`
 	AutoPreview bool         `json:"autoPreview,omitempty"`
 	Backend     string       `json:"backend,omitempty"`
+	Sampling    string       `json:"sampling,omitempty"`
 	Samples     int          `json:"samples,omitempty"`
 	Bounces     int          `json:"bounces,omitempty"`
 	Workers     int          `json:"workers,omitempty"`
@@ -50,10 +51,18 @@ func (s BakedGI) Defaults(platform string) BakedGI {
 	if s.Backend == "" {
 		s.Backend = "auto"
 	}
+	if s.Sampling == "" {
+		s.Sampling = "auto"
+	}
 	return s
 }
 
 func (s BakedGI) Validate() error {
+	switch s.Sampling {
+	case "", "auto", "pixel", "vertex":
+	default:
+		return errors.New("bakedGI.sampling must be auto, pixel or vertex")
+	}
 	switch s.Debug {
 	case "", "off", "gi", "coverage":
 	default:

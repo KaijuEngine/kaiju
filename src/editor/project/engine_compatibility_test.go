@@ -61,12 +61,12 @@ func TestLightingRuntimeAndStockUpgrade(t *testing.T) {
 	}
 	// A checkout can also change under an existing project without a switch.
 	const pbr = pfs.StockFolder + "/pbr.shader"
-	const oldPBR = `{"LayoutGroups":[{"Layouts":[{"Binding":12,"Set":0},{"Binding":13,"Set":0}]}]}`
+	const oldPBR = `{"LayoutGroups":[{"Type":"Fragment","Layouts":[{"Binding":12,"Set":0},{"Binding":13,"Set":0},{"Binding":14,"Set":0}]}]}`
 	if err := p.FileSystem().WriteFile(pbr, []byte(oldPBR), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), pbr) {
-		t.Fatalf("accepted stock PBR without probe binding: %v", err)
+		t.Fatalf("accepted stock PBR without vertex probe binding: %v", err)
 	}
 	if err := p.FileSystem().WriteFile(depth, []byte(previous), 0644); err != nil {
 		t.Fatal(err)

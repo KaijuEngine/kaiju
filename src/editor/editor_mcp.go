@@ -203,6 +203,7 @@ func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
 	d := &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
 	d.GIJobs = &l.ed.stageView.GIJobs
+	d.ProjectDisplay = l.ed.project.Settings.Display
 	d.GIPreview, d.GIPlatform = l.ed.stageView.GITransient()
 	return d.Clone()
 }
@@ -216,7 +217,7 @@ func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error)
 
 func (l *liveAdapter) ProjectSnapshot(ctx context.Context) (*authoring.Document, error) {
 	v, err := l.main(ctx, func() (any, error) {
-		return &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
+		return &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, ProjectDisplay: l.ed.project.Settings.Display, Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -367,6 +368,10 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 			return nil, errors.New("lighting changed while script ran, inspect and retry")
 		}
 		previousPPU := before.ProjectPPU
+		previousDisplay := before.ProjectDisplay
+		if previousDisplay != ed.project.Settings.Display {
+			return nil, errors.New("project display settings changed, inspect and retry")
+		}
 		if previousPPU != ed.project.Settings.PixelsPerUnit {
 			return nil, errors.New("project PPU changed, inspect and retry")
 		}
@@ -377,6 +382,11 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		if before.ProjectPPU != previousPPU {
 			ed.project.Settings.PixelsPerUnit = before.ProjectPPU
 			data_binding_renderer.ApplyProjectPPU(ed.host, ed.stageView.Manager(), before.ProjectPPU)
+		}
+		if before.ProjectDisplay != previousDisplay {
+			ed.project.Settings.Display = before.ProjectDisplay
+		}
+		if before.ProjectPPU != previousPPU || before.ProjectDisplay != previousDisplay {
 			if w, ok := workspaceAs[*settings_workspace.SettingsWorkspace](ed, settings_workspace.ID); ok {
 				w.RequestReload()
 			}

@@ -158,6 +158,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("giBackend", []string{"Auto", "Ray queries", "Ray pipeline"}, []string{"auto", "query", "pipeline"})
 	options("bakeBackend", []string{"Automatic", "CPU", "GPU compute", "GPU hardware RT"}, probeBackends)
 	options("bakeDebug", []string{"Shaded", "Baked GI only", "Coverage"}, probeDebug)
+	options("bakeSampling", []string{"Automatic", "Per pixel", "Per vertex"}, probeSampling)
 	for _, form := range forms {
 		if form.Slots == 0 {
 			continue

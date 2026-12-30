@@ -12,6 +12,8 @@ $project = '.cache\gi-bench\Outdoor'
 
 Choose the Vulkan vendor and device IDs actually installed. The script checks them against the running game. Each adapter gets a new results directory under the generated project. Select the GPU manually with `KAIJU_GPU_ID` for a visible run. The game writes under `KAIJU_GI_RESULTS` or defaults to `benchmark` in its working directory. It exits automatically.
 
+Use the default `-Presentation auto` for the primary run. To diagnose a frame rate near display refresh, rerun the same game with `-Presentation immediate` on Windows. This requests unsynchronized presentation and may tear. The driver can fall back to another policy. Check each run's `Presentation` field for the active policy. `WallOver25MS` counts update intervals longer than 1.5 frames at 60 Hz. Run one game at a time after finishing all builds. Keep resolution, window mode and display configuration fixed.
+
 The setup script refuses an existing directory. It validates the blank project, saves two editable PBR graphs through Material Studio, changes and reopens the Plaster roughness at 0.62 and 0.82, then saves the Stage and its Lighting settings. It bakes the Stage and an Android override in separate operations and validates again. CPU is the default with 32 samples, one bounce, seed 42 and budgets of 32 MiB and 8 MiB respectively. Use `-Backend compute`, `hardware` or `auto` to exercise another baker. To measure an older checkout, point `-Editor` to its matching binary, run from that checkout and pass `-Baseline` to omit GI commands and components.
 
 ## Scenes
@@ -23,6 +25,8 @@ The setup script refuses an existing directory. It validates the blank project, 
 The Route camera and moving meshes have inspectable `bench.Route` and `bench.Move` components. Move their linked end markers to change the path. Adjust Repeats on Route. The path interpolates by frame and returns to its origin. Save Stage and bake again after changing static inputs. The scripts only create benchmark content in the new project.
 
 ## Android
+
+For a native run leave **Settings → Project → Display → Android render scale** at 0. To test the 60 FPS profile on a separate copy, save 50 before packaging. The equivalent command in an authorized editor or headless session is `kaiju.project.set_android_render{percent=50}`. Both runs use the same probe product. Compare the recorded `Raster` and `Extent` fields and inspect HUD readability when choosing a scale for a game.
 
 Set `$ndk` to a local NDK directory under the Android SDK and `$jdk` to a compatible JDK (tested with JDK 21 and NDK 27). The wrapper invokes the normal project Android builder. Starting with tracked template files avoids copying machine-specific Gradle and CMake caches from a working checkout.
 
@@ -67,7 +71,32 @@ Check the top-level error, each capture and timing error, the actual adapter, sw
 
 On Windows, `ProcessMSPerFrame` sums kernel and user time across game process threads over the measured interval and divides by 300. The process clock resolution, scheduling and driver workload limit precision. Treat small differences from a single run as inconclusive. Other platforms leave this metric empty.
 
-## Initial verification
+## Desktop verification with automatic sampling
+
+Fresh Windows release builds used the same Vulkan adapters, 1280 × 720 scene and swapchain, performance preset, cameras and routes as the initial tests below. The AMD integrated GPU used vertex sampling. The RTX 4080 SUPER used pixel sampling. The report confirmed `Probes.VertexSampling` in every run. Both retained the Mixed spotlight and one local shadow face in the halls.
+
+Times are in milliseconds per frame. The first three numeric columns give median GPU time. Sampling is the paired increase from no sampling to baked. The remaining columns describe baked mode. Each outdoor value is the median across three successful passes after the final directional shadow offset change. Each hall used one pass per mode before that change and contains no directional light. All 300 timestamps in each reported pass were consecutive with no probe uploads after warmup or runtime ray dispatch.
+
+| GPU and scene | No sampling | Baked | Live | Sampling | GPU p95 | CPU | Wall p95 | FPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AMD, outdoor, Immediate | 7.624 | 7.972 | 8.259 | 0.371 | 8.561 | 0.52 | 9.03 | 123.86 |
+| RTX, outdoor, Mailbox | 0.257 | 0.298 | 0.268 | 0.041 | 0.315 | 0.16 | 0.54 | 3,181 |
+| AMD, 1 lamp | 6.923 | 7.193 | 6.994 | 0.270 | 7.740 | 1.67 | 20.94 | 60.18 |
+| AMD, 100 lamps | 6.833 | 7.155 | 23.360 | 0.322 | 7.743 | 1.67 | 17.44 | 60.17 |
+| RTX, 1 lamp | 0.117 | 0.150 | 0.116 | 0.034 | 0.163 | 0.47 | 1.11 | 1,455 |
+| RTX, 100 lamps | 0.118 | 0.156 | 0.348 | 0.038 | 0.169 | 0.31 | 1.15 | 1,330 |
+
+Both GPUs met their sampling and average throughput targets in the reported runs. The AMD outdoor test used `-Presentation immediate` and delivered 123.86–124.66 FPS, with no measured baked update interval over 25 ms. The RTX used Mailbox. FPS measures game throughput, which can exceed the number of frames displayed.
+
+Two final AMD outdoor attempts with automatic presentation failed during swapchain image acquisition with `VK_ERROR_DEVICE_LOST`. The first stalled and then crashed. The isolated retry captured all three modes before reporting device loss after 61 seconds. The harness stopped that process. Neither attempt produced a complete timing report, and the cause remains unresolved. Before the final grazing-angle shadow offset, automatic presentation selected FIFO and delivered 60.20, 60.20 and 60.19 FPS on the same route. The successful Immediate run establishes GPU throughput. Stable 60 FPS with default AMD presentation remains unverified.
+
+The AMD one-lamp run had four baked update intervals over 25 ms. The 100-lamp live run averaged 41.94 FPS on AMD with 2.29 ms of process CPU time per frame. On RTX it averaged 939 FPS with 0.63 ms of process CPU time. CPU and wall time are sensitive to scheduling, particularly during concurrent builds.
+
+All three fresh projects passed saved validation with two editable materials each. Both AMD hall captures matched the corresponding editor production PNGs exactly. The outdoor comparison showed small shadow differences. In the 100-lamp hall, enabling probe sampling raised mean tone-mapped RGB by about 55 levels on the floor and 48 on the rear wall on both GPUs. Vertex interpolation softened transitions at the red partition and left darker gradients near wall joints. This visual check used the same interior image patches and an 8-bit scale.
+
+Field allocations were unchanged at 431,792 GPU bytes outdoors and 368,784 in the halls. The matched control keeps subdivided receiver geometry resident across modes. The sampling column therefore excludes mesh refinement costs. Compare total GPU times as well when budgeting for the feature.
+
+## Initial desktop verification with pixel sampling
 
 Windows release builds used the performance lighting preset, Vulkan, 1280 × 720 scene and swapchain, fixed exposure and disabled ray tracing. All modes captured 300 consecutive GPU timestamps. The table reports median frame GPU time in milliseconds. For the outdoor route each entry is a median across three iterations. Sampling cost is the median of the paired differences. FPS and GPU p95 are for baked mode.
 
@@ -88,7 +117,32 @@ The room's exposed red change was 0.51462 with no measured change at the 60 seal
 
 All fixtures intentionally exclude the area below the floor, so the editor warns about excluded probes. The outdoor lantern's range also extends beyond probe coverage. Inspect that boundary when changing the route.
 
-## Surface Duo 2 results
+## Surface Duo 2 with automatic sampling
+
+The Adreno 660 used the vertex path with the original baked fields and the performance lighting preset. Both Android debug profiles presented to the same 1344 × 1892 pane using Vulkan Mailbox. Native used 1344 × 1892 internally. The 50% profile used 672 × 946, a quarter as many pixels, including the HUD. The camera, shadow range, light list and game content stayed fixed between scales. Each outdoor value is the median of three runs per mode. Each hall has one run per mode. Each run used 120 warmup frames and 300 consecutive timestamped frames.
+
+Times are milliseconds. Sampling is the paired GPU difference between baked and no sampling with the same geometry. Comparing to the baseline below also includes the cost of refining coarse geometry and correcting directional shadows. FPS measures game frame throughput. The 90 Hz display can show at most 90 distinct frames per second.
+
+| Scene | Scale | No sampling GPU | Baked GPU | Live GPU | Sampling | Baked wall p95 | Baked FPS | Live FPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Outdoor | 100% | 45.82 | 47.06 | 52.49 | 1.24 | 50.05 | 21.48 | 19.34 |
+| Outdoor | 50% | 13.30 | 13.83 | 15.20 | 0.53 | 14.60 | 73.40 | 66.97 |
+| Hall, 1 lamp | 100% | 31.97 | 33.53 | 35.73 | 1.56 | 35.57 | 29.71 | 27.92 |
+| Hall, 1 lamp | 50% | 8.72 | 9.22 | 9.71 | 0.51 | 9.66 | 108.25 | 103.03 |
+| Hall, 100 lamps | 100% | 31.91 | 33.58 | 220.13 | 1.67 | 35.60 | 29.66 | 4.61 |
+| Hall, 100 lamps | 50% | 8.71 | 9.24 | 60.93 | 0.53 | 9.76 | 108.07 | 16.50 |
+
+The native outdoor sampling cost fell about 96% from 31.50 ms. The native scene still exceeded the 16.67 ms budget with sampling disabled. All three scenes met both the 60 FPS and 1 ms sampling goals at 50%. Outdoor baked runs at 50% measured 73.62, 73.33 and 73.40 FPS. No measured baked interval in those three runs exceeded 16.67 ms. All six tests reported zero steady-state field uploads and no ray dispatches. Native live lighting in the 100-lamp hall slowed from 195.24 to 220.13 ms. The live path and the costs of rendering fine geometry deserve separate profiling.
+
+The vertex path preserved the red bounce, the light on the hall floor and rear wall, and the sphere highlight. Changes are visible at wall joints and near the red partition where gradients are softer. Check a game's HUD, narrow openings and high-frequency normal maps before selecting the resolution and sampling mode.
+
+### Directional shadow verification
+
+The Studio opaque preset could retain an opacity output, bypassing the former early-depth-only receiver correction. The shared PBR filter now compares the receiver depth at each actual shadow texel. A projected normal offset of up to one texel handles faces nearly parallel to the light. Performance mode still uses one gather.
+
+Repeat the five poses below. At frame 115, compare each baked capture with its matching directional-shadows-off control, keeping the spotlight shadow enabled. Inside the sphere, sample every second pixel starting at (905, 1180), stopping before (1255, 1440). Count pixels where the mean of the three 8-bit color channels falls by more than three levels. The count went from 3,060 of 22,750 to zero. The rings also disappeared from the center with probe sampling disabled. The slatted canopy and the ball still cast shadows. This check covers the measured region and poses only.
+
+## Surface Duo 2 baseline
 
 Android API 32 debug APKs ran on the Adreno 660 using Vulkan (driver 2149654528). The Duo was open at 2754 × 1892 and 90 Hz. The game occupied one portrait pane. Both the scene and swapchain measured 1344 × 1892. These measurements use the performance lighting preset with fixed exposure and ray tracing disabled.
 
@@ -106,6 +160,6 @@ The outdoor baked passes delivered 13.17, 13.14 and 13.13 FPS. The median opaque
 
 Only the memory target of 8 MiB passed. Baking 100 lamps cut median GPU frame time by 76%, but all three baked scenes missed 30 FPS and the 1 ms sampling target. Even with sampling disabled, the outdoor GPU time exceeded the 33.33 ms frame budget. The APKs used debug builds and rendered more pixels than the Windows runs. Profile a release build at the intended game resolution before choosing defaults.
 
-### Close-up shadow diagnostic
+### Close-up shadow diagnostic before the fix
 
 Separate from the timed runs, hold both the Route camera and the white sphere at movement frames 75, 100, 115, 128 and 143. Allow 18 frames per position. With the 32 m near range, curved bands are particularly visible on the sphere at frame 115. They persist with probe sampling disabled. Disabling directional shadow cascades while keeping probes and the Mixed spotlight shadow active removes the bands. Reducing **Lighting → Shadows → Near range (m)** to 12, 8 or 6 makes the pattern finer but does not eliminate it. This isolates a directional shadow artifact. The test does not establish which depth comparison or bias calculation causes it.

@@ -23,9 +23,13 @@ if (skyParams.x > 0.0) {
 		skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
 }
 float probeMode = -sceneIndirect.z;
+bool useVertexProbe = probeMode >= vertexProbeMode;
+if (useVertexProbe) probeMode -= vertexProbeMode;
 if (probeMode > 0. && skyTint.w <= 0.) {
 	vec4 probe = vec4(0.);
-	if ((fragFlags & 4u) == 0u)
+	if (useVertexProbe)
+		probe = vertexProbe;
+	else if ((fragFlags & 4u) == 0u)
 		probe = bakedIrradiance(fragPos,N);
 	vec3 bounce = probe.rgb * mod(probeMode,32.);
 	if (probeMode > 64.)

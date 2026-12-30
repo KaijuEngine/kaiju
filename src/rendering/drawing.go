@@ -158,6 +158,7 @@ type Drawings struct {
 	// PreparePending last took, kept for reuse.
 	backDraws      []Drawing
 	spareDraws     []Drawing
+	probeReceivers map[*ShaderDataBase]*Mesh
 	pendingMu      sync.Mutex
 	retiredShadows []*DrawInstanceViewState
 	mutex          sync.RWMutex
@@ -351,7 +352,12 @@ func (d *Drawings) PreparePending(_ uint8) {
 	d.pendingMu.Lock()
 	pending := d.backDraws
 	d.backDraws = d.spareDraws
+	receivers := d.probeReceivers
+	d.probeReceivers = nil
 	d.pendingMu.Unlock()
+	if len(receivers) > 0 {
+		d.regroupProbeReceivers(receivers, pending)
+	}
 	recompile := false
 	for i := 0; i < len(pending); i++ {
 		drawing := &pending[i]

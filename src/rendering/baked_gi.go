@@ -15,6 +15,22 @@ import (
 type ProbeStats struct {
 	Regions, BufferBytes, UploadedBytes int
 	LiveLights, BakedLights             int
+	VertexSampling                      bool
+}
+
+// UsesVertexProbes selects the same policy for Stage mesh preparation and
+// shader dispatch. Explicit overrides allow quality comparisons on one GPU.
+func (g *GPUDevice) UsesVertexProbes(cfg lighting.BakedGI) bool {
+	if !cfg.Enabled || runtime.GOOS == "js" {
+		return false
+	}
+	switch cfg.Sampling {
+	case "vertex":
+		return true
+	case "pixel":
+		return false
+	}
+	return runtime.GOOS == "android" || g.PhysicalDevice.Properties.DeviceType == gpu_types.PhysicalDeviceTypeIntegratedGpu
 }
 
 // SetProbeSamplingDisabled isolates shader cost for matched diagnostic
@@ -76,7 +92,7 @@ func (o *RenderViewOptions) ActiveProbeField() *lighting.ProbeField {
 // The screen-space bounce term is clamped to nonnegative in camera_scene.
 // Values below zero reserve the same UBO lane for baked diffuse and its
 // diagnostics. Strength is validated in [0,16] and defaults to one.
-func (v RenderViewFrame) applyProbes(ubo *GlobalShaderData, field *lighting.ProbeField, uploaded int, lights LightsForRender) {
+func (v RenderViewFrame) applyProbes(ubo *GlobalShaderData, field *lighting.ProbeField, uploaded int, lights LightsForRender, vertex bool) {
 	cfg := v.Options.Lighting.BakedGI
 	strength := cfg.Strength
 	if strength == 0 {
@@ -88,12 +104,15 @@ func (v RenderViewFrame) applyProbes(ubo *GlobalShaderData, field *lighting.Prob
 	case "coverage":
 		strength += 64
 	}
+	if vertex {
+		strength += 128 // vertexProbeMode in baked_probes.glsl
+	}
 	ubo.SceneIndirect[2] = -strength
 	if v.Options.probeSamplingDisabled {
 		ubo.SceneIndirect[2] = 0
 	}
 	v.View.mutex.Lock()
-	v.View.probeStats = ProbeStats{Regions: int(field.Words[0]), BufferBytes: len(field.Words) * 4, UploadedBytes: uploaded, LiveLights: len(lights.Lights), BakedLights: lights.BakedCount}
+	v.View.probeStats = ProbeStats{Regions: int(field.Words[0]), BufferBytes: len(field.Words) * 4, UploadedBytes: uploaded, LiveLights: len(lights.Lights), BakedLights: lights.BakedCount, VertexSampling: vertex && !v.Options.probeSamplingDisabled}
 	v.View.mutex.Unlock()
 }
 
@@ -161,6 +180,6 @@ func (g *GPUDevice) prepareProbeField(state *globalUniformBufferSet, view Render
 		p.refs++
 		state.probes = p
 	}
-	view.applyProbes((*GlobalShaderData)(state.mapped[g.Painter.currentFrame]), field, uploaded, state.localSources)
+	view.applyProbes((*GlobalShaderData)(state.mapped[g.Painter.currentFrame]), field, uploaded, state.localSources, g.UsesVertexProbes(view.Options.Lighting.BakedGI))
 	return nil
 }

@@ -19,7 +19,7 @@ type RendererGLSL struct {
 	Blend            string // opaque (default), masked, transparent (weighted OIT) or additive (One, One)
 	TwoSided         bool
 	PBR              bool         // apply stock lighting to a surface document's linear base color
-	ReceiverPlane    bool         // opaque PBR with native per-tap shadow correction
+	ReceiverPlane    bool         // unblended opaque PBR with early depth and high quality near filtering
 	AlphaCutoff      matrix.Float // zero selects the stock masked threshold (0.5)
 	DepthOnly        bool         // camera depth prepass
 	Shadow           bool         // depth only, directional cascade selected by push constant
@@ -261,6 +261,7 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		}
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
+			e.write("#define KAIJU_RECEIVER_PLANE")
 			if !e.Skinned && !IsBlended(e.Blend) && e.Blend != "masked" && e.DiagnosticOutput == nil {
 				e.write("#define KAIJU_SPECIALIZE_SUN")
 			}
@@ -300,6 +301,11 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		}
 	}
 	e.write("#include \"kaiju.glsl\"")
+	if lit {
+		e.write("#define LAYOUT_BAKED_PROBE %d", location)
+		e.write("#include \"baked_probes.glsl\"")
+		location++
+	}
 	if !vertex && e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
 		e.write("layout(location = 3) out vec4 probeMaterial;")
 		e.write("layout(location = 4) out vec4 probeTangent;")
@@ -507,6 +513,7 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		}
 		if e.PBR && !e.coverageOnly() {
 			e.write("    fragFlags = receiverFlags & 4u;")
+			e.write("    sampleVertexProbe(fragPos, worldNormal);")
 		}
 		if e.Shadow {
 			e.block(meshShadowPosition)
@@ -607,10 +614,9 @@ func (e *rendererEmitter) fragment() error {
 		e.block(probeFrame)
 	}
 	if e.PBR {
-		if e.ReceiverPlane {
-			e.write("    vec3 face = cross(dFdx(fragPos), dFdy(fragPos));")
-			e.write("    receiverPlane = face * inversesqrt(max(dot(face, face), 1e-30));")
-		}
+		// Shadow receiver slopes use the geometric plane for every PBR
+		// variant, including opaque documents with an opacity output.
+		e.write("    setShadowReceiverPlane(dFdx(fragPos), dFdy(fragPos));")
 		e.write("    float variance = 0.0;")
 		e.write("    if (reflectionSettings.y > 0.0) {")
 		e.write("        vec3 dx = dFdx(N), dy = dFdy(N);")

@@ -1,11 +1,13 @@
 package windowing
 
 import (
+	"encoding/json"
 	"fmt"
 	"image"
 	"runtime"
 	"slices"
 
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/display"
 )
 
@@ -37,6 +39,36 @@ func (w *Window) GameBounds() image.Rectangle {
 
 func (w *Window) GameWidth() int  { return w.GameBounds().Dx() }
 func (w *Window) GameHeight() int { return w.GameBounds().Dy() }
+
+// Android can access application assets only once it has a native window.
+// Ignore desktop aspect locks and window sizes on the device.
+func (w *Window) loadAndroidRenderScale(db assets.Database) error {
+	if !db.Exists(display.AssetKey) {
+		return nil
+	}
+	raw, err := db.Read(display.AssetKey)
+	if err != nil {
+		return err
+	}
+	var settings display.Settings
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return err
+	}
+	cfg, err := (display.Settings{AndroidRenderPercent: settings.AndroidRenderPercent}).Parse()
+	if err != nil {
+		return err
+	}
+	w.game.Config.AndroidRenderPercent = cfg.AndroidRenderPercent
+	return nil
+}
+
+// AndroidRenderPercent only scales the renderer's intermediate attachments.
+func (w *Window) AndroidRenderPercent() int {
+	if runtime.GOOS == "android" {
+		return w.game.Config.AndroidRenderPercent
+	}
+	return 0
+}
 
 // SetDisplayPreview allows the game driver to emulate a different device
 // surface in a window. This does not modify the project or the player choices.

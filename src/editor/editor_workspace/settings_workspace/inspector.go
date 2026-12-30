@@ -75,6 +75,7 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"Display.Startup", "Startup size", "Optional client width x height in pixels, e.g. 1600x900. Game code can override this.", p.Display.Startup, ""},
 			{"Display.Resolutions", "Resolutions", "Comma-separated sizes, e.g. 1280x720, 1600x900. Fullscreen sizes control scene resolution.", p.Display.Resolutions, ""},
 			{"Display.Restricted", "Only listed sizes", "Disable free resizing. Requires at least one resolution.", p.Display.Restricted, ""},
+			{"Display.AndroidRenderPercent", "Android render scale", "Render the scene, effects and UI at 25–100% per axis before scaling to the device surface. 0 uses native resolution. Rebuild the Android game after saving.", p.Display.AndroidRenderPercent, "%"},
 			{"PreviewPresets", "Preview presets", "Comma-separated ratios or named presets, e.g. Phone=9:20, Tablet=4:3, 16:9. These do not restrict mobile devices.", p.PreviewPresets, ""},
 		}},
 		{"virtualizedGeometry", "Virtualized Geometry", []inspectorField{

@@ -161,8 +161,9 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		g.static.jobs = slices.Grow(g.static.jobs, len(g.static.late))
 	}
 	scratch.descriptors.submit(vk.Device(g.LogicalDevice.Handle))
-	w := g.LogicalDevice.SwapChain.Extent.Width()
-	h := g.LogicalDevice.SwapChain.Extent.Height()
+	extent := g.LogicalDevice.SwapChain.renderExtent()
+	w := extent.Width()
+	h := extent.Height()
 	if renderPass.construction.Width > 0 {
 		w = int32(renderPass.construction.Width)
 	}
@@ -389,6 +390,7 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 		return
 	}
 	r := view.GameArea
+	swapChain.presentNearest = presentationFilter(view) == vulkan_const.FilterNearest
 	swapChain.fittedActive = false
 	if !r.Empty() && swapChain.fitted == nil {
 		var err error

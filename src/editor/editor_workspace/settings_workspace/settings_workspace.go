@@ -321,7 +321,15 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		if w.projectBeforeEdit == nil {
 			w.projectBeforeEdit = projectGroups(w.projectSettings)
 		}
-		if path == "WebChunkSizeMB" {
+		if path == "Display.AndroidRenderPercent" {
+			n, err := strconv.Atoi(e.UI.ToInput().Text())
+			if err != nil || n != 0 && (n < 25 || n > 100) {
+				w.setHelp("Invalid Android render scale", "Use 0 for native or a whole percentage from 25 through 100.")
+				e.UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.projectSettings.Display.AndroidRenderPercent))
+				return
+			}
+			w.projectSettings.Display.AndroidRenderPercent = n
+		} else if path == "WebChunkSizeMB" {
 			v, err := strconv.ParseUint(e.UI.ToInput().Text(), 10, 32)
 			if err != nil || v == 0 {
 				w.setHelp("Invalid web archive chunk size", "Enter a positive whole number of megabytes.")

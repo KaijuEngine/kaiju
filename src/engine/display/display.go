@@ -38,22 +38,28 @@ func parse(raw, sep string) (Size, error) {
 
 // Settings keeps text fields comparable and independently editable by the settings inspector.
 type Settings struct {
-	Aspect      string
-	Locked      bool
-	Startup     string
-	Restricted  bool
-	Resolutions string
+	AndroidRenderPercent int `json:",omitempty"`
+	Aspect               string
+	Locked               bool
+	Startup              string
+	Restricted           bool
+	Resolutions          string
 }
 
 type Config struct {
-	Aspect, Startup    Size
-	Locked, Restricted bool
-	Sizes              []Size
+	AndroidRenderPercent int
+	Aspect, Startup      Size
+	Locked, Restricted   bool
+	Sizes                []Size
 }
 
 func (s Settings) Parse() (Config, error) {
 	var c Config
 	var err error
+	if n := s.AndroidRenderPercent; n != 0 && (n < 25 || n > 100) {
+		return c, errors.New("Android render percent must be 0 (native) or 25 through 100")
+	}
+	c.AndroidRenderPercent = s.AndroidRenderPercent
 	c.Locked, c.Restricted = s.Locked, s.Restricted
 	if s.Aspect != "" {
 		if c.Aspect, err = parse(s.Aspect, ":"); err != nil {

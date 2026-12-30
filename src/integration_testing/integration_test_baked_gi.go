@@ -123,7 +123,9 @@ func integrationBakedGI(host *engine.Host) {
 				panic("accepted outdated job")
 			}
 			run(`kaiju.render.gi_bake{preview=true}`)
-			run(`assert(kaiju.render.gi_inspect().preview)`)
+			main(2, func() { element("bakeSampling").ToSelect().PickOption(2) })
+			run(`local x=kaiju.render.gi_inspect()
+ assert(x.preview and x.current and x.settings.sampling=="vertex")`)
 			if call(`kaiju.render.save{}`) == nil {
 				panic("saved a preview")
 			}
@@ -134,6 +136,9 @@ func integrationBakedGI(host *engine.Host) {
 				if !strings.Contains(label("bakeMessage"), "Production ready") {
 					panic("bake failed")
 				}
+				if !ed.StageView().ProbeStats().VertexSampling {
+					panic("vertex sampling did not reach the viewport")
+				}
 				click("save")
 				fmt.Println("GI save", label("status"))
 				if len(w.UnsavedChanges()) != 0 {
@@ -143,14 +148,20 @@ func integrationBakedGI(host *engine.Host) {
 				if element("bakeSeed").ToInput().Text() != "24" {
 					panic("seed lost on reload")
 				}
+				if element("bakeSampling").ToSelect().Value() != "vertex" {
+					panic("vertex sampling lost on reload")
+				}
+				element("bakeSampling").ToSelect().PickOption(1)
 			})
+			run(`local x=kaiju.render.gi_inspect()
+ assert(x.current and x.settings.sampling=="pixel")`)
 			must(os.MkdirAll(".cache/lighting", 0755))
 			for i, name := range []string{"shaded", "gi", "coverage"} {
 				main(1, func() { element("bakeDebug").ToSelect().PickOption(i) })
 				main(8, func() {
 					stats := ed.StageView().ProbeStats()
 					fmt.Printf("GI %s %+v\n", name, stats)
-					if stats.Regions == 0 || stats.BufferBytes == 0 || stats.BakedLights != 1 || stats.LiveLights != 0 {
+					if stats.Regions == 0 || stats.BufferBytes == 0 || stats.BakedLights != 1 || stats.LiveLights != 0 || stats.VertexSampling {
 						panic("probes not bound")
 					}
 					img, err := captureScreenshotImage(host)
@@ -158,7 +169,15 @@ func integrationBakedGI(host *engine.Host) {
 					must(writeScreenshotImage(img, ".cache/lighting/baked-"+name+".png"))
 				})
 			}
-			main(2, func() { element("bakeDebug").ToSelect().PickOption(0); click("save"); click("reload") })
+			main(2, func() {
+				element("bakeDebug").ToSelect().PickOption(0)
+				element("bakeSampling").ToSelect().PickOption(0)
+				click("save")
+				click("reload")
+				if element("bakeSampling").ToSelect().Value() != "auto" {
+					panic("automatic sampling lost on reload")
+				}
+			})
 			run(`local r=kaiju.render
  assert(r.gi_inspect().current and r.settings().effective.bakedGI.seed==24)`)
 			// Enable automatic previews only after a valid bake exists. Two

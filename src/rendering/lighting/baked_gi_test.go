@@ -30,7 +30,10 @@ func TestGIProfileScope(t *testing.T) {
 	if (BakedGI{}).Defaults("android").MemoryMiB != 8 || (BakedGI{}).Defaults("windows").MemoryMiB != 32 || p.BakedGI.Defaults("windows").MemoryMiB != 64 {
 		t.Fatal("platform defaults")
 	}
-	for _, bad := range []BakedGI{{Backend: "typo"}, {Debug: "typo"}, {Spacing: -1}, {MemoryMiB: 513}, {Samples: -1}, {Workers: -2}, {Strength: 17}, {Bounces: 17}} {
+	if (BakedGI{}).Defaults("android").Sampling != "auto" || (BakedGI{Sampling: "pixel"}).Defaults("android").Sampling != "pixel" {
+		t.Fatal("sampling defaults changed an explicit preference")
+	}
+	for _, bad := range []BakedGI{{Backend: "typo"}, {Sampling: "typo"}, {Debug: "typo"}, {Spacing: -1}, {MemoryMiB: 513}, {Samples: -1}, {Workers: -2}, {Strength: 17}, {Bounces: 17}} {
 		if bad.Validate() == nil {
 			t.Errorf("accepted invalid settings %+v", bad)
 		}

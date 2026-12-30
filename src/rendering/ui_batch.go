@@ -195,7 +195,12 @@ func containsUIBounds(outer, inner matrix.Vec4) bool {
 func (g *GPUDevice) planUI(draws []ShaderDraw, active []bool, view *RenderView, mask RenderLayerMask, width, height uint32) []uiDrawRun {
 	extent := vk.Extent2D{Width: width, Height: height}
 	pass := g.orderedUIPassFor(view)
-	if !pass.current(draws, active, view, mask, extent) || !pass.refreshBounds() {
+	clipSpace := matrix.Vec2i{}
+	if sc := &g.LogicalDevice.SwapChain; sc.renderPercent > 0 && sc.renderPercent < 100 && view != nil && view.Target() == nil {
+		clipSpace = sc.Extent
+	}
+	if pass.clipSpace != clipSpace || !pass.current(draws, active, view, mask, extent) || !pass.refreshBounds() {
+		pass.clipSpace = clipSpace
 		pass.rebuild(draws, active, view, mask, extent)
 	}
 	pass.show(g.uiNodes)
@@ -246,7 +251,17 @@ func (p *orderedUIPass) rebuild(draws []ShaderDraw, active []bool, view *RenderV
 	}
 	for i := range p.runs {
 		if run := &p.runs[i]; len(run.extraAxes) > 0 {
-			run.scissors = appendUIClipScissors(nil, extent, run.extraAxes)
+			axes := run.extraAxes
+			if p.clipSpace[0] > 0 && extent.Width > 0 && extent.Height > 0 {
+				// Clip slabs use centered window coordinates. Test their
+				// equations at the centers of the lower-resolution pixels.
+				axes = slices.Clone(axes)
+				for j := range axes {
+					axes[j][0] *= matrix.Float(p.clipSpace[0]) / matrix.Float(extent.Width)
+					axes[j][1] *= matrix.Float(p.clipSpace[1]) / matrix.Float(extent.Height)
+				}
+			}
+			run.scissors = appendUIClipScissors(nil, extent, axes)
 		}
 	}
 	p.indexRuns()

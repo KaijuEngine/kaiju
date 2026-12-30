@@ -36,6 +36,34 @@ there after Save. The [sky visibility bake](lighting.md#bake-a-fixed-area)
 in **Sky & AO** controls how much sky reaches a point. It remains separate
 from diffuse GI probes.
 
+## Choose where to sample the field
+
+In **Lighting → Bake**, change **Sampling** to compare both paths on the
+same bake. The setting is also available as `bakedGI.sampling` in render
+configuration. Save Lighting to keep the selection.
+
+| Setting | Behavior |
+| --- | --- |
+| Automatic (`auto`) | Use vertex sampling on Android and integrated GPUs, pixel sampling on other supported GPUs. |
+| Per vertex (`vertex`) | Blend up to eight neighbors per region at mesh vertices, then interpolate diffuse lighting and coverage across each triangle. |
+| Per pixel (`pixel`) | Blend at the shaded point with the final material normal, including normal maps. |
+
+Both modes use the same occlusion tests, fade, brightness and light list.
+Vertex sampling works well for large on-screen objects. It can soften
+transitions at corners or miss small bright regions. Check the **gi** and
+**coverage** views around doors and thin partitions. Use pixel sampling
+for detail on coarse geometry or when highly tessellated meshes make vertex
+sampling more expensive.
+
+For coarse rigid Stage meshes, the engine caches more finely divided draw
+geometry to sample between distant corners. Source geometry, picking and
+collision stay unchanged. The cache accepts meshes with up to 256 triangles
+and limits refinement to five levels, 8,192 triangles per mesh and 65,536
+triangles total. This extra geometry uses memory outside the field budget.
+Dynamic vertex buffers, virtualized geometry, skinning, morph targets and
+custom draws use their own vertices. Check performance with the intended
+camera distance and [Android render scale](game_display.md#android-render-scale).
+
 ## Decide which lights to bake
 
 | Light mode | Stored in probes | Computed live with a valid bake | Example |
@@ -312,15 +340,16 @@ light for a sharp moving shadow.
 
 Compare the same camera, resolution, exposure and scene on each target
 device after uploads settle. `RenderView.ProbeStats()` reports region
-count, field bytes, uploaded bytes and live and baked light counts. In a
+count, field bytes, uploaded bytes, the `VertexSampling` flag and live
+and baked light counts. In a
 diagnostic build, repeat with `SetProbeSamplingDisabled(true)` to isolate
 sampling cost while keeping the light selection fixed. Restore it to
 `false` afterward. Measure the full live-light alternative separately.
 A bake saves the most runtime work when it replaces expensive lights and
 shadows. Mixed lights retain their live cost.
 
-See the [device benchmark and results](../examples/automation/gi_benchmark/README.md#initial-verification)
+See the [device benchmark and results](../examples/automation/gi_benchmark/README.md#desktop-verification-with-automatic-sampling)
 for the outdoor route, the one-lamp and 100-lamp halls, and the sealed-room
 check. In the measured halls, replacing 100 live lamps reduced frame time
-on both GPUs. With a single lamp, sampling the field cost more than the
-live light it replaced.
+on all three GPUs. With a single lamp, the benefit depends on the GPU and
+the sampling mode.

@@ -19,8 +19,9 @@ const MaterialProgramVersion = 1
 // programs independently of the serialized material format. Zero predates the
 // view-local light buffers. Version 2 adds a default-off specialization for
 // opaque surfaces lit by one sun and unshadowed local lights. Version 3 adds
-// the immutable baked irradiance field at binding 14.
-const MaterialLightingVersion = 3
+// the immutable baked irradiance field at binding 14. Version 4 shares it
+// with the vertex stage and corrects directional shadow tap depths.
+const MaterialLightingVersion = 4
 
 // MaterialRVTVersion tracks decoding of dense and adaptive RVT directories.
 // Older receivers understand dense tables only.

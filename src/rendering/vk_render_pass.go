@@ -549,8 +549,9 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 	// A pass may borrow every attachment, including its first color target.
 	// Use the same extent as the render area even when it owns no textures.
 	sc := &device.LogicalDevice.SwapChain
-	w := sc.Extent.Width()
-	h := sc.Extent.Height()
+	extent := sc.renderExtent()
+	w := extent.Width()
+	h := extent.Height()
 	if r.Width > 0 {
 		w = int32(r.Width)
 	}

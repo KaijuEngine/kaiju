@@ -341,7 +341,7 @@ func TestRendererModules(t *testing.T) {
 		{"cutout", compileOK(t, d), RendererGLSL{PBR: true, Blend: "masked", AlphaCutoff: 0.25}, "fragPos", ".a < 0.25) discard;"},
 		{"stock-unlit", compileOK(t, StockUnlit()), RendererGLSL{Blend: "transparent"}, "meshColor = Color", "meshTint"},
 		{"stock-pbr", compileOK(t, StockPBR()), RendererGLSL{PBR: true}, "meshColor = Color", "pbr_tangent_frame.glsl"},
-		{"stock-opaque", compileOK(t, StockPBR()), RendererGLSL{PBR: true, ReceiverPlane: true}, "meshColor = Color", "receiverPlane = face"},
+		{"stock-opaque", compileOK(t, StockPBR()), RendererGLSL{PBR: true, ReceiverPlane: true}, "meshColor = Color", "setShadowReceiverPlane("},
 		{"stock-masked", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true}, "skinMatrix()", "materialNormal("},
 		{"stock-shadow", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Shadow: true}, "CascadeIndex", "discard;"},
 		{"stock-picking", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true, Picking: true}, "layout(location = 19) in uint pickID;", "texture(textures[0]"},
@@ -369,6 +369,17 @@ func TestRendererModules(t *testing.T) {
 			}
 			if got := strings.Contains(src[1].Code, "layout(early_fragment_tests)"); got != tt.opts.ReceiverPlane {
 				t.Fatal("early fragment tests must be restricted to opaque receiver-plane rendering")
+			}
+			// The stock PBR preset carries an opacity output, so it normally
+			// uses the single-gather path without early depth testing. This
+			// path still needs a geometric receiver plane to avoid acne.
+			wantsPlane := tt.opts.PBR && !tt.opts.coverageOnly()
+			plane := strings.Index(src[1].Code, "setShadowReceiverPlane(dFdx(fragPos), dFdy(fragPos))")
+			if (plane >= 0) != wantsPlane || strings.Contains(src[1].Code, "#define KAIJU_RECEIVER_PLANE") != wantsPlane {
+				t.Fatal("receiver correction must follow PBR shading independently of early depth")
+			}
+			if discard := strings.Index(src[1].Code, "discard;"); discard >= 0 && plane > discard {
+				t.Fatal("receiver derivatives must precede divergent alpha rejection")
 			}
 			if tt.name == "glass" {
 				found := false
@@ -473,6 +484,35 @@ func TestRendererPicking(t *testing.T) {
 	for _, opts := range []RendererGLSL{{Picking: true, DepthOnly: true}, {Picking: true, Shadow: true}} {
 		if _, err := compileOK(t, StockUnlit()).Emit(opts); err == nil {
 			t.Fatalf("accepted ambiguous picking variant: %+v", opts)
+		}
+	}
+}
+
+func TestDirectionalShadowReceiverVariants(t *testing.T) {
+	glslc, err := exec.LookPath("glslc")
+	if err != nil {
+		t.Skip("requires glslc")
+	}
+	dir := filepath.Join("..", "editor", "editor_embedded_content", "editor_content", "renderer", "src")
+	// Test the preprocessed shared filter too. A call to the derivative
+	// helper alone is ineffective if the comparison is still opaque-only.
+	for _, variant := range []string{"standard", "MASKED", "OIT", "KAIJU_OPAQUE"} {
+		args := []string{"-E"}
+		if variant != "standard" {
+			args = append(args, "-D"+variant)
+		}
+		out, err := exec.Command(glslc, append(args, filepath.Join(dir, "pbr.frag"))...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", variant, err, out)
+		}
+		code := strings.Join(strings.Fields(string(out)), "")
+		for _, term := range []string{"setShadowReceiverPlane(dpdx,dpdy)", "receiverGradient=", "dz=receiverGradient/size", "dot(weight,dz)", "receiverOffset=", "coords.xy+=receiverOffset/size"} {
+			if !strings.Contains(code, term) {
+				t.Fatalf("%s: missing shadow plane correction %s", variant, term)
+			}
+		}
+		if strings.Count(code, "textureGather(depthMap,") != 1 || strings.Contains(code, "returncloseCascadePCF(") != (variant == "KAIJU_OPAQUE") {
+			t.Fatalf("%s: changes to receiver correction must preserve the filter sample count", variant)
 		}
 	}
 }

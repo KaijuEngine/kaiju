@@ -233,6 +233,11 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = []luaField{id, field("min", "number[]"), field("max", "number[]"), field("center", "number[]"), field("size", "number[]")}
 		d.Defaults = session.Args{"descendants": true}
 		d.Example = "return kaiju.stage.bounds{id=kaiju.params().id}"
+	case "project.android_render":
+		d.ResultFields = []luaField{field("percent", "integer")}
+	case "project.set_android_render":
+		d.Parameters = []luaField{field("percent", "integer")}
+		d.Returns = "boolean"
 	case "project.ppu":
 		d.ResultFields = []luaField{field("pixelsPerUnit", "number")}
 	case "rvt.open":

@@ -80,7 +80,7 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		Topology:               s.InputAssembly.Topology.ToVulkan(),
 		PrimitiveRestartEnable: boolToVkBool(s.InputAssembly.PrimitiveRestart),
 	}
-	sce := device.LogicalDevice.SwapChain.Extent
+	sce := device.LogicalDevice.SwapChain.renderExtent()
 	viewport := vk.Viewport{
 		X:        0.0,
 		Y:        0.0,

@@ -214,7 +214,7 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		if err := b.prepareSkyField(view, globals); err != nil {
 			return err
 		}
-		if err := b.prepareProbes(view, globals, state.localSources); err != nil {
+		if err := b.prepareProbes(view, globals, state.localSources, device.UsesVertexProbes(view.Options.Lighting.BakedGI)); err != nil {
 			slog.Error("disabling baked GI for view", "error", err)
 			view.discardFailedProbes()
 		}

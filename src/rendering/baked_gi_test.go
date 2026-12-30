@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/lighting"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
@@ -34,12 +35,16 @@ func TestBakedProbeViewIsolation(t *testing.T) {
 		t.Fatal("baked view used fallback light list")
 	}
 	var u GlobalShaderData
-	active.applyProbes(&u, f, len(probeBytes(f)), active.Options.localLights(scene))
+	active.applyProbes(&u, f, len(probeBytes(f)), active.Options.localLights(scene), false)
 	stats := v.ProbeStats()
 	if u.SceneIndirect[2] != -2 || stats.Regions != 1 || stats.LiveLights != 1 || stats.BakedLights != 10 || stats.UploadedBytes != len(f.Words)*4 {
 		t.Fatalf("invalid globals or stats: %#v", stats)
 	}
-	diagnostic.applyProbes(&u, f, 0, diagnostic.Options.localLights(scene))
+	active.applyProbes(&u, f, 0, active.Options.localLights(scene), true)
+	if u.SceneIndirect[2] != -130 || !v.ProbeStats().VertexSampling {
+		t.Fatal("vertex sampling lost strength or selected the wrong stage")
+	}
+	diagnostic.applyProbes(&u, f, 0, diagnostic.Options.localLights(scene), true)
 	if u.SceneIndirect[2] != 0 || v.ProbeStats().UploadedBytes != 0 {
 		t.Fatal("sampling toggle reuploaded the field or left bounce enabled")
 	}
@@ -68,8 +73,44 @@ func TestBakedProbeBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 		sd := d.Compile()
+		for _, stage := range []string{"Vertex", "Fragment"} {
+			found := false
+			for _, l := range sd.SelectLayout(stage).Layouts {
+				if l.isProbeField() {
+					found = true
+					if err := validateDrawBinding(stage, name, l); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("%s: %s lacks the shared probe binding", name, stage)
+			}
+		}
 		if !sd.probeField || sd.DescriptorCount(probeFieldBinding, vc.DescriptorTypeStorageBuffer) != 1 || len(sd.DrawBuffers()) != 0 {
 			t.Fatalf("%s: missing per-view baked GI buffer", name)
 		}
+	}
+}
+
+func TestBakedProbePolicy(t *testing.T) {
+	var device GPUDevice
+	device.PhysicalDevice.Properties.DeviceType = gpu_types.PhysicalDeviceTypeIntegratedGpu
+	cfg := lighting.BakedGI{Enabled: true}
+	if !device.UsesVertexProbes(cfg) {
+		t.Fatal("integrated GPU did not default to vertex sampling")
+	}
+	cfg.Sampling = "pixel"
+	if device.UsesVertexProbes(cfg) {
+		t.Fatal("pixel override ignored")
+	}
+	device.PhysicalDevice.Properties.DeviceType = gpu_types.PhysicalDeviceTypeDiscreteGpu
+	cfg.Sampling = "vertex"
+	if !device.UsesVertexProbes(cfg) {
+		t.Fatal("vertex override ignored")
+	}
+	cfg.Enabled = false
+	if device.UsesVertexProbes(cfg) {
+		t.Fatal("disabled field caused vertex work")
 	}
 }

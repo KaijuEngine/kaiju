@@ -684,9 +684,9 @@ func (o *Offline) Invoke(_ context.Context, k string, _ Args) (any, error) {
 	i := len(*from) - 1
 	o.currentMu.Lock()
 	defer o.currentMu.Unlock()
-	ppu := o.Current.ProjectPPU
+	ppu, display := o.Current.ProjectPPU, o.Current.ProjectDisplay
 	o.Current = (*from)[i]
-	o.Current.ProjectPPU = ppu
+	o.Current.ProjectPPU, o.Current.ProjectDisplay = ppu, display
 	*from = (*from)[:i]
 	return true, nil
 }

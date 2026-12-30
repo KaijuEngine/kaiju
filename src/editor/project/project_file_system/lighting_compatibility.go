@@ -80,23 +80,27 @@ func (fs *FileSystem) OutdatedLightingShader() (string, error) {
 		// Optimized SPIR-V strips names. Check the reflected set and binding.
 		var shader struct {
 			LayoutGroups []struct {
+				Type    string
 				Layouts []struct{ Set, Binding int }
 			}
 		}
 		if err := json.Unmarshal(raw, &shader); err != nil {
 			return path, nil // A refresh can also repair truncated stock.
 		}
-		var buffer, atlas, probes bool
+		var buffer, atlas, vertexProbes, fragmentProbes bool
 		for _, group := range shader.LayoutGroups {
 			for _, layout := range group.Layouts {
 				if layout.Set == 0 {
 					buffer = buffer || layout.Binding == 12
 					atlas = atlas || layout.Binding == 13
-					probes = probes || layout.Binding == 14
+					if layout.Binding == 14 {
+						vertexProbes = vertexProbes || group.Type == "Vertex"
+						fragmentProbes = fragmentProbes || group.Type == "Fragment"
+					}
 				}
 			}
 		}
-		if !buffer || (name != "light_depth.shader" && (!atlas || !probes)) {
+		if !buffer || (name != "light_depth.shader" && (!atlas || !vertexProbes || !fragmentProbes)) {
 			return path, nil
 		}
 	}

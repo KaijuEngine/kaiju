@@ -33,7 +33,7 @@ type directProbes struct {
 	used   bool
 }
 
-func (b *direct3D) prepareProbes(view RenderViewFrame, u *GlobalShaderData, lights LightsForRender) error {
+func (b *direct3D) prepareProbes(view RenderViewFrame, u *GlobalShaderData, lights LightsForRender, vertex bool) error {
 	s := &b.skylight
 	s.activeProbes = nil
 	field := view.Options.ActiveProbeField()
@@ -60,7 +60,7 @@ func (b *direct3D) prepareProbes(view RenderViewFrame, u *GlobalShaderData, ligh
 		uploaded = len(raw)
 	}
 	s.activeProbes, p.used = p.buffer, true
-	view.applyProbes(u, field, uploaded, lights)
+	view.applyProbes(u, field, uploaded, lights, vertex)
 	return nil
 }
 

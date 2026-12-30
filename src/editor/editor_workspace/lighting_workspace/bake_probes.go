@@ -17,6 +17,7 @@ import (
 
 var probeBackends = []string{"auto", "cpu", "compute", "hardware"}
 var probeDebug = []string{"off", "gi", "coverage"}
+var probeSampling = []string{"auto", "pixel", "vertex"}
 var probeNumbers = []numberField{
 	{"bakeSpacing", "Spacing (m)", "Base distance between samples. Smaller spacing can improve detail and increase memory use."},
 	{"bakeMemory", "Memory (MiB)", "Set to 0 for platform defaults, or 1 to 512 MiB. The baker reduces density to fit both the CPU field and the shared GPU buffer."},
@@ -59,6 +60,8 @@ func (w *Workspace) editProbes(id string) {
 		g.Backend = w.el(id).UI.ToSelect().Value()
 	case "bakeDebug":
 		g.Debug = w.el(id).UI.ToSelect().Value()
+	case "bakeSampling":
+		g.Sampling = w.el(id).UI.ToSelect().Value()
 	case "bakeSeed":
 		n, err := strconv.ParseUint(w.el(id).UI.ToInput().Text(), 10, 32)
 		if err != nil {
@@ -84,7 +87,7 @@ func (w *Workspace) editProbes(id string) {
 	}
 	previous := w.probes.preview
 	w.change(p, false)
-	if id == "bakeDebug" || id == "bakeStrength" {
+	if id == "bakeDebug" || id == "bakeStrength" || id == "bakeSampling" {
 		if previous != nil {
 			w.probes.preview = previous
 			w.previewGI()
@@ -112,6 +115,7 @@ func (w *Workspace) refreshProbes(s lighting.BakedGI) {
 	g := s.Defaults(platform)
 	w.el("bakeBackend").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(probeBackends, g.Backend)))
 	w.el("bakeDebug").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(probeDebug, g.Debug)))
+	w.el("bakeSampling").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(probeSampling, g.Sampling)))
 	w.refreshNumber("bakeSpacing", matrix.Float(g.Spacing))
 	w.refreshNumber("bakeStrength", matrix.Float(g.Strength))
 	for id, value := range map[string]int{"bakeMemory": s.MemoryMiB, "bakeSamples": g.Samples, "bakeWorkers": g.Workers, "bakeBounces": g.Bounces} {
@@ -296,7 +300,11 @@ func (w *Workspace) updateProbes(dt float64) {
 		s.regions = stats.Regions
 		message := "No probes bound in this view"
 		if stats.Regions > 0 {
-			message = fmt.Sprintf("%.2f MiB GPU · %d KiB uploaded\nLights · %d live · %d baked", float64(stats.BufferBytes)/(1<<20), stats.UploadedBytes/1024, stats.LiveLights, stats.BakedLights)
+			sampling := "Per pixel"
+			if stats.VertexSampling {
+				sampling = "Per vertex"
+			}
+			message = fmt.Sprintf("%s · %.2f MiB GPU · %d KiB uploaded\nLights · %d live · %d baked", sampling, float64(stats.BufferBytes)/(1<<20), stats.UploadedBytes/1024, stats.LiveLights, stats.BakedLights)
 		}
 		w.el("bakeLive").InnerLabel().SetText(message)
 	}

@@ -15,7 +15,7 @@ import (
 )
 
 func transportSettings(settings lighting.BakedGI) lighting.BakedGI {
-	settings.Backend, settings.Debug = "", ""
+	settings.Backend, settings.Debug, settings.Sampling = "", "", ""
 	settings.Workers, settings.Strength = 0, 0
 	settings.Enabled, settings.AutoPreview = false, false
 	return settings

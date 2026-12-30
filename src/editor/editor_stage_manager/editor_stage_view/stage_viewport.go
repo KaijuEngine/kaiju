@@ -480,6 +480,7 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 					view.SetLighting(v.host.LightingProfiles.Resolve(v.manager.StageId(), runtime.GOOS))
 					view.SetSkyBake(v.host.LightingProfiles.BakeFor(v.manager.StageId(), runtime.GOOS))
 					view.SetProbeField(v.probeField(v.host.LightingProfiles.GIFor(v.manager.StageId(), runtime.GOOS)))
+					v.manager.SetProbeView(view)
 				}
 				view.SetGeometryView(viewport.geometryMode)
 				view.SetGeometryFrozen(viewport.geometryFrozen)
@@ -549,12 +550,14 @@ func (v *StageView) PreviewLightingGI(p lighting.Profile, bake *lighting.Bake, g
 		view.SetProbeField(field)
 		view.SetLighting(p)
 		view.SetSkyBake(bake)
+		v.manager.SetProbeView(view)
 	}
 	for i := range v.stageViewports {
 		if view := v.stageViewports[i].renderView; view != nil {
 			view.SetProbeField(field)
 			view.SetLighting(p)
 			view.SetSkyBake(bake)
+			v.manager.SetProbeView(view)
 		}
 	}
 }

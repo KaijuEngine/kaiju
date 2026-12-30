@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
@@ -23,11 +24,12 @@ import (
 
 type Document struct {
 	// GIJobs is supplied by a live editor to share cancellable work with MCP.
-	GIJobs     *GIJobs
-	GIPreview  *lighting.GIBake
-	GIPlatform string
-	ProjectPPU float32
-	KeepAssets string
+	GIJobs         *GIJobs
+	GIPreview      *lighting.GIBake
+	GIPlatform     string
+	ProjectPPU     float32
+	ProjectDisplay display.Settings
+	KeepAssets     string
 	// Live settings share immutable override maps with the editor.
 	Lighting, SavedLighting lighting.Config
 	// The live editor supplies its current snapshot. Offline scripts discover
@@ -65,6 +67,7 @@ func Open(root, selector string) (*Document, error) {
 
 func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	var config struct {
+		Display         display.Settings
 		PixelsPerUnit   *float32
 		EntryPointStage string
 		KeepAssets      string
@@ -82,6 +85,7 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 		return nil, err
 	}
 	d := &Document{KeepAssets: config.KeepAssets, Cache: cache, Files: fs, source: &stageFile{}, ProjectPPU: textures.DefaultPixelsPerUnit}
+	d.ProjectDisplay = config.Display
 	if config.PixelsPerUnit != nil {
 		if !textures.ValidPPU(*config.PixelsPerUnit) {
 			return nil, errors.New("pixels per unit must be finite and positive")

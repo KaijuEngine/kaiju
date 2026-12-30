@@ -196,6 +196,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
 		"KaijuLightingPatch":  lightingPatch,
 		"KaijuBakedGI": {
+			opt("sampling", "'auto'|'pixel'|'vertex'"),
 			opt("enabled", "boolean"), opt("autoPreview", "boolean"),
 			opt("backend", "'auto'|'cpu'|'compute'|'hardware'"), opt("debug", "'off'|'gi'|'coverage'"),
 			opt("spacing", "number"), opt("strength", "number"), opt("memoryMiB", "integer"),
@@ -293,9 +294,9 @@ func extensionSignatures(op session.Operation) []luaFunction {
 		switch op.Name {
 		case "operations.describe":
 			options, result, optional = "KaijuOperation", "table", false
-		case "project.set_ppu":
+		case "project.set_ppu", "project.set_android_render":
 			options, result, optional = "table", "boolean", false
-		case "project.validate", "project.ppu":
+		case "project.validate", "project.ppu", "project.android_render":
 			return []luaFunction{fn("kaiju."+op.Name, "table")}
 		case "stage.references":
 			return []luaFunction{fn("kaiju.stage.references", "table")}

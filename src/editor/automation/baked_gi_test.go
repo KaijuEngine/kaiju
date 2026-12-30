@@ -74,7 +74,11 @@ func TestBakedGIAutomation(t *testing.T) {
  assert(x.layout.probes>0 and x.layout.bytes>0 and x.nextOffset==1)
  assert(x.classifications[1].mode=="static")
  local preview=r.gi_bake{preview=true}
- assert(preview.preview and preview.backend=="cpu" and preview.bytes>0)`)
+ assert(preview.preview and preview.backend=="cpu" and preview.bytes>0)
+ r.configure{stage=true,bakedGI={sampling="vertex"}}
+ local updated=r.gi_inspect()
+ assert(updated.preview and updated.current and updated.digest==preview.digest)
+ assert(r.settings().effective.bakedGI.sampling=="vertex")`)
 	reject := func(script string) {
 		t.Helper()
 		raw, _ := json.Marshal(Args{"script": script})
@@ -84,12 +88,16 @@ func TestBakedGIAutomation(t *testing.T) {
 	}
 	reject("kaiju.render.save{}")
 	reject("kaiju.render.configure{bakedGI={backend='unknown'}}")
+	reject("kaiju.render.configure{bakedGI={sampling='unknown'}}")
 	reject("kaiju.render.gi_inspect{limit=201}")
 	reject("kaiju.render.gi_cancel{jobId='not-mine'}")
 	run(t, h, `
  local r=kaiju.render
  local result=r.gi_bake{}
  assert(not result.preview and r.gi_inspect().current)
+ r.configure{stage=true,bakedGI={sampling="pixel"}}
+ local x=r.gi_inspect()
+ assert(x.current and x.digest==result.digest and x.fingerprint==result.fingerprint)
  r.save{}`)
 	fresh := Session("headless", offline, Permissions{Save: true})
 	defer fresh.Shutdown()
@@ -98,6 +106,7 @@ func TestBakedGIAutomation(t *testing.T) {
  local r=kaiju.render
  local x=r.gi_inspect()
  assert(x.available and x.current and x.settings.enabled and x.backend=="cpu")
+ assert(x.settings.sampling=="pixel")
  local job=r.gi_bake{async=true}
  assert(job.state=="running" and r.gi_status().jobId==job.jobId)`)
 	deadline := time.Now().Add(10 * time.Second)

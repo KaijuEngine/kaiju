@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/rendering"
@@ -66,7 +67,9 @@ func metrics(values []float64) distribution {
 type sample struct {
 	Mode              string
 	Iteration         int
+	Presentation      display.PresentationPolicy
 	WallMS            distribution
+	WallOver25MS      int
 	FPS               float64
 	ProcessMSPerFrame *float64
 	GPUMS, OpaqueMS   *distribution
@@ -80,6 +83,7 @@ type sample struct {
 }
 type report struct {
 	Device, Adapter, Backend, Platform string
+	RequestedPresentation              string
 	Driver, API                        uint32
 	Extent, Raster                     [2]int
 	Warmup, Frames                     int
@@ -124,7 +128,20 @@ func (r *Route) Start(c engine.Context) {
 	d.SetGPUTimingEnabled(true)
 	p := d.PhysicalDevice.Properties
 	r.report = report{Device: p.DeviceName, Adapter: fmt.Sprintf("%04x:%04x", p.VendorID, p.DeviceID), Backend: d.Backend(),
-		Platform: runtime.GOOS, Driver: p.DriverVersion, API: p.ApiVersion, Warmup: warmup, Frames: frames}
+		Platform: runtime.GOOS, Driver: p.DriverVersion, API: p.ApiVersion, Warmup: warmup, Frames: frames, RequestedPresentation: "auto"}
+	if runtime.GOOS == "windows" {
+		request := os.Getenv("KAIJU_GI_PRESENT")
+		if request != "" && request != "auto" {
+			mode, ok := map[string]display.PresentMode{"immediate": display.PresentModeNoVSync, "vsync": display.PresentModeVSync}[request]
+			if !ok {
+				panic("KAIJU_GI_PRESENT must be auto, immediate or vsync")
+			}
+			if err := h.SetPresentMode(mode); err != nil {
+				panic(err)
+			}
+			r.report.RequestedPresentation = request
+		}
+	}
 	r.dir = os.Getenv("KAIJU_GI_RESULTS")
 	if runtime.GOOS == "android" {
 		base, err := filesystem.GameDirectory()
@@ -205,11 +222,19 @@ func (r *Route) Update(c engine.Context, _ matrix.Float) {
 			return
 		}
 		p, _ := probes(v)
+		status := h.PresentationStatus()
+		if runtime.GOOS == "windows" && (status.LastError != nil || status.Pending) {
+			r.finish(h, fmt.Errorf("presentation mode unresolved: %+v", status))
+			return
+		}
 		s := sample{Mode: mode.name, Iteration: r.run/len(modes) + 1, Probes: p, UploadPeakBytes: r.uploads, LocalShadows: v.LocalShadowStats(),
-			RayDispatch: h.Window.GpuInstance.PrimaryDevice().RayTracingStats().Dispatched}
+			Presentation: status.Active, RayDispatch: h.Window.GpuInstance.PrimaryDevice().RayTracingStats().Dispatched}
 		var sum float64
 		for _, dt := range r.wall {
 			sum += dt
+			if dt > 25 {
+				s.WallOver25MS++
+			}
 		}
 		if sum <= 0 {
 			r.finish(h, fmt.Errorf("invalid wall timer"))

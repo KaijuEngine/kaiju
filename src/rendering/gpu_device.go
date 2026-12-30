@@ -8,10 +8,13 @@ package rendering
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"unsafe"
+
+	"golang.org/x/image/draw"
 
 	"kaijuengine.com/build"
 	"kaijuengine.com/engine/cameras"
@@ -181,7 +184,7 @@ func (g *GPUDevice) SceneRasterSize(view *RenderView) (int, int) {
 	if state := g.globalUniformsForView(view); state != nil && state.raster[0] > 0 {
 		return state.raster[0], state.raster[1]
 	}
-	e := g.LogicalDevice.SwapChain.Extent
+	e := g.LogicalDevice.SwapChain.renderExtent()
 	return int(e.Width()), int(e.Height())
 }
 
@@ -207,10 +210,32 @@ func (g *GPUDevice) Screenshot() ([]byte, error) {
 		color = s.fitted
 	}
 	id := &color.TextureId
-	if !id.IsValid() || id.Width != int(s.Extent.X()) || id.Height != int(s.Extent.Y()) || id.Format != s.Images[0].Format {
+	size := s.renderExtent()
+	if !id.IsValid() || id.Width != int(size.X()) || id.Height != int(size.Y()) || id.Format != s.Images[0].Format {
 		return nil, fmt.Errorf("screenshot composite does not match the current swap chain")
 	}
-	return g.TextureRead(color)
+	pixels, err := g.TextureRead(color)
+	if err != nil || size == s.Extent {
+		return pixels, err
+	}
+	// Mirror the final filtered presentation blit only when a capture is
+	// requested. The normal frame needs no additional surface-sized copy.
+	return s.scaleScreenshot(pixels, size)
+}
+
+func (s *GPUSwapChain) scaleScreenshot(pixels []byte, size matrix.Vec2i) ([]byte, error) {
+	w, h := int(size.X()), int(size.Y())
+	if w < 1 || h < 1 || len(pixels) != w*h*4 {
+		return nil, fmt.Errorf("expected a 32-bit screenshot for %dx%d composite", w, h)
+	}
+	src := image.RGBA{Pix: pixels, Rect: image.Rect(0, 0, w, h), Stride: w * 4}
+	dst := image.NewRGBA(image.Rect(0, 0, int(s.Extent.X()), int(s.Extent.Y())))
+	var filter draw.Scaler = draw.ApproxBiLinear
+	if s.presentNearest {
+		filter = draw.NearestNeighbor
+	}
+	filter.Scale(dst, dst.Rect, &src, src.Rect, draw.Src, nil)
+	return dst.Pix, nil
 }
 
 // ScreenshotRGBA captures the last presented frame and returns its pixels in
@@ -595,10 +620,8 @@ func renderViewsForGlobalUniforms(views []RenderViewFrame) func(func(RenderViewF
 func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
 	defer tracing.NewRegion("Vulkan.updateGlobalUniformBuffer").End()
 	ld := &g.LogicalDevice
-	screenSize := matrix.Vec2{
-		matrix.Float(ld.SwapChain.Extent.Width()),
-		matrix.Float(ld.SwapChain.Extent.Height()),
-	}
+	extent := ld.SwapChain.renderExtent()
+	screenSize := matrix.Vec2{matrix.Float(extent.Width()), matrix.Float(extent.Height())}
 	if !view.IsDestroyed() {
 		if target := view.Target(); target != nil {
 			w, h := target.Size()

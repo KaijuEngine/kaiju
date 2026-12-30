@@ -111,6 +111,12 @@ func (g *GPUSwapChain) setupImpl(window RenderingContainer, inst *GPUApplication
 		g.Images[i].MipLevels = 1
 	}
 	g.Extent = extent
+	if provider, ok := window.(interface{ AndroidRenderPercent() int }); ok {
+		g.renderPercent = provider.AndroidRenderPercent()
+	}
+	if size := g.renderExtent(); size != extent {
+		slog.Info("Vulkan render resolution", "internal", size, "surface", extent)
+	}
 	return nil
 }
 

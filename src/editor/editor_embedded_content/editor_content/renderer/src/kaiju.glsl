@@ -520,10 +520,21 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 		// Bilinear PCF compares four actual depths, avoiding interpolation
 		// between unrelated foreground and background depths on foliage.
 		#include "shadow_filter.glsl"
-		#ifdef KAIJU_OPAQUE
+		#if defined(KAIJU_RECEIVER_PLANE) || defined(KAIJU_OPAQUE)
 		vec3 receiverPlane;
 		vec2 receiverGradient;
+		vec2 receiverOffset;
 
+		// Evaluate before alpha rejection or light-dependent control flow.
+		// Interpolated and normal-mapped normals do not describe the depth
+		// slope of the triangle that was rasterized into the shadow map.
+		void setShadowReceiverPlane(vec3 dx, vec3 dy) {
+			vec3 face = cross(dx, dy);
+			receiverPlane = face * inversesqrt(max(dot(face, face), 1e-30));
+		}
+		#endif
+
+		#ifdef KAIJU_OPAQUE
 		// The four depths in a gather are ordered (01, 11, 10, 00).
 		// Shift the receiver plane to the first texel of each 2x2 block.
 		float closeShadowBlock(vec2 uv, vec2 texel, vec2 offset, vec4 reference,
@@ -537,7 +548,7 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			vec2 size = vec2(textureSize(shadowMap[0], 0));
 			vec2 texel = 1.0 / size;
 			// Keep all 16 taps inside the logical map before ring wrapping.
-			vec2 pixel = clamp(coords.xy * size, vec2(2), size - 2.0) - 0.5;
+			vec2 pixel = clamp(coords.xy * size + receiverOffset, vec2(2), size - 2.0) - 0.5;
 			vec2 uv = (floor(pixel) + 1.0) * texel + origin;
 			vec2 f = fract(pixel);
 			vec2 dz = receiverGradient * texel;
@@ -558,6 +569,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 		#endif
 		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope, vec2 origin) {
 			vec2 size = vec2(textureSize(depthMap, 0));
+			#if defined(KAIJU_RECEIVER_PLANE) || defined(KAIJU_OPAQUE)
+			coords.xy += receiverOffset / size;
+			#endif
 			vec2 uv = clamp(coords.xy, 1.0 / size, 1.0 - 1.0 / size);
 			vec2 pixel = uv * size - 0.5;
 			vec2 weight = fract(pixel);
@@ -569,9 +583,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			// Clamp in logical space. The repeat sampler then wraps each of
 			// the four taps independently at the physical attachment seam.
 			vec4 taps = textureGather(depthMap, uv + origin);
-			#ifdef KAIJU_OPAQUE
-			// Compare each opaque tap at its own point on the receiver.
-			// A single centre depth stripes large planes under a low sun.
+			#if defined(KAIJU_RECEIVER_PLANE) || defined(KAIJU_OPAQUE)
+			// Compare all four taps at their texel centres on the receiver.
+			// This applies even when alpha prevents early depth testing.
 			vec2 dz = receiverGradient / size;
 			taps -= vec4(dz.y, dz.x + dz.y, dz.x, 0.0) - dot(weight, dz);
 			#endif
@@ -590,10 +604,15 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			float scale = 2.0 * length(axes[2]) / max(length(axes[0]), 1e-6);
 			float cosine = clamp(dot(normal, lightDir), 0.0, 1.0);
 			float slope = scale * (0.25 + 1.5 * (1.0 - cosine));
-			#ifdef KAIJU_OPAQUE
+			#if defined(KAIJU_RECEIVER_PLANE) || defined(KAIJU_OPAQUE)
 			vec3 plane = vec3(dot(receiverPlane, normalize(axes[0])),
 				dot(receiverPlane, normalize(axes[1])), dot(receiverPlane, normalize(axes[2])));
 			receiverGradient = -scale * plane.xy * sign(plane.z) / max(abs(plane.z), 0.125);
+			// Near a silhouette the plane becomes parallel to the light ray.
+			// Move the footprint out along the projected normal by at most
+			// one texel where the bounded gradient cannot follow the surface.
+			receiverOffset = plane.xy * sign(dot(receiverPlane, normal)) *
+				(1.0 - smoothstep(0.0, 0.25, abs(plane.z)));
 			#endif
 			// Cascade choice varies within a draw. Keep descriptor indices
 			// constant so devices without nonuniform indexing can use CSM.
