@@ -275,12 +275,16 @@ func (d *Device) graphicsPipeline(k *pipelineKey, p *Program) (pipeline, error) 
 	}
 	if p.Additive {
 		desc.targets[0] = targetBlend{blend: 1, src: 2, dst: 2, op: 1, srcAlpha: 1, dstAlpha: 2, opAlpha: 1, mask: 7}
-		desc.depth.write, desc.depth.compare = 0, 2
 	}
 	if p.Distortion {
 		desc.formats[0] = 34 // R16G16_FLOAT signed pixel offsets
 		desc.targets[0] = targetBlend{blend: 1, src: 2, dst: 2, op: 1, srcAlpha: 1, dstAlpha: 2, opAlpha: 1, mask: 3}
+	}
+	if p.Additive || p.Distortion {
 		desc.depth.write, desc.depth.compare = 0, 2
+		if d.reversedZ {
+			desc.depth.compare = 5 // GREATER
+		}
 	}
 	if p.Integer {
 		desc.formats[0] = formatR32Uint
@@ -295,7 +299,7 @@ func (d *Device) graphicsPipeline(k *pipelineKey, p *Program) (pipeline, error) 
 		desc.formats[0] = 10
 		if p.Additive {
 			// Particles sum weighted velocities and coverage in front of the
-			// opaque surface. Retain the additive pipeline's LESS depth test.
+			// opaque surface. Retain the additive pipeline's depth test.
 			desc.targets[0].srcAlpha, desc.targets[0].mask = 2, 0xf
 		} else {
 			desc.depth.write, desc.depth.compare = 0, 3 // EQUAL against the stored opaque depth

@@ -53,6 +53,7 @@ type StageView struct {
 	settings          *editor_settings.Settings
 	display           rendering.ViewportDisplay
 	displayContext    displayContext
+	previewSpeed      previewSpeed
 	manager           editor_stage_manager.StageManager
 	transformTool     transform_tools.TransformTool
 	vertexSnap        VertexSnapTool
@@ -246,8 +247,13 @@ func (v *StageView) Open() {
 	v.syncStageViewport()
 }
 
+// Hide the floating axes while the Display panel occupies their corner.
+func (v *StageView) HideOrientation() { v.orientation.Hide() }
+
 func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
+	v.previewSpeed.stop()
+	v.previewSpeed.device = nil
 	v.activeCamera().StopFlyCamera()
 	v.transformMan.suspend()
 	v.orientation.Hide()
@@ -277,6 +283,7 @@ func (v *StageView) Close() {
 // of keyboard actions.
 func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	defer tracing.NewRegion("StageView.Update").End()
+	v.updatePreviewSpeed()
 	if v.transformTool.IsActive() {
 		// A wireframe transform can finish via click, Escape or camera input.
 		defer v.syncTransformAA()

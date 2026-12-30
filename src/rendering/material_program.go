@@ -18,10 +18,11 @@ const MaterialProgramVersion = 1
 // MaterialLightingVersion tracks the lighting interface compiled into Studio
 // programs independently of the serialized material format. Zero predates the
 // view-local light buffers. Version 2 adds a default-off specialization for
-// opaque surfaces lit by one sun and unshadowed local lights. Version 3 adds
-// the immutable baked irradiance field at binding 14. Version 4 shares it
-// with the vertex stage and corrects directional shadow tap depths.
-const MaterialLightingVersion = 4
+// opaque surfaces lit by one sun and unshadowed local lights. Version 3
+// shipped separately with weighted transparency or baked probe receivers.
+// Version 4 added vertex probes and directional shadow tap corrections.
+// Version 5 combines both paths.
+const MaterialLightingVersion = 5
 
 // MaterialRVTVersion tracks decoding of dense and adaptive RVT directories.
 // Older receivers understand dense tables only.
@@ -156,7 +157,12 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 		(d.ShaderPipeline == "basic.shaderpipeline" || d.ShaderPipeline == "pbr_opaque.shaderpipeline") &&
 		p.Motion == nil && p.VirtualFeedback == nil &&
 		data.DescriptorCount(jointBinding, vulkan_const.DescriptorTypeStorageBuffer) == 0
-	surface.modules.sunLighting = surface.modules.opaqueDepth && d.ReceivesShadows && p.LightingVersion >= 2
+	transparent := d.RenderPass == "transparent.renderpass" && d.ShaderPipeline == "basic_transparent.shaderpipeline" &&
+		data.DescriptorCount(jointBinding, vulkan_const.DescriptorTypeStorageBuffer) == 0
+	// Only the pre-probe version 3 has the transparent sun specialization.
+	transparentSun := p.LightingVersion >= 5 || (p.LightingVersion == 3 && !surface.InstanceLayout.ReceiverFlags)
+	surface.modules.sunLighting = d.ReceivesShadows && ((surface.modules.opaqueDepth && p.LightingVersion >= 2) ||
+		(transparent && transparentSun))
 	n := data.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
 	if err := d.validateVirtualTextures(surface); err != nil {
 		return empty, empty, err

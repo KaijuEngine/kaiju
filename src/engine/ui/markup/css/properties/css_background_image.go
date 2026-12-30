@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
@@ -31,24 +31,34 @@ func (p BackgroundImage) applyURL(panel *ui.Panel, elm *document.Element, values
 		return fmt.Errorf("background-image url is empty")
 	}
 	var tex *rendering.Texture
+	var slice *textures.NineSlice
 	if strings.HasPrefix(path, "data:") {
 		tex, err = ui.CSSDataTexture(host, path)
 	} else {
-		tex, err = host.TextureCache().Texture(elm.AssetPath(path), textures.TextureFilterLinear)
+		key := elm.AssetPath(path)
+		var meta *textures.TextureMeta
+		meta, err = assets.ReadTextureMeta(host.AssetDatabase(), key)
+		if err != nil {
+			return fmt.Errorf("background-image %q: %w", key, err)
+		}
+		slice = meta.EffectiveNineSlice("")
+		if err := slice.Validate(); err != nil {
+			return fmt.Errorf("background-image %q: %w", key, err)
+		}
+		tex, err = host.TextureCache().Texture(key, textures.TextureFilterLinear)
 	}
 	if err != nil {
 		return err
 	}
-	panel.SetBackground(tex)
-	panel.SetColor(matrix.ColorWhite())
-	// A plain CSS background image is not a nine-patch: ensureBGExists arms
-	// an 8px default BorderLen for panel_bg-style panels, which would warp
-	// sprite sampling (the nine-slice remap spans the whole atlas).
-	// border-image-slice can re-arm it explicitly.
-	panel.Base().ShaderData().BorderLen = matrix.Vec2Zero()
-	// Standard CSS background semantics: the image starts at its natural
-	// size anchored at 0 0; background-size/background-position refine it.
-	// The atlas UV rect is then recomputed per frame (ShaderData.setSize2d).
-	panel.Base().ShaderData().SetCSSBackgroundImage()
+	panel.SetCSSBackgroundImage(tex, slice)
+	return nil
+}
+
+func (BackgroundImage) Reset(panel *ui.Panel, _ *document.Element, _ *engine.Host) error {
+	if panel.Base().IsType(ui.ElementTypeLabel) {
+		return nil
+	}
+	panel.ClearCSSBackgroundImage()
+	panel.SetGradients("", nil)
 	return nil
 }

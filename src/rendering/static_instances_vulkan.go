@@ -563,12 +563,16 @@ func (m *Material) depthWritingPBR() bool {
 	}
 	// Custom shaders may displace vertices or override fragment depth.
 	s, p := &m.Shader.data, m.Shader.pipelineInfo
+	compare := gpu_enums.CompareOpLess
+	if m.renderPass.construction.reversedZ {
+		compare = gpu_enums.CompareOpGreater
+	}
 	if !s.staticPBR() ||
 		s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" ||
 		p.InputAssembly.Topology != gpu_enums.PrimitiveTopologyTriangleList ||
 		p.Rasterization.PolygonMode != gpu_enums.PolygonModeFill || p.Rasterization.DepthBiasEnable ||
 		p.Rasterization.DepthClampEnable || !p.DepthStencil.DepthTestEnable || !p.DepthStencil.DepthWriteEnable ||
-		p.DepthStencil.DepthCompareOp != gpu_enums.CompareOpLess || p.DepthStencil.StencilTestEnable ||
+		p.DepthStencil.DepthCompareOp != compare || p.DepthStencil.StencilTestEnable ||
 		p.ColorBlend.LogicOpEnable {
 		return false
 	}

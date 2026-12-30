@@ -31,6 +31,40 @@ func softwareTestInstance() rayInstance {
 	return rayInstance{mesh: m, model: matrix.Mat4Identity(), material: rayMaterialSource{tint: 0xffffffff}}
 }
 
+func TestSoftwareRayRigidSnapshot(t *testing.T) {
+	g := GPUDevice{rays: &rayRenderer{software: new(softwareRayScene)}}
+	item := softwareTestInstance()
+	mesh := item.mesh
+	source := mesh.rayData
+	capture := func() *rayMeshData {
+		return g.captureRayMesh(&mesh.MeshId, source.dynamic, source.softwareIndices)
+	}
+	if capture().dynamic == nil {
+		t.Fatal("skinned mesh lost joint data")
+	}
+	for i := range source.dynamic {
+		source.dynamic[i].JointWeights = matrix.Vec4{}
+	}
+	build := func() []uint32 {
+		var tree softwareRayTree
+		words, err := tree.build([]rayInstance{item})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return words
+	}
+	want := build()
+	mesh.rayData = capture()
+	source.dynamic[0].Position[0]++
+	if mesh.rayData.dynamic != nil || !slices.Equal(want, build()) {
+		t.Fatal("rigid snapshot is not compact and independent")
+	}
+	mesh.rayData.captureDynamic(source.dynamic)
+	if mesh.rayData.rigid != nil || slices.Equal(want, build()) {
+		t.Fatal("vertex edit retained a stale rigid snapshot")
+	}
+}
+
 func TestSoftwareRaySceneEmptyTransition(t *testing.T) {
 	var scene softwareRayScene
 	var g GPUDevice

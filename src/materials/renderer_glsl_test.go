@@ -13,6 +13,32 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestTransparentSunVariant(t *testing.T) {
+	graph := compileOK(t, meshFixture())
+	for _, b := range []RendererGLSL{
+		{PBR: true, Blend: "transparent"},
+		{PBR: true, Blend: "transparent", Skinned: true},
+		{PBR: true, Blend: "additive"},
+		{Blend: "transparent"},
+	} {
+		src, err := graph.Emit(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := src[1].Code
+		want := b.PBR && !b.Skinned && b.Blend == "transparent"
+		for _, feature := range []string{"#define KAIJU_SPECIALIZE_SUN", "layout(early_fragment_tests)", "if (materialValue.a < 0.001) discard;"} {
+			if strings.Contains(code, feature) != want {
+				t.Fatalf("unexpected %s for %+v", feature, b)
+			}
+		}
+		if want && (strings.Index(code, "if (materialValue.a") < strings.LastIndex(code, "dFdy(") ||
+			strings.Index(code, "if (materialValue.a") > strings.Index(code, "#include \"pbr_shade.glsl\"")) {
+			t.Fatal("transparent cutoff must follow derivatives and precede lighting")
+		}
+	}
+}
+
 func meshFixture() Document {
 	d := New("Surface", DomainSurface)
 	d.Parameters = []Parameter{
@@ -367,8 +393,9 @@ func TestRendererModules(t *testing.T) {
 			if got := strings.Contains(src[1].Code, "#define KAIJU_RAY_SHADOWS"); got != receiver {
 				t.Fatal("unexpected ray receiver variant")
 			}
-			if got := strings.Contains(src[1].Code, "layout(early_fragment_tests)"); got != tt.opts.ReceiverPlane {
-				t.Fatal("early fragment tests must be restricted to opaque receiver-plane rendering")
+			early := tt.opts.ReceiverPlane || tt.name == "translucent"
+			if got := strings.Contains(src[1].Code, "layout(early_fragment_tests)"); got != early {
+				t.Fatal("unexpected early fragment tests for this pipeline")
 			}
 			// The stock PBR preset carries an opacity output, so it normally
 			// uses the single-gather path without early depth testing. This

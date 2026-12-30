@@ -125,9 +125,9 @@ func RefreshVirtual(ctx context.Context, data *rendering.MaterialData, state ms.
 		return reflect.DeepEqual(a, b)
 	})
 	sameLayout := reflect.DeepEqual(old.InstanceLayout, shader.InstanceLayout)
-	if !sameLayout && p.LightingVersion < 3 && shader.InstanceLayout.ReceiverFlags {
-		// Version 3 appends one private receiver word. Compare every public
-		// byte, including offsets and inactive slots, against the old asset.
+	if !sameLayout && p.LightingVersion <= 3 && shader.InstanceLayout.ReceiverFlags {
+		// Pre-probe programs through version 3 lack the private receiver
+		// word. Compare every public byte, including inactive slots.
 		prior := *shader.InstanceLayout
 		prior.Attributes = prior.Attributes[:len(prior.Attributes)-1]
 		prior.Stride -= 4

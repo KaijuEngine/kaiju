@@ -95,10 +95,19 @@ func TestMaterialLightingUpgrade(t *testing.T) {
 			t.Fatal("unnecessary rebuild")
 		}
 	}
-	// Programs predating sun specialization or the probe field regenerate
-	// exactly once with the original graph, public slots and shader identity.
-	for _, version := range []int{1, 2} {
-		data.Program.LightingVersion = version
+	// Version 3 existed both with and without the private probe receiver
+	// word. Both layouts must upgrade once without changing public slots.
+	legacy := data.Program.Surface.Shader.InstanceLayout
+	for _, prior := range []struct {
+		version int
+		probes  bool
+	}{{1, false}, {2, false}, {3, false}, {3, true}, {4, true}} {
+		data.Program.LightingVersion = prior.version
+		layout := *legacy
+		if prior.probes {
+			layout.AppendReceiverFlags()
+		}
+		data.Program.Surface.Shader.InstanceLayout = &layout
 		old, err := json.Marshal(struct {
 			rendering.MaterialData
 			Studio ms.State
@@ -107,10 +116,11 @@ func TestMaterialLightingUpgrade(t *testing.T) {
 		product, changed, err := materialcook.Upgrade(t.Context(), old)
 		must(err)
 		if !changed {
-			t.Fatalf("lighting v%d was not refreshed", version)
+			t.Fatalf("lighting v%d (probes=%v) was not refreshed", prior.version, prior.probes)
 		}
 		check(product, false)
 	}
+	data.Program.Surface.Shader.InstanceLayout = legacy
 	data.Program.LightingVersion = 0
 
 	editor := editor_embedded_content.EditorContent{Pfs: p.FileSystem()}

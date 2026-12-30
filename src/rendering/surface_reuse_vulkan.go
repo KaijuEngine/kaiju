@@ -33,9 +33,14 @@ type surfaceReuse struct {
 
 func (e *rayEffects) prepareSurfaceReuse(data *rayLighting, cache *surfaceReuse, meshes uint64, materials *rayMaterials) {
 	w, h := data.raster[0], data.raster[1]
-	words := ((uint64(w) + 3) / 4) * ((uint64(h) + 3) / 4) * (1 + 2*surfaceSampleWords)
+	cells := ((uint64(w) + 3) / 4) * ((uint64(h) + 3) / 4)
+	// The temporary wavefront queue uses uvec2 entries in the destination
+	// history. Reserve both paths even for distant single-path receivers.
+	const entriesPerCell = 1 + 2 + 2*6 // address, tickets, path records
+	history := e.history[e.dst]
 	if !e.filtered || e.push.ao[2] != 4 || e.push.shadows[3] != 2 || e.push.filter[3] == 2 ||
-		w == 0 || h == 0 || e.raw == nil || words > uint64(e.raw.capacity/4) || os.Getenv("KAIJU_GI_REUSE") == "0" {
+		w == 0 || h == 0 || e.raw == nil || cells > uint64(e.raw.capacity/4)/(1+2*surfaceSampleWords) ||
+		history == nil || 1+entriesPerCell*cells > uint64(history.capacity/8) || os.Getenv("KAIJU_GI_REUSE") == "0" {
 		cache.key = surfaceReuseKey{}
 		return
 	}
@@ -64,8 +69,8 @@ func (e *rayEffects) prepareSurfaceReuse(data *rayLighting, cache *surfaceReuse,
 }
 
 // The display pass overwrites all of nextHistory. Borrow it as a temporary
-// work list until tracing completes. Its full-resolution allocation always
-// fits one counter plus one entry per eligible cell (see capacity check).
+// work list until tracing completes. Each dispatch consumes only data
+// published by earlier dispatches, including the continuation count.
 func (e *rayEffects) queueSurfaceTraces(cmd vk.CommandBuffer, layout vk.PipelineLayout, w, h uint32) {
 	const compute = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
 	dispatch := func(pass matrix.Float, x, y uint32) {
@@ -75,7 +80,10 @@ func (e *rayEffects) queueSurfaceTraces(cmd vk.CommandBuffer, layout vk.Pipeline
 		e.barrier.SrcAccessMask = vk.AccessFlags(vc.AccessShaderWriteBit)
 		vk.CmdPipelineBarrier(cmd, compute, compute, 0, 1, &e.barrier, 0, nil, 0, nil)
 	}
-	dispatch(5, 1, 1)             // reset the counter
-	dispatch(4, (w+7)/8, (h+7)/8) // reproject samples and queue misses
-	e.push.filter[2] = 1
+	x, y := (w+7)/8, (h+7)/8
+	dispatch(5, 1, 1)    // reset both counts
+	dispatch(4, x, y)    // reproject samples and queue misses
+	dispatch(6, x, 2*y)  // first segment, up to two paths per missing cell
+	dispatch(7, x, 2*y)  // continue only paths with a first hit
+	e.push.filter[2] = 1 // reduce both paths and write the new sample bank
 }

@@ -38,7 +38,7 @@ func (f inspectorField) Kind() string {
 		return "uiScale"
 	case "EntryPointStage":
 		return "stage"
-	case "Renderer", "CrashReporting.Destination", "TouchpadMode":
+	case "Renderer", "CrashReporting.Destination", "TouchpadMode", "StagePreview":
 		return "select"
 	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
@@ -114,6 +114,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 	return []inspectorGroup{
 		{"display", "Display", []inspectorField{
 			{"RefreshRate", "Refresh rate", "Caps the editor at up to 320 fps unless the battery rate applies. Zero removes the cap.", e.RefreshRate, "fps"},
+			{"StagePreview", "Stage preview", "On Vulkan GPUs without hardware ray queries, Ask when slow offers a faster preview below 30 FPS. Standard keeps native resolution. Faster lowers 3D resolution and skips some effects. Full quality and Camera passes override Faster.", e.StagePreview, ""},
 			{"UseBatteryRefreshRate", "Use battery refresh rate", "Switches to the battery frame rate when the computer runs on battery power. Turn off to use the normal rate on all power sources.", e.UseBatteryRefreshRate, ""},
 			{"BatteryRefreshRate", "Battery refresh rate", "Caps the editor frame rate on battery power when the override is enabled. Zero removes the cap. The maximum is 320 fps.", e.BatteryRefreshRate, "fps"},
 		}},
@@ -176,12 +177,22 @@ func (w *SettingsWorkspace) element(id string) *document.Element {
 	return e
 }
 
+func (w *SettingsWorkspace) syncStagePreview() {
+	values := []string{editor_settings.StagePreviewAsk, editor_settings.StagePreviewStandard, editor_settings.StagePreviewFaster}
+	w.element("StagePreview").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(values, w.editorSettings.StagePreview)))
+}
+
 func (w *SettingsWorkspace) setupProjectSelectors() {
 	sel := w.element("TouchpadMode").UI.ToSelect()
 	sel.AddOption("Automatic", "")
 	sel.AddOption("Prefer touchpad", "touchpad")
 	sel.AddOption("Prefer mouse", "mouse")
 	sel.PickOptionWithoutEvent(max(0, slices.Index([]string{"", "touchpad", "mouse"}, w.editorSettings.TouchpadMode)))
+	sel = w.element("StagePreview").UI.ToSelect()
+	sel.AddOption("Ask when slow", editor_settings.StagePreviewAsk)
+	sel.AddOption("Standard", editor_settings.StagePreviewStandard)
+	sel.AddOption("Faster", editor_settings.StagePreviewFaster)
+	w.syncStagePreview()
 	sel = w.element("Renderer").UI.ToSelect()
 	sel.AddOption("Vulkan", rendering.BackendVulkan)
 	sel.AddOption("D3D12", rendering.BackendD3D12)

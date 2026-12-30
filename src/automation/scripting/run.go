@@ -17,6 +17,7 @@ import (
 type Call func(name string, args map[string]any) (any, error)
 
 const (
+	DefaultTimeout  = 30 * time.Second
 	maxSource       = 1 << 20
 	maxOutput       = 64 << 10
 	maxArena        = 64 << 20
@@ -38,13 +39,19 @@ type interruption struct{ err error }
 // Run installs the trusted bindings in prelude, then evaluates script. Results
 // are JSON-compatible values. Multiple returns are reported as an array.
 func Run(ctx context.Context, script, prelude string, call Call) (value any, output string, err error) {
+	return RunWithTimeout(ctx, DefaultTimeout, script, prelude, call)
+}
+
+// RunWithTimeout lets a trusted launcher set the wall-clock budget. A shorter
+// parent deadline and the VM's instruction and memory limits still apply.
+func RunWithTimeout(ctx context.Context, timeout time.Duration, script, prelude string, call Call) (value any, output string, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
 	if len(script) > maxSource {
 		return nil, "", errors.New("Lua source exceeds 1 MiB")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var out strings.Builder
 	remaining := maxInstructions

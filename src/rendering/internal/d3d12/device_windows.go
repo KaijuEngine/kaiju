@@ -36,6 +36,7 @@ const (
 // A single ordered direct queue owns the render targets. Each in-flight
 // frame has its own allocator and shader-visible descriptor and upload pages.
 type Device struct {
+	reversedZ bool
 	// Only sampled during a profiled frame. The caller owns all recording.
 	measureWaits            bool
 	waitClock               chrono.HighResolutionTimer
@@ -99,10 +100,22 @@ func (d *Device) VideoMemory() uint64 { return d.videoMemory }
 // New creates a hardware device by default. Request WARP explicitly for
 // software rendering on test machines without a supported GPU.
 func New(hwnd uintptr, width, height int, warp bool) (*Device, error) {
+	return NewWithDepth(hwnd, width, height, warp, false)
+}
+
+func (d *Device) cameraClearBits() uint32 {
+	if d.reversedZ {
+		return 0
+	}
+	return math.Float32bits(1)
+}
+
+// NewWithDepth selects the camera convention before allocating the swapchain.
+func NewWithDepth(hwnd uintptr, width, height int, warp, reversedZ bool) (*Device, error) {
 	if hwnd == 0 || !validSize(width, height) {
 		return nil, errors.New("d3d12: invalid window or drawable size")
 	}
-	d := &Device{}
+	d := &Device{reversedZ: reversedZ}
 	if err := d.initialize(hwnd, width, height, warp); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("d3d12: %w", err)
@@ -312,7 +325,7 @@ func (d *Device) createTargets(width, height int) error {
 		depthOrArraySize: 1, mipLevels: 1, format: formatDepth,
 		sampleCount: 1, flags: 2, // ALLOW_DEPTH_STENCIL
 	}
-	clearValue := [5]uint32{formatDepth, math.Float32bits(1)}
+	clearValue := [5]uint32{formatDepth, d.cameraClearBits()}
 	depth, err := d.newResource(heapDefault, desc, depthWrite, uintptr(unsafe.Pointer(&clearValue)))
 	if err != nil {
 		return fmt.Errorf("depth buffer: %w", err)
@@ -416,7 +429,7 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 	rtv, dsv := cpuStart(d.frameColor.views), cpuStart(d.dsv)
 	d.colorRTV, d.depthDSV, d.targetWidth, d.targetHeight = rtv, dsv, width, height
 	syscall.SyscallN(method(d.list, 46), d.list, 1, uintptr(unsafe.Pointer(&rtv)), 0, uintptr(unsafe.Pointer(&dsv))) // OMSetRenderTargets
-	scalarCall(d.list, 47, dsv, 1, uintptr(math.Float32bits(1)), 0, 0, 0)                                            // ClearDepthStencilView
+	scalarCall(d.list, 47, dsv, 1, uintptr(d.cameraClearBits()), 0, 0, 0)                                            // ClearDepthStencilView
 	syscall.SyscallN(method(d.list, 48), d.list, rtv, uintptr(unsafe.Pointer(&clear)), 0, 0)                         // ClearRenderTargetView
 	return nil
 }

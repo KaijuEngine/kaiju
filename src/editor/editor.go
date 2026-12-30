@@ -80,6 +80,7 @@ type Editor struct {
 	buildJobs             buildJobs
 	pluginWriter          *os.File
 	pluginTrial           *pluginTrial
+	playtestThrottled     bool
 	audioMonitor          *gameAudioMonitor
 	buildDialog           *build_dialog.Dialog
 	host                  *engine.Host
@@ -261,7 +262,12 @@ func (ed *Editor) effectiveRefreshRate(status platformPower.Status) int32 {
 	if ed.settings.UseBatteryRefreshRate && status.OnBattery() {
 		refreshRate = ed.settings.BatteryRefreshRate
 	}
-	return klib.Clamp(refreshRate, 0, 320)
+	refreshRate = klib.Clamp(refreshRate, 0, 320)
+	const playtestFPS = 3
+	if ed.playtestThrottled && (refreshRate == 0 || refreshRate > playtestFPS) {
+		return playtestFPS
+	}
+	return refreshRate
 }
 
 func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
@@ -661,6 +667,12 @@ func (ed *Editor) update(deltaTime float64) {
 }
 
 func (ed *Editor) updatePowerState(deltaTime float64) {
+	// Only the editor thread may change the host ticker. Keep polling input
+	// and attached commands while leaving most GPU time to the child.
+	if active := ed.buildJobs.playtestRunning(); active != ed.playtestThrottled {
+		ed.playtestThrottled = active
+		ed.setFrameRateLimitForPowerStatus(ed.power.lastStatus)
+	}
 	if !ed.settings.UseBatteryRefreshRate {
 		return
 	}

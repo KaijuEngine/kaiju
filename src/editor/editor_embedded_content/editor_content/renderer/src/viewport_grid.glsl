@@ -53,7 +53,7 @@ vec3 viewportGridOverlay(vec3 display, vec4 position, vec2 size, float oitCovera
 	float depth = -eye.z / ray.z;
 	vec2 clip = projection[3].zw - depth*projection[2].zw;
 	// Ignore the scene's far plane. The horizon fade limits the grid.
-	if (clip.x < 0.0 || clip.y <= 0.0) return display;
+	if ((cameraReversedZ() ? clip.x > clip.y : clip.x < 0.0) || clip.y <= 0.0) return display;
 
 	// Test the visible sample's signed distance, rather than subtracting
 	// large camera depths. This also keeps coplanar floors free of z-fighting.

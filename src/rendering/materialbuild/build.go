@@ -4,11 +4,13 @@ package materialbuild
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
@@ -18,7 +20,10 @@ import (
 // Options selects one requested permutation. ID is a stable project asset
 // identifier, independent of the display name or document contents.
 type Options struct {
-	ID, IncludeDir            string
+	ID, IncludeDir string
+	// Optional for batches sharing a known set of renderer headers.
+	StageCache                *StageCache
+	IncludeDigest             [32]byte
 	Blend                     string // opaque (default), masked, transparent, additive
 	Skinned, PBR, CastShadows bool
 	TwoSided                  bool
@@ -29,6 +34,40 @@ type Options struct {
 	Textures                  map[string]string                   // texture parameter ID -> asset
 	Filters                   map[string]string                   // sampler ID -> Linear or Nearest
 	VirtualTextures           map[string]materials.VirtualTexture // texture asset ID -> streaming product
+}
+
+// StageCache shares compiler output across materials, never their editable
+// properties, names or reflection. Limit the cache even in long sessions.
+type StageCache struct {
+	mu    sync.Mutex
+	code  map[stageKey][]byte
+	bytes int
+}
+
+type stageKey struct {
+	headers, source [32]byte
+	stage           string
+}
+
+func (c *StageCache) lookup(k stageKey) []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.code[k])
+}
+
+func (c *StageCache) store(k stageKey, code []byte) {
+	const budget = 16 << 20
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(code) > budget || c.code[k] != nil {
+		return
+	}
+	if c.code == nil || c.bytes+len(code) > budget {
+		c.code = make(map[stageKey][]byte)
+		c.bytes = 0
+	}
+	c.code[k] = slices.Clone(code)
+	c.bytes += len(code)
 }
 
 // Build returns a self-contained, JSON-serializable MaterialData with no
@@ -171,7 +210,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if err != nil {
 		return empty, err
 	}
-	payload.Surface, err = compile(ctx, program, target, sd, opt.IncludeDir)
+	payload.Surface, err = compile(ctx, program, target, sd, &opt)
 	if err != nil {
 		return empty, err
 	}
@@ -179,7 +218,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if (streams || program.Modules[1].SamplesRVT()) && opt.Diagnostic == nil {
 		feedback := target
 		feedback.VirtualFeedback = true
-		module, err := compile(ctx, program, feedback, sd, opt.IncludeDir)
+		module, err := compile(ctx, program, feedback, sd, &opt)
 		if err != nil {
 			return empty, err
 		}
@@ -190,7 +229,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 			motion, motionData := target, sd
 			motion.Motion = true
 			motionData.Name += "/motion"
-			module, err := compile(ctx, program, motion, motionData, opt.IncludeDir)
+			module, err := compile(ctx, program, motion, motionData, &opt)
 			if err != nil {
 				return empty, err
 			}
@@ -202,7 +241,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		depth, depthData := target, sd
 		depth.Shadow = true
 		depthData.Name += "/shadow"
-		shadow, err := compile(ctx, program, depth, depthData, opt.IncludeDir)
+		shadow, err := compile(ctx, program, depth, depthData, &opt)
 		if err != nil {
 			return empty, err
 		}
@@ -215,7 +254,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		// adapter supplies it directly, outside the editable parameters.
 		sd.DrawInstanceData = "material_pick"
 		sd.Properties = nil
-		pick, err := compile(ctx, program, target, sd, opt.IncludeDir)
+		pick, err := compile(ctx, program, target, sd, &opt)
 		if err != nil {
 			return empty, err
 		}
@@ -228,7 +267,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	return data, nil
 }
 
-func compile(ctx context.Context, p materials.Program, target materials.RendererGLSL, sd rendering.ShaderData, dir string) (rendering.MaterialModule, error) {
+func compile(ctx context.Context, p materials.Program, target materials.RendererGLSL, sd rendering.ShaderData, opt *Options) (rendering.MaterialModule, error) {
 	var empty rendering.MaterialModule
 	sources, err := p.Emit(target)
 	if err != nil {
@@ -240,7 +279,19 @@ func compile(ctx context.Context, p materials.Program, target materials.Renderer
 		if src.Stage == materials.Fragment {
 			stage = "Fragment"
 		}
-		cmd := exec.CommandContext(ctx, "glslc", "-O", "-I", dir, "-fshader-stage="+string(src.Stage), "-o", "-", "-")
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+		var key stageKey
+		cache := opt.StageCache != nil && opt.IncludeDigest != [32]byte{}
+		if cache {
+			key = stageKey{opt.IncludeDigest, sha256.Sum256([]byte(src.Code)), stage}
+			if code := opt.StageCache.lookup(key); code != nil {
+				binary[stage] = code
+				continue
+			}
+		}
+		cmd := exec.CommandContext(ctx, "glslc", "-O", "-I", opt.IncludeDir, "-fshader-stage="+string(src.Stage), "-o", "-", "-")
 		cmd.Stdin = strings.NewReader(src.Code)
 		code, err := cmd.Output()
 		if err != nil {
@@ -258,6 +309,9 @@ func compile(ctx context.Context, p materials.Program, target materials.Renderer
 				err = fmt.Errorf("%w: %s", err, msg)
 			}
 			return empty, fmt.Errorf("%s %s: glslc: %w", sd.Name, stage, err)
+		}
+		if cache {
+			opt.StageCache.store(key, code)
 		}
 		binary[stage] = code
 	}

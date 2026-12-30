@@ -278,7 +278,7 @@ func staticHistory(f *depthFrame) staticDepthPush {
 		return staticDepthPush{}
 	}
 	k := &f.key
-	p := staticDepthPush{width: uint32(k.width), height: uint32(k.height)}
+	p := staticDepthPush{width: k.packedWidth(), height: uint32(k.height)}
 	for i, v := range matrix.Mat4Multiply(k.camera, k.projection) {
 		p.clip[i] = float32(v)
 	}

@@ -313,7 +313,8 @@ const webSceneInputs = `
 @group(0) @binding(25) var sceneSampler: sampler;
 fn sceneDepthAt(uv:vec2f)->f32 {
     let size=vec2i(textureDimensions(sceneDepth));
-    return textureLoad(sceneDepth,clamp(vec2i(uv*vec2f(size)),vec2i(0),size-1),0);
+    let z = textureLoad(sceneDepth,clamp(vec2i(uv*vec2f(size)),vec2i(0),size-1),0);
+    return select(z, 1.0-z, g[6].z>0.0);
 }
 `
 

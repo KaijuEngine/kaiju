@@ -67,6 +67,31 @@ func TestRootCutAndReuse(t *testing.T) {
 	}
 }
 
+func TestRootFrustumPairs(t *testing.T) {
+	// One visible half keeps the first pair. The middle pair is hidden,
+	// and the final triangle must survive as an unpaired cluster.
+	const step = skyClusterIndices
+	ids := make([]uint32, 4*step+3)
+	for i := range 4 * step {
+		if i < step || i >= 2*step {
+			ids[i] = 1
+		}
+	}
+	m := &Mesh{virtual: &virtualMesh{rootsOnly: true, pages: make([]geometryPage, 1), h: &vg.Hierarchy{}}}
+	m.setVisibilityGeometry([]Vertex{{}, {Position: matrix.Vec3{4, 0, 0}}}, ids)
+	if len(m.sky.clusters) != 5 || len(m.sky.pairs) != 3 {
+		t.Fatal("unexpected CPU or GPU cluster count")
+	}
+	var p geometryProjection
+	p.frustum.ExtractPlanes(matrix.Mat4Identity())
+	s := geometryDrawState{models: []matrix.Mat4{matrix.Mat4Identity()}}
+	s.cachedRootRanges(m, p)
+	if len(s.ranges) != 2 || s.ranges[0].first != 0 || s.ranges[0].count != 2*step ||
+		s.ranges[1].first != 4*step || s.ranges[1].count != 3 {
+		t.Fatalf("incorrect paired ranges %+v", s.ranges)
+	}
+}
+
 func TestRootOccluderSpans(t *testing.T) {
 	indices := make([]uint32, 2*skyClusterIndices+3)
 	copy(indices, []uint32{0, 1, 2})
@@ -76,6 +101,26 @@ func TestRootOccluderSpans(t *testing.T) {
 	large, table := rootOccluders(mesh, indices)
 	if !slices.Equal(large, []uint32{0, 1, 2, 0, 2, 1}) || !slices.Equal(table.offsets, []uint32{0, 3, 3, 6}) {
 		t.Fatalf("occluder spans %v %+v", large, table)
+	}
+}
+
+func TestOffscreenShadowBaseIsolation(t *testing.T) {
+	var scroll gpuShadowScroll
+	secondary := scroll.baseFor(0, true)
+	if secondary == nil {
+		t.Fatal("missing secondary view cache")
+	}
+	secondary.valid = true
+	for split := range MaxCascades {
+		if scroll.baseFor(split, false).valid {
+			t.Fatalf("secondary view overwrote main cascade %d", split)
+		}
+		if split != 0 && scroll.baseFor(split, true) != nil {
+			t.Fatal("offscreen cache should only retain the nearest split")
+		}
+	}
+	if !scroll.baseFor(0, true).valid {
+		t.Fatal("lost the secondary depth between main draws")
 	}
 }
 

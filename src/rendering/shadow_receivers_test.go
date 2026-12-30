@@ -87,6 +87,55 @@ func TestShadowReceivers(t *testing.T) {
 	}
 }
 
+func TestShadowTargetReceiverCoverage(t *testing.T) {
+	c := cascadeCameraKey{view: matrix.Mat4Identity(), count: 1, near: 6, far: 100}
+	c.splits[0] = 30
+	p := &c.projections[0]
+	p[0], p[5], p[8], p[9], p[11] = 11, -11, 5, .7, -1
+	m := matrix.Mat4Identity()
+	m[0], m[1], m[2], m[4], m[5], m[6], m[10], m[14] = .04, -.015, .005, .01, .03, .005, -.02, .2
+	size := matrix.Vec2{128, 128}
+	s, ok := targetReceiverSlice(&c, 0, m, size)
+	if !ok || p[8] != 5 || p[9] != .7 {
+		t.Fatal("failed to preserve the off-axis lens")
+	}
+	area := s.coverage()
+	if area.w == 0 || area.h == 0 || area.pages() == shadowPages {
+		t.Fatalf("expected partial coverage, got %+v", area)
+	}
+	for _, d := range []matrix.Float{6, 30} {
+		for _, x := range []matrix.Float{-1 - 1.0/128, 1 + 1.0/128} {
+			for _, y := range []matrix.Float{-1 - 1.0/128, 1 + 1.0/128} {
+				v := m.TransformPoint(matrix.Vec3{d * (x + p[8]) / p[0], d * (y + p[9]) / p[5], -d})
+				tx := int(matrix.Floor((v[0]+1)*lightDepthMapWidth/2 - .5))
+				ty := int(matrix.Floor((v[1]+1)*lightDepthMapHeight/2 - .5))
+				if tx-1 < area.x || ty-1 < area.y || tx+2 >= area.x+area.w || ty+2 >= area.y+area.h || v[2] > s.requiredDepth(m) {
+					t.Fatalf("receiver %v outside filtered shadow coverage %+v", v, area)
+				}
+			}
+		}
+	}
+	p[8] = matrix.FloatMax
+	p[0] = .01
+	if _, ok := targetReceiverSlice(&c, 0, m, size); ok {
+		t.Fatal("accepted overflowing projection offset")
+	}
+}
+
+func TestShadowBaseCopyRegion(t *testing.T) {
+	saved := shadowUpdate{x: 256, y: 512, w: 2048, h: 1024}
+	b := shadowBase{key: shadowBaseKey{area: saved}}
+	for _, r := range []shadowUpdate{saved, {x: 512, y: 640, w: 128, h: 256}, {x: 2176, y: 1408, w: 128, h: 128}} {
+		copy := b.copyRegion(r.rect())
+		want := ((r.y-saved.y)*saved.w + r.x - saved.x) * 2
+		if int(copy.BufferOffset) != want || int(copy.BufferRowLength) != saved.w ||
+			int(copy.ImageOffset.X) != r.x || int(copy.ImageOffset.Y) != r.y ||
+			int(copy.ImageExtent.Width) != r.w || int(copy.ImageExtent.Height) != r.h {
+			t.Fatalf("incorrect D16 copy for %+v in %+v: %+v", r, saved, copy)
+		}
+	}
+}
+
 func TestShadowReceiverFallback(t *testing.T) {
 	k := cascadeCameraKey{view: matrix.Mat4Identity(), count: 1, near: .1, far: 200, splits: [4]float32{10}}
 	k.projections[0].Perspective(matrix.Deg2Rad(60), 1, .1, 10)

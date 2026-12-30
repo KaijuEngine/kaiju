@@ -293,12 +293,17 @@ func (p *Panel) refresh() {
 		check("shafts", e.Shafts)
 		check("cameraEffects", e.CameraEffects)
 		check("cameraPasses", e.CameraPasses)
+		check("fullQuality", e.FullQuality)
 	}
 	switch {
 	case p.lighting:
 		p.status("Authored environment · Stage overrides paused.")
 	case e.CameraPasses && !e.CameraEffects:
 		p.status("Camera passes require Camera effects.")
+	case p.ed.StageView().ReducedPreview():
+		p.status("Faster preview · See Environment")
+	case e.FullQuality:
+		p.status("Full quality · Stage only")
 	case e != rendering.DefaultViewportDisplay().Environment:
 		p.status("Stage override active · Editor only")
 	default:
@@ -352,6 +357,7 @@ func (p *Panel) edit() {
 		}
 		e.Fog, e.Shafts, e.CameraEffects = checked("fog"), checked("shafts"), checked("cameraEffects")
 		e.CameraPasses = checked("cameraPasses")
+		e.FullQuality = checked("fullQuality")
 	}
 	if g.Color != p.shown.Grid.Color {
 		g.Contrast = "custom"

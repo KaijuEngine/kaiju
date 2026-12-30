@@ -127,7 +127,7 @@ func (p *Panel) queueGradients(man *Manager) {
 		}
 		e.failed = e.texture == nil
 	}
-	p.queuePaintEffect(man, e)
+	p.queuePaintEffectColor(man, e, s.backgroundModulation())
 }
 
 func (p *Panel) SetBackgroundClip(clip string) {

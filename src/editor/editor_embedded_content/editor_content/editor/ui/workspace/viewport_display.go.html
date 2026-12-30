@@ -75,6 +75,7 @@
  </div>
  {{if not .Lighting}}
  <div class="section hidden" id="environmentFields">
+ <div class="propertyRow" title="Restore full resolution, shadows, post-processing and authored software global illumination. Turn off to allow faster Stage previews."><label>Full quality</label><input type="checkbox" id="fullQuality" onchange="edit" title="Restore full resolution, shadows, post-processing and authored software global illumination." /></div>
  <div class="propertyRow" title="Use the scene sky, a neutral background, a custom color or a hidden background for the Stage viewport."><label>Background</label><select id="background" onchange="edit"></select></div>
  <div class="propertyRow rgb" title="Set the custom background's red, green and blue components from 0 to 1."><label>Color RGB</label><div class="edSwatch" onclick="pickColor" id="skySwatch" title="Pick custom background"></div><div class="edVector">{{range $i := count 3}}<input type="number" id="skyColor{{$i}}" onchange="edit" />{{end}}</div></div>
  <div class="propertyRow" title="Scale the sky brightness in the Stage preview. 100% keeps the authored brightness."><label>Sky brightness (%)</label><input id="brightness" type="number" onchange="edit" /></div>
