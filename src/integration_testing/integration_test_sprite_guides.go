@@ -121,9 +121,9 @@ func testSpriteGuides(host *engine.Host) {
 		get("saveSprite").ExecuteEvent(ui.EventTypeClick)
 	})
 	want := textures.NineSlice{Top: 12, Right: 12, Bottom: 12, Left: 12}
-	then(func() {
+	reopen := func(want textures.NineSlice) {
 		if saved == nil || saved.NineSlice == nil || *saved.NineSlice != want {
-			panic("texture borders did not reach Save")
+			panic(fmt.Sprintf("saved texture slice should be %+v", want))
 		}
 		raw, err := saved.MarshalCompact()
 		if err != nil {
@@ -134,7 +134,43 @@ func testSpriteGuides(host *engine.Host) {
 			panic(err)
 		}
 		open(meta)
+	}
+	setScale := func(text string) {
+		input := get("nsScale")
+		input.ToInput().SetTextWithoutEvent(text)
+		input.ExecuteEvent(ui.EventTypeSubmit)
+	}
+	then(func() { reopen(want) })
+	then(func() { setScale("44%") })
+	then(func() {
+		check("Top", 12, true)
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err := writeScreenshotImage(img, ".cache/sprite/scaled.png"); err != nil {
+			panic(err)
+		}
+		// At 44% the three-pixel rim ends before the third pixel.
+		x, y, w, _ := get("nineSlicePreview").ScreenBounds()
+		if c := img.RGBAAt(int(x+w/2), int(y)+2); c.B < 160 || c.R > 120 {
+			panic(fmt.Sprintf("expected blue inside scaled preview rim, got %v", c))
+		}
+		get("saveSprite").ExecuteEvent(ui.EventTypeClick)
 	})
+	then(func() {
+		scaled := want
+		scaled.DisplayScale = .44
+		reopen(scaled)
+	})
+	then(func() {
+		if got := get("nsScale").ToInput().Text(); got != "0.44" {
+			panic("incorrect display scale after reopening: " + got)
+		}
+		setScale("1")
+		get("saveSprite").ExecuteEvent(ui.EventTypeClick)
+	})
+	then(func() { reopen(want) })
 	then(func() {
 		check("Top", 12, true)
 		get("sliceScope").ToSelect().PickOptionByLabel("sprite")

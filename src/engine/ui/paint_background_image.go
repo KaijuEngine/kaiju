@@ -32,6 +32,21 @@ func (p *Panel) SetBackgroundMultiply(multiply bool) {
 	}
 }
 
+// SetBackgroundSliceScale overrides the texture's display scale for one
+// panel. Pass zero to resume using the texture metadata.
+func (p *Panel) SetBackgroundSliceScale(scale float32) {
+	if scale < 0 || matrix.IsNaN(scale) || matrix.IsInf(scale, 0) {
+		scale = 0
+	}
+	if s := p.paintState(scale != 0); s != nil && s.backgroundSliceScale != scale {
+		s.backgroundSliceScale = scale
+		if s.backgroundImage != nil {
+			s.backgroundImage.effect = paintEffect{}
+		}
+		p.Base().paintChanged()
+	}
+}
+
 func (p *Panel) SetCSSBackgroundImage(tex *rendering.Texture, slice *textures.NineSlice) {
 	s := p.paintState(true)
 	if s == nil || tex == nil {
@@ -109,25 +124,37 @@ func (p *Panel) paintBackgroundImage(man *Manager, s *paintState, data *ShaderDa
 	bg := s.backgroundImage
 	// image-rendering can select a different sampler for the same URL.
 	tex := p.Background()
-	ns := &bg.slice
+	data.Size2D[2], data.Size2D[3] = matrix.Float(tex.Width), matrix.Float(tex.Height)
+	ns := bg.slice
 	if !ns.HasBorders() || tex.Key != bg.texture.Key {
 		return tex
 	}
 	// A whole-texture nine-slice maps to the panel box, not an atlas window.
 	data.UVs = matrix.Vec4{0, 0, 1, 1}
+	if s.backgroundSliceScale > 0 {
+		ns.DisplayScale = s.backgroundSliceScale
+	}
+	scale := matrix.Float(ns.EffectiveDisplayScale())
+	destLeft, destTop := matrix.Float(ns.Left)*scale, matrix.Float(ns.Top)*scale
 	if ns.Left == ns.Right && ns.Top == ns.Bottom && !ns.OmitCenter &&
 		(ns.Repeat == "" || ns.Repeat == "stretch") &&
-		matrix.Float(ns.Left)*2 < min(size.X(), matrix.Float(tex.Width)) &&
-		matrix.Float(ns.Top)*2 < min(size.Y(), matrix.Float(tex.Height)) {
-		data.BorderLen = matrix.Vec2{matrix.Float(ns.Left), matrix.Float(ns.Top)}
+		matrix.Float(ns.Left)*2 < matrix.Float(tex.Width) &&
+		matrix.Float(ns.Top)*2 < matrix.Float(tex.Height) &&
+		destLeft*2 < size.X() && destTop*2 < size.Y() {
+		// ui_nine.frag derives the source cut from BorderLen / Size2D.zw.
+		// Scale both so the UV cut stays fixed as the displayed edge changes.
+		data.BorderLen = matrix.Vec2{destLeft, destTop}
+		data.Size2D[2] *= scale
+		data.Size2D[3] *= scale
 		return tex
 	}
 	// The panel shader only supports symmetric stretch. Reuse the CSS
 	// rasterizer for other modes and for boxes smaller than their corners.
+	// Width scales the source insets to the destination corner size.
 	e := &bg.effect
 	if e.size != size || e.texture == nil && !e.failed {
 		*e = paintEffect{size: size}
-		img, err := bg.raster(man, size)
+		img, err := bg.raster(man, size, ns)
 		if err == nil {
 			err = e.upload(man.Host, img)
 		}
@@ -137,12 +164,13 @@ func (p *Panel) paintBackgroundImage(man *Manager, s *paintState, data *ShaderDa
 		}
 	}
 	if e.texture != nil {
+		data.Size2D[2], data.Size2D[3] = matrix.Float(e.texture.Width), matrix.Float(e.texture.Height)
 		return e.texture
 	}
 	return tex
 }
 
-func (bg *cssBackgroundImage) raster(man *Manager, size matrix.Vec2) (*image.NRGBA, error) {
+func (bg *cssBackgroundImage) raster(man *Manager, size matrix.Vec2, ns textures.NineSlice) (*image.NRGBA, error) {
 	pixels, err := man.Host.TextureCache().TexturePixels(bg.texture.Key, bg.texture.Filter)
 	if err != nil {
 		return nil, err
@@ -165,13 +193,6 @@ func (bg *cssBackgroundImage) raster(man *Manager, size matrix.Vec2) (*image.NRG
 			}
 		}
 	}
-	ns := &bg.slice
-	b := paint.DefaultBorderImage()
-	b.Source, b.Fill = src, !ns.OmitCenter
-	b.Repeat = [2]string{ns.Repeat, ns.Repeat}
-	for i, n := range [4]int{ns.Top, ns.Right, ns.Bottom, ns.Left} {
-		b.Slice[i] = paint.Metric{Value: float32(n)}
-		b.Width[i] = paint.Metric{Unit: "auto"}
-	}
+	b := paint.BackgroundSlices(src, ns)
 	return paint.RasterBorderImage(b, float32(size.X()), float32(size.Y()), matrix.Vec4{})
 }

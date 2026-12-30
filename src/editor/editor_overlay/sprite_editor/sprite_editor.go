@@ -194,6 +194,7 @@ func Show(host *engine.Host, cfg Config) (*SpriteEditorOverlay, error) {
 	o.el("animFrameRowTemplate").UI.Hide()
 	o.el("marqueeWidthTag").UI.Hide()
 	o.el("marqueeHeightTag").UI.Hide()
+	o.el("nsScale").UI.ToInput().SetSubmitOnBlur(true)
 
 	o.syncAllUI()
 	o.updateId = host.Updater.AddUpdate(o.update)
@@ -223,6 +224,7 @@ func (o *SpriteEditorOverlay) callbacks() map[string]func(*document.Element) {
 		"changeSliceScope":       o.changeSliceScope,
 		"toggleNineSlice":        o.toggleNineSlice,
 		"changeNineSliceInput":   o.changeNineSliceInput,
+		"changeDisplayScale":     o.changeDisplayScale,
 		"previewWide":            func(*document.Element) { o.setPreviewPreset("wide") },
 		"previewTall":            func(*document.Element) { o.setPreviewPreset("tall") },
 		"previewBox":             func(*document.Element) { o.setPreviewPreset("box") },
@@ -497,9 +499,37 @@ func (o *SpriteEditorOverlay) sliceOptions() textures.NineSlice {
 		repeat = ""
 	}
 	return textures.NineSlice{
-		OmitCenter: !o.el("nsFill").UI.ToCheckbox().IsChecked(),
-		Repeat:     repeat,
+		OmitCenter:   !o.el("nsFill").UI.ToCheckbox().IsChecked(),
+		Repeat:       repeat,
+		DisplayScale: o.currentSlice().DisplayScale,
 	}
+}
+
+func (o *SpriteEditorOverlay) changeDisplayScale(e *document.Element) {
+	if o.sliceScope != "texture" {
+		return
+	}
+	ns := o.meta.NineSlice
+	text, percent := strings.CutSuffix(strings.TrimSpace(e.UI.ToInput().Text()), "%")
+	v, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	if percent {
+		v /= 100
+	}
+	scale := float32(v)
+	switch {
+	case !ns.HasBorders():
+		o.setStatus("Enable nine-slicing or set an inset first.")
+	case err != nil || !(scale > 0) || matrix.IsInf(scale, 0):
+		o.setStatus("Display scale must be a positive number or percentage.")
+	case scale != ns.EffectiveDisplayScale():
+		o.pushUndo("change display scale")
+		if scale == 1 {
+			scale = 0 // Omit the default in saved metadata.
+		}
+		ns.DisplayScale = scale
+		o.updateNineSlicePreview()
+	}
+	o.syncSliceBorders(o.currentSlice())
 }
 
 func (o *SpriteEditorOverlay) changeNineSliceInput(*document.Element) {
@@ -549,6 +579,7 @@ func (o *SpriteEditorOverlay) refreshNineSliceUI() {
 		o.sliceScope = "texture"
 	}
 	ns := o.currentSlice()
+	o.el("nsScaleRow").UI.SetVisibility(o.sliceScope == "texture")
 	o.syncSliceBorders(ns)
 	o.el("nsFill").UI.ToCheckbox().SetCheckedWithoutEvent(!ns.OmitCenter)
 	rep := ns.Repeat
@@ -570,6 +601,7 @@ func (o *SpriteEditorOverlay) currentSlice() textures.NineSlice {
 }
 
 func (o *SpriteEditorOverlay) syncSliceBorders(ns textures.NineSlice) {
+	o.el("nsScale").UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(ns.EffectiveDisplayScale()), 'f', -1, 32))
 	o.el("nsEnabled").UI.ToCheckbox().SetCheckedWithoutEvent(ns.HasBorders())
 	o.el("nsLeft").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Left))
 	o.el("nsRight").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Right))
@@ -595,24 +627,7 @@ func (o *SpriteEditorOverlay) updateNineSlicePreview() {
 	}
 	srcRect := o.activeNineSliceBounds()
 	srcImg := o.img.SubImage(srcRect).(*image.NRGBA)
-	rep := ns.Repeat
-	if rep == "" {
-		rep = "stretch"
-	}
-	bi := paint.BorderImage{
-		Source: srcImg,
-		Slice: [4]paint.Metric{
-			{Value: float32(ns.Top), Unit: "px"},
-			{Value: float32(ns.Right), Unit: "px"},
-			{Value: float32(ns.Bottom), Unit: "px"},
-			{Value: float32(ns.Left), Unit: "px"},
-		},
-		Width: [4]paint.Metric{
-			{Unit: "auto"}, {Unit: "auto"}, {Unit: "auto"}, {Unit: "auto"},
-		},
-		Fill:   !ns.OmitCenter,
-		Repeat: [2]string{rep, rep},
-	}
+	bi := paint.BackgroundSlices(srcImg, ns)
 	raster, err := paint.RasterBorderImage(bi, pw, ph, matrix.Vec4Zero())
 	if err != nil {
 		noteEl.InnerLabel().SetText("Preview error: " + err.Error())
@@ -642,7 +657,11 @@ func (o *SpriteEditorOverlay) updateNineSlicePreview() {
 	}
 	prevEl.UI.Show()
 	prevEl.UI.Layout().Scale(pw, ph)
-	noteEl.InnerLabel().SetText(fmt.Sprintf("CSS: border-image-slice: %s", ns.BorderImageSliceCSS()))
+	if ns.EffectiveDisplayScale() != 1 {
+		noteEl.InnerLabel().SetText(fmt.Sprintf("UI background corners at %g%%", ns.EffectiveDisplayScale()*100))
+	} else {
+		noteEl.InnerLabel().SetText(fmt.Sprintf("CSS: border-image-slice: %s", ns.BorderImageSliceCSS()))
+	}
 }
 
 func (o *SpriteEditorOverlay) changeDetectMode(*document.Element) {
