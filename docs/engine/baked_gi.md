@@ -78,7 +78,7 @@ configuration. Save Lighting to keep the selection.
 
 | Setting | Behavior |
 | --- | --- |
-| Automatic (`auto`) | Use vertex sampling on WebGPU, Android and integrated GPUs, pixel sampling on other supported GPUs. |
+| Automatic (`auto`) | Use vertex sampling on WebGPU, Android and most integrated GPUs. Use pixel sampling on other GPUs and on Intel Iris Xe (`8086:46aa`) with Vulkan on Windows. |
 | Per vertex (`vertex`) | Blend up to eight neighbors per region at mesh vertices, then interpolate diffuse lighting and coverage across each triangle. |
 | Per pixel (`pixel`) | Blend at the shaded point with the final material normal, including normal maps. |
 
@@ -88,6 +88,13 @@ transitions at corners or miss small bright regions. Check the **gi** and
 **coverage** views around doors and thin partitions. Use pixel sampling
 for detail on coarse geometry or when highly tessellated meshes make vertex
 sampling more expensive.
+
+On the tested Iris Xe, a dense scene in Faster Stage preview ran about eight
+opaque vertex shader invocations per fragment shader invocation. Reducing
+render resolution saves pixel work while leaving most vertex work in place.
+For a scene with large, simple meshes, compare **Per vertex** with **Per
+pixel** on the same camera path. Both settings override Automatic without
+changing the bake.
 
 For coarse rigid Stage meshes, the engine caches more finely divided draw
 geometry to sample between distant corners. Source geometry, picking and

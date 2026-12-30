@@ -2,6 +2,7 @@
 package rendering
 
 import (
+	"runtime"
 	"testing"
 
 	"kaijuengine.com/matrix"
@@ -112,5 +113,50 @@ func TestBakedProbePolicy(t *testing.T) {
 	cfg.Enabled = false
 	if device.UsesVertexProbes(cfg) {
 		t.Fatal("disabled field caused vertex work")
+	}
+}
+
+func TestAutomaticProbeSampling(t *testing.T) {
+	const integrated = gpu_types.PhysicalDeviceTypeIntegratedGpu
+	for _, tc := range []struct {
+		name, platform, backend string
+		vendor, device          uint32
+		kind                    gpu_types.PhysicalDeviceType
+		vertex                  bool
+	}{
+		{"Iris Xe", "windows", BackendVulkan, 0x8086, 0x46aa, integrated, false},
+		{"other Intel", "windows", BackendVulkan, 0x8086, 0x46ab, integrated, true},
+		{"other vendor", "windows", BackendVulkan, 0x1002, 0x46aa, integrated, true},
+		{"Radeon", "windows", BackendVulkan, 0x1002, 0x164e, integrated, true},
+		{"discrete", "windows", BackendVulkan, 0x10de, 0, gpu_types.PhysicalDeviceTypeDiscreteGpu, false},
+		{"other driver stack", "linux", BackendVulkan, 0x8086, 0x46aa, integrated, true},
+		{"other backend", "windows", BackendD3D12, 0x8086, 0x46aa, integrated, true},
+		{"Android", "android", BackendVulkan, 0, 0, gpu_types.PhysicalDeviceTypeOther, true},
+		{"browser", "js", BackendWebGPU, 0, 0, gpu_types.PhysicalDeviceTypeOther, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := GPUPhysicalDeviceProperties{DeviceType: tc.kind, VendorID: tc.vendor, DeviceID: tc.device}
+			if got := p.autoVertexProbes(tc.platform, tc.backend); got != tc.vertex {
+				t.Fatalf("vertex sampling = %t, want %t", got, tc.vertex)
+			}
+		})
+	}
+}
+
+func TestIrisXeProbeReceiverPolicy(t *testing.T) {
+	var device GPUDevice
+	device.PhysicalDevice.Properties = GPUPhysicalDeviceProperties{
+		DeviceType: gpu_types.PhysicalDeviceTypeIntegratedGpu, VendorID: 0x8086, DeviceID: 0x46aa,
+	}
+	cache := NewMeshCache(&device, nil)
+	opts := probeReceiverOptions(t)
+	for _, sampling := range []string{"", "auto", "vertex", "pixel"} {
+		opts.Lighting.BakedGI.Sampling = sampling
+		want := sampling == "vertex" || (runtime.GOOS != "windows" && sampling != "pixel")
+		shader := device.UsesVertexProbes(opts.Lighting.BakedGI)
+		receiver := cache.VertexProbeSpacing(&opts) > 0
+		if shader != want || receiver != want {
+			t.Errorf("sampling %q: shader vertex = %t, receiver refinement = %t, want both %t", sampling, shader, receiver, want)
+		}
 	}
 }

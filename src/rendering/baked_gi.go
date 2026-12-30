@@ -30,7 +30,23 @@ func (g *GPUDevice) UsesVertexProbes(cfg lighting.BakedGI) bool {
 	case "pixel":
 		return false
 	}
-	return runtime.GOOS == "android" || runtime.GOOS == "js" || g.PhysicalDevice.Properties.DeviceType == gpu_types.PhysicalDeviceTypeIntegratedGpu
+	return g.PhysicalDevice.Properties.autoVertexProbes(runtime.GOOS, g.Backend())
+}
+
+func (p *GPUPhysicalDeviceProperties) autoVertexProbes(platform, backend string) bool {
+	if platform == "android" || platform == "js" {
+		return true
+	}
+	if p.DeviceType != gpu_types.PhysicalDeviceTypeIntegratedGpu {
+		return false
+	}
+	// This Iris Xe ran many more vertex than fragment invocations on dense
+	// geometry, even without receiver subdivision. Limit the exception to
+	// the measured adapter and graphics API.
+	if platform == "windows" && backend == BackendVulkan && p.VendorID == 0x8086 && p.DeviceID == 0x46aa {
+		return false
+	}
+	return true
 }
 
 // CheckProbeCapacity runs before a view drops its fallback lights.
