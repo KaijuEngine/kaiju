@@ -1,0 +1,60 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define KAIJU_STATIC_HIZ
+#include "depth_occlusion.glsl"
+
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) buffer Commands { uint words[]; };
+layout(push_constant) uniform Dispatch {
+    uvec2 size;
+    uint jobs;
+    uint count;
+    uint stepIndices;
+};
+const uint tile = 4u;
+shared uint visible[64];
+
+vec4 vectorAt(uint p) {
+    return uintBitsToFloat(uvec4(words[p], words[p+1], words[p+2], words[p+3]));
+}
+vec3 tripleAt(uint p) {
+    return uintBitsToFloat(uvec3(words[p], words[p+1], words[p+2]));
+}
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    uint job = gl_GlobalInvocationID.x / tile;
+    uint i = lane % tile;
+    uint at = jobs + job*4u;
+    uint n = 0u;
+    bool keep = false;
+    if (job < count) {
+        n = words[at+3u];
+        if (i*stepIndices < n) {
+            uint m = words[at+1u];
+            mat4 clip = mat4(vectorAt(m), vectorAt(m+4), vectorAt(m+8), vectorAt(m+12));
+            uint b = words[at+2u] + 6u*i;
+            vec3 c = tripleAt(b);
+            vec3 e = tripleAt(b+3u);
+            keep = !depthBoxOccluded(c-e, c+e, clip, size);
+        }
+    }
+    visible[lane] = keep ? 1u : 0u;
+    barrier();
+    if (i != 0u || job >= count) return;
+
+    uint begin = tile, end = 0u;
+    for (uint j=0; j<tile; ++j) {
+        if (visible[lane+j] != 0u) {
+            begin = min(begin, j);
+            end = j+1u;
+        }
+    }
+    uint dst = words[at];
+    if (end == 0u) {
+        words[dst] = 0u;
+    } else {
+        words[dst] = min(n, end*stepIndices) - begin*stepIndices;
+        words[dst+2] += begin*stepIndices;
+    }
+}

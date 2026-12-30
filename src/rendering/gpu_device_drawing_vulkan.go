@@ -138,7 +138,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	doDrawings, viewMaterials := scratch.active, scratch.materials
 	defer clear(viewMaterials)
 	var split opaqueSplit
-	if renderPass.continuation != nil {
+	if renderPass.continuation != nil && renderPass.construction.currentDepth {
 		split.pass = renderPass
 	}
 	shared := drawShadowBindings{shadows: shadows}
@@ -261,11 +261,17 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			}
 			renderPass.queries.selectClass(cmd, noDrawClass)
 		}
+		var roots *rootOcclusion
 		if renderPass.construction.Name == "opaque" && split.frame == nil && view.ViewMode() == RenderViewModeNormal {
+			if renderPass.construction.rootDepth && renderPass.continuation != nil && view.Target() == nil {
+				roots = &g.geometry.depthPyramid.roots
+				roots.candidates = roots.candidates[:0]
+				roots.hasDepth = false
+			}
 			if renderPass.queries.slot != nil {
 				renderPass.queries.selectClass(renderPass.activeSecondaryCommand().buffer, earlySolid)
 			}
-			g.drawOccluders(renderPass.activeSecondaryCommand().buffer, view, drawings, scratch, layerMask)
+			g.drawOccluders(renderPass.activeSecondaryCommand().buffer, view, drawings, scratch, layerMask, roots)
 		}
 		base := g.passes.base
 		if base != nil {
@@ -274,8 +280,12 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 				scratch.subset = liveCasters
 			}
 		}
-		record(renderPass.activeSecondaryCommand().buffer, false)
-		renderPass.ExecuteSecondaryCommands()
+		if roots != nil && roots.prepare(g, renderPass, view) {
+			record(renderPass.beginContinuation(), false)
+		} else {
+			record(renderPass.activeSecondaryCommand().buffer, false)
+			renderPass.ExecuteSecondaryCommands()
+		}
 		if base != nil && !base.reuse {
 			scratch.subset = liveCasters
 			record(base.beginLive(renderPass), false)

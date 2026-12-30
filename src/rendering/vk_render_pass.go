@@ -725,7 +725,7 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 	} else if r.Name == "light_offscreen" {
 		slog.Warn("Local shadows require a persistent, single-sample D16 or D32 depth pass")
 	}
-	if r.currentDepth && r.canContinueOpaque() {
+	if (r.currentDepth || r.rootDepth) && r.canContinueOpaque() {
 		// Load ops do not affect render pass compatibility. Reuse the
 		// framebuffer and all pipelines, including project overrides.
 		for i := range attachments {

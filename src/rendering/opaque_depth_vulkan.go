@@ -124,7 +124,7 @@ func (g *GPUDevice) createOccluderPipeline(s *Shader, info vk.GraphicsPipelineCr
 	}
 }
 
-func (g *GPUDevice) drawOccluders(cmd vk.CommandBuffer, view RenderViewFrame, draws []ShaderDraw, scratch *vulkanDrawScratch, layer RenderLayerMask) {
+func (g *GPUDevice) drawOccluders(cmd vk.CommandBuffer, view RenderViewFrame, draws []ShaderDraw, scratch *vulkanDrawScratch, layer RenderLayerMask, cull *rootOcclusion) {
 	frame := g.Painter.currentFrame
 	var bound vk.Pipeline
 	for i := range draws {
@@ -138,7 +138,7 @@ func (g *GPUDevice) drawOccluders(cmd vk.CommandBuffer, view RenderViewFrame, dr
 		}
 		for j := range draws[i].instanceGroups {
 			group := &draws[i].instanceGroups[j]
-			if !group.MatchesLayer(layer) || !group.IsReady() || group.static != nil || group.Mesh.MeshId.occluders == nil {
+			if !group.MatchesLayer(layer) || !group.IsReady() || group.static != nil {
 				continue
 			}
 			state := group.viewStateForView(view.Key())
@@ -148,6 +148,12 @@ func (g *GPUDevice) drawOccluders(cmd vk.CommandBuffer, view RenderViewFrame, dr
 			}
 			id := &group.Mesh.MeshId
 			if id.compactOffset == 0 {
+				continue
+			}
+			if cull != nil && len(state.geometry.ranges) > 0 {
+				cull.candidates = append(cull.candidates, &state.geometry)
+			}
+			if id.occluders == nil {
 				continue
 			}
 			if bound != pipeline {
@@ -169,6 +175,9 @@ func (g *GPUDevice) drawOccluders(cmd vk.CommandBuffer, view RenderViewFrame, dr
 				start := offsets[span.first/skyClusterIndices]
 				end := offsets[(span.first+span.count+skyClusterIndices-1)/skyClusterIndices]
 				if end > start {
+					if cull != nil {
+						cull.hasDepth = true
+					}
 					vk.CmdDrawIndexed(cmd, end-start, span.instances, first+start, 0, span.instance)
 				}
 			}

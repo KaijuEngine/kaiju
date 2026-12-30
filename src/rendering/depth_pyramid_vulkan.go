@@ -42,6 +42,7 @@ func configureOpaqueDepth(g *GPUDevice, a *RenderPassAttachmentDescriptionCompil
 }
 
 type gpuDepthPyramid struct {
+	roots                 rootOcclusion
 	static, verify, tried bool
 	adaptive              bool
 	schedule              occlusionSchedule
@@ -201,6 +202,7 @@ func (p *gpuDepthPyramid) init(g *GPUDevice) {
 }
 
 func (p *gpuDepthPyramid) destroy(g *GPUDevice) {
+	p.roots.destroy(g)
 	if p.shader != nil {
 		gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(p.pool, validDescriptorSets(p.sets))
 		g.destroyShaderHandleImpl(p.shader.RenderId)
@@ -243,7 +245,7 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 	if !ok || tex.Width != int(ext.Width()) || tex.Height != int(ext.Height()) {
 		return nil, nil
 	}
-	if pass.construction.currentDepth {
+	if pass.construction.currentDepth || pass.construction.rootDepth {
 		// Use the exact matrices sent to the vertex shader including any
 		// temporal jitter. A view can request TAA even when it is unavailable.
 		u := g.globalUniformsForView(view.Key())

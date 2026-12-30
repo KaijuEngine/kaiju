@@ -30,6 +30,9 @@ func newBuiltinComputeShader(path string) *Shader {
 	case "post.comp.spv":
 		name, local, push = "Meter and bloom", [3]uint32{8, 8, 1}, 16
 		images, buffers = 1, []int{1, 2}
+	case rootDepthShader:
+		name, local, push = "Rigid cluster occlusion", [3]uint32{64, 1, 1}, 20
+		buffers = []int{0, 2}
 	case "depth_pyramid.comp.spv":
 		name, local, push = "Depth pyramid", [3]uint32{8, 8, 1}, 16
 		images, buffers = 1, []int{1}
