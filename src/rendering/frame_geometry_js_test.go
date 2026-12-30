@@ -9,9 +9,41 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
+
+func TestWebRigidRootRanges(t *testing.T) {
+	const n = skyClusterIndices + 3
+	m := &Mesh{
+		sky: &skySurface{indices: make([]uint32, n), clusters: []geometry.AABB{{Center: matrix.Vec3{4, 0, 0}}, {}}},
+		virtual: &virtualMesh{rootsOnly: true, sourceTriangles: n / 3, pages: make([]geometryPage, 1),
+			h: &vg.Hierarchy{Groups: []vg.Group{{Clusters: []vg.Cluster{{Count: n}}}}}},
+	}
+	m.MeshId.indexCount = n
+	mat := &Material{renderPass: &RenderPass{}, Shader: &Shader{}}
+	mat.renderPass.construction.Name = "opaque"
+	mat.Shader.data.Vertex, mat.Shader.data.Fragment = "pbr.vert.spv", "pbr_opaque.frag.spv"
+	group := DrawInstanceGroup{Mesh: m, MaterialInstance: mat, Layer: RenderLayerWorld}
+	var device GPUDevice
+	device.LogicalDevice.backend = new(webGPU)
+	v := new(RenderView)
+	v.geometry.projection.pixelScale = 1
+	v.geometry.projection.frustum.ExtractPlanes(matrix.Mat4Identity())
+	s := new(DrawInstanceViewState)
+	s.visibleCount = 1
+	s.geometry.models = []matrix.Mat4{matrix.Mat4Identity()}
+	for range 2 {
+		device.prepareGeometry(&group, s, RenderViewFrame{View: v}, LightsForRender{}, false)
+		r := s.geometry.ranges
+		if !s.geometry.usingRoots || len(s.geometry.indirect) != 0 || len(r) != 1 ||
+			r[0].first != skyClusterIndices || r[0].count != 3 || r[0].page != &m.virtual.pages[0] {
+			t.Fatalf("unexpected WebGPU root cut: %+v", r)
+		}
+	}
+}
 
 func TestWebStaticGeometryLayout(t *testing.T) {
 	var b webGPU
@@ -49,7 +81,16 @@ func TestWebStaticShader(t *testing.T) {
 		!strings.Contains(packed, "@location(4) color: vec4f") {
 		t.Fatal("unexpected packed shader layout")
 	}
-	for _, original := range []string{code + webSkin, code + "mesh. tangent", code + "mesh.morph.z", code + "m.weights", "struct Mesh {custom: vec4f}"} {
+	for _, suffix := range []string{webSunVisibility, "// lighting.\r\n// mesh.weights", "let a = x / y; // mesh.tangent"} {
+		if packed, ok := webStaticShader(code + suffix); !ok || !strings.HasSuffix(packed, suffix) {
+			t.Fatal("lighting or comments forced the full mesh")
+		}
+	}
+	for _, original := range []string{
+		code + webSkin, code + "mesh. tangent", code + "mesh.morph.z", code + "m.weights",
+		code + "// unused.\r\nmesh.weights", code + "mesh.// comment\ntangent",
+		code + "mesh./* comment */weights", "struct Mesh {custom: vec4f}",
+	} {
 		if got, ok := webStaticShader(original); ok || got != original {
 			t.Fatal("changed shader with incompatible vertex inputs")
 		}

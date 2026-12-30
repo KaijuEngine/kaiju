@@ -42,12 +42,29 @@ func webStaticShader(code string) (string, bool) {
 	if !strings.Contains(code, decl) {
 		return code, false
 	}
+	// A period ending a WGSL comment is not member access. In particular,
+	// consecutive lines of documentation must not force the original mesh.
 	for rest := code; ; {
-		_, suffix, found := strings.Cut(rest, ".")
-		if !found {
+		i := strings.IndexAny(rest, "./")
+		if i < 0 {
 			break
 		}
-		rest = strings.TrimLeft(suffix, " \t\n\r")
+		if rest[i] == '/' {
+			rest = rest[i+1:]
+			if strings.HasPrefix(rest, "*") {
+				// Nested block comments require a full lexer. Stay conservative.
+				return code, false
+			}
+			if strings.HasPrefix(rest, "/") {
+				end := strings.IndexAny(rest, "\r\n")
+				if end < 0 {
+					break
+				}
+				rest = rest[end:]
+			}
+			continue
+		}
+		rest = strings.TrimLeft(rest[i+1:], " \t\n\r")
 		if strings.HasPrefix(rest, "tangent") || strings.HasPrefix(rest, "morph") ||
 			strings.HasPrefix(rest, "joints") || strings.HasPrefix(rest, "weights") ||
 			strings.HasPrefix(rest, "/*") || strings.HasPrefix(rest, "//") {

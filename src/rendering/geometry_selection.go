@@ -394,14 +394,17 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		stats.SourceTriangles = a.sourceTriangles * state.visibleCount
 		stats.Triangles = stats.SourceTriangles
 	} else if a.rootsOnly && !frozen && !feedbackOnly && mode == GeometryShaded &&
-		g.LogicalDevice.backend == nil && !g.geometry.compute.verify && group.tightRootCut(shadow) {
+		(g.LogicalDevice.backend == nil || g.Backend() == BackendWebGPU) &&
+		!g.geometry.compute.verify && group.tightRootCut(shadow) {
 		if !shadow && view.Options.TemporalAA {
 			if u := g.globalUniformsForView(v); u != nil && u.temporal != nil && u.temporal.active {
 				p.padRootFrustum(u.temporal.rasterSize())
 			}
 		}
 		stats = s.cachedRootRanges(group.Mesh, p)
-		if !shadow {
+		// WebGPU consumes the selected spans directly from its pinned
+		// root buffers. Only Vulkan needs indirect commands here.
+		if !shadow && g.LogicalDevice.backend == nil {
 			g.geometry.compute.packRanges(g, s)
 		}
 	} else if g.LogicalDevice.backend == nil && !frozen && mode == GeometryShaded && g.geometry.compute.prepare(g, s, a, p, view, shadow) {
