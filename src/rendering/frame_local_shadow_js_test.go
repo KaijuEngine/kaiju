@@ -151,6 +151,10 @@ func testWebGPULocalLights(t *testing.T, b *webGPU, device *GPUDevice) {
 			b.probes.prepare(b, device, v, ubo, LightsForRender{BakedCount: 1})
 			viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), unsafe.Pointer(&data))
 			pass := b.beginPass(color.native.(*webTexture), depth.native.(*webTexture), b.upload(b.packed), -1, [4]float32{}, false)
+			pass.vertexOnlyGI = webVertexOnlyGI(ubo)
+			if pass.vertexOnlyGI != (mode != "pixel") {
+				t.Fatalf("unexpected fragment specialization for %s", mode)
+			}
 			if err := pass.draw(&receiver, st, 0, 1); err != nil {
 				t.Fatal(err)
 			}

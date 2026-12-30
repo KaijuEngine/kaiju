@@ -253,7 +253,17 @@ fn fog(p:vec3f,color:vec3f)->vec3f {
 }
 `
 
+// Even uniform branches can reserve registers for all eight probe taps
+// and environment lookups on mobile GPUs. Specialize only two variants.
+// Use the final uploaded values so absent fields and diagnostics follow
+// the same decisions in the pipeline key and the shader.
+func webVertexOnlyGI(u *GlobalShaderData) bool {
+	mode := -u.SceneIndirect[2]
+	return (mode <= 0 || mode >= 128) && u.reflectionUniforms.settings[0] <= 0
+}
+
 const webMeshShade = webProbeSample + `
+override sampleFragmentProbes:bool = true;
 fn shade(vertexGI:vec4f,p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:vec3f,transmission:f32)->vec3f {
     // Compute derivatives before divergent light selection. Normal maps
     // affect shading but do not change the surface rasterized into depth.
@@ -272,7 +282,7 @@ fn shade(vertexGI:vec4f,p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,a
         let reflected=mix(mix(g[681].rgb,select(g[682].rgb,g[680].rgb,y>0.0),abs(y)),front,rough*rough);
         var spec:vec3f;
         var env=Environment(mix(front,irradiance(-n.y),transmission),reflected);
-        if(g[699].x>0.0) {
+        if(sampleFragmentProbes && g[699].x>0.0) {
             spec=envFresnel(f0,nv,rough);
             env=localEnvironment(p,n,reflect(-v,n),rough,transmission,env);
         } else {
@@ -303,7 +313,7 @@ fn shade(vertexGI:vec4f,p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,a
         let vertex=mode>=128.;
         if(vertex){mode-=128.;}
         if(vertexGI.w>=0.){
-            if(vertex){gi=vertexGI;}else{gi=bakedIrradiance(p,n);}
+            if(vertex){gi=vertexGI;}else if(sampleFragmentProbes){gi=bakedIrradiance(p,n);}
         }
         let bounce=gi.rgb*(mode%32.);
         if(mode>64.){return vec3f(1.-gi.w,gi.w,0);}

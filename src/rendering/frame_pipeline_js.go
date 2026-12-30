@@ -23,6 +23,7 @@ type webPipelineKey struct {
 	compare            gpu_enums.CompareOp
 	test, write, blend bool
 	geometryDebug      bool
+	vertexOnlyGI       bool
 	compact            bool
 	src, dst           string
 	alphaSrc, alphaDst string
@@ -193,7 +194,12 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	// Opaque casters output only clip position. Alpha-tested casters and
 	// older cooked shaders still provide their original fragment stage.
 	if !shadow || strings.Contains(code, "@fragment") {
-		desc["fragment"] = webDict{"module": module, "entryPoint": fragment, "targets": targets}
+		stage := webDict{"module": module, "entryPoint": fragment, "targets": targets}
+		// Previously cooked material shaders have no specialization constant.
+		if key.vertexOnlyGI && !key.geometryDebug && p.probes && strings.Contains(code, "override sampleFragmentProbes:") {
+			stage["constants"] = webDict{"sampleFragmentProbes": 0}
+		}
+		desc["fragment"] = stage
 	}
 	p.pipeline = b.device.Call("createRenderPipeline", desc)
 	return p, nil
@@ -218,6 +224,7 @@ type webPass struct {
 	mesh          *webMesh
 	color, depth  *webTexture
 	readOnly      bool
+	vertexOnlyGI  bool
 }
 
 // WebGPU permits sampling the pass depth attachment only in read-only mode.
@@ -249,6 +256,7 @@ func (p *webPass) pipelineKey(mat *Material, debug bool) webPipelineKey {
 	pipe := &mat.pipelineInfo
 	key := webPipelineKey{shader: mat.Shader, pass: mat.renderPass.construction.Name, format: p.format, textures: len(mat.Textures),
 		geometryDebug: debug,
+		vertexOnlyGI:  p.vertexOnlyGI,
 		raster:        pipe.Rasterization, topology: pipe.InputAssembly.Topology, compare: pipe.DepthStencil.DepthCompareOp,
 		test: pipe.DepthStencil.DepthTestEnable, write: pipe.DepthStencil.DepthWriteEnable,
 		src: "src-alpha", dst: "one-minus-src-alpha", alphaSrc: "one", alphaDst: "one-minus-src-alpha"}

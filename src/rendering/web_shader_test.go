@@ -45,6 +45,36 @@ func checkWebSyntax(t *testing.T, source string) {
 	}
 }
 
+func TestWebVertexOnlyGI(t *testing.T) {
+	// Match the encoded strength, sampling and diagnostic flags in applyProbes.
+	for _, tc := range []struct {
+		name string
+		mode matrix.Float
+		want bool
+	}{
+		{"off", 0, true},
+		{"pixel", -1, false},
+		{"pixel GI only", -33, false},
+		{"pixel coverage", -80, false},
+		{"vertex", -129, true},
+		{"vertex GI only", -161, true},
+		{"vertex coverage", -208, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var u GlobalShaderData
+			u.SceneIndirect[2] = tc.mode
+			u.SkyParams[0] = 32 // sky visibility stays available in both variants
+			if webVertexOnlyGI(&u) != tc.want {
+				t.Fatalf("wrong pipeline for mode %v", tc.mode)
+			}
+			u.reflectionUniforms.settings[0] = 1
+			if webVertexOnlyGI(&u) {
+				t.Fatal("reflections require fragment sampling")
+			}
+		})
+	}
+}
+
 func TestWebStockShaders(t *testing.T) {
 	t.Run("skylight", func(t *testing.T) { checkWebSyntax(t, webSkySolve) })
 	t.Run("vfx", func(t *testing.T) {

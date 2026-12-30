@@ -194,6 +194,7 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 	world := b.resize(&b.world, depth.width, depth.height, "rgba16float", 8)
 	p := b.beginPass(world, depth, globals, -1, bg, false)
 	p.device, p.view, p.lights = device, &view, lights
+	p.vertexOnlyGI = webVertexOnlyGI(u)
 	p.lightGrid = b.upload(webBytes(state.localGrid.Words))
 	p.localDepth = localDepth
 	var first error
