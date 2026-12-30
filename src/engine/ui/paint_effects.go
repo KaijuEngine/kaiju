@@ -24,11 +24,11 @@ type paintEffect struct {
 	// tint, when tinted, multiplies the raster at paint time (border
 	// images only): the raster is baked from the untinted source, so
 	// without it a background-color tint on the element is lost.
-	tint      matrix.Color
-	tinted    bool
-	bounds    image.Rectangle
-	texture   *rendering.Texture
-	material  *rendering.Material
+	tint     matrix.Color
+	tinted   bool
+	bounds   image.Rectangle
+	texture  *rendering.Texture
+	material *rendering.Material
 
 	failed bool
 }
@@ -97,9 +97,16 @@ func (p *Panel) queueBorderImage(man *Manager) {
 		}
 	}
 	// Tint is applied at paint time, so a background-color change
-	// repaints without re-rasterizing. Elements without an explicit
-	// background keep the default opaque-white FgColor, i.e. untinted.
-	e.tint, e.tinted = p.Color(), true
+	// repaints without re-rasterizing. A fully transparent FgColor is
+	// the CSS-initial state, not a tint: fall back to untinted white.
+	// Semi-transparent tints keep their RGB at full opacity, matching
+	// how the same color tints the element's own drawing.
+	if tint := p.Color(); tint.A() > 0 {
+		tint.SetA(1)
+		e.tint, e.tinted = tint, true
+	} else {
+		e.tinted = false
+	}
 	p.queuePaintEffect(man, e)
 }
 
