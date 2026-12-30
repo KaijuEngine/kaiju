@@ -130,6 +130,7 @@ type requestScroll struct {
 }
 
 type panelData struct {
+	retained         paintLink
 	pendingStyle     pendingStyleCache
 	customMaterial   bool
 	cssViewport      bool
@@ -272,9 +273,12 @@ func (panel *Panel) Init(texture *rendering.Texture, elmType ElementType) {
 	}
 	panel.entity.OnActivate.Add(func() {
 		panel.shaderData.Activate()
-		base.SetDirty(DirtyTypeLayout)
+		base.activated(&pd.retained)
 	})
-	panel.entity.OnDeactivate.Add(func() { panel.shaderData.Deactivate() })
+	panel.entity.OnDeactivate.Add(func() {
+		base.deactivated(&pd.retained)
+		panel.shaderData.Deactivate()
+	})
 }
 
 func (p *Panel) MaxScroll() matrix.Vec2  { return p.PanelData().maxScroll }

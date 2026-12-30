@@ -277,13 +277,18 @@ func scratchFullWalk(man *Manager) map[primitiveKey]paintedPrimitive {
 	n.records, n.layers, n.roots = nil, nil, nil
 	man.fullWalk()
 	painted := snapshotPaint(man)
-	for _, rec := range n.records {
-		rec.destroy()
+	for u, rec := range n.records {
+		rec.destroy(u)
 	}
 	for _, l := range n.layers {
 		man.releaseLayer(l)
 	}
 	n.records, n.layers, n.roots = records, layers, roots
+	for u, rec := range records {
+		if u.IsValid() {
+			*u.paintLink() = paintLink{record: rec}
+		}
+	}
 	n.frame, n.width, n.height, n.foreign = frame, width, height, foreign
 	n.marks.structure.Store(structure)
 	return painted
@@ -381,6 +386,120 @@ func (s *paintScene) requirePaintMatchesFullWalk(name string) {
 		if _, ok := full[k]; !ok {
 			s.t.Errorf("%s: retained paint still draws %v, a full walk does not", name, k)
 		}
+	}
+}
+
+// A host updater can hide or show a panel after the UI paint pass, before
+// the renderer captures the frame. Count both native and ordered drawings.
+func TestRetainedPaintVisibilityBeforeCapture(t *testing.T) {
+	s := newPaintRoot(t)
+	root := s.man.Add().ToPanel()
+	root.Init(nil, ElementTypePanel)
+	root.DontFitContent()
+	root.layout.Scale(280, 110)
+	label := s.man.Add().ToLabel()
+	label.Init("")
+	label.layout.Scale(100, 20)
+	label.SetSelectable(true)
+	root.AddChild(label.Base())
+	s.settle()
+	s.setGlyphs(label, 5, 0)
+	s.frame()
+
+	draws := label.LabelData().runeDrawings
+	group := rendering.NewDrawInstanceGroup(draws[0].Mesh, draws[0].ShaderData.Size(), nil)
+	group.MaterialInstance = draws[0].Material
+	group.Layer = rendering.RenderLayerUI
+	for _, d := range draws {
+		group.AddInstance(d.ShaderData)
+	}
+	check := func(want int) {
+		t.Helper()
+		group.CaptureDataForView(rendering.LightsForRender{}, rendering.RenderViewFrame{})
+		got := group.VisibleCount()
+		for k := range snapshotPaint(s.man) {
+			if k.ui == label.Base() {
+				got++
+			}
+		}
+		if got != want {
+			t.Errorf("visible glyphs: got %d, want %d", got, want)
+		}
+	}
+	check(5)
+	root.Base().Hide()
+	check(0)
+	root.Base().Show()
+	check(5)
+	s.man.native.records[label.Base()].slots[0].cull()
+	root.Base().Hide()
+	root.Base().Show()
+	check(4) // The clipped glyph must stay clipped.
+	root.Base().Hide()
+	s.man.Suspend()
+	check(0)
+	root.Base().Show()
+	s.man.EnableUpdate()
+	check(5)
+	s.man.paintFrame()
+	check(5)
+	s.man.Suspend()
+	root.Base().Hide()
+	check(0)
+	s.man.EnableUpdate()
+	root.Base().Show()
+	check(5)
+}
+
+// Zero opacity suppresses native drawings even when the CSS tree has
+// never painted a retained copy of them.
+func TestRetainedPaintTransparentPreview(t *testing.T) {
+	s := newPaintRoot(t)
+	root := s.root()
+	root.SetCSSOpacity(0)
+	p := s.addPanel(root, 100, 20, false)
+	s.giveBackground(p)
+	s.settle()
+	d := p.PanelData().drawing
+	group := rendering.NewDrawInstanceGroup(d.Mesh, d.ShaderData.Size(), nil)
+	group.MaterialInstance = d.Material
+	group.Layer = rendering.RenderLayerUI
+	group.AddInstance(d.ShaderData)
+	visible := func() int {
+		group.CaptureDataForView(rendering.LightsForRender{}, rendering.RenderViewFrame{})
+		return group.VisibleCount()
+	}
+	if visible() != 0 || s.man.native.records[p.Base()] != nil {
+		t.Fatal("transparent root should suppress the panel without painting it")
+	}
+	p.Base().Hide()
+	root.RemoveChild(p.Base())
+	s.man.Suspend()
+	s.man.EnableUpdate()
+	p.Base().Show()
+	if visible() != 1 {
+		t.Fatal("detached panel missing before the next paint")
+	}
+}
+
+func TestRetainedPaintDetachedPreview(t *testing.T) {
+	s := newPaintRoot(t)
+	guest := &Manager{Host: s.host}
+	p := guest.Add().ToPanel()
+	p.Init(nil, ElementTypePanel)
+	p.DontFitContent()
+	p.layout.Scale(80, 30)
+	s.giveBackground(p)
+	s.content.AddChild(p.Base())
+	s.settle()
+	key := primitiveKey{p.Base(), 0}
+	if _, ok := snapshotPaint(s.man)[key]; !ok {
+		t.Fatal("preview was not painted")
+	}
+	s.content.RemoveChild(p.Base())
+	p.Base().Hide()
+	if _, ok := snapshotPaint(s.man)[key]; ok {
+		t.Fatal("hidden preview still paints in its former manager")
 	}
 }
 
@@ -1284,6 +1403,19 @@ func newScrollScene(tb testing.TB, rows int) *paintScene {
 	}
 	s.settle()
 	return s
+}
+
+// BenchmarkUIVisibility measures closing and reopening a retained list,
+// including the paint pass after each change.
+func BenchmarkUIVisibility(b *testing.B) {
+	s := newScrollScene(b, 250)
+	b.ReportAllocs()
+	for b.Loop() {
+		s.list.Base().Hide()
+		s.man.paintFrame()
+		s.list.Base().Show()
+		s.man.paintFrame()
+	}
 }
 
 // BenchmarkUIScrollInPlace measures a frame, paint included, in which a

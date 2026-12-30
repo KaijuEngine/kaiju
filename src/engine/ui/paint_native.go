@@ -46,7 +46,6 @@ func (p *nativePrimitive) cull() {
 	if !p.culled {
 		p.culled = true
 		p.instance.Base().Deactivate()
-		p.instance.Base().MarkDataChanged()
 	}
 }
 
@@ -54,7 +53,6 @@ func (p *nativePrimitive) uncull() {
 	if p.culled {
 		p.culled = false
 		p.instance.Base().Activate()
-		p.instance.Base().MarkDataChanged()
 	}
 }
 
@@ -123,8 +121,8 @@ func comparePaintPhase(a, b cssPaintEntry) int { return cmp.Compare(a.phase, b.p
 
 func (man *Manager) clearPaint() {
 	n := &man.native
-	for _, rec := range n.records {
-		rec.destroy()
+	for u, rec := range n.records {
+		rec.destroy(u)
 	}
 	for _, layer := range n.layers {
 		man.releaseLayer(layer)
@@ -233,10 +231,8 @@ func (man *Manager) visitPaintRoot(u *UI) {
 		n.rootZ = rootZ
 		return
 	}
+	u.restoreNativePaint()
 	if u.IsType(ElementTypeLabel) {
-		for _, sd := range u.ToLabel().LabelData().runeShaderData {
-			sd.SetUIPaintReplaced(false)
-		}
 		if d := u.ToLabel().LabelData(); d.selectable || d.decoration != nil || d.sortKey != 0 {
 			rootZ := man.native.rootZ
 			man.native.rootZ += d.sortKey
@@ -245,11 +241,20 @@ func (man *Manager) visitPaintRoot(u *UI) {
 		}
 		return
 	}
-	u.shaderData.SetUIPaintReplaced(false)
 	for _, e := range u.entity.Children {
 		if c := FirstOnEntity(e); c != nil {
 			man.visitPaintRoot(c)
 		}
+	}
+}
+
+func (u *UI) restoreNativePaint() {
+	if u.IsType(ElementTypeLabel) {
+		for _, sd := range u.ToLabel().LabelData().runeShaderData {
+			sd.SetUIPaintReplaced(false)
+		}
+	} else {
+		u.shaderData.SetUIPaintReplaced(false)
 	}
 }
 
@@ -275,6 +280,7 @@ func (u *UI) queuePaintTree(man *Manager, depth int) {
 		}
 	}
 	u.queuePaintBox(man)
+	n.box.layer = layer
 	start := len(n.paintStack)
 	n.paintStack = u.collectCSSPaint(n.paintStack, 0)
 	end := len(n.paintStack)
@@ -346,6 +352,9 @@ func (man *Manager) layerFor(u *UI, depth int) *isolationLayer {
 }
 
 func (u *UI) suppressPaintSubtree() {
+	// Zero opacity or an empty clip can suppress the original drawing
+	// even before the first retained box has been painted.
+	u.paintLink().restoreNative = true
 	if u.IsType(ElementTypeLabel) {
 		for _, sd := range u.ToLabel().LabelData().runeShaderData {
 			sd.SetUIPaintReplaced(true)

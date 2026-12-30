@@ -48,6 +48,8 @@ type elementPaint struct {
 	slots []*nativePrimitive
 	view  *rendering.RenderView
 	rootZ float32
+	// Inactive elements keep their slots deactivated in place (see hide).
+	hidden bool
 	// order is the paint order before the element's first slot. Slot i
 	// paints at order+i+1.
 	order uint64
@@ -56,12 +58,29 @@ type elementPaint struct {
 	// frame is the full walk that last painted the element.
 	frame    uint64
 	stacking paintStacking
-	// hidden is set while the element is inactive and its primitives are
-	// deactivated in place (see hide).
-	hidden bool
+	layer    *isolationLayer
 }
 
-func (rec *elementPaint) destroy() {
+// A preview can be painted by a different manager and detached before
+// the next paint. Keep a link to the record that actually painted it.
+type paintLink struct {
+	record        *elementPaint
+	restoreNative bool
+}
+
+func (u *UI) paintLink() *paintLink {
+	if label, ok := u.elmData.(*labelData); ok {
+		return &label.retained
+	}
+	return &u.elmData.innerPanelData().retained
+}
+
+func (rec *elementPaint) destroy(u *UI) {
+	if u.IsValid() {
+		if link := u.paintLink(); link.record == rec {
+			*link = paintLink{restoreNative: true}
+		}
+	}
 	for _, p := range rec.slots {
 		if p != nil {
 			p.instance.Destroy()
@@ -71,15 +90,19 @@ func (rec *elementPaint) destroy() {
 
 // hide stops the renderer drawing the element's primitives while it is
 // inactive, keeping their slots and paint orders for when it is shown again.
+// Activate and Deactivate report the membership change to the renderer.
+// Neither placement nor shader data changes, so no data mark is needed.
 func (rec *elementPaint) hide() {
 	if rec.hidden {
 		return
 	}
 	rec.hidden = true
+	if rec.layer != nil && rec.layer.composite != nil {
+		rec.layer.composite.cull()
+	}
 	for _, p := range rec.slots {
-		if p != nil {
+		if p != nil && !p.culled {
 			p.instance.Base().Deactivate()
-			p.instance.Base().MarkDataChanged()
 		}
 	}
 }
@@ -89,10 +112,12 @@ func (rec *elementPaint) show() {
 		return
 	}
 	rec.hidden = false
+	if rec.layer != nil && rec.layer.composite != nil {
+		rec.layer.composite.uncull()
+	}
 	for _, p := range rec.slots {
 		if p != nil && !p.culled {
 			p.instance.Base().Activate()
-			p.instance.Base().MarkDataChanged()
 		}
 	}
 }
@@ -341,6 +366,8 @@ func (n *nativePaint) beginBox(u *UI) *elementPaint {
 		rec = &elementPaint{}
 		n.records[u] = rec
 	}
+	*u.paintLink() = paintLink{record: rec}
+	rec.layer = nil
 	if u.man != n.self {
 		n.foreign = true
 	}
@@ -384,7 +411,7 @@ func (man *Manager) sweepPaint() {
 	n := &man.native
 	for u, rec := range n.records {
 		if rec.frame != n.frame {
-			rec.destroy()
+			rec.destroy(u)
 			delete(n.records, u)
 		} else {
 			rec.dropUnpainted(n.frame)
