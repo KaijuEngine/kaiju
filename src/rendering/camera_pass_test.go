@@ -33,6 +33,32 @@ func TestViewportSampleWindow(t *testing.T) {
 	}
 }
 
+func TestObjectMotionSampleWindow(t *testing.T) {
+	var window cameraWindow
+	var step cameraPush
+	const offset = 1280 * 720
+	check := func(valid, still, mixed bool, samples, mask, full, outlines int) {
+		t.Helper()
+		got := window.advance(&step, offset, valid, still, mixed)
+		want := matrix.Vec4{matrix.Float(samples), matrix.Float(mask), matrix.Float(full)}
+		if got != outlines || step.params != want || (samples > 0 && step.src != offset) {
+			t.Fatalf("resolve %+v, outlines %d, want params %v and %d outlines", step, got, want, outlines)
+		}
+	}
+	for i := 1; i <= 8; i++ {
+		check(true, true, false, i, 0, 0, i)
+	}
+	// Motion keeps all eight phases but cannot interpret the previous
+	// outline as a change mask. The following frame can reuse the mask.
+	check(true, false, true, 8, 1, 1, 0)
+	check(true, false, true, 8, 2, 1, 0)
+	check(true, true, false, 1, 0, 0, 1)
+	check(true, false, false, 0, 0, 0, 0)
+	check(true, false, true, 1, 1, 0, 0)
+	check(true, false, true, 2, 2, 0, 0)
+	check(false, false, true, 1, 1, 0, 0)
+}
+
 func TestCameraHistoryRouting(t *testing.T) {
 	const n = 197 * 113
 	for count := 1; count <= lighting.MaxCameraPasses; count++ {

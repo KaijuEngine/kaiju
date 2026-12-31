@@ -313,6 +313,15 @@ func (t *gpuTemporal) stationary() bool {
 	return t.hadReveal && t.glass.still()
 }
 
+// The camera is fixed but some surfaces moved. Retain the raw raster
+// for display accumulation and let the camera pass use reprojected HDR
+// where the samples changed. A pure departure needs a full reset.
+func (t *gpuTemporal) mixedMotion() bool {
+	return t != nil && t.active && t.push.valid&3 == 3 && !t.upscaling() &&
+		t.motion.texture == nil && t.push.valid&4 == 0 &&
+		(len(t.rigid.draws)+len(t.rigid.skin.draws)+len(t.rigid.custom.draws) != 0)
+}
+
 func (t *gpuTemporal) historyBuffers() (previous, output *geometryBlock) {
 	// Both bindings must be valid even when the spatial path skips
 	// every history read. Alias the descriptor, not buffer ownership.

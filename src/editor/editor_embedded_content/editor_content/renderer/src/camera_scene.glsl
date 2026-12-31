@@ -194,6 +194,13 @@ vec3 resolveCamera(vec4 scene, vec4 pos, ivec2 pixel, ivec2 last, vec2 uv) {
 					if (d == 0.0 || d >= nearest) continue;
 					ivec2 tap = clamp(center + ivec2(x,y),ivec2(0),last);
 					vec4 neighbor = texelFetch(textures[1], sceneTexel(tap), 0);
+#ifdef KAIJU_CAMERA_COMPUTE
+					// In a mixed view the color texture holds raw samples.
+					// The temporal buffer owns the moving edge coverage.
+					if (params.y > 0.) {
+						if (!isOccupied(gBufferFlags(neighbor)) || temporalPixel(tap).a >= 0.999) continue;
+					} else
+#endif
 					if (!isOccupied(gBufferFlags(neighbor)) || texelFetch(textures[0],tap,0).a >= 0.999) continue;
 					nearest = d;
 					pos = neighbor;

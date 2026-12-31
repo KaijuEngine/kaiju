@@ -30,7 +30,7 @@ func TestTemporalRigidResetAndDeparture(t *testing.T) {
 	u := GlobalShaderData{SceneSky: matrix.Vec4{0, 0, 0, 1}}
 	taa.push.valid = 2
 	taa.drawRigidMotion(nil, view, &u)
-	if taa.stationary() || taa.push.valid != 3 || u.SceneSky[3] != 2 {
+	if taa.stationary() || taa.mixedMotion() || taa.push.valid != 3 || u.SceneSky[3] != 2 {
 		t.Fatal("departure retained stationary camera accumulation")
 	}
 	taa.submitted()
@@ -38,6 +38,27 @@ func TestTemporalRigidResetAndDeparture(t *testing.T) {
 	taa.drawRigidMotion(nil, view, &u)
 	if !taa.stationary() {
 		t.Fatal("empty view did not settle after departure")
+	}
+}
+
+func TestTemporalMixedMotion(t *testing.T) {
+	taa := gpuTemporal{active: true}
+	taa.rigid.skin.draws = []skinnedMotionDraw{{}}
+	for _, mode := range []uint32{0, 1, 2, 3, 3 | 8, 3 | 4} {
+		taa.push.valid = mode
+		if taa.mixedMotion() != (mode == 3 || mode == 3|8) {
+			t.Fatalf("unexpected mixed motion for mode %d", mode)
+		}
+	}
+	taa.push.valid = 3
+	taa.motion.texture = &Texture{}
+	if taa.mixedMotion() {
+		t.Fatal("particle motion requires the ordinary temporal resolve")
+	}
+	taa.motion.texture = nil
+	taa.push.raster = 320 | 180<<16
+	if taa.mixedMotion() {
+		t.Fatal("upscaling cannot use native camera samples")
 	}
 }
 

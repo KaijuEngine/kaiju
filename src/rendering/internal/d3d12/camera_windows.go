@@ -108,7 +108,7 @@ func (d *Device) NewCameraChain(meter, bloom, shafts, history, accumulate bool, 
 			if code == nil {
 				code = stock
 			}
-			p, err := d.cameraKernel(code, 1, 4)
+			p, err := d.cameraKernelWithHistory(code, 1, 4, true)
 			if err != nil {
 				c.Close()
 				return nil, err
@@ -134,15 +134,23 @@ func (d *Device) cameraStorage(buf *cameraBuffer, size int) error {
 // The stock meter and camera shaders use consecutive image, SRV and UAV
 // bindings, with one extra b0 global block for the camera shader.
 func (d *Device) cameraKernel(code []byte, first, count uint32) (pipeline, error) {
+	return d.cameraKernelWithHistory(code, first, count, false)
+}
+
+func (d *Device) cameraKernelWithHistory(code []byte, first, count uint32, history bool) (pipeline, error) {
 	if len(code) == 0 {
 		return pipeline{}, errors.New("missing D3D12 camera kernel")
 	}
-	params := [...]rootParameter{
+	params := []rootParameter{
 		{kind: 2}, {kind: 2, space: 1},
 		{kind: 3, count: dxil.Register(first + 1)},
 		{kind: 4, count: dxil.Register(first + 2)},
 		{count: 1, ranges: &descriptorRange{count: count, register: dxil.Register(first)}},
 		{count: 1, ranges: &descriptorRange{kind: 3, count: count, register: dxil.Register(first)}},
+		{kind: 3, count: dxil.Register(4)},
+	}
+	if !history {
+		params = params[:6]
 	}
 	root, err := d.createSignature(rootDescription{count: uint32(len(params)), params: &params[0]})
 	if err != nil {
@@ -161,6 +169,8 @@ func (d *Device) cameraKernel(code []byte, first, count uint32) (pipeline, error
 // Post dispatch settings are frozen before recording, including the frame's
 // shared UBO, alternating history slot and packed CameraPass push constants.
 type CameraFrame struct {
+	Temporal         *History
+	TemporalSlot     int
 	MarkPass         func(string)
 	Chain            *CameraChain
 	Slot             int
@@ -232,6 +242,13 @@ func (d *Device) dispatchCamera(textures []*Texture, globals []byte, f *CameraFr
 		}
 		scalarCall(d.list, 31, 4, srv+base*srvStep)
 		scalarCall(d.list, 31, 5, smp+base*smpStep)
+		if p.state != c.shafts.state && p.state != c.exposure.state {
+			history := src
+			if f.Temporal != nil {
+				history = f.Temporal.slots[f.TemporalSlot].resource
+			}
+			scalarCall(d.list, 39, 6, scalarCall(history, 11))
+		}
 		scalarCall(d.list, 14, uintptr(x), uintptr(y), 1)
 		return nil
 	}

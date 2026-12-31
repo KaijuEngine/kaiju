@@ -78,8 +78,43 @@ func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, backgr
 	plan.route(uint32(u.ScreenSize[0])*uint32(u.ScreenSize[1]), false, false, 0, 0)
 }
 
+type cameraWindow struct {
+	samples int
+	mixed   bool
+}
+
+// Keep the eight raw phases on entry to object motion. The outline word
+// holds a change mask during motion, so use live outlines and restart
+// coverage accumulation when the view settles.
+func (w *cameraWindow) advance(resolve *cameraPush, offset uint32, valid, still, mixed bool) int {
+	resolve.params = matrix.Vec4{}
+	if !valid || !still && !mixed || w.mixed && !mixed {
+		*w = cameraWindow{}
+	}
+	if !still && !mixed {
+		return 0
+	}
+	resolve.src = offset
+	if mixed {
+		resolve.params[1] = 1
+		if w.mixed {
+			resolve.params[1] = 2
+		}
+		if w.samples == 8 {
+			resolve.params[2] = 1
+		}
+	}
+	w.mixed = mixed
+	w.samples = min(8, w.samples+1)
+	resolve.params[0] = matrix.Float(w.samples)
+	if mixed {
+		return 0
+	}
+	return w.samples
+}
+
 type cameraGPU struct {
-	samples       int
+	window        cameraWindow
 	valid         bool
 	active        lighting.CameraStack
 	width, height int
@@ -88,8 +123,8 @@ type cameraGPU struct {
 	scratch       *geometryBlock
 	recorded      bool
 	images        [4]vk.DescriptorImageInfo
-	buffers       [3]vk.DescriptorBufferInfo
-	writes        [4]vk.WriteDescriptorSet
+	buffers       [4]vk.DescriptorBufferInfo
+	writes        [5]vk.WriteDescriptorSet
 	barrier       vk.MemoryBarrier
 }
 
@@ -172,15 +207,12 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	// has already been consumed by exposure and bloom for this frame.
 	valid := c.valid && p.last.revision == state.request.revision && c.active == state.camera.active && c.width == width && c.height == height && delta >= 0
 	final := state.camera.route(uint32(width*height), temporal, valid, p.dst, delta)
-	if state.camera.accumulate && state.temporal.stationary() {
-		if !valid {
-			c.samples = 0
-		}
-		c.samples = min(c.samples+1, 8)
-		state.camera.steps[0].src = uint32(images * width * height)
-		state.camera.steps[0].params[0] = matrix.Float(c.samples)
-	} else {
-		c.samples = 0
+	still := state.camera.accumulate && state.temporal.stationary()
+	mixed := state.camera.accumulate && state.temporal.mixedMotion() && state.temporal.recorded
+	outlines := c.window.advance(&state.camera.steps[0], uint32(images*width*height), valid, still, mixed)
+	resolved := post // Unused binding outside object motion.
+	if mixed {
+		_, resolved = state.temporal.historyBuffers()
 	}
 	c.active, c.width, c.height = state.camera.active, width, height
 	defer g.beginGPUTiming(cmd, "camera passes").end()
@@ -195,11 +227,11 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	c.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(globalUniformBytes))
 	c.writes[0] = prepareSetWriteBuffer(set, c.buffers[:1], 0, vc.DescriptorTypeUniformBuffer)
 	c.writes[1] = prepareSetWriteImage(set, c.images[:], 1, false)
-	for i, b := range [2]*geometryBlock{post, c.scratch} {
+	for i, b := range [3]*geometryBlock{post, c.scratch, resolved} {
 		c.buffers[i+1] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(b.capacity))
 		c.writes[i+2] = prepareSetWriteBuffer(set, c.buffers[i+1:i+2], uint32(i+2), vc.DescriptorTypeStorageBuffer)
 	}
-	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 4, &c.writes[0], 0, nil)
+	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), uint32(len(c.writes)), &c.writes[0], 0, nil)
 	id := g.cameraShader.RenderId
 	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
@@ -232,5 +264,5 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	vk.CmdPipelineBarrier(cmd, source, vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	c.recorded = true
 	// combine.frag uses the integer slot and a binary-exact sample count.
-	u.Post.Lens[3] = matrix.Float(1+final) + matrix.Float(c.samples)/16
+	u.Post.Lens[3] = matrix.Float(1+final) + matrix.Float(outlines)/16
 }

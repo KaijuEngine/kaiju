@@ -66,7 +66,7 @@ func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 				return nil, fmt.Errorf("unsupported KAIJU_VIEWPORT_RESOLUTION %q", size)
 			}
 		}
-		if testName == "temporal-specular" {
+		if testName == "temporal-specular" || testName == "temporal-sparkle" || testName == "temporal-static" {
 			// Fix the projected ridge spacing for the contrast measurement.
 			g.width, g.height = 1280, 720
 		}

@@ -222,11 +222,17 @@ From the repository root, the following tests read back rendered pixels without 
 .\kaijuengine.com.exe -integrationtest=clustered-lights
 .\kaijuengine.com.exe -integrationtest=temporal-aa
 .\kaijuengine.com.exe -integrationtest=temporal-specular
+.\kaijuengine.com.exe -integrationtest=temporal-sparkle
+.\kaijuengine.com.exe -integrationtest=temporal-static
 .\kaijuengine.com.exe -integrationtest=temporal-silhouette
 .\kaijuengine.com.exe -integrationtest=temporal-fog
 ```
 
-`temporal-specular` orbits a ridged metallic surface under a directional light. It checks for a brightness jump when the camera starts or stops and compares moving ridge contrast with the settled eight-sample image. At native resolution, the interior resolve weights each history tap and the final blend by exposure-adjusted luminance. Fractional motion reduces history reuse where repeated interpolation would blur high-contrast details.
+`temporal-specular` orbits a ridged metallic surface under a directional light. It checks for a brightness jump when the camera starts or stops and compares moving ridge contrast with the settled eight-sample image. At native resolution, the interior resolve weights history by exposure-adjusted luminance. It corrects interpolation blur along the axis with the largest fractional shift and retains more history during slow camera motion.
+
+`temporal-sparkle` moves farther from the same ridges and repeats the orbit eight times. Each run reaches the same pose at a different jitter phase. The test measures per-pixel brightness variation and checks contrast on the average image so smoothing away the ridges cannot pass.
+
+`temporal-static` holds the camera still and measures the center of a skinned plate. It animates a separate mesh and then the far edge of the plate. It checks that both silhouettes move and uncover the sky while the center remains stable.
 
 `temporal-silhouette` compares a slanted quad against sky and dense fog. During a one-pixel pan it shifts consecutive readbacks into alignment and measures the remaining changes in the green channel. A flip exceeds 80% of the surface-to-background contrast. The residual is the sum of absolute changes divided by that contrast. The test also checks coverage during a quarter-pixel pan, an orbit, a stop and a history reset.
 

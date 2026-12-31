@@ -74,6 +74,17 @@ vec3 previousRaster(ivec2 p, ivec2 size, vec4 position, out bool rigid) {
 		if (motion.w != 0.0) {
 			rigid = true;
 			if (motion.w < 0.0 || motion.z <= 0.0 || any(isnan(motion)) || any(isinf(motion))) return vec3(0);
+			// A changed joint submits the whole mesh. Test the actual
+			// surface velocity, including when an exterior silhouette
+			// pixel borrows this sample. Allow for FP16 rounding.
+			if ((valid & 3u) == 3u) {
+				vec2 delta = motion.xy * vec2(size) + jitter.xy - jitter.zw;
+				float z = dot(cameraDepth, position);
+				if (length(delta) < 0.002 && abs(motion.z-z) < z * 0.001) {
+					rigid = false;
+					return vec3(vec2(p) + jitter.zw - jitter.xy, z);
+				}
+			}
 			return vec3(vec2(p) + motion.xy * vec2(size), motion.z);
 		}
 	}
@@ -91,10 +102,10 @@ bool rejectsHistory(uint bits, float depth, float z, bool rigid) {
 }
 
 // A reciprocal luma weight approximates the display shoulder without
-// baking the tone curve into HDR history. Scale by the view exposure so
-// the knee stays near middle gray as scene radiance changes.
+// baking the tone curve into HDR history. Use a gentler shoulder for
+// the longer history so isolated highlights retain their contribution.
 float toneWeight(vec3 c) {
-	return 1.0 / (1.0 + 4.5 * exposure * max(0.0, dot(c, vec3(.2126, .7152, .0722))));
+	return 1.0 / (1.0 + 3.1 * exposure * max(0.0, dot(c, vec3(.2126, .7152, .0722))));
 }
 
 // Normalizing the weights undoes the compression without subtracting
@@ -141,36 +152,49 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
 	ivec2 base = ivec2(floor(q));
 	vec2 f = fract(q);
-	vec3 sum = vec3(0.0);
-	float weight = 0.0, coverage = 0.0;
+	// Correct interpolation blur along the axis with the largest
+	// fractional displacement. Subtract a fraction of each central
+	// tap's second difference. This preserves constants and ramps.
+	// The other axis stays linear, for eight history taps in total.
+	vec2 variance = f * (1.0-f);
+	bool vertical = variance.y > variance.x;
+	float t = vertical ? f.y : f.x;
+	float u = 1.0 - t;
+	float v = t*u;
+	float sharpen = v * (1.0 + 2.0*v);
+	vec4 kernel = vec4(-sharpen*u, u + sharpen*(2.0*u-t),
+		t + sharpen*(2.0*t-u), -sharpen*t);
+	float other = vertical ? f.x : f.y;
+	vec4 sum = vec4(0), linear = vec4(0);
+	float coverage = 0.0;
 	for (int y = 0; y < 2; ++y) {
-		for (int x = 0; x < 2; ++x) {
-			ivec2 tap = clamp(base + ivec2(x,y), ivec2(0), size - 1);
+		float row = y == 0 ? 1.0-other : other;
+		for (int x = -1; x <= 2; ++x) {
+			ivec2 tap = clamp(base + (vertical ? ivec2(y,x) : ivec2(x,y)), ivec2(0), size - 1);
 			int i = tap.y * size.x + tap.x;
 			uint bits = history[2 * size.x * size.y + i];
 			float depth = uintBitsToFloat(bits & ~3u);
 			if (depth <= 0.0 || rejectsHistory(bits, depth, previous.z, rigid)) continue;
-			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
 			vec4 prior = historyColor(i);
-			// Weight each tap before a bright neighbor can dominate
-			// the interpolation. Keep geometric coverage independent.
-			coverage += w * prior.a;
-			w *= toneWeight(prior.rgb / max(prior.a, 1e-6));
-			sum += w * prior.rgb;
-			weight += w * prior.a;
+			vec4 weighted = prior * (row * toneWeight(prior.rgb / max(prior.a, 1e-6)));
+			sum += weighted * kernel[x+1];
+			if (x == 0 || x == 1) {
+				float w = x == 0 ? u : t;
+				coverage += row * w * prior.a;
+				linear += weighted * w;
+			}
 		}
 	}
 	if (coverage < 0.05) return current;
+	// Negative lobes require a covered center and a positive normalizer.
+	if (coverage < 0.999 || sum.a <= 0.0) sum = linear;
 
 	float speed = length(q - vec2(p));
 	float reuse = mix(0.875, 0.55, smoothstep(1.0, 16.0, speed));
-	// Repeated fractional translations diffuse high-contrast detail.
-	// Scale by the filter's standard deviation, saturating at a
-	// half-pixel shift along one axis. Integer motion keeps full reuse.
-	float contrast = toneWeight(lo) - toneWeight(hi);
-	float footprint = sqrt(min(1.0, 4.0 * dot(f, 1.0-f)));
-	reuse *= 1.0 - 0.75 * smoothstep(0.0, 0.5, contrast) * footprint;
-	return blendRadiance(current, clamp(sum / weight, lo, hi), coverage * reuse);
+	// Slow subpixel motion should collect multiple jitter phases even
+	// where the footprint contains both a dark trough and a bright ridge.
+	reuse += 0.075 * (1.0 - smoothstep(0.0, 0.35, speed));
+	return blendRadiance(current, clamp(sum.rgb / sum.a, lo, hi), coverage * reuse);
 }
 
 // Coverage lives on the unjittered pixel grid. Empty taps contribute zero

@@ -31,7 +31,7 @@ type directCamera struct {
 	slot                 int
 	last                 float32
 	used, valid, history bool
-	samples              int
+	window               cameraWindow
 	previous             matrix.Mat4
 	sun                  matrix.Vec3
 	phase                uint32
@@ -114,7 +114,8 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 	// Match the native camera scratch limit independently of Vulkan caps.
 	plan.accumulate = u.SceneSky[3] > 0 && u.SkyTint[3] <= 0 && u.SceneIndirect[3] >= 0 && plan.canAccumulate(state.temporal, 1<<30)
 	still := plan.accumulate && state.temporal.stationary() && b.MotionFlags()&4 == 0
-	if err := b.resolveHistory(state.temporal, still); err != nil {
+	mixed := plan.accumulate && state.temporal.mixedMotion() && b.MotionFlags()&4 == 0
+	if err := b.resolveHistory(state.temporal, still || mixed); err != nil {
 		return errors.Join(err, b.EndWorld(b.globals))
 	}
 	if u.SkyTint[3] > 0 {
@@ -182,15 +183,13 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 	}
 	if display {
 		final := plan.route(uint32(width*height), c.history, valid, c.slot, delta)
-		if !valid || !still {
-			c.samples = 0
+		if mixed {
+			frame.Temporal = b.histories[state.temporal]
+			frame.TemporalSlot = state.temporal.dst
 		}
-		if still {
-			c.samples = min(8, c.samples+1)
-			plan.steps[0].src = uint32(plan.imageCount(c.history) * width * height)
-			plan.steps[0].params[0] = matrix.Float(c.samples)
-		}
-		u.Post.Lens[3] = matrix.Float(final+1) + matrix.Float(c.samples)/16
+		offset := uint32(plan.imageCount(c.history) * width * height)
+		outlines := c.window.advance(&plan.steps[0], offset, valid, still, mixed)
+		u.Post.Lens[3] = matrix.Float(final+1) + matrix.Float(outlines)/16
 		frame.Steps = c.steps[:plan.count+1]
 		for i := range frame.Steps {
 			cameraPushLayout.pack(unsafe.Pointer(&frame.Steps[i]), unsafe.Pointer(&plan.steps[i]))

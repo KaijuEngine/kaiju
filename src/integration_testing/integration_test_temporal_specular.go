@@ -10,11 +10,14 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
 
 func init() {
 	tests["temporal-specular"] = testTemporalSpecular
+	tests["temporal-sparkle"] = testTemporalSparkle
+	tests["temporal-static"] = testTemporalStatic
 }
 
 // Shallow corrugations put narrow specular ridges next to dark troughs
@@ -32,7 +35,10 @@ func temporalRidges(cache *rendering.MeshCache) *rendering.Mesh {
 			z := .003 * matrix.Sin(a)
 			dx := .003 * matrix.Cos(a) * (210 + 6*matrix.Cos(b) + 19.5*matrix.Cos(c))
 			dy := .003 * matrix.Cos(a) * (27*matrix.Cos(b) - 9*matrix.Cos(c))
+			// The second joint only deforms the far right of the skinned plate.
+			weight := matrix.Clamp((x-1)*2, 0, 1)
 			vertices = append(vertices, rendering.Vertex{
+				JointIds: matrix.Vec4i{0, 1}, JointWeights: matrix.Vec4{1 - weight, weight},
 				Position: matrix.Vec3{x, y, z}, Normal: matrix.Vec3{-dx, -dy, 1}.Normal(),
 				UV0: matrix.Vec2{u, 1 - v}, Color: matrix.ColorWhite(),
 			})
@@ -74,7 +80,7 @@ func measureRidges(img *image.RGBA) ridgeStats {
 	return s
 }
 
-func testTemporalSpecular(host *engine.Host) {
+func lightTemporalRidges(host *engine.Host) {
 	view, _ := host.RenderViews.Default()
 	sky := matrix.Vec3One()
 	view.SetSkyEnvironment(rendering.SkyEnvironment{Zenith: sky, Horizon: sky, Ground: sky, Exposure: .035})
@@ -84,6 +90,11 @@ func testTemporalSpecular(host *engine.Host) {
 	light.SetIntensity(16)
 	light.SetCastsShadows(false)
 	host.Lighting().Lights.Add(&lightEntity.Transform, light)
+	view.SetTemporalAA(true)
+}
+
+func testTemporalSpecular(host *engine.Host) {
+	lightTemporalRidges(host)
 	d, m := newPBRTestSphereDrawing(host)
 	m.VertColors = matrix.Color{1, .61, .17, 1}
 	m.MeRoEmAo = matrix.Vec4{1, .24, 0, 1}
@@ -145,7 +156,194 @@ func testTemporalSpecular(host *engine.Host) {
 		}
 		host.RunNextFrame(func() { sample(n + 1) })
 	}
-	view.SetTemporalAA(true)
 	pose(0)
 	host.RunAfterFrames(25, func() { sample(0) })
+}
+
+// At this distance the specular peaks are narrower than a pixel. Only
+// the outer edge of the plate and the separate card can animate.
+func skinnedRidges(host *engine.Host) (func(int), func(matrix.Float, matrix.Float)) {
+	lightTemporalRidges(host)
+	mat, err := host.MaterialCache().Material("pbr_skinned.material")
+	if err != nil {
+		panic(err)
+	}
+	add := func(mesh *rendering.Mesh) *shader_data_registry.ShaderDataPbrSkinned {
+		d, _ := newPBRTestSphereDrawing(host)
+		m := shader_data_registry.Create("pbr_skinned").(*shader_data_registry.ShaderDataPbrSkinned)
+		m.VertColors = matrix.Color{1, .61, .17, 1}
+		m.MeRoEmAo = matrix.Vec4{1, .24, 0, 1}
+		slots := slices.Clone(d.Material.Textures)
+		slots[2] = slots[0]
+		d.Material = mat.CreateInstance(slots)
+		d.Mesh = mesh
+		d.ShaderData = m
+		host.Drawings.AddDrawing(d)
+		return m
+	}
+	plate := add(temporalRidges(host.MeshCache()))
+	quad, idx := rendering.MeshQuadData()
+	for i := range quad {
+		quad[i].JointWeights = matrix.Vec4{1}
+		quad[i].Position = quad[i].Position.Scale(.3).Add(matrix.Vec3{-1.85, 0, 0})
+	}
+	card := add(host.MeshCache().Mesh("temporal-skinned-card", quad, idx))
+	animate := func(cardY, edgeY matrix.Float) {
+		a, b := matrix.Mat4Identity(), matrix.Mat4Identity()
+		a[13], b[13] = cardY, edgeY
+		if !plate.SetSkinPalette([]matrix.Mat4{matrix.Mat4Identity(), b}) || !card.SetSkinPalette([]matrix.Mat4{a}) {
+			panic("failed to update ridge palettes")
+		}
+	}
+	pose := func(k int) {
+		a := .36 + matrix.Float(k)*.007
+		host.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{9 * matrix.Sin(a), 0, 9 * matrix.Cos(a)}, matrix.Vec3Zero())
+	}
+	animate(0, 0)
+	return pose, animate
+}
+
+const ridgeWidth, ridgeHeight = 96, 64
+
+type ridgeSequence struct {
+	sum, square [ridgeWidth * ridgeHeight]float64
+	count       int
+}
+
+func (s *ridgeSequence) capture(host *engine.Host) *image.RGBA {
+	img, err := captureScreenshotImage(host)
+	if err != nil {
+		panic(err)
+	}
+	for y := range ridgeHeight {
+		for x := range ridgeWidth {
+			c := img.RGBAAt((img.Rect.Dx()-ridgeWidth)/2+x, (img.Rect.Dy()-ridgeHeight)/2+y)
+			v := .2126*float64(c.R) + .7152*float64(c.G) + .0722*float64(c.B)
+			i := x + ridgeWidth*y
+			s.sum[i] += v
+			s.square[i] += v * v
+		}
+	}
+	s.count++
+	return img
+}
+
+// Measure variation about each pixel's mean across phases. Measure
+// detail on the mean image so random sparkle cannot pass as contrast.
+func (s *ridgeSequence) report(label string) (flicker, contrast float64) {
+	n := float64(s.count)
+	for i, v := range s.sum {
+		flicker += max(0, s.square[i]/n-v*v/(n*n))
+		if i%ridgeWidth > 0 {
+			contrast += matrix.Abs(v-s.sum[i-1]) / n
+		}
+	}
+	flicker = matrix.Sqrt(flicker / float64(len(s.sum)))
+	contrast /= float64(len(s.sum))
+	fmt.Printf("Temporal %s: RMS %.3f, contrast %.2f\n", label, flicker, contrast)
+	return
+}
+
+func testTemporalSparkle(host *engine.Host) {
+	pose, _ := skinnedRidges(host)
+	// 25 frames at the starting pose and 24 moving frames advance the
+	// jitter by one phase between identical orbit endpoints.
+	const cycle = 49
+	var s ridgeSequence
+	var step func(int)
+	step = func(n int) {
+		k := n % cycle
+		if k == cycle-1 {
+			s.capture(host)
+			if s.count == 8 {
+				flicker, contrast := s.report("orbit")
+				if flicker > 18 || contrast < 46 {
+					panic("unstable or blurred moving ridges")
+				}
+				os.Exit(0)
+			}
+		}
+		pose(max(-24, (k+1)%cycle-(cycle-1)))
+		host.RunNextFrame(func() { step(n + 1) })
+	}
+	pose(-24)
+	host.RunAfterFrames(25, func() { step(0) })
+}
+
+func testTemporalStatic(host *engine.Host) {
+	pose, animate := skinnedRidges(host)
+	pose(0)
+	names := [...]string{"paused", "separate skeleton", "same skeleton", "paused again"}
+	var samples [len(names)]ridgeSequence
+	// Check the silhouette on each moving part against the sky. An
+	// inactive skeleton or a frozen frame would otherwise look stable.
+	var covered, uncovered [len(names)]bool
+	var edge []byte
+	var step func(int)
+	step = func(n int) {
+		phase, k := n/48, n%48
+		if k >= 32 {
+			img := samples[phase].capture(host)
+			// The fixed left edge crosses a depth discontinuity. Compare
+			// it directly with the paused image, including sky coverage.
+			left, ok := projectWorldToImage(host, img, matrix.Vec3{-1.5, 0, 0})
+			if !ok {
+				panic("missing fixed plate edge")
+			}
+			x, y := int(left.X()), int(left.Y())
+			start := img.PixOffset(x-4, y)
+			row := img.Pix[start : start+8*4]
+			if edge == nil {
+				if img.RGBAAt(x-4, y) == img.RGBAAt(x+3, y) {
+					panic("missing fixed depth discontinuity")
+				}
+				edge = slices.Clone(row)
+			} else if !slices.Equal(row, edge) {
+				panic("fixed silhouette changed during " + names[phase])
+			}
+			if phase == 1 || phase == 2 {
+				point := matrix.Vec3{-1.85, .15, 0}
+				if phase == 2 {
+					point = matrix.Vec3{1.35, 1, 0}
+				}
+				p, ok := projectWorldToImage(host, img, point)
+				if !ok {
+					panic("missing skinned edge")
+				}
+				sky := img.RGBAAt(2, 2)
+				var count int
+				for x := int(p.X()) - 3; x <= int(p.X())+3; x++ {
+					if img.RGBAAt(x, int(p.Y())) != sky {
+						count++
+					}
+				}
+				covered[phase] = covered[phase] || count >= 5
+				uncovered[phase] = uncovered[phase] || count == 0
+			}
+		}
+		if n == 48*len(samples)-1 {
+			failed := false
+			for i := range samples {
+				flicker, contrast := samples[i].report(names[i])
+				failed = failed || flicker > 1 || contrast < 60
+				if (i == 1 || i == 2) && !(covered[i] && uncovered[i]) {
+					panic("missing animation or trailing silhouette on " + names[i])
+				}
+			}
+			if failed {
+				panic("static detail changed during skinned animation")
+			}
+			os.Exit(0)
+		}
+		var cardY, edgeY matrix.Float
+		switch phase {
+		case 1:
+			cardY = .18 * matrix.Sin(matrix.Float(n)*.23)
+		case 2:
+			edgeY = .09 * matrix.Sin(matrix.Float(n)*.23)
+		}
+		animate(cardY, edgeY)
+		host.RunNextFrame(func() { step(n + 1) })
+	}
+	host.RunAfterFrames(25, func() { step(0) })
 }

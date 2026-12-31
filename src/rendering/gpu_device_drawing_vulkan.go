@@ -1452,7 +1452,7 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 			// Keep the HDR history current for when the camera moves again.
 			still := state.camera.accumulate && temporal.stationary()
 			if temporal != nil && !still {
-				temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1], false)
+				temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1], state.camera.accumulate && temporal.mixedMotion())
 			}
 			g.recordPost(cmd.buffer, view.Key(), mi.Textures)
 			if still {

@@ -34,6 +34,8 @@ Stage and Lighting automatically use temporal anti-aliasing (TAA) in shaded pers
 
 The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras, moving or deforming meshes and views without the stationary resolve use the current frame's outline.
 
+When the camera stays still and only meshes move, native-resolution views can keep averaging unchanged pixels, including fixed parts of a skinned mesh. The camera compares each display sample with the same jitter phase eight frames earlier. Moving or changed pixels use reprojected color until the sample window is stable again. During object motion the outline storage tracks these changes, so this needs no additional history allocation.
+
 During a Stage transform or vertex snap, the panes and camera preview temporarily use the current frame without projection jitter. This keeps the object and selection outline aligned with the gizmo. Releasing or cancelling the tool starts a fresh sample cycle. Inspector edits, alignment, undo and redo also discard the old pose.
 
 Each eligible view keeps its own color and depth history at the shared opaque attachment resolution, before scaling to the pane. The two buffers together use 24 bytes per pixel (about 47 MiB at 1920 × 1080). In game code, opt in with `view.SetTemporalAA(true)` and call `view.ResetTemporalHistory()` on camera cuts.
