@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 
@@ -32,6 +33,7 @@ func TestScrollBarPaintsAboveDescendants(t *testing.T) {
 
 	t.Run("relative rows and later sibling", func(t *testing.T) {
 		s := newPaintRoot(t)
+		defer runtime.KeepAlive(s.man)
 		root := panel(s, 240, 200)
 		list := panel(s, 224, 160)
 		row := panel(s, 224, 22)
@@ -75,6 +77,7 @@ func TestScrollBarPaintsAboveDescendants(t *testing.T) {
 
 	t.Run("descendant with z-index and higher sibling", func(t *testing.T) {
 		s := newPaintRoot(t)
+		defer runtime.KeepAlive(s.man)
 		root := panel(s, 240, 200)
 		list := panel(s, 224, 160)
 		wrapper := panel(s, 224, 22)
@@ -109,6 +112,7 @@ func TestScrollBarPaintsAboveDescendants(t *testing.T) {
 
 	t.Run("explicit scroll bar z-index preserved", func(t *testing.T) {
 		s := newPaintRoot(t)
+		defer runtime.KeepAlive(s.man)
 		list := panel(s, 224, 160)
 		row := panel(s, 224, 22)
 
@@ -132,6 +136,7 @@ func TestScrollBarPaintsAboveDescendants(t *testing.T) {
 
 	t.Run("nested scroll containers", func(t *testing.T) {
 		s := newPaintRoot(t)
+		defer runtime.KeepAlive(s.man)
 		outer := panel(s, 240, 200)
 		inner := panel(s, 200, 120)
 		row := panel(s, 200, 22)
