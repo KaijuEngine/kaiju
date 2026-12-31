@@ -201,6 +201,20 @@ func TestDepthPyramidHistory(t *testing.T) {
 	if g.depthHistory(v) != f {
 		t.Fatal("valid stationary history missing")
 	}
+	// A fullscreen resolution can change without moving the camera,
+	// resizing the window, or switching on temporal antialiasing.
+	u := &globalUniformBufferSet{temporal: &gpuTemporal{width: 640, height: 360}}
+	g.globalUniforms = map[*RenderView]*globalUniformBufferSet{v.Key(): u}
+	frame := v
+	frame.SceneSize.X, frame.SceneSize.Y = 320, 180
+	u.temporal.jitter(frame, &GlobalShaderData{ScreenSize: matrix.Vec2{640, 360}})
+	if !u.temporal.upscaling() || g.depthHistory(frame) != nil {
+		t.Fatal("reduced spatial raster accepted full-size depth history")
+	}
+	u.temporal = nil
+	if g.depthHistory(v) != f {
+		t.Fatal("native view lost stationary history")
+	}
 	v.View.SetGeometryView(GeometryOriginal)
 	if g.depthHistory(v) != nil || g.depthBinding() != f {
 		t.Fatal("original topology must not use shaded depth")
