@@ -755,17 +755,9 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 			CancelText:  "Cancel",
 			OnConfirm: func() {
 				m.editorUI.FocusInterface()
-				// Update the existing template
-				id := target.StageData.Description.TemplateId
-				data, err := json.Marshal(m.entityToTemplate(target))
-				if err == nil {
-					err = cache.WriteDocument(fs, id, data)
+				if err := m.overwriteTemplate(target, proj); err != nil {
+					slog.Error("overwriting template", "error", err)
 				}
-				if err != nil {
-					slog.Error("saving template", "error", err)
-					return
-				}
-				m.updateExistingTemplateInstances(target, m.host, proj, id)
 			},
 			OnCancel: m.editorUI.FocusInterface,
 		})
@@ -954,7 +946,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 	return nil
 }
 
-func (m *StageManager) updateExistingTemplateInstances(skip *StageEntity, host *engine.Host, proj *project.Project, templateId string) error {
+func (m *StageManager) updateExistingTemplateInstances(skip *StageEntity, host *engine.Host, proj *project.Project, templateId string, base *stages.EntityDescription) error {
 	defer tracing.NewRegion("StageManager.updateExistingTemplateInstances").End()
 	if templateId == "" {
 		return nil
@@ -966,6 +958,7 @@ func (m *StageManager) updateExistingTemplateInstances(skip *StageEntity, host *
 	}
 	template := authoring.Document{Stage: stages.Stage{Entities: []stages.EntityDescription{tpl}}}
 	m.ClearSelection()
+	hierarchy := m.hierarchy()
 	for _, instance := range m.List() {
 		if instance == skip || instance.IsDestroyed() || instance.StageData.Description.TemplateId != templateId {
 			continue
@@ -980,6 +973,12 @@ func (m *StageManager) updateExistingTemplateInstances(skip *StageEntity, host *
 		}
 		stages.RewriteEntityIdReferences(&cpy, ids)
 		rewriteProjectEntityIdReferences(&cpy, proj, ids)
+		if base != nil {
+			local := hierarchy.description(instance, true)
+			if err := mergeTemplateOverrides(base, &local, &cpy, proj); err != nil {
+				return err
+			}
+		}
 		parent := EntityToStageEntity(instance.Parent)
 		cpy.Position, cpy.Rotation, cpy.Scale = instance.Transform.Position(), instance.Transform.Rotation(), instance.Transform.Scale()
 		m.OnEntityDestroy.Execute(instance)

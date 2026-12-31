@@ -102,7 +102,7 @@ func TestRefreshTemplateSilhouettesRemainIndependent(t *testing.T) {
 		door := m.AddEntityWithId(id, "Door", matrix.Vec3Zero())
 		door.StageData.Description.TemplateId = cc.Id()
 	}
-	if err := m.updateExistingTemplateInstances(nil, m.host, p, cc.Id()); err != nil {
+	if err := m.updateExistingTemplateInstances(nil, m.host, p, cc.Id(), nil); err != nil {
 		t.Fatal(err)
 	}
 	var count int
