@@ -1,14 +1,14 @@
 package scene_visibility
 
 import (
-	"os"
 	"slices"
 	"testing"
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/offscreen"
 )
+
+type CellShader func(words []uint32, groupsX, groupsY uint32) error
 
 func testDraw(p uint32) DrawGeometry {
 	return DrawGeometry{IndexCount: 3 + p*3, FirstIndex: p * 6, VertexOffset: -int32(p)}
@@ -143,14 +143,7 @@ func TestCompactPlacementValidation(t *testing.T) {
 	}
 }
 
-func TestSplitMatricesVulkan(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
-		t.Skip("set KAIJU_TEST_VULKAN=1 for a live compute test")
-	}
-	shader, err := os.ReadFile("../../editor/editor_embedded_content/editor_content/renderer/spv/scene_cells.comp.spv")
-	if err != nil {
-		t.Fatal(err)
-	}
+func (run CellShader) CheckSplitMatrices(t *testing.T) {
 	for _, n := range []int{1, 32, 257} {
 		src := make([]Placement, n)
 		for i := range src {
@@ -177,7 +170,7 @@ func TestSplitMatricesVulkan(t *testing.T) {
 				var f geometry.Frustum
 				f.Planes[0].Normal[0], f.Planes[0].Dot = 1, -matrix.Float(cut)
 				b.Prepare(0, f)
-				if err := offscreen.Run(shader, b.Words, b.GroupsX, b.GroupsY); err != nil {
+				if err := run(b.Words, b.GroupsX, b.GroupsY); err != nil {
 					t.Fatal(err)
 				}
 				if b.Words[b.StaticTailOffset()] != 777 || int(b.Words[b.CommandOffset(0)+1]) != n-cut {
@@ -202,14 +195,7 @@ func TestSplitMatricesVulkan(t *testing.T) {
 	}
 }
 
-func TestCompactDrawsVulkan(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
-		t.Skip("set KAIJU_TEST_VULKAN=1 for a live compute test")
-	}
-	shader, err := os.ReadFile("../../editor/editor_embedded_content/editor_content/renderer/spv/scene_cells.comp.spv")
-	if err != nil {
-		t.Fatal(err)
-	}
+func (run CellShader) CheckCompactDraws(t *testing.T) {
 	src, idx, poses := fixture(t)
 	poses[0] = geometry.Frustum{} // Include fully visible leaves.
 	poses[1].Planes[0].Normal = matrix.Vec3{}
@@ -248,7 +234,7 @@ func TestCompactDrawsVulkan(t *testing.T) {
 				if pass == 1 && stride > 0 {
 					x = uint32((len(b.Cells) + 63) / 64)
 				}
-				if err := offscreen.Run(shader, b.Words, x, b.GroupsY); err != nil {
+				if err := run(b.Words, x, b.GroupsY); err != nil {
 					t.Fatal(err)
 				}
 				for i := range poses {
@@ -343,14 +329,7 @@ func TestCellMasks(t *testing.T) {
 	}
 }
 
-func TestCellDispatchVulkan(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
-		t.Skip("set KAIJU_TEST_VULKAN=1 for a live compute test")
-	}
-	shader, err := os.ReadFile("../../editor/editor_embedded_content/editor_content/renderer/spv/scene_cells.comp.spv")
-	if err != nil {
-		t.Fatal(err)
-	}
+func (run CellShader) CheckCellDispatch(t *testing.T) {
 	_, idx, poses := fixture(t)
 	batches, err := idx.CellBatches(poses)
 	if err != nil {
@@ -358,7 +337,7 @@ func TestCellDispatchVulkan(t *testing.T) {
 	}
 	v := idx.NewView()
 	for b := range batches {
-		if err := offscreen.Run(shader, b.Words, b.GroupsX, b.GroupsY); err != nil {
+		if err := run(b.Words, b.GroupsX, b.GroupsY); err != nil {
 			t.Fatal(err)
 		}
 		for i, f := range poses {
