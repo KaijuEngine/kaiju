@@ -39,6 +39,9 @@ type Node struct {
 	Weights     []float32      `json:"weights"`
 	Extras      map[string]any `json:"extras"`
 	Extensions  struct {
+		Instances *struct {
+			Attributes map[string]int32 `json:"attributes"`
+		} `json:"EXT_mesh_gpu_instancing"`
 		Light *struct {
 			Index *int32 `json:"light"`
 		} `json:"KHR_lights_punctual"`
@@ -156,8 +159,13 @@ type Skin struct {
 }
 
 type Texture struct {
-	Sampler int32 `json:"sampler"`
-	Source  int32 `json:"source"`
+	Sampler    int32 `json:"sampler"`
+	Source     int32 `json:"source"`
+	Extensions struct {
+		BasisU *struct {
+			Source *int32 `json:"source"`
+		} `json:"KHR_texture_basisu"`
+	} `json:"extensions"`
 }
 
 type Image struct {

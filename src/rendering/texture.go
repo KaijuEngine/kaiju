@@ -38,9 +38,9 @@ const (
 )
 
 type Texture struct {
-	atlasFormat string               // Mutable virtual atlas storage. Ordinary textures leave this empty.
-	stream      *streamImages        // Immutable links on the resident proxy of a streaming material.
-	blocks      *textures.BlockChain // immutable base level for CPU readback of cooked textures
+	atlasFormat string                 // Mutable virtual atlas storage. Ordinary textures leave this empty.
+	stream      *streamImages          // Immutable links on the resident proxy of a streaming material.
+	blockPixels func() ([]byte, error) // CPU readback for immutable block textures
 	rayImage    *rayImage
 	rayMask     *rayCoverage
 	TextureId
@@ -177,7 +177,7 @@ func (t *Texture) replacePixels(d textures.TextureData) {
 	defer t.pendingDataMutex.Unlock()
 	t.TextureId = TextureId{Width: d.Width, Height: d.Height}
 	t.atlasFormat = ""
-	t.blocks = nil
+	t.blockPixels = nil
 	t.grayView = false
 	t.profileFilter = false
 	t.hasTransparency = transparencyReadStateNone

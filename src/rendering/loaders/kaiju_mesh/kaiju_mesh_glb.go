@@ -57,14 +57,15 @@ type glbScene struct {
 }
 
 type glbNode struct {
-	Matrix      *matrix.Mat4 `json:"matrix,omitempty"`
-	Name        string       `json:"name,omitempty"`
-	Children    []int        `json:"children,omitempty"`
-	Mesh        *int         `json:"mesh,omitempty"`
-	Skin        *int         `json:"skin,omitempty"`
-	Rotation    []float32    `json:"rotation,omitempty"`
-	Scale       []float32    `json:"scale,omitempty"`
-	Translation []float32    `json:"translation,omitempty"`
+	Extensions  map[string]any `json:"extensions,omitempty"`
+	Matrix      *matrix.Mat4   `json:"matrix,omitempty"`
+	Name        string         `json:"name,omitempty"`
+	Children    []int          `json:"children,omitempty"`
+	Mesh        *int           `json:"mesh,omitempty"`
+	Skin        *int           `json:"skin,omitempty"`
+	Rotation    []float32      `json:"rotation,omitempty"`
+	Scale       []float32      `json:"scale,omitempty"`
+	Translation []float32      `json:"translation,omitempty"`
 }
 
 type glbPrimitive struct {
@@ -114,6 +115,7 @@ type glbImage struct {
 }
 
 type glbAccessor struct {
+	Normalized    bool      `json:"normalized,omitempty"`
 	BufferView    int       `json:"bufferView"`
 	ByteOffset    int       `json:"byteOffset,omitempty"`
 	ComponentType int       `json:"componentType"`
@@ -164,20 +166,22 @@ type glbAnimation struct {
 }
 
 type glbDocument struct {
-	Asset       glbAsset        `json:"asset"`
-	Scene       int             `json:"scene"`
-	Scenes      []glbScene      `json:"scenes,omitempty"`
-	Nodes       []glbNode       `json:"nodes,omitempty"`
-	Animations  []glbAnimation  `json:"animations,omitempty"`
-	Materials   []glbMaterial   `json:"materials,omitempty"`
-	Meshes      []glbMesh       `json:"meshes,omitempty"`
-	Skins       []glbSkin       `json:"skins,omitempty"`
-	Textures    []glbTexture    `json:"textures,omitempty"`
-	Images      []glbImage      `json:"images,omitempty"`
-	Accessors   []glbAccessor   `json:"accessors,omitempty"`
-	BufferViews []glbBufferView `json:"bufferViews,omitempty"`
-	Buffers     []glbBuffer     `json:"buffers,omitempty"`
-	Extras      *glbExtras      `json:"extras,omitempty"`
+	ExtensionsUsed     []string        `json:"extensionsUsed,omitempty"`
+	ExtensionsRequired []string        `json:"extensionsRequired,omitempty"`
+	Asset              glbAsset        `json:"asset"`
+	Scene              int             `json:"scene"`
+	Scenes             []glbScene      `json:"scenes,omitempty"`
+	Nodes              []glbNode       `json:"nodes,omitempty"`
+	Animations         []glbAnimation  `json:"animations,omitempty"`
+	Materials          []glbMaterial   `json:"materials,omitempty"`
+	Meshes             []glbMesh       `json:"meshes,omitempty"`
+	Skins              []glbSkin       `json:"skins,omitempty"`
+	Textures           []glbTexture    `json:"textures,omitempty"`
+	Images             []glbImage      `json:"images,omitempty"`
+	Accessors          []glbAccessor   `json:"accessors,omitempty"`
+	BufferViews        []glbBufferView `json:"bufferViews,omitempty"`
+	Buffers            []glbBuffer     `json:"buffers,omitempty"`
+	Extras             *glbExtras      `json:"extras,omitempty"`
 }
 
 type glbExtras struct {
@@ -317,6 +321,11 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 			return nil, err
 		}
 		applyNodeTransform(&node, mesh.Node)
+		if mesh.Node.Instances != nil {
+			if err := w.addMeshInstances(&node, mesh.Node.Instances); err != nil {
+				return nil, err
+			}
+		}
 		w.doc.Nodes = append(w.doc.Nodes, node)
 		extra := glbKaijuMeshExtra{
 			Key:              mesh.Key,
@@ -438,6 +447,21 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 			}
 			if t.Tangents != nil {
 				target["TANGENT"] = w.addMorphAccessor(t.Tangents)
+			}
+			for set, uv := range [][]matrix.Vec2{t.UV0, t.UV1} {
+				if uv == nil {
+					continue
+				}
+				if set == 1 && !k.HasUV1 {
+					return glbPrimitive{}, fmt.Errorf("morph target %d has no base TEXCOORD_1", i)
+				}
+				data := make([]byte, 0, len(uv)*8)
+				for _, d := range uv {
+					data = appendF32(data, float32(d[0]))
+					data = appendF32(data, float32(d[1]))
+				}
+				target[fmt.Sprintf("TEXCOORD_%d", set)] = w.addAccessor(w.addBufferView(data, glbArrayBufferTarget),
+					glbComponentFloat, len(uv), glbTypeVec2, nil, nil)
 			}
 			primitive.Targets = append(primitive.Targets, target)
 		}
@@ -920,7 +944,9 @@ func applyGLBExtrasToMeshes(doc *glbDocument, bin []byte, meshes []KaijuMesh) er
 		mesh.Material = extra.Material
 		mesh.MaterialVariants = extra.MaterialVariants
 		if extra.Node >= 0 && extra.Node < len(doc.Nodes) {
+			instances := mesh.Node.Instances
 			mesh.Node = kaijuNodeFromGLB(doc.Nodes[extra.Node])
+			mesh.Node.Instances = instances
 		}
 		if extra.Blobs != nil && extra.Blobs.TriangleBVH != nil {
 			bvh, err := glbTriangleBVHRef(extra.Blobs.TriangleBVH, doc, bin)

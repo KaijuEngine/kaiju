@@ -5,7 +5,7 @@ Export a GLB into the project's **Imports** directory. Keep object names unique.
 ## In the editor
 
 1. Import the model in **Content**. Stage also works with existing imported models.
-2. In the Stage content panel, right-click the model and choose **Place Blender hierarchy**. Kaiju creates a root at the editor focus, preserves the exported local transforms and mesh ancestors, and creates a child for each additional material part. Linked static objects use a shared mesh reference. The entire placement is one undo operation. Existing drag and drop is unchanged.
+2. In the Stage content panel, right-click the model and choose **Place Blender hierarchy**. Kaiju creates a root at the editor focus, preserves the exported local transforms and mesh ancestors, and creates a child for each additional material part. Linked static objects use a shared mesh reference. The entire placement is one undo operation.
 3. Customize the entities in Stage. Save the stage. Export the next version from Blender into Imports.
 4. In **Content**, right-click the destination model and select **Review Blender reimport...**. Enter the project-relative export path, such as `Imports/Crew.glb`. Review the affected instances in the open stage, changed names, new parts and local pose changes. Choose **Reimport** to replace the Content model outside Stage undo. Cancel to leave it alone.
 5. If a renamed part is missing, choose **Map missing part**. Enter the corresponding incoming key and review again. Kaiju records the new object and mesh names against the original key on success. The next review prefills the last successful source path. Save or commit the source and Content manifest together. The ordinary Reload button and automatic watching of files under Content still perform direct refreshes. To review before replacement, export to Imports.
@@ -53,6 +53,51 @@ and run this command from `src` with `glslc` on PATH.
 ```powershell
 go test -count=1 -timeout=60m -parallel=5 -run TestKhronos ./rendering/loaders ./editor/project/project_database/content_database
 ```
+
+## Import optimized assets
+
+Use the same import and placement tools for optimized glTF and GLB files.
+Kaiju keeps the compressed geometry streams in the imported GLB and
+decodes them into engine vertices when loading a mesh. Saving a decoded
+`KaijuMesh` from Go writes ordinary accessors. Keep the original optimized
+file for reimports.
+
+| Export option | What Kaiju reads |
+| --- | --- |
+| `KHR_mesh_quantization` | Integer positions, normals, tangents, UVs and morph deltas. Keep the exported node, skin and texture transforms that restore their scale and offset. |
+| `EXT_meshopt_compression`, `KHR_meshopt_compression` | Attributes, triangle lists and index sequences, including compressed animation and instance data. |
+| `KHR_draco_mesh_compression` | Draco 2.2 triangle meshes, including sequential and Edgebreaker streams. |
+| `KHR_texture_basisu` | Embedded or external 2D KTX2 textures with ETC1S or UASTC LDR 4×4, including Zstandard-compressed UASTC. |
+
+The editor keeps KTX2 mip levels and exposes texture bindings in Material
+Studio. On compatible devices Kaiju transcodes to BC7 or ASTC 4×4. The
+fallback uses RGBA8. Supply mipmaps in the source and use dimensions
+divisible by four. Each KTX2 input is limited to 256 MiB and 64 megapixels.
+Meshopt and Draco each have a 512 MiB decoded geometry budget per file.
+
+The decoders ship with the SDK. See the [Basis Universal notices](../../src/rendering/loaders/gltfcodec/basis/README.md)
+and [Draco notices](../../src/rendering/loaders/gltfcodec/internal/draco/NOTICE)
+when redistributing builds.
+
+## Place GPU instances
+
+For a model using `EXT_mesh_gpu_instancing`, drag the whole model into
+Stage, choose **Place Blender hierarchy** or call `kaiju.assets.place_model`.
+Each copy becomes an editable child of the source node. Copies with
+multiple material parts keep those parts together. The source node's
+lights, cameras and ordinary children appear once. Drag an individual
+submesh to place a single copy of its geometry.
+
+Static copies share mesh and material references so the renderer can
+batch compatible draws. Moving one copy leaves the others unchanged.
+Changing its material can put that copy in a different batch. As with
+other placed hierarchies, reimport preserves Stage edits. Place the
+updated model again to pick up a different instance count or layout.
+
+In Go, `mesh.Node.Instances` is nil for an ordinary mesh. Otherwise use
+each entry in `Instances.Transforms` relative to the node, with no extra
+copy at the node origin. The SDK preserves application-specific attributes
+such as `_ID` in `Instances.Attributes`. The game defines their meaning.
 
 ## Edit glTF materials and place variants
 

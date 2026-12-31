@@ -31,7 +31,7 @@ func (b *direct3D) uploadTexture(t *Texture, data *textures.TextureData) error {
 			t.TextureId = TextureId{native: tex, Width: w, Height: h, Format: gpu, LayerCount: 1, MipLevels: uint32(len(levels)), Samples: gpu_types.SampleCount1Bit}
 			return nil
 		}
-		t.blocks = nil
+		t.blockPixels = nil
 	}
 	pixels := data.Mem
 	var format gpu_types.Format

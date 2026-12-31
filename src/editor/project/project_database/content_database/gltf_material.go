@@ -67,9 +67,6 @@ func (b *gltfGraph) sample(id string, info map[string]any) (string, error) {
 	texture := gltfObject(b.doc, "textures", idx)
 	image, ok := meshFastGLTFTextureImage(b.doc, idx)
 	if !ok {
-		if gltfExtension(texture, "KHR_texture_basisu") != nil {
-			return "", fmt.Errorf("%s: unsupported KHR_texture_basisu texture %d without fallback", id, idx)
-		}
 		return "", fmt.Errorf("%s: missing texture source %d", id, idx)
 	}
 	asset := b.imageID(image)

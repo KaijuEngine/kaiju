@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -26,6 +27,7 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/gltf"
+	"kaijuengine.com/rendering/loaders/gltfcodec"
 	"kaijuengine.com/rendering/loaders/load_result"
 )
 
@@ -136,22 +138,7 @@ func readFileGLB(file string, assetDB assets.Database) (fullGLTF, error) {
 		return g, errors.New("invalid glb BIN length")
 	}
 	bins = bins[chunkHeadSize : chunkHeadSize+chunkLen]
-	g.bins = make([][]byte, len(g.glTF.Buffers))
-	for i, buffer := range g.glTF.Buffers {
-		if buffer.ByteLength == 0 {
-			continue
-		}
-		if buffer.ByteLength < 0 || len(bins) < int(buffer.ByteLength) {
-			return g, errors.New("invalid glb file")
-		}
-		g.bins[i] = bins[:buffer.ByteLength]
-		bins = bins[buffer.ByteLength:]
-	}
-	g.textures = make(map[int32][]byte)
-	if err = gltfExtractEmbeddedTextures(&g); err != nil {
-		return g, err
-	}
-	return g, nil
+	return gltfReadBuffers(g, jsonStr, bins, assetDB)
 }
 
 func readFileGLTF(file string, assetDB assets.Database) (fullGLTF, error) {
@@ -166,10 +153,32 @@ func readFileGLTF(file string, assetDB assets.Database) (fullGLTF, error) {
 		return g, err
 	}
 	g.glTF.Asset.FilePath = file
+	return gltfReadBuffers(g, str, nil, assetDB)
+}
+
+func gltfReadBuffers(g fullGLTF, source string, bin []byte, assetDB assets.Database) (fullGLTF, error) {
+	var err error
 	g.bins = make([][]byte, len(g.glTF.Buffers))
 	g.textures = make(map[int32][]byte)
-	root := filepath.Dir(file)
+	root := filepath.Dir(g.path)
+	meshopt := slices.ContainsFunc(g.glTF.ExtensionsUsed, gltfcodec.IsMeshopt)
 	for i, path := range g.glTF.Buffers {
+		if path.ByteLength < 0 {
+			return g, fmt.Errorf("invalid length for buffer %d", i)
+		}
+		if path.URI == "" {
+			// Meshopt can reference a virtual fallback buffer without storage.
+			// Its views are replaced before any accessor reads them.
+			if meshopt && (i != 0 || bin == nil) {
+				continue
+			}
+			if int(path.ByteLength) > len(bin) {
+				return g, fmt.Errorf("buffer %d exceeds glb BIN chunk", i)
+			}
+			g.bins[i] = bin[:path.ByteLength]
+			bin = bin[path.ByteLength:]
+			continue
+		}
 		if strings.HasPrefix(path.URI, "data:") {
 			header, body, ok := strings.Cut(path.URI, ",")
 			if !ok || !strings.HasSuffix(header, ";base64") {
@@ -193,6 +202,28 @@ func readFileGLTF(file string, assetDB assets.Database) (fullGLTF, error) {
 		if err != nil {
 			return g, err
 		}
+	}
+	if slices.ContainsFunc(g.glTF.ExtensionsUsed, gltfcodec.IsGeometryCodec) {
+		// Keep the ordinary typed loader fast. Only compressed documents
+		// need a writable JSON tree for rewriting accessor references.
+		var doc map[string]any
+		dec := json.NewDecoder(strings.NewReader(source))
+		dec.UseNumber()
+		if err = dec.Decode(&doc); err != nil {
+			return g, err
+		}
+		if err = gltfcodec.DecodeGeometry(doc, &g.bins); err != nil {
+			return g, err
+		}
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			return g, err
+		}
+		g.glTF, err = gltf.LoadGLTF(string(raw))
+		if err != nil {
+			return g, err
+		}
+		g.glTF.Asset.FilePath = g.path
 	}
 	if err = gltfExtractEmbeddedTextures(&g); err != nil {
 		return g, err
@@ -218,14 +249,35 @@ func gltfExtractEmbeddedTextures(g *fullGLTF) error {
 			}
 			g.textures[int32(i)] = bin[view.ByteOffset:end]
 		} else if strings.HasPrefix(img.URI, "data:") {
-			comma := strings.Index(img.URI, ",")
-			if comma == -1 {
-				continue
+			header, payload, ok := strings.Cut(img.URI, ",")
+			if !ok {
+				return fmt.Errorf("invalid data URI for image %d", i)
 			}
-			b64 := img.URI[comma+1:]
-			decoded, err := base64.StdEncoding.DecodeString(b64)
-			if err == nil {
-				g.textures[int32(i)] = decoded
+			var err error
+			if strings.HasSuffix(header, ";base64") {
+				g.textures[int32(i)], err = base64.StdEncoding.DecodeString(payload)
+			} else {
+				payload, err = url.PathUnescape(payload)
+				g.textures[int32(i)] = []byte(payload)
+			}
+			if err != nil {
+				return fmt.Errorf("invalid data URI for image %d: %w", i, err)
+			}
+		}
+	}
+	// A core source is the fallback for readers without Basis support.
+	// Leave the encoded levels intact for device-specific transcoding.
+	for i := range g.glTF.Textures {
+		t := &g.glTF.Textures[i]
+		if basis := t.Extensions.BasisU; basis != nil {
+			if basis.Source == nil || *basis.Source < 0 || int(*basis.Source) >= len(g.glTF.Images) {
+				return fmt.Errorf("texture %d has invalid KHR_texture_basisu source", i)
+			}
+			t.Source = *basis.Source
+			if raw, ok := g.textures[t.Source]; ok {
+				if _, _, _, err := gltfcodec.BasisInfo(raw); err != nil {
+					return fmt.Errorf("KHR_texture_basisu image %d: %w", t.Source, err)
+				}
 			}
 		}
 	}
@@ -295,6 +347,13 @@ func gltfParse(doc *fullGLTF, opts GLTFLoadOptions) (load_result.Result, error) 
 		res.Nodes[i].InScene = active[i]
 		if !active[i] {
 			continue
+		}
+		if n.Extensions.Instances != nil {
+			instances, err := GLTFInstances(&doc.glTF, doc.bins, i)
+			if err != nil {
+				return res, err
+			}
+			res.Nodes[i].Instances = instances
 		}
 		if n.Mesh == nil {
 			continue
@@ -714,6 +773,8 @@ func gltfReadPrimitiveTask(doc *fullGLTF, task gltfPrimitiveTask, workers int) g
 				t.Positions = gltfExpandDeltas(t.Positions, indices)
 				t.Normals = gltfExpandDeltas(t.Normals, indices)
 				t.Tangents = gltfExpandDeltas(t.Tangents, indices)
+				t.UV0 = gltfExpandDeltas(t.UV0, indices)
+				t.UV1 = gltfExpandDeltas(t.UV1, indices)
 			}
 		}
 		verts = gltfApplyFlatNormals(verts, indices, prim.Indices != nil || mode != 4)
@@ -745,7 +806,11 @@ func gltfTextureKey(doc *fullGLTF, imageIdx int32, texType string) (string, bool
 	if img.URI == "" {
 		return "", false
 	}
-	return filepath.ToSlash(filepath.Join(filepath.Dir(doc.path), img.URI)), false
+	uri, err := url.PathUnescape(img.URI)
+	if err != nil {
+		uri = img.URI
+	}
+	return filepath.ToSlash(filepath.Join(filepath.Dir(doc.path), uri)), false
 }
 
 func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers int) ([]rendering.Vertex, error) {
@@ -784,11 +849,11 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	if !(vertCount > 0) {
 		return []rendering.Vertex{}, errors.New("vertCount <= 0")
 	}
-	if err = gltfValidateAccessor(pos, gltf.FLOAT, gltf.VEC3, "position"); err != nil {
+	if err = gltfValidateAttribute(doc, pos.accessor, gltf.POSITION, false); err != nil {
 		return []rendering.Vertex{}, err
 	}
 	if hasNml {
-		if err = gltfValidateAccessor(nml, gltf.FLOAT, gltf.VEC3, "normal"); err != nil {
+		if err = gltfValidateAttribute(doc, nml.accessor, gltf.NORMAL, false); err != nil {
 			return []rendering.Vertex{}, err
 		}
 		if err = gltfValidateAccessorCount(nml, vertCount, "normal"); err != nil {
@@ -796,7 +861,7 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 		}
 	}
 	if hasTan {
-		if err = gltfValidateAccessor(tan, gltf.FLOAT, gltf.VEC4, "tangent"); err != nil {
+		if err = gltfValidateAttribute(doc, tan.accessor, gltf.TANGENT, false); err != nil {
 			return []rendering.Vertex{}, err
 		}
 		if err = gltfValidateAccessorCount(tan, vertCount, "tangent"); err != nil {
@@ -804,7 +869,7 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 		}
 	}
 	if hasTex0 {
-		if err = gltfValidateUV(tex0); err != nil {
+		if err = gltfValidateAttribute(doc, tex0.accessor, gltf.TEXCOORD_0, false); err != nil {
 			return []rendering.Vertex{}, err
 		}
 		if err = gltfValidateAccessorCount(tex0, vertCount, "texcoord0"); err != nil {
@@ -812,7 +877,7 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 		}
 	}
 	if hasTex1 {
-		if err = gltfValidateUV(tex1); err != nil {
+		if err = gltfValidateAttribute(doc, tex1.accessor, gltf.TEXCOORD_1, false); err != nil {
 			return []rendering.Vertex{}, err
 		}
 		if err = gltfValidateAccessorCount(tex1, vertCount, "texcoord1"); err != nil {
@@ -853,42 +918,26 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	}
 	gltfParallelFor(int(vertCount), workers, 8192, func(from, to int) {
 		for i := from; i < to; i++ {
-			vertData[i].Position = matrix.Vec3{
-				pos.float(i, 0),
-				pos.float(i, 1),
-				pos.float(i, 2),
-			}
+			vertData[i].Position = pos.attributeVec3(i)
 			vertData[i].Color = vertColor
 			vertData[i].MorphTarget = vertData[i].Position
 			if hasNml {
-				vertData[i].Normal = matrix.Vec3{
-					nml.float(i, 0),
-					nml.float(i, 1),
-					nml.float(i, 2),
-				}
+				vertData[i].Normal = nml.attributeVec3(i)
 			}
 			if hasTan {
-				vertData[i].Tangent = matrix.Vec4{
-					tan.float(i, 0),
-					tan.float(i, 1),
-					tan.float(i, 2),
-					tan.float(i, 3),
-				}
+				vertData[i].Tangent = tan.attributeVec3(i).AsVec4WithW(tan.attributeFloat(i, 3))
 			} else {
 				vertData[i].Tangent = matrix.Vec4Zero()
 			}
 			if hasTex0 {
 				// The sampler wraps after interpolation. Wrapping individual
 				// vertices breaks tiled textures and custom UV attributes.
-				vertData[i].UV0 = matrix.Vec2{
-					tex0.normalizedFloat(i, 0),
-					tex0.normalizedFloat(i, 1),
-				}
+				vertData[i].UV0 = tex0.attributeVec2(i)
 			} else {
 				vertData[i].UV0 = matrix.Vec2Zero()
 			}
 			if hasTex1 {
-				vertData[i].MorphTarget = matrix.Vec3{tex1.normalizedFloat(i, 0), tex1.normalizedFloat(i, 1), 0}
+				vertData[i].MorphTarget = matrix.Vec3{tex1.attributeFloat(i, 0), tex1.attributeFloat(i, 1), 0}
 			}
 			if hasCol0 {
 				alpha := matrix.Float(1)
@@ -1076,11 +1125,11 @@ func gltfReadAnimation(doc *fullGLTF, index int) (load_result.Animation, error) 
 				return anim, err
 			}
 		case load_result.AnimPathRotation:
-			if err = gltfValidateAccessor(outAcc, gltf.FLOAT, gltf.VEC4, "animation output"); err != nil {
+			if err = gltfNormalizedOutput(outAcc, gltf.VEC4, "rotation"); err != nil {
 				return anim, err
 			}
 		case load_result.AnimPathWeights:
-			if err = gltfValidateAccessor(outAcc, gltf.FLOAT, gltf.SCALAR, "weight output"); err != nil {
+			if err = gltfNormalizedOutput(outAcc, gltf.SCALAR, "weight"); err != nil {
 				return anim, err
 			}
 			width = gltfTargetCount(doc, c.Target.Node)
@@ -1163,10 +1212,29 @@ func gltfReadAnimation(doc *fullGLTF, index int) (load_result.Animation, error) 
 	return anim, nil
 }
 
+// Core glTF permits normalized byte and short outputs for rotations and
+// weights, independent of KHR_mesh_quantization on the vertex data.
+func gltfNormalizedOutput(acc gltfAccessorView, typ gltf.AccessorType, path string) error {
+	a := acc.accessor
+	if a.Type == typ {
+		switch a.ComponentType {
+		case gltf.FLOAT:
+			if !a.Normalized {
+				return nil
+			}
+		case gltf.BYTE, gltf.UNSIGNED_BYTE, gltf.SHORT, gltf.UNSIGNED_SHORT:
+			if a.Normalized {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%s output must be %s with float or normalized byte/short components", path, typ)
+}
+
 func gltfAnimationValue(acc gltfAccessorView, index int) matrix.Vec4 {
-	v := matrix.Vec4{acc.float(index, 0), acc.float(index, 1), acc.float(index, 2)}
+	v := matrix.Vec4{acc.normalizedFloat(index, 0), acc.normalizedFloat(index, 1), acc.normalizedFloat(index, 2)}
 	if acc.componentCount == 4 {
-		v[3] = acc.float(index, 3)
+		v[3] = acc.normalizedFloat(index, 3)
 		return matrix.Vec4(matrix.QuaternionFromXYZW(v))
 	}
 	return v

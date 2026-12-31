@@ -26,7 +26,9 @@ func (l *Light) UnmarshalJSON(data []byte) error {
 func (g *GLTF) ValidateExtensions() error {
 	for _, name := range g.ExtensionsRequired {
 		switch name {
-		case "KHR_lights_punctual", "KHR_materials_unlit", "KHR_materials_variants", "KHR_texture_transform":
+		case "KHR_lights_punctual", "KHR_materials_unlit", "KHR_materials_variants", "KHR_texture_transform",
+			"KHR_mesh_quantization", "EXT_meshopt_compression", "KHR_meshopt_compression",
+			"KHR_draco_mesh_compression", "KHR_texture_basisu", "EXT_mesh_gpu_instancing":
 		default:
 			return fmt.Errorf("unsupported required glTF extension %q", name)
 		}

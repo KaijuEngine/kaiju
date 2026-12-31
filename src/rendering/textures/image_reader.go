@@ -33,6 +33,7 @@ type ImageReader interface {
 const BaseRaster = "KJRM\x01"
 
 type TextureData struct {
+	basis          []byte // Original KTX2 for native block transcoding at device selection.
 	BaseOnly       bool
 	Blocks         *BlockChain
 	Mem            []byte
@@ -60,7 +61,7 @@ func (d TextureData) PremultipliedRGBA() TextureData {
 	src := &image.NRGBA{Pix: d.Mem, Stride: d.Width * 4, Rect: rect}
 	dst := image.NewRGBA(rect)
 	draw.Draw(dst, rect, src, rect.Min, draw.Src)
-	d.Mem, d.InputType = dst.Pix, FileFormatRaw
+	d.Mem, d.InputType, d.basis = dst.Pix, FileFormatRaw, nil
 	return d
 }
 
@@ -79,6 +80,9 @@ func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
 	}
 	if len(mem) >= len(BlockMagic) && string(mem[:len(BlockMagic)]) == BlockMagic {
 		return readBlocks(mem)
+	}
+	if IsKTX2(mem) || strings.HasSuffix(strings.ToLower(pathOrFileFormat), FileFormatKTX2) {
+		return readKTX2(mem)
 	}
 	if strings.HasSuffix(strings.ToLower(pathOrFileFormat), FileFormatSVG) ||
 		(pathOrFileFormat != FileFormatRaw && IsSVG(mem)) {
@@ -105,6 +109,9 @@ func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
 }
 
 func InferFileFormat(nameOrKey string, imgBuff []byte) string {
+	if IsKTX2(imgBuff) || strings.HasSuffix(strings.ToLower(nameOrKey), FileFormatKTX2) {
+		return FileFormatKTX2
+	}
 	if strings.HasSuffix(strings.ToLower(nameOrKey), FileFormatSVG) || IsSVG(imgBuff) {
 		return FileFormatSVG
 	}

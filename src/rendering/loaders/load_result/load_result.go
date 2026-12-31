@@ -92,7 +92,30 @@ type Animation struct {
 	Frames []AnimKeyFrame
 }
 
+// MeshInstance is relative to the source node, just like a child transform.
+// It applies only to that node's mesh primitives, not its children or light.
+type MeshInstance struct {
+	Position matrix.Vec3
+	Rotation matrix.Quaternion
+	Scale    matrix.Vec3
+}
+
+// InstanceAttribute stores application-specific attributes such as _ID.
+// Data contains consecutive glTF elements without inter-element stride.
+type InstanceAttribute struct {
+	Type          string
+	ComponentType int
+	Normalized    bool
+	Data          []byte
+}
+
+type MeshInstances struct {
+	Transforms []MeshInstance
+	Attributes map[string]InstanceAttribute
+}
+
 type Node struct {
+	Instances  *MeshInstances
 	Camera     *Camera
 	Light      *PunctualLight
 	InScene    bool // glTF nodes retain document indices for skins and animation

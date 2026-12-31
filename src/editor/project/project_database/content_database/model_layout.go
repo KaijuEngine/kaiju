@@ -2,13 +2,18 @@ package content_database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/loaders"
+	"kaijuengine.com/rendering/loaders/gltf"
 	"kaijuengine.com/rendering/loaders/load_result"
 )
 
@@ -61,7 +66,20 @@ func ReadModelScene(ctx context.Context, root *pfs.FileSystem, cc CachedContent,
 	if err != nil {
 		return nil, err
 	}
-	return modelSceneLayout(ctx, raw, cc.Path, cc.Config.Mesh, linked, metadata, scene)
+	return modelSceneLayout(ctx, raw, cc.Path, cc.Config.Mesh, linked, metadata, scene, func(uri string) ([]byte, error) {
+		name := filepath.ToSlash(meshFastExternalURIPath(cc.Path, uri))
+		if !inContent(name) || !strings.EqualFold(path.Ext(name), ".bin") || ValidateSourcePath(root, name) != nil {
+			return nil, errors.New("invalid external instance buffer")
+		}
+		info, err := root.Stat(name)
+		if err != nil {
+			return nil, err
+		}
+		if info.Size() > importBudget {
+			return nil, errors.New("instance buffer exceeds 256 MiB")
+		}
+		return root.ReadFile(name)
+	})
 }
 
 // MetadataLayout inspects the exact input bytes covered by the import revision.
@@ -71,21 +89,31 @@ func (p *ProjectImport) MetadataLayout() ([]ModelNode, error) {
 }
 
 func (p *ProjectImport) MetadataLayoutContext(ctx context.Context) ([]ModelNode, error) {
-	return modelLayout(ctx, p.inputs[p.Path], p.Path, nil, false, true)
+	return modelSceneLayout(ctx, p.inputs[p.Path], p.Path, nil, false, true, nil, func(uri string) ([]byte, error) {
+		name := filepath.ToSlash(meshFastExternalURIPath(p.Path, uri))
+		data, ok := p.inputs[name]
+		if !ok {
+			return nil, fmt.Errorf("missing instance buffer %q", name)
+		}
+		return data, nil
+	})
 }
 
 func modelLayout(ctx context.Context, raw []byte, filename string, mesh *MeshConfig, linked, metadata bool) ([]ModelNode, error) {
-	return modelSceneLayout(ctx, raw, filename, mesh, linked, metadata, nil)
+	return modelSceneLayout(ctx, raw, filename, mesh, linked, metadata, nil, func(uri string) ([]byte, error) {
+		return nil, fmt.Errorf("external buffer %q unavailable", uri)
+	})
 }
-func modelSceneLayout(ctx context.Context, raw []byte, filename string, mesh *MeshConfig, linked, metadata bool, scene *int) ([]ModelNode, error) {
+func modelSceneLayout(ctx context.Context, raw []byte, filename string, mesh *MeshConfig, linked, metadata bool, scene *int, readURI func(string) ([]byte, error)) ([]ModelNode, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var doc map[string]any
+	var bin []byte
 	var err error
 	switch strings.ToLower(path.Ext(filename)) {
 	case ".glb":
-		doc, _, err = meshFastGLBChunks(raw)
+		doc, bin, err = meshFastGLBChunks(raw)
 	case ".gltf":
 		doc, err = meshFastDecodeJSON(raw)
 	default:
@@ -151,6 +179,8 @@ func modelSceneLayout(ctx context.Context, raw []byte, filename string, mesh *Me
 		parent.Children = append(parent.Children, ModelNode{Name: s.Name, Key: key, Material: config.Material, Scale: matrix.Vec3One()})
 	}
 
+	var buffers [][]byte
+	expanded := 0
 	for i, raw := range nodes {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -182,7 +212,40 @@ func modelSceneLayout(ctx context.Context, raw []byte, filename string, mesh *Me
 			obj.Name = fmt.Sprintf("Object %d", i+1)
 		}
 
-		if len(obj.Children) == 1 {
+		if graph.Nodes[i].Extensions.Instances != nil && active[i] {
+			if graph.Accessors == nil {
+				buffers, err = meshFastResolveGLTFBuffers(doc, bin, readURI)
+				if err != nil {
+					return nil, err
+				}
+				if err = instanceAccessors(doc, &graph); err != nil {
+					return nil, err
+				}
+			}
+			batch, err := loaders.GLTFInstances(&graph, buffers, i)
+			if err != nil {
+				return nil, err
+			}
+			// Only the mesh is instanced. Children, camera, metadata and light
+			// remain on the original parent. All copies use identical mesh and
+			// material keys so Kaiju can batch them in one GPU instance group.
+			parts := obj.Children
+			if len(parts) == 0 || len(batch.Transforms) > (100000-expanded)/len(parts) {
+				return nil, errors.New("invalid or oversized instance hierarchy")
+			}
+			expanded += len(batch.Transforms) * len(parts)
+			obj.Children = make([]ModelNode, len(batch.Transforms))
+			for j, t := range batch.Transforms {
+				child := &obj.Children[j]
+				child.Name = fmt.Sprintf("%s %d", obj.Name, j+1)
+				child.Position, child.Rotation, child.Scale = t.Position, t.Rotation.ToEuler(), t.Scale
+				if len(parts) == 1 {
+					child.Key, child.Material = parts[0].Key, parts[0].Material
+				} else {
+					child.Children = slices.Clone(parts)
+				}
+			}
+		} else if len(obj.Children) == 1 {
 			obj.Key, obj.Material = obj.Children[0].Key, obj.Children[0].Material
 			obj.Children = nil
 		}
@@ -221,4 +284,38 @@ func modelSceneLayout(ctx context.Context, raw []byte, filename string, mesh *Me
 }
 func (n ModelNode) visible() bool {
 	return n.Key != "" || n.Camera != nil || n.Light != nil || len(n.Children) > 0 || len(n.Properties) > 0
+}
+
+// The usual hierarchy read skips the accessor tables entirely.
+func instanceAccessors(doc map[string]any, graph *gltf.GLTF) error {
+	raw, err := json.Marshal(map[string]any{"accessors": doc["accessors"], "bufferViews": doc["bufferViews"]})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, graph)
+}
+
+func validateInstanceBatches(doc map[string]any, buffers [][]byte) error {
+	for _, value := range meshFastArrayField(doc, "nodes") {
+		node, _ := meshFastMap(value)
+		if gltfExtension(node, "EXT_mesh_gpu_instancing") == nil {
+			continue
+		}
+		graph, err := modelScene(doc)
+		if err != nil {
+			return err
+		}
+		if err := instanceAccessors(doc, &graph); err != nil {
+			return err
+		}
+		for i, n := range graph.Nodes {
+			if n.Extensions.Instances != nil {
+				if _, err := loaders.GLTFInstances(&graph, buffers, i); err != nil {
+					return err
+				}
+			}
+		}
+		break
+	}
+	return nil
 }

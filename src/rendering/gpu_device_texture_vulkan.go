@@ -178,7 +178,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 			return err
 		}
 		blocks, format, mip = [][]byte{packed}, atlasGPUFormat(texture.atlasFormat), 1
-	} else if data.Blocks != nil {
+	} else if data.HasBlocks() {
 		f := g.PhysicalDevice.Features
 		levels, gpu := texture.blockUpload(data, f.TextureCompressionBC, f.TextureCompressionASTC_LDR)
 		if levels != nil {
@@ -186,7 +186,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 			if supported&gpu_types.FormatFeatureSampledImageBit != 0 && supportedTextureFilter(filter, supported) == filter {
 				blocks, format, mip = levels, gpu, uint32(len(levels))
 			} else {
-				texture.blocks = nil
+				texture.blockPixels = nil
 			}
 		}
 	}

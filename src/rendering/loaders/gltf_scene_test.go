@@ -137,7 +137,9 @@ func TestKhronosSceneSamples(t *testing.T) {
 				r, err := GLTFWithOptions(filepath.Base(path), db, opt)
 				for _, required := range doc.ExtensionsRequired {
 					switch required {
-					case "KHR_materials_unlit", "KHR_materials_variants", "KHR_lights_punctual", "KHR_texture_transform":
+					case "KHR_materials_unlit", "KHR_materials_variants", "KHR_lights_punctual", "KHR_texture_transform",
+						"KHR_mesh_quantization", "EXT_meshopt_compression", "KHR_meshopt_compression",
+						"KHR_draco_mesh_compression", "KHR_texture_basisu", "EXT_mesh_gpu_instancing":
 						continue
 					}
 					if err == nil || !strings.Contains(err.Error(), "unsupported required glTF extension") || !strings.Contains(err.Error(), required) {
@@ -159,6 +161,13 @@ func TestKhronosSceneSamples(t *testing.T) {
 					}
 					if n.Mesh != nil {
 						expected += len(doc.Meshes[*n.Mesh].Primitives)
+					}
+					if n.Extensions.Instances != nil {
+						for name, index := range n.Extensions.Instances.Attributes {
+							if got.Instances == nil || len(got.Instances.Transforms) != int(doc.Accessors[index].Count) {
+								t.Fatalf("node %d: lost instances for %s", id, name)
+							}
+						}
 					}
 					for _, child := range n.Children {
 						check(child)

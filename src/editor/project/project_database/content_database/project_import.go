@@ -195,7 +195,7 @@ func validateImport(name string, data []byte) error {
 		return errors.New("empty file")
 	}
 	switch ext := strings.ToLower(path.Ext(name)); ext {
-	case ".ktx":
+	case ".ktx", ".ktx2":
 		_, err := textureData(ext, data)
 		return err
 	case ".png", ".jpg", ".jpeg", ".webp", ".bmp":

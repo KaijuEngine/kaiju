@@ -44,20 +44,44 @@ func gltfReadMeshMorphTargets(doc *fullGLTF, task gltfPrimitiveTask, verts []ren
 		for _, attr := range []struct {
 			name  string
 			index *int32
-			dst   *[]matrix.Vec3
 		}{
-			{"POSITION", target.POSITION, &t.Positions},
-			{"NORMAL", target.NORMAL, &t.Normals},
-			{"TANGENT", target.TANGENT, &t.Tangents},
+			{gltf.POSITION, target.POSITION},
+			{gltf.NORMAL, target.NORMAL},
+			{gltf.TANGENT, target.TANGENT},
+			{gltf.TEXCOORD_0, target.TEXCOORD_0},
+			{gltf.TEXCOORD_1, target.TEXCOORD_1},
 		} {
 			if attr.index == nil {
 				continue
 			}
-			deltas, err := gltfMorphDeltas(doc, *attr.index, len(verts), workers)
+			acc, err := gltfAccessor(doc, *attr.index)
+			if err == nil {
+				err = gltfValidateAttribute(doc, acc.accessor, attr.name, true)
+			}
+			if err == nil {
+				err = gltfValidateAccessorCount(acc, int32(len(verts)), attr.name)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("morph target %d %s: %w", i, attr.name, err)
 			}
-			*attr.dst = deltas
+			switch attr.name {
+			case gltf.POSITION:
+				t.Positions = gltfMorphDeltas(len(verts), workers, acc.attributeVec3)
+			case gltf.NORMAL:
+				t.Normals = gltfMorphDeltas(len(verts), workers, acc.attributeVec3)
+			case gltf.TANGENT:
+				t.Tangents = gltfMorphDeltas(len(verts), workers, acc.attributeVec3)
+			case gltf.TEXCOORD_0, gltf.TEXCOORD_1:
+				if _, ok := mesh.Primitives[task.PrimitiveIndex].Attributes[attr.name]; !ok {
+					return nil, fmt.Errorf("morph target %d has no base %s", i, attr.name)
+				}
+				deltas := gltfMorphDeltas(len(verts), workers, acc.attributeVec2)
+				if attr.name == gltf.TEXCOORD_0 {
+					t.UV0 = deltas
+				} else {
+					t.UV1 = deltas
+				}
+			}
 		}
 	}
 	// Keep the original single-target vertex interface for older consumers.
@@ -70,21 +94,14 @@ func gltfReadMeshMorphTargets(doc *fullGLTF, task gltfPrimitiveTask, verts []ren
 	return out, nil
 }
 
-func gltfMorphDeltas(doc *fullGLTF, index int32, count, workers int) ([]matrix.Vec3, error) {
-	acc, err := gltfAccessor(doc, index)
-	if err != nil {
-		return nil, err
-	}
-	if acc.accessor.Type != gltf.VEC3 || acc.accessor.ComponentType != gltf.FLOAT || int(acc.accessor.Count) != count {
-		return nil, fmt.Errorf("expected %d FLOAT VEC3 deltas", count)
-	}
-	out := make([]matrix.Vec3, count)
+func gltfMorphDeltas[T any](count, workers int, read func(int) T) []T {
+	out := make([]T, count)
 	gltfParallelFor(count, workers, 8192, func(from, to int) {
 		for i := from; i < to; i++ {
-			out[i] = matrix.Vec3{acc.float(i, 0), acc.float(i, 1), acc.float(i, 2)}
+			out[i] = read(i)
 		}
 	})
-	return out, nil
+	return out
 }
 
 func gltfTargetCount(doc *fullGLTF, node int32) int {
@@ -115,7 +132,7 @@ func gltfWeightKey(acc gltfAccessorView, key, width int, cubic bool) (*load_resu
 	}
 	values := make([]matrix.Float, n)
 	for i := range values {
-		v := acc.float(key*n+i, 0)
+		v := acc.normalizedFloat(key*n+i, 0)
 		if matrix.IsNaN(v) || matrix.IsInf(v, 0) {
 			return nil, fmt.Errorf("non-finite morph weight at key %d", key)
 		}
@@ -128,11 +145,11 @@ func gltfWeightKey(acc gltfAccessorView, key, width int, cubic bool) (*load_resu
 }
 
 // Follow indexed corners before flat normal generation rewrites the indices.
-func gltfExpandDeltas(src []matrix.Vec3, indices []uint32) []matrix.Vec3 {
+func gltfExpandDeltas[T any](src []T, indices []uint32) []T {
 	if src == nil {
 		return nil
 	}
-	out := make([]matrix.Vec3, len(indices))
+	out := make([]T, len(indices))
 	for i, idx := range indices {
 		out[i] = src[idx]
 	}

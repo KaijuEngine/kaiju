@@ -118,7 +118,7 @@ func (c *Cache) readMeshProducts(root *pfs.FileSystem, dirs map[string]directory
 	}
 }
 
-// ValidateTextureProduct accepts only content-addressed PNGs belonging to a
+// ValidateTextureProduct accepts only content-addressed images belonging to a
 // virtual child of the named mesh. Never treat an index path as a source.
 func ValidateTextureProduct(root *pfs.FileSystem, cc CachedContent) error {
 	key, parent := cc.Config.Variant, cc.Config.LinkedId
@@ -141,5 +141,5 @@ func ValidateTextureProduct(root *pfs.FileSystem, cc CachedContent) error {
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != hash {
 		return fmt.Errorf("embedded texture digest mismatch %q", product)
 	}
-	return validateImport("image.png", data)
+	return validateImport("image"+meshEmbeddedTextureExtension(data), data)
 }

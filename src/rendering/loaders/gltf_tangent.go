@@ -3,20 +3,10 @@
 package loaders
 
 import (
-	"errors"
-
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/gltf"
 )
-
-func gltfValidateUV(a gltfAccessorView) error {
-	t := a.accessor.ComponentType
-	if a.accessor.Type != gltf.VEC2 || !(t == gltf.FLOAT || a.accessor.Normalized && (t == gltf.UNSIGNED_BYTE || t == gltf.UNSIGNED_SHORT)) {
-		return errors.New("texture coordinates must be FLOAT or normalized unsigned VEC2")
-	}
-	return nil
-}
 
 // Accumulate the tangent frame on the normal texture's UV set. Vertices
 // split for hard normals and UV seams have independent accumulators.

@@ -1,0 +1,37 @@
+{
+  "asset": { "version": "2.0", "generator": "Kaiju test triangle, meshoptimizer 1.3.0" },
+  "extensionsUsed": ["KHR_mesh_quantization", "EXT_meshopt_compression"],
+  "extensionsRequired": ["KHR_mesh_quantization", "EXT_meshopt_compression"],
+  "buffers": [
+    { "byteLength": 142, "uri": "data:application/octet-stream;base64,oAE8AAAACAcAAQwAAAAIAAAAAAABPAAAAAgHAAEMAAAACAABPAAAAAgHAAEMAAAABwABPAAAAAQDAAAAAQwAAAAEAAAAAQwAAAADAQQAAAABMAAAAAQBIAAAAAE8AAAAAwQBGAAAAAEMAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAP7/AAAAAA==" },
+    { "byteLength": 96, "extensions": { "EXT_meshopt_compression": { "fallback": true } } }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 1, "byteLength": 96, "byteStride": 32, "target": 34962,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0, "byteLength": 142, "byteStride": 32, "count": 3, "mode": "ATTRIBUTES"
+        }
+      }
+    }
+  ],
+  "accessors": [
+    { "bufferView": 0, "byteOffset": 0, "componentType": 5122, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [4,4,0] },
+    { "bufferView": 0, "byteOffset": 8, "componentType": 5122, "count": 3, "type": "VEC2" },
+    { "bufferView": 0, "byteOffset": 12, "componentType": 5122, "count": 3, "type": "VEC2" },
+    { "bufferView": 0, "byteOffset": 16, "componentType": 5122, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [2,0,2] },
+    { "bufferView": 0, "byteOffset": 24, "componentType": 5122, "count": 3, "type": "VEC2" },
+    { "bufferView": 0, "byteOffset": 28, "componentType": 5122, "count": 3, "type": "VEC2" }
+  ],
+  "meshes": [{
+    "primitives": [{
+      "attributes": { "POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 2 },
+      "targets": [{ "POSITION": 3, "TEXCOORD_0": 4, "TEXCOORD_1": 5 }]
+    }],
+    "weights": [0.5]
+  }],
+  "nodes": [{ "mesh": 0, "scale": [0.25, 0.25, 0.25] }],
+  "scenes": [{ "nodes": [0] }],
+  "scene": 0
+}

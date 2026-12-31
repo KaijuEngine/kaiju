@@ -71,6 +71,13 @@ func (src *morphSource) pack(dst []float32) uint32 {
 
 func (g *GPUDevice) createMorphGPU(mesh *Mesh) *morphGPU {
 	src := mesh.character.source
+	// The resident compute layout contains only position, normal and
+	// tangent blocks. Use the complete CPU blend for meshes morphing UVs.
+	for _, target := range src.targets {
+		if target.UV0 != nil || target.UV1 != nil {
+			return nil
+		}
+	}
 	n, t := len(src.base), len(src.targets)
 	size := uint64(4) * (uint64(t) + 9*uint64(n)*uint64(t+1))
 	limits := g.PhysicalDevice.Properties.Limits

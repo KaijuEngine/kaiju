@@ -544,12 +544,18 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 
 func (w *StageWorkspace) spawnMesh(cc *content_database.CachedContent, point matrix.Vec3) {
 	defer tracing.NewRegion("StageWorkspace.spawnMesh").End()
-	w.ed.History().BeginTransaction()
-	defer w.ed.History().CommitTransaction()
 	set, _, ok := w.readMeshSet(cc)
 	if !ok {
 		return
 	}
+	for i := range set.Meshes {
+		if set.Meshes[i].Node.Instances != nil {
+			w.placeHierarchyAt(*cc, false, nil, point)
+			return
+		}
+	}
+	w.ed.History().BeginTransaction()
+	defer w.ed.History().CommitTransaction()
 	man := w.stageView.Manager()
 	if len(set.Meshes) > 1 {
 		parent := man.AddEntity(cc.Config.Name, point)

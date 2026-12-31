@@ -17,15 +17,21 @@ type MorphTarget struct {
 	Name                         string
 	DefaultWeight                matrix.Float
 	Positions, Normals, Tangents []matrix.Vec3
+	UV0, UV1                     []matrix.Vec2
 }
 
 func ValidateMorphTarget(t MorphTarget, count int) error {
-	if t.Positions == nil && t.Normals == nil && t.Tangents == nil {
+	if t.Positions == nil && t.Normals == nil && t.Tangents == nil && t.UV0 == nil && t.UV1 == nil {
 		return errors.New("no supported morph attributes")
 	}
 	for _, deltas := range [][]matrix.Vec3{t.Positions, t.Normals, t.Tangents} {
 		if deltas != nil && len(deltas) != count {
 			return fmt.Errorf("got %d deltas for %d vertices", len(deltas), count)
+		}
+	}
+	for _, deltas := range [][]matrix.Vec2{t.UV0, t.UV1} {
+		if deltas != nil && len(deltas) != count {
+			return fmt.Errorf("got %d UV deltas for %d vertices", len(deltas), count)
 		}
 	}
 	return nil
@@ -64,6 +70,14 @@ func BlendMorphs(base []Vertex, targets []MorphTarget, weights []matrix.Float) (
 		for j, d := range t.Tangents {
 			v := &verts[j].Tangent
 			*v = v.AsVec3().Add(d.Scale(weight)).AsVec4WithW(v[3])
+		}
+		for j, d := range t.UV0 {
+			verts[j].UV0.AddAssign(d.Scale(weight))
+		}
+		for j, d := range t.UV1 {
+			// Vertex.UV1 uses the first two legacy morph components.
+			verts[j].MorphTarget[0] += d[0] * weight
+			verts[j].MorphTarget[1] += d[1] * weight
 		}
 		normals = normals || t.Normals != nil
 		tangents = tangents || t.Tangents != nil

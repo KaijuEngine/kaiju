@@ -18,6 +18,7 @@ import (
 
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/loaders/gltfcodec"
 	"kaijuengine.com/rendering/textures"
 
 	_ "golang.org/x/image/bmp"
@@ -46,8 +47,10 @@ func (cc CachedContent) MatchesType(kind string) bool {
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Texture) TypeName() string   { return "Texture" }
-func (Texture) ExtNames() []string { return []string{".png", ".jpg", ".jpeg", ".bmp", ".webp", ".ktx"} }
+func (Texture) TypeName() string { return "Texture" }
+func (Texture) ExtNames() []string {
+	return []string{".png", ".jpg", ".jpeg", ".bmp", ".webp", ".ktx", ".ktx2"}
+}
 
 func (Texture) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("Texture.Import").End()
@@ -63,6 +66,11 @@ func (Texture) Import(src string, _ *project_file_system.FileSystem) (ProcessedI
 }
 func textureData(ext string, data []byte) ([]byte, error) {
 	switch ext {
+	case ".ktx2":
+		// Preserve the complete mip chain. The renderer chooses the target
+		// format according to device capabilities.
+		_, _, _, err := gltfcodec.BasisInfo(data)
+		return data, err
 	case ".ktx":
 		if !textures.IsKTX(data) {
 			return nil, errors.New("expected a KTX data texture")

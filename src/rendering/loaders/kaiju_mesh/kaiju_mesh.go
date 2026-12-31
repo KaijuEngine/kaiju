@@ -76,10 +76,11 @@ type KaijuMesh struct {
 }
 
 type KaijuMeshNode struct {
-	Name     string
-	Position matrix.Vec3
-	Rotation matrix.Vec3
-	Scale    matrix.Vec3
+	Instances *load_result.MeshInstances
+	Name      string
+	Position  matrix.Vec3
+	Rotation  matrix.Vec3
+	Scale     matrix.Vec3
 }
 
 type KaijuMeshSet struct {
@@ -134,6 +135,8 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 				t.Positions = slices.Clone(t.Positions)
 				t.Normals = slices.Clone(t.Normals)
 				t.Tangents = slices.Clone(t.Tangents)
+				t.UV0 = slices.Clone(t.UV0)
+				t.UV1 = slices.Clone(t.UV1)
 			}
 		}
 		out[meshIndex] = KaijuMesh{
@@ -150,6 +153,22 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 			Textures:          cloneStringMap(m.Textures),
 			Animations:        make([]KaijuMeshAnimation, len(res.Animations)),
 			Joints:            make([]KaijuMeshJoint, len(joints)),
+		}
+		if m.Node != nil && m.Node.Instances != nil {
+			instances := m.Node.Instances
+			if !takeOwnership {
+				dup := *instances
+				dup.Transforms = slices.Clone(instances.Transforms)
+				if instances.Attributes != nil {
+					dup.Attributes = make(map[string]load_result.InstanceAttribute, len(instances.Attributes))
+					for name, attr := range instances.Attributes {
+						attr.Data = slices.Clone(attr.Data)
+						dup.Attributes[name] = attr
+					}
+				}
+				instances = &dup
+			}
+			out[meshIndex].Node.Instances = instances
 		}
 		for jointIndex := range joints {
 			jointFromLoadResult(&out[meshIndex].Joints[jointIndex], &res, &joints[jointIndex])

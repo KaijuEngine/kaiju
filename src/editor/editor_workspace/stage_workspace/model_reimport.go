@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_stage_manager"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
@@ -24,13 +25,17 @@ func (w *StageWorkspace) placeMetadataModel(cc db.CachedContent) {
 func (w *StageWorkspace) placeModel(cc db.CachedContent) { w.placeHierarchy(cc, false, nil) }
 
 func (w *StageWorkspace) placeHierarchy(cc db.CachedContent, metadata bool, scene *int) {
+	w.placeHierarchyAt(cc, metadata, scene, w.stageView.LookAtPoint())
+}
+
+func (w *StageWorkspace) placeHierarchyAt(cc db.CachedContent, metadata bool, scene *int, point matrix.Vec3) {
 	history := w.ed.History()
 	if history.IsInTransaction() {
 		return
 	}
 	man := w.stageView.Manager()
 	doc := authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache(), Stage: man.Snapshot()}
-	options := map[string]any{"id": cc.Id(), "position": w.stageView.LookAtPoint(), "linked": true, "metadata": metadata}
+	options := map[string]any{"id": cc.Id(), "position": point, "linked": true, "metadata": metadata}
 	if scene != nil {
 		options["scene"] = *scene
 	}

@@ -108,20 +108,20 @@ func (g *GPUDevice) GenerateMipMaps(texId *TextureId, imageFormat gpu_types.Form
 // Select the already validated mip chain without changing data.Mem, which
 // ray queries, transparency checks and CPU pixel APIs still use as RGBA.
 func (texture *Texture) blockUpload(d *textures.TextureData, bc, astc bool) ([][]byte, gpu_types.Format) {
-	texture.blocks = nil
+	texture.blockPixels = nil
 	c := d.Blocks
-	if c == nil || c.Width != d.Width || c.Height != d.Height || d.Dimensions != textures.TextureDimensions2 {
+	if !d.HasBlocks() || d.Dimensions != textures.TextureDimensions2 {
 		return nil, 0
 	}
 	srgb := d.Format == textures.TextureColorFormatRgbaSrgb || d.Format == textures.TextureColorFormatRgbSrgb
 	var kind byte
 	var format gpu_types.Format
-	if bc && c.Encoding != textures.ASTC {
+	if bc && (c == nil || c.Encoding != textures.ASTC) {
 		kind, format = textures.BC7, gpu_types.FormatBc7UnormBlock
 		if srgb {
 			format = gpu_types.FormatBc7SrgbBlock
 		}
-	} else if astc && c.Encoding != textures.BC7 {
+	} else if astc && (c == nil || c.Encoding != textures.BC7) {
 		kind, format = textures.ASTC, gpu_types.FormatAstc4x4UnormBlock
 		if srgb {
 			format = gpu_types.FormatAstc4x4SrgbBlock
@@ -129,11 +129,14 @@ func (texture *Texture) blockUpload(d *textures.TextureData, bc, astc bool) ([][
 	} else {
 		return nil, 0
 	}
-	levels := c.ForGPU(kind)
+	levels, read := d.GPUBlocks(kind)
+	if len(levels) == 0 {
+		return nil, 0
+	}
 	if texture.MipLevels > 0 {
 		levels = levels[:min(len(levels), int(texture.MipLevels))]
 	}
-	texture.blocks = &textures.BlockChain{Width: c.Width, Height: c.Height, Encoding: kind, Levels: [][]byte{levels[0]}}
+	texture.blockPixels = read
 	return levels, format
 }
 
@@ -141,8 +144,8 @@ func (g *GPUDevice) TextureRead(texture *Texture) ([]byte, error) {
 	if texture != nil && compressedAtlas(texture.atlasFormat) {
 		return nil, errors.New("read the virtual texture source or resident page cache instead of its compressed GPU atlas")
 	}
-	if texture != nil && texture.blocks != nil {
-		return texture.blocks.Pixels(0), nil
+	if texture != nil && texture.blockPixels != nil {
+		return texture.blockPixels()
 	}
 	if texture == nil {
 		return nil, errors.New("texture is nil")
@@ -161,12 +164,15 @@ func (g *GPUDevice) TextureReadRegion(texture *Texture, rect matrix.Vec4i) ([]by
 	if texture != nil && compressedAtlas(texture.atlasFormat) {
 		return nil, errors.New("compressed virtual atlas readback requires the resident page cache")
 	}
-	if texture != nil && texture.blocks != nil {
+	if texture != nil && texture.blockPixels != nil {
 		r, err := clampTextureReadRegion(&texture.TextureId, rect)
 		if err != nil {
 			return nil, err
 		}
-		pixels := texture.blocks.Pixels(0)
+		pixels, err := texture.blockPixels()
+		if err != nil {
+			return nil, err
+		}
 		stride := int(r.Width()) * 4
 		out := make([]byte, stride*int(r.Height()))
 		for i := range int(r.Height()) {
@@ -209,7 +215,7 @@ func (g *GPUDevice) TextureWritePixels(texture *Texture, requests []GPUImageWrit
 		slog.Error("Use WriteRegions to update compressed physical pages", "key", texture.Key)
 		return
 	}
-	if texture != nil && texture.blocks != nil {
+	if texture != nil && texture.blockPixels != nil {
 		slog.Error("Cannot update an immutable GPU block texture. Set its compression to lossless for pixel writes", "key", texture.Key)
 		return
 	}

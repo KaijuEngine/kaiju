@@ -25,6 +25,7 @@ import (
 	"kaijuengine.com/rendering/loaders"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/loaders/load_result"
+	"kaijuengine.com/rendering/textures"
 )
 
 func init() { addCategory(Mesh{}) }
@@ -454,6 +455,9 @@ func meshTextureSourceCandidates(texKey, meshSrcPath string, fs *project_file_sy
 }
 
 func meshEmbeddedTextureExtension(data []byte) string {
+	if textures.IsKTX2(data) {
+		return ".ktx2"
+	}
 	if len(data) >= 4 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47 {
 		return ".png"
 	}

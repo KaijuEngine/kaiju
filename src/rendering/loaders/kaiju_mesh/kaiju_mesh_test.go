@@ -246,6 +246,7 @@ func TestKaijuMeshSetSerializeMultiMesh(t *testing.T) {
 
 func TestMorphTargetsRoundTripAndIndependentWeights(t *testing.T) {
 	k := KaijuMesh{
+		HasUV1: true,
 		Verts: []rendering.Vertex{
 			{Position: matrix.Vec3{1, 0, 0}, Normal: matrix.Vec3Up(), Tangent: matrix.Vec4{1, 0, 0, -1},
 				JointWeights: matrix.Vec4{1, 0, 0, 0}, JointIds: matrix.Vec4i{2, 0, 0, 0}},
@@ -259,7 +260,7 @@ func TestMorphTargetsRoundTripAndIndependentWeights(t *testing.T) {
 			{Name: "Height", DefaultWeight: .5, Positions: []matrix.Vec3{{0, 4, 0}, {}, {}},
 				Tangents: []matrix.Vec3{{0, 2, 0}, {}, {}}},
 			{Positions: make([]matrix.Vec3, 3)},
-			{Normals: []matrix.Vec3{{2, 0, 0}, {}, {}}},
+			{Normals: []matrix.Vec3{{2, 0, 0}, {}, {}}, UV0: []matrix.Vec2{{1, -1}, {}, {}}, UV1: []matrix.Vec2{{-2, 3}, {}, {}}},
 		},
 	}
 	data, err := k.Serialize()

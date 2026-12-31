@@ -25,6 +25,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/gltf"
+	"kaijuengine.com/rendering/loaders/gltfcodec"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/loaders/load_result"
 )
@@ -76,6 +77,11 @@ func meshFastImportGLTF(src string) (ProcessedImport, error) {
 	if err != nil {
 		return ProcessedImport{}, err
 	}
+	if !meshFastCompressed(doc) {
+		if err := validateInstanceBatches(doc, buffers); err != nil {
+			return ProcessedImport{}, err
+		}
+	}
 	imageSources, skipBufferViews, textureBytes, err := meshFastGLTFImageSources(doc, buffers, src)
 	if err != nil {
 		return ProcessedImport{}, err
@@ -98,6 +104,13 @@ func meshFastImportGLTF(src string) (ProcessedImport, error) {
 	data, err := meshFastEncodeGLB(doc, bin)
 	if err != nil {
 		return ProcessedImport{}, err
+	}
+	// Exercise the runtime decoder before publishing a compressed product.
+	// In particular, validate instancing accessors after decompression.
+	if meshFastCompressed(doc) {
+		if _, err := kaiju_mesh.DeserializeSet(data); err != nil {
+			return ProcessedImport{}, fmt.Errorf("compressed glTF: %w", err)
+		}
 	}
 	proc := ProcessedImport{
 		Variants: []ImportVariant{{
@@ -219,8 +232,35 @@ func meshFastDecodeJSON(data []byte) (map[string]any, error) {
 }
 
 func meshFastReadGLTFBuffers(doc map[string]any, src string, binChunk []byte) ([][]byte, error) {
+	return meshFastRawBuffers(doc, binChunk, func(uri string) ([]byte, error) { return meshFastReadURI(src, uri) })
+}
+
+func meshFastCompressed(doc map[string]any) bool {
+	for _, raw := range meshFastArrayField(doc, "extensionsUsed") {
+		if name, _ := raw.(string); gltfcodec.IsGeometryCodec(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Layout needs decoded instance attributes. Use only the caller's scoped
+// reader for companions so inspection cannot bypass import path validation.
+func meshFastResolveGLTFBuffers(doc map[string]any, binChunk []byte, readURI func(string) ([]byte, error)) ([][]byte, error) {
+	buffers, err := meshFastRawBuffers(doc, binChunk, readURI)
+	if err == nil && meshFastCompressed(doc) {
+		err = gltfcodec.DecodeGeometry(doc, &buffers)
+	}
+	return buffers, err
+}
+
+func meshFastRawBuffers(doc map[string]any, binChunk []byte, readURI func(string) ([]byte, error)) ([][]byte, error) {
 	bufferValues := meshFastArrayField(doc, "buffers")
 	buffers := make([][]byte, len(bufferValues))
+	meshopt := slices.ContainsFunc(meshFastArrayField(doc, "extensionsUsed"), func(v any) bool {
+		name, _ := v.(string)
+		return gltfcodec.IsMeshopt(name)
+	})
 	binOffset := 0
 	for i := range bufferValues {
 		buffer, ok := meshFastMap(bufferValues[i])
@@ -232,7 +272,15 @@ func meshFastReadGLTFBuffers(doc map[string]any, src string, binChunk []byte) ([
 			return nil, fmt.Errorf("buffer %d has negative byteLength", i)
 		}
 		if uri, ok := meshFastStringField(buffer, "uri"); ok && uri != "" {
-			data, err := meshFastReadURI(src, uri)
+			var data []byte
+			var err error
+			if strings.HasPrefix(uri, "data:") {
+				data, err = meshFastDecodeDataURI(uri)
+			} else if readURI != nil {
+				data, err = readURI(uri)
+			} else {
+				return nil, fmt.Errorf("missing companion for buffer %d", i)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -242,7 +290,7 @@ func meshFastReadGLTFBuffers(doc map[string]any, src string, binChunk []byte) ([
 			buffers[i] = data[:byteLen]
 			continue
 		}
-		if byteLen == 0 {
+		if byteLen == 0 || (meshopt && (i != 0 || binChunk == nil)) {
 			buffers[i] = nil
 			continue
 		}
@@ -340,6 +388,21 @@ func meshFastGLTFImageSources(
 		}
 		sources[i] = meshFastGLTFImageSource{Key: path, Path: path}
 	}
+	for i, entry := range meshFastArrayField(doc, "textures") {
+		texture, _ := meshFastMap(entry)
+		if basis := gltfExtension(texture, "KHR_texture_basisu"); basis != nil {
+			index, ok := meshFastIntField(basis, "source")
+			source, found := sources[index]
+			if !ok || !found {
+				return nil, nil, nil, fmt.Errorf("texture %d has invalid KHR_texture_basisu source", i)
+			}
+			if source.Embedded {
+				if _, err := textureData(".ktx2", textureBytes[source.Key]); err != nil {
+					return nil, nil, nil, fmt.Errorf("KHR_texture_basisu image %d: %w", index, err)
+				}
+			}
+		}
+	}
 	return sources, imageBufferViews, textureBytes, nil
 }
 
@@ -389,6 +452,10 @@ func meshFastGLTFBufferViewBytes(doc map[string]any, buffers [][]byte, viewIndex
 	if !ok {
 		return nil, fmt.Errorf("bufferView %d is not an object", viewIndex)
 	}
+	return meshFastViewRange(view, buffers, viewIndex)
+}
+
+func meshFastViewRange(view map[string]any, buffers [][]byte, viewIndex int) ([]byte, error) {
 	bufferIndex, _ := meshFastIntField(view, "buffer")
 	byteOffset, _ := meshFastIntField(view, "byteOffset")
 	byteLength, _ := meshFastIntField(view, "byteLength")
@@ -414,6 +481,7 @@ func meshFastGLTFCompactBuffers(
 	}
 	views := make([]compactView, len(viewValues))
 	totalLen := 0
+	fallbackSize := 0
 	for i := range viewValues {
 		view, ok := meshFastMap(viewValues[i])
 		if !ok {
@@ -423,7 +491,26 @@ func meshFastGLTFCompactBuffers(
 			views[i] = compactView{view: view, offset: totalLen}
 			continue
 		}
-		data, err := meshFastGLTFBufferViewBytes(doc, buffers, i)
+		// Retain compressed bytes in the GLB. Only the extension's range
+		// points into the BIN chunk. The parent range refers to an unbacked
+		// fallback buffer and describes the size after decompression.
+		for _, name := range []string{"EXT_meshopt_compression", "KHR_meshopt_compression"} {
+			if compressed := gltfExtension(view, name); compressed != nil {
+				size, ok := meshFastIntField(view, "byteLength")
+				if !ok || size <= 0 || size > 512<<20-fallbackSize {
+					return nil, fmt.Errorf("invalid meshopt fallback size at view %d", i)
+				}
+				view["buffer"], view["byteOffset"] = 1, fallbackSize
+				fallbackSize = meshFastAlign4(fallbackSize + size)
+				required := meshFastArrayField(doc, "extensionsRequired")
+				if !slices.Contains(required, any(name)) {
+					doc["extensionsRequired"] = append(required, name)
+				}
+				view = compressed
+				break
+			}
+		}
+		data, err := meshFastViewRange(view, buffers, i)
 		if err != nil {
 			return nil, err
 		}
@@ -442,6 +529,9 @@ func meshFastGLTFCompactBuffers(
 		}
 	}
 	doc["buffers"] = []any{map[string]any{"byteLength": len(bin)}}
+	if fallbackSize > 0 {
+		doc["buffers"] = append(doc["buffers"].([]any), map[string]any{"byteLength": fallbackSize})
+	}
 	return bin, nil
 }
 
@@ -671,6 +761,9 @@ func meshFastGLTFTextureImage(doc map[string]any, textureIndex int) (int, bool) 
 	texture, ok := meshFastMap(textures[textureIndex])
 	if !ok {
 		return 0, false
+	}
+	if basis := gltfExtension(texture, "KHR_texture_basisu"); basis != nil {
+		return meshFastIntField(basis, "source")
 	}
 	if source, ok := meshFastIntField(gltfExtension(texture, "EXT_texture_webp"), "source"); ok {
 		return source, true
