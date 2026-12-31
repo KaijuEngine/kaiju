@@ -203,7 +203,9 @@ func Zip(srcDir, outFile string, skipFiles, skipFolders, skipExtensions []string
 			}
 		}
 		if d.IsDir() {
-			_, err := z.Create(relPath + "/")
+			header := &zip.FileHeader{Name: relPath + "/"}
+			header.SetMode(fs.ModeDir | 0755)
+			_, err := z.CreateHeader(header)
 			return err
 		}
 		file, err := os.Open(path)
@@ -255,7 +257,13 @@ func UnzipReaderExcept(r *zip.Reader, dest string, skipRoots ...string) error {
 			continue
 		}
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(fpath, f.Mode()); err != nil {
+			mode := f.Mode()
+			// Older templates mark directories with a trailing slash alone.
+			// Use the same mode as an implicit parent in that case.
+			if f.ExternalAttrs == 0 {
+				mode = 0755
+			}
+			if err := os.MkdirAll(fpath, mode); err != nil {
 				return err
 			}
 			continue
