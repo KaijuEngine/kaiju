@@ -78,7 +78,7 @@ func (g *GPUApplicationInstance) IsValid() bool {
 
 func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUApplication, db assets.Database) error {
 	defer tracing.NewRegion("GPUApplicationInstance.Initialize").End()
-	switch name := configuredBackend(); name {
+	switch name := ConfiguredBackend(); name {
 	case BackendVulkan:
 		if err := g.initializeVulkan(window, app, db); err != nil {
 			return err

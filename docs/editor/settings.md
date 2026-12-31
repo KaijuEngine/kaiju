@@ -45,6 +45,7 @@ For text, the packer combines referenced families with reachable CSS weights and
 Editor Settings control the behavior and appearance of the Kaiju Engine Editor itself. These settings are global and persist across projects.
 
 ### Display
+- On Windows x64, **Editor renderer (restart required)** selects **Vulkan** (default) or [**D3D12**](../engine/direct3d12.md#choose-the-editor-renderer) for all editor windows. Leave Settings to save, then restart the editor. Play and game builds keep using **Project → General → Renderer**.
 - **Refresh Rate**: Target frame rate for the editor (default: 60 FPS).
 - Enable **Use battery refresh rate** to set a separate frame rate on battery power.
 

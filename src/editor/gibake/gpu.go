@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"sync"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/offscreen"
 	"kaijuengine.com/tinybvh"
 )
@@ -122,7 +122,7 @@ func NewGPU(ctx context.Context, scene *Scene, backend string) (Tracer, error) {
 			return nil
 		}
 		var err error
-		if backend == "hardware" && os.Getenv("KAIJU_RENDERER") == "d3d12" {
+		if backend == "hardware" && rendering.ConfiguredBackend() == rendering.BackendD3D12 {
 			if runDXR == nil {
 				err = errors.New("DXR is unavailable on this platform")
 			} else {

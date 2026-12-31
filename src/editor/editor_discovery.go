@@ -114,6 +114,8 @@ func (l *liveAdapter) stageState() session.Args {
 func (l *liveAdapter) workspaceState() session.Args {
 	ed := l.ed
 	state := session.Args{"workspace": "", "workspaces": slices.Sorted(maps.Keys(ed.activeWorkspaces)), "stage": l.stageState()}
+	state["renderer"] = ed.host.Window.GpuInstance.PrimaryDevice().Backend()
+	state["rendererPreference"] = ed.settings.EditorRenderer
 	state["playtestAllowed"] = l.authorize(ActionEditorRunPlaytest) == nil
 	if ed.currentWorkspace == nil {
 		return state

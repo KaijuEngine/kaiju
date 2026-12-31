@@ -35,9 +35,12 @@ const (
 	StagePreviewAsk      = ""
 	StagePreviewStandard = "standard"
 	StagePreviewFaster   = "faster"
+
+	SupportsD3D12 = runtime.GOOS == "windows" && runtime.GOARCH == "amd64"
 )
 
 type Settings struct {
+	EditorRenderer        string
 	TouchpadMode          string
 	StagePreview          string
 	LastBuildMode         string   `visible:"false"`
@@ -152,6 +155,7 @@ type MCPSettings struct {
 // Struct tag defaults are informational for the Editor UI, we
 // must still explicitly set them in code.
 func (s *Settings) setDefaults() {
+	s.EditorRenderer = rendering.BackendVulkan
 	s.LastBuildMode = "debug"
 	s.RefreshRate = 60
 	s.BatteryRefreshRate = 60
@@ -319,13 +323,19 @@ func (s *Settings) decodeSettings(decoder *json.Decoder) error {
 	var stored struct {
 		*Settings
 		WebAPI         *MCPSettings
+		EditorRenderer json.RawMessage
 		UIScalePercent json.RawMessage
 	}
 	stored.Settings = s
 	if err := decoder.Decode(&stored); err != nil {
 		return err
 	}
-	// A malformed scale must not prevent loading the rest of the preferences.
+	// Invalid startup preferences must not prevent loading other settings.
+	var renderer string
+	s.EditorRenderer = rendering.BackendVulkan
+	if SupportsD3D12 && json.Unmarshal(stored.EditorRenderer, &renderer) == nil && renderer == rendering.BackendD3D12 {
+		s.EditorRenderer = renderer
+	}
 	var percent int
 	if json.Unmarshal(stored.UIScalePercent, &percent) != nil || percent < MinUIScalePercent || percent > MaxUIScalePercent {
 		percent = 0

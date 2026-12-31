@@ -4,6 +4,20 @@ Kaiju defaults to **Vulkan** for new and existing projects. Choose
 **D3D12** (Direct3D 12) for Windows x64 games in the editor. Players
 can launch the game directly without setting environment variables.
 
+## Choose the editor renderer
+
+On Windows x64, open **Settings → Editor → Display → Editor renderer**.
+Choose **Vulkan** (default) or **D3D12**, leave Settings to save, then
+restart the editor. The choice applies across projects. Play and game
+builds keep their separate project setting.
+
+If the editor fails to start with D3D12, launch it once with
+`KAIJU_RENDERER=vulkan`, save **Vulkan** in the editor settings and
+restart without the override. An explicit override also affects Play.
+
+In an attached session, `kaiju.editor.state().renderer` reports the
+active backend and `rendererPreference` reports the editor selection.
+
 ## Build and run a game
 
 1. Open [Settings → Project → General](../editor/settings.md#general-settings).

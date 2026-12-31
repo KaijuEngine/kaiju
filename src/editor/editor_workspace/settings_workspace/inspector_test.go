@@ -84,6 +84,9 @@ func TestInspectorBindings(t *testing.T) {
 					continue
 				}
 				path := prefix + field.Name
+				if path == "EditorRenderer" && !editor_settings.SupportsD3D12 {
+					continue
+				}
 				if v.Field(i).Kind() == reflect.Struct {
 					collect(v.Field(i), path+".")
 					continue

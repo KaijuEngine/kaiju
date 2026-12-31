@@ -18,7 +18,14 @@ const (
 // Desktop builds set this with -X before the game creates its first window.
 var defaultBackend = BackendVulkan
 
-func configuredBackend() string {
+// SetDefaultBackend selects the process default before creating any windows.
+// KAIJU_RENDERER still takes precedence. Child processes keep their own defaults.
+func SetDefaultBackend(name string) {
+	defaultBackend = name
+}
+
+// ConfiguredBackend reports the startup choice for new graphics devices.
+func ConfiguredBackend() string {
 	if runtime.GOOS == "js" {
 		return BackendWebGPU
 	}

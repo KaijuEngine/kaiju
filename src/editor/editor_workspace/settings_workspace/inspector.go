@@ -3,6 +3,7 @@ package settings_workspace
 import (
 	"cmp"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -38,7 +39,7 @@ func (f inspectorField) Kind() string {
 		return "uiScale"
 	case "EntryPointStage":
 		return "stage"
-	case "Renderer", "CrashReporting.Destination", "TouchpadMode", "StagePreview":
+	case "Renderer", "EditorRenderer", "CrashReporting.Destination", "TouchpadMode", "StagePreview":
 		return "select"
 	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
@@ -111,7 +112,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 		scaleLabel += fmt.Sprintf(" (override %g%%)", rendering.UIScale*100)
 		scaleHelp = "KAIJU_UI_SCALE overrides this setting. Restart without it to use the saved preference. " + scaleHelp
 	}
-	return []inspectorGroup{
+	groups := []inspectorGroup{
 		{"display", "Display", []inspectorField{
 			{"RefreshRate", "Refresh rate", "Caps the editor at up to 320 fps unless the battery rate applies. Zero removes the cap.", e.RefreshRate, "fps"},
 			{"StagePreview", "Stage preview", "On Vulkan GPUs without hardware ray queries, Ask when slow offers a faster preview below 30 FPS. Standard keeps native resolution. Faster lowers 3D resolution and skips some effects. Full quality and Camera passes override Faster.", e.StagePreview, ""},
@@ -170,6 +171,14 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"MCP.APIKey", "API key", "Sets the bearer token clients use to connect. Rotate replaces the key immediately. A blank field generates a new key.", e.MCP.APIKey, ""},
 		}},
 	}
+	if editor_settings.SupportsD3D12 {
+		help := "Choose Vulkan or DirectX 12 (D3D12) for all editor windows. Leave Settings to save, then restart the editor. Play and game builds use the project renderer."
+		if os.Getenv("KAIJU_RENDERER") != "" {
+			help = "KAIJU_RENDERER overrides this preference. Restart without it to use your choice. " + help
+		}
+		groups[0].Fields = slices.Insert(groups[0].Fields, 0, inspectorField{"EditorRenderer", "Editor renderer (restart required)", help, e.EditorRenderer, ""})
+	}
+	return groups
 }
 
 func (w *SettingsWorkspace) element(id string) *document.Element {
@@ -180,6 +189,12 @@ func (w *SettingsWorkspace) element(id string) *document.Element {
 func (w *SettingsWorkspace) syncStagePreview() {
 	values := []string{editor_settings.StagePreviewAsk, editor_settings.StagePreviewStandard, editor_settings.StagePreviewFaster}
 	w.element("StagePreview").UI.ToSelect().PickOptionWithoutEvent(max(0, slices.Index(values, w.editorSettings.StagePreview)))
+}
+
+func setupRendererSelector(sel *ui.Select, value string) {
+	sel.AddOption("Vulkan", rendering.BackendVulkan)
+	sel.AddOption("D3D12", rendering.BackendD3D12)
+	sel.PickOptionWithoutEvent(max(0, slices.Index([]string{rendering.BackendVulkan, rendering.BackendD3D12}, value)))
 }
 
 func (w *SettingsWorkspace) setupProjectSelectors() {
@@ -193,12 +208,9 @@ func (w *SettingsWorkspace) setupProjectSelectors() {
 	sel.AddOption("Standard", editor_settings.StagePreviewStandard)
 	sel.AddOption("Faster", editor_settings.StagePreviewFaster)
 	w.syncStagePreview()
-	sel = w.element("Renderer").UI.ToSelect()
-	sel.AddOption("Vulkan", rendering.BackendVulkan)
-	sel.AddOption("D3D12", rendering.BackendD3D12)
-	sel.PickOptionWithoutEvent(0)
-	if w.projectSettings.Renderer == rendering.BackendD3D12 {
-		sel.PickOptionWithoutEvent(1)
+	setupRendererSelector(w.element("Renderer").UI.ToSelect(), w.projectSettings.Renderer)
+	if editor_settings.SupportsD3D12 {
+		setupRendererSelector(w.element("EditorRenderer").UI.ToSelect(), w.editorSettings.EditorRenderer)
 	}
 
 	sel = w.element("CrashReporting.Destination").UI.ToSelect()
