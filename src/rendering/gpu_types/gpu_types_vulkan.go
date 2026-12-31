@@ -669,7 +669,7 @@ var (
 		vulkan_const.SampleCount16Bit,
 		vulkan_const.SampleCount32Bit,
 		vulkan_const.SampleCount64Bit,
-		vulkan_const.SampleCountFlagBitsMaxEnum,
+		0, // SampleSwapChainCount is resolved before Vulkan conversion.
 	}
 	_ = [unsafe.Sizeof(SampleCountFlagBits)/unsafe.Sizeof(SampleCountFlagBits[0]) - unsafe.Sizeof(vkSampleCountFlagBits)/unsafe.Sizeof(vkSampleCountFlagBits[0])]struct{}{}
 )
