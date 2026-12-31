@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine_entity_data/content_id"
+	"kaijuengine.com/framework"
 	"kaijuengine.com/matrix"
 )
 
@@ -34,6 +35,7 @@ func init() {
 	RegisterType[engine.EntityId]()
 	RegisterType[engine.Host]()
 	RegisterType[engine.UpdateId]()
+	RegisterType[framework.MorphWeight]()
 	RegisterType[content_id.Animation]()
 	RegisterType[content_id.Css]()
 	RegisterType[content_id.Font]()
