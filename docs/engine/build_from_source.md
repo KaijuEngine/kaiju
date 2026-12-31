@@ -318,6 +318,30 @@ Replace `RenderString` or `RenderFile` with `svg.Parse(data)` followed by
 `doc.Rasterize(width, height)` for a straight-alpha Go image. Use the normal
 texture cache to display an imported SVG.
 
+## KTX2 hardware regression tests
+
+The [Direct3D 12](direct3d12.md#verify-both-backends), [WebGPU](webgpu.md#browser-checks)
+and Android Vulkan checks compare 255 GPU texels per backend against
+[independent RGBA references](../../src/rendering/loaders/gltfcodec/basis/README.md#test-fixtures).
+They cover ETC1S, raw UASTC and Zstandard-compressed UASTC, including
+alpha and all four mip levels. Use `-count=1` so Go tests the connected hardware.
+
+For Android, connect one authorized ARM64 device with Vulkan ASTC LDR support.
+With multiple devices, set `ANDROID_SERIAL` to the desired serial from
+`adb devices`. Put `adb` and `glslc` on PATH and run from `src` on Windows,
+Linux or macOS.
+
+```powershell
+$env:KAIJU_TEST_ANDROID_ASTC = "1"
+go test -count=1 -v -run '^TestBasisTextureAndroidASTC$' ./rendering
+Remove-Item Env:KAIJU_TEST_ANDROID_ASTC
+```
+
+The host cross-compiles the Go test for Android, runs it over ADB in a
+temporary directory under `/data/local/tmp` and removes that directory
+on completion. The device uploads the KTX2 textures and samples them in a
+Vulkan compute shader. The test runs offscreen without installing an app.
+
 ## Audio
 
 Kaiju builds its SoLoud mixer and decoders from Go source. You can skip the native SoLoud build and remove any old `libsoloud` link flags from your build scripts.

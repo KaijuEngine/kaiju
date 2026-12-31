@@ -210,6 +210,17 @@ go test -tags=editor -count=1 -run '^TestStudioProbeD3D12$' ./editor/automation
 Remove-Item Env:KAIJU_TEST_D3D12
 ```
 
+To check KTX2 uploads on a physical Windows x64 GPU, put `dxc` on PATH
+and run this from `src`. Set `KAIJU_GPU_ID` to select a particular adapter.
+The test draws all four BC7 mip levels into a hidden window and checks
+the RGBA bytes of every texel against [independent references](../../src/rendering/loaders/gltfcodec/basis/README.md#test-fixtures).
+
+```powershell
+$env:KAIJU_TEST_D3D12_HARDWARE = "1"
+go test -count=1 -v -run '^TestBasisTextureD3D12$' ./rendering
+Remove-Item Env:KAIJU_TEST_D3D12_HARDWARE
+```
+
 To exercise the native DXR builds, skinned refits, compaction and
 dispatch readbacks on hardware, run the following from `src`.
 

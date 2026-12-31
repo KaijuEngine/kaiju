@@ -47,6 +47,7 @@ func TestWebGPUFrame(t *testing.T) {
 		}
 	}()
 
+	t.Run("basis_bc7", func(t *testing.T) { testWebBasisBC7(t, b) })
 	tex := &Texture{}
 	pixel := []byte{255, 16, 32, 255}
 	if err = b.uploadTexture(tex, &textures.TextureData{Width: 4, Height: 4, Dimensions: textures.TextureDimensions2, InternalFormat: textures.TextureInputTypeRgba8, Mem: bytes.Repeat(pixel, 16)}); err != nil {
