@@ -650,7 +650,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			valReload = func() {
 				color := matrix.Color{}
 				for j := range 4 {
-					color[j] = matrix.Float(v.Index(j).Float())
+					color[j] = float32(v.Index(j).Float())
 				}
 				setColorField(colorInput.Children[0], color)
 			}
