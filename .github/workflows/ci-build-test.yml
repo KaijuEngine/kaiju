@@ -45,10 +45,11 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: go test -race -count=1 ./matrix ./platform/concurrent
-      - name: Check F64 editor compilation and GPU layouts
+      - name: Check F64 editor compilation, Stage transform precision and GPU layouts
         working-directory: src
         run: |
           go build -tags=debug,editor,filedrop,rawsrc,F64 -o /dev/null ./
+          go test -count=1 -tags=debug,editor,filedrop,rawsrc,F64 -run '^TestTransformNumbers$' ./editor/editor_workspace/stage_workspace
           go test -tags=F64 ./rendering ./rendering/terrainvt ./registry/shader_data_registry
       - name: Check TinyBVH, mesh queries and visibility packets
         working-directory: src
