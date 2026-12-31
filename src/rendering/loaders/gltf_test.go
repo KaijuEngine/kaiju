@@ -815,10 +815,10 @@ func TestGLTFInvalidTriangleLists(t *testing.T) {
 		indices []uint32
 		want    string
 	}{
-		{"points", 0, nil, "unsupported glTF primitive mode 0"},
-		{"lines", 1, []uint32{0, 1}, "unsupported glTF primitive mode 1"},
-		{"strip", 5, []uint32{0, 1, 2, 3}, "unsupported glTF primitive mode 5"},
-		{"fan", 6, nil, "unsupported glTF primitive mode 6"},
+		{"unknown", 7, nil, "unsupported glTF primitive mode 7"},
+		{"lines", 1, []uint32{0, 1, 2}, "must be even"},
+		{"strip", 5, []uint32{0, 1}, "too few"},
+		{"fan", 6, []uint32{0, 1}, "too few"},
 		{"incomplete", 4, nil, "multiple of 3"},
 		{"incomplete indexed", 4, []uint32{0, 1, 2, 3}, "multiple of 3"},
 		{"out of range", 4, []uint32{0, 1, 4}, "out of range"},

@@ -73,7 +73,7 @@ func cookImportedGeometry(data meshImportPostProcData, settings vg.Settings, mod
 	total := 0
 	for i, m := range meshes {
 		alpha := data.meshes[i].MaterialAlphaMode
-		if len(m.Indexes) == 0 || m.HasUV1 || len(m.MorphTargets) != 0 || meshImportIsAnimated(data, i) || len(m.Joints) != 0 || len(m.Animations) != 0 ||
+		if m.Topology != "" || len(m.Indexes) == 0 || m.HasUV1 || len(m.MorphTargets) != 0 || meshImportIsAnimated(data, i) || len(m.Joints) != 0 || len(m.Animations) != 0 ||
 			(alpha != "" && alpha != "OPAQUE" && !(foliage && alpha == "MASK")) {
 			continue
 		}

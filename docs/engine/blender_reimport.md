@@ -12,6 +12,48 @@ Export a GLB into the project's **Imports** directory. Keep object names unique.
 
 Reimport refreshes cached geometry and the picking bounds for each open Stage instance. It keeps the model ID, surviving part keys, entity IDs, names, transforms, materials, shader overrides and components. New parts are available in Content. Reimport does not create or delete entities, reparent existing instances, or reset customized transforms to new source poses.
 
+## Select a glTF scene
+
+**Place Blender hierarchy** uses the file's default scene, or the first
+scene if the file omits a default. For a model with several scenes, choose
+**Place glTF scene** followed by its zero-based index and name in the Stage
+content menu. The imported model retains all parts, so placing a different
+scene keeps existing mesh references intact. Files without scenes use all
+root nodes.
+
+```lua
+kaiju.assets.place_model{id="Content/Views.glb", scene=1, linked=true}
+```
+
+Stage converts matrix transforms to editable translation, rotation and
+scale. It imports perspective and orthographic cameras and directional,
+point and spot lights from `KHR_lights_punctual`. Imported cameras start
+with **Is Main Camera** off. For an infinite perspective projection, Stage
+uses a finite far plane of at least 100,000 units. Local lights use inverse
+square attenuation, with automatic range when the file omits it. Shadow
+casting starts disabled. Tune these settings in the component inspector.
+
+In Go, pass `GLTFLoadOptions{Scene: &index}` to `loaders.GLTFWithOptions`.
+The result includes `SceneNames` and the selected `SceneRoots`. Node
+indices stay stable for skins and animations. Use `Node.InScene` when
+iterating the full node table. `AllScenes: true` loads the entire library.
+
+The loader supports sparse accessors, including a zero base and overrides
+on interleaved data. Triangle strips and fans become triangle lists. Line
+loops and strips become line lists. For points and lines, use the imported
+Material Studio graph, which preserves the matching draw topology. These
+parts do not provide triangle surfaces for navigation or texture baking.
+
+Import reports an unsupported required extension by name. Optional
+extensions can use the file's core fallback. To run both the direct loader
+and editor import tests, set `KAIJU_GLTF_SAMPLES` to a checkout of
+[glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets)
+and run this command from `src` with `glslc` on PATH.
+
+```powershell
+go test -count=1 -timeout=60m -parallel=5 -run TestKhronos ./rendering/loaders ./editor/project/project_database/content_database
+```
+
 ## Edit glTF materials and place variants
 
 A new glTF or GLB import creates editable Material Studio graphs. Open the

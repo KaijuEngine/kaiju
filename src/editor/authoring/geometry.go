@@ -16,6 +16,8 @@ import (
 	"kaijuengine.com/rendering/loaders/load_result"
 )
 
+var errNoTriangleSurface = errors.New("expected triangle mesh")
+
 // Geometry resolves the persisted mesh key without initializing an engine
 // host. Reuse a processed mesh in the live editor. A read-only project can
 // load its source geometry directly, without generating import products.
@@ -30,6 +32,9 @@ func (d *Document) geometryCached(key string, sets map[string]kaiju_mesh.KaijuMe
 	mesh, err := d.projectMeshCached(key, sets)
 	if err != nil {
 		return nil, nil, err
+	}
+	if mesh.Topology != "" {
+		return nil, nil, errNoTriangleSurface
 	}
 	verts, _ := rendering.BuildSkinBlends(mesh.Verts, mesh.AdditionalWeights, len(mesh.Joints))
 	return verts, mesh.Indexes, nil
@@ -113,7 +118,7 @@ func (d *Document) projectMeshCached(key string, cache map[string]kaiju_mesh.Kai
 	if !ok {
 		return kaiju_mesh.KaijuMesh{}, fmt.Errorf("mesh %q not found in %q", ref.Key, cc.Path)
 	}
-	if len(mesh.Indexes) == 0 || len(mesh.Indexes)%3 != 0 {
+	if len(mesh.Indexes) == 0 || mesh.Topology == "" && len(mesh.Indexes)%3 != 0 {
 		return kaiju_mesh.KaijuMesh{}, errors.New("expected triangle mesh")
 	}
 	for _, idx := range mesh.Indexes {
@@ -150,7 +155,7 @@ func (d *Document) meshSet(cc db.CachedContent) (set kaiju_mesh.KaijuMeshSet, er
 	var loaded load_result.Result
 	switch strings.ToLower(path.Ext(filename)) {
 	case ".gltf", ".glb":
-		loaded, err = loaders.GLTFWithOptions(filename, adb, loaders.GLTFLoadOptions{Workers: 1})
+		loaded, err = loaders.GLTFWithOptions(filename, adb, loaders.GLTFLoadOptions{Workers: 1, AllScenes: true})
 	case ".obj":
 		loaded, err = loaders.OBJ(filename, adb)
 	case ".fbx":

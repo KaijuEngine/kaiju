@@ -24,7 +24,9 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/loaders/gltf"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+	"kaijuengine.com/rendering/loaders/load_result"
 )
 
 const (
@@ -43,6 +45,7 @@ type meshFastGLTFPostProcData struct {
 }
 
 type meshFastGLTFSubmesh struct {
+	Topology          string
 	LegacyTint        bool
 	MaterialVariants  map[string]string
 	Key               string
@@ -84,7 +87,7 @@ func meshFastImportGLTF(src string) (ProcessedImport, error) {
 	if err != nil {
 		return ProcessedImport{}, err
 	}
-	if len(submeshes) == 0 {
+	if len(submeshes) == 0 && len(meshFastArrayField(doc, "cameras")) == 0 && gltfExtension(doc, "KHR_lights_punctual") == nil {
 		return ProcessedImport{}, NoMeshesInFileError{Path: src}
 	}
 	bin, err := meshFastGLTFImportBIN(src, doc, buffers, skipBufferViews, textureBytes)
@@ -202,6 +205,15 @@ func meshFastDecodeJSON(data []byte) (map[string]any, error) {
 	doc := map[string]any{}
 	if err := dec.Decode(&doc); err != nil {
 		return nil, err
+	}
+	if required, ok := doc["extensionsRequired"]; ok {
+		meta, err := json.Marshal(map[string]any{"extensionsRequired": required, "extensionsUsed": doc["extensionsUsed"]})
+		if err != nil {
+			return nil, err
+		}
+		if _, err = gltf.LoadGLTF(string(meta)); err != nil {
+			return nil, err
+		}
 	}
 	return doc, nil
 }
@@ -502,8 +514,25 @@ func meshFastGLTFSubmeshes(
 	doc map[string]any,
 	imageSources map[int]meshFastGLTFImageSource,
 ) ([]meshFastGLTFSubmesh, error) {
+	graph, err := modelScene(doc)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := graph.SelectScene(nil, true); err != nil {
+		return nil, err
+	}
+	return meshSceneParts(doc, imageSources, &graph)
+}
+
+func meshSceneParts(doc map[string]any, imageSources map[int]meshFastGLTFImageSource, graph *gltf.GLTF) ([]meshFastGLTFSubmesh, error) {
 	nodes := meshFastArrayField(doc, "nodes")
 	meshes := meshFastArrayField(doc, "meshes")
+	resolved := make([]load_result.Node, len(nodes))
+	for i := range nodes {
+		if err := graph.ResolveNode(i, &resolved[i]); err != nil {
+			return nil, err
+		}
+	}
 	animated := meshFastGLTFAnimatedNodes(doc)
 	usedKeys := map[string]int{}
 	out := []meshFastGLTFSubmesh{}
@@ -546,9 +575,22 @@ func meshFastGLTFSubmeshes(
 				name = fmt.Sprintf("%s_%d", name, primitiveIndex+1)
 			}
 			textures, textureImages := meshFastGLTFPrimitiveTextures(doc, primitive, imageSources)
-			position, rotation, scale := meshFastGLTFNodeTransform(node)
+			pose := resolved[nodeIndex]
+			position, rotation, scale := pose.Position, pose.Rotation.ToEuler(), pose.Scale
+			mode := 4
+			if _, ok := primitive["mode"]; ok {
+				mode, ok = meshFastIntField(primitive, "mode")
+				if !ok {
+					return nil, fmt.Errorf("invalid primitive mode")
+				}
+			}
+			topology, err := gltf.Topology(mode)
+			if err != nil {
+				return nil, err
+			}
 			triangles, masked := meshGeometryTriangles(doc, node, primitive)
 			out = append(out, meshFastGLTFSubmesh{
+				Topology:          topology,
 				Key:               kaiju_mesh.StableMeshKey(keyName, len(out), usedKeys),
 				Name:              name,
 				NodeName:          nodeName,
@@ -682,14 +724,17 @@ func meshFastGLTFAnimatedNodes(doc map[string]any) map[int]bool {
 	return animated
 }
 
-func meshFastGLTFNodeTransform(node map[string]any) (matrix.Vec3, matrix.Vec3, matrix.Vec3) {
-	position := meshFastVec3Field(node, "translation", matrix.Vec3Zero())
-	scale := meshFastVec3Field(node, "scale", matrix.Vec3One())
-	rotation := matrix.Vec3Zero()
-	if quat, ok := meshFastVec4Field(node, "rotation"); ok {
-		rotation = matrix.QuaternionFromXYZW(quat).ToEuler()
+// Decode just the scene metadata, leaving large buffers and image URIs out.
+func modelScene(doc map[string]any) (gltf.GLTF, error) {
+	fields := map[string]any{}
+	for _, key := range []string{"scene", "scenes", "nodes", "cameras", "extensions"} {
+		fields[key] = doc[key]
 	}
-	return position, rotation, scale
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return gltf.GLTF{}, err
+	}
+	return gltf.LoadGLTF(string(raw))
 }
 
 func writeGLTFProduct(
@@ -699,9 +744,7 @@ func writeGLTFProduct(
 	fs *project_file_system.FileSystem,
 	cache *Cache,
 ) error {
-	if len(data.submeshes) == 0 {
-		return nil
-	}
+
 	cc, err := cache.Read(res.Id)
 	if err != nil {
 		return err
@@ -748,6 +791,12 @@ func writeGLTFProduct(
 		return err
 	}
 	cc.Config.Mesh = cc.Config.Mesh.withSubmeshes(meshFastGLTFConfigSubmeshes(data.submeshes, materials, cc.Config.Mesh))
+	cc.Config.Mesh.SceneNames = nil
+	for _, raw := range meshFastArrayField(data.doc, "scenes") {
+		scene, _ := meshFastMap(raw)
+		name, _ := meshFastStringField(scene, "name")
+		cc.Config.Mesh.SceneNames = append(cc.Config.Mesh.SceneNames, name)
+	}
 	if err := WriteConfig(cc.Path, cc.Config, fs); err != nil {
 		return err
 	}
@@ -851,8 +900,8 @@ func meshFastGLTFMaterials(
 	defer batch.Close()
 	var sources []gltfMaterialSource
 	type binding struct {
-		index   int
-		skinned bool
+		geometry gltfMaterialGeometry
+		index    int
 	}
 	bound := map[binding]string{}
 	old := parent.Config.Mesh
@@ -870,6 +919,13 @@ func meshFastGLTFMaterials(
 		part := &data.submeshes[i]
 		previous := oldByKey[part.Key]
 		part.LegacyTint = previous.Material != "" && !previous.StudioFactors
+		primitive := gltfObject(gltfObject(data.doc, "meshes", part.Primitive.mesh), "primitives", part.Primitive.primitive)
+		geometry := gltfMaterialGeometry{topology: part.Topology, skinned: part.Skinned}
+		if part.Topology != "" {
+			attrs, _ := meshFastMap(primitive["attributes"])
+			geometry.noNormals = attrs["NORMAL"] == nil
+			geometry.noTangents = attrs["TANGENT"] == nil
+		}
 		bind := func(index int, existing string) (string, error) {
 			mat := gltfObject(data.doc, "materials", index)
 			if mat == nil && index != -1 {
@@ -878,11 +934,11 @@ func meshFastGLTFMaterials(
 			if existing != "" {
 				return existing, nil
 			}
-			signature := binding{index, part.Skinned}
+			signature := binding{geometry, index}
 			if id := bound[signature]; id != "" {
 				return id, nil
 			}
-			state, err := gltfStudioMaterial(data.doc, mat, part.Skinned, imageID)
+			state, err := gltfStudioMaterial(data.doc, mat, geometry, imageID)
 			if err != nil {
 				return "", err
 			}
@@ -906,7 +962,6 @@ func meshFastGLTFMaterials(
 			bound[signature] = id
 			return id, nil
 		}
-		primitive := gltfObject(gltfObject(data.doc, "meshes", part.Primitive.mesh), "primitives", part.Primitive.primitive)
 		index, ok := meshFastIntField(primitive, "material")
 		if !ok {
 			index = -1

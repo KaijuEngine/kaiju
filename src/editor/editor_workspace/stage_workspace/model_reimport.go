@@ -8,7 +8,6 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_stage_manager"
 	db "kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
@@ -19,87 +18,35 @@ func supportsModelLayout(cc db.CachedContent) bool {
 
 // Use the same detached plan and component validation as assets.place_model.
 func (w *StageWorkspace) placeMetadataModel(cc db.CachedContent) {
+	w.placeHierarchy(cc, true, nil)
+}
+
+func (w *StageWorkspace) placeModel(cc db.CachedContent) { w.placeHierarchy(cc, false, nil) }
+
+func (w *StageWorkspace) placeHierarchy(cc db.CachedContent, metadata bool, scene *int) {
 	history := w.ed.History()
 	if history.IsInTransaction() {
 		return
 	}
 	man := w.stageView.Manager()
 	doc := authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache(), Stage: man.Snapshot()}
-	placement, err := doc.PlaceModel(map[string]any{
-		"id": cc.Id(), "position": w.stageView.LookAtPoint(), "linked": true, "metadata": true,
-	})
+	options := map[string]any{"id": cc.Id(), "position": w.stageView.LookAtPoint(), "linked": true, "metadata": metadata}
+	if scene != nil {
+		options["scene"] = *scene
+	}
+	placement, err := doc.PlaceModel(options)
 	if err != nil {
-		slog.Error("planning Blender metadata placement", "error", err)
+		slog.Error("planning glTF placement", "error", err)
 		return
 	}
 	history.BeginTransaction()
 	if err := man.ApplyStage(w.ed.Project(), doc.Stage); err != nil {
 		history.RollbackTransaction()
-		slog.Error("placing Blender metadata hierarchy", "error", err)
+		slog.Error("placing glTF hierarchy", "error", err)
 		return
 	}
 	man.ClearSelection()
 	man.SelectEntityById(placement["id"].(string))
-	history.CommitTransaction()
-}
-
-func (w *StageWorkspace) placeModel(cc db.CachedContent) {
-	nodes, err := db.ModelLayout(w.ed.ProjectFileSystem(), cc, true)
-	if err != nil {
-		slog.Error("reading Blender layout", "error", err)
-		return
-	}
-	set, _, ok := w.readMeshSet(&cc)
-	if !ok {
-		return
-	}
-	history := w.ed.History()
-	if history.IsInTransaction() {
-		return
-	}
-	history.BeginTransaction()
-	man := w.stageView.Manager()
-	root := man.AddEntity(cc.Config.Name, w.stageView.LookAtPoint())
-	var spawn func(*editor_stage_manager.StageEntity, []db.ModelNode) bool
-	spawn = func(parent *editor_stage_manager.StageEntity, nodes []db.ModelNode) bool {
-		for _, n := range nodes {
-			var e *editor_stage_manager.StageEntity
-			if n.Key != "" {
-				mesh, ok := set.MeshByKey(n.Key)
-				if !ok {
-					return false
-				}
-				material := n.Material
-				if material == "" {
-					material = meshSubmeshMaterial(&cc, n.Key)
-				}
-				e = w.spawnMeshEntity(n.Name, kaiju_mesh.MeshRefString(cc.Id(), n.Key), material, mesh, matrix.Vec3Zero(), parent, false)
-				if e == nil {
-					return false
-				}
-			} else {
-				e = man.AddEntity(n.Name, matrix.Vec3Zero())
-				man.SetEntityParent(e, parent)
-			}
-			e.Transform.SetLocalPosition(n.Position)
-			e.Transform.SetRotation(n.Rotation)
-			e.Transform.SetScale(n.Scale)
-			if n.Key != "" {
-				man.RefitBVH(e)
-			}
-			if !spawn(e, n.Children) {
-				return false
-			}
-		}
-		return true
-	}
-	if !spawn(root, nodes) {
-		history.RollbackTransaction()
-		slog.Error("could not place Blender hierarchy", "path", cc.Path)
-		return
-	}
-	man.ClearSelection()
-	man.SelectEntity(root)
 	history.CommitTransaction()
 }
 

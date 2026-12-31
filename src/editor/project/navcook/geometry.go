@@ -96,7 +96,7 @@ func (x *snapshot) mesh(id string, m matrix.Mat4, area uint8) error {
 		x.meshes[ref.Asset] = set
 	}
 	mesh, ok := set.MeshByKey(ref.Key)
-	if !ok || len(mesh.Indexes) == 0 || len(mesh.Indexes)%3 != 0 {
+	if !ok || mesh.Topology != "" || len(mesh.Indexes) == 0 || len(mesh.Indexes)%3 != 0 {
 		return fmt.Errorf("invalid or missing navigation mesh %q", id)
 	}
 	origin := m.TransformPoint(matrix.Vec3{})

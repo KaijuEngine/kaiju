@@ -711,6 +711,15 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 				})
 			}
 			if supportsModelLayout(cc) {
+				if len(cc.Config.Mesh.SceneNames) > 1 {
+					for i, name := range cc.Config.Mesh.SceneNames {
+						label := fmt.Sprintf("Place glTF scene %d", i)
+						if name != "" {
+							label += " - " + name
+						}
+						options = append(options, context_menu.ContextMenuOption{Label: label, Call: func() { w.placeHierarchy(cc, false, &i) }})
+					}
+				}
 				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy", Call: func() { w.placeModel(cc) }})
 				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy with metadata", Call: func() { w.placeMetadataModel(cc) }})
 			}

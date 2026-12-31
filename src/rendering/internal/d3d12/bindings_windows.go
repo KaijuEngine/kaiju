@@ -464,7 +464,9 @@ func (d *Device) drawProgram(p *Program, mesh *Mesh, instances []byte, stride ui
 		bound.state = state
 		scalarCall(d.list, 25, state.state)
 		scalarCall(d.list, 30, state.signature)
-		if p.Lines {
+		if p.Points {
+			scalarCall(d.list, 20, 1)
+		} else if p.Lines {
 			scalarCall(d.list, 20, 2)
 		} else {
 			scalarCall(d.list, 20, 4)

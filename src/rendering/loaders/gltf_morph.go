@@ -71,63 +71,19 @@ func gltfReadMeshMorphTargets(doc *fullGLTF, task gltfPrimitiveTask, verts []ren
 }
 
 func gltfMorphDeltas(doc *fullGLTF, index int32, count, workers int) ([]matrix.Vec3, error) {
-	if index < 0 || int(index) >= len(doc.glTF.Accessors) {
-		return nil, fmt.Errorf("invalid accessor index %d", index)
+	acc, err := gltfAccessor(doc, index)
+	if err != nil {
+		return nil, err
 	}
-	a := &doc.glTF.Accessors[index]
-	if a.Type != gltf.VEC3 || a.ComponentType != gltf.FLOAT || int(a.Count) != count {
+	if acc.accessor.Type != gltf.VEC3 || acc.accessor.ComponentType != gltf.FLOAT || int(acc.accessor.Count) != count {
 		return nil, fmt.Errorf("expected %d FLOAT VEC3 deltas", count)
 	}
 	out := make([]matrix.Vec3, count)
-	if a.BufferView != -1 {
-		base, err := gltfAccessor(doc, index)
-		if err != nil {
-			return nil, err
+	gltfParallelFor(count, workers, 8192, func(from, to int) {
+		for i := from; i < to; i++ {
+			out[i] = matrix.Vec3{acc.float(i, 0), acc.float(i, 1), acc.float(i, 2)}
 		}
-		gltfParallelFor(count, workers, 8192, func(from, to int) {
-			for i := from; i < to; i++ {
-				out[i] = matrix.Vec3{base.float(i, 0), base.float(i, 1), base.float(i, 2)}
-			}
-		})
-	} else if a.ByteOffset != 0 {
-		return nil, fmt.Errorf("byte offset without a base buffer view")
-	}
-
-	// Sparse values replace selected entries of the dense or zero base.
-	s := a.Sparse
-	if s == nil {
-		return out, nil
-	}
-	if s.Count <= 0 || s.Count > a.Count || s.Indices.BufferView == nil || s.Values.BufferView == nil {
-		return nil, fmt.Errorf("invalid sparse count or missing buffer view")
-	}
-	ct := s.Indices.ComponentType
-	if ct != gltf.UNSIGNED_BYTE && ct != gltf.UNSIGNED_SHORT && ct != gltf.UNSIGNED_INT {
-		return nil, fmt.Errorf("invalid sparse index component type %d", ct)
-	}
-	indices, err := gltfBufferAccessor(doc, index, &gltf.Accessor{
-		BufferView: *s.Indices.BufferView, ByteOffset: s.Indices.ByteOffset,
-		ComponentType: ct, Type: gltf.SCALAR, Count: s.Count,
 	})
-	if err != nil {
-		return nil, err
-	}
-	values, err := gltfBufferAccessor(doc, index, &gltf.Accessor{
-		BufferView: *s.Values.BufferView, ByteOffset: s.Values.ByteOffset,
-		ComponentType: gltf.FLOAT, Type: gltf.VEC3, Count: s.Count,
-	})
-	if err != nil {
-		return nil, err
-	}
-	var prev uint32
-	for i := range int(s.Count) {
-		idx := indices.uint32(i, 0)
-		if idx >= uint32(count) || (i > 0 && idx <= prev) {
-			return nil, fmt.Errorf("invalid sparse index %d at element %d", idx, i)
-		}
-		out[idx] = matrix.Vec3{values.float(i, 0), values.float(i, 1), values.float(i, 2)}
-		prev = idx
-	}
 	return out, nil
 }
 

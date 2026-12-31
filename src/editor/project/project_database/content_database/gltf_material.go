@@ -136,8 +136,14 @@ func (b *gltfGraph) sample(id string, info map[string]any) (string, error) {
 	return b.op(id+"Sample", "sample", tex, smp, uv), nil
 }
 
-func gltfStudioMaterial(doc, mat map[string]any, skinned bool, imageID func(int) string) (ms.State, error) {
-	s := ms.State{PBR: true, Skinned: skinned, Blend: "opaque", Cutoff: .5, Shadows: true}
+// Points and lines have no surface from which to generate missing normals or tangents.
+type gltfMaterialGeometry struct {
+	topology                       string
+	skinned, noNormals, noTangents bool
+}
+
+func gltfStudioMaterial(doc, mat map[string]any, geometry gltfMaterialGeometry, imageID func(int) string) (ms.State, error) {
+	s := ms.State{PBR: true, Skinned: geometry.skinned, Blend: "opaque", Cutoff: .5, Shadows: geometry.topology == "", Topology: geometry.topology}
 	s.TwoSided, _ = mat["doubleSided"].(bool)
 	switch mat["alphaMode"] {
 	case "MASK":
@@ -150,7 +156,8 @@ func gltfStudioMaterial(doc, mat map[string]any, skinned bool, imageID func(int)
 		s.Shadows = false
 	}
 	domain := m.DomainSurface
-	if gltfExtension(mat, "KHR_materials_unlit") != nil {
+	unlit := gltfExtension(mat, "KHR_materials_unlit") != nil
+	if unlit || geometry.noNormals {
 		domain = m.DomainUnlit
 		s.PBR = false
 	}
@@ -204,14 +211,18 @@ func gltfStudioMaterial(doc, mat map[string]any, skinned bool, imageID func(int)
 			b.graph.Nodes = append(b.graph.Nodes, m.Constant("white", m.Float, 1))
 			out["occlusion"] = b.op("ambient", "mix", "white", b.op("occlusionR", "x", ao), b.parameter("strength", m.Float, "", gltfNumber(info, "strength", 1)))
 		}
-		info, _ = meshFastMap(mat["normalTexture"])
-		normal, err := b.sample("normal", info)
-		if err != nil {
-			return s, err
+		if !geometry.noTangents {
+			info, _ = meshFastMap(mat["normalTexture"])
+			normal, err := b.sample("normal", info)
+			if err != nil {
+				return s, err
+			}
+			if normal != "" {
+				out["normal_map"] = b.op("scaledNormal", "scale_normal_map", normal, b.parameter("normalScale", m.Float, "", gltfNumber(info, "scale", 1)))
+			}
 		}
-		if normal != "" {
-			out["normal_map"] = b.op("scaledNormal", "scale_normal_map", normal, b.parameter("normalScale", m.Float, "", gltfNumber(info, "scale", 1)))
-		}
+	}
+	if !unlit {
 		factor := meshFastVec3Field(mat, "emissiveFactor", matrix.Vec3{})
 		emission := b.parameter("emissive", m.Color, "", factor[:]...)
 		info, _ = meshFastMap(mat["emissiveTexture"])
@@ -222,7 +233,11 @@ func gltfStudioMaterial(doc, mat map[string]any, skinned bool, imageID func(int)
 		if light != "" {
 			emission = b.op("radiance", "mul", emission, b.op("linearLight", "srgb_to_linear", b.op("lightRGB", "rgb", light)))
 		}
-		out["emission"] = emission
+		if geometry.noNormals {
+			out["color"] = b.op("litColor", "add", color, emission)
+		} else {
+			out["emission"] = emission
+		}
 	}
 	ms.Arrange(&b.graph)
 	s.Doc = b.graph

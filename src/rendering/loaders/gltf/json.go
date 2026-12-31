@@ -38,7 +38,11 @@ type Node struct {
 	Translation *matrix.Vec3   `json:"translation"`
 	Weights     []float32      `json:"weights"`
 	Extras      map[string]any `json:"extras"`
-	//Extensions  interface{}       `json:"extensions"`
+	Extensions  struct {
+		Light *struct {
+			Index *int32 `json:"light"`
+		} `json:"KHR_lights_punctual"`
+	} `json:"extensions"`
 }
 
 type ChannelTarget struct {
@@ -230,6 +234,13 @@ type Buffer struct {
 }
 
 type GLTF struct {
+	ExtensionsRequired []string             `json:"extensionsRequired"`
+	Cameras            []load_result.Camera `json:"cameras"`
+	Extensions         struct {
+		Lights struct {
+			Lights []Light `json:"lights"`
+		} `json:"KHR_lights_punctual"`
+	} `json:"extensions"`
 	Extras         any          `json:"extras"`
 	Asset          Asset        `json:"asset"`
 	ExtensionsUsed []string     `json:"extensionsUsed"`
@@ -251,5 +262,8 @@ type GLTF struct {
 func LoadGLTF(jsonStr string) (GLTF, error) {
 	var gltf GLTF
 	err := json.NewDecoder(strings.NewReader(jsonStr)).Decode(&gltf)
+	if err == nil {
+		err = gltf.ValidateExtensions()
+	}
 	return gltf, err
 }

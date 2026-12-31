@@ -140,6 +140,9 @@ func (d *Document) bakeProjectMesh(key string, deps map[string]string) (kaiju_me
 	if err != nil {
 		return kaiju_mesh.KaijuMesh{}, err
 	}
+	if mesh.Topology != "" {
+		return kaiju_mesh.KaijuMesh{}, errors.New("baking requires triangle geometry")
+	}
 	if deps != nil {
 		deps[id] = digest
 	}

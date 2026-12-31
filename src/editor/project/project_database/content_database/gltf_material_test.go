@@ -12,31 +12,12 @@ import (
 
 	"kaijuengine.com/editor/authoring/materialcook"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/loaders"
 	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
-
-// Exercise alternate encodings too. Only classify known decoder failures
-// after actually trying the import. Graph or binding errors always fail.
-func checkSampleError(t *testing.T, name string, err error) {
-	t.Helper()
-	if err == nil {
-		return
-	}
-	msg := err.Error()
-	switch {
-	case strings.Contains(msg, "unsupported KHR_texture_basisu") && strings.Contains(msg, "without fallback"):
-	case strings.Contains(name, "KTX-BasisU") && strings.Contains(msg, ".ktx2"):
-	case strings.Contains(name, "Meshopt") && strings.Contains(msg, "exceeds glb BIN chunk"):
-	case strings.Contains(name, "Draco") && strings.Contains(msg, "invalid buffer view -1"):
-	case (strings.Contains(name, "Quantized") || strings.Contains(name, "MeshoptCubeTest")) && strings.Contains(msg, "accessor must be VEC3/5126"):
-	case strings.Contains(name, "PrimitiveMode") && strings.Contains(msg, "unsupported glTF primitive mode"):
-	default:
-		t.Fatal(err)
-	}
-	t.Skipf("unsupported encoding: %v", err)
-}
 
 // Use every published encoding, including embedded and binary assets. Each
 // import gets its own empty project so no sample can reuse a previous result.
@@ -55,19 +36,53 @@ func TestKhronosMaterialSamples(t *testing.T) {
 			count++
 			rel, _ := filepath.Rel(filepath.Join(root, "Models"), file)
 			t.Run(filepath.ToSlash(rel), func(t *testing.T) {
+				t.Parallel()
 				fs, _ := newEmptyMeshImportProjectFileSystem(t, "sample")
 				cache := New()
+				db, err := assets.NewFileDatabase(filepath.Dir(file))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				source, sourceErr := loaders.GLTFWithOptions(filepath.Base(file), db, loaders.GLTFLoadOptions{AllScenes: true, Workers: 1})
 				result, err := Import(file, fs, &cache, "")
-				checkSampleError(t, rel, err)
+				if err != nil && strings.Contains(err.Error(), "unsupported required glTF extension") {
+					if sourceErr == nil || !strings.Contains(sourceErr.Error(), "unsupported required glTF extension") {
+						t.Fatalf("editor rejected %v, source loader returned %v", err, sourceErr)
+					}
+					t.Logf("rejected required extension: %v", err)
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sourceErr != nil {
+					t.Fatal(sourceErr)
+				}
 				raw, err := fs.ReadFile(result[0].ContentPath().String())
 				if err != nil {
 					t.Fatal(err)
+				}
+				model, err := cache.Read(result[0].Id)
+				if err != nil || model.Config.Mesh == nil {
+					t.Fatalf("missing model: %v", err)
+				}
+				for i := range max(1, len(model.Config.Mesh.SceneNames)) {
+					var scene *int
+					if len(model.Config.Mesh.SceneNames) > 0 {
+						scene = &i
+					}
+					nodes, err := ReadModelScene(t.Context(), fs, model, false, false, scene)
+					if err != nil || len(nodes) == 0 {
+						t.Fatalf("scene %d: empty layout or error: %v", i, err)
+					}
 				}
 				mats := cache.ListByType("Material")
 				if len(mats) == 0 {
 					t.Fatal("missing materials")
 				}
 				ids := map[string]bool{}
+				topologies := map[string]string{}
 				for _, entry := range mats {
 					data, err := fs.ReadFile(entry.Path)
 					if err != nil {
@@ -95,17 +110,35 @@ func TestKhronosMaterialSamples(t *testing.T) {
 							t.Fatalf("unresolved texture %q", slot.Texture)
 						}
 					}
+					if product.Topology != state.Topology {
+						t.Fatal("Studio topology mismatch")
+					}
+					topologies[entry.Id()] = product.Topology
 					ids[entry.Id()] = true
 				}
 				t.Logf("editable materials %d/%d", len(ids), len(mats))
 				set, err := km.DeserializeSet(raw)
-				checkSampleError(t, rel, err)
-				for _, mesh := range set.Meshes {
+				if err != nil {
+					t.Fatal(err)
+				}
+				// A reopened Stage may resolve keys against the original file
+				// instead of a cached GLB product. Both must address the same parts.
+				originals := km.LoadedResultToKaijuMesh(source)
+				if len(originals) != len(set.Meshes) {
+					t.Fatal("source and imported mesh counts differ")
+				}
+				for i, mesh := range set.Meshes {
+					if originals[i].Key != mesh.Key || originals[i].Topology != mesh.Topology {
+						t.Fatalf("source part %d %q/%s differs from imported %q/%s", i, originals[i].Key, originals[i].Topology, mesh.Key, mesh.Topology)
+					}
+					if mesh.Topology != topologies[mesh.Material] {
+						t.Fatalf("wrong topology for %s: %s", mesh.Key, mesh.Topology)
+					}
 					if !ids[mesh.Material] {
 						t.Fatalf("missing base binding %q", mesh.Material)
 					}
 					for name, id := range mesh.MaterialVariants {
-						if !ids[id] || mesh.MaterialForVariant(name) != id {
+						if !ids[id] || mesh.MaterialForVariant(name) != id || topologies[id] != mesh.Topology {
 							t.Fatal("missing variant", name)
 						}
 					}
@@ -118,6 +151,22 @@ func TestKhronosMaterialSamples(t *testing.T) {
 	}
 	if count == 0 {
 		t.Fatal("no sample files")
+	}
+}
+
+func TestGLTFLineLighting(t *testing.T) {
+	for _, tc := range []struct{ noNormals, noTangents bool }{{true, true}, {false, true}, {false, false}} {
+		geometry := gltfMaterialGeometry{topology: "Lines", noNormals: tc.noNormals, noTangents: tc.noTangents}
+		state, err := gltfStudioMaterial(nil, nil, geometry, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Topology != "Lines" || state.Shadows || state.PBR == tc.noNormals || (state.Doc.Outputs["color"] == "litColor") != tc.noNormals {
+			t.Fatalf("bad line material for %+v: %+v", tc, state.Doc.Outputs)
+		}
+		if err := ms.ValidateSource(state); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -246,7 +295,7 @@ func TestGLTFStudioChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 	mat := gltfObject(doc, "materials", 0)
-	s, err := gltfStudioMaterial(doc, mat, true, func(i int) string { return []string{"color.png", "data.png"}[i] })
+	s, err := gltfStudioMaterial(doc, mat, gltfMaterialGeometry{skinned: true}, func(i int) string { return []string{"color.png", "data.png"}[i] })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +360,7 @@ func TestGLTFStudioChannels(t *testing.T) {
 }
 
 func TestGLTFStudioDefaultsAndUnlit(t *testing.T) {
-	s, err := gltfStudioMaterial(nil, nil, false, nil)
+	s, err := gltfStudioMaterial(nil, nil, gltfMaterialGeometry{}, nil)
 	if err != nil || !s.PBR || s.TwoSided || s.Blend != "opaque" || s.Doc.Outputs["opacity"] != "" {
 		t.Fatalf("default material: %v %v", s.Blend, err)
 	}
@@ -325,7 +374,7 @@ func TestGLTFStudioDefaultsAndUnlit(t *testing.T) {
 		t.Fatal(err)
 	}
 	mat := gltfObject(doc, "materials", 0)
-	s, err = gltfStudioMaterial(doc, mat, false, func(i int) string {
+	s, err = gltfStudioMaterial(doc, mat, gltfMaterialGeometry{}, func(i int) string {
 		if i != 1 {
 			t.Errorf("expected WebP source, got %d", i)
 		}

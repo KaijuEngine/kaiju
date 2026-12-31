@@ -42,6 +42,7 @@ type surface struct {
 	source    []rendering.Vertex
 	vertices  []matrix.Vec3
 	indices   []uint32
+	topology  string
 	id, name  string
 	color     matrix.Vec3
 }
@@ -101,8 +102,9 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 		model := matrix.Mat4Identity()
 		model.Scale(e.Scale)
 		model.Rotate(e.Rotation)
-		model.Translate(e.Position)
 		model.MultiplyAssign(parent)
+		// Stage positions are offsets along world axes, as in Transform.SetPosition.
+		model.SetTranslation(parent.ExtractPosition().Add(e.Position))
 		if camera != "" && (e.Name == camera || e.Id == camera) {
 			if s.cameraFound {
 				return errors.New("multiple cameras match, provide an ID")
@@ -142,7 +144,7 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 			if s.vertices > 2000000 || s.indices > 3000000 {
 				return errors.New("preview mesh budget exceeded")
 			}
-			obj := surface{vertices: make([]matrix.Vec3, len(verts)), indices: ids, id: e.Id, name: e.Name, color: matrix.Vec3{.86, .87, .89}}
+			obj := surface{vertices: make([]matrix.Vec3, len(verts)), indices: ids, topology: data.Topology, id: e.Id, name: e.Name, color: matrix.Vec3{.86, .87, .89}}
 			if s.materials != nil {
 				material, err := s.material(d, &e)
 				if err != nil {
@@ -177,6 +179,23 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 		}
 	}
 	return nil
+}
+
+// The diagnostic tile shader only consumes triangles. Split a one-pixel
+// screen-space point or line into two, retaining each endpoint's depth and UV.
+func previewStroke(a, b matrix.Vec3, ai, bi uint32, second bool) (matrix.Vec3, matrix.Vec3, matrix.Vec3, [3]uint32) {
+	offset := matrix.Vec3{a[1] - b[1], b[0] - a[0], 0}
+	if offset.LengthSquared() == 0 {
+		a[0], a[1] = matrix.Floor(a[0]), matrix.Floor(a[1])+.5
+		b = a
+		b[0]++
+		offset = matrix.Vec3{0, 1, 0}
+	}
+	offset = offset.Normal().Scale(.5)
+	if second {
+		return a.Add(offset), b.Subtract(offset), b.Add(offset), [3]uint32{ai, bi, bi}
+	}
+	return a.Add(offset), a.Subtract(offset), b.Subtract(offset), [3]uint32{ai, ai, bi}
 }
 
 func bits(f matrix.Float) uint32 { return math.Float32bits(float32(f)) }
@@ -227,14 +246,32 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 			z := -1 / p[2]
 			projected[idx] = matrix.Vec3{matrix.Float(width)*.5 + focal*p[0]*z, matrix.Float(height)*.5 - focal*p[1]*z, z}
 		}
-		if len(obj.indices)%3 != 0 {
-			return mcp.Result{}, errors.New("expected triangle mesh")
+		step := 3
+		switch obj.topology {
+		case "Points":
+			step = 1
+		case "Lines":
+			step = 2
 		}
-		for j := 0; j < len(obj.indices); j += 3 {
-			if j%3072 == 0 && ctx.Err() != nil {
+		if len(obj.indices)%step != 0 {
+			return mcp.Result{}, errors.New("invalid primitive index count")
+		}
+		triangles := len(obj.indices) / step
+		if step < 3 {
+			triangles *= 2
+		}
+		for j := range triangles {
+			if j%1024 == 0 && ctx.Err() != nil {
 				return mcp.Result{}, ctx.Err()
 			}
-			ai, bi, ci := obj.indices[j], obj.indices[j+1], obj.indices[j+2]
+			var ids [3]uint32
+			if step == 3 {
+				ids = [3]uint32(obj.indices[j*3 : j*3+3])
+			} else {
+				k := j / 2 * step
+				ids = [3]uint32{obj.indices[k], obj.indices[k+step-1], obj.indices[k]}
+			}
+			ai, bi, ci := ids[0], ids[1], ids[2]
 			if uint64(max(ai, bi, ci)) >= uint64(len(projected)) {
 				return mcp.Result{}, errors.New("invalid mesh index")
 			}
@@ -242,13 +279,19 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 			if min(a[2], b[2], c[2]) == 0 {
 				continue
 			}
+			if step < 3 {
+				a, b, c, ids = previewStroke(a, b, ai, bi, j%2 != 0)
+			}
 			lo, hi := matrix.Vec3Min(a, b, c), matrix.Vec3Max(a, b, c)
 			left, right := max(0, int(lo[0]/16)), min(nx-1, int(hi[0]/16))
 			top, bottom := max(0, int(lo[1]/16)), min(ny-1, int(hi[1]/16))
 			if left > right || top > bottom {
 				continue
 			}
-			normal := obj.vertices[bi].Subtract(obj.vertices[ai]).Cross(obj.vertices[ci].Subtract(obj.vertices[ai])).Normal()
+			normal := s.eye.Subtract(obj.vertices[ai]).Normal()
+			if step == 3 {
+				normal = obj.vertices[bi].Subtract(obj.vertices[ai]).Cross(obj.vertices[ci].Subtract(obj.vertices[ai])).Normal()
+			}
 			if normal.Dot(s.eye.Subtract(obj.vertices[ai])) < 0 {
 				normal = normal.Negative()
 			}
@@ -273,7 +316,7 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 				}
 				words = append(words, addr, lit)
 				if addr != 0 {
-					for _, index := range obj.indices[j : j+3] {
+					for _, index := range ids {
 						uv := obj.source[index].UV0
 						words = append(words, bits(uv[0]), bits(uv[1]))
 					}

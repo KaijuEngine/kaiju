@@ -41,7 +41,7 @@ func (r *meshReplacement) verify(root *pfs.FileSystem, cc CachedContent) (err er
 			err = fmt.Errorf("invalid converted mesh: %v", v)
 		}
 	}()
-	if len(r.keys) == 0 {
+	if len(r.keys) == 0 && (r.seed.Mesh == nil || len(r.seed.Mesh.Submeshes) != 0) {
 		return errors.New("reimport would remove submeshes, remap renamed keys or restore the missing objects")
 	}
 	if cc.Id() != r.seed.ID || cc.Config.Mesh == nil || len(cc.Config.Mesh.Submeshes) < len(r.keys) {
@@ -54,6 +54,10 @@ func (r *meshReplacement) verify(root *pfs.FileSystem, cc CachedContent) (err er
 	}
 	raw, err := root.ReadFile(cc.Product)
 	if err != nil {
+		return err
+	}
+	if len(r.keys) == 0 {
+		_, err = modelLayout(context.Background(), raw, "scene.glb", cc.Config.Mesh, false, false)
 		return err
 	}
 	if _, err = kaiju_mesh.DeserializeSet(raw); err != nil {
@@ -118,7 +122,7 @@ func PlanModelReimportContext(ctx context.Context, root *pfs.FileSystem, cc Cach
 	if err != nil {
 		return nil, diff, err
 	}
-	if len(parts) == 0 {
+	if len(parts) == 0 && len(meshFastArrayField(doc, "cameras")) == 0 && gltfExtension(doc, "KHR_lights_punctual") == nil {
 		return nil, diff, NoMeshesInFileError{Path: source}
 	}
 	old := map[string]MeshSubmeshConfig{}
@@ -190,7 +194,7 @@ func PlanModelReimportContext(ctx context.Context, root *pfs.FileSystem, cc Cach
 	}
 	// A bare asset ID always resolves the first part. Refuse to silently
 	// redirect references to what used to be a single model.
-	if len(cfg.Mesh.Submeshes) == 1 && cfg.Mesh.Submeshes[0].Key != parts[0].Key && len(diff.Removed) == 0 {
+	if len(parts) > 0 && len(cfg.Mesh.Submeshes) == 1 && cfg.Mesh.Submeshes[0].Key != parts[0].Key && len(diff.Removed) == 0 {
 		return nil, diff, errors.New("keep the original model first for unqualified mesh references")
 	}
 	cfg.Mesh.Submeshes = slices.Clone(diff.Parts)

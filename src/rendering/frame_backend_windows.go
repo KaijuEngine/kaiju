@@ -759,6 +759,7 @@ func directProgram(mat *Material, wireframe bool, cascade int) d3d12.Program {
 		UIBlend:  uiBlend,
 		Additive: name == "vfx_additive", Distortion: name == "vfx_distortion", Integer: isEditorIDPass(name),
 		Wireframe:    wireframe || raster.PolygonMode == gpu_enums.PolygonModeLine,
+		Points:       pipe.InputAssembly.Topology == gpu_enums.PrimitiveTopologyPointList,
 		Lines:        pipe.InputAssembly.Topology == gpu_enums.PrimitiveTopologyLineList,
 		DepthCompare: uint32(pipe.DepthStencil.DepthCompareOp) + 1,
 		Cull:         !wireframe && raster.CullMode != gpu_enums.CullModeNone, FrontCCW: ccw,

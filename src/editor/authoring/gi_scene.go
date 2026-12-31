@@ -379,6 +379,9 @@ func (d *Document) GIScene(ctx context.Context, cfg lighting.Config, platform st
 		if !ok {
 			var err error
 			g.vertices, g.indices, err = d.geometryCached(e.Mesh, sets)
+			if err == errNoTriangleSurface {
+				return nil
+			}
 			if err != nil {
 				return err
 			}

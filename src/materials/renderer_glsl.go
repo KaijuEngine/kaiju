@@ -15,6 +15,7 @@ import (
 // builder resolves the same includes as the native shaders. A zero value
 // produces an opaque, rigid mesh with author-supplied final color.
 type RendererGLSL struct {
+	Points           bool
 	Skinned          bool
 	Blend            string // opaque (default), masked, transparent (weighted OIT) or additive (One, One)
 	TwoSided         bool
@@ -525,6 +526,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 			e.block(meshShadowPosition)
 		} else {
 			e.write("    gl_Position = projection * view * point;")
+			if e.Points {
+				e.write("    gl_PointSize = 1.0;")
+			}
 		}
 		if e.Picking {
 			e.write("    fragPickID = pickID;")

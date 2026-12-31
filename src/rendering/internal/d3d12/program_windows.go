@@ -32,7 +32,7 @@ const (
 type Program struct {
 	UIBlend                                          UIBlend
 	mipFormat                                        uint32
-	Lines, Wireframe                                 bool
+	Points, Lines, Wireframe                         bool
 	DepthCompare                                     uint32
 	Distortion, Motion                               bool
 	VS, PS                                           []byte // immutable for the lifetime of the program
@@ -80,7 +80,7 @@ type pipelineKey struct {
 	uiBlend                                             UIBlend
 	paged                                               bool
 	mipFormat                                           uint32
-	lines, wireframe                                    bool
+	points, lines, wireframe                            bool
 	depthCompare                                        uint32
 	probeCount                                          uint32
 	distortion, motion                                  bool
@@ -100,6 +100,7 @@ func (g *graphicsCache) keyFor(p *Program, b Bindings) (pipelineKey, error) {
 	k.vs, k.ps = g.digest(p.VS), g.digest(p.PS)
 	k.paged = b.placementSource != 0
 	k.oit, k.depthOnly, k.integer = p.OIT, p.DepthOnly, p.Integer
+	k.points = p.Points
 	k.lines, k.wireframe, k.depthCompare = p.Lines, p.Wireframe, p.DepthCompare
 	k.mipFormat = p.mipFormat
 	k.motion = p.Motion
@@ -246,7 +247,9 @@ func (d *Device) graphicsPipeline(k *pipelineKey, p *Program) (pipeline, error) 
 	if p.Wireframe {
 		desc.raster.fill = 2
 	}
-	if p.Lines {
+	if p.Points {
+		desc.topology = 1
+	} else if p.Lines {
 		desc.topology = 2
 	}
 	if p.Cull {

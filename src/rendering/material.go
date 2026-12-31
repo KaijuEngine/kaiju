@@ -58,18 +58,18 @@ type Material struct {
 // Keep only the external bindings. Retaining MaterialData here would also
 // keep every old copy of the inline shader modules alive after hot reload.
 type materialProgramConfig struct {
-	virtual                 []VirtualTextureBinding
-	feedback                bool
-	sentinel                *Texture
-	pass, pipeline, prepass string
-	twoSided                bool
-	textures                []MaterialTextureData
-	overrides               map[string]string
+	virtual                           []VirtualTextureBinding
+	feedback                          bool
+	sentinel                          *Texture
+	pass, pipeline, prepass, topology string
+	twoSided                          bool
+	textures                          []MaterialTextureData
+	overrides                         map[string]string
 }
 
 func (m *Material) matchesProgram(d MaterialData) bool {
 	c := m.programConfig
-	return c != nil && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline && c.twoSided == d.TwoSided &&
+	return c != nil && c.pass == d.RenderPass && c.topology == d.Topology && c.pipeline == d.ShaderPipeline && c.twoSided == d.TwoSided &&
 		c.prepass == d.PrepassMaterial && slices.Equal(c.textures, d.Textures) &&
 		maps.Equal(c.overrides, d.ViewModeOverrides) && d.Program != nil &&
 		slices.Equal(c.virtual, d.Program.VirtualTextures)
@@ -111,6 +111,7 @@ type MaterialTextureData struct {
 }
 
 type MaterialData struct {
+	Topology          string                  `visible:"false" json:",omitempty"`
 	Camera            *lighting.CameraProgram `visible:"false" json:",omitempty"`
 	Program           *MaterialProgram        `visible:"false" json:",omitempty"`
 	Shader            string                  `options:""` // Blank = fallback
@@ -263,7 +264,7 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 				sentinel: sentinel,
 				virtual:  slices.Clone(d.Program.VirtualTextures),
 				feedback: d.Program.VirtualFeedback != nil && device.SupportsVirtualTextureFeedback(),
-				pass:     d.RenderPass, pipeline: d.ShaderPipeline, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
+				pass:     d.RenderPass, pipeline: d.ShaderPipeline, topology: d.Topology, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
 				textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
 			}
 		}
@@ -294,6 +295,9 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 	}
 	if err := unmarshallJsonFile(assets, d.ShaderPipeline, &sp); err != nil {
 		return c, err
+	}
+	if d.Topology != "" {
+		sp.InputAssembly.Topology = d.Topology
 	}
 	if d.TwoSided {
 		sp.Rasterization.CullMode = "None"

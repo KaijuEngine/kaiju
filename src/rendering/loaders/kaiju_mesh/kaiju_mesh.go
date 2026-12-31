@@ -56,6 +56,7 @@ const (
 // typically serialized and stored into the content database. When reading a
 // mesh from the content database, it will return a KaijuMesh.
 type KaijuMesh struct {
+	Topology            string
 	HasUV1              bool
 	MaterialVariants    map[string]string
 	SkinName            string
@@ -140,6 +141,7 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 			Key:               keys[meshIndex],
 			Name:              m.MeshName,
 			Node:              meshNodeFromLoadResult(m.Node),
+			Topology:          m.Topology,
 			Verts:             verts,
 			MorphTargets:      targets,
 			SkinName:          skinName,
@@ -314,7 +316,11 @@ func meshKeysForResult(res load_result.Result) []string {
 			name = res.Meshes[i].Node.Name
 		}
 		if name == "" {
-			name = res.Meshes[i].MeshName
+			if src := res.Meshes[i].SourceMeshName; src != nil {
+				name = *src
+			} else {
+				name = res.Meshes[i].MeshName
+			}
 		}
 		out[i] = StableMeshKey(name, i, used)
 	}
@@ -461,7 +467,7 @@ func (k *KaijuMesh) EnsureBVH() {
 
 func (k *KaijuMesh) GenerateBVHArchive() *geometry.TriangleBVH {
 	defer tracing.NewRegion("KaijuMesh.GenerateBVHArchive").End()
-	if len(k.Indexes) == 0 {
+	if k.Topology != "" || len(k.Indexes) == 0 {
 		return nil
 	}
 	positions := make([]matrix.Vec3, len(k.Verts))

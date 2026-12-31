@@ -20,6 +20,7 @@ import (
 // Options selects one requested permutation. ID is a stable project asset
 // identifier, independent of the display name or document contents.
 type Options struct {
+	Topology       string
 	ID, IncludeDir string
 	// Optional for batches sharing a known set of renderer headers.
 	StageCache                *StageCache
@@ -92,7 +93,10 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if err != nil {
 		return empty, err
 	}
-	data := rendering.MaterialData{
+	if opt.Topology != "" && opt.Topology != "Lines" && opt.Topology != "Points" {
+		return empty, fmt.Errorf("unsupported mesh topology %q", opt.Topology)
+	}
+	data := rendering.MaterialData{Topology: opt.Topology,
 		RenderPass: "opaque.renderpass", ShaderPipeline: "basic.shaderpipeline",
 		TwoSided: opt.TwoSided,
 		IsLit:    opt.PBR || doc.Domain == materials.DomainLighting, ReceivesShadows: opt.PBR, CastsShadows: opt.CastShadows,
@@ -119,6 +123,9 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		name += "static/"
 	}
 	name += opt.Blend
+	if opt.Topology != "" {
+		name += "/" + opt.Topology
+	}
 	if opt.TwoSided {
 		name += "/two-sided"
 	}
@@ -179,7 +186,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		sd.SamplerLabels = append(sd.SamplerLabels, slot)
 		data.Textures = append(data.Textures, rendering.MaterialTextureData{Label: slot, Texture: asset, Filter: filter})
 	}
-	target := materials.RendererGLSL{Skinned: opt.Skinned, Blend: opt.Blend, TwoSided: opt.TwoSided, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff, ReceiverPlane: opt.ReceiverPlane}
+	target := materials.RendererGLSL{Points: opt.Topology == "Points", Skinned: opt.Skinned, Blend: opt.Blend, TwoSided: opt.TwoSided, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff, ReceiverPlane: opt.ReceiverPlane}
 	if opt.Diagnostic != nil {
 		if opt.CastShadows || opt.Picking {
 			return empty, fmt.Errorf("diagnostic builds cannot include production variants")
@@ -205,7 +212,9 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		data.Textures = append(data.Textures, table, atlas)
 		sd.SamplerLabels = append(sd.SamplerLabels, table.Label, atlas.Label)
 	}
-	payload.RaySurface = program.RaySurface(layout, target)
+	if opt.Topology == "" {
+		payload.RaySurface = program.RaySurface(layout, target)
+	}
 	payload.RVTWriter, err = program.RVTWriter(layout)
 	if err != nil {
 		return empty, err
@@ -224,7 +233,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		}
 		payload.VirtualFeedback = &module
 	}
-	if opt.Diagnostic == nil && !materials.IsBlended(opt.Blend) {
+	if opt.Topology == "" && opt.Diagnostic == nil && !materials.IsBlended(opt.Blend) {
 		if ok, usesTime, usesView, usesLight := program.VertexMotionInputs(); ok {
 			motion, motionData := target, sd
 			motion.Motion = true

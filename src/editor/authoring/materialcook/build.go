@@ -24,7 +24,7 @@ func Options(s ms.State, id string) materialbuild.Options {
 	receiver := s.PBR && s.Blend == "opaque" && s.Doc.Domain == materials.DomainSurface &&
 		s.Doc.Outputs["color"] != "" && s.Doc.Outputs["opacity"] == "" && s.Doc.Outputs["surface"] == ""
 	return materialbuild.Options{
-		ID: id, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned,
+		ID: id, Topology: s.Topology, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned,
 		CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true, ReceiverPlane: receiver,
 	}
 }

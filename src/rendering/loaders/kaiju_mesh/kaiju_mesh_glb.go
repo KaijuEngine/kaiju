@@ -57,13 +57,14 @@ type glbScene struct {
 }
 
 type glbNode struct {
-	Name        string    `json:"name,omitempty"`
-	Children    []int     `json:"children,omitempty"`
-	Mesh        *int      `json:"mesh,omitempty"`
-	Skin        *int      `json:"skin,omitempty"`
-	Rotation    []float32 `json:"rotation,omitempty"`
-	Scale       []float32 `json:"scale,omitempty"`
-	Translation []float32 `json:"translation,omitempty"`
+	Matrix      *matrix.Mat4 `json:"matrix,omitempty"`
+	Name        string       `json:"name,omitempty"`
+	Children    []int        `json:"children,omitempty"`
+	Mesh        *int         `json:"mesh,omitempty"`
+	Skin        *int         `json:"skin,omitempty"`
+	Rotation    []float32    `json:"rotation,omitempty"`
+	Scale       []float32    `json:"scale,omitempty"`
+	Translation []float32    `json:"translation,omitempty"`
 }
 
 type glbPrimitive struct {
@@ -414,6 +415,15 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 		Indices:    indices,
 		Mode:       4,
 	}
+	switch k.Topology {
+	case "Points":
+		primitive.Mode = 0
+	case "Lines":
+		primitive.Mode = 1
+	case "":
+	default:
+		return glbPrimitive{}, fmt.Errorf("invalid mesh topology %q", k.Topology)
+	}
 	if len(k.MorphTargets) > 0 {
 		for i, t := range k.MorphTargets {
 			if err := rendering.ValidateMorphTarget(t, len(k.Verts)); err != nil {
@@ -733,7 +743,7 @@ func deserializeGLB(data []byte) (KaijuMesh, error) {
 
 func deserializeGLBSet(data []byte) (KaijuMeshSet, error) {
 	db := singleAssetDatabase{key: "mesh.glb", data: data}
-	res, err := meshloaders.GLTF("mesh.glb", db)
+	res, err := meshloaders.GLTFWithOptions("mesh.glb", db, meshloaders.GLTFLoadOptions{AllScenes: true})
 	if err != nil {
 		return KaijuMeshSet{}, err
 	}
@@ -965,6 +975,12 @@ func kaijuNodeFromGLB(node glbNode) KaijuMeshNode {
 	out := KaijuMeshNode{
 		Name:  node.Name,
 		Scale: matrix.Vec3One(),
+	}
+	if m := node.Matrix; m != nil {
+		out.Position = m.ExtractPosition()
+		out.Scale = m.ExtractScale()
+		out.Rotation = m.ExtractRotation().ToEuler()
+		return out
 	}
 	if node.Translation != nil && len(node.Translation) >= 3 {
 		out.Position = matrix.Vec3{

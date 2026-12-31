@@ -54,20 +54,25 @@ func (d *Document) BakeSkylight(ctx context.Context, c lighting.Config, platform
 			m := matrix.Mat4Identity()
 			m.Scale(e.Scale)
 			m.Rotate(e.Rotation)
-			m.Translate(e.Position)
 			m.MultiplyAssign(parent)
+			// Stage positions are offsets along world axes, as in Transform.SetPosition.
+			m.SetTranslation(parent.ExtractPosition().Add(e.Position))
 			if e.Mesh != "" {
 				mesh, ok := meshes[e.Mesh]
 				if !ok {
 					vertices, ids, err := d.Geometry(e.Mesh)
-					if err != nil {
+					if err != nil && err != errNoTriangleSurface {
 						return err
 					}
-					mesh = rendering.NewMesh(e.Mesh, vertices, ids)
+					if err == nil {
+						mesh = rendering.NewMesh(e.Mesh, vertices, ids)
+					}
 					meshes[e.Mesh] = mesh
 				}
-				thin := strings.Contains(e.Material, "masked") || strings.Contains(e.Material, "transparent")
-				shapes = append(shapes, shape{mesh, m, lighting.Opacity(s, thin)})
+				if mesh != nil {
+					thin := strings.Contains(e.Material, "masked") || strings.Contains(e.Material, "transparent")
+					shapes = append(shapes, shape{mesh, m, lighting.Opacity(s, thin)})
+				}
 			}
 			if err := collect(e.Children, m); err != nil {
 				return err
