@@ -88,7 +88,9 @@ func StudioMesh(h *engine.Host, key string) (*rendering.Mesh, *kaiju_mesh.KaijuM
 	if err != nil {
 		return nil, nil, err
 	}
-	return cache.MeshWithGeometry(key, src.Verts, src.Indexes, src.VirtualizedGeometry), &src, nil
+	// Match Stage's palette remap for additional influences. Instantiate a
+	// private morph buffer at asset defaults, independent of Stage overrides.
+	return cache.Instantiate(src.CachedMesh(cache, key), nil, nil, nil), &src, nil
 }
 
 func studioShape(cache *rendering.MeshCache, key string) *rendering.Mesh {

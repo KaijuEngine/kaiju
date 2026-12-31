@@ -112,6 +112,8 @@ func (c SkinAnimationEntityData) Init(e *engine.Entity, host *engine.Host) {
 }
 
 func (a *MeshSkinningAnimation) SetAnimation(name string) {
+	a.current.RestorePose(a.skin.Value(), a.joints)
+	a.current = framework.SkinAnimation{}
 	a.morph.Reset()
 	a.isPlaying = false
 	if name == "" && a.morph.Valid() {

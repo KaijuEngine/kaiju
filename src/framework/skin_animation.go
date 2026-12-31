@@ -140,6 +140,33 @@ func (a *SkinAnimation) SampleWeights(dst []matrix.Float) []matrix.Float {
 	return nil
 }
 
+// RestorePose releases only the channels driven by this clip. Restore local
+// transforms in place so attachments keep their bone and palette references.
+func (a *SkinAnimation) RestorePose(skin *rendering.SkinnedShaderDataHeader, joints []kaiju_mesh.KaijuMeshJoint) {
+	if skin == nil || a.frame < 0 || len(a.tracks) == 0 {
+		return
+	}
+	bind := make(map[int32]*kaiju_mesh.KaijuMeshJoint, len(joints))
+	for i := range joints {
+		bind[joints[i].Id] = &joints[i]
+	}
+	for _, track := range a.tracks {
+		id := int32(track.NodeIndex)
+		j, bone := bind[id], skin.FindBone(id)
+		if j == nil || bone == nil {
+			continue
+		}
+		switch track.PathType {
+		case kaiju_mesh.AnimPathTranslation:
+			bone.Transform.SetLocalPosition(j.Position)
+		case kaiju_mesh.AnimPathRotation:
+			bone.Transform.SetRotation(j.Rotation)
+		case kaiju_mesh.AnimPathScale:
+			bone.Transform.SetScale(j.Scale)
+		}
+	}
+}
+
 // Apply samples each channel independently. A key on a different joint, or
 // another property of the same joint, must never interrupt a longer segment.
 func (a *SkinAnimation) Apply(skin *rendering.SkinnedShaderDataHeader) {

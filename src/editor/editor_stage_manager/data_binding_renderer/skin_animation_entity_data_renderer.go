@@ -23,6 +23,7 @@ type skinAnimationGizmo struct {
 	morph      framework.MorphPose
 	anim       framework.SkinAnimation
 	animations []kaiju_mesh.KaijuMeshAnimation
+	joints     []kaiju_mesh.KaijuMeshJoint
 	meshId     string
 	animName   string
 }
@@ -52,8 +53,13 @@ func (c *SkinAnimationEntityDataRenderer) Attached(host *engine.Host, manager *e
 
 func (c *SkinAnimationEntityDataRenderer) Detatched(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	defer tracing.NewRegion("SkinAnimationEntityDataRenderer.Detatched").End()
-	if target.StageData.Mesh.HasMorphs() && !target.IsDestroyed() {
-		_ = host.MeshCache().SetMorphWeights(target.StageData.Mesh, nil)
+	if !target.IsDestroyed() {
+		if g := c.Skins[target]; g != nil {
+			g.restorePose(target)
+		}
+		if target.StageData.Mesh.HasMorphs() {
+			_ = host.MeshCache().SetMorphWeights(target.StageData.Mesh, nil)
+		}
 	}
 	delete(c.Skins, target)
 }
@@ -64,6 +70,12 @@ func (c *SkinAnimationEntityDataRenderer) Show(host *engine.Host, target *editor
 
 func (c *SkinAnimationEntityDataRenderer) Hide(host *engine.Host, target *editor_stage_manager.StageEntity, _ *entity_data_binding.EntityDataEntry) {
 	// defer tracing.NewRegion("SkinAnimationEntityDataRenderer.Hide").End()
+}
+
+func (g *skinAnimationGizmo) restorePose(target *editor_stage_manager.StageEntity) {
+	if sd := target.StageData.ShaderData; sd != nil {
+		g.anim.RestorePose(sd.SkinningHeader(), g.joints)
+	}
 }
 
 func (c *SkinAnimationEntityDataRenderer) Update(host *engine.Host, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
@@ -95,6 +107,9 @@ func (c *SkinAnimationEntityDataRenderer) Update(host *engine.Host, target *edit
 			}
 		}
 		g.animations = km.Animations
+		g.joints = km.Joints
+	} else if name != g.animName {
+		g.restorePose(target)
 	}
 	if meshId != g.meshId || name != g.animName {
 		g.anim = framework.SkinAnimation{}
