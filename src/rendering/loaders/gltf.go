@@ -58,6 +58,7 @@ type gltfPrimitiveTask struct {
 type gltfPrimitiveResult struct {
 	Task         gltfPrimitiveTask
 	Verts        []rendering.Vertex
+	MorphTargets []load_result.MorphTarget
 	Indices      []uint32
 	Textures     map[string]string
 	TextureBytes map[string][]byte
@@ -321,6 +322,7 @@ func gltfParse(doc *fullGLTF, workers int) (load_result.Result, error) {
 		res.Add(task.NodeName, task.Key, meshResults[i].Verts,
 			meshResults[i].Indices, meshResults[i].Textures, &res.Nodes[task.NodeIndex])
 		loadedMesh := &res.Meshes[len(res.Meshes)-1]
+		loadedMesh.MorphTargets = meshResults[i].MorphTargets
 		loadedMesh.MaterialAlphaMode, loadedMesh.MaterialAlphaCutoff, loadedMesh.MaterialDoubleSided =
 			gltfPrimitiveMaterial(doc, task.MeshIndex, task.PrimitiveIndex)
 	}
@@ -383,7 +385,10 @@ func gltfAccessor(doc *fullGLTF, index int32) (gltfAccessorView, error) {
 	if index < 0 || int(index) >= len(doc.glTF.Accessors) {
 		return gltfAccessorView{}, fmt.Errorf("invalid accessor index %d", index)
 	}
-	acc := &doc.glTF.Accessors[index]
+	return gltfBufferAccessor(doc, index, &doc.glTF.Accessors[index])
+}
+
+func gltfBufferAccessor(doc *fullGLTF, index int32, acc *gltf.Accessor) (gltfAccessorView, error) {
 	if acc.BufferView < 0 || int(acc.BufferView) >= len(doc.glTF.BufferViews) {
 		return gltfAccessorView{}, fmt.Errorf("accessor %d references invalid buffer view %d", index, acc.BufferView)
 	}
@@ -641,13 +646,26 @@ func gltfReadPrimitiveTask(doc *fullGLTF, task gltfPrimitiveTask, workers int) g
 	if len(indices)%3 != 0 {
 		return gltfPrimitiveResult{Task: task, Err: fmt.Errorf("glTF triangle list count %d must be a multiple of 3", len(indices))}
 	}
+	targets, err := gltfReadMeshMorphTargets(doc, task, verts, workers)
+	if err != nil {
+		return gltfPrimitiveResult{Task: task, Err: err}
+	}
 	if _, hasNormals := prim.Attributes[gltf.NORMAL]; !hasNormals {
+		if prim.Indices != nil {
+			for i := range targets {
+				t := &targets[i]
+				t.Positions = gltfExpandDeltas(t.Positions, indices)
+				t.Normals = gltfExpandDeltas(t.Normals, indices)
+				t.Tangents = gltfExpandDeltas(t.Tangents, indices)
+			}
+		}
 		verts = gltfApplyFlatNormals(verts, indices, prim.Indices != nil)
 	}
 	textures, textureBytes := gltfReadMeshTextures(mesh, doc, task.PrimitiveIndex)
 	return gltfPrimitiveResult{
 		Task:         task,
 		Verts:        verts,
+		MorphTargets: targets,
 		Indices:      indices,
 		Textures:     textures,
 		TextureBytes: textureBytes,
@@ -666,38 +684,6 @@ func gltfTextureKey(doc *fullGLTF, imageIdx int32, texType string) (string, bool
 		return "", false
 	}
 	return filepath.ToSlash(filepath.Join(filepath.Dir(doc.path), img.URI)), false
-}
-
-func gltfReadMeshMorphTargets(mesh *gltf.Mesh, doc *fullGLTF, primitive int, verts []rendering.Vertex, workers int) error {
-	defer tracing.NewRegion("loaders.gltfReadMeshMorphTargets").End()
-	for _, target := range mesh.Primitives[primitive].Targets {
-		if target.POSITION == nil {
-			continue
-		}
-		acc, err := gltfAccessor(doc, *target.POSITION)
-		if err != nil {
-			return err
-		}
-		if err = gltfValidateAccessor(acc, gltf.FLOAT, gltf.VEC3, "morph target position"); err != nil {
-			return err
-		}
-		if int(acc.accessor.Count) != len(verts) {
-			return errors.New("morph targets do not match vert count")
-		}
-		if acc.accessor.Count <= 0 {
-			continue
-		}
-		gltfParallelFor(len(verts), workers, 8192, func(from, to int) {
-			for i := from; i < to; i++ {
-				verts[i].MorphTarget = matrix.Vec3{
-					acc.float(i, 0),
-					acc.float(i, 1),
-					acc.float(i, 2),
-				}
-			}
-		})
-	}
-	return nil
 }
 
 func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers int) ([]rendering.Vertex, error) {
@@ -891,9 +877,6 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 			}
 		}
 	})
-	if err = gltfReadMeshMorphTargets(mesh, doc, primitive, vertData, workers); err != nil {
-		return []rendering.Vertex{}, err
-	}
 	return vertData, nil
 }
 

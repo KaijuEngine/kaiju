@@ -204,6 +204,63 @@ func TestGLTFNormalizedUnsignedByteVertexColors(t *testing.T) {
 	}
 }
 
+func TestGLTFMorphTargetsAcrossFlatCornersAndInstances(t *testing.T) {
+	b := gltfTestBuilder{}
+	pos := b.addMorphAccessor([]matrix.Vec3{{}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}})
+	idx := b.addFloatAccessor(u32Bytes(0, 1, 2, 0, 2, 3), 0, 5125, 6, "SCALAR")
+	width := b.addMorphAccessor([]matrix.Vec3{{1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {4, 0, 0}})
+	height := b.addAccessor(0, 0, 5126, 4, "VEC3")
+	delete(b.accessors[height], "bufferView")
+	indexOffset := len(b.data)
+	indexView := b.addBufferView([]byte{0, 2, 0, 0}, 0)
+	valueView := b.addBufferView(vec3Bytes([]matrix.Vec3{{0, 5, 0}, {0, 6, 0}}), 0)
+	b.accessors[height]["sparse"] = map[string]any{
+		"count":   2,
+		"indices": map[string]any{"bufferView": indexView, "componentType": 5121},
+		"values":  map[string]any{"bufferView": valueView},
+	}
+	doc := map[string]any{
+		"asset":       map[string]any{"version": "2.0"},
+		"buffers":     []map[string]any{{"uri": "m.bin", "byteLength": len(b.data)}},
+		"bufferViews": b.bufferViews,
+		"accessors":   b.accessors,
+		"nodes":       []map[string]any{{"name": "First", "mesh": 0}, {"name": "Second", "mesh": 0, "weights": []float32{0, 1}}},
+		"meshes": []map[string]any{{
+			"extras":  map[string]any{"targetNames": []string{"Width", "Height"}},
+			"weights": []float32{.25, .5},
+			"primitives": []map[string]any{{
+				"attributes": map[string]int{"POSITION": pos},
+				"indices":    idx,
+				"targets":    []map[string]int{{"POSITION": width}, {"POSITION": height}},
+			}},
+		}},
+	}
+	load := func() (load_result.Result, error) {
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return GLTFWithOptions("m.gltf", assets.NewMockDB(map[string][]byte{"m.gltf": data, "m.bin": b.data}), GLTFLoadOptions{Workers: 2})
+	}
+	res, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []load_result.MorphTarget{
+		{Name: "Width", DefaultWeight: .25, Positions: []matrix.Vec3{{1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {1, 0, 0}, {3, 0, 0}, {4, 0, 0}}},
+		{Name: "Height", DefaultWeight: .5, Positions: []matrix.Vec3{{0, 5, 0}, {}, {0, 6, 0}, {0, 5, 0}, {0, 6, 0}, {}}},
+	}
+	assertGLTFResultsEqual(t, res.Meshes[0].MorphTargets, want)
+	want[0].DefaultWeight, want[1].DefaultWeight = 0, 1
+	assertGLTFResultsEqual(t, res.Extract("Second").Meshes[0].MorphTargets, want)
+	for _, bad := range []byte{0, 4} {
+		b.data[indexOffset+1] = bad
+		if _, err := load(); err == nil {
+			t.Fatalf("accepted sparse index %d", bad)
+		}
+	}
+}
+
 func BenchmarkGLTFSinglePrimitive(b *testing.B) {
 	db := testGLTFMultiPrimitiveDatabase(b, "bench.gltf", "bench.bin", 1, 50_001)
 	b.ReportAllocs()

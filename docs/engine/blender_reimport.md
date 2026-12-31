@@ -12,6 +12,31 @@ Export a GLB into the project's **Imports** directory. Keep object names unique.
 
 Reimport refreshes cached geometry and the picking bounds for each open Stage instance. It keeps the model ID, surviving part keys, entity IDs, names, transforms, materials, shader overrides and components. New parts are available in Content. Reimport does not create or delete entities, reparent existing instances, or reset customized transforms to new source poses.
 
+## Use Blender shape keys in Go
+
+Enable **Shape Keys** on GLB export. Include shape key normals and tangents
+when the surface directions change. Give keys unique names so the game can
+match saved settings after an artist reorders them.
+
+Read each submesh with `kaiju_mesh.ReadMesh(ref, host)`. Its `MorphTargets`
+slice follows glTF target order and excludes Blender's Basis. Each entry
+has a `Name` when exported, a `DefaultWeight` (including any node override)
+and per-vertex position, normal and tangent deltas where supplied. The base
+vertices in `Verts` remain unchanged.
+
+Call `mesh.MorphedVertices(nil)` for the authored shape. To override it, pass
+one `matrix.Float` per target, starting with the defaults and changing the
+entries you want. All zeros restore the Basis. The method returns a fresh
+vertex slice and an error. It blends on the CPU before skeletal skinning
+and preserves joint IDs and weights.
+
+For interactive changes, give each character and submesh a distinct cache
+key. Use the returned vertices and `mesh.Indexes` with
+`host.MeshCache().DynamicMesh` for that drawing. On each change, blend
+again from the original mesh and call `host.MeshCache().UpdateMeshVertices`
+with the same key. Stage placement uses the base mesh. The game supplies
+the controls and updates. glTF weight animation tracks are not played.
+
 ## Author metadata in Blender
 
 Add custom properties to Blender **objects**, including empties. Enable **Custom Properties** when exporting glTF or GLB (`export_extras=True` in Python). Keep at least one mesh in the file. In Stage choose **Place Blender hierarchy with metadata**. Regular hierarchy placement still ignores custom properties. Placement is one undoable edit.

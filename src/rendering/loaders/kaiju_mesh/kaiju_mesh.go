@@ -31,6 +31,7 @@ import (
 
 type AnimationPathType = int
 type AnimationInterpolation = int
+type MorphTarget = load_result.MorphTarget
 
 const (
 	AnimPathInvalid AnimationPathType = iota - 1
@@ -59,6 +60,7 @@ type KaijuMesh struct {
 	Node                KaijuMeshNode
 	Material            string
 	Verts               []rendering.Vertex
+	MorphTargets        []MorphTarget
 	Indexes             []uint32
 	VirtualizedGeometry *vg.Hierarchy
 	Textures            map[string]string
@@ -104,18 +106,27 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 	build := func(meshIndex int) {
 		m := &res.Meshes[meshIndex]
 		verts, indexes := m.Verts, m.Indexes
+		targets := m.MorphTargets
 		if !takeOwnership {
 			verts, indexes = slices.Clone(verts), slices.Clone(indexes)
+			targets = slices.Clone(targets)
+			for i := range targets {
+				t := &targets[i]
+				t.Positions = slices.Clone(t.Positions)
+				t.Normals = slices.Clone(t.Normals)
+				t.Tangents = slices.Clone(t.Tangents)
+			}
 		}
 		out[meshIndex] = KaijuMesh{
-			Key:        keys[meshIndex],
-			Name:       m.MeshName,
-			Node:       meshNodeFromLoadResult(m.Node),
-			Verts:      verts,
-			Indexes:    indexes,
-			Textures:   cloneStringMap(m.Textures),
-			Animations: make([]KaijuMeshAnimation, len(res.Animations)),
-			Joints:     make([]KaijuMeshJoint, len(res.Joints)),
+			Key:          keys[meshIndex],
+			Name:         m.MeshName,
+			Node:         meshNodeFromLoadResult(m.Node),
+			Verts:        verts,
+			MorphTargets: targets,
+			Indexes:      indexes,
+			Textures:     cloneStringMap(m.Textures),
+			Animations:   make([]KaijuMeshAnimation, len(res.Animations)),
+			Joints:       make([]KaijuMeshJoint, len(res.Joints)),
 		}
 		for jointIndex := range res.Joints {
 			out[meshIndex].Joints[jointIndex].fromLoadResult(&res, &res.Joints[jointIndex])

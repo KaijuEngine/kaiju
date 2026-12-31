@@ -78,6 +78,8 @@ type glbTarget map[string]int
 type glbMesh struct {
 	Name       string         `json:"name,omitempty"`
 	Primitives []glbPrimitive `json:"primitives"`
+	Weights    []float32      `json:"weights,omitempty"`
+	Extras     any            `json:"extras,omitempty"`
 }
 
 type glbTextureID struct {
@@ -285,10 +287,24 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 			return nil, err
 		}
 		meshIdx := len(w.doc.Meshes)
-		w.doc.Meshes = append(w.doc.Meshes, glbMesh{
+		record := glbMesh{
 			Name:       mesh.Name,
 			Primitives: []glbPrimitive{primitive},
-		})
+		}
+		if len(mesh.MorphTargets) > 0 {
+			names := make([]string, len(mesh.MorphTargets))
+			hasNames := false
+			record.Weights = make([]float32, len(mesh.MorphTargets))
+			for i, t := range mesh.MorphTargets {
+				names[i] = t.Name
+				hasNames = hasNames || t.Name != ""
+				record.Weights[i] = float32(t.DefaultWeight)
+			}
+			if hasNames {
+				record.Extras = map[string][]string{"targetNames": names}
+			}
+		}
+		w.doc.Meshes = append(w.doc.Meshes, record)
 		nodeIdx := len(w.doc.Nodes)
 		node := glbNode{
 			Name: meshNodeName(mesh),
@@ -372,7 +388,24 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 		Indices:    indices,
 		Mode:       4,
 	}
-	if shouldWriteMorphTarget(k.Verts) {
+	if len(k.MorphTargets) > 0 {
+		for i, t := range k.MorphTargets {
+			if err := validateMorphTarget(t, len(k.Verts)); err != nil {
+				return glbPrimitive{}, fmt.Errorf("morph target %d: %w", i, err)
+			}
+			target := glbTarget{}
+			if t.Positions != nil {
+				target["POSITION"] = w.addMorphAccessor(t.Positions)
+			}
+			if t.Normals != nil {
+				target["NORMAL"] = w.addMorphAccessor(t.Normals)
+			}
+			if t.Tangents != nil {
+				target["TANGENT"] = w.addMorphAccessor(t.Tangents)
+			}
+			primitive.Targets = append(primitive.Targets, target)
+		}
+	} else if shouldWriteMorphTarget(k.Verts) {
 		targetAccessor := w.addVec3Accessor(vertexVec3Bytes(k.Verts, func(v rendering.Vertex) matrix.Vec3 {
 			return v.MorphTarget
 		}), glbArrayBufferTarget, k.Verts, func(v rendering.Vertex) matrix.Vec3 {
@@ -384,6 +417,19 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 		primitive.Material = material
 	}
 	return primitive, nil
+}
+
+func (w *glbWriter) addMorphAccessor(deltas []matrix.Vec3) int {
+	data := make([]byte, 0, len(deltas)*12)
+	lo, hi := deltas[0], deltas[0]
+	for _, d := range deltas {
+		lo, hi = matrix.Vec3Min(lo, d), matrix.Vec3Max(hi, d)
+		for _, v := range d {
+			data = appendF32(data, float32(v))
+		}
+	}
+	return w.addAccessor(w.addBufferView(data, glbArrayBufferTarget), glbComponentFloat, len(deltas),
+		glbTypeVec3, vec3JSON(lo), vec3JSON(hi))
 }
 
 func (w *glbWriter) buildSkeletonNodes(k KaijuMesh) {

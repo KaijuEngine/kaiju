@@ -31,11 +31,20 @@ const (
 	AnimInterpolateCubicSpline
 )
 
+// MorphTarget holds glTF deltas in base vertex order. Missing attributes
+// contribute zero. Name is optional and DefaultWeight includes node overrides.
+type MorphTarget struct {
+	Name                         string
+	DefaultWeight                matrix.Float
+	Positions, Normals, Tangents []matrix.Vec3
+}
+
 type Mesh struct {
 	Node                *Node
 	Name                string
 	MeshName            string
 	Verts               []rendering.Vertex
+	MorphTargets        []MorphTarget
 	Indexes             []uint32
 	Textures            map[string]string
 	MaterialAlphaMode   string
@@ -147,6 +156,7 @@ func (r *Result) Extract(names ...string) Result {
 					if m.Node == &r.Nodes[j] {
 						res.Add(names[i], m.Name, m.Verts, m.Indexes, m.Textures, &res.Nodes[len(res.Nodes)-1])
 						added := &res.Meshes[len(res.Meshes)-1]
+						added.MorphTargets = m.MorphTargets
 						added.MaterialAlphaMode = m.MaterialAlphaMode
 						added.MaterialAlphaCutoff = m.MaterialAlphaCutoff
 						added.MaterialDoubleSided = m.MaterialDoubleSided

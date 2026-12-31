@@ -8,6 +8,7 @@ package gltf
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"kaijuengine.com/matrix"
@@ -134,6 +135,8 @@ type Primitive struct {
 type Mesh struct {
 	Name       string      `json:"name"`
 	Primitives []Primitive `json:"primitives"`
+	Weights    []float32   `json:"weights"`
+	Extras     any         `json:"extras"`
 }
 
 type Skin struct {
@@ -155,14 +158,49 @@ type Image struct {
 }
 
 type Accessor struct {
-	BufferView    int32         `json:"bufferView"`
-	ByteOffset    int32         `json:"byteOffset"`
-	ComponentType ComponentType `json:"componentType"`
-	Count         int32         `json:"count"`
-	Normalized    bool          `json:"normalized"`
-	Max           matrix.Vec3   `json:"max"`
-	Min           matrix.Vec3   `json:"min"`
-	Type          AccessorType  `json:"type"`
+	Sparse        *SparseAccessor `json:"sparse"`
+	BufferView    int32           `json:"bufferView"`
+	ByteOffset    int32           `json:"byteOffset"`
+	ComponentType ComponentType   `json:"componentType"`
+	Count         int32           `json:"count"`
+	Normalized    bool            `json:"normalized"`
+	Max           matrix.Vec3     `json:"max"`
+	Min           matrix.Vec3     `json:"min"`
+	Type          AccessorType    `json:"type"`
+}
+
+// A sparse accessor can omit the base view. View zero is a real view.
+func (a *Accessor) UnmarshalJSON(data []byte) error {
+	type plain Accessor
+	var fields struct {
+		*plain
+		BufferView *int32 `json:"bufferView"`
+	}
+	fields.plain = (*plain)(a)
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields.BufferView == nil {
+		a.BufferView = -1
+	} else if *fields.BufferView < 0 {
+		return fmt.Errorf("invalid buffer view %d", *fields.BufferView)
+	} else {
+		a.BufferView = *fields.BufferView
+	}
+	return nil
+}
+
+type SparseAccessor struct {
+	Count   int32 `json:"count"`
+	Indices struct {
+		BufferView    *int32        `json:"bufferView"`
+		ByteOffset    int32         `json:"byteOffset"`
+		ComponentType ComponentType `json:"componentType"`
+	} `json:"indices"`
+	Values struct {
+		BufferView *int32 `json:"bufferView"`
+		ByteOffset int32  `json:"byteOffset"`
+	} `json:"values"`
 }
 
 type BufferView struct {
