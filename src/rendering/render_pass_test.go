@@ -328,6 +328,64 @@ func TestEditorPickRenderPassAsset(t *testing.T) {
 	}
 }
 
+func TestSharedOpaqueDepthExtent(t *testing.T) {
+	raw, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/passes/editor_selection.renderpass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := NewRenderPassData(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Avoid querying a physical device for the depth format.
+	for i := range data.AttachmentDescriptions {
+		if a := &data.AttachmentDescriptions[i]; a.Format == detectDepthFormatKey {
+			a.Format = "D32Sfloat"
+		}
+	}
+	full := vk.Extent2D{Width: 1898, Height: 1072}
+	raster := vk.Extent2D{Width: 833, Height: 469}
+	state := &globalUniformBufferSet{temporal: &gpuTemporal{active: true}}
+	state.temporal.push.raster = raster.Height<<16 | raster.Width
+	g := GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{nil: state}}
+	pass := data.Compile(&g)
+	check := func(want vk.Extent2D) {
+		t.Helper()
+		if got := g.renderPassExtent(nil, &pass, full); got != want {
+			t.Errorf("%s extent = %v, want %v", pass.Name, got, want)
+		}
+	}
+	check(raster)
+	pass.Name = "auxiliary"
+	check(raster)
+	pass.SkipCombine = false
+	check(full)
+	pass.SkipCombine = true
+	pass.Width = 128
+	check(full)
+	pass.Width = 0
+	pass.Name = "gizmo_overlay"
+	check(full)
+	pass.Name = "combine"
+	check(full)
+	state.targetSubrect = true
+	state.raster = [2]int{725, 503}
+	direct := vk.Extent2D{Width: 725, Height: 503}
+	check(direct)
+	pass.Name = "auxiliary"
+	check(direct)
+	sub := &pass.SubpassDescriptions[0]
+	sub.InputAttachmentReferences = sub.DepthStencilAttachment
+	sub.DepthStencilAttachment = nil
+	check(full)
+	sub.DepthStencilAttachment = []RenderPassAttachmentReferenceCompiled{{Attachment: 0}}
+	check(full)
+	sub.DepthStencilAttachment = sub.InputAttachmentReferences
+	state.targetSubrect = false
+	state.temporal.active = false
+	check(full)
+}
+
 func TestCombineShaderSamplesGBufferByTextureSize(t *testing.T) {
 	data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/src/combine.frag")
 	if err != nil {
