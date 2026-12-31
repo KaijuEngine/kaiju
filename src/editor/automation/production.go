@@ -303,6 +303,9 @@ func RunProductionWorker() error {
 		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
 	}
 	assets := &previewAssets{config: cfg, studio: r.Studio}
+	if err := d.Cache.UsePreviewMeshes(d.Files); err != nil {
+		return err
+	}
 	assets.Pfs = d.Files
 	assets.SetProjectContentIndex(d.Cache.List())
 	if r.Compression != nil {

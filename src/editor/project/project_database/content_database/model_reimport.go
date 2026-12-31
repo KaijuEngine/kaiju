@@ -163,6 +163,10 @@ func PlanModelReimportContext(ctx context.Context, root *pfs.FileSystem, cc Cach
 	for i := range diff.Parts {
 		s := &diff.Parts[i]
 		before, ok := old[s.Key]
+		// Keep existing variant IDs in the plan so the importer can
+		// reconcile the new mappings without replacing artist edits.
+		s.MaterialVariants = before.MaterialVariants
+		s.StudioFactors = before.StudioFactors
 		if s.Missing {
 			if !before.Missing {
 				diff.Removed = append(diff.Removed, s.Key)

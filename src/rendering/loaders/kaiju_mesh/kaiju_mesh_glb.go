@@ -200,12 +200,13 @@ type glbBlobRef struct {
 }
 
 type glbKaijuMeshExtra struct {
-	Key      string       `json:"key,omitempty"`
-	Name     string       `json:"name,omitempty"`
-	Mesh     int          `json:"mesh"`
-	Node     int          `json:"node"`
-	Material string       `json:"material,omitempty"`
-	Blobs    *glbBlobRefs `json:"blobs,omitempty"`
+	MaterialVariants map[string]string `json:"materialVariants,omitempty"`
+	Key              string            `json:"key,omitempty"`
+	Name             string            `json:"name,omitempty"`
+	Mesh             int               `json:"mesh"`
+	Node             int               `json:"node"`
+	Material         string            `json:"material,omitempty"`
+	Blobs            *glbBlobRefs      `json:"blobs,omitempty"`
 }
 
 type glbWriter struct {
@@ -317,11 +318,12 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 		applyNodeTransform(&node, mesh.Node)
 		w.doc.Nodes = append(w.doc.Nodes, node)
 		extra := glbKaijuMeshExtra{
-			Key:      mesh.Key,
-			Name:     mesh.Name,
-			Mesh:     meshIdx,
-			Node:     nodeIdx,
-			Material: mesh.Material,
+			Key:              mesh.Key,
+			Name:             mesh.Name,
+			Mesh:             meshIdx,
+			Node:             nodeIdx,
+			Material:         mesh.Material,
+			MaterialVariants: mesh.MaterialVariants,
 		}
 		if mesh.VirtualizedGeometry != nil {
 			view := w.addBufferView(mesh.VirtualizedGeometry.Encode(), 0)
@@ -365,6 +367,11 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 			return v.UV0
 		}), glbArrayBufferTarget),
 		glbComponentFloat, len(k.Verts), glbTypeVec2, nil, nil)
+	if k.HasUV1 {
+		attrs["TEXCOORD_1"] = w.addAccessor(w.addBufferView(vertexVec2Bytes(k.Verts, func(v rendering.Vertex) matrix.Vec2 {
+			return v.UV1()
+		}), glbArrayBufferTarget), glbComponentFloat, len(k.Verts), glbTypeVec2, nil, nil)
+	}
 	attrs["COLOR_0"] = w.addAccessor(
 		w.addBufferView(vertexColorBytes(k.Verts), glbArrayBufferTarget),
 		glbComponentFloat, len(k.Verts), glbTypeVec4, nil, nil)
@@ -424,7 +431,7 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 			}
 			primitive.Targets = append(primitive.Targets, target)
 		}
-	} else if shouldWriteMorphTarget(k.Verts) {
+	} else if !k.HasUV1 && shouldWriteMorphTarget(k.Verts) {
 		targetAccessor := w.addVec3Accessor(vertexVec3Bytes(k.Verts, func(v rendering.Vertex) matrix.Vec3 {
 			return v.MorphTarget
 		}), glbArrayBufferTarget, k.Verts, func(v rendering.Vertex) matrix.Vec3 {
@@ -782,6 +789,11 @@ func GLBReferencesAsset(data []byte, id string) (bool, error) {
 	}
 	if doc.Extras != nil {
 		for _, mesh := range doc.Extras.Kaiju.Meshes {
+			for _, variant := range mesh.MaterialVariants {
+				if variant == id {
+					return true, nil
+				}
+			}
 			if mesh.Material == id {
 				return true, nil
 			}
@@ -896,6 +908,7 @@ func applyGLBExtrasToMeshes(doc *glbDocument, bin []byte, meshes []KaijuMesh) er
 			mesh.Name = doc.Meshes[extra.Mesh].Name
 		}
 		mesh.Material = extra.Material
+		mesh.MaterialVariants = extra.MaterialVariants
 		if extra.Node >= 0 && extra.Node < len(doc.Nodes) {
 			mesh.Node = kaijuNodeFromGLB(doc.Nodes[extra.Node])
 		}

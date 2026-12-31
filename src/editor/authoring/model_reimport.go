@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
@@ -34,6 +35,35 @@ func (d *Document) PlaceModelContext(ctx context.Context, a args) (args, error) 
 		return nil, errors.New("linked must be boolean")
 	}
 	material := ""
+	if value, present := a["variant"]; present {
+		name, ok := value.(string)
+		if !ok || name == "" {
+			return nil, errors.New("variant must be a non-empty material variant name")
+		}
+		if _, override := a["material"]; override {
+			return nil, errors.New("choose either a material or a variant")
+		}
+		// Placement writes regular, editable Stage bindings. Never change
+		// the imported defaults shared with other instances.
+		found := false
+		if cc.Config.Mesh != nil {
+			config := *cc.Config.Mesh
+			config.Submeshes = slices.Clone(config.Submeshes)
+			for i := range config.Submeshes {
+				part := &config.Submeshes[i]
+				if id := part.MaterialVariants[name]; !part.Missing && id != "" {
+					if _, err := d.asset(id, "Material"); err != nil {
+						return nil, err
+					}
+					part.Material, found = id, true
+				}
+			}
+			cc.Config.Mesh = &config
+		}
+		if !found {
+			return nil, fmt.Errorf("unknown material variant %q", name)
+		}
+	}
 	if v, present := a["material"]; present {
 		key, _ := v.(string)
 		mat, err := d.asset(key, "Material")
@@ -79,7 +109,7 @@ func (d *Document) PlaceModelContext(ctx context.Context, a args) (args, error) 
 	options := args{}
 	for k, v := range a {
 		switch k {
-		case "id", "linked", "material", "metadata":
+		case "id", "linked", "material", "variant", "metadata":
 		case "name", "position", "scale", "rotation", "parent":
 			options[k] = v
 		default:

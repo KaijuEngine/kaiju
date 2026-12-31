@@ -90,6 +90,12 @@ type Animation struct {
 }
 
 type TextureId struct {
+	TexCoord   int `json:"texCoord"`
+	Extensions struct {
+		Transform *struct {
+			TexCoord *int `json:"texCoord"`
+		} `json:"KHR_texture_transform"`
+	} `json:"extensions"`
 	Index int32 `json:"index"`
 }
 
@@ -224,6 +230,7 @@ type Buffer struct {
 }
 
 type GLTF struct {
+	Extras         any          `json:"extras"`
 	Asset          Asset        `json:"asset"`
 	ExtensionsUsed []string     `json:"extensionsUsed"`
 	Scene          int32        `json:"scene"`

@@ -12,6 +12,56 @@ Export a GLB into the project's **Imports** directory. Keep object names unique.
 
 Reimport refreshes cached geometry and the picking bounds for each open Stage instance. It keeps the model ID, surviving part keys, entity IDs, names, transforms, materials, shader overrides and components. New parts are available in Content. Reimport does not create or delete entities, reparent existing instances, or reset customized transforms to new source poses.
 
+## Edit glTF materials and place variants
+
+A new glTF or GLB import creates editable Material Studio graphs. Open the
+generated `.material` file in Content. The **glTF** parameter group exposes
+base color, metallic, roughness and emissive factors, along with the texture
+and transform controls used by that material. Vertex colors multiply the
+base color. Normal scale and occlusion strength remain adjustable. The
+importer preserves opaque, masked and blended coverage, the mask cutoff,
+double-sided surfaces and unlit materials. Blended surfaces do not cast
+solid shadows.
+
+Use `TEXCOORD_0` or `TEXCOORD_1`. A `KHR_texture_transform` on a texture
+can override the coordinate set and change scale, rotation and offset.
+Kaiju maps magnification to nearest or linear filtering. Separate glTF
+minification and mip filter choices are not preserved. When the default
+material has a normal map and the mesh has no tangents, Kaiju builds a
+tangent frame from its selected UV set. Export tangents for an exact
+match to the authoring tool's tangent basis.
+
+For `KHR_materials_variants`, use the exported name when placing the
+model. For example, this places two editable instances in Stage.
+
+```lua
+kaiju.assets.place_model{id="Content/Jacket.glb", variant="Blue"}
+kaiju.assets.place_model{id="Content/Jacket.glb", variant="Red", position=vec3(2,0,0)}
+```
+
+Parts without a mapping use their default material. An unknown variant
+fails before placement. The `material` option overrides all parts and
+cannot be combined with `variant`. In Go, read the per-part
+`mesh.MaterialVariants` map or call `mesh.MaterialForVariant(name)` for
+the material ID with fallback to the default. Reimport preserves existing
+assignments and artist edits. To generate graphs for an older import
+with native materials, import a fresh copy and review the new assignments
+in Stage.
+
+### Run the Khronos material regression suite
+
+With the shader compiler available, run the following from `src` using
+a checkout of [glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets).
+The suite imports each glTF and GLB into its own temporary project, reopens
+the graphs, checks the compiled programs and textures, and verifies mesh
+and variant bindings. Unsupported encodings are reported as skips with
+the decoder error. The stress cases each write 10,000 material files.
+
+```powershell
+$env:KAIJU_GLTF_SAMPLES = "C:\fixtures\glTF-Sample-Assets"
+go test -v -count=1 -timeout 60m -run TestKhronos ./editor/project/project_database/content_database
+```
+
 ## Use Blender shape keys in Go
 
 Enable **Shape Keys** on GLB export. Include shape key normals and tangents

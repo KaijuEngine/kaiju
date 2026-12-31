@@ -204,6 +204,58 @@ func TestGLTFNormalizedUnsignedByteVertexColors(t *testing.T) {
 	}
 }
 
+func TestGLTFSecondaryUVWithMorphAndMirroredTangents(t *testing.T) {
+	b := gltfTestBuilder{}
+	pos := b.addMorphAccessor([]matrix.Vec3{{}, {1, 0, 0}, {0, 1, 0}})
+	delta := b.addMorphAccessor([]matrix.Vec3{{}, {0, 0, 2}, {}})
+	uv0 := b.addFloatAccessor([]byte{0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0}, 0, 5123, 3, "VEC2")
+	uv1 := b.addAccessor(b.addBufferView([]byte{255, 0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0}, 4), 0, 5121, 3, "VEC2")
+	b.accessors[uv0]["normalized"] = true
+	b.accessors[uv1]["normalized"] = true
+	doc := map[string]any{
+		"asset":       map[string]any{"version": "2.0"},
+		"buffers":     []map[string]any{{"uri": "m.bin", "byteLength": len(b.data)}},
+		"bufferViews": b.bufferViews, "accessors": b.accessors,
+		"nodes":     []map[string]any{{"mesh": 0}},
+		"materials": []map[string]any{{"normalTexture": map[string]any{"index": 0, "extensions": map[string]any{"KHR_texture_transform": map[string]any{"texCoord": 1}}}}},
+		"meshes": []map[string]any{{"primitives": []map[string]any{{
+			"attributes": map[string]int{"POSITION": pos, "TEXCOORD_0": uv0, "TEXCOORD_1": uv1},
+			"material":   0, "targets": []map[string]int{{"POSITION": delta}},
+		}}}},
+	}
+	load := func() (load_result.Result, error) {
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return GLTFWithOptions("m.gltf", assets.NewMockDB(map[string][]byte{"m.gltf": data, "m.bin": b.data}), GLTFLoadOptions{})
+	}
+	result, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mesh := result.Meshes[0]
+	if !mesh.HasUV1 || mesh.Verts[2].UV1() != (matrix.Vec2{1, 1}) || mesh.Verts[1].UV0[0] != matrix.Float(255)/65535 || mesh.MorphTargets[0].Positions[1][2] != 2 {
+		t.Fatalf("UV channels and morph must stay independent: %+v", mesh)
+	}
+	if got := mesh.Verts[1].Tangent; got != (matrix.Vec4{-1, 0, 0, -1}) {
+		t.Fatalf("mirrored tangent %v", got)
+	}
+	clear(b.data[len(b.data)-12:])
+	result, err = load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := result.Meshes[0].Verts[0]
+	if axis := v.Tangent.AsVec3(); axis.Length() != 1 || axis.Dot(v.Normal) != 0 {
+		t.Fatal("invalid fallback tangent", v.Tangent)
+	}
+	b.accessors[uv1]["normalized"] = false
+	if _, err = load(); err == nil {
+		t.Fatal("accepted non-normalized integer UVs")
+	}
+}
+
 func TestGLTFMorphTargetsAcrossFlatCornersAndInstances(t *testing.T) {
 	b := gltfTestBuilder{}
 	pos := b.addMorphAccessor([]matrix.Vec3{{}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}})

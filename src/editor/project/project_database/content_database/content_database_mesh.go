@@ -44,14 +44,16 @@ type MeshConfig struct {
 }
 
 type MeshSubmeshConfig struct {
-	Key      string
-	Name     string
-	Material string      `json:",omitempty"`
-	Missing  bool        `json:",omitempty"`
-	NodeName string      `json:",omitempty"`
-	Position matrix.Vec3 `json:",omitempty"`
-	Rotation matrix.Vec3 `json:",omitempty"`
-	Scale    matrix.Vec3 `json:",omitempty"`
+	StudioFactors    bool              `json:",omitempty"`
+	MaterialVariants map[string]string `json:",omitempty"`
+	Key              string
+	Name             string
+	Material         string      `json:",omitempty"`
+	Missing          bool        `json:",omitempty"`
+	NodeName         string      `json:",omitempty"`
+	Position         matrix.Vec3 `json:",omitempty"`
+	Rotation         matrix.Vec3 `json:",omitempty"`
+	Scale            matrix.Vec3 `json:",omitempty"`
 }
 
 // See the documentation for the interface [ContentCategory] to learn more about
@@ -359,13 +361,14 @@ func meshConfigSubmeshes(set kaiju_mesh.KaijuMeshSet, materials map[string]strin
 			}
 		}
 		out = append(out, MeshSubmeshConfig{
-			Key:      mesh.Key,
-			Name:     mesh.Name,
-			Material: mat,
-			NodeName: mesh.Node.Name,
-			Position: mesh.Node.Position,
-			Rotation: mesh.Node.Rotation,
-			Scale:    mesh.Node.Scale,
+			Key:              mesh.Key,
+			Name:             mesh.Name,
+			Material:         mat,
+			MaterialVariants: mesh.MaterialVariants,
+			NodeName:         mesh.Node.Name,
+			Position:         mesh.Node.Position,
+			Rotation:         mesh.Node.Rotation,
+			Scale:            mesh.Node.Scale,
 		})
 		seen[mesh.Key] = true
 	}

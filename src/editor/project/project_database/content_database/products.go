@@ -18,7 +18,7 @@ import (
 
 // The local index is a memo of completed conversions. Bump this version when
 // changing the product format or importer semantics.
-const conversionVersion = 2 // Reserve generated submesh keys across re-exports.
+const conversionVersion = 3 // Studio material factors, variant bindings and secondary UVs.
 
 type productRecord struct {
 	Input        string

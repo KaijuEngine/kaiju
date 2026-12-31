@@ -41,6 +41,7 @@ type Skin struct {
 type InfluenceSet = rendering.InfluenceSet
 
 type Mesh struct {
+	HasUV1              bool
 	Skin                *Skin
 	AdditionalWeights   [][]InfluenceSet
 	Node                *Node
@@ -169,6 +170,7 @@ func (r *Result) Extract(names ...string) Result {
 						res.Add(names[i], m.Name, m.Verts, m.Indexes, m.Textures, &res.Nodes[len(res.Nodes)-1])
 						added := &res.Meshes[len(res.Meshes)-1]
 						added.MorphTargets = m.MorphTargets
+						added.HasUV1 = m.HasUV1
 						added.Skin, added.AdditionalWeights = m.Skin, m.AdditionalWeights
 						added.MaterialAlphaMode = m.MaterialAlphaMode
 						added.MaterialAlphaCutoff = m.MaterialAlphaCutoff

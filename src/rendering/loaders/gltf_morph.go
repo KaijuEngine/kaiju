@@ -62,8 +62,10 @@ func gltfReadMeshMorphTargets(doc *fullGLTF, task gltfPrimitiveTask, verts []ren
 	}
 	// Keep the original single-target vertex interface for older consumers.
 	// The mesh-level slices are authoritative, even for all-zero deltas.
-	for i, delta := range out[0].Positions {
-		verts[i].MorphTarget = delta
+	if _, hasUV1 := mesh.Primitives[task.PrimitiveIndex].Attributes[gltf.TEXCOORD_1]; !hasUV1 {
+		for i, delta := range out[0].Positions {
+			verts[i].MorphTarget = delta
+		}
 	}
 	return out, nil
 }

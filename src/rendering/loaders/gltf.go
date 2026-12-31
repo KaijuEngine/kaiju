@@ -306,6 +306,7 @@ func gltfParse(doc *fullGLTF, workers int) (load_result.Result, error) {
 			meshResults[i].Indices, meshResults[i].Textures, &res.Nodes[task.NodeIndex])
 		loadedMesh := &res.Meshes[len(res.Meshes)-1]
 		loadedMesh.MorphTargets = meshResults[i].MorphTargets
+		_, loadedMesh.HasUV1 = doc.glTF.Meshes[task.MeshIndex].Primitives[task.PrimitiveIndex].Attributes[gltf.TEXCOORD_1]
 		loadedMesh.AdditionalWeights = meshResults[i].AdditionalWeights
 		if skin := doc.glTF.Nodes[task.NodeIndex].Skin; skin != nil {
 			loadedMesh.Skin = &res.Skins[*skin]
@@ -659,6 +660,9 @@ func gltfReadPrimitiveTask(doc *fullGLTF, task gltfPrimitiveTask, workers int) g
 		}
 		verts = gltfApplyFlatNormals(verts, indices, prim.Indices != nil)
 	}
+	if _, ok := prim.Attributes[gltf.TANGENT]; !ok {
+		gltfGenerateTangents(doc, prim, verts, indices)
+	}
 	textures, textureBytes := gltfReadMeshTextures(mesh, doc, task.PrimitiveIndex)
 	return gltfPrimitiveResult{
 		Task:              task,
@@ -741,7 +745,7 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 		}
 	}
 	if hasTex0 {
-		if err = gltfValidateAccessor(tex0, gltf.FLOAT, gltf.VEC2, "texcoord0"); err != nil {
+		if err = gltfValidateUV(tex0); err != nil {
 			return []rendering.Vertex{}, err
 		}
 		if err = gltfValidateAccessorCount(tex0, vertCount, "texcoord0"); err != nil {
@@ -749,7 +753,7 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 		}
 	}
 	if hasTex1 {
-		if err = gltfValidateAccessor(tex1, gltf.FLOAT, gltf.VEC2, "texcoord1"); err != nil {
+		if err = gltfValidateUV(tex1); err != nil {
 			return []rendering.Vertex{}, err
 		}
 		if err = gltfValidateAccessorCount(tex1, vertCount, "texcoord1"); err != nil {
@@ -774,8 +778,18 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 	vertColor := matrix.ColorWhite()
 	if prim.Material != nil && *prim.Material >= 0 && int(*prim.Material) < len(doc.glTF.Materials) {
 		mat := doc.glTF.Materials[*prim.Material]
-		if mat.PBRMetallicRoughness.BaseColorFactor != nil {
-			vertColor = *mat.PBRMetallicRoughness.BaseColorFactor
+		// Studio applies the factor in the editable graph, including when
+		// a variant replaces the default material on the same geometry.
+		extras, _ := doc.glTF.Extras.(map[string]any)
+		kaiju, _ := extras["kaiju"].(map[string]any)
+		studio, _ := kaiju["studioFactors"].(bool)
+		// Projects imported before Studio conversion retain their native
+		// material assignments. These still expect the tint on the vertex.
+		legacy, _ := kaiju["legacyTint"].(map[string]any)
+		if factor := mat.PBRMetallicRoughness.BaseColorFactor; factor != nil {
+			if !studio || (len(legacy) > 0 && legacy[fmt.Sprint(*prim.Material)] == true) {
+				vertColor = *factor
+			}
 		}
 	}
 	gltfParallelFor(int(vertCount), workers, 8192, func(from, to int) {
@@ -808,11 +822,14 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 				// The sampler wraps after interpolation. Wrapping individual
 				// vertices breaks tiled textures and custom UV attributes.
 				vertData[i].UV0 = matrix.Vec2{
-					tex0.float(i, 0),
-					tex0.float(i, 1),
+					tex0.normalizedFloat(i, 0),
+					tex0.normalizedFloat(i, 1),
 				}
 			} else {
 				vertData[i].UV0 = matrix.Vec2Zero()
+			}
+			if hasTex1 {
+				vertData[i].MorphTarget = matrix.Vec3{tex1.normalizedFloat(i, 0), tex1.normalizedFloat(i, 1), 0}
 			}
 			if hasCol0 {
 				alpha := matrix.Float(1)

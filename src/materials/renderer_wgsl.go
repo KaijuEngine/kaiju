@@ -95,6 +95,9 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 			}
 		}
 		if err := e.emitInstructions(func(ins Instruction, args []string) (string, error) {
+			if ins.Op == "uv1" {
+				return "mesh.morph.xy", nil
+			}
 			pos := "fin.worldPos"
 			if m.Stage == Vertex {
 				pos = "(world * vec4f(meshPosition, 1.0)).xyz"
@@ -180,7 +183,7 @@ func (p Program) WebMesh(opt MeshWGSL, shadow bool, offsets []uint32) (MeshCode,
 			if opt.PBR {
 				e.write("    var n = normalize(%s);", e.output("normal", "fin.worldNormal"))
 				if id, ok := e.Outputs["normal_map"]; ok {
-					e.write("    n = materialNormal(%s.rgb, n, fin.worldPos, fin.uv0);", e.values[id])
+					e.write("    n = materialNormal(%s.rgb, n, fin.worldPos, %s);", e.values[id], e.normalMapUV(id, "fin.uv0"))
 				}
 				if opt.TwoSided || masked {
 					e.write("    if (!front) { n = -n; }")

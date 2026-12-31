@@ -104,6 +104,16 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 			}
 		}
 		return "", fmt.Errorf("unknown varying %q", ins.Name)
+	case "uv1":
+		return "meshUV1", nil
+	case "transform_uv":
+		c, s := "cos("+a[2]+")", "sin("+a[2]+")"
+		// KHR_texture_transform uses a top-left UV origin. Matrix
+		// constructors take columns, so the first column is (cos, -sin).
+		rot := callExpr(e.syntax("mat2", "mat2x2f"), callExpr(typ, c, "-"+s), callExpr(typ, s, c))
+		return rot + " * (" + a[0] + " * " + a[1] + ") + " + a[3], nil
+	case "scale_normal_map":
+		return callExpr(typ, "("+a[0]+".xy - "+e.typ(Vec2)+"(0.5)) * "+a[1]+" + "+e.typ(Vec2)+"(0.5)", a[0]+".zw"), nil
 	case "uv":
 		if e.Stage == Vertex {
 			return "meshUV", nil

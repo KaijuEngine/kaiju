@@ -56,6 +56,8 @@ const (
 // typically serialized and stored into the content database. When reading a
 // mesh from the content database, it will return a KaijuMesh.
 type KaijuMesh struct {
+	HasUV1              bool
+	MaterialVariants    map[string]string
 	SkinName            string
 	AdditionalWeights   [][]InfluenceSet
 	Key                 string
@@ -134,6 +136,7 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 			}
 		}
 		out[meshIndex] = KaijuMesh{
+			HasUV1:            m.HasUV1,
 			Key:               keys[meshIndex],
 			Name:              m.MeshName,
 			Node:              meshNodeFromLoadResult(m.Node),
@@ -259,6 +262,15 @@ func DeserializeSet(data []byte) (KaijuMeshSet, error) {
 		km.Key = "mesh"
 	}
 	return KaijuMeshSet{Meshes: []KaijuMesh{km}}, nil
+}
+
+// MaterialForVariant resolves an imported KHR_materials_variants selection.
+// Parts without a matching mapping retain their default material.
+func (k KaijuMesh) MaterialForVariant(name string) string {
+	if id := k.MaterialVariants[name]; id != "" {
+		return id
+	}
+	return k.Material
 }
 
 func (s KaijuMeshSet) MeshByKey(key string) (KaijuMesh, bool) {

@@ -149,6 +149,9 @@ func buildOperations() map[string]Operation {
 		return op
 	}
 	define("uv", "UV", "Primary mesh texture coordinates.", "", sig(UV)).stages(Vertex, Fragment).aliases("texcoord")
+	define("uv1", "UV", "Secondary mesh texture coordinates. Interpolate for fragment sampling.", "", sig(UV)).stages(Vertex).aliases("texcoord1")
+	define("transform_uv", "UV", "Scale, rotate about the origin and offset texture coordinates.", "uv scale radians offset", sig(UV, UV, Vec2, Float, Vec2))
+	define("scale_normal_map", "Texture", "Adjust tangent-space X and Y before decoding.", "sample strength", sig(Vec4, Vec4, Float)).defaultAt(1, 1)
 	define("vertex_color", "Geometry", "Mesh vertex tint and opacity.", "", sig(Vec4)).stages(Vertex, Fragment)
 	define("srgb_to_linear", "Color", "Convert sRGB channels from a raw texture to linear RGB.", "rgb", sig(Color, Color))
 	define("normal", "Geometry", "World-space surface normal.", "", sig(WorldNormal)).stages(Vertex, Fragment)

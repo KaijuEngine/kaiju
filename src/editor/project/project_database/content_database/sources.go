@@ -53,13 +53,33 @@ func ReadSources(root *pfs.FileSystem) (*Cache, error) {
 	if err != nil {
 		return nil, err
 	}
-	cache.readEmbeddedTextures(root, dirs)
+	cache.readMeshProducts(root, dirs, false)
 	return &cache, nil
 }
 
-// Preserve source-only mesh reads. Only virtual textures have no original
-// authoring file to load. Ignore missing, stale or malformed cache records.
-func (c *Cache) readEmbeddedTextures(root *pfs.FileSystem, dirs map[string]directory) {
+// UsePreviewMeshes resolves imported GLBs only in the renderer worker. The
+// authoring session keeps reading original sources for inspection and edits.
+func (c *Cache) UsePreviewMeshes(root *pfs.FileSystem) error {
+	dirs := map[string]directory{}
+	for _, cc := range c.List() {
+		if cc.Config.Type != "Mesh" {
+			continue
+		}
+		dir := path.Dir(cc.Path)
+		if _, ok := dirs[dir]; !ok {
+			m, err := ReadManifest(root, dir)
+			if err != nil {
+				return err
+			}
+			dirs[dir] = directory{Manifest: m}
+		}
+	}
+	c.readMeshProducts(root, dirs, true)
+	return nil
+}
+
+// Ignore missing, stale or malformed cache records.
+func (c *Cache) readMeshProducts(root *pfs.FileSystem, dirs map[string]directory, preview bool) {
 	data, err := optionalBytes(root, historyPath)
 	var history map[string]fingerprint
 	if err != nil || len(data) == 0 || json.Unmarshal(data, &history) != nil || regularProjectFile(root, pfs.ProjectConfigFile) != nil {
@@ -67,12 +87,14 @@ func (c *Cache) readEmbeddedTextures(root *pfs.FileSystem, dirs map[string]direc
 	}
 	byPath := make(map[string]string, len(c.cache))
 	for _, cc := range c.cache {
-		byPath[cc.Path] = cc.Id()
+		if !cc.Virtual {
+			byPath[cc.Path] = cc.Id()
+		}
 	}
 	for _, cc := range c.cache {
 		fp := history[cc.Id()]
 		r := fp.Conversion
-		if cc.Config.Type != "Mesh" || r == nil || r.Input == "" || len(r.Children) == 0 ||
+		if cc.Config.Type != "Mesh" || r == nil || r.Input == "" || (len(r.Children) == 0 && !preview) ||
 			fp.Path != cc.Path || fp.Folder != dirs[path.Dir(cc.Path)].ID ||
 			r.Product != pfs.EditorCache+"/meshes/"+cc.Id()+".glb" || ValidateSourcePath(root, cc.Path) != nil {
 			continue
@@ -80,6 +102,10 @@ func (c *Cache) readEmbeddedTextures(root *pfs.FileSystem, dirs map[string]direc
 		actual, err := fingerprintFile(root, cc.Path, fingerprint{})
 		if err != nil || fp.Hash != actual.Hash || r.Input != productInput(root, cc, actual.Hash, r.Dependencies, byPath) {
 			continue
+		}
+		if preview && regularProjectFile(root, r.Product) == nil {
+			cc.Product = r.Product
+			c.IndexCachedContent(cc)
 		}
 		for _, child := range r.Children {
 			key := child.Variant
