@@ -200,9 +200,20 @@ func (g *GPUDevice) depthBinding() *depthFrame {
 	return nil
 }
 
+// The stationary hierarchy covers the whole depth attachment. A reduced
+// raster only writes its upper-left rectangle, even with temporal AA off.
+func (g *GPUDevice) fullDepthRaster(view *RenderView, width, height int) bool {
+	if u := g.globalUniformsForView(view); u != nil {
+		full := vk.Extent2D{Width: uint32(width), Height: uint32(height)}
+		return u.sceneRasterExtent(full) == full
+	}
+	return true
+}
+
 func (g *GPUDevice) depthHistory(v RenderViewFrame) *depthFrame {
 	if f := g.depthBinding(); f != nil {
-		if key, ok := depthViewKey(v, f.key.width, f.key.height, g.reversedZ); ok && f.key == key {
+		key, ok := depthViewKey(v, f.key.width, f.key.height, g.reversedZ)
+		if ok && f.key == key && g.fullDepthRaster(v.Key(), key.width, key.height) {
 			return f
 		}
 	}
@@ -310,7 +321,7 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 		}
 		globals := (*GlobalShaderData)(u.mapped[idx])
 		key.camera, key.projection = globals.View, globals.Projection
-	} else if view.Options.TemporalAA {
+	} else if view.Options.TemporalAA || !g.fullDepthRaster(view.Key(), tex.Width, tex.Height) {
 		return nil, nil
 	}
 	if !p.tried {
