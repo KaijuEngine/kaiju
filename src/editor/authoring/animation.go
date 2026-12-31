@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/tweening"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
+	"kaijuengine.com/framework"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
@@ -25,8 +26,8 @@ func (d *Document) Animation(name string, a map[string]any) (any, error) {
 	switch name {
 	case "animation.list":
 		return d.animations(a)
-	case "animation.clips":
-		return d.meshClips(id)
+	case "animation.clips", "animation.morphs":
+		return d.meshAnimationData(id, name == "animation.morphs")
 	}
 	l, err := d.find(id)
 	if err != nil {
@@ -171,7 +172,7 @@ func (d *Document) animations(a args) ([]args, error) {
 
 // Each mesh in a set can carry the same embedded clips. Keep the submesh key
 // in every result so clients can resolve a unique binding.
-func (d *Document) meshClips(id string) ([]args, error) {
+func (d *Document) meshAnimationData(id string, morphs bool) ([]args, error) {
 	ref := kaiju_mesh.ParseMeshRef(id)
 	cc, err := d.asset(ref.Asset, "Mesh")
 	if err != nil {
@@ -191,12 +192,20 @@ func (d *Document) meshClips(id string) ([]args, error) {
 			continue
 		}
 		found = true
-		for _, a := range m.Animations {
+		mesh := kaiju_mesh.MeshRefString(cc.Id(), m.Key)
+		if morphs {
+			for i, v := range framework.MorphDefaults(m.MorphTargets) {
+				result = append(result, args{"mesh": mesh, "index": i + 1, "name": v.Name, "weight": v.Weight})
+			}
+			continue
+		}
+		names := kaiju_mesh.ClipNames(m.Animations)
+		for i, a := range m.Animations {
 			duration := 0.0
 			for _, f := range a.Frames {
 				duration += float64(f.Time)
 			}
-			result = append(result, args{"id": cc.Id(), "mesh": kaiju_mesh.MeshRefString(cc.Id(), m.Key), "name": a.Name, "frames": len(a.Frames), "duration": duration, "joints": len(m.Joints)})
+			result = append(result, args{"id": cc.Id(), "mesh": mesh, "name": names[i], "frames": len(a.Frames), "duration": duration, "joints": len(m.Joints)})
 		}
 	}
 	if !found {

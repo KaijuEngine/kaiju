@@ -10,7 +10,11 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	skinData "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
+	"kaijuengine.com/framework"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"math"
+	"strings"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/engine/encoding/pod"
@@ -41,10 +45,42 @@ type surface struct {
 	id, name  string
 	color     matrix.Vec3
 }
-type meshData struct {
-	vertices []rendering.Vertex
-	indices  []uint32
+type meshData = kaiju_mesh.KaijuMesh
+
+// Use the same initial shape for CPU diagnostics and automatic camera
+// framing as the production draw, including per-instance overrides.
+func previewVertices(mesh meshData, e *stages.EntityDescription) ([]rendering.Vertex, error) {
+	if len(mesh.MorphTargets) == 0 {
+		return mesh.Verts, nil
+	}
+	for _, b := range e.DataBinding {
+		if b.RegistraionKey != skinData.BindingKey() {
+			continue
+		}
+		var cfg skinData.SkinAnimationEntityData
+		raw, err := json.Marshal(b.Fields)
+		if err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(raw, &cfg); err != nil {
+			return nil, err
+		}
+		if cfg.AnimName != "" {
+			for i, name := range kaiju_mesh.ClipNames(mesh.Animations) {
+				if strings.EqualFold(name, cfg.AnimName) {
+					a := framework.NewSkinAnimation(mesh.Animations[i])
+					if w := a.SampleWeights(nil); len(w) > 0 {
+						return mesh.MorphedVertices(w)
+					}
+					break
+				}
+			}
+		}
+		return mesh.MorphedVertices(framework.RestMorphWeights(mesh.MorphTargets, cfg.MorphWeights))
+	}
+	return mesh.MorphedVertices(nil)
 }
+
 type previewScene struct {
 	materials         map[string]previewMaterial
 	atlas             []uint32
@@ -89,14 +125,18 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 		if e.Mesh != "" && s.meshes != nil {
 			data, ok := s.meshes[e.Mesh]
 			if !ok {
-				verts, ids, err := d.Geometry(e.Mesh)
+				var err error
+				data, err = d.PreviewGeometry(e.Mesh)
 				if err != nil {
 					return fmt.Errorf("%s: %w", e.Name, err)
 				}
-				data = meshData{verts, ids}
 				s.meshes[e.Mesh] = data
 			}
-			verts, ids := data.vertices, data.indices
+			verts, err := previewVertices(data, &e)
+			if err != nil {
+				return fmt.Errorf("%s: %w", e.Name, err)
+			}
+			ids := data.Indexes
 			s.vertices += len(verts)
 			s.indices += len(ids)
 			if s.vertices > 2000000 || s.indices > 3000000 {

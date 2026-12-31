@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"weak"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/klib"
@@ -23,6 +24,7 @@ type MeshCache struct {
 	meshes           map[string]*Mesh
 	pendingMeshes    []*Mesh
 	pendingFree      []retiredMesh
+	instances        []weak.Pointer[Mesh]
 	geometrySettings vg.Settings
 	probeTriangles   int
 	refresh          map[*Mesh]*Mesh
@@ -257,6 +259,27 @@ func (m *MeshCache) ProcessPending() {
 	m.pendingFree = klib.WipeSlice(m.pendingFree)
 	uploads := meshUploadBatch{device: m.device, target: meshStagingSize(m.pendingMeshes)}
 	for _, mesh := range m.pendingMeshes {
+		if mesh.HasMorphs() && mesh.morph.queued {
+			mesh.morph.queued = false
+			if !mesh.IsReady() {
+				mesh.delayedCreate(m.device, &uploads)
+			}
+			if !mesh.IsReady() {
+				continue
+			}
+			if mesh.MeshId.morph != nil {
+				q := &m.device.deformUploads
+				q.pending = append(q.pending, deformUpload{mesh: mesh})
+				continue
+			}
+			src := mesh.character.source
+			verts, err := BlendMorphs(src.base, src.targets, mesh.morph.weights)
+			if err != nil {
+				slog.Error("failed to blend mesh", "error", err)
+				continue
+			}
+			mesh.SetPendingVertices(verts)
+		}
 		if mesh.trackDeformation && mesh.IsReady() && len(mesh.pendingVerts) > 0 && len(mesh.pendingVerts) == int(mesh.MeshId.vertexCount) && m.device.LogicalDevice.backend == nil {
 			q := &m.device.deformUploads
 			q.pending = append(q.pending, deformUpload{mesh, mesh.pendingVerts})
@@ -278,6 +301,12 @@ func (m *MeshCache) ProcessPending() {
 func (m *MeshCache) Destroy() {
 	m.pendingMeshes = klib.WipeSlice(m.pendingMeshes)
 	m.probeTriangles = 0
+	for _, p := range m.instances {
+		if mesh := p.Value(); mesh != nil {
+			m.release(mesh)
+		}
+	}
+	m.instances = nil
 	for _, mesh := range m.meshes {
 		m.release(mesh)
 	}

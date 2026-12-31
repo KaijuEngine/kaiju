@@ -30,12 +30,35 @@ entries you want. All zeros restore the Basis. The method returns a fresh
 vertex slice and an error. It blends on the CPU before skeletal skinning
 and preserves joint IDs and weights.
 
-For interactive changes, give each character and submesh a distinct cache
-key. Use the returned vertices and `mesh.Indexes` with
-`host.MeshCache().DynamicMesh` for that drawing. On each change, blend
-again from the original mesh and call `host.MeshCache().UpdateMeshVertices`
-with the same key. Stage placement uses the base mesh. The game supplies
-the controls and updates. glTF weight animation tracks are not played.
+Stage applies the exported weights to each instance. Select a mesh in
+Stage and add the **Skin Animation** component. The inspector fills in
+`MeshId` with the submesh reference and `MorphWeights` with the shape names
+and defaults. Leave `AnimName` empty to edit the resting shape. Change a
+weight, save, and check the result in Play. Each instance has its own
+weights. Keep shape names unique and stable across reimports. Unnamed or
+duplicate shapes use a numbered label that depends on the target order.
+
+A selected clip drives the full weight vector when it includes a glTF
+`weights` channel for this mesh. A clip with only skeletal tracks keeps
+the inspector weights. Clear the clip to return to the resting shape.
+Reimport the original GLB if a previous import discarded shape or rig data.
+Existing material assignments survive reimport. For a previously misclassified
+mesh, check that its assigned material supports skinning.
+
+For a custom drawing, cache the source with `mesh.CachedMesh(cache, key)`.
+Call `cache.Instantiate(source, shader.SkinningHeader(), &entity.Transform,
+host.WorkGroup())` for each draw. Use the returned instance with
+`cache.SetMorphWeights(instance, weights)`. Pass nil to restore the defaults.
+Changes before a render are combined into one update. Vulkan uses a compute
+shader when supported and within device limits. Otherwise Kaiju blends on
+the CPU. Both paths deform the mesh before skinning.
+
+Each skinned node uses its own joint order and inverse bind matrices.
+`skin.FindBoneByName("Hand")` finds the first matching bone. Use
+`skin.FindBone(id)` for duplicate names. Intermediate transform nodes
+participate in the hierarchy. Additional `JOINTS_n` and `WEIGHTS_n` sets
+are normalized together and contribute to the pose. Vertices with more
+than four influences use additional palette entries computed on the CPU.
 
 ## Author metadata in Blender
 

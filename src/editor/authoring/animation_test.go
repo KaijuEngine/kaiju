@@ -9,6 +9,8 @@ import (
 
 	"kaijuengine.com/engine/systems/tweening"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 func animate(t *testing.T, d *Document, name string, a args) any {
@@ -115,6 +117,23 @@ func TestTimelineRejectsInvalidEdits(t *testing.T) {
 		}
 	}
 	animate(t, d, "sample", args{"id": "Box", "time": 1})
+}
+
+func TestDiscoverMorphsWithoutClips(t *testing.T) {
+	root := fixture(t)
+	write(t, root, "Content/.kaiju.json", `{"id":"root","files":{"Shape.glb":{"id":"shape"}}}`)
+	v, i := rendering.MeshQuadData()
+	m := km.KaijuMesh{Key: "part", Verts: v, Indexes: i, MorphTargets: []km.MorphTarget{{Name: "Smile", DefaultWeight: .5, Positions: make([]matrix.Vec3, len(v))}}}
+	b, err := m.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "Content/Shape.glb", string(b))
+	d := open(t, root, "")
+	got := animate(t, d, "morphs", args{"id": "shape"}).([]args)
+	if len(got) != 1 || got[0]["name"] != "Smile" || got[0]["index"] != 1 || got[0]["weight"] != matrix.Float(.5) || !reflect.DeepEqual(got, animate(t, d, "morphs", args{"id": got[0]["mesh"]})) {
+		t.Fatal(got)
+	}
 }
 
 func TestTimelineMeshClipDiscovery(t *testing.T) {

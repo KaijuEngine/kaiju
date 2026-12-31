@@ -919,7 +919,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 	if e.StageData.ShaderData == nil {
 		return errors.New("invalid material shader properties")
 	}
-	e.StageData.Mesh = mesh
+	e.StageData.Mesh = host.MeshCache().Instantiate(mesh, e.StageData.ShaderData.SkinningHeader(), &e.Transform, host.WorkGroup())
 	if len(data.snap) > 0 {
 		e.StageData.Bvh = geometry.NewBVH([]geometry.HitObject{mesh.Bounds()}, &e.Transform, e)
 	}

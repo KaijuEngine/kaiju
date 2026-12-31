@@ -31,7 +31,17 @@ func (d *Document) geometryCached(key string, sets map[string]kaiju_mesh.KaijuMe
 	if err != nil {
 		return nil, nil, err
 	}
-	return mesh.Verts, mesh.Indexes, nil
+	verts, _ := rendering.BuildSkinBlends(mesh.Verts, mesh.AdditionalWeights, len(mesh.Joints))
+	return verts, mesh.Indexes, nil
+}
+
+// PreviewGeometry preserves shape keys so a capture can evaluate each
+// entity independently while caching the shared source geometry.
+func (d *Document) PreviewGeometry(key string) (kaiju_mesh.KaijuMesh, error) {
+	if v, i, ok := rendering.BuiltInMeshData(key); ok {
+		return kaiju_mesh.KaijuMesh{Verts: v, Indexes: i}, nil
+	}
+	return d.projectMesh(key)
 }
 
 func (d *Document) projectMesh(key string) (kaiju_mesh.KaijuMesh, error) {
@@ -62,7 +72,7 @@ func (d *Document) PreviewMesh(cache *rendering.MeshCache, key string) (*renderi
 	if err != nil {
 		return nil, err
 	}
-	return cache.MeshWithGeometry(key, mesh.Verts, mesh.Indexes, mesh.VirtualizedGeometry), nil
+	return mesh.CachedMesh(cache, key), nil
 }
 
 func (d *Document) projectMeshCached(key string, cache map[string]kaiju_mesh.KaijuMeshSet) (kaiju_mesh.KaijuMesh, error) {

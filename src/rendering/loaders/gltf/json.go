@@ -141,7 +141,7 @@ type Mesh struct {
 
 type Skin struct {
 	Name                string  `json:"name"`
-	InverseBindMatrices int32   `json:"inverseBindMatrices"`
+	InverseBindMatrices *int32  `json:"inverseBindMatrices"`
 	Joints              []int32 `json:"joints"`
 }
 

@@ -1658,11 +1658,11 @@ func (dui *WorkspaceDetailsUI) selectAnimationNames(g *entity_data_binding.Entit
 	if err != nil {
 		return []string{}
 	}
-	out := make([]string, 0, len(km.Animations))
-	for i := range km.Animations {
-		out = append(out, km.Animations[i].Name)
+	out := make([]string, 0, len(km.Animations)+1)
+	if len(km.MorphTargets) > 0 {
+		out = append(out, "")
 	}
-	return out
+	return append(out, kaiju_mesh.ClipNames(km.Animations)...)
 }
 
 func (dui *WorkspaceDetailsUI) selectSpriteKeys(g *entity_data_binding.EntityDataEntry) []string {

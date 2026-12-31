@@ -118,6 +118,7 @@ var documentMethods = []method{
 
 	table("animation.list", session.Read, "kaiju.animation.list{query='Player',limit=10} lists transform timelines.", animate),
 	table("animation.get", session.Read, "kaiju.animation.get{id=e.id} returns the entity timeline.", animate),
+	table("animation.morphs", session.Read, "kaiju.animation.morphs{id=meshID} lists each submesh's target names, one-based indices and default weights.", animate),
 	table("animation.clips", session.Read, "kaiju.animation.clips{id=meshID} lists imported mesh animation clips.", animate),
 	table("animation.sample", session.Read, "kaiju.animation.sample{id=e.id,time=0.5} returns the pose at a time in seconds.", animate),
 	table("animation.create", session.Edit, "kaiju.animation.create{id=e.id,name='Move',mode='pingpong',autoplay=true,keyframes={{time=0,position=vec3()},{time=1,position=vec3(2,0,0)}}}", animate),

@@ -306,6 +306,6 @@ func decodeStageMesh(key string, host *engine.Host, reader *kaiju_mesh.MeshReade
 
 func (data decodedMesh) upload(host *engine.Host) stageMesh {
 	km := &data.mesh
-	mesh := host.MeshCache().MeshWithGeometry(data.key, km.Verts, km.Indexes, km.VirtualizedGeometry)
+	mesh := km.CachedMesh(host.MeshCache(), data.key)
 	return stageMesh{mesh, data.snap}
 }

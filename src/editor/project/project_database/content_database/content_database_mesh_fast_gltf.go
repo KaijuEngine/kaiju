@@ -53,6 +53,7 @@ type meshFastGLTFSubmesh struct {
 	Textures          map[string]string
 	TextureImages     map[string]int
 	IsAnimated        bool
+	Skinned           bool
 	GeometryTriangles int
 	GeometryMasked    bool
 	Primitive         primitiveID
@@ -555,6 +556,7 @@ func meshFastGLTFSubmeshes(
 				Textures:          textures,
 				TextureImages:     textureImages,
 				IsAnimated:        animated[nodeIndex],
+				Skinned:           node["skin"] != nil,
 				GeometryTriangles: triangles,
 				GeometryMasked:    masked,
 				Primitive:         primitiveID{meshIndex, primitiveIndex},
@@ -805,7 +807,7 @@ func meshFastGLTFMaterials(
 			materials[key] = matId
 			continue
 		}
-		mat := meshMaterialData(data.submeshes[i].Textures, data.submeshes[i].IsAnimated, matchTexture)
+		mat := meshMaterialData(data.submeshes[i].Textures, data.submeshes[i].Skinned, matchTexture)
 		matName := meshImportMaterialName(assetName, len(data.submeshes), data.submeshes[i].Name)
 		matId, err := importOrFindMeshMaterial(mat, matName, res, fs, cache, linkedId, materialCache)
 		if err != nil {

@@ -29,6 +29,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	materialData "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_motion"
+	skinData "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/framework"
 	"kaijuengine.com/matrix"
@@ -44,6 +45,12 @@ func (w *StageWorkspace) attachEntityData(e *editor_stage_manager.StageEntity, g
 	defer tracing.NewRegion("StageWorkspace.attachEntityData").End()
 	m := w.stageView.Manager()
 	de := m.AttachEntityData(e, g)
+	if g.RegisterKey == skinData.BindingKey() && e.StageData.Mesh != nil {
+		de.SetFieldByName("MeshId", content_id.Mesh(e.StageData.Description.Mesh))
+		if targets := e.StageData.Mesh.MorphTargets(); len(targets) > 0 {
+			de.SetFieldByName("MorphWeights", framework.MorphDefaults(targets))
+		}
+	}
 	data_binding_renderer.Attached(de, weak.Make(w.Host), m, e)
 	return de
 }
@@ -643,7 +650,7 @@ func (w *StageWorkspace) spawnMeshEntity(name, meshRef, materialId string, km ka
 	} else {
 		e.Transform.SetPosition(point)
 	}
-	e.StageData.Mesh = w.Host.MeshCache().MeshWithGeometry(meshRef, km.Verts, km.Indexes, km.VirtualizedGeometry)
+	e.StageData.Mesh = w.Host.MeshCache().Instantiate(km.CachedMesh(w.Host.MeshCache(), meshRef), instance.SkinningHeader(), &e.Transform, w.Host.WorkGroup())
 	e.StageData.SnapVertices = editor_stage_manager.SnapVerticesFromMesh(km.Verts)
 	e.StageData.Description.Mesh = meshRef
 	e.StageData.Description.Material = mat.Id
@@ -771,7 +778,7 @@ func (w *StageWorkspace) setEntityMesh(e *editor_stage_manager.StageEntity, mesh
 	man := w.stageView.Manager()
 	man.RemoveEntityBVH(e)
 	man.ClearPickingDrawing(e)
-	e.StageData.Mesh = mesh
+	e.StageData.Mesh = w.Host.MeshCache().Instantiate(mesh, newShaderData.SkinningHeader(), &e.Transform, w.Host.WorkGroup())
 	e.StageData.SnapVertices = editor_stage_manager.SnapVerticesFromMesh(km.Verts)
 	e.StageData.Description.Mesh = meshId
 	e.StageData.Bvh = km.GenerateBVH(w.Host.Threads(), &e.Transform, e)
@@ -831,7 +838,7 @@ func (w *StageWorkspace) meshById(meshId string) (kaiju_mesh.KaijuMesh, *renderi
 			return kaiju_mesh.KaijuMesh{}, nil, false
 		}
 	}
-	mesh := w.Host.MeshCache().MeshWithGeometry(meshId, km.Verts, km.Indexes, km.VirtualizedGeometry)
+	mesh := km.CachedMesh(w.Host.MeshCache(), meshId)
 	return km, mesh, true
 }
 
@@ -1054,11 +1061,7 @@ func (w *StageWorkspace) attachMaterial(cc *content_database.CachedContent, e *e
 
 func (w *StageWorkspace) setInitialSkinnedPose(e *editor_stage_manager.StageEntity) {
 	skin := e.StageData.ShaderData.SkinningHeader()
-	if skin != nil {
-		km, err := kaiju_mesh.ReadMesh(e.StageData.Mesh.Key(), w.Host)
-		if err != nil {
-			return
-		}
-		framework.BindSkin(skin, km.Joints, &e.Transform, w.Host.WorkGroup())
+	if skin != nil && !skin.HasBones() && e.StageData.Mesh != nil {
+		e.StageData.Mesh.BindCharacter(skin, &e.Transform, w.Host.WorkGroup())
 	}
 }

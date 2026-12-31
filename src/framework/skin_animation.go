@@ -35,30 +35,7 @@ type SkinAnimationFrame struct {
 // BindSkin initializes a fresh skeleton from the mesh's parent-relative bind
 // pose. A parent outside the joint set is represented by the owning entity.
 func BindSkin(skin *rendering.SkinnedShaderDataHeader, joints []kaiju_mesh.KaijuMeshJoint, root *matrix.Transform, group *concurrent.WorkGroup) {
-	ids := make([]int32, len(joints))
-	for i := range joints {
-		ids[i] = joints[i].Id
-	}
-	skin.CreateBones(ids)
-	// A child may precede its parent in the joint array.
-	for i := range joints {
-		bone := skin.BoneByIndex(i)
-		bone.Skin = joints[i].Skin
-		bone.Transform.Initialize(group)
-	}
-	for i := range joints {
-		j := &joints[i]
-		parent := root
-		if p := skin.FindBone(j.Parent); p != nil {
-			parent = &p.Transform
-		}
-		// SetParent preserves the old world pose, so write local TRS last.
-		t := &skin.BoneByIndex(i).Transform
-		t.SetParent(parent)
-		t.SetLocalPosition(j.Position)
-		t.SetRotation(j.Rotation)
-		t.SetScale(j.Scale)
-	}
+	rendering.BindSkin(skin, joints, root, group)
 }
 
 func NewSkinAnimation(anim kaiju_mesh.KaijuMeshAnimation) SkinAnimation {
@@ -152,11 +129,25 @@ func (a *SkinAnimation) Interpolate(from, to SkinAnimationFrame) [4]matrix.Float
 	return kaiju_mesh.InterpolateBone(from.Bone, to.Bone, a.time-from.AbsTime, to.AbsTime-from.AbsTime)
 }
 
+// SampleWeights shares the joint clock. A nil slice means the clip has
+// no weight channel for this mesh.
+func (a *SkinAnimation) SampleWeights(dst []matrix.Float) []matrix.Float {
+	for _, track := range a.tracks {
+		if track.PathType == kaiju_mesh.AnimPathWeights {
+			return track.SampleWeights(dst, a.time)
+		}
+	}
+	return nil
+}
+
 // Apply samples each channel independently. A key on a different joint, or
 // another property of the same joint, must never interrupt a longer segment.
 func (a *SkinAnimation) Apply(skin *rendering.SkinnedShaderDataHeader) {
 	for i := range a.tracks {
 		track := &a.tracks[i]
+		if track.PathType == kaiju_mesh.AnimPathWeights {
+			continue
+		}
 		bone := skin.FindBone(int32(track.NodeIndex))
 		if bone == nil {
 			continue

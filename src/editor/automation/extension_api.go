@@ -422,7 +422,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result = "KaijuList", "table[]"
 		case "extensions.describe", "components.describe", "animation.get", "ui.remove":
 			options, result, optional = "KaijuID", "table", false
-		case "animation.clips":
+		case "animation.clips", "animation.morphs":
 			options, result, optional = "KaijuID", "table[]", false
 		case "animation.delete":
 			options, result, optional = "KaijuID", "boolean", false

@@ -129,6 +129,46 @@ func gltfMorphDeltas(doc *fullGLTF, index int32, count, workers int) ([]matrix.V
 	return out, nil
 }
 
+func gltfTargetCount(doc *fullGLTF, node int32) int {
+	if node < 0 || int(node) >= len(doc.glTF.Nodes) {
+		return 0
+	}
+	id := doc.glTF.Nodes[node].Mesh
+	if id == nil || *id < 0 || int(*id) >= len(doc.glTF.Meshes) {
+		return 0
+	}
+	prim := doc.glTF.Meshes[*id].Primitives
+	if len(prim) == 0 {
+		return 0
+	}
+	n := len(prim[0].Targets)
+	for _, p := range prim[1:] {
+		if len(p.Targets) != n {
+			return 0
+		}
+	}
+	return n
+}
+
+func gltfWeightKey(acc gltfAccessorView, key, width int, cubic bool) (*load_result.MorphKey, error) {
+	n := width
+	if cubic {
+		n *= 3
+	}
+	values := make([]matrix.Float, n)
+	for i := range values {
+		v := acc.float(key*n+i, 0)
+		if matrix.IsNaN(v) || matrix.IsInf(v, 0) {
+			return nil, fmt.Errorf("non-finite morph weight at key %d", key)
+		}
+		values[i] = v
+	}
+	if cubic {
+		return &load_result.MorphKey{In: values[:width:width], Values: values[width : 2*width : 2*width], Out: values[2*width:]}, nil
+	}
+	return &load_result.MorphKey{Values: values}, nil
+}
+
 // Follow indexed corners before flat normal generation rewrites the indices.
 func gltfExpandDeltas(src []matrix.Vec3, indices []uint32) []matrix.Vec3 {
 	if src == nil {

@@ -8,7 +8,6 @@ package data_binding_renderer
 
 import (
 	"strings"
-	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
@@ -17,12 +16,11 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/framework"
 	"kaijuengine.com/platform/profiler/tracing"
-	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 type skinAnimationGizmo struct {
-	skin       weak.Pointer[rendering.SkinnedShaderDataHeader]
+	morph      framework.MorphPose
 	anim       framework.SkinAnimation
 	animations []kaiju_mesh.KaijuMeshAnimation
 	meshId     string
@@ -45,22 +43,18 @@ func (c *SkinAnimationEntityDataRenderer) Attached(host *engine.Host, manager *e
 	if !c.updateId.IsValid() {
 		c.updateId = host.Updater.AddUpdate(c.update)
 	}
-	skin := target.StageData.ShaderData.SkinningHeader()
-	g := &skinAnimationGizmo{
-		skin: weak.Make(skin),
-	}
-	c.Skins[target] = g
+	c.Skins[target] = &skinAnimationGizmo{}
 	target.OnDestroy.Add(func() {
 		c.Detatched(host, manager, target, data)
 	})
-	if skin != nil {
-		c.bindSkin(host, target, data)
-		c.Update(host, target, data)
-	}
+	c.Update(host, target, data)
 }
 
 func (c *SkinAnimationEntityDataRenderer) Detatched(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	defer tracing.NewRegion("SkinAnimationEntityDataRenderer.Detatched").End()
+	if target.StageData.Mesh.HasMorphs() && !target.IsDestroyed() {
+		_ = host.MeshCache().SetMorphWeights(target.StageData.Mesh, nil)
+	}
 	delete(c.Skins, target)
 }
 
@@ -73,62 +67,45 @@ func (c *SkinAnimationEntityDataRenderer) Hide(host *engine.Host, target *editor
 }
 
 func (c *SkinAnimationEntityDataRenderer) Update(host *engine.Host, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
-	if g, ok := c.Skins[target]; ok {
-		meshId := string(data.FieldValueByName("MeshId").(content_id.Mesh))
-		name := data.FieldValueByName("AnimName").(string)
-		skin := target.StageData.ShaderData.SkinningHeader()
-		if skin != nil {
-			if g.meshId != meshId {
-				c.bindSkin(host, target, data)
-			}
-			if !strings.EqualFold(g.animName, name) {
-				for i := range g.animations {
-					if strings.EqualFold(g.animations[i].Name, name) {
-						g.anim = framework.NewSkinAnimation(g.animations[i])
-						break
-					}
-				}
-			}
-		}
-		g.meshId = meshId
-		g.animName = name
-	}
-}
-
-func (c *SkinAnimationEntityDataRenderer) bindSkin(host *engine.Host, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
-	defer tracing.NewRegion("SkinAnimationEntityDataRenderer.bindSkin").End()
-	skin := target.StageData.ShaderData.SkinningHeader()
-	if skin == nil {
+	g := c.Skins[target]
+	if g == nil {
 		return
 	}
+	mesh := target.StageData.Mesh
+	values, _ := data.FieldValueByName("MorphWeights").([]framework.MorphWeight)
+	g.morph = framework.NewMorphPose(host.MeshCache(), mesh, values)
 	meshId := string(data.FieldValueByName("MeshId").(content_id.Mesh))
-	g := c.Skins[target]
-	if len(g.animations) == 0 {
-		meshAsset := kaiju_mesh.ParseMeshRef(meshId).Asset
-		if !host.AssetDatabase().Exists(meshAsset) {
+	if meshId == "" && mesh != nil {
+		meshId = mesh.Key()
+	}
+	name := data.FieldValueByName("AnimName").(string)
+	if meshId != g.meshId {
+		g.animations = nil
+		g.anim = framework.SkinAnimation{}
+		if meshId == "" || !host.AssetDatabase().Exists(kaiju_mesh.ParseMeshRef(meshId).Asset) {
 			return
 		}
 		km, err := kaiju_mesh.ReadMesh(meshId, host)
 		if err != nil {
 			return
 		}
-		if !skin.HasBones() {
-			framework.BindSkin(skin, km.Joints, &target.Transform, host.WorkGroup())
+		if sd := target.StageData.ShaderData; sd != nil {
+			if skin := sd.SkinningHeader(); skin != nil && !skin.HasBones() {
+				framework.BindSkin(skin, km.Joints, &target.Transform, host.WorkGroup())
+			}
 		}
 		g.animations = km.Animations
 	}
-	if len(g.animations) > 0 {
-		if g.animName == "" {
-			g.anim = framework.SkinAnimation{}
-		} else {
-			for i := range g.animations {
-				if strings.EqualFold(g.animations[i].Name, g.animName) {
-					g.anim = framework.NewSkinAnimation(g.animations[i])
-					break
-				}
+	if meshId != g.meshId || name != g.animName {
+		g.anim = framework.SkinAnimation{}
+		for i, label := range kaiju_mesh.ClipNames(g.animations) {
+			if (name != "" && strings.EqualFold(name, label)) || (name == "" && !g.morph.Valid() && i == 0) {
+				g.anim = framework.NewSkinAnimation(g.animations[i])
+				break
 			}
 		}
 	}
+	g.meshId, g.animName = meshId, name
 }
 
 func (c *SkinAnimationEntityDataRenderer) update(deltaTime float64) {
@@ -137,11 +114,13 @@ func (c *SkinAnimationEntityDataRenderer) update(deltaTime float64) {
 		if !k.IsActive() || len(v.animations) == 0 {
 			continue
 		}
-		skin := v.skin.Value()
-		if skin == nil || !v.anim.IsValid() || !k.StageData.ShaderData.IsInView() {
+		if k.StageData.ShaderData == nil || !v.anim.IsValid() || !k.StageData.ShaderData.IsInView() {
 			continue
 		}
 		v.anim.Update(deltaTime)
-		v.anim.Apply(skin)
+		if skin := k.StageData.ShaderData.SkinningHeader(); skin != nil {
+			v.anim.Apply(skin)
+		}
+		v.morph.Apply(&v.anim)
 	}
 }

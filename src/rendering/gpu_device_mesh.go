@@ -106,8 +106,11 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	id := &mesh.MeshId
 	id.vertexCount = uint32(len(verts))
 	id.indexCount = uint32(len(indices))
-	id.vertexBuffer, id.vertexBufferMemory, _ = g.createDynamicVertexBufferImpl(verts)
+	id.vertexBuffer, id.vertexBufferMemory, _ = g.createDynamicVertexBufferImpl(verts, mesh.HasMorphs())
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)
+	if mesh.HasMorphs() && id.IsValid() {
+		id.morph = g.createMorphGPU(mesh)
+	}
 	mesh.resetVertexHistory(verts)
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.captureRayMesh(id, verts, indices)
@@ -284,6 +287,7 @@ func (g *GPUDevice) destroyMeshHandle(handle MeshId) MeshId {
 	defer tracing.NewRegion("GPUDevice.DestroyMesh").End()
 	g.static.pages.stats.ShadowVertexBytes -= int(handle.shadow.bytes)
 	g.LogicalDevice.WaitIdle()
+	handle.morph.destroy(g)
 	g.DestroyBuffer(handle.indexBuffer)
 	g.LogicalDevice.dbg.remove(handle.indexBuffer.Handle)
 	g.FreeMemory(handle.indexBufferMemory)

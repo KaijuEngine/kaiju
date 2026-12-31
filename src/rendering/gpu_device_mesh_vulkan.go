@@ -175,13 +175,17 @@ func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex)
 	return err
 }
 
-func (g *GPUDevice) createDynamicVertexBufferImpl(verts []Vertex) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+func (g *GPUDevice) createDynamicVertexBufferImpl(verts []Vertex, morph bool) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	if len(verts) == 0 {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, errors.New("buffer size is 0")
 	}
 	bufferSize := uintptr(len(verts) * geometryStride)
+	usage := gpu_types.BufferUsageFlags(gpu_types.BufferUsageTransferSrcBit | gpu_types.BufferUsageTransferDstBit | gpu_types.BufferUsageVertexBufferBit)
+	if morph {
+		usage |= gpu_types.BufferUsageStorageBufferBit
+	}
 	buffer, memory, err := g.CreateBuffer(
-		bufferSize, gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageVertexBufferBit,
+		bufferSize, usage,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 	if err != nil {
 		slog.Error("Failed to create dynamic vertex buffer")

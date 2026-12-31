@@ -1,0 +1,38 @@
+#version 450
+// One invocation owns each interleaved vertex. Only write XYZ, leaving
+// handedness, UVs, vertex colors and the skin attributes intact.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Source { float data[]; };
+layout(std430, binding = 1) buffer Destination { float vertices[]; };
+layout(push_constant) uniform Settings {
+    uint count;
+    uint stride;
+    uint targets;
+    uint attributes;
+} pc;
+
+vec3 read3(uint off) {
+    return vec3(data[off], data[off+1], data[off+2]);
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) return;
+    for (uint k = 0; k < 3; ++k) {
+        if ((pc.attributes & (1u << k)) == 0u) continue;
+        uint off = pc.targets + 9u * i + 3u * k;
+        vec3 v = read3(off);
+        for (uint t = 0; t < pc.targets; ++t) {
+            off += pc.count * 9u;
+            float w = data[t];
+            if (w != 0.0) {
+                v += w * read3(off);
+            }
+        }
+        if ((pc.attributes & (8u << k)) != 0u && dot(v, v) > 0.0) v = normalize(v);
+        uint dst = i * pc.stride + 3u * k;
+        vertices[dst] = v.x;
+        vertices[dst+1] = v.y;
+        vertices[dst+2] = v.z;
+    }
+}

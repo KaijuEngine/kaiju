@@ -31,15 +31,18 @@ const (
 	AnimInterpolateCubicSpline
 )
 
-// MorphTarget holds glTF deltas in base vertex order. Missing attributes
-// contribute zero. Name is optional and DefaultWeight includes node overrides.
-type MorphTarget struct {
-	Name                         string
-	DefaultWeight                matrix.Float
-	Positions, Normals, Tangents []matrix.Vec3
+type MorphTarget = rendering.MorphTarget
+
+type Skin struct {
+	Name   string
+	Joints []Joint
 }
 
+type InfluenceSet = rendering.InfluenceSet
+
 type Mesh struct {
+	Skin                *Skin
+	AdditionalWeights   [][]InfluenceSet
 	Node                *Node
 	Name                string
 	MeshName            string
@@ -58,7 +61,14 @@ type AnimTangents struct {
 	In, Out matrix.Vec4
 }
 
+// MorphKey contains all targets for one node at one time. Cubic derivatives
+// are in weight units per second and use the same target order.
+type MorphKey struct {
+	Values, In, Out []matrix.Float
+}
+
 type AnimBone struct {
+	Weights       *MorphKey
 	NodeIndex     int
 	PathType      AnimationPathType
 	Interpolation AnimationInterpolation
@@ -89,11 +99,13 @@ type Node struct {
 }
 
 type Joint struct {
-	Id   int32
-	Skin matrix.Mat4
+	Helper bool // transform-only ancestor, outside the skin palette
+	Id     int32
+	Skin   matrix.Mat4
 }
 
 type Result struct {
+	Skins        []Skin
 	Nodes        []Node
 	Meshes       []Mesh
 	Animations   []Animation
@@ -157,6 +169,7 @@ func (r *Result) Extract(names ...string) Result {
 						res.Add(names[i], m.Name, m.Verts, m.Indexes, m.Textures, &res.Nodes[len(res.Nodes)-1])
 						added := &res.Meshes[len(res.Meshes)-1]
 						added.MorphTargets = m.MorphTargets
+						added.Skin, added.AdditionalWeights = m.Skin, m.AdditionalWeights
 						added.MaterialAlphaMode = m.MaterialAlphaMode
 						added.MaterialAlphaCutoff = m.MaterialAlphaCutoff
 						added.MaterialDoubleSided = m.MaterialDoubleSided

@@ -31,6 +31,7 @@ import (
 
 type AnimationPathType = int
 type AnimationInterpolation = int
+type InfluenceSet = load_result.InfluenceSet
 type MorphTarget = load_result.MorphTarget
 
 const (
@@ -55,6 +56,8 @@ const (
 // typically serialized and stored into the content database. When reading a
 // mesh from the content database, it will return a KaijuMesh.
 type KaijuMesh struct {
+	SkinName            string
+	AdditionalWeights   [][]InfluenceSet
 	Key                 string
 	Name                string
 	Node                KaijuMeshNode
@@ -107,8 +110,21 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 		m := &res.Meshes[meshIndex]
 		verts, indexes := m.Verts, m.Indexes
 		targets := m.MorphTargets
+		extra := m.AdditionalWeights
+		joints := res.Joints
+		var skinName string
+		if m.Skin != nil {
+			joints = m.Skin.Joints
+			skinName = m.Skin.Name
+		} else if len(res.Skins) > 0 {
+			joints = nil
+		}
 		if !takeOwnership {
 			verts, indexes = slices.Clone(verts), slices.Clone(indexes)
+			extra = slices.Clone(extra)
+			for i := range extra {
+				extra[i] = slices.Clone(extra[i])
+			}
 			targets = slices.Clone(targets)
 			for i := range targets {
 				t := &targets[i]
@@ -118,21 +134,32 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 			}
 		}
 		out[meshIndex] = KaijuMesh{
-			Key:          keys[meshIndex],
-			Name:         m.MeshName,
-			Node:         meshNodeFromLoadResult(m.Node),
-			Verts:        verts,
-			MorphTargets: targets,
-			Indexes:      indexes,
-			Textures:     cloneStringMap(m.Textures),
-			Animations:   make([]KaijuMeshAnimation, len(res.Animations)),
-			Joints:       make([]KaijuMeshJoint, len(res.Joints)),
+			Key:               keys[meshIndex],
+			Name:              m.MeshName,
+			Node:              meshNodeFromLoadResult(m.Node),
+			Verts:             verts,
+			MorphTargets:      targets,
+			SkinName:          skinName,
+			AdditionalWeights: extra,
+			Indexes:           indexes,
+			Textures:          cloneStringMap(m.Textures),
+			Animations:        make([]KaijuMeshAnimation, len(res.Animations)),
+			Joints:            make([]KaijuMeshJoint, len(joints)),
 		}
-		for jointIndex := range res.Joints {
-			out[meshIndex].Joints[jointIndex].fromLoadResult(&res, &res.Joints[jointIndex])
+		for jointIndex := range joints {
+			jointFromLoadResult(&out[meshIndex].Joints[jointIndex], &res, &joints[jointIndex])
 		}
 		for animIndex := range res.Animations {
-			out[meshIndex].Animations[animIndex].fromLoadResult(&res.Animations[animIndex])
+			anim := &out[meshIndex].Animations[animIndex]
+			anim.fromLoadResult(&res.Animations[animIndex])
+			// A mesh carries only its own weight track. Keep frame intervals from
+			// other nodes so all parts of a clip loop on the same clock.
+			for i := range anim.Frames {
+				frame := &anim.Frames[i]
+				frame.Bones = slices.DeleteFunc(frame.Bones, func(b AnimBone) bool {
+					return b.PathType == AnimPathWeights && (m.Node == nil || int(m.Node.Id) != b.NodeIndex)
+				})
+			}
 		}
 	}
 	workers := min(runtime.GOMAXPROCS(0), len(res.Meshes))
