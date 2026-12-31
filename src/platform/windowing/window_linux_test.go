@@ -180,6 +180,18 @@ func TestX11CursorConfinement(t *testing.T) {
 	w.setCursorPosition(400, 300)
 	checkPointer(400, 300)
 
+	// A keyboard resume while the pointer is outside must not pull it in.
+	w.Poll()
+	w.ConfineCursorIfInside()
+	checkPointer(400, 300)
+	w.setCursorPosition(87, 65)
+	checkPointer(87, 65)
+	w.Poll()
+	w.ConfineCursorIfInside()
+	w.setCursorPosition(400, 300)
+	checkPointer(319, 199)
+	w.ReleaseCursor()
+
 	w.ConfineCursor()
 	w.LockCursorCenter()
 	w.ConfineCursor()

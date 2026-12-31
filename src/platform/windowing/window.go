@@ -78,6 +78,7 @@ type Window struct {
 	lockX, lockY             int
 	rawMouseEnabled          bool
 	isFocused                bool
+	waitForMouseEntry        bool // X11 would warp an outside pointer on grab.
 	scriptedInput            bool
 	dialogOpen               bool
 	cachedScreenSizeWidthMM  int
@@ -592,6 +593,15 @@ func (w *Window) IsFocused() bool { return w.isFocused }
 func (w *Window) ConfineCursor() {
 	if !w.isClosed && !w.IsMinimized() && !w.dialogOpen && !w.lockRequested {
 		w.confineCursor()
+	}
+}
+
+// ConfineCursorIfInside requests confinement only when the last window
+// events place the pointer inside. Call it after Poll while confinement
+// is wanted. Use ReleaseCursor to end an active grab.
+func (w *Window) ConfineCursorIfInside() {
+	if !w.waitForMouseEntry {
+		w.ConfineCursor()
 	}
 }
 
