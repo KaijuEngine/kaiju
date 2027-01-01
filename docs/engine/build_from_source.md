@@ -61,18 +61,48 @@ already scale. Mouse positions and `Window.SetSize` use client pixels.
 
 ## Linux development
 
-Linux and SteamOS require glibc, pthreads, an X11 display (or XWayland),
-`libX11.so.6`, `libXcursor.so.1`, `libXrandr.so.2` with RandR 1.5, and the Vulkan loader.
-The optional `libXi.so.6` library enables XInput 2.1 smooth scroll axes and XInput 2.4 pinch, rotation and swipes when the server delivers them. XWayland may combine device sources. The editor keeps core mouse events available without libXi.
+Linux and SteamOS need glibc, pthreads and the Vulkan loader. The same
+`CGO_ENABLED=0` build supports both window systems.
 
-For a headless window test use `KAIJU_TEST_WINDOW=1 xvfb-run -a go test ./platform/windowing`.
+- **Wayland** uses the system [SDL 3 library](https://wiki.libsdl.org/SDL3/README-wayland)
+  (`libSDL3.so.0`) with Wayland and Vulkan support. Kaiju creates a Vulkan
+  surface on the native window. The compositor controls window placement
+  and may decline cursor warps. Screen dimensions in millimeters are
+  estimates based on the same fallback density as the window.
+- **X11 and XWayland** use `libX11.so.6`, `libXcursor.so.1` and
+  `libXrandr.so.2` with RandR 1.5. The optional `libXi.so.6` enables
+  XInput 2.1 smooth scroll axes and XInput 2.4 pinch, rotation and swipes
+  when the server delivers them. XWayland may combine device sources.
+
+By default Kaiju tries Wayland when `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`
+is nonempty or `XDG_SESSION_TYPE=wayland`. If native window creation fails
+and `DISPLAY` is nonempty, it tries X11. Other sessions use X11 directly.
+X11 and offscreen rendering work without SDL.
+
+To require a specific backend, launch the editor or game with
+`KAIJU_WINDOW_BACKEND=wayland` or `KAIJU_WINDOW_BACKEND=x11`. A forced
+backend reports an error if unavailable. Unset the variable or use
+`auto` to restore automatic selection. For example, to check native
+Wayland from the repository root, run
+`env -u DISPLAY KAIJU_WINDOW_BACKEND=wayland ./kaijuengine.com`.
+
+Run the window tests from `src` on isolated displays. They exercise the
+clipboard and pointer. For X11 use
+`KAIJU_TEST_WINDOW=1 xvfb-run -a go test -count=1 ./platform/windowing`.
+In a Wayland session use
+`env -u DISPLAY KAIJU_TEST_WAYLAND=1 go test -count=1 -run TestWayland ./platform/windowing`.
 
 ### Linux editor display scaling
 
 Choose [UI scale](../editor/settings.md#interface) in Settings → Editor → Interface to set a persistent size or leave it on Automatic.
 
-The editor follows X11 and XWayland scale changes at startup and while running.
-It uses the XSettings window scale first, then XSettings font DPI, then
+On Wayland the editor uses the ratio of drawable pixels to window
+coordinates and updates it when the compositor changes the scale.
+Input uses the actual width and height ratios so a fractional scale
+can round each dimension independently.
+
+On X11 and XWayland the editor follows scale changes at startup and while
+running. It uses the XSettings window scale first, then XSettings font DPI, then
 `Xft.dpi` from the X resource database. Without a usable value it uses 1.
 XWayland can expose one application scale for all monitors and let the
 compositor handle the remaining fractional scaling. The value reported by

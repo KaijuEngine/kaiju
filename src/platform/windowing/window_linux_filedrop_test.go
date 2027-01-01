@@ -4,8 +4,10 @@ package windowing
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -72,12 +74,36 @@ func encodeTestURIPath(path string) string {
 	return b.String()
 }
 
+func TestWaylandFileDrop(t *testing.T) {
+	wl := &waylandWindow{sx: 1.5, sy: 1.5}
+	w := NewHeadless(800, 600)
+	var got []FileDropEvent
+	w.OnFileDrop().Add(func(e FileDropEvent) { got = append(got, e) })
+	send := func(path string) {
+		// SDL may reuse the UTF-8 storage on the next pump.
+		buf := append([]byte(path), 0)
+		e := sdlEvent{kind: sdlDropFile}
+		*(*unsafe.Pointer)(unsafe.Pointer(&e.data[5])) = unsafe.Pointer(&buf[0])
+		wl.event(w, &e)
+		clear(buf)
+		runtime.KeepAlive(buf)
+	}
+	send("ignored")
+	wl.dropEnabled = true
+	wl.event(w, &sdlEvent{kind: sdlDropBegin})
+	send("scene one.gltf")
+	send("港.png")
+	wl.event(w, &sdlEvent{kind: sdlDropComplete, data: [27]uint32{math.Float32bits(20), math.Float32bits(40)}})
+	w.Poll()
+	if len(got) != 1 || got[0].X != 30 || got[0].Y != 60 || !slices.Equal(got[0].Paths, []string{"scene one.gltf", "港.png"}) {
+		t.Fatal(got)
+	}
+}
+
 // TestX11FileDrop acts as an XDND source on a second connection and
 // drops files on the target window, mirroring a file manager drag.
 func TestX11FileDrop(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	target := &Window{width: 200, height: 200}
 	target.createWindow("drop-target", 0, 0, nil)
 	if target.fatalFromNativeAPI {
@@ -300,9 +326,7 @@ func TestX11FileDrop(t *testing.T) {
 // Drive the source one request at a time, so a stalled transfer, a
 // disappearing source and interleaved clipboard traffic are deterministic.
 func TestX11FileDropTransfers(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	open := func(t *testing.T) *Window {
 		w := &Window{width: 200, height: 200}
 		w.createWindow("xdnd", 0, 0, nil)

@@ -484,9 +484,9 @@ func preventDefaultForCode(evt js.Value, code int) {
 
 // --- Platform methods ---------------------------------------------------------
 
-func getInstanceExtensions() []string { return nil }
-func (*Window) confineCursor()        {}
-func (*Window) releaseCursor()        {}
+func (*Window) getInstanceExtensions() []string { return nil }
+func (*Window) confineCursor()                  {}
+func (*Window) releaseCursor()                  {}
 func (w *Window) showWindow() {
 	// The canvas is appended during createWindow; nothing else to do.
 }
