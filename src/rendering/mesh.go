@@ -1312,7 +1312,7 @@ func meshCone(height, radius float32, segments int, capped bool) ([]Vertex, []ui
 	if segments < 3 {
 		segments = 3
 	}
-	numVerts := segments + 1   // Base ring + apex
+	numVerts := segments * 2   // Base ring and one apex normal per side
 	numIndices := segments * 3 // Side triangles
 	if capped {
 		numIndices += segments * 3 // Base cap
@@ -1320,42 +1320,35 @@ func meshCone(height, radius float32, segments int, capped bool) ([]Vertex, []ui
 	}
 	verts := make([]Vertex, numVerts)
 	indices := make([]uint32, numIndices)
-	vIndex := 0
-	iIndex := 0
-	// Apex
-	apex := vIndex
-	verts[vIndex].Position = matrix.NewVec3(0.0, height, 0.0)
-	verts[vIndex].Normal = matrix.Vec3{0.0, 1.0, 0.0} // Will compute better normals later if needed
-	verts[vIndex].UV0 = matrix.Vec2{0.5, 0.5}
-	verts[vIndex].Color = matrix.ColorWhite()
-	vIndex++
-	// Base ring
+	rim := verts[segments : 2*segments]
+	normalRadius, normalY := float32(0), float32(1)
+	if slant := matrix.Sqrt(radius*radius + height*height); slant > 0 {
+		normalRadius, normalY = height/slant, radius/slant
+	}
+	// The first apex normal points midway between the first two edges.
+	halfStep := float32(math.Pi) / float32(segments)
+	tipX := normalRadius * matrix.Cos(halfStep)
+	tipZ := normalRadius * matrix.Sin(halfStep)
 	for j := 0; j < segments; j++ {
 		phi := float32(j) * 2.0 * math.Pi / float32(segments)
 		cosPhi := matrix.Cos(phi)
 		sinPhi := matrix.Sin(phi)
-		verts[vIndex].Position = matrix.NewVec3(radius*cosPhi, 0.0, radius*sinPhi)
-		// Normal for side: slant
-		slantLength := matrix.Sqrt(radius*radius + height*height)
-		normalXz := radius / slantLength
-		normalY := height / slantLength
-		verts[vIndex].Normal = matrix.NewVec3(normalXz*cosPhi, normalY, normalXz*sinPhi)
-		verts[vIndex].UV0 = matrix.NewVec2(float32(j)/float32(segments), 0.0)
-		verts[vIndex].Color = matrix.ColorWhite()
-		vIndex++
-	}
-	// Side indices
-	for j := 0; j < segments; j++ {
-		v0 := uint32(apex)
-		v1 := uint32(1 + j)
-		v2 := uint32(1 + (j+1)%segments)
-		indices[iIndex] = v0
-		indices[iIndex+1] = v2
-		indices[iIndex+2] = v1
-		iIndex += 3
+		rim[j].Position = matrix.NewVec3(radius*cosPhi, 0.0, radius*sinPhi)
+		rim[j].Normal = matrix.NewVec3(normalRadius*cosPhi, normalY, normalRadius*sinPhi)
+		rim[j].UV0 = matrix.NewVec2(float32(j)/float32(segments), 0.0)
+		rim[j].Color = matrix.ColorWhite()
+
+		verts[j].Position = matrix.NewVec3(0.0, height, 0.0)
+		verts[j].Normal = matrix.NewVec3(tipX*cosPhi-tipZ*sinPhi, normalY, tipZ*cosPhi+tipX*sinPhi)
+		verts[j].UV0 = matrix.Vec2{0.5, 0.5}
+		verts[j].Color = matrix.ColorWhite()
+
+		indices[3*j] = uint32(j)
+		indices[3*j+1] = uint32(segments + (j+1)%segments)
+		indices[3*j+2] = uint32(segments + j)
 	}
 	if capped {
-		meshCap(verts, indices[iIndex:], vIndex, verts[1:vIndex], radius, matrix.Vec3Down())
+		meshCap(verts, indices[3*segments:], 2*segments, rim, radius, matrix.Vec3Down())
 	}
 	return verts, indices
 }
