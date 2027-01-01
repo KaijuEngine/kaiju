@@ -171,22 +171,24 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 		return
 	}
 	size, dpi := area.Layout().PixelSize(), w.Host.Window.UIScale()
-	if size[0] <= 0 || size[1] <= 0 || c.viewport[0] <= 0 {
+	if size[0] <= 0 || size[1] <= 0 {
+		return
+	}
+	// Reserve both rows before a preview arrives. At narrower dock widths,
+	// the translated tool groups need a row each to keep numeric inputs readable.
+	if compact := size[0] < 740*matrix.Float(dpi); compact != c.compact {
+		c.compact = compact
+		if compact {
+			w.Doc.SetElementClasses(w.element("centerDock"), "compact")
+		} else {
+			w.Doc.SetElementClasses(w.element("centerDock"))
+		}
+	}
+	if c.viewport[0] <= 0 {
 		return
 	}
 	if c.area != size || c.dpi != matrix.Float(dpi) {
 		c.area, c.dpi = size, matrix.Float(dpi)
-		if tight := size[0] < 460*matrix.Float(dpi); tight != c.compact {
-			c.compact = tight
-			toolbar, area := w.element("canvasTools"), w.element("canvas")
-			if tight {
-				w.Doc.SetElementClasses(toolbar, "bar", "compact")
-				w.Doc.SetElementClasses(area, "compact")
-			} else {
-				w.Doc.SetElementClasses(toolbar, "bar")
-				w.Doc.SetElementClasses(area)
-			}
-		}
 		if !c.manual {
 			c.fit()
 		}

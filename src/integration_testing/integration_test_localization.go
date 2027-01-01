@@ -177,6 +177,21 @@ func testLocalization(host *engine.Host) {
 				panic("redo")
 			}
 			shot("stage")
+			// Include the last tab, Settings, in the fit check. The expanded
+			// pseudo-locale is intentionally wider than supported languages.
+			if os.Getenv("KAIJU_TEST_PSEUDO") == "" {
+				tabs := docs["menu_bar.go.html"].GetElementsByGroup("tabs")
+				right := float32(0)
+				for _, tab := range tabs {
+					p := tab.UI.Entity().Transform.WorldPosition()
+					x := float32(p.X()) + float32(host.Window.Width())*0.5
+					half := float32(tab.UI.Layout().PixelSize().X()) * 0.5
+					if x-half < right-1 || x+half > float32(host.Window.Width())+1 {
+						panic("overlapping or clipped workspace tab: " + tab.Attribute("id"))
+					}
+					right = x + half
+				}
+			}
 			docs["menu_bar.go.html"].GetElementsByClass("menuEntry")[0].UI.ExecuteEvent(ui.EventTypeClick)
 		})
 		saved := ""
@@ -213,7 +228,6 @@ func testLocalization(host *engine.Host) {
 			shot("prompt")
 			host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyEnter)
 		})
-		var settings settings_workspace.SettingsWorkspace
 		host.RunAfterFrames(74, func() {
 			sm := ed.StageView().Manager()
 			saved = sm.StageId()
@@ -235,72 +249,125 @@ func testLocalization(host *engine.Host) {
 				}
 			}
 		})
-		// Open each built-in workspace in the selected language. Exercise
-		// the normal lifecycle, including lazily constructed documents.
-		frame := 80
-		for _, id := range []string{"ui", "content", "animation", "vfx", "motion", "material", "lighting", "mesh-terrain", "scripting"} {
-			host.RunAfterFrames(frame, func() { must(ed.SelectWorkspace(id)) })
-			host.RunAfterFrames(frame+7, func() { shot(id) })
-			frame += 8
-		}
-		host.RunAfterFrames(frame, func() {
-			must(ed.SelectWorkspace("stage"))
-			ed.StageWorkspace().Close()
-			must(settings.Initialize(ed))
-			settings.Open()
-			find("settingsSearch").UI.ToInput().SetText(m.Text("editor.saveStage.label"))
-		})
-		var finish func()
-		deadline := time.Now().Add(45 * time.Second)
-		finish = func() {
-			if !ed.ContentPreviewer().Idle() {
-				if time.Now().After(deadline) {
-					panic("thumbnail timeout")
+		host.RunAfterFrames(80, func() {
+			captureLocalizationWorkspaces(host, ed, shot, func() {
+				must(ed.SelectWorkspace(settings_workspace.ID))
+				frame := 6
+				// Exercise the actual navigation and record every page before the
+				// shortcut filter replaces the active page with search results.
+				for _, page := range []string{"Project", "Input", "Editor", "Workspaces", "Shortcuts", "Plugins"} {
+					nav := "nav" + page
+					host.RunAfterFrames(frame, func() {
+						find(nav).UI.ExecuteEvent(ui.EventTypeClick)
+					})
+					host.RunAfterFrames(frame+5, func() {
+						if find("pageTitle").InnerLabel().Text() != find(nav).Attribute("data-title") {
+							panic("settings page did not open: " + page)
+						}
+						shot("settings-" + strings.ToLower(page))
+					})
+					frame += 6
 				}
-				host.RunAfterTime(50*time.Millisecond, finish)
+				host.RunAfterFrames(frame, func() {
+					find("settingsSearch").UI.ToInput().SetText(m.Text("editor.saveStage.label"))
+				})
+				var finish func()
+				deadline := time.Now().Add(45 * time.Second)
+				finish = func() {
+					if !ed.ContentPreviewer().Idle() {
+						if time.Now().After(deadline) {
+							panic("thumbnail timeout")
+						}
+						host.RunAfterTime(50*time.Millisecond, finish)
+						return
+					}
+					found := false
+					for _, row := range docs["settings_workspace.go.html"].GetElementsByClass("shortcutRow") {
+						if row.Attribute("data-action") == "editor.saveStage" && strings.Contains(row.Attribute("data-search"), m.Text("editor.saveStage.label")) {
+							found = true
+						}
+					}
+					if !found {
+						panic("missing shortcut search result")
+					}
+					shot("shortcut")
+					// A pending preference must not change the live project language.
+					next := 1
+					if tag == "en" {
+						next = 2
+					}
+					find("Language").UI.ToSelect().PickOption(next)
+					host.RunAfterFrames(4, func() {
+						if ed.Settings().Language != m.Languages()[next-1].Tag || m.Locale() != tag {
+							panic("pending editor preference")
+						}
+						must(ed.SelectWorkspace("stage"))
+						sm := ed.StageView().Manager()
+						if tag == "de" {
+							must(m.SetLocale("en"))
+						} else {
+							must(m.SetLocale("de"))
+						}
+						must(sm.LoadStage(saved, host, ed.Cache(), ed.Project()))
+						if sm.StageName() != "São João" || sm.StageId() != saved || len(sm.Entities()) != 1 || sm.Entities()[0].Name() != "Niño" || sm.Entities()[0].Transform.Position()[0] != 1.5 {
+							panic("stage round-trip failed")
+						}
+						cleanup()
+						if os.Getenv("KAIJU_TEST_KEEP") != "" {
+							fmt.Println("project", root)
+						} else if strings.HasPrefix(filepath.Base(parent), "kaiju-localization-") {
+							must(os.RemoveAll(parent))
+						}
+						fmt.Println("localization passed", tag)
+						os.Exit(0)
+					})
+				}
+				host.RunAfterFrames(frame+11, finish)
+			})
+		})
+	}
+}
+
+// Open each tab through the editor. The UI renderer and shader compiler run
+// asynchronously, so a fixed delay can capture an empty canvas on a cold cache.
+func captureLocalizationWorkspaces(host *engine.Host, ed *editor.Editor, shot func(string), done func()) {
+	var next func()
+	pages := []string{"ui", "content", "animation", "vfx", "motion", "material", "lighting", "mesh-terrain", "scripting"}
+	next = func() {
+		if len(pages) == 0 {
+			done()
+			return
+		}
+		id := pages[0]
+		pages = pages[1:]
+		if err := ed.SelectWorkspace(id); err != nil {
+			panic(err)
+		}
+		capture := func() {
+			shot(id)
+			host.RunAfterFrames(1, next)
+		}
+		if id != "ui" && id != "material" {
+			host.RunAfterFrames(7, capture)
+			return
+		}
+		ws, _ := ed.Workspace(id)
+		studio := ws.(interface{ AutomationPreviewStatus() (bool, bool) })
+		deadline := time.Now().Add(10 * time.Second)
+		var wait func()
+		wait = func() {
+			ready, _ := studio.AutomationPreviewStatus()
+			if !ready && time.Now().Before(deadline) {
+				host.RunAfterTime(50*time.Millisecond, wait)
 				return
 			}
-			found := false
-			for _, row := range docs["settings_workspace.go.html"].GetElementsByClass("shortcutRow") {
-				if row.Attribute("data-action") == "editor.saveStage" && strings.Contains(row.Attribute("data-search"), m.Text("editor.saveStage.label")) {
-					found = true
-				}
+			if !ready {
+				// Still capture the diagnostic when a preview tool is missing.
+				fmt.Println(id, "preview unavailable")
 			}
-			if !found {
-				panic("missing shortcut search result")
-			}
-			shot("shortcut")
-			// A pending preference must not change the live project language.
-			next := 1
-			if tag == "en" {
-				next = 2
-			}
-			find("Language").UI.ToSelect().PickOption(next)
-			host.RunAfterFrames(4, func() {
-				if ed.Settings().Language != m.Languages()[next-1].Tag || m.Locale() != tag {
-					panic("pending editor preference")
-				}
-				settings.Shutdown()
-				sm := ed.StageView().Manager()
-				if tag == "de" {
-					must(m.SetLocale("en"))
-				} else {
-					must(m.SetLocale("de"))
-				}
-				must(sm.LoadStage(saved, host, ed.Cache(), ed.Project()))
-				if sm.StageName() != "São João" || sm.StageId() != saved || len(sm.Entities()) != 1 || sm.Entities()[0].Name() != "Niño" || sm.Entities()[0].Transform.Position()[0] != 1.5 {
-					panic("stage round-trip failed")
-				}
-				cleanup()
-				if os.Getenv("KAIJU_TEST_KEEP") != "" {
-					fmt.Println("project", root)
-				} else if strings.HasPrefix(filepath.Base(parent), "kaiju-localization-") {
-					must(os.RemoveAll(parent))
-				}
-				fmt.Println("localization passed", tag)
-				os.Exit(0)
-			})
+			host.RunAfterFrames(3, capture)
 		}
-		host.RunAfterFrames(frame+11, finish)
+		host.RunAfterFrames(7, wait)
 	}
+	next()
 }

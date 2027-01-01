@@ -1097,3 +1097,34 @@ func optionLabel(m *localization.Messages, key, fallback string) string {
 	}
 	return fallback
 }
+
+// Keep the reflected field name and channel order intact for binding and search.
+// Only call this for types declared by the engine's shader registry.
+func shaderFieldText(m *localization.Messages, field, label, tip string) (string, string) {
+	switch field {
+	case "Color":
+		label = m.Label("editor.vfx.color", label)
+		tip = m.Label("editor.stage.shader.help.Color", tip)
+	case "VertColors":
+		label = m.Label("editor.verts", label)
+		tip = m.Label("editor.stage.shader.help.VertColors", tip)
+	case "MeRoEmAo":
+		label = m.Label("editor.stage.shader.MeRoEmAo", "PBR factors")
+		tip = m.Label("editor.stage.shader.help.MeRoEmAo", tip)
+	case "UVs":
+		tip = m.Label("editor.stage.shader.help.UVs", tip)
+	case "ShallowColor":
+		label = m.Label("editor.stage.shader.ShallowColor", "Shallows")
+		tip = m.Label("editor.stage.shader.help.ShallowColor", tip)
+	case "DeepColor":
+		label = m.Label("editor.stage.shader.DeepColor", "Deep water")
+		tip = m.Label("editor.stage.shader.help.DeepColor", tip)
+	case "WaveParams":
+		label = m.Label("editor.stage.shader.WaveParams", "Waves")
+		tip = m.Label("editor.stage.shader.help.WaveParams", tip)
+	case "BrushColor":
+		label = m.Label("editor.stage.shader.BrushColor", "Brush color")
+		tip = m.Label("editor.stage.shader.help.BrushColor", tip)
+	}
+	return label, tip
+}

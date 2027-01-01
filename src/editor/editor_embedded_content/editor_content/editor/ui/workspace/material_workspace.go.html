@@ -13,6 +13,7 @@
  .wide { width:112px; }
  .muted { color:var(--subtle); width:100%; min-height:var(--field); padding:3px 0; }
  #bar { position:absolute; top:var(--ed-menu-bar-height); left:0; }
+ #new { width:66px; }
  #name { width:185px; }
  #source { flex:1; min-width:0; height:20px; color:var(--subtle); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
  #library,#inspector,#center,#leftGrip,#rightGrip {
@@ -26,13 +27,26 @@
  #properties { height:calc(100% - 27px); }
  #inspector { left:calc(100% - 288px); width:288px; }
  #center { left:226px; width:calc(100% - 514px); background-color:var(--base); }
- #orbit, #spin { width:52px; }
- #frame { width:89px; }
+ #previewBar { gap:2px; padding-left:4px; }
+ #previewBar button { padding:0 2px; }
+ #orbit { width:42px; }
+ #spin { width:38px; }
+ #frame { width:65px; }
+ #compare { width:66px; }
+ #controls,#selection { width:82px; }
+ #settings { width:96px; }
  #undo, #redo, #save { width:86px; }
  #apply { width:132px; }
  #copyAsset { width:106px; }
  #preview { position:absolute; top:var(--bar); left:0; width:100%; height:calc(100% - var(--bar) - var(--bar)); }
  #tabs { position:absolute; bottom:0; left:0; }
+ #tabs button,#graphBar button { padding:0 2px; }
+ #graph { width:54px; }
+ #code { width:42px; }
+ #explore,#expand { width:63px; }
+ #up { width:50px; }
+ #fit,#arrange,#align,#delete { width:65px; }
+ #collapse { width:58px; }
  #lower { position:absolute; left:0; width:100%; }
  #canvas { width:100%; height:calc(100% - var(--bar)); background-color:white; }
  #layerRows,#codeRows { height:calc(100% - var(--bar)); padding:6px; }
@@ -49,6 +63,9 @@
  .value, .checkCaption, .layerName, .pair button { flex:1; min-width:0; }
  .line { width:100%; height:18px; color:var(--text); font-family:'JetBrainsMono-Regular'; }
  .chip { width:57px; }
+ .isolateLayer { width:66px; }
+ .moveLayer { width:52px; }
+ .removeLayer { width:24px; }
  #leftGrip,#rightGrip { width:5px; background-color:var(--line); }
  #splitGrip { position:absolute; left:0; width:100%; height:5px; background-color:var(--line); }
  #leftGrip:hover,#rightGrip:hover,#splitGrip:hover { background-color:var(--hot); }
@@ -75,7 +92,7 @@
   <div class="row" title="{{t "editor.material.pageTip" "Move between pages of library results. The count shows the current page, total pages and number of matches."}}"><button id="back" class="mini" onclick="action">&lt;</button><label id="page" class="wide">{{t "editor.material.page" "Page 1"}}</label><button id="next" class="mini" onclick="action">&gt;</button></div>
  </div>
  <div id="center">
-  <div class="strip">
+  <div class="strip" id="previewBar">
    <select class="wide" id="mesh" title="{{t "editor.material.meshTip" "Choose the mesh used to preview the material. Selected uses a Stage selection and Project opens the mesh picker."}}" onchange="mesh"></select>
    <select class="wide" id="rig" title="{{t "editor.material.lightTip" "Choose local Studio, Daylight or Night lighting, or use the current Stage lighting profile. This only changes the preview."}}" onchange="rig"></select>
    <button id="orbit" title="{{t "editor.material.orbitTip" "Rotate the preview camera around the mesh automatically. Click again to stop."}}" onclick="action">{{t "editor.material.orbit" "Orbit"}}</button><button id="spin" title="{{t "editor.material.sunTip" "Rotate the sun around the preview mesh to inspect changing highlights and shading in the local lighting rigs."}}" onclick="action">{{t "editor.material.sun" "Sun"}}</button>
@@ -121,7 +138,7 @@
   <div id="vectorTemplate" class="propertyRow"><label class="caption">{{t "editor.name" "Name"}}</label><div class="edVector"><input type="text"/></div></div>
   <div id="colorTemplate" class="propertyRow"><button class="edSwatch" title="{{t "editor.material.pick" "Pick color"}}"></button><div class="edVector"><input type="text"/></div></div>
   <div id="pairTemplate" class="propertyRow pair"><button>A</button><button>B</button></div>
-  <div id="layerTemplate" class="propertyRow"><button class="layerName">{{t "editor.material.layer" "Layer"}}</button><button class="chip">{{t "editor.material.on" "On"}}</button><button class="chip">Solo</button><button class="mini">{{t "editor.lighting.up" "Up"}}</button><button class="mini">{{t "editor.material.dn" "Dn"}}</button><button class="mini">X</button></div>
+  <div id="layerTemplate" class="propertyRow"><button class="layerName">{{t "editor.material.layer" "Layer"}}</button><button class="chip">{{t "editor.material.on" "On"}}</button><button class="isolateLayer">{{t "editor.anim.isolate" "Isolate"}}</button><button class="moveLayer">{{t "editor.lighting.up" "Up"}}</button><button class="moveLayer">{{t "editor.material.dn" "Dn"}}</button><button class="removeLayer">X</button></div>
  </div>
 </body>
 </html>

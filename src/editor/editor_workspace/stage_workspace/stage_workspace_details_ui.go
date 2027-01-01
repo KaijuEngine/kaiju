@@ -492,6 +492,8 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		dui.doc.ApplySubtreeStyles(cpy)
 		return
 	}
+	engineShader := tpl == dui.shaderInstanceDataTemplate &&
+		reflect.Indirect(reflect.ValueOf(g.BoundData)).Type().PkgPath() == "kaijuengine.com/registry/shader_data_registry"
 	dui.effectParameterRows(g, fieldDiv, bindIdx)
 	dui.motionParameterRows(g, fieldDiv, bindIdx)
 	for i, desc := range plan {
@@ -514,7 +516,6 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			fields[i].UI.Hide()
 			continue
 		}
-		dui.bindProperty(fields[i], componentHelp(header.UI.Host().Messages, g, field))
 		optionsSelect := field.Options
 		switch field.OptionsSource {
 		case "animations":
@@ -565,12 +566,13 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			}
 			label = engineFieldLabel(m, key, strings.TrimSuffix(label, unit)) + unit
 		}
+		help := componentHelp(m, g, field)
 		if desc.nested {
 			label = desc.indent() + desc.label
+		} else if engineShader {
+			label, help = shaderFieldText(m, field.Name, label, help)
 		}
-		if tpl == dui.shaderInstanceDataTemplate && label == "Vert Colors" {
-			label = nameSpan.UI.Host().Messages.Label("editor.verts", label)
-		}
+		dui.bindProperty(fields[i], help)
 		nameSpan.InnerLabel().SetText(label)
 		fields[i].SetAttribute("data-search", strings.ToLower(label+" "+field.Name+" "+desc.path))
 		v := desc.value

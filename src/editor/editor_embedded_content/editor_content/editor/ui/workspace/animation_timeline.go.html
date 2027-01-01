@@ -8,11 +8,11 @@
     <button id="tlFit" onclick="tlZoom" class="hint" title="{{t "editor.anim.showTheFullClip" "Show the full clip"}}">{{t "editor.anim.fit" "Fit"}}</button>
     <button id="tlPlus" onclick="tlZoom" class="hint" title="{{t "editor.anim.zoomInAroundThePlayhead" "Zoom in around the playhead"}}">+</button>
     <span class="grow"></span>
-    <select id="tlOperation" class="hint" title="{{t "editor.anim.dragOnAnEmptyLaneOrShift" "Drag on an empty lane or Shift-click to select a time range."}}">
-        <option value="move">{{t "editor.anim.moveToCursor" "Move to cursor"}}</option>
-        <option value="duplicate">{{t "editor.anim.copyToCursor" "Copy to cursor"}}</option>
-        <option value="stretch">{{t "editor.anim.stretchByFactor" "Stretch by factor"}}</option>
-        <option value="ripple">{{t "editor.anim.rippleToCursor" "Ripple to cursor"}}</option>
+    <select id="tlOperation" class="hint" title="{{t "editor.anim.dragOnAnEmptyLaneOrShift" "Drag or Shift-click to select a range. Move, copy or ripple to the cursor, stretch by the factor, or remove a track."}}">
+        <option value="move">{{t "editor.anim.moveToCursor" "Move"}}</option>
+        <option value="duplicate">{{t "editor.anim.copyToCursor" "Copy"}}</option>
+        <option value="stretch">{{t "editor.anim.stretchByFactor" "Stretch"}}</option>
+        <option value="ripple">{{t "editor.anim.rippleToCursor" "Ripple"}}</option>
         <option value="removeTrack">{{t "editor.anim.removeTrack" "Remove track"}}</option>
     </select>
     <input id="tlFactor" type="text" value="1.5" class="hint" title="{{t "editor.anim.stretchFactor" "Stretch factor"}}"/>

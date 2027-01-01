@@ -52,6 +52,8 @@ func (w *Workspace) status(s string)                  { w.el("status").InnerLabe
 
 var skyModes = []string{"off", "dynamic", "static", "baked"}
 var skyDebugModes = []string{"off", "sky_visibility", "bent_normals", "occlusion"}
+var platformIDs = []string{"", "windows", "linux", "darwin", "android", "js"}
+var platformLabels = []string{"All platforms", "Windows", "Linux", "macOS", "Android", "WebGPU"}
 
 type numberField struct{ ID, Label, Help string }
 
@@ -156,7 +158,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		}
 		s.PickOptionWithoutEvent(0)
 	}
-	options("platform", []string{"All platforms", "Windows", "Linux", "macOS", "Android", "WebGPU"}, []string{"", "windows", "linux", "darwin", "android", "js"})
+	options("platform", platformLabels, platformIDs)
 	options("memory", []string{"32 MiB", "64 MiB", "96 MiB"}, []string{"32", "64", "96"})
 	options("debug", []string{"Shaded", "Cascades", "Contact"}, debugModes)
 	options("skyMode", []string{"Off", "Dynamic", "Static", "Baked"}, skyModes)
@@ -429,7 +431,7 @@ func (w *Workspace) selectEffective(c lighting.Config) {
 func (w *Workspace) selectScope(s, t string) {
 	w.resetGIView()
 	w.el("stage").UI.ToCheckbox().SetCheckedWithoutEvent(s != "")
-	w.el("platform").UI.ToSelect().PickOptionWithoutEvent(slices.Index([]string{"", "windows", "linux", "darwin", "android", "js"}, t))
+	w.el("platform").UI.ToSelect().PickOptionWithoutEvent(slices.Index(platformIDs, t))
 }
 func (w *Workspace) scope() (string, string) {
 	stage := ""
@@ -635,6 +637,11 @@ func (w *Workspace) Update(dt float64) {
 			w.el("timing").InnerLabel().SetText(w.Host.Messages.Label("editor.lightstatus.waitingForGpuTimestamps", "Waiting for GPU timestamps"))
 			return
 		}
+		name := platform
+		if i := slices.Index(platformIDs, platform); i >= 0 {
+			name = lightingLabel(w.Host.Messages, platformLabels[i])
+		}
+		prefix := fmt.Sprintf("%s   /   %.2f ms GPU   /   ", name, float64(t.Duration)/1e6)
 		if w.el("postTab").HasClass("active") {
 			var cameraMS float64
 			for _, pass := range t.Passes[:t.Count] {
@@ -646,11 +653,11 @@ func (w *Workspace) Update(dt float64) {
 			if cameraMS > 0 {
 				label = w.Host.Messages.Format("editor.lightstatus.cameraTiming", localization.Args{"time": fmt.Sprintf("%.2f", cameraMS)})
 			}
-			w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %s", platform, float64(t.Duration)/1e6, label))
+			w.el("timing").InnerLabel().SetText(prefix + label)
 			return
 		}
 		detail := w.Host.Messages.Format("editor.lightstatus.timings", localization.Args{"pages": t.ShadowPagesUpdated, "cached": cached, "deferred": deferred, "depth": w.config.CapacityFor(platform) * 32, "sky": t.Skylight.BufferBytes / 1024, "probes": t.Skylight.Updated})
-		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %s", platform, float64(t.Duration)/1e6, detail))
+		w.el("timing").InnerLabel().SetText(prefix + detail)
 	}
 }
 

@@ -330,9 +330,10 @@ func (w *Workspace) search(e *document.Element) {
 	lines := strings.Split(strings.TrimSpace(w.runner.AutomationHelp()), "\n")
 	var matches []string
 	for _, line := range lines {
-		if klib.ContainsAllTokens(line, query) {
-			name, usage, _ := strings.Cut(line, "  ")
-			matches = append(matches, name, wrapHelpArgs(usage), "")
+		name, usage, _ := strings.Cut(line, "  ")
+		text := referenceUsage(w.Host.Messages, name, usage)
+		if klib.ContainsAllTokens(line, query) || (text != usage && klib.ContainsAllTokens(name+" "+text, query)) {
+			matches = append(matches, name, wrapHelpArgs(text), "")
 		}
 	}
 	if len(matches) == 0 {

@@ -32,10 +32,19 @@
 			.stageMenu #runStage.busy, .stageMenu #runStage.busy:hover {
 				background-color: var(--selected); cursor: default;
 			}
+			@media (max-width: 1320px) {
+				.workspaceTab { padding: 0 8px; }
+			}
 			@media (max-width: 1100px) {
 				.workspaceTab { padding: 0 5px; }
 				.menuEntry { margin-right: 3px; }
 				.stageMenu #runStage { display: none; }
+			}
+			@media (max-width: 960px) {
+				.bar { padding: 0 6px; }
+				.bar span { font-size: 11px; }
+				.workspaceTab { padding: 0 4px; }
+				.menuEntry { margin-right: 1px; }
 			}
 			.popup {
 				position: absolute; top: var(--ed-menu-bar-height);

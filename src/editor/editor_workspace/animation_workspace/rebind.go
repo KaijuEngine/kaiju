@@ -70,7 +70,7 @@ func (w *Workspace) refreshRebind() {
 		for _, t := range w.targets {
 			name := t.Slot
 			if name == "" {
-				name = "self"
+				name = w.messages().Label("editor.animUI.self", "Self")
 			}
 			target.AddOption(name, t.Slot)
 		}

@@ -59,7 +59,7 @@ func (w *Workspace) layers() {
 			b[1].InnerLabel().SetText(w.fixedCaption("Off"))
 		}
 		if l.Solo {
-			w.Doc.SetElementClassesWithoutApply(b[2], "chip", "active")
+			w.Doc.SetElementClassesWithoutApply(b[2], "isolateLayer", "active")
 		}
 		click(b[0], func() { w.layer = l.ID; w.inspect("selection") })
 		b[0].UI.AddEvent(ui.EventTypeDragStart, func() { w.dragLayer = l.ID })

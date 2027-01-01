@@ -75,3 +75,29 @@ func TestContentLocalizedDiagnostics(t *testing.T) {
 		t.Fatalf("missing translated field: %v", err)
 	}
 }
+
+func TestLocalizedContentRootPreservesPaths(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetLocale("de"); err != nil {
+		t.Fatal(err)
+	}
+	cache := db.New()
+	w := newFocusWorkspace(t, &cache)
+	w.Host.Messages = m
+	if err := cache.SetFolder("Content/Content"); err != nil {
+		t.Fatal(err)
+	}
+	w.refreshFolders()
+	for template, label := range map[string]int{"crumbTemplate": 0, "folderTemplate": 1} {
+		rows := w.el(template).Parent.Value().Children[1:]
+		if rows[0].Attribute("data-path") != "Content" || rows[0].Children[label].InnerLabel().Text() != m.Text("editor.content") {
+			t.Fatalf("wrong root in %s", template)
+		}
+		if template == "crumbTemplate" && (rows[1].Attribute("data-path") != "Content/Content" || rows[1].Children[label].InnerLabel().Text() != "Content") {
+			t.Fatal("authored folder was translated")
+		}
+	}
+}

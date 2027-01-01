@@ -6,7 +6,7 @@
  <style>
  :root { --tools:304px; --stack:266px; --foot:48px; }
  @media (max-width:1120px) { :root { --tools:278px; --stack:242px; } }
- @media (max-width:940px) { .wide { display:none; } }
+ @media (max-width:820px) { #navigationHints { display:none; } }
  #header, #footer, #tools, #stack { position:absolute; background-color:var(--panel); z-index:3; }
  #header { left:0; top:var(--ed-menu-bar-height); }
  #header button { padding:0 6px; }
@@ -26,6 +26,10 @@
  .propertyRow button { flex:1; min-width:0; padding:0 2px; }
  #tryReplace { flex:2; }
  .propertyRow button.clear { flex:none; width:58px; }
+ .materialRow label { width:60px; }
+ #layerOrder .layerStep { flex:none; width:43px; padding:0 1px; }
+ #layerOrder button { padding:0 1px; }
+ #navigationHints { white-space:nowrap; font-size:11px; }
  .group { width:100%; height:auto; }
  .grow { flex:1; min-width:0; }
  .muted { color:var(--subtle); }
@@ -277,7 +281,7 @@
     <div class="propertyRow"><select id="species" onchange="species" data-action="select"></select></div>
     <div class="propertyRow"><button id="speciesCopy" onclick="species" data-action="copy" title="{{t "editor.terrain.copySettingsAndPinsKeepTheSame" "Copy settings and pins, keep the same painted channel and increment the scatter seed."}}">{{t "editor.terrain.duplicate" "Duplicate"}}</button><button id="speciesDelete" onclick="species" data-action="delete">{{t "editor.terrain.remove" "Remove"}}</button></div>
     <div class="propertyRow"><label>{{t "editor.terrain.mesh" "Mesh"}}</label><button id="plantMesh" onclick="asset" data-asset="plantMesh">{{t "editor.terrain.pickMesh" "Pick mesh"}}</button></div>
-    <div class="propertyRow"><label>{{t "editor.terrain.material" "Material"}}</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">{{t "editor.terrain.default" "Default"}}</button><button id="plantMaterialClear" class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+    <div class="propertyRow materialRow"><label>{{t "editor.terrain.material" "Material"}}</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">{{t "editor.terrain.default" "Default"}}</button><button id="plantMaterialClear" class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
     <div class="propertyRow" id="plantRVTRow"><label>{{t "editor.terrain.rvtTarget" "RVT target"}}</label><button id="plantRVT" onclick="asset" data-asset="plantRVT">{{t "editor.terrain.none" "None"}}</button><button id="plantRVTClear" class="clear" onclick="asset" data-asset="plantRVT" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
     <div class="propertyRow" id="plantRVT2Row"><label>{{t "editor.terrain.rvtTarget2" "RVT target 2"}}</label><button id="plantRVT2" onclick="asset" data-asset="plantRVT2">{{t "editor.terrain.none" "None"}}</button><button id="plantRVT2Clear" class="clear" onclick="asset" data-asset="plantRVT2" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
     <div class="propertyRow" id="plantRVT3Row"><label>{{t "editor.terrain.rvtTarget3" "RVT target 3"}}</label><button id="plantRVT3" onclick="asset" data-asset="plantRVT3">{{t "editor.terrain.none" "None"}}</button><button id="plantRVT3Clear" class="clear" onclick="asset" data-asset="plantRVT3" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
@@ -378,7 +382,7 @@
   <div class="propertyHeading">{{t "editor.terrain.terrain" "Terrain"}}</div>
   <div class="propertyRow" title="{{t "editor.terrain.destinationForTheFirstSaveOrSave" "Destination for the first save or Save as. Enter a folder under Content. Save updates an existing asset in place."}}"><label>{{t "editor.terrain.saveFolder" "Save folder"}}</label><input id="saveFolder" type="text" placeholder="Content/Terrains"/></div>
   {{template "fields" .Document}}
-  <div class="propertyRow" title="{{t "editor.terrain.chooseAProjectSurfaceMaterialFromMaterial" "Choose a project surface material from Material Studio."}}"><label>{{t "editor.terrain.material" "Material"}}</label><button id="material" onclick="asset" data-asset="material">{{t "editor.terrain.default" "Default"}}</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+  <div class="propertyRow materialRow" title="{{t "editor.terrain.chooseAProjectSurfaceMaterialFromMaterial" "Choose a project surface material from Material Studio."}}"><label>{{t "editor.terrain.material" "Material"}}</label><button id="material" onclick="asset" data-asset="material">{{t "editor.terrain.default" "Default"}}</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
   <div class="propertyRow"><label>{{t "editor.terrain.writeToRVT" "Write to RVT"}}</label><button id="terrainRVT" onclick="asset" data-asset="terrainRVT">{{t "editor.terrain.none" "None"}}</button><button class="clear" onclick="asset" data-asset="terrainRVT" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
   <div class="propertyRow"><button id="profileToggle" data-action="toggle" onclick="profile" title="{{t "editor.terrain.captureMaterialCollisionFaceBudgetGridAnd" "Capture material, collision, face budget, grid and vertex weights. Load a profile before compiling or publishing."}}">{{t "editor.terrain.buildProfiles" "Build profiles"}}</button></div>
   <div id="buildProfilePanel" class="group hidden">
@@ -423,7 +427,7 @@
    </div>
   </div>
   <div class="propertyRow"><button onclick="layer" data-action="add">{{t "editor.terrain.add" "Add"}}</button><button onclick="layer" data-action="duplicate">{{t "editor.terrain.duplicate" "Duplicate"}}</button><button onclick="layer" data-action="delete">{{t "editor.terrain.delete" "Delete"}}</button></div>
-  <div class="propertyRow"><button onclick="layer" data-action="up">{{t "editor.terrain.up" "Up"}}</button><button onclick="layer" data-action="down">{{t "editor.terrain.down" "Down"}}</button><button onclick="layer" data-action="nest" title="{{t "editor.terrain.makeThisLayerAChildOfThe" "Make this layer a child of the preceding sibling."}}">{{t "editor.terrain.nest" "Nest"}}</button><button onclick="layer" data-action="unnest">{{t "editor.terrain.unnest" "Unnest"}}</button></div>
+  <div id="layerOrder" class="propertyRow"><button class="layerStep" onclick="layer" data-action="up">{{t "editor.terrain.up" "Up"}}</button><button class="layerStep" onclick="layer" data-action="down">{{t "editor.terrain.down" "Down"}}</button><button onclick="layer" data-action="nest" title="{{t "editor.terrain.makeThisLayerAChildOfThe" "Make this layer a child of the preceding sibling."}}">{{t "editor.terrain.nest" "Nest"}}</button><button onclick="layer" data-action="unnest">{{t "editor.terrain.unnest" "Unnest"}}</button></div>
   <div class="propertyRow"><button onclick="layer" data-action="group" title="{{t "editor.terrain.wrapThisLayerInAGroup" "Wrap this layer in a group."}}">{{t "editor.terrain.group" "Group"}}</button><button onclick="layer" data-action="merge" title="{{t "editor.terrain.groupThisLayerWithThePrecedingSibling" "Group this layer with the preceding sibling. Both remain editable."}}">{{t "editor.terrain.merge" "Merge"}}</button><button onclick="layer" data-action="ungroup" title="{{t "editor.terrain.promoteAllChildrenOfThisGroupTo" "Promote all children of this group to its parent."}}">{{t "editor.terrain.ungroup" "Ungroup"}}</button></div>
   {{template "fields" .Layer}}
   <div class="propertyRow">
@@ -500,7 +504,7 @@
  </div>
  <div id="footer">
   <div class="readout muted"><div class="grow" id="inspect">{{t "editor.terrain.terrainPreview" "Terrain preview"}}</div><div id="counts" class="hint">{{t "editor.terrain.meshStatistics" "Mesh statistics"}}</div></div>
-  <div class="readout"><div class="hint grow" id="status">{{t "editor.terrain.ready" "Ready"}}</div><div class="wide muted">{{t "editor.terrain.altDragOrbitMiddlePanWheelZoom" "Alt + drag orbit    Middle pan    Wheel zoom    RMB fly    [ ] radius"}}</div></div>
+  <div class="readout"><div class="hint grow" id="status">{{t "editor.terrain.ready" "Ready"}}</div><div id="navigationHints" class="muted">{{t "editor.terrain.altDragOrbitMiddlePanWheelZoom" "Alt+drag orbit · MMB pan · Wheel zoom · RMB fly · [ ] radius"}}</div></div>
  </div>
 </body>
 </html>

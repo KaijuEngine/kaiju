@@ -297,6 +297,9 @@ func (w *Workspace) refreshTransport() {
 		e := w.el(id)
 		if e.HasClass("active") != on {
 			classes := []string{"hint"}
+			if e.HasClass("icon") {
+				classes = append(classes, "icon")
+			}
 			if on {
 				classes = append(classes, "active")
 			}

@@ -24,6 +24,14 @@ import (
 	"kaijuengine.com/engine"
 )
 
+// Closing the ordinary Settings workspace would persist this test's language
+// selection and overwrite the developer's preferences.
+type localizationSettings struct {
+	settings_workspace.SettingsWorkspace
+}
+
+func (w *localizationSettings) Close() { w.CommonClose() }
+
 // IntegrationLocalization uses the ordinary editor menus, shortcut dispatch
 // and save dialogs without reading or writing user preferences.
 func IntegrationLocalization(host *engine.Host, root string) (*Editor, func(), error) {
@@ -31,10 +39,11 @@ func IntegrationLocalization(host *engine.Host, root string) (*Editor, func(), e
 	if err != nil {
 		return nil, nil, err
 	}
+	ed.reconcileWorkspaces()
 	ed.translateActions()
 	ed.logging.Initialize(host, host.LogStream)
 	ed.earlyLoadUI()
-	shutdown, err := ed.integrationWorkspaces(new(motion_workspace.Workspace), new(mesh_terrain_workspace.Workspace))
+	shutdown, err := ed.integrationWorkspaces(new(motion_workspace.Workspace), new(mesh_terrain_workspace.Workspace), new(localizationSettings))
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -44,6 +53,8 @@ func IntegrationLocalization(host *engine.Host, root string) (*Editor, func(), e
 			ed.processActionKeyBindings(&host.Window.Keyboard)
 		}
 	})
+	ed.workspaceOrder = append([]string(nil), defaultWorkspaceOrder...)
+	ed.rebuildMenuBarTabs()
 	return ed, func() { cleanup(); shutdown() }, nil
 }
 

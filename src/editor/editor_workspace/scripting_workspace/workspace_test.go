@@ -126,3 +126,30 @@ func TestLocalizedParameterHints(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLocalizedReferencePreservesExamples(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetLocale("fr-CA"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, example string }{
+		{"params", "kaiju.params()"},
+		{"viewport.configure", "kaiju.viewport.configure{grid={visible=true, color={1,1,1}}}"},
+		{"history", "kaiju.history.transaction('label',function() ... end)."},
+	} {
+		source := tc.example + " English text"
+		if got := referenceUsage(m, tc.name, source); !strings.Contains(got, tc.example) || strings.Contains(got, "English text") {
+			t.Errorf("%s reference: %q", tc.name, got)
+		}
+	}
+	const capture = "kaiju.render.capture(options) or kaiju.test.capture(options) requests one PNG after commit."
+	if got := referenceUsage(m, "render.capture", capture); !strings.Contains(got, "kaiju.render.capture(options) ou kaiju.test.capture(options)") {
+		t.Fatal(got)
+	}
+	if got := referenceUsage(m, "custom.capture", capture); got != capture {
+		t.Fatal(got)
+	}
+}

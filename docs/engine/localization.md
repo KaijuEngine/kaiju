@@ -197,9 +197,16 @@ For visual verification build from `src` with
 set `KAIJU_TEST_LOCALE` to a manifest tag and run
 `./kaijuengine.com.exe -integrationtest=localization`. The test creates a new
 project using the checkout SDK, edits a transform with a decimal comma, saves
-the Stage and opens each built-in workspace. It checks the shortcut search and
-reopens the saved Stage under a different locale. Set `KAIJU_TEST_OUTPUT` to an existing screenshot
-directory and `KAIJU_TEST_SMALL=1` for 1100 × 700 at 125%. Set `KAIJU_TEST_KEEP=1`
+the Stage and opens each built-in workspace. It checks that workspace tabs fit,
+opens all six Settings pages, checks shortcut search and reopens the saved
+Stage under a different locale. It waits for UI Studio and Material Studio
+previews before capture. If a preview times out, check the diagnostic image.
+
+Set `KAIJU_TEST_OUTPUT` to an existing directory for the 21 screenshots per
+locale. Use separate directories for the two sizes. Leave `KAIJU_TEST_SMALL`
+unset for the normal run and set it to `1` for 1100 × 700 at 125%. Review
+controls, placeholders and translated text in both sets. Paths, identifiers
+and editable sample content retain the source language. Set `KAIJU_TEST_KEEP=1`
 to keep the disposable project for disk validation. Repeat with a bundled
 editor by omitting `rawsrc`. Also verify dead keys, AltGr, paste and shortcuts
 on native layouts. Scripted input cannot prove OS keyboard behavior.

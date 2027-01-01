@@ -3,8 +3,6 @@ package content_workspace
 import (
 	"errors"
 	"fmt"
-
-	"kaijuengine.com/localization"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -13,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 func (w *ContentWorkspace) useFolder(path string) {
@@ -45,10 +44,14 @@ func (w *ContentWorkspace) selectFolder(e *document.Element) {
 func (w *ContentWorkspace) refreshFolders() {
 	dest := w.cache.Destination()
 	parts := strings.Split(dest, "/")
+	rootCaption := w.Host.Messages.Label("editor.content", "Content")
 	crumbs := w.rows(w.el("crumbTemplate"), len(parts))
 	for i, part := range parts {
 		c := crumbs[i]
 		c.SetAttribute("data-path", strings.Join(parts[:i+1], "/"))
+		if i == 0 && part == "Content" {
+			part = rootCaption
+		}
 		c.Children[0].InnerLabel().SetText(part)
 		c.Children[1].UI.SetVisibility(i < len(parts)-1)
 		w.setActive(c, "crumb", "current", i == len(parts)-1)
@@ -76,7 +79,11 @@ func (w *ContentWorkspace) refreshFolders() {
 	for i, path := range paths {
 		row := rows[i]
 		row.SetAttribute("data-path", path)
-		row.Children[1].InnerLabel().SetText(filepath.Base(path))
+		name := filepath.Base(path)
+		if path == "Content" {
+			name = rootCaption
+		}
+		row.Children[1].InnerLabel().SetText(name)
 		icon := "\ue2c7"
 		if path == dest || strings.HasPrefix(dest, path+"/") {
 			icon = "\ue2c8"

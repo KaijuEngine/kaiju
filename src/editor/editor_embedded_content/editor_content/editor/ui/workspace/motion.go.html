@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="editor/ui/base.css" />
 <style>
 :root { --timing:208px; --motion-side:294px; }
-@media (max-width:1060px) { :root { --motion-side:256px; } .wideMotion {display:none;} }
+@media (max-width:1060px) { :root { --motion-side:278px; } .wideMotion {display:none;} }
 @media (max-height:660px) { :root { --timing:190px; } }
 .moBar, .moRow { display:flex; gap:5px; align-items:center; padding:0 7px; height:28px; width:100%; }
 .moBar { height:var(--bar); background-color:var(--header); position:absolute; left:0; border-bottom:1px solid var(--line); }
@@ -24,7 +24,7 @@ button { white-space:nowrap; padding:0 6px; }
 #moTabs { background-color:var(--header); height:32px; }
 #moProperties, #moObjects, #moParameters {position:absolute; width:100%; height:calc(100% - 32px); top:32px; left:0; overflow-y:auto; padding-bottom:8px; }
 .moRow span {color:var(--subtle);white-space:nowrap;overflow:hidden;}
-.moKey {width:76px;}
+.moKey {width:96px;}
 .moRow button {height:22px; padding:0 4px;}
 .moRow:hover {background-color:var(--hover);}
 .moMini {width:24px;}
@@ -37,10 +37,15 @@ button { white-space:nowrap; padding:0 6px; }
 .moRow .moKey {color:var(--subtle);}
 #motionPath {width:188px;}
 #moKind {width:102px;}
+@media (max-width:1060px) {
+ #moDesign button {padding:0 4px;}
+ #moDesign, #moProperties .moRow {gap:3px;}
+ #moProperties .moRow input {padding:0 2px;}
+}
 #moTransport {bottom:calc(var(--ed-status-bar-height) + var(--timing) + 22px); border-top:1px solid var(--line);}
 #motionSeconds {width:76px;}
 #motionFrame {width:56px;}
-#motionPlay {width:56px;}
+#motionPlay {width:78px;}
 #timingPane {position:absolute;left:0;bottom:calc(var(--ed-status-bar-height) + 22px); width:100%;height:var(--timing); background-color:var(--panel);}
 #motionStatus {position:absolute;bottom:var(--ed-status-bar-height);left:0;width:100%;height:22px;padding:2px 8px;background-color:var(--panel);color:var(--subtle);white-space:nowrap;overflow:hidden;}
 #motionProposal {top:var(--ed-menu-bar-height); z-index:8; background-color:var(--selected);}
@@ -58,7 +63,7 @@ button { white-space:nowrap; padding:0 6px; }
  <button id="saveMotion" class="primary" onclick="saveMotion">{{t "editor.anim.save" "Save"}}</button><button onclick="copyMotion" class="hint" title="{{t "editor.motion.chooseANewContentPathFirst" "Choose a new Content path first"}}">{{t "editor.anim.saveAs" "Save as"}}</button>
  <input id="motionPath" type="text" placeholder="Content/Motion.kmotion"/>
  <span id="motionDirty" class="moGrow">{{t "editor.anim.untitled" "Untitled"}}</span>
- <button onclick="undoMotion">{{t "editor.anim.undo" "Undo"}}</button><button onclick="redoMotion">{{t "editor.anim.redo" "Redo"}}</button>
+ <button class="icon hint" onclick="undoMotion" title="{{t "editor.anim.undo" "Undo"}}">&#xE166;</button><button class="icon hint" onclick="redoMotion" title="{{t "editor.anim.redo" "Redo"}}">&#xE15A;</button>
  <button id="moEdit" onclick="motionSource">{{t "editor.motion.source" "Source"}}</button>
  <button id="moOutput" onclick="motionOutput">{{t "editor.motion.output" "Output"}}</button>
  <button id="moLearn" class="primary hint" title="{{t "editor.motion.guidedLessonsOnTheCurrentComposition" "Guided lessons on the current composition"}}" data-action="start" onclick="motionLesson">{{t "editor.motion.learn" "Learn"}}</button>

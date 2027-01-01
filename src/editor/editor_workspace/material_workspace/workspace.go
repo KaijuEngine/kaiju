@@ -360,6 +360,9 @@ func (w *Workspace) header() {
 		s = w.messages().Label("editor.panel.building", "Building ") + s
 	}
 	w.el("source").InnerLabel().SetText(s)
+	// Long paths may be elided in the toolbar. The tooltip always shows
+	// the full path and any pending save or build status.
+	w.el("source").SetAttribute("title", s+"\n"+w.messages().Label("editor.material.sourceTip", "Shows the source path and build state. An asterisk marks unsaved changes."))
 	if i := w.el("name").UI.ToInput(); i.Text() != w.state.Doc.Name {
 		i.SetTextWithoutEvent(w.state.Doc.Name)
 	}

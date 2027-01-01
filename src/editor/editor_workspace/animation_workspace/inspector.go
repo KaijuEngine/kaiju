@@ -178,9 +178,9 @@ func (w *Workspace) refreshInspector() {
 		for _, item := range w.targets {
 			label := item.Slot
 			if label == "" {
-				label = "self"
+				label = w.messages().Label("editor.animUI.self", "Self")
 			}
-			if item.Name != "" {
+			if item.ID != "" && item.Name != "" {
 				label += "  ·  " + item.Name
 			}
 			picker.AddOption(label, item.Slot)

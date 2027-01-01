@@ -4,9 +4,9 @@
 <link rel="stylesheet" href="kaiju:theme" />
 <link rel="stylesheet" href="editor/ui/base.css" />
 <style>
- :root { --vfx-left:224px; --vfx-right:304px; --vfx-track:178px; --vfx-indent:208px; }
+ :root { --vfx-left:236px; --vfx-right:304px; --vfx-track:178px; --vfx-indent:208px; }
  @media (max-height:800px) { :root { --vfx-track:154px; } }
- @media (max-width:1050px) { :root { --vfx-left:202px; --vfx-right:288px; } }
+ @media (max-width:1050px) { :root { --vfx-left:224px; --vfx-right:288px; } }
  @media (max-width:1180px) { .wideOnly { display:none; } }
  .vfxPanel { position:absolute; background-color:var(--panel); z-index:3; }
  button { padding:0 6px; white-space:nowrap; }
@@ -23,7 +23,7 @@
     top:calc(var(--ed-menu-bar-height) + var(--bar));
     height:calc(100% - var(--ed-menu-bar-height) - var(--bar) - var(--ed-status-bar-height) - var(--vfx-track));
  }
- #vfxSide, #galleryReview { left:0; width:var(--vfx-left); padding:4px 6px; overflow-y:auto; border-right:1px solid var(--line); }
+ #vfxSide, #galleryReview { left:0; width:var(--vfx-left); padding:4px 10px 4px 6px; overflow-y:auto; border-right:1px solid var(--line); }
  #previewOverdrawLabel { white-space:nowrap; }
  #vfxView { position:absolute; left:var(--vfx-left); width:calc(100% - var(--vfx-right) - var(--vfx-left)); pointer-events:none; }
  #vfxRight, #galleryShelf {
@@ -74,8 +74,15 @@
  #sourceState, #vfxStatus, #vfxStats, #galleryMessage { user-select: text; }
  #effectName { width:100%; }
  #vfxTracks #controls { height:var(--bar); background-color:var(--header); }
- #vfxTracks #playback { width:60px; }
- #vfxTracks #speed { width:54px; }
+ #vfxTracks #playback { min-width:54px; }
+ #vfxTracks #speed { width:44px; }
+ #vfxStats { text-align:right; }
+ @media (max-width:1050px) {
+    #vfxTools button, #controls button { padding:0 4px; }
+    #vfxTools button.icon, #controls button.icon { padding:0; }
+    #vfxTracks #controls { padding:0 6px; gap:3px; }
+    #vfxStats { font-size:11px; }
+ }
  #markerTemplate, #trackTemplate { display:none; }
  #fxInspector { width:100%; height:100%; overflow-y:auto; padding-bottom:8px; }
  .fxBox, .fxBody { width:100%; }
@@ -152,7 +159,7 @@
    <select class="grow" id="previewTrigger" onchange="previewTrigger" title="{{t "editor.vfx.help.fireANamedTriggerAtThe" "Fire a named trigger at the start of each preview. This does not change the saved effect."}}"></select>
   </div>
   <div class="toolRow" title="{{t "editor.vfx.help.chooseAFloatColorOrVector" "Choose a float, color or vector and click + to expose a new parameter. Bind it to one or more layer properties in the inspector."}}">
-   <span class="section grow">{{t "editor.vfx.parameters" "Parameters"}}</span>
+   <span class="section">{{t "editor.vfx.parameters" "Parameters"}}</span>
    <select class="grow" id="fxParamType" title="{{t "editor.vfx.help.newParameterType" "New parameter type"}}"><option value="float" selected>{{t "editor.vfx.float" "Float"}}</option><option value="color">{{t "editor.vfx.color" "Color"}}</option><option value="vector">{{t "editor.vfx.vector" "Vector"}}</option></select>
    <button class="icon primary" id="fxParamAdd" title="{{t "editor.vfx.help.addAnExposedParameter" "Add an exposed parameter"}}" onclick="fxParamAdd">&#xE145;</button>
   </div>
@@ -189,7 +196,9 @@
     </div>
     <div class="toolRow" title="{{t "editor.vfx.help.resetPreviewValuesWithoutChangingThe" "Reset preview values without changing the saved defaults."}}">
      <button class="paramReset grow" id="fxParamResetSelected" title="{{t "editor.vfx.help.resetOnlyThisPreviewParameterTo" "Reset only this preview parameter to its saved default"}}" onclick="fxParamResetSelected">{{t "editor.vfx.resetSelected" "Reset selected"}}</button>
-     <button class="paramReset" id="fxParamReset" title="{{t "editor.vfx.help.clearAllPreviewOverrides" "Clear all preview overrides"}}" onclick="fxParamReset">{{t "editor.vfx.resetAll" "Reset all"}}</button>
+    </div>
+    <div class="toolRow" title="{{t "editor.vfx.help.clearAllPreviewOverrides" "Clear all preview overrides"}}">
+     <button class="paramReset grow" id="fxParamReset" title="{{t "editor.vfx.help.clearAllPreviewOverrides" "Clear all preview overrides"}}" onclick="fxParamReset">{{t "editor.vfx.resetAll" "Reset all"}}</button>
     </div>
    </div>
   </div>
@@ -212,8 +221,10 @@
   <div class="toolRow" title="{{t "editor.vfx.help.createANamedRecipeFromThe" "Create a named recipe from the selected layer and link the layer to it. The recipe is available within this effect."}}"><input id="localRecipe" type="text" class="grow" placeholder="{{t "editor.vfx.recipeName" "Recipe name"}}" /><button onclick="makeRecipe">{{t "editor.vfx.create" "Create"}}</button></div>
   <div class="toolRow" title="{{t "editor.vfx.help.updateAllPublishesThisLayerAs" "Update all publishes this layer as the recipe defaults and preserves other layers' overrides. Detach keeps the current values and breaks this layer's link."}}"><button class="grow" onclick="publishRecipe" title="{{t "editor.vfx.help.publishThisLayerAsDefaultsFor" "Publish this layer as defaults for its local recipe. Other instances retain overrides."}}">{{t "editor.vfx.updateAll" "Update all"}}</button><button class="grow" onclick="detachRecipe">{{t "editor.vfx.detach" "Detach"}}</button></div>
   <div class="propertyHeading">{{t "editor.vfx.stagePreview" "Stage preview"}}</div>
-  <div class="toolRow" title="{{t "editor.vfx.help.attachThePreviewSourceToThe" "Attach the preview source to the last entity selected in Stage. Enter a joint ID to follow that animated joint instead of the entity origin."}}"><input id="previewJoint" type="text" class="grow" placeholder="{{t "editor.vfx.jointIDOptional" "Joint ID (optional)"}}" /><button id="followStage" onclick="followStage" title="{{t "editor.vfx.help.followTheLastEntitySelectedIn" "Follow the last entity selected in Stage, optionally at an animated joint"}}">{{t "editor.vfx.followSelection" "Follow selection"}}</button></div>
-  <div class="toolRow" title="{{t "editor.vfx.help.dragTheSpawnVolumeToEdit" "Drag the spawn volume to edit Offset or Shift-drag to change Radius where available. Reset source stops following Stage and returns to the world origin."}}"><button id="showVolume" onclick="showVolume" title="{{t "editor.vfx.help.dragToMoveShiftDragTo" "Drag to move. Shift + drag to resize. Escape cancels."}}">{{t "editor.vfx.showVolume" "Show volume"}}</button><button id="detachStage" onclick="detachStage">{{t "editor.vfx.resetSource" "Reset source"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.attachThePreviewSourceToThe" "Attach the preview source to the last entity selected in Stage. Enter a joint ID to follow that animated joint instead of the entity origin."}}"><input id="previewJoint" type="text" class="grow" placeholder="{{t "editor.vfx.jointIDOptional" "Joint ID (optional)"}}" /></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.followTheLastEntitySelectedIn" "Follow the last entity selected in Stage, optionally at an animated joint"}}"><button class="grow" id="followStage" onclick="followStage" title="{{t "editor.vfx.help.followTheLastEntitySelectedIn" "Follow the last entity selected in Stage, optionally at an animated joint"}}">{{t "editor.vfx.followSelection" "Follow selection"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.dragTheSpawnVolumeToEdit" "Drag the spawn volume to edit Offset or Shift-drag to change Radius where available. Reset source stops following Stage and returns to the world origin."}}"><button class="grow" id="showVolume" onclick="showVolume" title="{{t "editor.vfx.help.dragToMoveShiftDragTo" "Drag to move. Shift + drag to resize. Escape cancels."}}">{{t "editor.vfx.showVolume" "Show volume"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.detachSource" "Stop following the Stage selection and return the source to the world origin."}}"><button class="grow" id="detachStage" onclick="detachStage">{{t "editor.vfx.resetSource" "Reset source"}}</button></div>
   <div class="propertyHeading">{{t "editor.vfx.markers" "Markers"}}</div>
   <div class="toolRow" title="{{t "editor.vfx.help.createANamedMarkerAtThe" "Create a named marker at the playhead. Layer starts and bursts can use its time as a reference."}}"><input type="text" id="newMarker" class="grow" placeholder="{{t "editor.vfx.markerName" "Marker name"}}" onsubmit="markerEnter" /><button onclick="addMarker" title="{{t "editor.vfx.help.placeAtThePlayhead" "Place at the playhead"}}">{{t "editor.vfx.add" "Add"}}</button></div>
   <div id="markers">
@@ -232,7 +243,7 @@
    <button title="{{t "editor.vfx.help.cyclePreviewSpeedThrough025x" "Cycle preview speed through 0.25x, 0.5x, 1x and 2x."}}" id="speed" onclick="speed">1x</button>
    <button id="moveSource" title="{{t "editor.vfx.help.previewTrailsAndDistanceEmissionOn" "Preview trails and distance emission on a circular path"}}" onclick="moveSource">{{t "editor.vfx.moveSource" "Move source"}}</button>
    <button id="resizeTracks" class="icon" title="{{t "editor.vfx.help.expandOrCollapseTimeline" "Expand or collapse timeline"}}" onclick="resizeTracks">&#xE5D7;</button>
-   <div class="grow"></div><span title="{{t "editor.vfx.help.showsTheSelectedLayerSSimulation" "Shows the selected layer's simulation mode and quality reductions, plus live particles, total capacity and dropped births across the preview."}}" id="vfxStats">{{t "editor.vfx.0Live" "0 live"}}</span>
+   <span class="grow" title="{{t "editor.vfx.help.showsTheSelectedLayerSSimulation" "Shows the selected layer's simulation mode and quality reductions, plus live particles, total capacity and dropped births across the preview."}}" id="vfxStats">{{t "editor.vfx.0Live" "0 live"}}</span>
   </div>
   <div class="toolRow" id="ruler" title="{{t "editor.vfx.help.dragToPauseAndSeekTo" "Drag to pause and seek to a time in the preview. The readout shows the playhead time in seconds."}}"><span id="vfxTime">0 s</span><input type="range" id="scrub" onchange="scrub" /></div>
   <div id="trackList">

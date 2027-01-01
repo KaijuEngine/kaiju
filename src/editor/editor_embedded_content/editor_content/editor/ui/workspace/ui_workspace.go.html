@@ -21,6 +21,11 @@
         .studioTop { height:var(--bar); }
         #title { overflow:hidden; white-space:nowrap; flex:1; }
         #path { width:186px; }
+        @media (max-width:1100px) {
+            .studioTop { gap:2px; }
+            .studioTop button { padding:0 3px; }
+            #path { width:146px; }
+        }
         .studioBottom { border-top:1px solid var(--line); }
         .studioBottom button { height:var(--control); }
         #status { flex:1; height:var(--row); overflow-y:auto; color:var(--subtle); }
@@ -34,9 +39,16 @@
         .divider:hover { background-color:var(--hot); }
         #centerDock { flex:1; height:100%; background-color:var(--base); overflow:hidden; }
         .viewTools { height:var(--bar); background-color:var(--panel); }
-        .viewTools input { width:50px; }
+        .toolGroup { width:50%; height:var(--studio-row); }
+        .viewTools input { width:50px; flex-shrink:0; }
         #dpr { width:38px; }
         #surface { width:100%; height:calc(100% - var(--bar)); position:relative; }
+        #centerDock.compact .viewTools, #centerDock.compact #canvasTools {
+            flex-direction:column; gap:0; height:56px;
+        }
+        #centerDock.compact .toolGroup { width:100%; gap:3px; }
+        #centerDock.compact #surface, #centerDock.compact #canvas { height:calc(100% - 56px); }
+        #centerDock.compact .toolGroup button { padding:0 3px; }
         #codeDock { width:100%; height:100%; display:flex; padding:6px; gap:6px; }
         #codeMain { width:63%; height:100%; }
         #codeSide { flex:1; height:100%; }
@@ -77,16 +89,20 @@
             <div id="leftSplit" class="divider"></div>
             <div id="centerDock">
                 <div class="bar viewTools">
-                    <button id="sharedSize" title="{{t "editor.studio.cycleTheSharedProjectPreviewClick" "Cycle the shared project preview. Click to return from a local size."}}">{{t "editor.studio.shared" "Shared"}}</button>
-                    <button id="preset" title="{{t "editor.studio.cycleLocalPresetsEnterACustom" "Cycle local presets. Enter a custom width and height to override the shared preview."}}">{{t "editor.studio.size" "Size"}}</button>
-                    <input type="text" id="width" value="1280" title="{{t "editor.studio.setThePreviewWidthInLogical" "Set the preview width in logical pixels. Press Enter to render at this width and recheck responsive rules."}}" />
-                    <button id="swap" title="{{t "editor.studio.swapWidthAndHeight" "Swap width and height"}}">x</button>
-                    <input type="text" id="height" value="720" title="{{t "editor.studio.setThePreviewHeightInLogical" "Set the preview height in logical pixels. Press Enter to refresh the layout."}}" />
-                    <span title="{{t "editor.studio.setTheDevicePixelRatioAt" "Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render."}}" class="muted">DPR</span><input title="{{t "editor.studio.setTheDevicePixelRatioAt" "Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render."}}" type="text" id="dpr" value="1" />
-                    <span title="{{t "editor.studio.setThePreviewClockInSeconds" "Set the preview clock in seconds. Press Enter to render animations at that time."}}" class="muted">{{t "editor.studio.time" "Time"}}</span><input title="{{t "editor.studio.setThePreviewClockInSeconds" "Set the preview clock in seconds. Press Enter to render animations at that time."}}" type="text" id="seconds" value="0" />
-                    <button id="render" onclick="render" title="{{t "editor.studio.applySourceAndSampleDataRefresh" "Apply source and sample data, refresh preview"}}">{{t "editor.studio.render" "Render"}}</button>
-                    <span class="grow"></span>
-                    <button id="zen" title="{{t "editor.studio.togglePanelsF4" "Toggle panels (F4)"}}">{{t "editor.studio.focus" "Focus"}}</button>
+                    <div class="bar toolGroup">
+                        <button id="sharedSize" title="{{t "editor.studio.cycleTheSharedProjectPreviewClick" "Cycle the shared project preview. Click to return from a local size."}}">{{t "editor.studio.shared" "Shared"}}</button>
+                        <button id="preset" title="{{t "editor.studio.cycleLocalPresetsEnterACustom" "Cycle local presets. Enter a custom width and height to override the shared preview."}}">{{t "editor.studio.size" "Size"}}</button>
+                        <input type="text" id="width" value="1280" title="{{t "editor.studio.setThePreviewWidthInLogical" "Set the preview width in logical pixels. Press Enter to render at this width and recheck responsive rules."}}" />
+                        <button id="swap" title="{{t "editor.studio.swapWidthAndHeight" "Swap width and height"}}">x</button>
+                        <input type="text" id="height" value="720" title="{{t "editor.studio.setThePreviewHeightInLogical" "Set the preview height in logical pixels. Press Enter to refresh the layout."}}" />
+                    </div>
+                    <div class="bar toolGroup">
+                        <span title="{{t "editor.studio.setTheDevicePixelRatioAt" "Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render."}}" class="muted">DPR</span><input title="{{t "editor.studio.setTheDevicePixelRatioAt" "Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render."}}" type="text" id="dpr" value="1" />
+                        <span title="{{t "editor.studio.setThePreviewClockInSeconds" "Set the preview clock in seconds. Press Enter to render animations at that time."}}" class="muted">{{t "editor.studio.time" "Time"}}</span><input title="{{t "editor.studio.setThePreviewClockInSeconds" "Set the preview clock in seconds. Press Enter to render animations at that time."}}" type="text" id="seconds" value="0" />
+                        <button id="render" onclick="render" title="{{t "editor.studio.applySourceAndSampleDataRefresh" "Apply source and sample data, refresh preview"}}">{{t "editor.studio.render" "Render"}}</button>
+                        <span class="grow"></span>
+                        <button id="zen" title="{{t "editor.studio.togglePanelsF4" "Toggle panels (F4)"}}">{{t "editor.studio.focus" "Focus"}}</button>
+                    </div>
                 </div>
                 <div id="surface">
                     <kaiju-include src="ui_studio_canvas.go.html"/>
