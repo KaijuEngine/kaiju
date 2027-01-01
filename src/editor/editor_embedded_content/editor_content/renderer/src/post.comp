@@ -14,6 +14,44 @@ layout(push_constant) uniform Settings {
 shared vec2 sums[64];
 const vec3 luma=vec3(.2126,.7152,.0722);
 
+// The 5 x 5 blur needs two extra samples on each side of the tile.
+// Each pair of neighboring sample centers spans four source pixels.
+struct Corners { vec3 tl,tr,bl,br; };
+shared Corners blocks[13*13];
+shared vec3 highlights[12*12];
+
+vec3 highlight(vec3 c){
+ c=max(c,vec3(0));
+ float a=max(dot(c,luma),.0001);
+ float knee=max(.001,pc.threshold*.5);
+ float t=clamp(a-pc.threshold+knee,0.,2.*knee);
+ float gain=max(a-pc.threshold,t*t/(4.*knee))/a;
+ return min(c*gain,vec3(64.));
+}
+
+// Threshold before downsampling so a thin light survives a dark background.
+// Split its energy between the four surrounding centers by distance. A pixel
+// crossing the quarter-resolution grid keeps both its weight and its position.
+Corners bloomBlock(ivec2 start,ivec2 size){
+ Corners b=Corners(vec3(0),vec3(0),vec3(0),vec3(0));
+ for(int y=0;y<4;y++){
+  vec3 left=vec3(0),right=vec3(0);
+  for(int x=0;x<4;x++){
+   ivec2 p=clamp(start+ivec2(x,y),ivec2(0),size-1);
+   vec3 c=highlight(texelFetch(hdr,p,0).rgb);
+   float u=(float(x)+.5)*.25;
+   left+=c*(1.-u);
+   right+=c*u;
+  }
+  float v=(float(y)+.5)*.25;
+  b.tl+=left*(1.-v);
+  b.tr+=right*(1.-v);
+  b.bl+=left*v;
+  b.br+=right*v;
+ }
+ return b;
+}
+
 void main(){
  uint lane=gl_LocalInvocationIndex;
  ivec2 size=textureSize(hdr,0);
@@ -40,20 +78,27 @@ void main(){
  }
  ivec2 tile=ivec2(gl_GlobalInvocationID.xy)-ivec2(8,0);
  ivec2 dims=(size+3)/4;
- if(any(greaterThanEqual(tile,dims)))return;
- // Broad tent footprint with a soft knee. Clamp the footprint so the
- // engine's tileable texture samplers never bloom across the viewport.
- vec3 sum=vec3(0);
- for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
-  vec2 p=clamp(vec2(4*tile+2)+vec2(x,y)*3.5,vec2(.5),vec2(size)-.5);
-  vec3 c=max(textureLod(hdr,p/size,0.).rgb,vec3(0));
-  float a=max(dot(c,luma),.0001);
-  float knee=max(.001,pc.threshold*.5);
-  float t=clamp(a-pc.threshold+knee,0.,2.*knee);
-  float gain=max(a-pc.threshold,t*t/(4.*knee))/a;
-  sum+=min(c*gain,vec3(64.))*float((3-abs(x))*(3-abs(y)));
+ ivec2 origin=tile-ivec2(gl_LocalInvocationID.xy)-2;
+ for(uint k=lane;k<13u*13u;k+=64u){
+  ivec2 samplePos=origin+ivec2(k%13u,k/13u);
+  blocks[k]=bloomBlock(4*samplePos-2,size);
  }
- sum/=81.;
+ barrier();
+ // Gather the four blocks meeting at each center. Even a partial tile
+ // needs all lanes through both barriers.
+ for(uint k=lane;k<12u*12u;k+=64u){
+  uint i=k+k/12u;
+  highlights[k]=blocks[i].br+blocks[i+1].bl+blocks[i+13].tr+blocks[i+14].tl;
+ }
+ barrier();
+ if(any(greaterThanEqual(tile,dims)))return;
+ const float w[5]=float[](1.,4.,6.,4.,1.);
+ int first=int(gl_LocalInvocationID.x+12u*gl_LocalInvocationID.y);
+ vec3 sum=vec3(0);
+ for(int y=0;y<5;y++) for(int x=0;x<5;x++){
+  sum+=highlights[first+12*y+x]*w[x]*w[y];
+ }
+ sum/=16.*16.*16.; // 16 source pixels per sample, 16 per axis of the blur.
  int i=int(pc.start)+1+2*(tile.y*dims.x+tile.x);
  result[i]=packHalf2x16(sum.rg);
  result[i+1]=packHalf2x16(vec2(sum.b,0.));

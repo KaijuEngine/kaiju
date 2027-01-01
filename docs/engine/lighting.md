@@ -184,7 +184,7 @@ For an indoor area, select one of the eight local probes, place it, then import 
 
 ## Camera
 
-Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES (default), Neutral, Reinhard and None. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
+Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES (default), Neutral, Reinhard and None. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. The threshold applies to individual HDR pixels before downsampling, so even a thin highlight can produce a glow. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
 
 ### Color-accurate 2D sprites
 
