@@ -367,6 +367,45 @@ func TestWaylandFractionalStartup(t *testing.T) {
 	}
 }
 
+func TestWaylandResizeBeforeFirstScale(t *testing.T) {
+	// Mixed scales leave the destination unknown until the first buffer.
+	for _, tc := range []struct {
+		width, height         int
+		maximized, fullscreen bool
+	}{
+		{1280, 720, false, false},
+		{1200, 750, false, false},
+		{1200, 750, true, false},
+		{1200, 750, false, true},
+	} {
+		wl := &waylandWindow{outputs: map[uintptr]*wlOutput{1: {scale: 1}, 2: {scale: 1.5}}}
+		w := NewHeadless(1280, 720)
+		w.handle = unsafe.Pointer(&linuxWindow{wl: wl})
+		wl.initialSize(w)
+		wl.ready = true
+		w.SetSize(1200, 750)
+		wl.event(w, wlEvent{name: "preferred_scale", args: [8]uintptr{180}})
+		// Activation can echo either the original or the resized surface.
+		wl.pendingW, wl.pendingH = tc.width, tc.height
+		wl.pendingMax, wl.pendingFull = tc.maximized, tc.fullscreen
+		wl.applyConfigure(w)
+		if tc.maximized || tc.fullscreen {
+			if w.width != 1800 || w.height != 1125 {
+				t.Errorf("ignored managed size %+v", tc)
+			}
+			continue
+		}
+		if w.width != 1200 || w.height != 750 || wl.logicalW != 800 || wl.logicalH != 500 {
+			t.Errorf("activation at %+v changed the drawable to %dx%d in %dx%d", tc, w.width, w.height, wl.logicalW, wl.logicalH)
+		}
+		wl.pendingW, wl.pendingH = 1200, 750
+		wl.applyConfigure(w)
+		if w.width != 1800 || w.height != 1125 {
+			t.Error("ignored later compositor resize")
+		}
+	}
+}
+
 func TestWaylandResizeAcknowledgement(t *testing.T) {
 	wl := &waylandWindow{preferred: 2, ready: true}
 	w := NewHeadless(1280, 720)

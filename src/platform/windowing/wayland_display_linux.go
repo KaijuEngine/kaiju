@@ -98,6 +98,11 @@ func (wl *waylandWindow) refreshScale(w *Window) {
 	if !wl.fixed(w) && (w.UIScale() != old || wl.maximized || w.isFullScreen) {
 		width, height = scaled(wl.logicalW, scale), scaled(wl.logicalH, scale)
 	}
+	if wl.previousW != 0 && wl.beforeScaleW == 0 {
+		// SetSize may have replaced the initial surface before it was mapped.
+		// Keep both possible acknowledgements until the next configure.
+		wl.beforeScaleW, wl.beforeScaleH = wl.logicalW, wl.logicalH
+	}
 	wl.resize(w, width, height, false)
 	if w.UIScale() != old {
 		w.OnDisplayScaleChanged.Execute()
@@ -114,8 +119,10 @@ func (wl *waylandWindow) applyConfigure(w *Window) {
 	wl.fullscreenApplied = wl.pendingFull
 	x, y := wl.pendingW, wl.pendingH
 	wl.pendingW, wl.pendingH = 0, 0
-	previous := x == wl.previousW && y == wl.previousH
+	previous := (x == wl.previousW && y == wl.previousH) ||
+		(x == wl.beforeScaleW && y == wl.beforeScaleH)
 	wl.previousW, wl.previousH = 0, 0
+	wl.beforeScaleW, wl.beforeScaleH = 0, 0
 	if previous && !wasManaged && !wl.maximized && !w.isFullScreen {
 		return
 	}

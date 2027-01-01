@@ -33,8 +33,9 @@ type waylandWindow struct {
 	savedW, savedH, logicalW, logicalH                    int
 	pendingW, pendingH                                    int
 	pendingFull, pendingMax, maximized, fullscreenApplied bool
-	// A configure can describe the buffer before a scale change or SetSize.
-	previousW, previousH int
+	// Activation can echo either side of a SetSize issued before the first scale.
+	previousW, previousH       int
+	beforeScaleW, beforeScaleH int
 
 	seat, keyboard, pointer, touch        uintptr
 	relative, lock, confine, pinch, shape uintptr
