@@ -337,6 +337,36 @@ func TestMeshArrowGeneration(t *testing.T) {
 	}
 }
 
+func TestMeshArrowNormals(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	for _, tc := range []struct {
+		name        string
+		scale, want matrix.Vec3
+	}{
+		{"rotated", matrix.Vec3One(), matrix.Vec3{0, 1, 1}},
+		{"scaled", matrix.Vec3{2, 1, 1}, matrix.Vec3{0, .5, 1}},
+		{"mirrored", matrix.Vec3{-2, 1, 1}, matrix.Vec3{0, -.5, 1}},
+		{"flat", matrix.Vec3{1, 1, 0}, matrix.Vec3{0, 0, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transform := matrix.Mat4Identity()
+			transform.Scale(tc.scale)
+			transform.RotateZ(90)
+			transform.Translate(matrix.Vec3{10, 2, 0})
+			mesh := NewMeshArrowWithTransform(&cache, 2, .25, 1, .5, 8, transform, tc.name)
+			// The second shaft normal starts halfway between +X and +Z.
+			if got := mesh.pendingVerts[1].Normal; !matrix.Vec3Approx(got, tc.want.Normal()) {
+				t.Fatalf("shaft normal = %v, want %v", got, tc.want.Normal())
+			}
+			v, i := mesh.pendingVerts, mesh.pendingIndexes
+			face := VertexFaceNormal([3]Vertex{v[i[0]], v[i[1]], v[i[2]]})
+			if face.Dot(tc.want) <= 0 {
+				t.Fatalf("shaft winding opposes the normal: %v", face)
+			}
+		})
+	}
+}
+
 func TestMeshCapsuleGeneration(t *testing.T) {
 	cache := NewMeshCache(nil, nil)
 	mesh := NewMeshCapsule(&cache, 1, 2, 4, 2)
