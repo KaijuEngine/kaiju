@@ -1,7 +1,6 @@
 package material_workspace
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -18,7 +17,7 @@ func parameterHelp(d *m.Document, p m.Parameter) string {
 }
 
 func localizedParameterHelp(messages *localization.Messages, d *m.Document, p m.Parameter) string {
-	help := strings.TrimSpace(p.Description)
+	help := strings.TrimSpace(libraryParameter(messages, p.ID, "description", p.Description))
 	if help == "" {
 		help = parameterUsage(messages, d, p)
 	}
@@ -47,7 +46,7 @@ func parameterUsage(messages *localization.Messages, d *m.Document, p m.Paramete
 		}
 		for _, output := range []string{"color", "opacity", "roughness", "metallic", "emission", "position", "normal_map"} {
 			if d.Outputs[output] == n.ID {
-				return "Sets the material's " + output + " output directly unless a material instance overrides this value."
+				return messages.FormatLabel("editor.material.more.direct", "Sets the material's {output} output directly unless a material instance overrides this value.", localization.Args{"output": output})
 			}
 		}
 		if help := connectedInputHelp(messages, d, d.Nodes, n.ID); help != "" {
@@ -65,12 +64,12 @@ func parameterUsage(messages *localization.Messages, d *m.Document, p m.Paramete
 				}
 			}
 			if help := connectedInputHelp(messages, d, f.Nodes, n.ID); help != "" {
-				return f.ID + " function. " + help
+				return messages.FormatLabel("editor.material.more.funcPrefix", "{id} function. {help}", localization.Args{"id": f.ID, "help": help})
 			}
-			return fmt.Sprintf("Sets the default %s value for %s in function %s. All calls share this parameter.", p.Type, p.ID, f.ID)
+			return messages.FormatLabel("editor.material.more.defaultFunction", "Sets the default {type} value for {id} in function {function}. All calls share this parameter.", localization.Args{"type": p.Type, "id": p.ID, "function": f.ID})
 		}
 	}
-	return fmt.Sprintf("Sets the default %s value for %s. Connect a reference to this parameter in the graph to use it.", p.Type, p.ID)
+	return messages.FormatLabel("editor.material.more.default", "Sets the default {type} value for {id}. Connect a reference to this parameter in the graph to use it.", localization.Args{"type": p.Type, "id": p.ID})
 }
 
 // For artist-created graphs, describe the actual connected input. A label
@@ -83,7 +82,7 @@ func connectedInputHelp(messages *localization.Messages, d *m.Document, nodes []
 		}
 		if node.Op != "call" {
 			if op, ok := m.Lookup(node.Op); ok && i < len(op.Inputs) {
-				return fmt.Sprintf("Sets the %s input of %s (%s). %s", op.Inputs[i].Name, node.ID, node.Op, op.Description)
+				return messages.FormatLabel("editor.material.more.opInput", "Sets the {pin} input of {node} ({op}). {detail}", localization.Args{"pin": op.Inputs[i].Name, "node": node.ID, "op": node.Op, "detail": opDescription(messages, op.Name, op.Description)})
 			}
 			continue
 		}
@@ -100,7 +99,7 @@ func connectedInputHelp(messages *localization.Messages, d *m.Document, nodes []
 			if text, ok := effectInputHelp[effect+"."+port]; builtin && ok {
 				return messages.Label(text.key, text.english)
 			}
-			return fmt.Sprintf("Sets the %s input of function %s at node %s.", port, f.ID, node.ID)
+			return messages.FormatLabel("editor.material.more.funcInput", "Sets the {pin} input of function {function} at node {node}.", localization.Args{"pin": port, "function": f.ID, "node": node.ID})
 		}
 	}
 	return ""

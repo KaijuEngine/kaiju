@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/syntax"
+	"kaijuengine.com/localization"
 )
 
 func (w *UIWorkspace) initMotion() {
@@ -203,9 +204,9 @@ func (w *UIWorkspace) rebuildMarkers() {
 		}
 		group := d.keys[i:j]
 		button := w.Doc.DuplicateElementToParentWithoutApplyStyles(w.element("dsMarkTemplate"), rail)
-		help := fmt.Sprintf("Seek to %s and load %s = %s for editing.", group[0].selector, group[0].property, group[0].value)
+		help := w.Host.Messages.FormatLabel("editor.studio.reportSeek", "Seek to {time} and load {property} = {value} for editing.", localization.Args{"time": group[0].selector, "property": group[0].property, "value": group[0].value})
 		if len(group) > 1 {
-			help = fmt.Sprintf("Seek to %s. Load the current property if keyed here, otherwise load %s.", group[0].selector, group[0].property)
+			help = w.Host.Messages.FormatLabel("editor.studio.reportSeekMany", "Seek to {time}. Load the current property if keyed here, otherwise load {property}.", localization.Args{"time": group[0].selector, "property": group[0].property})
 		}
 		button.SetAttribute("title", help)
 		w.tooltips.BindRow(button)
@@ -236,7 +237,7 @@ func (w *UIWorkspace) motionKeys() {
 		fmt.Fprintf(&b, "%s    %s  %s\n", k.selector, k.property, k.value)
 	}
 	if b.Len() == 0 {
-		b.WriteString("Set a key or use a preset to start a timeline.")
+		b.WriteString(w.Host.Messages.Label("editor.studio.reportTimelineStart", "Set a key or use a preset to start a timeline."))
 	}
 	w.element("dsKeys").UI.ToTextArea().SetTextWithoutEvent(b.String())
 }

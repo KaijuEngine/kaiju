@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/systems/animation"
+	"kaijuengine.com/localization"
 )
 
 func (w *Workspace) stageDocument() *authoring.Document {
@@ -116,7 +117,7 @@ func (w *Workspace) refreshSource() {
 	// Keep unresolved roles visible even after other status messages
 	// replace the result of a partial preview or undo.
 	if _, missing := w.model.MissingTargets(w.links); len(missing) != 0 {
-		path = "Unbound " + strings.Join(missing, ", ") + " · " + path
+		path = w.messages().FormatLabel("editor.animUI.unbound", "Unbound {slots}", localization.Args{"slots": strings.Join(missing, ", ")}) + " · " + path
 	}
 	source := w.el("sourceName")
 	source.InnerLabel().SetText(path)

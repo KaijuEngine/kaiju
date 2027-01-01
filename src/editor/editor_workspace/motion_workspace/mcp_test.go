@@ -341,8 +341,8 @@ func TestMotionReviewIncludesEveryField(t *testing.T) {
 	previous := fields{"shapes": []any{fields{"id": "a", "x": 0, "y": 2, "width": 3, "height": 4, "opacity": 1}}}
 	next := fields{"shapes": []any{fields{"id": "a", "x": 2, "y": 3, "width": 4, "height": 5, "opacity": 0}}}
 	changes := proposalChanges(previous, next)
-	text, spans := changeLines(changes)
-	if len(changes) != 5 || len(spans) != 15 || !strings.Contains(text, "shape   /   a   /   y\n  −  2\n  +  3") {
+	text, spans := new(Workspace).changeLines(changes)
+	if len(changes) != 5 || len(spans) != 15 || !strings.Contains(text, "Shape   /   a   /   y\n  -  2\n  +  3") {
 		t.Fatalf("incomplete review %q", text)
 	}
 }

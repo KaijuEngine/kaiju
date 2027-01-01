@@ -43,20 +43,20 @@ func (w *Workspace) layers() {
 	ls := ms.Layers(w.state.Doc)
 	for i := len(ls) - 1; i >= 0; i-- {
 		l := ls[i]
-		b := r.row("layer", w.messages().Format("editor.material.help.layers.layerRow", localization.Args{"name": l.Name})).Children
-		title := l.Name
+		b := r.row("layer", w.messages().Format("editor.material.help.layers.layerRow", localization.Args{"name": w.libraryName(l.ID, l.Name)})).Children
+		title := w.libraryName(l.ID, l.Name)
 		if w.quality.overlay {
-			title = fmt.Sprintf("%d IR  %s", w.quality.layers[l.ID], l.Name)
+			title = fmt.Sprintf("%d IR  %s", w.quality.layers[l.ID], title)
 		}
 		if _, ok := w.graph.protections[ms.Lock{Kind: "layer", ID: l.ID}]; ok {
-			title = "Protected · " + title
+			title = w.messages().Label("editor.material.more.protected", "Protected") + " · " + title
 		}
 		b[0].InnerLabel().SetText(title)
 		if l.ID == w.layer {
 			w.Doc.SetElementClassesWithoutApply(b[0], "layerName", "active")
 		}
 		if !l.Enabled {
-			b[1].InnerLabel().SetText("Off")
+			b[1].InnerLabel().SetText(w.fixedCaption("Off"))
 		}
 		if l.Solo {
 			w.Doc.SetElementClassesWithoutApply(b[2], "chip", "active")
@@ -108,10 +108,10 @@ func (w *Workspace) layerControls(r controls) {
 		w.layer = ls[i].ID
 	}
 	l := ls[i]
-	r.heading(r.w.messages().Label("editor.material.controls.layer", "Layer  /  ") + l.Name)
+	r.heading(r.w.messages().Label("editor.material.controls.layer", "Layer  /  ") + w.libraryName(l.ID, l.Name))
 	w.protectionToggle(r, "Protect layer", ms.Lock{Kind: "layer", ID: l.ID})
 	r.field(r.w.messages().Label("editor.material.name", "Name"), w.messages().Label("editor.material.help.layers.rename", "Rename this effect layer and its linked control group. The underlying function keeps its ID."), l.Name, func(v string) { l.Name = v; w.saveLayer(l) })
-	r.choose(r.w.messages().Label("editor.material.controls.blend", "Blend"), w.messages().Label("editor.material.help.layers.blendMode", "Mix fades toward the effect result. Add sums it with the previous color. Multiply scales the previous color by the result. Amount and Mask set the blend weight."), []string{"mix", "add", "multiply"}, l.Blend, func(v string) { l.Blend = v; w.saveLayer(l) })
+	r.chooseFixed(r.w.messages().Label("editor.material.controls.blend", "Blend"), w.messages().Label("editor.material.help.layers.blendMode", "Mix fades toward the effect result. Add sums it with the previous color. Multiply scales the previous color by the result. Amount and Mask set the blend weight."), []string{"mix", "add", "multiply"}, l.Blend, func(v string) { l.Blend = v; w.saveLayer(l) })
 	r.labeledSlider(r.w.messages().Label("editor.matControls.amount", "Amount"), w.messages().Label("editor.material.help.layers.amount", "Sets how much of the blended result reaches the next layer. Zero bypasses it and 1 applies the full result wherever the mask is white."), l.Amount, 0, 1, false, func(x matrix.Float, drag bool) {
 		l.Amount = x
 		key := ""
@@ -127,7 +127,12 @@ func (w *Workspace) layerControls(r controls) {
 			masks = append(masks, id)
 		}
 	}
-	r.choose(r.w.messages().Label("editor.material.controls.mask", "Mask"), w.messages().Label("editor.material.help.layers.mask", "Multiply Amount by a float from the graph, clamped from 0 to 1. Zero hides the effect and 1 applies the full amount. None uses Amount alone."), masks, l.Mask, func(v string) {
+	r.choice(r.w.messages().Label("editor.material.controls.mask", "Mask"), w.messages().Label("editor.material.help.layers.mask", "Multiply Amount by a float from the graph, clamped from 0 to 1. Zero hides the effect and 1 applies the full amount. None uses Amount alone."), masks, l.Mask, func(v string) string {
+		if v == "None" {
+			return w.fixedCaption(v)
+		}
+		return v
+	}, func(v string) {
 		if v == "None" {
 			v = ""
 		}

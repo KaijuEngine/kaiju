@@ -12,6 +12,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+
+	"kaijuengine.com/localization"
 	"math"
 	"strconv"
 
@@ -516,7 +518,7 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 				o.updateBgSwatch()
 				o.eyedropperOn = false
 				o.updateCanvasHint()
-				o.setStatus(fmt.Sprintf("Picked BG color #%02X%02X%02X", o.bgColor.R, o.bgColor.G, o.bgColor.B))
+				o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.picked", "Picked background color {color}", localization.Args{"color": fmt.Sprintf("#%02X%02X%02X", o.bgColor.R, o.bgColor.G, o.bgColor.B)}))
 			}
 			return
 		}
@@ -688,7 +690,7 @@ func (o *SpriteEditorOverlay) deselectSpritesInRect(sel image.Rectangle) {
 		}
 	}
 	if len(toRemove) > 0 {
-		o.pushUndo("deselect sprites")
+		o.pushUndo(o.host.Messages.Label("editor.content.sprite.deselect", "deselect sprites"))
 		for _, i := range toRemove {
 			delete(o.multiSelected, i)
 		}
@@ -697,7 +699,7 @@ func (o *SpriteEditorOverlay) deselectSpritesInRect(sel image.Rectangle) {
 		}
 		o.refreshSpriteSelectionUI()
 		o.overlayDirty = true
-		o.setStatus(fmt.Sprintf("Deselected %d sprites (%d remaining)", len(toRemove), len(o.multiSelected)))
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.deselected", "Sprites deselected: {count} · Remaining: {total}", localization.Args{"count": len(toRemove), "total": len(o.multiSelected)}))
 	}
 }
 
@@ -710,7 +712,7 @@ func (o *SpriteEditorOverlay) selectSpritesInRect(sel image.Rectangle) {
 		}
 	}
 	if len(toAdd) > 0 {
-		o.pushUndo("select sprites")
+		o.pushUndo(o.host.Messages.Label("editor.content.sprite.select", "select sprites"))
 		for _, i := range toAdd {
 			o.multiSelected[i] = true
 		}
@@ -718,7 +720,7 @@ func (o *SpriteEditorOverlay) selectSpritesInRect(sel image.Rectangle) {
 		o.ensureSelectedSpritePage()
 		o.refreshSpriteSelectionUI()
 		o.overlayDirty = true
-		o.setStatus(fmt.Sprintf("Selected %d sprites (%d total selected)", len(toAdd), len(o.multiSelected)))
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.selected", "Sprites selected: {count} · Total: {total}", localization.Args{"count": len(toAdd), "total": len(o.multiSelected)}))
 	}
 }
 
@@ -804,7 +806,7 @@ func (o *SpriteEditorOverlay) finishSliceDrag(commit bool) {
 		return
 	}
 	if commit {
-		o.pushUndo("drag nine-slice")
+		o.pushUndo(o.host.Messages.Label("editor.content.sprite.drag", "drag nine-slice"))
 		ptr := o.activeNineSlicePtr()
 		if drag.current.HasBorders() {
 			*ptr = drag.current.Clone()
@@ -844,7 +846,7 @@ func (o *SpriteEditorOverlay) addManualSprite(x, y, w, h int) {
 			break
 		}
 	}
-	o.pushUndo("add sprite")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.add", "add sprite"))
 	o.meta.IsSprite = true
 	o.el("isSpriteCheck").UI.ToCheckbox().SetCheckedWithoutEvent(true)
 	sp := textures.SpriteRect{
@@ -861,5 +863,5 @@ func (o *SpriteEditorOverlay) addManualSprite(x, y, w, h int) {
 	o.spritePage = idx / spriteListPageSize
 	o.rebuildSpriteList()
 	o.overlayDirty = true
-	o.setStatus(fmt.Sprintf("Added sprite %q (%dx%d)", name, w, h))
+	o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.added", "Added sprite {name} ({size})", localization.Args{"name": fmt.Sprintf("%q", name), "size": fmt.Sprintf("%dx%d", w, h)}))
 }

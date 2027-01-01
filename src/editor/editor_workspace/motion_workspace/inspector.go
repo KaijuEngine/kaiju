@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	runtime "kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -33,7 +34,7 @@ func (w *Workspace) inspectorFuncs() map[string]func(*element) {
 		"moKeyField": w.keyField,
 		"moAnimate": func(*element) {
 			if err := w.animationPreset(w.el("moPreset").UI.ToSelect().Value()); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 		},
 		"moDetail":       w.openDetail,
@@ -47,7 +48,7 @@ func (w *Workspace) inspectorFuncs() map[string]func(*element) {
 			key := w.inspector.keys[indexOfRow(e)]
 			v, err := fieldValue(key, e.UI.ToSelect().Value())
 			if err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 				return
 			}
 			w.apply(w.propertyEdit(key, v))
@@ -55,7 +56,7 @@ func (w *Workspace) inspectorFuncs() map[string]func(*element) {
 		"moFreeze": func(*element) {
 			edits, err := w.draft.FreezeFrame(context.Background(), w.time)
 			if err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 				return
 			}
 			if w.apply(edits...) {
@@ -91,12 +92,12 @@ func (w *Workspace) sourceAction(e *element) {
 			err = w.checkLocks(d)
 		}
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		c, err := w.compile(d)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		w.install(d, c)
@@ -209,7 +210,9 @@ func fieldValue(key, s string) (any, error) {
 	}
 	var v any
 	if err := json.Unmarshal([]byte(s), &v); err != nil {
-		return nil, fmt.Errorf("invalid %s value • enter a number, true/false, array, or object", key)
+		return nil, &displayError{fmt.Errorf("invalid %s value • enter a number, true/false, array, or object", key), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.InvalidFieldValueEnterANumberTrueFalseArray", "invalid {field} value • enter a number, true/false, array, or object", localization.Args{"field": w.motionLabel(key)})
+		}}
 	}
 	return v, nil
 }
@@ -232,6 +235,55 @@ func (w *Workspace) display(id string, on bool) {
 // Keep serialized property and option values independent of the displayed label.
 func (w *Workspace) motionLabel(key string) string {
 	switch key {
+	case "glyph":
+		return w.messages().Label("editor.animUI.letter", "Letter")
+	case "offset":
+		return w.messages().Label("editor.animUI.offset", "Offset")
+	case "color":
+		return w.messages().Label("editor.animUI.color", "Color")
+	case "index":
+		return w.messages().Label("editor.animUI.index", "Index")
+	case "shape":
+		return w.messages().Label("editor.animUI.shape", "Shape")
+	case "document":
+		return w.messages().Label("editor.animUI.document", "Document")
+	case "placement":
+		return w.messages().Label("editor.animUI.placement", "Placement")
+	case "type":
+		return w.messages().Label("editor.animUI.type", "Type")
+	case "target":
+		return w.messages().Label("editor.animUI.target", "Target")
+	case "property":
+		return w.messages().Label("editor.animUI.property", "Property")
+	case "keys":
+		return w.messages().Label("editor.animUI.keysField", "Keys")
+	case "ease":
+		return w.messages().Label("editor.animUI.ease", "Easing")
+	case "unit":
+		return w.messages().Label("editor.animUI.unit", "Unit")
+	case "orient":
+		return w.messages().Label("editor.animUI.orientation", "Orientation")
+	case "trim":
+		return w.messages().Label("editor.animUI.trim", "Trim")
+	case "parameters":
+		return w.messages().Label("editor.animUI.inputs", "Inputs")
+	case "spread":
+		return w.messages().Label("editor.animUI.spread", "Spread")
+	case "payload":
+		return w.messages().Label("editor.animUI.payload", "Payload")
+	case "value":
+		return w.messages().Label("editor.animUI.value", "Value")
+	case "end":
+		return w.messages().Label("editor.timeline.end", "End")
+	case "at":
+		return w.messages().Label("editor.timeline.at", "At")
+	case "startAt":
+		return w.messages().Label("editor.motion.start", "Start")
+	case "endAt":
+		return w.messages().Label("editor.timeline.end", "End")
+	case "time":
+		return w.messages().Label("editor.motion.time", "Time")
+
 	case "false":
 		return w.messages().Label("editor.timeline.false", "Off")
 	case "true":
@@ -479,7 +531,7 @@ func (w *Workspace) refreshInspector() {
 			gradient := t == "color" && paintKind(s[key]) != "solid"
 			w.display("expose"+k, !gradient && (t == "text" || t == "number" || t == "color"))
 			w.display("color"+k, t == "color" && !gradient)
-			label := detailLabel(key, s[key])
+			label := w.detailLabel(key, s[key])
 			w.display("paint"+k, t == "color" && !gradient)
 			w.display("detail"+k, label != "")
 			if label != "" {
@@ -600,7 +652,7 @@ func (w *Workspace) field(e *element) {
 		val, err = fieldValue(key, raw)
 	}
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		return
 	}
 	w.writeProperty(key, val)
@@ -643,7 +695,7 @@ func (w *Workspace) pickInk(ink string, apply func(string)) {
 	}})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 func (w *Workspace) expose(e *element) {
@@ -665,11 +717,11 @@ func (w *Workspace) expose(e *element) {
 		name = id + "_" + key
 	}
 	if _, ok := w.comp.Parameters[name]; ok {
-		w.message("Use $" + name + " to link the existing input")
+		w.message(w.messages().FormatLabel("editor.animUI.existing", "Use ${name} to link the existing input", localization.Args{"name": name}))
 		return
 	}
 	if w.apply(edit{Op: "parameter.set", ID: name, Values: fields{"type": fieldType(key), "default": value}}, w.propertyEdit(key, fields{"param": name})) {
-		w.message("Exposed $" + name + "   •   Edit its default in Inputs")
+		w.message(w.messages().FormatLabel("editor.animUI.exposed", "Exposed ${name}   •   Edit its default in Inputs", localization.Args{"name": name}))
 	}
 }
 func (w *Workspace) newInput(_ *element) {
@@ -684,7 +736,7 @@ func (w *Workspace) newInput(_ *element) {
 	}
 	if w.apply(edit{Op: "parameter.set", ID: name, Values: fields{"type": t, "default": fields{"number": 0, "text": "Text", "color": "#FFFFFF"}[t]}}) {
 		w.setInput("paramName", "")
-		w.message("Link a field by entering $" + name)
+		w.message(w.messages().FormatLabel("editor.animUI.link", "Link a field by entering ${name}", localization.Args{"name": name}))
 	}
 }
 func (w *Workspace) parameter(e *element) {
@@ -722,7 +774,7 @@ func (w *Workspace) parameter(e *element) {
 	if c.Type == "number" {
 		v, err := strconv.ParseFloat(val.(string), 64)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		val = v

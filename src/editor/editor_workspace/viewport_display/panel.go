@@ -4,10 +4,11 @@ package viewport_display
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	"kaijuengine.com/editor/editor_theme"
@@ -15,6 +16,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -63,7 +65,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 				return
 			}
 			state := v.ProbeDisplay()
-			p.status(fmt.Sprintf("Showing %d of %d probes", state.Shown, state.Total))
+			p.status(p.ed.Host().Messages.FormatLabel("editor.stage.ui.probes", "Showing {shown} of {total} probes", localization.Args{"shown": state.Shown, "total": state.Total}))
 		},
 		"close":     func(*document.Element) { p.Close() },
 		"edit":      func(*document.Element) { p.edit() },
@@ -252,7 +254,7 @@ func (p *Panel) pickColor(el *document.Element) {
 func (p *Panel) apply(d rendering.ViewportDisplay) {
 	if err := p.ed.StageView().SetViewportDisplay(d); err != nil {
 		p.invalid = true
-		p.status(err.Error())
+		p.status(displayDiagnostic(p.ed.Host().Messages, err.Error()))
 		return
 	}
 	p.refresh()
@@ -346,9 +348,10 @@ func (p *Panel) edit() {
 		if err != nil {
 			return 0
 		}
-		x, parseErr := strconv.ParseFloat(p.el(id).UI.ToInput().Text(), 32)
+		x, parseErr := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(p.el(id).UI.ToInput().Text()), ",", "."), 32)
 		if parseErr != nil {
-			err = fmt.Errorf("Enter a number for %s.", id)
+			m := p.ed.Host().Messages
+			err = errors.New(m.FormatLabel("editor.stage.ui.number", "Enter a number for {field}.", localization.Args{"field": numberCaption(m, id)}))
 		}
 		return float32(x)
 	}
@@ -378,7 +381,7 @@ func (p *Panel) edit() {
 		}
 		if percent := number("brightness"); percent != e.Brightness*100 {
 			if percent < 0 || percent > 200 {
-				err = fmt.Errorf("Sky brightness must be 0–200%%.")
+				err = errors.New(p.ed.Host().Messages.Label("editor.stage.ui.brightness", "Sky brightness must be 0–200%."))
 			}
 			e.Brightness = percent / 100
 		}
@@ -401,4 +404,42 @@ func (p *Panel) edit() {
 		return
 	}
 	p.apply(d)
+}
+
+func numberCaption(m *localization.Messages, id string) string {
+	switch id {
+	case "markerSize":
+		return m.Label("editor.stage.markerSize", "Size (12–96 px)")
+	case "opacity":
+		return m.Label("editor.stage.opacity", "Opacity (0–1)")
+	case "axisOpacity":
+		return m.Label("editor.stage.ui.axisOpacity", "Axis opacity")
+	case "spacing":
+		return m.Label("editor.stage.ui.gridStep", "Grid spacing")
+	case "thickness":
+		return m.Label("editor.stage.ui.thickness", "Grid thickness")
+	case "brightness":
+		return m.Label("editor.stage.skyBrightness", "Sky brightness (%)")
+	}
+	return m.Label("editor.stage.color", "Color RGB")
+}
+
+func displayDiagnostic(m *localization.Messages, reason string) string {
+	switch reason {
+	case "marker size must be in [12,96]":
+		return m.Label("editor.stage.ui.sizeRange", "Set marker size to 12–96 pixels.")
+	case "grid and axis opacity must be in [0,1]":
+		return m.Label("editor.stage.ui.opacityRange", "Set grid and axis opacity between 0 and 1.")
+	case "grid spacing must be finite and positive":
+		return m.Label("editor.stage.ui.spacingRange", "Enter a positive finite grid spacing.")
+	case "major divisions must be in [2,100]":
+		return m.Label("editor.stage.ui.divisions", "Enter 2–100 major divisions.")
+	case "grid thickness must be in [0.5,3]":
+		return m.Label("editor.stage.ui.thicknessRange", "Set grid thickness between 0.5 and 3.")
+	case "sky brightness must be in [0,2]":
+		return m.Label("editor.stage.ui.brightness", "Sky brightness must be 0–200%.")
+	case "grid and background colors require RGB values in [0,1]":
+		return m.Label("editor.stage.ui.rgbRange", "Use RGB values from 0 to 1 for grid and background colors.")
+	}
+	return reason
 }

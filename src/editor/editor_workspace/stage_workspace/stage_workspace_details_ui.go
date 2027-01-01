@@ -36,6 +36,7 @@ import (
 	lightComponent "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	motionComponent "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
@@ -449,13 +450,14 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	bindIdx := len(tpl.Parent.Value().Children) - 1
 	cpy := dui.doc.DuplicateElementWithoutApplyStyles(tpl)
 	header, rows := cpy.Children[0], cpy.Children[1]
+	m := header.UI.Host().Messages
 	title := g.Name
 	if g.BoundData != nil {
-		title = componentTitle(g.Name, g.Gen)
+		title = componentTitle(m, g.Name, g.Gen)
 		header.SetAttribute("title", g.Gen.RegisterKey)
 	}
 	if g.BoundData != nil && len(g.UnresolvedFields) > 0 {
-		title += " (unresolved fields)"
+		title += " (" + m.Label("editor.stage.ui.unresolved", "unresolved fields") + ")"
 	}
 	if tpl == dui.shaderInstanceDataTemplate && title == "Shader data (Go)" {
 		title = header.UI.Host().Messages.Label("editor.shader", title)
@@ -512,7 +514,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			fields[i].UI.Hide()
 			continue
 		}
-		dui.bindProperty(fields[i], componentHelp(g, field))
+		dui.bindProperty(fields[i], componentHelp(header.UI.Host().Messages, g, field))
 		optionsSelect := field.Options
 		switch field.OptionsSource {
 		case "animations":
@@ -552,6 +554,17 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				label = "Participation"
 			}
 		}
+		if engineComponent(g.Gen) {
+			key := field.Name
+			unit := ""
+			if label == "Placement" || label == "Participation" {
+				key = label
+			}
+			if strings.HasSuffix(label, " (m)") {
+				unit = " (m)"
+			}
+			label = engineFieldLabel(m, key, strings.TrimSuffix(label, unit)) + unit
+		}
 		if desc.nested {
 			label = desc.indent() + desc.label
 		}
@@ -579,6 +592,9 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 								name = "Real-time"
 							}
 						}
+						if engineComponent(g.Gen) && field.OptionsSource == "" {
+							name = optionLabel(m, value, name)
+						}
 						opts = append(opts, ui.SelectOption{Name: name, Value: value})
 					}
 				} else {
@@ -589,7 +605,11 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 								continue
 							}
 						}
-						opts = append(opts, ui.SelectOption{Name: enumOptionName(field.Name, k), Value: value})
+						name := enumOptionName(field.Name, k)
+						if engineComponent(g.Gen) {
+							name = optionLabel(m, name, name)
+						}
+						opts = append(opts, ui.SelectOption{Name: name, Value: value})
 					}
 				}
 				slices.SortStableFunc(opts, func(a, b ui.SelectOption) int {
@@ -609,7 +629,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				child.SetAttribute("data-contentid", id)
 				str := id
 				if str == "" {
-					str = fmt.Sprintf("empty (%s)", field.ContentType)
+					str = m.FormatLabel("editor.stage.ui.emptyType", "empty ({type})", localization.Args{"type": field.ContentType})
 				} else {
 					cc, err := dui.workspace.Value().ed.Cache().Read(str)
 					if err == nil {
@@ -628,7 +648,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			textInput.UI.Show()
 			valReload = func() {
 				u := textInput.Children[0].UI.ToInput()
-				u.SetPlaceholder(binding.Name + "...")
+				u.SetPlaceholder(strings.TrimSpace(label) + "...")
 				if binding.IsNumber() {
 					u.SetTextWithoutEvent(fmt.Sprint(v.Interface()))
 				} else {
@@ -917,7 +937,7 @@ func (dui *WorkspaceDetailsUI) setMeshInputValue(meshId string) {
 			}
 		}
 	} else if name, ok := primitiveMeshName(meshId); ok {
-		str = name
+		str = optionLabel(dui.detailsMesh.UI.Host().Messages, name, name)
 	}
 	dui.detailsMesh.InnerLabel().SetText(str)
 }
@@ -966,11 +986,11 @@ func (dui *WorkspaceDetailsUI) setMaterialInputValue(materialId string) {
 
 func (dui *WorkspaceDetailsUI) entityIdLabel(id engine.EntityId) (string, bool) {
 	if id == "" {
-		return "empty (Entity)", true
+		return dui.workspace.Value().messages().FormatLabel("editor.stage.ui.emptyType", "empty ({type})", localization.Args{"type": dui.workspace.Value().messages().Label("editor.entity", "Entity")}), true
 	}
 	entity, ok := dui.workspace.Value().stageView.Manager().EntityById(string(id))
 	if !ok || entity.IsDeleted() {
-		return fmt.Sprintf("missing (%s)", id), false
+		return dui.workspace.Value().messages().FormatLabel("editor.stage.ui.missingEntity", "missing ({id})", localization.Args{"id": id}), false
 	}
 	return entityIdDisplayName(entity.Name(), id), true
 }
@@ -1532,7 +1552,10 @@ func (dui *WorkspaceDetailsUI) removeEntityData(e *document.Element) {
 	h.Redo()
 }
 
-func componentTitle(name string, g codegen.GeneratedType) string {
+func componentTitle(m *localization.Messages, name string, g codegen.GeneratedType) string {
+	if engineComponent(g) && m.Locale() != "" {
+		return componentLabel(m, g.Name, name)
+	}
 	switch g.RegisterKey {
 	case lightComponent.GIContributionKey():
 		return "GI Contribution"
@@ -1559,7 +1582,7 @@ type componentChoice struct {
 
 // The display name can change without changing the attachment key. Use
 // package or source paths to distinguish scripts with the same display name.
-func componentChoices(all []codegen.GeneratedType) []componentChoice {
+func componentChoices(m *localization.Messages, all []codegen.GeneratedType) []componentChoice {
 	choices := make([]componentChoice, len(all))
 	counts := make(map[string]int, len(all))
 	for i, g := range all {
@@ -1569,7 +1592,7 @@ func componentChoices(all []codegen.GeneratedType) []componentChoice {
 				name = schema.Name
 			}
 		}
-		label := componentTitle(name, g)
+		label := componentTitle(m, name, g)
 		counts[label]++
 		choices[i] = componentChoice{id: g.RegisterKey, label: label}
 	}
@@ -1590,7 +1613,7 @@ func componentChoices(all []codegen.GeneratedType) []componentChoice {
 
 func (dui *WorkspaceDetailsUI) reloadDataList(all []codegen.GeneratedType) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reloadDataList").End()
-	choices := componentChoices(all)
+	choices := componentChoices(dui.entityDataList.UI.Host().Messages, all)
 	list := dui.entityDataList
 	for len(list.Children) > len(choices)+1 {
 		dui.doc.RemoveElementWithoutApplyStyles(list.Children[len(list.Children)-1])

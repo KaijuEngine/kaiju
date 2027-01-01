@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -71,11 +72,11 @@ func (w *Workspace) parameterFuncs() map[string]func(*document.Element) {
 func (w *Workspace) resetPreview(name string) {
 	w.endComparison()
 	var values vfx.ParameterValues
-	message := "Preview restored to parameter defaults"
+	message := w.Host.Messages.Label("editor.vfx.status.defaults", "Preview restored to parameter defaults")
 	if name != "" {
 		values = w.player.parameters.Clone()
 		delete(values, name)
-		message = "Preview restored to default for " + name
+		message = w.Host.Messages.FormatLabel("editor.vfx.status.default", "Preview restored to default for {name}", localization.Args{"name": name})
 	}
 	if err := w.player.setParameters(values); err != nil {
 		w.fail(err)
@@ -115,7 +116,7 @@ func (w *Workspace) addParameter() {
 		case "vector":
 			w.inspector.parameters.target = "velocity"
 		}
-		w.message("Choose a property under Parameter bindings to connect " + p.Name)
+		w.message(w.Host.Messages.FormatLabel("editor.vfx.status.connect", "Choose a property under Parameter bindings to connect {name}", localization.Args{"name": p.Name}))
 	}
 }
 
@@ -144,7 +145,7 @@ func (w *Workspace) submitParameter(e *document.Element) {
 		}
 		digits := strings.TrimPrefix(text, "#")
 		if _, invalid := hex.DecodeString(digits); invalid != nil || len(digits) != 6 && len(digits) != 8 {
-			err = fmt.Errorf("use #RRGGBB or #RRGGBBAA")
+			err = localization.Errorf("use #RRGGBB or #RRGGBBAA")
 		} else {
 			p.Color, err = matrix.ColorFromHexString(digits)
 		}
@@ -165,7 +166,7 @@ func (w *Workspace) submitParameter(e *document.Element) {
 		}
 	}
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.diagnostic(err))
 		w.refreshParameters(w.inspectedLayer())
 		return
 	}
@@ -352,7 +353,7 @@ func (w *Workspace) refreshBindings(l *vfx.Layer) {
 	add("opacity", w.Host.Messages.Label("editor.vfx.opacity", "Opacity"), "float")
 	add("speed", w.Host.Messages.Label("editor.vfx.speed", "Speed"), "float")
 	for i, m := range l.Motion {
-		add(motionTarget(i), fmt.Sprintf("%d. %s · %s", i+1, m.Type, w.Host.Messages.Label("editor.vfx.strength", "Strength")), "float")
+		add(motionTarget(i), fmt.Sprintf("%d. %s · %s", i+1, w.motionLabel(m.Type), w.Host.Messages.Label("editor.vfx.strength", "Strength")), "float")
 	}
 	add("color", w.Host.Messages.Label("editor.vfx.color", "Color"), "color")
 	add("offset", w.Host.Messages.Label("editor.vfx.offset", "Offset"), "vector")

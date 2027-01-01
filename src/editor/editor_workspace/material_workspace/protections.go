@@ -2,6 +2,7 @@
 package material_workspace
 
 import (
+	"kaijuengine.com/localization"
 	"slices"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
@@ -34,7 +35,7 @@ func (w *Workspace) protectionToggle(r controls, label string, target ms.Lock) {
 	case "layer":
 		help = w.messages().Label("editor.material.help.protectLayer", "Protect the layer's settings, mask, lighting curve, controls and effect function from manual and automated edits.")
 	}
-	r.check(label, help, enabled, func(on bool) { w.setProtection(target, on) })
+	r.check(w.fixedCaption(label), help, enabled, func(on bool) { w.setProtection(target, on) })
 	r.root.Children[len(r.root.Children)-1].Children[1].SetAttribute("data-protection", target.Kind)
 }
 
@@ -47,9 +48,9 @@ func (w *Workspace) setProtection(target ms.Lock, on bool) {
 	}
 	w.changed()
 	if on {
-		w.status(w.messages().Label("editor.material.controls.protected", "Protected ") + target.Kind + " " + target.ID + " · Save to keep this protection")
+		w.status(w.messages().Label("editor.material.controls.protected", "Protected ") + w.fixedCaption(target.Kind) + " " + target.ID + " · " + w.messages().Label("editor.material.more.saveProtection", "Save to keep this protection"))
 	} else {
-		w.status(w.messages().Label("editor.material.controls.releasedProtectionOn", "Released protection on ") + target.Kind + " " + target.ID)
+		w.status(w.messages().Label("editor.material.controls.releasedProtectionOn", "Released protection on ") + w.fixedCaption(target.Kind) + " " + target.ID)
 	}
 }
 
@@ -65,6 +66,6 @@ func (w *Workspace) protectionSettings(r controls) {
 		if target.Scope != "" {
 			name = target.Scope + " / " + name
 		}
-		r.button(r.w.messages().Label("editor.material.controls.release", "Release ")+target.Kind+" · "+name, "Remove this protection from the "+target.Kind+". Other protections still apply.", func() { w.setProtection(target, false) })
+		r.button(r.w.messages().Label("editor.material.controls.release", "Release ")+w.fixedCaption(target.Kind)+" · "+name, w.messages().FormatLabel("editor.material.more.removeProtection", "Remove this protection from the {kind}. Other protections still apply.", localization.Args{"kind": w.fixedCaption(target.Kind)}), func() { w.setProtection(target, false) })
 	}
 }

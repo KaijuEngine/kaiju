@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -70,14 +71,14 @@ func (w *Workspace) checkFuncs() map[string]func(*document.Element) {
 					return
 				}
 				var rows strings.Builder
-				rows.WriteString("Time (s)    World X, Y, Z    Speed (units/s)")
+				rows.WriteString(w.messages().Label("editor.animUI.pointHead", "Time (s)    World X, Y, Z    Speed (units/s)"))
 				for _, p := range report.Path {
 					fmt.Fprintf(&rows, "\n%.6g    %.6g, %.6g, %.6g    %.6g", p.Time, p.Position[0], p.Position[1], p.Position[2], p.Speed)
 				}
-				w.reviewDetails("Tracked point · "+w.model.Clip().Name, rows.String())
+				w.reviewDetails(w.messages().Label("editor.animUI.point", "Tracked point")+" · "+w.model.Clip().Name, rows.String())
 				return
 			}
-			w.reviewDetails("Motion analysis · "+w.model.Clip().Name, report.Details())
+			w.reviewDetails(w.messages().Label("editor.animUI.analysis", "Motion analysis")+" · "+w.model.Clip().Name, w.reportDetails(report))
 		},
 	}
 }
@@ -196,7 +197,9 @@ func (w *Workspace) saveCheck() {
 		}
 		v, e := animParse(s)
 		if e != nil {
-			err = fmt.Errorf("%s needs a number", id)
+			err = &displayError{fmt.Errorf("%s needs a number", id), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.error.FieldNeedsANumber", "{field} needs a number", localization.Args{"field": w.inputCaption(id)})
+			}}
 		}
 		return v
 	}

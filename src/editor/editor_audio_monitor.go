@@ -259,18 +259,61 @@ func readGameAudio(ctx context.Context, call mcp.Handler, levels map[string]any)
 
 func monitorDirect(v audio.DirectVoice) stageaudio.SourceStatus {
 	return stageaudio.SourceStatus{
-		Name: cmp.Or(v.Name, v.ID, "Mixer"), Trigger: "direct " + v.Kind, Clip: v.Clip,
+		Name: cmp.Or(v.Name, v.ID), Trigger: "direct " + v.Kind, Clip: v.Clip,
 		Kind: v.Kind, Voice: v.Voice, StreamTime: v.StreamTime, Gain: v.Gain, EntityActive: true, Playing: true,
 	}
 }
 
+func monitorText(m *localization.Messages, text string) string {
+	switch text {
+	case "failed":
+		return m.Label("editor.stage.ui.failedAudio", "failed")
+	case "loaded":
+		return m.Label("editor.stage.ui.loaded", "loaded")
+	case "finished":
+		return m.Label("editor.stage.ui.finished", "finished")
+	case "stopped":
+		return m.Label("editor.stage.ui.stopped", "stopped")
+	case "inactive":
+		return m.Label("editor.stage.ui.inactive", "inactive")
+	case "requested":
+		return m.Label("editor.stage.ui.requested", "requested")
+	case "started":
+		return m.Label("editor.stage.ui.started", "started")
+	case "unavailable":
+		return m.Label("editor.stage.ui.unavailable", "unavailable")
+	case "no clip assigned":
+		return m.Label("editor.stage.ui.noClip", "no clip assigned")
+	case "audio device unavailable":
+		return m.Label("editor.stage.ui.noAudio", "audio device unavailable")
+	case "mixer could not start voice":
+		return m.Label("editor.stage.ui.noVoice", "mixer could not start voice")
+	case "direct sound":
+		return m.Label("editor.stage.ui.directSound", "direct sound")
+	case "direct music":
+		return m.Label("editor.stage.ui.directMusic", "direct music")
+	case "music":
+		return m.Label("editor.stage.ui.music", "music")
+	case "sound":
+		return m.Label("editor.stage.ui.sound", "sound")
+	}
+	return text
+}
+
 func monitorRow(msg *localization.Messages, s stageaudio.SourceStatus, event string) (state, name, level string) {
 	trigger := s.Trigger
+	// Direct voices have no Stage instance. Preserve all user-defined triggers.
+	if s.Instance == 0 && s.ID == "" && trigger == "direct "+s.Kind {
+		trigger = monitorText(msg, trigger)
+		if s.Name == "" {
+			s.Name = msg.Label("editor.stage.ui.mixer", "Mixer")
+		}
+	}
 	if trigger == "" {
 		trigger = msg.Label("editor.stage.autoplay", "autoplay")
 	}
 	name = fmt.Sprintf("%s  /  %s  /  %s", s.Name, trigger, s.Clip)
-	level = fmt.Sprintf("%s   %s %.2f", s.Kind, msg.Label("editor.stage.gain", "gain"), s.Gain)
+	level = fmt.Sprintf("%s   %s %.2f", monitorText(msg, s.Kind), msg.Label("editor.stage.gain", "gain"), s.Gain)
 	if s.Voice != 0 {
 		level = fmt.Sprintf("#%d   %.1fs   %.2f", s.Voice, s.StreamTime, s.Gain)
 	}
@@ -291,7 +334,7 @@ func monitorRow(msg *localization.Messages, s stageaudio.SourceStatus, event str
 		state = msg.Label("editor.stage.idle", "Idle")
 	}
 	if s.Error != "" {
-		name = s.Name + "  /  " + s.Error
+		name = s.Name + "  /  " + monitorText(msg, s.Error)
 	}
 	return
 }
@@ -302,7 +345,7 @@ func (m *gameAudioMonitor) draw() {
 	t := d.Mixer.Trim
 	music, sound := msg.Label("editor.music", "Music"), msg.Label("editor.sound", "Sound")
 	if m.ready {
-		m.text("status", fmt.Sprintf("%s    %s    %s  %d  ·  %.0f%%     %s  %d  ·  %.0f%%", d.Backend, msg.Label("editor.stage.voices", "Voices"), music, d.Mixer.MusicVoices, d.Mixer.Music*100, sound, d.Mixer.SoundVoices, d.Mixer.Sound*100))
+		m.text("status", fmt.Sprintf("%s    %s    %s  %d  ·  %.0f%%     %s  %d  ·  %.0f%%", monitorText(msg, d.Backend), msg.Label("editor.stage.voices", "Voices"), music, d.Mixer.MusicVoices, d.Mixer.Music*100, sound, d.Mixer.SoundVoices, d.Mixer.Sound*100))
 	}
 	for _, bus := range []struct {
 		id, label string
@@ -341,7 +384,7 @@ func (m *gameAudioMonitor) draw() {
 		var status, name, gain string
 		if m.events {
 			e := d.Events[n-1-j]
-			status, name, gain = monitorRow(msg, e.SourceStatus, fmt.Sprintf("%d  %s", e.Tick, e.Event))
+			status, name, gain = monitorRow(msg, e.SourceStatus, fmt.Sprintf("%d  %s", e.Tick, monitorText(msg, e.Event)))
 		} else {
 			status, name, gain = monitorRow(msg, d.Sources[j], "")
 		}

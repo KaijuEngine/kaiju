@@ -1,11 +1,11 @@
 package material_workspace
 
 import (
-	"fmt"
 	"slices"
 	"time"
 
 	studio "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -370,7 +370,7 @@ func (v *graphView) connect(src string, h graphHit) {
 		v.clearRoute(s, h)
 		return nil
 	}) && src != "" {
-		v.w.status(fmt.Sprintf("Connected %s to %s", src, h.id))
+		v.w.status(v.w.messages().FormatLabel("editor.material.more.connected", "Connected {source} to {destination}", localization.Args{"source": src, "destination": h.id}))
 	}
 }
 

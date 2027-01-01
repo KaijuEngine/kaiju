@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/filesystem"
 )
 
@@ -31,6 +32,10 @@ func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 
 func (w *Workspace) pendingScripts(current, recording string) []editor_workspace.PendingChange {
 	var items []editor_workspace.PendingChange
+	var m *localization.Messages
+	if w.Host != nil {
+		m = w.Host.Messages
+	}
 	seen := make(map[string]bool)
 	add := func(text, name string) {
 		if strings.TrimSpace(text) == "" || text == starter || seen[text] || w.savedScripts[text] {
@@ -47,22 +52,22 @@ func (w *Workspace) pendingScripts(current, recording string) []editor_workspace
 	if w.cursor < len(w.history) {
 		draft, recorded = w.draft, w.draftRecorded
 		if current != w.history[w.cursor] {
-			add(current, "Edited history.lua")
+			add(current, m.Label("editor.studio.reportEditedHistory", "Edited history.lua"))
 		}
 	}
 	if recorded {
-		add(draft, "Recording.lua")
+		add(draft, m.Label("editor.studio.reportRecording", "Recording.lua"))
 	} else {
-		add(draft, "Script.lua")
+		add(draft, m.Label("editor.studio.reportDraftScript", "Script.lua"))
 	}
-	add(recording, "Active recording.lua")
+	add(recording, m.Label("editor.studio.reportActiveRecording", "Active recording.lua"))
 	return items
 }
 
 func (w *Workspace) saveScriptAs(name, script string) error {
 	var path string
 	err := w.Host.Window.SaveFileDialog(w.editor.ProjectFileSystem().Root.Name(), name,
-		[]filesystem.DialogExtension{{Name: "Lua script", Extension: ".lua"}},
+		[]filesystem.DialogExtension{{Name: w.Host.Messages.Label("editor.studio.reportScript", "Lua script"), Extension: ".lua"}},
 		func(selected string) { path = selected }, nil)
 	if err != nil {
 		return err
@@ -71,17 +76,22 @@ func (w *Workspace) saveScriptAs(name, script string) error {
 		return context.Canceled
 	}
 	if err := writeScript(path, script); err != nil {
+		if errors.Is(err, errScriptExtension) {
+			return errors.New(w.Host.Messages.Label("editor.studio.reportExtension", "Choose a file with the .lua extension."))
+		}
 		return err
 	}
 	w.markScriptSaved(script)
 	return nil
 }
 
+var errScriptExtension = errors.New("choose a file with the .lua extension")
+
 func writeScript(path, script string) error {
 	// The native dialog confirms overwrite only for the selected path.
 	// Never replace a different file by silently appending an extension.
 	if !strings.EqualFold(filepath.Ext(path), ".lua") {
-		return errors.New("choose a file with the .lua extension")
+		return errScriptExtension
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".kaiju-script-*")
 	if err != nil {

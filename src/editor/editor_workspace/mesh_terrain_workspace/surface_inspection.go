@@ -2,6 +2,7 @@ package mesh_terrain_workspace
 
 import (
 	"fmt"
+	"kaijuengine.com/localization"
 	"maps"
 	"slices"
 	"strconv"
@@ -21,10 +22,10 @@ func (w *Workspace) inspectSurface(kind, text string) {
 	}
 	id, err := strconv.Atoi(strings.TrimSpace(text))
 	if err != nil || id < 1 || id > count {
-		w.status(fmt.Sprintf("Enter a %s ID from 1 to %d.", kind, count))
+		w.status(w.messages().FormatLabel("editor.terrain.report.pickElement", "Enter a {kind} ID from 1 to {n}.", localization.Args{"kind": terrainChoice(w.messages(), kind), "n": count}))
 	} else {
 		*target = id
-		w.status(fmt.Sprintf("Inspecting %s %d.", kind, id))
+		w.status(w.messages().FormatLabel("editor.terrain.report.inspectElement", "Inspecting {kind} {id}.", localization.Args{"kind": terrainChoice(w.messages(), kind), "id": id}))
 	}
 	w.showSurfaceSelection()
 	w.view.showPath()
@@ -54,7 +55,7 @@ func (w *Workspace) showSurfaceSelection() {
 	w.el("inspectVertex").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.inspectVertex))
 	w.el("inspectFace").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.inspectFace))
 	if f, ok := m.InspectFace(w.inspectFace); ok {
-		w.label("inspectFaceText", fmt.Sprintf("Corners  %d, %d, %d\nSection  %d", f.Corners[0], f.Corners[1], f.Corners[2], f.Section))
+		w.label("inspectFaceText", w.messages().FormatLabel("editor.terrain.report.corners", "Corners  {corners}\nSection  {section}", localization.Args{"corners": fmt.Sprintf("%d, %d, %d", f.Corners[0], f.Corners[1], f.Corners[2]), "section": f.Section}))
 	} else {
 		w.label("inspectFaceText", w.messages().Label("editor.terrain.noFaces", "No faces"))
 	}
@@ -64,9 +65,9 @@ func (w *Workspace) showSurfaceSelection() {
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "XYZ  %g, %g, %g\nNormal  %g, %g, %g", v.Position[0], v.Position[1], v.Position[2], v.Normal[0], v.Normal[1], v.Normal[2])
+	fmt.Fprintf(&b, "XYZ  %g, %g, %g\n%s  %g, %g, %g", v.Position[0], v.Position[1], v.Position[2], w.messages().Label("editor.terrain.report.normal", "Normal"), v.Normal[0], v.Normal[1], v.Normal[2])
 	if len(m.NormalGroups) > 0 {
-		fmt.Fprintf(&b, "\nNormal group  %d", v.NormalGroup)
+		fmt.Fprintf(&b, "\n%s  %d", w.messages().Label("editor.terrain.report.normalGroup", "Normal group"), v.NormalGroup)
 	}
 	if name := w.view.diagnostics.UVSet; name != "" {
 		if u, v, ok := inspectorUVPair(m, name); ok {

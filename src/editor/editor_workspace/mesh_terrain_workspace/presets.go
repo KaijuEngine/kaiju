@@ -2,6 +2,7 @@ package mesh_terrain_workspace
 
 import (
 	"errors"
+	"kaijuengine.com/localization"
 	"strings"
 
 	"kaijuengine.com/editor/automation"
@@ -63,10 +64,10 @@ func (w *Workspace) presetControl(action string) {
 			err = w.installToolInput(op)
 		}
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 			return
 		}
-		w.status("Reused the input from " + w.presetName + ".")
+		w.status(w.messages().FormatLabel("editor.terrain.report.reused", "Reused the input from {name}.", localization.Args{"name": w.presetName}))
 		return
 	}
 	if action == "load" {
@@ -83,7 +84,7 @@ func (w *Workspace) presetControl(action string) {
 		w.view.channel = ""
 		w.showTool()
 		w.view.refresh()
-		w.status("Loaded " + p.Name + ". Adjust the controls before applying.")
+		w.status(w.messages().FormatLabel("editor.terrain.report.loaded", "Loaded {name}. Adjust the controls before applying.", localization.Args{"name": p.Name}))
 		return
 	}
 	name := w.el("presetName").UI.ToInput().Text()
@@ -93,7 +94,7 @@ func (w *Workspace) presetControl(action string) {
 		target = ""
 	}
 	if err := w.editPreset(action, target, name, description); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/engine/systems/animation"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -142,11 +143,11 @@ func (s timelineSelection) counts(c animation.Clip) (keys, tracks int) {
 	return
 }
 
-func keyCount(n int) string {
+func (w *Workspace) keyCount(n int) string {
 	if n == 1 {
-		return "1 key"
+		return w.messages().Label("editor.animUI.key", "1 key")
 	}
-	return fmt.Sprintf("%d keys", n)
+	return w.messages().FormatLabel("editor.animUI.keys", "{count} keys", localization.Args{"count": n})
 }
 
 func (w *Workspace) selectionSummary(s timelineSelection, c animation.Clip) string {
@@ -173,7 +174,7 @@ func (w *Workspace) deleteTimelineSelection() {
 	case s.tracks == nil:
 		w.message(w.messages().Label("editor.anim.deletedSelectedInterval", "Deleted selected interval"))
 	default:
-		w.message("Deleted " + keyCount(count))
+		w.message(w.messages().FormatLabel("editor.animUI.deleted", "Deleted {keys}", localization.Args{"keys": w.keyCount(count)}))
 	}
 }
 
@@ -184,10 +185,7 @@ func (w *Workspace) copyTimelineKeys(cut bool) {
 		return
 	}
 	clip, err := w.model.CollectKeys(animationdoc.Op{Tracks: s.tracks, From: s.from, To: s.to, KeyTimes: s.times}, cut)
-	action := "Copied "
-	if cut {
-		action = "Cut "
-	}
+
 	if err != nil {
 		w.fail(err)
 		return
@@ -198,7 +196,12 @@ func (w *Workspace) copyTimelineKeys(cut bool) {
 		w.playing = false
 		w.changed()
 	}
-	w.message(action + keyCount(clip.Count()))
+	keys := w.keyCount(clip.Count())
+	if cut {
+		w.message(w.messages().FormatLabel("editor.animUI.cut", "Cut {keys}", localization.Args{"keys": keys}))
+	} else {
+		w.message(w.messages().FormatLabel("editor.animUI.copied", "Copied {keys}", localization.Args{"keys": keys}))
+	}
 }
 
 func (w *Workspace) pasteTimelineKeys() {
@@ -218,7 +221,7 @@ func (w *Workspace) pasteTimelineKeys() {
 	w.playing = false
 	w.changed()
 	w.revealPlayhead()
-	w.message(fmt.Sprintf("Pasted %s at frame %.6g", keyCount(clip.Count()), w.time*w.model.Clip().FPS))
+	w.message(w.messages().FormatLabel("editor.animUI.pasted", "Pasted {keys} at frame {frame}", localization.Args{"keys": w.keyCount(clip.Count()), "frame": fmt.Sprintf("%.6g", w.time*w.model.Clip().FPS)}))
 }
 
 func pastedSelection(c animation.Clip, clip animationdoc.Clipboard, tracks []int, at float64) timelineSelection {

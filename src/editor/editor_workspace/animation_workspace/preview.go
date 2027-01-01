@@ -14,6 +14,7 @@ import (
 	sm "kaijuengine.com/editor/editor_stage_manager"
 	tools "kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
 	"kaijuengine.com/engine/systems/animation"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
@@ -111,7 +112,7 @@ func (w *Workspace) rebuildTargets() {
 		} else {
 			i := slices.IndexFunc(w.entities, func(e Target) bool { return e.ID == id })
 			if i < 0 {
-				w.message("Missing target " + slot)
+				w.message(w.messages().FormatLabel("editor.animUI.missingTarget", "Missing target {slot}", localization.Args{"slot": slot}))
 				continue
 			}
 			target = w.entities[i]
@@ -376,7 +377,9 @@ func (w *Workspace) commitPose(target Target, start, end pose, record bool) {
 		}
 		o, err := w.keyOps(f, float64(x))
 		if err != nil {
-			w.fail(fmt.Errorf("pose: %w", err))
+			w.fail(&displayError{fmt.Errorf("pose: %w", err), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.error.PoseReason", "pose: {reason}", localization.Args{"reason": w.errorText(err)})
+			}})
 			return
 		}
 		ops = append(ops, o...)

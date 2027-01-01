@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -60,7 +61,7 @@ func (w *Workspace) costPanel(r controls) {
 	s := w.previewSource()
 	program, err := m.Compile(s.Doc)
 	if err != nil {
-		r.hint(err.Error())
+		r.hint(r.w.diagnostic(err.Error()))
 		return
 	}
 	doc := authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
@@ -77,16 +78,16 @@ func (w *Workspace) costPanel(r controls) {
 	}
 	c, err := doc.MaterialProfile(s, program, profile, cooked)
 	if err != nil {
-		r.hint(err.Error())
+		r.hint(r.w.diagnostic(err.Error()))
 		return
 	}
 	for _, stage := range []m.Stage{m.Vertex, m.Fragment} {
 		if v := c.Stages[stage]; v != nil {
-			r.readout(fmt.Sprintf("%s · %d IR · %d reads", stage, v.Instructions, v.Samples), w.messages().Label("editor.material.help.stageCost", "Compiled intermediate operations and texture sampling instructions for this shader stage."))
+			r.readout(w.messages().FormatLabel("editor.material.more.reads", "{stage} · {operations} IR · {samples} reads", localization.Args{"stage": w.fixedCaption(string(stage)), "operations": v.Instructions, "samples": v.Samples}), w.messages().Label("editor.material.help.stageCost", "Compiled intermediate operations and texture sampling instructions for this shader stage."))
 		}
 	}
-	r.readout(fmt.Sprintf("%d B per object · %d samplers", c.Instance, c.Slots), w.messages().Label("editor.material.help.bytes", "Bytes of material data per object and the number of sampler slots used by the shader."))
-	r.readout(fmt.Sprintf("Estimated %d B per evaluation before caching", c.Traffic), w.messages().Label("editor.material.help.read", "Estimated texture bytes read in one evaluation, before accounting for cache reuse."))
+	r.readout(w.messages().FormatLabel("editor.material.more.instance", "{bytes} B per object · {samplers} samplers", localization.Args{"bytes": c.Instance, "samplers": c.Slots}), w.messages().Label("editor.material.help.bytes", "Bytes of material data per object and the number of sampler slots used by the shader."))
+	r.readout(w.messages().FormatLabel("editor.material.more.traffic", "Estimated {bytes} B per evaluation before caching", localization.Args{"bytes": c.Traffic}), w.messages().Label("editor.material.help.read", "Estimated texture bytes read in one evaluation, before accounting for cache reuse."))
 	for _, t := range c.Textures {
 		r.readout(t.Parameter+" · "+t.Format, w.messages().Label("editor.material.help.pixelFormat", "The texture parameter and the pixel format stored for that texture."))
 		r.readout(fmt.Sprintf("%dx%d · %d mips · %.2f MiB", t.Width, t.Height, t.Mips, float64(t.Bytes)/(1<<20)), w.messages().Label("editor.material.help.dimensions", "Base texture dimensions, number of mip levels and estimated memory used by the texture."))
@@ -96,14 +97,14 @@ func (w *Workspace) costPanel(r controls) {
 	}
 	for _, pass := range []string{"surface", "shadow", "picking", "motion"} {
 		if n := c.Programs[pass]; n > 0 {
-			r.readout(fmt.Sprintf("%s · %.1f KiB", pass, float64(n)/1024), w.messages().Label("editor.material.help.program", "Compiled shader program size for this rendering pass, in kibibytes."))
+			r.readout(fmt.Sprintf("%s · %.1f KiB", w.fixedCaption(pass), float64(n)/1024), w.messages().Label("editor.material.help.program", "Compiled shader program size for this rendering pass, in kibibytes."))
 		}
 	}
 	for _, msg := range c.Warnings {
-		r.hint(msg)
+		r.hint(w.diagnostic(msg))
 	}
 	for _, suggestion := range c.Suggestions {
-		r.hint(suggestion)
+		r.hint(w.diagnostic(suggestion))
 	}
 	if len(c.Wires) == 0 {
 		return
@@ -111,10 +112,10 @@ func (w *Workspace) costPanel(r controls) {
 	q := &w.quality
 	last := (len(c.Wires) - 1) / 8
 	q.wirePage = min(max(q.wirePage, 0), last)
-	r.heading(fmt.Sprintf("Operations · %d / %d", q.wirePage+1, last+1))
+	r.heading(w.messages().FormatLabel("editor.material.more.page", "Operations · {current} / {total}", localization.Args{"current": q.wirePage + 1, "total": last + 1}))
 	r.pair(w.messages().Label("editor.material.help.operation", "Page through the shader operations and their estimated costs. Select an operation to locate it in the graph."), "Previous", func() { q.wirePage--; w.refresh() }, "Next", func() { q.wirePage++; w.refresh() })
 	for _, op := range c.Wires[q.wirePage*8 : min((q.wirePage+1)*8, len(c.Wires))] {
-		label := string(op.Stage) + " · " + op.Op
+		label := w.fixedCaption(string(op.Stage)) + " · " + op.Op
 		if len(op.Origins) == 0 {
 			r.hint(label)
 			continue
@@ -153,7 +154,7 @@ func (w *Workspace) bakeInputs(r controls) {
 				}
 			}
 			if len(poses) > 1 {
-				r.choose(r.w.messages().Label("editor.material.controls.meshPose", "Mesh pose"), w.messages().Label("editor.material.help.pose", "Choose the rest pose or a clip to sample when baking inputs from the mesh."), poses, current, func(label string) {
+				r.chooseFixed(r.w.messages().Label("editor.material.controls.meshPose", "Mesh pose"), w.messages().Label("editor.material.help.pose", "Choose the rest pose or a clip to sample when baking inputs from the mesh."), poses, current, func(label string) {
 					clip, animated := strings.CutPrefix(label, "Clip · ")
 					if w.preview.pinned != nil && animated != (motion.palette != nil) {
 						w.status(w.messages().Label("editor.material.help.dismissPose", "Dismiss the comparison before switching between rest and animated poses."))
@@ -194,7 +195,7 @@ func (w *Workspace) bakeInputs(r controls) {
 			for _, input := range []struct {
 				label, help string
 				pair        *[2]int
-			}{{"Origin U / V", w.messages().Label("editor.material.help.originUV", uvOriginHelp), &q.origin}, {"Tiles U / V", w.messages().Label("editor.material.help.tilesUV", uvTilesHelp), &q.tiles}} {
+			}{{w.messages().Label("editor.material.more.originUV", "Origin U / V"), w.messages().Label("editor.material.help.originUV", uvOriginHelp), &q.origin}, {w.messages().Label("editor.material.more.tilesUV", "Tiles U / V"), w.messages().Label("editor.material.help.tilesUV", uvTilesHelp), &q.tiles}} {
 				r.vector(input.label, input.help, []matrix.Float{matrix.Float(input.pair[0]), matrix.Float(input.pair[1])}, func(v []matrix.Float) {
 					if v[0] != matrix.Round(v[0]) || v[1] != matrix.Round(v[1]) || matrix.Abs(v[0]) > 4096 || matrix.Abs(v[1]) > 4096 {
 						w.status(w.messages().Label("editor.material.help.uvBounds", "Enter whole numbers within 4096 tiles of the origin."))
@@ -207,7 +208,7 @@ func (w *Workspace) bakeInputs(r controls) {
 		}
 		clocks = append(clocks, "Flipbook")
 	}
-	r.choose(r.w.messages().Label("editor.material.controls.shaderTime", "Shader time"), w.messages().Label("editor.material.help.clock", "Static bakes a time-independent result. Snapshot samples a single time. Flipbook stores a sequence of frames in one texture."), clocks, q.clock, func(v string) { q.clock = v; w.refresh() })
+	r.chooseFixed(r.w.messages().Label("editor.material.controls.shaderTime", "Shader time"), w.messages().Label("editor.material.help.clock", "Static bakes a time-independent result. Snapshot samples a single time. Flipbook stores a sequence of frames in one texture."), clocks, q.clock, func(v string) { q.clock = v; w.refresh() })
 	if q.clock == "Static" {
 		return
 	}
@@ -218,7 +219,7 @@ func (w *Workspace) bakeInputs(r controls) {
 		for _, field := range []struct {
 			name, help string
 			value      *int
-		}{{"Frames", w.messages().Label("editor.material.help.frames", "Sets the number of sampled images in the sequence. A flipbook requires at least two frames."), &q.frames}, {"Columns", w.messages().Label("editor.material.help.columns", "Sets how many frames fit in each row of the sheet. Zero chooses the layout automatically."), &q.columns}} {
+		}{{w.messages().Label("editor.motion.frames", "Frames"), w.messages().Label("editor.material.help.frames", "Sets the number of sampled images in the sequence. A flipbook requires at least two frames."), &q.frames}, {w.messages().Label("editor.studio.columns", "Columns"), w.messages().Label("editor.material.help.columns", "Sets how many frames fit in each row of the sheet. Zero chooses the layout automatically."), &q.columns}} {
 			r.field(field.name, field.help, strconv.Itoa(*field.value), func(value string) {
 				n, err := strconv.Atoi(value)
 				if err != nil {
@@ -237,35 +238,35 @@ func bakeSummary(r controls, recipe ms.BakeRecipe, playback bool) {
 		return
 	}
 	if err := recipe.Normalize(); err != nil {
-		r.hint(err.Error())
+		r.hint(r.w.diagnostic(err.Error()))
 		return
 	}
 	width, height := recipe.AtlasSize()
 	size := int64(width) * int64(height) * int64(textures.BakedPixelBytes(recipe.Format))
-	r.hint(fmt.Sprintf("%dx%d · %s · %s", width, height, strings.ToUpper(recipe.Format), recipe.Filter))
-	r.hint(fmt.Sprintf("%.2f MiB before mipmaps", float64(size)/(1<<20)))
+	r.hint(fmt.Sprintf("%dx%d · %s · %s", width, height, strings.ToUpper(recipe.Format), r.w.fixedCaption(recipe.Filter)))
+	r.hint(r.w.messages().FormatLabel("editor.material.more.mips", "{size} MiB before mipmaps", localization.Args{"size": fmt.Sprintf("%.2f", float64(size)/(1<<20))}))
 	if recipe.Mesh != "" {
 		r.hint(r.w.messages().Label("editor.material.controls.mesh", "Mesh · ") + recipe.Mesh)
-		r.hint(fmt.Sprintf("Island padding · %d px", recipe.MeshPadding()))
+		r.hint(r.w.messages().FormatLabel("editor.material.more.padding", "Island padding · {size} px", localization.Args{"size": recipe.MeshPadding()}))
 		if recipe.Clip != "" {
-			label := "Clip · " + recipe.Clip
+			label := r.w.fixedCaption("Clip · " + recipe.Clip)
 			if recipe.LoopClip {
-				label += " · loop"
+				label += " · " + r.w.fixedCaption("loop")
 			}
 			if recipe.RootMotion {
-				label += " · root motion"
+				label += " · " + r.w.fixedCaption("root motion")
 			}
 			r.hint(label)
 		}
 	}
 	if recipe.Tiles != [2]int{} || recipe.Origin != [2]int{} {
-		r.hint(fmt.Sprintf("UV origin %d, %d · %dx%d tiles", recipe.Origin[0], recipe.Origin[1], recipe.Tiles[0], recipe.Tiles[1]))
+		r.hint(r.w.messages().FormatLabel("editor.material.more.origin", "UV origin {x}, {y} · {width}x{height} tiles", localization.Args{"x": recipe.Origin[0], "y": recipe.Origin[1], "width": recipe.Tiles[0], "height": recipe.Tiles[1]}))
 	}
 	if recipe.Time != nil {
 		r.hint(r.w.messages().Label("editor.material.controls.start", "Start · ") + format(*recipe.Time) + " s")
 	}
 	if recipe.Frames > 1 {
-		r.hint(fmt.Sprintf("%d frames · %dx%d each · %s FPS", recipe.Frames, recipe.Width, recipe.Height, format(recipe.FPS)))
+		r.hint(r.w.messages().FormatLabel("editor.material.more.sequence", "{frames} frames · {width}x{height} each · {fps} FPS", localization.Args{"frames": recipe.Frames, "width": recipe.Width, "height": recipe.Height, "fps": format(recipe.FPS)}))
 		if !playback {
 			return
 		}
@@ -298,19 +299,19 @@ func (w *Workspace) qualityPanel(r controls) {
 		return
 	}
 	w.costToggle(r)
-	r.choose(r.w.messages().Label("editor.lighting.profile", "Profile"), w.messages().Label("editor.material.help.profile", "Choose which device profile to evaluate and edit. Each profile has its own cost limits and approved release material."), []string{"Desktop", "Handheld", "Mobile"}, q.profile, func(v string) { q.profile = v; w.refresh() })
+	r.chooseFixed(r.w.messages().Label("editor.lighting.profile", "Profile"), w.messages().Label("editor.material.help.profile", "Choose which device profile to evaluate and edit. Each profile has its own cost limits and approved release material."), []string{"Desktop", "Handheld", "Mobile"}, q.profile, func(v string) { q.profile = v; w.refresh() })
 	budget, err := w.state.Budget(q.profile)
 	if err != nil {
-		r.hint(err.Error())
+		r.hint(r.w.diagnostic(err.Error()))
 		return
 	}
 	if p, err := m.Compile(w.state.Doc); err == nil {
 		doc := authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
 		if c, e := doc.MaterialProfile(w.state, p, q.profile, nil); e == nil {
-			r.readout(fmt.Sprintf("%d IR ops  /  %d samples", c.Instructions, c.Samples), w.messages().Label("editor.material.help.instructions", "Totals for compiled intermediate instructions and texture samples. Compare them to the selected profile limits."))
-			r.readout(fmt.Sprintf("%.2f MiB  /  %d B per object", float64(c.Bytes)/(1<<20), c.Instance), w.messages().Label("editor.material.help.estimate", "Estimated texture memory and material data size per object. Compare these values with the selected profile limits."))
+			r.readout(w.messages().FormatLabel("editor.material.more.instructions", "{operations} IR ops  /  {samples} samples", localization.Args{"operations": c.Instructions, "samples": c.Samples}), w.messages().Label("editor.material.help.instructions", "Totals for compiled intermediate instructions and texture samples. Compare them to the selected profile limits."))
+			r.readout(w.messages().FormatLabel("editor.material.more.memory", "{size} MiB  /  {bytes} B per object", localization.Args{"size": fmt.Sprintf("%.2f", float64(c.Bytes)/(1<<20)), "bytes": c.Instance}), w.messages().Label("editor.material.help.estimate", "Estimated texture memory and material data size per object. Compare these values with the selected profile limits."))
 			for _, msg := range c.Warnings {
-				r.hint(msg)
+				r.hint(w.diagnostic(msg))
 			}
 		}
 	}
@@ -319,10 +320,10 @@ func (w *Workspace) qualityPanel(r controls) {
 		name, help string
 		ptr        *int
 	}{
-		{"IR ops", w.messages().Label("editor.material.help.limitInstructions", "Sets the profile limit on compiled intermediate shader instructions across stages."), &budget.Instructions},
-		{"Samples", w.messages().Label("editor.material.help.limitReads", "Sets the profile limit on texture sampling instructions in the compiled shader."), &budget.Samples},
-		{"Texture MiB", w.messages().Label("editor.material.help.limitMemory", "Sets the profile's texture memory budget in mebibytes, including mipmaps."), &budget.TextureMiB},
-		{"Object bytes", w.messages().Label("editor.material.help.limitBytes", "Sets the maximum bytes of material instance data per rendered object for this profile."), &budget.InstanceBytes},
+		{w.messages().Label("editor.material.more.ops", "IR ops"), w.messages().Label("editor.material.help.limitInstructions", "Sets the profile limit on compiled intermediate shader instructions across stages."), &budget.Instructions},
+		{w.messages().Label("editor.field.samples", "Samples"), w.messages().Label("editor.material.help.limitReads", "Sets the profile limit on texture sampling instructions in the compiled shader."), &budget.Samples},
+		{w.messages().Label("editor.material.more.texSize", "Texture MiB"), w.messages().Label("editor.material.help.limitMemory", "Sets the profile's texture memory budget in mebibytes, including mipmaps."), &budget.TextureMiB},
+		{w.messages().Label("editor.material.more.objectSize", "Object bytes"), w.messages().Label("editor.material.help.limitBytes", "Sets the maximum bytes of material instance data per rendered object for this profile."), &budget.InstanceBytes},
 	} {
 		r.field(v.name, v.help, strconv.Itoa(*v.ptr), func(value string) {
 			n, e := strconv.Atoi(value)
@@ -358,7 +359,7 @@ func (w *Workspace) qualityPanel(r controls) {
 	} else {
 		r.heading(r.w.messages().Label("editor.panel.makeAnAlternative", "Make an alternative"))
 		r.button(r.w.messages().Label("editor.panel.findCheaperAlternative", "Find cheaper alternative"), w.messages().Label("editor.material.help.optimize", "Search for a lower-cost variant of this material and preview the result before publishing it."), func() { w.makeAlternative(w.state, ms.BakeRecipe{}) })
-		r.choose(r.w.messages().Label("editor.panel.operation", "Operation"), w.messages().Label("editor.material.help.operationType", "UV bakes a graph value into a texture. LUT samples one axis. Pack combines channels, Resize resamples a data texture and Optional skips a layer."), []string{"uv", "lut", "pack", "resize", "optional"}, q.kind, func(v string) { q.kind = v; q.node = ""; q.clock = "Static"; q.geometry = false; w.refresh() })
+		r.chooseFixed(r.w.messages().Label("editor.panel.operation", "Operation"), w.messages().Label("editor.material.help.operationType", "UV bakes a graph value into a texture. LUT samples one axis. Pack combines channels, Resize resamples a data texture and Optional skips a layer."), []string{"uv", "lut", "pack", "resize", "optional"}, q.kind, func(v string) { q.kind = v; q.node = ""; q.clock = "Static"; q.geometry = false; w.refresh() })
 		nodes, axes := []string{}, []string{}
 		if g, e := ms.OpenGraph(&w.state.Doc, ""); e == nil {
 			for _, id := range g.Order {
@@ -402,7 +403,7 @@ func (w *Workspace) qualityPanel(r controls) {
 		}
 		if q.kind != "optional" {
 			r.heading(r.w.messages().Label("editor.panel.textureOutput", "Texture output"))
-			r.choose(r.w.messages().Label("editor.panel.format", "Format"), w.messages().Label("editor.material.help.format", "Choose the channels and precision of each texel. Eight-bit formats store values from 0 to 1. Floating-point formats preserve a wider range."), []string{"r8", "rg8", "rgba8", "r16f", "rg16f", "rgba16f", "rgba32f"}, q.storage, func(v string) { q.storage = v; w.refresh() })
+			r.chooseFixed(r.w.messages().Label("editor.panel.format", "Format"), w.messages().Label("editor.material.help.format", "Choose the channels and precision of each texel. Eight-bit formats store values from 0 to 1. Floating-point formats preserve a wider range."), []string{"r8", "rg8", "rgba8", "r16f", "rg16f", "rgba16f", "rgba32f"}, q.storage, func(v string) { q.storage = v; w.refresh() })
 			if strings.HasSuffix(q.storage, "f") {
 				r.hint(r.w.messages().Label("editor.panel.linearFloatingPointKTX", "Linear floating point · KTX"))
 			} else {
@@ -427,7 +428,7 @@ func (w *Workspace) qualityPanel(r controls) {
 				})
 			}
 			if q.kind != "resize" {
-				r.choose(r.w.messages().Label("editor.material.controls.filter", "Filter"), w.messages().Label("editor.material.help.filter", "Choose how the generated texture is sampled. Linear blends nearby texels and Nearest uses the closest texel."), []string{"linear", "nearest"}, q.filter, func(v string) { q.filter = v })
+				r.chooseFixed(r.w.messages().Label("editor.material.controls.filter", "Filter"), w.messages().Label("editor.material.help.filter", "Choose how the generated texture is sampled. Linear blends nearby texels and Nearest uses the closest texel."), []string{"linear", "nearest"}, q.filter, func(v string) { q.filter = v })
 			}
 		}
 		r.button(r.w.messages().Label("editor.panel.generateAndCompare", "Generate and compare"), w.messages().Label("editor.material.help.compare", "Build a candidate using the chosen operation and compare it with the editable source before saving."), func() {
@@ -494,8 +495,8 @@ func (w *Workspace) qualityPanel(r controls) {
 		}
 		w.evaluatePanel(r, *q.candidate)
 		if q.cost != nil {
-			r.readout(fmt.Sprintf("%d IR ops  /  %d samples", q.cost.Instructions, q.cost.Samples), w.messages().Label("editor.material.help.candidateCost", "Compiled shader operations and texture reads in the candidate material."))
-			r.readout(fmt.Sprintf("%.2f MiB  /  %d B per object", float64(q.cost.Bytes)/(1<<20), q.cost.Instance), w.messages().Label("editor.material.help.candidateBytes", "The candidate's estimated texture memory and material data size per rendered object."))
+			r.readout(w.messages().FormatLabel("editor.material.more.instructions", "{operations} IR ops  /  {samples} samples", localization.Args{"operations": q.cost.Instructions, "samples": q.cost.Samples}), w.messages().Label("editor.material.help.candidateCost", "Compiled shader operations and texture reads in the candidate material."))
+			r.readout(w.messages().FormatLabel("editor.material.more.memory", "{size} MiB  /  {bytes} B per object", localization.Args{"size": fmt.Sprintf("%.2f", float64(q.cost.Bytes)/(1<<20)), "bytes": q.cost.Instance}), w.messages().Label("editor.material.help.candidateBytes", "The candidate's estimated texture memory and material data size per rendered object."))
 		}
 		r.field(r.w.messages().Label("editor.panel.savePath", "Save path"), w.messages().Label("editor.material.help.publishPath", "Sets the project path where Publish as new asset will write the candidate material."), q.file, func(v string) { q.file = v })
 		r.button(r.w.messages().Label("editor.panel.publishAsNewAsset", "Publish as new asset"), w.messages().Label("editor.material.help.publish", "Save the candidate as a separate material including its bake recipe and editable source."), w.publishAlternative)
@@ -629,7 +630,7 @@ func (w *Workspace) publishAlternative() {
 				ids = append(ids, f.ID)
 			}
 			w.ed.Events().OnContentAdded.Execute(ids)
-			w.status(w.messages().Label("editor.panel.published", "Published ") + file + ". Approve it on the master to include it in a profile.")
+			w.status(w.messages().Label("editor.panel.published", "Published ") + file + ". " + w.messages().Label("editor.material.more.approve", "Approve it on the master to include it in a profile."))
 		})
 	}()
 }

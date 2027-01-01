@@ -31,6 +31,7 @@ import (
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -738,13 +739,21 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 	switch len(sel) {
 	case 0:
 		const err = "can't create a template with nothing selected"
-		slog.Error(err)
+		var msg *localization.Messages
+		if m.host != nil {
+			msg = m.host.Messages
+		}
+		slog.Error(msg.Label("editor.stage.ui.emptySelection", "Select an entity to create a template."))
 		return errors.New(err)
 	case 1:
 		// This is expected
 	default:
 		const err = "can't create a template with multiple entities selected"
-		slog.Error(err)
+		var msg *localization.Messages
+		if m.host != nil {
+			msg = m.host.Messages
+		}
+		slog.Error(msg.Label("editor.stage.ui.manySelected", "Select only one entity to create a template."))
 		return errors.New(err)
 	}
 	cache := proj.CacheDatabase()

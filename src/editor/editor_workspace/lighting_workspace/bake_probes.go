@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/gibake"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -70,7 +71,7 @@ func (w *Workspace) editProbes(id string) {
 			return
 		}
 		if err := g.SetQuality(name); err != nil {
-			w.status(err.Error())
+			w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 	case "bakeEnabled":
@@ -95,7 +96,7 @@ func (w *Workspace) editProbes(id string) {
 		for i, f := range probeNumbers {
 			if id == f.ID {
 				if err := w.readField(field{ID: id, Label: f.Label, value: fields[i]}); err != nil {
-					w.status(err.Error())
+					w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 					return
 				}
 				break
@@ -103,7 +104,7 @@ func (w *Workspace) editProbes(id string) {
 		}
 	}
 	if err := p.Validate(); err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	previous := w.probes.preview
@@ -151,21 +152,28 @@ func (w *Workspace) refreshProbes(s lighting.BakedGI) {
 }
 
 func (w *Workspace) probeSummary(g *lighting.GIBake) {
-	text := "No production bake"
+	text := w.Host.Messages.Label("editor.lighting.noBake", "No production bake")
 	if g != nil {
-		label := "Production"
+		label := w.Host.Messages.Label("editor.choices.production", "Production")
 		if g.Preview {
-			label = "Preview"
+			label = w.Host.Messages.Label("editor.lighting.preview", "Preview")
 		}
-		device := g.Backend
-		if strings.EqualFold(device, g.Adapter) {
+		device := probeLabel(w.Host.Messages, g.Backend)
+		if strings.EqualFold(g.Backend, g.Adapter) {
 			device = g.Adapter
 		} else if g.Adapter != "" {
 			device += " · " + g.Adapter
 		}
-		text = fmt.Sprintf("%s · %s\n%d probes · %d regions\n%.2f MiB CPU + GPU · %.2f MiB archive", label, device, g.Probes, g.Regions, float64(lighting.ProbeResidentBytes(g.Regions, g.Probes))/(1<<20), float64(g.Bytes)/(1<<20))
+		text = w.Host.Messages.FormatLabel("editor.lightDetail.summary", "{label} · {device}\n{count} probes · {regions} regions\n{ram} MiB CPU + GPU · {disk} MiB archive", localization.Args{
+			"label":   label,
+			"device":  device,
+			"count":   g.Probes,
+			"regions": g.Regions,
+			"ram":     fmt.Sprintf("%.2f", float64(lighting.ProbeResidentBytes(g.Regions, g.Probes))/(1<<20)),
+			"disk":    fmt.Sprintf("%.2f", float64(g.Bytes)/(1<<20)),
+		})
 		if g.Fallback != "" {
-			text += "\n" + g.Fallback
+			text += "\n" + probeLabel(w.Host.Messages, g.Fallback)
 		}
 	}
 	w.probes.warnings = nil
@@ -184,11 +192,11 @@ func (w *Workspace) showClassifications() {
 	end := min(len(s.classes), s.offset+contributorsPerPage)
 	w.el("bakeContributorNav").UI.SetVisibility(len(s.classes) > contributorsPerPage)
 	if len(s.classes) == 0 {
-		buf.WriteString("No geometry")
+		buf.WriteString(w.Host.Messages.Label("editor.lightDetail.noGeometry", "No geometry"))
 	}
 	for i := s.offset; i < end; i++ {
 		row := s.classes[i]
-		fmt.Fprintf(&buf, "%d. %s · %s\n%s\n", i+1, row.Name, row.Mode, row.Reason)
+		fmt.Fprintf(&buf, "%d. %s · %s\n%s\n", i+1, row.Name, probeLabel(w.Host.Messages, row.Mode), probeLabel(w.Host.Messages, row.Reason))
 	}
 	w.el("bakeEntities").InnerLabel().SetText(buf.String())
 }
@@ -244,18 +252,18 @@ func (w *Workspace) probeAction(action string) {
 		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.bakeClearedAtThisScopeSaveTo", "Bake cleared at this scope. Save to apply."))
 	case "check":
 		if err := d.CheckGI(ctx, w.config, platform); err != nil {
-			w.probeMessage(err.Error())
+			w.probeMessage(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		if _, err := w.config.GIFor(stage, platform).ReadField(d.Files); err != nil {
-			w.probeMessage(err.Error())
+			w.probeMessage(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.productionBakeMatchesTheStage", "Production bake matches the Stage."))
 	case "preview", "production":
 		j, err := jobs.Start(d, w.config, platform, action == "preview")
 		if err != nil {
-			w.probeMessage(err.Error())
+			w.probeMessage(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		s.job, s.pending = j, 0
@@ -286,8 +294,8 @@ func (w *Workspace) updateProbes(dt float64) {
 		w.el("bakeMeter").UI.ToProgressBar().SetValue(0)
 		cfg, err := j.Apply(context.Background(), w.probeDocument(), w.config)
 		if err != nil {
-			w.probeMessage(err.Error())
-			w.status(err.Error())
+			w.probeMessage(profileDiagnostic(w.Host.Messages, err.Error()))
+			w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		if j.Preview {
@@ -314,13 +322,19 @@ func (w *Workspace) updateProbes(dt float64) {
 	}
 	if w.delay <= 0 || stats.Regions != s.regions {
 		s.regions = stats.Regions
-		message := "No probes bound in this view"
+		message := w.Host.Messages.Label("editor.lighting.noProbes", "No probes bound in this view")
 		if stats.Regions > 0 {
-			sampling := "Per pixel"
+			sampling := w.Host.Messages.Label("editor.choices.pixel", "Per pixel")
 			if stats.VertexSampling {
-				sampling = "Per vertex"
+				sampling = w.Host.Messages.Label("editor.choices.vertex", "Per vertex")
 			}
-			message = fmt.Sprintf("%s · %.2f MiB GPU · %d KiB uploaded\nLights · %d live · %d baked", sampling, float64(stats.BufferBytes)/(1<<20), stats.UploadedBytes/1024, stats.LiveLights, stats.BakedLights)
+			message = w.Host.Messages.FormatLabel("editor.lightDetail.sampling", "{mode} · {memory} MiB GPU · {upload} KiB uploaded\nLights · {live} live · {baked} baked", localization.Args{
+				"mode":   sampling,
+				"memory": fmt.Sprintf("%.2f", float64(stats.BufferBytes)/(1<<20)),
+				"upload": stats.UploadedBytes / 1024,
+				"live":   stats.LiveLights,
+				"baked":  stats.BakedLights,
+			})
 		}
 		w.el("bakeLive").InnerLabel().SetText(message)
 	}
@@ -329,7 +343,7 @@ func (w *Workspace) updateProbes(dt float64) {
 		if w.delay <= 0 {
 			_, done, total, _ := j.Status()
 			w.el("bakeMeter").UI.ToProgressBar().SetValue(float32(done) / float32(max(1, total)))
-			w.probeMessage(fmt.Sprintf("Baking · %d / %d", done, total))
+			w.probeMessage(w.Host.Messages.FormatLabel("editor.lightDetail.progress", "Baking · {done} / {total}", localization.Args{"done": done, "total": total}))
 		}
 		return
 	}
@@ -337,7 +351,7 @@ func (w *Workspace) updateProbes(dt float64) {
 		s.observed, s.pending = j.ID, 0
 		w.el("bakeMeter").UI.ToProgressBar().SetValue(0)
 		state, _, _, err := j.Status()
-		message := "Automation bake " + state
+		message := w.Host.Messages.FormatLabel("editor.lightDetail.job", "Automation bake {state}", localization.Args{"state": probeLabel(w.Host.Messages, state)})
 		if err != nil {
 			message += " · " + err.Error()
 		}

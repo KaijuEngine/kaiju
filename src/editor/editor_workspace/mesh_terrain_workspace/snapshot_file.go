@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	mt "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/filesystem"
 )
 
@@ -27,7 +28,11 @@ func (w *Workspace) snapshotFile(kind string, save bool) {
 	var file string
 	choose := func(p string) { file = p }
 	root := w.ed.ProjectFileSystem().Name()
-	filter := []filesystem.DialogExtension{{Name: "Terrain " + kind + " JSON", Extension: ".json"}}
+	label := w.messages().Label("editor.terrain.input.meshFile", "Terrain mesh JSON")
+	if kind == "raster" {
+		label = w.messages().Label("editor.terrain.input.rasterFile", "Terrain raster JSON")
+	}
+	filter := []filesystem.DialogExtension{{Name: label, Extension: ".json"}}
 	w.ed.BlurInterface()
 	defer w.ed.FocusInterface()
 	var err error
@@ -44,14 +49,14 @@ func (w *Workspace) snapshotFile(kind string, save bool) {
 		}
 		if err == nil {
 			if save {
-				w.status("Exported " + filepath.Base(file))
+				w.status(w.messages().FormatLabel("editor.terrain.report.exported", "Exported {name}", localization.Args{"name": filepath.Base(file)}))
 			} else {
-				w.status("Loaded " + filepath.Base(file) + ". Apply or update the operation to keep this input.")
+				w.status(w.messages().FormatLabel("editor.terrain.report.loadedFile", "Loaded {name}. Apply or update the operation to keep this input.", localization.Args{"name": filepath.Base(file)}))
 			}
 		}
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.inputDiagnostic(err))
 	}
 }
 

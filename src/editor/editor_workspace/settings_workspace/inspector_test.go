@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/localization"
+	"kaijuengine.com/platform/hid"
 )
 
 func TestLocalizedSettingsPreserveBindings(t *testing.T) {
@@ -55,6 +56,22 @@ func TestLocalizedSettingsPreserveBindings(t *testing.T) {
 	}
 	if !strings.Contains(page.String(), `<option value="Folder">`+m.Text("editor.settings.folder")+`</option>`) {
 		t.Error("translated package source label must preserve the filter value")
+	}
+	const warning = `always package "Content/é: {pattern}/*.wav" matches no content or stock assets`
+	warnings := []string{warning, "I/O"}
+	got := localizedPackageWarnings(m, warnings)
+	if got[0] == warning || warnings[0] != warning || !strings.Contains(got[0], "Content/é: {pattern}/*.wav") || got[1] != "I/O" {
+		t.Fatalf("package warning translation damaged data: %v", got)
+	}
+	p.PreviewPresets = "Portrait=9:16,Portrait=4:3"
+	if err := p.ValidateDisplay(); err == nil || displayDiagnostic(m, err.Error()) == err.Error() || !strings.Contains(displayDiagnostic(m, err.Error()), "Portrait") {
+		t.Errorf("duplicate preset diagnostic should preserve user name: %v", err)
+	}
+
+	const actionName = "Move {name} / 50%"
+	draft := inputFields(hid.ActionConfig{{Name: actionName, Bindings: []hid.Binding{{Axis: "left_x", Deadzone: 1}}}}, "revision")
+	if _, err := draft.localizedConfig(m); err == nil || !strings.Contains(err.Error(), actionName) || !strings.Contains(err.Error(), m.Text("editor.settings.input.deadzone")) {
+		t.Errorf("expected a translated binding error preserving the authored action name: %v", err)
 	}
 
 	service := editor_action.NewService()

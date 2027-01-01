@@ -18,7 +18,7 @@ func (w *UIWorkspace) addDeclaration(decl string) bool {
 	src := w.source.Text()
 	tree, err := kui.Parse(src)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return false
 	}
 	i := tree.Nodes[0].Start
@@ -107,14 +107,14 @@ func (r layerPanel) data() {
 			if src, err := w.draft.Resolve(n.Attrs["src"]); err == nil {
 				if component, err := kui.Parse(src); err == nil {
 					for _, p := range component.Props {
-						r.attribute(n, p.Name, strings.ToLower(p.Name), fmt.Sprintf("Supply the %s value for %s on this component instance. Use {field} to bind screen data.", p.Type, p.Name))
+						r.attribute(n, p.Name, strings.ToLower(p.Name), w.Host.Messages.FormatLabel("editor.studio.reportSupply", "Supply the {type} value for {name} on this component instance. Use {{field}} to bind screen data.", localization.Args{"type": p.Type, "name": p.Name}))
 					}
 					for _, slot := range component.Nodes {
 						if slot.Tag == "slot" {
 							name := slot.Attrs["name"]
 							label := name
 							if name == "" {
-								label = "default"
+								label = w.Host.Messages.Label("editor.studio.default", "Default")
 							}
 							r.button(w.Host.Messages.Format("editor.studio.infoFillNameSlot", localization.Args{"name": label}), w.Host.Messages.Format("editor.studio.infoInsertEditableContentIntoTheName", localization.Args{"name": label}), func() {
 								key := w.newLayerKey("content")
@@ -155,7 +155,7 @@ func (r layerPanel) data() {
 	_ = json.Unmarshal([]byte(w.sample.Text()), &sample)
 	for _, field := range layerBindings(w.tree, sample) {
 		add := func(key string) { w.bindLayer(key, field) }
-		b := r.button(field.path+"   /   "+field.kind, field.help(w.Host.Messages), func() { add(w.primary()) })
+		b := r.button(field.path+"   /   "+studioTerm(w.Host.Messages, field.kind), field.help(w.Host.Messages), func() { add(w.primary()) })
 		r.drag(b, add)
 	}
 	r.fieldDeclaration()
@@ -195,11 +195,11 @@ func (r layerPanel) fieldDeclaration() {
 		values, err := kui.ParseEnumValues(options.Text())
 		enumHint = example
 		if err != nil && options.Text() != "" {
-			enumHint = err.Error()
+			enumHint = studioDiagnostic(r.w.Host.Messages, err.Error())
 		}
 		hint.SetText(enumHint)
 		choice.SetDisabled(err != nil)
-		setLayerOptions(choice, values, preferred)
+		setLayerOptions(choice, values, preferred, nil)
 	})
 	r.button(r.w.Host.Messages.Label("editor.studio.addField", "+ Add field"), r.w.Host.Messages.Label("editor.studio.infoDeclareThisFieldInTheDocument", "Declare this field in the document. Adding a list or object also supplies sample data if missing."), func() {
 		value := valueRow.Children[1].UI.ToInput().Text()
@@ -232,7 +232,7 @@ func (w *UIWorkspace) declareField(name, kind, value, options string) {
 		if kind == "enum" {
 			opts, err := kui.ParseEnumValues(options)
 			if err != nil {
-				w.status(err.Error())
+				w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 			decl += ` values="` + html.EscapeString(strings.Join(opts, ", ")) + `"`
@@ -321,7 +321,7 @@ func (r layerPanel) events() {
 				src := w.source.Text()
 				tree, err := kui.Parse(src)
 				if err != nil {
-					w.status(err.Error())
+					w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 					return
 				}
 				i := tree.Nodes[0].Start

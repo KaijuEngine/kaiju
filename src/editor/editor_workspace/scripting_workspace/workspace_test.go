@@ -110,3 +110,19 @@ func TestLocalizedVariationSummaryPreservesScript(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLocalizedParameterHints(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetLocale("de"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fieldHint(m, session.Args{"type": "material"}); got == "Material ID" || strings.Contains(got, "editor.studio.") {
+		t.Fatal(got)
+	}
+	if got := fieldHint(m, session.Args{"type": "float", "min": 0.25}); !strings.Contains(got, "0.25") {
+		t.Fatal(got)
+	}
+}

@@ -234,18 +234,18 @@ func (w *UIWorkspace) useLayerAsset(a layerAsset, dest string) {
 	case "Kui":
 		component, err := authoring.OpenStudio(w.project(), a.id)
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		tree, err := kui.Parse(component.Source())
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		key := w.newLayerKey("component")
 		markup, err := layerInstance(w.tree, tree, key, a.id)
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		w.insertLayer(dest, key, markup)
@@ -392,7 +392,7 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 	}
 	snapshot, err := w.StudioSnapshot()
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	s := snapshot.Document
@@ -403,21 +403,21 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 	}
 	src, n, err := extractedLayer(s.Source(), key)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	c, err := authoring.NewStudio(w.project(), file, src)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	if _, err = c.Compile(w.project(), snapshot.Data); err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	component, err := kui.Parse(src)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	// Preflight the full replacement (including slot, property and action
@@ -428,7 +428,7 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 	}
 	pending, err := layerInstance(w.tree, component, key, previewID)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	replace := func(instance string) string { return s.Source()[:n.Start] + instance + s.Source()[n.End:] }
@@ -438,7 +438,7 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 		}
 		return s.Resolve(id)
 	}); err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.ed.BlurInterface()
@@ -452,27 +452,27 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 				return
 			}
 			if e = s.Check(w.project()); e != nil {
-				w.status(e.Error())
+				w.status(studioDiagnostic(w.Host.Messages, e.Error()))
 				return
 			}
 			id, e := c.Save(w.project(), c.Revision())
 			if e != nil {
-				w.status(e.Error())
+				w.status(studioDiagnostic(w.Host.Messages, e.Error()))
 				return
 			}
 			w.ed.Events().OnContentAdded.Execute([]string{id})
 			instance, e := layerInstance(w.tree, component, key, id)
 			if e != nil {
-				w.status(w.Host.Messages.Label("editor.studio.infoSaved", "Saved") + " " + file + ". " + e.Error())
+				w.status(w.Host.Messages.Label("editor.studio.infoSaved", "Saved") + " " + file + ". " + studioDiagnostic(w.Host.Messages, e.Error()))
 				return
 			}
 			if !w.edit([]authoring.StudioEdit{{Op: "replace", Value: replace(instance)}}, key) {
-				w.status(w.Host.Messages.Label("editor.studio.infoSaved", "Saved") + " " + file + ". Original layer retained. Insert the component from Assets.")
+				w.status(w.Host.Messages.Label("editor.studio.infoSaved", "Saved") + " " + file + ". " + w.Host.Messages.Label("editor.studio.reportRetained", "Original layer retained. Insert the component from Assets."))
 			}
 		},
 	})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 	}
 }

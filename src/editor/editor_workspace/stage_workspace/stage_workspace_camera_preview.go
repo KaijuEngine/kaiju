@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -95,11 +96,12 @@ func (p *stageWorkspaceCameraPreview) updatePlacement(w *StageWorkspace) {
 	}
 	if status.Pinned && p.image.Base().IsActive() {
 		if status != p.last {
-			source := "Engine default"
+			m := w.messages()
+			source := m.Label("editor.stage.ui.engineDefault", "Engine default")
 			if status.MainCount > 1 {
-				source = fmt.Sprintf("%d main cameras · %s", status.MainCount, status.Name)
+				source = m.FormatLabel("editor.stage.ui.mainCameras", "{count} main cameras · {name}", localization.Args{"count": status.MainCount, "name": status.Name})
 			} else if status.Source == "main" {
-				source = "Main · " + status.Name
+				source = m.Label("editor.stage.ui.main", "Main") + " · " + status.Name
 			}
 			p.label.SetText(fmt.Sprintf(" %s   %d × %d ", source, status.Width, status.Height))
 			p.last = status

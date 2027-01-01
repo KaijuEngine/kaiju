@@ -279,7 +279,7 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	if pop.Attribute("id") == "editPopup" {
 		if history, ok := b.handler.(interface{ HistoryLabels() (string, string) }); ok {
 			undo, redo := history.HistoryLabels()
-			for id, label := range map[string]string{"menuUndo": b.host.Messages.Label("editor.undo", "Undo") + " " + undo, "menuRedo": b.host.Messages.Label("editor.redo", "Redo") + " " + redo} {
+			for id, label := range map[string]string{"menuUndo": historyCaption(b.host.Messages, false, undo), "menuRedo": historyCaption(b.host.Messages, true, redo)} {
 				entry, _ := b.doc.GetElementById(id)
 				entry.InnerLabel().SetText(label)
 			}
@@ -289,7 +289,7 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 		entry, _ := b.doc.GetElementById("projectEngine")
 		label := b.host.Messages.Label("editor.projectEngine", "Project engine...")
 		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
-			label = strings.TrimSuffix(label, "...") + " (" + cfg.Mode + ")..."
+			label = strings.TrimSuffix(label, "...") + " (" + engineModeLabel(b.host.Messages, cfg.Mode) + ")..."
 		}
 		entry.InnerLabel().SetText(label)
 	}
@@ -395,11 +395,11 @@ func (b *MenuBar) clickCreateHtmlUi(*document.Element) {
 	b.hidePopups()
 	b.handler.BlurInterface()
 	input_prompt.Show(b.uiMan.Host, input_prompt.Config{
-		Title:       "Name your HTML file",
-		Description: "Give a friendly name to your html file",
-		Placeholder: "Name...",
-		ConfirmText: "Create",
-		CancelText:  "Cancel",
+		Title:       b.uiMan.Host.Messages.Label("editor.shared.htmlTitle", "Name your HTML file"),
+		Description: b.uiMan.Host.Messages.Label("editor.shared.htmlPrompt", "Give a friendly name to your html file"),
+		Placeholder: b.uiMan.Host.Messages.Label("editor.namePlaceholder", "Name..."),
+		ConfirmText: b.uiMan.Host.Messages.Label("editor.create", "Create"),
+		CancelText:  b.uiMan.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnCancel:    b.handler.FocusInterface,
 		OnConfirm: func(name string) {
 			b.handler.FocusInterface()
@@ -412,11 +412,11 @@ func (b *MenuBar) clickCreateCssStylesheet(*document.Element) {
 	b.hidePopups()
 	b.handler.BlurInterface()
 	input_prompt.Show(b.uiMan.Host, input_prompt.Config{
-		Title:       "Name your CSS file",
-		Description: "Give a friendly name to your css file",
-		Placeholder: "Name...",
-		ConfirmText: "Create",
-		CancelText:  "Cancel",
+		Title:       b.uiMan.Host.Messages.Label("editor.shared.cssTitle", "Name your CSS file"),
+		Description: b.uiMan.Host.Messages.Label("editor.shared.cssPrompt", "Give a friendly name to your css file"),
+		Placeholder: b.uiMan.Host.Messages.Label("editor.namePlaceholder", "Name..."),
+		ConfirmText: b.uiMan.Host.Messages.Label("editor.create", "Create"),
+		CancelText:  b.uiMan.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnCancel:    b.handler.FocusInterface,
 		OnConfirm: func(name string) {
 			b.handler.FocusInterface()
@@ -488,7 +488,7 @@ func (b *MenuBar) clickExportProject(*document.Element) {
 	b.hidePopups()
 	b.handler.BlurInterface()
 	file_browser.Show(b.uiMan.Host, file_browser.Config{
-		Title:        "Export project to...",
+		Title:        b.host.Messages.Label("editor.enginePrompt.export", "Export project to..."),
 		StartingPath: b.handler.ProjectFileSystem().FullPath(""),
 		OnlyFolders:  true,
 		OnConfirm: func(paths []string) {
@@ -630,7 +630,7 @@ func (b *MenuBar) clickCreatePluginProject(*document.Element) {
 	}
 	b.handler.BlurInterface()
 	_, err = file_browser.Show(b.uiMan.Host, file_browser.Config{
-		Title:        "Choose an empty folder inside the plugins folder",
+		Title:        b.host.Messages.Label("editor.enginePrompt.plugin", "Choose an empty folder inside the plugins folder"),
 		StartingPath: folder,
 		OnlyFolders:  true,
 		OnConfirm: func(paths []string) {

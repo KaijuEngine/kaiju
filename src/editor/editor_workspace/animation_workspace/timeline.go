@@ -333,7 +333,7 @@ func (w *Workspace) refreshTimeline() {
 	t.canvas.dirty = true
 	s := &t.sel
 	key, isKey := w.timelineKey()
-	name := "Drag to select a range  ·  Shift-click to extend  ·  " + timelineModifier() + "-drag to copy"
+	name := w.messages().FormatLabel("editor.animUI.drag", "Drag to select a range  ·  Shift-click to extend  ·  {modifier}-drag to copy", localization.Args{"modifier": timelineModifier()})
 	if msg := w.messages(); msg.Locale() != "" {
 		name = msg.Format("editor.timeline.rangeHint", localization.Args{"modifier": timelineModifier()})
 	}
@@ -360,7 +360,7 @@ func (w *Workspace) refreshTimeline() {
 			*s = timelineSelection{}
 			break
 		}
-		name = timelineTrackLabel(c.Tracks[s.index])
+		name = w.timelineTrackLabel(c.Tracks[s.index])
 		for id, v := range map[string]float64{"tlValue": key.Value, "tlIn": key.In, "tlOut": key.Out} {
 			w.setInput(id, animNumber(v))
 		}

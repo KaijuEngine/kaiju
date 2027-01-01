@@ -250,7 +250,7 @@ func (v *terrainViewport) diagnosticControl(e *document.Element) {
 			err = next.checkUVSet(&v.w.previewSession().Mesh)
 		}
 		if err != nil {
-			v.w.status(err.Error())
+			v.w.status(v.w.terrainDiagnostic(err))
 			v.syncDiagnostics()
 			return
 		}

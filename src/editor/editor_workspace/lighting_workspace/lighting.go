@@ -164,7 +164,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("skyResolution", []string{"16³ × 2", "24³ × 2", "32³ × 2", "40³ × 2", "48³ × 2"}, []string{"16", "24", "32", "40", "48"})
 	catalog := w.el("cameraCatalog").UI.ToSelect()
 	for _, effect := range lighting.CameraEffects() {
-		catalog.AddOption(effect.Label, effect.Key)
+		catalog.AddOption(lightingLabel(messages, effect.Label), effect.Key)
 	}
 	catalog.PickOptionWithoutEvent(0)
 	options("toneMap", []string{"ACES", "Reinhard", "Neutral", "None"}, toneMaps)
@@ -234,7 +234,7 @@ func (w *Workspace) bake(remove bool) {
 	d := authoring.Document{Stage: v.Manager().Snapshot(), Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
 	cfg, err := d.BakeSkylight(context.Background(), w.config, platform, v.Camera().Camera().Position(), remove)
 	if err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.el("stage").UI.ToCheckbox().SetCheckedWithoutEvent(true)
@@ -265,7 +265,7 @@ func (w *Workspace) editSky() {
 		}
 		x, err := strconv.ParseFloat(text, 32)
 		if err != nil {
-			w.status("Enter a number for " + f.Label)
+			w.status(w.Host.Messages.FormatLabel("editor.lightDetail.number", "Enter a number for {field}", localization.Args{"field": lightingLabel(w.Host.Messages, f.Label)}))
 			return
 		}
 		*values[i] = float32(x)
@@ -275,7 +275,7 @@ func (w *Workspace) editSky() {
 	s.Mode = w.el("skyMode").UI.ToSelect().Value()
 	s.Debug = w.el("skyDebug").UI.ToSelect().Value()
 	if err := s.Validate(); err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	if s.Debug != "off" {
@@ -372,14 +372,14 @@ func (w *Workspace) requestReload() {
 	})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 	}
 }
 
 func (w *Workspace) reload() {
 	c, err := lighting.ReadProject(w.ed.ProjectFileSystem())
 	if err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.ed.StageView().SavedLighting = c
@@ -474,12 +474,12 @@ func (w *Workspace) editStreaming() {
 		{ID: "streamingUploadsPerFrame", Label: "Pages per frame", value: &p.StreamingUploadsPerFrame},
 	} {
 		if err := w.readField(f); err != nil {
-			w.status(err.Error())
+			w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 	}
 	if err := p.Validate(); err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.change(p, false)
@@ -503,7 +503,7 @@ func (w *Workspace) edit() {
 		}
 		v, err := strconv.ParseFloat(value, 32)
 		if err != nil {
-			w.status("Enter a number for " + f.Label)
+			w.status(w.Host.Messages.FormatLabel("editor.lightDetail.number", "Enter a number for {field}", localization.Args{"field": lightingLabel(w.Host.Messages, f.Label)}))
 			return
 		}
 		*values[i] = matrix.Float(v)
@@ -518,7 +518,7 @@ func (w *Workspace) edit() {
 	}
 	p.MemoryMiB, _ = strconv.Atoi(w.el("memory").UI.ToSelect().Value())
 	if err := p.Validate(); err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.change(p, false)
@@ -565,13 +565,13 @@ func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 
 func (w *Workspace) save() error {
 	if w.invalid {
-		const message = "Fix the invalid value before saving."
+		message := w.Host.Messages.Label("editor.lightDetail.fix", "Fix the invalid value before saving.")
 		w.status(message)
 		return errors.New(message)
 	}
 	d := w.probeDocument()
 	if err := d.SaveLighting(w.base, w.config); err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return err
 	}
 	w.base = w.config
@@ -579,8 +579,8 @@ func (w *Workspace) save() error {
 	w.Host.LightingProfiles = w.config
 	w.ed.ContentPreviewer().LightingSaved()
 	if err := w.ed.Project().PackageDebug(); err != nil {
-		err = fmt.Errorf("Saved lighting, debug assets are stale: %w", err)
-		w.status(err.Error())
+		err = fmt.Errorf("%s: %w", w.Host.Messages.Label("editor.lightDetail.savedStale", "Saved lighting, debug assets are stale"), err)
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return err
 	}
 	w.status(w.Host.Messages.Label("editor.lightstatus.savedGameLighting", "Saved game lighting"))
@@ -619,7 +619,7 @@ func (w *Workspace) Update(dt float64) {
 			platform = runtime.GOOS
 		}
 		if w.el("rayTracingTab").HasClass("active") {
-			w.el("timing").InnerLabel().SetText(rayTiming(device.RayTracingCapabilities(), device.RayTracingStats(), t.Passes[:t.Count]))
+			w.el("timing").InnerLabel().SetText(rayTiming(w.Host.Messages, device.RayTracingCapabilities(), device.RayTracingStats(), t.Passes[:t.Count]))
 			return
 		}
 		if w.el("giTab").HasClass("active") {
@@ -654,26 +654,26 @@ func (w *Workspace) Update(dt float64) {
 	}
 }
 
-func rayTiming(caps rendering.RayTracingCapabilities, stats rendering.RayTracingStats, passes []rendering.GPUPassTiming) string {
+func rayTiming(m *localization.Messages, caps rendering.RayTracingCapabilities, stats rendering.RayTracingStats, passes []rendering.GPUPassTiming) string {
 	if !stats.Dispatched {
 		if caps.SoftwareGI {
-			return "Software GI idle. Check Enabled, Global illumination and visible geometry. Shadows, AO and reflections use raster lighting."
+			return m.Label("editor.lightDetail.softwareIdle", "Software GI idle. Check Enabled, Global illumination and visible geometry. Shadows, AO and reflections use raster lighting.")
 		}
 		if !caps.DeviceEnabled {
-			return "Ray queries unavailable on this device. Preview uses raster lighting."
+			return m.Label("editor.lightDetail.noQueries", "Ray queries unavailable on this device. Preview uses raster lighting.")
 		}
-		return "No ray tracing pass in the latest view. Check Enabled, effects and visible geometry."
+		return m.Label("editor.lightDetail.noPass", "No ray tracing pass in the latest view. Check Enabled, effects and visible geometry.")
 	}
-	msg := "Ray queries"
+	msg := lightingLabel(m, "Ray queries")
 	if stats.DedicatedPipeline {
-		msg = "Ray pipeline"
+		msg = lightingLabel(m, "Ray pipeline")
 	} else if stats.SoftwareGI {
-		msg = "Software GI"
+		msg = m.Label("editor.lightDetail.softwareGI", "Software GI")
 	}
 	if stats.GlobalIllumination {
-		msg += fmt.Sprintf("   /   %s quality   /   %d×%d GI grid", stats.GIQuality, stats.SurfaceWidth, stats.SurfaceHeight)
+		msg += "   /   " + m.FormatLabel("editor.lightDetail.quality", "{level} quality   /   {w}×{h} GI grid", localization.Args{"level": giQualityLabel(m, stats.GIQuality), "w": stats.SurfaceWidth, "h": stats.SurfaceHeight})
 		if stats.SurfaceWidth != stats.TraceWidth || stats.SurfaceHeight != stats.TraceHeight {
-			msg += fmt.Sprintf(" for %d×%d", stats.TraceWidth, stats.TraceHeight)
+			msg += " " + m.FormatLabel("editor.lightDetail.for", "for {w}×{h}", localization.Args{"w": stats.TraceWidth, "h": stats.TraceHeight})
 		}
 	}
 	var build, effects, indirect time.Duration
@@ -689,20 +689,24 @@ func rayTiming(caps rendering.RayTracingCapabilities, stats rendering.RayTracing
 	}
 	if stats.Reflections || stats.GlobalIllumination {
 		if indirect > 0 {
-			msg += fmt.Sprintf("   /   %.2f ms indirect", float64(indirect)/1e6)
+			msg += "   /   " + m.FormatLabel("editor.lightDetail.indirect", "{ms} ms indirect", localization.Args{"ms": fmt.Sprintf("%.2f", float64(indirect)/1e6)})
 		} else {
-			msg += "   /   No indirect timing"
+			msg += "   /   " + m.Label("editor.lightDetail.noTiming", "No indirect timing")
 		}
 	}
 	if build > 0 {
-		msg += fmt.Sprintf("   /   %.2f ms build", float64(build)/1e6)
+		msg += "   /   " + m.FormatLabel("editor.lightDetail.build", "{ms} ms build", localization.Args{"ms": fmt.Sprintf("%.2f", float64(build)/1e6)})
 	}
 	if effects > 0 && !stats.SoftwareGI {
-		msg += fmt.Sprintf("   /   %.2f ms effects", float64(effects)/1e6)
+		msg += "   /   " + m.FormatLabel("editor.lightDetail.effects", "{ms} ms effects", localization.Args{"ms": fmt.Sprintf("%.2f", float64(effects)/1e6)})
 	}
 	if stats.Reflections || stats.GlobalIllumination {
-		return msg + fmt.Sprintf("   /   %d instances   /   %d materials", stats.Instances, stats.Materials)
+		return msg + "   /   " + m.FormatLabel("editor.lightDetail.materials", "{count} instances   /   {materials} materials", localization.Args{"count": stats.Instances, "materials": stats.Materials})
 	}
-	return msg + fmt.Sprintf("   /   %d instances   /   %d animated   /   %d masked   /   %d local lights",
-		stats.Instances, stats.AnimatedInstances, stats.MaskedInstances, stats.LocalLights)
+	return msg + "   /   " + m.FormatLabel("editor.lightDetail.instances", "{count} instances   /   {animated} animated   /   {masked} masked   /   {lights} local lights", localization.Args{
+		"count":    stats.Instances,
+		"animated": stats.AnimatedInstances,
+		"masked":   stats.MaskedInstances,
+		"lights":   stats.LocalLights,
+	})
 }

@@ -59,7 +59,7 @@ func (w *ContentWorkspace) setEntryType(e *document.Element, name string) {
 	icon := TypeIcon(name)
 	e.Children[0].Children[1].InnerLabel().SetText(icon)
 	e.Children[2].InnerLabel().SetText(icon)
-	e.Children[4].InnerLabel().SetText(name)
+	e.Children[4].InnerLabel().SetText(CategoryCaption(w.Host.Messages, name))
 }
 
 func entryPreview(e *document.Element) *document.Element {
@@ -229,11 +229,17 @@ func (w *ContentWorkspace) showRightPanel() {
 		w.el("tagTitle").InnerLabel().SetText(w.Host.Messages.Label("editor.content.tags", "Tags"))
 		w.info.nameInput.UI.ToInput().SetTextWithoutEvent(cc.Config.Name)
 		w.el("sourcePath").InnerLabel().SetText(cc.Path)
-		w.el("entryType").InnerLabel().SetText(cc.Config.Type)
+		w.el("entryType").InnerLabel().SetText(CategoryCaption(w.Host.Messages, cc.Config.Type))
 		size, date := "—", "—"
 		if st, err := w.pfs.Stat(cc.Path); err == nil {
 			size = sourceSize(st.Size())
 			date = st.ModTime().Format("Jan 2, 2006")
+			switch w.Host.Messages.Locale() {
+			case "pt-BR", "es", "it", "fr":
+				date = st.ModTime().Format("02/01/2006")
+			case "de":
+				date = st.ModTime().Format("02.01.2006")
+			}
 		}
 		if cc.Missing {
 			size = w.Host.Messages.Label("editor.content.missing", "Missing")
@@ -258,7 +264,7 @@ func (w *ContentWorkspace) showSVGDetails(cc db.CachedContent) {
 	w.el("svgMetadata").UI.SetVisibility(ok && !cc.Missing && !invalid)
 	if invalid {
 		// XML errors may quote very long author-supplied names.
-		w.el("svgError").InnerLabel().SetText(fmt.Sprintf("Invalid SVG · %.320s", err))
+		w.el("svgError").InnerLabel().SetText(w.Host.Messages.FormatLabel("editor.content.invalidSvgDetail", "Invalid SVG · {reason}", localization.Args{"reason": fmt.Sprintf("%.320s", svgDiagnostic(w.Host.Messages, err))}))
 	}
 	if !ok || cc.Missing || invalid {
 		return

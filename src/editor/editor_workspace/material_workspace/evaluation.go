@@ -7,6 +7,7 @@ import (
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/localization"
 )
 
 // Compare an approved candidate and the source under identical independent
@@ -51,17 +52,17 @@ func (w *Workspace) evaluatePanel(r controls, candidate ms.State) {
 					break
 				}
 				profiles[i] = result.Profile
-				label := []string{"Source", "Candidate"}[i]
+				label := []string{w.messages().Label("editor.material.controls.source", "Source"), w.messages().Label("editor.material.more.candidate", "Candidate")}[i]
 				if result.Profile.Supported {
 					label += fmt.Sprintf(" · %.3f / %.3f ms", result.Profile.MedianMS, result.Profile.P95MS)
 				} else {
-					label += " · GPU timing unavailable"
+					label += " · " + w.messages().Label("editor.material.more.gpu", "GPU timing unavailable")
 				}
 				cards = append(cards, studyImage{label, result.Image})
 			}
 			if len(cards) == 2 {
 				delta, rms := differenceImage(cards[0].image, cards[1].image)
-				cards = append(cards, studyImage{fmt.Sprintf("RGB difference · RMS %.5f", rms), delta})
+				cards = append(cards, studyImage{w.messages().FormatLabel("editor.material.more.rgb", "RGB difference · RMS {rms}", localization.Args{"rms": fmt.Sprintf("%.5f", rms)}), delta})
 			}
 			if ctx.Err() != nil {
 				return
@@ -77,7 +78,7 @@ func (w *Workspace) evaluatePanel(r controls, candidate ms.State) {
 				} else {
 					g.images = cards
 					q.change = profiles[0].ChangeTo(profiles[1])
-					w.status(fmt.Sprintf("Median / p95 frame time · %d source and %d candidate frames", profiles[0].Frames, profiles[1].Frames))
+					w.status(w.messages().FormatLabel("editor.material.more.frames", "Median / p95 frame time · {original} source and {candidate} candidate frames", localization.Args{"original": profiles[0].Frames, "candidate": profiles[1].Frames}))
 				}
 				w.refresh()
 			})

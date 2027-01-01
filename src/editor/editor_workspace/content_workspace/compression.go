@@ -126,11 +126,53 @@ func (w *compressionDialog) resume() {
 	w.reload()
 }
 
+func (w *compressionDialog) report(err error, fallback string) {
+	slog.Warn("Texture compression", "error", err)
+	w.notice = compressionDiagnostic(w.owner.Host.Messages, err, fallback)
+}
+
+func compressionDiagnostic(messages *localization.Messages, err error, fallback string) string {
+	text := err.Error()
+	switch text {
+	case "unsupported texture compression settings":
+		return messages.Label("editor.content.compression.unsupported", "These texture compression settings are not supported.")
+	case "scope and one or more settings required":
+		return messages.Label("editor.content.compression.scope", "Choose a scope and at least one setting.")
+	case "delivery belongs to the Web project settings":
+		return messages.Label("editor.content.compression.web", "Configure delivery under the Web project settings.")
+	case "texture settings changed, review again":
+		return messages.Label("editor.content.compression.changed", "Texture settings changed. Review them again.")
+	case "unsupported texture target", "unsupported build target":
+		return messages.Label("editor.content.compression.target", "Unsupported texture target. Select a different platform.")
+	case "select a texture ID", "texture not found":
+		return messages.Label("editor.content.compression.select", "Select a texture to preview.")
+	case "expected bc7 or astc":
+		return messages.Label("editor.content.compression.encoding", "Choose BC7 or ASTC.")
+	case "invalid mip":
+		return messages.Label("editor.content.compression.mip", "Choose a valid mip level.")
+	case "candidate contains only the base level":
+		return messages.Label("editor.content.compression.baseOnly", "The candidate only has the base mip level.")
+	case "preview needs RGBA8 pixels at the selected level":
+		return messages.Label("editor.content.compression.rgba", "Preview requires RGBA8 pixels at the selected level.")
+	}
+	if name, ok := strings.CutPrefix(text, "missing texture ID or folder "); ok {
+		return messages.FormatLabel("editor.content.compression.missing", "Texture ID or folder not found: {name}", localization.Args{"name": name})
+	}
+	if strings.HasPrefix(text, "unknown texture target ") {
+		return messages.Label("editor.content.compression.target", "Unsupported texture target. Select a different platform.")
+	}
+	if detail, ok := strings.CutPrefix(text, "invalid compression "); ok {
+		field, value, _ := strings.Cut(detail, " ")
+		return messages.FormatLabel("editor.content.compression.invalid", "Invalid {field} setting: {value}.", localization.Args{"field": compressionCaption(messages, field), "value": value})
+	}
+	return fallback
+}
+
 func (w *compressionDialog) reload() {
 	if len(w.changes) == 0 {
 		p, err := c.Load(w.owner.pfs)
 		if err != nil {
-			w.notice = err.Error()
+			w.report(err, w.owner.Host.Messages.Label("editor.content.compression.loadFailure", "Could not read compression settings. See the editor log."))
 			w.draw()
 			return
 		}
@@ -219,13 +261,13 @@ func (w *compressionDialog) scan(full bool) {
 	assets := w.owner.cache.List()
 	p, err := w.policy.With(w.changes, assets)
 	if err != nil {
-		w.notice = err.Error()
+		w.report(err, w.owner.Host.Messages.Label("editor.content.compression.loadFailure", "Could not read compression settings. See the editor log."))
 		w.draw()
 		return
 	}
 	root, err := pfs.New(w.owner.pfs.Name())
 	if err != nil {
-		w.notice = err.Error()
+		w.report(err, w.owner.Host.Messages.Label("editor.content.compression.loadFailure", "Could not read compression settings. See the editor log."))
 		w.draw()
 		return
 	}
@@ -281,7 +323,7 @@ func (w *compressionDialog) scan(full bool) {
 				w.notice = w.owner.Host.Messages.Label("editor.content.noProjectTexturesFound", "No project textures found")
 			}
 			if err != nil {
-				w.notice = err.Error()
+				w.report(err, w.owner.Host.Messages.Label("editor.content.compression.analyzeFailure", "Could not analyze this texture. Check the source and editor log."))
 			}
 			w.ranked = full
 			if w.current.ID == "" && id != "" {
@@ -567,7 +609,7 @@ func (w *compressionDialog) act(k, v string) {
 		switch k {
 		case "return":
 			if err := w.owner.editor.SelectWorkspace(ID); err != nil {
-				w.notice = err.Error()
+				w.report(err, w.owner.Host.Messages.Label("editor.content.compression.previewFailure", "Could not open the texture preview. See the editor log."))
 				w.draw()
 			}
 		case "show":
@@ -576,7 +618,7 @@ func (w *compressionDialog) act(k, v string) {
 				data = w.candidate
 			}
 			if err := w.owner.Host.TextureCache().PreviewPixels(w.selected, data); err != nil {
-				w.notice = err.Error()
+				w.report(err, w.owner.Host.Messages.Label("editor.content.compression.previewFailure", "Could not open the texture preview. See the editor log."))
 			} else {
 				w.notice = compressionCaption(w.owner.Host.Messages, v)
 			}
@@ -656,7 +698,7 @@ func (w *compressionDialog) act(k, v string) {
 		}
 		p, err := w.owner.compressionUndo.Save(w.owner.pfs)
 		if err != nil {
-			w.notice = err.Error()
+			w.report(err, w.owner.Host.Messages.Label("editor.content.compression.saveFailure", "Could not save compression settings. See the editor log."))
 			break
 		}
 		w.policy = p
@@ -669,7 +711,7 @@ func (w *compressionDialog) act(k, v string) {
 		}
 		w.confirmClose = false
 		if err := w.apply(); err != nil {
-			w.notice = err.Error()
+			w.report(err, w.owner.Host.Messages.Label("editor.content.compression.saveFailure", "Could not save compression settings. See the editor log."))
 			break
 		}
 		if k == "saveClose" {
@@ -691,7 +733,7 @@ func (w *compressionDialog) act(k, v string) {
 			return
 		}
 		if err := w.owner.editor.SelectWorkspace(v); err != nil {
-			w.notice = err.Error()
+			w.report(err, w.owner.Host.Messages.Label("editor.content.compression.previewFailure", "Could not open the texture preview. See the editor log."))
 			break
 		}
 		w.live = true

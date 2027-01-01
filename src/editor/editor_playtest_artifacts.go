@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/engine/aidriver"
+	"kaijuengine.com/localization"
 )
 
 // Publish only the digests of this job's successful writes. The build directory
@@ -38,6 +39,7 @@ func (l *liveAdapter) readPlaytest(ctx context.Context, args session.Args, captu
 }
 
 type playtestJobs struct {
+	messages *localization.Messages
 	current  buildJob
 	baseline *buildJob
 }
@@ -47,7 +49,7 @@ func (l *liveAdapter) playtestJobs(args session.Args, capture bool) (playtestJob
 	if err != nil {
 		return playtestJobs{}, err
 	}
-	jobs := playtestJobs{current: job}
+	jobs := playtestJobs{current: job, messages: l.ed.dialogMessages()}
 	if id, ok := args["against"]; capture && ok {
 		base, err := l.playtestJob(id)
 		if err != nil {

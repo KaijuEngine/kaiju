@@ -48,8 +48,18 @@ type timelineCanvas struct {
 	moving                               []image.Point
 }
 
-func timelineTrackLabel(t animation.Track) string {
+func (w *Workspace) timelineTrackLabel(t animation.Track) string {
 	label := t.Property
+	if t.Component == "" {
+		switch t.Property {
+		case "position":
+			label = w.messages().Label("editor.anim.position", "Position")
+		case "rotation":
+			label = w.messages().Label("editor.anim.rotation", "Rotation")
+		case "scale":
+			label = w.messages().Label("editor.anim.scale", "Scale")
+		}
+	}
 	if t.Axis != "" {
 		label += "." + strings.ToUpper(t.Axis)
 	}
@@ -62,20 +72,20 @@ func timelineTrackLabel(t animation.Track) string {
 	return label
 }
 
-func timelineLanes(c animation.Clip, poses bool) []timelineLane {
+func (w *Workspace) timelineLanes(c animation.Clip, poses bool) []timelineLane {
 	lanes := []timelineLane{}
 	if poses {
-		lanes = append(lanes, timelineLane{name: "All poses"})
+		lanes = append(lanes, timelineLane{name: w.messages().Label("editor.animUI.poses", "All poses")})
 		groups := map[string]int{}
 		for i, tr := range c.Tracks {
 			name := tr.Target
 			if name == "" {
-				name = "Self"
+				name = w.messages().Label("editor.animUI.self", "Self")
 			}
-			j, ok := groups[name]
+			j, ok := groups[tr.Target]
 			if !ok {
 				j = len(lanes)
-				groups[name] = j
+				groups[tr.Target] = j
 				lanes = append(lanes, timelineLane{name: name})
 			}
 			lanes[j].tracks = append(lanes[j].tracks, i)
@@ -83,7 +93,7 @@ func timelineLanes(c animation.Clip, poses bool) []timelineLane {
 		}
 	} else {
 		for i, tr := range c.Tracks {
-			lanes = append(lanes, timelineLane{name: timelineTrackLabel(tr), tracks: []int{i}})
+			lanes = append(lanes, timelineLane{name: w.timelineTrackLabel(tr), tracks: []int{i}})
 		}
 	}
 	return lanes
@@ -91,7 +101,7 @@ func timelineLanes(c animation.Clip, poses bool) []timelineLane {
 
 // Group by the full binding, not just the displayed property. Channels can
 // be keyed in any order. Their track indices must remain stable for edits.
-func timelineTrackLanes(c animation.Clip, collapsed map[timelineGroup]bool) []timelineLane {
+func (w *Workspace) timelineTrackLanes(c animation.Clip, collapsed map[timelineGroup]bool) []timelineLane {
 	groups := make(map[timelineGroup][]int)
 	for i, tr := range c.Tracks {
 		g := timelineGroup{tr.Target, tr.Component, tr.Property}
@@ -105,11 +115,11 @@ func timelineTrackLanes(c animation.Clip, collapsed map[timelineGroup]bool) []ti
 			continue
 		}
 		if len(tracks) == 1 {
-			lanes = append(lanes, timelineLane{name: timelineTrackLabel(tr), tracks: tracks})
+			lanes = append(lanes, timelineLane{name: w.timelineTrackLabel(tr), tracks: tracks})
 			continue
 		}
 		tr.Axis = ""
-		lanes = append(lanes, timelineLane{name: timelineTrackLabel(tr), tracks: tracks, group: g})
+		lanes = append(lanes, timelineLane{name: w.timelineTrackLabel(tr), tracks: tracks, group: g})
 		if !collapsed[g] {
 			for _, j := range tracks {
 				lanes = append(lanes, timelineLane{name: strings.ToUpper(c.Tracks[j].Axis), tracks: []int{j}, child: true})
@@ -267,9 +277,9 @@ func (w *Workspace) drawTimeline() {
 	c.hits = c.hits[:0]
 	c.moving = c.moving[:0]
 	if t.view == "tlTracks" {
-		c.lanes = timelineTrackLanes(clip, t.collapsed)
+		c.lanes = w.timelineTrackLanes(clip, t.collapsed)
 	} else {
-		c.lanes = timelineLanes(clip, t.view == "tlPoses")
+		c.lanes = w.timelineLanes(clip, t.view == "tlPoses")
 	}
 	c.left, c.right = min(c.width/3, c.row*10), c.width-c.row/2
 	c.top = c.row
@@ -566,7 +576,7 @@ func (w *Workspace) presentTimeline() {
 		var err error
 		tex, err = cache.InsertRawTexture(key, img.Pix, tw, th, textures.TextureFilterNearest)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 	} else {

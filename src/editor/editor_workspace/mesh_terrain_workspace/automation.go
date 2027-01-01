@@ -124,7 +124,7 @@ func (w *Workspace) ShowTerrain(path, name string) error {
 		return err
 	}
 	w.replace(next)
-	w.status(terrainText{w.messages()}.Format("editor.terrain.openedName", "Opened {name}", localization.Args{"name": next.Doc.Name}))
+	w.status(w.messages().FormatLabel("editor.terrain.openedName", "Opened {name}", localization.Args{"name": next.Doc.Name}))
 	return nil
 }
 

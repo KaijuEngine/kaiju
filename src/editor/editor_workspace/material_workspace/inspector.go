@@ -39,11 +39,11 @@ func (w *Workspace) properties() {
 			r.hint(w.messages().Label("editor.material.help.inspector.expose", "Select a graph constant and expose it here."))
 		}
 		for _, group := range groups {
-			label := group
+			label := w.groupName(group)
 			if label == "" {
-				label = "Material"
+				label = libraryTerm(w.messages(), "Material")
 				if w.state.Doc.Domain == m.DomainCamera {
-					label = "Camera Effect"
+					label = libraryTerm(w.messages(), "Camera Effect")
 				}
 			}
 			if w.folded[group] {
@@ -92,17 +92,17 @@ func (w *Workspace) changeParam(id, key string, fn func(*m.Parameter)) {
 	})
 }
 func (w *Workspace) control(r controls, p m.Parameter) {
-	name := p.Label
+	name := libraryParameter(w.messages(), p.ID, "label", p.Label)
 	if name == "" {
 		name = p.ID
 	}
 	help := localizedParameterHelp(w.messages(), &w.state.Doc, p)
 	r.help(r.label("heading", name), help)
 	if lock, ok := w.graph.protections[ms.Lock{Kind: "parameter", ID: p.ID}]; ok {
-		r.hint(w.messages().Label("editor.material.help.graph_paint.owner", "Protected by") + " " + lock.Kind + " " + lock.ID)
+		r.hint(w.messages().Label("editor.material.help.graph_paint.owner", "Protected by") + " " + w.fixedCaption(lock.Kind) + " " + lock.ID)
 	}
 	if p.Description != "" {
-		r.hint(p.Description)
+		r.hint(libraryParameter(w.messages(), p.ID, "description", p.Description))
 	}
 	update := func(fn func(*m.Parameter)) { w.changeParam(p.ID, "", fn) }
 	values := p.Default
@@ -121,7 +121,7 @@ func (w *Workspace) control(r controls, p m.Parameter) {
 						continue
 					}
 					width, height, _ := mask.Dimensions()
-					r.readout(fmt.Sprintf("%dx%d · %d brush strokes", width, height, len(mask.Strokes)), w.messages().Label("editor.material.help.inspector.maskSize", "Size of the generated mask and the number of stored strokes used to rebuild it."))
+					r.readout(w.messages().FormatLabel("editor.material.more.brush", "{width}x{height} · {count} brush strokes", localization.Args{"width": width, "height": height, "count": len(mask.Strokes)}), w.messages().Label("editor.material.help.inspector.maskSize", "Size of the generated mask and the number of stored strokes used to rebuild it."))
 					r.button(r.w.messages().Label("editor.material.controls.editPaintedMask", "Edit painted mask"), w.messages().Label("editor.material.help.inspector.paint", "Open Paint for the layer that owns this mask. Editing the strokes rebuilds its texture."), func() {
 						w.layer = layer
 						w.startExploration()
@@ -144,7 +144,7 @@ func (w *Workspace) control(r controls, p m.Parameter) {
 			r.field(r.w.messages().Label("editor.material.controls.asset", "Asset"), help, p.Asset, func(id string) { update(func(p *m.Parameter) { p.Asset = id }) })
 		}
 	case m.Sampler:
-		r.choose(r.w.messages().Label("editor.material.controls.filter", "Filter"), help, []string{"Linear", "Nearest"}, p.Asset, func(v string) { update(func(p *m.Parameter) { p.Asset = v }) })
+		r.chooseFixed(r.w.messages().Label("editor.material.controls.filter", "Filter"), help, []string{"Linear", "Nearest"}, p.Asset, func(v string) { update(func(p *m.Parameter) { p.Asset = v }) })
 	case m.Bool:
 		r.check(r.w.messages().Label("editor.lighting.enabled", "Enabled"), help, values[0] != 0, func(b bool) {
 			x := matrix.Float(0)
@@ -247,10 +247,10 @@ func (w *Workspace) settings(r controls) {
 		return
 	}
 	r.heading(r.w.messages().Label("editor.material.controls.runtime", "Runtime"))
-	r.choose(r.w.messages().Label("editor.material.controls.domain", "Domain"), w.messages().Label("editor.material.help.inspector.domain", "Sets which shader outputs the graph accepts. Surface supports PBR outputs. Unlit and Lighting use the graph's own shading."), []string{"surface", "unlit", "lighting"}, string(s.Doc.Domain), func(v string) {
+	r.chooseFixed(r.w.messages().Label("editor.material.controls.domain", "Domain"), w.messages().Label("editor.material.help.inspector.domain", "Sets which shader outputs the graph accepts. Surface supports PBR outputs. Unlit and Lighting use the graph's own shading."), []string{"surface", "unlit", "lighting"}, string(s.Doc.Domain), func(v string) {
 		w.edit(func(s *ms.State) error { s.Doc.Domain = m.Domain(v); return nil })
 	})
-	r.choose(r.w.messages().Label("editor.material.controls.blend", "Blend"), w.messages().Label("editor.material.help.inspector.mode", "Opaque fills the surface. Masked discards pixels below the alpha cutoff. Transparent blends by opacity. Additive adds RGB directly. Both disable shadow casting."), []string{"opaque", "masked", "transparent", "additive"}, s.Blend, func(v string) {
+	r.chooseFixed(r.w.messages().Label("editor.material.controls.blend", "Blend"), w.messages().Label("editor.material.help.inspector.mode", "Opaque fills the surface. Masked discards pixels below the alpha cutoff. Transparent blends by opacity. Additive adds RGB directly. Both disable shadow casting."), []string{"opaque", "masked", "transparent", "additive"}, s.Blend, func(v string) {
 		w.edit(func(s *ms.State) error {
 			s.Blend = v
 			if m.IsBlended(v) {
@@ -285,7 +285,7 @@ func (w *Workspace) settings(r controls) {
 		r.heading(r.w.messages().Label("editor.material.controls.bakeOutput", "Bake Output"))
 		r.hint(w.messages().Label("editor.material.help.inspector.bake", "Empty bake pins inherit the surface. Use Nodes > Connect Bake Output to edit the links. Connect bake_time to a constant in seconds to freeze animation for GI."))
 		if _, _, err := s.CompileBakeInputs(); err != nil {
-			r.hint(err.Error())
+			r.hint(r.w.diagnostic(err.Error()))
 		}
 	}
 	r.heading(r.w.messages().Label("editor.material.controls.previewExposure", "Preview exposure"))
@@ -294,7 +294,7 @@ func (w *Workspace) settings(r controls) {
 	r.heading(r.w.messages().Label("editor.material.controls.buildDiagnostics", "Build diagnostics"))
 	p, err := m.Compile(s.Doc)
 	if err != nil {
-		r.hint(err.Error())
+		r.hint(r.w.diagnostic(err.Error()))
 		var diag *m.Diagnostic
 		if errors.As(err, &diag) {
 			path := strings.Split(diag.Path, "/")
@@ -308,12 +308,12 @@ func (w *Workspace) settings(r controls) {
 		return
 	}
 	for _, mod := range p.Modules {
-		r.help(r.label("heading", fmt.Sprintf("%s  ·  %d IR operations", mod.Stage, len(mod.Instructions))), w.messages().Label("editor.material.help.inspector.operations", "Number of compiled intermediate operations in this shader stage. Different operations can have different GPU costs."))
+		r.help(r.label("heading", w.messages().FormatLabel("editor.material.more.operations", "{stage}  ·  {count} IR operations", localization.Args{"stage": mod.Stage, "count": len(mod.Instructions)})), w.messages().Label("editor.material.help.inspector.operations", "Number of compiled intermediate operations in this shader stage. Different operations can have different GPU costs."))
 	}
 	if layout, err := p.RendererLayout(); err == nil {
-		r.readout(fmt.Sprintf("%d texture slots, %d live attributes", len(layout.Samplers), len(layout.Attributes)), w.messages().Label("editor.material.help.inspector.slots", "Texture slots are shader resource bindings. Live attributes supply values that the compiled shader still reads."))
+		r.readout(w.messages().FormatLabel("editor.material.more.slots", "{slots} texture slots, {attributes} live attributes", localization.Args{"slots": len(layout.Samplers), "attributes": len(layout.Attributes)}), w.messages().Label("editor.material.help.inspector.slots", "Texture slots are shader resource bindings. Live attributes supply values that the compiled shader still reads."))
 	} else {
-		r.hint(err.Error())
+		r.hint(r.w.diagnostic(err.Error()))
 	}
 }
 func (w *Workspace) nodeControls(r controls) {
@@ -339,7 +339,7 @@ func (w *Workspace) nodeControls(r controls) {
 			}
 		}
 		if op, ok := m.Lookup(n.Op); ok {
-			r.hint(op.Description)
+			r.hint(opDescription(w.messages(), op.Name, op.Description))
 		}
 		r.field(r.w.messages().Label("editor.material.controls.label", "Label"), w.messages().Label("editor.material.help.inspector.nodeLabel", "Changes the name shown on the graph node while preserving its ID and connections."), n.Label, func(v string) { edit(func(n *m.Node) { n.Label = v }) })
 		if !strings.Contains(n.Role, ":") {
@@ -354,9 +354,9 @@ func (w *Workspace) nodeControls(r controls) {
 					r.hint(w.messages().Label("editor.material.help.inspector.call", "Add a call to preview this function."))
 				}
 				for _, path := range paths {
-					label := "Preview node"
+					label := w.messages().Label("editor.material.more.previewNode", "Preview node")
 					if len(paths) > 1 {
-						label = "Preview " + strings.TrimPrefix(path, "nodes/")
+						label = w.messages().Label("editor.material.more.preview", "Preview") + " " + strings.TrimPrefix(path, "nodes/")
 					}
 					r.button(label, w.messages().Format("editor.material.help.inspector.output", localization.Args{"name": path}), func() {
 						if _, err := previewNode(w.state.Doc, path, id); err != nil {

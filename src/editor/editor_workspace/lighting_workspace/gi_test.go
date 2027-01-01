@@ -103,14 +103,14 @@ func TestGIReadout(t *testing.T) {
 	timing.Passes[0] = rendering.GPUPassTiming{Name: "ray_indirect", Duration: time.Millisecond}
 	timing.Passes[1] = rendering.GPUPassTiming{Name: "ray_build", Duration: time.Millisecond}
 	timing.Passes[2] = rendering.GPUPassTiming{Name: "ray_indirect", Duration: time.Millisecond}
-	r := giTiming(caps, stats, timing, 60)
+	r := giTiming(nil, caps, stats, timing, 60)
 	if !strings.Contains(r.grid, "80×45") || !strings.Contains(r.cost, "GI + reflections 2.00 ms") ||
 		!strings.Contains(r.cost, "12%") || !strings.Contains(r.frame, "60%") ||
 		!strings.Contains(r.memory, "3.0 MiB") || !strings.Contains(r.memory, "10.0 MiB") {
 		t.Fatalf("%+v", r)
 	}
 	timing.Supported = false
-	if r := giTiming(caps, stats, timing, 120); r.fraction != 0 || !strings.Contains(r.cost, "unavailable") {
+	if r := giTiming(nil, caps, stats, timing, 120); r.fraction != 0 || !strings.Contains(r.cost, "unavailable") {
 		t.Fatal(r)
 	}
 }

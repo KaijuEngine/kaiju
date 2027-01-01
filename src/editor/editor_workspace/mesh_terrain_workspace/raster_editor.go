@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -33,13 +34,13 @@ func (w *Workspace) showRaster() {
 		w.rasterOpen, w.rasterSample = false, 0
 		return
 	}
-	caption, action := "Load image", "New raster"
+	caption, action := w.messages().Label("editor.terrain.input.image", "Load image"), w.messages().Label("editor.terrain.input.raster", "New raster")
 	if r != nil {
 		caption = fmt.Sprintf("%d × %d", r.Width, r.Height)
-		action = "Edit pixels"
+		action = w.messages().Label("editor.terrain.input.edit", "Edit pixels")
 	}
 	if w.rasterOpen {
-		action = "Close pixel editor"
+		action = w.messages().Label("editor.terrain.input.close", "Close pixel editor")
 	}
 	w.label("raster", caption)
 	w.label("rasterToggle", action)
@@ -80,13 +81,13 @@ func (w *Workspace) rasterValue(action string) {
 		}
 		blank, err := terrain.NewRaster(number("rasterWidth"), number("rasterHeight"))
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.inputDiagnostic(err))
 			return
 		}
 		op := w.op
 		op.Raster = blank
 		if err := w.installToolInput(op); err != nil {
-			w.status(err.Error())
+			w.status(w.inputDiagnostic(err))
 		}
 		return
 	}
@@ -99,7 +100,7 @@ func (w *Workspace) rasterValue(action string) {
 	case "xy":
 		x, y := number("rasterX"), number("rasterY")
 		if x < 1 || x > r.Width || y < 1 || y > r.Height {
-			w.status(fmt.Sprintf("Enter X from 1 to %d and Y from 1 to %d.", r.Width, r.Height))
+			w.status(w.messages().FormatLabel("editor.terrain.input.bounds", "Enter X from 1 to {width} and Y from 1 to {height}.", localization.Args{"width": r.Width, "height": r.Height}))
 			w.showRaster()
 			return
 		}
@@ -121,7 +122,7 @@ func (w *Workspace) rasterValue(action string) {
 			}
 		}
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.inputDiagnostic(err))
 			w.showRaster()
 			return
 		}
@@ -130,7 +131,7 @@ func (w *Workspace) rasterValue(action string) {
 			err = w.installToolInput(op)
 		}
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.inputDiagnostic(err))
 			w.showRaster()
 			return
 		}

@@ -1,10 +1,10 @@
 package vfx
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -27,46 +27,46 @@ func validateEvents(l Layer) error {
 		return err
 	}
 	if l.Collision.Shape != "" && (l.Space == "local" || l.Appearance.Shape == "beam" || l.Appearance.Shape == "ribbon") {
-		return fmt.Errorf("collision requires world-space particles without strips")
+		return localization.Errorf("collision requires world-space particles without strips")
 	}
 	if l.EventBudget < 0 || l.EventBudget > l.Capacity || (l.EventBudget != 0 && len(l.Events) == 0) {
-		return fmt.Errorf("eventBudget requires events and must be in [0,capacity]")
+		return localization.Errorf("eventBudget requires events and must be in [0,capacity]")
 	}
 	if len(l.Events) > maxEventRules {
-		return fmt.Errorf("at most %d events per layer", maxEventRules)
+		return localization.Errorf("at most %d events per layer", maxEventRules)
 	}
 	if len(l.Events) > 0 && (l.Space == "local" || (l.Attach != "" && l.Attach != "source") || l.InheritTransform || l.InheritVelocity != 0 || l.RatePerUnit != 0) {
-		return fmt.Errorf("event receivers require world space, source attachment and no emitter inheritance or ratePerUnit")
+		return localization.Errorf("event receivers require world space, source attachment and no emitter inheritance or ratePerUnit")
 	}
 	for i, e := range l.Events {
 		if e.Count < 1 || e.Count > MaxParticles {
-			return fmt.Errorf("events[%d].count must be in [1,%d]", i, MaxParticles)
+			return localization.Errorf("events[%d].count must be in [1,%d]", i, MaxParticles)
 		}
 		if !(e.InheritVelocity >= 0 && e.InheritVelocity <= 1) {
-			return fmt.Errorf("events[%d].inheritVelocity must be in [0,1]", i)
+			return localization.Errorf("events[%d].inheritVelocity must be in [0,1]", i)
 		}
 		if e.On == "trigger" {
 			if strings.TrimSpace(e.Name) == "" || e.Source != "" || e.InheritVelocity != 0 {
-				return fmt.Errorf("events[%d] trigger requires a name and no source or inherited velocity", i)
+				return localization.Errorf("events[%d] trigger requires a name and no source or inherited velocity", i)
 			}
 		} else if strings.TrimSpace(e.Source) == "" || e.Name != "" {
-			return fmt.Errorf("events[%d] requires a source layer and no trigger name", i)
+			return localization.Errorf("events[%d] requires a source layer and no trigger name", i)
 		}
 		switch e.On {
 		case "birth", "death", "collision", "trigger":
 			if e.Threshold != 0 {
-				return fmt.Errorf("events[%d].threshold requires threshold or distance", i)
+				return localization.Errorf("events[%d].threshold requires threshold or distance", i)
 			}
 		case "threshold":
 			if !(e.Threshold > 0 && e.Threshold < 1) {
-				return fmt.Errorf("events[%d].threshold must be strictly between 0 and 1", i)
+				return localization.Errorf("events[%d].threshold must be strictly between 0 and 1", i)
 			}
 		case "distance":
 			if !finite(e.Threshold) || e.Threshold <= 0 {
-				return fmt.Errorf("events[%d].threshold must be positive distance", i)
+				return localization.Errorf("events[%d].threshold must be positive distance", i)
 			}
 		default:
-			return fmt.Errorf("events[%d] unknown event %q", i, e.On)
+			return localization.Errorf("events[%d] unknown event %q", i, e.On)
 		}
 	}
 	return nil
@@ -129,10 +129,10 @@ func (p *Plan) compileEvents(layers []Layer) error {
 			}
 			j := slices.IndexFunc(layers, func(src Layer) bool { return src.Name == e.Source })
 			if j < 0 {
-				return fmt.Errorf("vfx: %q events[%d] missing source layer %q", l.Name, k, e.Source)
+				return localization.Errorf("vfx: %q events[%d] missing source layer %q", l.Name, k, e.Source)
 			}
 			if layers[j].Space == "local" || p.layers[j].strip.segments != 0 {
-				return fmt.Errorf("vfx: %q events[%d] needs a world-space source without strips", l.Name, k)
+				return localization.Errorf("vfx: %q events[%d] needs a world-space source without strips", l.Name, k)
 			}
 			dst.sources = append(dst.sources, j)
 			src := p.layers[j].eventPlan()
@@ -143,7 +143,7 @@ func (p *Plan) compileEvents(layers []Layer) error {
 				src.death = append(src.death, r)
 			case "collision":
 				if layers[j].Collision.Shape == "" {
-					return fmt.Errorf("vfx: %q events[%d] needs collision on %q", l.Name, k, e.Source)
+					return localization.Errorf("vfx: %q events[%d] needs collision on %q", l.Name, k, e.Source)
 				}
 				src.collision = append(src.collision, r)
 			case "distance":

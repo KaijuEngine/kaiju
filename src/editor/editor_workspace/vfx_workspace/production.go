@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/vfx"
 )
 
@@ -56,7 +57,7 @@ func (w *Workspace) productionFuncs() map[string]func(*document.Element) {
 			w.production.copied = slices.Clone(w.model.Data())
 			w.production.layer = w.inspectedLayer().Name
 			w.element("pasteTrack").UI.SetDisabled(false)
-			w.message("Copied " + w.production.layer + " with dependencies")
+			w.message(w.Host.Messages.FormatLabel("editor.vfx.status.copied", "Copied {layer} with dependencies", localization.Args{"layer": w.production.layer}))
 		},
 		"pasteTrack": func(*document.Element) { w.compose(w.production.copied, w.production.layer) },
 		"nestEffect": func(*document.Element) {

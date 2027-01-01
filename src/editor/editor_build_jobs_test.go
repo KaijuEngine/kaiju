@@ -21,6 +21,7 @@ import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/build_dialog"
 	"kaijuengine.com/editor/memento"
+	"kaijuengine.com/engine"
 )
 
 func TestBuildJobPreflight(t *testing.T) {
@@ -283,5 +284,29 @@ func TestBuildJobAttachment(t *testing.T) {
 		if strings.Contains(out.String(), key) || strings.Contains(out.String(), token) {
 			t.Fatal("credentials leaked into output")
 		}
+	}
+}
+
+func TestLocalizedBuildPreflight(t *testing.T) {
+	m, err := loadEditorMessages(os.DirFS(".."), "", "fr-CA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := &Editor{host: &engine.Host{Messages: m}}
+	ed.history.Initialize(8)
+	req := editor_action.Request{ID: ActionEditorBuild, Source: editor_action.SourceMenu}
+	if _, err := ed.planBuild(req); err == nil || !strings.Contains(err.Error(), "verrou") {
+		t.Fatalf("expected French feedback, got %v", err)
+	}
+	req.Source = editor_action.SourceMCP
+	if _, err := ed.planBuild(req); err == nil || err.Error() != "open a project with the editor write lock first" {
+		t.Fatalf("automation error must remain stable, got %v", err)
+	}
+	if got := buildFailureMessage(m, "stage changed before building"); !strings.Contains(got, "scène") {
+		t.Fatalf("expected French build failure, got %q", got)
+	}
+	const native = "build/tool: error 123 {name}"
+	if got := buildFailureMessage(m, native); got != native {
+		t.Fatalf("toolchain output changed to %q", got)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 func (w *Workspace) inputText(id string) string {
@@ -124,7 +125,7 @@ func (w *Workspace) applyRecipe(_ *document.Element) {
 	}
 	if w.edit(op) {
 		w.timeline.sel = timelineSelection{}
-		w.message("Applied " + op.Recipe + " as editable keys. Undo restores the previous motion.")
+		w.message(w.messages().FormatLabel("editor.animUI.recipe", "Applied {recipe} as editable keys. Undo restores the previous motion.", localization.Args{"recipe": w.recipeName(op.Recipe)}))
 	}
 }
 

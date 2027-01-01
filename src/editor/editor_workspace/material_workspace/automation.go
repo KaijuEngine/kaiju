@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -315,7 +316,7 @@ func (w *Workspace) Saved(s ms.State, id, revision string) error {
 		}
 		w.assetID, w.original, w.baseline = id, raw, w.state
 		w.changed()
-		w.status(fmt.Sprintf("Saved %s", w.ed.Cache().SourcePath(id)))
+		w.status(w.messages().FormatLabel("editor.material.more.saved", "Saved {path}", localization.Args{"path": w.ed.Cache().SourcePath(id)}))
 	}
 	return w.reloadMaterial(id)
 }

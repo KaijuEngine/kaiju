@@ -275,7 +275,7 @@ func (w *UIWorkspace) canvasDown(p matrix.Vec2, k *hid.Keyboard) {
 	if c.tool == "drawSample" {
 		value, err := canvasSample(c.png, c.point(p), c.viewport)
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		name := "background-color"
@@ -496,7 +496,7 @@ func (w *UIWorkspace) paintCanvas() {
 		detail = slices
 	}
 	if c.tool == "drawSample" {
-		detail = "Sample fill   /   Shift for text   /   Esc to exit"
+		detail = w.Host.Messages.Label("editor.studio.reportSample", "Sample fill   /   Shift for text   /   Esc to exit")
 	}
 	if active && detail != "" {
 		w.label("canvasReadout", detail)

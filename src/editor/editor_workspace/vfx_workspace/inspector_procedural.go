@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"kaijuengine.com/engine/effects"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -133,7 +134,7 @@ func (w *Workspace) refreshMotionHelp(kind string) {
 func (s *inspectorState) resizeField(m *vfx.Motion, value string) error {
 	side, err := strconv.Atoi(value)
 	if err != nil {
-		return fmt.Errorf("enter a grid side from 2 to 16")
+		return localization.Errorf("enter a grid side from 2 to 16")
 	}
 	grid, err := vfx.ResampleField(m.Points, side)
 	if err == nil {

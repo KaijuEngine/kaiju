@@ -3,7 +3,6 @@ package motion_workspace
 
 import (
 	"fmt"
-	"kaijuengine.com/localization"
 	"maps"
 	"math"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	runtime "kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
 )
@@ -121,7 +121,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 				action = "canvas"
 			}
 			if err := w.review(action); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 		},
 	}
@@ -360,7 +360,7 @@ func (w *Workspace) Update(dt float64) {
 	}
 	if err := w.draw(); err != nil {
 		w.pause()
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 func (w *Workspace) draw() error {

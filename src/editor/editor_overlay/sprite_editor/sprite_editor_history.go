@@ -9,6 +9,7 @@ package sprite_editor
 import (
 	"maps"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -110,7 +111,7 @@ func (o *SpriteEditorOverlay) undo() {
 	nextMetaJSON, _ := snap.meta.MarshalCompact()
 	o.applySnapshot(snap, prevMetaJSON == nextMetaJSON)
 	if snap.label != "" {
-		o.setStatus("Undid " + snap.label)
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.undo", "Undid {action}", localization.Args{"action": snap.label}))
 	} else {
 		o.setStatus(o.host.Messages.Label("editor.content.undidChange", "Undid change"))
 	}
@@ -126,7 +127,7 @@ func (o *SpriteEditorOverlay) redo() {
 	nextMetaJSON, _ := snap.meta.MarshalCompact()
 	o.applySnapshot(snap, prevMetaJSON == nextMetaJSON)
 	if snap.label != "" {
-		o.setStatus("Redid " + snap.label)
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.redo", "Redid {action}", localization.Args{"action": snap.label}))
 	} else {
 		o.setStatus(o.host.Messages.Label("editor.content.redidChange", "Redid change"))
 	}

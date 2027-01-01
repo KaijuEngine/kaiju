@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/navpreview"
 	"kaijuengine.com/engine/navdebug"
 	nav "kaijuengine.com/engine/systems/navigation"
+	"kaijuengine.com/localization"
 )
 
 // Send only changes to the presentation of this editor's own live game.
@@ -67,17 +68,30 @@ func inspectLiveNavigation(ctx context.Context, call mcp.Handler) (*liveNavigati
 }
 
 func (w *StageWorkspace) LiveNavigationEnabled() bool { return w.live.navigation.enabled }
-func (w *StageWorkspace) LiveNavigationLabel() string {
+func (w *StageWorkspace) LiveNavigationLabel() string { return w.liveNavigationLabel(w.messages()) }
+
+// Automation requests the original diagnostic while the panel uses the editor locale.
+func (w *StageWorkspace) liveNavigationLabel(m *localization.Messages) string {
 	if w.live.navigation.send == nil {
-		return w.messages().Label("editor.stage.liveFirst", "Run with live preview first")
+		return m.Label("editor.stage.liveFirst", "Run with live preview first")
 	}
 	if !w.LiveNavigationEnabled() {
-		return w.messages().Label("editor.stage.playOff", "Play overlay off")
+		return m.Label("editor.stage.playOff", "Play overlay off")
 	}
 	if label := w.live.last.navigation; label != "" {
-		return label
+		if m.Locale() == "" {
+			return label
+		}
+		if s := w.live.last.liveStats; s != nil && s.Error == "" && s.Visible && !s.Truncated {
+			status := "live"
+			if s.Probe != nil {
+				status = s.Probe.Status
+			}
+			return m.FormatLabel("editor.stage.ui.liveStats", "{status} · {charged}/{budget} · {dirty} dirty", localization.Args{"status": navStatusLabel(m, status), "charged": s.Metrics.Charged, "budget": s.Metrics.Budget, "dirty": s.Metrics.PendingLayers})
+		}
+		return navStatusLabel(m, label)
 	}
-	return w.messages().Label("editor.stage.waitingPlay", "Waiting for Play...")
+	return m.Label("editor.stage.waitingPlay", "Waiting for Play...")
 }
 
 func (w *StageWorkspace) ToggleLiveNavigation() {
@@ -141,4 +155,48 @@ func sendLiveNavigation(ctx context.Context, call mcp.Handler, p liveNavigationP
 		return "Play overlay off", nil
 	}
 	return "Play overlay active", nil
+}
+
+func navStatusLabel(m *localization.Messages, status string) string {
+	switch status {
+	case "arrived":
+		return m.Label("editor.stage.ui.arrived", "arrived")
+	case "add NavigationSettings and a NavigationSurface":
+		return m.Label("editor.stage.ui.needNav", "Add Navigation Settings and a Navigation Surface.")
+	case "expected minY < maxY within ±1000000, or both zero":
+		return m.Label("editor.stage.ui.invalidHeight", "Set Min Y below Max Y within ±1000000, or both to zero.")
+	case "navigation unavailable":
+		return m.Label("editor.stage.ui.navUnavailable", "Navigation unavailable.")
+	case "live":
+		return m.Label("editor.stage.ui.live", "live")
+	case "queued":
+		return m.Label("editor.stage.ui.queued", "queued")
+	case "off":
+		return m.Label("editor.stage.ui.off", "off")
+	case "baking":
+		return m.Label("editor.stage.ui.baking", "baking")
+	case "ready":
+		return m.Label("editor.stage.ui.ready", "ready")
+	case "failed":
+		return m.Label("editor.stage.ui.failed", "failed")
+	case "pending":
+		return m.Label("editor.stage.ui.pending", "pending")
+	case "complete":
+		return m.Label("editor.stage.ui.complete", "complete")
+	case "blocked":
+		return m.Label("editor.stage.ui.blocked", "blocked")
+	case "unreachable":
+		return m.Label("editor.stage.ui.unreachable", "unreachable")
+	case "partial":
+		return m.Label("editor.stage.ui.partial", "partial")
+	case "No Play diagnostics":
+		return m.Label("editor.stage.ui.noPlay", "No Play diagnostics")
+	case "Play overlay truncated":
+		return m.Label("editor.stage.ui.truncated", "Play overlay truncated")
+	case "Play overlay active":
+		return m.Label("editor.stage.ui.overlayActive", "Play overlay active")
+	case "Play overlay off":
+		return m.Label("editor.stage.playOff", "Play overlay off")
+	}
+	return status
 }

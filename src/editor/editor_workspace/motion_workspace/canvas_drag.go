@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/engine/motion"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -26,7 +27,7 @@ func (w *Workspace) startGhost(d *canvasDrag) {
 	}
 	if err != nil {
 		out.Close()
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		return
 	}
 	d.ghost = out
@@ -124,7 +125,9 @@ func (w *Workspace) canvasEdits(d *canvasDrag, p matrix.Vec2, k *hid.Keyboard) (
 		s := w.shape(id)
 		shift, ok := d.before.ParentDelta(id, delta)
 		if !ok || s == nil {
-			return nil, fmt.Errorf("cannot transform %s at this time", id)
+			return nil, &displayError{fmt.Errorf("cannot transform %s at this time", id), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.CannotTransformObjectAtThisTime", "cannot transform {object} at this time", localization.Args{"object": id})
+			}}
 		}
 		var e edit
 		var err error
@@ -252,7 +255,7 @@ func (w *Workspace) canvasMove(p matrix.Vec2, k *hid.Keyboard, m *hid.Mouse) {
 		}
 		if err != nil {
 			w.cancelCanvas()
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 	}
@@ -280,7 +283,7 @@ func (w *Workspace) canvasMove(p matrix.Vec2, k *hid.Keyboard, m *hid.Mouse) {
 		w.track = d.edits[0].ID
 		w.timing.previous, w.timing.key = w.track, d.key
 		w.revealTrack()
-		w.message(fmt.Sprintf("Auto Key   •   Frame %.0f   •   Drag at another frame to animate", w.time*w.comp.FPS))
+		w.message(w.messages().FormatLabel("editor.animUI.frameAuto", "Auto Key   •   Frame {frame}   •   Drag at another frame to animate", localization.Args{"frame": fmt.Sprintf("%.0f", w.time*w.comp.FPS)}))
 	} else if d.mode == "motion" {
 		w.timing.key = d.key
 		w.seek(d.playAt)

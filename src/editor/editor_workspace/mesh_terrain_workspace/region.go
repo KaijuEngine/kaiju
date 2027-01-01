@@ -3,6 +3,7 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
+	"kaijuengine.com/localization"
 	"strconv"
 
 	mt "kaijuengine.com/editor/mesh_terrain"
@@ -83,7 +84,7 @@ func (v *terrainViewport) syncRegion(s *mt.Session) *workspaceRegion {
 	r := v.activeRegion()
 	if r != nil {
 		r.sync(s)
-		v.w.label("regionStatus", fmt.Sprintf("Region · %d of %d faces · edits keep full reach", len(r.faces), len(s.Mesh.Indices)/3))
+		v.w.label("regionStatus", v.w.messages().FormatLabel("editor.terrain.report.area", "Region · {n} of {total} faces · edits keep full reach", localization.Args{"n": len(r.faces), "total": len(s.Mesh.Indices) / 3}))
 	} else if v.region != nil {
 		v.region.source, v.region.mesh, v.region.faces = nil, mt.Mesh{}, nil
 		v.w.label("regionStatus", v.w.messages().Label("editor.terrain.regionPausedForThisTool", "Region paused for this tool"))

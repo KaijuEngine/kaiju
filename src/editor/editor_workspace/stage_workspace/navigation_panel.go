@@ -289,7 +289,7 @@ func (p *navigationPanel) refreshControls(s navpreview.State) {
 }
 
 func (p *navigationPanel) refreshLabels(s navpreview.State) {
-	status := fmt.Sprintf("%s · %s %d", s.Status, p.w.messages().Label("editor.stage.tiles", "Tiles"), s.Tiles)
+	status := fmt.Sprintf("%s · %s %d", navStatusLabel(p.w.messages(), s.Status), p.w.messages().Label("editor.stage.tiles", "Tiles"), s.Tiles)
 	if s.PendingLayers > 0 {
 		status += fmt.Sprintf(" · %s %d", p.w.messages().Label("editor.stage.dirtyLayers", "Dirty layers"), s.PendingLayers)
 	}
@@ -297,10 +297,10 @@ func (p *navigationPanel) refreshLabels(s navpreview.State) {
 		status = p.w.messages().Label("editor.stage.limit", "Display limit reached · narrow the view")
 	}
 	if s.Error != "" {
-		status = s.Error
+		status = navStatusLabel(p.w.messages(), s.Error)
 	}
 	if p.message != "" {
-		status = p.message
+		status = navStatusLabel(p.w.messages(), p.message)
 	}
 	p.el("navState").InnerLabel().SetText(status)
 	path := p.w.messages().Label("editor.stage.probeMesh", "Probe a path on the mesh")
@@ -314,7 +314,7 @@ func (p *navigationPanel) refreshLabels(s navpreview.State) {
 	case s.PathStatus == "unreachable":
 		path = p.w.messages().Label("editor.stage.unreachable", "Destination unreachable")
 	case s.PathStatus != "":
-		path = fmt.Sprintf("%s · %s · %.2f m", p.w.messages().Label("editor.stage.path", "Path"), s.PathStatus, s.Distance)
+		path = fmt.Sprintf("%s · %s · %.2f m", p.w.messages().Label("editor.stage.path", "Path"), navStatusLabel(p.w.messages(), s.PathStatus), s.Distance)
 	}
 	p.el("navPath").InnerLabel().SetText(path)
 	play := p.el("navPlay")

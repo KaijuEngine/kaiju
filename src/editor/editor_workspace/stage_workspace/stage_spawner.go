@@ -227,7 +227,7 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		w.spawnMesh(cc, hit)
 	case content_database.Terrain:
 		if _, err := editor_workspace.DropMeshTerrain(w.ed, cc, hit); err != nil {
-			slog.Error("Could not place terrain: "+err.Error(), "id", cc.Id())
+			slog.Error(w.messages().Label("editor.stage.ui.terrain", "Could not place terrain"), "id", cc.Id(), "error", err)
 		}
 	case content_database.Template:
 		w.spawnTemplate(cc, hit)

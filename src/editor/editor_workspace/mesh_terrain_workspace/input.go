@@ -476,7 +476,7 @@ func (v *terrainViewport) update(dt float64) {
 	if v.drag != nil && (left || !oneClick && v.drag.nextStamp(w.op.Brush, moved, dt)) {
 		if err := v.stroke(hit, ray, kb.HasShift(), kb.HasCtrlOrMeta()); err != nil {
 			v.finishStroke(true)
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 		}
 	}
 	if oneClick {

@@ -1,10 +1,10 @@
 package vfx
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -31,16 +31,16 @@ type spatialPlan struct {
 
 func validateSpatial(l Layer) error {
 	if l.Space != "" && l.Space != "world" && l.Space != "local" {
-		return fmt.Errorf("space must be world or local")
+		return localization.Errorf("space must be world or local")
 	}
 	if !(l.InheritVelocity >= 0 && l.InheritVelocity <= 1) {
-		return fmt.Errorf("inheritVelocity must be in [0,1]")
+		return localization.Errorf("inheritVelocity must be in [0,1]")
 	}
 	if !(l.RatePerUnit >= 0 && l.RatePerUnit <= MaxParticles) {
-		return fmt.Errorf("ratePerUnit must be in [0,%d]", MaxParticles)
+		return localization.Errorf("ratePerUnit must be in [0,%d]", MaxParticles)
 	}
 	if l.Aim != "" && (l.Appearance.Shape != "beam" || strings.TrimSpace(l.Aim) != l.Aim) {
-		return fmt.Errorf("aim requires a beam and a nonblank anchor name")
+		return localization.Errorf("aim requires a beam and a nonblank anchor name")
 	}
 	switch l.Attach {
 	case "", "source", "target":
@@ -53,7 +53,7 @@ func validateSpatial(l Layer) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("invalid attach %q, expected source, target, anchor:name, layer:name, particle:name or end:name", l.Attach)
+	return localization.Errorf("invalid attach %q, expected source, target, anchor:name, layer:name, particle:name or end:name", l.Attach)
 }
 
 // AnchorIndex resolves a named input at binding time. -1 indicates an unknown input.
@@ -93,17 +93,17 @@ func (p *Plan) compileAttachments(layers []Layer) error {
 		case "layer", "particle", "end":
 			j := slices.IndexFunc(layers, func(other Layer) bool { return other.Name == name })
 			if j < 0 {
-				return fmt.Errorf("vfx: layer %q references missing layer %q", l.Name, name)
+				return localization.Errorf("vfx: layer %q references missing layer %q", l.Name, name)
 			}
 			a.kind, a.index = layerAttachment, j
 			if prefix == "end" {
 				if layers[j].Appearance.Shape != "beam" {
-					return fmt.Errorf("vfx: %q is not a beam", name)
+					return localization.Errorf("vfx: %q is not a beam", name)
 				}
 				a.kind = endAttachment
 			} else if prefix == "particle" {
 				if layers[j].Capacity != 1 {
-					return fmt.Errorf("vfx: particle attachment %q requires capacity 1", name)
+					return localization.Errorf("vfx: particle attachment %q requires capacity 1", name)
 				}
 				a.kind = particleAttachment
 			}
@@ -132,7 +132,7 @@ func (p *Plan) compileAttachments(layers []Layer) error {
 			return nil
 		}
 		if mark[i] == 1 {
-			return fmt.Errorf("vfx: event or attachment cycle at %q", layers[i].Name)
+			return localization.Errorf("vfx: event or attachment cycle at %q", layers[i].Name)
 		}
 		mark[i] = 1
 		if e := p.layers[i].events; e != nil {

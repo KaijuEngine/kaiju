@@ -232,7 +232,7 @@ func (w *Workspace) refreshInspector() {
 	w.fx("Value").Parent.Value().SetAttribute("title", w.curveValueHelp(s.channel, l.Appearance.Shape))
 	recipe := w.model.Recipe(w.selected)
 	w.fx("Recipe").UI.SetVisibility(recipe != "")
-	w.fx("Recipe").InnerLabel().SetText(recipe)
+	w.fx("Recipe").InnerLabel().SetText(w.recipeDescription(recipe))
 	s.motion = w.showPage("Motion", s.motion, len(l.Motion))
 	w.refreshAttachments(l)
 	w.refreshEvents(l)
@@ -265,7 +265,11 @@ func (w *Workspace) refreshInspector() {
 		picker.PickOptionWithoutEvent(-1)
 		picker.Caption().SetText(texture)
 	}
-	w.fx("Texture").SetAttribute("title", cmp.Or(texture, w.Host.Messages.Label("editor.vfx.inspector.chooseABuiltInTexture", "Choose a built-in texture")))
+	textureTitle := texture
+	if builtin {
+		textureTitle = w.textureLabel(info)
+	}
+	w.fx("Texture").SetAttribute("title", cmp.Or(textureTitle, w.Host.Messages.Label("editor.vfx.inspector.chooseABuiltInTexture", "Choose a built-in texture")))
 	w.fx("Flipbook").UI.SetVisibility(texture != "" && (!builtin || info.Flipbook != (vfx.Flipbook{})))
 	w.fx("Columns").UI.SetDisabled(builtin)
 	w.fx("Rows").UI.SetDisabled(builtin)
@@ -416,11 +420,7 @@ func (w *Workspace) submitInspector(e *document.Element) {
 		if i, err := strconv.Atoi(text); err == nil && i >= 1 && i <= n {
 			*index = i - 1
 		} else {
-			if w.Host.Messages != nil {
-				w.message(w.Host.Messages.Format("editor.vfx.inspector.indexRange", localization.Args{"max": n}))
-			} else {
-				w.message(fmt.Sprintf("Enter an index from 1 to %d", n))
-			}
+			w.message(w.Host.Messages.FormatLabel("editor.vfx.inspector.indexRange", "Enter an index from 1 to {max}", localization.Args{"max": n}))
 		}
 		w.refreshInspector()
 		return
@@ -453,7 +453,7 @@ func (w *Workspace) submitInspector(e *document.Element) {
 		err = w.inspector.setField(&next, id, text)
 	}
 	if err != nil {
-		w.message(fmt.Sprintf("%s: %v", id, err))
+		w.message(id + " · " + w.diagnostic(err))
 		w.refreshInspector()
 		return
 	}
@@ -516,7 +516,7 @@ func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
 	case *bool:
 		*p, err = strconv.ParseBool(value)
 	default:
-		return fmt.Errorf("unknown inspector field")
+		return localization.Errorf("unknown inspector field")
 	}
 	// A helix needs a nonzero radius and turn count in the same edit.
 	if err == nil && (id == "Coil" || id == "Turns") {
@@ -563,7 +563,7 @@ func inspectorNumber(text string) (matrix.Float, error) {
 	f, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(text), ",", "."), matrix.FloatBits)
 	// Preserve authored precision, but reject overflow in GPU parameters.
 	if err != nil || matrix.IsNaN(f) || matrix.IsInf(float32(f), 0) {
-		return 0, fmt.Errorf("enter a finite number")
+		return 0, localization.Errorf("enter a finite number")
 	}
 	return matrix.Float(f), nil
 }

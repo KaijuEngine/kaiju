@@ -18,13 +18,13 @@ import (
 func TestCameraPassInspectorAdd(t *testing.T) {
 	var p lighting.Post
 	for i := range lighting.MaxCameraPasses {
-		idx, err := addCameraPass(&p, "blur")
+		idx, err := addCameraPass(nil, &p, "blur")
 		if err != nil || idx != i || !p.Enabled || p.Validate() != nil {
 			t.Fatal(i, err, p.Validate())
 		}
 	}
 	before := p
-	if _, err := addCameraPass(&p, "blur"); err == nil || before != p {
+	if _, err := addCameraPass(nil, &p, "blur"); err == nil || before != p {
 		t.Fatal("full stack replaced an existing pass")
 	}
 }
@@ -159,13 +159,13 @@ func TestRayTracingFooter(t *testing.T) {
 	stats := rendering.RayTracingStats{}
 	hardware := rendering.RayTracingCapabilities{DeviceEnabled: true}
 	software := rendering.RayTracingCapabilities{SoftwareGI: true}
-	if !strings.Contains(rayTiming(rendering.RayTracingCapabilities{}, stats, nil), "raster") ||
-		!strings.Contains(rayTiming(hardware, stats, nil), "No ray tracing pass") ||
-		!strings.Contains(rayTiming(software, stats, nil), "Software GI idle") {
+	if !strings.Contains(rayTiming(nil, rendering.RayTracingCapabilities{}, stats, nil), "raster") ||
+		!strings.Contains(rayTiming(nil, hardware, stats, nil), "No ray tracing pass") ||
+		!strings.Contains(rayTiming(nil, software, stats, nil), "Software GI idle") {
 		t.Fatal("indicate the difference between fallback and an idle device")
 	}
 	stats.Dispatched, stats.Instances, stats.LocalLights = true, 25, 2
-	label := rayTiming(hardware, stats, []rendering.GPUPassTiming{
+	label := rayTiming(nil, hardware, stats, []rendering.GPUPassTiming{
 		{Name: "ray_build", Duration: time.Millisecond / 4},
 		{Name: "ray_effects", Duration: 2 * time.Millisecond},
 	})
@@ -178,7 +178,7 @@ func TestRayTracingFooter(t *testing.T) {
 	stats.GIQuality = "medium"
 	stats.SurfaceWidth, stats.SurfaceHeight = 160, 90
 	stats.TraceWidth, stats.TraceHeight = 1280, 720
-	label = rayTiming(software, stats, []rendering.GPUPassTiming{
+	label = rayTiming(nil, software, stats, []rendering.GPUPassTiming{
 		{Name: "ray_indirect", Duration: time.Millisecond},
 		{Name: "ray_indirect", Duration: time.Millisecond / 2},
 	})
@@ -189,12 +189,12 @@ func TestRayTracingFooter(t *testing.T) {
 	}
 	stats.SoftwareGI, stats.DedicatedPipeline = false, true
 	stats.SurfaceWidth, stats.SurfaceHeight = stats.TraceWidth, stats.TraceHeight
-	label = rayTiming(hardware, stats, nil)
+	label = rayTiming(nil, hardware, stats, nil)
 	if !strings.Contains(label, "Ray pipeline") || !strings.Contains(label, "No indirect timing") || strings.Count(label, "1280×720") != 1 {
 		t.Fatal(label)
 	}
 	stats.DedicatedPipeline, stats.GlobalIllumination, stats.Reflections = false, false, true
-	if label := rayTiming(hardware, stats, nil); !strings.Contains(label, "Ray queries") || strings.Contains(label, "GI grid") {
+	if label := rayTiming(nil, hardware, stats, nil); !strings.Contains(label, "Ray queries") || strings.Contains(label, "GI grid") {
 		t.Fatal("reflection-only preview", label)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -154,7 +155,9 @@ func canvasTransform(s fields, tracks []any, mode string, from, to matrix.Vec2, 
 		}
 		p := t["property"]
 		if mode == "scale" && (p == "scale" || p == "scaleX" || p == "scaleY") || mode == "rotation" && (p == "rotation" || p == "follow" && t["orient"] == true) {
-			return edit{}, fmt.Errorf("%s is animated • edit the track or transform a parent group", mode)
+			return edit{}, &displayError{fmt.Errorf("%s is animated • edit the track or transform a parent group", mode), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.FieldIsAnimatedEditTheTrackOrTransformA", "{field} is animated • edit the track or transform a parent group", localization.Args{"field": w.motionLabel(mode)})
+			}}
 		}
 	}
 	if mode == "rotation" {

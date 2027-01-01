@@ -80,6 +80,19 @@ func checkTerrainControls(t *testing.T, messages *localization.Messages) {
 			ids[id] = attrs
 		}
 	}
+	if messages.Locale() == "de" {
+		// Row IDs and the underlying tool choices must survive localization.
+		if help := ids["rowopSectionQuads"]["title"]; help == "" || help != messages.Text("editor.terrain.help.opSectionQuads") {
+			t.Errorf("section resolution help not localized: %q", help)
+		}
+		scaleModes := choices("foliage", "plantScaling")
+		if scaleModes[0] != "uniform" || terrainChoice(messages, scaleModes[0]) == scaleModes[0] {
+			t.Errorf("expected localized caption and stable scale mode: %v", scaleModes)
+		}
+		if guidance := terrainInstruction(messages, instruction("drawSpline")); guidance == instruction("drawSpline") || strings.Contains(guidance, "editor.terrain.") {
+			t.Errorf("untranslated spline instructions: %q", guidance)
+		}
+	}
 	if ids["open"]["onclick"] != "open" || ids["sources"] != nil {
 		t.Fatal("expected the Open Terrain button in place of the old source list")
 	}

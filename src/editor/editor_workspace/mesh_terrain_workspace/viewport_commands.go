@@ -41,7 +41,7 @@ func (v *terrainViewport) elementInput(hit terrainHit, ok, left, shift, ctrl boo
 	}
 	next, err := v.graph.change(v.elements.IDs, ids, action)
 	if err != nil {
-		v.w.status(err.Error())
+		v.w.status(v.w.terrainDiagnostic(err))
 		return
 	}
 	v.elements.IDs = next
@@ -59,7 +59,7 @@ func (v *terrainViewport) chooseEdit(action string, amount matrix.Float) {
 	e := v.graph.resolve(v.elements)
 	e.Action, e.Amount = action, amount
 	if _, _, _, err := e.ElementFrame(&w.session.Mesh); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	w.selectTool("transform")
@@ -95,7 +95,7 @@ func (v *terrainViewport) chooseSectionEdit(tool string) {
 		return
 	}
 	if err := op.ValidateSelection(&w.session.Mesh); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	w.selectTool(tool)
@@ -108,12 +108,12 @@ func (w *Workspace) viewSelect(id string, choices []string, current string) {
 	sel := w.el(id).UI.ToSelect()
 	sel.ClearOptions()
 	for _, name := range choices {
-		sel.AddOption(name, name)
+		sel.AddOption(terrainChoice(w.messages(), name), name)
 	}
 	if current == "" {
 		sel.PickOptionWithoutEvent(0)
 	} else {
-		sel.PickOptionByLabelWithoutEvent(current)
+		sel.PickOptionWithoutEvent(slices.Index(choices, current))
 	}
 }
 
@@ -130,7 +130,7 @@ func (v *terrainViewport) syncElements() {
 		w.viewSelect("elementDrag", []string{"click", "path"}, v.elements.Drag)
 		w.viewSelect("elementFrame", []string{"object", "geometry"}, v.elements.Frame)
 		w.el("elementLocked").UI.ToCheckbox().SetCheckedWithoutEvent(v.elements.Locked)
-		w.label("elementCount", terrainText{w.messages()}.Format("editor.terrain.countSelected", "{count} selected", localization.Args{"count": len(v.elements.IDs)}))
+		w.label("elementCount", w.messages().FormatLabel("editor.terrain.countSelected", "{count} selected", localization.Args{"count": len(v.elements.IDs)}))
 		w.el("elementIDs").UI.ToInput().SetTextWithoutEvent(idList(v.elements.IDs))
 	}
 	w.viewSelect("elementGizmo", gizmoModes, v.elements.Gizmo)
@@ -283,7 +283,7 @@ func (v *terrainViewport) elementControl(e *document.Element) {
 		}
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 	v.syncElements()
 }

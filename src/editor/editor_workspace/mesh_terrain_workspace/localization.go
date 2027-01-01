@@ -1,26 +1,6 @@
 package mesh_terrain_workspace
 
-import (
-	"fmt"
-	"strings"
-
-	"kaijuengine.com/localization"
-)
-
-// Standalone workspaces can run without an editor catalog. Like Label, keep
-// their English copy and substitute each named argument exactly once per match.
-type terrainText struct{ messages *localization.Messages }
-
-func (t terrainText) Format(key, english string, args localization.Args) string {
-	if t.messages.Locale() != "" {
-		return t.messages.Format(key, args)
-	}
-	pairs := make([]string, 0, 2*len(args))
-	for name, value := range args {
-		pairs = append(pairs, "{"+name+"}", fmt.Sprint(value))
-	}
-	return strings.NewReplacer(pairs...).Replace(english)
-}
+import "kaijuengine.com/localization"
 
 func (w *Workspace) messages() *localization.Messages {
 	if w.Host == nil {

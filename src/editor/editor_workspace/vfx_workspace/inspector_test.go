@@ -116,6 +116,38 @@ func TestLocalizedInspectorPreservesAuthoredValues(t *testing.T) {
 	}
 }
 
+func TestLocalizedVFXMetadataAndDiagnostics(t *testing.T) {
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := messages.SetLocale("de"); err != nil {
+		t.Fatal(err)
+	}
+	w := headlessWorkspaceWithMessages(t, messages)
+	for _, preset := range vfx.Library() {
+		got := w.displayPreset(preset)
+		if got.ID != preset.ID || got.Description == preset.Description || got.Category == preset.Category {
+			t.Fatalf("preset metadata for %q lost its identity or translation: %+v", preset.ID, got)
+		}
+	}
+	picker := w.element("vfxPreset").UI.ToSelect()
+	picker.PickOptionByLabelWithoutEvent("Lagerfeuer im Wind")
+	if picker.Value() != "campfire" {
+		t.Fatalf("localized name resolved to %q", picker.Value())
+	}
+	layer := vfx.Smoke("100% {name}")
+	layer.Lifetime = matrix.Vec2{2, 1}
+	_, err = vfx.Compile(vfx.NewEffect("Validation", layer))
+	if err == nil || !strings.Contains(err.Error(), "lifetime must be") {
+		t.Fatalf("unexpected source error: %v", err)
+	}
+	got := w.diagnostic(err)
+	if !strings.Contains(got, "Lebensdauer") || !strings.Contains(got, layer.Name) || !strings.Contains(got, "Ebene 0") {
+		t.Fatalf("localized validation failed to preserve context: %q", got)
+	}
+}
+
 func TestInspectorQualityPriority(t *testing.T) {
 	w := headlessWorkspace(t)
 	w.refreshInspector()

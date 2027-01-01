@@ -394,7 +394,7 @@ func (w *Workspace) presentTiming() {
 		var err error
 		tex, err = cache.InsertRawTexture(key, img.Pix, tw, th, textures.TextureFilterLinear)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 	} else {

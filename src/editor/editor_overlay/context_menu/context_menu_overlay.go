@@ -63,7 +63,7 @@ func Show(host *engine.Host, options []ContextMenuOption, screenPos matrix.Vec2,
 
 	if len(options) == 0 {
 		options = append(options, ContextMenuOption{
-			Label: "No actions available",
+			Label: host.Messages.Label("editor.shared.noActions", "No actions available"),
 			Call: func() {
 				// do nothing , just consume the event
 			},

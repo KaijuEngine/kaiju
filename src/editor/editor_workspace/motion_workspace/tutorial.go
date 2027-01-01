@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/editor/authoring/motiondoc"
+	"kaijuengine.com/localization"
 )
 
 // Lessons inspect the live selection and committed tracks. They never write
@@ -60,7 +61,9 @@ func (w *Workspace) tutorialControl(action, lesson string) error {
 			lesson = "move"
 		}
 		if len(lessons[lesson]) == 0 {
-			return fmt.Errorf("unknown lesson %q", lesson)
+			return &displayError{fmt.Errorf("unknown lesson %q", lesson), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.UnknownLessonName", "unknown lesson {name}", localization.Args{"name": fmt.Sprintf("%q", lesson)})
+			}}
 		}
 		*l = lessonState{name: lesson, cue: l.cue}
 	case "next", "back":
@@ -79,7 +82,9 @@ func (w *Workspace) tutorialControl(action, lesson string) error {
 	case "close":
 		l.name = ""
 	default:
-		return fmt.Errorf("unknown tutorial action %q", action)
+		return &displayError{fmt.Errorf("unknown tutorial action %q", action), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.UnknownTutorialActionAction", "unknown tutorial action {action}", localization.Args{"action": fmt.Sprintf("%q", action)})
+		}}
 	}
 	w.refresh()
 	return nil
@@ -100,7 +105,7 @@ func (w *Workspace) lessonAction(e *element) {
 		lesson = e.UI.ToSelect().Value()
 	}
 	if err := w.tutorialControl(e.Attribute("data-action"), lesson); err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 func (w *Workspace) refreshLesson() {

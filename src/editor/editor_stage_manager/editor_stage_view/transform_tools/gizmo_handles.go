@@ -6,7 +6,10 @@
 
 package transform_tools
 
-import "kaijuengine.com/matrix"
+import (
+	"kaijuengine.com/localization"
+	"kaijuengine.com/matrix"
+)
 
 type gizmoHandles struct {
 	previous, hot gizmoHandle
@@ -48,19 +51,19 @@ func axisTowardViewer(f *gizmoFrame, axis int) bool {
 	return handleCross(f.axes[(axis+1)%3], f.axes[(axis+2)%3]) > 0
 }
 
-func moveAxisLabel(f *gizmoFrame, axis int) string {
-	space := "World"
+func moveAxisLabel(m *localization.Messages, f *gizmoFrame, axis int) string {
+	space := m.Label("editor.world", "World")
 	if !f.basis.IsZero() {
-		space = "Local"
+		space = m.Label("editor.local", "Local")
 	}
 	label := space + [3]string{" +X", " +Y", " +Z"}[axis]
 	if !depthAxis(f, axis) {
 		return label
 	}
 	if axisTowardViewer(f, axis) {
-		return label + " toward you"
+		return label + " " + m.Label("editor.stage.ui.toward", "toward you")
 	}
-	return label + " away from you"
+	return label + " " + m.Label("editor.stage.ui.away", "away from you")
 }
 
 // Give the end-on control its own spot in the empty quadrant opposite the
@@ -291,7 +294,7 @@ func (h *gizmoHandles) draw(c *gizmoCanvas, f *gizmoFrame, hover gizmoHandle) {
 	color, hot := h.style(f, pad)
 	drawPad(c, f.center, color, hot, pad)
 	if f.active.kind == ToolStateNone && hover.kind == ToolStateMove && !hover.plane && hover.axis < 3 {
-		c.label(f.readoutPosition(), moveAxisLabel(f, hover.axis), axisColor(hover.axis))
+		c.label(f.readoutPosition(), moveAxisLabel(c.messages(), f, hover.axis), axisColor(hover.axis))
 	}
 }
 

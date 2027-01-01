@@ -8,6 +8,7 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
@@ -31,16 +32,18 @@ func (w *Workspace) items() []paletteItem {
 	switch w.catalog {
 	case "Materials":
 		for _, p := range ms.Presets() {
-			add(p.Name, p.Category, p.Description, func() { w.confirm(func() { w.preset(p.ID) }) })
+			add(libraryTerm(w.messages(), p.Name), p.Category, presetDescription(w.messages(), p.ID, p.Description), func() { w.confirm(func() { w.preset(p.ID) }) })
+			items[len(items)-1].search = p.Name + " " + p.ID + " " + p.Category + " " + p.Description
 		}
 	case "Effects":
 		for _, e := range ms.Effects() {
-			add(e.Name, e.Category, e.Description, func() { w.addEffect(e.ID, -1) })
+			add(libraryTerm(w.messages(), e.Name), e.Category, effectDescription(w.messages(), e.ID, e.Description), func() { w.addEffect(e.ID, -1) })
 			items[len(items)-1].drag = e.ID
+			items[len(items)-1].search = e.Name + " " + e.ID + " " + e.Category + " " + e.Description
 		}
 	case "Nodes":
 		if w.graph.Scope() == "" && m.SupportsBakeOutput(w.state.Doc.Domain) {
-			add("Connect Bake Output", "Baked GI", "Link surface channels to empty bake pins. Replace individual links to change only the baked lighting.", func() {
+			add(w.messages().Label("editor.material.more.bake", "Connect Bake Output"), "Baked GI", w.messages().Label("editor.material.more.bakeHint", "Link surface channels to empty bake pins. Replace individual links to change only the baked lighting."), func() {
 				if w.tab != "graph" {
 					w.showTab("graph")
 				}
@@ -51,14 +54,14 @@ func (w *Workspace) items() []paletteItem {
 			})
 		}
 		if w.graph.Scope() == "" && w.state.Doc.Domain == m.DomainSurface {
-			add("RVT Sample group", "Runtime Virtual Texture", "Add the page table, atlas, world position and decoded sample outputs.", func() { w.addRVT(false) })
-			add("Connect RVT Output", "Runtime Virtual Texture", "Wire the surface color, roughness and normal to available runtime virtual texture output pins.", func() { w.addRVT(true) })
+			add(w.messages().Label("editor.material.more.sample", "RVT Sample group"), "Runtime Virtual Texture", w.messages().Label("editor.material.more.sampleHint", "Add the page table, atlas, world position and decoded sample outputs."), func() { w.addRVT(false) })
+			add(w.messages().Label("editor.material.more.output", "Connect RVT Output"), "Runtime Virtual Texture", w.messages().Label("editor.material.more.outputHint", "Wire the surface color, roughness and normal to available runtime virtual texture output pins."), func() { w.addRVT(true) })
 		}
 		if w.graph.Scope() == "" && w.state.Doc.Domain != m.DomainCamera {
 			names := w.terrainChannelNames()
 			for _, slot := range ms.TerrainChannels(names) {
-				add(slot.Name+"  ·  "+slot.Texture+"."+slot.Component, "Mesh Terrain weights",
-					fmt.Sprintf("Add %s as an editable scalar sampled from %s.%s. Connect one channel from each page before publishing.", slot.Name, slot.Texture, slot.Component),
+				add(slot.Name+"  ·  "+slot.Texture+"."+slot.Component, "Mesh Terrain Weights",
+					w.messages().FormatLabel("editor.material.more.terrainHint", "Add {name} as an editable scalar sampled from {slot}. Connect one channel from each page before publishing.", localization.Args{"name": slot.Name, "slot": slot.Texture + "." + slot.Component}),
 					func() { w.addTerrainSample(names, slot.Name) })
 			}
 		}
@@ -74,7 +77,7 @@ func (w *Workspace) items() []paletteItem {
 			if w.state.Doc.Domain == m.DomainCamera && op.Name == "time" {
 				category = "Camera Effect"
 			}
-			add(op.Name, category, op.Description, func() { node(m.Node{Op: op.Name}) })
+			add(op.Name, category, opDescription(w.messages(), op.Name, op.Description), func() { node(m.Node{Op: op.Name}) })
 			item := &items[len(items)-1]
 			item.search = strings.Join(op.Aliases, " ")
 			if typ != "" && slices.ContainsFunc(op.Signatures, func(s m.Signature) bool { return slices.Contains(s.Inputs, typ) }) {
@@ -83,7 +86,7 @@ func (w *Workspace) items() []paletteItem {
 			}
 		}
 		if w.state.Doc.Domain != m.DomainCamera {
-			add("interpolate", "Vertex", "Interpolate a vertex result over the surface.", func() { node(m.Node{Op: "interpolate"}) })
+			add("interpolate", "Vertex", w.messages().Label("editor.material.more.interpolate", "Interpolate a vertex result over the surface."), func() { node(m.Node{Op: "interpolate"}) })
 		}
 		slices.SortStableFunc(items, func(a, b paletteItem) int {
 			if strings.HasPrefix(a.category, "Connect ") != strings.HasPrefix(b.category, "Connect ") {
@@ -95,23 +98,23 @@ func (w *Workspace) items() []paletteItem {
 			return strings.Compare(a.category, b.category)
 		})
 	case "Functions":
-		add("Import from material", "Project", "Copy the functions and dependencies from another Studio asset.", w.importFunctions)
+		add(libraryTerm(w.messages(), "Import from material"), "Project", w.messages().Label("editor.material.more.import", "Copy the functions and dependencies from another Studio asset."), w.importFunctions)
 		for _, f := range w.state.Doc.Functions {
-			name := f.Label
+			name := w.libraryName(f.ID, f.Label)
 			if name == "" {
 				name = f.ID
 			}
-			add("Edit "+name, "Functions", "Open the shared graph for function "+f.ID+". Edits affect all its calls.", func() { w.enter(f.ID) })
-			add("+ Call "+name, "Functions", fmt.Sprintf("Insert a call with %d inputs that returns %s.", len(f.Inputs), f.Output), func() { node(m.Node{Op: "call", Ref: f.ID}) })
+			add(w.messages().FormatLabel("editor.material.more.edit", "Edit {name}", localization.Args{"name": name}), "Functions", w.messages().FormatLabel("editor.material.more.function", "Open the shared graph for function {id}. Edits affect all its calls.", localization.Args{"id": f.ID}), func() { w.enter(f.ID) })
+			add(w.messages().FormatLabel("editor.material.more.call", "+ Call {name}", localization.Args{"name": name}), "Functions", w.messages().FormatLabel("editor.material.more.callHint", "Insert a call with {count} inputs that returns {type}.", localization.Args{"count": len(f.Inputs), "type": f.Output}), func() { node(m.Node{Op: "call", Ref: f.ID}) })
 			if f.ID == w.graph.Scope() {
 				for _, p := range f.Inputs {
-					add("+ Input "+p.ID, "Functions", "Insert a reference to this function's "+string(p.Type)+" input.", func() { node(m.Node{Op: "input", Ref: p.ID}) })
+					add(w.messages().FormatLabel("editor.material.more.input", "+ Input {name}", localization.Args{"name": p.ID}), "Functions", w.messages().FormatLabel("editor.material.more.inputHint", "Insert a reference to this function's {type} input.", localization.Args{"type": p.Type}), func() { node(m.Node{Op: "input", Ref: p.ID}) })
 				}
 			}
 		}
 	case "Values":
 		if w.state.Doc.Domain != m.DomainCamera {
-			add("Texture from Content", "Project", "Create a color texture parameter from a project asset.", func() {
+			add(libraryTerm(w.messages(), "Texture from Content"), "Project", w.messages().Label("editor.material.more.texture", "Create a color texture parameter from a project asset."), func() {
 				w.pick("Texture", func(asset string) {
 					id := ms.UniqueParameter(&w.state.Doc, "albedo")
 					if w.tab != "graph" {
@@ -133,7 +136,7 @@ func (w *Workspace) items() []paletteItem {
 			if color {
 				name = "Gradient"
 			}
-			add(name, "Ramps", "Editable three-stop function. Connect a float to position.", func() {
+			add(libraryTerm(w.messages(), name), "Ramps", w.messages().Label("editor.material.more.ramp", "Editable three-stop function. Connect a float to position."), func() {
 				var id string
 				if w.edit(func(s *ms.State) error { var err error; id, err = ms.AddRamp(&s.Doc, color); return err }) {
 					node(m.Node{Op: "call", Ref: id})
@@ -141,18 +144,18 @@ func (w *Workspace) items() []paletteItem {
 			})
 		}
 		for _, t := range valueTypes {
-			add(string(t), "Constants", "Add a literal. Expose it in Selection to create a control.", func() { node(m.Constant("", t, make([]matrix.Float, width(t))...)) })
+			add(string(t), "Constants", w.messages().Label("editor.material.more.literal", "Add a literal. Expose it in Selection to create a control."), func() { node(m.Constant("", t, make([]matrix.Float, width(t))...)) })
 		}
 	case "Parameters":
 		for _, p := range w.state.Doc.Parameters {
-			add(p.ID, "Use parameter", "Add a graph reference to this control. "+localizedParameterHelp(w.messages(), &w.state.Doc, p), func() { node(m.Node{Op: "param", Ref: p.ID}) })
+			add(p.ID, "Use parameter", w.messages().Label("editor.material.more.ref", "Add a graph reference to this control.")+" "+localizedParameterHelp(w.messages(), &w.state.Doc, p), func() { node(m.Node{Op: "param", Ref: p.ID}) })
 		}
 		types := valueTypes
 		if w.state.Doc.Domain != m.DomainCamera {
 			types = append(slices.Clone(types), m.ColorTexture, m.Texture2D, m.Sampler)
 		}
 		for _, t := range types {
-			add("+ "+string(t), "New parameter", "Create a material control and insert its node.", func() {
+			add("+ "+string(t), "New parameter", w.messages().Label("editor.material.more.parameter", "Create a material control and insert its node."), func() {
 				id := ms.UniqueParameter(&w.state.Doc, string(t))
 				n := m.Node{Op: "param", Ref: id, ID: id}
 				if w.tab != "graph" {
@@ -175,6 +178,16 @@ func (w *Workspace) items() []paletteItem {
 					return err
 				})
 			})
+		}
+	}
+	// Sort and resolve compatibility using the original operation category.
+	for i := range items {
+		item := &items[i]
+		item.search += " " + item.category
+		if typ, ok := strings.CutPrefix(item.category, "Connect "); ok {
+			item.category = w.messages().FormatLabel("editor.material.more.connect", "Connect {type}", localization.Args{"type": typ})
+		} else {
+			item.category = libraryTerm(w.messages(), item.category)
 		}
 	}
 	return items

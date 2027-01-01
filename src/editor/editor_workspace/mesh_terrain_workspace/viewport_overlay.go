@@ -176,13 +176,13 @@ func (v *terrainViewport) drawCutter(l *previewLines) {
 	}
 	if err := v.cutterSolid.upload(v.w.Host, verts, indices, assets.MaterialDefinitionUnlit); err != nil {
 		v.cutterSolid.clear(v.w.Host)
-		v.w.status(err.Error())
+		v.w.status(v.w.terrainDiagnostic(err))
 	}
 }
 
 func (v *terrainViewport) lines(d *previewDrawing, l previewLines, color matrix.Color) {
 	if err := d.upload(v.w.Host, l.vertices, l.indices, assets.MaterialDefinitionEdTransformWire); err != nil {
-		v.w.status(err.Error())
+		v.w.status(v.w.terrainDiagnostic(err))
 		return
 	}
 	if data, ok := d.data.(*shader_data_registry.ShaderDataEdTransformWire); ok && data.Color != color {

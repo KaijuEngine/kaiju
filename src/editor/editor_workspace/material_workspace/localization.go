@@ -13,6 +13,8 @@ func (w *Workspace) messages() *localization.Messages {
 // material data, automation responses, option values and project names.
 func (w *Workspace) optionLabel(value string) string {
 	switch value {
+	case "Camera GLSL", "Mesh GLSL":
+		return w.fixedCaption(value)
 	case "Materials":
 		return w.messages().Label("editor.tab.material", "Materials")
 	case "Effects":
@@ -120,5 +122,5 @@ func (w *Workspace) previewLabel(value string) string {
 	case "Building preview":
 		return w.messages().Label("editor.matControls.build", "Building preview")
 	}
-	return value
+	return w.diagnostic(value)
 }

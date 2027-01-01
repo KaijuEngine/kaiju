@@ -69,7 +69,7 @@ func (w *Workspace) status(s string) {
 }
 func (w *Workspace) report(err error) {
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.diagnostic(err.Error()))
 	}
 }
 func (w *Workspace) options(e *element, values []string, selected string) {
@@ -234,7 +234,7 @@ func (w *Workspace) requestPreview() {
 				return
 			}
 			w.preview.request(node, materialbuild.Options{Blend: "transparent", TwoSided: w.state.TwoSided || w.state.Blend == "masked", Skinned: w.preview.motion.palette != nil, VirtualTextures: virtual})
-			w.status(w.messages().Label("editor.panel.soloPreview", "Solo preview · ") + w.soloID + " · Appearance restores the full material")
+			w.status(w.messages().Label("editor.panel.soloPreview", "Solo preview · ") + w.soloID + " · " + w.messages().Label("editor.material.more.appearance", "Appearance restores the full material"))
 			return
 		}
 		w.soloID = ""
@@ -545,12 +545,12 @@ func (w *Workspace) code() {
 	}
 	p, err := materials.Compile(s.Doc)
 	if err != nil {
-		rows.hint(err.Error())
+		rows.hint(w.diagnostic(err.Error()))
 		return
 	}
 	src, err := p.Emit(backend)
 	if err != nil {
-		rows.hint(err.Error())
+		rows.hint(w.diagnostic(err.Error()))
 		return
 	}
 	var lines []string

@@ -467,3 +467,35 @@ func (w *SettingsWorkspace) syncToggle(e *document.Element) {
 		w.element("BatteryRefreshRate").UI.SetDisabled(!w.editorSettings.UseBatteryRefreshRate)
 	}
 }
+
+// The display parser returns diagnostics shared by the editor and game.
+func displayDiagnostic(m *localization.Messages, english string) string {
+	if m.Locale() == "" {
+		return english
+	}
+	switch english {
+	case "aspect lock requires a PC aspect ratio":
+		return m.Label("editor.settings.aspectLock", english)
+	case "restricted resizing requires at least one resolution":
+		return m.Label("editor.settings.restrict", english)
+	}
+	if name, ok := strings.CutPrefix(english, "empty or duplicate preview name "); ok {
+		return m.FormatLabel("editor.settings.presetName", "empty or duplicate preview name {name}", localization.Args{"name": name})
+	}
+	if size, ok := strings.CutSuffix(english, " does not match the locked aspect ratio"); ok {
+		return m.FormatLabel("editor.settings.locked", "{size} does not match the locked aspect ratio", localization.Args{"size": size})
+	}
+	if rest, ok := strings.CutPrefix(english, "startup size "); ok {
+		if size, ok := strings.CutSuffix(rest, " conflicts with the aspect lock or resolution list"); ok {
+			return m.FormatLabel("editor.settings.startup", "startup size {size} conflicts with the aspect lock or resolution list", localization.Args{"size": size})
+		}
+	}
+	if rest, ok := strings.CutPrefix(english, "invalid dimensions "); ok {
+		if raw, suffix, ok := strings.Cut(rest, " (expected width"); ok {
+			if sep, ok := strings.CutSuffix(suffix, "height)"); ok {
+				return m.FormatLabel("editor.settings.dimensions", "invalid dimensions {raw} (expected width{sep}height)", localization.Args{"raw": raw, "sep": sep})
+			}
+		}
+	}
+	return english
+}

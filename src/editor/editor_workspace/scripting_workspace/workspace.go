@@ -336,7 +336,7 @@ func (w *Workspace) search(e *document.Element) {
 		}
 	}
 	if len(matches) == 0 {
-		matches = []string{"No matching operations."}
+		matches = []string{w.Host.Messages.Label("editor.studio.reportNoOps", "No matching operations.")}
 	}
 	w.reference.SetTextWithoutEvent(strings.Join(matches, "\n"))
 	w.reference.SetScrollY(0)

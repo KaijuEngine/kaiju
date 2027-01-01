@@ -33,6 +33,7 @@ import (
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/engine/ui/markup/css"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -215,17 +216,17 @@ func (w *UIWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
 		if err := s.Clone().Check(w.project()); err != nil {
 			w.stop()
 			w.shell.stale = true
-			w.previewError(err.Error())
+			w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 		}
 	}
 }
 func (w *UIWorkspace) styles() {
 	var b strings.Builder
 	for _, c := range css.Catalog(w.input("search")) {
-		fmt.Fprintf(&b, "%s   %s   %s %s\n", c.Property, c.Status, strings.Join(c.Examples, ", "), c.Limit)
+		fmt.Fprintf(&b, "%s   %s   %s %s\n", c.Property, studioTerm(w.Host.Messages, c.Status), strings.Join(c.Examples, ", "), studioDiagnostic(w.Host.Messages, c.Limit))
 	}
 	if b.Len() == 0 {
-		b.WriteString("No matching properties")
+		b.WriteString(w.Host.Messages.Label("editor.studio.reportNoProperties", "No matching properties"))
 	}
 	w.element("catalog").UI.ToTextArea().SetTextWithoutEvent(b.String())
 }
@@ -238,7 +239,7 @@ func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
 	apply := func() {
 		sample, err := w.openSample(s)
 		if err != nil {
-			w.previewError(err.Error())
+			w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		w.activate(s, sample, nil)
@@ -255,7 +256,7 @@ func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
 	})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 	}
 }
 func (w *UIWorkspace) EditingUI(path string) bool {
@@ -292,7 +293,7 @@ func (w *UIWorkspace) create() {
 func (w *UIWorkspace) newDocument(source string) {
 	s, err := authoring.NewStudio(w.project(), w.input("path"), source)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.replace(s)
@@ -302,7 +303,7 @@ func (w *UIWorkspace) load(key string) {
 	if err != nil {
 		// A pending starter frame must not erase the open error.
 		w.stop()
-		w.previewError("Could not open " + key + ". " + err.Error())
+		w.previewError(w.Host.Messages.FormatLabel("editor.studio.reportOpenFailed", "Could not open {path}.", localization.Args{"path": key}) + " " + studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.replace(s)
@@ -317,7 +318,7 @@ func (w *UIWorkspace) browse() {
 	}, w.ed.FocusInterface)
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 	}
 }
 
@@ -388,7 +389,7 @@ func (w *UIWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
 	}
 	name := w.input("path")
 	if w.sc.pending {
-		name += " (including scenarios)"
+		name = w.Host.Messages.FormatLabel("editor.studio.reportIncludes", "{name} (including scenarios)", localization.Args{"name": name})
 	}
 	return []editor_workspace.PendingChange{{Name: name, Save: func(done func(error)) {
 		done(w.save())
@@ -398,18 +399,18 @@ func (w *UIWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
 func (w *UIWorkspace) save() error {
 	_, err := w.syncSource()
 	if err != nil {
-		w.previewError(err.Error())
+		w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 		return err
 	}
 	s := w.draft
 	if err = w.validateComponentSave(s); err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return err
 	}
 	fresh := s.ID() == ""
 	id, err := s.Save(w.project(), s.Revision())
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return err
 	}
 	if fresh {
@@ -421,7 +422,7 @@ func (w *UIWorkspace) save() error {
 	if w.sc.pending {
 		if err := w.persistSuite(w.sc.suite, w.sc.name); err != nil {
 			err = fmt.Errorf("Screen saved. Retry Save to retain scenarios. %w", err)
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return err
 		}
 	} else if fresh && w.sc.open {
@@ -478,7 +479,7 @@ func (w *UIWorkspace) travel(redo bool) {
 		err = s.Undo(s.Revision())
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.closeText()
@@ -507,7 +508,7 @@ func (w *UIWorkspace) render() bool {
 	compiled, err := w.syncSource()
 	if err != nil {
 		w.shell.stale = true
-		w.previewError(err.Error())
+		w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 		return false
 	}
 	w.launchPreview(compiled, false)
@@ -522,7 +523,7 @@ func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
 	dpr, e3 := strconv.ParseFloat(w.input("dpr"), 64)
 	seconds, e4 := strconv.ParseFloat(w.input("seconds"), 64)
 	if errors.Join(e1, e2, e3, e4) != nil {
-		w.previewError("Enter numeric dimensions, scale and time.")
+		w.previewError(w.Host.Messages.Label("editor.studio.reportDimensions", "Enter numeric dimensions, scale and time."))
 		return
 	}
 	root := w.ed.ProjectFileSystem().Root.Name()
@@ -545,7 +546,7 @@ func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
 		if meta, ok := result.Data.(automation.Args); ok {
 			out.metrics, _ = meta["metrics"].(map[string]any)
 			if issues, ok := meta["diagnostics"].([]any); ok && len(issues) > 0 {
-				out.diagnostic = fmt.Sprintf("Style issues (%d)    %v", len(issues), issues[0])
+				out.diagnostic = w.Host.Messages.FormatLabel("editor.studio.reportStyleIssues", "Style issues ({count})", localization.Args{"count": len(issues)}) + "    " + studioDiagnostic(w.Host.Messages, fmt.Sprint(issues[0]))
 			}
 		}
 		ch <- out
@@ -605,15 +606,15 @@ func (w *UIWorkspace) Update(dt float64) {
 	case f := <-w.ready:
 		w.stop()
 		if f.err != nil {
-			w.previewError(f.err.Error())
+			w.previewError(studioDiagnostic(w.Host.Messages, f.err.Error()))
 			return
 		}
 		if err := w.draft.Check(w.project()); err != nil {
-			w.previewError(err.Error())
+			w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		if err := w.present(f.pixels.Pix, f.pixels.Rect.Dx(), f.pixels.Rect.Dy()); err != nil {
-			w.previewError(err.Error())
+			w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		w.viewport = [2]int{f.width, f.height}

@@ -22,7 +22,7 @@ func (w *ContentWorkspace) showTextureFilter(cc db.CachedContent) {
 	if mode == "Inherit" {
 		status = w.Host.Messages.Label("editor.content.useTheEngineDefault", "Use the engine default")
 		if cc.Defaults.Filter != "" {
-			status = cc.Defaults.Filter + " from folder settings"
+			status = inheritedSetting(w.Host.Messages, cc.Defaults.Filter)
 		}
 	}
 	w.el("textureFilterStatus").InnerLabel().SetText(status)

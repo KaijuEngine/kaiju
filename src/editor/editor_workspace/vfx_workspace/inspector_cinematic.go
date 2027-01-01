@@ -106,13 +106,13 @@ func (w *Workspace) pickSixWay() {
 		w.message(w.Host.Messages.Label("editor.vfx.sixWayMapsRequireABillboard", "Six-way maps require a billboard. Turn off volume or switch from mesh."))
 		return
 	}
-	w.chooseMap("Choose the positive XYZ lighting map", func(positive string) {
+	w.chooseMap(w.Host.Messages.Label("editor.vfx.status.selectPositive", "Choose the positive XYZ lighting map"), func(positive string) {
 		if positive == "" {
 			w.refreshInspector()
 			w.message(w.Host.Messages.Label("editor.vfx.sixWayLightingRequiresBothMaps", "Six-way lighting requires both maps"))
 			return
 		}
-		w.chooseMap("Choose the negative XYZ lighting map", func(negative string) {
+		w.chooseMap(w.Host.Messages.Label("editor.vfx.status.selectNegative", "Choose the negative XYZ lighting map"), func(negative string) {
 			if negative == "" {
 				w.refreshInspector()
 				w.message(w.Host.Messages.Label("editor.vfx.sixWayLightingRequiresBothMaps", "Six-way lighting requires both maps"))
@@ -128,7 +128,7 @@ func (w *Workspace) pickSixWay() {
 
 func (w *Workspace) pickCinematicMap(e *document.Element) {
 	name := e.Attribute("id")
-	w.chooseMap("Choose a texture or None to clear", func(id string) {
+	w.chooseMap(w.Host.Messages.Label("editor.vfx.status.selectTexture", "Choose a texture or None to clear"), func(id string) {
 		w.editLayer(func(l *vfx.Layer) {
 			c := &l.Appearance.Cinematic
 			switch name {

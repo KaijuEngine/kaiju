@@ -12,6 +12,7 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -194,7 +195,7 @@ func (w *Workspace) motionPanel(r controls) {
 	r.heading(r.w.messages().Label("editor.material.controls.characterPose", "Character pose"))
 	if m.rig == nil {
 		if m.warning != "" {
-			r.hint(m.warning)
+			r.hint(w.diagnostic(m.warning))
 		} else {
 			r.hint(w.messages().Label("editor.material.help.rig", "Choose a rigged project mesh or select a Stage character."))
 		}
@@ -217,7 +218,7 @@ func (w *Workspace) motionPanel(r controls) {
 	} else if pose.Clip != "" {
 		current = "Clip · " + pose.Clip
 	}
-	r.choose(r.w.messages().Label("editor.material.controls.source", "Source"), w.messages().Label("editor.material.help.source", "Choose the pose used to preview this rigged mesh, including available animation clips and the selected Stage pose."), options, current, func(name string) {
+	r.chooseFixed(r.w.messages().Label("editor.material.controls.source", "Source"), w.messages().Label("editor.material.help.source", "Choose the pose used to preview this rigged mesh, including available animation clips and the selected Stage pose."), options, current, func(name string) {
 		switch name {
 		case "Rest pose":
 			w.changePose(authoring.StudioPose{}, false)
@@ -237,7 +238,7 @@ func (w *Workspace) motionPanel(r controls) {
 		return
 	}
 	duration := m.duration()
-	r.labeledSlider(fmt.Sprintf("Clip time · %.3f s", duration), w.messages().Label("editor.material.help.seek", "Seek to this time in seconds from the start of the animation clip and pause on the sampled pose."), matrix.Float(pose.Time), 0, matrix.Float(duration), false, func(v matrix.Float, drag bool) {
+	r.labeledSlider(w.messages().FormatLabel("editor.material.more.time", "Clip time · {seconds} s", localization.Args{"seconds": fmt.Sprintf("%.3f", duration)}), w.messages().Label("editor.material.help.seek", "Seek to this time in seconds from the start of the animation clip and pause on the sampled pose."), matrix.Float(pose.Time), 0, matrix.Float(duration), false, func(v matrix.Float, drag bool) {
 		q := m.pose()
 		q.Time = float64(v)
 		m.playing = false

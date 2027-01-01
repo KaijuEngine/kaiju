@@ -43,7 +43,7 @@ func (w *Workspace) confirm(fn func()) {
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: "Discard unsaved material?", Description: "Opening another material discards your current edits.", ConfirmText: "Discard", CancelText: "Cancel",
+		Title: w.messages().Label("editor.material.more.discard", "Discard unsaved material?"), Description: w.messages().Label("editor.material.more.discardHint", "Opening another material discards your current edits."), ConfirmText: w.messages().Label("editor.material.more.discardButton", "Discard"), CancelText: w.messages().Label("editor.cancel", "Cancel"),
 		OnConfirm: func() { w.ed.FocusInterface(); fn() }, OnCancel: w.ed.FocusInterface,
 	})
 	if err != nil {
@@ -105,14 +105,14 @@ func (w *Workspace) OpenAsset(id string) {
 		w.confirm(func() { w.install(s, id, raw) })
 		return
 	}
-	message := err.Error()
+	message := w.diagnostic(err.Error())
 	if errors.Is(err, ms.ErrNoGraph) {
-		message = "This native material has no editable Studio graph. To edit its source, select it in Content and choose Open in editor."
+		message = w.messages().Label("editor.material.more.native", "This native material has no editable Studio graph. To edit its source, select it in Content and choose Open in editor.")
 	}
 	w.ed.BlurInterface()
 	_, err = confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Material Studio can't open this material",
-		Description: message, CancelText: "Close", OnCancel: w.ed.FocusInterface,
+		Title:       w.messages().Label("editor.material.more.openFailed", "Material Studio can't open this material"),
+		Description: message, CancelText: w.messages().Label("editor.close", "Close"), OnCancel: w.ed.FocusInterface,
 	})
 	if err != nil {
 		w.ed.FocusInterface()

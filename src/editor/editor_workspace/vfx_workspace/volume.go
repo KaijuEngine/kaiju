@@ -6,6 +6,7 @@ import (
 	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -183,7 +184,7 @@ func (w *Workspace) handleVolumeInput() {
 		}
 		for _, b := range l.Bindings {
 			if !resize && b.Target == "offset" {
-				w.message("Offset is driven by " + b.Parameter)
+				w.message(w.Host.Messages.FormatLabel("editor.vfx.status.offset", "Offset is driven by {parameter}", localization.Args{"parameter": b.Parameter}))
 				return
 			}
 		}

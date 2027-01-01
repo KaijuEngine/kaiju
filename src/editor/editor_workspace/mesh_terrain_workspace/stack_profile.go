@@ -107,13 +107,13 @@ func (w *Workspace) profileStack(action string) error {
 		if name == "" {
 			name = terrainLabel(w.messages(), tool(op.Tool).Name)
 		}
-		picker.AddOption(fmt.Sprintf("%d.%d   %s   %.2f ms   %d sections", r.Layer, r.Operation, name, r.Milliseconds, len(r.Sections)), strconv.Itoa(i))
+		picker.AddOption(w.messages().FormatLabel("editor.terrain.report.profile", "{id}   {name}   {time} ms   {n} sections", localization.Args{"id": fmt.Sprintf("%d.%d", r.Layer, r.Operation), "name": name, "time": fmt.Sprintf("%.2f", r.Milliseconds), "n": len(r.Sections)}), strconv.Itoa(i))
 	}
 	if len(rows) == 0 {
 		w.label("profileCount", w.messages().Label("editor.terrain.noMatchingOperations", "No matching operations"))
 	} else {
 		picker.PickOptionWithoutEvent(0)
-		w.label("profileCount", terrainText{w.messages()}.Format("editor.terrain.operationsFirstToLastOfTotal", "Operations {first} to {last} of {total}", localization.Args{"first": offset + 1, "last": offset + len(rows), "total": total}))
+		w.label("profileCount", w.messages().FormatLabel("editor.terrain.operationsFirstToLastOfTotal", "Operations {first} to {last} of {total}", localization.Args{"first": offset + 1, "last": offset + len(rows), "total": total}))
 	}
 	return nil
 }

@@ -33,7 +33,7 @@ func (w *UIWorkspace) canvasPreview(d canvasDrag) canvasGesture {
 	case "viewport":
 		g.rect = canvasRect{size: c.viewport}
 		g.rect.size[0] = matrix.Clamp(c.viewport[0]+delta[0], 64, 4096)
-		g.label = fmt.Sprintf("Viewport    %.0f × %.0f", g.rect.size[0], g.rect.size[1])
+		g.label = fmt.Sprintf("%s    %.0f × %.0f", w.studioMessages().Label("editor.studio.reportViewport", "Viewport"), g.rect.size[0], g.rect.size[1])
 	case "drawPanel", "marquee":
 		g.rect.at = matrix.Vec2Min(a, b)
 		g.rect.size = matrix.Vec2Max(a, b).Subtract(g.rect.at)
@@ -54,11 +54,11 @@ func (w *UIWorkspace) canvasPreview(d canvasDrag) canvasGesture {
 		g.rect.at = g.rect.at.Add(delta)
 		g.before, g.insertion = canvasFlow(c.boxes, d.box, b, w.selected, c.box(d.box.parent), 2*c.dpi/c.scale)
 		if g.before != "" {
-			g.label = w.Host.Messages.Format("editor.studio.infoMoveBeforeLayer", localization.Args{"layer": g.before})
+			g.label = w.studioMessages().Format("editor.studio.infoMoveBeforeLayer", localization.Args{"layer": g.before})
 		} else if g.insertion.size[0] > 0 {
-			g.label = w.Host.Messages.Label("editor.studio.infoMoveToEnd", "Move to end")
+			g.label = w.studioMessages().Label("editor.studio.infoMoveToEnd", "Move to end")
 		} else {
-			g.label = w.Host.Messages.Label("editor.studio.infoDragAcrossSiblingsToReorder", "Drag across siblings to reorder")
+			g.label = w.studioMessages().Label("editor.studio.infoDragAcrossSiblingsToReorder", "Drag across siblings to reorder")
 		}
 	default:
 		amount := matrix.Round(delta.Length())
@@ -67,7 +67,7 @@ func (w *UIWorkspace) canvasPreview(d canvasDrag) canvasGesture {
 		case "drawGradient":
 			angle := (int(matrix.Round(matrix.Rad2Deg(matrix.Atan2(delta[0], -delta[1])))) + 360) % 360
 			g.name, g.value = "background-image", w.gradient(angle)
-			g.label = fmt.Sprintf("Gradient    %d°", angle)
+			g.label = fmt.Sprintf("%s    %d°", w.studioMessages().Label("editor.studio.reportGradient", "Gradient"), angle)
 		case "drawBorder":
 			g.name, g.value = "border", px(max(1, amount))+" solid currentColor"
 		case "drawRadius":
@@ -191,7 +191,7 @@ func (w *UIWorkspace) canvasCommit(d canvasDrag) {
 		var edits []authoring.StudioEdit
 		for _, next := range authoring.StudioSelection(w.tree, w.selected) {
 			if next.Parent != n.Parent {
-				w.status(w.Host.Messages.Label("editor.studio.selectSiblingsToReorderThemTogether", "Select siblings to reorder them together."))
+				w.status(w.studioMessages().Label("editor.studio.selectSiblingsToReorderThemTogether", "Select siblings to reorder them together."))
 				return
 			}
 			edits = append(edits, authoring.StudioEdit{Op: "move", Key: next.Key, Parent: n.Parent, Before: g.before})
@@ -238,13 +238,13 @@ func (w *UIWorkspace) canvasMove(moving canvasBox, delta matrix.Vec2) {
 		if node.Key != b.key {
 			i := slices.IndexFunc(w.canvas.boxes, func(b canvasBox) bool { return b.key == node.Key })
 			if i < 0 {
-				w.status(w.Host.Messages.Label("editor.studio.aSelectedLayerIsHidden", "A selected layer is hidden."))
+				w.status(w.studioMessages().Label("editor.studio.aSelectedLayerIsHidden", "A selected layer is hidden."))
 				return
 			}
 			b = w.canvas.boxes[i]
 		}
 		if !b.free() {
-			w.status(w.Host.Messages.Label("editor.studio.moveFreeLayersSeparatelyFromFlow", "Move free layers separately from flow layers."))
+			w.status(w.studioMessages().Label("editor.studio.moveFreeLayersSeparatelyFromFlow", "Move free layers separately from flow layers."))
 			return
 		}
 		for _, style := range canvasInsets(b, w.canvas.box(b.parent).canvasRect, delta, false) {

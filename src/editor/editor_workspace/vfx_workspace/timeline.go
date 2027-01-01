@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -262,7 +263,7 @@ func (w *Workspace) refreshTimeline() {
 		w.recipes = recipes
 		sel.ClearOptions()
 		for _, recipe := range recipes {
-			sel.AddOption(strings.TrimPrefix(recipe, "builtin/"), recipe)
+			sel.AddOption(w.recipeLabel(recipe), recipe)
 		}
 		sel.PickOptionWithoutEvent(max(0, slices.Index(recipes, prev)))
 	}
@@ -286,7 +287,7 @@ func (w *Workspace) refreshTimeline() {
 			label = strings.TrimPrefix(l.Name, l.Group+"/") + "  · " + l.Group
 		}
 		if l.Locked {
-			label = "[L] " + label
+			label = w.Host.Messages.FormatLabel("editor.vfx.status.locked", "[L] {layer}", localization.Args{"layer": label})
 		}
 		row.Children[0].InnerLabel().SetText(label)
 		row.Children[0].SetAttribute("title", label)

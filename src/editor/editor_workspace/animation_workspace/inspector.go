@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 // Keep the option lists alive between edits. A Stage can have thousands
@@ -390,6 +391,6 @@ func (w *Workspace) record(property, axis string) {
 		if w.selected >= 0 && (axis != "" || property == "") {
 			w.timeline.sel = timelineSelection{kind: "key", index: w.selected, tracks: []int{w.selected}, from: last.Key.Time, to: last.Key.Time}
 		}
-		w.message(fmt.Sprintf("Keyed at %.4g s", w.time))
+		w.message(w.messages().FormatLabel("editor.animUI.keyed", "Keyed at {time} s", localization.Args{"time": fmt.Sprintf("%.4g", w.time)}))
 	}
 }

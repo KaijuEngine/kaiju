@@ -1,10 +1,10 @@
 package vfx_workspace
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -92,9 +92,9 @@ func (w *Workspace) setEventKind(r *vfx.Event, kind string) error {
 	names := w.eventSources(kind)
 	if len(names) == 0 {
 		if kind == "collision" {
-			return fmt.Errorf("set a collider on another layer first")
+			return localization.Errorf("set a collider on another layer first")
 		}
-		return fmt.Errorf("add a world-space particle layer to use as the source")
+		return localization.Errorf("add a world-space particle layer to use as the source")
 	}
 	if !slices.Contains(names, r.Source) {
 		r.Source = names[0]

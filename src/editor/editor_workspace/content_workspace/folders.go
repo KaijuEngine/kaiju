@@ -1,7 +1,10 @@
 package content_workspace
 
 import (
+	"errors"
 	"fmt"
+
+	"kaijuengine.com/localization"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -102,7 +105,7 @@ func (w *ContentWorkspace) newFolder(*document.Element) {
 	dir := w.cache.Destination()
 	w.prompt(w.Host.Messages.Label("editor.newFolder", "New folder"), dir, "", func(name string) error {
 		if !filepath.IsLocal(name) || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
-			return fmt.Errorf("invalid folder name %q", name)
+			return errors.New(w.Host.Messages.FormatLabel("editor.content.invalidFolderName", "Invalid folder name: {name}", localization.Args{"name": name}))
 		}
 		path := filepath.Join(dir, name)
 		if err := w.pfs.Mkdir(path, 0755); err != nil {
@@ -165,7 +168,7 @@ func (w *ContentWorkspace) relink(cc db.CachedContent) {
 			return err
 		}
 		if len(refs) > 0 {
-			return fmt.Errorf("replacement is already referenced")
+			return errors.New(w.Host.Messages.Label("editor.content.alreadyReferenced", "The replacement file is already referenced."))
 		}
 		return w.cache.Relink(w.pfs, cc.Id(), target.Id())
 	})

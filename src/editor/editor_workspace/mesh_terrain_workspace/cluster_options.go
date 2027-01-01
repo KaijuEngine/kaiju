@@ -72,7 +72,7 @@ func (w *Workspace) clusterOption(key string) {
 	}
 	if err := options.set(key, raw); err != nil {
 		w.showClusterOptions()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	w.setClusterOptions(options)

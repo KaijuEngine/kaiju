@@ -327,7 +327,7 @@ func (w *Workspace) timelineDragTo(p image.Point, release bool, dt float64) {
 	}
 	w.changed()
 	if d.invalid != nil {
-		w.message(d.invalid.Error())
+		w.message(w.errorText(d.invalid))
 		w.seek(d.start)
 	} else if d.preview != nil {
 		ops, next := w.dragEdits()

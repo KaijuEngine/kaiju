@@ -170,13 +170,20 @@ func (r layerPanel) field(label, help, value string, apply func(string)) *ui.Inp
 func (r layerPanel) choose(label, help string, opts []string, value string) *ui.Select {
 	s := r.labeledRow("Select", label, help).Children[1].UI.ToSelect()
 	editor_theme.StyleSelect(s)
-	setLayerOptions(s, opts, value)
+	setLayerOptions(s, opts, value, func(opt string) string { return studioTerm(r.w.Host.Messages, opt) })
 	return s
 }
-func setLayerOptions(s *ui.Select, opts []string, value string) {
+
+// Authored enum values are both data and display text. Only the editor's own
+// option lists supply a label function, and the stored value never changes.
+func setLayerOptions(s *ui.Select, opts []string, value string, label func(string) string) {
 	s.ClearOptions()
 	for _, opt := range opts {
-		s.AddOption(opt, opt)
+		display := opt
+		if label != nil {
+			display = label(opt)
+		}
+		s.AddOption(display, opt)
 	}
 	if len(opts) > 0 {
 		s.PickOptionWithoutEvent(max(0, slices.Index(opts, value)))
@@ -203,7 +210,7 @@ func (w *UIWorkspace) deleteSelection() {
 func (w *UIWorkspace) duplicateSelection() {
 	edits, keys, err := authoring.DuplicateLayers(w.source.Text(), w.selected)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.edit(edits, keys...)
@@ -344,7 +351,7 @@ func (r layerPanel) hierarchy() {
 		return func() {
 			edits, key, err := authoring.GroupLayers(w.tree, w.selected, layout)
 			if err != nil {
-				w.status(err.Error())
+				w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 			w.edit(edits, key)

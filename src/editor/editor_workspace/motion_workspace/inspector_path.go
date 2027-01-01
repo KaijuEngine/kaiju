@@ -158,7 +158,7 @@ func (w *Workspace) editPath(p matrix.Vec2, inside bool) bool {
 		d.change = w.detailEdit(a)
 		if err := w.previewEdits(d.change); err != nil {
 			w.cancelPath()
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return true
 		}
 		i.guide = w.pathGuide(a)

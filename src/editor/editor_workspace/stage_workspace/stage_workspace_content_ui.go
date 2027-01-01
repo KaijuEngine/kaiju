@@ -97,6 +97,11 @@ func (cui *WorkspaceContentUI) setup(w *StageWorkspace, edEvts *editor_events.Ed
 	cui.tagFilters = klib.NewSet[string]()
 	cui.tagFiltersDisable = klib.NewSet[string]()
 	cui.doc = w.contentDoc
+	for _, row := range cui.doc.GetElementsByClass("filterBtn") {
+		if typ := row.Attribute("data-type"); typ != "" {
+			row.InnerLabel().SetText(content_workspace.CategoryCaption(w.messages(), typ))
+		}
+	}
 	cui.contentLoader.Configure(w.Host, content_workspace.DefaultContentLoadBatchSize, cui.addContentBatch)
 	cui.contentArea, _ = cui.doc.GetElementById("contentArea")
 	cui.contentPreviewArea, _ = cui.doc.GetElementById("contentPreviewArea")
@@ -220,7 +225,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-expanded", "false")
 		lbl := cpys[i].Children[1].Children[0].UI.ToLabel()
 		lbl.SetText(cc.Config.Name)
-		cpys[i].Children[4].InnerLabel().SetText(cc.Config.Type)
+		cpys[i].Children[4].InnerLabel().SetText(content_workspace.CategoryCaption(cpys[i].UI.Host().Messages, cc.Config.Type))
 		cui.loadEntryImage(cpys[i], cc)
 		cpys[i].Children[2].InnerLabel().SetText(content_workspace.TypeIcon(cc.Config.Type))
 		submeshes := meshSubmeshes(cc.Config.Mesh)
@@ -272,7 +277,7 @@ func (cui *WorkspaceContentUI) setupAnimChildEntry(e *document.Element, cc *cont
 	e.SetAttribute("data-has-submeshes", "false")
 	cui.doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].Children[0].UI.ToLabel().SetText(fmt.Sprintf("%s (%df)", anim.Name, len(anim.Frames)))
-	e.Children[4].InnerLabel().SetText("Clip")
+	e.Children[4].InnerLabel().SetText(e.UI.Host().Messages.Label("editor.stage.ui.clip", "Clip"))
 	cui.setMeshExpandVisible(e, false)
 	if len(anim.Frames) > 0 && cc.Config.Texture != nil {
 		if sp, ok := cc.Config.Texture.SpriteByKey(anim.Frames[0].SpriteKey); ok {
@@ -443,7 +448,7 @@ func (cui *WorkspaceContentUI) searchFilters(e *document.Element) {
 		found := false
 		for _, row := range list.Children {
 			name := row.Attribute(attr)
-			match := name != "" && strings.Contains(strings.ToLower(name), q)
+			match := name != "" && (strings.Contains(strings.ToLower(name), q) || (attr == "data-type" && strings.Contains(strings.ToLower(row.InnerLabel().Text()), q)))
 			row.UI.SetVisibility(match)
 			found = found || match
 		}
@@ -819,9 +824,8 @@ func (cui *WorkspaceContentUI) handleNewFilterTag(newTag string) {
 }
 
 func (cui *WorkspaceContentUI) handleTagNoLongerInUse(removedTag string) {
-	slog.Info(fmt.Sprintf("Removing Tag: %s", removedTag))
-
 	w := cui.workspace.Value()
+	slog.Info(w.messages().Label("editor.stage.ui.tag", "Removing tag"), "tag", removedTag)
 	delete(w.pageData.Tags, removedTag)
 	cui.tagFilters.Remove(removedTag)
 	cui.tagFiltersDisable.Remove(removedTag)

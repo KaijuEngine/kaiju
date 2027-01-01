@@ -24,52 +24,91 @@ func cacheChoices(s stats.Snapshot) []string {
 	return names
 }
 
-func cacheDetail(s stats.Snapshot, choice string) string {
+func cacheDetail(m *localization.Messages, s stats.Snapshot, choice string) string {
 	if key, ok := strings.CutPrefix(choice, "SVT "); ok {
 		if v, ok := s.Streaming[key]; ok {
-			state := "Idle"
+			state := m.Label("editor.lightDetail.waiting", "Idle")
 			switch {
 			case v.Error != "":
 				state = v.Error
 			case v.Dormant:
-				state = "Dormant · fallback only"
+				state = m.Label("editor.lightDetail.dormant", "Dormant · fallback only")
 			case v.Reading:
-				state = "Reading"
+				state = m.Label("editor.lightDetail.reading", "Reading")
 			case v.Pending > 0:
-				state = "Queued"
+				state = m.Label("editor.lightDetail.queued", "Queued")
 			}
-			return fmt.Sprintf("%s\n%d × %d · %d bytes\n%s\n%d / %d resident · %d pending\n%d loaded · %d evicted\nFeedback ID %d · %s",
-				key, v.Width, v.Height, v.Bytes, atlasDetail(v.Format, v.AtlasBytes), v.Resident, v.Capacity, v.Pending, v.Loaded, v.Evicted, v.FeedbackID, state)
+			return m.FormatLabel("editor.lightDetail.streaming", "{asset}\n{width} × {height} · {bytes} bytes\n{atlas}\n{resident} / {capacity} resident · {pending} pending\n{loaded} loaded · {evicted} evicted\nFeedback ID {id} · {state}", localization.Args{
+				"asset":    key,
+				"width":    v.Width,
+				"height":   v.Height,
+				"bytes":    v.Bytes,
+				"atlas":    atlasDetail(m, v.Format, v.AtlasBytes),
+				"resident": v.Resident,
+				"capacity": v.Capacity,
+				"pending":  v.Pending,
+				"loaded":   v.Loaded,
+				"evicted":  v.Evicted,
+				"id":       v.FeedbackID,
+				"state":    state,
+			})
 		}
 	}
 	if key, ok := strings.CutPrefix(choice, "RVT "); ok {
 		if v, ok := s.Runtime[key]; ok {
-			detail := fmt.Sprintf("%s\n%d bytes · %d mip pages\n%d / %d resident · %d pending\n%d updated · %d evicted · %d dirty\nGrid %d² · pool %d²\nTile %d px · border %d px\nFeedback ID %d · %d requests\n%d baked levels · %d bytes",
-				key, v.Bytes, v.MipPages, v.Resident, v.Capacity, v.Pending, v.Updated, v.Evicted, v.Dirty, v.VirtualSide, v.PhysicalSide, v.TileSize, v.Border, v.FeedbackID, v.FeedbackRequests, v.BakedLevels, v.BakedBytes)
-			detail += "\n" + atlasDetail(v.Format, v.AtlasBytes)
+			detail := m.FormatLabel("editor.lightDetail.runtime", "{asset}\n{bytes} bytes · {mip} mip pages\n{resident} / {capacity} resident · {pending} pending\n{updated} updated · {evicted} evicted · {dirty} dirty\nGrid {grid}² · pool {pool}²\nTile {tile} px · border {border} px\nFeedback ID {id} · {requests} requests\n{levels} baked levels · {size} bytes", localization.Args{
+				"asset":    key,
+				"bytes":    v.Bytes,
+				"mip":      v.MipPages,
+				"resident": v.Resident,
+				"capacity": v.Capacity,
+				"pending":  v.Pending,
+				"updated":  v.Updated,
+				"evicted":  v.Evicted,
+				"dirty":    v.Dirty,
+				"grid":     v.VirtualSide,
+				"pool":     v.PhysicalSide,
+				"tile":     v.TileSize,
+				"border":   v.Border,
+				"id":       v.FeedbackID,
+				"requests": v.FeedbackRequests,
+				"levels":   v.BakedLevels,
+				"size":     v.BakedBytes,
+			})
+			detail += "\n" + atlasDetail(m, v.Format, v.AtlasBytes)
 			if v.Adaptive {
-				detail += fmt.Sprintf("\nAdaptive · %d / %d regions · %d evicted", v.Regions, v.RegionCapacity, v.RegionEvictions)
+				detail += "\n" + m.FormatLabel("editor.lightDetail.adaptive", "Adaptive · {regions} / {capacity} regions · {evictions} evicted", localization.Args{"regions": v.Regions, "capacity": v.RegionCapacity, "evictions": v.RegionEvictions})
 			} else {
-				detail += "\nDense page table"
+				detail += "\n" + m.Label("editor.lightDetail.dense", "Dense page table")
 			}
-			detail += fmt.Sprintf("\nPages · GPU %d · CPU %d · baked %d\nGPU total %d · %d batches · %d fallbacks",
-				v.GPUPages, v.CPUPages, v.BakedPages, v.GPULoaded, v.GPUBatches, v.GPUFallbacks)
-			detail += fmt.Sprintf("\nGPU-only slots %d / %d\nDirect writes %d · %d raw bytes",
-				v.DirectResident, v.Resident, v.DirectPages, v.DirectBytes)
+			detail += "\n" + m.FormatLabel("editor.lightDetail.pageCount", "Pages · GPU {gpu} · CPU {cpu} · baked {baked}\nGPU total {total} · {batches} batches · {fallbacks} fallbacks", localization.Args{
+				"gpu":       v.GPUPages,
+				"cpu":       v.CPUPages,
+				"baked":     v.BakedPages,
+				"total":     v.GPULoaded,
+				"batches":   v.GPUBatches,
+				"fallbacks": v.GPUFallbacks,
+			})
+			detail += "\n" + m.FormatLabel("editor.lightDetail.direct", "GPU-only slots {slots} / {resident}\nDirect writes {writes} · {bytes} raw bytes", localization.Args{
+				"slots":    v.DirectResident,
+				"resident": v.Resident,
+				"writes":   v.DirectPages,
+				"bytes":    v.DirectBytes,
+			})
 			if v.GPUError != "" {
 				detail += "\n" + v.GPUError
 			}
 			return detail
 		}
 	}
-	return "No active virtual texture caches"
+	return m.Label("editor.lightstatus.noCaches", "No active virtual texture caches")
 }
 
-func atlasDetail(format string, bytes int) string {
+func atlasDetail(m *localization.Messages, format string, bytes int) string {
 	if format == "" {
-		return "Atlas format unavailable"
+		return m.Label("editor.lightDetail.atlas", "Atlas format unavailable")
 	}
-	return fmt.Sprintf("%s atlas · %d bytes", strings.ToUpper(format), bytes)
+	return m.FormatLabel("editor.lightDetail.atlasBytes", "{format} atlas · {bytes} bytes", localization.Args{"format": strings.ToUpper(format), "bytes": bytes})
 }
 
 func (w *Workspace) updateVirtualTextures() {
@@ -106,9 +145,7 @@ func (w *Workspace) updateVirtualTextures() {
 		selector.PickOptionWithoutEvent(max(0, slices.Index(names, previous)))
 		w.vtChoices = names
 	}
-	detail := cacheDetail(s, selector.Value())
-	if detail == "No active virtual texture caches" {
-		detail = w.Host.Messages.Label("editor.lightstatus.noCaches", "No active virtual texture caches")
-	}
+	detail := cacheDetail(w.Host.Messages, s, selector.Value())
+
 	w.el("vtDetail").InnerLabel().SetText(detail)
 }

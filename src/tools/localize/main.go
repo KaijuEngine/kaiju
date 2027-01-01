@@ -40,10 +40,16 @@ var fields = regexp.MustCompile(`\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 var hasTranslation = regexp.MustCompile(`\{\{-?\s*t(?:f|p)?\s`)
 var actions = regexp.MustCompile("(?s){{.*?}}")
 
-// Check whole migrated templates for stray visible text. Other templates
-// include untranslated technical units, sample values and code snippets.
-func checkPilot(source, body string) error {
-	switch strings.TrimPrefix(source, content+"editor/ui/") {
+// Every editor template is checked for tooltip and accessibility prose.
+// Check body and placeholder text too where there are no code samples,
+// technical units or editable values that should stay literal.
+func checkTemplate(source, body string) error {
+	path, ok := strings.CutPrefix(source, content+"editor/ui/")
+	if !ok {
+		return nil
+	}
+	checkBody := false
+	switch path {
 	case "overlay/new_project_overlay.go.html", "overlay/input_prompt.go.html",
 		"overlay/confirm_prompt.go.html", "overlay/file_browser.go.html",
 		"overlay/action_palette.go.html", "overlay/always_package.go.html",
@@ -54,8 +60,7 @@ func checkPilot(source, body string) error {
 		"global/menu_bar.go.html", "global/status_bar.go.html",
 		"workspace/stage_workspace_hierarchy.go.html", "workspace/stage_workspace.go.html",
 		"workspace/stage_workspace_content.go.html", "workspace/stage_navigation.go.html":
-	default:
-		return nil
+		checkBody = true
 	}
 	tokens := html.NewTokenizer(strings.NewReader(actions.ReplaceAllString(body, "")))
 	inStyle := false
@@ -78,7 +83,17 @@ func checkPilot(source, body string) error {
 			inStyle = token.Data == "style"
 			for _, a := range token.Attr {
 				switch a.Key {
-				case "title", "placeholder", "aria-label", "alt", "data-help":
+				case "title", "aria-label", "data-help", "placeholder", "alt":
+					if (a.Key == "placeholder" || a.Key == "alt") && !checkBody {
+						continue
+					}
+					// Keyboard chords, product names and axis letters are stable.
+					if a.Key == "title" {
+						switch strings.TrimSpace(a.Val) {
+						case "Shift + Space", "Motion FX", "X", "Y", "Z":
+							continue
+						}
+					}
 					if err := check(a.Val); err != nil {
 						return err
 					}
@@ -87,7 +102,7 @@ func checkPilot(source, body string) error {
 		case html.EndTagToken:
 			inStyle = false
 		case html.TextToken:
-			if !inStyle {
+			if checkBody && !inStyle {
 				if err := check(string(tokens.Text())); err != nil {
 					return err
 				}
@@ -95,6 +110,41 @@ func checkPilot(source, body string) error {
 		}
 	}
 }
+
+// literalArgs extracts keys only when the complete argument map is present
+// at the call site. A computed key or shared map requires a runtime test.
+func literalArgs(call *ast.CallExpr, method string) []string {
+	index := 1
+	switch method {
+	case "Format":
+	case "Plural", "FormatLabel":
+		index = 2
+	default:
+		return nil
+	}
+	if len(call.Args) <= index {
+		return nil
+	}
+	values, ok := call.Args[index].(*ast.CompositeLit)
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(values.Elts))
+	for _, elem := range values.Elts {
+		item, ok := elem.(*ast.KeyValueExpr)
+		if !ok {
+			return nil
+		}
+		key, ok := item.Key.(*ast.BasicLit)
+		if !ok || key.Kind != token.STRING {
+			return nil
+		}
+		name, _ := strconv.Unquote(key.Value)
+		names = append(names, name)
+	}
+	return names
+}
+
 func extract() ([]reference, error) {
 	var refs []reference
 	err := filepath.WalkDir("editor", func(path string, d fs.DirEntry, err error) error {
@@ -134,7 +184,7 @@ func extract() ([]reference, error) {
 					return true
 				}
 				switch sel.Sel.Name {
-				case "Text", "Label", "Format", "Plural":
+				case "Text", "Label", "Format", "FormatLabel", "Plural":
 				default:
 					return true
 				}
@@ -147,7 +197,7 @@ func extract() ([]reference, error) {
 				}
 				k, _ := strconv.Unquote(lit.Value)
 				if strings.HasPrefix(k, "editor.") {
-					refs = append(refs, reference{k, source, set.Position(lit.Pos()).Line, sel.Sel.Name, nil, nil})
+					refs = append(refs, reference{k, source, set.Position(lit.Pos()).Line, sel.Sel.Name, nil, literalArgs(call, sel.Sel.Name)})
 				}
 				return true
 			})
@@ -160,7 +210,7 @@ func extract() ([]reference, error) {
 				return err
 			}
 			body := string(data)
-			if err := checkPilot(source, body); err != nil {
+			if err := checkTemplate(source, body); err != nil {
 				return err
 			}
 			if !hasTranslation.MatchString(body) {
@@ -240,6 +290,16 @@ func extract() ([]reference, error) {
 		slices.Sort(args)
 		refs[i].English = raw
 		refs[i].Arguments = slices.Compact(args)
+		if r.Arguments != nil {
+			for _, name := range refs[i].Arguments {
+				if numbered && name == "count" {
+					continue
+				}
+				if !slices.Contains(r.Arguments, name) {
+					return nil, fmt.Errorf("%s:%d: missing argument %q for %s", r.Source, r.Line, name, r.Key)
+				}
+			}
+		}
 		if len(args) > 0 && (r.Kind == "Text" || r.Kind == "Label" || r.Kind == "t") {
 			return nil, fmt.Errorf("%s:%d: arguments required for %s", r.Source, r.Line, r.Key)
 		}

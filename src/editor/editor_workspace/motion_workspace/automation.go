@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/motiondoc"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -134,13 +135,13 @@ func proposalChanges(a, b fields) []fields {
 	return changes
 }
 
-func changedFields(a, b fields) string {
+func (w *Workspace) changedFields(a, b fields) string {
 	var changes []string
 	for _, v := range proposalChanges(a, b) {
-		changes = append(changes, strings.TrimPrefix(str(v["id"])+"."+str(v["field"]), "."))
+		changes = append(changes, strings.TrimPrefix(str(v["id"])+"."+w.motionLabel(str(v["field"])), "."))
 	}
 	if len(changes) > 4 {
-		changes = append(changes[:4], fmt.Sprintf("+%d more", len(changes)-4))
+		changes = append(changes[:4], w.messages().FormatLabel("editor.animUI.more", "+{count} more", localization.Args{"count": len(changes) - 4}))
 	}
 	return strings.Join(changes, "   ·   ")
 }
@@ -334,22 +335,30 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 	}
 	for _, id := range selection {
 		if shapes[id] == nil || proposing && w.shape(id) == nil {
-			return fmt.Errorf("missing shape %q", id)
+			return &displayError{fmt.Errorf("missing shape %q", id), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.MissingShapeObject", "missing shape {object}", localization.Args{"object": fmt.Sprintf("%q", id)})
+			}}
 		}
 	}
 	for _, key := range []string{"scope", "frame", "lock", "hide", "solo", "collapse", "expand"} {
 		if id := str(opts[key]); id != "" && (shapes[id] == nil || key == "scope" && shapes[id]["type"] != "group") {
-			return fmt.Errorf("invalid %s target %q", key, id)
+			return &displayError{fmt.Errorf("invalid %s target %q", key, id), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.InvalidFieldTargetObject", "invalid {field} target {object}", localization.Args{"field": w.motionLabel(key), "object": fmt.Sprintf("%q", id)})
+			}}
 		}
 	}
 	for _, kind := range []string{"track", "moment", "event"} {
 		if id := str(opts[kind]); id != "" {
 			item := mtFind(doc, kind, id)
 			if item == nil {
-				return fmt.Errorf("missing %s %q", kind, id)
+				return &displayError{fmt.Errorf("missing %s %q", kind, id), func(w *Workspace) string {
+					return w.messages().FormatLabel("editor.animUI.motionError.MissingKindId", "missing {kind} {id}", localization.Args{"kind": kind, "id": fmt.Sprintf("%q", id)})
+				}}
 			}
 			if key, ok := opts["key"].(int); ok && (key < 1 || key > len(mtKeys(item))) {
-				return fmt.Errorf("missing key %d of %s", key, id)
+				return &displayError{fmt.Errorf("missing key %d of %s", key, id), func(w *Workspace) string {
+					return w.messages().FormatLabel("editor.animUI.motionError.MissingKeyKeyOfTrack", "missing key {key} of {track}", localization.Args{"key": key, "track": id})
+				}}
 			}
 		}
 	}
@@ -365,7 +374,7 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 		if proposing {
 			w.proposal, w.proposalLinks = d, c.links
 			if w.Doc != nil {
-				w.label("moDiff", "Review proposal    /    "+changedFields(w.source, doc))
+				w.label("moDiff", w.messages().Label("editor.animUI.reviewProposal", "Review proposal")+"    /    "+w.changedFields(w.source, doc))
 			}
 			w.original, w.comp = w.comp, c.Composition
 			w.after = true

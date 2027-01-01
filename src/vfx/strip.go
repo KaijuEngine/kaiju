@@ -1,9 +1,9 @@
 package vfx
 
 import (
-	"fmt"
 	"math"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -19,24 +19,24 @@ type stripPlan struct {
 
 func (p *stripPlan) compile(a Appearance, capacity int) error {
 	if a.Shape != "beam" && (a.Target != (matrix.Vec3{}) || a.Coil != 0 || a.Turns != 0) {
-		return fmt.Errorf("appearance.target, coil and turns require a beam")
+		return localization.Errorf("appearance.target, coil and turns require a beam")
 	}
 	if a.Shape != "beam" && a.Shape != "ribbon" {
 		if a.Segments != 0 {
-			return fmt.Errorf("appearance.segments requires a beam or ribbon")
+			return localization.Errorf("appearance.segments requires a beam or ribbon")
 		}
 		return nil
 	}
 	if a.Segments < 0 || a.Segments > 256 {
-		return fmt.Errorf("appearance.segments must be in [0,256]")
+		return localization.Errorf("appearance.segments must be in [0,256]")
 	}
 	n := a.Segments
 	if a.Shape == "beam" {
 		if d := a.Target.LengthSquared(); !finite(d) || d == 0 {
-			return fmt.Errorf("appearance.target must be a finite nonzero beam offset")
+			return localization.Errorf("appearance.target must be a finite nonzero beam offset")
 		}
 		if !finite(a.Coil) || a.Coil < 0 || !finite(a.Turns) || matrix.Abs(a.Turns) > 128 || (a.Coil > 0) != (a.Turns != 0) {
-			return fmt.Errorf("appearance.coil and turns need a positive radius and nonzero signed turns in [-128,128], or both zero")
+			return localization.Errorf("appearance.coil and turns need a positive radius and nonzero signed turns in [-128,128], or both zero")
 		}
 		if n == 0 {
 			n = 1
@@ -45,7 +45,7 @@ func (p *stripPlan) compile(a Appearance, capacity int) error {
 			}
 		}
 		if a.Coil > 0 && n < 2 {
-			return fmt.Errorf("a coiled beam needs at least two segments")
+			return localization.Errorf("a coiled beam needs at least two segments")
 		}
 		p.target = a.Target
 		if a.Coil > 0 {
@@ -66,7 +66,7 @@ func (p *stripPlan) compile(a Appearance, capacity int) error {
 		n = 16
 	}
 	if capacity > MaxParticles/n {
-		return fmt.Errorf("appearance.segments times capacity exceeds %d", MaxParticles)
+		return localization.Errorf("appearance.segments times capacity exceeds %d", MaxParticles)
 	}
 	p.segments = n
 	return nil

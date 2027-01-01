@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/syntax"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -112,7 +113,7 @@ func (w *UIWorkspace) initDesign() {
 		if canScrub(name) {
 			label := w.element(id).Parent.Value().Children[0]
 			label.UI.AddEvent(ui.EventTypeDown, func() { w.beginScrub(name) })
-			label.SetAttribute("title", "Drag to adjust "+name)
+			label.SetAttribute("title", w.Host.Messages.FormatLabel("editor.studio.reportDrag", "Drag to adjust {name}", localization.Args{"name": name}))
 			w.Doc.SetElementStyleProperty(label, "cursor", "ew-resize")
 		}
 		var pending []authoring.StudioEdit
@@ -238,7 +239,7 @@ func (w *UIWorkspace) designPicker(button, id string) {
 	}})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 	}
 }
 

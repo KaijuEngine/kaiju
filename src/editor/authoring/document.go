@@ -18,6 +18,7 @@ import (
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
 )
@@ -332,13 +333,13 @@ func (d *Document) asset(key, kind string) (db.CachedContent, error) {
 		// display name to address them, and reserve the path for the model.
 		if cc.Config.Name == key || !cc.Virtual && (cc.Path == key || strings.TrimPrefix(cc.Path, pfs.ContentFolder+"/") == key) {
 			if found.Id() != "" {
-				return found, fmt.Errorf("ambiguous asset %q, specify its ID", key)
+				return found, localization.Errorf("ambiguous asset %q, specify its ID", key)
 			}
 			found = cc
 		}
 	}
 	if found.Id() == "" {
-		return found, fmt.Errorf("asset %q not found", key)
+		return found, localization.Errorf("asset %q not found", key)
 	}
 	return found, nil
 }

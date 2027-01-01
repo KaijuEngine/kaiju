@@ -2,13 +2,13 @@ package material_workspace
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"slices"
 	"strings"
 	"time"
 
 	studio "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
@@ -155,7 +155,7 @@ func (v *graphView) navigate(path []string) {
 }
 func (v *graphView) Enter(id string) {
 	if _, err := studio.OpenGraph(&v.w.state.Doc, id); err != nil {
-		v.w.status(err.Error())
+		v.w.status(v.w.diagnostic(err.Error()))
 		return
 	}
 	if id == "" {
@@ -284,7 +284,7 @@ func (v *graphView) Align() {
 func (v *graphView) Copy() {
 	v.clipboard = v.model.Copy(v.selected)
 	v.clipScope = v.Scope()
-	v.w.status(fmt.Sprintf("Copied %d nodes", len(v.clipboard)))
+	v.w.status(v.w.messages().FormatLabel("editor.material.more.copied", "Copied {count} nodes", localization.Args{"count": len(v.clipboard)}))
 }
 func (v *graphView) Paste() {
 	if len(v.clipboard) == 0 {

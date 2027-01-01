@@ -16,6 +16,25 @@ func sampleFS() fstest.MapFS {
 		"pl":     {Data: []byte(`{"version":1,"locale":"pl","messages":{"objects":{"few":"{count} rzeczy","other":"inne"}}}`)},
 	}
 }
+func TestFormatLabel(t *testing.T) {
+	var m *Messages
+	args := Args{"name": "{user} 50%", "user": "Léa"}
+	for _, standalone := range []*Messages{m, new(Messages)} {
+		if got := standalone.FormatLabel("open", "{{{user}}} opened {name}", args); got != "{Léa} opened {user} 50%" {
+			t.Fatal(got)
+		}
+	}
+	m, err := Load(sampleFS(), "config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetLocale("pt"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.FormatLabel("open", "{user} opened {name}", args); got != "{user} 50%: Léa" {
+		t.Fatal(got)
+	}
+}
 func TestCatalog(t *testing.T) {
 	a, err := Load(sampleFS(), "config")
 	if err != nil {

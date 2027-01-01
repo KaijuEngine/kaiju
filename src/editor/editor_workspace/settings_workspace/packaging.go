@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/context_menu"
@@ -15,6 +16,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -105,7 +107,7 @@ func (d *packageDialog) render(query, source string) error {
 		struct {
 			Rows     []*project.PackageInclusion
 			Warnings []string
-		}{rows, review.Warnings},
+		}{rows, localizedPackageWarnings(d.w.messages(), review.Warnings)},
 		map[string]func(*document.Element){
 			"filter": d.filter, "menu": d.menu,
 			"hint": d.hint, "hideHint": func(*document.Element) { d.tip.Hide() },
@@ -224,4 +226,30 @@ func (d *packageDialog) menu(e *document.Element) {
 	if _, err := context_menu.Show(host, options, host.Window.Cursor.ScreenPosition(), d.manager.EnableUpdate); err != nil {
 		slog.Error("package menu", "error", err)
 	}
+}
+
+// AlwaysPackageReview is shared with project tooling. Keep the original
+// patterns and errors in the review, and format a copy for display.
+func localizedPackageWarnings(m *localization.Messages, warnings []string) []string {
+	if m.Locale() == "" {
+		return warnings
+	}
+	out := slices.Clone(warnings)
+	for i, warning := range out {
+		rest, ok := strings.CutPrefix(warning, "always package ")
+		if !ok {
+			continue
+		}
+		pattern, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			continue
+		}
+		suffix := rest[len(pattern):]
+		if suffix == " matches no content or stock assets" {
+			out[i] = m.FormatLabel("editor.settings.noMatches", "always package {pattern} matches no content or stock assets", localization.Args{"pattern": pattern})
+		} else if reason, ok := strings.CutPrefix(suffix, ": "); ok {
+			out[i] = m.FormatLabel("editor.settings.patternError", "always package {pattern}: {reason}", localization.Args{"pattern": pattern, "reason": reason})
+		}
+	}
+	return out
 }

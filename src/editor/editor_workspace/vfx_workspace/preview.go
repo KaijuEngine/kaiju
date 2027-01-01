@@ -145,10 +145,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.initGallery()
 	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
 	for _, preset := range vfx.Library() {
-		w.element("vfxPreset").UI.ToSelect().AddOption(preset.Name, preset.ID)
+		w.element("vfxPreset").UI.ToSelect().AddOption(w.displayPreset(preset).Name, preset.ID)
 	}
 	for _, tex := range vfx.BuiltinTextures() {
-		w.fx("Texture").UI.ToSelect().AddOption(tex.Name, tex.ID)
+		w.fx("Texture").UI.ToSelect().AddOption(w.textureLabel(tex), tex.ID)
 	}
 	w.subscription = ed.Events().OnRequestOpenEffect.Add(func(id string) {
 		if err := ed.SelectWorkspace(ID); err != nil {
@@ -177,7 +177,7 @@ func (w *Workspace) message(s string) {
 
 func (w *Workspace) fail(err error) {
 	slog.Warn("VFX editor", "error", err)
-	w.message(err.Error())
+	w.message(w.diagnostic(err))
 }
 
 func (w *Workspace) Open() {
@@ -403,11 +403,7 @@ func (w *Workspace) refreshPlayback() {
 	if lighting > 0 && lighting < 100 {
 		execution += fmt.Sprintf("%s %d%%    ", w.Host.Messages.Label("editor.vfx.lit", "Lit"), lighting)
 	}
-	if w.Host.Messages != nil {
-		w.element("vfxStats").InnerLabel().SetText(execution + w.Host.Messages.Format("editor.vfx.playback.stats", localization.Args{"live": live, "capacity": next.capacity, "dropped": dropped}))
-	} else {
-		w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%s%d / %d live    %d dropped", execution, live, next.capacity, dropped))
-	}
+	w.element("vfxStats").InnerLabel().SetText(execution + w.Host.Messages.FormatLabel("editor.vfx.playback.stats", "{live} / {capacity} live    {dropped} dropped", localization.Args{"live": live, "capacity": next.capacity, "dropped": dropped}))
 }
 
 // Compare at the same fixed tick without touching the working document or its

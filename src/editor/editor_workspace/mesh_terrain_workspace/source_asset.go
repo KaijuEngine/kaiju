@@ -76,12 +76,12 @@ func (w *Workspace) watchTerrainAsset() {
 			return
 		}
 		if err := w.followTerrainAsset(); err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 			return
 		}
 		if w.opened {
 			w.showDocument()
-			w.status(terrainText{w.messages()}.Format("editor.terrain.editingPath", "Editing {path}", localization.Args{"path": w.session.Path}))
+			w.status(w.messages().FormatLabel("editor.terrain.editingPath", "Editing {path}", localization.Args{"path": w.session.Path}))
 		}
 	})
 	w.stopWatchingAsset = func() { renamed.Remove(token) }

@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 // The destination controls are independent of the current pose target.
@@ -51,7 +52,7 @@ func (w *Workspace) refreshRebind() {
 		for i, t := range tracks {
 			t.Keys = nil
 			state.channels[i] = t
-			source.AddOption(fmt.Sprintf("%d  %s", i, timelineTrackLabel(t)), strconv.Itoa(i))
+			source.AddOption(fmt.Sprintf("%d  %s", i, w.timelineTrackLabel(t)), strconv.Itoa(i))
 		}
 	}
 	state.source = w.selected
@@ -121,7 +122,7 @@ func (w *Workspace) refreshRebindFields() {
 		for _, f := range t.Fields {
 			ch := f.Channel
 			ch.Target = ""
-			picker.AddOption(timelineTrackLabel(ch), rebindFieldName(ch))
+			picker.AddOption(w.timelineTrackLabel(ch), rebindFieldName(ch))
 		}
 		picker.PickOptionByLabelWithoutEvent(rebindFieldName(w.model.Clip().Tracks[w.selected]))
 		if old != "" && t.Slot != w.model.Clip().Tracks[w.selected].Target {
@@ -171,7 +172,7 @@ func (w *Workspace) rebindTrack() {
 	}
 	if w.edit(ops...) {
 		w.selectTrack(w.selected)
-		w.message("Rebound to " + timelineTrackLabel(dst) + " with the original key values")
+		w.message(w.messages().FormatLabel("editor.animUI.rebound", "Rebound to {channel} with the original key values", localization.Args{"channel": w.timelineTrackLabel(dst)}))
 	}
 }
 
@@ -193,7 +194,9 @@ func (w *Workspace) rebindOps(i int, dst animation.Track, schema func(string) (c
 		for j, other := range c.Tracks {
 			if j != i && other.Target != dst.Target && w.links[other.Target] == id &&
 				other.Component == dst.Component && other.Property == dst.Property && other.Axis == dst.Axis {
-				return nil, fmt.Errorf("track %d already controls this channel through another target", j)
+				return nil, &displayError{fmt.Errorf("track %d already controls this channel through another target", j), func(w *Workspace) string {
+					return w.messages().FormatLabel("editor.animUI.error.TrackTrackAlreadyControlsThisChannelThroughAnotherTarget", "track {track} already controls this channel through another target", localization.Args{"track": j})
+				}}
 			}
 		}
 	}

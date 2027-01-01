@@ -35,7 +35,7 @@
 					<span class="toolbarSep"></span>
 					<label class="inlineCheck" title="{{t "editor.content.treatThisTextureAsA2d3dSprite" "Treat this texture as a 2D/3D Sprite or Sprite Atlas"}}">
 						<input id="isSpriteCheck" type="checkbox" onchange="toggleIsSprite" />
-						<span>Sprite</span>
+						<span>{{t "editor.vfx.sprite" "Sprite"}}</span>
 					</label>
 					<button id="ppuSource" onclick="resetPPU" title="{{t "editor.content.clearTheTextureOverrideAndUseTheProject" "Clear the texture override and use the project pixels per unit"}}">{{t "editor.content.projectPpu" "Project PPU"}}</button>
 					<input id="ppuInput" class="ppuInput" type="number" value="100" onchange="changePPU" onsubmit="changePPU" />
@@ -178,7 +178,7 @@
 						<span id="spriteCountTitle">{{t "editor.content.sprites0" "Sprites (0)"}}</span>
 						<div style="display: flex; gap: 4px;">
 							<button id="joinSpritesBtn" class="miniBtn" onclick="joinSelectedSprites" title="{{t "editor.content.combine2OrMoreSelectedSpritesIntoOne" "Combine 2 or more selected sprites into one bounding box (J)"}}">{{t "editor.content.join" "Join"}}</button>
-							<button class="miniBtn" onclick="createClipFromSelected" title="{{t "editor.content.turnSelectedOrAllSpritesIntoAnAnimation" "Turn selected or all sprites into an animation clip"}}">+ Clip</button>
+							<button class="miniBtn" onclick="createClipFromSelected" title="{{t "editor.content.turnSelectedOrAllSpritesIntoAnAnimation" "Turn selected or all sprites into an animation clip"}}">{{t "editor.content.sprite.addClip" "+ Clip"}}</button>
 						</div>
 					</div>
 					<div id="spriteList" class="itemList">
@@ -247,7 +247,7 @@
 							<input id="animName" type="text" onchange="editSelectedAnim" onsubmit="editSelectedAnim" />
 						</div>
 						<div class="propertyRow">
-							<label>FPS</label>
+							<label>{{t "editor.timeline.fps" "FPS"}}</label>
 							<input id="animFPS" type="number" value="12" onchange="editSelectedAnim" onsubmit="editSelectedAnim" />
 						</div>
 						<div class="propertyRow">

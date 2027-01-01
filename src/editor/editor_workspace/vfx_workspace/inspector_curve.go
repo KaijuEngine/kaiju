@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -136,7 +137,7 @@ func (s *inspectorState) setCurveField(l *vfx.Layer, id, value string) error {
 	default:
 		i := slices.Index(handleFields, id)
 		if i < 0 {
-			return fmt.Errorf("unknown curve field %s", id)
+			return localization.Errorf("unknown curve field %s", id)
 		}
 		s.editableTiming(l)[s.key].Handles[i] = v
 	}

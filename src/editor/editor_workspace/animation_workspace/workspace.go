@@ -2,7 +2,6 @@ package animation_workspace
 
 import (
 	"fmt"
-	"kaijuengine.com/localization"
 	"log/slog"
 	"maps"
 	"math"
@@ -16,6 +15,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 const ID = "animation"
@@ -115,7 +115,7 @@ func (w *Workspace) message(s string) {
 }
 func (w *Workspace) fail(err error) {
 	slog.Warn("Animation workspace", "error", err)
-	w.message(err.Error())
+	w.message(w.errorText(err))
 }
 
 func (w *Workspace) Open() {
@@ -316,7 +316,9 @@ func animNumber(n float64) string { return strconv.FormatFloat(n, 'g', -1, 64) }
 func animParse(s string) (float64, error) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0, fmt.Errorf("expected a finite number, got %q", s)
+		return 0, &displayError{fmt.Errorf("expected a finite number, got %q", s), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.error.ExpectedAFiniteNumberGotValue", "expected a finite number, got {value}", localization.Args{"value": fmt.Sprintf("%q", s)})
+		}}
 	}
 	return v, nil
 }

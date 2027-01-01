@@ -2,6 +2,7 @@ package mesh_terrain_workspace
 
 import (
 	"fmt"
+	"kaijuengine.com/localization"
 	"maps"
 	"slices"
 	"strconv"
@@ -52,7 +53,7 @@ func (v *terrainViewport) syncCamera() {
 	width, height := v.view.Target().Size()
 	pose := matrix.Vec3{matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch()), c.Zoom()}
 	if width != p.width || height != p.height {
-		v.w.label("sampleHeading", fmt.Sprintf("Sample surface  %d x %d", width, height))
+		v.w.label("sampleHeading", v.w.messages().FormatLabel("editor.terrain.report.sample", "Sample surface  {x} x {y}", localization.Args{"x": width, "y": height}))
 		v.writeCameraNumbers("samplePixel", matrix.Float(width)*.5, matrix.Float(height)*.5)
 		if p.width == 0 {
 			eye, direction := c.Position(), cameras.ViewForward(c)
@@ -95,9 +96,9 @@ func (v *terrainViewport) syncDisplay() {
 		p.channels = append([]string{}, names...)
 	}
 	channel.PickOptionWithoutEvent(slices.Index(names, v.channel) + 1)
-	current := "Preview camera"
+	current := terrainFeedback(w.messages(), "Preview camera")
 	if v.surfaceMode() == mask {
-		current = "Mask  " + v.weightChannel()
+		current = terrainLabel(w.messages(), "Mask") + "  " + v.weightChannel()
 	}
 	w.label("cameraHeading", current)
 }
@@ -220,7 +221,7 @@ func (v *terrainViewport) cameraControl(action string) {
 		}
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		v.panel.angles = matrix.Vec3{}
 		v.syncCamera()
 		v.syncDisplay()

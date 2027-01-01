@@ -43,8 +43,8 @@ func (w *Workspace) showLayers() {
 		}
 		w.Doc.SetElementClasses(row, classes...)
 		eye, lock := "\ue8f4", "\ue898"
-		eyeTip := "Show or hide this layer and its children."
-		lockTip := "Lock or unlock this layer and its children."
+		eyeTip := w.messages().Label("editor.terrain.showOrHideThisLayerAndIts", "Show or hide this layer and its children.")
+		lockTip := w.messages().Label("editor.terrain.lockOrUnlockThisLayerAndIts", "Lock or unlock this layer and its children.")
 		if state.Hidden {
 			eye = "\ue8f5"
 			if state.Parent >= 0 && stack[state.Parent].Hidden {
@@ -60,11 +60,11 @@ func (w *Workspace) showLayers() {
 			}
 		}
 		row.Children[0].InnerLabel().SetText(eye)
-		row.Children[0].SetAttribute("title", eyeTip)
+		row.Children[0].SetAttribute("title", terrainFeedback(w.messages(), eyeTip))
 		row.Children[1].InnerLabel().SetText(strings.Repeat(" · ", state.Depth) + l.Name)
-		row.Children[1].SetAttribute("title", fmt.Sprintf("%s, priority %d, %d operations, %.0f%% opacity", l.Name, l.Priority, len(l.Operations), l.Opacity*100))
+		row.Children[1].SetAttribute("title", w.messages().FormatLabel("editor.terrain.report.row", "{name}, priority {priority}, {n} operations, {opacity}% opacity", localization.Args{"name": l.Name, "priority": l.Priority, "n": len(l.Operations), "opacity": fmt.Sprintf("%.0f", l.Opacity*100)}))
 		row.Children[2].InnerLabel().SetText(lock)
-		row.Children[2].SetAttribute("title", lockTip)
+		row.Children[2].SetAttribute("title", terrainFeedback(w.messages(), lockTip))
 	}
 	w.revealLayer = true
 	if l := s.Layer(s.Active); l != nil {
@@ -90,7 +90,7 @@ func (w *Workspace) layerRow(e *document.Element) {
 			w.operation = -1
 		}
 		w.showLayers()
-		w.status(terrainText{w.messages()}.Format("editor.terrain.selectedName", "Selected {name}", localization.Args{"name": w.session.Layer(index).Name}))
+		w.status(w.messages().FormatLabel("editor.terrain.selectedName", "Selected {name}", localization.Args{"name": w.session.Layer(index).Name}))
 	} else {
 		err := w.session.LayerActionAt(index, action)
 		if err == nil && index != previous {
@@ -158,7 +158,7 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 		w.loaded = false
 		w.operation = n - 1
 	}
-	w.label("opHeading", terrainText{w.messages()}.Format("editor.terrain.operationCurrentOfTotal", "Operation {current} of {total}", localization.Args{"current": w.operation + 1, "total": n}))
+	w.label("opHeading", w.messages().FormatLabel("editor.terrain.operationCurrentOfTotal", "Operation {current} of {total}", localization.Args{"current": w.operation + 1, "total": n}))
 	target := w.el("moveTarget").UI.ToSelect()
 	target.ClearOptions()
 	for i, row := range w.session.LayerStack() {
@@ -187,7 +187,7 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 
 func (w *Workspace) operationAction(action string) error {
 	fail := func(message string) error {
-		w.status(message)
+		w.status(terrainFeedback(w.messages(), message))
 		return errors.New(message)
 	}
 	if w.proposal != nil {
@@ -379,6 +379,13 @@ func (w *Workspace) inspectMesh() {
 		return
 	}
 	r := terrain.InspectMesh(m)
-	w.label("inspectionText", fmt.Sprintf("%d sections    %d edges\n%d boundary edges\n%d non-manifold edges\nSize  %g × %g × %g\nPivot  %g, %g, %g\nMin  %g, %g, %g\nMax  %g, %g, %g",
-		r.Sections, r.Edges, r.BoundaryEdges, r.NonManifoldEdges, r.Size[0], r.Size[1], r.Size[2], r.Pivot[0], r.Pivot[1], r.Pivot[2], r.Min[0], r.Min[1], r.Min[2], r.Max[0], r.Max[1], r.Max[2]))
+	w.label("inspectionText", w.messages().FormatLabel("editor.terrain.report.topology",
+		"{sections} sections    {edges} edges\n{boundary} boundary edges\n{nonManifold} non-manifold edges\nSize  {size}\nPivot  {pivot}\nMin  {min}\nMax  {max}",
+		localization.Args{
+			"sections": r.Sections, "edges": r.Edges, "boundary": r.BoundaryEdges, "nonManifold": r.NonManifoldEdges,
+			"size":  fmt.Sprintf("%g × %g × %g", r.Size[0], r.Size[1], r.Size[2]),
+			"pivot": fmt.Sprintf("%g, %g, %g", r.Pivot[0], r.Pivot[1], r.Pivot[2]),
+			"min":   fmt.Sprintf("%g, %g, %g", r.Min[0], r.Min[1], r.Min[2]),
+			"max":   fmt.Sprintf("%g, %g, %g", r.Max[0], r.Max[1], r.Max[2]),
+		}))
 }

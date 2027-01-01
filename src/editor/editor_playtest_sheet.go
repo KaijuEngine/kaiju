@@ -15,12 +15,15 @@ import (
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/engine/aidriver"
+	"kaijuengine.com/localization"
 )
 
 // @ cannot appear in a checkpoint name, including a checkpoint named final.
@@ -156,7 +159,41 @@ func (job buildJob) records() (map[string]frameRecord, error) {
 
 const cellW, cellH = 448, 256
 
-func drawFrame(dst *image.RGBA, index, columns int, raw []byte, label string) error {
+// Each sheet owns its face. The basic bitmap font only supports ASCII.
+func playtestSheetFace(m *localization.Messages) (font.Face, error) {
+	if m.Locale() == "" || m.Locale() == "en" {
+		return basicfont.Face7x13, nil
+	}
+	f, err := opentype.Parse(goregular.TTF)
+	if err != nil {
+		return nil, err
+	}
+	return opentype.NewFace(f, &opentype.FaceOptions{Size: 13, DPI: 72, Hinting: font.HintingFull})
+}
+
+func sheetCaption(face font.Face, s string) string {
+	const width = cellW - 12
+	if font.MeasureString(face, s).Ceil() <= width {
+		return s
+	}
+	limit := fixed.I(width) - font.MeasureString(face, "...")
+	var advance fixed.Int26_6
+	var prev rune
+	for i, r := range s {
+		if i > 0 {
+			advance += face.Kern(prev, r)
+		}
+		step, _ := face.GlyphAdvance(r)
+		advance += step
+		if advance > limit {
+			return s[:i] + "..."
+		}
+		prev = r
+	}
+	return s
+}
+
+func drawFrame(dst *image.RGBA, face font.Face, index, columns int, raw []byte, label string) error {
 	img, err := png.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return err
@@ -167,11 +204,9 @@ func drawFrame(dst *image.RGBA, index, columns int, raw []byte, label string) er
 	w, h := max(1, int(float64(rect.Dx())*scale)), max(1, int(float64(rect.Dy())*scale))
 	left, top := x+(cellW-w)/2, y+22+(cellH-22-h)/2
 	draw.ApproxBiLinear.Scale(dst, image.Rect(left, top, left+w, top+h), img, rect, draw.Src, nil)
-	if len(label) > 62 {
-		label = label[:59] + "..."
-	}
-	d := font.Drawer{Dst: dst, Src: image.White, Face: basicfont.Face7x13, Dot: fixed.P(x+6, y+16)}
-	d.DrawString(label)
+
+	d := font.Drawer{Dst: dst, Src: image.White, Face: face, Dot: fixed.P(x+6, y+16)}
+	d.DrawString(sheetCaption(face, label))
 	return nil
 }
 
@@ -196,6 +231,12 @@ func (jobs playtestJobs) sheet(ctx context.Context, args session.Args) (mcp.Resu
 		rows = len(opts.names)
 		meta["against"], meta["baselineState"], meta["maxError"] = jobs.baseline.ID, jobs.baseline.State, opts.tolerance
 	}
+	m := jobs.messages
+	face, err := playtestSheetFace(m)
+	if err != nil {
+		return mcp.Result{}, err
+	}
+	defer face.Close()
 	out := image.NewRGBA(image.Rect(0, 0, cellW*opts.columns, cellH*rows))
 	draw.Draw(out, out.Bounds(), image.NewUniform(color.RGBA{24, 28, 36, 255}), image.Point{}, draw.Src)
 	frames := []session.Args{}
@@ -215,18 +256,18 @@ func (jobs playtestJobs) sheet(ctx context.Context, args session.Args) (mcp.Resu
 			if err = json.Unmarshal(records[name].State, &s); err != nil {
 				return mcp.Result{}, fmt.Errorf("missing or invalid checkpoint state for %s", name)
 			}
-			label += fmt.Sprintf("  tick %d", s.Tick)
+			label += "  " + m.FormatLabel("editor.playtest.tick", "tick {tick}", localization.Args{"tick": s.Tick})
 			frame["tick"] = s.Tick
 			if s.HUD != nil {
 				frame["hudPassed"] = s.HUD.Passed
 				if !s.HUD.Passed {
-					label = "HUD FAIL  " + label
+					label = m.Label("editor.playtest.hud", "HUD FAIL") + "  " + label
 					passed = false
 				}
 			}
 		}
 		if !compare {
-			if err = drawFrame(out, i, opts.columns, actual.PNG, label); err != nil {
+			if err = drawFrame(out, face, i, opts.columns, actual.PNG, label); err != nil {
 				return mcp.Result{}, err
 			}
 		} else {
@@ -255,16 +296,20 @@ func (jobs playtestJobs) sheet(ctx context.Context, args session.Args) (mcp.Resu
 			ok = ok && frame["hudPassed"] != false
 			frame["rms"], frame["changedPixels"], frame["passed"] = rms, changed, ok
 			passed = passed && ok
-			status := "PASS"
+			status := m.Label("editor.playtest.pass", "PASS")
 			if !ok {
-				status = "FAIL"
+				status = m.Label("editor.playtest.fail", "FAIL")
 			}
 			if frame["stateMatch"] == false {
-				status += " state mismatch"
+				status += " " + m.Label("editor.playtest.mismatch", "state mismatch")
 			}
-			labels := []string{"Baseline  " + name, "Current  " + label, fmt.Sprintf("%s  RMS %.6f  %d changed pixels", status, rms, changed)}
+			labels := []string{
+				m.FormatLabel("editor.playtest.base", "Baseline  {name}", localization.Args{"name": name}),
+				m.FormatLabel("editor.playtest.current", "Current  {label}", localization.Args{"label": label}),
+				m.FormatLabel("editor.playtest.metrics", "{status}  RMS {rms}  {changed} changed pixels", localization.Args{"status": status, "rms": fmt.Sprintf("%.6f", rms), "changed": changed}),
+			}
 			for j, raw := range [][]byte{base.PNG, actual.PNG, diff} {
-				if err := drawFrame(out, 3*i+j, 3, raw, labels[j]); err != nil {
+				if err := drawFrame(out, face, 3*i+j, 3, raw, labels[j]); err != nil {
 					return mcp.Result{}, err
 				}
 			}

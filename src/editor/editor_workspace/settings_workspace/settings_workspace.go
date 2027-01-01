@@ -354,7 +354,7 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		}
 		if strings.HasPrefix(path, "Display.") || path == "PreviewPresets" {
 			if err := w.projectSettings.ValidateDisplay(); err != nil {
-				w.setHelp(w.messages().Label("editor.settings.badDisplay", "Invalid display settings"), err.Error())
+				w.setHelp(w.messages().Label("editor.settings.badDisplay", "Invalid display settings"), displayDiagnostic(w.messages(), err.Error()))
 			} else {
 				w.fieldHelp(e)
 			}

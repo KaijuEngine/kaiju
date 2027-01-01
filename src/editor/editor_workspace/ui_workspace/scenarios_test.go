@@ -2,12 +2,15 @@ package ui_workspace
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/engine/ui/kui"
+	"kaijuengine.com/localization"
 )
 
 func TestStudioScenarioRecording(t *testing.T) {
@@ -48,16 +51,16 @@ func TestScenarioReportDistinguishesUnverified(t *testing.T) {
 		Passed: true, Focus: "root/button", Actions: []string{"buy  /  root/button"},
 		Compared: true, RMS: .002, Warnings: []automation.StudioFinding{{Message: "small target"}},
 	}}
-	if got := scenarioSummary(&b, &r); got != "Passed    Empty" {
+	if got := scenarioSummary(nil, &b, &r); got != "Passed    Empty" {
 		t.Fatal(got)
 	}
 	r.report.Passed = false
 	r.report.Failures = []automation.StudioFinding{{Path: "root/price", Message: "overlap"}}
-	if got := scenarioSummary(&b, &r); got != "Failed    Empty" {
+	if got := scenarioSummary(nil, &b, &r); got != "Failed    Empty" {
 		t.Fatal(got)
 	}
 	r.err = errors.New("stale revision")
-	if got := scenarioSummary(&b, &r); !strings.HasPrefix(got, "Unverified") {
+	if got := scenarioSummary(nil, &b, &r); !strings.HasPrefix(got, "Unverified") {
 		t.Fatal(got)
 	}
 	for _, s := range []string{"root/price", "overlap", "root/button", "Simulated", "buy", "small target", "RMS 0.002", "stale revision"} {
@@ -117,16 +120,53 @@ func TestScenarioWidthCases(t *testing.T) {
 }
 func TestScenarioLine(t *testing.T) {
 	r := scenarioResult{report: automation.StudioReport{Passed: true}}
-	if got := scenarioLine("760px", &r); !strings.HasPrefix(got, "Passed    760px") {
+	if got := scenarioLine(nil, "760px", &r); !strings.HasPrefix(got, "Passed    760px") {
 		t.Fatal(got)
 	}
 	r.report.Passed = false
 	r.report.Failures = []automation.StudioFinding{{Path: "root/caption", Message: "clipped"}}
-	if got := scenarioLine("761px", &r); !strings.HasPrefix(got, "Failed    761px") || !strings.Contains(got, "root/caption") {
+	if got := scenarioLine(nil, "761px", &r); !strings.HasPrefix(got, "Failed    761px") || !strings.Contains(got, "root/caption") {
 		t.Fatal(got)
 	}
 	r.err = errors.New("asset changed")
-	if got := scenarioLine("761px", &r); !strings.HasPrefix(got, "Unverified") {
+	if got := scenarioLine(nil, "761px", &r); !strings.HasPrefix(got, "Unverified") {
 		t.Fatal(got)
+	}
+}
+
+func TestStudioLocalizedReportsAndDiagnostics(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, parseErr := kui.ParseEnumValues("small,medium,small")
+	if parseErr == nil {
+		t.Fatal("expected duplicate enum error")
+	}
+	for _, lang := range m.Languages() {
+
+		if err := m.SetLocale(lang.Tag); err != nil {
+			t.Fatal(err)
+		}
+		translated := studioDiagnostic(m, parseErr.Error())
+		if !strings.Contains(translated, "small") || (lang.Tag != "en" && translated == parseErr.Error()) {
+			t.Fatal(lang.Tag, translated)
+		}
+		var log strings.Builder
+		r := scenarioResult{item: automation.StudioScenario{Name: "Draft {example}"}, report: automation.StudioReport{
+			Compared: true, RMS: .0035, Failures: []automation.StudioFinding{{Kind: "visible", Path: "root/item", Message: "missing rendered path"}},
+		}}
+		scenarioSummary(m, &log, &r)
+		if !strings.Contains(log.String(), "Draft {example}") || !strings.Contains(log.String(), "root/item") || !strings.Contains(log.String(), "0.003500") || strings.Contains(log.String(), "editor.studio.") {
+			t.Fatal(lang.Tag, log.String())
+		}
+		const msg = "edit 2 (attr): CSS at byte 13: unterminated string"
+		got := studioDiagnostic(m, msg)
+		if !strings.Contains(got, "13") || !strings.Contains(got, "attr") || strings.Contains(got, "editor.studio.") || (lang.Tag != "en" && (strings.Contains(got, "unterminated string") || strings.Contains(log.String(), "missing rendered path"))) {
+			t.Fatal(lang.Tag, got, log.String())
+		}
+		if raw := "plugin returned {field}"; studioDiagnostic(m, raw) != raw {
+			t.Fatal(lang.Tag, raw)
+		}
 	}
 }

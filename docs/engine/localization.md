@@ -6,10 +6,12 @@ dialogs and built-in workspaces use the same catalog. Coverage includes Stage,
 Content, UI Studio, Animation, VFX, Motion FX, Materials, Lighting, Terrain,
 Scripting and Settings.
 
-Some advanced tool instructions, generated reports, preset metadata, technical
-options and diagnostics are still in English. Plugins and operating system
-dialogs supply their own text. Project names, authored descriptions, code,
-paths and identifiers keep their original spelling.
+The editor translates built-in tooltips and preset descriptions, validation
+messages, log captions and reports such as playtest image comparisons. It
+preserves project names, authored descriptions, code, paths and identifiers.
+Machine-readable reports and log files keep their original values. Unrecognized
+diagnostics and details supplied by external tools, plugins or the operating
+system can still appear in their original language.
 
 Choose a language in the launcher to switch immediately. In an open project, choose
 **Settings → Editor → Language**, leave Settings to save and restart the editor.
@@ -174,10 +176,17 @@ go test -count=1 -run '^TestDocumentedSDKExamples$' ./editor/project/project_fil
 
 Extraction lists literal references with paths, lines, usage and expected
 arguments. Keep keys literal. The check audits translated keys, placeholder
-agreement, plural forms and font metrics. It also checks visible literals in
-the migrated launcher, shared dialogs, menu, status bar, Stage toolbar,
-hierarchy, content browser and navigation panel. Other templates still
-receive reference checks. A passing audit verifies the referenced messages.
+agreement, literal Go arguments, plural forms and font metrics. It checks
+tooltip and accessibility attributes across editor templates, plus visible
+text in the launcher, shared dialogs, menu, status bar, Stage toolbar,
+hierarchy, content browser and navigation panel.
+
+Use `FormatLabel` with named arguments when a caption needs an English fallback.
+Keep user values out of the format string. When validation errors also go to
+automation, use `localization.Errorf` to retain the original arguments and
+translate the diagnostic where the editor displays it. Keep the original
+error available to logs and callers.
+
 Check runtime captions, clipping and technical terminology in the editor.
 Pseudo writes an expanded English test catalog
 to standard output. Save it as UTF-8 without a byte order mark and set

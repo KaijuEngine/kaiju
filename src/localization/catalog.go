@@ -339,6 +339,28 @@ func (m *Messages) Label(key, english string) string {
 	return m.Text(key)
 }
 
+// FormatLabel uses the catalog when installed and formats a named-field
+// fallback in standalone tools. Values are inserted once, so braces and
+// percent signs in user input are always literal.
+func (m *Messages) FormatLabel(key, english string, args Args) string {
+	if m.Locale() != "" {
+		return m.Format(key, args)
+	}
+	return fieldPattern.ReplaceAllStringFunc(english, func(token string) string {
+		if token == "{{" || token == "}}" {
+			return token[:1]
+		}
+		if len(token) < 3 {
+			return token
+		}
+		name := token[1 : len(token)-1]
+		if v, ok := args[name]; ok {
+			return fmt.Sprint(v)
+		}
+		return "[" + key + "." + name + "]"
+	})
+}
+
 func (m *Messages) render(key string, args Args, count int, numbered bool) string {
 	if m != nil {
 		if s := m.active.Load(); s != nil {

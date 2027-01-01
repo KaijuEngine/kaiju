@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -57,7 +58,7 @@ func (w *Workspace) addMotion(_ *element) {
 			w.setMode("design")
 			if kind == "group" {
 				w.scope = id
-				w.message("Adding inside " + id)
+				w.message(w.messages().FormatLabel("editor.animUI.inside", "Adding inside {object}", localization.Args{"object": id}))
 			}
 		}
 	}
@@ -216,7 +217,7 @@ func (w *Workspace) objectAction(action string) {
 			err = w.reparent(id, w.el("moParent").UI.ToSelect().Value())
 		}
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 		}
 		return
 	case "group", "back", "front":
@@ -408,7 +409,9 @@ func (w *Workspace) ungroup() error {
 	}
 	for k, neutral := range map[string]string{"rotation": "0", "scale": "[1,1]", "opacity": "1", "clip": "", "order": "0"} {
 		if s[k] != nil && fieldText(s[k]) != neutral {
-			return fmt.Errorf("reset group %s before ungrouping or move children individually", k)
+			return &displayError{fmt.Errorf("reset group %s before ungrouping or move children individually", k), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.ResetGroupFieldBeforeUngroupingOrMoveChildrenIndividually", "reset group {field} before ungrouping or move children individually", localization.Args{"field": w.motionLabel(k)})
+			}}
 		}
 	}
 	x, err := canvasShiftNumber(s["x"], 0)

@@ -2,10 +2,10 @@
 package material_workspace
 
 import (
-	"fmt"
 	"slices"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
@@ -78,7 +78,7 @@ func (w *Workspace) responsePanel(r controls) {
 	if len(response.Tracks) > 0 {
 		lo, hi := response.Bounds()
 		discrete := response.Type == "int" || response.Type == "bool"
-		r.slider("Preview "+x.response+" at this input value. Moving the slider stops playback and samples all its tracks without changing the saved default.", lo+(hi-lo)*x.value, lo, hi, discrete, func(v matrix.Float, _ bool) {
+		r.slider(w.messages().FormatLabel("editor.material.more.slider", "Preview {name} at this input value. Moving the slider stops playback and samples all its tracks without changing the saved default.", localization.Args{"name": x.response}), lo+(hi-lo)*x.value, lo, hi, discrete, func(v matrix.Float, _ bool) {
 			x.playing = false
 			x.value = (v - lo) / (hi - lo)
 			w.scrub()
@@ -113,7 +113,7 @@ func (w *Workspace) responsePanel(r controls) {
 		if typ == "" {
 			typ = "float"
 		}
-		r.choose(r.w.messages().Label("editor.panel.type", "Type"), w.messages().Label("editor.material.help.type", "Sets which values this input accepts. Float allows fractions, int uses whole numbers and bool switches between off and on."), []string{"float", "int", "bool"}, typ, func(v string) { response.Type = v; save() })
+		r.chooseFixed(r.w.messages().Label("editor.panel.type", "Type"), w.messages().Label("editor.material.help.type", "Sets which values this input accepts. Float allows fractions, int uses whole numbers and bool switches between off and on."), []string{"float", "int", "bool"}, typ, func(v string) { response.Type = v; save() })
 		r.field(r.w.messages().Label("editor.material.controls.description", "Description"), w.messages().Label("editor.material.help.description", "Describe what this gameplay input represents and how it changes the material."), response.Description, func(v string) { response.Description = v; save() })
 		r.vector(r.w.messages().Label("editor.panel.rangeLimits", "Min / max"), w.messages().Label("editor.material.help.range", "Sets the input values corresponding to positions 0 and 1 on the tracks. Changing these bounds rescales every key together."), []matrix.Float{lo, hi}, func(v []matrix.Float) { bounds := [2]matrix.Float(v); response.Range = &bounds; save() })
 		r.vector(r.w.messages().Label("editor.panel.default", "Default"), w.messages().Label("editor.material.help.initial", "Sets the starting value of this response input before it is driven by a runtime value."), []matrix.Float{response.Default}, func(v []matrix.Float) { response.Default = v[0]; save() })
@@ -147,7 +147,7 @@ func (w *Workspace) responsePanel(r controls) {
 			save()
 		})
 	}
-	r.choose(r.w.messages().Label("editor.panel.example", "Example"), w.messages().Label("editor.material.help.example", "Choose a sample response to create using compatible controls in this material."), []string{"charge", "freeze", "wetness", "damage", "corruption"}, x.preset, func(v string) { x.preset = v })
+	r.chooseFixed(r.w.messages().Label("editor.panel.example", "Example"), w.messages().Label("editor.material.help.example", "Choose a sample response to create using compatible controls in this material."), []string{"charge", "freeze", "wetness", "damage", "corruption"}, x.preset, func(v string) { x.preset = v })
 	r.button(r.w.messages().Label("editor.panel.addExampleInput", "Add example input"), w.messages().Label("editor.material.help.createExample", "Create the chosen example input and its parameter tracks in this material."), func() {
 		if slices.Contains(inputs, x.preset) {
 			w.status(w.messages().Label("editor.panel.thatExampleAlreadyExists", "That example already exists."))
@@ -167,14 +167,14 @@ func (w *Workspace) responsePanel(r controls) {
 		r.heading(t.Parameter)
 		for j := range t.Keys {
 			k := &t.Keys[j]
-			r.vector(fmt.Sprintf("Key %d", j+1), "Sets where this key falls in the input range for "+t.Parameter+". Zero is the minimum and 1 is the maximum.", []matrix.Float{k.Position}, func(v []matrix.Float) { k.Position = v[0]; save() })
+			r.vector(w.messages().FormatLabel("editor.material.more.key", "Key {index}", localization.Args{"index": j + 1}), w.messages().FormatLabel("editor.material.more.keyPosition", "Sets where this key falls in the input range for {name}. Zero is the minimum and 1 is the maximum.", localization.Args{"name": t.Parameter}), []matrix.Float{k.Position}, func(v []matrix.Float) { k.Position = v[0]; save() })
 			if j > 0 {
-				r.choose(r.w.messages().Label("editor.panel.mode", "Mode"), w.messages().Label("editor.material.help.interpolation", "Controls how the previous key reaches this one. Step holds the old value until this key, Linear changes steadily and Smooth eases at both ends."), modes, k.Mode, func(v string) { k.Mode = v; save() })
+				r.chooseFixed(r.w.messages().Label("editor.panel.mode", "Mode"), w.messages().Label("editor.material.help.interpolation", "Controls how the previous key reaches this one. Step holds the old value until this key, Linear changes steadily and Smooth eases at both ends."), modes, k.Mode, func(v string) { k.Mode = v; save() })
 			}
 			if len(k.Value) == 3 && ms.Parameter(&w.state.Doc, t.Parameter).Type == m.Color {
-				r.color("Sets the RGB color of "+t.Parameter+" when the input reaches this key. Use the swatch or enter the three components.", k.Value, func(v []matrix.Float) { k.Value = v; save() })
+				r.color(w.messages().FormatLabel("editor.material.more.colorKey", "Sets the RGB color of {name} when the input reaches this key. Use the swatch or enter the three components.", localization.Args{"name": t.Parameter}), k.Value, func(v []matrix.Float) { k.Value = v; save() })
 			} else {
-				r.vector(r.w.messages().Label("editor.material.controls.value", "Value"), "Sets the value sent to "+t.Parameter+" when the input reaches this key.", k.Value, func(v []matrix.Float) { k.Value = v; save() })
+				r.vector(r.w.messages().Label("editor.material.controls.value", "Value"), w.messages().FormatLabel("editor.material.more.valueKey", "Sets the value sent to {name} when the input reaches this key.", localization.Args{"name": t.Parameter}), k.Value, func(v []matrix.Float) { k.Value = v; save() })
 			}
 			if len(t.Keys) > 2 {
 				r.button(r.w.messages().Label("editor.panel.removeKey", "Remove key"), w.messages().Label("editor.material.help.removeKey", "Delete this key from the track. Each track must keep at least two keys."), func() { t.Keys = slices.Delete(t.Keys, j, j+1); save() })

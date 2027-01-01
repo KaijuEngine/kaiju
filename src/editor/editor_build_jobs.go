@@ -155,6 +155,11 @@ func (jobs *buildJobs) finish(job buildJob, err error) {
 }
 
 func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
+	var m *localization.Messages
+	switch req.Source {
+	case editor_action.SourceMenu, editor_action.SourcePalette, editor_action.SourceKeybind:
+		m = ed.dialogMessages()
+	}
 	args, _ := editor_action.Param[buildActionArgs](req)
 	job := buildJob{
 		action: req.ID, Mode: strings.ToLower(strings.TrimSpace(args.Mode)),
@@ -166,7 +171,7 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 	switch req.ID {
 	case ActionEditorRunPlaytest:
 		if args.Mode != "" && job.Mode != "debug" {
-			return job, errors.New("playtests require debug mode")
+			return job, errors.New(m.Label("editor.build.playtestMode", "playtests require debug mode"))
 		}
 		job.Play, job.AIDriver, job.StartPaused = true, true, true
 	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage:
@@ -174,16 +179,16 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 		job.currentStage = args.CurrentStage || req.ID == ActionEditorRunCurrentStage
 	case ActionEditorBuild, ActionEditorBuildAndOpen, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		if args.CurrentStage {
-			return job, errors.New("currentStage requires a launch action")
+			return job, errors.New(m.Label("editor.build.launchOnly", "currentStage requires a launch action"))
 		}
 	default:
-		return job, errors.New("unknown build action")
+		return job, errors.New(m.Label("editor.build.unknownAction", "unknown build action"))
 	}
 	if req.ID == ActionEditorBuildRelease || req.ID == ActionEditorBuildAndRunRelease || req.ID == ActionEditorBuildWeb {
 		job.Mode = "release"
 	}
 	if job.Mode != "debug" && job.Mode != "release" {
-		return job, errors.New("mode must be debug or release")
+		return job, errors.New(m.Label("editor.build.mode", "mode must be debug or release"))
 	}
 	if args.Platform != "" || req.ID == ActionEditorBuildAndOpen {
 		r := build_dialog.Request{Platform: args.Platform, Mode: job.Mode, Action: build_dialog.Build}
@@ -197,37 +202,37 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 		case ActionEditorBuildAndRun:
 			r.Action = build_dialog.Run
 		default:
-			return job, errors.New("platform requires build, buildAndOpen or buildAndRun")
+			return job, errors.New(m.Label("editor.build.platform", "platform requires build, buildAndOpen or buildAndRun"))
 		}
 		if r.Platform == "web" {
-			return job, errors.New("use editor.buildWeb for web builds")
+			return job, errors.New(m.Label("editor.build.web", "use editor.buildWeb for web builds"))
 		}
-		if err := r.Validate(); err != nil {
+		if err := r.ValidateForDisplay(m); err != nil {
 			return job, err
 		}
 		if job.currentStage || job.AIDriver || job.StartPaused {
-			return job, errors.New("omit platform for current stage or instrumented desktop builds")
+			return job, errors.New(m.Label("editor.build.omitPlatform", "omit platform for current stage or instrumented desktop builds"))
 		}
 		job.dialog, job.tools = r, ed.settings.BuildTools
 	}
 	if job.StartPaused && (!job.AIDriver || !job.Play) {
-		return job, errors.New("startPaused requires an instrumented launch with aiDriver")
+		return job, errors.New(m.Label("editor.build.paused", "startPaused requires an instrumented launch with aiDriver"))
 	}
 	if job.Mode == "release" && (job.currentStage || job.AIDriver || req.ID == ActionEditorBuildDebug || req.ID == ActionEditorBuildAndRunDebug) {
-		return job, errors.New("current stage, debug actions and aiDriver require debug mode")
+		return job, errors.New(m.Label("editor.build.debugRequired", "current stage, debug actions and aiDriver require debug mode"))
 	}
 	if ed.history.IsInTransaction() {
-		return job, errors.New("finish the current editor operation first")
+		return job, errors.New(m.Label("editor.build.busy", "finish the current editor operation first"))
 	}
 	if ed.buildJobs.active() {
-		return job, errors.New("a build is already in progress")
+		return job, errors.New(m.Label("editor.build.inProgress", "a build is already in progress"))
 	}
 	if ed.mcpServer == nil || ed.mcpServer.unlock == nil {
-		return job, errors.New("open a project with the editor write lock first")
+		return job, errors.New(m.Label("editor.build.writeLock", "open a project with the editor write lock first"))
 	}
 	sm := ed.stageView.Manager()
 	if sm.IsNew() && job.WillSave && req.Source == editor_action.SourceMCP {
-		return job, errors.New("save the new stage with a name before building")
+		return job, errors.New(m.Label("editor.build.newStage", "save the new stage with a name before building"))
 	}
 	if req.ID == ActionEditorRunPlaytest {
 		plan, err := loadPlaytest(ed.ProjectFileSystem().Root, args.Profile)
@@ -245,21 +250,21 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 	} else if job.AIDriver && job.Play {
 		interactive := req.Source == editor_action.SourceMenu || req.Source == editor_action.SourcePalette
 		if (!interactive && req.Source != editor_action.SourceMCP) || ed.settings.MCP.APIKey == "" {
-			return job, errors.New("an instrumented launch requires the editor UI or MCP and its configured key")
+			return job, errors.New(m.Label("editor.build.key", "an instrumented launch requires the editor UI or MCP and its configured key"))
 		}
 	}
 	job.Stage = ed.project.Settings.EntryPointStage
 	if job.playtest != nil && !job.currentStage && job.playtest.Stage != "entry" {
 		stage, err := ed.Cache().Read(job.playtest.Stage)
 		if err != nil || stage.Missing || stage.Config.Type != "Stage" {
-			return job, fmt.Errorf("unknown playtest stage ID %q", job.playtest.Stage)
+			return job, errors.New(m.FormatLabel("editor.build.unknownStage", "unknown playtest stage ID {stage}", localization.Args{"stage": fmt.Sprintf("%q", job.playtest.Stage)}))
 		}
 		job.Stage = stage.Id()
 	} else if job.currentStage || job.Stage == "" {
 		job.Stage = sm.StageId()
 	}
 	if job.Stage == "" && !job.WillSave {
-		return job, errors.New("save a stage before building")
+		return job, errors.New(m.Label("editor.build.save", "save a stage before building"))
 	}
 	return job, nil
 }

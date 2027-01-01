@@ -2,7 +2,6 @@
 package material_workspace
 
 import (
-	"fmt"
 	"image"
 	"slices"
 	"strings"
@@ -156,7 +155,7 @@ func (w *Workspace) syncStudyMenus() {
 }
 func (w *Workspace) explorePanel(r controls) {
 	x := &w.exploration
-	r.choose(r.w.messages().Label("editor.material.explore", "Explore"), w.messages().Label("editor.material.help.explore.tool", "Choose a tool for inspecting pixels, sculpting lighting, painting masks, comparing variants, testing responses or measuring shader cost."), tools, x.tool, func(tool string) {
+	r.chooseFixed(r.w.messages().Label("editor.material.explore", "Explore"), w.messages().Label("editor.material.help.explore.tool", "Choose a tool for inspecting pixels, sculpting lighting, painting masks, comparing variants, testing responses or measuring shader cost."), tools, x.tool, func(tool string) {
 		w.quality.cancelJob()
 		w.cancelDiagnostics()
 		x.drag, x.busy, x.paintJob = nil, false, nil
@@ -307,7 +306,7 @@ func (w *Workspace) sampleGesture(points []image.Point) {
 			if !v.Hit {
 				w.status(w.messages().Label("editor.panel.noVisibleSurfaceHere", "No visible surface here."))
 			} else {
-				w.status(fmt.Sprintf("Pixel %d, %d  ·  closest surviving fragment", last.X, last.Y))
+				w.status(w.messages().FormatLabel("editor.material.more.pixel", "Pixel {x}, {y}  ·  closest surviving fragment", localization.Args{"x": last.X, "y": last.Y}))
 			}
 			w.refresh()
 		})
@@ -404,16 +403,16 @@ func (w *Workspace) probePanel(r controls) {
 	r.heading(r.w.messages().Label("editor.panel.visibleFragment", "Visible fragment"))
 	row := func(name, help string, val ...matrix.Float) { r.readout(name+"  "+format(val...), help) }
 	row("UV", w.messages().Label("editor.material.help.explore.uv", "Texture coordinates at the sampled point. U runs across the texture and V runs along its other axis."), v.UV[:]...)
-	row("Position", w.messages().Label("editor.material.help.explore.position", "Interpolated position of the visible point on the preview mesh."), v.Position[:]...)
-	row("Normal", w.messages().Label("editor.material.help.explore.normal", "Surface direction used at the sampled point for lighting calculations."), v.Normal[:]...)
-	row("Tangent", w.messages().Label("editor.material.help.explore.tangent", "Direction along the mesh's U coordinate used to orient tangent-space detail."), v.Tangent[:]...)
-	row("View", w.messages().Label("editor.material.help.explore.view", "Direction from this point toward the preview camera."), v.View[:]...)
-	row("Light", w.messages().Label("editor.material.help.explore.light", "Direction toward the light used by the probe at this point."), v.Light[:]...)
-	row("Diffuse / specular / rim", w.messages().Label("editor.material.help.explore.coordinates", "Lighting coordinates for diffuse shading, the reflected highlight and the view-dependent rim at the selected pixel."), v.Diffuse, v.Highlight, v.Rim)
-	row("Roughness / metal", w.messages().Label("editor.material.help.explore.surface", "Surface roughness controls reflection spread. Metallic controls how much the base color tints the reflection."), v.Roughness, v.Metallic)
-	row("Occlusion / transmission", w.messages().Label("editor.material.help.explore.occlusion", "Occlusion regulates ambient light. Transmission describes how much light passes through the surface."), v.Occlusion, v.Transmission)
-	row("Linear HDR", w.messages().Label("editor.material.help.explore.linear", "Linear color before the preview maps high dynamic range values to the display."), v.HDR[:]...)
-	row("Composited", w.messages().Label("editor.material.help.explore.final", "Final display color after combining the surface with the scene and applying the display transform."), v.Display[:]...)
+	row(w.messages().Label("editor.position", "Position"), w.messages().Label("editor.material.help.explore.position", "Interpolated position of the visible point on the preview mesh."), v.Position[:]...)
+	row(w.messages().Label("editor.vfx.normal", "Normal"), w.messages().Label("editor.material.help.explore.normal", "Surface direction used at the sampled point for lighting calculations."), v.Normal[:]...)
+	row(w.messages().Label("editor.terrain.tangent", "Tangent"), w.messages().Label("editor.material.help.explore.tangent", "Direction along the mesh's U coordinate used to orient tangent-space detail."), v.Tangent[:]...)
+	row(w.messages().Label("editor.view", "View"), w.messages().Label("editor.material.help.explore.view", "Direction from this point toward the preview camera."), v.View[:]...)
+	row(w.messages().Label("editor.light", "Light"), w.messages().Label("editor.material.help.explore.light", "Direction toward the light used by the probe at this point."), v.Light[:]...)
+	row(w.messages().Label("editor.material.more.diffuseSpec", "Diffuse / specular / rim"), w.messages().Label("editor.material.help.explore.coordinates", "Lighting coordinates for diffuse shading, the reflected highlight and the view-dependent rim at the selected pixel."), v.Diffuse, v.Highlight, v.Rim)
+	row(w.messages().Label("editor.material.more.roughMetal", "Roughness / metal"), w.messages().Label("editor.material.help.explore.surface", "Surface roughness controls reflection spread. Metallic controls how much the base color tints the reflection."), v.Roughness, v.Metallic)
+	row(w.messages().Label("editor.material.more.occTrans", "Occlusion / transmission"), w.messages().Label("editor.material.help.explore.occlusion", "Occlusion regulates ambient light. Transmission describes how much light passes through the surface."), v.Occlusion, v.Transmission)
+	row(w.messages().Label("editor.material.more.hdrLinear", "Linear HDR"), w.messages().Label("editor.material.help.explore.linear", "Linear color before the preview maps high dynamic range values to the display."), v.HDR[:]...)
+	row(w.messages().Label("editor.material.more.composite", "Composited"), w.messages().Label("editor.material.help.explore.final", "Final display color after combining the surface with the scene and applying the display transform."), v.Display[:]...)
 	if len(v.Value) > 0 {
 		row(v.Type, w.messages().Label("editor.material.help.explore.value", "Value computed by the requested graph node at this pixel."), v.Value...)
 	}
@@ -422,7 +421,7 @@ func (w *Workspace) probePanel(r controls) {
 	}
 	for _, d := range v.Differences {
 		r.button(d.Layer, w.messages().Format("editor.material.help.explore.operation", localization.Args{"name": d.Layer}), func() { w.goToOrigin(d.Path) })
-		row("Display delta", w.messages().Label("editor.material.help.explore.delta", "Change in displayed color at this point when this layer is removed."), d.DisplayDelta[:]...)
+		row(w.messages().Label("editor.material.more.displayDelta", "Display delta"), w.messages().Label("editor.material.help.explore.delta", "Change in displayed color at this point when this layer is removed."), d.DisplayDelta[:]...)
 	}
 	if len(v.Origins) > 0 || len(v.Dependencies) > 0 {
 		r.heading(r.w.messages().Label("editor.panel.traceInGraph", "Trace in graph"))

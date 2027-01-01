@@ -396,7 +396,7 @@ func (w *Workspace) renderSheet(shots []studyShot, diff bool) {
 			cards = append(cards, studyImage{s.label, img})
 			if diff && len(cards) > 1 {
 				delta, score := differenceImage(cards[0].image, img)
-				cards = append(cards, studyImage{fmt.Sprintf("Absolute difference · RMS %.4f", score), delta})
+				cards = append(cards, studyImage{w.messages().FormatLabel("editor.material.more.absolute", "Absolute difference · RMS {rms}", localization.Args{"rms": fmt.Sprintf("%.4f", score)}), delta})
 			}
 		}
 		if ctx.Err() != nil {

@@ -120,14 +120,14 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 		"new": func(*document.Element) { w.newDocument() },
 		"shapeDocument": func(*document.Element) {
 			if err := w.newShapeDocument(); err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 			}
 		},
 		"profile":     func(e *document.Element) { w.profileControl(e.Attribute("data-action")) },
 		"modeSetting": func(e *document.Element) { w.modeControl(e.Attribute("data-action")) },
 		"relaunchTool": func(*document.Element) {
 			if err := w.relaunchTool(); err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 			}
 		},
 		"preset":      func(e *document.Element) { w.presetControl(e.Attribute("data-action")) },
@@ -138,24 +138,24 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 		"compile":     func(*document.Element) { w.Compile() },
 		"profileStack": func(e *document.Element) {
 			if err := w.profileStack(e.Attribute("data-action")); err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 			}
 		},
 		"clusterOption": func(e *document.Element) { w.clusterOption(e.Attribute("id")) },
 		"pcg": func(e *document.Element) {
 			if err := w.pcgControl(e); err != nil {
 				w.showPCG()
-				w.status(err.Error())
+				w.status(w.inputDiagnostic(err))
 			}
 		},
 		"region": func(e *document.Element) {
 			if err := w.regionControl(e.Attribute("data-action")); err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 			}
 		},
 		"buildTo": func(e *document.Element) {
 			if err := w.buildTo(e.Attribute("data-action")); err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 			}
 		},
 		"publish":        func(*document.Element) { w.publish() },
@@ -178,7 +178,7 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 		"cancel":         func(*document.Element) { w.cancelTrial() },
 		"acceptProposal": func(*document.Element) {
 			if err := w.AcceptTerrain(); err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 			}
 		},
 		"asset": func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") != "") },
@@ -211,12 +211,12 @@ func (w *Workspace) Open() {
 		w.status(w.session.Doc.Name)
 	}
 	if err := w.view.open(); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 	w.changed()
 	w.view.frame()
 	if sourceErr != nil {
-		w.status(sourceErr.Error())
+		w.status(w.terrainDiagnostic(sourceErr))
 	}
 }
 func (w *Workspace) Blur() { w.tips.Hide(); w.view.blur(); w.CommonWorkspace.Blur() }
@@ -338,11 +338,11 @@ func (w *Workspace) changed() {
 func (w *Workspace) outcome(err error, success string) {
 	if err != nil {
 		w.showDocument()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	w.changed()
-	w.status(success)
+	w.status(terrainFeedback(w.messages(), success))
 }
 
 func (w *Workspace) showDocument() {
@@ -415,7 +415,7 @@ func (w *Workspace) trialControls() {
 	if w.op.Tool == "inspect" {
 		w.inspectMesh()
 	}
-	w.label("counts", terrainText{w.messages()}.Format("editor.terrain.verticesVerticesFacesFacesPlantsPlants", "Vertices {vertices}    Faces {faces}    Plants {plants}", localization.Args{"vertices": len(s.Mesh.Positions), "faces": len(s.Mesh.Indices) / 3, "plants": len(s.Placements)}))
+	w.label("counts", w.messages().FormatLabel("editor.terrain.verticesVerticesFacesFacesPlantsPlants", "Vertices {vertices}    Faces {faces}    Plants {plants}", localization.Args{"vertices": len(s.Mesh.Positions), "faces": len(s.Mesh.Indices) / 3, "plants": len(s.Placements)}))
 	w.show("trialPanel", w.preview != nil, "propertyRow")
 	w.showShapeOutput()
 	w.show("acceptProposal", w.proposal != nil)
@@ -500,7 +500,7 @@ func (w *Workspace) tryToolMode(replace, retool bool) error {
 	trial, err := w.evaluateTrial(w.op, replace, retool)
 	if err != nil {
 		w.cancelTrial()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return err
 	}
 	w.preview, w.previewReplace, w.previewRetool = trial, replace, retool

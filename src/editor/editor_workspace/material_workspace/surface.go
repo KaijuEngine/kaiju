@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -85,7 +86,7 @@ func (w *Workspace) surfacePanel(r controls) {
 	r.heading(r.w.messages().Label("editor.panel.lightResponse", "Light response"))
 	r.hint(w.messages().Label("editor.material.help.dragEdge", "Choose a stop, then drag its boundary onto a point on the model."))
 	c := w.currentCurve()
-	r.choose(r.w.messages().Label("editor.panel.coordinate", "Coordinate"), w.messages().Label("editor.material.help.coordinate", "Choose what drives the color stops. Diffuse uses the surface facing the light, Highlight follows the reflection and Rim emphasizes grazing views."), []string{"diffuse", "highlight", "rim"}, c.Axis, func(v string) { c.Axis = v; x.axis = v; w.setCurve(c) })
+	r.chooseFixed(r.w.messages().Label("editor.panel.coordinate", "Coordinate"), w.messages().Label("editor.material.help.coordinate", "Choose what drives the color stops. Diffuse uses the surface facing the light, Highlight follows the reflection and Rim emphasizes grazing views."), []string{"diffuse", "highlight", "rim"}, c.Axis, func(v string) { c.Axis = v; x.axis = v; w.setCurve(c) })
 	var labels []string
 	for i, s := range c.Stops {
 		labels = append(labels, fmt.Sprintf("%d   %.3f", i+1, s.Position))
@@ -106,7 +107,7 @@ func (w *Workspace) surfacePanel(r controls) {
 	})
 	r.color(w.messages().Label("editor.material.help.stopColor", "Sets the RGB color at this stop. The first stop supplies the base color before the first transition."), s.Color[:], func(v []matrix.Float) { s.Color = matrix.Vec3(v); w.setCurve(c) })
 	if i > 0 {
-		r.choose(r.w.messages().Label("editor.panel.transition", "Transition"), w.messages().Label("editor.material.help.transition", "Choose how the previous color changes into this one. Step switches at the edge, Linear blends evenly and Smooth eases the blend."), modes, s.Mode, func(v string) { s.Mode = v; w.setCurve(c) })
+		r.chooseFixed(r.w.messages().Label("editor.panel.transition", "Transition"), w.messages().Label("editor.material.help.transition", "Choose how the previous color changes into this one. Step switches at the edge, Linear blends evenly and Smooth eases the blend."), modes, s.Mode, func(v string) { s.Mode = v; w.setCurve(c) })
 		r.vector(r.w.messages().Label("editor.panel.edgeWidth", "Edge / width"), w.messages().Label("editor.material.help.width", "Edge is the lighting value where this color takes over. Width extends the transition back toward the previous stop. Step ignores width."), []matrix.Float{s.Position, s.Width}, func(v []matrix.Float) { s.Position, s.Width = v[0], v[1]; w.setCurve(c) })
 	} else {
 		r.hint(w.messages().Label("editor.material.help.baseStop", "This is the base color. Select a later stop to move its edge."))
@@ -181,10 +182,10 @@ func (w *Workspace) paintPanel(r controls) {
 			update(next)
 		})
 	}
-	grid("UV origin", w.messages().Label("editor.material.help.originUV", uvOriginHelp), setup.origin, func(m *ms.PaintMask, v [2]int) { m.Origin = v })
-	grid("Tiles U / V", w.messages().Label("editor.material.help.tilesUV", uvTilesHelp), setup.tiles, func(m *ms.PaintMask, v [2]int) { m.Tiles = v })
+	grid(w.messages().Label("editor.material.more.uvOrigin", "UV origin"), w.messages().Label("editor.material.help.originUV", uvOriginHelp), setup.origin, func(m *ms.PaintMask, v [2]int) { m.Origin = v })
+	grid(w.messages().Label("editor.material.more.tilesUV", "Tiles U / V"), w.messages().Label("editor.material.help.tilesUV", uvTilesHelp), setup.tiles, func(m *ms.PaintMask, v [2]int) { m.Tiles = v })
 	width, height, _ := mask.Dimensions()
-	r.hint(fmt.Sprintf("%d × %d texels · %d/%d pages", width, height, len(mask.TextureIDs()), ms.MaxMaskPages))
+	r.hint(w.messages().FormatLabel("editor.material.more.mask", "{width} × {height} texels · {used}/{total} pages", localization.Args{"width": width, "height": height, "used": len(mask.TextureIDs()), "total": ms.MaxMaskPages}))
 	info := w.preview.checkUV()
 	r.button(r.w.messages().Label("editor.panel.fitToMesh", "Fit to mesh"), w.messages().Label("editor.material.help.fit", "Adjust the mask origin and tile counts to cover the preview mesh's UV coordinates."), func() {
 		next, err := info.fit(mask)
@@ -196,7 +197,7 @@ func (w *Workspace) paintPanel(r controls) {
 	})
 	if info.setup.origin == setup.origin && info.setup.tiles == setup.tiles {
 		for _, warning := range info.warnings {
-			r.hint(warning)
+			r.hint(w.diagnostic(warning))
 		}
 	}
 	r.heading(r.w.messages().Label("editor.panel.uVBrush", "UV brush"))
@@ -210,10 +211,10 @@ func (w *Workspace) paintPanel(r controls) {
 		target     *matrix.Float
 		lo, hi     matrix.Float
 	}{
-		{"Radius", w.messages().Label("editor.material.help.radius", "Sets brush radius in UV tiles. A radius of 0.5 spans one full tile across the brush diameter."), &x.brush.Radius, 1.0 / matrix.Float(setup.resolution), 1},
-		{"Hardness", w.messages().Label("editor.material.help.hardness", "Sets how much of the brush stays at full strength before fading at the edge. A value of 1 gives a hard edge."), &x.brush.Hardness, 0, 1},
-		{"Strength", w.messages().Label("editor.material.help.strength", "Sets the maximum coverage added or erased by a stroke before pressure and edge falloff."), &x.brush.Strength, 0, 1},
-		{"Spacing", w.messages().Label("editor.material.help.spacing", "Sets the distance between brush stamps as a multiple of radius. Smaller values place stamps closer together."), &x.brush.Spacing, .05, 2},
+		{w.messages().Label("editor.studio.radius", "Radius"), w.messages().Label("editor.material.help.radius", "Sets brush radius in UV tiles. A radius of 0.5 spans one full tile across the brush diameter."), &x.brush.Radius, 1.0 / matrix.Float(setup.resolution), 1},
+		{w.messages().Label("editor.material.more.hardness", "Hardness"), w.messages().Label("editor.material.help.hardness", "Sets how much of the brush stays at full strength before fading at the edge. A value of 1 gives a hard edge."), &x.brush.Hardness, 0, 1},
+		{w.messages().Label("editor.field.strength", "Strength"), w.messages().Label("editor.material.help.strength", "Sets the maximum coverage added or erased by a stroke before pressure and edge falloff."), &x.brush.Strength, 0, 1},
+		{w.messages().Label("editor.terrain.spacing", "Spacing"), w.messages().Label("editor.material.help.spacing", "Sets the distance between brush stamps as a multiple of radius. Smaller values place stamps closer together."), &x.brush.Spacing, .05, 2},
 	} {
 		r.labeledSlider(control.name, control.help, *control.target, control.lo, control.hi, false, func(v matrix.Float, _ bool) { *control.target = v })
 	}
@@ -222,9 +223,9 @@ func (w *Workspace) paintPanel(r controls) {
 	}
 	labels := make([]string, len(mask.Strokes))
 	for i, s := range mask.Strokes {
-		kind := "Paint"
+		kind := w.fixedCaption("Paint")
 		if s.Erase {
-			kind = "Erase"
+			kind = w.fixedCaption("Erase")
 		}
 		labels[i] = fmt.Sprintf("%d  %s · %d", i+1, kind, len(s.Points))
 	}

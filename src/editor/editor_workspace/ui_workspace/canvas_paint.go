@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/textures"
 )
@@ -99,7 +100,7 @@ func (w *UIWorkspace) startSlices() bool {
 	}
 	tex, err := w.Host.TextureCache().Texture(source.URL, textures.TextureFilterLinear)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return false
 	}
 	w.element("sliceSource").UIPanel.SetBackground(tex)
@@ -148,5 +149,5 @@ func (w *UIWorkspace) drawSliceGuides() string {
 	for i := range 4 {
 		w.canvasPlace("sliceLine"+strconv.Itoa(i), s.line(i, source, c.dpi), true)
 	}
-	return "Slices    " + s.css() + "   /   Esc to exit"
+	return w.Host.Messages.FormatLabel("editor.studio.reportSlices", "Slices    {cuts}   /   Esc to exit", localization.Args{"cuts": s.css()})
 }

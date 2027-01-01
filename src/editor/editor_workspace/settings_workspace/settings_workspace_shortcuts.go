@@ -9,7 +9,6 @@ package settings_workspace
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -490,7 +489,7 @@ func (w *SettingsWorkspace) readShortcutProfile(path string) error {
 		return err
 	}
 	if profile.Version != shortcutProfileVersion {
-		return fmt.Errorf("unsupported shortcut profile version %d", profile.Version)
+		return errors.New(w.messages().FormatLabel("editor.settings.version", "unsupported shortcut profile version {version}", localization.Args{"version": profile.Version}))
 	}
 	bindings, err := w.validateShortcutBindings(profile.Bindings)
 	if err != nil {
@@ -516,34 +515,32 @@ func (w *SettingsWorkspace) validateShortcutBindings(bindings []editor_action.Ac
 	for _, binding := range bindings {
 		def, ok := defs[binding.Action]
 		if !ok || !shortcutDefinitionVisible(def) {
-			return nil, fmt.Errorf("unknown bindable action %q", binding.Action)
+			return nil, errors.New(w.messages().FormatLabel("editor.settings.unknown", "unknown bindable action {action}", localization.Args{"action": strconv.Quote(string(binding.Action))}))
 		}
 		if binding.Workspace == "" {
 			binding.Workspace = def.RequiredWorkspace
 		}
 		if binding.Workspace != def.RequiredWorkspace {
-			return nil, fmt.Errorf("action %q belongs to workspace %q", binding.Action, def.RequiredWorkspace)
+			return nil, errors.New(w.messages().FormatLabel("editor.settings.belongs", "action {action} belongs to workspace {workspace}", localization.Args{"action": strconv.Quote(string(binding.Action)), "workspace": strconv.Quote(def.RequiredWorkspace)}))
 		}
 		normalized = append(normalized, binding)
 		if !binding.Enabled {
 			continue
 		}
 		if !editor_action.ValidChord(binding.Chord) {
-			return nil, fmt.Errorf("action %q has an invalid chord", binding.Action)
+			return nil, errors.New(w.messages().FormatLabel("editor.settings.invalidChord", "action {action} has an invalid chord", localization.Args{"action": strconv.Quote(string(binding.Action))}))
 		}
 		for _, existing := range active {
 			if !editor_action.ChordsEqual(existing.Chord, binding.Chord) {
 				continue
 			}
 			if existing.Action == binding.Action && existing.Workspace == binding.Workspace {
-				return nil, fmt.Errorf("action %q has duplicate chord %s", binding.Action,
-					editor_action.FormatKeyChord(binding.Chord))
+				return nil, errors.New(w.messages().FormatLabel("editor.settings.duplicateChord", "action {action} has duplicate chord {keys}", localization.Args{"action": strconv.Quote(string(binding.Action)), "keys": editor_action.FormatKeyChord(binding.Chord)}))
 			}
 			conflicts := editor_action.BindingConflicts([]editor_action.ActionBinding{existing},
 				binding, w.actionLabels())
 			if len(conflicts) > 0 {
-				return nil, fmt.Errorf("shortcut %s conflicts between %q and %q",
-					editor_action.FormatKeyChord(binding.Chord), existing.Action, binding.Action)
+				return nil, errors.New(w.messages().FormatLabel("editor.settings.keyConflict", "shortcut {keys} conflicts between {first} and {second}", localization.Args{"keys": editor_action.FormatKeyChord(binding.Chord), "first": strconv.Quote(string(existing.Action)), "second": strconv.Quote(string(binding.Action))}))
 			}
 		}
 		active = append(active, binding)
@@ -845,11 +842,7 @@ func (w *SettingsWorkspace) shortcutConflictMessage(chord editor_action.KeyChord
 		names = append(names, conflict.Label)
 	}
 	sort.Strings(names)
-	if m := w.messages(); m.Locale() != "" {
-		return m.Format("editor.settings.conflict", localization.Args{"key": editor_action.FormatKeyChord(chord), "actions": strings.Join(names, ", ")})
-	}
-	return fmt.Sprintf("%s is already bound to %s. Replace the existing binding?",
-		editor_action.FormatKeyChord(chord), strings.Join(names, ", "))
+	return w.messages().FormatLabel("editor.settings.conflict", "{key} is already bound to {actions}. Replace the existing binding?", localization.Args{"key": editor_action.FormatKeyChord(chord), "actions": strings.Join(names, ", ")})
 }
 
 func (w *SettingsWorkspace) actionDefinitions() map[editor_action.ActionID]editor_action.Definition {

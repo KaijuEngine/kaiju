@@ -407,7 +407,7 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-mesh-key", "")
 		cpys[i].SetAttribute("data-type", strings.ToLower(cc.Config.Type))
 		cpys[i].SetAttribute("data-expanded", "false")
-		setEntryName(cpys[i], *cc)
+		w.setEntryName(cpys[i], *cc)
 		w.packageIndicator(cpys[i])
 		if !cc.Missing {
 			w.loadEntryImage(cpys[i], cc)
@@ -438,12 +438,12 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	}
 }
 
-func setEntryName(entry *document.Element, cc content_database.CachedContent) {
+func (w *ContentWorkspace) setEntryName(entry *document.Element, cc content_database.CachedContent) {
 	name := cc.Config.Name
 	if cc.Missing {
-		name = "Missing · " + name
+		name = w.Host.Messages.Label("editor.content.missing", "Missing") + " · " + name
 	} else if (cc.Config.Type == "SVG" || cc.Config.Type == "Motion" || cc.Config.Type == "Terrain") && cc.ImportError() != nil {
-		name = "Invalid · " + name
+		name = w.Host.Messages.Label("editor.content.invalid", "Invalid") + " · " + name
 	}
 	entry.Children[1].InnerLabel().SetText(name)
 }
@@ -750,11 +750,11 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 		}
 		if err != nil {
 			slog.Warn("renaming Content", "id", id, "error", err)
-			w.contentError(err.Error())
+			w.contentError(contentDiagnostic(w.Host.Messages, err, w.Host.Messages.Label("editor.content.diagnostic.rename", "Could not rename the asset. Check the name and editor log.")))
 			continue
 		}
 		if entry, ok := w.Doc.GetElementById(id); ok {
-			setEntryName(entry, cc)
+			w.setEntryName(entry, cc)
 		}
 		w.editor.Events().OnContentRenamed.Execute(id)
 	}
@@ -770,7 +770,7 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 		res, err := content_database.Reimport(id, w.pfs, w.cache)
 		if entry, ok := w.Doc.GetElementById(id); ok && entry.Attribute("data-type") == "svg" {
 			if cc, readErr := w.cache.Read(id); readErr == nil {
-				setEntryName(entry, cc)
+				w.setEntryName(entry, cc)
 				if len(w.selectedContent) == 1 {
 					w.showRightPanel()
 				}
@@ -1488,7 +1488,7 @@ func (w *ContentWorkspace) requestChangeGuid(id string) {
 				slog.Error("could not change content ID", "id", id, "error", err)
 				if _, showErr := confirm_prompt.Show(w.Host, confirm_prompt.Config{
 					Title:       w.Host.Messages.Label("editor.content.couldNotChangeGuid", "Could not change GUID"),
-					Description: err.Error(),
+					Description: contentDiagnostic(w.Host.Messages, err, w.Host.Messages.Label("editor.content.diagnostic.idFailure", "Check the target ID, file permissions and editor log.")),
 					CancelText:  w.Host.Messages.Label("editor.close", "Close"),
 					OnCancel:    w.editor.FocusInterface,
 				}); showErr == nil {
@@ -1508,7 +1508,7 @@ func (w *ContentWorkspace) requestChangeGuid(id string) {
 
 func (w *ContentWorkspace) CheckContentGuidChange(c project.ContentGuidChange) error {
 	if _, exists := w.Doc.GetElementById(c.To); exists {
-		return fmt.Errorf("the ID %q is already in use in the Content workspace", c.To)
+		return content_database.DuplicateIdError{Id: c.To}
 	}
 	return nil
 }

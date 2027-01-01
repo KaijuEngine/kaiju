@@ -1,9 +1,9 @@
 package vfx
 
 import (
-	"fmt"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -55,68 +55,68 @@ func (p *layerPlan) compileCinematic(a Appearance) error {
 		return nil
 	}
 	if !a.SupportsCinematic() {
-		return fmt.Errorf("settings do not support shape %q", a.Shape)
+		return localization.Errorf("settings do not support shape %q", a.Shape)
 	}
 	switch c.Lighting {
 	case "", "lit":
 		if c.Positive != "" || c.Negative != "" {
-			return fmt.Errorf("positive and negative require sixWay lighting")
+			return localization.Errorf("positive and negative require sixWay lighting")
 		}
 	case "sixWay":
 		if c.Positive == "" || c.Negative == "" || c.Normal != "" || c.Volume || a.Shape == "mesh" {
-			return fmt.Errorf("lighting sixWay requires positive and negative maps on a billboard without a normal map")
+			return localization.Errorf("lighting sixWay requires positive and negative maps on a billboard without a normal map")
 		}
 	default:
-		return fmt.Errorf("lighting must be unlit, lit or sixWay")
+		return localization.Errorf("lighting must be unlit, lit or sixWay")
 	}
 	if c.Volume {
 		if a.Shape != "smoke" || c.Normal != "" {
-			return fmt.Errorf("volume requires smoke without a normal map")
+			return localization.Errorf("volume requires smoke without a normal map")
 		}
 		if c.Density == 0 {
 			c.Density = 1
 		}
 	} else if c.Density != 0 {
-		return fmt.Errorf("density requires volume")
+		return localization.Errorf("density requires volume")
 	}
 	if c.Voxels != 0 {
 		if _, builtin := BuiltinTexture(a.Texture); !c.Volume || a.Texture == "" || builtin || c.Voxels < 2 || c.Voxels > 16 {
-			return fmt.Errorf("voxels requires volume, a project texture and an atlas side of 2 to 16")
+			return localization.Errorf("voxels requires volume, a project texture and an atlas side of 2 to 16")
 		}
 	}
 	switch c.Pattern {
 	case "":
 		if c.Frequency != 0 {
-			return fmt.Errorf("frequency requires a pattern")
+			return localization.Errorf("frequency requires a pattern")
 		}
 	case "rings", "veins", "cells", "rays":
 		if c.Volume || a.Shape == "distortion" {
-			return fmt.Errorf("pattern cannot be used with volume or distortion")
+			return localization.Errorf("pattern cannot be used with volume or distortion")
 		}
 		if c.Frequency == 0 {
 			c.Frequency = 4
 		}
 	default:
-		return fmt.Errorf("pattern must be rings, veins, cells or rays")
+		return localization.Errorf("pattern must be rings, veins, cells or rays")
 	}
 	if a.Shape == "distortion" {
 		if c.Lighting != "" || c.Fresnel != 0 || c.Edge != 0 {
-			return fmt.Errorf("settings for distortion support only flow, normal and erosion")
+			return localization.Errorf("settings for distortion support only flow, normal and erosion")
 		}
 	} else if c.Normal != "" && c.Lighting == "" && c.Fresnel == 0 {
-		return fmt.Errorf("normal requires lit shading, fresnel or distortion")
+		return localization.Errorf("normal requires lit shading, fresnel or distortion")
 	}
 	if c.Lighting == "" && (c.Scattering != 0 || c.Shadow != 0) {
-		return fmt.Errorf("scattering and shadow require lighting")
+		return localization.Errorf("scattering and shadow require lighting")
 	}
 	if c.Edge != 0 && c.Erosion == 0 {
-		return fmt.Errorf("edge requires erosion")
+		return localization.Errorf("edge requires erosion")
 	}
 	for _, m := range [...]struct{ field, id string }{
 		{"normal", c.Normal}, {"positive", c.Positive}, {"negative", c.Negative},
 	} {
 		if strings.ContainsAny(m.id, "/\\:\x00") || m.id == "." || m.id == ".." || strings.TrimSpace(m.id) != m.id {
-			return fmt.Errorf("%s must be a project texture ID", m.field)
+			return localization.Errorf("%s must be a project texture ID", m.field)
 		}
 	}
 	for _, v := range [...]struct {
@@ -130,7 +130,7 @@ func (p *layerPlan) compileCinematic(a Appearance) error {
 		{"flow[0]", c.Flow[0], -128, 128}, {"flow[1]", c.Flow[1], -128, 128},
 	} {
 		if !(v.x >= v.lo && v.x <= v.hi) {
-			return fmt.Errorf("%s must be in [%g,%g]", v.name, v.lo, v.hi)
+			return localization.Errorf("%s must be in [%g,%g]", v.name, v.lo, v.hi)
 		}
 	}
 	p.cinematic = &c

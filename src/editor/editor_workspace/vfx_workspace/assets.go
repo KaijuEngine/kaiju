@@ -3,7 +3,6 @@ package vfx_workspace
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/vfx"
 )
@@ -73,6 +73,7 @@ func (w *Workspace) pickPreset(picker *ui.Select) {
 			// Keep a clean baseline for comparison. An empty ID and path
 			// make the first Save create a new project asset.
 			if w.openSource("", data, true) {
+				preset = w.displayPreset(preset)
 				w.message(preset.Category + " • " + preset.Description)
 			}
 		})
@@ -184,10 +185,10 @@ func (w *Workspace) Save(asCopy bool) error {
 
 func (w *Workspace) save(asCopy bool) error {
 	if w.gallery.open {
-		return errors.New("close the gallery before saving")
+		return localization.Errorf("close the gallery before saving")
 	}
 	if w.model == nil {
-		return errors.New("no effect loaded")
+		return localization.Errorf("no effect loaded")
 	}
 	fs, cache := w.ed.ProjectFileSystem(), w.ed.Cache()
 	id := w.assetID
@@ -197,7 +198,7 @@ func (w *Workspace) save(asCopy bool) error {
 	if id != "" {
 		path := cache.SourcePath(id)
 		if path == "" {
-			return errors.New("source missing. Save a copy")
+			return localization.Errorf("source missing. Save a copy")
 		}
 		if err := content_database.ValidateSourcePath(fs, path); err != nil {
 			return err
@@ -230,7 +231,7 @@ func (w *Workspace) save(asCopy bool) error {
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(w.assetID)
 	w.refreshSource()
-	w.message("Saved " + cc.Path)
+	w.message(w.Host.Messages.FormatLabel("editor.vfx.status.saved", "Saved {path}", localization.Args{"path": cc.Path}))
 	return nil
 }
 
@@ -255,7 +256,7 @@ func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
 	}
 	for _, l := range w.model.Effect().Layers {
 		if l.Appearance.Texture == c.From || kaiju_mesh.ParseMeshRef(l.Appearance.Mesh).Asset == c.From {
-			return fmt.Errorf("replace the asset in VFX layer %q and save first", l.Name)
+			return localization.Errorf("replace the asset in VFX layer %q and save first", l.Name)
 		}
 	}
 	// A draft can also reference assets through unused recipes or fields
@@ -267,7 +268,7 @@ func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
 	if slices.Contains(report.Textures, c.From) || slices.ContainsFunc(report.Meshes, func(ref string) bool {
 		return kaiju_mesh.ParseMeshRef(ref).Asset == c.From
 	}) {
-		return fmt.Errorf("replace %q in the VFX recipes and save first", c.From)
+		return localization.Errorf("replace %q in the VFX recipes and save first", c.From)
 	}
 	return nil
 }

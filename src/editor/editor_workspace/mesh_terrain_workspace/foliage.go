@@ -2,7 +2,7 @@
 package mesh_terrain_workspace
 
 import (
-	"fmt"
+	"kaijuengine.com/localization"
 	"maps"
 	"reflect"
 	"slices"
@@ -35,7 +35,7 @@ func (w *Workspace) showPlacements(follow bool) {
 	rows := w.speciesPlacements(w.species)
 	n := len(rows)
 	w.show("placementPanel", n > 0, "group")
-	w.label("placementCount", fmt.Sprintf("%d placements", n))
+	w.label("placementCount", w.messages().FormatLabel("editor.terrain.report.placements", "{n} placements", localization.Args{"n": n}))
 	if n == 0 {
 		w.plants.placement = 0
 		return
@@ -54,7 +54,7 @@ func (w *Workspace) showPlacements(follow bool) {
 	write := func(name string, value matrix.Vec3, override *matrix.Vec3) {
 		if override != nil {
 			value = *override
-			fields = append(fields, name)
+			fields = append(fields, terrainLabel(w.messages(), name))
 		}
 		for i, x := range value {
 			w.el("plant" + name + strconv.Itoa(i)).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(x)))
@@ -63,11 +63,11 @@ func (w *Workspace) showPlacements(follow bool) {
 	write("Rotation", p.Rotation, tr.Rotation)
 	write("Scale", p.Scale, tr.Scale)
 	write("Offset", matrix.Vec3Zero(), tr.Offset)
-	state := "Generated transform"
+	state := terrainFeedback(w.messages(), "Generated transform")
 	if len(fields) > 0 {
-		state = "Edited " + strings.Join(fields, ", ")
+		state = w.messages().FormatLabel("editor.terrain.report.edited", "Edited {fields}", localization.Args{"fields": strings.Join(fields, ", ")})
 	}
-	w.label("placementInfo", fmt.Sprintf("Species %d · ID %d\nPosition  %s\nRotation °  %s\nScale  %s\n%s", p.Species+1, p.Candidate, vec(p.Position), vec(p.Rotation), vec(p.Scale), state))
+	w.label("placementInfo", w.messages().FormatLabel("editor.terrain.report.species", "Species {species} · ID {id}\nPosition  {pos}\nRotation °  {rot}\nScale  {scale}\n{state}", localization.Args{"species": p.Species + 1, "id": p.Candidate, "pos": vec(p.Position), "rot": vec(p.Rotation), "scale": vec(p.Scale), "state": state}))
 }
 
 func (w *Workspace) editPlantTransform(action string, p terrain.Placement) {
@@ -89,7 +89,7 @@ func (w *Workspace) editPlantTransform(action string, p terrain.Placement) {
 		} {
 			v, err := w.readCoordinates(field.name)
 			if err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 				return
 			}
 			if v != field.value {
@@ -131,7 +131,7 @@ func (w *Workspace) placementAction(action string) {
 			w.plants.selected[id] = true
 		}
 		w.view.showSelection()
-		w.status(fmt.Sprintf("%d plants selected", len(rows)))
+		w.status(w.messages().FormatLabel("editor.terrain.report.selected", "{n} plants selected", localization.Args{"n": len(rows)}))
 		return
 	}
 	if w.plants.placement < 0 || w.plants.placement >= len(rows) {
@@ -188,12 +188,12 @@ func (w *Workspace) repairPlants(action string) {
 		}
 		w.showPlacements(true)
 		w.view.showSelection()
-		w.status(fmt.Sprintf("%d invalid plants selected. Use Snap selected or press End.", len(ids)))
+		w.status(w.messages().FormatLabel("editor.terrain.report.invalid", "{n} invalid plants selected. Use Snap selected or press End.", localization.Args{"n": len(ids)}))
 		return
 	}
 	ids := slices.Sorted(maps.Keys(w.plants.selected))
 	err := w.session.EditFoliage(w.species, terrain.FoliageEdit{Action: "snap", Candidates: ids})
-	w.outcome(err, fmt.Sprintf("Snapped %d plants to the mesh.", len(ids)))
+	w.outcome(err, w.messages().FormatLabel("editor.terrain.report.snapped", "Snapped {n} plants to the mesh.", localization.Args{"n": len(ids)}))
 }
 
 func (v *terrainViewport) endFoliageStroke(cancel bool) {
@@ -235,7 +235,7 @@ func (v *terrainViewport) foliageInput(hit terrainHit, left, held, inverse bool)
 		}
 		v.showSelection()
 		w.showPlacements(true)
-		w.status(fmt.Sprintf("%d plants selected", len(e.selected)))
+		w.status(w.messages().FormatLabel("editor.terrain.report.selected", "{n} plants selected", localization.Args{"n": len(e.selected)}))
 		return
 	}
 	if !left && (e.stroke == nil || e.last.Distance(hit.point) < max(.001, w.op.Radius*.2)) {
@@ -258,7 +258,7 @@ func (v *terrainViewport) foliageInput(hit terrainHit, left, held, inverse bool)
 	e.last = hit.point
 	if err := w.session.EditFoliage(w.species, edit); err != nil {
 		v.endFoliageStroke(true)
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	if e.mode != "move" {
@@ -269,5 +269,5 @@ func (v *terrainViewport) foliageInput(hit terrainHit, left, held, inverse bool)
 	} else {
 		w.changed()
 	}
-	w.status(fmt.Sprintf("%d plants in terrain", len(w.session.Placements)))
+	w.status(w.messages().FormatLabel("editor.terrain.report.plants", "{n} plants in terrain", localization.Args{"n": len(w.session.Placements)}))
 }

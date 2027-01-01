@@ -33,7 +33,7 @@ func (w *Workspace) showModifierOutputs() {
 	blend.ClearOptions()
 	options := terrain.ToolChoices(w.op.Tool, "opWeightBlend")
 	for _, label := range options {
-		blend.AddOption(label, label)
+		blend.AddOption(terrainChoice(w.messages(), label), label)
 	}
 	blend.PickOptionWithoutEvent(max(0, slices.Index(options, out.Blend)))
 }
@@ -78,7 +78,7 @@ func (w *Workspace) modifierOutput(action string) {
 			v := reflect.ValueOf(&next.Outputs[i]).Elem().FieldByName(action)
 			if err := setValue(v, w.el("output"+action).UI.ToInput().Text()); err != nil {
 				w.showModifierOutputs()
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 				return
 			}
 		default:
@@ -87,7 +87,7 @@ func (w *Workspace) modifierOutput(action string) {
 	}
 	if err := next.CheckOutputs(); err != nil {
 		w.showModifierOutputs()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	w.op, w.outputIndex = next, i

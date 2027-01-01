@@ -90,17 +90,17 @@ func (w *UIWorkspace) enterComponent(id string) {
 	}
 	snap, err := w.StudioSnapshot()
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	parent := snap.Document
 	if err = parent.Check(w.project()); err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	doc, err := authoring.OpenStudio(w.project(), id)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	var sample string
@@ -121,19 +121,19 @@ func (w *UIWorkspace) enterComponent(id string) {
 	if instance != "" {
 		data, err := kui.InstanceData(parent.Source(), snap.Data, parent.Resolve, instance)
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		raw, err := json.MarshalIndent(data, "", "  ")
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		sample = string(raw)
 	} else {
 		sample, err = w.openSample(doc)
 		if err != nil {
-			w.previewError(err.Error())
+			w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 	}
@@ -162,7 +162,7 @@ func (w *UIWorkspace) leaveComponent() {
 		w.restoreDocument(p.doc, p.sample, p.selection)
 		w.shell.stale = true
 		w.codeView(true)
-		w.status("Recovered parent source. Copy unsaved edits before reopening. " + err.Error())
+		w.status(w.Host.Messages.Label("editor.studio.reportRecovered", "Recovered parent source. Copy unsaved edits before reopening.") + " " + studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.activate(parent, p.sample, p.selection)

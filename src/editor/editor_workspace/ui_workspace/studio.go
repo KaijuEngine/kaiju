@@ -345,7 +345,7 @@ func (w *UIWorkspace) applyVisual(edits []authoring.StudioEdit, selection []stri
 		c, err = s.Compile(w.project(), snap.Data)
 	}
 	if err != nil {
-		w.previewError(err.Error())
+		w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 		return false
 	}
 	if !audition {

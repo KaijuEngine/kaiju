@@ -101,7 +101,7 @@ func (w *Workspace) cancelCanvas() {
 			c.pan = d.pan
 		} else if d.moved {
 			if err := w.previewEdits(); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 			w.seek(d.restore)
 		}
@@ -156,7 +156,7 @@ func (w *Workspace) canvasGeometry() bool {
 		var err error
 		c.geometry, err = c.sampled.GeometryAt(w.Host, c.at)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 		}
 	}
 	return c.geometry != nil
@@ -375,7 +375,7 @@ func (w *Workspace) paintCanvas() {
 	if ghost && d.ghost != nil {
 		if _, err := d.ghost.Refresh(); err != nil {
 			w.closeGhost(d)
-			w.message(err.Error())
+			w.message(w.errorText(err))
 		} else if tex := d.ghost.Texture(); tex != nil {
 			showGhost = true
 			if e := w.el("mcOrigin").UI; e.ToPanel().Background() != tex {
@@ -428,7 +428,7 @@ func (w *Workspace) paintCanvas() {
 		tip = w.messages().Label("editor.motion.squareScalesCircleRotatesAltBypassesSnap", "Square scales  ·  Circle rotates  ·  Alt bypasses snap")
 	}
 	if ghost {
-		tip = fmt.Sprintf("%.1f × %.1f px   Esc cancels", (b.X()-a.X())/c.scale, (b.Y()-a.Y())/c.scale)
+		tip = fmt.Sprintf("%.1f × %.1f px   %s", (b.X()-a.X())/c.scale, (b.Y()-a.Y())/c.scale, w.messages().Label("editor.animUI.esc", "Esc cancels"))
 	}
 	w.label("mcStatus", fmt.Sprintf("%.0f%%   %s", 100*c.scale/c.dpi, tip))
 }

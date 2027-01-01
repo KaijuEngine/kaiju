@@ -7,7 +7,6 @@
 package content_workspace
 
 import (
-	"fmt"
 	"log/slog"
 	"strings"
 
@@ -17,6 +16,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets/table_of_contents"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 )
 
 func (w *ContentWorkspace) requestCreateTableOfContents() {
@@ -49,7 +49,7 @@ func (w *ContentWorkspace) checkNoDuplicateNamesForTableOfContents() bool {
 	w.editor.BlurInterface()
 	confirm_prompt.Show(w.Host, confirm_prompt.Config{
 		Title:       w.Host.Messages.Label("editor.content.duplicateNames", "Duplicate names"),
-		Description: fmt.Sprintf("The action can not be completed because there is content with duplicate names, please fix these before doing this table of contents operation: %s", strings.Join(dupes, ", ")),
+		Description: w.Host.Messages.FormatLabel("editor.content.duplicateToc", "Resolve duplicate names before updating the table of contents. Duplicates: {names}", localization.Args{"names": strings.Join(dupes, ", ")}),
 		CancelText:  w.Host.Messages.Label("editor.close", "Close"),
 		OnCancel:    w.editor.FocusInterface,
 	})

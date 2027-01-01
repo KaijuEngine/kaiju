@@ -35,6 +35,82 @@ func TestStudioCaptionsKeepModelValues(t *testing.T) {
 	}
 }
 
+func TestLocalizedLibraryAndAuthoredText(t *testing.T) {
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := messages.SetLocale("fr-CA"); err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{catalog: "Materials"}
+	w.Host = &engine.Host{Messages: messages}
+	items := w.items()
+	for i, preset := range ms.Presets() {
+		if items[i].description == preset.Description || !strings.Contains(items[i].search, preset.ID) {
+			t.Errorf("preset %s lost its translation or search ID: %+v", preset.ID, items[i])
+		}
+	}
+	w.catalog = "Effects"
+	for i, item := range w.items() {
+		effect := ms.Effects()[i]
+		if item.drag != effect.ID || item.description == effect.Description {
+			t.Errorf("effect %+v", item)
+		}
+	}
+	for _, op := range m.Operations() {
+		if got := opDescription(messages, op.Name, op.Description); got == op.Description || strings.Contains(got, "editor.material.") {
+			t.Errorf("%s has no localized operation help: %s", op.Name, got)
+		}
+	}
+	d, err := ms.NewPreset("glass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ms.Parameter(&d, "falloff")
+	if p == nil || libraryParameter(messages, p.ID, "label", p.Label) == p.Label || localizedParameterHelp(messages, &d, *p) == p.Description {
+		t.Fatalf("stock parameter missing localized metadata: %+v", p)
+	}
+	p.Label, p.Description = "Rain", "My custom glass edge"
+	if libraryParameter(messages, p.ID, "label", p.Label) != p.Label || localizedParameterHelp(messages, &d, *p) != p.Description {
+		t.Fatal("replaced authored metadata")
+	}
+	if got := w.diagnostic("texture bytes 1024 > 512"); !strings.HasSuffix(got, " 1024 > 512") || strings.HasPrefix(got, "texture bytes") {
+		t.Fatalf("budget diagnostic: %s", got)
+	}
+}
+
+func TestStudioFixedCaptionsAndBakeDiagnostics(t *testing.T) {
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{}
+	w.Host = &engine.Host{Messages: messages}
+	if err := messages.SetLocale("es-MX"); err != nil {
+		t.Fatal(err)
+	}
+	if w.fixedCaption("opaque") != "Opaco" || w.fixedCaption("Clip · linear") != "Clip · linear" {
+		t.Fatal("fixed mode should translate while the authored clip name stays verbatim")
+	}
+	for _, test := range []struct{ input, keep string }{
+		{"flipbook FPS must be in [0.01,240]", "0.01"},
+		{"unknown bake node layer.rain2.tint", "layer.rain2.tint"},
+		{"vec4 needs 4 channels, choose a wider format than rg16f", "rg16f"},
+		{"Enter 3 numbers separated by spaces", "3"},
+		{"choose an invocation of filter, for example nodes/blur", "nodes/blur"},
+	} {
+		got := w.diagnostic(test.input)
+		if got == test.input || !strings.Contains(got, test.keep) || strings.Contains(got, "editor.material.") {
+			t.Errorf("%q became %q", test.input, got)
+		}
+	}
+	const external = "glslc: foo.glsl:20: unexpected compiler output"
+	if got := w.diagnostic(external); got != external {
+		t.Fatalf("external compiler output changed to %q", got)
+	}
+}
+
 func TestLibraryParameterHelp(t *testing.T) {
 	check := func(d m.Document) {
 		t.Helper()

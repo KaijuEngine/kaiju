@@ -3,6 +3,7 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
+	"kaijuengine.com/localization"
 	"strconv"
 
 	"kaijuengine.com/editor/automation"
@@ -80,7 +81,7 @@ func (w *Workspace) modeControl(key string) {
 	}
 	next, err := w.mode.patch(automation.Args{key: value})
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	} else {
 		w.mode = next
 	}
@@ -108,7 +109,7 @@ func (w *Workspace) finishModePreview(accept bool) bool {
 		return false
 	}
 	if err := w.acceptToolPreview(); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 	return true
 }
@@ -164,6 +165,6 @@ func (w *Workspace) relaunchTool() error {
 	w.showTool()
 	w.view.refresh()
 	w.el("tools").UI.ToPanel().SetScrollY(0)
-	w.status("Resumed " + tool(w.op.Tool).Name + ". Drag to continue.")
+	w.status(w.messages().FormatLabel("editor.terrain.report.resumed", "Resumed {tool}. Drag to continue.", localization.Args{"tool": terrainLabel(w.messages(), tool(w.op.Tool).Name)}))
 	return nil
 }

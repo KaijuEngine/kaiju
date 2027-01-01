@@ -89,11 +89,17 @@ func (r controls) check(name, help string, b bool, fn func(bool)) {
 	e.AddEvent(ui.EventTypeChange, func() { fn(e.ToCheckbox().IsChecked()) })
 }
 func (r controls) choose(name, help string, opts []string, v string, fn func(string)) {
+	r.choice(name, help, opts, v, nil, fn)
+}
+func (r controls) chooseFixed(name, help string, opts []string, v string, fn func(string)) {
+	r.choice(name, help, opts, v, r.w.fixedCaption, fn)
+}
+func (r controls) choice(name, help string, opts []string, v string, caption func(string) string, fn func(string)) {
 	row := r.row("select", help)
 	row.Children[0].InnerLabel().SetText(name)
 	e := row.Children[1]
 	editor_theme.StyleSelect(e.UI.ToSelect())
-	fillOptions(e, opts, v, nil)
+	fillOptions(e, opts, v, caption)
 	e.UI.AddEvent(ui.EventTypeChange, func() { fn(e.UI.ToSelect().Value()) })
 }
 

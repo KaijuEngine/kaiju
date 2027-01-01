@@ -75,7 +75,7 @@ func (w *UIWorkspace) initScenarios() {
 				return
 			}
 			if err := fn(); err != nil {
-				w.status(err.Error())
+				w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			}
 		})
 	}
@@ -131,7 +131,7 @@ func (w *UIWorkspace) showScenarios(open, review bool) {
 	if !open {
 		if w.sc.result != nil && w.sc.result.diff {
 			if err := w.showDiff(); err != nil {
-				w.status(err.Error())
+				w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			}
 		}
 		w.display("scPanel", "none")
@@ -180,7 +180,7 @@ func (w *UIWorkspace) scenarioTarget() {
 	} else if n > 0 {
 		hint = w.Host.Messages.Format("editor.studio.infoIncludesTotalRecordedFrames", localization.Args{"total": n})
 	} else if w.sc.replay != nil {
-		hint = "Replay    " + w.sc.replay.Name
+		hint = w.Host.Messages.Label("editor.studio.reportReplay", "Replay") + "    " + w.sc.replay.Name
 	}
 	w.label("scTape", hint)
 }
@@ -212,7 +212,7 @@ func (w *UIWorkspace) reloadSuite() {
 	if w.draft != nil && !w.sc.pending {
 		suite, err := automation.LoadStudioSuite(w.project().Files, w.draft.ID())
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		if suite.Revision != w.sc.suite.Revision {
@@ -286,18 +286,22 @@ func (w *UIWorkspace) selectScenario(name string) {
 	if ok {
 		details = w.Host.Messages.Format("editor.studio.infoWidthXHeightTotalChecks", localization.Args{"width": s.View.Width, "height": s.View.Height, "total": len(s.Requirements)})
 		if w.sc.suite.Baselines[name] != "" {
-			details += "  /  image"
+			details += "  /  " + w.Host.Messages.Label("editor.studio.reportImage", "Image")
 		}
 	}
 	w.label("scDetails", details)
 	var rules []string
 	for _, r := range s.Requirements {
-		rules = append(rules, requirementLabel(r))
+		rules = append(rules, requirementLabel(w.Host.Messages, r))
 	}
 	w.scenarioOptions("scRules", rules, 0, w.Host.Messages.Label("editor.studio.noRequirements", "No requirements"))
 }
-func requirementLabel(r automation.StudioRequirement) string {
-	label := strings.TrimSpace(strings.Join([]string{r.Kind, r.Path, r.Other, r.Property, r.Value}, " "))
+func requirementLabel(m *localization.Messages, r automation.StudioRequirement) string {
+	prop := r.Property
+	if r.Kind == "performance" {
+		prop = studioTerm(m, prop)
+	}
+	label := strings.TrimSpace(strings.Join([]string{studioTerm(m, r.Kind), r.Path, r.Other, prop, r.Value}, " "))
 	if r.Min != nil {
 		label += fmt.Sprintf(" >= %g", *r.Min)
 	}
@@ -347,7 +351,7 @@ func (w *UIWorkspace) confirmReview(title, description, action string, fn func()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{Title: title, Description: description, ConfirmText: action, CancelText: w.Host.Messages.Label("editor.studio.cancel", "Cancel"), OnCancel: w.ed.FocusInterface, OnConfirm: func() {
 		w.ed.FocusInterface()
 		if err := fn(); err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		}
 	}})
 	if err != nil {

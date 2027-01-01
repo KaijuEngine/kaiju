@@ -2,6 +2,7 @@ package lighting_workspace
 
 import (
 	"slices"
+	"strings"
 
 	"kaijuengine.com/localization"
 )
@@ -317,6 +318,89 @@ func lightingLabel(m *localization.Messages, english string) string {
 	case "Neutral":
 		return m.Label("editor.choices.neutral", english)
 
+	case "Auto":
+		return m.Label("editor.choices.auto", "Automatic")
+	case "GPU hardware RT":
+		return m.Label("editor.lightDetail.hardware", "GPU hardware RT")
+	case "2× anisotropic", "4× anisotropic", "8× anisotropic", "16× anisotropic":
+		factor, _, _ := strings.Cut(english, "×")
+		return m.FormatLabel("editor.lightDetail.filter", "{factor}× anisotropic", localization.Args{"factor": factor})
+	case "Lens distortion":
+		return m.Label("editor.lightDetail.camera.lensDistortion", english)
+	case "Negative bends lines outward, positive inward. Zoom crops the frame.":
+		return m.Label("editor.lightDetail.camera.lensDistortion.help", english)
+	case "Bend":
+		return m.Label("editor.lightDetail.camera.lensDistortion.amount", english)
+	case "Bends straight lines outward at negative values and inward at positive values. Zero keeps lines straight.":
+		return m.Label("editor.lightDetail.camera.lensDistortion.amount.help", english)
+	case "Zoom":
+		return m.Label("editor.lightDetail.camera.lensDistortion.zoom", english)
+	case "Magnifies the image around its center. A value of 1 keeps the original framing and higher values crop the edges.":
+		return m.Label("editor.lightDetail.camera.lensDistortion.zoom.help", english)
+	case "Film grain":
+		return m.Label("editor.lightDetail.camera.filmGrain", english)
+	case "Monochrome grain. Set rate to zero for a fixed pattern.":
+		return m.Label("editor.lightDetail.camera.filmGrain.help", english)
+	case "Scales the brightness variation of monochrome grain. It is strongest in the midtones. Zero removes the grain.":
+		return m.Label("editor.lightDetail.camera.filmGrain.amount.help", english)
+	case "Size (px)":
+		return m.Label("editor.lightDetail.camera.filmGrain.size", english)
+	case "Sets the width and height of a grain cell in pixels. Larger values produce coarser grain.":
+		return m.Label("editor.lightDetail.camera.filmGrain.size.help", english)
+	case "Frames/s":
+		return m.Label("editor.lightDetail.camera.filmGrain.rate", english)
+	case "Sets how many times per second the grain pattern changes. Zero freezes the pattern.":
+		return m.Label("editor.lightDetail.camera.filmGrain.rate.help", english)
+	case "Selects the starting noise pattern. Use the same seed and time to reproduce the same grain.":
+		return m.Label("editor.lightDetail.camera.filmGrain.seed.help", english)
+	case "Pixelate":
+		return m.Label("editor.lightDetail.camera.pixelate", english)
+	case "Sample the center of each square block.":
+		return m.Label("editor.lightDetail.camera.pixelate.help", english)
+	case "Block (px)":
+		return m.Label("editor.lightDetail.camera.pixelate.size", english)
+	case "Sets the side length of each square block in pixels. Every pixel in a block takes the color at its center.":
+		return m.Label("editor.lightDetail.camera.pixelate.size.help", english)
+	case "Soft blur":
+		return m.Label("editor.lightDetail.camera.blur", english)
+	case "Blend the neighboring pixels into the image.":
+		return m.Label("editor.lightDetail.camera.blur.help", english)
+	case "Radius (px)":
+		return m.Label("editor.lightDetail.camera.blur.radius", english)
+	case "Sets the spread of the blur samples in pixels. Larger values soften wider details. Zero keeps the image sharp.":
+		return m.Label("editor.lightDetail.camera.blur.radius.help", english)
+	case "Mix":
+		return m.Label("editor.lightDetail.camera.blur.amount", english)
+	case "Blends the blurred image with the input. Zero keeps the input and 1 shows only the blur.":
+		return m.Label("editor.lightDetail.camera.blur.amount.help", english)
+	case "Sharpen":
+		return m.Label("editor.lightDetail.camera.sharpen", english)
+	case "Increase contrast at edges.":
+		return m.Label("editor.lightDetail.camera.sharpen.help", english)
+	case "Boosts the difference between each pixel and its neighbors. Higher values emphasize edges. Zero leaves the image unchanged.":
+		return m.Label("editor.lightDetail.camera.sharpen.amount.help", english)
+	case "Chromatic aberration":
+		return m.Label("editor.lightDetail.camera.chromaticAberration", english)
+	case "Separate red and blue toward the frame edges.":
+		return m.Label("editor.lightDetail.camera.chromaticAberration.help", english)
+	case "Offset (px)":
+		return m.Label("editor.lightDetail.camera.chromaticAberration.offset", english)
+	case "Shifts red and blue in opposite directions by this many pixels at the corners. Negative values reverse the shift. The center stays aligned.":
+		return m.Label("editor.lightDetail.camera.chromaticAberration.offset.help", english)
+	case "Camera Effect":
+		return m.Label("editor.lightDetail.camera.cameraGraph", english)
+	case "A saved Material Studio graph. Mix blends the graph output with its input.":
+		return m.Label("editor.lightDetail.camera.cameraGraph.help", english)
+	case "Blends the saved graph output with the incoming image. Zero keeps the input and 1 uses only the graph output.":
+		return m.Label("editor.lightDetail.camera.cameraGraph.mix.help", english)
+	case "Software tracing":
+		return m.Label("editor.lightDetail.software", english)
+	case "Desktop starting point":
+		return m.Label("editor.lightDetail.desktop", english)
+	case "Dedicated GPU":
+		return m.Label("editor.lightDetail.dedicated", english)
+	case "Integrated GPU":
+		return m.Label("editor.lightDetail.integrated", english)
 	}
 	return english
 }
@@ -568,4 +652,23 @@ func lightingFieldHelp(m *localization.Messages, id, english string) string {
 		return m.Label("editor.lighthelp.field.giReflections", english)
 	}
 	return english
+}
+
+func giQualityLabel(m *localization.Messages, quality string) string {
+	if m.Locale() == "" {
+		return quality
+	}
+	switch quality {
+	case "low":
+		return lightingLabel(m, "Low")
+	case "medium":
+		return lightingLabel(m, "Medium")
+	case "high":
+		return lightingLabel(m, "High")
+	case "custom":
+		return lightingLabel(m, "Custom")
+	case "ultra":
+		return "Ultra"
+	}
+	return quality
 }

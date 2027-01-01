@@ -1,6 +1,7 @@
 package lighting_workspace
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -23,12 +25,12 @@ func (w *Workspace) refreshPasses(post lighting.Post) {
 			w.Doc.SetElementClasses(w.el(id), class, "hidden")
 		}
 	}
-	summary := fmt.Sprintf("%d of %d passes · After grading, before UI", n, len(stack))
+	summary := w.Host.Messages.FormatLabel("editor.lightDetail.passes", "{count} of {max} passes · After grading, before UI", localization.Args{"count": n, "max": len(stack)})
 	if post.BypassPasses {
-		summary = "All passes bypassed. Grading remains active."
+		summary = w.Host.Messages.Label("editor.lightDetail.bypass", "All passes bypassed. Grading remains active.")
 	}
 	if !post.Enabled {
-		summary = "Camera effects are off. Check Enabled above."
+		summary = w.Host.Messages.Label("editor.lightDetail.cameraOff", "Camera effects are off. Check Enabled above.")
 	}
 	w.el("cameraSummary").InnerLabel().SetText(summary)
 	for i, pass := range stack {
@@ -39,12 +41,12 @@ func (w *Workspace) refreshPasses(post lighting.Post) {
 		}
 		def, _ := pass.Definition()
 		pick := w.el("cameraPick" + k)
-		label := def.Label
+		label := lightingLabel(w.Host.Messages, def.Label)
 		if pass.Asset != "" {
 			if path := w.ed.Cache().SourcePath(pass.Asset); path != "" {
 				label = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 			} else {
-				label = "Missing Camera Effect"
+				label = w.Host.Messages.Label("editor.lightDetail.missingEffect", "Missing Camera Effect")
 			}
 		}
 		pick.InnerLabel().SetText(fmt.Sprintf("%d. %s", i+1, label))
@@ -62,7 +64,7 @@ func (w *Workspace) refreshPasses(post lighting.Post) {
 	pass := stack[w.passIndex]
 	def, _ := pass.Definition()
 	visible("cameraGraphRow", "propertyRow", pass.Effect == lighting.CameraGraph)
-	w.el("cameraHelp").InnerLabel().SetText(def.Help)
+	w.el("cameraHelp").InnerLabel().SetText(lightingLabel(w.Host.Messages, def.Help))
 	for i, x := range pass.Values {
 		k := strconv.Itoa(i)
 		visible("cameraControl"+k, "propertyRow", i < len(def.Controls))
@@ -70,17 +72,17 @@ func (w *Workspace) refreshPasses(post lighting.Post) {
 			continue
 		}
 		c := def.Controls[i]
-		w.el("cameraControl"+k).SetAttribute("title", c.Help)
-		w.el("cameraLabel" + k).InnerLabel().SetText(fmt.Sprintf("%s (%g–%g)", c.Label, c.Min, c.Max))
+		w.el("cameraControl"+k).SetAttribute("title", lightingLabel(w.Host.Messages, c.Help))
+		w.el("cameraLabel" + k).InnerLabel().SetText(fmt.Sprintf("%s (%g–%g)", lightingLabel(w.Host.Messages, c.Label), c.Min, c.Max))
 		w.refreshNumber("cameraValue"+k, x)
 	}
 }
 
-func addCameraPass(post *lighting.Post, effect string) (int, error) {
+func addCameraPass(m *localization.Messages, post *lighting.Post, effect string) (int, error) {
 	stack := &post.Passes
 	n := stack.Len()
 	if n == len(stack) {
-		return 0, fmt.Errorf("maximum of %d camera passes", n)
+		return 0, errors.New(m.FormatLabel("editor.lightDetail.maxPass", "maximum of {count} camera passes", localization.Args{"count": n}))
 	}
 	for i := 1; ; i++ {
 		id := effect + strconv.Itoa(i)
@@ -112,11 +114,11 @@ func addCameraPass(post *lighting.Post, effect string) (int, error) {
 func (w *Workspace) AddCameraEffect(id string) (err error) {
 	defer func() {
 		if err != nil {
-			w.status(err.Error())
+			w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		}
 	}()
 	if w.invalid {
-		return fmt.Errorf("correct invalid settings before adding a camera pass")
+		return errors.New(w.Host.Messages.Label("editor.lightDetail.invalidPass", "correct invalid settings before adding a camera pass"))
 	}
 	d := authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache()}
 	raw, asset, _, err := d.StudioSource(id)
@@ -124,10 +126,10 @@ func (w *Workspace) AddCameraEffect(id string) (err error) {
 		return err
 	}
 	if _, err = rendering.ReadCameraProgram(raw); err != nil {
-		return fmt.Errorf("choose a saved Camera Effect from Material Studio: %w", err)
+		return fmt.Errorf("%s: %w", w.Host.Messages.Label("editor.lightDetail.savedEffect", "Choose a saved Camera Effect from Material Studio"), err)
 	}
 	p := w.config.Resolve(w.scope())
-	i, err := addCameraPass(&p.Post, lighting.CameraGraph)
+	i, err := addCameraPass(w.Host.Messages, &p.Post, lighting.CameraGraph)
 	if err != nil {
 		return err
 	}
@@ -191,13 +193,13 @@ func (w *Workspace) cameraAction(action, index string) {
 			}, w.ed.FocusInterface)
 			if err != nil {
 				w.ed.FocusInterface()
-				w.status(err.Error())
+				w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 			}
 			return
 		}
-		next, err := addCameraPass(&p.Post, effect)
+		next, err := addCameraPass(w.Host.Messages, &p.Post, effect)
 		if err != nil {
-			w.status(err.Error())
+			w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		w.passIndex = next
@@ -238,7 +240,7 @@ func (w *Workspace) cameraAction(action, index string) {
 		for j, c := range def.Controls {
 			if err := w.readField(control("cameraValue"+strconv.Itoa(j), c.Label, &stack[i].Values[j], c.Help)); err != nil {
 				w.invalid = true
-				w.status(err.Error())
+				w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 		}
@@ -247,7 +249,7 @@ func (w *Workspace) cameraAction(action, index string) {
 	}
 	if err := p.Validate(); err != nil {
 		w.invalid = true
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.change(p, false)

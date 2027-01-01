@@ -2,7 +2,6 @@ package mesh_terrain_workspace
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -39,7 +38,7 @@ func layout(m *localization.Messages) map[string]any {
 		dst := slices.Clone(src)
 		for i, f := range dst {
 			dst[i].Label = terrainLabel(m, f.Label)
-			dst[i].Help = terrainLabel(m, f.Help)
+			dst[i].Help = terrainFieldHelp(m, f)
 		}
 		return dst
 	}
@@ -174,7 +173,7 @@ func (w *Workspace) showTool() {
 	}
 	w.highlight("toolinspect", t.ID == "inspect")
 	w.label("toolName", terrainLabel(w.messages(), t.Name))
-	w.label("help", terrainLabel(w.messages(), instruction(t.ID)))
+	w.label("help", terrainInstruction(w.messages(), instruction(t.ID)))
 	visible := terrain.VisibleToolControls(w.op)
 	switch t.ID {
 	case "paint":
@@ -234,10 +233,10 @@ func (w *Workspace) showTool() {
 	}
 	src := w.messages().Label("editor.terrain.pickMesh", "Pick mesh")
 	if m := w.op.Source; m != nil {
-		src = terrainText{w.messages()}.Format("editor.terrain.facesCount", "Faces {count}", localization.Args{"count": len(m.Indices) / 3})
-		w.el("source").Parent.Value().SetAttribute("title", fmt.Sprintf("Snapshot of %d vertices, %s, pivot %v. Pick another mesh to replace it.", len(m.Positions), src, m.Pivot))
+		src = w.messages().FormatLabel("editor.terrain.facesCount", "Faces {count}", localization.Args{"count": len(m.Indices) / 3})
+		w.el("source").Parent.Value().SetAttribute("title", w.messages().FormatLabel("editor.terrain.report.snapshot", "Snapshot of {n} vertices, {faces}, pivot {pivot}. Pick another mesh to replace it.", localization.Args{"n": len(m.Positions), "faces": src, "pivot": m.Pivot}))
 	} else {
-		w.el("source").Parent.Value().SetAttribute("title", "Capture a mesh from Content. The snapshot is independent of later source edits.")
+		w.el("source").Parent.Value().SetAttribute("title", terrainFeedback(w.messages(), "Capture a mesh from Content. The snapshot is independent of later source edits."))
 	}
 	w.label("source", src)
 	w.showSnapshot()
@@ -278,7 +277,7 @@ func (w *Workspace) apply() error {
 	target := s.Active
 	initial := len(s.Mesh.Indices) == 0
 	if err := appendTool(s, w.op); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return err
 	}
 	w.rememberTool(target, len(s.Layer(target).Operations)-1, false)
@@ -288,7 +287,7 @@ func (w *Workspace) apply() error {
 		w.selectTool("offset")
 		w.status(w.messages().Label("editor.terrain.createdTerrainDragToSculptTheNew", "Created terrain. Drag to sculpt the new layer."))
 	} else {
-		w.status(terrainText{w.messages()}.Format("editor.terrain.addedTool", "Added {tool}.", localization.Args{"tool": terrainLabel(w.messages(), tool(w.op.Tool).Name)}))
+		w.status(w.messages().FormatLabel("editor.terrain.addedTool", "Added {tool}.", localization.Args{"tool": terrainLabel(w.messages(), tool(w.op.Tool).Name)}))
 	}
 	w.changed()
 	return nil

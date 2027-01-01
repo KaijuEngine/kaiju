@@ -2,11 +2,11 @@ package authoring
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/materials"
 	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
@@ -74,10 +74,10 @@ func (d *Document) TerrainMaterial(key string) (string, error) {
 	}
 	state, id, _, err := d.OpenStudio(key)
 	if err != nil {
-		return "", fmt.Errorf("open terrain material %q in Material Studio: %w", key, err)
+		return "", localization.Errorf("open terrain material %q in Material Studio: %w", key, err)
 	}
 	if state.Doc.Domain == materials.DomainCamera {
-		return "", errors.New("a camera effect cannot shade terrain")
+		return "", localization.Errorf("a camera effect cannot shade terrain")
 	}
 	return id, nil
 }
@@ -91,7 +91,7 @@ func (d *Document) TerrainProfileMaterial(p terrain.BuildProfile) (string, error
 			continue
 		}
 		if _, err := d.OpenRVT("", id); err != nil {
-			return "", fmt.Errorf("terrain runtime virtual texture: %w", err)
+			return "", localization.Errorf("terrain runtime virtual texture: %w", err)
 		}
 	}
 	if p.TextureChannels == "" {
@@ -100,10 +100,10 @@ func (d *Document) TerrainProfileMaterial(p terrain.BuildProfile) (string, error
 	pages := (len(p.ChannelNames()) + 3) / 4
 	state, id, _, err := d.OpenStudio(p.Material)
 	if err != nil {
-		return "", fmt.Errorf("terrain weight maps require a Material Studio surface with %d data texture slots: %w", pages, err)
+		return "", localization.Errorf("terrain weight maps require a Material Studio surface with %d data texture slots: %w", pages, err)
 	}
 	if state.Doc.Domain == materials.DomainCamera {
-		return "", errors.New("a camera effect cannot shade terrain")
+		return "", localization.Errorf("a camera effect cannot shade terrain")
 	}
 	program, err := materials.Compile(state.Doc)
 	if err != nil {
@@ -117,7 +117,7 @@ func (d *Document) TerrainProfileMaterial(p terrain.BuildProfile) (string, error
 		if i >= len(layout.Samplers) || layout.Samplers[i].Texture.Type != materials.Texture2D ||
 			layout.Samplers[i].Texture.Name != fmt.Sprintf("atlas%d", i) ||
 			(i+1 < len(layout.Samplers) && layout.Samplers[i+1].Texture.Name == layout.Samplers[i].Texture.Name) {
-			return "", fmt.Errorf("terrain weight page %d needs the sampled data texture atlas%d at slot %d in Material Studio", i+1, i, i)
+			return "", localization.Errorf("terrain weight page %d needs the sampled data texture atlas%d at slot %d in Material Studio", i+1, i, i)
 		}
 	}
 	return id, nil
@@ -140,23 +140,23 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 		loc := ValidationIssue{Path: file}
 		s, err := terrain.Open(root, loc.Path)
 		if err != nil {
-			v.issue(loc, "terrain.invalid", "Cannot replay terrain: %v", err)
+			v.issue(loc, "terrain.invalid", v.messages.FormatLabel("editor.validation.replay", "Cannot replay terrain: {error}", localization.Args{"error": v.detail(err)}))
 			continue
 		}
 		loc.Asset, loc.Name = s.Doc.ID, s.Doc.Name
 		if first, ok := seen[loc.Asset]; ok {
-			v.issue(loc, "terrain.duplicate", "This terrain shares a Stage root with %s. Use Save as in Terrain to create an independent source.", first)
+			v.issue(loc, "terrain.duplicate", v.messages.FormatLabel("editor.validation.duplicate", "This terrain shares a Stage root with {other}. Use Save as in Terrain to create an independent source.", localization.Args{"other": first}))
 		} else {
 			seen[loc.Asset] = loc.Path
 		}
 		loc.Field = "material"
 		if _, err := v.doc.TerrainProfileMaterial(s.Doc.BuildProfile()); err != nil {
-			v.issue(loc, "terrain.material", "%v", err)
+			v.issue(loc, "terrain.material", v.detail(err))
 		}
 		for i, p := range s.Doc.Profiles {
 			loc.Field = fmt.Sprintf("profiles[%d].material", i)
 			if _, err := v.doc.TerrainProfileMaterial(p); err != nil {
-				v.issue(loc, "terrain.material", "Build profile %q: %v", p.Name, err)
+				v.issue(loc, "terrain.material", v.messages.FormatLabel("editor.validation.profile", "Build profile {name}: {error}", localization.Args{"name": fmt.Sprintf("%q", p.Name), "error": v.detail(err)}))
 			}
 		}
 		var checkWater func([]terrain.Layer, string)
@@ -167,7 +167,7 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 					if op.Tool == "water" {
 						loc.Field = fmt.Sprintf("%s.operations[%d].waterMaterial", id, j)
 						if _, err := v.doc.TerrainMaterial(op.WaterMaterial); err != nil {
-							v.issue(loc, "terrain.material", "Water %q: %v", op.Label, err)
+							v.issue(loc, "terrain.material", v.messages.FormatLabel("editor.validation.water", "Water {name}: {error}", localization.Args{"name": fmt.Sprintf("%q", op.Label), "error": v.detail(err)}))
 						}
 					}
 				}
@@ -177,7 +177,7 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 		checkWater(s.Doc.Layers, "layers")
 		loc.Field = "outputChannels"
 		if _, err := s.Doc.BuildProfile().Prepare(s.Mesh); err != nil {
-			v.issue(loc, "terrain.output", "%v", err)
+			v.issue(loc, "terrain.output", v.detail(err))
 		}
 		for i, f := range s.Doc.Foliage {
 			for slot, id := range f.RVTTargets() {
@@ -187,17 +187,17 @@ func (v *projectCheck) terrains(ctx context.Context) error {
 						loc.Field = fmt.Sprintf("foliage[%d].additionalVirtualTextures[%d]", i, slot-1)
 					}
 					if _, err := v.doc.OpenRVT("", id); err != nil {
-						v.issue(loc, "terrain.rvt", "Foliage %q references an unavailable runtime virtual texture %q: %v", f.Name, id, err)
+						v.issue(loc, "terrain.rvt", v.messages.FormatLabel("editor.validation.foliageRVT", "Foliage {name} references an unavailable runtime virtual texture {id}: {error}", localization.Args{"name": fmt.Sprintf("%q", f.Name), "id": fmt.Sprintf("%q", id), "error": v.detail(err)}))
 					}
 				}
 			}
 			loc.Field = fmt.Sprintf("foliage[%d].mesh", i)
 			if _, _, err := v.doc.terrainMesh(f.Mesh, v.meshes); err != nil {
-				v.issue(loc, "terrain.mesh", "Foliage %q references an unavailable mesh %q: %v", f.Name, f.Mesh, err)
+				v.issue(loc, "terrain.mesh", v.messages.FormatLabel("editor.validation.foliageMesh", "Foliage {name} references an unavailable mesh {id}: {error}", localization.Args{"name": fmt.Sprintf("%q", f.Name), "id": fmt.Sprintf("%q", f.Mesh), "error": v.detail(err)}))
 			}
 			loc.Field = fmt.Sprintf("foliage[%d].material", i)
 			if _, err := v.doc.TerrainMaterial(f.Material); err != nil {
-				v.issue(loc, "terrain.material", "Foliage %q: %v", f.Name, err)
+				v.issue(loc, "terrain.material", v.messages.FormatLabel("editor.validation.foliage", "Foliage {name}: {error}", localization.Args{"name": fmt.Sprintf("%q", f.Name), "error": v.detail(err)}))
 			}
 		}
 	}

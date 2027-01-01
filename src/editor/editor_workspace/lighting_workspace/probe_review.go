@@ -8,17 +8,14 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/gibake"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering/lighting"
 )
 
 func (w *Workspace) refreshQuality(g lighting.BakedGI) {
 	g = g.Defaults("")
 	w.el("bakeQuality").UI.ToSelect().PickOptionWithoutEvent(slices.Index(probeQualities, g.Quality()))
-	depth := "bounces"
-	if g.Bounces == 1 {
-		depth = "bounce"
-	}
-	w.el("bakeHint").InnerLabel().SetText(fmt.Sprintf("%d samples  ·  %d %s  ·  %.2g m spacing", g.Samples, g.Bounces, depth, g.Spacing))
+	w.el("bakeHint").InnerLabel().SetText(w.Host.Messages.FormatLabel("editor.lightDetail.hint", "Samples {samples} · Bounces {bounces} · Spacing {spacing} m", localization.Args{"samples": g.Samples, "bounces": g.Bounces, "spacing": fmt.Sprintf("%.2g", g.Spacing)}))
 }
 
 func (w *Workspace) ProbeSection() (string, string) {
@@ -63,9 +60,9 @@ func (w *Workspace) resetLayout() {
 func (w *Workspace) refreshMarkers() {
 	d := w.ed.StageView().ProbeDisplay()
 	w.el("bakeMarkers").UI.ToCheckbox().SetCheckedWithoutEvent(d.Enabled)
-	label := "Cyan · Base    Gold · Dense    Violet · Coarse"
+	label := w.Host.Messages.Label("editor.lighting.key", "Cyan · Base    Gold · Dense    Violet · Coarse")
 	if d.Enabled {
-		label = fmt.Sprintf("%d of %d probes shown\n", d.Shown, d.Total) + label
+		label = w.Host.Messages.FormatLabel("editor.lightDetail.shown", "{shown} of {count} probes shown", localization.Args{"shown": d.Shown, "count": d.Total}) + "\n" + label
 	}
 	if l := w.el("bakeLegend").InnerLabel(); l.Text() != label {
 		l.SetText(label)
@@ -81,20 +78,26 @@ func (w *Workspace) refreshIssues() {
 	}
 	w.Doc.SetElementClasses(w.el("bakeIssues"), "group")
 	w.el("bakeIssueNav").UI.SetVisibility(n > 1)
-	label := fmt.Sprintf("Review bake warnings (%d)", len(s.warnings))
-	tip := strings.Join(s.warnings, "\n")
+	label := w.Host.Messages.FormatLabel("editor.lightDetail.warnings", "Review bake warnings ({count})", localization.Args{"count": len(s.warnings)})
+	warnings := make([]string, len(s.warnings))
+	for i, warning := range s.warnings {
+		warnings[i] = probeLabel(w.Host.Messages, warning)
+	}
+	tip := strings.Join(warnings, "\n")
 	if n > 0 {
 		issue := s.issues[s.issue]
-		label = fmt.Sprintf("Locate  %d/%d   ·   %s", s.issue+1, n, issue.Message)
+		issue.Message = probeLabel(w.Host.Messages, issue.Message)
+		locate := w.Host.Messages.Label("editor.lightDetail.locate", "Locate")
+		label = locate + fmt.Sprintf("  %d/%d   ·   %s", s.issue+1, n, issue.Message)
 		if n == 1 {
-			label = "Locate  ·  " + issue.Message
+			label = locate + "  ·  " + issue.Message
 		}
-		tip = "Frame the affected area in red and show probe spacing."
+		tip = w.Host.Messages.Label("editor.lightDetail.frame", "Frame the affected area in red and show probe spacing.")
 		for _, e := range w.ed.StageView().Manager().Entities() {
 			if e.StageData.Description.Id == issue.Entity {
 				tip = e.Name() + " · " + tip
 				if n == 1 && len(e.Name()) > 0 && len(e.Name())+len(issue.Message) <= 32 {
-					label = "Locate " + e.Name() + "  ·  " + issue.Message
+					label = locate + " " + e.Name() + "  ·  " + issue.Message
 				}
 				break
 			}
@@ -130,14 +133,14 @@ func (w *Workspace) ShowProbeSection(section, platform string, plan *gibake.Plan
 		}
 	}
 	w.showClassifications()
-	summary := fmt.Sprintf("%d planned probes · %d regions · %.2f m spacing", len(plan.Positions), plan.RegionCount, plan.Spacing)
-	details := fmt.Sprintf("%s\n%.2f MiB CPU + GPU · %.2f MiB on disk", summary, float64(plan.MemoryBytes)/(1<<20), float64(plan.ArchiveBytes)/(1<<20))
+	summary := w.Host.Messages.FormatLabel("editor.lightDetail.layout", "{probes} planned probes · {regions} regions · {spacing} m spacing", localization.Args{"probes": len(plan.Positions), "regions": plan.RegionCount, "spacing": fmt.Sprintf("%.2f", plan.Spacing)})
+	details := w.Host.Messages.FormatLabel("editor.lightDetail.storage", "{summary}\n{memory} MiB CPU + GPU · {size} MiB on disk", localization.Args{"summary": summary, "memory": fmt.Sprintf("%.2f", float64(plan.MemoryBytes)/(1<<20)), "size": fmt.Sprintf("%.2f", float64(plan.ArchiveBytes)/(1<<20))})
 	for _, msg := range plan.Warnings {
-		details += "\n" + msg
+		details += "\n" + probeLabel(w.Host.Messages, msg)
 	}
 	for _, msg := range s.warnings {
 		if !slices.Contains(plan.Warnings, msg) {
-			details += "\nLast bake · " + msg
+			details += "\n" + w.Host.Messages.Label("editor.lightDetail.last", "Last bake") + " · " + probeLabel(w.Host.Messages, msg)
 		}
 	}
 	w.el("bakeLayout").InnerLabel().SetText(details)
@@ -172,7 +175,7 @@ func (w *Workspace) reviewAction(action string) {
 	plan, err := v.PlanGI(context.Background(), platform)
 	if err != nil {
 		w.resetLayout()
-		w.probeMessage(err.Error())
+		w.probeMessage(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	if action == "focus" && focus == "" && len(plan.Issues) > 0 {
@@ -181,7 +184,7 @@ func (w *Workspace) reviewAction(action string) {
 	w.ShowProbeSection("review", platform, plan, focus)
 	if action == "markers" || focus != "" || v.ProbeDisplay().Enabled {
 		if err := v.ShowProbeLayout(platform, plan, focus); err != nil {
-			w.probeMessage(err.Error())
+			w.probeMessage(profileDiagnostic(w.Host.Messages, err.Error()))
 		}
 		w.refreshMarkers()
 	}

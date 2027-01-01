@@ -238,7 +238,7 @@ func (w *UIWorkspace) reportStyle() {
 				uses++
 			}
 		}
-		fmt.Fprintf(&b, "\n%d direct class references", uses)
+		b.WriteString("\n" + w.Host.Messages.FormatLabel("editor.studio.reportReferences", "{count} direct class references", localization.Args{"count": uses}))
 	}
 	for _, p := range r.Declarations {
 		fmt.Fprintf(&b, "\n%s   %s", p.Name, syntax.Text(p.Value))
@@ -259,14 +259,14 @@ func (w *UIWorkspace) traceDesign() {
 	lines := []string{name}
 	for _, field := range []string{"selector", "value", "resolved", "path", "source", "origin", "important"} {
 		if value, ok := item[field]; ok && value != "" {
-			lines = append(lines, fmt.Sprint(field, "   ", value))
+			lines = append(lines, fmt.Sprint(studioTerm(w.Host.Messages, field), "   ", value))
 		}
 	}
 	if v, ok := used[name]; ok {
-		lines = append(lines, fmt.Sprint("Used   ", v))
+		lines = append(lines, fmt.Sprint(w.Host.Messages.Label("editor.studio.reportUsed", "Used"), "   ", v))
 	}
 	if len(lines) == 1 {
-		lines = append(lines, "No measured value for this property.")
+		lines = append(lines, w.Host.Messages.Label("editor.studio.reportNoMeasured", "No measured value for this property."))
 	}
 	w.element("dsTrace").UI.ToTextArea().SetTextWithoutEvent(strings.Join(lines, "\n"))
 }

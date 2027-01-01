@@ -241,7 +241,7 @@ func (v *graphView) draw() {
 			tip = h.id + "    " + n.Op + "    " + string(v.model.Types[h.id])
 		}
 		if owner, ok := v.nodeProtection(h.id); ok {
-			tip = messages.Label("editor.material.help.graph_paint.owner", "Protected by") + " " + owner.Kind + " " + owner.ID + "    " + messages.Label("editor.material.help.graph_paint.release", "Release in Settings")
+			tip = messages.Label("editor.material.help.graph_paint.owner", "Protected by") + " " + v.w.fixedCaption(owner.Kind) + " " + owner.ID + "    " + messages.Label("editor.material.help.graph_paint.release", "Release in Settings")
 		}
 	}
 	if v.issue == outputID {
@@ -290,7 +290,7 @@ func (v *graphView) card(id string) {
 	if v.zoom < .18 {
 		return
 	}
-	title := n.Label
+	title := v.w.libraryName(n.ID, n.Label)
 	if title == "" {
 		title = n.Ref
 	}

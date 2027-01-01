@@ -2,6 +2,7 @@ package content_workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path"
@@ -30,11 +31,11 @@ func (w *ContentWorkspace) newRVT(*document.Element) {
 	dir := w.cache.Destination()
 	w.prompt(w.Host.Messages.Label("editor.content.newRuntimeVirtualTexture", "New Runtime Virtual Texture"), dir, "Terrain", func(name string) error {
 		if !filepath.IsLocal(name) || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
-			return fmt.Errorf("invalid RVT name %q", name)
+			return errors.New(w.Host.Messages.FormatLabel("editor.content.rvt.name", "Invalid RVT name: {name}", localization.Args{"name": name}))
 		}
 		file := path.Join(dir, strings.TrimSuffix(name, ".rvt")+".rvt")
 		if w.pfs.FileExists(file) {
-			return fmt.Errorf("%s already exists", file)
+			return errors.New(w.Host.Messages.FormatLabel("editor.content.rvt.exists", "{path} already exists.", localization.Args{"path": file}))
 		}
 		w.editRVT("", file)
 		return nil
@@ -150,6 +151,43 @@ func (d *rvtDialog) close(*document.Element) {
 	d.manager.Shutdown()
 	d.w.editor.FocusInterface()
 }
+
+// Keep the renderer and project errors unchanged outside this dialog.
+func rvtDiagnostic(messages *localization.Messages, err error) string {
+	text := err.Error()
+	switch text {
+	case "RVT writer mode must be auto, gpu or cpu":
+		return messages.Label("editor.content.rvt.writer", "RVT writer mode must be auto, gpu or cpu")
+	case "RVT layout must be color-height, surface or extended":
+		return messages.Label("editor.content.rvt.layout", "RVT layout must be color-height, surface or extended")
+	case "RVT tile size must be a power of two from 8 to 256":
+		return messages.Label("editor.content.rvt.tileSize", "RVT tile size must be a power of two from 8 to 256")
+	case "RVT border must be 1 to 8 texels":
+		return messages.Label("editor.content.rvt.border", "RVT border must be 1 to 8 texels")
+	case "compressed RVT requires an even border for 4×4 blocks":
+		return messages.Label("editor.content.rvt.even", "compressed RVT requires an even border for 4×4 blocks")
+	case "RVT virtual side must be a power of two from 8 to 512 tiles":
+		return messages.Label("editor.content.rvt.virtual", "RVT virtual side must be a power of two from 8 to 512 tiles")
+	case "enable adaptive tables for more than 256 virtual tiles per side":
+		return messages.Label("editor.content.rvt.adaptive", "enable adaptive tables for more than 256 virtual tiles per side")
+	case "RVT physical side must be 2 to 32 tiles":
+		return messages.Label("editor.content.rvt.physical", "RVT physical side must be 2 to 32 tiles")
+	case "RVT physical atlas exceeds 4096 texels per side":
+		return messages.Label("editor.content.rvt.atlas", "RVT physical atlas exceeds 4096 texels per side")
+	case "RVT uploads per frame must be 1 to 1024":
+		return messages.Label("editor.content.rvt.uploads", "RVT uploads per frame must be 1 to 1024")
+	case "RVT source moved or changed, reopen before saving":
+		return messages.Label("editor.content.rvt.reopen", "RVT source moved or changed, reopen before saving")
+	case "expected a .rvt path under Content/":
+		return messages.Label("editor.content.rvt.path", "expected a .rvt path under Content/")
+	}
+	if version, ok := strings.CutPrefix(text, "unsupported RVT version "); ok {
+		return messages.FormatLabel("editor.content.rvt.version", "Unsupported RVT version {version}.", localization.Args{"version": version})
+	}
+	slog.Error("RVT validation or save", "error", err)
+	return messages.Label("editor.content.rvt.save", "Could not save the RVT. Check the path and editor log.")
+}
+
 func (d *rvtDialog) draft() (authoring.RVTSource, error) {
 	src := d.src
 	cfg := &src.Settings
@@ -165,12 +203,29 @@ func (d *rvtDialog) draft() (authoring.RVTSource, error) {
 	} {
 		num, err := strconv.Atoi(strings.TrimSpace(d.el(f.name).UI.ToInput().Text()))
 		if err != nil {
-			return src, fmt.Errorf("enter a whole number for %s", f.name)
+			messages := d.w.Host.Messages
+			var field string
+			switch f.name {
+			case "tileSize":
+				field = messages.Label("editor.content.tileSizeInTexels", "Tile size in texels")
+			case "border":
+				field = messages.Label("editor.content.borderInTexels", "Border in texels")
+			case "virtualSide":
+				field = messages.Label("editor.content.virtualTilesPerSide", "Virtual tiles per side")
+			case "physicalSide":
+				field = messages.Label("editor.content.residentTilesPerSide", "Resident tiles per side")
+			case "uploads":
+				field = messages.Label("editor.content.uploadsPerFrame", "Uploads per frame")
+			}
+			return src, errors.New(messages.FormatLabel("editor.content.rvt.whole", "Enter a whole number for {field}.", localization.Args{"field": field}))
 		}
 		*f.dest = num
 	}
 	cfg.AlignBorder()
-	return src, cfg.Validate()
+	if err := cfg.Validate(); err != nil {
+		return src, errors.New(rvtDiagnostic(d.w.Host.Messages, err))
+	}
+	return src, nil
 }
 func (d *rvtDialog) dirty() bool {
 	src, err := d.draft()
@@ -183,6 +238,9 @@ func (d *rvtDialog) save() error {
 		model := authoring.Document{Files: w.pfs, Cache: w.cache}
 		var out map[string]any
 		out, err = model.SaveRVT(context.Background(), src)
+		if err != nil {
+			err = errors.New(rvtDiagnostic(w.Host.Messages, err))
+		}
 		if err == nil {
 			id := out["id"].(string)
 			d.close(nil)

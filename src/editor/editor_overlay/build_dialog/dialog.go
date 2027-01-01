@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -200,7 +201,7 @@ func (d *Dialog) chooseOutput(r Request) {
 	cancel := func() { d.manager.Host.RunNextFrame(restore) }
 	fail := func(err error) {
 		restore()
-		d.status = err.Error()
+		d.status = d.manager.Host.Messages.FormatLabel("editor.build.folderError", "Cannot open the output folder. {error}", localization.Args{"error": err.Error()})
 		d.draw()
 	}
 	_, err := file_browser.Show(d.manager.Host, file_browser.Config{
