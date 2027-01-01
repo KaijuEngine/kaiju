@@ -515,6 +515,20 @@ func isDepthFormat(format vulkan_const.Format) bool {
 	return false
 }
 
+func (img *RenderPassAttachmentImageCompiled) samplerInfo(deviceMax float32) vk.SamplerCreateInfo {
+	info := textureSamplerInfo(img.MipLevels, img.Filter, deviceMax, 0)
+	// The composite reads scene and UI color at pixel centers. Anisotropic
+	// taps can cross an edge even at 1:1. Keep linear filtering for offsets.
+	if img.MipLevels != 1 || img.Filter != gpu_types.FilterLinear {
+		return info
+	}
+	switch img.Name {
+	case "opaque.color", "ui_opaque.color", "ui_css.color":
+		info.AnisotropyEnable = vulkan_const.False
+	}
+	return info
+}
+
 func NewRenderPass(device *GPUDevice, setup *RenderPassDataCompiled) (*RenderPass, error) {
 	p := &RenderPass{
 		construction: *setup,
@@ -612,7 +626,8 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 				slog.Error(e, "attachmentIndex", i)
 				return errors.New(e)
 			}
-			p.textures[i].Sampler, err = device.CreateTextureSampler(img.MipLevels, img.Filter)
+			info := img.samplerInfo(device.PhysicalDevice.Properties.Limits.MaxSamplerAnisotropy)
+			p.textures[i].Sampler, err = device.createSampler(info)
 			if err != nil {
 				for j := range i + 1 {
 					device.LogicalDevice.FreeTexture(&p.textures[j].TextureId)

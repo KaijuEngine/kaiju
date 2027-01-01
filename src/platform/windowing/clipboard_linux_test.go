@@ -3,7 +3,6 @@
 package windowing
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +11,7 @@ import (
 // Use independent connections and omit the process-local shortcut so the
 // selection negotiation and the INCR handshake are both exercised.
 func TestX11ClipboardTransfer(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	open := func() *Window {
 		w := &Window{width: 100, height: 100}
 		w.createWindow("clipboard", 0, 0, nil)

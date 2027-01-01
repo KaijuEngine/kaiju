@@ -78,6 +78,7 @@ type Window struct {
 	lockX, lockY             int
 	rawMouseEnabled          bool
 	isFocused                bool
+	waitForMouseEntry        bool // X11 would warp an outside pointer on grab.
 	scriptedInput            bool
 	dialogOpen               bool
 	cachedScreenSizeWidthMM  int
@@ -96,6 +97,7 @@ type Window struct {
 	uiScaleOverride          float32
 	automaticScaling         bool
 	hidden                   bool
+	surfaceLocal             bool // Wayland surfaces have no global origin.
 	lastResize               atomic.Pointer[time.Time]
 }
 
@@ -224,6 +226,9 @@ func FindWindowAtPoint(x, y int) (*Window, bool) {
 	defer tracing.NewRegion("windowing.FindWindowAtPoint").End()
 	for i := range activeWindows {
 		w := activeWindows[i]
+		if w.hidden || w.surfaceLocal {
+			continue
+		}
 		if x >= w.left && x <= w.right && y >= w.top && y <= w.bottom {
 			return w, true
 		}
@@ -585,13 +590,23 @@ func (w *Window) IsFullScreen() bool { return w.isFullScreen }
 
 func (w *Window) IsFocused() bool { return w.isFocused }
 
-// ConfineCursor keeps the pointer inside the X11 window without pinning it
+// ConfineCursor keeps the pointer inside the Linux window without pinning it
 // to a pixel or changing its visibility. A fixed-position lock takes priority.
 // Confinement ends on focus loss or a native file dialog. Other platforms
 // currently ignore this request.
 func (w *Window) ConfineCursor() {
 	if !w.isClosed && !w.IsMinimized() && !w.dialogOpen && !w.lockRequested {
 		w.confineCursor()
+	}
+}
+
+// ConfineCursorIfInside requests confinement only while the window has
+// focus. On X11 it also waits until the latest events place the pointer
+// inside. Call it after Poll while confinement is wanted. Use ReleaseCursor
+// to end an active grab.
+func (w *Window) ConfineCursorIfInside() {
+	if w.IsFocused() && !w.waitForMouseEntry {
+		w.ConfineCursor()
 	}
 }
 
@@ -964,12 +979,16 @@ func (w *Window) nativeGesture(e hid.GestureEvent, wheel matrix.Vec2) {
 }
 
 func (w *Window) processMouseScrollEvent(evt *MouseScrollWindowEvent) {
+	w.processScroll(float32(evt.deltaX), float32(evt.deltaY))
+}
+
+func (w *Window) processScroll(dx, dy float32) {
 	if w.scriptedInput {
 		return
 	}
 	defer tracing.NewRegion("Window.processMouseScrollEvent").End()
 	s := w.Mouse.Scroll()
-	w.Mouse.SetScroll(float32(s.X())+float32(evt.deltaX), float32(s.Y())+float32(evt.deltaY))
+	w.Mouse.SetScroll(float32(s.X())+dx, float32(s.Y())+dy)
 }
 
 func (w *Window) nativeKeyboardButton(evt *KeyboardButtonWindowEvent) {
@@ -984,18 +1003,20 @@ func (w *Window) nativeKeyboardButton(evt *KeyboardButtonWindowEvent) {
 }
 
 func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {
+	w.processKey(hid.ToKeyboardKey(int(evt.buttonId)), evt.action)
+}
+
+func (w *Window) processKey(key hid.KeyboardKey, action WindowEventButtonType) {
 	if w.scriptedInput {
 		return
 	}
 	defer tracing.NewRegion("Window.processKeyboardButtonEvent").End()
-	switch evt.action {
+	switch action {
 	case windowEventButtonTypeDown:
-		key := hid.ToKeyboardKey(int(evt.buttonId))
 		if !w.Keyboard.IsToggleKey(key) {
 			w.Keyboard.SetKeyDown(key)
 		}
 	case windowEventButtonTypeUp:
-		key := hid.ToKeyboardKey(int(evt.buttonId))
 		if w.Keyboard.IsToggleKey(key) {
 			w.Keyboard.ToggleKey(key)
 		} else {

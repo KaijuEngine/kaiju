@@ -309,18 +309,75 @@ func TestMeshCylinderGeneration(t *testing.T) {
 			uncapped.pendingVerts[0].Position.Y(), uncapped.pendingVerts[3].Position.Y())
 	}
 	capped := NewMeshCylinder(&cache, 4, 1, 3, true)
-	assertMeshCounts(t, capped, 3*2+3*2, 3*6+3*3*2)
+	assertMeshCounts(t, capped, 3*2+2*(3+1), 3*6+3*3*2)
 }
 
 func TestMeshConeGeneration(t *testing.T) {
 	cache := NewMeshCache(nil, nil)
 	uncapped := NewMeshCone(&cache, 3, 1, 2, false)
-	assertMeshCounts(t, uncapped, 3+1, 3*3)
+	assertMeshCounts(t, uncapped, 3*2, 3*3)
 	if uncapped.pendingVerts[0].Position != (matrix.Vec3{0, 3, 0}) {
 		t.Fatalf("cone apex = %v", uncapped.pendingVerts[0].Position)
 	}
 	capped := NewMeshCone(&cache, 3, 1, 3, true)
-	assertMeshCounts(t, capped, 3+2, 3*3+3*3)
+	assertMeshCounts(t, capped, 3*2+3+1, 3*3+3*3)
+}
+
+func TestMeshConeSideNormals(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	const segments = 8
+	for _, mesh := range []*Mesh{
+		NewMeshCone(&cache, 4, 1, segments, false),
+		NewMeshCone(&cache, 1, 4, segments, true),
+	} {
+		for i := 0; i < 3*segments; i += 3 {
+			tri := mesh.pendingIndexes[i : i+3]
+			tip := mesh.pendingVerts[tri[0]]
+			a, b := mesh.pendingVerts[tri[1]], mesh.pendingVerts[tri[2]]
+			// The normal is perpendicular to both the slope and the ring.
+			normalAt := func(p matrix.Vec3) matrix.Vec3 {
+				tangent := p.Cross(matrix.Vec3Up())
+				return tip.Position.Subtract(p).Cross(tangent).Normal()
+			}
+			if want := normalAt(a.Position); !matrix.Vec3Approx(a.Normal, want) {
+				t.Errorf("%s rim normal = %v, want %v", mesh.Key(), a.Normal, want)
+			}
+			mid := a.Position.Add(b.Position).Normal().Scale(a.Position.Length())
+			if want := normalAt(mid); !matrix.Vec3Approx(tip.Normal, want) {
+				t.Errorf("%s tip normal = %v, want %v", mesh.Key(), tip.Normal, want)
+			}
+		}
+	}
+}
+
+func TestMeshFlatCaps(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	const segments, radius = 8, 2
+	check := func(t *testing.T, mesh *Mesh, start int, normal matrix.Vec3) {
+		t.Helper()
+		for i := start; i < start+3*segments; i += 3 {
+			var tri [3]Vertex
+			for j, index := range mesh.pendingIndexes[i : i+3] {
+				v := mesh.pendingVerts[index]
+				if v.Normal != normal {
+					t.Fatalf("%s cap normal at %v = %v, want %v", mesh.Key(), v.Position, v.Normal, normal)
+				}
+				want := matrix.Vec2{.5 + v.Position.X()/(2*radius), .5 - normal.Y()*v.Position.Z()/(2*radius)}
+				if !matrix.Vec2Approx(v.UV0, want) {
+					t.Fatalf("%s cap UV at %v = %v, want %v", mesh.Key(), v.Position, v.UV0, want)
+				}
+				tri[j] = v
+			}
+			if VertexFaceNormal(tri).Dot(normal) < .99 {
+				t.Fatalf("%s cap triangle %d faces the wrong way", mesh.Key(), i/3)
+			}
+		}
+	}
+	cylinder := NewMeshCylinder(&cache, 4, radius, segments, true)
+	t.Run("bottom", func(t *testing.T) { check(t, cylinder, 6*segments, matrix.Vec3Down()) })
+	t.Run("top", func(t *testing.T) { check(t, cylinder, 9*segments, matrix.Vec3Up()) })
+	cone := NewMeshCone(&cache, 4, radius, segments, true)
+	t.Run("base", func(t *testing.T) { check(t, cone, 3*segments, matrix.Vec3Down()) })
 }
 
 func TestMeshArrowGeneration(t *testing.T) {
@@ -328,13 +385,62 @@ func TestMeshArrowGeneration(t *testing.T) {
 	transform := matrix.Mat4Identity()
 	transform.Translate(matrix.Vec3{10, 0, 0})
 	mesh := NewMeshArrowWithTransform(&cache, 2, 0.25, 1, 0.5, 2, transform, "shifted")
-	assertMeshCounts(t, mesh, (3*2+3*2)+(3+2), (3*6+3*3*2)+(3*3+3*3))
+	assertMeshCounts(t, mesh, (3*2+2*(3+1))+(3*2+3+1), (3*6+3*3*2)+(3*3+3*3))
 	if mesh.pendingVerts[0].Position.X() < 9 {
 		t.Fatalf("arrow transform was not applied: %v", mesh.pendingVerts[0].Position)
 	}
 	if got := NewMeshArrowWithTransform(&cache, 2, 0.25, 1, 0.5, 3, transform, "shifted"); got != mesh {
 		t.Fatalf("arrow should reuse cache key")
 	}
+}
+
+func TestMeshArrowNormals(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	for _, tc := range []struct {
+		name        string
+		scale, want matrix.Vec3
+	}{
+		{"rotated", matrix.Vec3One(), matrix.Vec3{0, 1, 1}},
+		{"scaled", matrix.Vec3{2, 1, 1}, matrix.Vec3{0, .5, 1}},
+		{"mirrored", matrix.Vec3{-2, 1, 1}, matrix.Vec3{0, -.5, 1}},
+		{"flat", matrix.Vec3{1, 1, 0}, matrix.Vec3{0, 0, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transform := matrix.Mat4Identity()
+			transform.Scale(tc.scale)
+			transform.RotateZ(90)
+			transform.Translate(matrix.Vec3{10, 2, 0})
+			mesh := NewMeshArrowWithTransform(&cache, 2, .25, 1, .5, 8, transform, tc.name)
+			// The second shaft normal starts halfway between +X and +Z.
+			if got := mesh.pendingVerts[1].Normal; !matrix.Vec3Approx(got, tc.want.Normal()) {
+				t.Fatalf("shaft normal = %v, want %v", got, tc.want.Normal())
+			}
+			v, i := mesh.pendingVerts, mesh.pendingIndexes
+			face := VertexFaceNormal([3]Vertex{v[i[0]], v[i[1]], v[i[2]]})
+			if face.Dot(tc.want) <= 0 {
+				t.Fatalf("shaft winding opposes the normal: %v", face)
+			}
+		})
+	}
+}
+
+func TestMeshArrowNormalsAcrossShaftCapsAndTip(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	arrow := NewMeshArrow(&cache, 2, 0.25, 1, 0.5, 8)
+	transform := matrix.Mat4Identity()
+	transform.Rotate(matrix.Vec3{-90, 0, 0})
+	transform.Scale(matrix.Vec3{2, 3, 1})
+	transform.Translate(matrix.Vec3{10, 4, -2})
+	mesh := NewMeshArrowWithTransform(&cache, 2, 0.25, 1, 0.5, 8, transform, "transformed")
+	for i, v := range arrow.pendingVerts {
+		// Apply reciprocal local scale, then the camera gizmo's -90 degree X rotation.
+		n := v.Normal
+		want := matrix.Vec3{n.X() / 2, n.Z(), -n.Y() / 3}.Normal()
+		if got := mesh.pendingVerts[i].Normal; !matrix.Vec3Approx(got, want) {
+			t.Fatalf("arrow vertex %d normal = %v, want %v", i, got, want)
+		}
+	}
+	assertMeshFacesFollowVertexNormals(t, mesh)
 }
 
 func TestMeshCapsuleGeneration(t *testing.T) {

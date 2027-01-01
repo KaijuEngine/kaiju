@@ -977,7 +977,7 @@ func (p *Panel) RemoveChild(target *UI) {
 		target.layout.SetRowLayoutOffset(matrix.Vec2{})
 	}
 	target.Entity().SetParent(nil)
-	target.setScissor(matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax})
+	target.setScissor(noPaintClip)
 	p.Base().SetDirty(DirtyTypeGenerated)
 	target.SetDirty(DirtyTypeGenerated)
 	p.Base().paintStructureChanged()

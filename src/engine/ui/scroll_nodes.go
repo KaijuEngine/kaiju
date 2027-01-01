@@ -52,7 +52,7 @@ import (
 // Manager.syncScrollNodes).
 
 // noPaintClip is a clip that clips nothing.
-var noPaintClip = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
+var noPaintClip = rendering.UnclippedScissor()
 
 // scrollNode is a scroll container whose content the renderer moves.
 type scrollNode struct {

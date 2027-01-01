@@ -3,12 +3,34 @@
 package rendering
 
 import (
+	"os"
 	"testing"
 
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/internal/texfilter"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
+
+func TestDirectionalShadowSamplers(t *testing.T) {
+	// The cascade shaders gather raw depths and filter the comparisons.
+	// Ring scrolling also needs repeat addressing across the physical seam.
+	for _, name := range materialShadowPasses {
+		data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/passes/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pass, err := NewRenderPassData(string(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := pass.Compile(&GPUDevice{}).AttachmentDescriptions[0].Image
+		info := textureSamplerInfo(img.MipLevels, img.Filter, 16, 0)
+		if info.AnisotropyEnable != vc.False || info.AddressModeU != vc.SamplerAddressModeRepeat ||
+			info.AddressModeV != vc.SamplerAddressModeRepeat {
+			t.Errorf("%s: expected an isotropic repeat sampler, got %+v", name, info)
+		}
+	}
+}
 
 func TestMaterialAnisotropy(t *testing.T) {
 	var view RenderViewFrame
@@ -32,6 +54,29 @@ func TestMaterialAnisotropy(t *testing.T) {
 		if got := view.materialAnisotropy(&pass, &group); got != tc.want {
 			t.Errorf("pass %q layer %d got %d, want %d", tc.name, tc.layer, got, tc.want)
 		}
+	}
+}
+
+func TestCompositeColorSampler(t *testing.T) {
+	want := textureSamplerInfo(1, gpu_types.FilterLinear, 16, 0)
+	want.AnisotropyEnable = vc.False
+	for _, name := range []string{"opaque.color", "ui_opaque.color", "ui_css.color"} {
+		img := RenderPassAttachmentImageCompiled{Name: name, Filter: gpu_types.FilterLinear, MipLevels: 1}
+		if got := img.samplerInfo(16); got != want {
+			t.Errorf("%s must keep bilinear filtering without anisotropy: %+v", name, got)
+		}
+		img.MipLevels = 4
+		if img.samplerInfo(16) != textureSamplerInfo(4, img.Filter, 16, 0) {
+			t.Errorf("changed mipmapped sampling for %s", name)
+		}
+		img.MipLevels, img.Filter = 1, gpu_types.FilterCubicImg
+		if img.samplerInfo(16) != textureSamplerInfo(1, img.Filter, 16, 0) {
+			t.Errorf("changed cubic sampling for %s", name)
+		}
+	}
+	img := RenderPassAttachmentImageCompiled{Name: "custom.color", Filter: gpu_types.FilterLinear, MipLevels: 1}
+	if img.samplerInfo(16) != textureSamplerInfo(1, img.Filter, 16, 0) {
+		t.Fatal("changed an unrelated attachment")
 	}
 }
 

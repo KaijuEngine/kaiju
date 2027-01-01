@@ -50,7 +50,7 @@ void upscale(ivec2 p, ivec2 size, ivec2 low) {
 			vec2 q = vec2(p) + velocity;
 			if (all(greaterThanEqual(q, vec2(0))) && all(lessThanEqual(q, vec2(size-1)))) {
 				ivec2 base = ivec2(floor(q));
-				vec2 f = fract(q);
+				vec2 f = q - vec2(base);
 				vec4 prior = vec4(0);
 				for (int y = 0; y < 2; ++y) {
 					for (int x = 0; x < 2; ++x) {

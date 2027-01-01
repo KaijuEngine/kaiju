@@ -1223,12 +1223,58 @@ func NewMeshArrowWithTransform(cache *MeshCache, shaftLength, shaftRadius, tipHe
 	for i := range tipIndices {
 		indices = append(indices, tipIndices[i]+offset)
 	}
+	if !transform.Mat3().IsIdentity() {
+		// The cofactor matrix transforms normals like the inverse transpose
+		// up to scale, and still works for faces surviving a zero scale.
+		x, y, z := transform.Right(), transform.Up(), transform.PositiveZ()
+		nx, ny, nz := y.Cross(z), z.Cross(x), x.Cross(y)
+		if x.Dot(nx) < 0 {
+			// A reflection flips both the winding and the cofactor sign.
+			nx, ny, nz = nx.Negative(), ny.Negative(), nz.Negative()
+			for i := 0; i < len(indices); i += 3 {
+				indices[i+1], indices[i+2] = indices[i+2], indices[i+1]
+			}
+		}
+		for i := range verts {
+			n := verts[i].Normal
+			n = nx.Scale(n.X()).Add(ny.Scale(n.Y())).Add(nz.Scale(n.Z()))
+			if n.LengthSquared() > 0 {
+				verts[i].Normal = n.Normal()
+			}
+		}
+	}
 	return cache.Mesh(key, verts, indices)
 }
 
 func NewMeshArrow(cache *MeshCache, shaftLength, shaftRadius, tipHeight, tipRadius float32, segments int) *Mesh {
 	return NewMeshArrowWithTransform(cache, shaftLength, shaftRadius,
 		tipHeight, tipRadius, segments, matrix.Mat4Identity(), "")
+}
+
+// A flat cap shares positions with the side but needs its own normals and
+// planar UVs. Reverse the top fan and its V axis together.
+func meshCap(verts []Vertex, indices []uint32, center int, rim []Vertex, radius float32, normal matrix.Vec3) {
+	verts[center] = Vertex{
+		Position: matrix.Vec3{0, rim[0].Position.Y(), 0},
+		Normal:   normal,
+		UV0:      matrix.Vec2{.5, .5},
+		Color:    matrix.ColorWhite(),
+	}
+	for i := range rim {
+		p := rim[i].Position
+		uv := matrix.Vec2{.5, .5}
+		if radius != 0 {
+			uv[0] += .5 * p.X() / matrix.Float(radius)
+			uv[1] -= .5 * normal.Y() * p.Z() / matrix.Float(radius)
+		}
+		verts[center+1+i] = Vertex{Position: p, Normal: normal, UV0: uv, Color: rim[i].Color}
+		a := uint32(center + 1 + i)
+		b := uint32(center + 1 + (i+1)%len(rim))
+		if normal.Y() > 0 {
+			a, b = b, a
+		}
+		indices[3*i], indices[3*i+1], indices[3*i+2] = uint32(center), a, b
+	}
 }
 
 func meshCylinder(height, radius float32, segments int, capped bool) ([]Vertex, []uint32) {
@@ -1238,7 +1284,7 @@ func meshCylinder(height, radius float32, segments int, capped bool) ([]Vertex, 
 	numVerts := segments * 2   // Bottom and top rings
 	numIndices := segments * 6 // Sides (2 triangles per segment)
 	if capped {
-		numVerts += segments * 2       // Additional rings for caps, but actually triangles for caps
+		numVerts += 2 * (segments + 1) // Separate rim and center per cap
 		numIndices += segments * 3 * 2 // Two caps, each with segments triangles
 	}
 	verts := make([]Vertex, numVerts)
@@ -1275,39 +1321,9 @@ func meshCylinder(height, radius float32, segments int, capped bool) ([]Vertex, 
 		iIndex += 6
 	}
 	if capped {
-		// For caps, we need center points or triangulate
-		// Add bottom center
-		bottomCenter := vIndex
-		verts[vIndex].Position = matrix.NewVec3(0.0, -halfHeight, 0.0)
-		verts[vIndex].Normal = matrix.Vec3{0.0, -1.0, 0.0}
-		verts[vIndex].UV0 = matrix.Vec2{0.5, 0.5}
-		verts[vIndex].Color = matrix.ColorWhite()
-		vIndex++
-		// Add top center
-		topCenter := vIndex
-		verts[vIndex].Position = matrix.NewVec3(0.0, halfHeight, 0.0)
-		verts[vIndex].Normal = matrix.Vec3{0.0, 1.0, 0.0}
-		verts[vIndex].UV0 = matrix.Vec2{0.5, 0.5}
-		verts[vIndex].Color = matrix.ColorWhite()
-		vIndex++
-		// Bottom cap indices (note: adjust for winding)
-		for j := 0; j < segments; j++ {
-			v0 := uint32(j)
-			v1 := uint32((j + 1) % segments)
-			indices[iIndex] = uint32(bottomCenter)
-			indices[iIndex+1] = v0
-			indices[iIndex+2] = v1
-			iIndex += 3
-		}
-		// Top cap indices
-		for j := 0; j < segments; j++ {
-			v0 := uint32(j + segments)
-			v1 := uint32((j+1)%segments + segments)
-			indices[iIndex] = uint32(topCenter)
-			indices[iIndex+1] = v1
-			indices[iIndex+2] = v0
-			iIndex += 3
-		}
+		meshCap(verts, indices[iIndex:], vIndex, verts[:segments], radius, matrix.Vec3Down())
+		meshCap(verts, indices[iIndex+3*segments:], vIndex+segments+1,
+			verts[segments:2*segments], radius, matrix.Vec3Up())
 	}
 	return verts, indices
 }
@@ -1316,65 +1332,43 @@ func meshCone(height, radius float32, segments int, capped bool) ([]Vertex, []ui
 	if segments < 3 {
 		segments = 3
 	}
-	numVerts := segments + 1   // Base ring + apex
+	numVerts := segments * 2   // Base ring and one apex normal per side
 	numIndices := segments * 3 // Side triangles
 	if capped {
 		numIndices += segments * 3 // Base cap
-		numVerts++                 // Base center
+		numVerts += segments + 1   // Base rim and center
 	}
 	verts := make([]Vertex, numVerts)
 	indices := make([]uint32, numIndices)
-	vIndex := 0
-	iIndex := 0
-	// Apex
-	apex := vIndex
-	verts[vIndex].Position = matrix.NewVec3(0.0, height, 0.0)
-	verts[vIndex].Normal = matrix.Vec3{0.0, 1.0, 0.0} // Will compute better normals later if needed
-	verts[vIndex].UV0 = matrix.Vec2{0.5, 0.5}
-	verts[vIndex].Color = matrix.ColorWhite()
-	vIndex++
-	// Base ring
+	rim := verts[segments : 2*segments]
+	normalRadius, normalY := float32(0), float32(1)
+	if slant := matrix.Sqrt(radius*radius + height*height); slant > 0 {
+		normalRadius, normalY = height/slant, radius/slant
+	}
+	// The first apex normal points midway between the first two edges.
+	halfStep := float32(math.Pi) / float32(segments)
+	tipX := normalRadius * matrix.Cos(halfStep)
+	tipZ := normalRadius * matrix.Sin(halfStep)
 	for j := 0; j < segments; j++ {
 		phi := float32(j) * 2.0 * math.Pi / float32(segments)
 		cosPhi := matrix.Cos(phi)
 		sinPhi := matrix.Sin(phi)
-		verts[vIndex].Position = matrix.NewVec3(radius*cosPhi, 0.0, radius*sinPhi)
-		// Normal for side: slant
-		slantLength := matrix.Sqrt(radius*radius + height*height)
-		normalXz := radius / slantLength
-		normalY := height / slantLength
-		verts[vIndex].Normal = matrix.NewVec3(normalXz*cosPhi, normalY, normalXz*sinPhi)
-		verts[vIndex].UV0 = matrix.NewVec2(float32(j)/float32(segments), 0.0)
-		verts[vIndex].Color = matrix.ColorWhite()
-		vIndex++
-	}
-	// Side indices
-	for j := 0; j < segments; j++ {
-		v0 := uint32(apex)
-		v1 := uint32(1 + j)
-		v2 := uint32(1 + (j+1)%segments)
-		indices[iIndex] = v0
-		indices[iIndex+1] = v2
-		indices[iIndex+2] = v1
-		iIndex += 3
+		rim[j].Position = matrix.NewVec3(radius*cosPhi, 0.0, radius*sinPhi)
+		rim[j].Normal = matrix.NewVec3(normalRadius*cosPhi, normalY, normalRadius*sinPhi)
+		rim[j].UV0 = matrix.NewVec2(float32(j)/float32(segments), 0.0)
+		rim[j].Color = matrix.ColorWhite()
+
+		verts[j].Position = matrix.NewVec3(0.0, height, 0.0)
+		verts[j].Normal = matrix.NewVec3(tipX*cosPhi-tipZ*sinPhi, normalY, tipZ*cosPhi+tipX*sinPhi)
+		verts[j].UV0 = matrix.Vec2{0.5, 0.5}
+		verts[j].Color = matrix.ColorWhite()
+
+		indices[3*j] = uint32(j)
+		indices[3*j+1] = uint32(segments + (j+1)%segments)
+		indices[3*j+2] = uint32(segments + j)
 	}
 	if capped {
-		// Base center
-		baseCenter := vIndex
-		verts[vIndex].Position = matrix.Vec3{0.0, 0.0, 0.0}
-		verts[vIndex].Normal = matrix.Vec3{0.0, -1.0, 0.0}
-		verts[vIndex].UV0 = matrix.Vec2{0.5, 0.5}
-		verts[vIndex].Color = matrix.ColorWhite()
-		vIndex++
-		// Base cap indices (winding opposite for backface)
-		for j := 0; j < segments; j++ {
-			v0 := uint32(1 + j)
-			v1 := uint32(1 + (j+1)%segments)
-			indices[iIndex] = uint32(baseCenter)
-			indices[iIndex+1] = v0
-			indices[iIndex+2] = v1
-			iIndex += 3
-		}
+		meshCap(verts, indices[3*segments:], 2*segments, rim, radius, matrix.Vec3Down())
 	}
 	return verts, indices
 }

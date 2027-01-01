@@ -64,7 +64,7 @@ func (w *Window) poll() {
 	iosContacts.drain(w)
 }
 
-func getInstanceExtensions() []string                         { return vulkan.GetRequiredInstanceExtensions() }
+func (*Window) getInstanceExtensions() []string               { return vulkan.GetRequiredInstanceExtensions() }
 func destroyWindow(unsafe.Pointer)                            {}
 func (*Window) checkToggleKeyState() map[hid.KeyboardKey]bool { return nil }
 func (*Window) copyToClipboard(string)                        {}
