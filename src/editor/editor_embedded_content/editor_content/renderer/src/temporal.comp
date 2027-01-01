@@ -56,7 +56,9 @@ vec4 particleHistory(ivec2 p, ivec2 size, vec4 current, vec4 motion) {
 	vec2 q = vec2(p) + vec2(size) * motion.xy / motion.a;
 	if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(size-1)))) return current;
 	ivec2 a = ivec2(floor(q)), b = min(a+1, size-1);
-	vec2 f = fract(q);
+	// Derive all history weights from the selected texel. Near integer
+	// motion, fract(q) can round independently and select the next row.
+	vec2 f = q - vec2(a);
 	vec4 prior = mix(
 		mix(historyColor(a.y * size.x + a.x), historyColor(a.y * size.x + b.x), f.x),
 		mix(historyColor(b.y * size.x + a.x), historyColor(b.y * size.x + b.x), f.x), f.y);
@@ -151,7 +153,7 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 	vec2 q = previous.xy + (jitter.xy - jitter.zw);
 	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
 	ivec2 base = ivec2(floor(q));
-	vec2 f = fract(q);
+	vec2 f = q - vec2(base);
 	// Correct interpolation blur along the axis with the largest
 	// fractional displacement. Subtract a fraction of each central
 	// tap's second difference. This preserves constants and ramps.
@@ -223,7 +225,7 @@ vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, bool 
 	vec2 q = vec2(p) + velocity;
 	if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(size-1)))) return current;
 	ivec2 base = ivec2(floor(q));
-	vec2 f = fract(q);
+	vec2 f = q - vec2(base);
 	vec4 prior = vec4(0);
 	for (int y = 0; y < 2; ++y) {
 		for (int x = 0; x < 2; ++x) {
@@ -255,7 +257,7 @@ float opaqueCoverage(ivec2 p, ivec2 size, vec2 velocity, float z, float spatial)
 	vec2 q = vec2(p) + velocity;
 	if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(size-1)))) return spatial;
 	ivec2 base = ivec2(floor(q));
-	vec2 f = fract(q);
+	vec2 f = q - vec2(base);
 	float prior = 0.0;
 	for (int y = 0; y < 2; ++y) {
 		for (int x = 0; x < 2; ++x) {
