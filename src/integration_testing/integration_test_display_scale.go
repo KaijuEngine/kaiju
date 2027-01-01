@@ -144,5 +144,11 @@ func testDisplayScale(host *engine.Host) {
 			host.RunAfterRender(presented)
 		})
 	}
-	host.RunAfterFrames(12, run)
+	// The compositor can report a fractional scale after the first buffer.
+	// Updates continue during the resize delay, before another swap succeeds.
+	host.RunAfterFrames(12, func() {
+		host.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) {
+			host.RunAfterFrames(3, run)
+		})
+	})
 }

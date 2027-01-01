@@ -72,12 +72,25 @@ func encodeTestURIPath(path string) string {
 	return b.String()
 }
 
+func TestWaylandFileDrop(t *testing.T) {
+	wl := &waylandWindow{sx: 1.5, sy: 1.5}
+	w := NewHeadless(800, 600)
+	var got []FileDropEvent
+	w.OnFileDrop().Add(func(e FileDropEvent) { got = append(got, e) })
+	wl.drop(w, "file:///ignored")
+	wl.dropEnabled = true
+	wl.dropX, wl.dropY = wl.point(20*256, 40*256)
+	wl.drop(w, "file:///scene%20one.gltf\r\nfile:///港.png")
+	w.Poll()
+	if len(got) != 1 || got[0].X != 30 || got[0].Y != 60 || !slices.Equal(got[0].Paths, []string{"/scene one.gltf", "/港.png"}) {
+		t.Fatal(got)
+	}
+}
+
 // TestX11FileDrop acts as an XDND source on a second connection and
 // drops files on the target window, mirroring a file manager drag.
 func TestX11FileDrop(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	target := &Window{width: 200, height: 200}
 	target.createWindow("drop-target", 0, 0, nil)
 	if target.fatalFromNativeAPI {
@@ -300,9 +313,7 @@ func TestX11FileDrop(t *testing.T) {
 // Drive the source one request at a time, so a stalled transfer, a
 // disappearing source and interleaved clipboard traffic are deterministic.
 func TestX11FileDropTransfers(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	open := func(t *testing.T) *Window {
 		w := &Window{width: 200, height: 200}
 		w.createWindow("xdnd", 0, 0, nil)

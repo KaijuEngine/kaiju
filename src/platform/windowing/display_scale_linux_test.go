@@ -76,7 +76,8 @@ func TestXSettingsScale(t *testing.T) {
 }
 
 func TestX11DesktopScale(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" || rendering.HasUIScaleOverride() {
+	requireX11(t)
+	if rendering.HasUIScaleOverride() {
 		t.Skip("requires isolated X server without scale override")
 	}
 	create := func(auto bool) *Window {
@@ -174,7 +175,8 @@ func TestX11DesktopScale(t *testing.T) {
 func x11TestEditor(t *testing.T) string {
 	t.Helper()
 	exe := os.Getenv("KAIJU_TEST_SCALE_EDITOR")
-	if exe == "" || os.Getenv("KAIJU_TEST_WINDOW") != "1" {
+	requireX11(t)
+	if exe == "" {
 		t.Skip("requires an editor binary and isolated X server")
 	}
 	path, err := filepath.Abs(exe)
