@@ -40,8 +40,8 @@ func TestTemporalScale(t *testing.T) {
 			taa.upscaling() != (w != taa.width) || (taa.push.valid != 0) != step.reuse {
 			t.Fatalf("step %+v got %dx%d valid %d, screen %v", step, w, h, taa.push.valid, u.ScreenSize)
 		}
-		if step.paused && u != src || taa.upscaling() && taa.stationary() {
-			t.Fatal("reduced raster escaped the temporal reconstruction path")
+		if step.paused && u != src || taa.stationary() != step.reuse {
+			t.Fatalf("unexpected stationary samples after step %+v", step)
 		}
 		taa.recorded = taa.active
 		taa.submitted()

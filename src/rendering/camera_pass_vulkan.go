@@ -44,7 +44,7 @@ const cameraSampleBytes = 24 + 4
 // Retain the sample window while paused. stationary() still rejects those
 // frames, so the display resolve uses only the current color and outline.
 func (plan *cameraPlan) canAccumulate(t *gpuTemporal, limit uint32) bool {
-	return t != nil && !t.upscaling() && (t.active || t.paused) && uint64(t.width)*uint64(t.height)*uint64(8*plan.imageCount(plan.graphs)+cameraSampleBytes) <= uint64(limit)
+	return t != nil && !t.key.spatial && (t.active || t.paused) && uint64(t.width)*uint64(t.height)*uint64(8*plan.imageCount(plan.graphs)+cameraSampleBytes) <= uint64(limit)
 }
 
 func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, background matrix.Vec4) {
@@ -188,6 +188,12 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	width, height := inputs[0].Width, inputs[0].Height
 	// Keep the sample window separate from the filter and graph images.
 	temporal := g.prepareCameraPrograms(p, &state.camera)
+	still := state.camera.accumulate && state.temporal.stationary()
+	// Moving upscaled views can keep the inline display resolve. Leaving
+	// recorded false invalidates the window without freeing its storage.
+	if state.temporal.upscaling() && !still && state.camera.count == 0 {
+		return
+	}
 	images := state.camera.imageCount(temporal)
 	imageBytes := uint64(width) * uint64(height) * 8
 	limit := uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
@@ -207,7 +213,6 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	// has already been consumed by exposure and bloom for this frame.
 	valid := c.valid && p.last.revision == state.request.revision && c.active == state.camera.active && c.width == width && c.height == height && delta >= 0
 	final := state.camera.route(uint32(width*height), temporal, valid, p.dst, delta)
-	still := state.camera.accumulate && state.temporal.stationary()
 	mixed := state.camera.accumulate && state.temporal.mixedMotion() && state.temporal.recorded
 	outlines := c.window.advance(&state.camera.steps[0], uint32(images*width*height), valid, still, mixed)
 	resolved := post // Unused binding outside object motion.

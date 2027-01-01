@@ -210,10 +210,16 @@ func TestStationaryAccumulationForRuntimeViews(t *testing.T) {
 	if run("pane", nil, nil) {
 		t.Fatal("non-default targetless view enabled stationary accumulation")
 	}
-	if run(DefaultRenderViewName, nil, func(_ *GPUDevice, s *globalUniformBufferSet, _ *RenderViewOptions) {
+	if !run(DefaultRenderViewName, nil, func(_ *GPUDevice, s *globalUniformBufferSet, _ *RenderViewOptions) {
 		s.temporal.push.raster = 320 | 180<<16
 	}) {
-		t.Fatal("upscaling view enabled stationary accumulation")
+		t.Fatal("temporal upscaling lost stationary accumulation")
+	}
+	if run(DefaultRenderViewName, nil, func(_ *GPUDevice, s *globalUniformBufferSet, _ *RenderViewOptions) {
+		s.temporal.push.raster = 320 | 180<<16
+		s.temporal.key.spatial = true
+	}) {
+		t.Fatal("spatial upscaling enabled stationary accumulation")
 	}
 	if run(DefaultRenderViewName, nil, func(g *GPUDevice, _ *globalUniformBufferSet, _ *RenderViewOptions) {
 		g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange = 1
