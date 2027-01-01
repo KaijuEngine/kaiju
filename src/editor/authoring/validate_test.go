@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
@@ -13,6 +15,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
+	"kaijuengine.com/localization"
 )
 
 func TestValidateProjectIssues(t *testing.T) {
@@ -86,6 +89,32 @@ func TestValidateProjectTemplateAssignment(t *testing.T) {
 	if issue.Code != "material.assignment" || issue.Entity != "leaves" || issue.Path != "Content/Tree.template" {
 		t.Fatal(issue)
 	}
+	m, err := localization.Load(os.DirFS("../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range m.Languages() {
+		if err := m.SetLocale(lang.Tag); err != nil {
+			t.Fatal(err)
+		}
+		display, err := d.ValidateProjectForDisplay(t.Context(), m)
+		if err != nil || len(display.Issues) != 1 {
+			t.Fatal(lang.Tag, err, display.Issues)
+		}
+		got := display.Issues[0]
+		if !strings.Contains(got.Message, `"effect"`) || (got.Message == issue.Message) != (lang.Tag == "en") {
+			t.Fatalf("%s: %q", lang.Tag, got.Message)
+		}
+		display.Issues[0].Message = issue.Message
+		if !reflect.DeepEqual(report, display) {
+			t.Fatalf("%s changed report data", lang.Tag)
+		}
+	}
+	again, err := d.ValidateProject(t.Context())
+	if err != nil || !reflect.DeepEqual(again, report) {
+		t.Fatal("display locale affected machine report", err)
+	}
+
 }
 
 func TestValidateProjectStudio(t *testing.T) {

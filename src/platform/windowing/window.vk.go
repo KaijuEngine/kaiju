@@ -15,7 +15,7 @@ func (w *Window) GetDrawableSize() (int32, int32) {
 }
 
 func (w *Window) GetInstanceExtensions() []string {
-	return getInstanceExtensions()
+	return w.getInstanceExtensions()
 }
 
 func swapBuffers(handle unsafe.Pointer) {

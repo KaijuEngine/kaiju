@@ -61,18 +61,56 @@ already scale. Mouse positions and `Window.SetSize` use client pixels.
 
 ## Linux development
 
-Linux and SteamOS require glibc, pthreads, an X11 display (or XWayland),
-`libX11.so.6`, `libXcursor.so.1`, `libXrandr.so.2` with RandR 1.5, and the Vulkan loader.
-The optional `libXi.so.6` library enables XInput 2.1 smooth scroll axes and XInput 2.4 pinch, rotation and swipes when the server delivers them. XWayland may combine device sources. The editor keeps core mouse events available without libXi.
+Linux and SteamOS need glibc, pthreads and the Vulkan loader. The same
+`CGO_ENABLED=0` build supports both window systems.
 
-For a headless window test use `KAIJU_TEST_WINDOW=1 xvfb-run -a go test ./platform/windowing`.
+- **Wayland** loads `libwayland-client.so.0` (1.20 or newer) and
+  `libxkbcommon.so.0` directly. The compositor must support xdg-shell.
+  Install `libwayland-cursor.so.0` for themed cursors on desktops without
+  the cursor shape protocol. Vulkan presents to the native Wayland surface.
+  The compositor controls placement and focus. Server decorations, icons,
+  relative motion, confinement and cursor warps depend on its protocols.
+  Screen dimensions in millimeters are estimates. Internal drags stay on
+  their originating surface. File managers can drop local file URIs.
+- **X11 and XWayland** use `libX11.so.6`, `libXcursor.so.1` and
+  `libXrandr.so.2` with RandR 1.5. The optional `libXi.so.6` enables
+  XInput 2.1 smooth scroll axes and XInput 2.4 pinch, rotation and swipes
+  when the server delivers them. XWayland may combine device sources.
+
+By default Kaiju tries Wayland when `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`
+is nonempty or `XDG_SESSION_TYPE=wayland`. If native window creation fails
+and `DISPLAY` is nonempty, it tries X11. Other sessions use X11 directly.
+X11 and offscreen rendering do not load the Wayland bindings.
+
+To require a specific backend, launch the editor or game with
+`KAIJU_WINDOW_BACKEND=wayland` or `KAIJU_WINDOW_BACKEND=x11`. A forced
+backend reports an error if unavailable. Unset the variable or use
+`auto` to restore automatic selection. For example, to check native
+Wayland from the repository root, run
+`env -u DISPLAY KAIJU_WINDOW_BACKEND=wayland ./kaijuengine.com`.
+
+Run the window tests from `src` on isolated displays. They exercise the
+clipboard and pointer. For X11 use
+`KAIJU_TEST_WINDOW=1 xvfb-run -a -s "-noreset -screen 0 1280x720x24" go test -count=1 -tags=filedrop ./platform/windowing`.
+In a Wayland session use
+`env -u DISPLAY KAIJU_TEST_WAYLAND=1 go test -count=1 -tags=filedrop -run TestWayland ./platform/windowing`.
+For hidden captures, set the compositor scale to 150% and run
+`env -u DISPLAY CGO_ENABLED=0 KAIJU_TEST_VULKAN=1 KAIJU_WINDOW_BACKEND=wayland go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^TestUIRender' ./editor/automation`.
+Hidden targets keep their requested pixel dimensions.
 
 ### Linux editor display scaling
 
 Choose [UI scale](../editor/settings.md#interface) in Settings → Editor → Interface to set a persistent size or leave it on Automatic.
 
-The editor follows X11 and XWayland scale changes at startup and while running.
-It uses the XSettings window scale first, then XSettings font DPI, then
+On Wayland the compositor's preferred fractional scale takes precedence.
+Some desktops report it only after the first frame. With viewporter and
+fractional scaling, Kaiju can estimate the initial scale from xdg-output
+when the monitors agree. Otherwise it uses the integer output scale or
+100% until the compositor identifies the target. Input uses the actual
+width and height ratios so each dimension can round independently.
+
+On X11 and XWayland the editor follows scale changes at startup and while
+running. It uses the XSettings window scale first, then XSettings font DPI, then
 `Xft.dpi` from the X resource database. Without a usable value it uses 1.
 XWayland can expose one application scale for all monitors and let the
 compositor handle the remaining fractional scaling. The value reported by
@@ -317,6 +355,30 @@ and `kaijuengine.com/engine/assets/svg` for validated source and metadata.
 Replace `RenderString` or `RenderFile` with `svg.Parse(data)` followed by
 `doc.Rasterize(width, height)` for a straight-alpha Go image. Use the normal
 texture cache to display an imported SVG.
+
+## KTX2 hardware regression tests
+
+The [Direct3D 12](direct3d12.md#verify-both-backends), [WebGPU](webgpu.md#browser-checks)
+and Android Vulkan checks compare 255 GPU texels per backend against
+[independent RGBA references](../../src/rendering/loaders/gltfcodec/basis/README.md#test-fixtures).
+They cover ETC1S, raw UASTC and Zstandard-compressed UASTC, including
+alpha and all four mip levels. Use `-count=1` so Go tests the connected hardware.
+
+For Android, connect one authorized ARM64 device with Vulkan ASTC LDR support.
+With multiple devices, set `ANDROID_SERIAL` to the desired serial from
+`adb devices`. Put `adb` and `glslc` on PATH and run from `src` on Windows,
+Linux or macOS.
+
+```powershell
+$env:KAIJU_TEST_ANDROID_ASTC = "1"
+go test -count=1 -v -run '^TestBasisTextureAndroidASTC$' ./rendering
+Remove-Item Env:KAIJU_TEST_ANDROID_ASTC
+```
+
+The host cross-compiles the Go test for Android, runs it over ADB in a
+temporary directory under `/data/local/tmp` and removes that directory
+on completion. The device uploads the KTX2 textures and samples them in a
+Vulkan compute shader. The test runs offscreen without installing an app.
 
 ## Audio
 

@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
@@ -51,8 +52,8 @@ func (ed *Editor) refreshExtensionViewportTools() {
 			continue
 		}
 		err := ed.Actions().Register(editor_action.Definition{
-			ID: viewportCommand(id), Label: "Viewport / " + label, Category: "Stage",
-			Description: "Toggle the viewport tool. Left-click to use it, Esc to stop.",
+			ID: viewportCommand(id), Label: ed.dialogMessages().FormatLabel("editor.enginePrompt.view", "Viewport / {label}", localization.Args{"label": label}), Category: "Stage",
+			Description: ed.dialogMessages().Label("editor.enginePrompt.tool", "Toggle the viewport tool. Left-click to use it, Esc to stop."),
 			Visible:     true, RequiredWorkspace: stage_workspace.ID,
 		}, func(editor_action.Context, editor_action.Request) editor_action.Result {
 			return ed.toggleViewportTool(id, label)

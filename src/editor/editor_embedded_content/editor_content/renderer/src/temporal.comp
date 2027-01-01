@@ -22,7 +22,7 @@ bool reactiveCoverage(ivec2 p) {
 // Keep two flags in the low mantissa bits of private depth history. Mark
 // coverage even on a reset so departing layers cannot leave a trail.
 uint taggedDepth(float depth, bool rigid, bool reactive) {
-	return (floatBitsToUint(depth) & ~3u) | uint(rigid) | (uint(reactive) << 1u);
+	return (floatBitsToUint(depth) & ~3u) | (reactive ? 2u : uint(rigid));
 }
 
 bool reactiveHistory(uint bits) {
@@ -197,6 +197,25 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 	return blendRadiance(current, clamp(sum.rgb / sum.a, lo, hi), coverage * reuse);
 }
 
+// Tent reconstruction centered on the unjittered pixel. A small shoulder
+// keeps the spatial fallback antialiased even at near-zero jitter.
+float tentWeight(vec2 dist) {
+	vec2 kernel = max(vec2(0), 1.05 - abs(dist));
+	return kernel.x * kernel.y;
+}
+
+// Repeated bilinear reprojection spreads a subpixel edge over its
+// neighbors. Restore a little contrast in proportion to filter variance,
+// leaving integer translations alone.
+float sharpenCoverage(float alpha, vec2 f) {
+	float variance = dot(f, 1.0-f);
+	return clamp(alpha + (alpha-0.5)*variance*0.5, 0.0, 1.0);
+}
+
+float silhouetteReuse(vec2 velocity) {
+	return mix(0.875, 0.4, smoothstep(1.0, 16.0, length(velocity)));
+}
+
 // Coverage lives on the unjittered pixel grid. Empty taps contribute zero
 // without renormalizing the foreground to opaque. Reject unrelated surfaces
 // and fall back to the current footprint where reprojection is unreliable.
@@ -222,19 +241,83 @@ vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, bool 
 			}
 		}
 	}
-	// Repeated bilinear reprojection spreads a subpixel edge over its
-	// neighbors. Restore a little contrast in proportion to filter variance,
-	// preserving premultiplication and leaving integer translations alone.
-	float variance = dot(f, 1.0-f);
-	float alpha = clamp(prior.a + (prior.a-0.5)*variance*0.5, 0.0, 1.0);
+	float alpha = sharpenCoverage(prior.a, f);
 	prior.rgb *= alpha / max(prior.a, 1e-6);
 	prior.a = alpha;
 	prior.rgb = clamp(prior.rgb, lo * prior.a, hi * prior.a);
-	float reuse = mix(0.875, 0.4, smoothstep(1.0, 16.0, length(velocity)));
-	return mix(current, prior, reuse);
+	return mix(current, prior, silhouetteReuse(velocity));
 }
 
-vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth, out bool rigid) {
+// For an opaque object crossing a stationary surface, reproject just
+// the foreground coverage. Both colors come from this frame so a moving
+// edge cannot drag background detail with it.
+float opaqueCoverage(ivec2 p, ivec2 size, vec2 velocity, float z, float spatial) {
+	vec2 q = vec2(p) + velocity;
+	if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(size-1)))) return spatial;
+	ivec2 base = ivec2(floor(q));
+	vec2 f = fract(q);
+	float prior = 0.0;
+	for (int y = 0; y < 2; ++y) {
+		for (int x = 0; x < 2; ++x) {
+			ivec2 tap = min(base + ivec2(x,y), size-1);
+			uint bits = history[2 * size.x * size.y + tap.y * size.x + tap.x];
+			bool edge = (bits & 3u) == 3u;
+			float depth = uintBitsToFloat(bits & (edge ? ~1023u : ~3u));
+			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
+			float a = spatial;
+			if (edge && abs(depth-z) <= 0.02 + 0.01*z) {
+				a = float((bits >> 2u) & 255u) / 255.0;
+			} else if (!reactiveHistory(bits) && depth > 0.0) {
+				if (abs(depth-z) <= 0.02 + 0.01*z) a = 1.0;
+				else if (depth > z) a = 0.0;
+			}
+			prior += w*a;
+		}
+	}
+	return mix(spatial, sharpenCoverage(prior, f), silhouetteReuse(velocity));
+}
+
+bool opaqueEdge(ivec2 p, ivec2 size, float z, float total, inout vec3 color, out float coverage, out float frontDepth) {
+	float threshold = 0.02 + 0.01*z;
+	float nearest = 5.0, weight = 0.0;
+	ivec2 other = p;
+	float otherDepth = z;
+	for (int y = -1; y <= 1; ++y) {
+		for (int x = -1; x <= 1; ++x) {
+			ivec2 tap = clamp(p + ivec2(x,y), ivec2(0), size - 1);
+			vec4 pos = texelFetch(scene[1], tap, 0);
+			if ((floatBitsToUint(pos.w) & 0x40000000u) == 0u) return false;
+			float depth = dot(cameraDepth, vec4(pos.xyz,1));
+			if (abs(depth-z) <= threshold) continue;
+			// More than two depth layers have no single coverage boundary.
+			if (nearest < 5.0 && abs(depth-otherDepth) > threshold) return false;
+			vec2 dist = vec2(x,y) - jitter.xy;
+			weight += tentWeight(dist);
+			float d = dot(dist,dist);
+			if (d < nearest) {
+				nearest = d;
+				other = tap;
+				otherDepth = depth;
+			}
+		}
+	}
+	if (nearest == 5.0) return false;
+	bool front = z < otherDepth;
+	ivec2 fg = front ? p : other;
+	ivec2 bg = front ? other : p;
+	if (texelFetch(scene[3], bg, 0).w != 0.0) return false;
+	bool rigid;
+	vec3 previous = previousRaster(fg, size, vec4(texelFetch(scene[1], fg, 0).xyz,1), rigid);
+	if (!rigid || previous.z <= 0.0) return false;
+	vec2 velocity = previous.xy - vec2(fg) + jitter.xy - jitter.zw;
+	frontDepth = min(z, otherDepth);
+	coverage = opaqueCoverage(p, size, velocity, previous.z, front ? 1.0-weight/total : weight/total);
+	color = blendRadiance(texelFetch(scene[0], bg, 0).rgb, texelFetch(scene[0], fg, 0).rgb, coverage);
+	return true;
+}
+
+vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth, out bool rigid, out float edge) {
+	edge = -1.0;
 	rigid = false;
 	bool hit = depth > 0.0;
 	// OIT without an opaque surface has no reliable camera velocity.
@@ -248,14 +331,10 @@ vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth,
 		for (int x = -1; x <= 1; ++x) {
 			ivec2 tap = clamp(p + ivec2(x,y), ivec2(0), size - 1);
 			vec4 color = texelFetch(scene[0], tap, 0);
-			// Tent reconstruction centered on the unjittered pixel. The
-			// clear color may be white, so never include RGB from a miss.
 			vec2 dist = vec2(x,y) - jitter.xy;
-			// A small shoulder keeps the spatial fallback antialiased
-			// even at near-zero jitter after a fast camera move.
-			vec2 kernel = max(vec2(0), 1.05 - abs(dist));
-			float weight = kernel.x * kernel.y;
+			float weight = tentWeight(dist);
 			total += weight;
+			// The clear color may be white. Never include RGB from a miss.
 			if (color.a > 0.0) {
 				lo = min(lo, color.rgb);
 				hi = max(hi, color.rgb);
@@ -271,6 +350,17 @@ vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth,
 			} else {
 				empty = true;
 			}
+		}
+	}
+	// Only search for a second layer at high contrast with a fixed
+	// camera, valid object velocities and no particles or transparency.
+	if (hit && !empty && !transparent && (valid & 15u) == (3u | 8u) &&
+		toneWeight(lo) - toneWeight(hi) > 0.15) {
+		float frontDepth, coverage;
+		if (opaqueEdge(p, size, depth, total, current.rgb, coverage, frontDepth)) {
+			edge = coverage;
+			depth = frontDepth;
+			return current;
 		}
 	}
 	if (!empty || transparent || nearest == 5.0) {
@@ -321,9 +411,10 @@ void main() {
 	}
 	int i = p.y * size.x + p.x;
 	bool rigid = false;
+	float edge = -1.0;
 	bool reactive = reactiveCoverage(p);
 	if (motion.a >= 0.01) color = particleHistory(p, size, color, motion);
-	else if (!reactive && (valid & 1u) != 0u) color = moving(p, size, color, position, depth, rigid);
+	else if (!reactive && (valid & 1u) != 0u) color = moving(p, size, color, position, depth, rigid, edge);
 	else if (!reactive && (valid & 3u) == 2u && !reactiveHistory(history[2*size.x*size.y+i])) {
 		// Seed the next moving frame with the same radiance blend.
 		// At silhouettes keep premultiplied color and coverage together.
@@ -336,5 +427,9 @@ void main() {
 	}
 	outputWords[2*i] = packHalf2x16(color.rg);
 	outputWords[2*i+1] = packHalf2x16(color.ba);
-	outputWords[2*size.x*size.y+i] = taggedDepth(depth, rigid, reactive);
+	// Rigid and reactive are otherwise mutually exclusive. Set both to
+	// exclude this composite from radiance history and store coverage.
+	outputWords[2*size.x*size.y+i] = edge >= 0.0 ?
+		(floatBitsToUint(depth) & ~1023u) | (uint(round(edge*255.0)) << 2u) | 3u :
+		taggedDepth(depth, rigid, reactive);
 }

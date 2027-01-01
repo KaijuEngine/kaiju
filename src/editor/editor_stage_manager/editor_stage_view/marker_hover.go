@@ -1,12 +1,11 @@
 package editor_stage_view
 
 import (
-	"fmt"
-
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 )
 
 // A single, lazily created label serves every marker and every pane.
@@ -26,7 +25,7 @@ func (v *StageView) updateMarkerHover() {
 			v.manager.HoverMarker(e)
 			label := e.Name()
 			if n := len(v.manager.AudioMarkerStack(e)); n > 1 {
-				label = fmt.Sprintf("%d audio sources · Click to cycle · Right-click to choose", n)
+				label = v.host.Messages.FormatLabel("editor.stage.ui.audioStack", "{count} audio sources · Click to cycle · Right-click to choose", localization.Args{"count": n})
 			} else if n == 1 && v.AudioMarkerLabel != nil {
 				label = v.AudioMarkerLabel(e, true)
 			}
@@ -46,7 +45,7 @@ func (v *StageView) hideMarkerHover() {
 
 func (t *markerTooltip) show(host *engine.Host, name string) {
 	if name == "" {
-		name = "Entity"
+		name = host.Messages.Label("editor.entity", "Entity")
 	}
 	if t.panel == nil {
 		t.man.Init(host)

@@ -28,7 +28,7 @@ func (w *ContentWorkspace) packageIndicator(entry *document.Element) {
 	row := w.packaging.Assets[w.contentEntryId(entry)]
 	reason := ""
 	if row != nil {
-		reason = editor_workspace.PackageReasons(row)
+		reason = editor_workspace.LocalizedPackageReasons(row, w.Host.Messages)
 	}
 	entry.SetAttribute("data-packaging", reason)
 	entry.Children[6].UI.SetVisibility(row != nil)
@@ -70,14 +70,14 @@ func (w *ContentWorkspace) packageActions(entry *document.Element) []context_men
 		}})
 	}
 	if anyClear {
-		label := "Always package"
+		label := w.Host.Messages.Label("editor.content.alwaysPackage", "Always package")
 		if sourceOnly {
-			label += " source file"
+			label = w.Host.Messages.Label("editor.content.alwaysPackageSourceFile", "Always package source file")
 		}
 		add(label, true)
 	}
 	if anySet {
-		add("Remove individual package rule", false)
+		add(w.Host.Messages.Label("editor.content.removeIndividualPackageRule", "Remove individual package rule"), false)
 	}
 	return options
 }

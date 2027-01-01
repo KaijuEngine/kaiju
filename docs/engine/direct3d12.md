@@ -4,6 +4,20 @@ Kaiju defaults to **Vulkan** for new and existing projects. Choose
 **D3D12** (Direct3D 12) for Windows x64 games in the editor. Players
 can launch the game directly without setting environment variables.
 
+## Choose the editor renderer
+
+On Windows x64, open **Settings → Editor → Display → Editor renderer**.
+Choose **Vulkan** (default) or **D3D12**, leave Settings to save, then
+restart the editor. The choice applies across projects. Play and game
+builds keep their separate project setting.
+
+If the editor fails to start with D3D12, launch it once with
+`KAIJU_RENDERER=vulkan`, save **Vulkan** in the editor settings and
+restart without the override. An explicit override also affects Play.
+
+In an attached session, `kaiju.editor.state().renderer` reports the
+active backend and `rendererPreference` reports the editor selection.
+
 ## Build and run a game
 
 1. Open [Settings → Project → General](../editor/settings.md#general-settings).
@@ -208,6 +222,17 @@ go test -count=1 ./rendering/dxil ./rendering/internal/d3d12
 go test -count=1 -run '^TestDesktopDXIL' ./editor/project
 go test -tags=editor -count=1 -run '^TestStudioProbeD3D12$' ./editor/automation
 Remove-Item Env:KAIJU_TEST_D3D12
+```
+
+To check KTX2 uploads on a physical Windows x64 GPU, put `dxc` on PATH
+and run this from `src`. Set `KAIJU_GPU_ID` to select a particular adapter.
+The test draws all four BC7 mip levels into a hidden window and checks
+the RGBA bytes of every texel against [independent references](../../src/rendering/loaders/gltfcodec/basis/README.md#test-fixtures).
+
+```powershell
+$env:KAIJU_TEST_D3D12_HARDWARE = "1"
+go test -count=1 -v -run '^TestBasisTextureD3D12$' ./rendering
+Remove-Item Env:KAIJU_TEST_D3D12_HARDWARE
 ```
 
 To exercise the native DXR builds, skinned refits, compaction and

@@ -3,6 +3,7 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
+	"kaijuengine.com/localization"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 )
@@ -38,6 +39,6 @@ func (w *Workspace) newShapeDocument() error {
 		return err
 	}
 	w.replace(next)
-	w.status("Created " + name + ". Choose its material, then save and publish to Stage.")
+	w.status(w.messages().FormatLabel("editor.terrain.report.created", "Created {name}. Choose its material, then save and publish to Stage.", localization.Args{"name": name}))
 	return nil
 }

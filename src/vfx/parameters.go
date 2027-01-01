@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -59,34 +60,34 @@ func (p *Plan) compileParameters(params []Parameter) error {
 		return nil
 	}
 	if len(params) > MaxParameters {
-		return fmt.Errorf("parameters exceeds %d entries", MaxParameters)
+		return localization.Errorf("parameters exceeds %d entries", MaxParameters)
 	}
 	p.parameters = slices.Clone(params)
 	p.parameterIndex = make(map[string]int, len(params))
 	for i, def := range params {
 		if _, ok := p.parameterIndex[def.Name]; ok || def.Name == "" || strings.TrimSpace(def.Name) != def.Name {
-			return fmt.Errorf("parameters[%d] name %q must be unique, nonempty and trimmed", i, def.Name)
+			return localization.Errorf("parameters[%d] name %q must be unique, nonempty and trimmed", i, def.Name)
 		}
 		p.parameterIndex[def.Name] = i
 		if def.Type != "float" && (def.Default != 0 || def.Min != 0 || def.Max != 0) ||
 			def.Type != "vector" && def.Vector != (matrix.Vec3{}) || def.Type != "color" && def.Color != (matrix.Color{}) {
-			return fmt.Errorf("parameter %q has fields incompatible with type %q", def.Name, def.Type)
+			return localization.Errorf("parameter %q has fields incompatible with type %q", def.Name, def.Type)
 		}
 		switch def.Type {
 		case "float":
 			if !(def.Min >= 0 && def.Min < def.Max) || !finite(def.Max) || !def.ValidFloat(def.Default) {
-				return fmt.Errorf("parameter %q requires 0 <= min < max and default in [min,max]", def.Name)
+				return localization.Errorf("parameter %q requires 0 <= min < max and default in [min,max]", def.Name)
 			}
 		case "vector":
 			if !def.ValidVector(def.Vector) {
-				return fmt.Errorf("parameter %q requires a finite vector", def.Name)
+				return localization.Errorf("parameter %q requires a finite vector", def.Name)
 			}
 		case "color":
 			if !def.ValidColor(def.Color) {
-				return fmt.Errorf("parameter %q requires RGBA in [0,1]", def.Name)
+				return localization.Errorf("parameter %q requires RGBA in [0,1]", def.Name)
 			}
 		default:
-			return fmt.Errorf("parameter %q needs type float, color or vector", def.Name)
+			return localization.Errorf("parameter %q needs type float, color or vector", def.Name)
 		}
 	}
 	return nil
@@ -162,7 +163,7 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 		return nil
 	}
 	if len(src.Bindings) > MaxBindings {
-		return fmt.Errorf("bindings exceeds %d entries", MaxBindings)
+		return localization.Errorf("bindings exceeds %d entries", MaxBindings)
 	}
 	b := &bindingPlan{maxRate: l.rate}
 	var velocityName string
@@ -171,19 +172,19 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 	for i, field := range src.Bindings {
 		idx, ok := p.parameterIndex[field.Parameter]
 		if !ok {
-			return fmt.Errorf("bindings[%d] unknown parameter %q", i, field.Parameter)
+			return localization.Errorf("bindings[%d] unknown parameter %q", i, field.Parameter)
 		}
 		target, ok := bindingTargets[field.Target]
 		if !ok {
 			raw := strings.TrimSuffix(strings.TrimPrefix(field.Target, "motion."), ".strength")
 			j, err := strconv.Atoi(raw)
 			if err != nil || j < 0 || j >= len(src.Motion) || field.Target != "motion."+strconv.Itoa(j)+".strength" {
-				return fmt.Errorf("bindings[%d] unknown target %q", i, field.Target)
+				return localization.Errorf("bindings[%d] unknown target %q", i, field.Target)
 			}
 			target = bindMotion + bindingTarget(j)
 		}
 		if used[target] {
-			return fmt.Errorf("bindings[%d] duplicate target %q", i, field.Target)
+			return localization.Errorf("bindings[%d] duplicate target %q", i, field.Target)
 		}
 		used[target] = true
 		kind := "float"
@@ -194,14 +195,14 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 		}
 		def := p.parameters[idx]
 		if def.Type != kind {
-			return fmt.Errorf("bindings[%d] target %q requires a %s parameter", i, field.Target, kind)
+			return localization.Errorf("bindings[%d] target %q requires a %s parameter", i, field.Target, kind)
 		}
 		in := boundInput{index: idx, target: target}
 		switch target {
 		case bindRate:
 			b.maxRate = l.rate * float64(def.Max)
 			if l.rate == 0 || b.maxRate > MaxParticles {
-				return fmt.Errorf("bindings[%d] rate requires positive rate and rate times max <= %d", i, MaxParticles)
+				return localization.Errorf("bindings[%d] rate requires positive rate and rate times max <= %d", i, MaxParticles)
 			}
 		case bindColor, bindOpacity, bindSize, bindEmission:
 			b.style = true
@@ -209,7 +210,7 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 				for _, s := range l.curve {
 					if target == bindSize && !finite(max(s.width, s.height)*def.Max) ||
 						target == bindEmission && !finite(matrix.Float(max(s.color[0], s.color[1], s.color[2])*float32(def.Max))) {
-						return fmt.Errorf("bindings[%d] %s overflows at max", i, field.Target)
+						return localization.Errorf("bindings[%d] %s overflows at max", i, field.Target)
 					}
 				}
 			}
@@ -224,7 +225,7 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 			b.acceleration = true // Needs stateful GPU history, even with no wind or motion.
 		case bindTarget:
 			if src.Appearance.Shape != "beam" || src.Aim != "" {
-				return fmt.Errorf("bindings[%d] target requires a beam without an aim anchor", i)
+				return localization.Errorf("bindings[%d] target requires a beam without an aim anchor", i)
 			}
 		case bindOffset:
 			// GPU tick history already carries the birth origin.
@@ -234,7 +235,7 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 			in.strength = op.Strength
 			peak := matrix.Abs(in.strength) * def.Max
 			if !finite(peak) || op.Type == "vortex" && peak*Tick > math.Pi {
-				return fmt.Errorf("bindings[%d] %s exceeds motion limit at max", i, field.Target)
+				return localization.Errorf("bindings[%d] %s exceeds motion limit at max", i, field.Target)
 			}
 		}
 		b.inputs = append(b.inputs, in)
@@ -252,7 +253,7 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 		}
 		if !validVector(l.spread.Scale(maxSpeed)) || !validVector(velocity.Scale(maxSpeed)) ||
 			!finite(l.emission.normalSpeed*maxSpeed) {
-			return fmt.Errorf("bindings: speed overflows at max")
+			return localization.Errorf("bindings: speed overflows at max")
 		}
 	}
 	l.bindings = b

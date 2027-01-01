@@ -31,6 +31,8 @@ import (
 
 type AnimationPathType = int
 type AnimationInterpolation = int
+type InfluenceSet = load_result.InfluenceSet
+type MorphTarget = load_result.MorphTarget
 
 const (
 	AnimPathInvalid AnimationPathType = iota - 1
@@ -54,11 +56,17 @@ const (
 // typically serialized and stored into the content database. When reading a
 // mesh from the content database, it will return a KaijuMesh.
 type KaijuMesh struct {
+	Topology            string
+	HasUV1              bool
+	MaterialVariants    map[string]string
+	SkinName            string
+	AdditionalWeights   [][]InfluenceSet
 	Key                 string
 	Name                string
 	Node                KaijuMeshNode
 	Material            string
 	Verts               []rendering.Vertex
+	MorphTargets        []MorphTarget
 	Indexes             []uint32
 	VirtualizedGeometry *vg.Hierarchy
 	Textures            map[string]string
@@ -68,10 +76,11 @@ type KaijuMesh struct {
 }
 
 type KaijuMeshNode struct {
-	Name     string
-	Position matrix.Vec3
-	Rotation matrix.Vec3
-	Scale    matrix.Vec3
+	Instances *load_result.MeshInstances
+	Name      string
+	Position  matrix.Vec3
+	Rotation  matrix.Vec3
+	Scale     matrix.Vec3
 }
 
 type KaijuMeshSet struct {
@@ -104,24 +113,77 @@ func convertMeshes(res load_result.Result, takeOwnership bool) []KaijuMesh {
 	build := func(meshIndex int) {
 		m := &res.Meshes[meshIndex]
 		verts, indexes := m.Verts, m.Indexes
+		targets := m.MorphTargets
+		extra := m.AdditionalWeights
+		joints := res.Joints
+		var skinName string
+		if m.Skin != nil {
+			joints = m.Skin.Joints
+			skinName = m.Skin.Name
+		} else if len(res.Skins) > 0 {
+			joints = nil
+		}
 		if !takeOwnership {
 			verts, indexes = slices.Clone(verts), slices.Clone(indexes)
+			extra = slices.Clone(extra)
+			for i := range extra {
+				extra[i] = slices.Clone(extra[i])
+			}
+			targets = slices.Clone(targets)
+			for i := range targets {
+				t := &targets[i]
+				t.Positions = slices.Clone(t.Positions)
+				t.Normals = slices.Clone(t.Normals)
+				t.Tangents = slices.Clone(t.Tangents)
+				t.UV0 = slices.Clone(t.UV0)
+				t.UV1 = slices.Clone(t.UV1)
+			}
 		}
 		out[meshIndex] = KaijuMesh{
-			Key:        keys[meshIndex],
-			Name:       m.MeshName,
-			Node:       meshNodeFromLoadResult(m.Node),
-			Verts:      verts,
-			Indexes:    indexes,
-			Textures:   cloneStringMap(m.Textures),
-			Animations: make([]KaijuMeshAnimation, len(res.Animations)),
-			Joints:     make([]KaijuMeshJoint, len(res.Joints)),
+			HasUV1:            m.HasUV1,
+			Key:               keys[meshIndex],
+			Name:              m.MeshName,
+			Node:              meshNodeFromLoadResult(m.Node),
+			Topology:          m.Topology,
+			Verts:             verts,
+			MorphTargets:      targets,
+			SkinName:          skinName,
+			AdditionalWeights: extra,
+			Indexes:           indexes,
+			Textures:          cloneStringMap(m.Textures),
+			Animations:        make([]KaijuMeshAnimation, len(res.Animations)),
+			Joints:            make([]KaijuMeshJoint, len(joints)),
 		}
-		for jointIndex := range res.Joints {
-			out[meshIndex].Joints[jointIndex].fromLoadResult(&res, &res.Joints[jointIndex])
+		if m.Node != nil && m.Node.Instances != nil {
+			instances := m.Node.Instances
+			if !takeOwnership {
+				dup := *instances
+				dup.Transforms = slices.Clone(instances.Transforms)
+				if instances.Attributes != nil {
+					dup.Attributes = make(map[string]load_result.InstanceAttribute, len(instances.Attributes))
+					for name, attr := range instances.Attributes {
+						attr.Data = slices.Clone(attr.Data)
+						dup.Attributes[name] = attr
+					}
+				}
+				instances = &dup
+			}
+			out[meshIndex].Node.Instances = instances
+		}
+		for jointIndex := range joints {
+			jointFromLoadResult(&out[meshIndex].Joints[jointIndex], &res, &joints[jointIndex])
 		}
 		for animIndex := range res.Animations {
-			out[meshIndex].Animations[animIndex].fromLoadResult(&res.Animations[animIndex])
+			anim := &out[meshIndex].Animations[animIndex]
+			anim.fromLoadResult(&res.Animations[animIndex])
+			// A mesh carries only its own weight track. Keep frame intervals from
+			// other nodes so all parts of a clip loop on the same clock.
+			for i := range anim.Frames {
+				frame := &anim.Frames[i]
+				frame.Bones = slices.DeleteFunc(frame.Bones, func(b AnimBone) bool {
+					return b.PathType == AnimPathWeights && (m.Node == nil || int(m.Node.Id) != b.NodeIndex)
+				})
+			}
 		}
 	}
 	workers := min(runtime.GOMAXPROCS(0), len(res.Meshes))
@@ -223,6 +285,15 @@ func DeserializeSet(data []byte) (KaijuMeshSet, error) {
 	return KaijuMeshSet{Meshes: []KaijuMesh{km}}, nil
 }
 
+// MaterialForVariant resolves an imported KHR_materials_variants selection.
+// Parts without a matching mapping retain their default material.
+func (k KaijuMesh) MaterialForVariant(name string) string {
+	if id := k.MaterialVariants[name]; id != "" {
+		return id
+	}
+	return k.Material
+}
+
 func (s KaijuMeshSet) MeshByKey(key string) (KaijuMesh, bool) {
 	if len(s.Meshes) == 0 {
 		return KaijuMesh{}, false
@@ -264,7 +335,11 @@ func meshKeysForResult(res load_result.Result) []string {
 			name = res.Meshes[i].Node.Name
 		}
 		if name == "" {
-			name = res.Meshes[i].MeshName
+			if src := res.Meshes[i].SourceMeshName; src != nil {
+				name = *src
+			} else {
+				name = res.Meshes[i].MeshName
+			}
 		}
 		out[i] = StableMeshKey(name, i, used)
 	}
@@ -411,7 +486,7 @@ func (k *KaijuMesh) EnsureBVH() {
 
 func (k *KaijuMesh) GenerateBVHArchive() *geometry.TriangleBVH {
 	defer tracing.NewRegion("KaijuMesh.GenerateBVHArchive").End()
-	if len(k.Indexes) == 0 {
+	if k.Topology != "" || len(k.Indexes) == 0 {
 		return nil
 	}
 	positions := make([]matrix.Vec3, len(k.Verts))

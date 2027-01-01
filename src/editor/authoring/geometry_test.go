@@ -65,6 +65,41 @@ f 1/1/1 2/2/2 3/3/3`)
 	}
 }
 
+func TestGLTFSourcePrimitiveKeys(t *testing.T) {
+	root := fixture(t)
+	write(t, root, "Content/.kaiju.json", `{"id":"root","files":{"Modes.gltf":{"id":"modes"}}}`)
+	write(t, root, "Content/Modes.gltf", `{"asset":{"version":"2.0"},
+    "nodes":[{"mesh":0},{"mesh":1}],"scenes":[{"nodes":[0]},{"nodes":[1]}],
+    "meshes":[{"name":"Mesh with POINTS","primitives":[{"attributes":{"POSITION":0},"mode":0}]},
+    {"primitives":[{"attributes":{"POSITION":0},"mode":3}]}],
+    "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAA","byteLength":24}],
+    "bufferViews":[{"buffer":0,"byteLength":24}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":2,"type":"VEC3","min":[0,0,0],"max":[1,0,0]}]}`)
+	d := open(t, root, "")
+	for key, topology := range map[string]string{"mesh_with_points": "Points", "mesh_1": "Lines"} {
+		id := "modes#mesh=" + key
+		mesh, err := d.PreviewGeometry(id)
+		if err != nil || mesh.Topology != topology || len(mesh.Indexes) != 2 {
+			t.Fatalf("preview %q: %s, %v", key, mesh.Topology, err)
+		}
+		if _, _, err = d.Geometry(id); err == nil {
+			t.Fatalf("accepted %s as a triangle surface", topology)
+		}
+		data, err := mesh.Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, err := kaiju_mesh.DeserializeSet(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, ok := set.MeshByKey(key)
+		if !ok || back.Topology != topology || len(back.Indexes) != 2 {
+			t.Fatalf("lost %s during GLB round trip", key)
+		}
+	}
+}
+
 func TestMeshFilesConstrainCompanions(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "private.bin", "unrelated")

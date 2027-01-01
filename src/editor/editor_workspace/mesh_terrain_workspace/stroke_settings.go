@@ -21,7 +21,7 @@ func (v *terrainViewport) pickBrush(ray geometry.Ray, op terrain.Operation) (ter
 		if v.frozen == nil {
 			target := &frozenBrush{session: v.w.session, tool: op.Tool}
 			if err := target.picker.sync(&v.w.session.Mesh); err != nil {
-				v.w.status(err.Error())
+				v.w.status(v.w.terrainDiagnostic(err))
 				return terrainHit{}, false
 			}
 			v.frozen = target
@@ -132,7 +132,7 @@ func (w *Workspace) setHeightReference(hit terrainHit, align, view bool) {
 	w.op.Brush.ShowReference = true
 	w.showTool()
 	w.view.showPath()
-	w.status("Height reference placed.")
+	w.status(w.messages().Label("editor.terrain.heightReferencePlaced", "Height reference placed."))
 }
 
 func (l *previewLines) heightGuide(op terrain.Operation, size matrix.Float) {

@@ -9,6 +9,7 @@ import (
 
 	"kaijuengine.com/engine/motion"
 	runtime "kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/localization"
 )
 
 // The detail panel edits one nested value at a time. Clone only the path to
@@ -27,26 +28,26 @@ type detailRow struct {
 	value      any
 }
 
-func detailLabel(key string, v any) string {
+func (w *Workspace) detailLabel(key string, v any) string {
 	switch key {
 	case "fill", "stroke", "background":
 		switch paintKind(v) {
 		case "linear":
-			return "Linear gradient"
+			return w.messages().Label("editor.animUI.linearGradient", "Linear gradient")
 		case "radial":
-			return "Radial gradient"
+			return w.messages().Label("editor.animUI.radialGradient", "Radial gradient")
 		}
 	case "commands":
-		return fmt.Sprintf("Edit path (%d)", len(list(v)))
+		return w.messages().FormatLabel("editor.animUI.editPath", "Edit path ({count})", localization.Args{"count": len(list(v))})
 	case "glyphs":
-		return fmt.Sprintf("Edit letters (%d)", len(list(v)))
+		return w.messages().FormatLabel("editor.animUI.editLetters", "Edit letters ({count})", localization.Args{"count": len(list(v))})
 	case "overrides":
-		return "Instance inputs"
+		return w.messages().Label("editor.animUI.instanceInputs", "Instance inputs")
 	case "glow", "shadow", "clip", "uv":
 		if v == nil {
-			return "+ Add " + key
+			return w.messages().FormatLabel("editor.animUI.addField", "+ Add {field}", localization.Args{"field": w.motionLabel(key)})
 		}
-		return "Edit " + key
+		return w.messages().FormatLabel("editor.animUI.editField", "Edit {field}", localization.Args{"field": w.motionLabel(key)})
 	}
 	return ""
 }
@@ -86,7 +87,7 @@ func (w *Workspace) openDetail(e *element) {
 		key = w.inspector.keys[n]
 	}
 	if err := w.showDetail(key, 1); err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 
@@ -105,8 +106,10 @@ func (w *Workspace) showDetail(key string, index int) error {
 		d.detailTrack = str(tr["id"])
 		count = len(list(tr["path"]))
 	default:
-		if !slices.Contains(propertyKeys(s), key) || (detailLabel(key, s[key]) == "" && fieldType(key) != "color") {
-			return fmt.Errorf("no detail editor for %s on this selection", key)
+		if !slices.Contains(propertyKeys(s), key) || (w.detailLabel(key, s[key]) == "" && fieldType(key) != "color") {
+			return &displayError{fmt.Errorf("no detail editor for %s on this selection", key), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.NoDetailEditorForFieldOnThisSelection", "no detail editor for {field} on this selection", localization.Args{"field": w.motionLabel(key)})
+			}}
 		}
 		if key == "commands" || key == "glyphs" {
 			count = max(1, len(list(s[key])))
@@ -123,7 +126,9 @@ func (w *Workspace) showDetail(key string, index int) error {
 		count = max(1, len(d.inputs))
 	}
 	if index < 1 || index > count {
-		return fmt.Errorf("choose an item from 1 to %d", count)
+		return &displayError{fmt.Errorf("choose an item from 1 to %d", count), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.ChooseAnItemFrom1ToCount", "choose an item from 1 to {count}", localization.Args{"count": count})
+		}}
 	}
 	if key == "path" {
 		w.track = d.detailTrack
@@ -175,7 +180,7 @@ func (w *Workspace) refreshDetail() {
 		n = len(i.inputs)
 	}
 	i.index = max(0, min(i.index, n-1))
-	w.label("moDetailTitle", i.detail)
+	w.label("moDetailTitle", w.motionLabel(i.detail))
 	w.display("moDetailNav", (path || glyph || instance) && n > 0)
 	w.display("moDetailDrop", !instance)
 	w.label("moDetailPage", fmt.Sprintf("%d / %d", i.index+1, n))
@@ -184,11 +189,11 @@ func (w *Workspace) refreshDetail() {
 	w.display("moOrientRow", i.detail == "path")
 	w.display("moPaintMode", paint)
 	w.display("moDetailAddRow", glyph || !paint && !path && !instance && v == nil)
-	w.label("moDetailAdd", "+ Add "+strings.TrimSuffix(i.detail, "s"))
+	w.label("moDetailAdd", w.messages().FormatLabel("editor.animUI.addField", "+ Add {field}", localization.Args{"field": w.motionLabel(strings.TrimSuffix(i.detail, "s"))}))
 	i.rows = i.rows[:0]
 	add := func(name, kind string, v any) { i.rows = append(i.rows, detailRow{name, kind, v}) }
 	number := func(name string, v any) { add(name, "number", v) }
-	help := "Enter to apply  ·  $name to link"
+	help := w.messages().Label("editor.animUI.enterApply", "Enter to apply  ·  $name to link")
 	switch i.detail {
 	case "fill", "stroke", "background":
 		kind := paintKind(v)
@@ -202,7 +207,7 @@ func (w *Workspace) refreshDetail() {
 		}
 	case "glow", "shadow":
 		if v == nil {
-			help = "Choose glow or shadow"
+			help = w.messages().Label("editor.animUI.chooseGlow", "Choose glow or shadow")
 			break
 		}
 		add("Color", "color", obj["color"])
@@ -228,13 +233,13 @@ func (w *Workspace) refreshDetail() {
 		for j, val := range cmd[1:] {
 			name := []string{"X", "Y"}[j%2]
 			if j < len(cmd)-3 {
-				name = "Ctrl " + strconv.Itoa(1+j/2) + " " + name
+				name = w.messages().Label("editor.animUI.ctrl", "Ctrl") + " " + strconv.Itoa(1+j/2) + " " + name
 			}
 			number(name, val)
 		}
-		help = "Drag points on the canvas"
+		help = w.messages().Label("editor.animUI.dragPoints", "Drag points on the canvas")
 	case "glyphs":
-		help = "Index starts at 0, skips spaces"
+		help = w.messages().Label("editor.animUI.indexStarts", "Index starts at 0, skips spaces")
 		if n == 0 {
 			break
 		}
@@ -255,7 +260,7 @@ func (w *Workspace) refreshDetail() {
 		number("Opacity", g["opacity"])
 	case "overrides":
 		if n == 0 {
-			help = "This asset has no inputs"
+			help = w.messages().Label("editor.animUI.noInputs", "This asset has no inputs")
 			break
 		}
 		c := i.inputs[i.index]
@@ -265,9 +270,9 @@ func (w *Workspace) refreshDetail() {
 		}
 		w.display("moDetailClear", overridden)
 		add(c.Name, c.Type, val)
-		help = "Inherited from child"
+		help = w.messages().Label("editor.animUI.inherited", "Inherited from child")
 		if overridden {
-			help = "Overridden  ·  Reset to inherit"
+			help = w.messages().Label("editor.animUI.overridden", "Overridden  ·  Reset to inherit")
 		}
 	}
 	w.label("moDetailHelp", help)
@@ -278,7 +283,18 @@ func (w *Workspace) refreshDetail() {
 			continue
 		}
 		row := i.rows[j]
-		w.label("moDetailName"+k, row.name)
+		// Row names also address serialized fields. Only translate the visible caption.
+		caption := row.name
+		if !instance {
+			name, suffix, _ := strings.Cut(caption, " ")
+			if label := w.motionLabel(strings.ToLower(name)); label != strings.ToLower(name) {
+				caption = label
+				if suffix != "" {
+					caption += " " + suffix
+				}
+			}
+		}
+		w.label("moDetailName"+k, caption)
 		w.setInput("moDetailValue"+k, fieldText(row.value))
 		w.display("moDetailInk"+k, row.kind == "color")
 		if row.kind == "color" {
@@ -353,7 +369,7 @@ func (w *Workspace) detailAction(e *element) {
 		case "glow", "shadow":
 			s, _ := w.subject()
 			if s["glow"] != nil || s["shadow"] != nil {
-				w.message("Reset the existing glow or shadow first")
+				w.message(w.messages().Label("editor.motion.resetTheExistingGlowOrShadowFirst", "Reset the existing glow or shadow first"))
 				return
 			}
 			v = fields{"color": "#62DFD6", "blur": 12}
@@ -392,7 +408,7 @@ func (w *Workspace) detailValue(e *element) {
 	}
 	val, err := fieldValue(key, e.UI.ToInput().Text())
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		return
 	}
 	w.setDetail(n, val)

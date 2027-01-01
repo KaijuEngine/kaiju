@@ -126,6 +126,8 @@ type Host struct {
 	RenderTargets               rendering.RenderTargetManager
 	RenderViews                 rendering.RenderViewManager
 	Localization                localization.Localization
+	Messages                    *localization.Messages
+	NormalizeDecimalInput       bool
 	frame                       FrameId
 	frameTime                   float64
 	simulationPaused            bool

@@ -17,16 +17,17 @@ import (
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/mesh_terrain/publish"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/localization"
 	km "kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 func (w *Workspace) canSwitchDocument() bool {
 	if w.preview != nil {
-		w.status("Apply or discard the current preview before switching terrain.")
+		w.status(w.messages().Label("editor.terrain.applyOrDiscardTheCurrentPreviewBefore", "Apply or discard the current preview before switching terrain."))
 		return false
 	}
 	if w.terrainInteracting() {
-		w.status("Finish the current terrain interaction before switching terrain.")
+		w.status(w.messages().Label("editor.terrain.finishTheCurrentTerrainInteractionBeforeSwitching", "Finish the current terrain interaction before switching terrain."))
 		return false
 	}
 	return true
@@ -42,8 +43,11 @@ func (w *Workspace) confirmReplace(apply func()) {
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: "Save terrain changes?", Description: "Save changes to " + w.session.Doc.Name + " before switching terrain?",
-		ConfirmText: "Save", DiscardText: "Discard", CancelText: "Cancel",
+		Title:       w.messages().Label("editor.terrain.saveTerrainChanges", "Save terrain changes?"),
+		Description: w.messages().FormatLabel("editor.terrain.saveChangesToNameBeforeSwitchingTerrain", "Save changes to {name} before switching terrain?", localization.Args{"name": w.session.Doc.Name}),
+		ConfirmText: w.messages().Label("editor.terrain.save", "Save"),
+		DiscardText: w.messages().Label("editor.terrain.discard", "Discard"),
+		CancelText:  w.messages().Label("editor.terrain.cancel", "Cancel"),
 		OnConfirm: func() {
 			w.ed.FocusInterface()
 			if w.Save() == nil {
@@ -55,7 +59,7 @@ func (w *Workspace) confirmReplace(apply func()) {
 	})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 }
 
@@ -76,11 +80,11 @@ func (w *Workspace) newDocument() {
 	w.confirmReplace(func() {
 		s, err := w.fresh()
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 			return
 		}
 		w.replace(s)
-		w.status("Choose a starting surface and click Apply.")
+		w.status(w.messages().Label("editor.terrain.chooseAStartingSurfaceAndClickApply", "Choose a starting surface and click Apply."))
 	})
 }
 func (w *Workspace) chooseTerrain() {
@@ -92,14 +96,14 @@ func (w *Workspace) chooseTerrain() {
 		w.ed.FocusInterface()
 		cc, err := w.ed.Cache().Read(id)
 		if err != nil || cc.Missing || !cc.IsTerrain() {
-			w.status("The selected terrain is no longer available. Reopen the picker.")
+			w.status(w.messages().Label("editor.terrain.theSelectedTerrainIsNoLongerAvailable", "The selected terrain is no longer available. Reopen the picker."))
 			return
 		}
 		w.OpenTerrainSource(cc.Path)
 	}, w.ed.FocusInterface)
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 }
 
@@ -107,17 +111,17 @@ func (w *Workspace) chooseTerrain() {
 // or the Content Browser. Reselecting a dirty source keeps its live edits.
 func (w *Workspace) OpenTerrainSource(path string) {
 	if w.EditingTerrain(path) && (w.session.Dirty || w.preview != nil) {
-		w.status("Already editing " + w.session.Doc.Name + ".")
+		w.status(w.messages().FormatLabel("editor.terrain.alreadyEditingName", "Already editing {name}.", localization.Args{"name": w.session.Doc.Name}))
 		return
 	}
 	w.confirmReplace(func() {
 		s, err := terrain.Open(w.ed.ProjectFileSystem().Root, path)
 		if err != nil {
-			w.status("Could not open " + path + ". " + err.Error())
+			w.status(w.messages().FormatLabel("editor.terrain.couldNotOpenPathError", "Could not open {path}. {error}", localization.Args{"path": path, "error": err.Error()}))
 			return
 		}
 		w.replace(s)
-		w.status("Opened " + s.Path)
+		w.status(w.messages().FormatLabel("editor.terrain.openedName", "Opened {name}", localization.Args{"name": s.Path}))
 	})
 }
 
@@ -141,10 +145,10 @@ func (w *Workspace) Save() error   { return w.SaveTo(false, "") }
 func (w *Workspace) SaveAs() error { return w.SaveTo(true, "") }
 func (w *Workspace) SaveTo(asCopy bool, folder string) error {
 	if err := w.save(asCopy, folder); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return err
 	}
-	w.status("Saved " + w.session.Path)
+	w.status(w.messages().FormatLabel("editor.terrain.savedPath", "Saved {path}", localization.Args{"path": w.session.Path}))
 	return nil
 }
 
@@ -204,10 +208,10 @@ func (w *Workspace) Compile() (publish.Result, error) {
 		result, err = editor_workspace.CompileMeshTerrain(w.ed, &w.session.Doc)
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return publish.Result{}, err
 	}
-	w.status(fmt.Sprintf("Compiled %d sections in Content/MeshTerrain. Stage unchanged.", result.Sections))
+	w.status(w.messages().FormatLabel("editor.terrain.compiledSectionsSectionsInContentMeshTerrainStage", "Compiled {sections} sections in Content/MeshTerrain. Stage unchanged.", localization.Args{"sections": result.Sections}))
 	return result, nil
 }
 
@@ -238,20 +242,20 @@ func (w *Workspace) Publish() (publish.Result, error) {
 		err = w.session.CheckSaved(w.ed.ProjectFileSystem().Root)
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return publish.Result{}, err
 	}
 	result, err := editor_workspace.PublishMeshTerrain(w.ed, &w.session.Doc)
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return result, err
 	}
-	w.status(fmt.Sprintf("Published %d sections and %d plants. Save the Stage to keep the changes.", result.Sections, result.Foliage))
+	w.status(w.messages().FormatLabel("editor.terrain.publishedSectionsSectionsAndPlantsPlantsSave", "Published {sections} sections and {plants} plants. Save the Stage to keep the changes.", localization.Args{"sections": result.Sections, "plants": result.Foliage}))
 	return result, nil
 }
 
 func (w *Workspace) assetLabel(button, id, fallback string) {
-	text := fallback
+	text := terrainLabel(w.messages(), fallback)
 	if id != "" {
 		text = id
 		ref := km.ParseMeshRef(id)
@@ -278,6 +282,7 @@ func (w *Workspace) assetLabel(button, id, fallback string) {
 	if button == "plantMesh" {
 		title = "Choose a foliage mesh from Content."
 	}
+	title = terrainFeedback(w.messages(), title)
 	if id != "" {
 		title += " " + id
 	}
@@ -286,7 +291,7 @@ func (w *Workspace) assetLabel(button, id, fallback string) {
 
 func (w *Workspace) applyAsset(field, id string) {
 	if id == "" && (field == "plantMesh" || field == "addPlant") {
-		w.status("Choose a foliage mesh or remove the species.")
+		w.status(w.messages().Label("editor.terrain.chooseAFoliageMeshOrRemoveThe", "Choose a foliage mesh or remove the species."))
 		return
 	}
 	doc := authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache()}
@@ -302,7 +307,7 @@ func (w *Workspace) applyAsset(field, id string) {
 			id, name, err = doc.TerrainMesh(id)
 		}
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 			return
 		}
 	}
@@ -323,7 +328,7 @@ func (w *Workspace) applyAsset(field, id string) {
 		op := w.op
 		op.WaterMaterial = id
 		if err := w.installToolInput(op); err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 		}
 	case "texture":
 		w.loadTexture(id)
@@ -333,13 +338,13 @@ func (w *Workspace) applyAsset(field, id string) {
 		if id != "" {
 			m, err := publish.Convert(w.ed.ProjectFileSystem(), w.ed.Cache(), id)
 			if err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 				return
 			}
 			op.Source = &m
 		}
 		if err := w.installToolInput(op); err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 		}
 	case "plantRVT", "plantRVT2", "plantRVT3", "plantRVT4":
 		w.editSpecies(func(v any) error {
@@ -383,7 +388,7 @@ func (w *Workspace) applyAsset(field, id string) {
 
 func (w *Workspace) asset(field string, clear bool) {
 	if w.proposal != nil {
-		w.status("Accept or discard the AI proposal first.")
+		w.status(w.messages().Label("editor.terrain.acceptOrDiscardTheAIProposalFirst", "Accept or discard the AI proposal first."))
 		return
 	}
 	if clear {
@@ -405,7 +410,7 @@ func (w *Workspace) asset(field string, clear bool) {
 	}, w.ed.FocusInterface)
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 }
 
@@ -415,14 +420,14 @@ func (w *Workspace) loadTexture(id string) {
 		var err error
 		raster, err = publish.ReadRaster(w.ed.ProjectFileSystem(), w.ed.Cache(), "", id, 0, 0)
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 			return
 		}
 	}
 	op := w.op
 	op.Raster = raster
 	if err := w.installToolInput(op); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 }
 
@@ -436,12 +441,12 @@ func loadImage(file string, width, height int) (*terrain.Raster, error) {
 }
 func (w *Workspace) readRaster() {
 	if w.proposal != nil {
-		w.status("Accept or discard the AI proposal first.")
+		w.status(w.messages().Label("editor.terrain.acceptOrDiscardTheAIProposalFirst", "Accept or discard the AI proposal first."))
 		return
 	}
 	w.ed.BlurInterface()
 	_, err := file_browser.Show(w.Host, file_browser.Config{
-		Title: "Choose a height or brush image", OnlyFiles: true, ExtFilter: terrain.RasterExtensions(),
+		Title: w.messages().Label("editor.terrain.chooseAHeightOrBrushImage", "Choose a height or brush image"), OnlyFiles: true, ExtFilter: terrain.RasterExtensions(),
 		StartingPath: w.ed.ProjectFileSystem().Name(), OnCancel: w.ed.FocusInterface,
 		OnConfirm: func(paths []string) {
 			w.ed.FocusInterface()
@@ -452,20 +457,20 @@ func (w *Workspace) readRaster() {
 			height, _ := strconv.Atoi(w.el("rawHeight").UI.ToInput().Text())
 			raster, err := loadImage(paths[0], width, height)
 			if err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 				return
 			}
 			op := w.op
 			op.Raster = raster
 			if err := w.installToolInput(op); err != nil {
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 				return
 			}
-			w.status("Loaded " + filepath.Base(paths[0]) + ".")
+			w.status(w.messages().FormatLabel("editor.terrain.loadedName", "Loaded {name}.", localization.Args{"name": filepath.Base(paths[0])}))
 		},
 	})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 }

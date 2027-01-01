@@ -28,7 +28,8 @@ func (d *Document) bakeMeshInputs(ctx context.Context, r ms.BakeRecipe, deps map
 	if err != nil {
 		return nil, nil, err
 	}
-	return bakeClip(ctx, mesh.Verts, mesh.Indexes, rig, r, fields)
+	verts, _ := rendering.BuildSkinBlends(mesh.Verts, mesh.AdditionalWeights, len(mesh.Joints))
+	return bakeClip(ctx, verts, mesh.Indexes, rig, r, fields)
 }
 
 func meshChannels(fields []m.Field, width, height int) [][]float32 {

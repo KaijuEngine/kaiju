@@ -2,8 +2,9 @@ package vfx
 
 import (
 	"embed"
-	"fmt"
 	"slices"
+
+	"kaijuengine.com/localization"
 )
 
 // Preset describes a complete effect. ID is stable across display-name
@@ -58,7 +59,7 @@ func PresetSource(id string) ([]byte, error) {
 			return presetFiles.ReadFile("library/" + id + ".vfx")
 		}
 	}
-	return nil, fmt.Errorf("unknown VFX preset %q", id)
+	return nil, localization.Errorf("unknown VFX preset %q", id)
 }
 
 // CompilePreset compiles a built-in effect at load time. Share the resulting

@@ -2,9 +2,9 @@ package vfx
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -110,7 +110,7 @@ func (v ParameterValues) Compatible(plan *Plan) ParameterValues {
 // Validate checks the complete snapshot before any playback is changed.
 func (v ParameterValues) Validate(plan *Plan) error {
 	if plan == nil {
-		return fmt.Errorf("vfx: missing plan")
+		return localization.Errorf("vfx: missing plan")
 	}
 	if len(v) == 0 {
 		return nil
@@ -118,20 +118,20 @@ func (v ParameterValues) Validate(plan *Plan) error {
 	for name, raw := range v {
 		i, ok := plan.parameterIndex[name]
 		if !ok {
-			return fmt.Errorf("vfx: unknown parameter %q", name)
+			return localization.Errorf("vfx: unknown parameter %q", name)
 		}
 		p := plan.parameters[i]
 		if next, ok := decodeParameter(p, raw); !ok {
 			switch p.Type {
 			case "float":
-				return fmt.Errorf("vfx: parameter %q expects a number in [%g,%g]", name, p.Min, p.Max)
+				return localization.Errorf("vfx: parameter %q expects a number in [%g,%g]", name, p.Min, p.Max)
 			case "color":
-				return fmt.Errorf("vfx: parameter %q expects four RGBA values in [0,1]", name)
+				return localization.Errorf("vfx: parameter %q expects four RGBA values in [0,1]", name)
 			default:
-				return fmt.Errorf("vfx: parameter %q expects a finite XYZ vector", name)
+				return localization.Errorf("vfx: parameter %q expects a finite XYZ vector", name)
 			}
 		} else if !plan.velocityFits(name, next.Vector) {
-			return fmt.Errorf("vfx: parameter %q overflows at maximum speed", name)
+			return localization.Errorf("vfx: parameter %q overflows at maximum speed", name)
 		}
 	}
 	return nil
@@ -159,7 +159,7 @@ func (v ParameterValues) Apply(plan *Plan, dst ParameterSetter) error {
 			ok = dst.SetVector(p.Name, next.Vector)
 		}
 		if !ok {
-			return fmt.Errorf("vfx: playback rejected parameter %q", p.Name)
+			return localization.Errorf("vfx: playback rejected parameter %q", p.Name)
 		}
 	}
 	return nil

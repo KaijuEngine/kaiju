@@ -9,6 +9,7 @@ package kaiju_mesh
 import (
 	"bytes"
 	"encoding/gob"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -240,6 +241,77 @@ func TestKaijuMeshSetSerializeMultiMesh(t *testing.T) {
 	}
 	if first.Key != "left" {
 		t.Fatalf("Deserialize returned key %q, want first/default key left", first.Key)
+	}
+}
+
+func TestMorphTargetsRoundTripAndIndependentWeights(t *testing.T) {
+	k := KaijuMesh{
+		HasUV1: true,
+		Verts: []rendering.Vertex{
+			{Position: matrix.Vec3{1, 0, 0}, Normal: matrix.Vec3Up(), Tangent: matrix.Vec4{1, 0, 0, -1},
+				JointWeights: matrix.Vec4{1, 0, 0, 0}, JointIds: matrix.Vec4i{2, 0, 0, 0}},
+			{Position: matrix.Vec3{0, 1, 0}},
+			{Position: matrix.Vec3{0, 0, 1}},
+		},
+		Indexes: []uint32{0, 1, 2},
+		MorphTargets: []MorphTarget{
+			{Name: "Width", DefaultWeight: .25, Positions: []matrix.Vec3{{2, 0, 0}, {}, {}},
+				Normals: []matrix.Vec3{{0, 0, 2}, {}, {}}},
+			{Name: "Height", DefaultWeight: .5, Positions: []matrix.Vec3{{0, 4, 0}, {}, {}},
+				Tangents: []matrix.Vec3{{0, 2, 0}, {}, {}}},
+			{Positions: make([]matrix.Vec3, 3)},
+			{Normals: []matrix.Vec3{{2, 0, 0}, {}, {}}, UV0: []matrix.Vec2{{1, -1}, {}, {}}, UV1: []matrix.Vec2{{-2, 3}, {}, {}}},
+		},
+	}
+	data, err := k.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Deserialize(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(k.MorphTargets, loaded.MorphTargets) {
+		t.Fatalf("round trip changed morphs: %+v", loaded.MorphTargets)
+	}
+	base := slices.Clone(loaded.Verts)
+	for _, tc := range []struct {
+		weights []matrix.Float
+		want    matrix.Vec3
+	}{
+		{nil, matrix.Vec3{1.5, 2, 0}},
+		{[]matrix.Float{1, 0, 0, 0}, matrix.Vec3{3, 0, 0}},
+		{[]matrix.Float{0, 1, 0, 0}, matrix.Vec3{1, 4, 0}},
+		{[]matrix.Float{-.5, 1.5, 0, 0}, matrix.Vec3{0, 6, 0}},
+		{[]matrix.Float{0, 0, 0, 0}, matrix.Vec3{1, 0, 0}},
+	} {
+		v, err := loaded.MorphedVertices(tc.weights)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v[0].Position != tc.want || v[0].JointIds != k.Verts[0].JointIds || v[0].JointWeights != k.Verts[0].JointWeights {
+			t.Fatalf("weights %v: %+v", tc.weights, v[0])
+		}
+		if tc.weights == nil && (!matrix.Vec3Approx(v[0].Normal, matrix.Vec3{0, 1, .5}.Normal()) ||
+			!matrix.Vec4Approx(v[0].Tangent, matrix.Vec3{1, 1, 0}.Normal().AsVec4WithW(-1))) {
+			t.Fatalf("bad morph directions: %+v", v[0])
+		}
+		v[0].Position[0] = 100
+		if !slices.Equal(loaded.Verts, base) {
+			t.Fatal("modified shared vertices")
+		}
+	}
+	for _, bad := range [][]matrix.Float{{1}, {0, 0, matrix.NaN(), 0}} {
+		if _, err := loaded.MorphedVertices(bad); err == nil {
+			t.Fatalf("accepted weights %v", bad)
+		}
+	}
+	loaded.MorphTargets[0].Positions = loaded.MorphTargets[0].Positions[:2]
+	if _, err := loaded.Serialize(); err == nil {
+		t.Fatal("serialized mismatched deltas")
+	}
+	if _, err := loaded.MorphedVertices(nil); err == nil {
+		t.Fatal("applied mismatched deltas")
 	}
 }
 

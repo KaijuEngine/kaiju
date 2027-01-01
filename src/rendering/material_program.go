@@ -154,7 +154,7 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 		surface.modules.ray = p.RaySurface
 	}
 	data := surface.Compile()
-	surface.modules.opaqueDepth = d.RenderPass == "opaque.renderpass" &&
+	surface.modules.opaqueDepth = d.Topology == "" && d.RenderPass == "opaque.renderpass" &&
 		(d.ShaderPipeline == "basic.shaderpipeline" || d.ShaderPipeline == "pbr_opaque.shaderpipeline") &&
 		p.Motion == nil && p.VirtualFeedback == nil &&
 		data.DescriptorCount(jointBinding, vulkan_const.DescriptorTypeStorageBuffer) == 0
@@ -298,7 +298,7 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 			return nil, err
 		}
 		// Stage reads one ID buffer. Share its depth test with native meshes and markers.
-		pick := MaterialData{TwoSided: d.TwoSided, RenderPass: "editor_pick.renderpass", ShaderPipeline: "editor_pick.shaderpipeline"}
+		pick := MaterialData{Topology: d.Topology, TwoSided: d.TwoSided, RenderPass: "editor_pick.renderpass", ShaderPipeline: "editor_pick.shaderpipeline"}
 		root.pickingVariant, err = pick.CompileShader(db, device, sd, copyShader)
 		if err != nil {
 			return nil, err
@@ -306,7 +306,7 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 		root.pickingVariant.Id = sd.Name
 		// Reuse the cooked coverage shader (including deformation and cutouts)
 		// with the selection group in place of the object ID.
-		selection := MaterialData{TwoSided: d.TwoSided, RenderPass: "editor_selection.renderpass", ShaderPipeline: "editor_selection.shaderpipeline"}
+		selection := MaterialData{Topology: d.Topology, TwoSided: d.TwoSided, RenderPass: "editor_selection.renderpass", ShaderPipeline: "editor_selection.shaderpipeline"}
 		root.selectionVariant, err = selection.CompileShader(db, device, sd, copyShader)
 		if err != nil {
 			return nil, err
@@ -317,7 +317,7 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 		return root, nil
 	}
 	for i, pass := range materialShadowPasses {
-		depth := MaterialData{TwoSided: d.TwoSided, RenderPass: pass, ShaderPipeline: "light_depth_masked.shaderpipeline"}
+		depth := MaterialData{Topology: d.Topology, TwoSided: d.TwoSided, RenderPass: pass, ShaderPipeline: "light_depth_masked.shaderpipeline"}
 		variant, err := depth.CompileShader(db, device, shadow, copyShader)
 		if err != nil {
 			return nil, fmt.Errorf("shadow cascade %d: %w", i, err)

@@ -224,6 +224,7 @@ From the repository root, the following tests read back rendered pixels without 
 .\kaijuengine.com.exe -integrationtest=temporal-specular
 .\kaijuengine.com.exe -integrationtest=temporal-sparkle
 .\kaijuengine.com.exe -integrationtest=temporal-static
+.\kaijuengine.com.exe -integrationtest=temporal-occlusion
 .\kaijuengine.com.exe -integrationtest=temporal-silhouette
 .\kaijuengine.com.exe -integrationtest=temporal-fog
 ```
@@ -233,6 +234,8 @@ From the repository root, the following tests read back rendered pixels without 
 `temporal-sparkle` moves farther from the same ridges and repeats the orbit eight times. Each run reaches the same pose at a different jitter phase. The test measures per-pixel brightness variation and checks contrast on the average image so smoothing away the ridges cannot pass.
 
 `temporal-static` holds the camera still and measures the center of a skinned plate. It animates a separate mesh and then the far edge of the plate. It checks that both silhouettes move and uncover the sky while the center remains stable.
+
+`temporal-occlusion` moves a black card across a bright opaque wall at one pixel and a quarter pixel per frame. It compares frames one pixel of travel apart, limits brightness changes and edge width, and checks for trails when the card jumps away.
 
 `temporal-silhouette` compares a slanted quad against sky and dense fog. During a one-pixel pan it shifts consecutive readbacks into alignment and measures the remaining changes in the green channel. A flip exceeds 80% of the surface-to-background contrast. The residual is the sum of absolute changes divided by that contrast. The test also checks coverage during a quarter-pixel pan, an orbit, a stop and a history reset.
 

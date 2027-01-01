@@ -8,6 +8,7 @@ package gltf
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"kaijuengine.com/matrix"
@@ -37,7 +38,14 @@ type Node struct {
 	Translation *matrix.Vec3   `json:"translation"`
 	Weights     []float32      `json:"weights"`
 	Extras      map[string]any `json:"extras"`
-	//Extensions  interface{}       `json:"extensions"`
+	Extensions  struct {
+		Instances *struct {
+			Attributes map[string]int32 `json:"attributes"`
+		} `json:"EXT_mesh_gpu_instancing"`
+		Light *struct {
+			Index *int32 `json:"light"`
+		} `json:"KHR_lights_punctual"`
+	} `json:"extensions"`
 }
 
 type ChannelTarget struct {
@@ -89,6 +97,12 @@ type Animation struct {
 }
 
 type TextureId struct {
+	TexCoord   int `json:"texCoord"`
+	Extensions struct {
+		Transform *struct {
+			TexCoord *int `json:"texCoord"`
+		} `json:"KHR_texture_transform"`
+	} `json:"extensions"`
 	Index int32 `json:"index"`
 }
 
@@ -134,17 +148,24 @@ type Primitive struct {
 type Mesh struct {
 	Name       string      `json:"name"`
 	Primitives []Primitive `json:"primitives"`
+	Weights    []float32   `json:"weights"`
+	Extras     any         `json:"extras"`
 }
 
 type Skin struct {
 	Name                string  `json:"name"`
-	InverseBindMatrices int32   `json:"inverseBindMatrices"`
+	InverseBindMatrices *int32  `json:"inverseBindMatrices"`
 	Joints              []int32 `json:"joints"`
 }
 
 type Texture struct {
-	Sampler int32 `json:"sampler"`
-	Source  int32 `json:"source"`
+	Sampler    int32 `json:"sampler"`
+	Source     int32 `json:"source"`
+	Extensions struct {
+		BasisU *struct {
+			Source *int32 `json:"source"`
+		} `json:"KHR_texture_basisu"`
+	} `json:"extensions"`
 }
 
 type Image struct {
@@ -155,14 +176,49 @@ type Image struct {
 }
 
 type Accessor struct {
-	BufferView    int32         `json:"bufferView"`
-	ByteOffset    int32         `json:"byteOffset"`
-	ComponentType ComponentType `json:"componentType"`
-	Count         int32         `json:"count"`
-	Normalized    bool          `json:"normalized"`
-	Max           matrix.Vec3   `json:"max"`
-	Min           matrix.Vec3   `json:"min"`
-	Type          AccessorType  `json:"type"`
+	Sparse        *SparseAccessor `json:"sparse"`
+	BufferView    int32           `json:"bufferView"`
+	ByteOffset    int32           `json:"byteOffset"`
+	ComponentType ComponentType   `json:"componentType"`
+	Count         int32           `json:"count"`
+	Normalized    bool            `json:"normalized"`
+	Max           matrix.Vec3     `json:"max"`
+	Min           matrix.Vec3     `json:"min"`
+	Type          AccessorType    `json:"type"`
+}
+
+// A sparse accessor can omit the base view. View zero is a real view.
+func (a *Accessor) UnmarshalJSON(data []byte) error {
+	type plain Accessor
+	var fields struct {
+		*plain
+		BufferView *int32 `json:"bufferView"`
+	}
+	fields.plain = (*plain)(a)
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields.BufferView == nil {
+		a.BufferView = -1
+	} else if *fields.BufferView < 0 {
+		return fmt.Errorf("invalid buffer view %d", *fields.BufferView)
+	} else {
+		a.BufferView = *fields.BufferView
+	}
+	return nil
+}
+
+type SparseAccessor struct {
+	Count   int32 `json:"count"`
+	Indices struct {
+		BufferView    *int32        `json:"bufferView"`
+		ByteOffset    int32         `json:"byteOffset"`
+		ComponentType ComponentType `json:"componentType"`
+	} `json:"indices"`
+	Values struct {
+		BufferView *int32 `json:"bufferView"`
+		ByteOffset int32  `json:"byteOffset"`
+	} `json:"values"`
 }
 
 type BufferView struct {
@@ -186,6 +242,14 @@ type Buffer struct {
 }
 
 type GLTF struct {
+	ExtensionsRequired []string             `json:"extensionsRequired"`
+	Cameras            []load_result.Camera `json:"cameras"`
+	Extensions         struct {
+		Lights struct {
+			Lights []Light `json:"lights"`
+		} `json:"KHR_lights_punctual"`
+	} `json:"extensions"`
+	Extras         any          `json:"extras"`
 	Asset          Asset        `json:"asset"`
 	ExtensionsUsed []string     `json:"extensionsUsed"`
 	Scene          int32        `json:"scene"`
@@ -206,5 +270,8 @@ type GLTF struct {
 func LoadGLTF(jsonStr string) (GLTF, error) {
 	var gltf GLTF
 	err := json.NewDecoder(strings.NewReader(jsonStr)).Decode(&gltf)
+	if err == nil {
+		err = gltf.ValidateExtensions()
+	}
 	return gltf, err
 }

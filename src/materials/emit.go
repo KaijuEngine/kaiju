@@ -4,6 +4,7 @@ package materials
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -244,6 +245,7 @@ func (e *emitter) interfaceDecl() {
 		return
 	}
 	vertex := e.Stage == Vertex
+	secondary := slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "uv1" })
 	if e.wgsl {
 		e.write("struct Interstage {")
 		e.write("    @builtin(position) clip: vec4f,")
@@ -251,6 +253,9 @@ func (e *emitter) interfaceDecl() {
 		e.write("layout(location = 0) in vec3 meshPosition;")
 		e.write("layout(location = 1) in vec3 meshNormal;")
 		e.write("layout(location = 2) in vec2 meshUV;")
+		if secondary {
+			e.write("layout(location = 4) in vec2 meshUV1;")
+		}
 		if e.vertexColor {
 			e.write("layout(location = 3) in vec4 meshColor;")
 		}
@@ -290,6 +295,9 @@ func (e *emitter) interfaceDecl() {
 			color := ""
 			if e.vertexColor {
 				color = ", @location(3) meshColor: vec4f"
+			}
+			if secondary {
+				color += ", @location(4) meshUV1: vec2f"
 			}
 			e.write("@vertex fn main(@location(0) meshPosition: vec3f, @location(1) meshNormal: vec3f, @location(2) meshUV: vec2f%s) -> Interstage {", color)
 			e.write("    var vout: Interstage;")
@@ -383,6 +391,17 @@ func (e *emitter) emitVaryings(prefix string) error {
 		e.write("    %sio%d = %s;", prefix, v.Location, val)
 	}
 	return nil
+}
+
+func (e *emitter) normalMapUV(id int, fallback string) string {
+	ins := e.Instructions[id]
+	if ins.Op == "scale_normal_map" {
+		ins = e.Instructions[ins.Args[0]]
+	}
+	if ins.Op == "sample" || ins.Op == "sample_level" {
+		return e.values[ins.Args[2]]
+	}
+	return fallback
 }
 
 func (e *emitter) fragmentValue() (string, error) {

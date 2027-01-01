@@ -14,10 +14,17 @@ import (
 	"kaijuengine.com/platform/hid"
 )
 
-func TestX11InitialWindowHints(t *testing.T) {
+func requireX11(t *testing.T) {
+	t.Helper()
 	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
 		t.Skip("requires isolated X server")
 	}
+	// xvfb-run can inherit a live Wayland compositor from the desktop.
+	t.Setenv("KAIJU_WINDOW_BACKEND", "x11")
+}
+
+func TestX11InitialWindowHints(t *testing.T) {
+	requireX11(t)
 	for _, pos := range [][2]int{{0, -1}, {-2, 30}, {-1, -1}, {40, 0}} {
 		w := &Window{width: 400, height: 300}
 		w.createWindow("Kaiju Demo\x00\x00", pos[0], pos[1], nil)
@@ -79,9 +86,7 @@ func TestJoystickMapping(t *testing.T) {
 }
 
 func TestX11ConcurrentCursors(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	w := &Window{width: 100, height: 100}
 	w.createWindow("cursors", 0, 0, nil)
 	if w.fatalFromNativeAPI {
@@ -131,9 +136,7 @@ func TestX11ConcurrentCursors(t *testing.T) {
 }
 
 func TestX11CursorConfinement(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	db, err := assets.NewFileDatabase(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -219,9 +222,7 @@ func TestX11CursorConfinement(t *testing.T) {
 }
 
 func TestX11CursorDragMotion(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	db, err := assets.NewFileDatabase(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -282,9 +283,7 @@ func TestX11CursorDragMotion(t *testing.T) {
 }
 
 func TestX11Window(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
-		t.Skip("requires isolated X server")
-	}
+	requireX11(t)
 	db, err := assets.NewFileDatabase(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -1204,7 +1204,9 @@ even when the editor uses two fingers to navigate. Touchscreen gestures do
 not generate extra `Window.Touchpad` bindings or mouse wheel events.
 
 Windows uses direct Win32 pointer messages. On X11 and XWayland, the server
-must expose a direct device through XInput 2.2 or later. On macOS, the view
+must expose a direct device through XInput 2.2 or later. Native Wayland
+maps `wl_touch` contacts to client pixels without synthesizing mouse
+events. On macOS, the view
 accepts standard AppKit direct touches. A driver that exposes only a mouse
 provides no individual contacts. Test direct delivery on the target display
 separately from trackpad gestures.
@@ -1248,7 +1250,7 @@ For hardware diagnostics, run the editor build with `-integrationtest=touchpad-t
 
 Existing games can keep reading `Mouse.Scroll()`. If handling gestures directly, use `pad.Wheel(&host.Window.Mouse)` for additional wheel input to avoid processing the compatibility projection twice. Use either the direct sample or the named action for the same effect.
 
-Windows uses Direct Manipulation for precision touchpad pan and pinch. macOS uses AppKit, which can report precise scrolling without identifying the device. Linux uses XInput on X11 or XWayland. Gestures depend on device, driver and OS shortcuts. An unidentified wheel event alone cannot establish a pinch.
+Windows uses Direct Manipulation for precision touchpad pan and pinch. macOS uses AppKit, which can report precise scrolling without identifying the device. Linux uses XInput on X11 or XWayland. On [native Wayland](build_from_source.md#linux-development), the pointer gestures protocol supplies pinch, rotation and pan during a pinch. Gestures depend on device, driver and OS shortcuts. An unidentified wheel event alone cannot establish a pinch.
 
 ### Read actions in Go
 

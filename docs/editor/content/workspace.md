@@ -44,6 +44,11 @@ converter for projects with the former paired content and configuration folders.
   Right-click a tile in Content or the Stage shelf to **Copy relative path**
   (for example, `Content/Town.stage`) or **Copy absolute path**. Submeshes
   and embedded assets use the original source file.
+- Right-click a material in Content or on the Stage shelf and choose
+  **Open in Materials Workspace** to edit its graph. The same menu opens
+  animation clips in **Animation**, motion assets in **Motion FX**, effects
+  in **VFX**, and stages in **Stage**. For UI layouts, choose **Open in UI
+  Studio**. For terrain, choose **Open Terrain**.
 - **Delete** removes the actual source from disk. **Find references** shows
   where the selected ID appears. A path written literally in game code needs
   updating when that path changes. Deleting a selection or deleting by tag

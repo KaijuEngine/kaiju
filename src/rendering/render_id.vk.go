@@ -76,6 +76,7 @@ type TextureId struct {
 func (t TextureId) IsValid() bool { return t.native != nil || t.Image.IsValid() }
 
 type MeshId struct {
+	morph              *morphGPU
 	native             backendResource
 	shadow             shadowLayout
 	compactOffset      uintptr

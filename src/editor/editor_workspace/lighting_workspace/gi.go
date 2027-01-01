@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/gpu_types"
@@ -85,18 +86,18 @@ func (w *Workspace) suggestion() giSuggestion {
 	return suggestGI(platform, d.PhysicalDevice.Properties.DeviceType, d.RayTracingCapabilities())
 }
 
-func giDescription(quality string) string {
+func giDescription(m *localization.Messages, quality string) string {
 	switch quality {
 	case "low":
-		return "One bounce for mobile and software tracing. Fine details may be lost."
+		return m.Label("editor.lightDetail.low", "One bounce for mobile and software tracing. Fine details may be lost.")
 	case "medium":
-		return "Two bounces with spatial filtering. A starting point for integrated GPUs."
+		return m.Label("editor.lightDetail.medium", "Two bounces with spatial filtering. A starting point for integrated GPUs.")
 	case "high":
-		return "Two bounces with finer surface detail and extra samples for dedicated GPUs."
+		return m.Label("editor.lightDetail.high", "Two bounces with finer surface detail and extra samples for dedicated GPUs.")
 	case "ultra":
-		return "Four paths per pixel for reference images. Expect a high GPU cost."
+		return m.Label("editor.lightDetail.ultra", "Four paths per pixel for reference images. Expect a high GPU cost.")
 	default:
-		return "Two bounces. Tune the sample count to balance noise and GPU time."
+		return m.Label("editor.lightDetail.custom", "Two bounces. Tune the sample count to balance noise and GPU time.")
 	}
 }
 
@@ -124,7 +125,7 @@ func setGIEnabled(r lighting.RayTracing, on bool) lighting.RayTracing {
 
 func (w *Workspace) applyGIRecommendation() {
 	if w.invalid {
-		w.status("Correct the invalid value first.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.correctTheInvalidValueFirst", "Correct the invalid value first."))
 		return
 	}
 	p := w.config.Resolve(w.scope())
@@ -150,12 +151,12 @@ func (w *Workspace) editGI(id string) {
 			p.MaxAnisotropy, _ = strconv.Atoi(w.el(id).UI.ToSelect().Value())
 		case "backend":
 			if err := p.RayTracing.Backend.UnmarshalText([]byte(w.el(id).UI.ToSelect().Value())); err != nil {
-				w.status(err.Error())
+				w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 		default:
 			if err := w.readField(f); err != nil {
-				w.status(err.Error())
+				w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 		}
@@ -167,7 +168,7 @@ func (w *Workspace) editGI(id string) {
 			p.RayTracing.Debug = lighting.RayDebugOff
 		}
 		if err := p.Validate(); err != nil {
-			w.status(err.Error())
+			w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		w.change(p, false)
@@ -191,32 +192,32 @@ func (w *Workspace) showGIOptions() {
 	for _, id := range []string{"giBackend", "giRange", "giDenoise", "giHistory", "giReflections"} {
 		w.showGIRow(id+"Row", "propertyRow", w.giExpanded && (id != "giHistory" || w.el("giDenoise").UI.ToCheckbox().IsChecked()))
 	}
-	label := "Show advanced settings"
+	label := w.Host.Messages.Label("editor.lighting.advanced", "Show advanced settings")
 	if w.giExpanded {
-		label = "Hide advanced settings"
+		label = w.Host.Messages.Label("editor.lightDetail.hideAdvanced", "Hide advanced settings")
 	}
 	w.el("giAdvanced").InnerLabel().SetText(label)
 }
 
 func (w *Workspace) refreshGI(p lighting.Profile) {
 	stage, platform := w.scope()
-	scope := "Shared profile"
+	scope := w.Host.Messages.Label("editor.lightDetail.shared", "Shared profile")
 	if stage != "" || platform != "" {
-		scope = "Inherited · edit to override"
+		scope = w.Host.Messages.Label("editor.lightDetail.inherited", "Inherited · edit to override")
 		if _, own := w.config.Overrides[stage+"@"+platform]; own {
-			scope = "Platform override"
+			scope = w.Host.Messages.Label("editor.lightDetail.platform", "Platform override")
 			if stage != "" {
-				scope = "Stage override"
+				scope = w.Host.Messages.Label("editor.lightDetail.stage", "Stage override")
 				if platform != "" {
-					scope = "Stage and platform override"
+					scope = w.Host.Messages.Label("editor.lightDetail.stagePlatform", "Stage and platform override")
 				}
 			}
 		}
 	}
 	w.el("giScope").InnerLabel().SetText(" · " + scope)
 	s := w.suggestion()
-	w.el("giSuggestLabel").InnerLabel().SetText(s.label)
-	w.el("giSuggest").InnerLabel().SetText("Use " + map[string]string{"low": "Low", "medium": "Medium", "high": "High"}[s.quality])
+	w.el("giSuggestLabel").InnerLabel().SetText(lightingLabel(w.Host.Messages, s.label))
+	w.el("giSuggest").InnerLabel().SetText(w.Host.Messages.FormatLabel("editor.lightDetail.use", "Use {quality}", localization.Args{"quality": giQualityLabel(w.Host.Messages, s.quality)}))
 	p.RayTracing = giSettings(p.RayTracing)
 	r := p.RayTracing
 	for _, f := range giForm(&p).Fields {
@@ -247,12 +248,12 @@ func (w *Workspace) refreshGI(p lighting.Profile) {
 	}
 	w.showGIRow("rayIndirectSamplesRow", "propertyRow", r.GIQuality == "custom")
 	w.showGIOptions()
-	w.el("giDescription").InnerLabel().SetText(giDescription(r.GIQuality))
+	w.el("giDescription").InnerLabel().SetText(giDescription(w.Host.Messages, r.GIQuality))
 	fps := p.GITargetFPS
 	if fps == 0 {
 		fps = s.fps
 	}
-	w.el("giBudget").InnerLabel().SetText(fmt.Sprintf("%.2f ms per frame at %d FPS", 1000/float64(fps), fps))
+	w.el("giBudget").InnerLabel().SetText(w.Host.Messages.FormatLabel("editor.lightDetail.frameBudget", "{ms} ms per frame at {fps} FPS", localization.Args{"ms": fmt.Sprintf("%.2f", 1000/float64(fps)), "fps": fps}))
 }
 
 func (w *Workspace) resetGIView() {
@@ -291,25 +292,25 @@ func (w *Workspace) previewGI() {
 		mode := w.el("giView").UI.ToSelect().Value()
 		p = giPreview(p, mode)
 		r := p.RayTracing
-		help := "Live on the editor GPU. Save to apply to the game."
+		help := w.Host.Messages.Label("editor.lightDetail.live", "Live on the editor GPU. Save to apply to the game.")
 		switch mode {
 		case "gi":
-			help = "Preview only. Traced reflections are hidden."
+			help = w.Host.Messages.Label("editor.lightDetail.tracedHidden", "Preview only. Traced reflections are hidden.")
 		case "coverage":
-			help = "Cyan samples · Blue reconstruction · Orange gaps"
+			help = w.Host.Messages.Label("editor.lightDetail.coverage", "Cyan samples · Blue reconstruction · Orange gaps")
 		case "off":
-			help = "Preview only. GI is hidden until you switch views."
+			help = w.Host.Messages.Label("editor.lightDetail.hidden", "Preview only. GI is hidden until you switch views.")
 		}
 		note := ""
 		switch {
 		case r.Enabled && r.GlobalIllumination && !r.Denoise && r.Reflections:
-			note = "Reflections and disabled denoising both force full-resolution tracing."
+			note = w.Host.Messages.Label("editor.lightDetail.fullRes", "Reflections and disabled denoising both force full-resolution tracing.")
 		case r.Enabled && r.GlobalIllumination && !r.Denoise:
-			note = "Denoising is off. GI traces every pixel, which can be much slower."
+			note = w.Host.Messages.Label("editor.lightDetail.slow", "Denoising is off. GI traces every pixel, which can be much slower.")
 		case r.Enabled && r.GlobalIllumination && r.Reflections && mode != "gi":
-			note = "Traced reflections force full-resolution GI on hardware. See advanced settings."
+			note = w.Host.Messages.Label("editor.lightDetail.fullReflections", "Traced reflections force full-resolution GI on hardware. See advanced settings.")
 		case !r.Enabled && p.RayTracing != (lighting.RayTracing{}) && (r.Reflections || r.AmbientOcclusion || r.DirectionalShadows || r.LocalShadows || r.ContactShadows):
-			note = "Enabling GI also resumes effects selected in Rays."
+			note = w.Host.Messages.Label("editor.lightDetail.resume", "Enabling GI also resumes effects selected in Rays.")
 		}
 		w.showGIRow("giNotice", "giInfo", note != "")
 		if note != "" {
@@ -332,34 +333,34 @@ type giReadout struct {
 	fraction                  float64
 }
 
-func giTiming(caps rendering.RayTracingCapabilities, stats rendering.RayTracingStats, t rendering.GPUFrameTiming, fps int) giReadout {
+func giTiming(m *localization.Messages, caps rendering.RayTracingCapabilities, stats rendering.RayTracingStats, t rendering.GPUFrameTiming, fps int) giReadout {
 	budget := 1000 / float64(max(1, fps))
-	report := giReadout{grid: "GI idle · check visible surfaces", cost: "No active indirect pass", frame: "Waiting for GPU timestamps"}
+	report := giReadout{grid: m.Label("editor.lightDetail.idle", "GI idle · check visible surfaces"), cost: m.Label("editor.lightDetail.noIndirect", "No active indirect pass"), frame: m.Label("editor.lightstatus.waitingForGpuTimestamps", "Waiting for GPU timestamps")}
 	if !caps.DeviceEnabled && !caps.SoftwareGI {
-		report.grid = "GI unavailable on this device"
+		report.grid = m.Label("editor.lightDetail.unsupported", "GI unavailable on this device")
 	}
 	if stats.Dispatched && stats.GlobalIllumination {
-		path := "Ray queries"
+		path := lightingLabel(m, "Ray queries")
 		if stats.DedicatedPipeline {
-			path = "Ray pipeline"
+			path = lightingLabel(m, "Ray pipeline")
 		} else if stats.SoftwareGI {
-			path = "Software GI"
+			path = m.Label("editor.lightDetail.softwareGI", "Software GI")
 		}
-		report.grid = fmt.Sprintf("%s · %s · %d×%d", path, stats.GIQuality, stats.SurfaceWidth, stats.SurfaceHeight)
+		report.grid = fmt.Sprintf("%s · %s · %d×%d", path, giQualityLabel(m, stats.GIQuality), stats.SurfaceWidth, stats.SurfaceHeight)
 		var cost time.Duration
 		for _, pass := range t.Passes[:t.Count] {
 			if pass.Name == "ray_indirect" {
 				cost += pass.Duration
 			}
 		}
-		report.cost = "Indirect timing unavailable"
+		report.cost = m.Label("editor.lightDetail.unavailable", "Indirect timing unavailable")
 		if t.Supported && t.Sequence != 0 && cost > 0 {
 			name := "GI"
 			if stats.Reflections {
-				name = "GI + reflections"
+				name = m.Label("editor.lightDetail.giReflections", "GI + reflections")
 			}
 			ms := float64(cost) / 1e6
-			report.cost = fmt.Sprintf("%s %.2f ms · %.0f%% of budget", name, ms, 100*ms/budget)
+			report.cost = m.FormatLabel("editor.lightDetail.cost", "{pass} {ms} ms · {percent}% of budget", localization.Args{"pass": name, "ms": fmt.Sprintf("%.2f", ms), "percent": fmt.Sprintf("%.0f", 100*ms/budget)})
 		}
 	}
 	if t.Supported && t.Sequence != 0 && t.Duration > 0 {
@@ -369,7 +370,7 @@ func giTiming(caps rendering.RayTracingCapabilities, stats rendering.RayTracingS
 	}
 	indirect := stats.IndirectHistoryBytes + stats.IndirectOutputBytes
 	scene := stats.MaterialBytes + stats.AccelerationBytes + stats.MaskBytes
-	report.memory = fmt.Sprintf("Indirect %.1f MiB · scene %.1f MiB", float64(indirect)/(1<<20), float64(scene)/(1<<20))
+	report.memory = m.FormatLabel("editor.lightDetail.memory", "Indirect {indirect} MiB · scene {scene} MiB", localization.Args{"indirect": fmt.Sprintf("%.1f", float64(indirect)/(1<<20)), "scene": fmt.Sprintf("%.1f", float64(scene)/(1<<20))})
 	return report
 }
 
@@ -380,12 +381,12 @@ func (w *Workspace) updateGITiming(d *rendering.GPUDevice, t rendering.GPUFrameT
 		fps = w.suggestion().fps
 	}
 	caps, stats := d.RayTracingCapabilities(), d.RayTracingStats()
-	r := giTiming(caps, stats, t, fps)
+	r := giTiming(w.Host.Messages, caps, stats, t, fps)
 	if !stats.GlobalIllumination {
 		if w.el("giView").UI.ToSelect().Value() == "off" {
-			r.grid = "GI hidden for comparison"
+			r.grid = w.Host.Messages.Label("editor.lightDetail.compare", "GI hidden for comparison")
 		} else if !p.RayTracing.Enabled || !p.RayTracing.GlobalIllumination {
-			r.grid = "GI disabled in this profile"
+			r.grid = w.Host.Messages.Label("editor.lightDetail.disabled", "GI disabled in this profile")
 		}
 	}
 	w.el("giGrid").InnerLabel().SetText(r.grid)
@@ -393,11 +394,11 @@ func (w *Workspace) updateGITiming(d *rendering.GPUDevice, t rendering.GPUFrameT
 	w.el("giFrame").InnerLabel().SetText(r.frame)
 	w.el("giMemory").InnerLabel().SetText(r.memory)
 	w.el("giMeter").UI.ToProgressBar().SetValue(float32(r.fraction))
-	msg := caps.DeviceName + "   /   Editor GPU · " + strconv.Itoa(fps) + " FPS budget"
+	msg := caps.DeviceName + "   /   " + w.Host.Messages.FormatLabel("editor.lightDetail.fps", "Editor GPU · {fps} FPS budget", localization.Args{"fps": fps})
 	if !stats.GlobalIllumination && caps.FallbackReason != "" {
-		msg += "   /   " + caps.FallbackReason
+		msg += "   /   " + probeLabel(w.Host.Messages, caps.FallbackReason)
 	} else if stats.Dispatched && stats.GlobalIllumination {
-		msg += fmt.Sprintf("   /   %d×%d raster   /   %d instances", stats.TraceWidth, stats.TraceHeight, stats.Instances)
+		msg += "   /   " + w.Host.Messages.FormatLabel("editor.lightDetail.raster", "{w}×{h} raster   /   {count} instances", localization.Args{"w": stats.TraceWidth, "h": stats.TraceHeight, "count": stats.Instances})
 	}
 	w.el("timing").InnerLabel().SetText(msg)
 }

@@ -1,49 +1,49 @@
 <div id="tlBar" class="row">
-    <button id="tlPoses" onclick="tlView" class="hint" title="Group keys by target. Drag a diamond to move the full pose.">Poses</button>
-    <button id="tlTracks" onclick="tlView" class="hint" title="Edit individual channels. Use L to lock, M to mute and S to solo.">Tracks</button>
-    <button id="tlCurves" onclick="tlView" class="hint" title="Edit a channel's values and cubic handles.">Curves</button>
-    <button id="tlSnap" onclick="tlView" class="hint" title="Snap timeline drags to frames. Hold Alt to bypass.">Snap</button>
-    <button id="tlAddMarker" onclick="tlAddMarker" class="hint" title="Create a named marker at the playhead. Rename it below.">+ Marker</button>
-    <button id="tlMinus" onclick="tlZoom" class="hint" title="Zoom out around the playhead">−</button>
-    <button id="tlFit" onclick="tlZoom" class="hint" title="Show the full clip">Fit</button>
-    <button id="tlPlus" onclick="tlZoom" class="hint" title="Zoom in around the playhead">+</button>
+    <button id="tlPoses" onclick="tlView" class="hint" title="{{t "editor.anim.groupKeysByTargetDragADiamond" "Group keys by target. Drag a diamond to move the full pose."}}">{{t "editor.anim.poses" "Poses"}}</button>
+    <button id="tlTracks" onclick="tlView" class="hint" title="{{t "editor.anim.editIndividualChannelsUseLToLock" "Edit individual channels. Use L to lock, M to mute and S to solo."}}">{{t "editor.anim.tracks" "Tracks"}}</button>
+    <button id="tlCurves" onclick="tlView" class="hint" title="{{t "editor.anim.editAChannelSValuesAndCubic" "Edit a channel's values and cubic handles."}}">{{t "editor.anim.curves" "Curves"}}</button>
+    <button id="tlSnap" onclick="tlView" class="hint" title="{{t "editor.anim.snapTimelineDragsToFramesHoldAlt" "Snap timeline drags to frames. Hold Alt to bypass."}}">{{t "editor.anim.snap" "Snap"}}</button>
+    <button id="tlAddMarker" onclick="tlAddMarker" class="hint" title="{{t "editor.anim.createANamedMarkerAtThePlayhead" "Create a named marker at the playhead. Rename it below."}}">{{t "editor.anim.addMarker" "+ Marker"}}</button>
+    <button id="tlMinus" onclick="tlZoom" class="hint" title="{{t "editor.anim.zoomOutAroundThePlayhead" "Zoom out around the playhead"}}">−</button>
+    <button id="tlFit" onclick="tlZoom" class="hint" title="{{t "editor.anim.showTheFullClip" "Show the full clip"}}">{{t "editor.anim.fit" "Fit"}}</button>
+    <button id="tlPlus" onclick="tlZoom" class="hint" title="{{t "editor.anim.zoomInAroundThePlayhead" "Zoom in around the playhead"}}">+</button>
     <span class="grow"></span>
-    <select id="tlOperation" class="hint" title="Drag on an empty lane or Shift-click to select a time range.">
-        <option value="move">Move to cursor</option>
-        <option value="duplicate">Copy to cursor</option>
-        <option value="stretch">Stretch by factor</option>
-        <option value="ripple">Ripple to cursor</option>
-        <option value="removeTrack">Remove track</option>
+    <select id="tlOperation" class="hint" title="{{t "editor.anim.dragOnAnEmptyLaneOrShift" "Drag or Shift-click to select a range. Move, copy or ripple to the cursor, stretch by the factor, or remove a track."}}">
+        <option value="move">{{t "editor.anim.moveToCursor" "Move"}}</option>
+        <option value="duplicate">{{t "editor.anim.copyToCursor" "Copy"}}</option>
+        <option value="stretch">{{t "editor.anim.stretchByFactor" "Stretch"}}</option>
+        <option value="ripple">{{t "editor.anim.rippleToCursor" "Ripple"}}</option>
+        <option value="removeTrack">{{t "editor.anim.removeTrack" "Remove track"}}</option>
     </select>
-    <input id="tlFactor" type="text" value="1.5" class="hint" title="Stretch factor"/>
-    <button onclick="tlRun">Apply</button>
-    <button id="tlDelete" onclick="tlDelete" class="hint" title="Delete the selected items (Delete or Backspace)">Delete</button>
+    <input id="tlFactor" type="text" value="1.5" class="hint" title="{{t "editor.anim.stretchFactor" "Stretch factor"}}"/>
+    <button onclick="tlRun">{{t "editor.anim.apply" "Apply"}}</button>
+    <button id="tlDelete" onclick="tlDelete" class="hint" title="{{t "editor.anim.deleteTheSelectedItemsDeleteOrBackspace" "Delete the selected items (Delete or Backspace)"}}">{{t "editor.anim.delete" "Delete"}}</button>
 </div>
 <div id="tlStage">
     <div id="tlCanvas" onmousedown="tlPress" onmousewheel="tlWheel"></div>
     <div id="tlCursor"></div>
 </div>
 <div id="tlBottom" class="row">
-    <span id="tlSelection" class="grow">Click a key or drag a range</span>
-    <span id="tlTimeLabel">Sec</span>
-    <input id="tlTime" type="text" class="hint" title="Time in seconds" onsubmit="tlCommit"/>
-    <span id="tlValueLabel">Value</span>
-    <input id="tlValue" type="text" class="hint" title="Selected value or marker name" onsubmit="tlCommit"/>
-    <select id="tlEase" class="hint" title="Outgoing interpolation" onchange="tlEase">
-        <option value="linear">Linear</option>
-        <option value="step">Step</option>
-        <option value="smooth">Smooth</option>
-        <option value="in">Ease in</option>
-        <option value="out">Ease out</option>
-        <option value="inout">Ease in/out</option>
-        <option value="auto">Auto</option>
-        <option value="cubic">Cubic</option>
+    <span id="tlSelection" class="grow">{{t "editor.anim.clickAKeyOrDragARange" "Click a key or drag a range"}}</span>
+    <span id="tlTimeLabel">{{t "editor.anim.sec" "Sec"}}</span>
+    <input id="tlTime" type="text" class="hint" title="{{t "editor.anim.timeInSeconds" "Time in seconds"}}" onsubmit="tlCommit"/>
+    <span id="tlValueLabel">{{t "editor.anim.value" "Value"}}</span>
+    <input id="tlValue" type="text" class="hint" title="{{t "editor.anim.selectedValueOrMarkerName" "Selected value or marker name"}}" onsubmit="tlCommit"/>
+    <select id="tlEase" class="hint" title="{{t "editor.anim.outgoingInterpolation" "Outgoing interpolation"}}" onchange="tlEase">
+        <option value="linear">{{t "editor.anim.linear" "Linear"}}</option>
+        <option value="step">{{t "editor.anim.step" "Step"}}</option>
+        <option value="smooth">{{t "editor.anim.smooth" "Smooth"}}</option>
+        <option value="in">{{t "editor.anim.easeIn" "Ease in"}}</option>
+        <option value="out">{{t "editor.anim.easeOut" "Ease out"}}</option>
+        <option value="inout">{{t "editor.anim.easeInOut" "Ease in/out"}}</option>
+        <option value="auto">{{t "editor.anim.auto" "Auto"}}</option>
+        <option value="cubic">{{t "editor.anim.cubic" "Cubic"}}</option>
     </select>
-    <span id="tlInLabel">In</span>
-    <input id="tlIn" type="text" class="hint" title="Incoming slope in units per second" onsubmit="tlCommit"/>
-    <span id="tlOutLabel">Out</span>
-    <input id="tlOut" type="text" class="hint" title="Outgoing slope in units per second" onsubmit="tlCommit"/>
-    <button id="tlLink" onclick="tlLink" class="hint" title="Keep both cubic slopes equal when editing a handle">Link</button>
-    <button id="tlFlat" onclick="tlFlat" class="hint" title="Flatten both cubic tangents">Flat</button>
-    <button id="tlSet" onclick="tlCommit">Set</button>
+    <span id="tlInLabel">{{t "editor.anim.in" "In"}}</span>
+    <input id="tlIn" type="text" class="hint" title="{{t "editor.anim.incomingSlopeInUnitsPerSecond" "Incoming slope in units per second"}}" onsubmit="tlCommit"/>
+    <span id="tlOutLabel">{{t "editor.anim.out" "Out"}}</span>
+    <input id="tlOut" type="text" class="hint" title="{{t "editor.anim.outgoingSlopeInUnitsPerSecond" "Outgoing slope in units per second"}}" onsubmit="tlCommit"/>
+    <button id="tlLink" onclick="tlLink" class="hint" title="{{t "editor.anim.keepBothCubicSlopesEqualWhenEditing" "Keep both cubic slopes equal when editing a handle"}}">{{t "editor.anim.link" "Link"}}</button>
+    <button id="tlFlat" onclick="tlFlat" class="hint" title="{{t "editor.anim.flattenBothCubicTangents" "Flatten both cubic tangents"}}">{{t "editor.anim.flat" "Flat"}}</button>
+    <button id="tlSet" onclick="tlCommit">{{t "editor.anim.set" "Set"}}</button>
 </div>

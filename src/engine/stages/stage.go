@@ -328,7 +328,7 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 		e.Transform.SetPosition(se.Position)
 		e.Transform.SetRotation(se.Rotation)
 		e.Transform.SetScale(se.Scale)
-		var dynamic bool
+		var dynamic, needsMesh bool
 		var writer bool
 		var bounds spatialBounds
 		// Android debug builds load the packaged Stage, whose components
@@ -398,6 +398,8 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 					if vt, ok := cfg.(terrainWriter); ok {
 						writer = writer || vt.WritesTerrainVT()
 					}
+				} else if cfg, ok := nb.Interface().(meshInitializer); ok {
+					needsMesh = needsMesh || cfg.RequiresMeshOnInit()
 				} else if cfg, ok := nb.Interface().(spatialBounds); ok {
 					bounds = cfg
 				}
@@ -412,6 +414,8 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 					if vt, ok := cfg.(terrainWriter); ok {
 						writer = writer || vt.WritesTerrainVT()
 					}
+				} else if cfg, ok := se.RawDataBinding[i].(meshInitializer); ok {
+					needsMesh = needsMesh || cfg.RequiresMeshOnInit()
 				} else if cfg, ok := se.RawDataBinding[i].(spatialBounds); ok {
 					bounds = cfg
 				}
@@ -421,7 +425,7 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 			if writer {
 				e.AddNamedData(engine.TextureWriterMeshKey, se.Mesh)
 			}
-			if item, ok := deferSpatialDrawing(e, se, bounds); ok && !dynamic {
+			if item, ok := deferSpatialDrawing(e, se, bounds); ok && !dynamic && !needsMesh {
 				// HLOD may never admit the detail mesh. Resolve its live writer
 				// material before Init without queuing the geometry for drawing.
 				if writer && item.lod != nil {
@@ -465,6 +469,7 @@ func ResolveTextures(mat *rendering.Material, overrides []*rendering.Texture) []
 
 // Choose a private sampler table before queuing the draw. Component Init can
 // be deferred until after its first frame when a Stage loads during gameplay.
+type meshInitializer interface{ RequiresMeshOnInit() bool }
 type dynamicSurface interface{ UsesDynamicTextures() bool }
 type terrainWriter interface{ WritesTerrainVT() bool }
 
@@ -517,8 +522,8 @@ func setupDrawing(e *engine.Entity, host *engine.Host, se *EntityDescription, mo
 	if err != nil {
 		return nil, err
 	}
-	draw.Mesh = mesh
-	if view, ok := host.RenderViews.Default(); ok && draw.Material.IsLit && draw.ShaderData.SkinningHeader() == nil {
+	draw.Mesh = instantiateMesh(host, e, mesh, draw.ShaderData)
+	if view, ok := host.RenderViews.Default(); ok && !draw.Mesh.HasMorphs() && draw.Material.IsLit && draw.ShaderData.SkinningHeader() == nil {
 		opts := view.Options()
 		if opts.ActiveProbeField() != nil && !shader_data_registry.StandardShaderDataFlagsTest(draw.ShaderData, shader_data_registry.ShaderDataStandardFlagNoBakedGI) {
 			draw.Mesh = host.MeshCache().ProbeReceiver(mesh, opts, e.Transform.WorldMatrix(), func() ([]rendering.Vertex, []uint32) {
@@ -529,6 +534,14 @@ func setupDrawing(e *engine.Entity, host *engine.Host, se *EntityDescription, mo
 	}
 	host.Drawings.AddDrawing(*draw)
 	return draw.ShaderData, nil
+}
+
+func instantiateMesh(host *engine.Host, e *engine.Entity, mesh *rendering.Mesh, sd rendering.DrawInstance) *rendering.Mesh {
+	instance := host.MeshCache().Instantiate(mesh, sd.SkinningHeader(), &e.Transform, host.WorkGroup())
+	if instance.HasMorphs() {
+		e.AddNamedData(kaiju_mesh.MorphMeshKey, instance)
+	}
+	return instance
 }
 
 func loadDrawingMesh(host *engine.Host, meshId string, models *kaiju_mesh.MeshReader) (*rendering.Mesh, error) {
@@ -551,7 +564,7 @@ func loadDrawingMesh(host *engine.Host, meshId string, models *kaiju_mesh.MeshRe
 			slog.Error("failed to deserialize the mesh data", "id", meshId, "error", err)
 			return nil, err
 		}
-		mesh = host.MeshCache().MeshWithGeometry(meshId, km.Verts, km.Indexes, km.VirtualizedGeometry)
+		mesh = km.CachedMesh(host.MeshCache(), meshId)
 	}
 	return mesh, nil
 }

@@ -9,7 +9,6 @@ package settings_workspace
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -22,8 +21,10 @@ import (
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -70,7 +71,7 @@ func (w *SettingsWorkspace) buildShortcutSections() []shortcutSectionData {
 	defaults := w.editor.Actions().DefaultBindings()
 	defs := w.editor.Actions().Definitions()
 	sections := map[string]*shortcutSectionData{
-		"": {ID: "", Name: "Global"},
+		"": {ID: "", Name: w.messages().Label("editor.settings.global", "Global")},
 	}
 	workspaceNames := map[string]string{}
 	for _, row := range w.buildWorkspaceRows() {
@@ -90,6 +91,7 @@ func (w *SettingsWorkspace) buildShortcutSections() []shortcutSectionData {
 			if name == "" {
 				name = workspace
 			}
+			name = common_workspace.WorkspaceLabel(w.messages(), workspace, name)
 			section = &shortcutSectionData{ID: workspace, Name: name}
 			sections[workspace] = section
 		}
@@ -151,7 +153,7 @@ func (w *SettingsWorkspace) captureShortcut(e *document.Element) {
 	original := ""
 	if label := e.InnerLabel(); label != nil {
 		original = label.Text()
-		label.SetText("Press a key")
+		label.SetText(w.messages().Label("editor.settings.press", "Press a key"))
 	}
 	w.setShortcutCaptureButtonActive(e, true)
 	state := shortcutCaptureState{
@@ -223,10 +225,10 @@ func (w *SettingsWorkspace) applyCapturedShortcut(state shortcutCaptureState, ch
 	}
 	w.editor.BlurInterface()
 	confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Replace shortcut",
+		Title:       w.messages().Label("editor.settings.replaceShortcut", "Replace shortcut"),
 		Description: w.shortcutConflictMessage(chord, conflicts),
-		ConfirmText: "Replace",
-		CancelText:  "Cancel",
+		ConfirmText: w.messages().Label("editor.settings.replace", "Replace"),
+		CancelText:  w.messages().Label("editor.cancel", "Cancel"),
 		OnConfirm: func() {
 			w.editor.FocusInterface()
 			w.applyShortcutReplacement(state.Action, state.Workspace, replacements, conflicts)
@@ -296,7 +298,7 @@ func (w *SettingsWorkspace) applyShortcutReplacement(action editor_action.Action
 func (w *SettingsWorkspace) confirmShortcutChange(title, description, action string, apply func()) {
 	w.editor.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: title, Description: description, ConfirmText: action, CancelText: "Cancel",
+		Title: title, Description: description, ConfirmText: action, CancelText: w.messages().Label("editor.cancel", "Cancel"),
 		OnConfirm: func() {
 			w.editor.FocusInterface()
 			apply()
@@ -324,7 +326,7 @@ func (w *SettingsWorkspace) resetShortcut(e *document.Element) {
 		apply()
 		return
 	}
-	w.confirmShortcutChange("Restore default shortcuts?", "Restoring this action will remove these assignments:\n"+strings.Join(conflicts, "\n"), "Restore", apply)
+	w.confirmShortcutChange(w.messages().Label("editor.settings.restoreQ", "Restore default shortcuts?"), w.messages().Label("editor.settings.restoreWarn", "Restoring this action will remove these assignments:")+"\n"+strings.Join(conflicts, "\n"), w.messages().Label("editor.settings.restore", "Restore"), apply)
 }
 
 // Remove the override so future default changes still apply. If another action
@@ -351,7 +353,7 @@ func restoreShortcut(defaults, user, active []editor_action.ActionBinding, actio
 
 func (w *SettingsWorkspace) resetShortcuts(*document.Element) {
 	defer tracing.NewRegion("SettingsWorkspace.resetShortcuts").End()
-	w.confirmShortcutChange("Reset keyboard shortcuts", "Reset all keyboard shortcuts to their defaults?", "Reset", func() {
+	w.confirmShortcutChange(w.messages().Label("editor.settings.resetTitle", "Reset keyboard shortcuts"), w.messages().Label("editor.settings.resetQ", "Reset all keyboard shortcuts to their defaults?"), w.messages().Label("editor.resetKeys", "Reset"), func() {
 		w.editorSettings.ActionBindings = nil
 		w.persistShortcutSettings()
 		w.refreshKeyboardSettingsRows()
@@ -363,17 +365,17 @@ func (w *SettingsWorkspace) exportShortcuts(*document.Element) {
 	w.editor.BlurInterface()
 	start, _ := filesystem.GameDirectory()
 	file_browser.Show(w.Host, file_browser.Config{
-		Title:        "Export keyboard shortcuts",
+		Title:        w.messages().Label("editor.settings.exportTitle", "Export keyboard shortcuts"),
 		StartingPath: start,
 		OnlyFolders:  true,
 		OnConfirm: func(paths []string) {
 			input_prompt.Show(w.Host, input_prompt.Config{
-				Title:       "Export keyboard shortcuts",
-				Description: "Choose a file name for the shortcut profile.",
-				Placeholder: "File name",
+				Title:       w.messages().Label("editor.settings.exportTitle", "Export keyboard shortcuts"),
+				Description: w.messages().Label("editor.settings.exportHelp", "Choose a file name for the shortcut profile."),
+				Placeholder: w.messages().Label("editor.settings.fileName", "File name"),
 				Value:       "kaiju-shortcuts.json",
-				ConfirmText: "Export",
-				CancelText:  "Cancel",
+				ConfirmText: w.messages().Label("editor.exportKeys", "Export"),
+				CancelText:  w.messages().Label("editor.cancel", "Cancel"),
 				OnConfirm: func(name string) {
 					w.editor.FocusInterface()
 					w.writeShortcutProfile(paths[0], name)
@@ -390,7 +392,7 @@ func (w *SettingsWorkspace) importShortcuts(*document.Element) {
 	w.editor.BlurInterface()
 	start, _ := filesystem.GameDirectory()
 	file_browser.Show(w.Host, file_browser.Config{
-		Title:        "Import keyboard shortcuts",
+		Title:        w.messages().Label("editor.settings.importTitle", "Import keyboard shortcuts"),
 		StartingPath: start,
 		ExtFilter:    []string{".json"},
 		OnlyFiles:    true,
@@ -427,7 +429,7 @@ func (w *SettingsWorkspace) writeShortcutProfile(folder, name string) {
 	path := filepath.Join(folder, name)
 	err = saveShortcutFile(path, data, false)
 	if errors.Is(err, os.ErrExist) {
-		w.confirmShortcutChange("Overwrite shortcut profile?", "Replace the existing file?\n"+path, "Overwrite", func() {
+		w.confirmShortcutChange(w.messages().Label("editor.settings.overwriteQ", "Overwrite shortcut profile?"), w.messages().Label("editor.settings.replaceFile", "Replace the existing file?")+"\n"+path, w.messages().Label("editor.settings.overwrite", "Overwrite"), func() {
 			if err := saveShortcutFile(path, data, true); err != nil {
 				slog.Error("failed to overwrite keyboard shortcuts", "error", err)
 			}
@@ -487,7 +489,7 @@ func (w *SettingsWorkspace) readShortcutProfile(path string) error {
 		return err
 	}
 	if profile.Version != shortcutProfileVersion {
-		return fmt.Errorf("unsupported shortcut profile version %d", profile.Version)
+		return errors.New(w.messages().FormatLabel("editor.settings.version", "unsupported shortcut profile version {version}", localization.Args{"version": profile.Version}))
 	}
 	bindings, err := w.validateShortcutBindings(profile.Bindings)
 	if err != nil {
@@ -499,7 +501,7 @@ func (w *SettingsWorkspace) readShortcutProfile(path string) error {
 		w.refreshKeyboardSettingsRows()
 	}
 	if len(w.editorSettings.ActionBindings) > 0 {
-		w.confirmShortcutChange("Replace keyboard shortcuts?", "Importing this profile will replace your customized shortcuts.\n"+path, "Import", apply)
+		w.confirmShortcutChange(w.messages().Label("editor.settings.replaceQ", "Replace keyboard shortcuts?"), w.messages().Label("editor.settings.importHelp", "Importing this profile will replace your customized shortcuts.")+"\n"+path, w.messages().Label("editor.importKeys", "Import"), apply)
 	} else {
 		apply()
 	}
@@ -513,34 +515,32 @@ func (w *SettingsWorkspace) validateShortcutBindings(bindings []editor_action.Ac
 	for _, binding := range bindings {
 		def, ok := defs[binding.Action]
 		if !ok || !shortcutDefinitionVisible(def) {
-			return nil, fmt.Errorf("unknown bindable action %q", binding.Action)
+			return nil, errors.New(w.messages().FormatLabel("editor.settings.unknown", "unknown bindable action {action}", localization.Args{"action": strconv.Quote(string(binding.Action))}))
 		}
 		if binding.Workspace == "" {
 			binding.Workspace = def.RequiredWorkspace
 		}
 		if binding.Workspace != def.RequiredWorkspace {
-			return nil, fmt.Errorf("action %q belongs to workspace %q", binding.Action, def.RequiredWorkspace)
+			return nil, errors.New(w.messages().FormatLabel("editor.settings.belongs", "action {action} belongs to workspace {workspace}", localization.Args{"action": strconv.Quote(string(binding.Action)), "workspace": strconv.Quote(def.RequiredWorkspace)}))
 		}
 		normalized = append(normalized, binding)
 		if !binding.Enabled {
 			continue
 		}
 		if !editor_action.ValidChord(binding.Chord) {
-			return nil, fmt.Errorf("action %q has an invalid chord", binding.Action)
+			return nil, errors.New(w.messages().FormatLabel("editor.settings.invalidChord", "action {action} has an invalid chord", localization.Args{"action": strconv.Quote(string(binding.Action))}))
 		}
 		for _, existing := range active {
 			if !editor_action.ChordsEqual(existing.Chord, binding.Chord) {
 				continue
 			}
 			if existing.Action == binding.Action && existing.Workspace == binding.Workspace {
-				return nil, fmt.Errorf("action %q has duplicate chord %s", binding.Action,
-					editor_action.FormatKeyChord(binding.Chord))
+				return nil, errors.New(w.messages().FormatLabel("editor.settings.duplicateChord", "action {action} has duplicate chord {keys}", localization.Args{"action": strconv.Quote(string(binding.Action)), "keys": editor_action.FormatKeyChord(binding.Chord)}))
 			}
 			conflicts := editor_action.BindingConflicts([]editor_action.ActionBinding{existing},
 				binding, w.actionLabels())
 			if len(conflicts) > 0 {
-				return nil, fmt.Errorf("shortcut %s conflicts between %q and %q",
-					editor_action.FormatKeyChord(binding.Chord), existing.Action, binding.Action)
+				return nil, errors.New(w.messages().FormatLabel("editor.settings.keyConflict", "shortcut {keys} conflicts between {first} and {second}", localization.Args{"keys": editor_action.FormatKeyChord(binding.Chord), "first": strconv.Quote(string(existing.Action)), "second": strconv.Quote(string(binding.Action))}))
 			}
 		}
 		active = append(active, binding)
@@ -654,7 +654,7 @@ func (w *SettingsWorkspace) syncShortcutRow(row *document.Element, bindings []ed
 		button.SetAttribute("data-workspace", workspace)
 		if len(bindings) == 0 {
 			button.SetAttribute("data-index", "-1")
-			setShortcutButtonLabel(button, "No shortcut")
+			setShortcutButtonLabel(button, w.messages().Label("editor.settings.noShortcut", "No shortcut"))
 			w.Doc.SetElementClassesWithoutApply(button,
 				"shortcutKeyButton", "shortcutBindingButton", "shortcutUnset")
 			continue
@@ -767,11 +767,11 @@ func (w *SettingsWorkspace) updateShortcutCapturePreview(keyID int) {
 		return
 	}
 	if label := w.shortcutCapture.Button.InnerLabel(); label != nil {
-		label.SetText(shortcutCapturePreview(&w.Host.Window.Keyboard, keyID))
+		label.SetText(w.shortcutCapturePreview(&w.Host.Window.Keyboard, keyID))
 	}
 }
 
-func shortcutCapturePreview(kb *hid.Keyboard, keyID int) string {
+func (w *SettingsWorkspace) shortcutCapturePreview(kb *hid.Keyboard, keyID int) string {
 	parts := make([]string, 0, 4)
 	if kb.HasCtrl() || kb.HasMeta() {
 		parts = append(parts, "Ctrl/Cmd")
@@ -787,7 +787,7 @@ func shortcutCapturePreview(kb *hid.Keyboard, keyID int) string {
 		parts = append(parts, editor_action.KeyName(keyID))
 	}
 	if len(parts) == 0 {
-		return "Press a key"
+		return w.messages().Label("editor.settings.press", "Press a key")
 	}
 	preview := strings.Join(parts, "+")
 	if !hasPrimaryKey {
@@ -842,8 +842,7 @@ func (w *SettingsWorkspace) shortcutConflictMessage(chord editor_action.KeyChord
 		names = append(names, conflict.Label)
 	}
 	sort.Strings(names)
-	return fmt.Sprintf("%s is already bound to %s. Replace the existing binding?",
-		editor_action.FormatKeyChord(chord), strings.Join(names, ", "))
+	return w.messages().FormatLabel("editor.settings.conflict", "{key} is already bound to {actions}. Replace the existing binding?", localization.Args{"key": editor_action.FormatKeyChord(chord), "actions": strings.Join(names, ", ")})
 }
 
 func (w *SettingsWorkspace) actionDefinitions() map[editor_action.ActionID]editor_action.Definition {

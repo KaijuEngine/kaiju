@@ -1,12 +1,13 @@
 package lighting_workspace
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -257,11 +258,11 @@ func (w *Workspace) refreshEnvironment(p lighting.Profile) {
 				w.el(f.ID).UI.ToCheckbox().SetCheckedWithoutEvent(*v)
 			case *string:
 				if f.Kind == "asset" {
-					state := "empty"
+					state := w.Host.Messages.Label("editor.lightDetail.empty", "empty")
 					if *v != "" {
-						state = "baked"
+						state = w.Host.Messages.Label("editor.lightDetail.baked", "baked")
 					}
-					w.el(f.ID + "State").InnerLabel().SetText(f.Label + " · " + state)
+					w.el(f.ID + "State").InnerLabel().SetText(lightingLabel(w.Host.Messages, f.Label) + " · " + state)
 				} else if f.ID == "rayQuality" {
 					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(rayQualities, *v))
 				} else {
@@ -285,7 +286,7 @@ func (w *Workspace) readField(f field) error {
 	read := func(id string, dst *matrix.Float) error {
 		x, err := strconv.ParseFloat(w.el(id).UI.ToInput().Text(), 32)
 		if err != nil {
-			return fmt.Errorf("enter a number for %s", f.Label)
+			return errors.New(w.Host.Messages.FormatLabel("editor.lightDetail.number", "Enter a number for {field}", localization.Args{"field": lightingLabel(w.Host.Messages, f.Label)}))
 		}
 		*dst = matrix.Float(x)
 		return nil
@@ -296,7 +297,7 @@ func (w *Workspace) readField(f field) error {
 	case *int:
 		n, err := strconv.Atoi(w.el(f.ID).UI.ToInput().Text())
 		if err != nil {
-			return fmt.Errorf("enter a whole number for %s", f.Label)
+			return errors.New(w.Host.Messages.FormatLabel("editor.lightDetail.integer", "Enter a whole number for {field}", localization.Args{"field": lightingLabel(w.Host.Messages, f.Label)}))
 		}
 		*v = n
 	case *matrix.Vec3:
@@ -323,7 +324,7 @@ func (w *Workspace) editEnvironment(id string) {
 		if quality := w.el("rayQuality").UI.ToSelect().Value(); quality != r.Quality {
 			preset, err := p.RayTracing.WithBaseQuality(quality)
 			if err != nil {
-				w.status(err.Error())
+				w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 			preset.Enabled = r.Enabled
@@ -339,13 +340,13 @@ func (w *Workspace) editEnvironment(id string) {
 		}
 		for _, f := range panel.Fields {
 			if err := w.readField(f); err != nil {
-				w.status(err.Error())
+				w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 		}
 	}
 	if err := p.Validate(); err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.change(p, false)
@@ -353,7 +354,7 @@ func (w *Workspace) editEnvironment(id string) {
 
 func (w *Workspace) centerVolume(id string) {
 	if w.invalid {
-		w.status("Fix invalid settings before placing a volume.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.fixInvalidSettingsBeforePlacingAVolume", "Fix invalid settings before placing a volume."))
 		return
 	}
 	p := w.config.Resolve(w.scope())
@@ -379,7 +380,7 @@ func (w *Workspace) centerVolume(id string) {
 		}
 	}
 	if err := p.Validate(); err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.change(p, false)
@@ -387,7 +388,7 @@ func (w *Workspace) centerVolume(id string) {
 
 func (w *Workspace) asset(id string, clear bool) {
 	if w.invalid {
-		w.status("Fix invalid settings before changing assets.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.fixInvalidSettingsBeforeChangingAssets", "Fix invalid settings before changing assets."))
 		return
 	}
 	a := authoring.LightingAsset{Remove: clear}
@@ -401,7 +402,7 @@ func (w *Workspace) asset(id string, clear bool) {
 	d := authoring.Document{Files: w.ed.ProjectFileSystem()}
 	p, err := d.ImportLighting(w.config.Resolve(w.scope()), a, id == "grade")
 	if err != nil {
-		w.status(err.Error())
+		w.status(profileDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	input.SetTextWithoutEvent("")

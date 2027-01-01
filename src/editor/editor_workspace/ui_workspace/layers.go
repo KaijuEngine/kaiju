@@ -89,7 +89,7 @@ func (w *UIWorkspace) updateLayers(_ float64) {
 	r := layerPanel{w, root}
 	switch {
 	case w.tree == nil:
-		r.hint("Render the source to start editing.")
+		r.hint(r.w.Host.Messages.Label("editor.studio.renderTheSourceToStartEditing", "Render the source to start editing."))
 	case state.tab == "Layers":
 		r.hierarchy()
 	case state.tab == "Insert":
@@ -144,7 +144,7 @@ func (r layerPanel) triple(help, a string, f func(), b string, g func(), c strin
 func (r layerPanel) drag(e *document.Element, drop func(string)) {
 	e.UI.AddEvent(ui.EventTypeDragStart, func() {
 		r.w.layers.drop = drop
-		r.w.status("Drop on a layer or an element on the canvas")
+		r.w.status(r.w.Host.Messages.Label("editor.studio.dropOnALayerOrAn", "Drop on a layer or an element on the canvas"))
 	})
 }
 func (r layerPanel) labeledRow(kind, label, help string) *document.Element {
@@ -170,13 +170,20 @@ func (r layerPanel) field(label, help, value string, apply func(string)) *ui.Inp
 func (r layerPanel) choose(label, help string, opts []string, value string) *ui.Select {
 	s := r.labeledRow("Select", label, help).Children[1].UI.ToSelect()
 	editor_theme.StyleSelect(s)
-	setLayerOptions(s, opts, value)
+	setLayerOptions(s, opts, value, func(opt string) string { return studioTerm(r.w.Host.Messages, opt) })
 	return s
 }
-func setLayerOptions(s *ui.Select, opts []string, value string) {
+
+// Authored enum values are both data and display text. Only the editor's own
+// option lists supply a label function, and the stored value never changes.
+func setLayerOptions(s *ui.Select, opts []string, value string, label func(string) string) {
 	s.ClearOptions()
 	for _, opt := range opts {
-		s.AddOption(opt, opt)
+		display := opt
+		if label != nil {
+			display = label(opt)
+		}
+		s.AddOption(display, opt)
 	}
 	if len(opts) > 0 {
 		s.PickOptionWithoutEvent(max(0, slices.Index(opts, value)))
@@ -191,7 +198,7 @@ func (w *UIWorkspace) deleteSelection() {
 	}
 	roots := authoring.StudioSelection(w.tree, w.selected)
 	if len(roots) == 0 || roots[0].Parent == "" {
-		w.status("Select layers below the screen root")
+		w.status(w.Host.Messages.Label("editor.studio.selectLayersBelowTheScreenRoot", "Select layers below the screen root"))
 		return
 	}
 	var edits []authoring.StudioEdit
@@ -203,7 +210,7 @@ func (w *UIWorkspace) deleteSelection() {
 func (w *UIWorkspace) duplicateSelection() {
 	edits, keys, err := authoring.DuplicateLayers(w.source.Text(), w.selected)
 	if err != nil {
-		w.status(err.Error())
+		w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 		return
 	}
 	w.edit(edits, keys...)
@@ -247,29 +254,29 @@ func (state *layersState) hierarchyPage(nodes []*kui.Element, selected string) (
 func (r layerPanel) hierarchy() {
 	w := r.w
 	rows, total := w.layers.hierarchyPage(w.tree.Nodes, w.primary())
-	r.title(fmt.Sprintf("Hierarchy   /   %d", len(w.tree.Nodes)))
+	r.title(fmt.Sprintf("%s   /   %d", w.Host.Messages.Label("editor.studio.infoHierarchy", "Hierarchy"), len(w.tree.Nodes)))
 	if len(w.tree.Nodes) > hierarchyPageSize || w.layers.query != "" {
-		r.field("Filter", "Search layer keys, tags and classes, including layers inside collapsed groups.", w.layers.query, func(text string) {
+		r.field(r.w.Host.Messages.Label("editor.studio.infoFilter", "Filter"), r.w.Host.Messages.Label("editor.studio.infoSearchLayerKeysTagsAndClasses", "Search layer keys, tags and classes, including layers inside collapsed groups."), w.layers.query, func(text string) {
 			w.layers.query = strings.ToLower(strings.TrimSpace(text))
 			w.layers.page = 0
 			w.showLayers("Layers")
 		})
 	}
 	if total > hierarchyPageSize {
-		r.pair("Page through the matching layers in document order.", "Previous", func() { w.layers.page--; w.showLayers("Layers") }, "Next", func() { w.layers.page++; w.showLayers("Layers") })
+		r.pair(r.w.Host.Messages.Label("editor.studio.infoPageThroughTheMatchingLayersIn", "Page through the matching layers in document order."), r.w.Host.Messages.Label("editor.studio.previous", "Previous"), func() { w.layers.page--; w.showLayers("Layers") }, r.w.Host.Messages.Label("editor.studio.next", "Next"), func() { w.layers.page++; w.showLayers("Layers") })
 	} else if total == 0 {
-		r.hint("No matching layers.")
+		r.hint(r.w.Host.Messages.Label("editor.studio.noMatchingLayers", "No matching layers."))
 	}
 	for _, item := range rows {
 		n := item.node
-		help := "Click the name to select this layer. Shift-click to toggle selection."
+		help := r.w.Host.Messages.Label("editor.studio.infoClickTheNameToSelectThis", "Click the name to select this layer. Shift-click to toggle selection.")
 		if n.Parent != "" {
-			help += " Drag the name to move it."
+			help += " " + r.w.Host.Messages.Label("editor.studio.infoDragTheNameToMoveIt", "Drag the name to move it.")
 		}
 		if n.Tag == "use" {
-			help += " Click the tag to edit the component."
+			help += " " + r.w.Host.Messages.Label("editor.studio.infoClickTheTagToEditThe", "Click the tag to edit the component.")
 		} else {
-			help += " Click the tag to edit data bindings."
+			help += " " + r.w.Host.Messages.Label("editor.studio.infoClickTheTagToEditData", "Click the tag to edit data bindings.")
 		}
 		row := r.row("Node", help).Children
 		fold := "·"
@@ -323,38 +330,38 @@ func (r layerPanel) hierarchy() {
 	}
 	n := w.node(w.primary())
 	if n == nil {
-		r.hint("Pick a layer to edit or insert a child.")
+		r.hint(r.w.Host.Messages.Label("editor.studio.pickALayerToEditOr", "Pick a layer to edit or insert a child."))
 		return
 	}
-	r.title("Selection   /   " + n.Key)
+	r.title(w.Host.Messages.Label("editor.studio.infoSelection", "Selection") + "   /   " + n.Key)
 	if n.Tag == "use" {
-		r.button("Edit component", "Open the shared component definition. Saved changes affect every instance.", func() { w.enterComponent(n.Attrs["src"]) })
+		r.button(r.w.Host.Messages.Label("editor.studio.editComponent", "Edit component"), r.w.Host.Messages.Label("editor.studio.infoOpenTheSharedComponentDefinitionSaved", "Open the shared component definition. Saved changes affect every instance."), func() { w.enterComponent(n.Attrs["src"]) })
 	}
 	if src := w.source.Text(); layerHasText(n, w.tree) && len(src) >= n.Close {
-		r.field("Text", layerTextHelp, html.UnescapeString(src[n.Inner:n.Close]), func(v string) { w.edit([]authoring.StudioEdit{{Op: "text", Key: n.Key, Value: v}}) })
+		r.field(r.w.Host.Messages.Label("editor.studio.text", "Text"), r.w.Host.Messages.Label("editor.studio.infoSetTheTextThisLayerDisplays", "Set the text this layer displays. Use {field} to show a value from the screen data."), html.UnescapeString(src[n.Inner:n.Close]), func(v string) { w.edit([]authoring.StudioEdit{{Op: "text", Key: n.Key, Value: v}}) })
 	}
-	r.attribute(n, "Variant", "variant", layerVariantHelp)
+	r.attribute(n, r.w.Host.Messages.Label("editor.studio.infoVariant", "Variant"), "variant", r.w.Host.Messages.Label("editor.studio.infoSetTheDataVariantAttributeOn", "Set the data-variant attribute on the rendered element so CSS can target this variation."))
 	if n.Parent == "" {
 		return
 	}
-	r.triple("Move this layer one place among its siblings. Outdent moves it just after its parent.", "Up", func() { w.stepLayer(n, -1) }, "Down", func() { w.stepLayer(n, 1) }, "Outdent", func() { w.outdent(n) })
-	r.pair("Copy or remove the selected layers together with their children.", "Duplicate", w.duplicateSelection, "Delete", w.deleteSelection)
-	r.title("Group selection")
+	r.triple(r.w.Host.Messages.Label("editor.studio.infoMoveThisLayerOnePlaceAmong", "Move this layer one place among its siblings. Outdent moves it just after its parent."), r.w.Host.Messages.Label("editor.studio.up", "Up"), func() { w.stepLayer(n, -1) }, r.w.Host.Messages.Label("editor.studio.down", "Down"), func() { w.stepLayer(n, 1) }, r.w.Host.Messages.Label("editor.studio.outdent", "Outdent"), func() { w.outdent(n) })
+	r.pair(r.w.Host.Messages.Label("editor.studio.infoCopyOrRemoveTheSelectedLayers", "Copy or remove the selected layers together with their children."), r.w.Host.Messages.Label("editor.studio.duplicate", "Duplicate"), w.duplicateSelection, r.w.Host.Messages.Label("editor.studio.delete", "Delete"), w.deleteSelection)
+	r.title(r.w.Host.Messages.Label("editor.studio.groupSelection", "Group selection"))
 	group := func(layout string) func() {
 		return func() {
 			edits, key, err := authoring.GroupLayers(w.tree, w.selected, layout)
 			if err != nil {
-				w.status(err.Error())
+				w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 			w.edit(edits, key)
 		}
 	}
-	r.triple("Wrap the selected layers in a new container that arranges them horizontally, vertically or in a grid.", "Row", group("Row"), "Column", group("Column"), "Grid", group("Grid"))
+	r.triple(r.w.Host.Messages.Label("editor.studio.infoWrapTheSelectedLayersInA", "Wrap the selected layers in a new container that arranges them horizontally, vertically or in a grid."), r.w.Host.Messages.Label("editor.studio.row", "Row"), group("Row"), r.w.Host.Messages.Label("editor.studio.column", "Column"), group("Column"), r.w.Host.Messages.Label("editor.studio.grid", "Grid"), group("Grid"))
 	if n.Tag != "use" {
-		r.title("Reusable component")
-		name := r.field("File", "Name the new .kui component file in the same folder as this document.", n.Key, nil)
-		r.button("Save component as…", "Create a reusable component and replace this layer with an instance. Undo keeps the new file.", func() { w.saveComponent(n.Key, name.Text()) })
+		r.title(r.w.Host.Messages.Label("editor.studio.reusableComponent", "Reusable component"))
+		name := r.field(r.w.Host.Messages.Label("editor.studio.file", "File"), r.w.Host.Messages.Label("editor.studio.infoNameTheNewKuiComponentFile", "Name the new .kui component file in the same folder as this document."), n.Key, nil)
+		r.button(r.w.Host.Messages.Label("editor.studio.saveComponentAs", "Save component as…"), r.w.Host.Messages.Label("editor.studio.infoCreateAReusableComponentAndReplace", "Create a reusable component and replace this layer with an instance. Undo keeps the new file."), func() { w.saveComponent(n.Key, name.Text()) })
 	}
 }
 
@@ -392,7 +399,7 @@ func (w *UIWorkspace) stepLayer(n *kui.Element, delta int) {
 func (w *UIWorkspace) outdent(n *kui.Element) {
 	p := w.node(n.Parent)
 	if p == nil || p.Parent == "" {
-		w.status("Already at the screen root")
+		w.status(w.Host.Messages.Label("editor.studio.alreadyAtTheScreenRoot", "Already at the screen root"))
 		return
 	}
 	keys, i := w.siblings(p)
@@ -413,11 +420,6 @@ func (w *UIWorkspace) insertionParent(dest string) string {
 	}
 	return n.Key
 }
-
-const (
-	layerTextHelp    = "Set the text this layer displays. Use {field} to show a value from the screen data."
-	layerVariantHelp = "Set the data-variant attribute on the rendered element so CSS can target this variation."
-)
 
 func (r layerPanel) attribute(n *kui.Element, label, name, help string) {
 	r.field(label, help, n.Attrs[name], func(v string) { r.w.setLayerAttr(n.Key, name, v) })

@@ -22,6 +22,11 @@ type Vertex struct {
 	MorphTarget  matrix.Vec3
 }
 
+// UV1 reads the second texture coordinate on meshes with HasUV1. Location 7
+// is shared with the legacy single-delta attribute. Modern morph targets
+// have independent mesh-level buffers and never read this slot.
+func (v Vertex) UV1() matrix.Vec2 { return v.MorphTarget.XY() }
+
 // HasMorphTarget follows the mesh serializer's two representations of a
 // static vertex. The glTF loader initializes the target to the base position
 // when a primitive has no morph attributes. Other loaders leave it zero.

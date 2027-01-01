@@ -15,6 +15,7 @@ const (
 	FileFormatJpeg = jpegExtension
 	FileFormatRaw  = rawFileFormat
 	FileFormatKTX  = ".ktx"
+	FileFormatKTX2 = ".ktx2"
 )
 
 type Filter = int

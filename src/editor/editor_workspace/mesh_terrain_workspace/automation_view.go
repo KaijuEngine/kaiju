@@ -273,7 +273,7 @@ func (w *Workspace) setTerrainView(args map[string]any) (map[string]any, error) 
 			// until the next manual tool or display choice.
 			v.shadingTool = w.op.Tool
 		}
-		w.label("display", displayNames[mode])
+		w.label("display", terrainLabel(w.messages(), displayNames[mode]))
 		v.refresh()
 	}
 	v.syncCamera()

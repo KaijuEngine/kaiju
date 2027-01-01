@@ -65,20 +65,20 @@ func (w *Workspace) clusterOption(key string) {
 		n, err := strconv.ParseFloat(w.el(key).UI.ToInput().Text(), 64)
 		if err != nil {
 			w.showClusterOptions()
-			w.status("Enter a number for the preview setting.")
+			w.status(w.messages().Label("editor.terrain.enterANumberForThePreviewSetting", "Enter a number for the preview setting."))
 			return
 		}
 		raw = n
 	}
 	if err := options.set(key, raw); err != nil {
 		w.showClusterOptions()
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	w.setClusterOptions(options)
 	if w.view.mode == clusters {
 		w.view.refresh()
 	} else {
-		w.status("Switch to Clusters to view these preview settings.")
+		w.status(w.messages().Label("editor.terrain.switchToClustersToViewThesePreview", "Switch to Clusters to view these preview settings."))
 	}
 }

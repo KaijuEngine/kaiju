@@ -73,7 +73,7 @@ func cookImportedGeometry(data meshImportPostProcData, settings vg.Settings, mod
 	total := 0
 	for i, m := range meshes {
 		alpha := data.meshes[i].MaterialAlphaMode
-		if len(m.Indexes) == 0 || meshImportIsAnimated(data, i) || len(m.Joints) != 0 || len(m.Animations) != 0 ||
+		if m.Topology != "" || len(m.Indexes) == 0 || m.HasUV1 || len(m.MorphTargets) != 0 || meshImportIsAnimated(data, i) || len(m.Joints) != 0 || len(m.Animations) != 0 ||
 			(alpha != "" && alpha != "OPAQUE" && !(foliage && alpha == "MASK")) {
 			continue
 		}
@@ -119,7 +119,8 @@ func meshGeometryTriangles(doc, node, primitive map[string]any) (triangles int, 
 		return 0, false
 	}
 	attrs, _ := meshFastMap(primitive["attributes"])
-	if attrs["JOINTS_0"] != nil || attrs["WEIGHTS_0"] != nil {
+	// Static cluster pages only carry the first UV set.
+	if attrs["JOINTS_0"] != nil || attrs["WEIGHTS_0"] != nil || attrs["TEXCOORD_1"] != nil {
 		return 0, false
 	}
 	if index, ok := meshFastIntField(primitive, "material"); ok {
@@ -175,6 +176,13 @@ func (data *meshFastGLTFPostProcData) cookGeometry(source []byte, settings vg.Se
 	}
 	if !settings.Eligible(mode, total) {
 		return nil
+	}
+	if source == nil {
+		var err error
+		source, err = meshFastEncodeGLB(data.doc, data.bin)
+		if err != nil {
+			return err
+		}
 	}
 	set, err := kaiju_mesh.DeserializeSet(source)
 	if err != nil {

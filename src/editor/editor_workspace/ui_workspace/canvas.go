@@ -171,22 +171,24 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 		return
 	}
 	size, dpi := area.Layout().PixelSize(), w.Host.Window.UIScale()
-	if size[0] <= 0 || size[1] <= 0 || c.viewport[0] <= 0 {
+	if size[0] <= 0 || size[1] <= 0 {
+		return
+	}
+	// Reserve both rows before a preview arrives. At narrower dock widths,
+	// the translated tool groups need a row each to keep numeric inputs readable.
+	if compact := size[0] < 740*matrix.Float(dpi); compact != c.compact {
+		c.compact = compact
+		if compact {
+			w.Doc.SetElementClasses(w.element("centerDock"), "compact")
+		} else {
+			w.Doc.SetElementClasses(w.element("centerDock"))
+		}
+	}
+	if c.viewport[0] <= 0 {
 		return
 	}
 	if c.area != size || c.dpi != matrix.Float(dpi) {
 		c.area, c.dpi = size, matrix.Float(dpi)
-		if tight := size[0] < 460*matrix.Float(dpi); tight != c.compact {
-			c.compact = tight
-			toolbar, area := w.element("canvasTools"), w.element("canvas")
-			if tight {
-				w.Doc.SetElementClasses(toolbar, "bar", "compact")
-				w.Doc.SetElementClasses(area, "compact")
-			} else {
-				w.Doc.SetElementClasses(toolbar, "bar")
-				w.Doc.SetElementClasses(area)
-			}
-		}
 		if !c.manual {
 			c.fit()
 		}
@@ -275,7 +277,7 @@ func (w *UIWorkspace) canvasDown(p matrix.Vec2, k *hid.Keyboard) {
 	if c.tool == "drawSample" {
 		value, err := canvasSample(c.png, c.point(p), c.viewport)
 		if err != nil {
-			w.status(err.Error())
+			w.status(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		name := "background-color"
@@ -283,7 +285,7 @@ func (w *UIWorkspace) canvasDown(p matrix.Vec2, k *hid.Keyboard) {
 			name = "color"
 		}
 		if len(w.selected) == 0 {
-			w.status("Select a destination layer first.")
+			w.status(w.Host.Messages.Label("editor.studio.selectADestinationLayerFirst", "Select a destination layer first."))
 			return
 		}
 		if w.edit(w.styleEdits(w.selected, name, value)) {
@@ -496,7 +498,7 @@ func (w *UIWorkspace) paintCanvas() {
 		detail = slices
 	}
 	if c.tool == "drawSample" {
-		detail = "Sample fill   /   Shift for text   /   Esc to exit"
+		detail = w.Host.Messages.Label("editor.studio.reportSample", "Sample fill   /   Shift for text   /   Esc to exit")
 	}
 	if active && detail != "" {
 		w.label("canvasReadout", detail)

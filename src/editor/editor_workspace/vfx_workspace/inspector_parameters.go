@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -71,11 +72,11 @@ func (w *Workspace) parameterFuncs() map[string]func(*document.Element) {
 func (w *Workspace) resetPreview(name string) {
 	w.endComparison()
 	var values vfx.ParameterValues
-	message := "Preview restored to parameter defaults"
+	message := w.Host.Messages.Label("editor.vfx.status.defaults", "Preview restored to parameter defaults")
 	if name != "" {
 		values = w.player.parameters.Clone()
 		delete(values, name)
-		message = "Preview restored to default for " + name
+		message = w.Host.Messages.FormatLabel("editor.vfx.status.default", "Preview restored to default for {name}", localization.Args{"name": name})
 	}
 	if err := w.player.setParameters(values); err != nil {
 		w.fail(err)
@@ -115,7 +116,7 @@ func (w *Workspace) addParameter() {
 		case "vector":
 			w.inspector.parameters.target = "velocity"
 		}
-		w.message("Choose a property under Parameter bindings to connect " + p.Name)
+		w.message(w.Host.Messages.FormatLabel("editor.vfx.status.connect", "Choose a property under Parameter bindings to connect {name}", localization.Args{"name": p.Name}))
 	}
 }
 
@@ -144,7 +145,7 @@ func (w *Workspace) submitParameter(e *document.Element) {
 		}
 		digits := strings.TrimPrefix(text, "#")
 		if _, invalid := hex.DecodeString(digits); invalid != nil || len(digits) != 6 && len(digits) != 8 {
-			err = fmt.Errorf("use #RRGGBB or #RRGGBBAA")
+			err = localization.Errorf("use #RRGGBB or #RRGGBBAA")
 		} else {
 			p.Color, err = matrix.ColorFromHexString(digits)
 		}
@@ -165,7 +166,7 @@ func (w *Workspace) submitParameter(e *document.Element) {
 		}
 	}
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.diagnostic(err))
 		w.refreshParameters(w.inspectedLayer())
 		return
 	}
@@ -220,7 +221,7 @@ func (w *Workspace) changeParameter(p vfx.Parameter, preview bool) {
 	if err := w.player.applyParameters(values, false); err != nil {
 		w.fail(err)
 	} else {
-		w.message("Preview only. Edit Default to save this value.")
+		w.message(w.Host.Messages.Label("editor.vfx.previewOnlyEditDefaultToSave", "Preview only. Edit Default to save this value."))
 	}
 	w.showParameter("Preview", w.player.parameters.Value(w.model.Effect().Parameters[i]))
 }
@@ -345,21 +346,21 @@ func (w *Workspace) refreshBindings(l *vfx.Layer) {
 		}
 	}
 	if l.Rate > 0 {
-		add("rate", "Rate / s", "float")
+		add("rate", w.Host.Messages.Label("editor.vfx.rateS", "Rate / s"), "float")
 	}
-	add("size", "Size", "float")
-	add("emission", "Intensity", "float")
-	add("opacity", "Opacity", "float")
-	add("speed", "Speed", "float")
+	add("size", w.Host.Messages.Label("editor.vfx.size", "Size"), "float")
+	add("emission", w.Host.Messages.Label("editor.vfx.intensity", "Intensity"), "float")
+	add("opacity", w.Host.Messages.Label("editor.vfx.opacity", "Opacity"), "float")
+	add("speed", w.Host.Messages.Label("editor.vfx.speed", "Speed"), "float")
 	for i, m := range l.Motion {
-		add(motionTarget(i), fmt.Sprintf("%d. %s strength", i+1, m.Type), "float")
+		add(motionTarget(i), fmt.Sprintf("%d. %s · %s", i+1, w.motionLabel(m.Type), w.Host.Messages.Label("editor.vfx.strength", "Strength")), "float")
 	}
-	add("color", "Color", "color")
-	add("offset", "Offset", "vector")
-	add("velocity", "Velocity", "vector")
-	add("acceleration", "Acceleration", "vector")
+	add("color", w.Host.Messages.Label("editor.vfx.color", "Color"), "color")
+	add("offset", w.Host.Messages.Label("editor.vfx.offset", "Offset"), "vector")
+	add("velocity", w.Host.Messages.Label("editor.vfx.velocity", "Velocity"), "vector")
+	add("acceleration", w.Host.Messages.Label("editor.vfx.acceleration", "Acceleration"), "vector")
 	if l.Appearance.Shape == "beam" && l.Aim == "" {
-		add("target", "Target", "vector")
+		add("target", w.Host.Messages.Label("editor.vfx.target", "Target"), "vector")
 	}
 	picker := w.fx("BindTarget").UI.ToSelect()
 	selectParameter(picker, &s.targets, targets, s.target)
@@ -368,22 +369,22 @@ func (w *Workspace) refreshBindings(l *vfx.Layer) {
 	if i := bindingIndex(l, s.target); i >= 0 {
 		chosen = l.Bindings[i].Parameter
 	}
-	sources := []parameterOption{{"Unbound", ""}}
+	sources := []parameterOption{{w.Host.Messages.Label("editor.vfx.unbound", "Unbound"), ""}}
 	for _, p := range w.model.Effect().Parameters {
 		if p.Type == kind {
 			sources = append(sources, parameterOption{p.Name, p.Name})
 		}
 	}
-	label := "Multiply by"
-	help := "Multiply the authored property by this parameter. Choose Unbound to use the authored value alone."
+	label := w.Host.Messages.Label("editor.vfx.multiplyBy", "Multiply by")
+	help := w.Host.Messages.Label("editor.vfx.inspector.multiplyTheAuthoredPropertyByThis", "Multiply the authored property by this parameter. Choose Unbound to use the authored value alone.")
 	switch {
 	case kind == "vector":
-		label = "Replace with"
-		help = "Replace the authored X, Y and Z values with this vector parameter. Choose Unbound to restore the authored vector."
+		label = w.Host.Messages.Label("editor.vfx.inspector.replaceWith", "Replace with")
+		help = w.Host.Messages.Label("editor.vfx.inspector.replaceTheAuthoredXYAnd", "Replace the authored X, Y and Z values with this vector parameter. Choose Unbound to restore the authored vector.")
 	case kind == "color":
-		help = "Multiply particle color by the parameter's RGB values and opacity by its alpha. Choose Unbound to remove the tint."
+		help = w.Host.Messages.Label("editor.vfx.inspector.multiplyParticleColorByTheParameter", "Multiply particle color by the parameter's RGB values and opacity by its alpha. Choose Unbound to remove the tint.")
 	case s.target == "speed":
-		help = "Multiply launch velocity, spread and normal speed by this parameter. Choose Unbound to restore the original speeds."
+		help = w.Host.Messages.Label("editor.vfx.inspector.multiplyLaunchVelocitySpreadAndNormal", "Multiply launch velocity, spread and normal speed by this parameter. Choose Unbound to restore the original speeds.")
 	}
 	w.fx("BindLabel").InnerLabel().SetText(label)
 	w.fx("BindLabel").Parent.Value().SetAttribute("title", help)

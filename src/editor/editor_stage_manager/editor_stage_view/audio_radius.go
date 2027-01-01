@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/engine/cameras"
 	stageaudio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -116,7 +117,7 @@ func (v *StageView) updateAudioRadius() bool {
 		}
 		if !stageMouseHeld(mouse) && !stageMousePressed(mouse) {
 			t.hover = true
-			v.markerTip.show(v.host, fmt.Sprintf("Radius %.2f · Drag to resize", radius))
+			v.markerTip.show(v.host, v.host.Messages.FormatLabel("editor.stage.ui.resizeRadius", "Radius {radius} · Drag to resize", localization.Args{"radius": fmt.Sprintf("%.2f", radius)}))
 			return false
 		}
 	}

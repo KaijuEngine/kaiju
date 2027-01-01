@@ -3,12 +3,12 @@ package vfxdoc
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -27,7 +27,7 @@ func checkLocked(before, after *vfx.Effect) error {
 				continue
 			}
 		}
-		return fmt.Errorf("unlock layer %q before editing it", l.Name)
+		return localization.Errorf("unlock layer %q before editing it", l.Name)
 	}
 	return nil
 }
@@ -51,20 +51,20 @@ func CheckLocks(before, after []byte) error {
 // new default from an existing instance. Sibling overrides keep precedence.
 func (d *Document) ShareRecipe(index int, name string, update bool) error {
 	if index < 0 || index >= len(d.source.Layers) {
-		return fmt.Errorf("select a layer first")
+		return localization.Errorf("select a layer first")
 	}
 	s := d.source
 	l := s.Layers[index]
 	if update {
 		name = l.Recipe
 		if _, ok := s.Recipes[name]; !ok {
-			return fmt.Errorf("select a layer linked to a local recipe")
+			return localization.Errorf("select a layer linked to a local recipe")
 		}
 	} else if _, ok := s.Recipes[name]; ok {
-		return fmt.Errorf("recipe %q already exists", name)
+		return localization.Errorf("recipe %q already exists", name)
 	}
 	if d.effect.Layers[index].Locked {
-		return fmt.Errorf("unlock layer %q first", l.Name)
+		return localization.Errorf("unlock layer %q first", l.Name)
 	}
 	def := d.effect.Layers[index]
 	group := def.Group
@@ -101,10 +101,10 @@ func (d *Document) ShareRecipe(index int, name string, update bool) error {
 
 func (d *Document) DetachRecipe(index int) error {
 	if index < 0 || index >= len(d.source.Layers) || d.source.Layers[index].Recipe == "" {
-		return fmt.Errorf("select a recipe instance")
+		return localization.Errorf("select a recipe instance")
 	}
 	if d.effect.Layers[index].Locked {
-		return fmt.Errorf("unlock the layer first")
+		return localization.Errorf("unlock the layer first")
 	}
 	raw, err := json.Marshal(d.effect.Layers[index], json.OmitZeroStructFields(true))
 	if err != nil {
@@ -125,7 +125,7 @@ func (d *Document) DetachRecipe(index int) error {
 // modify this asset. Group names namespace markers, parameters and layer links.
 func (d *Document) Compose(child *vfx.Effect, selected, group string) error {
 	if child == nil || strings.TrimSpace(group) == "" {
-		return fmt.Errorf("choose a source and folder name")
+		return localization.Errorf("choose a source and folder name")
 	}
 	names := map[string]bool{}
 	var include func(string) error
@@ -135,7 +135,7 @@ func (d *Document) Compose(child *vfx.Effect, selected, group string) error {
 		}
 		l, ok := child.Layer(name)
 		if !ok {
-			return fmt.Errorf("unknown layer %q", name)
+			return localization.Errorf("unknown layer %q", name)
 		}
 		names[name] = true
 		for _, e := range l.Events {
@@ -178,7 +178,7 @@ func (d *Document) Compose(child *vfx.Effect, selected, group string) error {
 		}
 		l := original.Clone(qualify(original.Name))
 		if _, exists := d.effect.Layer(l.Name); exists {
-			return fmt.Errorf("layer %q already exists, choose a different folder", l.Name)
+			return localization.Errorf("layer %q already exists, choose a different folder", l.Name)
 		}
 		l.Group = group
 		if original.Group != "" {
@@ -208,7 +208,7 @@ func (d *Document) Compose(child *vfx.Effect, selected, group string) error {
 	}
 	for k := range markers {
 		if _, ok := d.effect.Markers[k]; ok {
-			return fmt.Errorf("marker %q already exists", k)
+			return localization.Errorf("marker %q already exists", k)
 		}
 	}
 	return d.Edit(func(e *vfx.Effect) {

@@ -76,14 +76,16 @@ func Show(host *engine.Host, p *project.Project, id string) (*ReferenceViewer, e
 			}
 			switch {
 			case err != nil:
-				status.InnerLabel().SetText("Could not finish searching for references.")
+				status.InnerLabel().SetText(host.Messages.Label("editor.dialog.referenceFailure", "Could not finish searching for references."))
 			case count == 0:
-				status.InnerLabel().SetText("No references found.")
+				status.InnerLabel().SetText(host.Messages.Label("editor.dialog.noReferences", "No references found."))
 			default:
 				status.UI.Hide()
 				label, _ := referenceViewer.doc.GetElementById("resultCount")
 				text := fmt.Sprintf("%d sources", count)
-				if count == 1 {
+				if host.Messages != nil {
+					text = host.Messages.Plural("editor.dialog.sources", count, nil)
+				} else if count == 1 {
 					text = "1 source"
 				}
 				label.InnerLabel().SetText(text)

@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -194,7 +195,7 @@ func (o *Overlay) onKey(key int, state hid.KeyState) {
 func (o *Overlay) startLoad() {
 	id := strings.TrimSpace(o.cfg.AssetID)
 	if id == "" {
-		o.showError("missing asset ID")
+		o.showError(o.host.Messages.Label("editor.dialog.missingAsset", "missing asset ID"))
 		return
 	}
 	filter := o.cfg.Filter
@@ -215,7 +216,7 @@ func (o *Overlay) startLoad() {
 				return
 			}
 			if tex == nil || tex.Width <= 0 || tex.Height <= 0 {
-				o.showError("texture has invalid dimensions")
+				o.showError(o.host.Messages.Label("editor.dialog.invalidDimensions", "texture has invalid dimensions"))
 				return
 			}
 			o.applyTexture(tex)
@@ -267,7 +268,11 @@ func (o *Overlay) showError(msg string) {
 		zoom.InnerLabel().SetText("-")
 	}
 	if status := o.Element("previewStatus"); status != nil {
-		status.InnerLabel().SetText(fmt.Sprintf("Failed to load texture: %s", msg))
+		text := "Failed to load texture: " + msg
+		if m := o.host.Messages; m != nil {
+			text = m.Format("editor.dialog.textureFailed", localization.Args{"reason": msg})
+		}
+		status.InnerLabel().SetText(text)
 		o.doc.SetElementClasses(status, "previewStatus", "error")
 		status.UI.Show()
 	}

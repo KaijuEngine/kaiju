@@ -61,11 +61,11 @@ func (b *webGPU) uploadTexture(t *Texture, d *textures.TextureData) error {
 	if w <= 0 || h <= 0 || w > 16384 || h > 16384 {
 		return fmt.Errorf("invalid texture dimensions %dx%d", w, h)
 	}
-	if d.Blocks != nil {
+	if d.HasBlocks() {
 		f := b.device.Get("features")
 		if levels, gpu := t.blockUpload(d, f.Call("has", "texture-compression-bc").Bool(), f.Call("has", "texture-compression-astc").Bool()); levels != nil {
 			name := "bc7-rgba-unorm"
-			if t.blocks.Encoding == textures.ASTC {
+			if gpu == gpu_types.FormatAstc4x4UnormBlock || gpu == gpu_types.FormatAstc4x4SrgbBlock {
 				name = "astc-4x4-unorm"
 			}
 			if gpu == gpu_types.FormatBc7SrgbBlock || gpu == gpu_types.FormatAstc4x4SrgbBlock {

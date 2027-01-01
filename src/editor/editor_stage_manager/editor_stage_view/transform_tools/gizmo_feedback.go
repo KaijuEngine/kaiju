@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -12,14 +13,15 @@ func (g *TransformGizmo) cameraDirection(f *gizmoFrame, forward matrix.Vec3) {
 	dir := matrix.Vec2{forward.Dot(f.cam.Right()), forward.Dot(f.cam.Up())}
 	ink := matrix.ColorRGBInt(255, 201, 92)
 	c := &g.canvas
-	text := "View -Z"
+	m := c.messages()
+	text := m.Label("editor.view", "View") + " -Z"
 	at := f.center
 	if dir.Length() < .15 {
 		at[1] += f.length + 30
 		if forward.Dot(f.cam.Forward()) < 0 {
-			text += " toward you"
+			text += " " + m.Label("editor.stage.ui.toward", "toward you")
 		} else {
-			text += " away from you"
+			text += " " + m.Label("editor.stage.ui.away", "away from you")
 		}
 	} else {
 		dir.Normalize()
@@ -125,7 +127,8 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 	h := d.handle
 	c := &g.canvas
 	ink := axisColor(h.axis)
-	name := "View"
+	m := c.messages()
+	name := m.Label("editor.view", "View")
 	if h.axis < 3 {
 		name = string("XYZ"[h.axis])
 		if h.plane {
@@ -134,14 +137,14 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 	} else if h.kind == ToolStateScale {
 		name = "XYZ"
 	} else if h.axis == 5 {
-		name = "Trackball"
+		name = m.Label("editor.stage.ui.trackball", "Trackball")
 	}
 	ghost := matrix.Color{.85, .93, 1, .32}
 	var text string
 	switch h.kind {
 	case ToolStateMove:
 		if d.pivotEdit {
-			name = "Pivot"
+			name = m.Label("editor.stage.ui.pivot", "Pivot")
 		}
 		if d.guide {
 			g.snap.draw(c, f)
@@ -159,12 +162,12 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 		if h.axis < 3 && !h.plane {
 			amount = f.toAxes(edit.Delta)[h.axis]
 		}
-		text = fmt.Sprintf("Move %s   %+.3f m", name, amount)
+		text = fmt.Sprintf("%s %s   %+.3f m", m.Label("editor.stage.ui.move", "Move"), name, amount)
 		if d.spin != 0 || d.offset != 0 {
-			text += fmt.Sprintf("   Lift %+.3f m   %+.1f°", d.offset, d.spin)
+			text += fmt.Sprintf("   %s %+.3f m   %+.1f°", m.Label("editor.stage.ui.lift", "Lift"), d.offset, d.spin)
 		}
 	case ToolStateRotate:
-		text = "Rotate " + name + "   " + angleCaption(f.angle)
+		text = m.Label("editor.stage.ui.rotate", "Rotate") + " " + name + "   " + angleCaption(f.angle)
 	case ToolStateScale:
 		b := f.axisBounds(d.bounds)
 		g.box(f, b, ghost)
@@ -179,7 +182,7 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 				factor = v
 			}
 		}
-		text = fmt.Sprintf("Scale %s   %.3f×", name, factor)
+		text = fmt.Sprintf("%s %s   %.3f×", m.Label("editor.stage.ui.scale", "Scale"), name, factor)
 		if h.axis < 3 && !h.plane {
 			text += fmt.Sprintf("   %.3f → %.3f m", before[h.axis], b.Size()[h.axis])
 		} else {
@@ -189,14 +192,56 @@ func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
 	if d.entry != "" {
 		if d.invalid {
 			ink = matrix.ColorRGBInt(255, 124, 115)
-			text = "Incomplete expression"
+			text = m.Label("editor.stage.ui.incomplete", "Incomplete expression")
 		}
 		text += "   [ " + d.entry + " ]"
 	} else if f.snap > 0 {
-		text += fmt.Sprintf("   Snap %g", f.snap)
+		text += fmt.Sprintf("   %s %g", m.Label("editor.stage.ui.snap", "Snap"), f.snap)
 	}
 	if d.gesture {
-		text = "Drag along an axis"
+		text = m.Label("editor.stage.ui.along", "Drag along an axis")
 	}
 	c.label(f.readoutPosition(), text, ink)
+}
+
+func (c *gizmoCanvas) messages() *localization.Messages {
+	if c.host == nil {
+		return nil
+	}
+	return c.host.Messages
+}
+
+// Features are also used by snapping and orientation logic. Translate only
+// when a guide is drawn so axis selection keeps using the original names.
+func (c *gizmoCanvas) featureLabel(name string) string {
+	m := c.messages()
+	switch name {
+	case "Surface":
+		return m.Label("editor.stage.ui.surface", "Surface")
+	case "Origin":
+		return m.Label("editor.stage.ui.origin", "Origin")
+	case "Center":
+		return m.Label("editor.stage.ui.center", "Center")
+	case "Corner":
+		return m.Label("editor.stage.ui.corner", "Corner")
+	case "Vertex":
+		return m.Label("editor.stage.ui.vertex", "Vertex")
+	case "Edge":
+		return m.Label("editor.stage.ui.edge", "Edge")
+	case "Equal gaps":
+		return m.Label("editor.stage.ui.equal", "Equal gaps")
+	case "Left":
+		return m.Label("editor.stage.ui.left", "Left")
+	case "Right":
+		return m.Label("editor.stage.ui.right", "Right")
+	case "Bottom":
+		return m.Label("editor.stage.ui.bottom", "Bottom")
+	case "Top":
+		return m.Label("editor.stage.ui.top", "Top")
+	case "Back":
+		return m.Label("editor.stage.ui.back", "Back")
+	case "Front":
+		return m.Label("editor.stage.ui.front", "Front")
+	}
+	return name
 }

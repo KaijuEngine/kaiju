@@ -28,13 +28,13 @@ func init() {
 func BindingKey() string { return bindingKey }
 
 type SkinAnimationEntityData struct {
-	MeshId   content_id.Mesh `tip:"Choose the mesh asset that supplies the skeleton and animation clips."`
-	AnimName string          `options:"animations" tip:"Choose which clip from the selected mesh drives the skeleton."`
+	MeshId       content_id.Mesh         `tip:"Choose the mesh asset that supplies the skeleton and animation clips."`
+	AnimName     string                  `options:"animations" tip:"Choose which clip from the selected mesh drives the skeleton."`
+	MorphWeights []framework.MorphWeight `tip:"Named shape weights used when the selected clip has no weight channel. Clear the clip to edit the resting shape."`
 }
 
 type MeshSkinningAnimation struct {
-	frame          int
-	animIdx        int
+	morph          framework.MorphPose
 	anims          []kaiju_mesh.KaijuMeshAnimation
 	joints         []kaiju_mesh.KaijuMeshJoint
 	updateId       engine.UpdateId
@@ -45,21 +45,60 @@ type MeshSkinningAnimation struct {
 	isPlaying      bool
 }
 
+// Both the rest pose and clip player bind to the entity's mesh at Init.
+func (SkinAnimationEntityData) RequiresMeshOnInit() bool { return true }
+
+func (c SkinAnimationEntityData) player(e *engine.Entity, host *engine.Host) (*MeshSkinningAnimation, error) {
+	var mesh *rendering.Mesh
+	for _, v := range e.NamedData(kaiju_mesh.MorphMeshKey) {
+		if m, ok := v.(*rendering.Mesh); ok {
+			mesh = m
+			break
+		}
+	}
+	ref := string(c.MeshId)
+	if ref == "" && mesh != nil {
+		ref = mesh.Key()
+	}
+	km, err := kaiju_mesh.ReadMesh(ref, host)
+	if err != nil {
+		return nil, err
+	}
+	anim := &MeshSkinningAnimation{
+		anims:  km.Animations,
+		joints: km.Joints,
+		entity: weak.Make(e),
+		morph:  framework.NewMorphPose(host.MeshCache(), mesh, c.MorphWeights),
+	}
+	if c.AnimName != "" || mesh == nil {
+		anim.SetAnimation(c.AnimName)
+	}
+	return anim, nil
+}
+
+// ApplyInitialPose samples a deterministic frame for editor captures without
+// registering a live player or advancing the simulation.
+func (c SkinAnimationEntityData) ApplyInitialPose(e *engine.Entity, host *engine.Host) error {
+	a, err := c.player(e, host)
+	if err != nil {
+		return err
+	}
+	if a.isPlaying {
+		a.current.Update(0)
+		if sd := e.ShaderData(); sd != nil && sd.SkinningHeader() != nil {
+			a.current.Apply(sd.SkinningHeader())
+		}
+		a.morph.Apply(&a.current)
+	}
+	return nil
+}
+
 func (c SkinAnimationEntityData) Init(e *engine.Entity, host *engine.Host) {
-	km, err := kaiju_mesh.ReadMesh(string(c.MeshId), host)
+	anim, err := c.player(e, host)
 	if err != nil {
 		slog.Error("failed to deserialize kaiju mesh", "id", c.MeshId, "error", err)
 		return
 	}
-	sd := e.ShaderData()
-	anim := &MeshSkinningAnimation{
-		anims:          km.Animations,
-		joints:         km.Joints,
-		entity:         weak.Make(e),
-		skin:           weak.Make(sd.SkinningHeader()),
-		shaderDataBase: weak.Make(sd.Base()),
-	}
-	anim.SetAnimation(c.AnimName)
 	wh := weak.Make(host)
 	e.OnDestroy.Add(func() {
 		h := wh.Value()
@@ -73,29 +112,37 @@ func (c SkinAnimationEntityData) Init(e *engine.Entity, host *engine.Host) {
 }
 
 func (a *MeshSkinningAnimation) SetAnimation(name string) {
-	if len(a.anims) == 0 {
-		a.isPlaying = false
+	a.current.RestorePose(a.skin.Value(), a.joints)
+	a.current = framework.SkinAnimation{}
+	a.morph.Reset()
+	a.isPlaying = false
+	if name == "" && a.morph.Valid() {
 		return
 	}
-	for i := range a.anims {
-		if strings.EqualFold(a.anims[i].Name, name) {
-			a.animIdx = i
+	for i, label := range kaiju_mesh.ClipNames(a.anims) {
+		if name == "" || strings.EqualFold(label, name) {
+			a.current = framework.NewSkinAnimation(a.anims[i])
+			a.isPlaying = true
+			return
 		}
 	}
-	a.current = framework.NewSkinAnimation(a.anims[a.animIdx])
-	a.isPlaying = true
 }
 
 func (a *MeshSkinningAnimation) setup(host *engine.Host) {
 	e := a.entity.Value()
+	if e == nil || e.IsDestroyed() || e.ShaderData() == nil {
+		return
+	}
 	sd := e.ShaderData()
 	skin := sd.SkinningHeader()
-	if skin == nil {
+	a.skin = weak.Make(skin)
+	a.shaderDataBase = weak.Make(sd.Base())
+	if skin == nil && !a.morph.Valid() {
 		e.RemoveNamedData(bindingKey, a)
 		slog.Error("failed to find skinning shader data on entity for MeshSkinningAnimation", "entity", e.Id())
 		return
 	}
-	if !skin.HasBones() {
+	if skin != nil && !skin.HasBones() {
 		framework.BindSkin(skin, a.joints, &e.Transform, host.WorkGroup())
 	}
 	if !a.updateId.IsValid() {
@@ -109,9 +156,12 @@ func (a *MeshSkinningAnimation) update(deltaTime float64) {
 	}
 	sd := a.shaderDataBase.Value()
 	skin := a.skin.Value()
-	if skin == nil || (sd != nil && !sd.IsInView()) {
+	if sd == nil || !sd.IsInView() {
 		return
 	}
 	a.current.Update(deltaTime)
-	a.current.Apply(skin)
+	if skin != nil {
+		a.current.Apply(skin)
+	}
+	a.morph.Apply(&a.current)
 }

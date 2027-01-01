@@ -73,12 +73,26 @@ func (ed *Editor) validateCompiledPlugins(onResolved func()) {
 		onResolved()
 		return
 	}
-	title, desc := buildValidationModalCopy(missing, stale)
+	m := ed.dialogMessages()
+	title := m.Label("editor.dialog.plugins", "Plugins need attention")
+	if len(stale) == 0 {
+		title = m.Label("editor.dialog.pluginsMissing", "Plugins not compiled in")
+	} else if len(missing) == 0 {
+		title = m.Label("editor.dialog.pluginsStale", "Plugins have unbuilt source changes")
+	}
+	var items []string
+	if len(missing) > 0 {
+		items = append(items, m.Label("editor.dialog.pluginsDisabled", "Unavailable this session")+": "+strings.Join(pluginDisplayNames(missing), ", "))
+	}
+	if len(stale) > 0 {
+		items = append(items, m.Label("editor.dialog.pluginsPrevious", "Using the last compiled version")+": "+strings.Join(pluginDisplayNames(stale), ", "))
+	}
 	if _, err := confirm_prompt.Show(ed.host, confirm_prompt.Config{
 		Title:       title,
-		Description: desc,
-		ConfirmText: "Recompile now",
-		CancelText:  "Continue",
+		Items:       items,
+		Description: m.Label("editor.dialog.pluginsDescription", "Recompile to include all enabled plugins and their latest changes, or continue with the current editor."),
+		ConfirmText: m.Label("editor.dialog.recompile", "Recompile now"),
+		CancelText:  m.Label("editor.continue", "Continue"),
 		OnConfirm: func() {
 			recompileStartupPlugins(ed.RecompileWithPlugins, ed.host.RunOnMainThread, ed.retryNewProjectOverlay)
 		},
@@ -122,50 +136,6 @@ func recompileStartupPlugins(start func([]editor_plugin.PluginInfo, func(error))
 	}
 }
 
-// buildValidationModalCopy produces the modal title and description text
-// from the two validation lists. Three cases:
-//
-//   - Both missing AND stale populated: combined-modal copy explains both
-//     categories side-by-side.
-//   - Only missing (phase 09's existing case): preserves the phase-09
-//     wording verbatim, just paired with the new "Continue" cancel
-//     button.
-//   - Only stale: stale-only wording explaining the source-newer-than-
-//     binary state.
-//
-// The copy uses pluralize() so single-plugin descriptions read naturally
-// ("foo is …") rather than awkwardly ("foo are …").
-func buildValidationModalCopy(missing, stale []editor_plugin.PluginInfo) (title, description string) {
-	missingNames := pluginDisplayNames(missing)
-	staleNames := pluginDisplayNames(stale)
-	switch {
-	case len(missing) > 0 && len(stale) > 0:
-		title = "Plugins need attention"
-		description = fmt.Sprintf(
-			"%s %s enabled but not compiled into this editor binary (will not load this session). %s %s source changes that aren't compiled in (will load with current build). Recompile to pick everything up, or continue with the current binary.",
-			strings.Join(missingNames, ", "),
-			pluralize(len(missing), "is", "are"),
-			strings.Join(staleNames, ", "),
-			pluralize(len(stale), "has", "have"),
-		)
-	case len(missing) > 0:
-		title = "Plugins not compiled in"
-		description = fmt.Sprintf(
-			"%s %s enabled in your settings but not compiled into this editor binary. Recompile to include them, or disable them for this session.",
-			strings.Join(missingNames, ", "),
-			pluralize(len(missing), "is", "are"),
-		)
-	case len(stale) > 0:
-		title = "Plugins have unbuilt source changes"
-		description = fmt.Sprintf(
-			"%s %s source changes that aren't compiled into this editor binary. Recompile to pick them up, or continue with the current binary.",
-			strings.Join(staleNames, ", "),
-			pluralize(len(stale), "has", "have"),
-		)
-	}
-	return title, description
-}
-
 // pluginDisplayNames extracts Config.Name from each PluginInfo in order
 // so the modal description can list plugins in the same order the
 // validation surfaced them.
@@ -175,14 +145,4 @@ func pluginDisplayNames(list []editor_plugin.PluginInfo) []string {
 		names = append(names, p.Config.Name)
 	}
 	return names
-}
-
-// pluralize picks the singular or plural form based on n. Used by the
-// validation modal so "foo is enabled" / "foo, bar are enabled" both
-// read correctly.
-func pluralize(n int, singular, plural string) string {
-	if n == 1 {
-		return singular
-	}
-	return plural
 }

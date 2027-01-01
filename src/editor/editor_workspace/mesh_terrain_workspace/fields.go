@@ -9,6 +9,7 @@ import (
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -127,12 +128,12 @@ func (w *Workspace) fillFields(fields []field, model any) {
 			control.ClearOptions()
 			options := choices(w.op.Tool, f.ID)
 			for _, name := range options {
-				control.AddOption(name, name)
+				control.AddOption(terrainChoice(w.messages(), name), name)
 			}
 			if v.String() == "" {
 				control.PickOptionWithoutEvent(0)
 			} else {
-				control.PickOptionByLabelWithoutEvent(v.String())
+				control.PickOptionWithoutEvent(slices.Index(options, v.String()))
 			}
 		default:
 			w.el(f.ID).UI.ToInput().SetTextWithoutEvent(fieldText(v))
@@ -164,7 +165,7 @@ func (w *Workspace) editField(e *document.Element) {
 	case strings.HasPrefix(id, "op"), strings.HasPrefix(id, "brush"):
 		previous := w.op
 		if err := edit(&w.op); err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 			w.showTool()
 			return
 		}
@@ -172,7 +173,7 @@ func (w *Workspace) editField(e *document.Element) {
 		if strings.HasPrefix(id, "opCage") {
 			if err := w.op.ResampleCage(previous); err != nil {
 				w.op = previous
-				w.status(err.Error())
+				w.status(w.terrainDiagnostic(err))
 				w.showTool()
 				return
 			}
@@ -183,7 +184,7 @@ func (w *Workspace) editField(e *document.Element) {
 				w.op.Selection = w.view.graph.resolve(w.view.elements)
 			}
 			if w.op.Selection == nil {
-				w.status("Choose vertices or faces in Mesh Inspector, then enable Isolate selection.")
+				w.status(w.messages().Label("editor.terrain.chooseVerticesOrFacesInMeshInspector", "Choose vertices or faces in Mesh Inspector, then enable Isolate selection."))
 			}
 		}
 		// A numeric value (for instance the split radius) can expose a
@@ -224,4 +225,41 @@ func (w *Workspace) editField(e *document.Element) {
 			return nil
 		}), "Terrain settings updated.")
 	}
+}
+
+// Localize only the UI copy. Callers such as automation retain the original error.
+func (w *Workspace) terrainDiagnostic(err error) string {
+	if d, ok := err.(*localization.Diagnostic); ok && len(d.Args) == 1 {
+		switch d.Format {
+		case "output %d requires Water with nonnegative bank width and offset":
+			return w.messages().FormatLabel("editor.terrain.edits.water", "output {value} requires Water with nonnegative bank width and offset", localization.Args{"value": d.Args[0]})
+		case "output %d needs a unique channel name":
+			return w.messages().FormatLabel("editor.terrain.edits.unique", "output {value} needs a unique channel name", localization.Args{"value": d.Args[0]})
+		case "invalid output blend %q":
+			return w.messages().FormatLabel("editor.terrain.edits.blend", "invalid output blend {value}", localization.Args{"value": fmt.Sprintf("%q", d.Args[0])})
+		case "output %d needs finite settings and opacity in [0,1]":
+			return w.messages().FormatLabel("editor.terrain.edits.opacity", "output {value} needs finite settings and opacity in [0,1]", localization.Args{"value": d.Args[0]})
+		case "texture output %d expects sample, coverage, constant, height, red, green, blue or alpha":
+			return w.messages().FormatLabel("editor.terrain.edits.texture", "texture output {value} expects sample, coverage, constant, height, red, green, blue or alpha", localization.Args{"value": d.Args[0]})
+		case "%s output needs sample, coverage or constant":
+			return w.messages().FormatLabel("editor.terrain.edits.tool", "{value} output needs sample, coverage or constant", localization.Args{"value": d.Args[0]})
+		case "output %s needs a source mesh":
+			return w.messages().FormatLabel("editor.terrain.edits.source", "output {value} needs a source mesh", localization.Args{"value": d.Args[0]})
+		case "terrain needs a static material, got %q":
+			return w.messages().FormatLabel("editor.terrain.edits.static", "terrain needs a static material, got {value}", localization.Args{"value": fmt.Sprintf("%q", d.Args[0])})
+		}
+	}
+	text := err.Error()
+	var n int
+	if strings.HasPrefix(text, "enter ") {
+		if _, e := fmt.Sscanf(text, "enter %d numbers", &n); e == nil && text == fmt.Sprintf("enter %d numbers", n) {
+			return w.messages().FormatLabel("editor.terrain.report.enterNumbers", "enter {count} numbers", localization.Args{"count": n})
+		}
+	}
+	if strings.HasPrefix(text, "HLOD level ") {
+		if _, e := fmt.Sscanf(text, "HLOD level %d is unavailable", &n); e == nil && text == fmt.Sprintf("HLOD level %d is unavailable", n) {
+			return w.messages().FormatLabel("editor.terrain.report.noHlod", "HLOD level {level} is unavailable", localization.Args{"level": n})
+		}
+	}
+	return terrainFeedback(w.messages(), text)
 }

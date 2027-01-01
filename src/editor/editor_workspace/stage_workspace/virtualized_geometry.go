@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -61,7 +62,7 @@ func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportK
 	o.bar = panel(bg)
 	o.stats, o.legend = label(), label()
 	o.stats.Base().Layout().Stylizer = ui.StretchHeightStylizer{BasicStylizer: ui.BasicStylizer{Parent: weak.Make(o.bar.Base())}}
-	o.freeze, o.close = button("Freeze"), button("×")
+	o.freeze, o.close = button(w.Host.Messages.Label("editor.stage.freeze", "Freeze")), button("×")
 	o.freeze.Base().AddEvent(ui.EventTypeClick, func() {
 		if view := w.stageView.ViewportRenderView(kind); view != nil {
 			view.SetGeometryFrozen(!view.GeometryFrozen())
@@ -120,39 +121,39 @@ func (o *geometryOverlay) layout(b stageWorkspaceUIBounds, scale float32, visibl
 	applyStageWorkspaceUIBounds(o.legend.Base(), stageWorkspaceUIBounds{b.left + 10*scale, y - 30*scale, max(1, b.width-20*scale), 22 * scale}, 5)
 }
 
-func geometryStatsText(s rendering.GeometryStats, width float32, mode rendering.GeometryViewMode) string {
+func geometryStatsText(m *localization.Messages, s rendering.GeometryStats, width float32, mode rendering.GeometryViewMode) string {
 	if s.SourceTriangles == 0 {
-		return "No virtualized geometry in view"
+		return m.Label("editor.stage.noGeometry", "No virtualized geometry in view")
 	}
 	if width < 185 {
-		return fmt.Sprintf("%d tris", s.Triangles)
+		return fmt.Sprintf("%d %s", s.Triangles, m.Label("editor.stage.tris", "tris"))
 	}
-	text := fmt.Sprintf("Triangles  %d / %d", s.Triangles, s.SourceTriangles)
+	text := fmt.Sprintf("%s  %d / %d", m.Label("editor.stage.triangles", "Triangles"), s.Triangles, s.SourceTriangles)
 	if mode == rendering.GeometryOriginal {
 		if width >= 280 {
-			text += "     Original mesh"
+			text += "     " + m.Label("editor.stage.meshOriginal", "Original mesh")
 		}
 		return text
 	}
 	if width >= 255 {
-		text += fmt.Sprintf("     Clusters  %d", s.Clusters)
+		text += fmt.Sprintf("     %s  %d", m.Label("editor.stage.clusters", "Clusters"), s.Clusters)
 	}
 	if width >= 340 {
-		text += fmt.Sprintf("     Groups  %d", s.Groups)
+		text += fmt.Sprintf("     %s  %d", m.Label("editor.stage.groups", "Groups"), s.Groups)
 	}
 	if width >= 450 {
-		text += fmt.Sprintf("     Pages  %d / %d", s.ResidentPages, s.TotalPages)
+		text += fmt.Sprintf("     %s  %d / %d", m.Label("editor.stage.pages", "Pages"), s.ResidentPages, s.TotalPages)
 	}
 	if width >= 560 {
-		text += fmt.Sprintf("     Resident  %.1f MiB", matrix.Float(s.ResidentBytes)/(1<<20))
+		text += fmt.Sprintf("     %s  %.1f MiB", m.Label("editor.stage.resident", "Resident"), matrix.Float(s.ResidentBytes)/(1<<20))
 	}
 	if width >= 660 && s.PendingPages > 0 {
-		text += fmt.Sprintf("     Pending  %d", s.PendingPages)
+		text += fmt.Sprintf("     %s  %d", m.Label("editor.stage.pending", "Pending"), s.PendingPages)
 	}
 	return text
 }
 
-func (o *geometryOverlay) updateLegend(view *rendering.RenderView) {
+func (o *geometryOverlay) updateLegend(view *rendering.RenderView, m *localization.Messages) {
 	mode, layers := view.GeometryView(), view.LayerMask()
 	if mode == o.legendMode && layers == o.legendLayers && o.legendSlope == o.navigation {
 		o.legend.Base().SetVisibility(o.legend.Text() != "")
@@ -168,19 +169,19 @@ func (o *geometryOverlay) updateLegend(view *rendering.RenderView) {
 	red, green := matrix.NewColor(1, .48, .42, 1), matrix.NewColor(.49, .95, .61, 1)
 	switch mode {
 	case rendering.GeometryDetail:
-		items = []key{{"Depth 0", red}, {"Depth 5+", matrix.NewColor(.5, .64, 1, 1)}}
+		items = []key{{m.Label("editor.stage.depth0", "Depth 0"), red}, {m.Label("editor.stage.depth5", "Depth 5+"), matrix.NewColor(.5, .64, 1, 1)}}
 	case rendering.GeometryError:
-		items = []key{{"Low error", green}, {"High error", red}}
+		items = []key{{m.Label("editor.stage.lowError", "Low error"), green}, {m.Label("editor.stage.highError", "High error"), red}}
 	case rendering.GeometryResidency:
-		items = []key{{"Resident", green}, {"Fallback", matrix.NewColor(1, .58, .33, 1)}}
+		items = []key{{m.Label("editor.stage.resident", "Resident"), green}, {m.Label("editor.stage.fallback", "Fallback"), matrix.NewColor(1, .58, .33, 1)}}
 	case rendering.GeometryCulling:
-		items = []key{{"Visible", green}, {"Culled", red}}
+		items = []key{{m.Label("editor.stage.visible", "Visible"), green}, {m.Label("editor.stage.culled", "Culled"), red}}
 	}
 	if o.collision {
-		items = append(items, key{"Collision", matrix.NewColor(.38, .86, 1, 1)})
+		items = append(items, key{m.Label("editor.stage.collision", "Collision"), matrix.NewColor(.38, .86, 1, 1)})
 	}
 	if o.navigation {
-		items = append(items, key{"Slope preview (45°)", matrix.NewColor(.5, .95, .7, 1)})
+		items = append(items, key{m.Label("editor.stage.slope45", "Slope preview (45°)"), matrix.NewColor(.5, .95, .7, 1)})
 	}
 	text := ""
 	for i, k := range items {
@@ -235,27 +236,27 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 		}
 		if o.showStats {
 			if v.statsDelay <= 0 {
-				o.stats.SetText(geometryStatsText(view.GeometryStats(), b.width/scale-112, view.GeometryView()))
+				o.stats.SetText(geometryStatsText(w.Host.Messages, view.GeometryStats(), b.width/scale-112, view.GeometryView()))
 			}
 			if view.GeometryFrozen() {
-				o.freeze.Label().SetText("Frozen")
+				o.freeze.Label().SetText(w.Host.Messages.Label("editor.stage.frozen", "Frozen"))
 			} else {
-				o.freeze.Label().SetText("Freeze")
+				o.freeze.Label().SetText(w.Host.Messages.Label("editor.stage.freeze", "Freeze"))
 			}
 			pos := w.Host.Window.Mouse.ScreenPosition()
 			if pos.X() >= matrix.Float(b.left) && pos.X() < matrix.Float(b.left)+matrix.Float(b.width) && pos.Y() >= matrix.Float(b.top+b.height-32*scale) && pos.Y() < matrix.Float(b.top)+matrix.Float(b.height) {
 				handled = true
 			}
 		}
-		o.updateLegend(view)
+		o.updateLegend(view, w.Host.Messages)
 		if o.updateComparison(w, view, b, scale) {
 			handled = true
 		}
-		caption := kind.Label()
+		caption := w.viewportLabel(kind)
 		if o.compare && o.reference != nil {
-			caption = "Shaded   |   " + viewModeName(view.GeometryView(), view.ViewMode())
+			caption = w.Host.Messages.Label("editor.shaded", "Shaded") + "   |   " + viewModeLabel(w.Host.Messages, viewModeName(view.GeometryView(), view.ViewMode()))
 		} else if v.layoutMode == stageViewportLayoutQuad {
-			caption += "   " + viewModeName(view.GeometryView(), view.ViewMode())
+			caption += "   " + viewModeLabel(w.Host.Messages, viewModeName(view.GeometryView(), view.ViewMode()))
 		}
 		tag := v.captions[kind]
 		label := tag.label

@@ -1,10 +1,10 @@
 package vfx
 
 import (
-	"fmt"
 	"math"
 	"slices"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -64,46 +64,46 @@ type motionPlan struct {
 
 func compileMotion(ops []Motion) ([]motionPlan, error) {
 	if len(ops) > maxMotionOps {
-		return nil, fmt.Errorf("motion exceeds %d operations", maxMotionOps)
+		return nil, localization.Errorf("motion exceeds %d operations", maxMotionOps)
 	}
 	plan := make([]motionPlan, len(ops))
 	for i, op := range ops {
 		p := &plan[i]
 		if !finite(op.Strength) {
-			return nil, fmt.Errorf("motion[%d] needs finite strength", i)
+			return nil, localization.Errorf("motion[%d] needs finite strength", i)
 		}
 		if op.Type != "vortex" && op.Strength < 0 {
-			return nil, fmt.Errorf("motion[%d] %s needs nonnegative strength", i, op.Type)
+			return nil, localization.Errorf("motion[%d] %s needs nonnegative strength", i, op.Type)
 		}
 		noise := op.Type == "turbulence" || op.Type == "curl"
 		if !noise && (op.Speed != 0 || op.Seed != 0) {
-			return nil, fmt.Errorf("motion[%d] speed and seed require turbulence or curl", i)
+			return nil, localization.Errorf("motion[%d] speed and seed require turbulence or curl", i)
 		}
 		if !noise && op.Type != "oscillate" && op.Frequency != 0 {
-			return nil, fmt.Errorf("motion[%d] frequency requires turbulence, curl or oscillate", i)
+			return nil, localization.Errorf("motion[%d] frequency requires turbulence, curl or oscillate", i)
 		}
 		if op.Type != "vortex" && op.Type != "oscillate" && op.Axis != (matrix.Vec3{}) {
-			return nil, fmt.Errorf("motion[%d] axis requires vortex or oscillate", i)
+			return nil, localization.Errorf("motion[%d] axis requires vortex or oscillate", i)
 		}
 		centered := op.Type == "attract" || op.Type == "repel" || op.Type == "field"
 		if !centered && op.Center != (matrix.Vec3{}) {
-			return nil, fmt.Errorf("motion[%d] center requires attract, repel or field", i)
+			return nil, localization.Errorf("motion[%d] center requires attract, repel or field", i)
 		}
 		if !centered && op.Type != "flock" && op.Radius != 0 {
-			return nil, fmt.Errorf("motion[%d] radius requires attract, repel, field or flock", i)
+			return nil, localization.Errorf("motion[%d] radius requires attract, repel, field or flock", i)
 		}
 		if !validVector(op.Center) || !finite(op.Radius) || op.Radius < 0 {
-			return nil, fmt.Errorf("motion[%d] center and radius must be finite with nonnegative radius", i)
+			return nil, localization.Errorf("motion[%d] center and radius must be finite with nonnegative radius", i)
 		}
 		if op.Type != "field" && op.Type != "morph" && op.Type != "spline" && len(op.Points) > 0 {
-			return nil, fmt.Errorf("motion[%d] points require field, morph or spline", i)
+			return nil, localization.Errorf("motion[%d] points require field, morph or spline", i)
 		}
 		if len(op.Points) > MaxMotionPoints {
-			return nil, fmt.Errorf("motion[%d] points exceeds %d entries", i, MaxMotionPoints)
+			return nil, localization.Errorf("motion[%d] points exceeds %d entries", i, MaxMotionPoints)
 		}
 		for j, point := range op.Points {
 			if !validVector(point) {
-				return nil, fmt.Errorf("motion[%d] points[%d] must be finite", i, j)
+				return nil, localization.Errorf("motion[%d] points[%d] must be finite", i, j)
 			}
 		}
 		p.center, p.radius = op.Center, op.Radius
@@ -112,7 +112,7 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 			p.kind = drag
 		case "turbulence", "curl":
 			if !finite(op.Frequency) || op.Frequency <= 0 || !finite(op.Speed) {
-				return nil, fmt.Errorf("motion[%d] %s needs positive frequency and finite speed", i, op.Type)
+				return nil, localization.Errorf("motion[%d] %s needs positive frequency and finite speed", i, op.Type)
 			}
 			p.kind = turbulence
 			if op.Type == "curl" {
@@ -127,18 +127,18 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 		case "oscillate":
 			length := op.Axis.Length()
 			if !finite(length) || length <= 0 || !(op.Frequency > 0 && op.Frequency <= tickRate/2) {
-				return nil, fmt.Errorf("motion[%d] oscillate needs a nonzero axis and frequency in (0,30] Hz", i)
+				return nil, localization.Errorf("motion[%d] oscillate needs a nonzero axis and frequency in (0,30] Hz", i)
 			}
 			p.kind, p.axis = oscillate, op.Axis.Shrink(length)
 			p.frequency = op.Frequency * (2 * math.Pi * Tick)
 		case "spline":
 			if len(op.Points) < 2 || len(op.Points) > MaxPathPoints || op.Strength > 1 {
-				return nil, fmt.Errorf("motion[%d] spline needs 2..%d points and strength in [0,1]", i, MaxPathPoints)
+				return nil, localization.Errorf("motion[%d] spline needs 2..%d points and strength in [0,1]", i, MaxPathPoints)
 			}
 			p.kind = spline
 		case "morph":
 			if len(op.Points) == 0 || op.Strength > 1 {
-				return nil, fmt.Errorf("motion[%d] morph needs at least one point and strength in [0,1]", i)
+				return nil, localization.Errorf("motion[%d] morph needs at least one point and strength in [0,1]", i)
 			}
 			p.kind = morph
 		case "field":
@@ -147,21 +147,21 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 				p.side++
 			}
 			if p.side*p.side*p.side != len(op.Points) || op.Radius <= 0 {
-				return nil, fmt.Errorf("motion[%d] field needs a cubic grid of 2..16 points per side and positive radius", i)
+				return nil, localization.Errorf("motion[%d] field needs a cubic grid of 2..16 points per side and positive radius", i)
 			}
 		case "flock":
 			if op.Radius <= 0 {
-				return nil, fmt.Errorf("motion[%d] flock needs positive radius", i)
+				return nil, localization.Errorf("motion[%d] flock needs positive radius", i)
 			}
 			p.kind = flock
 		case "vortex":
 			length := op.Axis.Length()
 			if !finite(length) || length <= 0 || op.Strength == 0 || matrix.Abs(op.Strength)*Tick > math.Pi {
-				return nil, fmt.Errorf("motion[%d] vortex needs a nonzero axis and a nonzero angular speed of at most half a turn per tick", i)
+				return nil, localization.Errorf("motion[%d] vortex needs a nonzero axis and a nonzero angular speed of at most half a turn per tick", i)
 			}
 			p.kind, p.axis = vortex, op.Axis.Shrink(length)
 		default:
-			return nil, fmt.Errorf("motion[%d] unknown type %q", i, op.Type)
+			return nil, localization.Errorf("motion[%d] unknown type %q", i, op.Type)
 		}
 		p.points = slices.Clone(op.Points)
 		p.setStrength(op.Strength)

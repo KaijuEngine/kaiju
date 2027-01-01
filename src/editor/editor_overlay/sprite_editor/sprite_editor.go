@@ -11,6 +11,8 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+
+	"kaijuengine.com/localization"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -150,7 +152,7 @@ func Show(host *engine.Host, cfg Config) (*SpriteEditorOverlay, error) {
 
 	o.uiMan.Init(host)
 	data := templateData{
-		Title:      "Sprite & Nine-Slice Editor — " + cfg.TextureName,
+		Title:      host.Messages.Label("editor.content.spriteEditor", "Sprite & Nine-Slice Editor") + " — " + cfg.TextureName,
 		Dimensions: fmt.Sprintf("%dx%d px", nrgba.Bounds().Dx(), nrgba.Bounds().Dy()),
 	}
 	o.doc, err = markup.DocumentFromHTMLAsset(&o.uiMan, "editor/ui/overlay/sprite_editor.go.html", data, o.callbacks())
@@ -381,15 +383,15 @@ func (o *SpriteEditorOverlay) updateCanvasHint() {
 	hint := ""
 	switch o.tab {
 	case TabNineSlice:
-		hint = "Drag red handles inward to set borders, or back to the edge to clear. Middle-drag or right-drag to pan."
+		hint = o.host.Messages.Label("editor.content.dragRedHandlesInwardToSetBordersOr", "Drag red handles inward to set borders, or back to the edge to clear. Middle-drag or right-drag to pan.")
 	case TabSprites:
 		if o.eyedropperOn {
-			hint = "Click any pixel on the texture to sample the background color (Esc to cancel)."
+			hint = o.host.Messages.Label("editor.content.clickAnyPixelOnTheTextureToSample", "Click any pixel on the texture to sample the background color (Esc to cancel).")
 		} else {
-			hint = "Drag box (hold Space to reposition) • Shift+drag select • Ctrl+drag deselect • F focus • J join • Del remove"
+			hint = o.host.Messages.Label("editor.content.dragBoxHoldSpaceToRepositionShiftDrag", "Drag box (hold Space to reposition) • Shift+drag select • Ctrl+drag deselect • F focus • J join • Del remove")
 		}
 	case TabAnimations:
-		hint = "Select sprites on the canvas or click '+ All' to populate animation frames."
+		hint = o.host.Messages.Label("editor.content.selectSpritesOnTheCanvasOrClickAll", "Select sprites on the canvas or click '+ All' to populate animation frames.")
 	}
 	if el := o.el("canvasHint"); el != nil {
 		el.InnerLabel().SetText(hint)
@@ -408,19 +410,19 @@ func (o *SpriteEditorOverlay) syncAllUI() {
 }
 
 func (o *SpriteEditorOverlay) toggleIsSprite(e *document.Element) {
-	o.pushUndo("toggle sprite")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.toggle", "toggle sprite"))
 	o.meta.IsSprite = e.UI.ToCheckbox().IsChecked()
 	if o.meta.IsSprite {
-		o.setStatus("Texture marked as Sprite")
+		o.setStatus(o.host.Messages.Label("editor.content.textureMarkedAsSprite", "Texture marked as Sprite"))
 	} else {
-		o.setStatus("Texture set to standard mode")
+		o.setStatus(o.host.Messages.Label("editor.content.textureSetToStandardMode", "Texture set to standard mode"))
 	}
 }
 
 func (o *SpriteEditorOverlay) syncPPU() {
-	label := "Project PPU"
+	label := o.host.Messages.Label("editor.content.projectPpu", "Project PPU")
 	if o.meta.PixelsPerUnit > 0 {
-		label = "Override PPU"
+		label = o.host.Messages.Label("editor.content.overridePpu", "Override PPU")
 	}
 	o.el("ppuSource").InnerLabel().SetText(label)
 	value := o.meta.ResolvePPU(o.host.PixelsPerUnit())
@@ -429,21 +431,21 @@ func (o *SpriteEditorOverlay) syncPPU() {
 
 func (o *SpriteEditorOverlay) resetPPU(*document.Element) {
 	if o.meta.PixelsPerUnit != 0 {
-		o.pushUndo("inherit project PPU")
+		o.pushUndo(o.host.Messages.Label("editor.content.sprite.inherit", "inherit project PPU"))
 		o.meta.PixelsPerUnit = 0
 		o.syncPPU()
-		o.setStatus("Using project pixels per unit")
+		o.setStatus(o.host.Messages.Label("editor.content.usingProjectPixelsPerUnit", "Using project pixels per unit"))
 	}
 }
 
 func (o *SpriteEditorOverlay) changePPU(e *document.Element) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(e.UI.ToInput().Text()), 32)
 	if err != nil || !textures.ValidPPU(float32(v)) {
-		o.setStatus("Pixels per unit must be positive")
+		o.setStatus(o.host.Messages.Label("editor.content.pixelsPerUnitMustBePositive", "Pixels per unit must be positive"))
 	} else if float32(v) != o.meta.PixelsPerUnit {
-		o.pushUndo("change PPU")
+		o.pushUndo(o.host.Messages.Label("editor.content.sprite.changePPU", "change PPU"))
 		o.meta.PixelsPerUnit = float32(v)
-		o.setStatus(fmt.Sprintf("Texture PPU %g. Click Override PPU to restore the project value.", v))
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.ppu", "Texture PPU {value}. Click Override PPU to restore the project value.", localization.Args{"value": strconv.FormatFloat(v, 'f', -1, 32)}))
 	}
 	o.syncPPU()
 }
@@ -467,8 +469,8 @@ func (o *SpriteEditorOverlay) changeSliceScope(e *document.Element) {
 	val := e.UI.ToSelect().Value()
 	if val == "sprite" && (o.selectedSprite < 0 || o.selectedSprite >= len(o.meta.Sprites)) {
 		o.sliceScope = "texture"
-		e.UI.ToSelect().PickOptionByLabelWithoutEvent("Whole Texture")
-		o.setStatus("Select a sprite first to edit per-sprite nine-slice")
+		e.UI.ToSelect().PickOptionByLabelWithoutEvent("texture")
+		o.setStatus(o.host.Messages.Label("editor.content.selectASpriteFirstToEditPerSprite", "Select a sprite first to edit per-sprite nine-slice"))
 	} else {
 		o.sliceScope = val
 	}
@@ -477,7 +479,7 @@ func (o *SpriteEditorOverlay) changeSliceScope(e *document.Element) {
 }
 
 func (o *SpriteEditorOverlay) toggleNineSlice(e *document.Element) {
-	o.pushUndo("toggle nine-slice")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.toggleSlice", "toggle nine-slice"))
 	ptr := o.activeNineSlicePtr()
 	if e.UI.ToCheckbox().IsChecked() {
 		if *ptr == nil || !(*ptr).HasBorders() {
@@ -512,18 +514,18 @@ func (o *SpriteEditorOverlay) changeDisplayScale(e *document.Element) {
 	}
 	ns := o.meta.NineSlice
 	text, percent := strings.CutSuffix(strings.TrimSpace(e.UI.ToInput().Text()), "%")
-	v, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	v, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(text), ",", "."), 64)
 	if percent {
 		v /= 100
 	}
 	scale := float32(v)
 	switch {
 	case !ns.HasBorders():
-		o.setStatus("Enable nine-slicing or set an inset first.")
+		o.setStatus(o.host.Messages.Label("editor.content.enableNineSlicingOrSetAnInsetFirst", "Enable nine-slicing or set an inset first."))
 	case err != nil || !(scale > 0) || matrix.IsInf(scale, 0):
-		o.setStatus("Display scale must be a positive number or percentage.")
+		o.setStatus(o.host.Messages.Label("editor.content.displayScaleMustBeAPositiveNumberOr", "Display scale must be a positive number or percentage."))
 	case scale != ns.EffectiveDisplayScale():
-		o.pushUndo("change display scale")
+		o.pushUndo(o.host.Messages.Label("editor.content.sprite.scale", "change display scale"))
 		if scale == 1 {
 			scale = 0 // Omit the default in saved metadata.
 		}
@@ -534,7 +536,7 @@ func (o *SpriteEditorOverlay) changeDisplayScale(e *document.Element) {
 }
 
 func (o *SpriteEditorOverlay) changeNineSliceInput(*document.Element) {
-	o.pushUndo("edit nine-slice")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.editSlice", "edit nine-slice"))
 	b := o.activeNineSliceBounds()
 	parseInt := func(id string, limit int) int {
 		v, _ := strconv.Atoi(strings.TrimSpace(o.el(id).UI.ToInput().Text()))
@@ -622,7 +624,7 @@ func (o *SpriteEditorOverlay) updateNineSlicePreview() {
 	ns := o.currentSlice()
 	if !ns.HasBorders() {
 		prevEl.UI.Hide()
-		noteEl.InnerLabel().SetText("Drag a red handle inward to preview nine-slicing.")
+		noteEl.InnerLabel().SetText(o.host.Messages.Label("editor.content.dragARedHandleInwardToPreviewNine", "Drag a red handle inward to preview nine-slicing."))
 		return
 	}
 	pw, ph := float32(236), float32(64)
@@ -637,7 +639,8 @@ func (o *SpriteEditorOverlay) updateNineSlicePreview() {
 	bi := paint.BackgroundSlices(srcImg, ns)
 	raster, err := paint.RasterBorderImage(bi, pw, ph, matrix.Vec4Zero())
 	if err != nil {
-		noteEl.InnerLabel().SetText("Preview error: " + err.Error())
+		slog.Warn("nine-slice preview", "error", err)
+		noteEl.InnerLabel().SetText(o.host.Messages.Label("editor.content.sprite.preview", "Could not preview the nine-slice. Check the borders and display scale."))
 		return
 	}
 	// Reuse the preview texture while dragging instead of caching a new image
@@ -665,7 +668,7 @@ func (o *SpriteEditorOverlay) updateNineSlicePreview() {
 	prevEl.UI.Show()
 	prevEl.UI.Layout().Scale(pw, ph)
 	if ns.EffectiveDisplayScale() != 1 {
-		noteEl.InnerLabel().SetText(fmt.Sprintf("UI background corners at %g%%", ns.EffectiveDisplayScale()*100))
+		noteEl.InnerLabel().SetText(o.host.Messages.FormatLabel("editor.content.sprite.corners", "UI background corners at {percent}%", localization.Args{"percent": fmt.Sprintf("%g", ns.EffectiveDisplayScale()*100)}))
 	} else {
 		noteEl.InnerLabel().SetText(fmt.Sprintf("CSS: border-image-slice: %s", ns.BorderImageSliceCSS()))
 	}
@@ -723,7 +726,7 @@ func (o *SpriteEditorOverlay) runAutoDetect(*document.Element) {
 	}
 	opts.NamePrefix = sanitizePrefix(o.config.TextureName)
 	detected := textures.DetectSprites(o.img, opts)
-	o.pushUndo("auto-detect sprites")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.detect", "auto-detect sprites"))
 	o.meta.IsSprite = true
 	o.el("isSpriteCheck").UI.ToCheckbox().SetCheckedWithoutEvent(true)
 	o.meta.Sprites = textures.MergeWithExisting(o.meta.Sprites, detected)
@@ -732,14 +735,14 @@ func (o *SpriteEditorOverlay) runAutoDetect(*document.Element) {
 	o.rebuildSpriteList()
 	o.rebuildAnimList()
 	o.layoutCanvas()
-	o.setStatus(fmt.Sprintf("Auto-detected %d sprites", len(o.meta.Sprites)))
+	o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.found", "Auto-detected sprites: {count}", localization.Args{"count": len(o.meta.Sprites)}))
 }
 
 func (o *SpriteEditorOverlay) runGridSlice(*document.Element) {
 	cols, _ := strconv.Atoi(strings.TrimSpace(o.el("gridCols").UI.ToInput().Text()))
 	rows, _ := strconv.Atoi(strings.TrimSpace(o.el("gridRows").UI.ToInput().Text()))
 	if cols <= 0 || rows <= 0 {
-		o.setStatus("Enter positive Columns and Rows for grid slicing")
+		o.setStatus(o.host.Messages.Label("editor.content.enterPositiveColumnsAndRowsForGridSlicing", "Enter positive Columns and Rows for grid slicing"))
 		return
 	}
 	opts := textures.GridSliceOptions{
@@ -759,7 +762,7 @@ func (o *SpriteEditorOverlay) runGridSlice(*document.Element) {
 		}
 	}
 	sliced := textures.SliceGrid(o.img, o.img.Bounds().Dx(), o.img.Bounds().Dy(), opts)
-	o.pushUndo("grid slice")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.grid", "grid slice"))
 	o.meta.IsSprite = true
 	o.el("isSpriteCheck").UI.ToCheckbox().SetCheckedWithoutEvent(true)
 	o.meta.Sprites = textures.MergeWithExisting(o.meta.Sprites, sliced)
@@ -768,7 +771,7 @@ func (o *SpriteEditorOverlay) runGridSlice(*document.Element) {
 	o.rebuildSpriteList()
 	o.rebuildAnimList()
 	o.layoutCanvas()
-	o.setStatus(fmt.Sprintf("Grid sliced %d sprites (%dx%d)", len(o.meta.Sprites), cols, rows))
+	o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.gridCount", "Grid {grid} · Sprites sliced: {count}", localization.Args{"grid": fmt.Sprintf("%dx%d", cols, rows), "count": len(o.meta.Sprites)}))
 }
 
 func (o *SpriteEditorOverlay) selectSingleSprite(idx int) {
@@ -785,7 +788,7 @@ func (o *SpriteEditorOverlay) selectSpriteIndex(idx int, shift, ctrl bool) {
 	if idx < 0 || idx >= len(o.meta.Sprites) {
 		return
 	}
-	o.pushUndo("selection")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.selection", "selection"))
 	if ctrl {
 		if o.multiSelected[idx] {
 			delete(o.multiSelected, idx)
@@ -897,7 +900,7 @@ func (o *SpriteEditorOverlay) rebuildSpriteList() {
 		o.doc.RemoveElementWithoutApplyStyles(list.Children[len(list.Children)-1])
 	}
 	total := len(o.meta.Sprites)
-	o.el("spriteCountTitle").InnerLabel().SetText(fmt.Sprintf("Sprites (%d)", total))
+	o.el("spriteCountTitle").InnerLabel().SetText(fmt.Sprintf("%s (%d)", o.host.Messages.Label("editor.content.spritesTitle", "Sprites"), total))
 	maxPage := (max(1, total) - 1) / spriteListPageSize
 	if o.spritePage > maxPage {
 		o.spritePage = maxPage
@@ -974,7 +977,7 @@ func (o *SpriteEditorOverlay) editSelectedSprite(*document.Element) {
 	if o.selectedSprite < 0 || o.selectedSprite >= len(o.meta.Sprites) {
 		return
 	}
-	o.pushUndo("edit sprite")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.edit", "edit sprite"))
 	sp := &o.meta.Sprites[o.selectedSprite]
 	if name := strings.TrimSpace(o.el("spName").UI.ToInput().Text()); name != "" {
 		sp.Name = name
@@ -1006,7 +1009,7 @@ func (o *SpriteEditorOverlay) setSelectedPivot(px, py float32) {
 	if o.selectedSprite < 0 || o.selectedSprite >= len(o.meta.Sprites) {
 		return
 	}
-	o.pushUndo("set pivot")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.pivot", "set pivot"))
 	p := [2]float32{px, py}
 	o.meta.Sprites[o.selectedSprite].Pivot = &p
 	o.refreshSpriteSelectionUI()
@@ -1025,7 +1028,7 @@ func (o *SpriteEditorOverlay) deleteSelectedSprite(*document.Element) {
 	if len(indices) == 0 {
 		return
 	}
-	o.pushUndo("delete sprites")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.delete", "delete sprites"))
 	slices.Sort(indices)
 	for i := len(indices) - 1; i >= 0; i-- {
 		delIdx := indices[i]
@@ -1041,9 +1044,9 @@ func (o *SpriteEditorOverlay) deleteSelectedSprite(*document.Element) {
 	o.rebuildAnimList()
 	o.overlayDirty = true
 	if len(indices) == 1 {
-		o.setStatus("Deleted 1 sprite")
+		o.setStatus(o.host.Messages.Label("editor.content.deleted1Sprite", "Deleted 1 sprite"))
 	} else {
-		o.setStatus(fmt.Sprintf("Deleted %d sprites", len(indices)))
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.deleted", "Deleted {count} sprites", localization.Args{"count": len(indices)}))
 	}
 }
 
@@ -1055,10 +1058,10 @@ func (o *SpriteEditorOverlay) joinSelectedSprites(*document.Element) {
 		}
 	}
 	if len(indices) < 2 {
-		o.setStatus("Shift+click or Shift+drag to select 2 or more sprites to join")
+		o.setStatus(o.host.Messages.Label("editor.content.shiftClickOrShiftDragToSelect2", "Shift+click or Shift+drag to select 2 or more sprites to join"))
 		return
 	}
-	o.pushUndo("join sprites")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.join", "join sprites"))
 	slices.Sort(indices)
 	updated, keepIdx, removedKeys := textures.CombineSprites(o.meta.Sprites, indices)
 	if keepIdx < 0 {
@@ -1087,7 +1090,7 @@ func (o *SpriteEditorOverlay) joinSelectedSprites(*document.Element) {
 	o.rebuildSpriteList()
 	o.rebuildAnimList()
 	o.overlayDirty = true
-	o.setStatus(fmt.Sprintf("Joined %d sprites into %q (%dx%d)", len(indices), kept.Name, kept.Width, kept.Height))
+	o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.joined", "Joined {count} sprites into {name} ({size})", localization.Args{"count": len(indices), "name": strconv.Quote(kept.Name), "size": fmt.Sprintf("%dx%d", kept.Width, kept.Height)}))
 }
 
 func (o *SpriteEditorOverlay) pruneInvalidAnimationFrames() {
@@ -1124,7 +1127,7 @@ func (o *SpriteEditorOverlay) uniqueAnimName(base string) string {
 
 func (o *SpriteEditorOverlay) createClipFromSelected(*document.Element) {
 	if len(o.meta.Sprites) == 0 {
-		o.setStatus("Detect or draw sprites before creating an animation clip")
+		o.setStatus(o.host.Messages.Label("editor.content.detectOrDrawSpritesBeforeCreatingAnAnimation", "Detect or draw sprites before creating an animation clip"))
 		return
 	}
 	var indices []int
@@ -1150,7 +1153,7 @@ func (o *SpriteEditorOverlay) createClipFromSelected(*document.Element) {
 		Loop:   "loop",
 		Frames: frames,
 	}
-	o.pushUndo("create clip")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.createClip", "create clip"))
 	o.meta.IsSprite = true
 	o.el("isSpriteCheck").UI.ToCheckbox().SetCheckedWithoutEvent(true)
 	o.meta.Animations = append(o.meta.Animations, clip)
@@ -1159,11 +1162,11 @@ func (o *SpriteEditorOverlay) createClipFromSelected(*document.Element) {
 	o.animLastFrame = -1
 	o.rebuildAnimList()
 	o.setTab(TabAnimations)
-	o.setStatus(fmt.Sprintf("Created clip %q with %d frames", clip.Name, len(frames)))
+	o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.created", "Created clip {name} · Frames: {count}", localization.Args{"name": strconv.Quote(clip.Name), "count": len(frames)}))
 }
 
 func (o *SpriteEditorOverlay) newAnimClip(*document.Element) {
-	o.pushUndo("new clip")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.newClip", "new clip"))
 	clip := textures.SpriteAnimation{
 		Name: o.uniqueAnimName("clip"),
 		FPS:  textures.DefaultAnimationFPS,
@@ -1195,13 +1198,13 @@ func (o *SpriteEditorOverlay) rebuildAnimList() {
 	for len(list.Children) > 1 {
 		o.doc.RemoveElementWithoutApplyStyles(list.Children[len(list.Children)-1])
 	}
-	o.el("animCountTitle").InnerLabel().SetText(fmt.Sprintf("Animation Clips (%d)", len(o.meta.Animations)))
+	o.el("animCountTitle").InnerLabel().SetText(fmt.Sprintf("%s (%d)", o.host.Messages.Label("editor.content.clipsTitle", "Animation Clips"), len(o.meta.Animations)))
 	if len(o.meta.Animations) > 0 {
 		rows := o.doc.DuplicateElementRepeatWithoutApplyStyles(tmpl, len(o.meta.Animations))
 		for i, a := range o.meta.Animations {
 			rows[i].SetAttribute("data-index", strconv.Itoa(i))
 			rows[i].Children[0].InnerLabel().SetText(a.Name)
-			rows[i].Children[1].InnerLabel().SetText(fmt.Sprintf("%df", len(a.Frames)))
+			rows[i].Children[1].InnerLabel().SetText(o.host.Messages.FormatLabel("editor.content.sprite.frameBadge", "{count}f", localization.Args{"count": len(a.Frames)}))
 			rows[i].UI.Show()
 		}
 	}
@@ -1235,14 +1238,7 @@ func (o *SpriteEditorOverlay) refreshAnimSelectionUI() {
 	o.el("animName").UI.ToInput().SetTextWithoutEvent(a.Name)
 	o.el("animFPS").UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(a.EffectiveFPS()), 'f', -1, 32))
 	loop := a.EffectiveLoop()
-	loopLabel := "Loop"
-	switch loop {
-	case "once":
-		loopLabel = "Once"
-	case "pingpong":
-		loopLabel = "Ping-Pong"
-	}
-	o.el("animLoop").UI.ToSelect().PickOptionByLabelWithoutEvent(loopLabel)
+	o.el("animLoop").UI.ToSelect().PickOptionByLabelWithoutEvent(loop)
 	o.rebuildAnimFrameList()
 	o.refreshAnimPreviewFrame(true)
 }
@@ -1279,7 +1275,7 @@ func (o *SpriteEditorOverlay) editSelectedAnim(*document.Element) {
 	if o.selectedAnim < 0 || o.selectedAnim >= len(o.meta.Animations) {
 		return
 	}
-	o.pushUndo("edit clip")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.editClip", "edit clip"))
 	a := &o.meta.Animations[o.selectedAnim]
 	if name := strings.TrimSpace(o.el("animName").UI.ToInput().Text()); name != "" {
 		a.Name = name
@@ -1294,9 +1290,9 @@ func (o *SpriteEditorOverlay) editSelectedAnim(*document.Element) {
 func (o *SpriteEditorOverlay) toggleAnimPlay(*document.Element) {
 	o.animPlaying = !o.animPlaying
 	if o.animPlaying {
-		o.el("animPlayBtn").InnerLabel().SetText("Pause")
+		o.el("animPlayBtn").InnerLabel().SetText(o.host.Messages.Label("editor.content.pause", "Pause"))
 	} else {
-		o.el("animPlayBtn").InnerLabel().SetText("Play")
+		o.el("animPlayBtn").InnerLabel().SetText(o.host.Messages.Label("editor.content.play", "Play"))
 	}
 }
 
@@ -1304,7 +1300,7 @@ func (o *SpriteEditorOverlay) addSelectedToAnim(*document.Element) {
 	if o.selectedAnim < 0 || o.selectedAnim >= len(o.meta.Animations) {
 		return
 	}
-	o.pushUndo("add frames")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.addFrames", "add frames"))
 	var indices []int
 	for idx := range o.multiSelected {
 		if idx >= 0 && idx < len(o.meta.Sprites) {
@@ -1325,7 +1321,7 @@ func (o *SpriteEditorOverlay) addAllToAnim(*document.Element) {
 	if o.selectedAnim < 0 || o.selectedAnim >= len(o.meta.Animations) {
 		return
 	}
-	o.pushUndo("add all frames")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.addAll", "add all frames"))
 	for _, sp := range o.meta.Sprites {
 		o.meta.Animations[o.selectedAnim].Frames = append(
 			o.meta.Animations[o.selectedAnim].Frames,
@@ -1340,7 +1336,7 @@ func (o *SpriteEditorOverlay) moveFrameUp(e *document.Element) {
 	if err != nil || o.selectedAnim < 0 || idx <= 0 || idx >= len(o.meta.Animations[o.selectedAnim].Frames) {
 		return
 	}
-	o.pushUndo("reorder frame")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.reorder", "reorder frame"))
 	frames := o.meta.Animations[o.selectedAnim].Frames
 	frames[idx-1], frames[idx] = frames[idx], frames[idx-1]
 	o.rebuildAnimFrameList()
@@ -1352,7 +1348,7 @@ func (o *SpriteEditorOverlay) moveFrameDown(e *document.Element) {
 	if err != nil || o.selectedAnim < 0 || idx < 0 || idx+1 >= len(o.meta.Animations[o.selectedAnim].Frames) {
 		return
 	}
-	o.pushUndo("reorder frame")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.reorder", "reorder frame"))
 	frames := o.meta.Animations[o.selectedAnim].Frames
 	frames[idx+1], frames[idx] = frames[idx], frames[idx+1]
 	o.rebuildAnimFrameList()
@@ -1364,7 +1360,7 @@ func (o *SpriteEditorOverlay) removeAnimFrame(e *document.Element) {
 	if err != nil || o.selectedAnim < 0 || idx < 0 || idx >= len(o.meta.Animations[o.selectedAnim].Frames) {
 		return
 	}
-	o.pushUndo("remove frame")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.remove", "remove frame"))
 	a := &o.meta.Animations[o.selectedAnim]
 	a.Frames = slices.Delete(a.Frames, idx, idx+1)
 	o.animLastFrame = -1
@@ -1375,7 +1371,7 @@ func (o *SpriteEditorOverlay) deleteSelectedAnim(*document.Element) {
 	if o.selectedAnim < 0 || o.selectedAnim >= len(o.meta.Animations) {
 		return
 	}
-	o.pushUndo("delete clip")
+	o.pushUndo(o.host.Messages.Label("editor.content.sprite.deleteClip", "delete clip"))
 	o.meta.Animations = slices.Delete(o.meta.Animations, o.selectedAnim, o.selectedAnim+1)
 	if o.selectedAnim >= len(o.meta.Animations) {
 		o.selectedAnim = len(o.meta.Animations) - 1
@@ -1434,7 +1430,7 @@ func (o *SpriteEditorOverlay) clickCancel(*document.Element) {
 func (o *SpriteEditorOverlay) clickSave(*document.Element) {
 	if err := o.meta.Validate(); err != nil {
 		slog.Warn("invalid sprite metadata", "error", err)
-		o.setStatus("Validation error: " + err.Error())
+		o.setStatus(spriteDiagnostic(o.host.Messages, err))
 		return
 	}
 	out := o.meta.Clone()

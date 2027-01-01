@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -67,7 +68,7 @@ func (w *Workspace) effectField(e *document.Element) {
 	case "vfxSeed":
 		seed, err := strconv.ParseUint(text, 10, 64)
 		if err != nil {
-			w.message("Use an unsigned integer seed")
+			w.message(w.Host.Messages.Label("editor.vfx.useAnUnsignedIntegerSeed", "Use an unsigned integer seed"))
 			w.refreshPending = true
 			return
 		}
@@ -76,7 +77,7 @@ func (w *Workspace) effectField(e *document.Element) {
 		axis := strings.Index("XYZ", strings.TrimPrefix(id, "wind"))
 		n, err := inspectorNumber(text)
 		if err != nil || axis < 0 {
-			w.message("Enter a finite wind speed")
+			w.message(w.Host.Messages.Label("editor.vfx.enterAFiniteWindSpeed", "Enter a finite wind speed"))
 			w.refreshPending = true
 			return
 		}
@@ -173,11 +174,11 @@ func (w *Workspace) addMarker() {
 	field := w.element("newMarker").UI.ToInput()
 	name := strings.TrimSpace(field.Text())
 	if name == "" {
-		w.message("Enter a marker name")
+		w.message(w.Host.Messages.Label("editor.vfx.enterAMarkerName", "Enter a marker name"))
 		return
 	}
 	if _, ok := w.model.Effect().Markers[name]; ok {
-		w.message("That marker already exists")
+		w.message(w.Host.Messages.Label("editor.vfx.thatMarkerAlreadyExists", "That marker already exists"))
 		return
 	}
 	if w.edit(func(f *vfx.Effect) { f.Markers[name] = matrix.Float(w.player.seconds()) }) {
@@ -201,7 +202,7 @@ func (w *Workspace) markerAction(e *document.Element) {
 	default:
 		next, err := inspectorNumber(e.UI.ToInput().Text())
 		if err != nil {
-			w.message("Enter the marker time in seconds")
+			w.message(w.Host.Messages.Label("editor.vfx.enterTheMarkerTimeInSeconds", "Enter the marker time in seconds"))
 			w.refreshPending = true
 			return
 		}
@@ -243,7 +244,7 @@ func (w *Workspace) refreshTimeline() {
 	if !slices.Equal(triggers, w.triggers) {
 		w.triggers = triggers
 		trigger.ClearOptions()
-		trigger.AddOption("No trigger", "")
+		trigger.AddOption(w.Host.Messages.Label("editor.vfx.noTrigger", "No trigger"), "")
 		for _, name := range triggers {
 			trigger.AddOption(name, name)
 		}
@@ -262,7 +263,7 @@ func (w *Workspace) refreshTimeline() {
 		w.recipes = recipes
 		sel.ClearOptions()
 		for _, recipe := range recipes {
-			sel.AddOption(strings.TrimPrefix(recipe, "builtin/"), recipe)
+			sel.AddOption(w.recipeLabel(recipe), recipe)
 		}
 		sel.PickOptionWithoutEvent(max(0, slices.Index(recipes, prev)))
 	}
@@ -286,7 +287,7 @@ func (w *Workspace) refreshTimeline() {
 			label = strings.TrimPrefix(l.Name, l.Group+"/") + "  · " + l.Group
 		}
 		if l.Locked {
-			label = "[L] " + label
+			label = w.Host.Messages.FormatLabel("editor.vfx.status.locked", "[L] {layer}", localization.Args{"layer": label})
 		}
 		row.Children[0].InnerLabel().SetText(label)
 		row.Children[0].SetAttribute("title", label)

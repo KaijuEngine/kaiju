@@ -2,6 +2,7 @@ package mesh_terrain_workspace
 
 import (
 	"fmt"
+	"kaijuengine.com/localization"
 	"maps"
 	"slices"
 	"strconv"
@@ -52,7 +53,7 @@ func (v *terrainViewport) syncCamera() {
 	width, height := v.view.Target().Size()
 	pose := matrix.Vec3{matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch()), c.Zoom()}
 	if width != p.width || height != p.height {
-		v.w.label("sampleHeading", fmt.Sprintf("Sample surface  %d x %d", width, height))
+		v.w.label("sampleHeading", v.w.messages().FormatLabel("editor.terrain.report.sample", "Sample surface  {x} x {y}", localization.Args{"x": width, "y": height}))
 		v.writeCameraNumbers("samplePixel", matrix.Float(width)*.5, matrix.Float(height)*.5)
 		if p.width == 0 {
 			eye, direction := c.Position(), cameras.ViewForward(c)
@@ -81,23 +82,23 @@ func (v *terrainViewport) syncDisplay() {
 	s := w.previewSession()
 	v.syncRVTPicker(s)
 	if p.sampled != nil && (p.sampled != s || p.revision != s.Revision) {
-		w.label("sampleInfo", "Surface changed. Sample again.")
+		w.label("sampleInfo", w.messages().Label("editor.terrain.surfaceChangedSampleAgain", "Surface changed. Sample again."))
 		p.sampled = nil
 	}
 	names := slices.Sorted(maps.Keys(s.Mesh.Weights))
 	channel := w.el("cameraChannel").UI.ToSelect()
 	if p.channels == nil || !slices.Equal(p.channels, names) {
 		channel.ClearOptions()
-		channel.AddOption("Automatic", "")
+		channel.AddOption(w.messages().Label("editor.terrain.automatic", "Automatic"), "")
 		for _, name := range names {
 			channel.AddOption(name, name)
 		}
 		p.channels = append([]string{}, names...)
 	}
 	channel.PickOptionWithoutEvent(slices.Index(names, v.channel) + 1)
-	current := "Preview camera"
+	current := terrainFeedback(w.messages(), "Preview camera")
 	if v.surfaceMode() == mask {
-		current = "Mask  " + v.weightChannel()
+		current = terrainLabel(w.messages(), "Mask") + "  " + v.weightChannel()
 	}
 	w.label("cameraHeading", current)
 }
@@ -140,11 +141,11 @@ func (v *terrainViewport) cameraControl(action string) {
 		w.show("cameraPanel", v.panel.open, "group")
 		w.el("stack").UIPanel.ResetScroll()
 		if v.panel.open {
-			w.label("sampleInfo", "Sample the visible surface.")
+			w.label("sampleInfo", w.messages().Label("editor.terrain.sampleTheVisibleSurface", "Sample the visible surface."))
 			picker := w.el("cameraMode").UI.ToSelect()
 			picker.ClearOptions()
 			for _, name := range displayNames {
-				picker.AddOption(name, name)
+				picker.AddOption(terrainLabel(w.messages(), name), name)
 			}
 			v.applyPendingFrame()
 			v.syncDisplay()
@@ -220,7 +221,7 @@ func (v *terrainViewport) cameraControl(action string) {
 		}
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		v.panel.angles = matrix.Vec3{}
 		v.syncCamera()
 		v.syncDisplay()

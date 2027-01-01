@@ -9,12 +9,17 @@ import (
 	"errors"
 	"image/png"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"golang.org/x/image/font"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/engine"
 )
 
 // Drive the real session dispatch with a synchronous stand-in for the UI
@@ -143,6 +148,26 @@ func TestPlaytestArtifacts(t *testing.T) {
 			t.Fatal(r.Data)
 		}
 	}
+	// A localized comparison only changes the painted captions.
+	const comparison = `{"target":"playtest","jobId":"ABC","checkpoints":["west"],"against":"ABC"}`
+	before, err := h(t.Context(), "capture", json.RawMessage(comparison))
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, err := loadEditorMessages(os.DirFS(".."), "", "fr-CA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed.host = &engine.Host{Messages: messages}
+	after, err := h(t.Context(), "capture", json.RawMessage(comparison))
+	ed.host = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before.Data, after.Data) || bytes.Equal(before.PNG, after.PNG) {
+		t.Fatal("localized captions must change the sheet and preserve comparison metadata")
+	}
+
 	for _, bad := range []string{`"checkpoints":[]`, `"checkpoints":["west","west"]`, `"checkpoints":["../west"]`, `"checkpoints":["west"],"against":"other"`, `"checkpoints":["west"],"maxError":0.1`, `"checkpoints":["west"],"columns":5`, `"checkpoints":["west"],"checkpoint":"west"`} {
 		if _, err := h(t.Context(), "capture", json.RawMessage(`{"target":"playtest","jobId":"ABC",`+bad+`}`)); err == nil {
 			t.Errorf("accepted %s", bad)
@@ -245,5 +270,26 @@ func TestPlaytestFailedJobWithoutFrames(t *testing.T) {
 	}
 	if _, err := job.readPlaytest(args, true); err == nil {
 		t.Fatal("no image should be available")
+	}
+}
+
+func TestLocalizedPlaytestSheetFont(t *testing.T) {
+	m, err := loadEditorMessages(os.DirFS(".."), "", "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	face, err := playtestSheetFace(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer face.Close()
+	for _, r := range "ÁÉÈÎÑÇßüãõ" {
+		if _, ok := face.GlyphAdvance(r); !ok {
+			t.Errorf("missing report glyph %q", r)
+		}
+	}
+	caption := sheetCaption(face, strings.Repeat("Référence – Änderungsprüfung ", 7))
+	if !utf8.ValidString(caption) || !strings.HasSuffix(caption, "...") || font.MeasureString(face, caption).Ceil() > cellW-12 {
+		t.Fatalf("invalid or overflowing caption %q", caption)
 	}
 }

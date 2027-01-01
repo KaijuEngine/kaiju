@@ -64,6 +64,7 @@ func (s *spatialDrawing) load(host *engine.Host, models *kaiju_mesh.MeshReader) 
 		// accumulated while the far mesh was active.
 		s.pending.Mesh, err = loadDrawingMesh(host, s.source.Mesh, models)
 		if err == nil {
+			s.pending.Mesh = instantiateMesh(host, s.owner, s.pending.Mesh, s.pending.ShaderData)
 			host.Drawings.AddDrawing(*s.pending)
 			s.draw = s.pending.ShaderData
 			s.pending = nil

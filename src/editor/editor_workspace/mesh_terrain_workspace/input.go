@@ -321,9 +321,9 @@ func (v *terrainViewport) update(dt float64) {
 				v.elements.Locked = !v.elements.Locked
 				v.syncElements()
 				if v.elements.Locked {
-					w.status("Selection locked. Press U to unlock.")
+					w.status(w.messages().Label("editor.terrain.selectionLockedPressUToUnlock", "Selection locked. Press U to unlock."))
 				} else {
-					w.status("Selection unlocked.")
+					w.status(w.messages().Label("editor.terrain.selectionUnlocked", "Selection unlocked."))
 				}
 			case hid.KeyboardKeyDelete:
 				if len(v.elements.IDs) > 0 && w.preview == nil && (w.op.Tool == "inspect" || w.op.Tool == "transform") {
@@ -476,7 +476,7 @@ func (v *terrainViewport) update(dt float64) {
 	if v.drag != nil && (left || !oneClick && v.drag.nextStamp(w.op.Brush, moved, dt)) {
 		if err := v.stroke(hit, ray, kb.HasShift(), kb.HasCtrlOrMeta()); err != nil {
 			v.finishStroke(true)
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 		}
 	}
 	if oneClick {

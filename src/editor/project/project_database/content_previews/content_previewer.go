@@ -227,6 +227,13 @@ func (p *ContentPreviewer) previewExists(id string) bool {
 	return p.ed.ProjectFileSystem().Exists(p.previewPath(id))
 }
 
+// Idle reports whether thumbnail generation has released its project files.
+func (p *ContentPreviewer) Idle() bool {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	return !p.inProc && len(p.pending) == 0
+}
+
 func (p *ContentPreviewer) nextPreview() {
 	defer tracing.NewRegion("ContentPreviewer.nextPreview").End()
 	id := ""

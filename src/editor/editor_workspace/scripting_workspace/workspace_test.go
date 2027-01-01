@@ -2,6 +2,7 @@ package scripting_workspace
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -90,5 +92,64 @@ func TestRecordSuccessfulSpawn(t *testing.T) {
 	ext, err := editor_plugin.ScaffoldLuaExtension(t.Context(), filepath.Join(t.TempDir(), "spawn"), "local.spawn", "Recorded Spawn", got)
 	if err != nil || !strings.Contains(ext.Source, got) {
 		t.Fatalf("could not turn recorded Lua into an extension: %v", err)
+	}
+}
+
+func TestLocalizedVariationSummaryPreservesScript(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := variation{Name: "Variation {title}", Script: "-- Added {value}\nreturn 'Source'", Changes: map[string][]string{"added": {"entity.id"}}}
+	en := v.summary(m)
+	if err := m.SetLocale("de"); err != nil {
+		t.Fatal(err)
+	}
+	got := v.summary(m)
+	if got == en || !strings.Contains(got, v.Name) || !strings.Contains(got, "entity.id") || !strings.HasSuffix(got, v.Script) {
+		t.Fatal(got)
+	}
+}
+
+func TestLocalizedParameterHints(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetLocale("de"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fieldHint(m, session.Args{"type": "material"}); got == "Material ID" || strings.Contains(got, "editor.studio.") {
+		t.Fatal(got)
+	}
+	if got := fieldHint(m, session.Args{"type": "float", "min": 0.25}); !strings.Contains(got, "0.25") {
+		t.Fatal(got)
+	}
+}
+
+func TestLocalizedReferencePreservesExamples(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetLocale("fr-CA"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, example string }{
+		{"params", "kaiju.params()"},
+		{"viewport.configure", "kaiju.viewport.configure{grid={visible=true, color={1,1,1}}}"},
+		{"history", "kaiju.history.transaction('label',function() ... end)."},
+	} {
+		source := tc.example + " English text"
+		if got := referenceUsage(m, tc.name, source); !strings.Contains(got, tc.example) || strings.Contains(got, "English text") {
+			t.Errorf("%s reference: %q", tc.name, got)
+		}
+	}
+	const capture = "kaiju.render.capture(options) or kaiju.test.capture(options) requests one PNG after commit."
+	if got := referenceUsage(m, "render.capture", capture); !strings.Contains(got, "kaiju.render.capture(options) ou kaiju.test.capture(options)") {
+		t.Fatal(got)
+	}
+	if got := referenceUsage(m, "custom.capture", capture); got != capture {
+		t.Fatal(got)
 	}
 }

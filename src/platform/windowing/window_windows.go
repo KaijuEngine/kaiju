@@ -132,8 +132,12 @@ func (w *Window) processWin32Event(e win32.Event) {
 			w.Mouse.MoveTo(float32(e.X), float32(e.Y), float32(w.width), float32(w.height))
 		}
 		w.processMouseButtonEvent(&MouseButtonWindowEvent{buttonId: e.Button, action: buttonAction(e.Down), x: e.X, y: e.Y})
+	case win32.Text:
+		if !w.scriptedInput {
+			w.Keyboard.CommitUTF16(uint16(e.Button))
+		}
 	case win32.Key:
-		w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{buttonId: e.Button, action: buttonAction(e.Down)})
+		w.nativeKeyboardButton(&KeyboardButtonWindowEvent{buttonId: e.Button, action: buttonAction(e.Down)})
 	case win32.Gamepad:
 		c := e.Gamepad
 		connection := windowEventGamepadConnectionTypeDisconnected

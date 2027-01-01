@@ -21,19 +21,19 @@
 	<div class="backdrop"></div>
 	<div class="modal" onmiss="clickMiss">
 		<div class="edPanelTitle modalHeader">
-			<div class="modalTitle">References</div>
+			<div class="modalTitle">{{t "editor.dialog.references" "References"}}</div>
 			<span id="resultCount" class="pickerMeta">&#x200B;</span>
-			<button onclick="copyReferences" title="Copy the reference tree including IDs">Copy references</button>
-			<button class="icon modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
+			<button onclick="copyReferences" title="{{t "editor.dialog.copyReferencesHelp" "Copy the reference tree including IDs"}}">{{t "editor.dialog.copyReferences" "Copy references"}}</button>
+			<button class="icon modalClose" title="{{t "editor.close" "Close"}}" onclick="clickMiss">&#xE5CD;</button>
 		</div>
 		<div id="entryList" class="pickerList">
-			<div id="status" class="pickerMessage">Searching for references...</div>
+			<div id="status" class="pickerMessage">{{t "editor.dialog.searchReferences" "Searching for references..."}}</div>
 			<div id="entryTemplate" class="entry">
 				<div class="pickerRow">
-					<span class="name">Name</span>
-					<span class="pickerMeta">Source</span>
-					<button title="Copy this ID or source path">Copy ID</button>
-					<button title="Open this source or select the Stage entity">Open</button>
+					<span class="name">{{t "editor.name" "Name"}}</span>
+					<span class="pickerMeta">{{t "editor.dialog.source" "Source"}}</span>
+					<button title="{{t "editor.dialog.copyIDHelp" "Copy this ID or source path"}}">{{t "editor.dialog.copyID" "Copy ID"}}</button>
+					<button title="{{t "editor.dialog.openHelp" "Open this source or select the Stage entity"}}">{{t "editor.dialog.open" "Open"}}</button>
 				</div>
 			</div>
 		</div>

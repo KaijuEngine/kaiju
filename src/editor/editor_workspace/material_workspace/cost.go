@@ -47,8 +47,8 @@ func costOverlay(program m.Program, scope string, d m.Document) (map[string]int,
 	return nodes, layers
 }
 func (w *Workspace) costToggle(r controls) {
-	r.check("IR cost overlay", "Show compiled shader operation counts on nodes and layers. Shared work counts only at its first origin. These counts do not measure GPU time.", w.quality.overlay, func(v bool) { w.quality.overlay = v; w.graph.Refresh(); w.refresh() })
+	r.check(r.w.messages().Label("editor.panel.iRCostOverlay", "IR cost overlay"), w.messages().Label("editor.material.help.cost.cost", "Show compiled shader operation counts on nodes and layers. Shared work counts only at its first origin. These counts do not measure GPU time."), w.quality.overlay, func(v bool) { w.quality.overlay = v; w.graph.Refresh(); w.refresh() })
 	if w.quality.overlay {
-		r.hint("Graph and Layers show IR counts. Shared work is charged to its first origin.")
+		r.hint(w.messages().Label("editor.material.help.cost.ir", "Graph and Layers show IR counts. Shared work is charged to its first origin."))
 	}
 }

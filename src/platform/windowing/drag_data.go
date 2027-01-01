@@ -37,6 +37,9 @@ func UpdateDragData(sender *Window, x, y int) {
 	}
 	sx, sy := sender.ToScreenPosition(x, y)
 	dragData.DragUpdate()
+	if sender.surfaceLocal {
+		return
+	}
 	if w, ok := FindWindowAtPoint(sx, sy); ok {
 		if w != sender {
 			lx, ly := w.ToLocalPosition(sx, sy)
@@ -50,7 +53,7 @@ func UpdateDragData(sender *Window, x, y int) {
 }
 
 func UpdateDragDrop(sender *Window, x, y int) {
-	if dragData == nil {
+	if sender.surfaceLocal || dragData == nil {
 		return
 	}
 	sx, sy := sender.ToScreenPosition(x, y)

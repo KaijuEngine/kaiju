@@ -3,8 +3,8 @@ package vfx
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -35,7 +35,7 @@ func (k *CurveKey) UnmarshalJSONFrom(d *jsontext.Decoder) error {
 		return err
 	}
 	if raw.Time == nil {
-		return fmt.Errorf("curve key requires time")
+		return localization.Errorf("curve key requires time")
 	}
 	*k = CurveKey{*raw.Time, raw.Ease, raw.Handles}
 	return nil
@@ -46,28 +46,28 @@ func validateKeys(field string, keys []CurveKey, n int) error {
 		return nil
 	}
 	if len(keys) != n {
-		return fmt.Errorf("appearance.%sKeys needs one entry per %s value (%d)", field, field, n)
+		return localization.Errorf("appearance.%sKeys needs one entry per %s value (%d)", field, field, n)
 	}
 	for i, k := range keys {
 		if !(k.Time >= 0 && k.Time <= 1) || i > 0 && k.Time <= keys[i-1].Time {
-			return fmt.Errorf("appearance.%sKeys[%d].time must increase strictly in [0,1]", field, i)
+			return localization.Errorf("appearance.%sKeys[%d].time must increase strictly in [0,1]", field, i)
 		}
 		if k.Ease != "bezier" && k.Handles != (matrix.Vec4{}) {
-			return fmt.Errorf("appearance.%sKeys[%d].handles requires bezier easing", field, i)
+			return localization.Errorf("appearance.%sKeys[%d].handles requires bezier easing", field, i)
 		}
 		if i == n-1 && k.Ease != "" && k.Ease != "linear" {
-			return fmt.Errorf("appearance.%sKeys[%d] has no following segment to ease", field, i)
+			return localization.Errorf("appearance.%sKeys[%d] has no following segment to ease", field, i)
 		}
 		switch k.Ease {
 		case "", "linear", "step", "smooth", "in", "out":
 		case "bezier":
 			for _, v := range k.Handles {
 				if !(v >= 0 && v <= 1) {
-					return fmt.Errorf("appearance.%sKeys[%d].handles must be in [0,1]", field, i)
+					return localization.Errorf("appearance.%sKeys[%d].handles must be in [0,1]", field, i)
 				}
 			}
 		default:
-			return fmt.Errorf("appearance.%sKeys[%d] has unknown ease %q", field, i, k.Ease)
+			return localization.Errorf("appearance.%sKeys[%d] has unknown ease %q", field, i, k.Ease)
 		}
 	}
 	return nil
@@ -91,10 +91,10 @@ func (p *layerPlan) compileCurves(a *Appearance) error {
 		opacity = matrix.Vec2One()
 	}
 	if !(size[0] >= 0 && size[0] <= size[1] && size[1] <= 1) {
-		return fmt.Errorf("appearance.sizeRange requires ordered multipliers in [0,1]")
+		return localization.Errorf("appearance.sizeRange requires ordered multipliers in [0,1]")
 	}
 	if !(opacity[0] >= 0 && opacity[0] <= opacity[1] && opacity[1] <= 1) {
-		return fmt.Errorf("appearance.opacityRange requires ordered multipliers in [0,1]")
+		return localization.Errorf("appearance.opacityRange requires ordered multipliers in [0,1]")
 	}
 	if size != matrix.Vec2One() || opacity != matrix.Vec2One() {
 		p.variation = &styleVariation{size, opacity}

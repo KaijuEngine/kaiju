@@ -29,11 +29,13 @@ import (
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine_entity_data/content_id"
 	audioData "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	materialData "kaijuengine.com/engine_entity_data/engine_entity_data_material"
+	skinData "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -301,6 +303,9 @@ func RunProductionWorker() error {
 		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
 	}
 	assets := &previewAssets{config: cfg, studio: r.Studio}
+	if err := d.Cache.UsePreviewMeshes(d.Files); err != nil {
+		return err
+	}
 	assets.Pfs = d.Files
 	assets.SetProjectContentIndex(d.Cache.List())
 	if r.Compression != nil {
@@ -456,6 +461,25 @@ func (r *productionRequest) loadStage(host *engine.Host, cam *cameras.StandardCa
 				if _, err := stages.SetupMeshWithTextures(e, host, s, &models, vt.UsesDynamicTextures()); err != nil {
 					return fmt.Errorf("%s: %w", s.Name, err)
 				}
+				for _, b := range s.DataBinding {
+					if b.RegistraionKey != skinData.BindingKey() {
+						continue
+					}
+					var cfg skinData.SkinAnimationEntityData
+					raw, err := json.Marshal(b.Fields)
+					if err != nil {
+						return err
+					}
+					if err = json.Unmarshal(raw, &cfg); err != nil {
+						return fmt.Errorf("animation %s: %w", s.Name, err)
+					}
+					if cfg.MeshId == "" {
+						cfg.MeshId = content_id.Mesh(s.Mesh)
+					}
+					if err = cfg.ApplyInitialPose(e, host); err != nil {
+						return fmt.Errorf("pose %s: %w", s.Name, err)
+					}
+				}
 				if vt.Enabled {
 					if err := materialData.BindTerrainVT(host, e, vt); err != nil {
 						return fmt.Errorf("terrain texture %s: %w", s.Name, err)
@@ -465,6 +489,12 @@ func (r *productionRequest) loadStage(host *engine.Host, cam *cameras.StandardCa
 					mesh, ok := host.MeshCache().FindMesh(s.Mesh)
 					if !ok {
 						return fmt.Errorf("missing bounds for %s", s.Name)
+					}
+					for _, v := range e.NamedData(kaiju_mesh.MorphMeshKey) {
+						if instance, ok := v.(*rendering.Mesh); ok {
+							mesh = instance
+							break
+						}
 					}
 					box := mesh.Bounds().Transform(e.Transform.WorldMatrix())
 					if haveBounds {

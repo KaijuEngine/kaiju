@@ -204,6 +204,115 @@ func TestGLTFNormalizedUnsignedByteVertexColors(t *testing.T) {
 	}
 }
 
+func TestGLTFSecondaryUVWithMorphAndMirroredTangents(t *testing.T) {
+	b := gltfTestBuilder{}
+	pos := b.addMorphAccessor([]matrix.Vec3{{}, {1, 0, 0}, {0, 1, 0}})
+	delta := b.addMorphAccessor([]matrix.Vec3{{}, {0, 0, 2}, {}})
+	uv0 := b.addFloatAccessor([]byte{0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0}, 0, 5123, 3, "VEC2")
+	uv1 := b.addAccessor(b.addBufferView([]byte{255, 0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0}, 4), 0, 5121, 3, "VEC2")
+	b.accessors[uv0]["normalized"] = true
+	b.accessors[uv1]["normalized"] = true
+	doc := map[string]any{
+		"asset":       map[string]any{"version": "2.0"},
+		"buffers":     []map[string]any{{"uri": "m.bin", "byteLength": len(b.data)}},
+		"bufferViews": b.bufferViews, "accessors": b.accessors,
+		"nodes":     []map[string]any{{"mesh": 0}},
+		"materials": []map[string]any{{"normalTexture": map[string]any{"index": 0, "extensions": map[string]any{"KHR_texture_transform": map[string]any{"texCoord": 1}}}}},
+		"meshes": []map[string]any{{"primitives": []map[string]any{{
+			"attributes": map[string]int{"POSITION": pos, "TEXCOORD_0": uv0, "TEXCOORD_1": uv1},
+			"material":   0, "targets": []map[string]int{{"POSITION": delta}},
+		}}}},
+	}
+	load := func() (load_result.Result, error) {
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return GLTFWithOptions("m.gltf", assets.NewMockDB(map[string][]byte{"m.gltf": data, "m.bin": b.data}), GLTFLoadOptions{})
+	}
+	result, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mesh := result.Meshes[0]
+	if !mesh.HasUV1 || mesh.Verts[2].UV1() != (matrix.Vec2{1, 1}) || mesh.Verts[1].UV0[0] != matrix.Float(255)/65535 || mesh.MorphTargets[0].Positions[1][2] != 2 {
+		t.Fatalf("UV channels and morph must stay independent: %+v", mesh)
+	}
+	if got := mesh.Verts[1].Tangent; got != (matrix.Vec4{-1, 0, 0, -1}) {
+		t.Fatalf("mirrored tangent %v", got)
+	}
+	clear(b.data[len(b.data)-12:])
+	result, err = load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := result.Meshes[0].Verts[0]
+	if axis := v.Tangent.AsVec3(); axis.Length() != 1 || axis.Dot(v.Normal) != 0 {
+		t.Fatal("invalid fallback tangent", v.Tangent)
+	}
+	b.accessors[uv1]["normalized"] = false
+	if _, err = load(); err == nil {
+		t.Fatal("accepted non-normalized integer UVs")
+	}
+}
+
+func TestGLTFMorphTargetsAcrossFlatCornersAndInstances(t *testing.T) {
+	b := gltfTestBuilder{}
+	pos := b.addMorphAccessor([]matrix.Vec3{{}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}})
+	idx := b.addFloatAccessor(u32Bytes(0, 1, 2, 0, 2, 3), 0, 5125, 6, "SCALAR")
+	width := b.addMorphAccessor([]matrix.Vec3{{1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {4, 0, 0}})
+	height := b.addAccessor(0, 0, 5126, 4, "VEC3")
+	delete(b.accessors[height], "bufferView")
+	indexOffset := len(b.data)
+	indexView := b.addBufferView([]byte{0, 2, 0, 0}, 0)
+	valueView := b.addBufferView(vec3Bytes([]matrix.Vec3{{0, 5, 0}, {0, 6, 0}}), 0)
+	b.accessors[height]["sparse"] = map[string]any{
+		"count":   2,
+		"indices": map[string]any{"bufferView": indexView, "componentType": 5121},
+		"values":  map[string]any{"bufferView": valueView},
+	}
+	doc := map[string]any{
+		"asset":       map[string]any{"version": "2.0"},
+		"buffers":     []map[string]any{{"uri": "m.bin", "byteLength": len(b.data)}},
+		"bufferViews": b.bufferViews,
+		"accessors":   b.accessors,
+		"nodes":       []map[string]any{{"name": "First", "mesh": 0}, {"name": "Second", "mesh": 0, "weights": []float32{0, 1}}},
+		"meshes": []map[string]any{{
+			"extras":  map[string]any{"targetNames": []string{"Width", "Height"}},
+			"weights": []float32{.25, .5},
+			"primitives": []map[string]any{{
+				"attributes": map[string]int{"POSITION": pos},
+				"indices":    idx,
+				"targets":    []map[string]int{{"POSITION": width}, {"POSITION": height}},
+			}},
+		}},
+	}
+	load := func() (load_result.Result, error) {
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return GLTFWithOptions("m.gltf", assets.NewMockDB(map[string][]byte{"m.gltf": data, "m.bin": b.data}), GLTFLoadOptions{Workers: 2})
+	}
+	res, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []load_result.MorphTarget{
+		{Name: "Width", DefaultWeight: .25, Positions: []matrix.Vec3{{1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {1, 0, 0}, {3, 0, 0}, {4, 0, 0}}},
+		{Name: "Height", DefaultWeight: .5, Positions: []matrix.Vec3{{0, 5, 0}, {}, {0, 6, 0}, {0, 5, 0}, {0, 6, 0}, {}}},
+	}
+	assertGLTFResultsEqual(t, res.Meshes[0].MorphTargets, want)
+	want[0].DefaultWeight, want[1].DefaultWeight = 0, 1
+	assertGLTFResultsEqual(t, res.Extract("Second").Meshes[0].MorphTargets, want)
+	for _, bad := range []byte{0, 4} {
+		b.data[indexOffset+1] = bad
+		if _, err := load(); err == nil {
+			t.Fatalf("accepted sparse index %d", bad)
+		}
+	}
+}
+
 func BenchmarkGLTFSinglePrimitive(b *testing.B) {
 	db := testGLTFMultiPrimitiveDatabase(b, "bench.gltf", "bench.bin", 1, 50_001)
 	b.ReportAllocs()
@@ -706,10 +815,10 @@ func TestGLTFInvalidTriangleLists(t *testing.T) {
 		indices []uint32
 		want    string
 	}{
-		{"points", 0, nil, "unsupported glTF primitive mode 0"},
-		{"lines", 1, []uint32{0, 1}, "unsupported glTF primitive mode 1"},
-		{"strip", 5, []uint32{0, 1, 2, 3}, "unsupported glTF primitive mode 5"},
-		{"fan", 6, nil, "unsupported glTF primitive mode 6"},
+		{"unknown", 7, nil, "unsupported glTF primitive mode 7"},
+		{"lines", 1, []uint32{0, 1, 2}, "must be even"},
+		{"strip", 5, []uint32{0, 1}, "too few"},
+		{"fan", 6, []uint32{0, 1}, "too few"},
 		{"incomplete", 4, nil, "multiple of 3"},
 		{"incomplete indexed", 4, []uint32{0, 1, 2, 3}, "multiple of 3"},
 		{"out of range", 4, []uint32{0, 1, 4}, "out of range"},

@@ -16,6 +16,7 @@ import (
 // StudioRig indexes an immutable mesh for random-access sampling. Animation
 // channels refer to node IDs, while vertex influences refer to joint slots.
 type StudioRig struct {
+	blends      rendering.SkinBlends
 	joints      []km.KaijuMeshJoint
 	parent      []int
 	order       []int
@@ -77,23 +78,29 @@ func NewStudioRig(src *km.KaijuMesh) (*StudioRig, error) {
 	if len(r.order) != len(r.joints) {
 		return nil, errors.New("cycle in mesh skeleton")
 	}
+	for _, set := range src.AdditionalWeights {
+		if len(set) != len(src.Verts) {
+			return nil, errors.New("invalid additional skin weight count")
+		}
+		for i, v := range set {
+			if v.Weights != (matrix.Vec4{}) && !validInfluences(&rendering.Vertex{JointIds: v.IDs, JointWeights: v.Weights}, len(r.joints)) {
+				return nil, fmt.Errorf("invalid additional skin weights at vertex %d", i)
+			}
+		}
+	}
 	for i := range src.Verts {
 		if !validInfluences(&src.Verts[i], len(r.joints)) {
+			if src.Verts[i].JointWeights == (matrix.Vec4{}) && slices.ContainsFunc(src.AdditionalWeights, func(s []rendering.InfluenceSet) bool { return s[i].Weights != (matrix.Vec4{}) }) {
+				continue
+			}
 			return nil, fmt.Errorf("vertex %d has invalid skin weights or joint slots (%d joints)", i, len(r.joints))
 		}
 	}
-	names := make(map[string]bool)
+	_, r.blends = rendering.BuildSkinBlends(src.Verts, src.AdditionalWeights, len(r.joints))
+	names := km.ClipNames(src.Animations)
 clips:
 	for i, anim := range src.Animations {
-		clip := StudioClip{Name: anim.Name}
-		if clip.Name == "" {
-			clip.Name = fmt.Sprintf("Clip %d", i+1)
-		}
-		label := clip.Name
-		for n := 2; names[clip.Name]; n++ {
-			clip.Name = fmt.Sprintf("%s (%d)", label, n)
-		}
-		names[clip.Name] = true
+		clip := StudioClip{Name: names[i]}
 		tracks := make(map[int]jointTracks)
 		for _, f := range anim.Frames {
 			if !(f.Time >= 0) || matrix.IsInf(f.Time, 0) {
@@ -207,7 +214,7 @@ func (r *StudioRig) Sample(clip string, seconds float64, loop, rootMotion bool) 
 			return nil, fmt.Errorf("invalid pose at joint %d", i)
 		}
 	}
-	return pose, nil
+	return r.blends.AppendTo(pose), nil
 }
 
 // Stage snapshots a live skeleton on the editor thread without changing its
@@ -233,7 +240,7 @@ func (r *StudioRig) Stage(skin *rendering.SkinnedShaderDataHeader, model matrix.
 			return nil, fmt.Errorf("invalid Stage bone %d", id)
 		}
 	}
-	return pose, nil
+	return r.blends.AppendTo(pose), nil
 }
 
 // StudioBindPose projects the same immutable snapshot onto each preview

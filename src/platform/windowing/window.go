@@ -97,6 +97,7 @@ type Window struct {
 	uiScaleOverride          float32
 	automaticScaling         bool
 	hidden                   bool
+	surfaceLocal             bool // Wayland surfaces have no global origin.
 	lastResize               atomic.Pointer[time.Time]
 }
 
@@ -225,6 +226,9 @@ func FindWindowAtPoint(x, y int) (*Window, bool) {
 	defer tracing.NewRegion("windowing.FindWindowAtPoint").End()
 	for i := range activeWindows {
 		w := activeWindows[i]
+		if w.hidden || w.surfaceLocal {
+			continue
+		}
 		if x >= w.left && x <= w.right && y >= w.top && y <= w.bottom {
 			return w, true
 		}
@@ -586,7 +590,7 @@ func (w *Window) IsFullScreen() bool { return w.isFullScreen }
 
 func (w *Window) IsFocused() bool { return w.isFocused }
 
-// ConfineCursor keeps the pointer inside the X11 window without pinning it
+// ConfineCursor keeps the pointer inside the Linux window without pinning it
 // to a pixel or changing its visibility. A fixed-position lock takes priority.
 // Confinement ends on focus loss or a native file dialog. Other platforms
 // currently ignore this request.
@@ -974,27 +978,44 @@ func (w *Window) nativeGesture(e hid.GestureEvent, wheel matrix.Vec2) {
 }
 
 func (w *Window) processMouseScrollEvent(evt *MouseScrollWindowEvent) {
+	w.processScroll(float32(evt.deltaX), float32(evt.deltaY))
+}
+
+func (w *Window) processScroll(dx, dy float32) {
 	if w.scriptedInput {
 		return
 	}
 	defer tracing.NewRegion("Window.processMouseScrollEvent").End()
 	s := w.Mouse.Scroll()
-	w.Mouse.SetScroll(float32(s.X())+float32(evt.deltaX), float32(s.Y())+float32(evt.deltaY))
+	w.Mouse.SetScroll(float32(s.X())+dx, float32(s.Y())+dy)
+}
+
+func (w *Window) nativeKeyboardButton(evt *KeyboardButtonWindowEvent) {
+	if evt.action == windowEventButtonTypeDown && !w.scriptedInput {
+		key := hid.ToKeyboardKey(int(evt.buttonId))
+		if !w.Keyboard.IsToggleKey(key) {
+			w.Keyboard.NativeKeyDown(key)
+		}
+		return
+	}
+	w.processKeyboardButtonEvent(evt)
 }
 
 func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {
+	w.processKey(hid.ToKeyboardKey(int(evt.buttonId)), evt.action)
+}
+
+func (w *Window) processKey(key hid.KeyboardKey, action WindowEventButtonType) {
 	if w.scriptedInput {
 		return
 	}
 	defer tracing.NewRegion("Window.processKeyboardButtonEvent").End()
-	switch evt.action {
+	switch action {
 	case windowEventButtonTypeDown:
-		key := hid.ToKeyboardKey(int(evt.buttonId))
 		if !w.Keyboard.IsToggleKey(key) {
 			w.Keyboard.SetKeyDown(key)
 		}
 	case windowEventButtonTypeUp:
-		key := hid.ToKeyboardKey(int(evt.buttonId))
 		if w.Keyboard.IsToggleKey(key) {
 			w.Keyboard.ToggleKey(key)
 		} else {

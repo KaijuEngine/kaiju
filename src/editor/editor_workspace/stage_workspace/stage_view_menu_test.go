@@ -1,16 +1,19 @@
 package stage_workspace
 
 import (
+	"os"
 	"strings"
 	"testing"
 
+	"kaijuengine.com/engine/navdebug"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
 
 func TestViewMenuGeometryModes(t *testing.T) {
 	seen := map[string]int{}
-	for _, page := range stageViewPages() {
+	for _, page := range stageViewPages(nil) {
 		for _, row := range page.Rows {
 			seen[row.Action]++
 		}
@@ -49,13 +52,54 @@ func TestStageSlopePreview(t *testing.T) {
 
 func TestGeometryStatsStrip(t *testing.T) {
 	stats := rendering.GeometryStats{SourceTriangles: 1000, Triangles: 500, Clusters: 10, PendingPages: 2}
-	if text := geometryStatsText(stats, 700, rendering.GeometryClusters); !strings.Contains(text, "Pending  2") || strings.Contains(text, "\n") {
+	if text := geometryStatsText(nil, stats, 700, rendering.GeometryClusters); !strings.Contains(text, "Pending  2") || strings.Contains(text, "\n") {
 		t.Errorf("unexpected statistics %q", text)
 	}
-	if text := geometryStatsText(stats, 700, rendering.GeometryOriginal); strings.Contains(text, "Clusters") {
+	if text := geometryStatsText(nil, stats, 700, rendering.GeometryOriginal); strings.Contains(text, "Clusters") {
 		t.Errorf("original mesh has no clusters: %q", text)
 	}
-	if text := geometryStatsText(stats, 120, rendering.GeometryDetail); text != "500 tris" {
+	if text := geometryStatsText(nil, stats, 120, rendering.GeometryDetail); text != "500 tris" {
 		t.Errorf("unexpected compact statistics %q", text)
+	}
+}
+
+// Menu actions, tab names and navigation keys also drive automation.
+func TestStageTranslatedMenuIdentifiers(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := stageViewPages(nil)
+	var options navdebug.Options
+	nav := navigationPages(&options, nil)
+	for _, tag := range []string{"en", "pt-BR", "fr", "it", "de", "es"} {
+		if err := m.SetLocale(tag); err != nil {
+			t.Fatal(err)
+		}
+		pages := stageViewPages(m)
+		for i, page := range pages {
+			for j, row := range page.Rows {
+				base := original[i].Rows[j]
+				if page.ID != original[i].ID || base.Action != row.Action || row.Help == "" || row.Title == "" || strings.HasPrefix(row.Title, "editor.") {
+					t.Errorf("%s: invalid menu item %+v", tag, row)
+				}
+			}
+		}
+		if tag != "en" && pages[0].Rows[0].Heading == original[0].Rows[0].Heading {
+			t.Errorf("%s: untranslated heading", tag)
+		}
+		for i, page := range navigationPages(&options, m) {
+			if page.Name != nav[i].Name || page.Title == "" || strings.HasPrefix(page.Title, "editor.") {
+				t.Errorf("%s: invalid tab %s", tag, page.Name)
+			}
+			for j, row := range page.Rows {
+				for k, opt := range row {
+					base := nav[i].Rows[j][k]
+					if opt.Key != base.Key || opt.value != base.value || opt.Help == "" || strings.HasPrefix(opt.Help, "editor.") {
+						t.Errorf("%s: invalid navigation option %s", tag, opt.Key)
+					}
+				}
+			}
+		}
 	}
 }

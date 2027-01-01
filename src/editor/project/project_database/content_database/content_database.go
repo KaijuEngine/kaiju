@@ -47,6 +47,13 @@ func createSource(root *pfs.FileSystem, dir, name, ext string, data []byte) (str
 	if err != nil {
 		return "", err
 	}
+	return createSourceInFolder(root, dir, name, ext, data, m)
+}
+
+func createSourceInFolder(root *pfs.FileSystem, dir, name, ext string, data []byte, m Manifest) (string, error) {
+	if !inContent(dir) || !validName(name) || !validName(name+ext) {
+		return "", fmt.Errorf("invalid Content destination %s/%s", dir, name)
+	}
 	for i := 1; ; i++ {
 		filename := name + ext
 		if i > 1 {

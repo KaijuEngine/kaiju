@@ -3,7 +3,6 @@ package vfx_workspace
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/vfx"
 )
@@ -25,9 +25,9 @@ func (w *Workspace) confirmReplace(apply func()) {
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Discard unsaved effect?",
-		Description: "Opening another source will discard your unsaved VFX edits.",
-		ConfirmText: "Discard", CancelText: "Cancel",
+		Title:       w.Host.Messages.Label("editor.vfx.discardUnsavedEffect", "Discard unsaved effect?"),
+		Description: w.Host.Messages.Label("editor.vfx.openingAnotherSourceWillDiscardYour", "Opening another source will discard your unsaved VFX edits."),
+		ConfirmText: w.Host.Messages.Label("editor.vfx.discard", "Discard"), CancelText: w.Host.Messages.Label("editor.vfx.cancel", "Cancel"),
 		OnConfirm: func() { w.ed.FocusInterface(); apply() },
 		OnCancel:  w.ed.FocusInterface,
 	})
@@ -73,6 +73,7 @@ func (w *Workspace) pickPreset(picker *ui.Select) {
 			// Keep a clean baseline for comparison. An empty ID and path
 			// make the first Save create a new project asset.
 			if w.openSource("", data, true) {
+				preset = w.displayPreset(preset)
 				w.message(preset.Category + " • " + preset.Description)
 			}
 		})
@@ -111,7 +112,7 @@ func (w *Workspace) openSource(id string, data []byte, reset bool) bool {
 		return false
 	}
 	w.installSource(id, model, model.Data(), reset)
-	w.message("Ready")
+	w.message(w.Host.Messages.Label("editor.vfx.ready", "Ready"))
 	return true
 }
 
@@ -155,7 +156,7 @@ func (w *Workspace) checkSource() {
 		return
 	}
 	if w.model.Dirty() {
-		w.message(conflictMessage)
+		w.message(w.Host.Messages.Label("editor.vfx.fileChangedExternallyReloadOrSave", conflictMessage))
 		return
 	}
 	w.openSource(w.assetID, data, false)
@@ -184,10 +185,10 @@ func (w *Workspace) Save(asCopy bool) error {
 
 func (w *Workspace) save(asCopy bool) error {
 	if w.gallery.open {
-		return errors.New("close the gallery before saving")
+		return localization.Errorf("close the gallery before saving")
 	}
 	if w.model == nil {
-		return errors.New("no effect loaded")
+		return localization.Errorf("no effect loaded")
 	}
 	fs, cache := w.ed.ProjectFileSystem(), w.ed.Cache()
 	id := w.assetID
@@ -197,7 +198,7 @@ func (w *Workspace) save(asCopy bool) error {
 	if id != "" {
 		path := cache.SourcePath(id)
 		if path == "" {
-			return errors.New("source missing. Save a copy")
+			return localization.Errorf("source missing. Save a copy")
 		}
 		if err := content_database.ValidateSourcePath(fs, path); err != nil {
 			return err
@@ -230,14 +231,14 @@ func (w *Workspace) save(asCopy bool) error {
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(w.assetID)
 	w.refreshSource()
-	w.message("Saved " + cc.Path)
+	w.message(w.Host.Messages.FormatLabel("editor.vfx.status.saved", "Saved {path}", localization.Args{"path": cc.Path}))
 	return nil
 }
 
 func (w *Workspace) refreshSource() {
 	path := w.sourcePath()
 	if path == "" {
-		path = "New asset"
+		path = w.Host.Messages.Label("editor.vfx.newAsset", "New asset")
 	}
 	if w.model.Dirty() {
 		path = "* " + path
@@ -255,7 +256,7 @@ func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
 	}
 	for _, l := range w.model.Effect().Layers {
 		if l.Appearance.Texture == c.From || kaiju_mesh.ParseMeshRef(l.Appearance.Mesh).Asset == c.From {
-			return fmt.Errorf("replace the asset in VFX layer %q and save first", l.Name)
+			return localization.Errorf("replace the asset in VFX layer %q and save first", l.Name)
 		}
 	}
 	// A draft can also reference assets through unused recipes or fields
@@ -267,7 +268,7 @@ func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
 	if slices.Contains(report.Textures, c.From) || slices.ContainsFunc(report.Meshes, func(ref string) bool {
 		return kaiju_mesh.ParseMeshRef(ref).Asset == c.From
 	}) {
-		return fmt.Errorf("replace %q in the VFX recipes and save first", c.From)
+		return localization.Errorf("replace %q in the VFX recipes and save first", c.From)
 	}
 	return nil
 }
@@ -290,7 +291,7 @@ func (w *Workspace) finish(err error, index int) bool {
 	}
 	w.selected = index
 	w.changed()
-	w.message("Preview updated")
+	w.message(w.Host.Messages.Label("editor.vfx.previewUpdated", "Preview updated"))
 	return true
 }
 
@@ -310,7 +311,7 @@ func (w *Workspace) Undo() {
 	if w.model != nil && w.model.CanUndo() {
 		if w.model.Undo() {
 			w.changed()
-			w.message("Undone")
+			w.message(w.Host.Messages.Label("editor.vfx.undone", "Undone"))
 		} else if err := w.model.Err(); err != nil {
 			w.fail(err)
 		}
@@ -324,7 +325,7 @@ func (w *Workspace) Redo() {
 	if w.model != nil && w.model.CanRedo() {
 		if w.model.Redo() {
 			w.changed()
-			w.message("Redone")
+			w.message(w.Host.Messages.Label("editor.vfx.redone", "Redone"))
 		} else if err := w.model.Err(); err != nil {
 			w.fail(err)
 		}

@@ -2,6 +2,9 @@
 #scPanel button, #scPanel input, #scPanel select, #scPanel textarea { font-size:12px; padding:0 5px; }
 #scPanel button, #scPanel select, #scPanel input { flex:1; overflow:hidden; }
 #scPanel .scSmall { flex:none; width:64px; }
+#scPanel button { font-size:11px; padding:0 2px; }
+#scPanel button.scSmall { width:82px; }
+#scPanel .propertyHeading { height:auto; min-height:var(--field); padding:4px 5px; }
 #scPanel .scNote { height:22px; padding-top:3px; color:var(--text); overflow:hidden; white-space:nowrap; font-size:12px; }
 #scPanel .scHint { font-size:12px; color:var(--subtle); padding:6px 0; }
 #scPanel textarea { padding:6px; height:140px; line-height:16px; }

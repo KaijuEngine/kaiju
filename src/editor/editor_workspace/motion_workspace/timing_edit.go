@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/localization"
 )
 
 func mtFind(doc fields, kind, id string) fields {
@@ -129,7 +130,9 @@ func mtMove(kind string, item fields, start, span float64, moments map[string]fl
 		}
 	}
 	if keyBound(item[field]) {
-		return edit{}, fmt.Errorf("%s is parameter driven", field)
+		return edit{}, &displayError{fmt.Errorf("%s is parameter driven", field), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.FieldIsParameterDriven", "{field} is parameter driven", localization.Args{"field": w.motionLabel(field)})
+		}}
 	}
 	return mtUpdate(kind, item, fields{field: start}), nil
 }
@@ -168,7 +171,9 @@ func mtDistribute(tracks []any, selection []string, times map[string]motiondoc.T
 	for _, id := range selection {
 		a, ok := first[id]
 		if !ok {
-			return nil, fmt.Errorf("animate %s before spreading objects", id)
+			return nil, &displayError{fmt.Errorf("animate %s before spreading objects", id), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.AnimateObjectBeforeSpreadingObjects", "animate {object} before spreading objects", localization.Args{"object": id})
+			}}
 		}
 		origin = min(origin, a)
 	}

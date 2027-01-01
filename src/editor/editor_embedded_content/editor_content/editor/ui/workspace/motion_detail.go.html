@@ -1,26 +1,26 @@
 <div id="moDetailPanel">
  <div class="moRow">
-  <button onclick="moDetailAction" data-action="done">‹ Details</button>
-  <span class="moGrow" id="moDetailTitle">Paint</span>
-  <button id="moDetailClear" onclick="moDetailAction" data-action="clear">Reset</button>
+  <button onclick="moDetailAction" data-action="done">{{t "editor.motion.backtoDetails" "< Details"}}</button>
+  <span class="moGrow" id="moDetailTitle">{{t "editor.motion.paint" "Paint"}}</span>
+  <button id="moDetailClear" onclick="moDetailAction" data-action="clear">{{t "editor.motion.reset" "Reset"}}</button>
  </div>
  <div id="moDetailNav" class="moRow">
-  <button onclick="moDetailAction" data-action="prev">‹</button>
+  <button onclick="moDetailAction" data-action="prev">&lt;</button>
   <span id="moDetailPage" class="moGrow">1 / 1</span>
-  <button onclick="moDetailAction" data-action="next">›</button>
-  <button id="moDetailDrop" onclick="moDetailAction" data-action="remove">Remove</button>
+  <button onclick="moDetailAction" data-action="next">&gt;</button>
+  <button id="moDetailDrop" onclick="moDetailAction" data-action="remove">{{t "editor.motion.remove" "Remove"}}</button>
  </div>
  <div id="moPaintMode" class="moRow">
-  <button id="mo_solid" class="moGrow" data-action="solid" onclick="moDetailAction">Solid</button>
-  <button id="mo_linear" class="moGrow" data-action="linear" onclick="moDetailAction">Linear</button>
-  <button id="mo_radial" class="moGrow" data-action="radial" onclick="moDetailAction">Radial</button>
+  <button id="mo_solid" class="moGrow" data-action="solid" onclick="moDetailAction">{{t "editor.motion.solid" "Solid"}}</button>
+  <button id="mo_linear" class="moGrow" data-action="linear" onclick="moDetailAction">{{t "editor.anim.linear" "Linear"}}</button>
+  <button id="mo_radial" class="moGrow" data-action="radial" onclick="moDetailAction">{{t "editor.motion.radial" "Radial"}}</button>
  </div>
  <div id="moPathMode" class="moRow">
-  <select id="moCommand" class="moChoice"><option value="L">Line</option><option value="Q">Quadratic</option><option value="C">Cubic</option><option value="M">Move</option><option value="Z">Close</option></select>
-  <button data-action="insert" onclick="moDetailAction">Insert after</button>
+  <select id="moCommand" class="moChoice"><option value="L">{{t "editor.motion.line" "Line"}}</option><option value="Q">{{t "editor.motion.quadratic" "Quadratic"}}</option><option value="C">{{t "editor.anim.cubic" "Cubic"}}</option><option value="M">{{t "editor.anim.move" "Move"}}</option><option value="Z">{{t "editor.anim.close" "Close"}}</option></select>
+  <button data-action="insert" onclick="moDetailAction">{{t "editor.motion.insertAfter" "Insert after"}}</button>
  </div>
- <div id="moOrientRow" class="moRow"><button id="moOrient" class="moGrow" data-action="orient" onclick="moDetailAction">Face direction of travel</button></div>
- <div id="moDetailAddRow" class="moRow"><button id="moDetailAdd" class="moGrow" data-action="add" onclick="moDetailAction">Add</button></div>
+ <div id="moOrientRow" class="moRow"><button id="moOrient" class="moGrow" data-action="orient" onclick="moDetailAction">{{t "editor.motion.faceDirectionOfTravel" "Face direction of travel"}}</button></div>
+ <div id="moDetailAddRow" class="moRow"><button id="moDetailAdd" class="moGrow" data-action="add" onclick="moDetailAction">{{t "editor.motion.add" "Add"}}</button></div>
  {{range $i := count 7}}
  <div id="moDetailRow{{$i}}" class="moRow">
   <span id="moDetailName{{$i}}" class="moKey">X</span>
@@ -28,5 +28,5 @@
   <button id="moDetailInk{{$i}}" class="moMini" data-action="picker" data-index="{{$i}}" onclick="moDetailValue"> </button>
  </div>
  {{end}}
- <div class="moRow"><span id="moDetailHelp" class="moGrow">Enter to apply</span></div>
+ <div class="moRow"><span id="moDetailHelp" class="moGrow">{{t "editor.motion.enterToApply" "Enter to apply"}}</span></div>
 </div>

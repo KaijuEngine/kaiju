@@ -31,5 +31,5 @@ func getGame() bootstrap.GameInterface {
 		}
 		os.Exit(0)
 	}
-	return editor.EditorGame{}
+	return editor.NewEditorGame()
 }

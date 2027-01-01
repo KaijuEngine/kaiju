@@ -36,7 +36,7 @@ func (t *Texture) WriteRegions(device *GPUDevice, src *image.NRGBA, dirty []imag
 		}
 	}
 	if data := t.pendingData; data != nil {
-		if data.Blocks != nil || data.Dimensions == textures.TextureDimensionsCube ||
+		if data.HasBlocks() || data.Dimensions == textures.TextureDimensionsCube ||
 			data.InternalFormat != textures.TextureInputTypeRgba8 || len(data.Mem)/4/width < height ||
 			(data.Format != textures.TextureColorFormatRgbaUnorm && data.Format != textures.TextureColorFormatRgbaSrgb) {
 			return errors.New("pending texture does not contain RGBA8 pixels")
@@ -66,7 +66,7 @@ func (t *Texture) WriteRegions(device *GPUDevice, src *image.NRGBA, dirty []imag
 		}
 		return device.textureWritePixelsImpl(t, requests)
 	}
-	if device == nil || !t.TextureId.IsValid() || t.blocks != nil || t.grayView || t.LayerCount > 1 ||
+	if device == nil || !t.TextureId.IsValid() || t.blockPixels != nil || t.grayView || t.LayerCount > 1 ||
 		(t.Format != gpu_types.FormatR8g8b8a8Unorm && t.Format != gpu_types.FormatR8g8b8a8Srgb) {
 		return errors.New("writable RGBA8 texture unavailable")
 	}

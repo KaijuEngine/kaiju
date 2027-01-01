@@ -2,6 +2,7 @@ package content_workspace
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 func TestDeletionWarningsCheckAllSourcesAndStopOnFailure(t *testing.T) {
@@ -16,7 +18,7 @@ func TestDeletionWarningsCheckAllSourcesAndStopOnFailure(t *testing.T) {
 		{Path: "Content/free.png", Config: content_database.ContentConfig{ID: "free"}},
 		{Path: "Content/used.png", Config: content_database.ContentConfig{ID: "used"}},
 	}
-	items, err := deletionWarnings(targets, func(id string) ([]project.ContentReference, error) {
+	items, err := deletionWarnings(nil, targets, func(id string) ([]project.ContentReference, error) {
 		if id == "used" {
 			return make([]project.ContentReference, 2), nil
 		}
@@ -26,7 +28,7 @@ func TestDeletionWarningsCheckAllSourcesAndStopOnFailure(t *testing.T) {
 		t.Fatalf("unexpected warnings %v: %v", items, err)
 	}
 	failed := errors.New("scan failed")
-	_, err = deletionWarnings(targets, func(string) ([]project.ContentReference, error) { return nil, failed })
+	_, err = deletionWarnings(nil, targets, func(string) ([]project.ContentReference, error) { return nil, failed })
 	if !errors.Is(err, failed) || !strings.Contains(err.Error(), targets[0].Path) {
 		t.Fatalf("lost reference scan error: %v", err)
 	}
@@ -53,5 +55,26 @@ func TestRemoveContentEntriesDuringMeshRefresh(t *testing.T) {
 	})
 	if !slices.Equal(entries, []*document.Element{template, other}) {
 		t.Fatal("refresh must remove the mesh, all its submeshes and its material only")
+	}
+}
+
+func TestLocalizedDeletionWarningsKeepFileIdentity(t *testing.T) {
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := messages.SetLocale("de-AT"); err != nil {
+		t.Fatal(err)
+	}
+	const file = "Content/Über {count}.png"
+	for _, count := range []int{1, 2} {
+		items, err := deletionWarnings(messages, []content_database.CachedContent{{Path: file}}, func(string) ([]project.ContentReference, error) { return make([]project.ContentReference, count), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := messages.Plural("editor.content.sourceReferences", count, localization.Args{"file": file})
+		if len(items) != 1 || items[0] != want || !strings.Contains(items[0], file) {
+			t.Fatalf("unexpected localized warning %q", items)
+		}
 	}
 }

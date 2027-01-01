@@ -53,7 +53,7 @@ func (ed *Editor) discoverStage(job *openingStage) {
 func (ed *Editor) showStagePreview(job *openingStage, ready func()) {
 	if _, ok := ed.initializedWorkspaces[stage_workspace.ID]; !ok {
 		job.cancel()
-		ed.stageLoadFailure("The stage workspace could not initialize.", nil)
+		ed.stageLoadFailure(ed.dialogMessages().Label("editor.dialog.initStage", "The stage workspace could not initialize."), nil)
 		return
 	}
 	// No editable workspace or tool is active yet. Use the full window for
@@ -71,7 +71,7 @@ func (ed *Editor) showStagePreview(job *openingStage, ready func()) {
 		view.SetViewMode(rendering.RenderViewModeUnlit)
 	}
 	title := ed.project.Name() + " - Kaiju Engine Editor"
-	ed.host.Window.SetTitle("Loading components (read-only) - " + title)
+	ed.host.Window.SetTitle(ed.dialogMessages().Label("editor.dialog.loading", "Loading components (read-only)") + " - " + title)
 	slog.Info("Stage preview ready, loading components")
 	ed.advanceStageLoad(job, func() {
 		if hasView {
@@ -93,7 +93,7 @@ func (ed *Editor) advanceStageLoad(job *openingStage, ready func()) {
 		case res := <-job.result:
 			if res.err != nil {
 				slog.Error("component discovery failed", "error", res.err)
-				ed.stageLoadFailure("Component discovery failed. Fix the source errors and retry. The stage is read-only.", func() {
+				ed.stageLoadFailure(ed.dialogMessages().Label("editor.dialog.discover", "Component discovery failed. Fix the source errors and retry. The stage is read-only."), func() {
 					if ed.opening == job && job.ctx.Err() == nil {
 						ed.discoverStage(job)
 						next()
@@ -103,7 +103,7 @@ func (ed *Editor) advanceStageLoad(job *openingStage, ready func()) {
 			}
 			if err := job.load.ImportError(); err != nil {
 				slog.Error("stage import failed", "error", err)
-				ed.stageLoadFailure("The saved stage could not be loaded. Restore the stage file and retry.", func() {
+				ed.stageLoadFailure(ed.dialogMessages().Label("editor.dialog.restoreStage", "The saved stage could not be loaded. Restore the stage file and retry."), func() {
 					if ed.opening == job && job.ctx.Err() == nil {
 						ed.StageWorkspace().RetryStageRestore(job.load)
 						ed.discoverStage(job)
@@ -116,7 +116,7 @@ func (ed *Editor) advanceStageLoad(job *openingStage, ready func()) {
 			ed.project.PublishInspector(res.data)
 			if err := job.load.Prepare(ed.project.EntityData()); err != nil {
 				slog.Error("stage binding preparation failed", "error", err)
-				ed.stageLoadFailure("The stage changed during loading.", nil)
+				ed.stageLoadFailure(ed.dialogMessages().Label("editor.dialog.changedStage", "The stage changed during loading."), nil)
 				return
 			}
 		default:
@@ -137,14 +137,14 @@ func (ed *Editor) advanceStageLoad(job *openingStage, ready func()) {
 }
 
 func (ed *Editor) stageLoadFailure(message string, retry func()) {
-	label := "Retry"
+	label := ed.dialogMessages().Label("editor.dialog.retry", "Retry")
 	if retry == nil {
-		label = "Close"
+		label = ed.dialogMessages().Label("editor.close", "Close")
 		retry = ed.host.Close
 	}
 	_, err := confirm_prompt.Show(ed.host, confirm_prompt.Config{
-		Title: "Could not finish loading", Description: message,
-		ConfirmText: label, CancelText: "Close editor", OnConfirm: retry, OnCancel: ed.host.Close,
+		Title: ed.dialogMessages().Label("editor.dialog.loadFailure", "Could not finish loading"), Description: message,
+		ConfirmText: label, CancelText: ed.dialogMessages().Label("editor.dialog.closeEditor", "Close editor"), OnConfirm: retry, OnCancel: ed.host.Close,
 	})
 	if err != nil {
 		slog.Error("failed to show load error", "error", err)

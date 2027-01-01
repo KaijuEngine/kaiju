@@ -35,6 +35,5 @@ func (w *WorkspaceUIData) SetupUIData(cdb *content_database.Cache, cm string) []
 		}
 	}
 	w.CameraMode = cm
-	w.ViewPages = stageViewPages()
 	return ids
 }

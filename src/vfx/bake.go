@@ -3,8 +3,8 @@ package vfx
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -26,7 +26,7 @@ func BakePlatform(data []byte, platform string) ([]byte, error) {
 	case "mobile":
 		density = .5
 	default:
-		return nil, fmt.Errorf("vfx: choose desktop, handheld or mobile")
+		return nil, localization.Errorf("vfx: choose desktop, handheld or mobile")
 	}
 	// Work on the raw objects to retain recipe references, unused definitions,
 	// explicit overrides, schema links and exact uint64 seeds.

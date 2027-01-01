@@ -58,6 +58,8 @@ const (
 )
 
 type Mesh struct {
+	character        *characterGeometry
+	morph            *morphInstance
 	shadowSkin       *shadowSkinBounds
 	rayData          *rayMeshData
 	sky              *skySurface

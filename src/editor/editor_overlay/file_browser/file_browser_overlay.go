@@ -23,6 +23,7 @@ import (
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/hid"
@@ -82,6 +83,26 @@ type browserEntry struct {
 	modified time.Time
 }
 
+func placeLabel(m *localization.Messages, name string) string {
+	switch name {
+	case "Desktop":
+		return m.Label("editor.dialog.desktop", name)
+	case "Documents":
+		return m.Label("editor.dialog.documents", name)
+	case "Downloads":
+		return m.Label("editor.dialog.downloads", name)
+	case "Pictures":
+		return m.Label("editor.dialog.pictures", name)
+	case "Music":
+		return m.Label("editor.dialog.music", name)
+	case "Videos", "Movies":
+		return m.Label("editor.dialog.videos", name)
+	case "Home", "UserHome":
+		return m.Label("editor.dialog.home", name)
+	}
+	return name
+}
+
 func placeIcon(name string) string {
 	switch name {
 	case "Desktop":
@@ -108,6 +129,7 @@ func placeIcon(name string) string {
 func Show(host *engine.Host, config Config) (*FileBrowser, error) {
 	defer tracing.NewRegion("file_browser.Show").End()
 	config = config.withRecentFolders()
+	config.Title = config.localizedTitle(host.Messages)
 	options := config.dialogOptions()
 	if preferSystem(host.Game()) && filesystem.DialogAvailable(options) {
 		// UI managers defer DisableUpdate until the next frame. Wait for it
@@ -148,7 +170,7 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 			return nil, fmt.Errorf("unknown platform: %s", runtime.GOOS)
 		}
 	}
-	config.Title = config.dialogTitle()
+	config.Title = config.localizedTitle(host.Messages)
 	fb := &FileBrowser{
 		historyIdx: -1,
 		config:     config,
@@ -165,7 +187,7 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 	knownDirs := filesystem.KnownDirectories()
 	for _, name := range klib.MapKeysSorted(knownDirs) {
 		path := knownDirs[name]
-		place := QuickAccessFolder{Name: name, Path: path, Icon: placeIcon(name)}
+		place := QuickAccessFolder{Name: placeLabel(host.Messages, name), Path: path, Icon: placeIcon(name)}
 		if filepath.Dir(path) == path {
 			data.Drives = append(data.Drives, place)
 		} else {
@@ -211,7 +233,13 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 	fb.crumbs.Children[0].UI.Hide()
 	fb.openFolder(data.CurrentPath)
 	updateId := host.Updater.AddUpdate(fb.update)
-	keyCallbackId := host.Window.Keyboard.AddKeyCallback(fb.onKeyboardType)
+	keyCallbackId := host.Window.Keyboard.AddTextKeyCallback(fb.onKeyboardType, func(text string) {
+		if !fb.inInputOverlay && !fb.editingPath && !fb.uiMan.Group.HasRequests() {
+			for _, r := range text {
+				fb.typeRune(r)
+			}
+		}
+	})
 	fb.doc.Elements[0].UI.Entity().OnDestroy.Add(func() {
 		fb.uiMan.Host.Updater.RemoveUpdate(&updateId)
 		fb.uiMan.Host.Window.Keyboard.RemoveKeyCallback(keyCallbackId)
@@ -234,10 +262,16 @@ func (fb *FileBrowser) onKeyboardType(keyId int, keyState hid.KeyState) {
 	if fb.uiMan.Group.HasRequests() {
 		return
 	}
+	if host.Window.Keyboard.NativeText() {
+		return
+	}
 	r := host.Localization.KeyToRune(&host.Window.Keyboard, keyId)
 	if r == 0 {
 		return
 	}
+	fb.typeRune(r)
+}
+func (fb *FileBrowser) typeRune(r rune) {
 	current := -1
 	if len(fb.selected) > 0 {
 		// Child zero is the hidden row template.
@@ -394,7 +428,7 @@ func (fb *FileBrowser) openFolder(folder string) bool {
 	entries, err := fb.config.readFolder(folder)
 	if err != nil {
 		slog.Error("Failed to read directory", "folder", folder, "error", err)
-		fb.showError("Cannot open folder")
+		fb.showError(fb.uiMan.Host.Messages.Label("editor.dialog.cannotOpen", "Cannot open folder"))
 		return false
 	}
 	if fb.currentFolder() != folder {
@@ -560,7 +594,7 @@ func (fb *FileBrowser) renderEntries() {
 	}
 	empty := fb.element("empty")
 	empty.UI.SetVisibility(len(fb.entries) == 0)
-	empty.InnerLabel().SetText("No matching items")
+	empty.InnerLabel().SetText(fb.uiMan.Host.Messages.Label("editor.dialog.noItems", "No matching items"))
 	now := time.Now()
 	for i, row := range fb.resizeList(fb.entryListElm, len(fb.entries)) {
 		item := fb.entries[i]
@@ -582,9 +616,16 @@ func (fb *FileBrowser) renderEntries() {
 		row.Children[1].InnerLabel().SetText(item.name)
 		stamp := "—"
 		if !item.modified.IsZero() {
-			stamp = item.modified.Format("Jan 2, 2006")
-			if item.modified.Year() == now.Year() && item.modified.YearDay() == now.YearDay() {
+			today := item.modified.Year() == now.Year() && item.modified.YearDay() == now.YearDay()
+			if m := fb.uiMan.Host.Messages; m != nil {
+				stamp = item.modified.Format("2006-01-02")
+				if today {
+					stamp = m.Format("editor.dialog.today", localization.Args{"time": item.modified.Format("15:04")})
+				}
+			} else if today {
 				stamp = item.modified.Format("Today, 3:04 PM")
+			} else {
+				stamp = item.modified.Format("Jan 2, 2006")
 			}
 		}
 		row.Children[2].InnerLabel().SetText(stamp)
@@ -674,14 +715,14 @@ func (fb *FileBrowser) newFolder(*document.Element) {
 	confirm := func(name string) {
 		defer resume()
 		if name == "." || !filepath.IsLocal(name) || filepath.Base(name) != name {
-			fb.showError("Invalid folder name")
+			fb.showError(fb.uiMan.Host.Messages.Label("editor.dialog.invalidFolder", "Invalid folder name"))
 			return
 		}
 		path := filepath.Join(fb.currentFolder(), name)
 		err := os.Mkdir(path, os.ModePerm)
 		if err != nil {
 			slog.Error("failed to create the new folder", "path", path, "error", err)
-			fb.showError("Cannot create folder")
+			fb.showError(fb.uiMan.Host.Messages.Label("editor.dialog.cannotCreate", "Cannot create folder"))
 			return
 		}
 		fb.execReload()
@@ -694,12 +735,12 @@ func (fb *FileBrowser) newFolder(*document.Element) {
 	}
 	fb.inInputOverlay = true
 	input_prompt.Show(fb.uiMan.Host, input_prompt.Config{
-		Title:       "New Folder",
-		Description: "Input the name for the new folder",
-		Placeholder: "Name...",
-		Value:       "New Folder",
-		ConfirmText: "Create",
-		CancelText:  "Cancel",
+		Title:       fb.uiMan.Host.Messages.Label("editor.newFolder", "New Folder"),
+		Description: fb.uiMan.Host.Messages.Label("editor.dialog.newFolderHelp", "Input the name for the new folder"),
+		Placeholder: fb.uiMan.Host.Messages.Label("editor.namePlaceholder", "Name..."),
+		Value:       fb.uiMan.Host.Messages.Label("editor.newFolder", "New Folder"),
+		ConfirmText: fb.uiMan.Host.Messages.Label("editor.create", "Create"),
+		CancelText:  fb.uiMan.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnConfirm:   confirm,
 		OnCancel:    resume,
 	})
@@ -760,7 +801,7 @@ func (fb *FileBrowser) openEntry(e *document.Element) {
 	path := e.Attribute("data-path")
 	if s, err := os.Stat(path); err != nil {
 		slog.Error("unknown path has been selected", "path", path, "error", err)
-		fb.showError("Item unavailable")
+		fb.showError(fb.uiMan.Host.Messages.Label("editor.dialog.itemUnavailable", "Item unavailable"))
 		return
 	} else if s.IsDir() {
 		fb.openFolder(path)
@@ -783,7 +824,7 @@ func (fb *FileBrowser) confirmSelection(*document.Element) {
 		if fb.config.OnlyFiles || row.HasAttribute("data-symlink") {
 			s, err := os.Stat(p)
 			if err != nil || s.IsDir() != row.HasAttribute("data-dir") {
-				fb.showError("Item changed or unavailable")
+				fb.showError(fb.uiMan.Host.Messages.Label("editor.dialog.itemChanged", "Item changed or unavailable"))
 				return
 			}
 			if fb.config.OnlyFiles && s.IsDir() {
@@ -799,7 +840,7 @@ func (fb *FileBrowser) confirmSelection(*document.Element) {
 	if len(paths) == 0 && fb.config.OnlyFolders {
 		folder := fb.currentFolder()
 		if s, err := os.Stat(folder); err != nil || !s.IsDir() {
-			fb.showError("Folder unavailable")
+			fb.showError(fb.uiMan.Host.Messages.Label("editor.dialog.folderUnavailable", "Folder unavailable"))
 			return
 		}
 		paths = append(paths, folder)
@@ -820,7 +861,7 @@ func (fb *FileBrowser) cancel(*document.Element) {
 }
 
 func (fb *FileBrowser) updateSummary() {
-	label, value, action := "Selection", "None", "Select"
+	label, value, action := fb.uiMan.Host.Messages.Label("editor.selection", "Selection"), fb.uiMan.Host.Messages.Label("editor.none", "None"), fb.uiMan.Host.Messages.Label("editor.select", "Select")
 	count := 0
 	for _, elm := range fb.selected {
 		if fb.config.OnlyFiles && elm.HasAttribute("data-dir") {
@@ -830,27 +871,41 @@ func (fb *FileBrowser) updateSummary() {
 		value = filepath.Base(elm.Attribute("data-path"))
 	}
 	if fb.config.OnlyFolders {
-		action = "Select folder"
-		label = "Selected folder"
+		action = fb.uiMan.Host.Messages.Label("editor.dialog.selectFolder", "Select folder")
+		label = fb.uiMan.Host.Messages.Label("editor.dialog.selectedFolder", "Selected folder")
 		if count == 0 {
-			label = "Current folder"
+			label = fb.uiMan.Host.Messages.Label("editor.dialog.currentFolder", "Current folder")
 			value = folderName(fb.currentFolder())
 		}
 	} else if fb.config.OnlyFiles {
-		label = "File"
-		action = "Open file"
+		label = fb.uiMan.Host.Messages.Label("editor.file", "File")
+		action = fb.uiMan.Host.Messages.Label("editor.dialog.openFile", "Open file")
 	}
 	if count > 1 {
-		label = "Selection"
-		unit := "items"
-		if fb.config.OnlyFiles {
-			unit = "files"
-			action = "Open files"
-		} else if fb.config.OnlyFolders {
-			unit = "folders"
-			action = "Select folders"
+		label = fb.uiMan.Host.Messages.Label("editor.selection", "Selection")
+		m := fb.uiMan.Host.Messages
+		switch {
+		case fb.config.OnlyFiles:
+			action = fb.uiMan.Host.Messages.Label("editor.dialog.openFiles", "Open files")
+			if m != nil {
+				value = m.Plural("editor.dialog.files", count, nil)
+			} else {
+				value = fmt.Sprintf("%d files", count)
+			}
+		case fb.config.OnlyFolders:
+			action = fb.uiMan.Host.Messages.Label("editor.dialog.selectFolders", "Select folders")
+			if m != nil {
+				value = m.Plural("editor.dialog.folders", count, nil)
+			} else {
+				value = fmt.Sprintf("%d folders", count)
+			}
+		default:
+			if m != nil {
+				value = m.Plural("editor.dialog.items", count, nil)
+			} else {
+				value = fmt.Sprintf("%d items", count)
+			}
 		}
-		value = fmt.Sprintf("%d %s", count, unit)
 	}
 	fb.element("summaryLabel").InnerLabel().SetText(label)
 	fb.element("summaryValue").InnerLabel().SetText(value)

@@ -15,7 +15,7 @@
 	<div class="modal">
 		<div class="edPanelTitle modalHeader">
 			<h1 class="modalTitle">{{.Title}}</h1>
-			<button class="icon modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
+			<button class="icon modalClose" onclick="cancel" title="{{t "editor.close" "Close"}}">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
 			{{if .Description}}<p class="modalDescription">{{.Description}}</p>{{end}}

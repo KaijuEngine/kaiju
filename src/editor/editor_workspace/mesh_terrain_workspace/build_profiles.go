@@ -120,7 +120,7 @@ func (w *Workspace) profileControl(action string) {
 		w.showProfiles()
 	default:
 		if w.preview != nil || w.proposal != nil || w.session.Stroking() {
-			w.status("Finish the preview before editing build profiles.")
+			w.status(w.messages().Label("editor.terrain.finishThePreviewBeforeEditingBuildProfiles", "Finish the preview before editing build profiles."))
 			return
 		}
 		switch action {

@@ -10,6 +10,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/localization"
 )
 
 // ShareStudio is called on the editor thread. Receiving a proposal never
@@ -28,7 +29,7 @@ func (w *UIWorkspace) ShareStudio(p automation.StudioProposal) error {
 	}
 	w.sc.proposals = append(w.sc.proposals, p)
 	w.refreshReview()
-	w.status("Proposal received. Open Review to inspect " + p.Name + ".")
+	w.status(w.Host.Messages.Format("editor.studio.infoProposalReceivedOpenReviewToInspect", localization.Args{"name": p.Name}))
 	return nil
 }
 
@@ -115,33 +116,33 @@ func (w *UIWorkspace) refreshReview() {
 	for _, p := range w.sc.proposals {
 		offers = append(offers, p.Name)
 	}
-	label := "Review"
+	label := w.Host.Messages.Label("editor.studio.review", "Review")
 	if len(offers) > 0 {
-		label = fmt.Sprintf("Review (%d)", len(offers))
+		label = fmt.Sprintf("%s (%d)", w.Host.Messages.Label("editor.studio.review", "Review"), len(offers))
 	}
 	w.label("scReview", label)
 	selected := w.scenarioIndex("scOffers")
 	if selected >= len(offers) {
 		selected = 0
 	}
-	w.scenarioOptions("scOffers", offers, selected, "No proposals")
+	w.scenarioOptions("scOffers", offers, selected, w.Host.Messages.Label("editor.studio.reportOffers", "No proposals"))
 	w.proposalDetails()
 	for _, lock := range w.sc.suite.Protections {
 		locks = append(locks, strings.TrimSpace(lock.Key+lock.Selector+"  "+lock.Property))
 	}
-	w.scenarioOptions("scLocks", locks, 0, "No protections")
+	w.scenarioOptions("scLocks", locks, 0, w.Host.Messages.Label("editor.studio.reportLocks", "No protections"))
 }
 func (w *UIWorkspace) proposalDetails() {
 	var b strings.Builder
 	if i := w.scenarioIndex("scOffers"); i >= 0 && i < len(w.sc.proposals) {
 		p := w.sc.proposals[i]
 		if len(p.Changes) == 1 {
-			fmt.Fprintln(&b, "1 change")
+			fmt.Fprintln(&b, w.Host.Messages.Label("editor.studio.reportOneChange", "1 change"))
 		} else {
-			fmt.Fprintf(&b, "%d changes\n", len(p.Changes))
+			fmt.Fprintln(&b, w.Host.Messages.FormatLabel("editor.studio.reportChanges", "{total} changes", localization.Args{"total": len(p.Changes)}))
 		}
 		for n, c := range p.Changes {
-			fmt.Fprintf(&b, "\n%d. %s   %s%s %s\n", n+1, c.Kind, c.Key, c.Selector, c.Property)
+			fmt.Fprintf(&b, "\n%d. %s   %s%s %s\n", n+1, studioTerm(w.Host.Messages, c.Kind), c.Key, c.Selector, c.Property)
 			if !c.Added {
 				fmt.Fprintln(&b, "- "+c.Before)
 			}
@@ -176,5 +177,5 @@ func (w *UIWorkspace) protect(add bool) error {
 		return errors.New("Select a protection to release.")
 	}
 	suite.Protections = slices.Delete(locks, i, i+1)
-	return w.confirmReview("Release protection?", w.element("scLocks").UI.ToSelect().Name(), "Release", func() error { return w.persistSuite(suite, w.sc.name) })
+	return w.confirmReview(w.Host.Messages.Label("editor.studio.releaseProtection", "Release protection?"), w.element("scLocks").UI.ToSelect().Name(), w.Host.Messages.Label("editor.studio.release", "Release"), func() error { return w.persistSuite(suite, w.sc.name) })
 }

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math"
 	"path"
+	"slices"
 	"sort"
 
 	"kaijuengine.com/engine/assets"
@@ -56,13 +57,15 @@ type glbScene struct {
 }
 
 type glbNode struct {
-	Name        string    `json:"name,omitempty"`
-	Children    []int     `json:"children,omitempty"`
-	Mesh        *int      `json:"mesh,omitempty"`
-	Skin        *int      `json:"skin,omitempty"`
-	Rotation    []float32 `json:"rotation,omitempty"`
-	Scale       []float32 `json:"scale,omitempty"`
-	Translation []float32 `json:"translation,omitempty"`
+	Extensions  map[string]any `json:"extensions,omitempty"`
+	Matrix      *matrix.Mat4   `json:"matrix,omitempty"`
+	Name        string         `json:"name,omitempty"`
+	Children    []int          `json:"children,omitempty"`
+	Mesh        *int           `json:"mesh,omitempty"`
+	Skin        *int           `json:"skin,omitempty"`
+	Rotation    []float32      `json:"rotation,omitempty"`
+	Scale       []float32      `json:"scale,omitempty"`
+	Translation []float32      `json:"translation,omitempty"`
 }
 
 type glbPrimitive struct {
@@ -78,6 +81,8 @@ type glbTarget map[string]int
 type glbMesh struct {
 	Name       string         `json:"name,omitempty"`
 	Primitives []glbPrimitive `json:"primitives"`
+	Weights    []float32      `json:"weights,omitempty"`
+	Extras     any            `json:"extras,omitempty"`
 }
 
 type glbTextureID struct {
@@ -110,6 +115,7 @@ type glbImage struct {
 }
 
 type glbAccessor struct {
+	Normalized    bool      `json:"normalized,omitempty"`
 	BufferView    int       `json:"bufferView"`
 	ByteOffset    int       `json:"byteOffset,omitempty"`
 	ComponentType int       `json:"componentType"`
@@ -160,20 +166,22 @@ type glbAnimation struct {
 }
 
 type glbDocument struct {
-	Asset       glbAsset        `json:"asset"`
-	Scene       int             `json:"scene"`
-	Scenes      []glbScene      `json:"scenes,omitempty"`
-	Nodes       []glbNode       `json:"nodes,omitempty"`
-	Animations  []glbAnimation  `json:"animations,omitempty"`
-	Materials   []glbMaterial   `json:"materials,omitempty"`
-	Meshes      []glbMesh       `json:"meshes,omitempty"`
-	Skins       []glbSkin       `json:"skins,omitempty"`
-	Textures    []glbTexture    `json:"textures,omitempty"`
-	Images      []glbImage      `json:"images,omitempty"`
-	Accessors   []glbAccessor   `json:"accessors,omitempty"`
-	BufferViews []glbBufferView `json:"bufferViews,omitempty"`
-	Buffers     []glbBuffer     `json:"buffers,omitempty"`
-	Extras      *glbExtras      `json:"extras,omitempty"`
+	ExtensionsUsed     []string        `json:"extensionsUsed,omitempty"`
+	ExtensionsRequired []string        `json:"extensionsRequired,omitempty"`
+	Asset              glbAsset        `json:"asset"`
+	Scene              int             `json:"scene"`
+	Scenes             []glbScene      `json:"scenes,omitempty"`
+	Nodes              []glbNode       `json:"nodes,omitempty"`
+	Animations         []glbAnimation  `json:"animations,omitempty"`
+	Materials          []glbMaterial   `json:"materials,omitempty"`
+	Meshes             []glbMesh       `json:"meshes,omitempty"`
+	Skins              []glbSkin       `json:"skins,omitempty"`
+	Textures           []glbTexture    `json:"textures,omitempty"`
+	Images             []glbImage      `json:"images,omitempty"`
+	Accessors          []glbAccessor   `json:"accessors,omitempty"`
+	BufferViews        []glbBufferView `json:"bufferViews,omitempty"`
+	Buffers            []glbBuffer     `json:"buffers,omitempty"`
+	Extras             *glbExtras      `json:"extras,omitempty"`
 }
 
 type glbExtras struct {
@@ -197,12 +205,13 @@ type glbBlobRef struct {
 }
 
 type glbKaijuMeshExtra struct {
-	Key      string       `json:"key,omitempty"`
-	Name     string       `json:"name,omitempty"`
-	Mesh     int          `json:"mesh"`
-	Node     int          `json:"node"`
-	Material string       `json:"material,omitempty"`
-	Blobs    *glbBlobRefs `json:"blobs,omitempty"`
+	MaterialVariants map[string]string `json:"materialVariants,omitempty"`
+	Key              string            `json:"key,omitempty"`
+	Name             string            `json:"name,omitempty"`
+	Mesh             int               `json:"mesh"`
+	Node             int               `json:"node"`
+	Material         string            `json:"material,omitempty"`
+	Blobs            *glbBlobRefs      `json:"blobs,omitempty"`
 }
 
 type glbWriter struct {
@@ -260,9 +269,8 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 		},
 	}
 	w.doc.Buffers = []glbBuffer{{}}
-	skeletonMesh := firstAnimatedMesh(set.Meshes)
-	w.buildSkeletonNodes(skeletonMesh)
-	if err := w.addAnimations(skeletonMesh); err != nil {
+	skinIndices, err := w.buildSkeletonNodes(set.Meshes)
+	if err != nil {
 		return nil, err
 	}
 	extras := glbKaijuExtras{
@@ -285,26 +293,47 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 			return nil, err
 		}
 		meshIdx := len(w.doc.Meshes)
-		w.doc.Meshes = append(w.doc.Meshes, glbMesh{
+		record := glbMesh{
 			Name:       mesh.Name,
 			Primitives: []glbPrimitive{primitive},
-		})
+		}
+		if len(mesh.MorphTargets) > 0 {
+			names := make([]string, len(mesh.MorphTargets))
+			hasNames := false
+			record.Weights = make([]float32, len(mesh.MorphTargets))
+			for i, t := range mesh.MorphTargets {
+				names[i] = t.Name
+				hasNames = hasNames || t.Name != ""
+				record.Weights[i] = float32(t.DefaultWeight)
+			}
+			if hasNames {
+				record.Extras = map[string][]string{"targetNames": names}
+			}
+		}
+		w.doc.Meshes = append(w.doc.Meshes, record)
 		nodeIdx := len(w.doc.Nodes)
 		node := glbNode{
 			Name: meshNodeName(mesh),
 			Mesh: ptrInt(meshIdx),
 		}
-		if len(w.doc.Skins) > 0 && shouldWriteSkinAttributes(mesh) {
-			node.Skin = ptrInt(0)
+		node.Skin = skinIndices[i]
+		if err := w.addAnimations(mesh, nodeIdx); err != nil {
+			return nil, err
 		}
 		applyNodeTransform(&node, mesh.Node)
+		if mesh.Node.Instances != nil {
+			if err := w.addMeshInstances(&node, mesh.Node.Instances); err != nil {
+				return nil, err
+			}
+		}
 		w.doc.Nodes = append(w.doc.Nodes, node)
 		extra := glbKaijuMeshExtra{
-			Key:      mesh.Key,
-			Name:     mesh.Name,
-			Mesh:     meshIdx,
-			Node:     nodeIdx,
-			Material: mesh.Material,
+			Key:              mesh.Key,
+			Name:             mesh.Name,
+			Mesh:             meshIdx,
+			Node:             nodeIdx,
+			Material:         mesh.Material,
+			MaterialVariants: mesh.MaterialVariants,
 		}
 		if mesh.VirtualizedGeometry != nil {
 			view := w.addBufferView(mesh.VirtualizedGeometry.Encode(), 0)
@@ -312,6 +341,7 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 		}
 		extras.Meshes = append(extras.Meshes, extra)
 	}
+	w.doc.Animations = slices.DeleteFunc(w.doc.Animations, func(a glbAnimation) bool { return len(a.Channels) == 0 })
 	w.doc.Extras = &glbExtras{Kaiju: extras}
 	w.doc.Scenes = []glbScene{{
 		Name:  "Scene",
@@ -347,6 +377,11 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 			return v.UV0
 		}), glbArrayBufferTarget),
 		glbComponentFloat, len(k.Verts), glbTypeVec2, nil, nil)
+	if k.HasUV1 {
+		attrs["TEXCOORD_1"] = w.addAccessor(w.addBufferView(vertexVec2Bytes(k.Verts, func(v rendering.Vertex) matrix.Vec2 {
+			return v.UV1()
+		}), glbArrayBufferTarget), glbComponentFloat, len(k.Verts), glbTypeVec2, nil, nil)
+	}
 	attrs["COLOR_0"] = w.addAccessor(
 		w.addBufferView(vertexColorBytes(k.Verts), glbArrayBufferTarget),
 		glbComponentFloat, len(k.Verts), glbTypeVec4, nil, nil)
@@ -364,6 +399,23 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 			}), glbArrayBufferTarget),
 			glbComponentFloat, len(k.Verts), glbTypeVec4, nil, nil)
 	}
+	for s, set := range k.AdditionalWeights {
+		if len(set) != len(k.Verts) {
+			return glbPrimitive{}, fmt.Errorf("wrong vertex count in WEIGHTS_%d", s+1)
+		}
+		ids, weights := make([]byte, 0, len(set)*8), make([]byte, 0, len(set)*16)
+		for _, v := range set {
+			for i, id := range v.IDs {
+				if id < 0 || id > math.MaxUint16 {
+					return glbPrimitive{}, fmt.Errorf("joint id %d out of range", id)
+				}
+				ids = appendU16(ids, uint16(id))
+				weights = appendF32(weights, float32(v.Weights[i]))
+			}
+		}
+		attrs[fmt.Sprintf("JOINTS_%d", s+1)] = w.addAccessor(w.addBufferView(ids, glbArrayBufferTarget), glbComponentUnsignedShort, len(set), glbTypeVec4, nil, nil)
+		attrs[fmt.Sprintf("WEIGHTS_%d", s+1)] = w.addAccessor(w.addBufferView(weights, glbArrayBufferTarget), glbComponentFloat, len(set), glbTypeVec4, nil, nil)
+	}
 	indices := w.addAccessor(
 		w.addBufferView(indexBytes(k.Indexes), glbElementArrayBufferTarget),
 		glbComponentUnsignedInt, len(k.Indexes), glbTypeScalar, nil, nil)
@@ -372,7 +424,48 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 		Indices:    indices,
 		Mode:       4,
 	}
-	if shouldWriteMorphTarget(k.Verts) {
+	switch k.Topology {
+	case "Points":
+		primitive.Mode = 0
+	case "Lines":
+		primitive.Mode = 1
+	case "":
+	default:
+		return glbPrimitive{}, fmt.Errorf("invalid mesh topology %q", k.Topology)
+	}
+	if len(k.MorphTargets) > 0 {
+		for i, t := range k.MorphTargets {
+			if err := rendering.ValidateMorphTarget(t, len(k.Verts)); err != nil {
+				return glbPrimitive{}, fmt.Errorf("morph target %d: %w", i, err)
+			}
+			target := glbTarget{}
+			if t.Positions != nil {
+				target["POSITION"] = w.addMorphAccessor(t.Positions)
+			}
+			if t.Normals != nil {
+				target["NORMAL"] = w.addMorphAccessor(t.Normals)
+			}
+			if t.Tangents != nil {
+				target["TANGENT"] = w.addMorphAccessor(t.Tangents)
+			}
+			for set, uv := range [][]matrix.Vec2{t.UV0, t.UV1} {
+				if uv == nil {
+					continue
+				}
+				if set == 1 && !k.HasUV1 {
+					return glbPrimitive{}, fmt.Errorf("morph target %d has no base TEXCOORD_1", i)
+				}
+				data := make([]byte, 0, len(uv)*8)
+				for _, d := range uv {
+					data = appendF32(data, float32(d[0]))
+					data = appendF32(data, float32(d[1]))
+				}
+				target[fmt.Sprintf("TEXCOORD_%d", set)] = w.addAccessor(w.addBufferView(data, glbArrayBufferTarget),
+					glbComponentFloat, len(uv), glbTypeVec2, nil, nil)
+			}
+			primitive.Targets = append(primitive.Targets, target)
+		}
+	} else if !k.HasUV1 && shouldWriteMorphTarget(k.Verts) {
 		targetAccessor := w.addVec3Accessor(vertexVec3Bytes(k.Verts, func(v rendering.Vertex) matrix.Vec3 {
 			return v.MorphTarget
 		}), glbArrayBufferTarget, k.Verts, func(v rendering.Vertex) matrix.Vec3 {
@@ -386,63 +479,94 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 	return primitive, nil
 }
 
-func (w *glbWriter) buildSkeletonNodes(k KaijuMesh) {
-	maxNode := -1
-	for i := range k.Joints {
-		maxNode = max(maxNode, int(k.Joints[i].Id), int(k.Joints[i].Parent))
-	}
-	for i := range k.Animations {
-		for j := range k.Animations[i].Frames {
-			for b := range k.Animations[i].Frames[j].Bones {
-				maxNode = max(maxNode, k.Animations[i].Frames[j].Bones[b].NodeIndex)
-			}
+func (w *glbWriter) addMorphAccessor(deltas []matrix.Vec3) int {
+	data := make([]byte, 0, len(deltas)*12)
+	lo, hi := deltas[0], deltas[0]
+	for _, d := range deltas {
+		lo, hi = matrix.Vec3Min(lo, d), matrix.Vec3Max(hi, d)
+		for _, v := range d {
+			data = appendF32(data, float32(v))
 		}
 	}
-	if maxNode < 0 {
-		return
+	return w.addAccessor(w.addBufferView(data, glbArrayBufferTarget), glbComponentFloat, len(deltas),
+		glbTypeVec3, vec3JSON(lo), vec3JSON(hi))
+}
+
+// All primitives share the source node ID space, but each skin owns its
+// ordered palette and inverse binds. Never apply a sibling's skin to a prop.
+func (w *glbWriter) buildSkeletonNodes(meshes []KaijuMesh) ([]*int, error) {
+	maxNode := -1
+	indices := make([]*int, len(meshes))
+	for _, k := range meshes {
+		for _, j := range k.Joints {
+			maxNode = max(maxNode, int(j.Id), int(j.Parent))
+		}
+		for _, anim := range k.Animations {
+			for _, frame := range anim.Frames {
+				for _, b := range frame.Bones {
+					if b.PathType != AnimPathWeights {
+						maxNode = max(maxNode, b.NodeIndex)
+					}
+				}
+			}
+		}
 	}
 	w.doc.Nodes = make([]glbNode, maxNode+1)
 	for i := range w.doc.Nodes {
 		w.doc.Nodes[i].Name = fmt.Sprintf("Node_%d", i)
 	}
-	for i := range k.Joints {
-		j := &k.Joints[i]
-		if j.Id < 0 || int(j.Id) >= len(w.doc.Nodes) {
+	for i, k := range meshes {
+		if len(k.Joints) == 0 {
 			continue
 		}
-		node := &w.doc.Nodes[j.Id]
-		node.Name = fmt.Sprintf("Joint_%d", j.Id)
-		node.Translation = vec3JSON(j.Position)
-		node.Scale = vec3JSON(j.Scale)
-		q := matrix.QuaternionFromEuler(j.Rotation)
-		node.Rotation = quatXYZWJSON(q)
-		if j.Parent >= 0 && int(j.Parent) < len(w.doc.Nodes) {
-			w.doc.Nodes[j.Parent].Children = appendUniqueInt(w.doc.Nodes[j.Parent].Children, int(j.Id))
-		}
-	}
-	if len(k.Joints) > 0 {
-		invBind := make([]byte, 0, len(k.Joints)*16*4)
-		jointNodes := make([]int, len(k.Joints))
-		for i := range k.Joints {
-			jointNodes[i] = int(k.Joints[i].Id)
-			for _, v := range k.Joints[i].Skin {
-				invBind = appendF32(invBind, float32(v))
+		for p := 0; p < i; p++ {
+			if k.SkinName == meshes[p].SkinName && slices.Equal(k.Joints, meshes[p].Joints) {
+				indices[i] = indices[p]
+				break
 			}
 		}
-		ibm := w.addAccessor(w.addBufferView(invBind, glbArrayBufferTarget),
-			glbComponentFloat, len(k.Joints), glbTypeMat4, nil, nil)
-		w.doc.Skins = []glbSkin{{
-			Name:                "Skin",
-			InverseBindMatrices: ibm,
-			Joints:              jointNodes,
-		}}
+		if indices[i] != nil {
+			continue
+		}
+		var invBind []byte
+		var slots []int
+		for _, j := range k.Joints {
+			if j.Id < 0 {
+				return nil, fmt.Errorf("negative joint ID %d", j.Id)
+			}
+			node := &w.doc.Nodes[j.Id]
+			node.Name = j.Name
+			node.Translation = vec3JSON(j.Position)
+			node.Scale = vec3JSON(j.Scale)
+			node.Rotation = quatXYZWJSON(matrix.QuaternionFromEuler(j.Rotation))
+			if j.Parent >= 0 {
+				parent := &w.doc.Nodes[j.Parent]
+				parent.Children = appendUniqueInt(parent.Children, int(j.Id))
+			}
+			if !j.Helper {
+				slots = append(slots, int(j.Id))
+				for _, v := range j.Skin {
+					invBind = appendF32(invBind, float32(v))
+				}
+			}
+		}
+		if len(slots) == 0 {
+			return nil, errors.New("empty skin palette")
+		}
+		ibm := w.addAccessor(w.addBufferView(invBind, 0), glbComponentFloat, len(slots), glbTypeMat4, nil, nil)
+		indices[i] = ptrInt(len(w.doc.Skins))
+		w.doc.Skins = append(w.doc.Skins, glbSkin{Name: k.SkinName, InverseBindMatrices: ibm, Joints: slots})
 	}
+	return indices, nil
 }
 
-func (w *glbWriter) addAnimations(k KaijuMesh) error {
+func (w *glbWriter) addAnimations(k KaijuMesh, meshNode int) error {
 	for i := range k.Animations {
 		anim := &k.Animations[i]
-		out := glbAnimation{Name: anim.Name}
+		if i == len(w.doc.Animations) {
+			w.doc.Animations = append(w.doc.Animations, glbAnimation{Name: anim.Name})
+		}
+		out := &w.doc.Animations[i]
 		tracks := anim.Tracks()
 		sort.Slice(tracks, func(a, b int) bool {
 			if tracks[a].NodeIndex == tracks[b].NodeIndex {
@@ -451,7 +575,13 @@ func (w *glbWriter) addAnimations(k KaijuMesh) error {
 			return tracks[a].NodeIndex < tracks[b].NodeIndex
 		})
 		for _, track := range tracks {
+			if track.PathType == AnimPathWeights {
+				track.NodeIndex = meshNode
+			}
 			path, accessorType := animationPathString(track.PathType)
+			if slices.ContainsFunc(out.Channels, func(c glbAnimationChannel) bool { return c.Target.Node == track.NodeIndex && c.Target.Path == path }) {
+				continue
+			}
 			if path == "" {
 				continue
 			}
@@ -463,6 +593,9 @@ func (w *glbWriter) addAnimations(k KaijuMesh) error {
 					return fmt.Errorf("animation %q node %d %s needs at least two cubic keys", anim.Name, track.NodeIndex, path)
 				}
 				count *= 3
+			}
+			if track.PathType == AnimPathWeights {
+				count *= len(k.MorphTargets)
 			}
 			timeBytes := make([]byte, 0, len(keys)*4)
 			valueBytes := make([]byte, 0, count*16)
@@ -478,7 +611,24 @@ func (w *glbWriter) addAnimations(k KaijuMesh) error {
 				if animationInterpolationString(bone.Interpolation) != mode {
 					return fmt.Errorf("animation %q node %d %s mixes interpolation modes", anim.Name, track.NodeIndex, path)
 				}
-				if mode == "CUBICSPLINE" {
+				if track.PathType == AnimPathWeights {
+					weights := bone.Weights
+					if weights == nil || len(k.MorphTargets) == 0 {
+						return fmt.Errorf("animation %q lacks morph weights", anim.Name)
+					}
+					parts := [][]matrix.Float{weights.Values}
+					if mode == "CUBICSPLINE" {
+						parts = [][]matrix.Float{weights.In, weights.Values, weights.Out}
+					}
+					for _, part := range parts {
+						if len(part) != len(k.MorphTargets) {
+							return fmt.Errorf("animation %q has wrong morph weight count", anim.Name)
+						}
+						for _, v := range part {
+							valueBytes = appendF32(valueBytes, float32(v))
+						}
+					}
+				} else if mode == "CUBICSPLINE" {
 					if bone.Tangents == nil {
 						return fmt.Errorf("animation %q lacks cubic tangents, reimport the source mesh", anim.Name)
 					}
@@ -500,9 +650,7 @@ func (w *glbWriter) addAnimations(k KaijuMesh) error {
 				Target:  glbAnimationChannelTarget{Node: track.NodeIndex, Path: path},
 			})
 		}
-		if len(out.Channels) > 0 {
-			w.doc.Animations = append(w.doc.Animations, out)
-		}
+
 	}
 	return nil
 }
@@ -619,7 +767,7 @@ func deserializeGLB(data []byte) (KaijuMesh, error) {
 
 func deserializeGLBSet(data []byte) (KaijuMeshSet, error) {
 	db := singleAssetDatabase{key: "mesh.glb", data: data}
-	res, err := meshloaders.GLTF("mesh.glb", db)
+	res, err := meshloaders.GLTFWithOptions("mesh.glb", db, meshloaders.GLTFLoadOptions{AllScenes: true})
 	if err != nil {
 		return KaijuMeshSet{}, err
 	}
@@ -675,6 +823,11 @@ func GLBReferencesAsset(data []byte, id string) (bool, error) {
 	}
 	if doc.Extras != nil {
 		for _, mesh := range doc.Extras.Kaiju.Meshes {
+			for _, variant := range mesh.MaterialVariants {
+				if variant == id {
+					return true, nil
+				}
+			}
 			if mesh.Material == id {
 				return true, nil
 			}
@@ -789,8 +942,11 @@ func applyGLBExtrasToMeshes(doc *glbDocument, bin []byte, meshes []KaijuMesh) er
 			mesh.Name = doc.Meshes[extra.Mesh].Name
 		}
 		mesh.Material = extra.Material
+		mesh.MaterialVariants = extra.MaterialVariants
 		if extra.Node >= 0 && extra.Node < len(doc.Nodes) {
+			instances := mesh.Node.Instances
 			mesh.Node = kaijuNodeFromGLB(doc.Nodes[extra.Node])
+			mesh.Node.Instances = instances
 		}
 		if extra.Blobs != nil && extra.Blobs.TriangleBVH != nil {
 			bvh, err := glbTriangleBVHRef(extra.Blobs.TriangleBVH, doc, bin)
@@ -821,18 +977,6 @@ func applyGLBExtrasToMeshes(doc *glbDocument, bin []byte, meshes []KaijuMesh) er
 	return nil
 }
 
-func firstAnimatedMesh(meshes []KaijuMesh) KaijuMesh {
-	for i := range meshes {
-		if len(meshes[i].Joints) > 0 || len(meshes[i].Animations) > 0 {
-			return meshes[i]
-		}
-	}
-	if len(meshes) == 0 {
-		return KaijuMesh{}
-	}
-	return meshes[0]
-}
-
 func meshNodeName(mesh KaijuMesh) string {
 	if mesh.Node.Name != "" {
 		return mesh.Node.Name
@@ -857,6 +1001,12 @@ func kaijuNodeFromGLB(node glbNode) KaijuMeshNode {
 	out := KaijuMeshNode{
 		Name:  node.Name,
 		Scale: matrix.Vec3One(),
+	}
+	if m := node.Matrix; m != nil {
+		out.Position = m.ExtractPosition()
+		out.Scale = m.ExtractScale()
+		out.Rotation = m.ExtractRotation().ToEuler()
+		return out
 	}
 	if node.Translation != nil && len(node.Translation) >= 3 {
 		out.Position = matrix.Vec3{
@@ -1061,6 +1211,8 @@ func ptrInt(v int) *int { return &v }
 
 func animationPathString(path AnimationPathType) (string, string) {
 	switch path {
+	case AnimPathWeights:
+		return "weights", glbTypeScalar
 	case AnimPathTranslation:
 		return "translation", glbTypeVec3
 	case AnimPathRotation:

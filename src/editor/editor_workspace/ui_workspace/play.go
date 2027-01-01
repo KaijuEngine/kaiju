@@ -45,14 +45,14 @@ func (w *UIWorkspace) togglePlay() {
 		return
 	}
 	if w.busy() || w.shell.audition || w.texture == "" {
-		w.status("Render the design before playing.")
+		w.status(w.Host.Messages.Label("editor.studio.renderTheDesignBeforePlaying", "Render the design before playing."))
 		return
 	}
 	w.UiMan.Group.ClearFocus()
 	if w.play.cancel == nil {
 		compiled, err := w.syncSource()
 		if err != nil {
-			w.previewError(err.Error())
+			w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 			return
 		}
 		root := w.project().Files.Root.Name()
@@ -81,7 +81,7 @@ func (w *UIWorkspace) togglePlay() {
 	w.playing = true
 	w.refreshCanvas()
 	w.modes()
-	w.status("Play    Click the preview or use Tab and Enter. F5 pauses.")
+	w.status(w.Host.Messages.Label("editor.studio.playClickThePreviewOrUse", "Play    Click the preview or use Tab and Enter. F5 pauses."))
 }
 
 // A paused worker keeps native input state. Forward releases that happened
@@ -176,20 +176,20 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 		if f.Err != nil {
 			w.stopPlayback()
 			w.shell.stale = true
-			w.previewError("Play stopped. " + f.Err.Error())
+			w.previewError(w.Host.Messages.Label("editor.studio.reportPlayStopped", "Play stopped.") + " " + studioDiagnostic(w.Host.Messages, f.Err.Error()))
 			return
 		}
 		if f.Changed {
 			p.pixels = f.Pixels
 			if err := w.present(f.Pixels, f.Width, f.Height); err != nil {
 				w.stopPlayback()
-				w.previewError(err.Error())
+				w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 				return
 			}
 		}
 		if len(f.Actions) > 0 {
 			p.action = f.Actions[len(f.Actions)-1]
-			p.last = "Action    " + p.action
+			p.last = w.Host.Messages.Label("editor.studio.reportAction", "Action") + "    " + p.action
 		}
 		if f.Paused {
 			if len(p.pixels) == 4*f.Width*f.Height {
@@ -207,13 +207,13 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 			w.modes()
 			w.refreshDesign()
 			w.setInput("seconds", strconv.FormatFloat(f.Seconds, 'f', 3, 64))
-			w.status(fmt.Sprintf("Paused    %.2fs     %s", f.Seconds, p.last))
+			w.status(fmt.Sprintf("%s    %.2fs     %s", w.Host.Messages.Label("editor.studio.reportPaused", "Paused"), f.Seconds, p.last))
 			return
 		}
 		if p.last != "" {
 			w.status(p.last)
 		} else if f.Focus != "" {
-			w.status("Play    Focus    " + f.Focus)
+			w.status(w.Host.Messages.Label("editor.studio.reportPlay", "Play") + "    " + w.Host.Messages.Label("editor.studio.reportFocus", "Focus") + "    " + f.Focus)
 		}
 	default:
 	}
@@ -223,7 +223,7 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 	if edge && !p.pausing {
 		if len(p.queue) >= 128 {
 			w.stopPlayback()
-			w.status("Play stopped. Input queue is full.")
+			w.status(w.Host.Messages.Label("editor.studio.playStoppedInputQueueIsFull", "Play stopped. Input queue is full."))
 			return
 		}
 		p.queue = append(p.queue, input)
@@ -240,7 +240,7 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 	p.elapsed = 0
 	p.record(input)
 	if len(p.recording) == automation.StudioRecordingLimit {
-		w.status("Recording limit reached. Render to start a new recording.")
+		w.status(w.Host.Messages.Label("editor.studio.recordingLimitReachedRenderToStart", "Recording limit reached. Render to start a new recording."))
 	}
 	p.inputs <- input
 	p.waiting = true

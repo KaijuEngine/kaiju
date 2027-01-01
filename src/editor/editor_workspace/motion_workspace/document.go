@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project"
 	runtime "kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/localization"
 )
 
 func (w *Workspace) document() *authoring.Document {
@@ -33,7 +34,7 @@ func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 }
 func (w *Workspace) confirmReplace(fn func()) {
 	if w.proposal != nil || w.inspector.editSource {
-		w.message("Finish reviewing the proposal or source first")
+		w.message(w.messages().Label("editor.motion.finishReviewingTheProposalOrSourceFirst", "Finish reviewing the proposal or source first"))
 		return
 	}
 	if !w.Dirty() {
@@ -41,10 +42,10 @@ func (w *Workspace) confirmReplace(fn func()) {
 		return
 	}
 	w.ed.BlurInterface()
-	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{Title: "Discard unsaved Motion edits?", Description: "Opening another composition will discard this draft.", ConfirmText: "Discard", CancelText: "Cancel", OnConfirm: func() { w.ed.FocusInterface(); fn() }, OnCancel: w.ed.FocusInterface})
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{Title: w.messages().Label("editor.motion.discardUnsavedMotionEdits", "Discard unsaved Motion edits?"), Description: w.messages().Label("editor.motion.openingAnotherCompositionWillDiscardThisDraft", "Opening another composition will discard this draft."), ConfirmText: w.messages().Label("editor.anim.discard", "Discard"), CancelText: w.messages().Label("editor.motion.cancel", "Cancel"), OnConfirm: func() { w.ed.FocusInterface(); fn() }, OnCancel: w.ed.FocusInterface})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 func (w *Workspace) pick(kind string, fn func(string)) {
@@ -57,7 +58,7 @@ func (w *Workspace) pick(kind string, fn func(string)) {
 	}, w.ed.FocusInterface)
 	if err != nil {
 		w.ed.FocusInterface()
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 func (w *Workspace) OpenAsset(id string) {
@@ -68,18 +69,18 @@ func (w *Workspace) OpenAsset(id string) {
 			err = w.load(src, data)
 		}
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
-		w.message("Opened " + src.Path)
+		w.message(w.messages().Label("editor.anim.opened", "Opened") + " " + src.Path)
 	})
 }
 func (w *Workspace) newAsset() {
 	if err := w.load(authoring.MotionSource{}, []byte(`{"version":1,"width":1280,"height":720,"duration":4,"fps":60,"shapes":[]}`)); err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		return
 	}
-	w.message("Add text or a shape, choose Enter and pull from its finished position")
+	w.message(w.messages().Label("editor.motion.addTextOrAShapeChooseEnter", "Add text or a shape, choose Enter and pull from its finished position"))
 }
 func (w *Workspace) load(src authoring.MotionSource, data []byte) error {
 	d, err := motiondoc.New(data)
@@ -115,7 +116,7 @@ func (w *Workspace) reset(src authoring.MotionSource, base string) {
 func (w *Workspace) Save(copyAs bool) error {
 	err := w.save(copyAs)
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 	return err
 }
@@ -151,7 +152,7 @@ func (w *Workspace) save(copyAs bool) error {
 		w.ed.Events().OnContentAdded.Execute([]string{w.asset.ID})
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(w.asset.ID)
-	w.message("Saved " + src.Path)
+	w.message(w.messages().Label("editor.anim.saved", "Saved") + " " + src.Path)
 	w.refresh()
 	return nil
 }
@@ -283,7 +284,9 @@ func (w *Workspace) checkLocks(d *motiondoc.Draft) error {
 	})
 	for id := range w.locked {
 		if w.shape(id) != nil && !matching[id] {
-			return fmt.Errorf("unlock %s before editing", id)
+			return &displayError{fmt.Errorf("unlock %s before editing", id), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.UnlockObjectBeforeEditing", "unlock {object} before editing", localization.Args{"object": id})
+			}}
 		}
 	}
 	tracks := func(doc fields) []any {
@@ -362,13 +365,13 @@ func (w *Workspace) previewEdits(edits ...edit) error {
 }
 func (w *Workspace) apply(edits ...edit) bool {
 	if w.proposal != nil || w.inspector.editSource {
-		w.message("Finish reviewing before editing")
+		w.message(w.messages().Label("editor.motion.finishReviewingBeforeEditing", "Finish reviewing before editing"))
 		return false
 	}
 	w.endPreview()
 	d, c, err := w.prepare(edits)
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		w.refresh()
 		return false
 	}
@@ -400,11 +403,11 @@ func (w *Workspace) history(redo bool) error {
 }
 func (w *Workspace) Undo() {
 	if err := w.history(false); err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 func (w *Workspace) Redo() {
 	if err := w.history(true); err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }

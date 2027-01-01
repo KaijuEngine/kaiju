@@ -1,8 +1,7 @@
 package vfx
 
 import (
-	"fmt"
-
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -39,42 +38,42 @@ func (c Collision) validate() error {
 	switch c.Response {
 	case "", "kill", "bounce", "slide":
 	default:
-		return fmt.Errorf("unknown collision.response %q", c.Response)
+		return localization.Errorf("unknown collision.response %q", c.Response)
 	}
 	if !(c.Restitution >= 0 && c.Restitution <= 1 && c.Friction >= 0 && c.Friction <= 1) {
-		return fmt.Errorf("collision.restitution and friction must be in [0,1]")
+		return localization.Errorf("collision.restitution and friction must be in [0,1]")
 	}
 	if !validVector(c.Center) || !validVector(c.Normal) || !validVector(c.HalfExtents) || !finite(c.Radius) {
-		return fmt.Errorf("collision dimensions must be finite")
+		return localization.Errorf("collision dimensions must be finite")
 	}
 	if c.Normal != (matrix.Vec3{}) && c.Shape != "plane" {
-		return fmt.Errorf("collision.normal requires a plane")
+		return localization.Errorf("collision.normal requires a plane")
 	}
 	if c.HalfExtents != (matrix.Vec3{}) && c.Shape != "box" {
-		return fmt.Errorf("collision.halfExtents requires a box")
+		return localization.Errorf("collision.halfExtents requires a box")
 	}
 	if c.Radius != 0 && c.Shape != "sphere" {
-		return fmt.Errorf("collision.radius requires a sphere")
+		return localization.Errorf("collision.radius requires a sphere")
 	}
 	switch c.Shape {
 	case "plane":
 		if n := c.Normal.LengthSquared(); !finite(n) || (n == 0 && c.Normal != (matrix.Vec3{})) {
-			return fmt.Errorf("collision.normal cannot be normalized")
+			return localization.Errorf("collision.normal cannot be normalized")
 		}
 	case "sphere":
 		if c.Radius <= 0 || !finite(c.Radius*c.Radius) || c.Radius*c.Radius == 0 {
-			return fmt.Errorf("collision.radius must be positive with finite nonzero square")
+			return localization.Errorf("collision.radius must be positive with finite nonzero square")
 		}
 	case "box":
 		if min(c.HalfExtents[0], c.HalfExtents[1], c.HalfExtents[2]) <= 0 {
-			return fmt.Errorf("collision.halfExtents must be positive on every axis")
+			return localization.Errorf("collision.halfExtents must be positive on every axis")
 		}
 	case "scene", "depth":
 		if c.Center != (matrix.Vec3{}) {
-			return fmt.Errorf("collision.center requires a plane, sphere or box")
+			return localization.Errorf("collision.center requires a plane, sphere or box")
 		}
 	default:
-		return fmt.Errorf("unknown collision.shape %q", c.Shape)
+		return localization.Errorf("unknown collision.shape %q", c.Shape)
 	}
 	return nil
 }

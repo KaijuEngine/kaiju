@@ -17,6 +17,7 @@ import (
 // State contains authored data only. Selection, preview, and undo history
 // belong to the editing session. Every published material embeds this source.
 type State struct {
+	Topology    string             `json:"topology,omitempty"`
 	Doc         materials.Document `json:"document"`
 	Blend       string             `json:"blend"`
 	TwoSided    bool               `json:"twoSided,omitempty"`

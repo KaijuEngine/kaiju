@@ -97,6 +97,11 @@ func (cui *WorkspaceContentUI) setup(w *StageWorkspace, edEvts *editor_events.Ed
 	cui.tagFilters = klib.NewSet[string]()
 	cui.tagFiltersDisable = klib.NewSet[string]()
 	cui.doc = w.contentDoc
+	for _, row := range cui.doc.GetElementsByClass("filterBtn") {
+		if typ := row.Attribute("data-type"); typ != "" {
+			row.InnerLabel().SetText(content_workspace.CategoryCaption(w.messages(), typ))
+		}
+	}
 	cui.contentLoader.Configure(w.Host, content_workspace.DefaultContentLoadBatchSize, cui.addContentBatch)
 	cui.contentArea, _ = cui.doc.GetElementById("contentArea")
 	cui.contentPreviewArea, _ = cui.doc.GetElementById("contentPreviewArea")
@@ -220,7 +225,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-expanded", "false")
 		lbl := cpys[i].Children[1].Children[0].UI.ToLabel()
 		lbl.SetText(cc.Config.Name)
-		cpys[i].Children[4].InnerLabel().SetText(cc.Config.Type)
+		cpys[i].Children[4].InnerLabel().SetText(content_workspace.CategoryCaption(cpys[i].UI.Host().Messages, cc.Config.Type))
 		cui.loadEntryImage(cpys[i], cc)
 		cpys[i].Children[2].InnerLabel().SetText(content_workspace.TypeIcon(cc.Config.Type))
 		submeshes := meshSubmeshes(cc.Config.Mesh)
@@ -272,7 +277,7 @@ func (cui *WorkspaceContentUI) setupAnimChildEntry(e *document.Element, cc *cont
 	e.SetAttribute("data-has-submeshes", "false")
 	cui.doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].Children[0].UI.ToLabel().SetText(fmt.Sprintf("%s (%df)", anim.Name, len(anim.Frames)))
-	e.Children[4].InnerLabel().SetText("Clip")
+	e.Children[4].InnerLabel().SetText(e.UI.Host().Messages.Label("editor.stage.ui.clip", "Clip"))
 	cui.setMeshExpandVisible(e, false)
 	if len(anim.Frames) > 0 && cc.Config.Texture != nil {
 		if sp, ok := cc.Config.Texture.SpriteByKey(anim.Frames[0].SpriteKey); ok {
@@ -443,7 +448,7 @@ func (cui *WorkspaceContentUI) searchFilters(e *document.Element) {
 		found := false
 		for _, row := range list.Children {
 			name := row.Attribute(attr)
-			match := name != "" && strings.Contains(strings.ToLower(name), q)
+			match := name != "" && (strings.Contains(strings.ToLower(name), q) || (attr == "data-type" && strings.Contains(strings.ToLower(row.InnerLabel().Text()), q)))
 			row.UI.SetVisibility(match)
 			found = found || match
 		}
@@ -456,11 +461,12 @@ func (cui *WorkspaceContentUI) searchFilters(e *document.Element) {
 	types.UI.SetVisibility(hasTypes || !hasTags)
 	tags.UI.SetVisibility(hasTags)
 	cui.element("tagHeading").UI.SetVisibility(hasTypes && hasTags)
-	heading := "Asset type"
+	m := types.UI.Host().Messages
+	heading := m.Label("editor.stage.assetType", "Asset type")
 	if !hasTypes && hasTags {
-		heading = "Tags"
+		heading = m.Label("editor.stage.tags", "Tags")
 	} else if !hasTypes {
-		heading = "No matching filters"
+		heading = m.Label("editor.stage.noFilters", "No matching filters")
 	}
 	cui.element("filterHeading").InnerLabel().SetText(heading)
 }
@@ -510,13 +516,16 @@ func (cui *WorkspaceContentUI) runFilter() {
 	if count == 1 {
 		caption = "1 asset"
 	}
+	if w.Host.Messages != nil {
+		caption = w.Host.Messages.Plural("editor.assets", count, nil)
+	}
 	cui.element("assetCount").InnerLabel().SetText(caption)
 	empty := cui.element("shelfEmpty")
 	empty.UI.SetVisibility(count == 0 && !cui.collapsed)
 	if count == 0 {
-		msg := "No matching assets"
+		msg := w.Host.Messages.Label("editor.noMatch", "No matching assets")
 		if len(entries) <= 1 {
-			msg = "Add files in the Content workspace to get started."
+			msg = w.Host.Messages.Label("editor.shelfEmpty", "Add files in the Content workspace to get started.")
 		}
 		empty.InnerLabel().SetText(msg)
 	}
@@ -678,7 +687,7 @@ func (w *StageWorkspace) openTerrain(id string) {
 func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key string) []context_menu.ContextMenuOption {
 	options := content_workspace.AssetActions(w.ed, id, key)
 	options = append(options, context_menu.ContextMenuOption{
-		Label: "Open in content workspace",
+		Label: w.messages().Label("editor.stage.openContent", "Open in content workspace"),
 		Call: func() {
 			w.ed.SelectWorkspace("content")
 			w.ed.Events().OnFocusContent.Execute(id)
@@ -686,17 +695,17 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 	})
 	if cc, err := w.ed.Cache().Read(id); err == nil {
 		if !cc.Missing && cc.Path != "" {
-			options = append(options, context_menu.ContextMenuOption{Label: "Open file in explorer", Call: func() { content_workspace.RevealSource(w.ed, cc) }})
+			options = append(options, context_menu.ContextMenuOption{Label: w.messages().Label("editor.stage.explorer", "Open file in explorer"), Call: func() { content_workspace.RevealSource(w.ed, cc) }})
 		}
 		if key == "" {
 			if cc.IsTerrain() && !cc.Missing {
 				options = append([]context_menu.ContextMenuOption{{
-					Label: "Open Terrain", Call: func() { w.openTerrain(id) },
+					Label: w.messages().Label("editor.stage.terrain", "Open Terrain"), Call: func() { w.openTerrain(id) },
 				}}, options...)
 			}
 			if cc.IsTexture() && cc.ImportError() == nil {
 				options = append([]context_menu.ContextMenuOption{{
-					Label: "Preview",
+					Label: w.messages().Label("editor.stage.preview", "Preview"),
 					Call: func() {
 						if err := w.PreviewTexture(id); err != nil {
 							slog.Error("failed to preview texture", "id", id, "error", err)
@@ -704,15 +713,18 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 					},
 				}}, options...)
 			}
-			if cc.Config.Type == (content_database.Kui{}).TypeName() {
-				options = append(options, context_menu.ContextMenuOption{
-					Label: "Open in UI Studio",
-					Call:  func() { w.ed.Events().OnRequestOpenUI.Execute(id) },
-				})
-			}
 			if supportsModelLayout(cc) {
-				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy", Call: func() { w.placeModel(cc) }})
-				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy with metadata", Call: func() { w.placeMetadataModel(cc) }})
+				if len(cc.Config.Mesh.SceneNames) > 1 {
+					for i, name := range cc.Config.Mesh.SceneNames {
+						label := fmt.Sprintf("%s %d", w.messages().Label("editor.stage.placeGLTF", "Place glTF scene"), i)
+						if name != "" {
+							label += " - " + name
+						}
+						options = append(options, context_menu.ContextMenuOption{Label: label, Call: func() { w.placeHierarchy(cc, false, &i) }})
+					}
+				}
+				options = append(options, context_menu.ContextMenuOption{Label: w.messages().Label("editor.stage.blender", "Place Blender hierarchy"), Call: func() { w.placeModel(cc) }})
+				options = append(options, context_menu.ContextMenuOption{Label: w.messages().Label("editor.stage.blenderMeta", "Place Blender hierarchy with metadata"), Call: func() { w.placeMetadataModel(cc) }})
 			}
 		}
 	}
@@ -812,9 +824,8 @@ func (cui *WorkspaceContentUI) handleNewFilterTag(newTag string) {
 }
 
 func (cui *WorkspaceContentUI) handleTagNoLongerInUse(removedTag string) {
-	slog.Info(fmt.Sprintf("Removing Tag: %s", removedTag))
-
 	w := cui.workspace.Value()
+	slog.Info(w.messages().Label("editor.stage.ui.tag", "Removing tag"), "tag", removedTag)
 	delete(w.pageData.Tags, removedTag)
 	cui.tagFilters.Remove(removedTag)
 	cui.tagFiltersDisable.Remove(removedTag)

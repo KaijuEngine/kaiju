@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
@@ -290,9 +291,9 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 		w.refreshPending = true
 	}
 	if save != nil {
-		w.message("Saved " + d.Path)
+		w.message(w.Host.Messages.FormatLabel("editor.vfx.status.saved", "Saved {path}", localization.Args{"path": d.Path}))
 	} else {
-		w.message("Preview updated")
+		w.message(w.Host.Messages.Label("editor.vfx.previewUpdated", "Preview updated"))
 	}
 	return nil
 }

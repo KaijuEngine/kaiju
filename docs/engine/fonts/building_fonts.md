@@ -25,7 +25,11 @@ Also in this folder, create a folder for the font face you'd like to convert. Fo
 
 Lastly, you'll need to create a text file named `charset.txt` within your font folder. This text file should have all of the characters you need out of your font.
 
-Check out the sample `charset.txt` file in the `content/editor/fonts/charset.txt` file for an example. Make note of double quotes on the ends, the escaped characters, and the UTF-8 file format.
+Use the editor's [UTF-8 character set](../../../src/editor/editor_embedded_content/editor_content/editor/fonts/charset.txt)
+for Open Sans and JetBrains Mono. Keep the enclosing double quotes, escaped
+characters and spaces. Run `go run ./tools/localize check` from `src` after
+regenerating the atlases. It checks the actual metrics for the catalogs and
+representative names, including Open Sans Regular's separate CSS metrics.
 
 Once you've done this setup work, you can run the following command from within the `src` folder:
 
@@ -69,3 +73,11 @@ strokes below 19 px. The bundled masks use FreeType 2.13.2, Open Sans 1.10
 Regular Open Sans reuses the existing CSS archive, which has additional
 sizes and its own character set. Leave that archive in place when rebuilding
 the other weights.
+
+The source files used for the editor's Latin atlases identify Open Sans
+1.10 as Apache 2.0, Open Sans ExtraBold Italic 3.000 as SIL Open Font
+License 1.1 and JetBrains Mono Regular 2.304 as SIL Open Font License 1.1.
+The editor uses Open Sans Regular and JetBrains Mono Regular as alternate
+faces. A missing hinted mask uses the atlas glyph and its original advance.
+The loader supplies space metrics for missing nonbreaking spaces. Combining
+Latin accents are composed for display without rewriting saved names.

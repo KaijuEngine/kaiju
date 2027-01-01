@@ -1,8 +1,7 @@
 package vfx
 
 import (
-	"fmt"
-
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -21,7 +20,7 @@ type surfaceFace struct {
 // on large meshes. The normal is local to the layer, as is the velocity.
 func compileSurface(vertices []matrix.Vec3) ([]surfaceFace, error) {
 	if len(vertices) == 0 || len(vertices)%3 != 0 || len(vertices) > 3*MaxSurfaceTriangles {
-		return nil, fmt.Errorf("expected 1..%d triangles as triples of XYZ points", MaxSurfaceTriangles)
+		return nil, localization.Errorf("expected 1..%d triangles as triples of XYZ points", MaxSurfaceTriangles)
 	}
 	faces := make([]surfaceFace, 0, len(vertices)/3)
 	// Accumulate weights in double precision to preserve small triangles on
@@ -33,7 +32,7 @@ func compileSurface(vertices []matrix.Vec3) ([]surfaceFace, error) {
 		ab, ac := b.Subtract(a), c.Subtract(a)
 		n := ab.Cross(ac)
 		if !validVector(a) || !validVector(ab) || !validVector(ac) || !validVector(n) {
-			return nil, fmt.Errorf("triangle %d needs finite vertices, edges and area", i/3)
+			return nil, localization.Errorf("triangle %d needs finite vertices, edges and area", i/3)
 		}
 		// Avoid squaring very small or large cross products.
 		scale := max(matrix.Abs(n[0]), matrix.Abs(n[1]), matrix.Abs(n[2]))
@@ -48,7 +47,7 @@ func compileSurface(vertices []matrix.Vec3) ([]surfaceFace, error) {
 		faces = append(faces, surfaceFace{start: a, ab: ab, ac: ac, normal: n.Shrink(length), probability: 1})
 	}
 	if len(faces) == 0 || matrix.IsInf(total, 0) {
-		return nil, fmt.Errorf("surface needs a finite, positive area")
+		return nil, localization.Errorf("surface needs a finite, positive area")
 	}
 
 	// Each bucket holds 1/N of the total area. Pair an underfilled bucket

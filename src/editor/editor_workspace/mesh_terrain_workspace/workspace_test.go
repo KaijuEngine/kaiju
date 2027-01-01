@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"path"
 	"reflect"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/ui"
 	_ "kaijuengine.com/engine/ui/markup/css/properties"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
@@ -29,13 +31,32 @@ import (
 )
 
 func TestTerrainControls(t *testing.T) {
-	tpl, err := template.ParseFiles("../../editor_embedded_content/editor_content/" + page)
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("standalone", func(t *testing.T) { checkTerrainControls(t, nil) })
+	for _, locale := range messages.Languages() {
+		t.Run(locale.Tag, func(t *testing.T) {
+			if err := messages.SetLocale(locale.Tag); err != nil {
+				t.Fatal(err)
+			}
+			checkTerrainControls(t, messages)
+		})
+	}
+}
+
+func checkTerrainControls(t *testing.T, messages *localization.Messages) {
+	tpl, err := template.New(path.Base(page)).Funcs(messages.TemplateFuncs()).ParseFiles("../../editor_embedded_content/editor_content/" + page)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err = tpl.Execute(&buf, layout()); err != nil {
+	if err = tpl.Execute(&buf, layout(messages)); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "editor.terrain.") {
+		t.Fatal("unresolved terrain translation")
 	}
 	root, err := html.Parse(&buf)
 	if err != nil {
@@ -59,11 +80,24 @@ func TestTerrainControls(t *testing.T) {
 			ids[id] = attrs
 		}
 	}
+	if messages.Locale() == "de" {
+		// Row IDs and the underlying tool choices must survive localization.
+		if help := ids["rowopSectionQuads"]["title"]; help == "" || help != messages.Text("editor.terrain.help.opSectionQuads") {
+			t.Errorf("section resolution help not localized: %q", help)
+		}
+		scaleModes := choices("foliage", "plantScaling")
+		if scaleModes[0] != "uniform" || terrainChoice(messages, scaleModes[0]) == scaleModes[0] {
+			t.Errorf("expected localized caption and stable scale mode: %v", scaleModes)
+		}
+		if guidance := terrainInstruction(messages, instruction("drawSpline")); guidance == instruction("drawSpline") || strings.Contains(guidance, "editor.terrain.") {
+			t.Errorf("untranslated spline instructions: %q", guidance)
+		}
+	}
 	if ids["open"]["onclick"] != "open" || ids["sources"] != nil {
 		t.Fatal("expected the Open Terrain button in place of the old source list")
 	}
 	for _, group := range groups {
-		if ids["tab"+group]["onclick"] != "group" || ids["palette"+group] == nil {
+		if ids["tab"+group]["onclick"] != "group" || ids["tab"+group]["data-group"] != group || ids["palette"+group] == nil {
 			t.Errorf("missing palette %s", group)
 		}
 	}

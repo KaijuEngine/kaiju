@@ -14,6 +14,7 @@ import (
 	"strconv"
 
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/internal/updater"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -21,13 +22,28 @@ import (
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
 
 // EditorGame satisfies [bootstrap.GameInterface] and will allow the engine to
 // bootstrap the editor (as it would a game).
-type EditorGame struct{}
+type EditorGame struct {
+	settings editor_settings.Settings
+}
 
-func (EditorGame) CrashReporting() crashreport.Config {
+// NewEditorGame loads preferences before bootstrap creates the first window.
+// Never set KAIJU_RENDERER here, as Play inherits the editor's environment.
+func NewEditorGame() *EditorGame {
+	g := &EditorGame{}
+	if err := g.settings.Load(); err != nil {
+		slog.Error("failed to load the settings for the editor", "error", err)
+		g.settings.EditorRenderer = rendering.BackendVulkan
+	}
+	rendering.SetDefaultBackend(g.settings.EditorRenderer)
+	return g
+}
+
+func (*EditorGame) CrashReporting() crashreport.Config {
 	if updater.Trial() || pendingPluginTrial != nil {
 		return crashreport.Config{}
 	}
@@ -39,31 +55,33 @@ func editorCrashConfig() crashreport.Config {
 }
 
 // Lighting profiles can change after the editor has opened its device.
-func (EditorGame) RayTracingPreview() bool { return true }
+func (*EditorGame) RayTracingPreview() bool { return true }
 
-func (EditorGame) AutomaticWindowScaling() bool { return true }
+func (*EditorGame) AutomaticWindowScaling() bool { return true }
 
-func (EditorGame) PluginRegistry() []reflect.Type {
+func (*EditorGame) PluginRegistry() []reflect.Type {
 	defer tracing.NewRegion("EditorGame.PluginRegistry").End()
 	return []reflect.Type{}
 }
 
-func (EditorGame) ContentDatabase() (assets.Database, error) {
+func (*EditorGame) ContentDatabase() (assets.Database, error) {
 	return &editor_embedded_content.EditorContent{}, nil
 }
 
-func (EditorGame) Launch(host *engine.Host) {
+func (g *EditorGame) Launch(host *engine.Host) {
 	defer tracing.NewRegion("EditorGame.Launch").End()
 	ed := &Editor{
 		host:                   host,
+		settings:               g.settings,
 		sessionDisabledPlugins: map[string]struct{}{},
 	}
 	host.SetGame(ed)
-	if err := ed.settings.Load(); err != nil {
-		slog.Error("failed to load the settings for the editor", "error", err)
-	}
 	host.Window.Navigation.Mode = func() windowing.ScrollMode { return windowing.ScrollMode(ed.settings.TouchpadMode) }
+	host.NormalizeDecimalInput = true
+	ed.initMessages()
+	host.FontCache().SetFallbackFaces(rendering.FontRegular, rendering.FontMono)
 	ed.initializeActions()
+	ed.translateActions()
 	ed.initializeMCP()
 	if pendingPluginTrial != nil {
 		ed.pluginTrial, pendingPluginTrial = pendingPluginTrial, nil

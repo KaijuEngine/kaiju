@@ -412,6 +412,15 @@ nearest endpoint outside that range. Cubic tangents are derivatives per second.
 Rotation splines interpolate the four authored quaternion components and
 normalize the resulting rotation.
 
+Use `kaiju.animation.morphs{id=meshID}` to list shape keys even for meshes
+without clips. Each entry gives the submesh reference in `mesh`, one-based
+`index`, inspector `name` and default `weight`. On the Stage animation
+component, set `MeshId` to that reference and edit `MorphWeights` as a list
+of `Name` and `Weight` records. With an empty `AnimName`, a morphable mesh
+keeps the resting values. Choose a name from `kaiju.animation.clips` to play
+the clip. Stage and Play sample animated weights on the same clock as bones,
+including step, linear and cubic spline interpolation.
+
 If a mesh was imported before cubic support, reimport the original source to
 recover its tangents. Older archives may contain only linear keys or may have
 lost the original derivatives. Saving those archives again cannot restore them.

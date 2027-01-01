@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "default": "en",
+  "defaults": {
+    "pt": "pt-BR"
+  },
+  "languages": [
+    {
+      "tag": "en",
+      "name": "English",
+      "file": "en.json"
+    },
+    {
+      "tag": "pt-BR",
+      "name": "Português (Brasil)",
+      "file": "pt-BR.json"
+    },
+    {
+      "tag": "fr",
+      "name": "Français",
+      "file": "fr.json"
+    },
+    {
+      "tag": "it",
+      "name": "Italiano",
+      "file": "it.json"
+    },
+    {
+      "tag": "de",
+      "name": "Deutsch",
+      "file": "de.json"
+    },
+    {
+      "tag": "es",
+      "name": "Español",
+      "file": "es.json"
+    }
+  ]
+}

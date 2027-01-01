@@ -20,5 +20,5 @@
     #tlBar button, #tlBottom button { padding:0 3px; font-size:11px; }
     #tlBar, #tlBottom { gap:2px; padding:0 3px; }
     #tlBottom input { width:50px; }
-    #tlBar #tlOperation { width:104px; }
+    #tlBar #tlOperation { width:112px; font-size:11px; }
 }

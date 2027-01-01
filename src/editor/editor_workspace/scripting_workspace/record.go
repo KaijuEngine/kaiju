@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -84,29 +85,29 @@ func (w *Workspace) record(button *document.Element) {
 		r := &recording{stageID: manager.StageId()}
 		r.subscription = actions.OnExecuted.Add(r.observe)
 		w.recording = r
-		button.InnerLabel().SetText("Stop")
+		button.InnerLabel().SetText(w.Host.Messages.Label("editor.studio.stop", "Stop"))
 		w.Doc.SetElementClasses(button, "primary")
-		w.status("Recording")
+		w.status(w.Host.Messages.Label("editor.studio.recording", "Recording"))
 		w.controls()
-		w.result.SetTextWithoutEvent("Switch to Stage and use Spawn actions. Return here and press Stop to generate Lua with the final names and transforms.")
+		w.result.SetTextWithoutEvent(w.Host.Messages.Label("editor.studio.switchToStageAndUseSpawn", "Switch to Stage and use Spawn actions. Return here and press Stop to generate Lua with the final names and transforms."))
 		return
 	}
 	actions.OnExecuted.Remove(w.recording.subscription)
 	script := w.recording.script(manager)
 	w.recording = nil
 	w.controls()
-	button.InnerLabel().SetText("Record")
+	button.InnerLabel().SetText(w.Host.Messages.Label("editor.studio.record", "Record"))
 	w.Doc.SetElementClasses(button)
 	if script == "" {
-		w.status("No spawns recorded")
-		w.result.SetTextWithoutEvent("No recorded objects remain in the current stage.")
+		w.status(w.Host.Messages.Label("editor.studio.noSpawnsRecorded", "No spawns recorded"))
+		w.result.SetTextWithoutEvent(w.Host.Messages.Label("editor.studio.noRecordedObjectsRemainInThe", "No recorded objects remain in the current stage."))
 		return
 	}
 	w.remember(w.code.Text())
 	w.code.SetTextWithoutEvent(script)
 	w.recorded = true
-	w.status("Recording ready")
-	w.result.SetTextWithoutEvent("Choose Save as Extension to keep this recording. Run creates new objects.")
+	w.status(w.Host.Messages.Label("editor.studio.recordingReady", "Recording ready"))
+	w.result.SetTextWithoutEvent(w.Host.Messages.Label("editor.studio.chooseSaveAsExtensionToKeep", "Choose Save as Extension to keep this recording. Run creates new objects."))
 	w.controls()
 }
 
@@ -117,12 +118,12 @@ func (w *Workspace) saveExtension(*document.Element) {
 	doc, ed := w.Doc, w.editor
 	ed.BlurInterface()
 	_, err := input_prompt.Show(w.Host, input_prompt.Config{
-		Title:       "Save as Extension",
-		Description: "Save the current recording as a Lua tool for all projects.",
-		Placeholder: "Tool name",
+		Title:       w.Host.Messages.Label("editor.studio.saveAsExtension", "Save as Extension"),
+		Description: w.Host.Messages.Label("editor.studio.saveTheCurrentRecordingAsA", "Save the current recording as a Lua tool for all projects."),
+		Placeholder: w.Host.Messages.Label("editor.studio.toolName", "Tool name"),
 		Value:       "My Recording",
-		ConfirmText: "Save",
-		CancelText:  "Cancel",
+		ConfirmText: w.Host.Messages.Label("editor.studio.save", "Save"),
+		CancelText:  w.Host.Messages.Label("editor.studio.cancel", "Cancel"),
 		OnCancel:    ed.FocusInterface,
 		OnConfirm: func(name string) {
 			ed.FocusInterface()
@@ -133,7 +134,7 @@ func (w *Workspace) saveExtension(*document.Element) {
 	})
 	if err != nil {
 		ed.FocusInterface()
-		w.status("Save failed")
+		w.status(w.Host.Messages.Label("editor.studio.saveFailed", "Save failed"))
 		w.result.SetTextWithoutEvent(err.Error())
 	}
 }
@@ -142,7 +143,7 @@ func (w *Workspace) saveExtension(*document.Element) {
 func (w *Workspace) writeRecording(name string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
-	w.status("Saving extension")
+	w.status(w.Host.Messages.Label("editor.studio.savingExtension", "Saving extension"))
 	w.controls()
 	doc, host, script := w.Doc, w.Host, w.code.Text()
 	go func() {
@@ -155,7 +156,7 @@ func (w *Workspace) writeRecording(name string) {
 			w.cancel = nil
 			w.controls()
 			if err != nil {
-				w.status("Save failed")
+				w.status(w.Host.Messages.Label("editor.studio.saveFailed", "Save failed"))
 				w.result.SetTextWithoutEvent(err.Error())
 				return
 			}
@@ -163,8 +164,8 @@ func (w *Workspace) writeRecording(name string) {
 				reload.ReloadLuaExtensions()
 			}
 			w.markScriptSaved(script)
-			w.status("Extension saved")
-			w.result.SetTextWithoutEvent(fmt.Sprintf("Search for Lua / %s in the command palette.\n%s", ext.Name, ext.Path))
+			w.status(w.Host.Messages.Label("editor.studio.extensionSaved", "Extension saved"))
+			w.result.SetTextWithoutEvent(w.Host.Messages.Format("editor.studio.infoSearchForLuaNameInThe", localization.Args{"name": ext.Name}) + "\n" + ext.Path)
 		})
 	}()
 }

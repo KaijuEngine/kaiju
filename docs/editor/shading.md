@@ -7,8 +7,9 @@ keywords: shading, editor, kaiju, graphics, rendering
 # Shading
 
 Use [Material Studio](material_studio.md) in the **Materials** workspace to
-create, preview and apply materials. Select a Studio material in **Content**
-and choose **Open in editor** to reopen its graph.
+create, preview and apply materials. Right-click a Studio material in
+**Content** or on the **Stage** shelf and choose **Open in Materials Workspace**
+to reopen its graph.
 
 For existing native materials, shaders, shader pipelines and render passes,
 **Open in editor** opens the source file in your configured code editor. Editing a

@@ -43,6 +43,26 @@ func studioRigFixture() km.KaijuMesh {
 	}
 }
 
+func TestStudioAdditionalInfluences(t *testing.T) {
+	mesh := studioRigFixture()
+	mesh.Verts[0].JointWeights = matrix.Vec4{.25}
+	mesh.AdditionalWeights = [][]rendering.InfluenceSet{{{IDs: matrix.Vec4i{1}, Weights: matrix.Vec4{.75}}}}
+	mesh.Joints[0].Skin = matrix.Mat4Identity()
+	rig, err := NewStudioRig(&mesh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pose, err := rig.Sample("", 0, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vertices, _ := rendering.BuildSkinBlends(mesh.Verts, mesh.AdditionalWeights, len(mesh.Joints))
+	got, err := StudioSkin(nil, vertices, pose)
+	if err != nil || got[0].Position[0] != 2.25 {
+		t.Fatalf("studio skin %v %v", got, err)
+	}
+}
+
 func TestStudioPoseScrubbing(t *testing.T) {
 	mesh := studioRigFixture()
 	rig, err := NewStudioRig(&mesh)

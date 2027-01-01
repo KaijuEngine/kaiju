@@ -1,6 +1,7 @@
 package settings_workspace
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -32,10 +34,24 @@ type bindingFields struct {
 	source, control, device, scale, deadzone string
 }
 
-func (b bindingFields) label() string {
-	name := b.source + "   /   " + b.control
+func (b bindingFields) sourceLabel(m *localization.Messages) string {
+	switch b.source {
+	case "Key":
+		return m.Label("editor.settings.key", "Key")
+	case "Gesture":
+		return m.Label("editor.settings.gesture", "Gesture")
+	case "Button":
+		return m.Label("editor.settings.button", "Button")
+	case "Axis":
+		return m.Label("editor.settings.axis", "Axis")
+	}
+	return b.source
+}
+
+func (b bindingFields) label(m *localization.Messages) string {
+	name := b.sourceLabel(m) + "   /   " + b.control
 	if b.source == "Button" || b.source == "Axis" {
-		name += "   (pad " + b.device + ")"
+		name += "   (#" + b.device + ")"
 	}
 	return name
 }
@@ -61,6 +77,10 @@ func inputFields(config hid.ActionConfig, revision string) inputEditor {
 }
 
 func (d *inputEditor) config() (hid.ActionConfig, error) {
+	return d.localizedConfig(nil)
+}
+
+func (d *inputEditor) localizedConfig(m *localization.Messages) (hid.ActionConfig, error) {
 	cfg := make(hid.ActionConfig, len(d.actions))
 	for i, row := range d.actions {
 		a := &cfg[i]
@@ -69,14 +89,14 @@ func (d *inputEditor) config() (hid.ActionConfig, error) {
 		number := func(label, raw string) matrix.Float {
 			n, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 			if err != nil && problem == nil {
-				problem = fmt.Errorf("Action %d (%s) needs a number for %s.", i+1, row.name, label)
+				problem = errors.New(m.FormatLabel("editor.settings.needNum", "Action {index} ({name}) needs a number for {field}.", localization.Args{"index": i + 1, "name": row.name, "field": label}))
 			}
 			return matrix.Float(n)
 		}
-		a.RepeatDelay = number("repeat delay", row.delay)
-		a.RepeatInterval = number("repeat interval", row.interval)
+		a.RepeatDelay = number(m.Label("editor.settings.delay", "Repeat delay (s)"), row.delay)
+		a.RepeatInterval = number(m.Label("editor.settings.interval", "Repeat interval (s)"), row.interval)
 		for j, item := range row.bindings {
-			b := hid.Binding{Scale: number("scale", item.scale)}
+			b := hid.Binding{Scale: number(m.Label("editor.scale", "Scale"), item.scale)}
 			switch item.source {
 			case "Gesture":
 				b.Gesture, b.Momentum = item.control, item.momentum
@@ -86,12 +106,12 @@ func (d *inputEditor) config() (hid.ActionConfig, error) {
 				b.Button = item.control
 			case "Axis":
 				b.Axis = item.control
-				b.Deadzone = number("deadzone", item.deadzone)
+				b.Deadzone = number(m.Label("editor.settings.deadzone", "Deadzone"), item.deadzone)
 			}
 			if item.source == "Button" || item.source == "Axis" {
 				device, err := strconv.Atoi(strings.TrimSpace(item.device))
 				if err != nil {
-					return nil, fmt.Errorf("Action %d, binding %d needs a whole number for the gamepad.", i+1, j+1)
+					return nil, errors.New(m.FormatLabel("editor.settings.needPad", "Action {index}, binding {binding} needs a whole number for the gamepad.", localization.Args{"index": i + 1, "binding": j + 1}))
 				}
 				b.Device = device
 			}
@@ -101,7 +121,7 @@ func (d *inputEditor) config() (hid.ActionConfig, error) {
 			return nil, problem
 		}
 	}
-	return cfg, cfg.Validate()
+	return cfg, inputDiagnostic(m, cfg.Validate())
 }
 
 func (w *SettingsWorkspace) inputStatus(msg string) {
@@ -129,7 +149,7 @@ func (w *SettingsWorkspace) loadInputMap(discard bool) {
 func (w *SettingsWorkspace) showInputMap() {
 	d := &w.inputs
 	if d.dirty {
-		w.inputStatus("Unsaved changes. Save to apply on the next game build.")
+		w.inputStatus(w.messages().Label("editor.settings.unsaved", "Unsaved changes. Save to apply on the next game build."))
 	} else {
 		w.inputStatus(pfs.InputActionsPath)
 	}
@@ -153,7 +173,7 @@ func (w *SettingsWorkspace) showInputMap() {
 	bindings := w.element("gameBindings").UI.ToSelect()
 	bindings.ClearOptions()
 	for i, b := range a.bindings {
-		bindings.AddOption(b.label(), strconv.Itoa(i))
+		bindings.AddOption(b.label(w.messages()), strconv.Itoa(i))
 	}
 	w.element("bindingForm").UI.SetVisibility(len(a.bindings) > 0)
 	w.element("removeBinding").UI.SetDisabled(len(a.bindings) == 0)
@@ -162,7 +182,7 @@ func (w *SettingsWorkspace) showInputMap() {
 	}
 	bindings.PickOptionWithoutEvent(d.binding)
 	b := a.bindings[d.binding]
-	w.element("controlLabel").InnerLabel().SetText(b.source)
+	w.element("controlLabel").InnerLabel().SetText(b.sourceLabel(w.messages()))
 	picker := w.element("bindingControl")
 	controls := picker.UI.ToSelect()
 	// Reuse the native option widgets while browsing bindings of the same kind.
@@ -174,16 +194,16 @@ func (w *SettingsWorkspace) showInputMap() {
 		switch b.source {
 		case "Gesture":
 			options = hid.GestureControls()
-			row.SetAttribute("title", "Use a touchpad gesture when available. Add a keyboard or controller alternative for devices that lack it.")
+			row.SetAttribute("title", w.messages().Label("editor.settings.gestureHelp", "Use a touchpad gesture when available. Add a keyboard or controller alternative for devices that lack it."))
 		case "Button":
 			options = hid.ButtonNames()
-			row.SetAttribute("title", "Chooses the button on the selected gamepad. Holding it contributes the binding’s scale to the action.")
+			row.SetAttribute("title", w.messages().Label("editor.settings.buttonHelp", "Chooses the button on the selected gamepad. Holding it contributes the binding’s scale to the action."))
 		case "Axis":
 			options = hid.AxisNames()
-			row.SetAttribute("title", "Chooses the stick axis or trigger on the selected gamepad. Deadzone and scale adjust its analog value.")
+			row.SetAttribute("title", w.messages().Label("editor.settings.axisHelp", "Chooses the stick axis or trigger on the selected gamepad. Deadzone and scale adjust its analog value."))
 		default:
 			options = hid.KeyboardNames()
-			row.SetAttribute("title", "Chooses the keyboard key for this binding. Holding it contributes the binding’s scale to the action.")
+			row.SetAttribute("title", w.messages().Label("editor.settings.keyHelp", "Chooses the keyboard key for this binding. Holding it contributes the binding’s scale to the action."))
 		}
 		for _, name := range options {
 			controls.AddOption(name, name)
@@ -228,7 +248,7 @@ func (w *SettingsWorkspace) inputChanged(*document.Element) {
 			b.momentum = continuous && w.element("bindingMomentum").UI.ToSelect().Value() == "on"
 		}
 		if before != *b {
-			w.element("gameBindings").UI.ToSelect().Caption().SetText(b.label())
+			w.element("gameBindings").UI.ToSelect().Caption().SetText(b.label(w.messages()))
 			changed = true
 		}
 	}
@@ -237,22 +257,22 @@ func (w *SettingsWorkspace) inputChanged(*document.Element) {
 	}
 	w.element("gameActions").UI.ToSelect().Caption().SetText(a.name)
 	d.dirty = true
-	w.inputStatus("Unsaved changes. Save to apply on the next game build.")
+	w.inputStatus(w.messages().Label("editor.settings.unsaved", "Unsaved changes. Save to apply on the next game build."))
 }
 
 func (w *SettingsWorkspace) saveInputMap() error {
 	d := &w.inputs
-	cfg, err := d.config()
+	cfg, err := d.localizedConfig(w.messages())
 	if err != nil {
 		return err
 	}
 	rev, err := pfs.SaveInputActions(w.editor.ProjectFileSystem(), cfg, d.revision)
 	if err != nil {
-		return err
+		return inputDiagnostic(w.messages(), err)
 	}
 	d.revision, d.dirty, d.saved = rev, false, cfg
 	w.showInputMap()
-	w.inputStatus("Saved. Rebuild the game to use these actions.")
+	w.inputStatus(w.messages().Label("editor.settings.saved", "Saved. Rebuild the game to use these actions."))
 	return nil
 }
 
@@ -315,4 +335,71 @@ func (w *SettingsWorkspace) editInputMap(e *document.Element) {
 		d.dirty = true
 	}
 	w.showInputMap()
+}
+
+// HID validation also runs in games. Render the known editor diagnostics
+// without changing the action names or the saved control map.
+func inputDiagnostic(m *localization.Messages, err error) error {
+	if err == nil || m.Locale() == "" {
+		return err
+	}
+	text := err.Error()
+	if text == "input actions changed on disk, reload before saving" {
+		return errors.New(m.Label("editor.settings.input.changed", "input actions changed on disk, reload before saving"))
+	}
+	if name, ok := strings.CutPrefix(text, "duplicate action "); ok {
+		return errors.New(m.FormatLabel("editor.settings.input.duplicate", "Duplicate action {name}", localization.Args{"name": name}))
+	}
+	rest, ok := strings.CutPrefix(text, "action ")
+	if !ok {
+		return err
+	}
+	if index, ok := strings.CutSuffix(rest, " needs a name without surrounding spaces"); ok {
+		if i, parseErr := strconv.Atoi(index); parseErr == nil {
+			return errors.New(m.FormatLabel("editor.settings.input.needName", "Action {index} needs a name without surrounding spaces.", localization.Args{"index": i + 1}))
+		}
+	}
+	name, parseErr := strconv.QuotedPrefix(rest)
+	if parseErr != nil {
+		return err
+	}
+	suffix := rest[len(name):]
+	switch suffix {
+	case " needs at least one binding":
+		return errors.New(m.FormatLabel("editor.settings.input.missing", "Action {name} needs at least one binding.", localization.Args{"name": name}))
+	case " requires finite nonnegative repeat times":
+		return errors.New(m.FormatLabel("editor.settings.input.repeat", "Action {name} requires finite nonnegative repeat times.", localization.Args{"name": name}))
+	case " requires repeatInterval when repeatDelay is set":
+		return errors.New(m.FormatLabel("editor.settings.input.interval", "Set a repeat interval for action {name} when using a repeat delay.", localization.Args{"name": name}))
+	}
+	binding, ok := strings.CutPrefix(suffix, " binding ")
+	if !ok {
+		return err
+	}
+	number, reason, ok := strings.Cut(binding, " ")
+	index, parseErr := strconv.Atoi(strings.TrimSuffix(number, ":"))
+	if !ok || parseErr != nil {
+		return err
+	}
+	switch reason {
+	case "duplicates an earlier control":
+		reason = m.Label("editor.settings.input.duplicateControl", "duplicates an earlier control")
+	case "momentum requires a continuous gesture":
+		reason = m.Label("editor.settings.input.momentum", "momentum requires a continuous gesture")
+	case "deadzone must be in [0,1)":
+		reason = m.Label("editor.settings.input.deadzone", "deadzone must be in [0,1)")
+	case "scale must be finite":
+		reason = m.Label("editor.settings.input.finite", "scale must be finite")
+	case "specify exactly one key, button, axis or gesture":
+		reason = m.Label("editor.settings.input.one", "specify exactly one key, button, axis or gesture")
+	case "device applies only to gamepads":
+		reason = m.Label("editor.settings.input.padOnly", "device applies only to gamepads")
+	case "deadzone applies only to axes":
+		reason = m.Label("editor.settings.input.axisOnly", "deadzone applies only to axes")
+	default:
+		if max, ok := strings.CutPrefix(reason, "device must be in 0.."); ok {
+			reason = m.FormatLabel("editor.settings.input.device", "Gamepad index must be between 0 and {max}.", localization.Args{"max": max})
+		}
+	}
+	return errors.New(m.FormatLabel("editor.settings.input.binding", "Action {name}, binding {index}: {reason}", localization.Args{"name": name, "index": index + 1, "reason": reason}))
 }

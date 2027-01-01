@@ -688,6 +688,11 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		s.pushWheelMessage(msg, wParam, pos)
 		return 0
+	case 0x0102: // WM_CHAR, produced by TranslateMessage with the active layout
+		for i := 0; i < max(1, int(lParam&0xffff)); i++ {
+			s.push(Event{Kind: Text, Button: int32(wParam)})
+		}
+		return 0
 	case wmKeyDown, wmSysKeyDown, wmKeyUp, wmSysKeyUp:
 		down := msg == wmKeyDown || msg == wmSysKeyDown
 		var buttonId int32

@@ -40,7 +40,7 @@ type Adapter interface {
 type Permissions struct{ Save, Build, Launch, PluginRebuild bool }
 
 var editorOperations = []session.Operation{
-	{Name: "editor.state", Effect: session.Read, Bind: true, Usage: "kaiju.editor.state() reports active workspace, Stage, pending changes, preview status and capture readiness without switching workspaces."},
+	{Name: "editor.state", Effect: session.Read, Bind: true, Usage: "kaiju.editor.state() reports active editor renderer, rendererPreference for restart, workspace, Stage, pending changes, preview status and capture readiness without switching workspaces."},
 	{Name: "actions.list", Effect: session.Read, Usage: "actions.list(query) searches the editor action registry."},
 	{Name: "actions.definitions", Effect: session.Read, Usage: "actions.definitions() returns registered editor actions. Search help for an action ID, label or tag to see automation topics with parameters, required workspace and permissions. Check actions.can_run before dispatch."},
 	{Name: "actions.can_run", Effect: session.Read, Usage: "actions.can_run(id,params) checks current permissions and availability."},

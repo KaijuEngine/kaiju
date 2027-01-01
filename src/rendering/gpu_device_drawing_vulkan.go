@@ -134,6 +134,31 @@ func (s *globalUniformBufferSet) sceneRasterExtent(full vk.Extent2D) vk.Extent2D
 	return full
 }
 
+func (g *GPUDevice) renderPassExtent(view *RenderView, pass *RenderPassDataCompiled, ext vk.Extent2D) vk.Extent2D {
+	switch pass.Name {
+	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine", "gizmo_overlay":
+	default:
+		// A shared depth attachment uses the same pixel coordinates as opaque.
+		// Sampling depth as input alone does not constrain the viewport.
+		if !pass.SkipCombine || pass.Width != 0 || pass.Height != 0 || len(pass.SubpassDescriptions) == 0 {
+			return ext
+		}
+		refs := pass.SubpassDescriptions[0].DepthStencilAttachment
+		if len(refs) != 1 || refs[0].Attachment >= uint32(len(pass.AttachmentDescriptions)) ||
+			pass.AttachmentDescriptions[refs[0].Attachment].Image.ExistingImage != "opaque.depth" {
+			return ext
+		}
+	}
+	// Temporal reconstruction returns to the full composite extent.
+	// A direct offscreen view keeps its rectangle through the final blit.
+	if state := g.globalUniformsForView(view); state != nil {
+		if state.targetSubrect || (pass.Name != "combine" && pass.Name != "gizmo_overlay") {
+			return state.sceneRasterExtent(ext)
+		}
+	}
+	return ext
+}
+
 func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) {
 	defer tracing.NewRegion("GPUDevice.drawImpl").End()
 	if view.Target() != nil {
@@ -190,16 +215,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		Width:  uint32(w),
 		Height: uint32(h),
 	}
-	// Temporal reconstruction returns to the full composite extent.
-	// A direct offscreen view keeps its rectangle through the final blit.
-	switch name := renderPass.construction.Name; name {
-	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass, "combine", "gizmo_overlay":
-		if state := g.globalUniformsForView(view.Key()); state != nil {
-			if state.targetSubrect || (name != "combine" && name != "gizmo_overlay") {
-				ext = state.sceneRasterExtent(ext)
-			}
-		}
-	}
+	ext = g.renderPassExtent(view.Key(), &renderPass.construction, ext)
 	clears := scratch.clears
 	for i := range renderPass.construction.ImageClears {
 		c := &renderPass.construction.ImageClears[i]

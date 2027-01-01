@@ -206,7 +206,7 @@ func (w *extensionPanel) click(button *document.Element) {
 		return
 	}
 	doc := w.Doc
-	w.status("Running…")
+	w.status(w.editor.dialogMessages().Label("editor.studio.running", "Running") + "...")
 	data := session.Args{"action": button.Attribute("onclick"), "values": values}
 	w.cancel = w.editor.runExtensionEvent(w.info.ID, "panel", data, func(result session.Args, err error) {
 		if w.Doc != doc {
@@ -218,7 +218,7 @@ func (w *extensionPanel) click(button *document.Element) {
 		} else if message, _ := result["message"].(string); message != "" {
 			w.status(message)
 		} else {
-			w.status("Completed")
+			w.status(w.editor.dialogMessages().Label("editor.studio.completed", "Completed"))
 		}
 	})
 }

@@ -387,6 +387,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Parameters = []luaField{}
 		d.ResultFields = []luaField{field("workspace", "string"), field("workspaces", "string[]"), field("stage", "table"), field("captures", "table"), opt("previewReady", "boolean"), opt("previewDirty", "boolean"), opt("camera", "table")}
 		d.ResultFields = append(d.ResultFields, opt("viewportReady", "boolean"), opt("cameraReady", "boolean"), opt("playtestAllowed", "boolean"))
+		d.ResultFields = append(d.ResultFields, opt("renderer", "string"), opt("rendererPreference", "string"))
 	case "history":
 		d.Parameters = []luaField{field("label", "string"), field("callback", "function")}
 		d.Example = `return kaiju.history.transaction("Edit",function() return kaiju.stage.current():summary() end)`

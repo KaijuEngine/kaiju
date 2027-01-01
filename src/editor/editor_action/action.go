@@ -175,6 +175,19 @@ func (r *Registry) Register(def Definition, handler Handler, canRun CanRunFunc) 
 	return nil
 }
 
+// SetPresentation updates visible text without changing bindings, IDs or handlers.
+func (r *Registry) SetPresentation(id ActionID, label, description string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if action, ok := r.actions[id]; ok {
+		action.def.Label = label
+		if description != "" {
+			action.def.Description = description
+		}
+		r.actions[id] = action
+	}
+}
+
 func (r *Registry) Definition(id ActionID) (Definition, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

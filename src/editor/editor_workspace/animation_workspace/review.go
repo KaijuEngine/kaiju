@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -78,7 +79,7 @@ func (w *Workspace) refreshReview() {
 			picker.AddOption(name, name)
 		}
 		if len(names) == 0 {
-			picker.AddOption("No variations", "")
+			picker.AddOption(w.messages().Label("editor.anim.noVariations", "No variations"), "")
 		}
 		picker.PickOptionWithoutEvent(0)
 		r.generation = w.model.Variants.Generation()
@@ -88,10 +89,10 @@ func (w *Workspace) refreshReview() {
 		old := picker.Value()
 		picker.ClearOptions()
 		for i, t := range w.model.Clip().Tracks {
-			picker.AddOption(fmt.Sprintf("%d  %s", i, timelineTrackLabel(t)), strconv.Itoa(i))
+			picker.AddOption(fmt.Sprintf("%d  %s", i, w.timelineTrackLabel(t)), strconv.Itoa(i))
 		}
 		if len(w.model.Clip().Tracks) == 0 {
-			picker.AddOption("No tracks", "")
+			picker.AddOption(w.messages().Label("editor.anim.noTracks", "No tracks"), "")
 		}
 		picker.PickOptionWithoutEvent(0)
 		if old != "" {
@@ -131,7 +132,7 @@ func (w *Workspace) variantAction(e *document.Element) {
 		err = v.Keep(name, w.model)
 		if err == nil {
 			w.setInput("variationName", "")
-			w.message("Kept " + name + " for this session")
+			w.message(w.messages().FormatLabel("editor.animUI.kept", "Kept {name} for this session", localization.Args{"name": name}))
 		}
 	case "dropVariant":
 		err = v.Discard(name)
@@ -149,9 +150,9 @@ func (w *Workspace) variantAction(e *document.Element) {
 			}
 			channels := []string{}
 			for i, t := range candidate.Clip().Tracks {
-				channels = append(channels, fmt.Sprintf("%d  %s", i, timelineTrackLabel(t)))
+				channels = append(channels, fmt.Sprintf("%d  %s", i, w.timelineTrackLabel(t)))
 			}
-			w.reviewDetails("Compare with "+name, report.Details()+"\n\nCandidate tracks\n"+strings.Join(channels, "\n"))
+			w.reviewDetails(w.messages().FormatLabel("editor.animUI.compare", "Compare with {name}", localization.Args{"name": name}), w.comparisonDetails(report)+"\n\n"+w.messages().Label("editor.animUI.candidateTracks", "Candidate tracks")+"\n"+strings.Join(channels, "\n"))
 			return
 		}
 		tracks, parseErr := trackNumbers(w.inputText("acceptTracks"))
@@ -165,7 +166,7 @@ func (w *Workspace) variantAction(e *document.Element) {
 			w.inspector.cue = -1
 			w.playing = false
 			w.closeReview()
-			w.message("Accepted " + name + ". Undo restores the previous clip.")
+			w.message(w.messages().FormatLabel("editor.animUI.accepted", "Accepted {name}. Undo restores the previous clip.", localization.Args{"name": name}))
 		}
 	}
 	if err != nil {
@@ -204,7 +205,7 @@ func (w *Workspace) reviewDetails(title, details string) {
 
 func (w *Workspace) renderSheet(_ *document.Element) {
 	if w.owner == "" {
-		w.message("Bind a Stage owner to render a sheet")
+		w.message(w.messages().Label("editor.anim.bindAStageOwnerToRenderA", "Bind a Stage owner to render a sheet"))
 		return
 	}
 	var candidate *animationdoc.Document
@@ -235,12 +236,13 @@ func (w *Workspace) renderSheet(_ *document.Element) {
 		cols = len(times)
 	}
 	if len(times) > 16 || cols > 8 {
-		w.message("Choose up to 16 frames or 8 pairs")
+		w.message(w.messages().Label("editor.anim.chooseUpTo16FramesOr8", "Choose up to 16 frames or 8 pairs"))
 		return
 	}
 	args := automation.Args{"width": 960, "height": 480, "columns": cols}
 	doc, owner, links, iso, m := w.stageDocument(), w.owner, maps.Clone(w.links), w.isolated, w.model.Clone()
-	w.reviewDetails("Contact sheet", "Rendering isolated Vulkan frames…")
+	w.reviewDetails(w.messages().Label("editor.animUI.sheet", "Contact sheet"), w.messages().Label("editor.animUI.rendering", "Rendering isolated Vulkan frames…"))
+	matched := w.messages().Label("editor.animUI.matched", "Working clip above, variation below at matched phases")
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := make(chan sheetResult, 1)
 	w.review.cancel, w.review.result = cancel, ch
@@ -252,7 +254,7 @@ func (w *Workspace) renderSheet(_ *document.Element) {
 		}
 		label := strings.Join(labels, "   ·   ") + " s"
 		if candidate != nil {
-			label += "  ·  Working clip above, variation below at matched phases"
+			label += "  ·  " + matched
 		}
 		frame := sheetResult{label: label, err: err}
 		if err == nil {
@@ -273,7 +275,7 @@ func (w *Workspace) pollReview() {
 		w.review.cancel()
 		w.review.result, w.review.cancel = nil, nil
 		if r.err != nil {
-			w.reviewDetails("Contact sheet", r.err.Error())
+			w.reviewDetails(w.messages().Label("editor.animUI.sheet", "Contact sheet"), w.errorText(r.err))
 			return
 		}
 		cache := w.Host.TextureCache()

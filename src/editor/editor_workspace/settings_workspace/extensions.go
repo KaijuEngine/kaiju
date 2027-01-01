@@ -47,7 +47,7 @@ func (w *SettingsWorkspace) installLua(*document.Element) {
 	}
 	url := strings.TrimSpace(w.element("luaPluginUrl").UI.ToInput().Text())
 	if url == "" {
-		w.extensionStatus("Enter a public GitHub repository URL or a local project extension directory.")
+		w.extensionStatus(w.messages().Label("editor.settings.luaUrl", "Enter a public GitHub repository URL or a local project extension directory."))
 		return
 	}
 	project := ""
@@ -55,7 +55,7 @@ func (w *SettingsWorkspace) installLua(*document.Element) {
 		project = w.editor.ProjectFileSystem().FullPath("")
 	}
 	w.downloadingPlugin = true
-	w.extensionStatus("Validating Lua extension…")
+	w.extensionStatus(w.messages().Label("editor.settings.luaCheck", "Validating Lua extension…"))
 	host := w.Host
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -65,12 +65,12 @@ func (w *SettingsWorkspace) installLua(*document.Element) {
 		if project != "" {
 			var ext editor_plugin.LuaExtension
 			ext, err = editor_plugin.InstallProjectLua(ctx, project, url)
-			message = "Installed " + ext.Name + " for this project. Share Extensions and extensions.lock together."
+			message = ext.Name + " · " + w.messages().Label("editor.settings.luaLocal", "Installed for this project. Share Extensions and extensions.lock together.")
 		} else {
 			err = editor_plugin.InstallGitHubLua(ctx, url, func(id, source string) error {
 				tool, err := session.PrepareExtension(ctx, id, source)
 				if err == nil {
-					message = "Installed. Search for “" + tool.Info().Label + "” in the command palette."
+					message = w.messages().Label("editor.settings.luaGlobal", "Installed. Search the command palette for") + ": " + tool.Info().Label
 				}
 				return err
 			})
@@ -78,7 +78,7 @@ func (w *SettingsWorkspace) installLua(*document.Element) {
 		host.RunOnMainThread(func() {
 			w.downloadingPlugin = false
 			if err != nil {
-				w.extensionStatus("Install failed. " + err.Error())
+				w.extensionStatus(w.messages().Label("editor.settings.luaFail", "Install failed.") + " " + err.Error())
 				return
 			}
 			if w.Doc != nil {

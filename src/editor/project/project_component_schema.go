@@ -15,6 +15,7 @@ import (
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/localization"
 )
 
 // A debug game can report its actual registry without starting the host.
@@ -133,7 +134,7 @@ func (snapshot ComponentBindings) ComponentSchemas() ([]component_schema.Compone
 	schemas := make([]component_schema.Component, len(bindings))
 	for i, g := range bindings {
 		if i > 0 && bindings[i-1].RegisterKey == g.RegisterKey {
-			return nil, fmt.Errorf("duplicate component ID %q", g.RegisterKey)
+			return nil, localization.Errorf("duplicate component ID %q", g.RegisterKey)
 		}
 		schema, err := validatedComponentSchema(g)
 		if err != nil {
@@ -153,12 +154,12 @@ func (bindings ComponentBindings) ComponentSchema(id string) (component_schema.C
 			continue
 		}
 		if match != nil {
-			return component_schema.Component{}, fmt.Errorf("duplicate component ID %q", id)
+			return component_schema.Component{}, localization.Errorf("duplicate component ID %q", id)
 		}
 		match = &bindings[i]
 	}
 	if match == nil {
-		return component_schema.Component{}, fmt.Errorf("unknown component ID %q", id)
+		return component_schema.Component{}, localization.Errorf("unknown component ID %q", id)
 	}
 	return validatedComponentSchema(*match)
 }
@@ -169,7 +170,7 @@ func validatedComponentSchema(g codegen.GeneratedType) (component_schema.Compone
 		err = schema.Validate()
 	}
 	if err != nil {
-		return component_schema.Component{}, fmt.Errorf("component %q: %w", g.RegisterKey, err)
+		return component_schema.Component{}, localization.Errorf("component %q: %w", g.RegisterKey, err)
 	}
 	return schema, nil
 }

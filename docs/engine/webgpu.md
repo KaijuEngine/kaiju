@@ -206,6 +206,18 @@ python tools/web_renderer_test.py --channel msedge
 python tools/web_renderer_test.py --software
 ```
 
+To require physical BC7 sampling, run the following from the checkout
+root. The browser must report a non-fallback adapter with
+`texture-compression-bc`. The test uploads three KTX2 fixtures, reads
+every texel in all four mips with a compute shader and compares the
+RGBA bytes with the same [references](../../src/rendering/loaders/gltfcodec/basis/README.md#test-fixtures)
+as [Direct3D 12](direct3d12.md#verify-both-backends). The command fails
+if the hardware check cannot run.
+
+```sh
+python tools/web_renderer_test.py --hardware --channel msedge
+```
+
 To check a project's surface and shadow shaders offline, put Tint on PATH,
 set `KAIJU_WEB_MATERIALS` to the absolute path of the project's `Content`
 directory and run `go test -count=1 -run '^TestWebProjectMaterials$' ./rendering`

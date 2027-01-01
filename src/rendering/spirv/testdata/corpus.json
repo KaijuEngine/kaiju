@@ -586,6 +586,12 @@
     "push [0,8) {0:vec2}",
     "set 0 binding 0 combined image sampler x1 2D"
   ],
+  "morph.comp.spv": [
+    "comp main 64x1x1",
+    "push [0,16) {0:uint 4:uint 8:uint 12:uint}",
+    "set 0 binding 0 storage buffer x1 read=true write=false [0,0) {0:[]float/a4} runtime=0/4",
+    "set 0 binding 1 storage buffer x1 read=true write=true [0,0) {0:[]float/a4} runtime=0/4"
+  ],
   "motion.frag.spv": [
     "frag main 0x0x0",
     "in 0+1 vec3",

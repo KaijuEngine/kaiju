@@ -1,13 +1,16 @@
 package scripting_workspace
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 type toolForm struct {
@@ -18,19 +21,19 @@ type toolForm struct {
 
 func (w *Workspace) Busy() bool { return w.recording != nil || w.cancel != nil }
 
-func fieldHint(p session.Args) string {
+func fieldHint(m *localization.Messages, p session.Args) string {
 	switch kind := p["type"]; kind {
 	case "material":
-		return "Material ID"
+		return m.Label("editor.studio.reportMaterial", "Material ID")
 	case "int", "float":
 		lo, hi := p["min"], p["max"]
 		switch {
 		case lo != nil && hi != nil:
 			return fmt.Sprintf("%s (%v – %v)", kind, lo, hi)
 		case lo != nil:
-			return fmt.Sprintf("%s (min %v)", kind, lo)
+			return m.FormatLabel("editor.studio.reportMinimum", "{type} (min {value})", localization.Args{"type": kind, "value": lo})
 		case hi != nil:
-			return fmt.Sprintf("%s (max %v)", kind, hi)
+			return m.FormatLabel("editor.studio.reportMaximum", "{type} (max {value})", localization.Args{"type": kind, "value": hi})
 		}
 	}
 	return fmt.Sprint(p["type"])
@@ -54,7 +57,7 @@ func (w *Workspace) LoadToolForm(info session.ToolInfo) {
 		p := info.Parameters[key]
 		fields := row.Children
 		fields[0].InnerLabel().SetText(key)
-		fields[3].InnerLabel().SetText(fieldHint(p))
+		fields[3].InnerLabel().SetText(fieldHint(w.Host.Messages, p))
 		if p["type"] == "bool" {
 			fields[1].UI.Hide()
 			fields[2].UI.ToCheckbox().SetCheckedWithoutEvent(p["default"] == true)
@@ -68,7 +71,7 @@ func (w *Workspace) LoadToolForm(info session.ToolInfo) {
 	w.element("toolFields").UI.ToPanel().ResetScroll()
 	w.variations, w.selected = nil, 0
 	w.result.SetTextWithoutEvent("")
-	w.status("Choose Preview or Run")
+	w.status(w.Host.Messages.Label("editor.studio.choosePreviewOrRun", "Choose Preview or Run"))
 	w.controls()
 }
 
@@ -101,14 +104,14 @@ func (w *Workspace) RefreshToolForm() {
 	info, ok := tools.LookupScriptTool(w.form.info.Name)
 	if !ok {
 		w.closeToolForm()
-		w.status("Tool unavailable")
+		w.status(w.Host.Messages.Label("editor.studio.toolUnavailable", "Tool unavailable"))
 	} else if !reflect.DeepEqual(info, w.form.info) {
 		w.LoadToolForm(info)
-		w.status("Tool changed. Review parameters.")
+		w.status(w.Host.Messages.Label("editor.studio.toolChangedReviewParameters", "Tool changed. Review parameters."))
 	}
 }
 
-func (f *toolForm) invocation() (string, error) {
+func (f *toolForm) invocation(m *localization.Messages) (string, error) {
 	values := session.Args{}
 	for i, key := range f.keys {
 		fields := f.rows[i].Children
@@ -119,11 +122,18 @@ func (f *toolForm) invocation() (string, error) {
 		}
 		v, err := session.ToolFieldValue(kind, fields[1].UI.ToInput().Text())
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", key, err)
+			if kind == "int" {
+				return "", errors.New(m.FormatLabel("editor.studio.reportInteger", "{field}: enter an integer", localization.Args{"field": key}))
+			}
+			return "", errors.New(m.FormatLabel("editor.studio.reportFinite", "{field}: enter a finite number", localization.Args{"field": key}))
 		}
 		values[key] = v
 	}
-	return f.info.Invocation(values)
+	script, err := f.info.Invocation(values)
+	if err != nil {
+		return "", toolParameterError(m, err)
+	}
+	return script, nil
 }
 
 func (w *Workspace) currentScript() (string, bool) {
@@ -136,11 +146,21 @@ func (w *Workspace) currentScript() (string, bool) {
 		// A click on a stale form must never run the draft or new defaults.
 		return "", false
 	}
-	script, err := form.invocation()
+	script, err := form.invocation(w.Host.Messages)
 	if err != nil {
-		w.status("Check parameters")
+		w.status(w.Host.Messages.Label("editor.studio.checkParameters", "Check parameters"))
 		w.result.SetTextWithoutEvent(err.Error())
 		return "", false
 	}
 	return script, true
+}
+
+func toolParameterError(m *localization.Messages, err error) error {
+	if name, ok := strings.CutPrefix(err.Error(), "invalid value or range for parameter "); ok {
+		return errors.New(m.FormatLabel("editor.studio.reportInvalidParameter", "Invalid value or range for parameter {name}", localization.Args{"name": name}))
+	}
+	if name, ok := strings.CutPrefix(err.Error(), "unknown parameter "); ok {
+		return errors.New(m.FormatLabel("editor.studio.reportUnknownParameter", "Unknown parameter {name}", localization.Args{"name": name}))
+	}
+	return err
 }

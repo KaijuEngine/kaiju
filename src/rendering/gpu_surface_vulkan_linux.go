@@ -10,6 +10,7 @@ package rendering
 
 import (
 	"fmt"
+	"slices"
 
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -17,7 +18,11 @@ import (
 
 func (g *GPUSurface) createImpl(instance *GPUInstance, window RenderingContainer) error {
 	var surface vk.Surface
-	result := vk.XlibSurfaceCreateInfoKHRHelper(
+	create := vk.XlibSurfaceCreateInfoKHRHelper
+	if slices.Contains(window.GetInstanceExtensions(), "VK_KHR_wayland_surface\x00") {
+		create = vk.WaylandSurfaceCreateInfoKHRHelper
+	}
+	result := create(
 		window.PlatformWindow(), window.PlatformInstance(), vk.Instance(instance.handle), &surface)
 	g.handle = uint64(surface)
 	if result != vulkan_const.Success {

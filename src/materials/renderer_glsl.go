@@ -15,6 +15,7 @@ import (
 // builder resolves the same includes as the native shaders. A zero value
 // produces an opaque, rigid mesh with author-supplied final color.
 type RendererGLSL struct {
+	Points           bool
 	Skinned          bool
 	Blend            string // opaque (default), masked, transparent (weighted OIT) or additive (One, One)
 	TwoSided         bool
@@ -475,6 +476,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		}
 		e.write("    vec3 meshPosition = Position;")
 		e.write("    vec2 meshUV = UV0;")
+		if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "uv1" }) {
+			e.write("    vec2 meshUV1 = MorphTarget.xy;")
+		}
 		if e.vertexColor {
 			e.write("    vec4 meshColor = Color;")
 		}
@@ -522,6 +526,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 			e.block(meshShadowPosition)
 		} else {
 			e.write("    gl_Position = projection * view * point;")
+			if e.Points {
+				e.write("    gl_PointSize = 1.0;")
+			}
 		}
 		if e.Picking {
 			e.write("    fragPickID = pickID;")
@@ -626,7 +633,8 @@ func (e *rendererEmitter) fragment() error {
 		e.write("        variance = (dot(dx, dx) + dot(dy, dy)) / 12.0;")
 		e.write("    }")
 		if id, ok := e.Outputs["normal_map"]; ok {
-			e.write("    N = materialNormal(%s.rgb, N, dFdx(fragPos), dFdy(fragPos), dFdx(uv0), dFdy(uv0), variance);", e.values[id])
+			uv := e.normalMapUV(id, "uv0")
+			e.write("    N = materialNormal(%s.rgb, N, dFdx(fragPos), dFdy(fragPos), dFdx(%s), dFdy(%s), variance);", e.values[id], uv, uv)
 		}
 	}
 	if e.Blend == "masked" {

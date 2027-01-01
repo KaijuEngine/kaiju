@@ -2,6 +2,8 @@ package content_workspace
 
 import (
 	"errors"
+
+	"kaijuengine.com/localization"
 	"log/slog"
 	"path"
 
@@ -67,7 +69,8 @@ func (d *terrainDrag) DragEnterWorkspace(id string) {
 	// same gesture and handles release exactly as a drag from its shelf.
 	preview := d.preview.UIPanel.Background()
 	if err := w.editor.SelectWorkspace(id); err != nil {
-		w.contentError(err.Error())
+		slog.Warn("Cannot switch workspace", "error", err)
+		w.contentError(w.Host.Messages.Label("editor.content.diagnostic.workspace", "Could not switch workspaces. Check pending edits and the editor log."))
 		return
 	}
 	target.BeginTerrainDrop(d.id, preview)
@@ -80,7 +83,7 @@ func (w *ContentWorkspace) contentError(message string) {
 }
 
 func (w *ContentWorkspace) terrainAction(id string) context_menu.ContextMenuOption {
-	return context_menu.ContextMenuOption{Label: "Open Terrain", Call: func() { w.openTerrain(id) }}
+	return context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.openTerrain", "Open Terrain"), Call: func() { w.openTerrain(id) }}
 }
 
 func (w *ContentWorkspace) openTerrain(id string) {
@@ -94,19 +97,21 @@ func (w *ContentWorkspace) openTerrain(id string) {
 func OpenTerrain(ed editor_workspace.WorkspaceEditorInterface, assetID string) error {
 	cc, err := ed.Cache().Read(assetID)
 	if err != nil {
-		return err
+		slog.Warn("Cannot read terrain", "error", err)
+		return errors.New(ed.Host().Messages.Label("editor.content.diagnostic.terrain", "Could not open the terrain. Check the source and editor log."))
 	}
 	if cc.Missing || !cc.IsTerrain() {
-		return errors.New("Relink the missing terrain before opening it.")
+		return errors.New(ed.Host().Messages.Label("editor.content.relinkTheMissingTerrainBeforeOpeningIt", "Relink the missing terrain before opening it."))
 	}
 	const id = "mesh-terrain"
 	view, _ := ed.Workspace(id)
 	opener, ok := view.(interface{ OpenTerrainSource(string) })
 	if !ok {
-		return errors.New("Enable Terrain in Settings → Workspaces to open this asset.")
+		return errors.New(ed.Host().Messages.Label("editor.content.enableTerrainInSettingsWorkspacesToOpenThis", "Enable Terrain in Settings > Workspaces to open this asset."))
 	}
 	if err := ed.SelectWorkspace(id); err != nil {
-		return err
+		slog.Warn("Cannot switch workspace", "error", err)
+		return errors.New(ed.Host().Messages.Label("editor.content.diagnostic.workspace", "Could not switch workspaces. Check pending edits and the editor log."))
 	}
 	opener.OpenTerrainSource(cc.Path)
 	return nil
@@ -115,7 +120,7 @@ func OpenTerrain(ed editor_workspace.WorkspaceEditorInterface, assetID string) e
 func (w *ContentWorkspace) chooseTerrainFolder(cc db.CachedContent) {
 	w.editor.BlurInterface()
 	_, err := file_browser.Show(w.Host, file_browser.Config{
-		Title:        "Move " + cc.Config.Name + " to a Content folder",
+		Title:        w.Host.Messages.FormatLabel("editor.content.moveTerrain", "Move {name} to a Content folder", localization.Args{"name": cc.Config.Name}),
 		StartingPath: w.pfs.FullPath(path.Dir(cc.Path)),
 		OnlyFolders:  true,
 		OnCancel:     w.editor.FocusInterface,
@@ -128,7 +133,8 @@ func (w *ContentWorkspace) chooseTerrainFolder(cc db.CachedContent) {
 	})
 	if err != nil {
 		w.editor.FocusInterface()
-		w.contentError(err.Error())
+		slog.Warn("Cannot select folder", "error", err)
+		w.contentError(w.Host.Messages.Label("editor.content.diagnostic.folder", "Choose an existing folder under Content."))
 	}
 }
 
@@ -136,7 +142,7 @@ func (w *ContentWorkspace) moveTerrain(id, folder string) {
 	cc, err := w.cache.Move(id, folder, w.pfs)
 	if err != nil {
 		slog.Warn("moving terrain", "id", id, "error", err)
-		w.contentError(err.Error())
+		w.contentError(contentDiagnostic(w.Host.Messages, err, w.Host.Messages.Label("editor.content.diagnostic.move", "Could not move the terrain. Check the destination and editor log.")))
 		return
 	}
 	w.el("contentError").UI.Hide()

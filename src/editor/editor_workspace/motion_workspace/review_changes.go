@@ -2,17 +2,17 @@ package motion_workspace
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
 // Format the same structured changes as motion.current. The native text
 // area recycles rows and supports copying even with editing disabled.
-func changeLines(changes []fields) (string, map[int][]ui.TextColorSpan) {
+func (w *Workspace) changeLines(changes []fields) (string, map[int][]ui.TextColorSpan) {
 	var text strings.Builder
 	spans := map[int][]ui.TextColorSpan{}
 	line := 0
@@ -23,14 +23,14 @@ func changeLines(changes []fields) (string, map[int][]ui.TextColorSpan) {
 		line++
 	}
 	for _, change := range changes {
-		label := str(change["kind"])
+		label := w.motionLabel(str(change["kind"]))
 		if id := str(change["id"]); id != "" {
 			label += "   /   " + id
 		}
-		write(label+"   /   "+str(change["field"]), matrix.Color{.62, .84, 1, 1})
+		write(label+"   /   "+w.motionLabel(str(change["field"])), matrix.Color{.62, .84, 1, 1})
 		if value := change["before"]; value != nil {
 			raw, _ := json.Marshal(value)
-			write("  −  "+string(raw), matrix.Color{1, .63, .63, 1})
+			write("  -  "+string(raw), matrix.Color{1, .63, .63, 1})
 		}
 		if value := change["after"]; value != nil {
 			raw, _ := json.Marshal(value)
@@ -56,8 +56,8 @@ func (w *Workspace) showChanges() error {
 			return err
 		}
 		changes := proposalChanges(left, right)
-		w.label("moChangesTitle", fmt.Sprintf("Changed fields   /   %d      −  Current      +  Proposed", len(changes)))
-		text, spans := changeLines(changes)
+		w.label("moChangesTitle", w.messages().FormatLabel("editor.animUI.changes", "Changed fields   /   {count}      -  Current      +  Proposed", localization.Args{"count": len(changes)}))
+		text, spans := w.changeLines(changes)
 		area := w.el("moChangesText").UI.ToTextArea()
 		area.SetReadOnly(true)
 		area.SetWrap(true)

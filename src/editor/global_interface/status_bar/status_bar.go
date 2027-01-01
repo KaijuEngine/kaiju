@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -52,6 +53,24 @@ func (b *StatusBar) Initialize(host *engine.Host, logging *editor_logging.Loggin
 	b.logging = logging
 	b.outerInterface = outerInterface
 	b.uiMan.Init(host)
+	if err := b.loadDocument(); err != nil {
+		return err
+	}
+	b.bindToSlog()
+	return nil
+}
+
+func (b *StatusBar) RefreshLanguage() {
+	counts, entries := b.logCounts, b.entries
+	if err := b.loadDocument(); err != nil {
+		slog.Error("Refreshing status bar", "error", err)
+		return
+	}
+	b.logCounts, b.entries = counts, entries
+}
+
+func (b *StatusBar) loadDocument() error {
+	old := b.doc
 	var err error
 	b.doc, err = markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/status_bar.go.html",
 		nil, map[string]func(*document.Element){
@@ -73,8 +92,14 @@ func (b *StatusBar) Initialize(host *engine.Host, logging *editor_logging.Loggin
 			"copyLogs":           b.copyLogs,
 			"rightClickLogEntry": b.rightClickLogEntry,
 		})
+	if err != nil {
+		b.doc = old
+		return err
+	}
+	if old != nil {
+		old.Destroy()
+	}
 	b.setupUIReferences()
-	b.bindToSlog()
 	return err
 }
 
@@ -122,7 +147,7 @@ func (b *StatusBar) bindToSlog() {
 			bar.countLog(category)
 			bar.doc.SetElementClassesWithoutApply(bar.log, category+"Status")
 			bar.doc.ApplySubtreeStyles(bar.log)
-			bar.setLog(msg.Message)
+			bar.log.InnerLabel().SetText(logCaption(bar.uiMan.Host.Messages, msg.Message))
 			bar.record(category, msg)
 			if bar.inPopup && !bar.refreshQueued && (bar.filter == "" || bar.filter == category) {
 				bar.refreshQueued = true
@@ -159,7 +184,7 @@ func (b *StatusBar) record(category string, msg editor_logging.Message) {
 
 type logRow struct{ category, text, trace string }
 
-func logRows(entries []editor_logging.Message, collapse bool) []logRow {
+func logRows(entries []editor_logging.Message, collapse bool, messages *localization.Messages) []logRow {
 	rows := make([]logRow, 0, len(entries))
 	for i := 0; i < len(entries); {
 		m := entries[i]
@@ -170,6 +195,14 @@ func logRows(entries []editor_logging.Message, collapse bool) []logRow {
 				break
 			}
 			end++
+		}
+		// Translate a copy only after grouping by the original diagnostic.
+		m.Message = logCaption(messages, m.Message)
+		if detail := m.Data["error"]; detail != "" {
+			if translated := logCaption(messages, detail); translated != detail {
+				m.Data = maps.Clone(m.Data)
+				m.Data["error"] = translated
+			}
 		}
 		text := m.ToString()
 		if end > i+1 {
@@ -203,7 +236,7 @@ func (b *StatusBar) renderLog(jump bool) {
 		}
 		b.doc.ApplySubtreeStyles(btn)
 	}
-	rows := filterLogRows(logRows(b.entries[b.filter], b.collapse), b.query)
+	rows := filterLogRows(logRows(b.entries[b.filter], b.collapse, b.uiMan.Host.Messages), b.query)
 	list := b.logEntryTemplate.Parent.Value()
 	for i, row := range rows {
 		if len(list.Children) <= i+1 {
@@ -258,7 +291,7 @@ func (b *StatusBar) clearLogs(*document.Element) {
 		b.doc.SetElementClasses(count.Parent.Value(), "logCount")
 	}
 	b.doc.SetElementClasses(b.log)
-	b.log.InnerLabel().SetText("No logs")
+	b.log.InnerLabel().SetText(b.uiMan.Host.Messages.Label("editor.noLogs", "No logs"))
 	b.renderLog(true)
 }
 
@@ -269,17 +302,6 @@ func (b *StatusBar) countLog(category string) {
 		b.doc.SetElementClasses(count.Parent.Value(), "logCount", category+"Status")
 	}
 	count.InnerLabel().SetText(strconv.Itoa(b.logCounts[category]))
-}
-
-func (b *StatusBar) setLog(msg string) {
-	defer tracing.NewRegion("StatusBar.setLog").End()
-	res := logging.ToMap(msg)
-	lbl := b.log.Children[0].UI.ToLabel()
-	if m, ok := res["msg"]; ok {
-		lbl.SetText(m)
-	} else {
-		lbl.SetText(msg)
-	}
 }
 
 func (b *StatusBar) openLogWindow(e *document.Element) {
@@ -313,11 +335,11 @@ func (b *StatusBar) rightClickLogEntry(e *document.Element) {
 	text := e.Children[0].UI.ToLabel().Text()
 	options := []context_menu.ContextMenuOption{
 		{
-			Label: "Copy to clipboard",
+			Label: b.uiMan.Host.Messages.Label("editor.shared.logsCopy", "Copy to clipboard"),
 			Call:  func() { b.uiMan.Host.Window.CopyToClipboard(text) },
 		},
 		{
-			Label: "Open log file",
+			Label: b.uiMan.Host.Messages.Label("editor.shared.logsOpen", "Open log file"),
 			Call: func() {
 				path, err := logging.LogFilePath()
 				if err != nil {
@@ -333,7 +355,7 @@ func (b *StatusBar) rightClickLogEntry(e *document.Element) {
 	}
 	if trace := e.Attribute("data-trace"); trace != "" {
 		options = append(options, context_menu.ContextMenuOption{
-			Label: "Copy with stack trace",
+			Label: b.uiMan.Host.Messages.Label("editor.shared.logsTrace", "Copy with stack trace"),
 			Call:  func() { b.uiMan.Host.Window.CopyToClipboard(text + "\n" + trace) },
 		})
 	}

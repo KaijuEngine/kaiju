@@ -2,12 +2,10 @@ package scene_visibility
 
 import (
 	"math/bits"
-	"os"
 	"testing"
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/offscreen"
 )
 
 // At distance 5 and 10 the projected radii are exactly 8 and 4 pixels.
@@ -63,14 +61,7 @@ func TestDetailBandBoundaries(t *testing.T) {
 	}
 }
 
-func TestDetailBandsVulkan(t *testing.T) {
-	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
-		t.Skip("set KAIJU_TEST_VULKAN=1 for a live compute test")
-	}
-	shader, err := os.ReadFile("../../editor/editor_embedded_content/editor_content/renderer/spv/scene_cells.comp.spv")
-	if err != nil {
-		t.Fatal(err)
-	}
+func (run CellShader) CheckDetailBands(t *testing.T) {
 	idx, bands, want := detailFixture(t)
 	poses := make([]geometry.Frustum, len(bands))
 	batches, err := idx.DrawBatches(poses, testDraw, 0)
@@ -92,7 +83,7 @@ func TestDetailBandsVulkan(t *testing.T) {
 					b.PrepareDetail(i, poses[i], d)
 				}
 			}
-			if err := offscreen.Run(shader, b.Words, b.GroupsX, b.GroupsY); err != nil {
+			if err := run(b.Words, b.GroupsX, b.GroupsY); err != nil {
 				t.Fatal(err)
 			}
 			var union uint32

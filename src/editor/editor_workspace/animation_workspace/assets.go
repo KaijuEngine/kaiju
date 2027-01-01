@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/systems/animation"
+	"kaijuengine.com/localization"
 )
 
 func (w *Workspace) stageDocument() *authoring.Document {
@@ -39,8 +40,8 @@ func (w *Workspace) confirmReplace(apply func()) {
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: "Discard unsaved animation?", Description: "Opening another clip will discard your unsaved edits.",
-		ConfirmText: "Discard", CancelText: "Cancel",
+		Title: w.messages().Label("editor.anim.discardUnsavedAnimation", "Discard unsaved animation?"), Description: w.messages().Label("editor.anim.openingAnotherClipWillDiscardYourUnsaved", "Opening another clip will discard your unsaved edits."),
+		ConfirmText: w.messages().Label("editor.anim.discard", "Discard"), CancelText: w.messages().Label("editor.motion.cancel", "Cancel"),
 		OnConfirm: func() { w.ed.FocusInterface(); apply() }, OnCancel: w.ed.FocusInterface,
 	})
 	if err != nil {
@@ -71,7 +72,7 @@ func (w *Workspace) OpenAsset(id string) {
 			return
 		}
 		w.installSource(asset)
-		w.message("Opened " + asset.Path)
+		w.message(w.messages().Label("editor.anim.opened", "Opened") + " " + asset.Path)
 	})
 }
 
@@ -84,7 +85,7 @@ func (w *Workspace) newClip() {
 	// An untouched blank page should never prompt before opening an asset.
 	m.MarkSaved()
 	w.installSource(authoring.AnimationAsset{Model: m})
-	w.message("Choose a Stage entity or key a transform on self. Shift+Space plays or pauses the preview.")
+	w.message(w.messages().Label("editor.anim.chooseAStageEntityOrKeyA", "Select a Stage entity or key the player. Shift+Space toggles playback."))
 }
 
 func (w *Workspace) installSource(a authoring.AnimationAsset) {
@@ -108,7 +109,7 @@ func (w *Workspace) sourcePath() string {
 func (w *Workspace) refreshSource() {
 	path := w.sourcePath()
 	if path == "" {
-		path = "Untitled"
+		path = w.messages().Label("editor.anim.untitled", "Untitled")
 	}
 	if w.Dirty() {
 		path = "* " + path
@@ -116,7 +117,7 @@ func (w *Workspace) refreshSource() {
 	// Keep unresolved roles visible even after other status messages
 	// replace the result of a partial preview or undo.
 	if _, missing := w.model.MissingTargets(w.links); len(missing) != 0 {
-		path = "Unbound " + strings.Join(missing, ", ") + " · " + path
+		path = w.messages().FormatLabel("editor.animUI.unbound", "Unbound {slots}", localization.Args{"slots": strings.Join(missing, ", ")}) + " · " + path
 	}
 	source := w.el("sourceName")
 	source.InnerLabel().SetText(path)
@@ -170,7 +171,7 @@ func (w *Workspace) saveClip(asCopy bool) error {
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(a.ID)
 	w.changed()
-	w.message("Saved " + a.Path)
+	w.message(w.messages().Label("editor.anim.saved", "Saved") + " " + a.Path)
 	return nil
 }
 

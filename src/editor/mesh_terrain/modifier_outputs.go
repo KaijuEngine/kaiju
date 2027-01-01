@@ -1,10 +1,10 @@
 package mesh_terrain
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -29,7 +29,7 @@ func (op *Operation) CheckOutputs() error {
 		return nil
 	}
 	if len(op.Outputs) > 128 || !slices.Contains(ToolControls(op.Tool), "outputs") {
-		return fmt.Errorf("choose a modifier supporting up to 128 output channels")
+		return localization.Errorf("choose a modifier supporting up to 128 output channels")
 	}
 	names := map[string]bool{op.Channel: true}
 	if op.Tool == "water" {
@@ -38,30 +38,30 @@ func (op *Operation) CheckOutputs() error {
 	for i, out := range op.Outputs {
 		if out.WaterBank != 0 || out.WaterEdge != 0 {
 			if op.Tool != "water" || !validNumber(out.WaterBank) || !validNumber(out.WaterEdge) || min(out.WaterBank, out.WaterEdge) < 0 {
-				return fmt.Errorf("output %d requires Water with nonnegative bank width and offset", i+1)
+				return localization.Errorf("output %d requires Water with nonnegative bank width and offset", i+1)
 			}
 		}
 		if strings.TrimSpace(out.Channel) == "" || names[out.Channel] {
-			return fmt.Errorf("output %d needs a unique channel name", i+1)
+			return localization.Errorf("output %d needs a unique channel name", i+1)
 		}
 		names[out.Channel] = true
 		if out.Blend != "" && !slices.Contains(ToolChoices(op.Tool, "opWeightBlend"), out.Blend) {
-			return fmt.Errorf("invalid output blend %q", out.Blend)
+			return localization.Errorf("invalid output blend %q", out.Blend)
 		}
 		if !validNumber(out.Value) || !validNumber(out.Scale) || !validNumber(out.Bias) || out.Opacity != nil && (!validNumber(*out.Opacity) || *out.Opacity < 0 || *out.Opacity > 1) {
-			return fmt.Errorf("output %d needs finite settings and opacity in [0,1]", i+1)
+			return localization.Errorf("output %d needs finite settings and opacity in [0,1]", i+1)
 		}
 		switch out.Source {
 		case "", "sample", "constant", "coverage":
 		default:
 			if op.Tool == "texture" {
 				if textureIndex(out.Source) < 0 && out.Source != "height" {
-					return fmt.Errorf("texture output %d expects sample, coverage, constant, height, red, green, blue or alpha", i+1)
+					return localization.Errorf("texture output %d expects sample, coverage, constant, height, red, green, blue or alpha", i+1)
 				}
 				continue
 			}
 			if op.Tool != "mesh" && op.Tool != "brush" && op.Tool != "boolean" {
-				return fmt.Errorf("%s output needs sample, coverage or constant", op.Tool)
+				return localization.Errorf("%s output needs sample, coverage or constant", op.Tool)
 			}
 		}
 	}
@@ -87,7 +87,7 @@ func outputWriters(m, src *Mesh, op *Operation) ([]outputWriter, error) {
 		writers[i].ModifierOutput = out
 		if m.Weights[out.Channel] == nil {
 			if len(m.Weights) >= 128 {
-				return nil, fmt.Errorf("too many output channels")
+				return nil, localization.Errorf("too many output channels")
 			}
 			m.Weights[out.Channel] = make([]matrix.Float, len(m.Positions))
 		}
@@ -100,7 +100,7 @@ func outputWriters(m, src *Mesh, op *Operation) ([]outputWriter, error) {
 				continue
 			}
 			if src == nil {
-				return nil, fmt.Errorf("output %s needs a source mesh", out.Channel)
+				return nil, localization.Errorf("output %s needs a source mesh", out.Channel)
 			}
 			values, err := readModifierChannel(&Operation{WeightSource: out.Source, Channel: out.Channel}, src)
 			if err != nil {

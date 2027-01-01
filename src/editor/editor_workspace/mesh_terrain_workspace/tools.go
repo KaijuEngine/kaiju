@@ -2,36 +2,55 @@ package mesh_terrain_workspace
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/localization"
 )
 
 type palette struct {
-	Name string
-	Rows [][]terrain.Tool
+	Name, Label string
+	Rows        [][]terrain.Tool
 }
 
 var groups = []string{"Create", "Edit", "Shapes", "Sculpt", "Paint", "Modifiers", "Foliage"}
 
-func layout() map[string]any {
+func layout(m *localization.Messages) map[string]any {
 	var palettes []palette
 	for _, name := range groups {
 		var tools []terrain.Tool
 		for _, t := range terrain.Tools() {
 			if t.Group == name {
+				t.Name = terrainLabel(m, t.Name)
 				tools = append(tools, t)
 			}
 		}
-		p := palette{Name: name}
+		p := palette{Name: name, Label: terrainLabel(m, name)}
 		for row := range slices.Chunk(tools, 2) {
 			p.Rows = append(p.Rows, row)
 		}
 		palettes = append(palettes, p)
 	}
-	return map[string]any{"Groups": palettes, "Document": documentFields, "Profile": profileFields, "HLOD": hlodGroups, "Layer": layerFields, "Species": speciesFields, "Tool": toolFields}
+	// Shared field descriptors also drive editing and automation. Localize
+	// copies for the template without changing their IDs or the source data.
+	fields := func(src []field) []field {
+		dst := slices.Clone(src)
+		for i, f := range dst {
+			dst[i].Label = terrainLabel(m, f.Label)
+			dst[i].Help = terrainFieldHelp(m, f)
+		}
+		return dst
+	}
+	hlod := slices.Clone(hlodGroups)
+	for i, g := range hlod {
+		hlod[i].Label = terrainLabel(m, g.Label)
+		hlod[i].Fields = fields(g.Fields)
+	}
+	return map[string]any{
+		"Groups": palettes, "Document": fields(documentFields), "Profile": fields(profileFields),
+		"HLOD": hlod, "Layer": fields(layerFields), "Species": fields(speciesFields), "Tool": fields(toolFields),
+	}
 }
 
 func tool(id string) terrain.Tool {
@@ -132,22 +151,16 @@ func switchOperation(id string, previous terrain.Operation) terrain.Operation {
 
 func instruction(id string) string { return terrain.ToolInstruction(id) }
 
-func terrainCount(n int, singular, plural string) string {
-	if n == 1 {
-		return "1 " + singular
-	}
-	return fmt.Sprintf("%d %s", n, plural)
-}
-
 func (w *Workspace) showTool() {
 	w.showModeSettings()
 	t := tool(w.op.Tool)
 	for _, name := range groups {
 		w.highlight("tab"+name, name == t.Group)
 		w.show("palette"+name, name == t.Group || w.mode.AllTools && name != "Foliage", "group")
-		label := name
+		label := terrainLabel(w.messages(), name)
 		if w.mode.ShortLabels {
-			label = name[:min(3, len(name))]
+			r := []rune(label)
+			label = string(r[:min(3, len(r))])
 		}
 		w.label("tab"+name, label)
 	}
@@ -159,40 +172,40 @@ func (w *Workspace) showTool() {
 		}
 	}
 	w.highlight("toolinspect", t.ID == "inspect")
-	w.label("toolName", t.Name)
-	w.label("help", instruction(t.ID))
+	w.label("toolName", terrainLabel(w.messages(), t.Name))
+	w.label("help", terrainInstruction(w.messages(), instruction(t.ID)))
 	visible := terrain.VisibleToolControls(w.op)
 	switch t.ID {
 	case "paint":
 		if w.op.Mode == "floodBrush" {
-			w.label("help", "Set each island touching Radius to Strength. Ctrl clears touched islands. Use flood to affect only the picked island.")
+			w.label("help", w.messages().Label("editor.terrain.setEachIslandTouchingRadiusToStrength", "Set each island touching Radius to Strength. Ctrl clears touched islands. Use flood to affect only the picked island."))
 		}
 		if w.op.Mode == "erase" {
-			w.label("help", "Paint toward zero. Choose Erase Paint to restore the layer input.")
+			w.label("help", w.messages().Label("editor.terrain.paintTowardZeroChooseErasePaintTo", "Paint toward zero. Choose Erase Paint to restore the layer input."))
 		}
 	case "attribute":
 		switch w.op.Brush.Action {
 		case "addUV", "duplicateUV", "restoreUV", "deleteUV":
-			w.label("help", "Channel names a UV set stored in UV.<name>.U and UV.<name>.V. Duplicate saves active UVs. Restore makes the set active.")
+			w.label("help", w.messages().Label("editor.terrain.channelNamesAUVSetStoredIn", "Channel names a UV set stored in UV.<name>.U and UV.<name>.V. Duplicate saves active UVs. Restore makes the set active."))
 		case "clearUV":
-			w.label("help", "Clear the active UV coordinates. Saved UV sets remain available.")
+			w.label("help", w.messages().Label("editor.terrain.clearTheActiveUVCoordinatesSavedUV", "Clear the active UV coordinates. Saved UV sets remain available."))
 		case "captureGroups", "restoreGroups":
-			w.label("help", "Capture saves section IDs to a new channel and splits shared corners. Restore assigns sections from this channel. Use a full-opacity layer.")
+			w.label("help", w.messages().Label("editor.terrain.captureSavesSectionIDsToANew", "Capture saves section IDs to a new channel and splits shared corners. Restore assigns sections from this channel. Use a full-opacity layer."))
 		case "unpack":
-			w.label("help", "Copy the selected RGBA component into a new named weight channel.")
+			w.label("help", w.messages().Label("editor.terrain.copyTheSelectedRGBAComponentIntoA", "Copy the selected RGBA component into a new named weight channel."))
 		}
 	case "vertexPaint":
 		if w.op.ColorUtility() {
-			w.label("help", "Apply to the whole mesh or isolated selection. Choose components from rgba. Swap exchanges source and target directly.")
+			w.label("help", w.messages().Label("editor.terrain.applyToTheWholeMeshOrIsolated", "Apply to the whole mesh or isolated selection. Choose components from rgba. Swap exchanges source and target directly."))
 		}
 	case "boolean":
 		if w.op.Source != nil {
-			w.label("help", "Use a closed mesh. Click to place its pivot. Clear the source to use a built-in cutter.")
+			w.label("help", w.messages().Label("editor.terrain.useAClosedMeshClickToPlace", "Use a closed mesh. Click to place its pivot. Clear the source to use a built-in cutter."))
 		}
 	case "remesh", "splineRemesh", "texture":
-		w.label("labelopFrequency", "Target edge")
+		w.label("labelopFrequency", w.messages().Label("editor.terrain.targetEdge", "Target edge"))
 	case "noise":
-		w.label("labelopFrequency", "Frequency")
+		w.label("labelopFrequency", w.messages().Label("editor.terrain.frequency", "Frequency"))
 	}
 	var active []field
 	for _, f := range toolFields {
@@ -200,7 +213,7 @@ func (w *Workspace) showTool() {
 		w.show("row"+f.ID, show, "propertyRow")
 		if show {
 			if f.ID == "opSegments" || strings.HasPrefix(f.ID, "opShape") {
-				w.label("label"+f.ID, f.ShapeLabel(t.ID))
+				w.label("label"+f.ID, terrainLabel(w.messages(), f.ShapeLabel(t.ID)))
 			}
 			active = append(active, f)
 		}
@@ -218,12 +231,12 @@ func (w *Workspace) showTool() {
 	if slices.Contains(visible, "outputs") {
 		w.showModifierOutputs()
 	}
-	src := "Pick mesh"
+	src := w.messages().Label("editor.terrain.pickMesh", "Pick mesh")
 	if m := w.op.Source; m != nil {
-		src = terrainCount(len(m.Indices)/3, "face", "faces")
-		w.el("source").Parent.Value().SetAttribute("title", fmt.Sprintf("Snapshot of %d vertices, %s, pivot %v. Pick another mesh to replace it.", len(m.Positions), src, m.Pivot))
+		src = w.messages().FormatLabel("editor.terrain.facesCount", "Faces {count}", localization.Args{"count": len(m.Indices) / 3})
+		w.el("source").Parent.Value().SetAttribute("title", w.messages().FormatLabel("editor.terrain.report.snapshot", "Snapshot of {n} vertices, {faces}, pivot {pivot}. Pick another mesh to replace it.", localization.Args{"n": len(m.Positions), "faces": src, "pivot": m.Pivot}))
 	} else {
-		w.el("source").Parent.Value().SetAttribute("title", "Capture a mesh from Content. The snapshot is independent of later source edits.")
+		w.el("source").Parent.Value().SetAttribute("title", terrainFeedback(w.messages(), "Capture a mesh from Content. The snapshot is independent of later source edits."))
 	}
 	w.label("source", src)
 	w.showSnapshot()
@@ -244,11 +257,11 @@ func appendTool(s *terrain.Session, op terrain.Operation) error {
 
 func (w *Workspace) apply() error {
 	if w.stackBuild != nil {
-		w.status("Return to the full stack before applying edits.")
+		w.status(w.messages().Label("editor.terrain.returnToTheFullStackBeforeApplying", "Return to the full stack before applying edits."))
 		return errors.New("build preview is read-only")
 	}
 	if w.proposal != nil {
-		w.status("Accept or discard the AI proposal first.")
+		w.status(w.messages().Label("editor.terrain.acceptOrDiscardTheAIProposalFirst", "Accept or discard the AI proposal first."))
 		return errors.New("pending Mesh Terrain proposal")
 	}
 	if w.preview != nil && w.previewReplace {
@@ -264,7 +277,7 @@ func (w *Workspace) apply() error {
 	target := s.Active
 	initial := len(s.Mesh.Indices) == 0
 	if err := appendTool(s, w.op); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return err
 	}
 	w.rememberTool(target, len(s.Layer(target).Operations)-1, false)
@@ -272,9 +285,9 @@ func (w *Workspace) apply() error {
 	if initial && len(s.Mesh.Indices) > 0 {
 		w.view.frame()
 		w.selectTool("offset")
-		w.status("Created terrain. Drag to sculpt the new layer.")
+		w.status(w.messages().Label("editor.terrain.createdTerrainDragToSculptTheNew", "Created terrain. Drag to sculpt the new layer."))
 	} else {
-		w.status("Added " + tool(w.op.Tool).Name + ".")
+		w.status(w.messages().FormatLabel("editor.terrain.addedTool", "Added {tool}.", localization.Args{"tool": terrainLabel(w.messages(), tool(w.op.Tool).Name)}))
 	}
 	w.changed()
 	return nil

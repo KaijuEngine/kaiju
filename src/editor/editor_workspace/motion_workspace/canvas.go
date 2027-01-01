@@ -101,7 +101,7 @@ func (w *Workspace) cancelCanvas() {
 			c.pan = d.pan
 		} else if d.moved {
 			if err := w.previewEdits(); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 			w.seek(d.restore)
 		}
@@ -156,7 +156,7 @@ func (w *Workspace) canvasGeometry() bool {
 		var err error
 		c.geometry, err = c.sampled.GeometryAt(w.Host, c.at)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 		}
 	}
 	return c.geometry != nil
@@ -311,7 +311,7 @@ func (w *Workspace) canvasPress(p matrix.Vec2, k *hid.Keyboard) {
 	ids := slices.Clone(w.selection)
 	for _, id := range ids {
 		if c.owners[id] == "" {
-			w.message("Selection contains locked objects or crosses group scope")
+			w.message(w.messages().Label("editor.motion.selectionContainsLockedObjectsOrCrossesGroup", "Selection contains locked objects or crosses group scope"))
 			return
 		}
 	}
@@ -375,7 +375,7 @@ func (w *Workspace) paintCanvas() {
 	if ghost && d.ghost != nil {
 		if _, err := d.ghost.Refresh(); err != nil {
 			w.closeGhost(d)
-			w.message(err.Error())
+			w.message(w.errorText(err))
 		} else if tex := d.ghost.Texture(); tex != nil {
 			showGhost = true
 			if e := w.el("mcOrigin").UI; e.ToPanel().Background() != tex {
@@ -417,18 +417,18 @@ func (w *Workspace) paintCanvas() {
 		return
 	}
 	w.el("mcStatus").UI.Show()
-	tip := "Wheel zoom  ·  Middle drag pan  ·  Shift add"
+	tip := w.messages().Label("editor.motion.wheelZoomMiddleDragPanShiftAdd", "Wheel zoom  ·  Middle drag pan  ·  Shift add")
 	if w.mode == "enter" || w.mode == "exit" {
-		tip = "Pull a starting or ending pose  ·  Release to play"
+		tip = w.messages().Label("editor.motion.pullAStartingOrEndingPoseRelease", "Pull a starting or ending pose  ·  Release to play")
 	} else if c.autoKey {
-		tip = "Auto Key  ·  Drag to record at this frame"
+		tip = w.messages().Label("editor.motion.autoKeyDragToRecordAtThis", "Auto Key  ·  Drag to record at this frame")
 	} else if w.mode == "motion" {
-		tip = "Drag the selected position track’s nearest key"
+		tip = w.messages().Label("editor.motion.dragTheSelectedPositionTrackSNearest", "Drag the selected position track’s nearest key")
 	} else if handles {
-		tip = "Square scales  ·  Circle rotates  ·  Alt bypasses snap"
+		tip = w.messages().Label("editor.motion.squareScalesCircleRotatesAltBypassesSnap", "Square scales  ·  Circle rotates  ·  Alt bypasses snap")
 	}
 	if ghost {
-		tip = fmt.Sprintf("%.1f × %.1f px   Esc cancels", (b.X()-a.X())/c.scale, (b.Y()-a.Y())/c.scale)
+		tip = fmt.Sprintf("%.1f × %.1f px   %s", (b.X()-a.X())/c.scale, (b.Y()-a.Y())/c.scale, w.messages().Label("editor.animUI.esc", "Esc cancels"))
 	}
 	w.label("mcStatus", fmt.Sprintf("%.0f%%   %s", 100*c.scale/c.dpi, tip))
 }

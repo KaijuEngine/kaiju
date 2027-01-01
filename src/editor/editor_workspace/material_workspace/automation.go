@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -268,7 +269,7 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 	}); err != nil {
 		return err
 	}
-	w.status("Material preview")
+	w.status(w.messages().Label("editor.panel.materialPreview", "Material preview"))
 	w.changed()
 	if o.Audition != nil {
 		w.startExploration()
@@ -277,7 +278,7 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 		sample := o.Audition.Clone()
 		w.exploration.audition = &sample
 		w.requestPreview()
-		w.status("Temporary response preview · Escape to restore")
+		w.status(w.messages().Label("editor.panel.temporaryResponsePreviewEscapeToRestore", "Temporary response preview · Escape to restore"))
 	}
 	return nil
 }
@@ -315,7 +316,7 @@ func (w *Workspace) Saved(s ms.State, id, revision string) error {
 		}
 		w.assetID, w.original, w.baseline = id, raw, w.state
 		w.changed()
-		w.status(fmt.Sprintf("Saved %s", w.ed.Cache().SourcePath(id)))
+		w.status(w.messages().FormatLabel("editor.material.more.saved", "Saved {path}", localization.Args{"path": w.ed.Cache().SourcePath(id)}))
 	}
 	return w.reloadMaterial(id)
 }

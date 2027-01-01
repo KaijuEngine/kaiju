@@ -1,0 +1,13 @@
+This package is a Go port of the mesh decoder of Draco 1.5.7 (https://github.com/google/draco).
+
+Draco
+Copyright 2016 The Draco Authors
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use these files except in compliance with the License. A copy of the License is in the LICENSE file at the root of this repository, and at http://www.apache.org/licenses/LICENSE-2.0.
+
+Changes from the original: the C++ decoder was rewritten in Go, limited to bitstream version 2.2 triangle meshes, with bounds-checked reads and caller-supplied limits on counts and working memory.
+
+Go port copyright 2026 NSGo, Apache-2.0. Decoder sources are from
+https://github.com/nsgo-dev/nsgo-game/tree/v0.7.0/pkg/gltf/internal/draco
+(commit 76b09b6ef1305ede753a7f4f6635ec92aee97a87). See LICENSE in this
+directory for the full license. Upstream tests are excluded.

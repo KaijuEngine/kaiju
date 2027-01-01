@@ -192,7 +192,7 @@ func (v *terrainViewport) syncDiagnostics() {
 	sets := inspectorUVSets(m)
 	uv := w.el("diaguvSet").UI.ToSelect()
 	uv.ClearOptions()
-	uv.AddOption("Active UV0", "")
+	uv.AddOption(v.w.messages().Label("editor.terrain.activeUV0", "Active UV0"), "")
 	for _, name := range sets {
 		uv.AddOption(name, name)
 	}
@@ -227,7 +227,7 @@ func (v *terrainViewport) diagnosticControl(e *document.Element) {
 	case "normalLength", "tangentLength", "opacity", "checkerDensity":
 		n, err := strconv.ParseFloat(e.UI.ToInput().Text(), 32)
 		if err != nil {
-			v.w.status("Enter a valid number.")
+			v.w.status(v.w.messages().Label("editor.terrain.enterAValidNumber", "Enter a valid number."))
 			v.syncDiagnostics()
 			return
 		}
@@ -236,7 +236,7 @@ func (v *terrainViewport) diagnosticControl(e *document.Element) {
 		var c matrix.Vec3
 		s := e.UI.ToInput().Text()
 		if _, err := fmt.Sscan(s, &c[0], &c[1], &c[2]); err != nil || len(strings.Fields(s)) != 3 {
-			v.w.status("Enter three RGB values.")
+			v.w.status(v.w.messages().Label("editor.terrain.enterThreeRGBValues", "Enter three RGB values."))
 			v.syncDiagnostics()
 			return
 		}
@@ -250,7 +250,7 @@ func (v *terrainViewport) diagnosticControl(e *document.Element) {
 			err = next.checkUVSet(&v.w.previewSession().Mesh)
 		}
 		if err != nil {
-			v.w.status(err.Error())
+			v.w.status(v.w.terrainDiagnostic(err))
 			v.syncDiagnostics()
 			return
 		}
@@ -258,7 +258,7 @@ func (v *terrainViewport) diagnosticControl(e *document.Element) {
 	}
 	if v.diagnostics.Material != "original" {
 		v.mode = shaded
-		v.w.label("display", displayNames[v.mode])
+		v.w.label("display", terrainLabel(v.w.messages(), displayNames[v.mode]))
 	}
 	v.overlayRevision++
 	v.refresh()

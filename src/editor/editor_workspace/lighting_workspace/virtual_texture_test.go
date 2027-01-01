@@ -13,7 +13,7 @@ import (
 
 func TestVirtualTextureReadout(t *testing.T) {
 	snapshot := stats.Read(nil)
-	if snapshot.Available || !strings.Contains(cacheDetail(snapshot, ""), "No active") {
+	if snapshot.Available || !strings.Contains(cacheDetail(nil, snapshot, ""), "No active") {
 		t.Fatal("invalid offline readout")
 	}
 	snapshot.Streaming["moss"] = rendering.StreamingTextureStats{Stats: vt.Stats{Resident: 3, Capacity: 4}, Width: 512, Height: 256, Bytes: 1123, FeedbackID: 7, Error: "bad page"}
@@ -31,7 +31,7 @@ func TestVirtualTextureReadout(t *testing.T) {
 			"GPU-only slots 10 / 12", "Direct writes 8 · 4096 raw bytes"},
 	} {
 		for _, v := range want {
-			if !strings.Contains(cacheDetail(snapshot, k), v) {
+			if !strings.Contains(cacheDetail(nil, snapshot, k), v) {
 				t.Errorf("%s lacks %s", k, v)
 			}
 		}

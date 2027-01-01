@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/engine/navdebug"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -37,28 +38,28 @@ type navOption struct {
 	value           *bool
 }
 type navPage struct {
-	Name, Help string
-	Rows       [][2]navOption
+	Name, Title, Help string
+	Rows              [][2]navOption
 }
 
-func navigationPages(o *navdebug.Options) []navPage {
+func navigationPages(o *navdebug.Options, m *localization.Messages) []navPage {
 	return []navPage{
-		{"Surfaces", "Inspect baked geometry, blockers and paths.", [][2]navOption{
-			{{"Walk", "Walkable", "Green surfaces support walking.", &o.Walk}, {"Swim", "Swimming", "Blue surfaces support swimming.", &o.Swim}},
-			{{"Edges", "Edges", "Show polygon boundaries.", &o.Edges}, {"Paths", "Paths", "Show path probes and agent paths.", &o.Paths}},
-			{{"Cuts", "Static cuts", "Red boxes permanently remove geometry from the bake.", &o.Cuts}, {"Silhouettes", "Silhouettes", "Show dynamic obstacles and their current blocking state.", &o.Silhouettes}},
-			{{"Tiles", "Tiles", "Show navigation tile boundaries.", &o.Tiles}, {"Dirty", "Dirty tiles", "Show layers awaiting reconstruction.", &o.Dirty}},
+		{"Surfaces", m.Label("editor.stage.surfaces", "Surfaces"), m.Label("editor.stage.surfacesHelp", "Inspect baked geometry, blockers and paths."), [][2]navOption{
+			{{"Walk", m.Label("editor.stage.walkable", "Walkable"), m.Label("editor.stage.walkableHelp", "Green surfaces support walking."), &o.Walk}, {"Swim", m.Label("editor.stage.swim", "Swimming"), m.Label("editor.stage.swimHelp", "Blue surfaces support swimming."), &o.Swim}},
+			{{"Edges", m.Label("editor.stage.edges", "Edges"), m.Label("editor.stage.edgesHelp", "Show polygon boundaries."), &o.Edges}, {"Paths", m.Label("editor.stage.paths", "Paths"), m.Label("editor.stage.pathsHelp", "Show path probes and agent paths."), &o.Paths}},
+			{{"Cuts", m.Label("editor.stage.cuts", "Static cuts"), m.Label("editor.stage.cutsHelp", "Red boxes permanently remove geometry from the bake."), &o.Cuts}, {"Silhouettes", m.Label("editor.stage.silhouettes", "Silhouettes"), m.Label("editor.stage.silhouettesHelp", "Show dynamic obstacles and their current blocking state."), &o.Silhouettes}},
+			{{"Tiles", m.Label("editor.stage.tiles", "Tiles"), m.Label("editor.stage.tilesHelp", "Show navigation tile boundaries."), &o.Tiles}, {"Dirty", m.Label("editor.stage.dirty", "Dirty tiles"), m.Label("editor.stage.dirtyHelp", "Show layers awaiting reconstruction."), &o.Dirty}},
 		}},
-		{"Planner", "Inspect planning, agent movement and connectivity.", [][2]navOption{
-			{{"Agents", "Agents", "Show agent positions.", &o.Agents}, {"Clearance", "Clearance", "Show agent radii and standing heights.", &o.Clearance}},
-			{{"Avoidance", "Avoidance", "Show steering and avoidance vectors for moving agents.", &o.Avoidance}, {"Nodes", "Search nodes", "Show nodes visited during path search.", &o.Nodes}},
-			{{"Regions", "Regions", "Color navigation regions.", &o.Regions}, {"Portals", "Portals", "Show crossings between tiles.", &o.Portals}},
-			{{"Connectivity", "Connectivity", "Show the polygon connectivity graph.", &o.Connectivity}, {"Sectors", "Sectors", "Show streaming sector boundaries.", &o.Sectors}},
+		{"Planner", m.Label("editor.stage.planner", "Planner"), m.Label("editor.stage.plannerHelp", "Inspect planning, agent movement and connectivity."), [][2]navOption{
+			{{"Agents", m.Label("editor.stage.agents", "Agents"), m.Label("editor.stage.agentsHelp", "Show agent positions."), &o.Agents}, {"Clearance", m.Label("editor.stage.clearance", "Clearance"), m.Label("editor.stage.clearanceHelp", "Show agent radii and standing heights."), &o.Clearance}},
+			{{"Avoidance", m.Label("editor.stage.avoid", "Avoidance"), m.Label("editor.stage.avoidHelp", "Show steering and avoidance vectors for moving agents."), &o.Avoidance}, {"Nodes", m.Label("editor.stage.nodes", "Search nodes"), m.Label("editor.stage.nodesHelp", "Show nodes visited during path search."), &o.Nodes}},
+			{{"Regions", m.Label("editor.stage.regions", "Regions"), m.Label("editor.stage.regionsHelp", "Color navigation regions."), &o.Regions}, {"Portals", m.Label("editor.stage.portals", "Portals"), m.Label("editor.stage.portalsHelp", "Show crossings between tiles."), &o.Portals}},
+			{{"Connectivity", m.Label("editor.stage.connections", "Connectivity"), m.Label("editor.stage.connectionsHelp", "Show the polygon connectivity graph."), &o.Connectivity}, {"Sectors", m.Label("editor.stage.sectors", "Sectors"), m.Label("editor.stage.sectorsHelp", "Show streaming sector boundaries."), &o.Sectors}},
 		}},
-		{"Baker", "Inspect intermediate Recast and Detour data.", [][2]navOption{
-			{{"Heightfield", "Heightfield", "Show rasterized spans.", &o.Heightfield}, {"Compact", "Compact spans", "Inspect the compact heightfield.", &o.Compact}},
-			{{"Contours", "Contours", "Show region contours.", &o.Contours}, {"Detail", "Detail mesh", "Inspect surface triangulation.", &o.Detail}},
-			{{"TileCache", "Tile cache", "Inspect cached tile layers.", &o.TileCache}, {"BVTree", "Bounds tree", "Show Detour bounding volume nodes.", &o.BVTree}},
+		{"Baker", m.Label("editor.stage.baker", "Baker"), m.Label("editor.stage.bakerHelp", "Inspect intermediate Recast and Detour data."), [][2]navOption{
+			{{"Heightfield", m.Label("editor.stage.heightfield", "Heightfield"), m.Label("editor.stage.heightHelp", "Show rasterized spans."), &o.Heightfield}, {"Compact", m.Label("editor.stage.spans", "Compact spans"), m.Label("editor.stage.spansHelp", "Inspect the compact heightfield."), &o.Compact}},
+			{{"Contours", m.Label("editor.stage.contours", "Contours"), m.Label("editor.stage.contoursHelp", "Show region contours."), &o.Contours}, {"Detail", m.Label("editor.stage.detailMesh", "Detail mesh"), m.Label("editor.stage.detailMeshHelp", "Inspect surface triangulation."), &o.Detail}},
+			{{"TileCache", m.Label("editor.stage.cache", "Tile cache"), m.Label("editor.stage.cacheHelp", "Inspect cached tile layers."), &o.TileCache}, {"BVTree", m.Label("editor.stage.tree", "Bounds tree"), m.Label("editor.stage.treeHelp", "Show Detour bounding volume nodes."), &o.BVTree}},
 		}},
 	}
 }
@@ -70,7 +71,7 @@ func (p *navigationPanel) el(id string) *document.Element {
 
 func (p *navigationPanel) init(w *StageWorkspace) error {
 	p.w = w
-	p.pages = navigationPages(&p.options)
+	p.pages = navigationPages(&p.options, w.Host.Messages)
 	c := &w.stageView.Navigation
 	doc, err := markup.DocumentFromHTMLAsset(&w.UiMan, "editor/ui/workspace/stage_navigation.go.html", p.pages, map[string]func(*document.Element){
 		"close":    func(*document.Element) { w.hideNavigation() },
@@ -234,11 +235,13 @@ func (p *navigationPanel) edit(e *document.Element) {
 }
 
 func (p *navigationPanel) editRange(*document.Element) {
-	read := func(id string) (float64, error) { return strconv.ParseFloat(p.el(id).UI.ToInput().Text(), 32) }
+	read := func(id string) (float64, error) {
+		return strconv.ParseFloat(strings.ReplaceAll(p.el(id).UI.ToInput().Text(), ",", "."), 32)
+	}
 	lo, e1 := read("navMinY")
 	hi, e2 := read("navMaxY")
 	if e1 != nil || e2 != nil || lo >= hi && (lo != 0 || hi != 0) {
-		p.message = "Set Min Y below Max Y, or both to 0."
+		p.message = p.w.messages().Label("editor.stage.bounds", "Set Min Y below Max Y, or both to 0.")
 		return
 	}
 	p.options = p.w.stageView.Navigation.State().Options
@@ -286,32 +289,32 @@ func (p *navigationPanel) refreshControls(s navpreview.State) {
 }
 
 func (p *navigationPanel) refreshLabels(s navpreview.State) {
-	status := fmt.Sprintf("%s · %d tiles", s.Status, s.Tiles)
+	status := fmt.Sprintf("%s · %s %d", navStatusLabel(p.w.messages(), s.Status), p.w.messages().Label("editor.stage.tiles", "Tiles"), s.Tiles)
 	if s.PendingLayers > 0 {
-		status += fmt.Sprintf(" · %d dirty layers", s.PendingLayers)
+		status += fmt.Sprintf(" · %s %d", p.w.messages().Label("editor.stage.dirtyLayers", "Dirty layers"), s.PendingLayers)
 	}
 	if s.Truncated {
-		status = "Display limit reached · narrow the view"
+		status = p.w.messages().Label("editor.stage.limit", "Display limit reached · narrow the view")
 	}
 	if s.Error != "" {
-		status = s.Error
+		status = navStatusLabel(p.w.messages(), s.Error)
 	}
 	if p.message != "" {
-		status = p.message
+		status = navStatusLabel(p.w.messages(), p.message)
 	}
 	p.el("navState").InnerLabel().SetText(status)
-	path := "Probe a path on the mesh"
+	path := p.w.messages().Label("editor.stage.probeMesh", "Probe a path on the mesh")
 	switch {
 	case s.Picking && s.Start == nil:
-		path = "Click the start point · Esc to stop"
+		path = p.w.messages().Label("editor.stage.clickStart", "Click the start point · Esc to stop")
 	case s.Picking:
-		path = "Click the destination · Esc to stop"
+		path = p.w.messages().Label("editor.stage.clickDestination", "Click the destination · Esc to stop")
 	case s.PathStatus == "blocked":
-		path = fmt.Sprintf("Blocked · %.2f m reachable", s.Distance)
+		path = fmt.Sprintf("%s · %s %.2f m", p.w.messages().Label("editor.stage.blocked", "Blocked"), p.w.messages().Label("editor.stage.reachable", "Reachable"), s.Distance)
 	case s.PathStatus == "unreachable":
-		path = "Destination unreachable"
+		path = p.w.messages().Label("editor.stage.unreachable", "Destination unreachable")
 	case s.PathStatus != "":
-		path = fmt.Sprintf("Path · %s · %.2f m", s.PathStatus, s.Distance)
+		path = fmt.Sprintf("%s · %s · %.2f m", p.w.messages().Label("editor.stage.path", "Path"), navStatusLabel(p.w.messages(), s.PathStatus), s.Distance)
 	}
 	p.el("navPath").InnerLabel().SetText(path)
 	play := p.el("navPlay")
@@ -348,7 +351,7 @@ func (p *navigationPanel) update() {
 	if !p.probing && s.Picking {
 		if !v.BeginInteractiveTool(p) {
 			c.ClearProbe()
-			p.message = "Finish the current viewport tool first."
+			p.message = p.w.messages().Label("editor.stage.finishTool", "Finish the current viewport tool first.")
 		} else {
 			p.probing = true
 			p.message = ""
@@ -362,7 +365,9 @@ func (p *navigationPanel) update() {
 	}
 }
 
-func (p *navigationPanel) ViewportToolLabel() string { return "Probe path" }
+func (p *navigationPanel) ViewportToolLabel() string {
+	return p.w.messages().Label("editor.stage.probe", "Probe path")
+}
 func (p *navigationPanel) StopViewportTool() {
 	p.probing = false
 	c := &p.w.stageView.Navigation
@@ -385,7 +390,7 @@ func (p *navigationPanel) UpdateViewportTool(view *editor_stage_view.StageView) 
 			if e != nil && (o.MinY == o.MaxY || (float32(hit[1]) >= o.MinY && float32(hit[1]) <= o.MaxY)) {
 				view.Navigation.Pick(hit)
 			} else {
-				p.message = "Click a navigation or Stage surface."
+				p.message = p.w.messages().Label("editor.stage.clickSurface", "Click a navigation or Stage surface.")
 			}
 		}
 	}

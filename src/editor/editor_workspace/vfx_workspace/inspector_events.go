@@ -1,10 +1,10 @@
 package vfx_workspace
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -92,9 +92,9 @@ func (w *Workspace) setEventKind(r *vfx.Event, kind string) error {
 	names := w.eventSources(kind)
 	if len(names) == 0 {
 		if kind == "collision" {
-			return fmt.Errorf("set a collider on another layer first")
+			return localization.Errorf("set a collider on another layer first")
 		}
-		return fmt.Errorf("add a world-space particle layer to use as the source")
+		return localization.Errorf("add a world-space particle layer to use as the source")
 	}
 	if !slices.Contains(names, r.Source) {
 		r.Source = names[0]
@@ -132,11 +132,11 @@ func (w *Workspace) refreshEvents(l *vfx.Layer) {
 	w.fx("TriggerRow").UI.SetVisibility(r.On == "trigger")
 	w.fx("EventVelocityRow").UI.SetVisibility(r.On != "trigger")
 	w.fx("ThresholdRow").UI.SetVisibility(r.On == "threshold" || r.On == "distance")
-	label := "Age (0–1)"
-	help := "Fire once when a source particle crosses this fraction of its lifetime. For example, 0.5 means halfway from birth to death."
+	label := w.Host.Messages.Label("editor.vfx.age01", "Age (0–1)")
+	help := w.Host.Messages.Label("editor.vfx.inspector.fireOnceWhenASourceParticle", "Fire once when a source particle crosses this fraction of its lifetime. For example, 0.5 means halfway from birth to death.")
 	if r.On == "distance" {
-		label = "Spacing"
-		help = "Fire each time a source particle travels this many world units. Smaller spacing produces a denser trail."
+		label = w.Host.Messages.Label("editor.vfx.spacing", "Spacing")
+		help = w.Host.Messages.Label("editor.vfx.inspector.fireEachTimeASourceParticle", "Fire each time a source particle travels this many world units. Smaller spacing produces a denser trail.")
 	}
 	w.fx("ThresholdLabel").InnerLabel().SetText(label)
 	w.fx("ThresholdRow").SetAttribute("title", help)

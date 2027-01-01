@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -136,7 +137,7 @@ func (s *inspectorState) setCurveField(l *vfx.Layer, id, value string) error {
 	default:
 		i := slices.Index(handleFields, id)
 		if i < 0 {
-			return fmt.Errorf("unknown curve field %s", id)
+			return localization.Errorf("unknown curve field %s", id)
 		}
 		s.editableTiming(l)[s.key].Handles[i] = v
 	}
@@ -243,10 +244,10 @@ func (w *Workspace) drawCurve(l *vfx.Layer) {
 		}
 		w.fx("Swatch").UIPanel.SetColor(colors[s.key])
 		w.fx("Value").UI.ToInput().SetTextWithoutEvent(l.Appearance.Color[s.key])
-		w.fx("Range").InnerLabel().SetText("Birth to death")
+		w.fx("Range").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.birthToDeath", "Birth to death"))
 	} else {
 		w.fx("Value").UI.ToInput().SetTextWithoutEvent(inspectorText("Value", &keys[s.key]))
-		w.fx("Range").InnerLabel().SetText(fmt.Sprintf("0 to %.3g", s.peak))
+		w.fx("Range").InnerLabel().SetText(fmt.Sprintf("0 – %.3g", s.peak))
 	}
 	bars := w.fx("Graph").Children
 	timing := *s.timing(&l.Appearance)

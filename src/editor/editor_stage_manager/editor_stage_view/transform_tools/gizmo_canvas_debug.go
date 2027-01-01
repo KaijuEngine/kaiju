@@ -43,7 +43,7 @@ func PreviewGizmos(host *engine.Host) {
 					f.angle = 70
 					f.start = f.center.Add(matrix.Vec2{100, 0})
 					f.cursor = f.center.Add(matrix.Vec2{38, 104})
-					canvas.label(f.readoutPosition(), "Rotate View   "+angleCaption(f.angle), matrix.ColorWhite())
+					canvas.label(f.readoutPosition(), canvas.messages().Label("editor.stage.ui.rotate", "Rotate")+" "+canvas.messages().Label("editor.view", "View")+"   "+angleCaption(f.angle), matrix.ColorWhite())
 				}
 			}
 			var handles gizmoHandles

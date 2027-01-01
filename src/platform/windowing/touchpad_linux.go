@@ -170,7 +170,7 @@ func (x *xiState) refresh(s *xWindow, w *Window) {
 	previous := x.devices
 	x.devices = make(map[int32]*xiDeviceAxes)
 	var caps hid.GestureCapabilities
-	for _, d := range unsafe.Slice((*xiDevice)(unsafe.Pointer(p)), n) {
+	for _, d := range unsafe.Slice((*xiDevice)(nativePointer(p)), n) {
 		if d.enabled == 0 || d.use != 3 {
 			continue
 		} // slave pointers only, keep core mouse motion

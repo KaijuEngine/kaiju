@@ -17,9 +17,11 @@ type SkinnedShaderDataHeader struct {
 	bones           []BoneTransform
 	boneMap         map[int32]*BoneTransform
 	jointTransforms []matrix.Mat4
+	blends          SkinBlends
 }
 
 type BoneTransform struct {
+	Name      string
 	Id        int32
 	Transform matrix.Transform
 	Skin      matrix.Mat4
@@ -78,6 +80,12 @@ func (h *SkinnedShaderDataHeader) SetSkinPalette(world []matrix.Mat4) bool {
 }
 
 func (h *SkinnedShaderDataHeader) CreateBones(ids []int32) {
+	for i := range h.bones {
+		if t := &h.bones[i].Transform; t.Parent() != nil {
+			t.SetParent(nil)
+		}
+	}
+	h.blends = nil
 	h.jointTransforms = make([]matrix.Mat4, len(ids))
 	for i := range h.jointTransforms {
 		h.jointTransforms[i].Reset()
@@ -116,6 +124,9 @@ func (h *SkinnedShaderDataHeader) SkinUpdateNamedData() bool {
 	for i := range h.bones {
 		b := &h.bones[i]
 		h.jointTransforms[i] = matrix.Mat4Multiply(b.Skin, b.Transform.WorldMatrix())
+	}
+	if len(h.blends) > 0 {
+		h.jointTransforms = h.blends.AppendTo(h.jointTransforms[:len(h.bones)])
 	}
 	return true
 }

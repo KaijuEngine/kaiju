@@ -53,7 +53,17 @@ func (d *xDrop) reset() {
 	d.data.Reset()
 }
 
+func (wl *waylandWindow) drop(w *Window, text string) {
+	if paths := parseTextURIList(text); wl.dropEnabled && len(paths) > 0 {
+		w.fileDrop.addFileDropToQueue(FileDropEvent{X: int(wl.dropX), Y: int(wl.dropY), Paths: paths})
+	}
+}
+
 func (w *Window) setFileDropEnabled(enabled bool) {
+	if wl := w.wayland(); wl != nil {
+		wl.dropEnabled = enabled
+		return
+	}
 	s := w.x11()
 	if s == nil || s.d == 0 || s.id == 0 {
 		return

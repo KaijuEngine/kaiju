@@ -9,6 +9,7 @@ import (
 	entry "kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -19,10 +20,10 @@ type bindingState struct {
 }
 
 func (w *Workspace) responseBindingPanel(r controls, id string) {
-	r.heading("Stage binding")
+	r.heading(r.w.messages().Label("editor.panel.stageBinding", "Stage binding"))
 	selection := w.ed.StageView().Manager().Selection()
 	if len(selection) != 1 || w.assetID == "" || w.dirty || selection[0].StageData.Description.Material != w.assetID || selection[0].StageData.PendingMaterialChange || w.stale[w.assetID] {
-		r.hint("Save and apply this material to one selected Stage mesh.")
+		r.hint(w.messages().Label("editor.material.help.binding.selectMesh", "Save and apply this material to one selected Stage mesh."))
 		return
 	}
 	e := selection[0]
@@ -37,7 +38,7 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 	for _, b := range e.DataBindings() {
 		if b.Gen.RegisterKey == response.BindingKey() {
 			if old != nil {
-				r.hint("Duplicate material response components.")
+				r.hint(w.messages().Label("editor.material.help.binding.duplicate", "Duplicate material response components."))
 				return
 			}
 			old = b
@@ -66,7 +67,7 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 	}
 	var list []response.Binding
 	if raw != "" && json.Unmarshal([]byte(raw), &list) != nil {
-		r.hint("Repair invalid response bindings in Stage.")
+		r.hint(w.messages().Label("editor.material.help.binding.repair", "Repair invalid response bindings in Stage."))
 		return
 	}
 	bound := slices.IndexFunc(list, func(x response.Binding) bool { return x.Response == id })
@@ -84,7 +85,7 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 	}
 	commit := func(remove bool) {
 		if e.IsLocked() || e.IsDeleted() || e.StageData.Description.Material != w.assetID || w.dirty {
-			w.status("Stage selection or material changed")
+			w.status(w.messages().Label("editor.panel.stageSelectionOrMaterialChanged", "Stage selection or material changed"))
 			return
 		}
 		b := choices[w.binding.field]
@@ -92,12 +93,12 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 			b = response.Binding{Response: id}
 		} else {
 			if b.Response == "" {
-				w.status("Choose a compatible field")
+				w.status(w.messages().Label("editor.panel.chooseACompatibleField", "Choose a compatible field"))
 				return
 			}
 			if w.binding.remap {
 				if !(w.binding.bounds[1] > w.binding.bounds[0]) {
-					w.status("Choose an increasing input range")
+					w.status(w.messages().Label("editor.panel.chooseAnIncreasingInputRange", "Choose an increasing input range"))
 					return
 				}
 				b.Range = &w.binding.bounds
@@ -118,7 +119,7 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 		if next != "" {
 			g, ok := w.ed.Project().EntityDataBinding(response.BindingKey())
 			if !ok {
-				w.status("Missing material response component")
+				w.status(w.messages().Label("editor.panel.missingMaterialResponseComponent", "Missing material response component"))
 				return
 			}
 			change.after = new(entry.EntityDataEntry)
@@ -130,27 +131,27 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 		change.Redo()
 		w.ed.History().Add(change)
 		w.refresh()
-		w.status("Binding updated. Review, undo or save in Stage.")
+		w.status(w.messages().Label("editor.panel.bindingUpdatedReviewUndoOrSaveIn", "Binding updated. Review, undo or save in Stage."))
 	}
 	if bound >= 0 {
-		r.hint("Linked to " + list[bound].Field + " on " + e.Name())
-		r.button("Detach input", "Remove the link from this Stage entity to the response input. The material's response tracks stay intact.", func() { commit(true) })
+		r.hint(w.messages().Format("editor.material.help.binding.link", localization.Args{"field": list[bound].Field, "entity": e.Name()}))
+		r.button(r.w.messages().Label("editor.panel.detachInput", "Detach input"), w.messages().Label("editor.material.help.binding.detach", "Remove the link from this Stage entity to the response input. The material's response tracks stay intact."), func() { commit(true) })
 	}
 	if len(names) == 0 {
-		r.hint("Attach a compatible gameplay component to " + e.Name() + " in Stage.")
+		r.hint(w.messages().Format("editor.material.help.binding.attach", localization.Args{"name": e.Name()}))
 		return
 	}
 	if _, ok := choices[w.binding.field]; !ok {
 		w.binding.field = names[0]
 	}
-	r.choose("Source field", "Choose a compatible field on the selected entity's gameplay component to drive the response at runtime.", names, w.binding.field, func(v string) { w.binding.field = v })
+	r.choose(r.w.messages().Label("editor.panel.sourceField", "Source field"), w.messages().Label("editor.material.help.binding.source", "Choose a compatible field on the selected entity's gameplay component to drive the response at runtime."), names, w.binding.field, func(v string) { w.binding.field = v })
 	if input.Type != "bool" {
-		r.check("Remap range", "Map a source field range onto the response input range. Leave off to use the field value directly.", w.binding.remap, func(v bool) { w.binding.remap = v; w.refresh() })
+		r.check(r.w.messages().Label("editor.panel.remapRange", "Remap range"), w.messages().Label("editor.material.help.binding.map", "Map a source field range onto the response input range. Leave off to use the field value directly."), w.binding.remap, func(v bool) { w.binding.remap = v; w.refresh() })
 		if w.binding.remap {
-			r.vector("Min Max", "Enter the source field values that map to the low and high ends of the response. The second must exceed the first.", w.binding.bounds[:], func(v []matrix.Float) { copy(w.binding.bounds[:], v) })
+			r.vector(r.w.messages().Label("editor.panel.minMax", "Min Max"), w.messages().Label("editor.material.help.binding.range", "Enter the source field values that map to the low and high ends of the response. The second must exceed the first."), w.binding.bounds[:], func(v []matrix.Float) { copy(w.binding.bounds[:], v) })
 		}
 	}
-	r.button("Bind input", "Save this field link on the selected Stage entity. Other instances of the material keep their own bindings.", func() { commit(false) })
+	r.button(r.w.messages().Label("editor.panel.bindInput", "Bind input"), w.messages().Label("editor.material.help.binding.bind", "Save this field link on the selected Stage entity. Other instances of the material keep their own bindings."), func() { commit(false) })
 }
 
 type bindingChange struct {

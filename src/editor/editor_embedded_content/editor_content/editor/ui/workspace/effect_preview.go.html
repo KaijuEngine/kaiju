@@ -4,9 +4,9 @@
 <link rel="stylesheet" href="kaiju:theme" />
 <link rel="stylesheet" href="editor/ui/base.css" />
 <style>
- :root { --vfx-left:224px; --vfx-right:304px; --vfx-track:178px; --vfx-indent:208px; }
+ :root { --vfx-left:236px; --vfx-right:304px; --vfx-track:178px; --vfx-indent:208px; }
  @media (max-height:800px) { :root { --vfx-track:154px; } }
- @media (max-width:1050px) { :root { --vfx-left:202px; --vfx-right:288px; } }
+ @media (max-width:1050px) { :root { --vfx-left:224px; --vfx-right:288px; } }
  @media (max-width:1180px) { .wideOnly { display:none; } }
  .vfxPanel { position:absolute; background-color:var(--panel); z-index:3; }
  button { padding:0 6px; white-space:nowrap; }
@@ -23,10 +23,8 @@
     top:calc(var(--ed-menu-bar-height) + var(--bar));
     height:calc(100% - var(--ed-menu-bar-height) - var(--bar) - var(--ed-status-bar-height) - var(--vfx-track));
  }
- #vfxSide, #galleryReview { left:0; width:var(--vfx-left); padding:4px 6px; overflow-y:auto; border-right:1px solid var(--line); }
- #previewResolution { width:110px; }
- #previewOverdrawLabel { width:58px; }
- @media (max-width:1050px) { #previewResolution { width:92px; } }
+ #vfxSide, #galleryReview { left:0; width:var(--vfx-left); padding:4px 10px 4px 6px; overflow-y:auto; border-right:1px solid var(--line); }
+ #previewOverdrawLabel { white-space:nowrap; }
  #vfxView { position:absolute; left:var(--vfx-left); width:calc(100% - var(--vfx-right) - var(--vfx-left)); pointer-events:none; }
  #vfxRight, #galleryShelf {
     right:0; top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
@@ -76,8 +74,15 @@
  #sourceState, #vfxStatus, #vfxStats, #galleryMessage { user-select: text; }
  #effectName { width:100%; }
  #vfxTracks #controls { height:var(--bar); background-color:var(--header); }
- #vfxTracks #playback { width:60px; }
- #vfxTracks #speed { width:54px; }
+ #vfxTracks #playback { min-width:54px; }
+ #vfxTracks #speed { width:44px; }
+ #vfxStats { text-align:right; }
+ @media (max-width:1050px) {
+    #vfxTools button, #controls button { padding:0 4px; }
+    #vfxTools button.icon, #controls button.icon { padding:0; }
+    #vfxTracks #controls { padding:0 6px; gap:3px; }
+    #vfxStats { font-size:11px; }
+ }
  #markerTemplate, #trackTemplate { display:none; }
  #fxInspector { width:100%; height:100%; overflow-y:auto; padding-bottom:8px; }
  .fxBox, .fxBody { width:100%; }
@@ -112,141 +117,145 @@
 </head>
 <body>
  <div id="vfxTools" class="vfxPanel toolBar">
-  <button title="Start a new draft with one sparks layer." onclick="newEffect">New</button><button title="Open a project effect for editing." onclick="openEffect">Open</button>
-  <button id="saveEffect" class="primary" title="Save effect (Ctrl+S)" onclick="saveEffect">Save</button>
-  <button onclick="copyEffect" title="Create a new effect asset in the current Content folder">Save copy</button>
-  <button id="undoEffect" class="icon" title="Undo (Ctrl+Z)" onclick="undoEffect">&#xE166;</button>
-  <button id="redoEffect" class="icon" title="Redo (Ctrl+Y)" onclick="redoEffect">&#xE15A;</button>
-  <button id="compare" onclick="compare" title="Compare the loaded or saved version at the same time">Show original</button>
+  <button title="{{t "editor.vfx.help.startANewDraftWithOne" "Start a new draft with one sparks layer."}}" onclick="newEffect">{{t "editor.vfx.new" "New"}}</button><button title="{{t "editor.vfx.help.openAProjectEffectForEditing" "Open a project effect for editing."}}" onclick="openEffect">{{t "editor.vfx.open" "Open"}}</button>
+  <button id="saveEffect" class="primary" title="{{t "editor.vfx.help.saveEffectCtrlS" "Save effect (Ctrl+S)"}}" onclick="saveEffect">{{t "editor.vfx.save" "Save"}}</button>
+  <button onclick="copyEffect" title="{{t "editor.vfx.help.createANewEffectAssetIn" "Create a new effect asset in the current Content folder"}}">{{t "editor.vfx.saveCopy" "Save copy"}}</button>
+  <button id="undoEffect" class="icon" title="{{t "editor.vfx.help.undoCtrlZ" "Undo (Ctrl+Z)"}}" onclick="undoEffect">&#xE166;</button>
+  <button id="redoEffect" class="icon" title="{{t "editor.vfx.help.redoCtrlY" "Redo (Ctrl+Y)"}}" onclick="redoEffect">&#xE15A;</button>
+  <button id="compare" onclick="compare" title="{{t "editor.vfx.help.compareTheLoadedOrSavedVersion" "Compare the loaded or saved version at the same time"}}">{{t "editor.vfx.showOriginal" "Show original"}}</button>
   <div class="grow"></div>
-  <button title="Reverse the wind for the whole preview, including the current frame. Click again to restore the authored direction." id="wind" class="wideOnly" onclick="wind">Reverse wind</button>
-  <button id="studio" onclick="studio" title="Cycle preview background">Night</button>
-  <select id="previewEnvironment" onchange="previewEnvironment" title="Preview environment. Auto floor adds a surface for decals, lights, distortion and depth collisions. Stage shows the current scene.">
-   <option value="empty" selected>Empty</option><option value="floor">Floor</option><option value="auto">Auto floor</option><option value="stage">Stage</option>
+  <button title="{{t "editor.vfx.help.reverseTheWindForTheWhole" "Reverse the wind for the whole preview, including the current frame. Click again to restore the authored direction."}}" id="wind" class="wideOnly" onclick="wind">{{t "editor.vfx.reverseWind" "Reverse wind"}}</button>
+  <button id="studio" onclick="studio" title="{{t "editor.vfx.help.cyclePreviewBackground" "Cycle preview background"}}">{{t "editor.vfx.night" "Night"}}</button>
+  <select id="previewEnvironment" onchange="previewEnvironment" title="{{t "editor.vfx.help.previewEnvironmentAutoFloorAddsA" "Preview environment. Auto floor adds a surface for decals, lights, distortion and depth collisions. Stage shows the current scene."}}">
+   <option value="empty" selected>{{t "editor.vfx.empty" "Empty"}}</option><option value="floor">{{t "editor.vfx.floor" "Floor"}}</option><option value="auto">{{t "editor.vfx.autoFloor" "Auto floor"}}</option><option value="stage">{{t "editor.vfx.stage" "Stage"}}</option>
   </select>
-  <button id="grid" onclick="grid" title="Toggle preview grid">Grid</button><button id="frameEffect" onclick="frameEffect" title="Fit the effect to the preview">Frame</button>
+  <button id="grid" onclick="grid" title="{{t "editor.vfx.help.togglePreviewGrid" "Toggle preview grid"}}">{{t "editor.vfx.grid" "Grid"}}</button><button id="frameEffect" onclick="frameEffect" title="{{t "editor.vfx.help.fitTheEffectToThePreview" "Fit the effect to the preview"}}">{{t "editor.vfx.frame" "Frame"}}</button>
  </div>
  <img id="vfxView" src="square.png" />
  <div id="vfxSide" class="vfxPanel">
-  <div class="toolRow" title="Open an editable copy of a library effect, or browse presets and compare variations in the gallery. Saving a preset creates a new asset."><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select><button id="openGallery" onclick="openGallery" title="Browse presets and compare variations">Gallery</button></div>
-  <div class="toolRow" title="Full, half and quarter set the resolution of eligible weighted particles. Adaptive uses screen coverage. Overdraw shows particle overlap in previews and captures.">
-   <select id="previewResolution" onchange="previewRender" title="Preview resolution for eligible weighted particles. Adaptive uses projected particle coverage.">
-    <option value="full" selected>Full</option><option value="half">Half</option><option value="quarter">Quarter</option><option value="adaptive">Adaptive</option>
+  <div class="toolRow" title="{{t "editor.vfx.help.openAnEditableCopyOfA" "Open an editable copy of a library effect, or browse presets and compare variations in the gallery. Saving a preset creates a new asset."}}"><select class="grow" id="vfxPreset" onchange="openPreset" title="{{t "editor.vfx.help.openAnEditableCopySaveCreates" "Open an editable copy. Save creates a new project asset."}}"><option value="" selected disabled>{{t "editor.vfx.effectLibrary" "Effect library"}}</option></select><button id="openGallery" onclick="openGallery" title="{{t "editor.vfx.help.browsePresetsAndCompareVariations" "Browse presets and compare variations"}}">{{t "editor.vfx.gallery" "Gallery"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.fullHalfAndQuarterSetThe" "Full, half and quarter set the resolution of eligible weighted particles. Adaptive uses screen coverage. Overdraw shows particle overlap in previews and captures."}}">
+   <select class="grow" id="previewResolution" onchange="previewRender" title="{{t "editor.vfx.help.previewResolutionForEligibleWeightedParticles" "Preview resolution for eligible weighted particles. Adaptive uses projected particle coverage."}}">
+    <option value="full" selected>{{t "editor.vfx.full" "Full"}}</option><option value="half">{{t "editor.vfx.half" "Half"}}</option><option value="quarter">{{t "editor.vfx.quarter" "Quarter"}}</option><option value="adaptive">{{t "editor.vfx.adaptive" "Adaptive"}}</option>
    </select>
-   <span class="faint" id="previewOverdrawLabel">Overdraw</span><input type="checkbox" id="previewOverdraw" onchange="previewRender" title="Visualize particle overlap in the preview and captures" />
+   <span class="faint" id="previewOverdrawLabel">{{t "editor.vfx.overdraw" "Overdraw"}}</span><input type="checkbox" id="previewOverdraw" onchange="previewRender" title="{{t "editor.vfx.help.visualizeParticleOverlapInThePreview" "Visualize particle overlap in the preview and captures"}}" />
   </div>
-  <div class="toolRow" title="Set the GPU preview budget for particle density and cinematic lighting. Layer priorities determine which layers lose detail first.">
-   <span class="faint">GPU quality</span>
-   <select class="grow" id="previewQuality" onchange="previewRender" title="Preview GPU density and cinematic lighting at a fixed budget. Layer priorities can change each layer's share.">
+  <div class="toolRow" title="{{t "editor.vfx.help.setTheGPUPreviewBudgetFor" "Set the GPU preview budget for particle density and cinematic lighting. Layer priorities determine which layers lose detail first."}}">
+   <span class="faint">{{t "editor.vfx.gpuQuality" "GPU quality"}}</span>
+   <select class="grow" id="previewQuality" onchange="previewRender" title="{{t "editor.vfx.help.previewGPUDensityAndCinematicLighting" "Preview GPU density and cinematic lighting at a fixed budget. Layer priorities can change each layer's share."}}">
     <option value="100" selected>100%</option><option value="75">75%</option><option value="50">50%</option><option value="25">25%</option>
    </select>
   </div>
-  <div class="propertyHeading">Effect</div>
-  <input class="vfxHelp" type="text" id="effectName" onsubmit="effectField" title="Set the effect name stored in the asset. Changing it leaves the file path unchanged." />
-  <div class="vfxHelp" id="sourceState" title="Shows the source file. An asterisk marks unsaved changes.">Built-in</div>
-  <div class="toolRow" title="Sets the random sequence for particle births and motion. Keep the seed fixed to repeat the same simulation with the same inputs."><span class="faint">Seed</span><input type="text" id="vfxSeed" class="grow" onsubmit="effectField" /></div>
-  <div class="toolRow" title="Sets wind acceleration along X, Y and Z. Each layer multiplies this vector by its Wind gain."><span class="faint">Wind</span>
+  <div class="propertyHeading">{{t "editor.vfx.effect" "Effect"}}</div>
+  <input class="vfxHelp" type="text" id="effectName" onsubmit="effectField" title="{{t "editor.vfx.help.setTheEffectNameStoredIn" "Set the effect name stored in the asset. Changing it leaves the file path unchanged."}}" />
+  <div class="vfxHelp" id="sourceState" title="{{t "editor.vfx.help.showsTheSourceFileAnAsterisk" "Shows the source file. An asterisk marks unsaved changes."}}">{{t "editor.vfx.builtIn" "Built-in"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.setsTheRandomSequenceForParticle" "Sets the random sequence for particle births and motion. Keep the seed fixed to repeat the same simulation with the same inputs."}}"><span class="faint">{{t "editor.vfx.seed" "Seed"}}</span><input type="text" id="vfxSeed" class="grow" onsubmit="effectField" /></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.setsWindAccelerationAlongXY" "Sets wind acceleration along X, Y and Z. Each layer multiplies this vector by its Wind gain."}}"><span class="faint">{{t "editor.vfx.wind" "Wind"}}</span>
    <div class="edVector axes">{{range $i := count 3}}{{$axis := slice "XYZ" $i (add $i 1)}}
     <input id="wind{{$axis}}" type="text" title="{{$axis}}" onsubmit="effectField" />
    {{end}}</div>
   </div>
-  <div id="previewTriggerRow" class="toolRow" title="Restart the preview and fire this named trigger at the start of each run. This choice only affects the preview."><span class="faint">At start</span>
-   <select class="grow" id="previewTrigger" onchange="previewTrigger" title="Fire a named trigger at the start of each preview. This does not change the saved effect."></select>
+  <div id="previewTriggerRow" class="toolRow" title="{{t "editor.vfx.help.restartThePreviewAndFireThis" "Restart the preview and fire this named trigger at the start of each run. This choice only affects the preview."}}"><span class="faint">{{t "editor.vfx.atStart" "At start"}}</span>
+   <select class="grow" id="previewTrigger" onchange="previewTrigger" title="{{t "editor.vfx.help.fireANamedTriggerAtThe" "Fire a named trigger at the start of each preview. This does not change the saved effect."}}"></select>
   </div>
-  <div class="toolRow" title="Choose a float, color or vector and click + to expose a new parameter. Bind it to one or more layer properties in the inspector.">
-   <span class="section grow">Parameters</span>
-   <select class="grow" id="fxParamType" title="New parameter type"><option value="float" selected>Float</option><option value="color">Color</option><option value="vector">Vector</option></select>
-   <button class="icon primary" id="fxParamAdd" title="Add an exposed parameter" onclick="fxParamAdd">&#xE145;</button>
+  <div class="toolRow" title="{{t "editor.vfx.help.chooseAFloatColorOrVector" "Choose a float, color or vector and click + to expose a new parameter. Bind it to one or more layer properties in the inspector."}}">
+   <span class="section">{{t "editor.vfx.parameters" "Parameters"}}</span>
+   <select class="grow" id="fxParamType" title="{{t "editor.vfx.help.newParameterType" "New parameter type"}}"><option value="float" selected>{{t "editor.vfx.float" "Float"}}</option><option value="color">{{t "editor.vfx.color" "Color"}}</option><option value="vector">{{t "editor.vfx.vector" "Vector"}}</option></select>
+   <button class="icon primary" id="fxParamAdd" title="{{t "editor.vfx.help.addAnExposedParameter" "Add an exposed parameter"}}" onclick="fxParamAdd">&#xE145;</button>
   </div>
   {{define "paramValue"}}
-   <div id="fx{{.}}FloatRow" class="toolRow" title="{{if eq . "Default"}}Sets the saved multiplier used by bound properties unless overridden. Keep it within Range.{{else}}Temporarily override the multiplier for all bound properties in the preview. The saved default stays unchanged.{{end}}">
-    <span class="faint">{{.}}</span><input id="fx{{.}}Float" class="grow" type="text" onsubmit="fxParamSubmit" />
+   <div id="fx{{.}}FloatRow" class="toolRow" title="{{if eq . "Default"}}{{t "editor.vfx.help.setsTheSavedMultiplierUsedBy" "Sets the saved multiplier used by bound properties unless overridden. Keep it within Range."}}{{else}}{{t "editor.vfx.help.setsTheSavedMultiplierUsedByPreview" "Temporarily override the multiplier for all bound properties in the preview. The saved default stays unchanged."}}{{end}}">
+    <span class="faint">{{if eq . "Default"}}{{t "editor.vfx.default" "Default"}}{{else}}{{t "editor.vfx.preview" "Preview"}}{{end}}</span><input id="fx{{.}}Float" class="grow" type="text" onsubmit="fxParamSubmit" />
    </div>
-   <div id="fx{{.}}VectorRow" class="paramValue" title="{{if eq . "Default"}}Sets the saved X, Y and Z values that replace each bound vector unless overridden.{{else}}Replace all bound vectors with these X, Y and Z values in the preview only.{{end}}">
-    <span class="faint">{{.}}</span>
+   <div id="fx{{.}}VectorRow" class="paramValue" title="{{if eq . "Default"}}{{t "editor.vfx.help.setsTheSavedXYAnd" "Sets the saved X, Y and Z values that replace each bound vector unless overridden."}}{{else}}{{t "editor.vfx.help.setsTheSavedXYAndPreview" "Replace all bound vectors with these X, Y and Z values in the preview only."}}{{end}}">
+    <span class="faint">{{if eq . "Default"}}{{t "editor.vfx.default" "Default"}}{{else}}{{t "editor.vfx.preview" "Preview"}}{{end}}</span>
     {{template "fxVectorInputs" (indexed 1 .)}}
    </div>
-   <div id="fx{{.}}ColorRow" class="toolRow" title="{{if eq . "Default"}}Sets the saved tint and alpha multiplier for bound layers.{{else}}Override the tint and alpha multiplier on bound layers in the preview only.{{end}} Use the swatch or enter #RRGGBB or #RRGGBBAA.">
-    <span class="faint">{{.}}</span><input id="fx{{.}}Color" type="text" class="grow" title="#RRGGBB or #RRGGBBAA" onsubmit="fxParamSubmit" />
-    <div id="fx{{.}}Swatch" class="edSwatch" title="Choose color" onclick="fxParamColor"></div>
+   <div id="fx{{.}}ColorRow" class="toolRow" title="{{if eq . "Default"}}{{t "editor.vfx.help.setsTheSavedTintAndAlpha" "Sets the saved tint and alpha multiplier for bound layers."}}{{else}}{{t "editor.vfx.help.setsTheSavedTintAndAlphaPreview" "Override the tint and alpha multiplier on bound layers in the preview only."}}{{end}} {{t "editor.vfx.help.swatch" "Use the swatch or enter #RRGGBB or #RRGGBBAA."}}">
+    <span class="faint">{{if eq . "Default"}}{{t "editor.vfx.default" "Default"}}{{else}}{{t "editor.vfx.preview" "Preview"}}{{end}}</span><input id="fx{{.}}Color" type="text" class="grow" title="{{t "editor.vfx.help.rrggbbOrRRGGBBAA" "#RRGGBB or #RRGGBBAA"}}" onsubmit="fxParamSubmit" />
+    <div id="fx{{.}}Swatch" class="edSwatch" title="{{t "editor.vfx.help.chooseColor" "Choose color"}}" onclick="fxParamColor"></div>
    </div>
   {{end}}
   <div id="fxParamPanel">
-   <div class="toolRow" title="Choose which exposed parameter to edit. The trash button removes it once all bindings have been cleared.">
-    <select id="fxParamPick" class="grow" onchange="fxParamPick" title="Select an exposed parameter"></select>
-    <button class="icon" id="fxParamRemove" title="Remove an unbound parameter" onclick="fxParamRemove">&#xE872;</button>
+   <div class="toolRow" title="{{t "editor.vfx.help.chooseWhichExposedParameterToEdit" "Choose which exposed parameter to edit. The trash button removes it once all bindings have been cleared."}}">
+    <select id="fxParamPick" class="grow" onchange="fxParamPick" title="{{t "editor.vfx.help.selectAnExposedParameter" "Select an exposed parameter"}}"></select>
+    <button class="icon" id="fxParamRemove" title="{{t "editor.vfx.help.removeAnUnboundParameter" "Remove an unbound parameter"}}" onclick="fxParamRemove">&#xE872;</button>
    </div>
    <div id="fxParamFields">
-    <div class="toolRow" title="Renames this parameter and updates its bindings on every layer. Use the new name when setting it from the game."><span class="faint">Name</span><input id="fxParamName" type="text" class="grow" title="Renames the parameter across all layers" onsubmit="fxParamSubmit" /></div>
-    <div id="fxParamRange" class="toolRow" title="Sets the minimum and maximum values allowed for this float parameter and the endpoints of its preview slider."><span class="faint">Range</span>
+    <div class="toolRow" title="{{t "editor.vfx.help.renamesThisParameterAndUpdatesIts" "Renames this parameter and updates its bindings on every layer. Use the new name when setting it from the game."}}"><span class="faint">{{t "editor.vfx.name" "Name"}}</span><input id="fxParamName" type="text" class="grow" title="{{t "editor.vfx.help.renamesTheParameterAcrossAllLayers" "Renames the parameter across all layers"}}" onsubmit="fxParamSubmit" /></div>
+    <div id="fxParamRange" class="toolRow" title="{{t "editor.vfx.help.setsTheMinimumAndMaximumValues" "Sets the minimum and maximum values allowed for this float parameter and the endpoints of its preview slider."}}"><span class="faint">{{t "editor.vfx.range" "Range"}}</span>
      <div class="edVector">
-      <input id="fxParamMin" type="text" title="Minimum" onsubmit="fxParamSubmit" />
-      <input id="fxParamMax" type="text" title="Maximum" onsubmit="fxParamSubmit" />
+      <input id="fxParamMin" type="text" title="{{t "editor.vfx.help.minimum" "Minimum"}}" onsubmit="fxParamSubmit" />
+      <input id="fxParamMax" type="text" title="{{t "editor.vfx.help.maximum" "Maximum"}}" onsubmit="fxParamSubmit" />
      </div>
     </div>
     {{template "paramValue" "Default"}}
     {{template "paramValue" "Preview"}}
-    <div class="toolRow" id="fxParamSliderRow" title="Adjust this float in the preview without changing its saved default.">
-     <input id="fxParamSlider" type="range" title="Adjust the preview without editing the saved default" onchange="fxParamSlide" />
+    <div class="toolRow" id="fxParamSliderRow" title="{{t "editor.vfx.help.adjustThisFloatInThePreview" "Adjust this float in the preview without changing its saved default."}}">
+     <input id="fxParamSlider" type="range" title="{{t "editor.vfx.help.adjustThePreviewWithoutEditingThe" "Adjust the preview without editing the saved default"}}" onchange="fxParamSlide" />
     </div>
-    <div class="toolRow" title="Reset preview values without changing the saved defaults.">
-     <button class="paramReset grow" id="fxParamResetSelected" title="Reset only this preview parameter to its saved default" onclick="fxParamResetSelected">Reset selected</button>
-     <button class="paramReset" id="fxParamReset" title="Clear all preview overrides" onclick="fxParamReset">Reset all</button>
+    <div class="toolRow" title="{{t "editor.vfx.help.resetPreviewValuesWithoutChangingThe" "Reset preview values without changing the saved defaults."}}">
+     <button class="paramReset grow" id="fxParamResetSelected" title="{{t "editor.vfx.help.resetOnlyThisPreviewParameterTo" "Reset only this preview parameter to its saved default"}}" onclick="fxParamResetSelected">{{t "editor.vfx.resetSelected" "Reset selected"}}</button>
+    </div>
+    <div class="toolRow" title="{{t "editor.vfx.help.clearAllPreviewOverrides" "Clear all preview overrides"}}">
+     <button class="paramReset grow" id="fxParamReset" title="{{t "editor.vfx.help.clearAllPreviewOverrides" "Clear all preview overrides"}}" onclick="fxParamReset">{{t "editor.vfx.resetAll" "Reset all"}}</button>
     </div>
    </div>
   </div>
-  <div class="propertyHeading">Layers</div>
-  <div class="toolRow" title="Add a layer using the selected built-in or local recipe as its starting values."><select class="grow" id="vfxRecipe"></select><button class="primary" id="addLayer" onclick="addLayer">Add</button></div>
-  <div class="toolRow" title="Move the selected layer up or down in the timeline, duplicate it or delete it. The effect must keep at least one layer.">
-   <button class="icon" title="Move layer up" onclick="moveUp">&#xE5D8;</button><button class="icon" title="Move layer down" onclick="moveDown">&#xE5DB;</button>
-   <button class="grow" id="duplicateLayer" onclick="duplicateLayer">Duplicate</button>
-   <button class="icon" id="deleteLayer" title="Delete layer" onclick="deleteLayer">&#xE872;</button>
+  <div class="propertyHeading">{{t "editor.vfx.layers" "Layers"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.addALayerUsingTheSelected" "Add a layer using the selected built-in or local recipe as its starting values."}}"><select class="grow" id="vfxRecipe"></select><button class="primary" id="addLayer" onclick="addLayer">{{t "editor.vfx.add" "Add"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.moveTheSelectedLayerUpOr" "Move the selected layer up or down in the timeline, duplicate it or delete it. The effect must keep at least one layer."}}">
+   <button class="icon" title="{{t "editor.vfx.help.moveLayerUp" "Move layer up"}}" onclick="moveUp">&#xE5D8;</button><button class="icon" title="{{t "editor.vfx.help.moveLayerDown" "Move layer down"}}" onclick="moveDown">&#xE5DB;</button>
+   <button class="grow" id="duplicateLayer" onclick="duplicateLayer">{{t "editor.vfx.duplicate" "Duplicate"}}</button>
+   <button class="icon" id="deleteLayer" title="{{t "editor.vfx.help.deleteLayer" "Delete layer"}}" onclick="deleteLayer">&#xE872;</button>
   </div>
-  <div class="toolRow" title="Lock or unlock the selected layer to control edits. Copy includes its dependencies. Paste imports the copy into this effect.">
-   <button id="layerLock" class="grow" onclick="layerLock" title="Protect the selected layer against changes">Lock</button>
-   <button class="grow" id="copyTrack" onclick="copyTrack">Copy</button><button class="grow" id="pasteTrack" onclick="pasteTrack">Paste</button>
+  <div class="toolRow" title="{{t "editor.vfx.help.lockOrUnlockTheSelectedLayer" "Lock or unlock the selected layer to control edits. Copy includes its dependencies. Paste imports the copy into this effect."}}">
+   <button id="layerLock" class="grow" onclick="layerLock" title="{{t "editor.vfx.help.protectTheSelectedLayerAgainstChanges" "Protect the selected layer against changes"}}">{{t "editor.vfx.lock" "Lock"}}</button>
+   <button class="grow" id="copyTrack" onclick="copyTrack">{{t "editor.vfx.copy" "Copy"}}</button><button class="grow" id="pasteTrack" onclick="pasteTrack">{{t "editor.vfx.paste" "Paste"}}</button>
   </div>
-  <div class="propertyHeading">Folders</div>
-  <div class="toolRow" title="Move the selected layer into a folder. Separate nested folders with / or clear the path to ungroup the layer."><input id="trackGroup" type="text" class="grow" placeholder="Folder/Subfolder" title="Use / between folder names. Clear to ungroup." onsubmit="assignFolder" /><button onclick="assignFolder">Move</button></div>
-  <div class="toolRow" title="Show tracks in this folder and its subfolders. M toggles mute and S toggles solo for the visible tracks in the preview."><select id="folderFilter" class="grow" onchange="filterFolder" title="Filter timeline by folder"></select><button onclick="muteFolder" title="Mute or unmute visible tracks">M</button><button onclick="soloFolder" title="Solo or clear solo on visible tracks">S</button></div>
-  <div class="toolRow" title="Nest effect imports an editable copy of a project effect. The folder also applies to Paste. Leave it blank to generate a new folder name."><input type="text" id="importFolder" class="grow" placeholder="New folder" /><button onclick="nestEffect" title="Import an editable copy of a project effect into this folder">Nest effect</button></div>
-  <div class="propertyHeading">Local recipes</div>
-  <div class="toolRow" title="Create a named recipe from the selected layer and link the layer to it. The recipe is available within this effect."><input id="localRecipe" type="text" class="grow" placeholder="Recipe name" /><button onclick="makeRecipe">Create</button></div>
-  <div class="toolRow" title="Update all publishes this layer as the recipe defaults and preserves other layers' overrides. Detach keeps the current values and breaks this layer's link."><button class="grow" onclick="publishRecipe" title="Publish this layer as defaults for its local recipe. Other instances retain overrides.">Update all</button><button class="grow" onclick="detachRecipe">Detach</button></div>
-  <div class="propertyHeading">Stage preview</div>
-  <div class="toolRow" title="Attach the preview source to the last entity selected in Stage. Enter a joint ID to follow that animated joint instead of the entity origin."><input id="previewJoint" type="text" class="grow" placeholder="Joint ID (optional)" /><button id="followStage" onclick="followStage" title="Follow the last entity selected in Stage, optionally at an animated joint">Follow selection</button></div>
-  <div class="toolRow" title="Drag the spawn volume to edit Offset or Shift-drag to change Radius where available. Reset source stops following Stage and returns to the world origin."><button id="showVolume" onclick="showVolume" title="Drag to move. Shift + drag to resize. Escape cancels.">Show volume</button><button id="detachStage" onclick="detachStage">Reset source</button></div>
-  <div class="propertyHeading">Markers</div>
-  <div class="toolRow" title="Create a named marker at the playhead. Layer starts and bursts can use its time as a reference."><input type="text" id="newMarker" class="grow" placeholder="Marker name" onsubmit="markerEnter" /><button onclick="addMarker" title="Place at the playhead">Add</button></div>
+  <div class="propertyHeading">{{t "editor.vfx.folders" "Folders"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.moveTheSelectedLayerIntoA" "Move the selected layer into a folder. Separate nested folders with / or clear the path to ungroup the layer."}}"><input id="trackGroup" type="text" class="grow" placeholder="{{t "editor.vfx.folderSubfolder" "Folder/Subfolder"}}" title="{{t "editor.vfx.help.useBetweenFolderNamesClearTo" "Use / between folder names. Clear to ungroup."}}" onsubmit="assignFolder" /><button onclick="assignFolder">{{t "editor.vfx.move" "Move"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.showTracksInThisFolderAnd" "Show tracks in this folder and its subfolders. M toggles mute and S toggles solo for the visible tracks in the preview."}}"><select id="folderFilter" class="grow" onchange="filterFolder" title="{{t "editor.vfx.help.filterTimelineByFolder" "Filter timeline by folder"}}"></select><button onclick="muteFolder" title="{{t "editor.vfx.help.muteOrUnmuteVisibleTracks" "Mute or unmute visible tracks"}}">M</button><button onclick="soloFolder" title="{{t "editor.vfx.help.soloOrClearSoloOnVisible" "Solo or clear solo on visible tracks"}}">S</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.nestEffectImportsAnEditableCopy" "Nest effect imports an editable copy of a project effect. The folder also applies to Paste. Leave it blank to generate a new folder name."}}"><input type="text" id="importFolder" class="grow" placeholder="{{t "editor.vfx.newFolder" "New folder"}}" /><button onclick="nestEffect" title="{{t "editor.vfx.help.importAnEditableCopyOfA" "Import an editable copy of a project effect into this folder"}}">{{t "editor.vfx.nestEffect" "Nest effect"}}</button></div>
+  <div class="propertyHeading">{{t "editor.vfx.localRecipes" "Local recipes"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.createANamedRecipeFromThe" "Create a named recipe from the selected layer and link the layer to it. The recipe is available within this effect."}}"><input id="localRecipe" type="text" class="grow" placeholder="{{t "editor.vfx.recipeName" "Recipe name"}}" /><button onclick="makeRecipe">{{t "editor.vfx.create" "Create"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.updateAllPublishesThisLayerAs" "Update all publishes this layer as the recipe defaults and preserves other layers' overrides. Detach keeps the current values and breaks this layer's link."}}"><button class="grow" onclick="publishRecipe" title="{{t "editor.vfx.help.publishThisLayerAsDefaultsFor" "Publish this layer as defaults for its local recipe. Other instances retain overrides."}}">{{t "editor.vfx.updateAll" "Update all"}}</button><button class="grow" onclick="detachRecipe">{{t "editor.vfx.detach" "Detach"}}</button></div>
+  <div class="propertyHeading">{{t "editor.vfx.stagePreview" "Stage preview"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.attachThePreviewSourceToThe" "Attach the preview source to the last entity selected in Stage. Enter a joint ID to follow that animated joint instead of the entity origin."}}"><input id="previewJoint" type="text" class="grow" placeholder="{{t "editor.vfx.jointIDOptional" "Joint ID (optional)"}}" /></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.followTheLastEntitySelectedIn" "Follow the last entity selected in Stage, optionally at an animated joint"}}"><button class="grow" id="followStage" onclick="followStage" title="{{t "editor.vfx.help.followTheLastEntitySelectedIn" "Follow the last entity selected in Stage, optionally at an animated joint"}}">{{t "editor.vfx.followSelection" "Follow selection"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.dragTheSpawnVolumeToEdit" "Drag the spawn volume to edit Offset or Shift-drag to change Radius where available. Reset source stops following Stage and returns to the world origin."}}"><button class="grow" id="showVolume" onclick="showVolume" title="{{t "editor.vfx.help.dragToMoveShiftDragTo" "Drag to move. Shift + drag to resize. Escape cancels."}}">{{t "editor.vfx.showVolume" "Show volume"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.detachSource" "Stop following the Stage selection and return the source to the world origin."}}"><button class="grow" id="detachStage" onclick="detachStage">{{t "editor.vfx.resetSource" "Reset source"}}</button></div>
+  <div class="propertyHeading">{{t "editor.vfx.markers" "Markers"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.createANamedMarkerAtThe" "Create a named marker at the playhead. Layer starts and bursts can use its time as a reference."}}"><input type="text" id="newMarker" class="grow" placeholder="{{t "editor.vfx.markerName" "Marker name"}}" onsubmit="markerEnter" /><button onclick="addMarker" title="{{t "editor.vfx.help.placeAtThePlayhead" "Place at the playhead"}}">{{t "editor.vfx.add" "Add"}}</button></div>
   <div id="markers">
-   <div class="vfxMarker" id="markerTemplate" title="Click the name to seek. Enter a time in seconds or click Set to use the playhead. Linked starts and bursts follow the marker. X removes an unused marker."><button class="cueName grow" onclick="jumpMarker">Marker</button><input type="text" title="Seconds" onsubmit="moveMarker" /><button onclick="placeMarker" title="Move to playhead">Set</button><button title="Remove marker" onclick="deleteMarker">X</button></div>
+   <div class="vfxMarker" id="markerTemplate" title="{{t "editor.vfx.help.clickTheNameToSeekEnter" "Click the name to seek. Enter a time in seconds or click Set to use the playhead. Linked starts and bursts follow the marker. X removes an unused marker."}}"><button class="cueName grow" onclick="jumpMarker">{{t "editor.vfx.marker" "Marker"}}</button><input type="text" title="{{t "editor.vfx.help.seconds" "Seconds"}}" onsubmit="moveMarker" /><button onclick="placeMarker" title="{{t "editor.vfx.help.moveToPlayhead" "Move to playhead"}}">{{t "editor.vfx.set" "Set"}}</button><button title="{{t "editor.vfx.help.removeMarker" "Remove marker"}}" onclick="deleteMarker">X</button></div>
   </div>
-  <div class="toolRow" title="Reload the effect from its project file, replacing the working draft with the version on disk."><button id="reloadEffect" onclick="reloadEffect">Reload file</button></div>
-  <div class="toolRow" title="Sets preview exposure from 0.01 to 16. Higher values brighten the view without changing the saved effect."><span class="faint">Exposure</span><input class="grow" type="text" value="1" onsubmit="exposure" /></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.reloadTheEffectFromItsProject" "Reload the effect from its project file, replacing the working draft with the version on disk."}}"><button id="reloadEffect" onclick="reloadEffect">{{t "editor.vfx.reloadFile" "Reload file"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.setsPreviewExposureFrom001" "Sets preview exposure from 0.01 to 16. Higher values brighten the view without changing the saved effect."}}"><span class="faint">{{t "editor.vfx.exposure" "Exposure"}}</span><input class="grow" type="text" value="1" onsubmit="exposure" /></div>
  </div>
  <div id="vfxTracks" class="vfxPanel">
   <div class="toolBar" id="controls">
-   <button title="Restart preview playback from time zero." class="icon" onclick="restart">&#xE042;</button>
-   <button title="Pause and step back one simulation tick (1/60 second)." class="icon" onclick="stepBack">&#xE045;</button>
-   <button title="Pause or resume preview playback at the current time." id="playback" class="primary" onclick="pause">Pause</button>
-   <button title="Pause and step forward one simulation tick (1/60 second)." class="icon" onclick="stepForward">&#xE044;</button>
-   <button title="Repeat the preview when it reaches the end. This leaves each layer's loop setting unchanged." id="loop" onclick="loop">Loop</button>
-   <button title="Cycle preview speed through 0.25x, 0.5x, 1x and 2x." id="speed" onclick="speed">1x</button>
-   <button id="moveSource" title="Preview trails and distance emission on a circular path" onclick="moveSource">Move source</button>
-   <button id="resizeTracks" class="icon" title="Expand or collapse timeline" onclick="resizeTracks">&#xE5D7;</button>
-   <div class="grow"></div><span title="Shows the selected layer's simulation mode and quality reductions, plus live particles, total capacity and dropped births across the preview." id="vfxStats">0 live</span>
+   <button title="{{t "editor.vfx.help.restartPreviewPlaybackFromTimeZero" "Restart preview playback from time zero."}}" class="icon" onclick="restart">&#xE042;</button>
+   <button title="{{t "editor.vfx.help.pauseAndStepBackOneSimulation" "Pause and step back one simulation tick (1/60 second)."}}" class="icon" onclick="stepBack">&#xE045;</button>
+   <button title="{{t "editor.vfx.help.pauseOrResumePreviewPlaybackAt" "Pause or resume preview playback at the current time."}}" id="playback" class="primary" onclick="pause">{{t "editor.vfx.pause" "Pause"}}</button>
+   <button title="{{t "editor.vfx.help.pauseAndStepForwardOneSimulation" "Pause and step forward one simulation tick (1/60 second)."}}" class="icon" onclick="stepForward">&#xE044;</button>
+   <button title="{{t "editor.vfx.help.repeatThePreviewWhenItReaches" "Repeat the preview when it reaches the end. This leaves each layer's loop setting unchanged."}}" id="loop" onclick="loop">{{t "editor.vfx.loop" "Loop"}}</button>
+   <button title="{{t "editor.vfx.help.cyclePreviewSpeedThrough025x" "Cycle preview speed through 0.25x, 0.5x, 1x and 2x."}}" id="speed" onclick="speed">1x</button>
+   <button id="moveSource" title="{{t "editor.vfx.help.previewTrailsAndDistanceEmissionOn" "Preview trails and distance emission on a circular path"}}" onclick="moveSource">{{t "editor.vfx.moveSource" "Move source"}}</button>
+   <button id="resizeTracks" class="icon" title="{{t "editor.vfx.help.expandOrCollapseTimeline" "Expand or collapse timeline"}}" onclick="resizeTracks">&#xE5D7;</button>
+   <span class="grow" title="{{t "editor.vfx.help.showsTheSelectedLayerSSimulation" "Shows the selected layer's simulation mode and quality reductions, plus live particles, total capacity and dropped births across the preview."}}" id="vfxStats">{{t "editor.vfx.0Live" "0 live"}}</span>
   </div>
-  <div class="toolRow" id="ruler" title="Drag to pause and seek to a time in the preview. The readout shows the playhead time in seconds."><span id="vfxTime">0 s</span><input type="range" id="scrub" onchange="scrub" /></div>
+  <div class="toolRow" id="ruler" title="{{t "editor.vfx.help.dragToPauseAndSeekTo" "Drag to pause and seek to a time in the preview. The readout shows the playhead time in seconds."}}"><span id="vfxTime">0 s</span><input type="range" id="scrub" onchange="scrub" /></div>
   <div id="trackList">
-   <div class="vfxTrack" id="trackTemplate" title="Select a layer by name. M mutes it and S solos it in the preview. Click the track to seek or drag to change the layer delay.">
-    <button class="trackName" onclick="pickLayer">Layer</button>
-    <button class="toggle" title="Mute layer" onclick="muteLayer">M</button>
-    <button class="toggle" title="Solo layer" onclick="soloLayer">S</button>
-    <div class="rail" title="Click to seek or drag to shift layer delay" onmousedown="startShift" ondragend="endShift" onclick="seekLayer"><div class="clip"></div><div class="sparkTick"></div></div>
+   <div class="vfxTrack" id="trackTemplate" title="{{t "editor.vfx.help.selectALayerByNameM" "Select a layer by name. M mutes it and S solos it in the preview. Click the track to seek or drag to change the layer delay."}}">
+    <button class="trackName" onclick="pickLayer">{{t "editor.vfx.layer" "Layer"}}</button>
+    <button class="toggle" title="{{t "editor.vfx.help.muteLayer" "Mute layer"}}" onclick="muteLayer">M</button>
+    <button class="toggle" title="{{t "editor.vfx.help.soloLayer" "Solo layer"}}" onclick="soloLayer">S</button>
+    <div class="rail" title="{{t "editor.vfx.help.clickToSeekOrDragTo" "Click to seek or drag to shift layer delay"}}" onmousedown="startShift" ondragend="endShift" onclick="seekLayer"><div class="clip"></div><div class="sparkTick"></div></div>
    </div>
   </div>
   <div id="guideBox"><div id="playhead"></div><div id="guides"><div id="guideTemplate" class="markerLine"></div></div></div>
-  <div class="vfxHelp" id="vfxStatus">Ready</div>
+  <div class="vfxHelp" id="vfxStatus">{{t "editor.vfx.ready" "Ready"}}</div>
  </div>
  <div id="vfxRight" class="vfxPanel">
  {{define "fxVectorInputs"}}
@@ -258,300 +267,300 @@
 {{end}}
 {{define "fxVector"}}{{template "fxVectorInputs" (indexed 0 .)}}{{end}}
 {{define "fxPager"}}
-	<div class="propertyRow fxRow" data-list="{{.}}" title="Use the arrows to select the {{.}} to edit. The plus and minus buttons add or remove an entry when available.">
-		<button class="icon" title="Previous" data-op="prev" onclick="fxPage">&#xE5CB;</button>
+	<div class="propertyRow fxRow" data-list="{{.}}" title="{{t "editor.vfx.help.useTheArrowsToSelectThe" "Use the arrows to select an entry. Use + to add or - to remove."}}">
+		<button class="icon" title="{{t "editor.vfx.help.previous" "Previous"}}" data-op="prev" onclick="fxPage">&#xE5CB;</button>
 		<span id="fx{{.}}Count" class="fxIndex">1 / 1</span>
-		<button class="icon" title="Next" data-op="next" onclick="fxPage">&#xE5CC;</button>
-		<button class="icon" title="Add" data-op="add" onclick="fxPage">&#xE145;</button>
-		<button class="icon" title="Remove" data-op="remove" onclick="fxPage">&#xE15B;</button>
+		<button class="icon" title="{{t "editor.vfx.help.next" "Next"}}" data-op="next" onclick="fxPage">&#xE5CC;</button>
+		<button class="icon" title="{{t "editor.vfx.help.add" "Add"}}" data-op="add" onclick="fxPage">&#xE145;</button>
+		<button class="icon" title="{{t "editor.vfx.help.remove" "Remove"}}" data-op="remove" onclick="fxPage">&#xE15B;</button>
 	</div>
 {{end}}
 {{define "fxHeading"}}
 	<div class="propertyHeading fxHeading" onclick="fxFold"><span class="icon">&#xE5CF;</span><span>{{.}}</span></div>
 {{end}}
 <div id="fxInspector">
-	<div class="edPanelTitle">Layer inspector</div>
-	<div class="propertyRow fxRow" title="Sets this layer's unique name for the timeline, attachments and events. Renaming also changes its random sequence."><span class="fxLabel">Name</span><input id="fxName" type="text" onsubmit="fxSubmit" /></div>
-	<div class="vfxHelp" id="fxRecipe" title="Shows the recipe this layer inherits its defaults from. Layer overrides take precedence.">Recipe</div>
+	<div class="edPanelTitle">{{t "editor.vfx.layerInspector" "Layer inspector"}}</div>
+	<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsThisLayerSUniqueName" "Sets this layer's unique name for the timeline, attachments and events. Renaming also changes its random sequence."}}"><span class="fxLabel">{{t "editor.vfx.name" "Name"}}</span><input id="fxName" type="text" onsubmit="fxSubmit" /></div>
+	<div class="vfxHelp" id="fxRecipe" title="{{t "editor.vfx.help.showsTheRecipeThisLayerInherits" "Shows the recipe this layer inherits its defaults from. Layer overrides take precedence."}}">{{t "editor.vfx.recipe" "Recipe"}}</div>
 	<div class="fxBox" id="fxBindings">
-		{{template "fxHeading" "Parameter bindings"}}
+		{{template "fxHeading" (t "editor.vfx.parameterBindings" "Parameter bindings")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Select the layer property to drive with a parameter. A name in parentheses shows its current binding."><span class="fxLabel">Property</span><select id="fxBindTarget" onchange="fxBindTarget" title="Choose a layer property. Bound properties show their parameter."></select></div>
-			<div class="propertyRow fxRow" title="Bind a compatible parameter or choose Unbound to use the authored value. Floats and colors multiply the value. Vectors replace it."><span class="fxLabel" id="fxBindLabel">Multiply by</span><select id="fxBindSource" onchange="fxBindSource" title="Use one exposed parameter to drive multiple properties or layers."></select></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.selectTheLayerPropertyToDrive" "Select the layer property to drive with a parameter. A name in parentheses shows its current binding."}}"><span class="fxLabel">{{t "editor.vfx.property" "Property"}}</span><select id="fxBindTarget" onchange="fxBindTarget" title="{{t "editor.vfx.help.chooseALayerPropertyBoundProperties" "Choose a layer property. Bound properties show their parameter."}}"></select></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.bindACompatibleParameterOrChoose" "Bind a compatible parameter or choose Unbound to use the authored value. Floats and colors multiply the value. Vectors replace it."}}"><span class="fxLabel" id="fxBindLabel">{{t "editor.vfx.multiplyBy" "Multiply by"}}</span><select id="fxBindSource" onchange="fxBindSource" title="{{t "editor.vfx.help.useOneExposedParameterToDrive" "Use one exposed parameter to drive multiple properties or layers."}}"></select></div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Emission"}}
+		{{template "fxHeading" (t "editor.vfx.emission" "Emission")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Sets the number of particles emitted per second while this layer is active. Zero disables continuous emission."><span class="fxLabel">Rate / s</span><input id="fxRate" type="text" onsubmit="fxSubmit" /></div>
-			<div class="propertyRow fxRow" title="Adds this many particles per world unit the emitter travels. Use Move source to preview the trail."><span class="fxLabel">Rate / unit</span><input id="fxRatePerUnit" type="text" title="Extra births per world unit traveled. Move the emitter to see them." onsubmit="fxSubmit" /></div>
-			<div class="propertyRow fxRow" title="Limits how many particles can be alive on this layer at once. Births that exceed the available slots are dropped."><span class="fxLabel">Capacity</span><input id="fxCapacity" type="text" onsubmit="fxSubmit" /></div>
-			<div class="propertyRow fxRow" title="Under load, background GPU layers lose density and lighting first. Critical layers keep full lighting and their capped density. CPU density stays unchanged."><span class="fxLabel">GPU priority</span><select id="fxQualityPriority" onchange="fxSubmit" title="Under load, background layers reduce density and lighting first. Critical layers keep full lighting and capped density. CPU layers always keep full density.">
-				<option value="background">Background</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="critical">Critical</option>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheNumberOfParticlesEmitted" "Sets the number of particles emitted per second while this layer is active. Zero disables continuous emission."}}"><span class="fxLabel">{{t "editor.vfx.rateS" "Rate / s"}}</span><input id="fxRate" type="text" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.addsThisManyParticlesPerWorld" "Adds this many particles per world unit the emitter travels. Use Move source to preview the trail."}}"><span class="fxLabel">{{t "editor.vfx.rateUnit" "Rate / unit"}}</span><input id="fxRatePerUnit" type="text" title="{{t "editor.vfx.help.extraBirthsPerWorldUnitTraveled" "Extra births per world unit traveled. Move the emitter to see them."}}" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.limitsHowManyParticlesCanBe" "Limits how many particles can be alive on this layer at once. Births that exceed the available slots are dropped."}}"><span class="fxLabel">{{t "editor.vfx.capacity" "Capacity"}}</span><input id="fxCapacity" type="text" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.underLoadBackgroundGPULayersLose" "Under load, background GPU layers lose density and lighting first. Critical layers keep full lighting and their capped density. CPU density stays unchanged."}}"><span class="fxLabel">{{t "editor.vfx.gpuPriority" "GPU priority"}}</span><select id="fxQualityPriority" onchange="fxSubmit" title="{{t "editor.vfx.help.underLoadBackgroundLayersReduceDensity" "Under load, background layers reduce density and lighting first. Critical layers keep full lighting and capped density. CPU layers always keep full density."}}">
+				<option value="background">{{t "editor.vfx.background" "Background"}}</option><option value="normal" selected>{{t "editor.vfx.normal" "Normal"}}</option><option value="high">{{t "editor.vfx.high" "High"}}</option><option value="critical">{{t "editor.vfx.critical" "Critical"}}</option>
 			</select></div>
-			<div class="propertyRow fxRow" title="Sets the shortest and longest lifetime in seconds. Each particle gets a duration in this range at birth. Use equal values for a fixed lifetime."><span class="fxLabel">Lifetime (s)</span><div class="edVector"><input id="fxMin" type="text" title="Minimum" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="Maximum" onsubmit="fxSubmit" /></div></div>
-			<div class="propertyRow fxRow" title="Choose where particles start. Disk and ball fill their interiors. Ring, sphere and box use their surfaces. Changing the shape clears custom points and faces."><span class="fxLabel">Spawn</span><select id="fxSpawn" onchange="fxSubmit">
-				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option><option value="path">Path</option>
-				<option value="box">Box surface</option><option value="surface">Mesh surface</option>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheShortestAndLongestLifetime" "Sets the shortest and longest lifetime in seconds. Each particle gets a duration in this range at birth. Use equal values for a fixed lifetime."}}"><span class="fxLabel">{{t "editor.vfx.lifetimeS" "Lifetime (s)"}}</span><div class="edVector"><input id="fxMin" type="text" title="{{t "editor.vfx.help.minimum" "Minimum"}}" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="{{t "editor.vfx.help.maximum" "Maximum"}}" onsubmit="fxSubmit" /></div></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseWhereParticlesStartDiskAnd" "Choose where particles start. Disk and ball fill their interiors. Ring, sphere and box use their surfaces. Changing the shape clears custom points and faces."}}"><span class="fxLabel">{{t "editor.vfx.spawn" "Spawn"}}</span><select id="fxSpawn" onchange="fxSubmit">
+				<option value="disk">{{t "editor.vfx.disk" "Disk"}}</option><option value="ring">{{t "editor.vfx.ring" "Ring"}}</option><option value="sphere">{{t "editor.vfx.sphere" "Sphere"}}</option><option value="ball">{{t "editor.vfx.ball" "Ball"}}</option><option value="path">{{t "editor.vfx.path" "Path"}}</option>
+				<option value="box">{{t "editor.vfx.boxSurface" "Box surface"}}</option><option value="surface">{{t "editor.vfx.meshSurface" "Mesh surface"}}</option>
 			</select></div>
-			<div class="propertyRow fxRow" id="fxLaunch" title="Adds initial speed along the surface normal, in units per second. Negative values reverse the launch direction. Vertex order sets the normal on a mesh."><span class="fxLabel" title="Initial speed along each face normal. Negative values launch inward.">Normal speed</span><input id="fxNormalSpeed" type="text" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" id="fxLaunch" title="{{t "editor.vfx.help.addsInitialSpeedAlongTheSurface" "Adds initial speed along the surface normal, in units per second. Negative values reverse the launch direction. Vertex order sets the normal on a mesh."}}"><span class="fxLabel" title="{{t "editor.vfx.help.initialSpeedAlongEachFaceNormal" "Initial speed along each face normal. Negative values launch inward."}}">{{t "editor.vfx.normalSpeed" "Normal speed"}}</span><input id="fxNormalSpeed" type="text" onsubmit="fxSubmit" /></div>
 			<div id="fxSurface" class="fxBody">
-				<div class="propertyRow fxRow" title="Replace the emission faces with a copy of a static project mesh. Bake again to include later geometry changes."><button class="fxStretch" onclick="fxBakeSurface" title="Copy a static mesh into this layer. Bake again to pick up geometry changes.">Bake project mesh</button></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.replaceTheEmissionFacesWithA" "Replace the emission faces with a copy of a static project mesh. Bake again to include later geometry changes."}}"><button class="fxStretch" onclick="fxBakeSurface" title="{{t "editor.vfx.help.copyAStaticMeshIntoThis" "Copy a static mesh into this layer. Bake again to pick up geometry changes."}}">{{t "editor.vfx.bakeProjectMesh" "Bake project mesh"}}</button></div>
 				{{template "fxPager" "Face"}}
-				<div class="propertyRow fxRow" title="Enter a face number starting at 1 to edit that triangle's three vertices."><span class="fxLabel">Go to face</span><input id="fxFaceIndex" type="text" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" title="Sets the first corner of the emission triangle relative to the layer origin. The order A, B, C sets the launch normal."><span class="fxLabel">Vertex A</span>{{template "fxVector" "FaceA"}}</div>
-				<div class="propertyRow fxRow" title="Sets the second corner of the emission triangle relative to the layer origin. Swapping B and C reverses the launch normal."><span class="fxLabel">Vertex B</span>{{template "fxVector" "FaceB"}}</div>
-				<div class="propertyRow fxRow" title="Sets the third corner of the emission triangle relative to the layer origin. Larger triangles receive proportionally more births."><span class="fxLabel">Vertex C</span>{{template "fxVector" "FaceC"}}</div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.enterAFaceNumberStartingAt" "Enter a face number starting at 1 to edit that triangle's three vertices."}}"><span class="fxLabel">{{t "editor.vfx.goToFace" "Go to face"}}</span><input id="fxFaceIndex" type="text" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheFirstCornerOfThe" "Sets the first corner of the emission triangle relative to the layer origin. The order A, B, C sets the launch normal."}}"><span class="fxLabel">{{t "editor.vfx.vertexA" "Vertex A"}}</span>{{template "fxVector" "FaceA"}}</div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheSecondCornerOfThe" "Sets the second corner of the emission triangle relative to the layer origin. Swapping B and C reverses the launch normal."}}"><span class="fxLabel">{{t "editor.vfx.vertexB" "Vertex B"}}</span>{{template "fxVector" "FaceB"}}</div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheThirdCornerOfThe" "Sets the third corner of the emission triangle relative to the layer origin. Larger triangles receive proportionally more births."}}"><span class="fxLabel">{{t "editor.vfx.vertexC" "Vertex C"}}</span>{{template "fxVector" "FaceC"}}</div>
 			</div>
-			<div id="fxRadiusRow" class="propertyRow fxRow" title="Sets the spawn radius in world units. For a box this is half the length of each side."><span class="fxLabel">Radius</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxRadiusRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheSpawnRadiusInWorld" "Sets the spawn radius in world units. For a box this is half the length of each side."}}"><span class="fxLabel">{{t "editor.vfx.radius" "Radius"}}</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
 			<div id="fxPath" class="fxBody">
 				{{template "fxPager" "Point"}}
-				<div class="propertyRow fxRow" title="Sets this path point relative to the layer origin. Births are distributed uniformly along the segments joining consecutive points."><span class="fxLabel" title="Particles spawn uniformly along the lines between these points, relative to the emitter.">Path XYZ</span>{{template "fxVector" "Point"}}</div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsThisPathPointRelativeTo" "Sets this path point relative to the layer origin. Births are distributed uniformly along the segments joining consecutive points."}}"><span class="fxLabel" title="{{t "editor.vfx.help.particlesSpawnUniformlyAlongTheLines" "Particles spawn uniformly along the lines between these points, relative to the emitter."}}">{{t "editor.vfx.pathXYZ" "Path XYZ"}}</span>{{template "fxVector" "Point"}}</div>
 			</div>
-			<div class="propertyRow fxRow" title="Offsets the layer origin from its attachment along X, Y and Z. The spawn shape moves with this origin."><span class="fxLabel">Offset</span>{{template "fxVector" "Offset"}}</div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.offsetsTheLayerOriginFromIts" "Offsets the layer origin from its attachment along X, Y and Z. The spawn shape moves with this origin."}}"><span class="fxLabel">{{t "editor.vfx.offset" "Offset"}}</span>{{template "fxVector" "Offset"}}</div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Over lifetime"}}
+		{{template "fxHeading" (t "editor.vfx.overLifetime" "Over lifetime")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Choose the size, opacity or color curve to edit over each particle's lifetime. The readout shows the graph scale.">
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseTheSizeOpacityOrColor" "Choose the size, opacity or color curve to edit over each particle's lifetime. The readout shows the graph scale."}}">
 				<select id="fxChannel" onchange="fxChannel">
-					<option value="size">Size</option><option value="opacity">Opacity</option><option value="color">Color</option>
-				</select><span class="fxStretch" id="fxRange">0 to 1</span>
+					<option value="size">{{t "editor.vfx.size" "Size"}}</option><option value="opacity">{{t "editor.vfx.opacity" "Opacity"}}</option><option value="color">{{t "editor.vfx.color" "Color"}}</option>
+				</select><span class="fxStretch" id="fxRange">{{t "editor.vfx.0To1" "0 to 1"}}</span>
 			</div>
-			<div class="vfxHelp" id="fxGraph" title="Select a key. Drag horizontally to retime interior keys or vertically to change size or opacity." onmousedown="fxGraphDown" onmousemove="fxGraphMove" ondragend="fxGraphUp">{{range count 88}}<div class="fxBar"></div>{{end}}</div>
+			<div class="vfxHelp" id="fxGraph" title="{{t "editor.vfx.help.selectAKeyDragHorizontallyTo" "Select a key. Drag horizontally to retime interior keys or vertically to change size or opacity."}}" onmousedown="fxGraphDown" onmousemove="fxGraphMove" ondragend="fxGraphUp">{{range count 88}}<div class="fxBar"></div>{{end}}</div>
 			{{template "fxPager" "Key"}}
-			<div class="propertyRow fxRow" title="Sets the size, opacity or color of the particle at the selected age."><span class="fxLabel">Value</span><input id="fxValue" type="text" onsubmit="fxSubmit" /><div id="fxSwatch" class="edSwatch" title="Choose color" onclick="fxColor"></div></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheSizeOpacityOrColor" "Sets the size, opacity or color of the particle at the selected age."}}"><span class="fxLabel">{{t "editor.vfx.value" "Value"}}</span><input id="fxValue" type="text" onsubmit="fxSubmit" /><div id="fxSwatch" class="edSwatch" title="{{t "editor.vfx.help.chooseColor" "Choose color"}}" onclick="fxColor"></div></div>
 			<div id="fxCurveTiming" class="fxBody">
-				<div class="propertyRow fxRow" title="Sets when the particle reaches this key. Age runs from 0 at birth to 1 at death. Interior keys must stay between their neighbors."><span class="fxLabel">Key age</span><input id="fxCurveTime" type="text" title="Normalized age, from 0 at birth to 1 at death" onsubmit="fxSubmit" /></div>
-				<div id="fxCurveSegment" class="propertyRow fxRow" title="Controls how the curve changes from this key to the next. Hold keeps the current value until the next key. Cubic Bezier uses the two handles below."><span class="fxLabel">To next key</span><select id="fxCurveEase" onchange="fxSubmit">
-					<option value="linear">Linear</option><option value="step">Hold</option><option value="smooth">Smooth</option>
-					<option value="in">Ease in</option><option value="out">Ease out</option><option value="bezier">Cubic Bézier</option>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsWhenTheParticleReachesThis" "Sets when the particle reaches this key. Age runs from 0 at birth to 1 at death. Interior keys must stay between their neighbors."}}"><span class="fxLabel">{{t "editor.vfx.keyAge" "Key age"}}</span><input id="fxCurveTime" type="text" title="{{t "editor.vfx.help.normalizedAgeFrom0AtBirth" "Normalized age, from 0 at birth to 1 at death"}}" onsubmit="fxSubmit" /></div>
+				<div id="fxCurveSegment" class="propertyRow fxRow" title="{{t "editor.vfx.help.controlsHowTheCurveChangesFrom" "Controls how the curve changes from this key to the next. Hold keeps the current value until the next key. Cubic Bezier uses the two handles below."}}"><span class="fxLabel">{{t "editor.vfx.toNextKey" "To next key"}}</span><select id="fxCurveEase" onchange="fxSubmit">
+					<option value="linear">{{t "editor.vfx.linear" "Linear"}}</option><option value="step">{{t "editor.vfx.hold" "Hold"}}</option><option value="smooth">{{t "editor.vfx.smooth" "Smooth"}}</option>
+					<option value="in">{{t "editor.vfx.easeIn" "Ease in"}}</option><option value="out">{{t "editor.vfx.easeOut" "Ease out"}}</option><option value="bezier">{{t "editor.vfx.cubicBZier" "Cubic Bézier"}}</option>
 				</select></div>
 				<div id="fxCurveHandles" class="fxBody">
-					<div class="propertyRow fxRow" title="Sets the first Bezier handle as fractions of segment time (X) and progress toward the next value (Y). It shapes how the curve leaves this key."><span class="fxLabel">Out XY</span><div class="edVector axes"><input id="fxCurveX1" type="text" title="Outgoing time, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveY1" type="text" title="Outgoing blend, 0 to 1" onsubmit="fxSubmit" /></div></div>
-					<div class="propertyRow fxRow" title="Sets the second Bezier handle as fractions of segment time (X) and progress toward the next value (Y). It shapes how the curve approaches the next key."><span class="fxLabel">In XY</span><div class="edVector axes"><input id="fxCurveX2" type="text" title="Incoming time, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveY2" type="text" title="Incoming blend, 0 to 1" onsubmit="fxSubmit" /></div></div>
+					<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheFirstBezierHandleAs" "Sets the first Bezier handle as fractions of segment time (X) and progress toward the next value (Y). It shapes how the curve leaves this key."}}"><span class="fxLabel">{{t "editor.vfx.outXY" "Out XY"}}</span><div class="edVector axes"><input id="fxCurveX1" type="text" title="{{t "editor.vfx.help.outgoingTime0To1" "Outgoing time, 0 to 1"}}" onsubmit="fxSubmit" /><input id="fxCurveY1" type="text" title="{{t "editor.vfx.help.outgoingBlend0To1" "Outgoing blend, 0 to 1"}}" onsubmit="fxSubmit" /></div></div>
+					<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheSecondBezierHandleAs" "Sets the second Bezier handle as fractions of segment time (X) and progress toward the next value (Y). It shapes how the curve approaches the next key."}}"><span class="fxLabel">{{t "editor.vfx.inXY" "In XY"}}</span><div class="edVector axes"><input id="fxCurveX2" type="text" title="{{t "editor.vfx.help.incomingTime0To1" "Incoming time, 0 to 1"}}" onsubmit="fxSubmit" /><input id="fxCurveY2" type="text" title="{{t "editor.vfx.help.incomingBlend0To1" "Incoming blend, 0 to 1"}}" onsubmit="fxSubmit" /></div></div>
 				</div>
 			</div>
-			<div id="fxCurveVariation" class="propertyRow fxRow" title="Sets the minimum and maximum multiplier for this entire curve. Each particle keeps one random multiplier for life. Use 1 for both to disable variation."><span class="fxLabel" title="Random multiplier per particle, stable for its lifetime. Set both to 1 for no variation.">Scale range</span><div class="edVector"><input id="fxCurveMin" type="text" title="Minimum multiplier, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveMax" type="text" title="Maximum multiplier, 0 to 1" onsubmit="fxSubmit" /></div></div>
+			<div id="fxCurveVariation" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheMinimumAndMaximumMultiplier" "Sets the minimum and maximum multiplier for this entire curve. Each particle keeps one random multiplier for life. Use 1 for both to disable variation."}}"><span class="fxLabel" title="{{t "editor.vfx.help.randomMultiplierPerParticleStableFor" "Random multiplier per particle, stable for its lifetime. Set both to 1 for no variation."}}">{{t "editor.vfx.scaleRange" "Scale range"}}</span><div class="edVector"><input id="fxCurveMin" type="text" title="{{t "editor.vfx.help.minimumMultiplier0To1" "Minimum multiplier, 0 to 1"}}" onsubmit="fxSubmit" /><input id="fxCurveMax" type="text" title="{{t "editor.vfx.help.maximumMultiplier0To1" "Maximum multiplier, 0 to 1"}}" onsubmit="fxSubmit" /></div></div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Timing and bursts"}}
+		{{template "fxHeading" (t "editor.vfx.timingAndBursts" "Timing and bursts")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Choose the marker that sets the first emission cycle's start time before Delay is added. Without a marker, timing starts at zero."><span class="fxLabel">Start at</span><select id="fxAt" onchange="fxSubmit"></select></div>
-			<div class="propertyRow fxRow" title="Wait this many seconds after the start marker or effect start before the first cycle. The delay is applied only once."><span class="fxLabel">Delay (s)</span><input id="fxDelay" type="text" onsubmit="fxSubmit" /></div>
-			<div class="propertyRow fxRow" title="Sets the length of one emission cycle in seconds. Zero keeps emission active indefinitely. Live particles can outlast the cycle."><span class="fxLabel">Duration (s)</span><input id="fxDuration" type="text" title="0 for an unlimited duration" onsubmit="fxSubmit" /></div>
-			<div class="propertyRow fxRow" title="Repeat the emission cycle and its bursts every Duration seconds. Requires a nonzero duration and skips the initial delay on repeats."><span class="fxLabel">Loop</span><input id="fxLoop" type="checkbox" onchange="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseTheMarkerThatSetsThe" "Choose the marker that sets the first emission cycle's start time before Delay is added. Without a marker, timing starts at zero."}}"><span class="fxLabel">{{t "editor.vfx.startAt" "Start at"}}</span><select id="fxAt" onchange="fxSubmit"></select></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.waitThisManySecondsAfterThe" "Wait this many seconds after the start marker or effect start before the first cycle. The delay is applied only once."}}"><span class="fxLabel">{{t "editor.vfx.delayS" "Delay (s)"}}</span><input id="fxDelay" type="text" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheLengthOfOneEmission" "Sets the length of one emission cycle in seconds. Zero keeps emission active indefinitely. Live particles can outlast the cycle."}}"><span class="fxLabel">{{t "editor.vfx.durationS" "Duration (s)"}}</span><input id="fxDuration" type="text" title="{{t "editor.vfx.help.0ForAnUnlimitedDuration" "0 for an unlimited duration"}}" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.repeatTheEmissionCycleAndIts" "Repeat the emission cycle and its bursts every Duration seconds. Requires a nonzero duration and skips the initial delay on repeats."}}"><span class="fxLabel">{{t "editor.vfx.loop" "Loop"}}</span><input id="fxLoop" type="checkbox" onchange="fxSubmit" /></div>
 			{{template "fxPager" "Burst"}}
 			<div id="fxBurstFields" class="fxBody">
-				<div class="propertyRow fxRow" title="Use this marker's time as an offset from the start of each cycle. Without a marker, the burst time is measured directly from the cycle start."><span class="fxLabel">Burst at</span><select id="fxBurstAt" onchange="fxSubmit"></select></div>
-				<div class="propertyRow fxRow" title="Adds this many seconds to the burst marker time within each cycle. The burst must occur before a finite cycle ends."><span class="fxLabel">Time (s)</span><input id="fxBurstTime" type="text" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" title="Sets how many extra particles this burst emits at once, subject to the layer's available capacity."><span class="fxLabel">Count</span><input id="fxBurstSize" type="text" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.useThisMarkerSTimeAs" "Use this marker's time as an offset from the start of each cycle. Without a marker, the burst time is measured directly from the cycle start."}}"><span class="fxLabel">{{t "editor.vfx.burstAt" "Burst at"}}</span><select id="fxBurstAt" onchange="fxSubmit"></select></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.addsThisManySecondsToThe" "Adds this many seconds to the burst marker time within each cycle. The burst must occur before a finite cycle ends."}}"><span class="fxLabel">{{t "editor.vfx.timeS" "Time (s)"}}</span><input id="fxBurstTime" type="text" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsHowManyExtraParticlesThis" "Sets how many extra particles this burst emits at once, subject to the layer's available capacity."}}"><span class="fxLabel">{{t "editor.vfx.count" "Count"}}</span><input id="fxBurstSize" type="text" onsubmit="fxSubmit" /></div>
 			</div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Space and attachment"}}
+		{{template "fxHeading" (t "editor.vfx.spaceAndAttachment" "Space and attachment")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Local particles follow the attachment as it moves, rotates and scales. World particles move independently after birth."><span class="fxLabel">Space</span><select id="fxSpace" onchange="fxSubmit" title="Local particles stay attached. World particles can drift away.">
-				<option value="world">World</option><option value="local">Local</option>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.localParticlesFollowTheAttachmentAs" "Local particles follow the attachment as it moves, rotates and scales. World particles move independently after birth."}}"><span class="fxLabel">{{t "editor.vfx.space" "Space"}}</span><select id="fxSpace" onchange="fxSubmit" title="{{t "editor.vfx.help.localParticlesStayAttachedWorldParticles" "Local particles stay attached. World particles can drift away."}}">
+				<option value="world">{{t "editor.vfx.world" "World"}}</option><option value="local">{{t "editor.vfx.local" "Local"}}</option>
 			</select></div>
-			<div class="propertyRow fxRow" title="Choose what drives the layer origin. Use the effect source or target, a named anchor, another layer, a single particle or a beam endpoint."><span class="fxLabel">Attach to</span><select id="fxAttach" onchange="fxSubmit"></select></div>
-			<div class="propertyRow fxRow" id="fxAnchorRow" title="Enter the name the game uses to supply this attachment's transform, such as an entity or socket."><span class="fxLabel">Anchor</span><input id="fxAnchor" type="text" placeholder="Anchor name" title="Name supplied by the game for an entity, socket or transform" onsubmit="fxSubmit" /></div>
-			<div class="propertyRow fxRow" id="fxInheritTransformRow" title="Apply the attachment's rotation and scale to world-space particles at birth. Later attachment changes leave existing particles in place."><span class="fxLabel">Transform</span><input id="fxInheritTransform" type="checkbox" onchange="fxSubmit" title="Inherit the attachment's rotation and scale at birth" /></div>
-			<div class="propertyRow fxRow" title="Adds a fraction of the emitter's velocity at birth. Zero adds none and 1 adds its full velocity."><span class="fxLabel">Velocity mix</span><input id="fxInheritVelocity" type="text" title="Fraction of emitter velocity added at birth, from 0 to 1" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseWhatDrivesTheLayerOrigin" "Choose what drives the layer origin. Use the effect source or target, a named anchor, another layer, a single particle or a beam endpoint."}}"><span class="fxLabel">{{t "editor.vfx.attachTo" "Attach to"}}</span><select id="fxAttach" onchange="fxSubmit"></select></div>
+			<div class="propertyRow fxRow" id="fxAnchorRow" title="{{t "editor.vfx.help.enterTheNameTheGameUses" "Enter the name the game uses to supply this attachment's transform, such as an entity or socket."}}"><span class="fxLabel">{{t "editor.vfx.anchor" "Anchor"}}</span><input id="fxAnchor" type="text" placeholder="{{t "editor.vfx.anchorName" "Anchor name"}}" title="{{t "editor.vfx.help.nameSuppliedByTheGameFor" "Name supplied by the game for an entity, socket or transform"}}" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" id="fxInheritTransformRow" title="{{t "editor.vfx.help.applyTheAttachmentSRotationAnd" "Apply the attachment's rotation and scale to world-space particles at birth. Later attachment changes leave existing particles in place."}}"><span class="fxLabel">{{t "editor.vfx.transform" "Transform"}}</span><input id="fxInheritTransform" type="checkbox" onchange="fxSubmit" title="{{t "editor.vfx.help.inheritTheAttachmentSRotationAnd" "Inherit the attachment's rotation and scale at birth"}}" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.addsAFractionOfTheEmitter" "Adds a fraction of the emitter's velocity at birth. Zero adds none and 1 adds its full velocity."}}"><span class="fxLabel">{{t "editor.vfx.velocityMix" "Velocity mix"}}</span><input id="fxInheritVelocity" type="text" title="{{t "editor.vfx.help.fractionOfEmitterVelocityAddedAt" "Fraction of emitter velocity added at birth, from 0 to 1"}}" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Motion"}}
+		{{template "fxHeading" (t "editor.vfx.motion" "Motion")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Sets the initial X, Y and Z velocity of new particles in units per second, before random spread and inherited motion."><span class="fxLabel">Velocity</span>{{template "fxVector" "Velocity"}}</div>
-			<div class="propertyRow fxRow" title="Adds a random velocity on each axis between the negative and positive values of that axis's spread. Zero keeps that component fixed."><span class="fxLabel">Spread</span>{{template "fxVector" "Spread"}}</div>
-			<div class="propertyRow fxRow" title="Adds this X, Y and Z vector to velocity each second. Use negative Y for downward acceleration."><span class="fxLabel">Accel.</span>{{template "fxVector" "Accel"}}</div>
-			<div class="propertyRow fxRow" title="Multiplies the effect's wind acceleration for this layer. Zero ignores wind, 1 applies it fully and negative values reverse it."><span class="fxLabel">Wind gain</span><input id="fxWind" type="text" onsubmit="fxSubmit" /></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheInitialXYAnd" "Sets the initial X, Y and Z velocity of new particles in units per second, before random spread and inherited motion."}}"><span class="fxLabel">{{t "editor.vfx.velocity" "Velocity"}}</span>{{template "fxVector" "Velocity"}}</div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.addsARandomVelocityOnEach" "Adds a random velocity on each axis between the negative and positive values of that axis's spread. Zero keeps that component fixed."}}"><span class="fxLabel">{{t "editor.vfx.spread" "Spread"}}</span>{{template "fxVector" "Spread"}}</div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.addsThisXYAndZ" "Adds this X, Y and Z vector to velocity each second. Use negative Y for downward acceleration."}}"><span class="fxLabel">{{t "editor.vfx.accel" "Accel."}}</span>{{template "fxVector" "Accel"}}</div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.multipliesTheEffectSWindAcceleration" "Multiplies the effect's wind acceleration for this layer. Zero ignores wind, 1 applies it fully and negative values reverse it."}}"><span class="fxLabel">{{t "editor.vfx.windGain" "Wind gain"}}</span><input id="fxWind" type="text" onsubmit="fxSubmit" /></div>
 			{{template "fxPager" "Motion"}}
 			<div id="fxMotionFields" class="fxBody">
-				<div class="propertyRow fxRow" title="Choose a motion step. Changing its type resets its settings. Steps run in list order each tick before acceleration and wind."><span class="fxLabel">Behavior</span><select id="fxType" onchange="fxSubmit">
-					<option value="drag">Drag</option><option value="vortex">Vortex</option><option value="turbulence">Turbulence</option>
-					<option value="attract">Attract</option><option value="repel">Repel</option><option value="oscillate">Oscillate</option>
-					<option value="curl">Curl noise</option><option value="spline">Follow spline</option><option value="morph">Morph to points</option>
-					<option value="field">Vector field</option><option value="flock">Flock</option>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseAMotionStepChangingIts" "Choose a motion step. Changing its type resets its settings. Steps run in list order each tick before acceleration and wind."}}"><span class="fxLabel">{{t "editor.vfx.behavior" "Behavior"}}</span><select id="fxType" onchange="fxSubmit">
+					<option value="drag">{{t "editor.vfx.drag" "Drag"}}</option><option value="vortex">{{t "editor.vfx.vortex" "Vortex"}}</option><option value="turbulence">{{t "editor.vfx.turbulence" "Turbulence"}}</option>
+					<option value="attract">{{t "editor.vfx.attract" "Attract"}}</option><option value="repel">{{t "editor.vfx.repel" "Repel"}}</option><option value="oscillate">{{t "editor.vfx.oscillate" "Oscillate"}}</option>
+					<option value="curl">{{t "editor.vfx.curlNoise" "Curl noise"}}</option><option value="spline">{{t "editor.vfx.followSpline" "Follow spline"}}</option><option value="morph">{{t "editor.vfx.morphToPoints" "Morph to points"}}</option>
+					<option value="field">{{t "editor.vfx.vectorField" "Vector field"}}</option><option value="flock">{{t "editor.vfx.flock" "Flock"}}</option>
 				</select></div>
-				<div class="propertyRow fxRow" title="Controls the strength of the selected motion step."><span class="fxLabel">Strength</span><input id="fxStrength" type="text" onsubmit="fxSubmit" /></div>
-				<div id="fxVortex" class="propertyRow fxRow" title="Sets the direction of the rotation axis or the direction particles oscillate along."><span class="fxLabel">Axis</span>{{template "fxVector" "Axis"}}</div>
-				<div id="fxRateRow" class="propertyRow fxRow" title="Sets oscillation cycles per second or noise cells per world unit."><span class="fxLabel">Frequency</span><input id="fxFrequency" type="text" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.controlsTheStrengthOfTheSelected" "Controls the strength of the selected motion step."}}"><span class="fxLabel">{{t "editor.vfx.strength" "Strength"}}</span><input id="fxStrength" type="text" onsubmit="fxSubmit" /></div>
+				<div id="fxVortex" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheDirectionOfTheRotation" "Sets the direction of the rotation axis or the direction particles oscillate along."}}"><span class="fxLabel">{{t "editor.vfx.axis" "Axis"}}</span>{{template "fxVector" "Axis"}}</div>
+				<div id="fxRateRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsOscillationCyclesPerSecondOr" "Sets oscillation cycles per second or noise cells per world unit."}}"><span class="fxLabel">{{t "editor.vfx.frequency" "Frequency"}}</span><input id="fxFrequency" type="text" onsubmit="fxSubmit" /></div>
 				<div id="fxTurbulence" class="fxBody">
-					<div class="propertyRow fxRow" title="Moves the noise pattern through space in cells per second. Zero holds it still and negative values reverse its drift."><span class="fxLabel">Speed</span><input id="fxSpeed" type="text" onsubmit="fxSubmit" /></div>
-					<div class="propertyRow fxRow" title="Changes the noise pattern for this motion step without changing the effect's overall random seed."><span class="fxLabel">Seed</span><input id="fxSeed" type="text" onsubmit="fxSubmit" /></div>
+					<div class="propertyRow fxRow" title="{{t "editor.vfx.help.movesTheNoisePatternThroughSpace" "Moves the noise pattern through space in cells per second. Zero holds it still and negative values reverse its drift."}}"><span class="fxLabel">{{t "editor.vfx.speed" "Speed"}}</span><input id="fxSpeed" type="text" onsubmit="fxSubmit" /></div>
+					<div class="propertyRow fxRow" title="{{t "editor.vfx.help.changesTheNoisePatternForThis" "Changes the noise pattern for this motion step without changing the effect's overall random seed."}}"><span class="fxLabel">{{t "editor.vfx.seed" "Seed"}}</span><input id="fxSeed" type="text" onsubmit="fxSubmit" /></div>
 				</div>
-				<div class="propertyRow fxRow" id="fxForceCenter" title="Positions the force or vector field center relative to the layer origin along X, Y and Z."><span class="fxLabel">Center</span>{{template "fxVector" "MotionCenter"}}</div>
-				<div class="propertyRow fxRow" id="fxForceRadius" title="Sets the force range, field half-width or neighbor search radius in world units."><span class="fxLabel">Radius</span><input id="fxMotionRadius" type="text" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" id="fxFieldRow" title="Sets the number of samples on each axis of the cubic vector field, from 2 to 16. Resizing resamples the existing vectors."><span class="fxLabel">Grid side</span><input id="fxFieldSide" type="text" title="2 to 16 samples per axis. Resizing resamples the grid." onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxForceCenter" title="{{t "editor.vfx.help.positionsTheForceOrVectorField" "Positions the force or vector field center relative to the layer origin along X, Y and Z."}}"><span class="fxLabel">{{t "editor.vfx.center" "Center"}}</span>{{template "fxVector" "MotionCenter"}}</div>
+				<div class="propertyRow fxRow" id="fxForceRadius" title="{{t "editor.vfx.help.setsTheForceRangeFieldHalf" "Sets the force range, field half-width or neighbor search radius in world units."}}"><span class="fxLabel">{{t "editor.vfx.radius" "Radius"}}</span><input id="fxMotionRadius" type="text" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxFieldRow" title="{{t "editor.vfx.help.setsTheNumberOfSamplesOn" "Sets the number of samples on each axis of the cubic vector field, from 2 to 16. Resizing resamples the existing vectors."}}"><span class="fxLabel">{{t "editor.vfx.gridSide" "Grid side"}}</span><input id="fxFieldSide" type="text" title="{{t "editor.vfx.help.2To16SamplesPerAxis" "2 to 16 samples per axis. Resizing resamples the grid."}}" onsubmit="fxSubmit" /></div>
 				<div id="fxNodes" class="fxBody">
 					{{template "fxPager" "Node"}}
-					<div class="propertyRow fxRow" title="Enter a node number starting at 1 to jump to a control point, target or grid sample."><span class="fxLabel">Go to node</span><input id="fxNodeIndex" type="text" onsubmit="fxSubmit" /></div>
-					<div class="propertyRow fxRow" title="Sets the three components of the selected motion node."><span class="fxLabel" id="fxNodeLabel">Point</span>{{template "fxVector" "Node"}}</div>
+					<div class="propertyRow fxRow" title="{{t "editor.vfx.help.enterANodeNumberStartingAt" "Enter a node number starting at 1 to jump to a control point, target or grid sample."}}"><span class="fxLabel">{{t "editor.vfx.goToNode" "Go to node"}}</span><input id="fxNodeIndex" type="text" onsubmit="fxSubmit" /></div>
+					<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheThreeComponentsOfThe" "Sets the three components of the selected motion node."}}"><span class="fxLabel" id="fxNodeLabel">{{t "editor.vfx.point" "Point"}}</span>{{template "fxVector" "Node"}}</div>
 				</div>
-				<div class="propertyRow fxRow" title="Move this step earlier or later in the motion sequence. Each step receives the position and velocity left by the preceding steps."><span class="fxLabel">Order</span><button class="fxStretch" data-op="earlier" onclick="fxOrder">Earlier</button><button class="fxStretch" data-op="later" onclick="fxOrder">Later</button></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.moveThisStepEarlierOrLater" "Move this step earlier or later in the motion sequence. Each step receives the position and velocity left by the preceding steps."}}"><span class="fxLabel">{{t "editor.vfx.order" "Order"}}</span><button class="fxStretch" data-op="earlier" onclick="fxOrder">{{t "editor.vfx.earlier" "Earlier"}}</button><button class="fxStretch" data-op="later" onclick="fxOrder">{{t "editor.vfx.later" "Later"}}</button></div>
 			</div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Collisions"}}
+		{{template "fxHeading" (t "editor.vfx.collisions" "Collisions")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Choose what world-space particle centers collide with each tick. None allows particles to pass through all surfaces."><span class="fxLabel">Collider</span><select id="fxCollider" onchange="fxSubmit" title="Sweep world-space particles against a surface each tick">
-				<option value="">None</option><option value="plane">Plane</option><option value="sphere">Sphere</option><option value="box">Box</option><option value="scene">Scene query</option><option value="depth">Opaque depth</option>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseWhatWorldSpaceParticleCenters" "Choose what world-space particle centers collide with each tick. None allows particles to pass through all surfaces."}}"><span class="fxLabel">{{t "editor.vfx.collider" "Collider"}}</span><select id="fxCollider" onchange="fxSubmit" title="{{t "editor.vfx.help.sweepWorldSpaceParticlesAgainstA" "Sweep world-space particles against a surface each tick"}}">
+				<option value="">{{t "editor.vfx.none" "None"}}</option><option value="plane">{{t "editor.vfx.plane" "Plane"}}</option><option value="sphere">{{t "editor.vfx.sphere" "Sphere"}}</option><option value="box">{{t "editor.vfx.box" "Box"}}</option><option value="scene">{{t "editor.vfx.sceneQuery" "Scene query"}}</option><option value="depth">{{t "editor.vfx.opaqueDepth" "Opaque depth"}}</option>
 			</select></div>
 			<div class="fxBody" id="fxColliderFields">
-				<div class="propertyRow fxRow" id="fxSceneHint" title="Scene query asks the game to test the particle's path against scene geometry. Without a collision query callback the path is unobstructed."><span class="faint">Scene queries require a game binding.</span></div>
-				<div class="propertyRow fxRow" id="fxDepthHint" title="GPU depth tests bounce or slide particles against visible opaque surfaces. Kills and collision events need a CPU scene query."><span class="faint" title="Bounce or slide on visible surfaces. Kills and events require CPU scene queries.">GPU depth or CPU scene query</span></div>
-				<div class="propertyRow fxRow" id="fxCenterRow" title="Sets the world position of the sphere or box center, or a point the collision plane passes through."><span class="fxLabel" title="World position of the center or point on the plane">Center</span>{{template "fxVector" "Center"}}</div>
-				<div class="propertyRow fxRow" id="fxNormalRow" title="Sets the direction the plane faces. Particles crossing from that side hit the plane. A zero vector uses positive Y."><span class="fxLabel" title="Plane facing direction. A zero vector defaults to up.">Normal</span>{{template "fxVector" "Normal"}}</div>
-				<div class="propertyRow fxRow" id="fxSphereRow" title="Sets the distance in world units from the sphere center to the collision surface."><span class="fxLabel">Radius</span><input id="fxSphereRadius" type="text" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" id="fxExtentRow" title="Sets the distance from the box center to each face along the world X, Y and Z axes. The full size is twice these values."><span class="fxLabel">Half extents</span>{{template "fxVector" "Extent"}}</div>
-				<div class="propertyRow fxRow" title="Kill removes the particle on contact. Bounce reflects it away from the surface. Slide removes motion into the surface."><span class="fxLabel">Response</span><select id="fxResponse" onchange="fxSubmit">
-					<option value="kill">Kill</option><option value="bounce">Bounce</option><option value="slide">Slide</option>
+				<div class="propertyRow fxRow" id="fxSceneHint" title="{{t "editor.vfx.help.sceneQueryAsksTheGameTo" "Scene query asks the game to test the particle's path against scene geometry. Without a collision query callback the path is unobstructed."}}"><span class="faint">{{t "editor.vfx.sceneQueriesRequireAGameBinding" "Scene queries require a game binding."}}</span></div>
+				<div class="propertyRow fxRow" id="fxDepthHint" title="{{t "editor.vfx.help.gpuDepthTestsBounceOrSlide" "GPU depth tests bounce or slide particles against visible opaque surfaces. Kills and collision events need a CPU scene query."}}"><span class="faint" title="{{t "editor.vfx.help.bounceOrSlideOnVisibleSurfaces" "Bounce or slide on visible surfaces. Kills and events require CPU scene queries."}}">{{t "editor.vfx.gpuDepthOrCPUSceneQuery" "GPU depth or CPU scene query"}}</span></div>
+				<div class="propertyRow fxRow" id="fxCenterRow" title="{{t "editor.vfx.help.setsTheWorldPositionOfThe" "Sets the world position of the sphere or box center, or a point the collision plane passes through."}}"><span class="fxLabel" title="{{t "editor.vfx.help.worldPositionOfTheCenterOr" "World position of the center or point on the plane"}}">{{t "editor.vfx.center" "Center"}}</span>{{template "fxVector" "Center"}}</div>
+				<div class="propertyRow fxRow" id="fxNormalRow" title="{{t "editor.vfx.help.setsTheDirectionThePlaneFaces" "Sets the direction the plane faces. Particles crossing from that side hit the plane. A zero vector uses positive Y."}}"><span class="fxLabel" title="{{t "editor.vfx.help.planeFacingDirectionAZeroVector" "Plane facing direction. A zero vector defaults to up."}}">{{t "editor.vfx.normal" "Normal"}}</span>{{template "fxVector" "Normal"}}</div>
+				<div class="propertyRow fxRow" id="fxSphereRow" title="{{t "editor.vfx.help.setsTheDistanceInWorldUnits" "Sets the distance in world units from the sphere center to the collision surface."}}"><span class="fxLabel">{{t "editor.vfx.radius" "Radius"}}</span><input id="fxSphereRadius" type="text" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxExtentRow" title="{{t "editor.vfx.help.setsTheDistanceFromTheBox" "Sets the distance from the box center to each face along the world X, Y and Z axes. The full size is twice these values."}}"><span class="fxLabel">{{t "editor.vfx.halfExtents" "Half extents"}}</span>{{template "fxVector" "Extent"}}</div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.killRemovesTheParticleOnContact" "Kill removes the particle on contact. Bounce reflects it away from the surface. Slide removes motion into the surface."}}"><span class="fxLabel">{{t "editor.vfx.response" "Response"}}</span><select id="fxResponse" onchange="fxSubmit">
+					<option value="kill">{{t "editor.vfx.kill" "Kill"}}</option><option value="bounce">{{t "editor.vfx.bounce" "Bounce"}}</option><option value="slide">{{t "editor.vfx.slide" "Slide"}}</option>
 				</select></div>
-				<div class="propertyRow fxRow" id="fxBounceRow" title="Sets how much speed perpendicular to the surface survives a bounce. Zero removes it and 1 reflects it at full speed."><span class="fxLabel">Restitution</span><input id="fxBounce" type="text" title="Fraction of normal speed retained, from 0 to 1" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" id="fxFrictionRow" title="Sets the fraction of speed along the surface lost on contact. Zero preserves sideways motion and 1 stops it."><span class="fxLabel">Friction</span><input id="fxFriction" type="text" title="Fraction of tangential speed lost, from 0 to 1" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxBounceRow" title="{{t "editor.vfx.help.setsHowMuchSpeedPerpendicularTo" "Sets how much speed perpendicular to the surface survives a bounce. Zero removes it and 1 reflects it at full speed."}}"><span class="fxLabel">{{t "editor.vfx.restitution" "Restitution"}}</span><input id="fxBounce" type="text" title="{{t "editor.vfx.help.fractionOfNormalSpeedRetainedFrom" "Fraction of normal speed retained, from 0 to 1"}}" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxFrictionRow" title="{{t "editor.vfx.help.setsTheFractionOfSpeedAlong" "Sets the fraction of speed along the surface lost on contact. Zero preserves sideways motion and 1 stops it."}}"><span class="fxLabel">{{t "editor.vfx.friction" "Friction"}}</span><input id="fxFriction" type="text" title="{{t "editor.vfx.help.fractionOfTangentialSpeedLostFrom" "Fraction of tangential speed lost, from 0 to 1"}}" onsubmit="fxSubmit" /></div>
 			</div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Receive events"}}
+		{{template "fxHeading" (t "editor.vfx.receiveEvents" "Receive events")}}
 		<div class="fxBody">
 			{{template "fxPager" "Event"}}
 			<div class="fxBody" id="fxEventFields">
-				<div class="propertyRow fxRow" title="Choose what makes this layer emit extra particles. Listen for a named trigger or a birth, death, collision, age or distance event on another layer."><span class="fxLabel">Emit on</span><select id="fxEventOn" onchange="fxSubmit">
-					<option value="trigger">Named trigger</option><option value="birth">Birth</option><option value="death">Death</option>
-					<option value="collision">Collision</option><option value="threshold">Age threshold</option><option value="distance">Distance traveled</option>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseWhatMakesThisLayerEmit" "Choose what makes this layer emit extra particles. Listen for a named trigger or a birth, death, collision, age or distance event on another layer."}}"><span class="fxLabel">{{t "editor.vfx.emitOn" "Emit on"}}</span><select id="fxEventOn" onchange="fxSubmit">
+					<option value="trigger">{{t "editor.vfx.namedTrigger" "Named trigger"}}</option><option value="birth">{{t "editor.vfx.birth" "Birth"}}</option><option value="death">{{t "editor.vfx.death" "Death"}}</option>
+					<option value="collision">{{t "editor.vfx.collision" "Collision"}}</option><option value="threshold">{{t "editor.vfx.ageThreshold" "Age threshold"}}</option><option value="distance">{{t "editor.vfx.distanceTraveled" "Distance traveled"}}</option>
 				</select></div>
-				<div class="propertyRow fxRow" id="fxSourceRow" title="Choose the layer whose particles send this event. Each event supplies the position where this layer emits."><span class="fxLabel">Source</span><select id="fxEventSource" onchange="fxSubmit" title="The source particle supplies the new emission point"></select></div>
-				<div class="propertyRow fxRow" id="fxTriggerRow" title="Enter the trigger name the game will send to fire this rule. Choose the same name under At start to test it in the preview."><span class="fxLabel">Trigger</span><input id="fxTriggerName" type="text" title="Choose this name under At start to preview it" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" id="fxThresholdRow" title="Sets the source particle age or travel distance that fires this event."><span class="fxLabel" id="fxThresholdLabel">Spacing</span><input id="fxThreshold" type="text" title="Normalized age or distance between events in world units" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" title="Sets how many particles this layer requests per event. Available capacity and the shared event budget limit actual births."><span class="fxLabel">Count</span><input id="fxEventBirths" type="text" title="Number of particles to emit for each event" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" id="fxEventVelocityRow" title="Adds a fraction of the source particle's velocity to each new particle. Zero adds none and 1 adds the full velocity."><span class="fxLabel">Velocity mix</span><input id="fxEventVelocity" type="text" title="Fraction of source particle velocity to inherit, from 0 to 1" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" title="Caps births from all event rules on this layer per simulation tick. Zero uses the smaller of layer capacity and 4,096."><span class="fxLabel">Budget / tick</span><input id="fxEventBudget" type="text" title="Shared by all events on this layer. Zero uses capacity up to 4,096 secondary births per tick." onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxSourceRow" title="{{t "editor.vfx.help.chooseTheLayerWhoseParticlesSend" "Choose the layer whose particles send this event. Each event supplies the position where this layer emits."}}"><span class="fxLabel">{{t "editor.vfx.source" "Source"}}</span><select id="fxEventSource" onchange="fxSubmit" title="{{t "editor.vfx.help.theSourceParticleSuppliesTheNew" "The source particle supplies the new emission point"}}"></select></div>
+				<div class="propertyRow fxRow" id="fxTriggerRow" title="{{t "editor.vfx.help.enterTheTriggerNameTheGame" "Enter the trigger name the game will send to fire this rule. Choose the same name under At start to test it in the preview."}}"><span class="fxLabel">{{t "editor.vfx.trigger" "Trigger"}}</span><input id="fxTriggerName" type="text" title="{{t "editor.vfx.help.chooseThisNameUnderAtStart" "Choose this name under At start to preview it"}}" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxThresholdRow" title="{{t "editor.vfx.help.setsTheSourceParticleAgeOr" "Sets the source particle age or travel distance that fires this event."}}"><span class="fxLabel" id="fxThresholdLabel">{{t "editor.vfx.spacing" "Spacing"}}</span><input id="fxThreshold" type="text" title="{{t "editor.vfx.help.normalizedAgeOrDistanceBetweenEvents" "Normalized age or distance between events in world units"}}" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsHowManyParticlesThisLayer" "Sets how many particles this layer requests per event. Available capacity and the shared event budget limit actual births."}}"><span class="fxLabel">{{t "editor.vfx.count" "Count"}}</span><input id="fxEventBirths" type="text" title="{{t "editor.vfx.help.numberOfParticlesToEmitFor" "Number of particles to emit for each event"}}" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" id="fxEventVelocityRow" title="{{t "editor.vfx.help.addsAFractionOfTheSource" "Adds a fraction of the source particle's velocity to each new particle. Zero adds none and 1 adds the full velocity."}}"><span class="fxLabel">{{t "editor.vfx.velocityMix" "Velocity mix"}}</span><input id="fxEventVelocity" type="text" title="{{t "editor.vfx.help.fractionOfSourceParticleVelocityTo" "Fraction of source particle velocity to inherit, from 0 to 1"}}" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.capsBirthsFromAllEventRules" "Caps births from all event rules on this layer per simulation tick. Zero uses the smaller of layer capacity and 4,096."}}"><span class="fxLabel">{{t "editor.vfx.budgetTick" "Budget / tick"}}</span><input id="fxEventBudget" type="text" title="{{t "editor.vfx.help.sharedByAllEventsOnThis" "Shared by all events on this layer. Zero uses capacity up to 4,096 secondary births per tick."}}" onsubmit="fxSubmit" /></div>
 			</div>
 		</div>
 	</div>
 	<div class="fxBox">
-		{{template "fxHeading" "Appearance"}}
+		{{template "fxHeading" (t "editor.vfx.appearance" "Appearance")}}
 		<div class="fxBody">
-			<div class="propertyRow fxRow" title="Choose how particles are drawn. Changing shape resets beam, trail and mesh settings. Light also limits capacity to one and clears the texture."><span class="fxLabel">Shape</span><select id="fxShape" onchange="fxSubmit">
-				<option value="glow">Glow</option><option value="flame">Flame</option><option value="smoke">Smoke</option>
-				<option value="spark">Spark</option><option value="sigil">Sigil</option><option value="orb">Orb</option>
-				<option value="arc">Arc</option><option value="shard">Shard</option><option value="shockwave">Shockwave</option><option value="sprite">Sprite</option>
-				<option value="beam">Beam</option><option value="ribbon">Ribbon</option><option value="mesh">Mesh</option>
-				<option value="decal">Decal</option><option value="distortion">Distortion</option><option value="light">Light</option>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseHowParticlesAreDrawnChanging" "Choose how particles are drawn. Changing shape resets beam, trail and mesh settings. Light also limits capacity to one and clears the texture."}}"><span class="fxLabel">{{t "editor.vfx.shape" "Shape"}}</span><select id="fxShape" onchange="fxSubmit">
+				<option value="glow">{{t "editor.vfx.glow" "Glow"}}</option><option value="flame">{{t "editor.vfx.flame" "Flame"}}</option><option value="smoke">{{t "editor.vfx.smoke" "Smoke"}}</option>
+				<option value="spark">{{t "editor.vfx.spark" "Spark"}}</option><option value="sigil">{{t "editor.vfx.sigil" "Sigil"}}</option><option value="orb">{{t "editor.vfx.orb" "Orb"}}</option>
+				<option value="arc">{{t "editor.vfx.arc" "Arc"}}</option><option value="shard">{{t "editor.vfx.shard" "Shard"}}</option><option value="shockwave">{{t "editor.vfx.shockwave" "Shockwave"}}</option><option value="sprite">{{t "editor.vfx.sprite" "Sprite"}}</option>
+				<option value="beam">{{t "editor.vfx.beam" "Beam"}}</option><option value="ribbon">{{t "editor.vfx.ribbon" "Ribbon"}}</option><option value="mesh">{{t "editor.vfx.mesh" "Mesh"}}</option>
+				<option value="decal">{{t "editor.vfx.decal" "Decal"}}</option><option value="distortion">{{t "editor.vfx.distortion" "Distortion"}}</option><option value="light">{{t "editor.vfx.light" "Light"}}</option>
 			</select></div>
 			<div id="fxBeam" class="fxBody">
-				<div class="propertyRow fxRow" title="Name a game-supplied anchor for the beam endpoint. The Target offset is the fallback when no anchor is supplied."><span class="fxLabel">Aim anchor</span><input id="fxAim" type="text" placeholder="Optional name" title="External destination anchor. Target sets the fallback offset." onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" title="Sets the beam endpoint as an X, Y and Z offset from the layer origin when no external target is available."><span class="fxLabel">Target</span>{{template "fxVector" "Target"}}</div>
-				<div class="propertyRow fxRow" title="Sets how far the beam coils away from its straight axis. Use a positive radius with nonzero Turns, or set both to zero for a straight beam."><span class="fxLabel">Coil radius</span><input id="fxCoil" type="text" onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" title="Sets the number of revolutions from beam start to end. Negative values reverse the winding. Use zero with zero coil radius for a straight beam."><span class="fxLabel">Turns</span><input id="fxTurns" type="text" title="Negative reverses winding. Zero disables the helix." onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.nameAGameSuppliedAnchorFor" "Name a game-supplied anchor for the beam endpoint. The Target offset is the fallback when no anchor is supplied."}}"><span class="fxLabel">{{t "editor.vfx.aimAnchor" "Aim anchor"}}</span><input id="fxAim" type="text" placeholder="{{t "editor.vfx.optionalName" "Optional name"}}" title="{{t "editor.vfx.help.externalDestinationAnchorTargetSetsThe" "External destination anchor. Target sets the fallback offset."}}" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheBeamEndpointAsAn" "Sets the beam endpoint as an X, Y and Z offset from the layer origin when no external target is available."}}"><span class="fxLabel">{{t "editor.vfx.target" "Target"}}</span>{{template "fxVector" "Target"}}</div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsHowFarTheBeamCoils" "Sets how far the beam coils away from its straight axis. Use a positive radius with nonzero Turns, or set both to zero for a straight beam."}}"><span class="fxLabel">{{t "editor.vfx.coilRadius" "Coil radius"}}</span><input id="fxCoil" type="text" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheNumberOfRevolutionsFrom" "Sets the number of revolutions from beam start to end. Negative values reverse the winding. Use zero with zero coil radius for a straight beam."}}"><span class="fxLabel">{{t "editor.vfx.turns" "Turns"}}</span><input id="fxTurns" type="text" title="{{t "editor.vfx.help.negativeReversesWindingZeroDisablesThe" "Negative reverses winding. Zero disables the helix."}}" onsubmit="fxSubmit" /></div>
 			</div>
-			<div id="fxStrip" class="propertyRow fxRow" title="Sets beam subdivisions or the number of ticks in a ribbon trail. Zero uses 16 ticks for ribbons and chooses beam detail from the number of turns."><span class="fxLabel">Segments</span><input id="fxSegments" type="text" title="Beam subdivisions or ribbon ticks, 0 for automatic" onsubmit="fxSubmit" /></div>
-			<div id="fxMeshRow" class="propertyRow fxRow" title="Choose the project mesh drawn for each particle. The reset button restores the built-in gem."><span class="fxLabel">Mesh</span><button class="fxStretch" id="fxMesh" onclick="fxMesh">Built-in gem</button><button class="icon" title="Reset to gem" onclick="fxClearMesh">&#xE5CD;</button></div>
-			<div id="fxBlendRow" class="propertyRow fxRow" title="Weighted blends overlapping transparent particles by opacity and depth. Additive adds their light so overlaps become brighter."><span class="fxLabel">Blend</span><select id="fxBlend" onchange="fxSubmit">
-				<option value="weighted">Weighted</option><option value="additive">Additive</option>
+			<div id="fxStrip" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsBeamSubdivisionsOrTheNumber" "Sets beam subdivisions or the number of ticks in a ribbon trail. Zero uses 16 ticks for ribbons and chooses beam detail from the number of turns."}}"><span class="fxLabel">{{t "editor.vfx.segments" "Segments"}}</span><input id="fxSegments" type="text" title="{{t "editor.vfx.help.beamSubdivisionsOrRibbonTicks0" "Beam subdivisions or ribbon ticks, 0 for automatic"}}" onsubmit="fxSubmit" /></div>
+			<div id="fxMeshRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseTheProjectMeshDrawnFor" "Choose the project mesh drawn for each particle. The reset button restores the built-in gem."}}"><span class="fxLabel">{{t "editor.vfx.mesh" "Mesh"}}</span><button class="fxStretch" id="fxMesh" onclick="fxMesh">{{t "editor.vfx.builtInGem" "Built-in gem"}}</button><button class="icon" title="{{t "editor.vfx.help.resetToGem" "Reset to gem"}}" onclick="fxClearMesh">&#xE5CD;</button></div>
+			<div id="fxBlendRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.weightedBlendsOverlappingTransparentParticlesBy" "Weighted blends overlapping transparent particles by opacity and depth. Additive adds their light so overlaps become brighter."}}"><span class="fxLabel">{{t "editor.vfx.blend" "Blend"}}</span><select id="fxBlend" onchange="fxSubmit">
+				<option value="weighted">{{t "editor.vfx.weighted" "Weighted"}}</option><option value="additive">{{t "editor.vfx.additive" "Additive"}}</option>
 			</select></div>
-			<div class="propertyRow fxRow" title="Multiplies RGB brightness. For distortion, the brightest channel sets displacement in pixels, capped at 64 before masking. Zero intensity uses 1."><span class="fxLabel">Intensity</span><input id="fxIntensity" type="text" onsubmit="fxSubmit" /></div>
-			<div id="fxAspectRow" class="propertyRow fxRow" title="Sets particle height as a multiple of width. Values above 1 stretch it vertically. Zero uses 1."><span class="fxLabel">Aspect</span><input id="fxAspect" type="text" onsubmit="fxSubmit" /></div>
-			<div id="fxSoftRow" class="propertyRow fxRow" title="Sets the distance over which particles fade as they approach opaque geometry. Larger values soften intersections over a wider area. Zero disables fading."><span class="fxLabel">Soft depth</span><input id="fxSoft" type="text" title="Intersection fade distance, 0 disables fading" onsubmit="fxSubmit" /></div>
-			<div id="fxTextureRow" class="propertyRow fxRow" title="Choose a built-in texture or pick a project texture with the folder button. None removes the texture and changes an untextured Sprite to Glow."><span class="fxLabel">Texture</span>
-				<select id="fxTexture" onchange="fxTexture"><option value="">None</option></select>
-				<button class="icon" title="Choose a project texture" onclick="fxProjectTexture">&#xE2C8;</button>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.multipliesRGBBrightnessForDistortionThe" "Multiplies RGB brightness. For distortion, the brightest channel sets displacement in pixels, capped at 64 before masking. Zero intensity uses 1."}}"><span class="fxLabel">{{t "editor.vfx.intensity" "Intensity"}}</span><input id="fxIntensity" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxAspectRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsParticleHeightAsAMultiple" "Sets particle height as a multiple of width. Values above 1 stretch it vertically. Zero uses 1."}}"><span class="fxLabel">{{t "editor.vfx.aspect" "Aspect"}}</span><input id="fxAspect" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxSoftRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheDistanceOverWhichParticles" "Sets the distance over which particles fade as they approach opaque geometry. Larger values soften intersections over a wider area. Zero disables fading."}}"><span class="fxLabel">{{t "editor.vfx.softDepth" "Soft depth"}}</span><input id="fxSoft" type="text" title="{{t "editor.vfx.help.intersectionFadeDistance0DisablesFading" "Intersection fade distance, 0 disables fading"}}" onsubmit="fxSubmit" /></div>
+			<div id="fxTextureRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseABuiltInTextureOr" "Choose a built-in texture or pick a project texture with the folder button. None removes the texture and changes an untextured Sprite to Glow."}}"><span class="fxLabel">{{t "editor.vfx.texture" "Texture"}}</span>
+				<select id="fxTexture" onchange="fxTexture"><option value="">{{t "editor.vfx.none" "None"}}</option></select>
+				<button class="icon" title="{{t "editor.vfx.help.chooseAProjectTexture" "Choose a project texture"}}" onclick="fxProjectTexture">&#xE2C8;</button>
 			</div>
-			<div id="fxFlipbook" class="propertyRow fxRow" title="Sets the columns and rows of a sprite sheet. Frames play left to right, then top to bottom, once per lifetime. Built-in sheets supply their own grid."><span class="fxLabel">Cols / rows</span><div class="edVector"><input id="fxColumns" type="text" title="Flipbook columns" onsubmit="fxSubmit" /><input id="fxRows" type="text" title="Flipbook rows" onsubmit="fxSubmit" /></div></div>
+			<div id="fxFlipbook" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheColumnsAndRowsOf" "Sets the columns and rows of a sprite sheet. Frames play left to right, then top to bottom, once per lifetime. Built-in sheets supply their own grid."}}"><span class="fxLabel">{{t "editor.vfx.colsRows" "Cols / rows"}}</span><div class="edVector"><input id="fxColumns" type="text" title="{{t "editor.vfx.help.flipbookColumns" "Flipbook columns"}}" onsubmit="fxSubmit" /><input id="fxRows" type="text" title="{{t "editor.vfx.help.flipbookRows" "Flipbook rows"}}" onsubmit="fxSubmit" /></div></div>
 		</div>
 	</div>
 	<div id="fxCinematic" class="fxBox">
-		{{template "fxHeading" "Cinematic material"}}
+		{{template "fxHeading" (t "editor.vfx.cinematicMaterial" "Cinematic material")}}
 		<div class="fxBody">
-			<div id="fxLightingRow" class="propertyRow fxRow" title="Unlit uses the particle's own color. Lit responds to scene lights. Six-way maps use baked directional responses on a billboard."><span class="fxLabel">Lighting</span><select id="fxLighting" onchange="fxSubmit" title="Six-way lighting uses a pair of RGB maps on a billboard">
-				<option value="unlit">Unlit</option><option value="lit">Lit</option><option value="sixWay">Six-way maps</option>
+			<div id="fxLightingRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.unlitUsesTheParticleSOwn" "Unlit uses the particle's own color. Lit responds to scene lights. Six-way maps use baked directional responses on a billboard."}}"><span class="fxLabel">{{t "editor.vfx.lighting" "Lighting"}}</span><select id="fxLighting" onchange="fxSubmit" title="{{t "editor.vfx.help.sixWayLightingUsesAPair" "Six-way lighting uses a pair of RGB maps on a billboard"}}">
+				<option value="unlit">{{t "editor.vfx.unlit" "Unlit"}}</option><option value="lit">{{t "editor.vfx.lit" "Lit"}}</option><option value="sixWay">{{t "editor.vfx.sixWayMaps" "Six-way maps"}}</option>
 			</select></div>
 			<div id="fxSixWayFields" class="fxBody">
-				<div class="propertyRow fxRow" title="Choose the texture encoding light from local +X, +Y and +Z in its red, green and blue channels. +Y points up and +Z faces the camera."><span class="fxLabel">Positive XYZ</span><button class="fxStretch" id="fxPositive" onclick="fxMap">Choose texture</button></div>
-				<div class="propertyRow fxRow" title="Choose the matching texture for light from local -X, -Y and -Z in its red, green and blue channels. -Z points away from the camera."><span class="fxLabel">Negative XYZ</span><button class="fxStretch" id="fxNegative" onclick="fxMap">Choose texture</button></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseTheTextureEncodingLightFrom" "Choose the texture encoding light from local +X, +Y and +Z in its red, green and blue channels. +Y points up and +Z faces the camera."}}"><span class="fxLabel">{{t "editor.vfx.positiveXYZ" "Positive XYZ"}}</span><button class="fxStretch" id="fxPositive" onclick="fxMap">{{t "editor.vfx.chooseTexture" "Choose texture"}}</button></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseTheMatchingTextureForLight" "Choose the matching texture for light from local -X, -Y and -Z in its red, green and blue channels. -Z points away from the camera."}}"><span class="fxLabel">{{t "editor.vfx.negativeXYZ" "Negative XYZ"}}</span><button class="fxStretch" id="fxNegative" onclick="fxMap">{{t "editor.vfx.chooseTexture" "Choose texture"}}</button></div>
 			</div>
-			<div id="fxVolumeRow" class="propertyRow fxRow" title="Render smoke as a 3D ellipsoid by sampling density along the view ray. Size sets its width and depth, and Aspect scales its height."><span class="fxLabel">Volume</span><input id="fxVolume" type="checkbox" onchange="fxSubmit" title="Ray march smoke in an ellipsoid. Size sets width and aspect scales height." /></div>
-			<div id="fxDensityRow" class="propertyRow fxRow" title="Sets smoke density per meter, up to 64. Higher values block more light through the same thickness. Zero uses 1."><span class="fxLabel">Density</span><input id="fxDensity" type="text" title="Volume density per meter, up to 64. Zero uses 1." onsubmit="fxSubmit" /></div>
-			<div id="fxVoxelsRow" class="propertyRow fxRow" title="Sets the number of rows and columns of red-channel density slices per frame. Use 2 to 16 for an atlas or 0 for procedural smoke with an optional flat mask."><span class="fxLabel">Atlas side</span><input id="fxVoxels" type="text" title="Use an N by N atlas of volume slices in red. Choose 2 to 16, or 0 for a flat mask." onsubmit="fxSubmit" /></div>
-			<div id="fxPatternRow" class="propertyRow fxRow" title="Choose an animated pattern that masks particle opacity. None leaves opacity unchanged by this mask."><span class="fxLabel">Pattern</span><select id="fxPattern" onchange="fxSubmit" title="Animate a procedural opacity mask">
-				<option value="">None</option><option value="rings">Rings</option><option value="veins">Veins</option><option value="cells">Cells</option><option value="rays">Rays</option>
+			<div id="fxVolumeRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.renderSmokeAsA3DEllipsoid" "Render smoke as a 3D ellipsoid by sampling density along the view ray. Size sets its width and depth, and Aspect scales its height."}}"><span class="fxLabel">{{t "editor.vfx.volume" "Volume"}}</span><input id="fxVolume" type="checkbox" onchange="fxSubmit" title="{{t "editor.vfx.help.rayMarchSmokeInAnEllipsoid" "Ray march smoke in an ellipsoid. Size sets width and aspect scales height."}}" /></div>
+			<div id="fxDensityRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsSmokeDensityPerMeterUp" "Sets smoke density per meter, up to 64. Higher values block more light through the same thickness. Zero uses 1."}}"><span class="fxLabel">{{t "editor.vfx.density" "Density"}}</span><input id="fxDensity" type="text" title="{{t "editor.vfx.help.volumeDensityPerMeterUpTo" "Volume density per meter, up to 64. Zero uses 1."}}" onsubmit="fxSubmit" /></div>
+			<div id="fxVoxelsRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheNumberOfRowsAnd" "Sets the number of rows and columns of red-channel density slices per frame. Use 2 to 16 for an atlas or 0 for procedural smoke with an optional flat mask."}}"><span class="fxLabel">{{t "editor.vfx.atlasSide" "Atlas side"}}</span><input id="fxVoxels" type="text" title="{{t "editor.vfx.help.useAnNByNAtlas" "Use an N by N atlas of volume slices in red. Choose 2 to 16, or 0 for a flat mask."}}" onsubmit="fxSubmit" /></div>
+			<div id="fxPatternRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseAnAnimatedPatternThatMasks" "Choose an animated pattern that masks particle opacity. None leaves opacity unchanged by this mask."}}"><span class="fxLabel">{{t "editor.vfx.pattern" "Pattern"}}</span><select id="fxPattern" onchange="fxSubmit" title="{{t "editor.vfx.help.animateAProceduralOpacityMask" "Animate a procedural opacity mask"}}">
+				<option value="">{{t "editor.vfx.none" "None"}}</option><option value="rings">{{t "editor.vfx.rings" "Rings"}}</option><option value="veins">{{t "editor.vfx.veins" "Veins"}}</option><option value="cells">{{t "editor.vfx.cells" "Cells"}}</option><option value="rays">{{t "editor.vfx.rays" "Rays"}}</option>
 			</select></div>
-			<div id="fxPatternFrequencyRow" class="propertyRow fxRow" title="Sets how often the pattern repeats across the particle. Higher values produce finer detail, up to 128. Zero uses 4."><span class="fxLabel">Frequency</span><input id="fxPatternFrequency" type="text" title="Pattern frequency up to 128. Zero uses 4." onsubmit="fxSubmit" /></div>
+			<div id="fxPatternFrequencyRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.setsHowOftenThePatternRepeats" "Sets how often the pattern repeats across the particle. Higher values produce finer detail, up to 128. Zero uses 4."}}"><span class="fxLabel">{{t "editor.vfx.frequency" "Frequency"}}</span><input id="fxPatternFrequency" type="text" title="{{t "editor.vfx.help.patternFrequencyUpTo128Zero" "Pattern frequency up to 128. Zero uses 4."}}" onsubmit="fxSubmit" /></div>
 			<div id="fxScatteringFields" class="fxBody">
-				<div class="propertyRow fxRow" title="Controls the direction of scattered light. Positive values favor backlighting, negative values favor front lighting and zero scatters evenly."><span class="fxLabel">Scattering</span><input id="fxScattering" type="text" title="From -0.95 backward to 0.95 forward. Zero scatters evenly." onsubmit="fxSubmit" /></div>
-				<div class="propertyRow fxRow" title="Sets how strongly the particle attenuates its own lighting. Zero disables self-shadowing and 1 applies the full approximation."><span class="fxLabel">Self-shadow</span><input id="fxShadow" type="text" title="Approximate self-shadow strength from 0 to 1" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.controlsTheDirectionOfScatteredLight" "Controls the direction of scattered light. Positive values favor backlighting, negative values favor front lighting and zero scatters evenly."}}"><span class="fxLabel">{{t "editor.vfx.scattering" "Scattering"}}</span><input id="fxScattering" type="text" title="{{t "editor.vfx.help.from095BackwardTo0" "From -0.95 backward to 0.95 forward. Zero scatters evenly."}}" onsubmit="fxSubmit" /></div>
+				<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsHowStronglyTheParticleAttenuates" "Sets how strongly the particle attenuates its own lighting. Zero disables self-shadowing and 1 applies the full approximation."}}"><span class="fxLabel">{{t "editor.vfx.selfShadow" "Self-shadow"}}</span><input id="fxShadow" type="text" title="{{t "editor.vfx.help.approximateSelfShadowStrengthFrom0" "Approximate self-shadow strength from 0 to 1"}}" onsubmit="fxSubmit" /></div>
 			</div>
-			<div id="fxFresnelRow" class="propertyRow fxRow" title="Adds light along edges viewed at a grazing angle. Increase from 0 to 16 for a brighter rim."><span class="fxLabel">Fresnel</span><input id="fxFresnel" type="text" title="Rim emission from 0 to 16" onsubmit="fxSubmit" /></div>
-			<div id="fxNormalMapRow" class="propertyRow fxRow" title="Choose a tangent-space RGB normal map to redirect lighting, rim highlights or distortion. Match the main texture's flipbook grid."><span class="fxLabel">Normal map</span><button class="fxStretch" id="fxNormalMap" onclick="fxMap">Choose texture</button></div>
-			<div class="propertyRow fxRow" title="Offsets the texture horizontally (U) and vertically (V) over one lifetime. Each unit scrolls one full texture cycle. Negative values reverse direction."><span class="fxLabel">Flow U / V</span><div class="edVector"><input id="fxFlowU" type="text" title="Horizontal UV cycles over particle lifetime" onsubmit="fxSubmit" /><input id="fxFlowV" type="text" title="Vertical UV cycles over particle lifetime" onsubmit="fxSubmit" /></div></div>
-			<div class="propertyRow fxRow" title="Sets the dissolve threshold reached at death. Higher values remove more of the particle as it ages. Zero disables erosion."><span class="fxLabel">Erosion</span><input id="fxErosion" type="text" title="Dissolve threshold at death from 0 to 1" onsubmit="fxSubmit" /></div>
-			<div id="fxEdgeRow" class="propertyRow fxRow" title="Adds emission along the moving dissolve boundary. Zero leaves the edge unlit and higher values brighten it, up to 16."><span class="fxLabel">Edge glow</span><input id="fxEdge" type="text" title="Emission along the dissolve edge from 0 to 16" onsubmit="fxSubmit" /></div>
+			<div id="fxFresnelRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.addsLightAlongEdgesViewedAt" "Adds light along edges viewed at a grazing angle. Increase from 0 to 16 for a brighter rim."}}"><span class="fxLabel">{{t "editor.vfx.fresnel" "Fresnel"}}</span><input id="fxFresnel" type="text" title="{{t "editor.vfx.help.rimEmissionFrom0To16" "Rim emission from 0 to 16"}}" onsubmit="fxSubmit" /></div>
+			<div id="fxNormalMapRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.chooseATangentSpaceRGBNormal" "Choose a tangent-space RGB normal map to redirect lighting, rim highlights or distortion. Match the main texture's flipbook grid."}}"><span class="fxLabel">{{t "editor.vfx.normalMap" "Normal map"}}</span><button class="fxStretch" id="fxNormalMap" onclick="fxMap">{{t "editor.vfx.chooseTexture" "Choose texture"}}</button></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.offsetsTheTextureHorizontallyUAnd" "Offsets the texture horizontally (U) and vertically (V) over one lifetime. Each unit scrolls one full texture cycle. Negative values reverse direction."}}"><span class="fxLabel">{{t "editor.vfx.flowUV" "Flow U / V"}}</span><div class="edVector"><input id="fxFlowU" type="text" title="{{t "editor.vfx.help.horizontalUVCyclesOverParticleLifetime" "Horizontal UV cycles over particle lifetime"}}" onsubmit="fxSubmit" /><input id="fxFlowV" type="text" title="{{t "editor.vfx.help.verticalUVCyclesOverParticleLifetime" "Vertical UV cycles over particle lifetime"}}" onsubmit="fxSubmit" /></div></div>
+			<div class="propertyRow fxRow" title="{{t "editor.vfx.help.setsTheDissolveThresholdReachedAt" "Sets the dissolve threshold reached at death. Higher values remove more of the particle as it ages. Zero disables erosion."}}"><span class="fxLabel">{{t "editor.vfx.erosion" "Erosion"}}</span><input id="fxErosion" type="text" title="{{t "editor.vfx.help.dissolveThresholdAtDeathFrom0" "Dissolve threshold at death from 0 to 1"}}" onsubmit="fxSubmit" /></div>
+			<div id="fxEdgeRow" class="propertyRow fxRow" title="{{t "editor.vfx.help.addsEmissionAlongTheMovingDissolve" "Adds emission along the moving dissolve boundary. Zero leaves the edge unlit and higher values brighten it, up to 16."}}"><span class="fxLabel">{{t "editor.vfx.edgeGlow" "Edge glow"}}</span><input id="fxEdge" type="text" title="{{t "editor.vfx.help.emissionAlongTheDissolveEdgeFrom" "Emission along the dissolve edge from 0 to 16"}}" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>
 </div>
  </div>
  <div class="vfxPanel toolBar" id="galleryTools">
-  <button title="Close the gallery and return to the working draft." id="galleryClose" onclick="galleryClose">Back to editor</button>
-  <span class="grow galleryName" id="galleryTitle">Effect gallery</span>
-  <button id="galleryFit" title="Toggle between framing the sampled effects together and resetting the gallery camera." onclick="galleryFit">Fit view</button>
-  <button id="galleryOverdraw" title="Toggle a view of overlapping particles in the gallery viewport to see where multiple layers draw over the same pixels." onclick="galleryOverdraw">Overdraw</button>
-  <button title="Switch between the working draft and selected variation at the same preview time." id="galleryCompare" onclick="galleryCompare">Show draft</button>
-  <button title="Open a preset as a new draft or apply the selected variation as an undoable edit to the current draft." class="primary" id="galleryUse" onclick="galleryUse">Open preset</button>
+  <button title="{{t "editor.vfx.help.closeTheGalleryAndReturnTo" "Close the gallery and return to the working draft."}}" id="galleryClose" onclick="galleryClose">{{t "editor.vfx.backToEditor" "Back to editor"}}</button>
+  <span class="grow galleryName" id="galleryTitle">{{t "editor.vfx.effectGallery" "Effect gallery"}}</span>
+  <button id="galleryFit" title="{{t "editor.vfx.help.toggleBetweenFramingTheSampledEffects" "Toggle between framing the sampled effects together and resetting the gallery camera."}}" onclick="galleryFit">{{t "editor.vfx.fitView" "Fit view"}}</button>
+  <button id="galleryOverdraw" title="{{t "editor.vfx.help.toggleAViewOfOverlappingParticles" "Toggle a view of overlapping particles in the gallery viewport to see where multiple layers draw over the same pixels."}}" onclick="galleryOverdraw">{{t "editor.vfx.overdraw" "Overdraw"}}</button>
+  <button title="{{t "editor.vfx.help.switchBetweenTheWorkingDraftAnd" "Switch between the working draft and selected variation at the same preview time."}}" id="galleryCompare" onclick="galleryCompare">{{t "editor.vfx.showDraft" "Show draft"}}</button>
+  <button title="{{t "editor.vfx.help.openAPresetAsANew" "Open a preset as a new draft or apply the selected variation as an undoable edit to the current draft."}}" class="primary" id="galleryUse" onclick="galleryUse">{{t "editor.vfx.openPreset" "Open preset"}}</button>
  </div>
  <div class="vfxPanel" id="galleryShelf">
-  <div class="toolRow" title="Browse built-in presets or switch to temporary variations pinned in this workspace. Selecting a card previews it without replacing the draft.">
-   <button id="galleryPresets" class="grow" onclick="galleryPresets">Presets</button>
-   <button id="galleryVariants" class="grow" onclick="galleryVariants">Variations</button>
+  <div class="toolRow" title="{{t "editor.vfx.help.browseBuiltInPresetsOrSwitch" "Browse built-in presets or switch to temporary variations pinned in this workspace. Selecting a card previews it without replacing the draft."}}">
+   <button id="galleryPresets" class="grow" onclick="galleryPresets">{{t "editor.vfx.presets" "Presets"}}</button>
+   <button id="galleryVariants" class="grow" onclick="galleryVariants">{{t "editor.vfx.variations" "Variations"}}</button>
   </div>
-  <div class="toolRow" title="As authored and Desktop keep the draft unchanged. Handheld and Mobile reduce emission on eligible layers when you pin a copy. Mobile reduces it further.">
-   <span class="faint">Draft profile</span>
-   <select id="galleryProfile" class="grow" title="Pin your working draft as authored or bake a platform variation"><option selected value="">As authored</option><option value="desktop">Desktop</option><option value="handheld">Handheld</option><option value="mobile">Mobile</option></select>
+  <div class="toolRow" title="{{t "editor.vfx.help.asAuthoredAndDesktopKeepThe" "As authored and Desktop keep the draft unchanged. Handheld and Mobile reduce emission on eligible layers when you pin a copy. Mobile reduces it further."}}">
+   <span class="faint">{{t "editor.vfx.draftProfile" "Draft profile"}}</span>
+   <select id="galleryProfile" class="grow" title="{{t "editor.vfx.help.pinYourWorkingDraftAsAuthored" "Pin your working draft as authored or bake a platform variation"}}"><option selected value="">{{t "editor.vfx.asAuthored" "As authored"}}</option><option value="desktop">{{t "editor.vfx.desktop" "Desktop"}}</option><option value="handheld">{{t "editor.vfx.handheld" "Handheld"}}</option><option value="mobile">{{t "editor.vfx.mobile" "Mobile"}}</option></select>
   </div>
-  <div class="toolRow" title="Give the variation a name and pin a temporary copy of the draft using the selected profile. Save an effect to keep it on disk.">
-   <input type="text" id="galleryName" class="grow" placeholder="Variation name" />
-   <button id="galleryStore" onclick="galleryStore" title="Keep an in-memory copy of the working draft">Pin draft</button>
+  <div class="toolRow" title="{{t "editor.vfx.help.giveTheVariationANameAnd" "Give the variation a name and pin a temporary copy of the draft using the selected profile. Save an effect to keep it on disk."}}">
+   <input type="text" id="galleryName" class="grow" placeholder="{{t "editor.vfx.variationName" "Variation name"}}" />
+   <button id="galleryStore" onclick="galleryStore" title="{{t "editor.vfx.help.keepAnInMemoryCopyOf" "Keep an in-memory copy of the working draft"}}">{{t "editor.vfx.pinDraft" "Pin draft"}}</button>
   </div>
-  <div class="toolRow" title="Shows the number of effects and pinned variations. Discard removes the selected variation from this workspace."><span class="faint grow" id="galleryCount">Gallery</span><button id="galleryDiscard" onclick="galleryDiscard">Discard</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.showsTheNumberOfEffectsAnd" "Shows the number of effects and pinned variations. Discard removes the selected variation from this workspace."}}"><span class="faint grow" id="galleryCount">{{t "editor.vfx.gallery" "Gallery"}}</span><button id="galleryDiscard" onclick="galleryDiscard">{{t "editor.vfx.discard" "Discard"}}</button></div>
   <div id="galleryCards">
-   <div class="galleryCard" id="galleryCard" onclick="galleryPick" title="Preview this effect in the gallery.">
+   <div class="galleryCard" id="galleryCard" onclick="galleryPick" title="{{t "editor.vfx.help.previewThisEffectInTheGallery" "Preview this effect in the gallery."}}">
     <div class="galleryThumb"></div>
-    <div class="grow"><div class="galleryName">Effect</div><div class="galleryCaption">Category</div></div>
+    <div class="grow"><div class="galleryName">{{t "editor.vfx.effect" "Effect"}}</div><div class="galleryCaption">{{t "editor.vfx.category" "Category"}}</div></div>
    </div>
   </div>
  </div>
  <div class="vfxPanel" id="galleryReview">
-  <div class="propertyHeading">Review</div>
-  <div class="note" id="gallerySummary">Select an effect</div>
-  <div class="line" id="galleryCapacity" title="Shows the layer count and maximum number of render slots. A beam or ribbon can use several slots per particle.">Capacity</div>
-  <div class="line" id="galleryLive" title="Shows live particles and how many births have been dropped during playback.">Playback</div>
-  <div class="propertyHeading">Camera</div>
-  <div class="toolRow" title="View the effect from the front, side or back. The sample images update to match the camera angle."><button class="grow" id="galleryFront" onclick="galleryAngle">Front</button><button class="grow" id="gallerySide" onclick="galleryAngle">Side</button><button class="grow" id="galleryBack" onclick="galleryAngle">Back</button></div>
-  <div class="toolRow" title="Choose the night, studio or daylight environment for reviewing the effect and its samples."><span class="faint">Lighting</span>
-   <select class="grow" id="galleryStudio" onchange="galleryLighting"><option value="night" selected>Night</option><option value="studio">Studio</option><option value="day">Day</option></select>
+  <div class="propertyHeading">{{t "editor.vfx.review" "Review"}}</div>
+  <div class="note" id="gallerySummary">{{t "editor.vfx.selectAnEffect" "Select an effect"}}</div>
+  <div class="line" id="galleryCapacity" title="{{t "editor.vfx.help.showsTheLayerCountAndMaximum" "Shows the layer count and maximum number of render slots. A beam or ribbon can use several slots per particle."}}">{{t "editor.vfx.capacity" "Capacity"}}</div>
+  <div class="line" id="galleryLive" title="{{t "editor.vfx.help.showsLiveParticlesAndHowMany" "Shows live particles and how many births have been dropped during playback."}}">{{t "editor.vfx.playback" "Playback"}}</div>
+  <div class="propertyHeading">{{t "editor.vfx.camera" "Camera"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.viewTheEffectFromTheFront" "View the effect from the front, side or back. The sample images update to match the camera angle."}}"><button class="grow" id="galleryFront" onclick="galleryAngle">{{t "editor.vfx.front" "Front"}}</button><button class="grow" id="gallerySide" onclick="galleryAngle">{{t "editor.vfx.side" "Side"}}</button><button class="grow" id="galleryBack" onclick="galleryAngle">{{t "editor.vfx.back" "Back"}}</button></div>
+  <div class="toolRow" title="{{t "editor.vfx.help.chooseTheNightStudioOrDaylight" "Choose the night, studio or daylight environment for reviewing the effect and its samples."}}"><span class="faint">{{t "editor.vfx.lighting" "Lighting"}}</span>
+   <select class="grow" id="galleryStudio" onchange="galleryLighting"><option value="night" selected>{{t "editor.vfx.night" "Night"}}</option><option value="studio">{{t "editor.vfx.studio" "Studio"}}</option><option value="day">{{t "editor.vfx.day" "Day"}}</option></select>
   </div>
-  <div class="propertyHeading">Motion review</div>
-  <div class="line" id="galleryChange" title="Average pixel change between consecutive candidate samples. Higher percentages mean larger changes in color or opacity between frames.">Mean change</div>
-  <div class="line" id="galleryFlicker" title="Largest one-frame spike or dip in color or opacity compared with both neighboring samples. A steady fade scores zero.">Peak flicker</div>
-  <div class="line" id="galleryDelta" title="Largest overall image difference across matching candidate and draft frames. Zero means all sampled images match.">Draft difference</div>
-  <div class="line" id="galleryMotion" title="Largest difference between the candidate's and draft's frame-to-frame pixel changes. Zero means their sampled changes match.">Motion difference</div>
-  <div class="toolRow" title="Seek to the candidate sample with the largest change from the preceding frame."><button id="galleryWorst" class="grow" onclick="galleryWorst">Jump to largest change</button></div>
+  <div class="propertyHeading">{{t "editor.vfx.motionReview" "Motion review"}}</div>
+  <div class="line" id="galleryChange" title="{{t "editor.vfx.help.averagePixelChangeBetweenConsecutiveCandidate" "Average pixel change between consecutive candidate samples. Higher percentages mean larger changes in color or opacity between frames."}}">{{t "editor.vfx.meanChange" "Mean change"}}</div>
+  <div class="line" id="galleryFlicker" title="{{t "editor.vfx.help.largestOneFrameSpikeOrDip" "Largest one-frame spike or dip in color or opacity compared with both neighboring samples. A steady fade scores zero."}}">{{t "editor.vfx.peakFlicker" "Peak flicker"}}</div>
+  <div class="line" id="galleryDelta" title="{{t "editor.vfx.help.largestOverallImageDifferenceAcrossMatching" "Largest overall image difference across matching candidate and draft frames. Zero means all sampled images match."}}">{{t "editor.vfx.draftDifference" "Draft difference"}}</div>
+  <div class="line" id="galleryMotion" title="{{t "editor.vfx.help.largestDifferenceBetweenTheCandidateS" "Largest difference between the candidate's and draft's frame-to-frame pixel changes. Zero means their sampled changes match."}}">{{t "editor.vfx.motionDifference" "Motion difference"}}</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.seekToTheCandidateSampleWith" "Seek to the candidate sample with the largest change from the preceding frame."}}"><button id="galleryWorst" class="grow" onclick="galleryWorst">{{t "editor.vfx.jumpToLargestChange" "Jump to largest change"}}</button></div>
  </div>
  <div class="vfxPanel" id="galleryStrip">
-  <div class="toolRow" title="Play or pause the gallery preview. Drag the slider to seek to a specific time in seconds.">
-   <button id="galleryPlay" onclick="galleryPlay">Play</button>
+  <div class="toolRow" title="{{t "editor.vfx.help.playOrPauseTheGalleryPreview" "Play or pause the gallery preview. Drag the slider to seek to a specific time in seconds."}}">
+   <button id="galleryPlay" onclick="galleryPlay">{{t "editor.vfx.play" "Play"}}</button>
    <input type="range" id="galleryScrub" onchange="galleryScrub" />
    <span id="galleryTime">0.00 s</span>
   </div>
-  <div class="toolRow" title="Shows the number and time span of candidate samples. CPU estimates use authored defaults and omit project textures and cinematic shading."><span class="grow" id="galleryRange">Candidate samples</span><span class="faint">CPU estimates · Verify in the Vulkan viewport</span></div>
-  <div class="vfxHelp" id="galleryImages" onclick="gallerySample" title="Click a frame to seek the Vulkan preview"></div>
-  <div class="vfxHelp" id="galleryMessage">Ready</div>
+  <div class="toolRow" title="{{t "editor.vfx.help.showsTheNumberAndTimeSpan" "Shows the number and time span of candidate samples. CPU estimates use authored defaults and omit project textures and cinematic shading."}}"><span class="grow" id="galleryRange">{{t "editor.vfx.candidateSamples" "Candidate samples"}}</span><span class="faint">{{t "editor.vfx.cpuEstimatesVerifyInTheVulkan" "CPU estimates · Verify in the Vulkan viewport"}}</span></div>
+  <div class="vfxHelp" id="galleryImages" onclick="gallerySample" title="{{t "editor.vfx.help.clickAFrameToSeekThe" "Click a frame to seek the Vulkan preview"}}"></div>
+  <div class="vfxHelp" id="galleryMessage">{{t "editor.vfx.ready" "Ready"}}</div>
  </div>
 </body>
 </html>

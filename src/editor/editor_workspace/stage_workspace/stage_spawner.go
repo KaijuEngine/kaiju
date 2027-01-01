@@ -29,6 +29,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	materialData "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_motion"
+	skinData "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/framework"
 	"kaijuengine.com/matrix"
@@ -44,6 +45,12 @@ func (w *StageWorkspace) attachEntityData(e *editor_stage_manager.StageEntity, g
 	defer tracing.NewRegion("StageWorkspace.attachEntityData").End()
 	m := w.stageView.Manager()
 	de := m.AttachEntityData(e, g)
+	if g.RegisterKey == skinData.BindingKey() && e.StageData.Mesh != nil {
+		de.SetFieldByName("MeshId", content_id.Mesh(e.StageData.Description.Mesh))
+		if targets := e.StageData.Mesh.MorphTargets(); len(targets) > 0 {
+			de.SetFieldByName("MorphWeights", framework.MorphDefaults(targets))
+		}
+	}
 	data_binding_renderer.Attached(de, weak.Make(w.Host), m, e)
 	return de
 }
@@ -220,7 +227,7 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		w.spawnMesh(cc, hit)
 	case content_database.Terrain:
 		if _, err := editor_workspace.DropMeshTerrain(w.ed, cc, hit); err != nil {
-			slog.Error("Could not place terrain: "+err.Error(), "id", cc.Id())
+			slog.Error(w.messages().Label("editor.stage.ui.terrain", "Could not place terrain"), "id", cc.Id(), "error", err)
 		}
 	case content_database.Template:
 		w.spawnTemplate(cc, hit)
@@ -358,10 +365,10 @@ func (w *StageWorkspace) requestOpenStage(id, entity string) {
 	if w.ed.History().HasPendingChanges() {
 		w.ed.BlurInterface()
 		confirm_prompt.Show(w.Host, confirm_prompt.Config{
-			Title:       "Discard changes",
-			Description: "You have unsaved changes to your stage, would you like to discard them and load the selected stage?",
-			ConfirmText: "Yes",
-			CancelText:  "No",
+			Title:       w.messages().Label("editor.discard", "Discard changes"),
+			Description: w.messages().Label("editor.stage.discardPrompt", "You have unsaved changes to your stage, would you like to discard them and load the selected stage?"),
+			ConfirmText: w.messages().Label("editor.yes", "Yes"),
+			CancelText:  w.messages().Label("editor.no", "No"),
 			OnConfirm: func() {
 				w.ed.FocusInterface()
 				w.loadStage(id, entity)
@@ -537,12 +544,18 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 
 func (w *StageWorkspace) spawnMesh(cc *content_database.CachedContent, point matrix.Vec3) {
 	defer tracing.NewRegion("StageWorkspace.spawnMesh").End()
-	w.ed.History().BeginTransaction()
-	defer w.ed.History().CommitTransaction()
 	set, _, ok := w.readMeshSet(cc)
 	if !ok {
 		return
 	}
+	for i := range set.Meshes {
+		if set.Meshes[i].Node.Instances != nil {
+			w.placeHierarchyAt(*cc, false, nil, point)
+			return
+		}
+	}
+	w.ed.History().BeginTransaction()
+	defer w.ed.History().CommitTransaction()
 	man := w.stageView.Manager()
 	if len(set.Meshes) > 1 {
 		parent := man.AddEntity(cc.Config.Name, point)
@@ -643,7 +656,7 @@ func (w *StageWorkspace) spawnMeshEntity(name, meshRef, materialId string, km ka
 	} else {
 		e.Transform.SetPosition(point)
 	}
-	e.StageData.Mesh = w.Host.MeshCache().MeshWithGeometry(meshRef, km.Verts, km.Indexes, km.VirtualizedGeometry)
+	e.StageData.Mesh = w.Host.MeshCache().Instantiate(km.CachedMesh(w.Host.MeshCache(), meshRef), instance.SkinningHeader(), &e.Transform, w.Host.WorkGroup())
 	e.StageData.SnapVertices = editor_stage_manager.SnapVerticesFromMesh(km.Verts)
 	e.StageData.Description.Mesh = meshRef
 	e.StageData.Description.Material = mat.Id
@@ -771,7 +784,7 @@ func (w *StageWorkspace) setEntityMesh(e *editor_stage_manager.StageEntity, mesh
 	man := w.stageView.Manager()
 	man.RemoveEntityBVH(e)
 	man.ClearPickingDrawing(e)
-	e.StageData.Mesh = mesh
+	e.StageData.Mesh = w.Host.MeshCache().Instantiate(mesh, newShaderData.SkinningHeader(), &e.Transform, w.Host.WorkGroup())
 	e.StageData.SnapVertices = editor_stage_manager.SnapVerticesFromMesh(km.Verts)
 	e.StageData.Description.Mesh = meshId
 	e.StageData.Bvh = km.GenerateBVH(w.Host.Threads(), &e.Transform, e)
@@ -831,7 +844,7 @@ func (w *StageWorkspace) meshById(meshId string) (kaiju_mesh.KaijuMesh, *renderi
 			return kaiju_mesh.KaijuMesh{}, nil, false
 		}
 	}
-	mesh := w.Host.MeshCache().MeshWithGeometry(meshId, km.Verts, km.Indexes, km.VirtualizedGeometry)
+	mesh := km.CachedMesh(w.Host.MeshCache(), meshId)
 	return km, mesh, true
 }
 
@@ -1054,11 +1067,7 @@ func (w *StageWorkspace) attachMaterial(cc *content_database.CachedContent, e *e
 
 func (w *StageWorkspace) setInitialSkinnedPose(e *editor_stage_manager.StageEntity) {
 	skin := e.StageData.ShaderData.SkinningHeader()
-	if skin != nil {
-		km, err := kaiju_mesh.ReadMesh(e.StageData.Mesh.Key(), w.Host)
-		if err != nil {
-			return
-		}
-		framework.BindSkin(skin, km.Joints, &e.Transform, w.Host.WorkGroup())
+	if skin != nil && !skin.HasBones() && e.StageData.Mesh != nil {
+		e.StageData.Mesh.BindCharacter(skin, &e.Transform, w.Host.WorkGroup())
 	}
 }

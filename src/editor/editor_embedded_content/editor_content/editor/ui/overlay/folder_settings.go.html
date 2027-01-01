@@ -35,44 +35,44 @@
 	<div id="dialog" class="modal">
 		<div class="edPanelTitle modalHeader">
 			<div class="heading">
-				<div class="modalTitle">Folder settings</div>
+				<div class="modalTitle">{{t "editor.content.folderSettings" "Folder settings"}}</div>
 				<div class="path"><span class="icon">&#xE2C8;</span><span class="pathName">{{.Path}}</span></div>
 			</div>
-			<button class="icon" onclick="cancel" title="Close">&#xE5CD;</button>
+			<button class="icon" onclick="cancel" title="{{t "editor.close" "Close"}}">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
-			<div class="propertyHeading">Texture filter</div>
+			<div class="propertyHeading">{{t "editor.content.textureFilter" "Texture filter"}}</div>
 			<div id="filterOptions" class="propertyRow options">
-				<button data-filter="" data-help="Use the parent folder’s filter or the engine default." onclick="selectFilter">Inherit</button>
-				<button data-filter="Linear" data-help="Blend neighboring pixels for smoother textures." onclick="selectFilter">Linear</button>
-				<button data-filter="Nearest" data-help="Keep pixel edges sharp for pixel art." onclick="selectFilter">Nearest</button>
+				<button data-filter="" data-help="{{t "editor.content.useTheParentFolderSFilterOrThe" "Use the parent folder’s filter or the engine default."}}" onclick="selectFilter">{{t "editor.content.inherit" "Inherit"}}</button>
+				<button data-filter="Linear" data-help="{{t "editor.content.blendNeighboringPixelsForSmootherTextures" "Blend neighboring pixels for smoother textures."}}" onclick="selectFilter">{{t "editor.content.linear" "Linear"}}</button>
+				<button data-filter="Nearest" data-help="{{t "editor.content.keepPixelEdgesSharpForPixelArt" "Keep pixel edges sharp for pixel art."}}" onclick="selectFilter">{{t "editor.content.nearest" "Nearest"}}</button>
 			</div>
-			<div id="filterHelp" class="help">Use the parent folder’s filter or the engine default.</div>
-			<div class="propertyHeading">Virtualized Geometry</div>
+			<div id="filterHelp" class="help">{{t "editor.content.useTheParentFolderSFilterOrThe" "Use the parent folder’s filter or the engine default."}}</div>
+			<div class="propertyHeading">{{t "editor.content.virtualizedGeometry" "Virtualized Geometry"}}</div>
 			<div id="geometryOptions" class="propertyRow options">
-				<button data-geometry="" data-help="Use the parent folder’s setting or the project default." onclick="selectGeometry">Inherit</button>
-				<button data-geometry="Enabled" data-help="Enable supported meshes of any size. Asset overrides take priority." onclick="selectGeometry">Enabled</button>
-				<button data-geometry="Disabled" data-help="Use original geometry unless a subfolder or asset overrides this." onclick="selectGeometry">Disabled</button>
+				<button data-geometry="" data-help="{{t "editor.content.useTheParentFolderSSettingOrThe" "Use the parent folder’s setting or the project default."}}" onclick="selectGeometry">{{t "editor.content.inherit" "Inherit"}}</button>
+				<button data-geometry="Enabled" data-help="{{t "editor.content.enableSupportedMeshesOfAnySizeAssetOverrides" "Enable supported meshes of any size. Asset overrides take priority."}}" onclick="selectGeometry">{{t "editor.content.enabled" "Enabled"}}</button>
+				<button data-geometry="Disabled" data-help="{{t "editor.content.useOriginalGeometryUnlessASubfolderOrAsset" "Use original geometry unless a subfolder or asset overrides this."}}" onclick="selectGeometry">{{t "editor.content.disabled" "Disabled"}}</button>
 			</div>
-			<div id="geometryHelp" class="help">Use the parent folder’s setting or the project default.</div>
+			<div id="geometryHelp" class="help">{{t "editor.content.useTheParentFolderSSettingOrThe" "Use the parent folder’s setting or the project default."}}</div>
 			<div class="propertyRow">
 				<input id="alwaysPackage" type="checkbox" onchange="togglePackage" />
-				<label for="alwaysPackage">Always package this folder and its subfolders</label>
+				<label for="alwaysPackage">{{t "editor.content.alwaysPackageThisFolderAndItsSubfolders" "Always package this folder and its subfolders"}}</label>
 			</div>
-			<div class="propertyHeading">Default tags</div>
+			<div class="propertyHeading">{{t "editor.content.defaultTags" "Default tags"}}</div>
 			<div class="propertyRow">
-				<input id="tagInput" type="text" placeholder="Enter a tag" onsubmit="addTag" />
-				<button id="addTag" onclick="addTag">Add</button>
+				<input id="tagInput" type="text" placeholder="{{t "editor.content.enterATag" "Enter a tag"}}" onsubmit="addTag" />
+				<button id="addTag" onclick="addTag">{{t "editor.content.add" "Add"}}</button>
 			</div>
 			<div id="tags">
-				<div class="chip" id="tagTemplate"><span>Tag</span><button class="icon" title="Remove tag" onclick="removeTag">&#xE5CD;</button></div>
+				<div class="chip" id="tagTemplate"><span>{{t "editor.content.tag" "Tag"}}</span><button class="icon" title="{{t "editor.content.removeTag" "Remove tag"}}" onclick="removeTag">&#xE5CD;</button></div>
 			</div>
 		</div>
-		<div id="saveError">Couldn’t save settings. Check the folder and try again.</div>
+		<div id="saveError">{{t "editor.content.couldnTSaveSettingsCheckTheFolderAnd" "Couldn’t save settings. Check the folder and try again."}}</div>
 		<div class="modalFooter">
-			<span class="scope">Applies to subfolders</span>
-			<button id="cancel" onclick="cancel">Cancel</button>
-			<button id="save" class="primary" onclick="save">Save changes</button>
+			<span class="scope">{{t "editor.content.appliesToSubfolders" "Applies to subfolders"}}</span>
+			<button id="cancel" onclick="cancel">{{t "editor.cancel" "Cancel"}}</button>
+			<button id="save" class="primary" onclick="save">{{t "editor.content.saveChanges" "Save changes"}}</button>
 		</div>
 	</div>
 </body>

@@ -9,6 +9,7 @@ package sprite_editor
 import (
 	"maps"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -104,15 +105,15 @@ func (o *SpriteEditorOverlay) undo() {
 	prevMetaJSON, _ := o.meta.MarshalCompact()
 	snap, ok := o.history.Undo(o.captureSnapshot(""))
 	if !ok {
-		o.setStatus("Nothing to undo")
+		o.setStatus(o.host.Messages.Label("editor.content.nothingToUndo", "Nothing to undo"))
 		return
 	}
 	nextMetaJSON, _ := snap.meta.MarshalCompact()
 	o.applySnapshot(snap, prevMetaJSON == nextMetaJSON)
 	if snap.label != "" {
-		o.setStatus("Undid " + snap.label)
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.undo", "Undid {action}", localization.Args{"action": snap.label}))
 	} else {
-		o.setStatus("Undid change")
+		o.setStatus(o.host.Messages.Label("editor.content.undidChange", "Undid change"))
 	}
 }
 
@@ -120,14 +121,14 @@ func (o *SpriteEditorOverlay) redo() {
 	prevMetaJSON, _ := o.meta.MarshalCompact()
 	snap, ok := o.history.Redo(o.captureSnapshot(""))
 	if !ok {
-		o.setStatus("Nothing to redo")
+		o.setStatus(o.host.Messages.Label("editor.content.nothingToRedo", "Nothing to redo"))
 		return
 	}
 	nextMetaJSON, _ := snap.meta.MarshalCompact()
 	o.applySnapshot(snap, prevMetaJSON == nextMetaJSON)
 	if snap.label != "" {
-		o.setStatus("Redid " + snap.label)
+		o.setStatus(o.host.Messages.FormatLabel("editor.content.sprite.redo", "Redid {action}", localization.Args{"action": snap.label}))
 	} else {
-		o.setStatus("Redid change")
+		o.setStatus(o.host.Messages.Label("editor.content.redidChange", "Redid change"))
 	}
 }

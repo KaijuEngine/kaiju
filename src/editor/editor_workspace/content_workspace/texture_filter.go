@@ -18,11 +18,11 @@ func (w *ContentWorkspace) showTextureFilter(cc db.CachedContent) {
 	}
 	mode := cmp.Or(cc.Config.Filter, "Inherit")
 	w.el("textureFilterMode").UI.ToSelect().PickOptionByLabelWithoutEvent(mode)
-	status := "Overrides the folder setting"
+	status := w.Host.Messages.Label("editor.content.overridesTheFolderSetting", "Overrides the folder setting")
 	if mode == "Inherit" {
-		status = "Use the engine default"
+		status = w.Host.Messages.Label("editor.content.useTheEngineDefault", "Use the engine default")
 		if cc.Defaults.Filter != "" {
-			status = cc.Defaults.Filter + " from folder settings"
+			status = inheritedSetting(w.Host.Messages, cc.Defaults.Filter)
 		}
 	}
 	w.el("textureFilterStatus").InnerLabel().SetText(status)
@@ -37,7 +37,7 @@ func (w *ContentWorkspace) changeTextureFilter(e *document.Element) {
 		slog.Error("saving texture filter", "id", id, "error", err)
 		if cc, err := w.cache.Read(id); err == nil {
 			w.showTextureFilter(cc)
-			w.el("textureFilterStatus").InnerLabel().SetText("Couldn’t save the texture filter.")
+			w.el("textureFilterStatus").InnerLabel().SetText(w.Host.Messages.Label("editor.content.couldnTSaveTheTextureFilter", "Couldn’t save the texture filter."))
 		}
 		return
 	}

@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
@@ -62,11 +63,15 @@ type contentSelectorEntry struct {
 }
 
 func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName string) (contentSelectorData, []string) {
+	var m *localization.Messages
+	if host := ed.Host(); host != nil {
+		m = host.Messages
+	}
 	icon := common_workspace.TypeIcon(typeName)
 	all := ed.Cache().ListByType(typeName)
 	var previews []string
 	data := contentSelectorData{
-		Title: "Select content", Placeholder: "Search assets...", Empty: "No matching assets",
+		Title: m.Label("editor.dialog.selectContent", "Select content"), Placeholder: m.Label("editor.dialog.searchAssets", "Search assets..."), Empty: m.Label("editor.noMatch", "No matching assets"),
 		Options: make([]contentSelectorEntry, 0, len(all)+2),
 	}
 	terrain := typeName == (content_database.Terrain{}).TypeName()
@@ -103,10 +108,10 @@ func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName stri
 		}
 	}
 	if terrain {
-		data.Title, data.Placeholder, data.Empty = "Open Terrain", "Search terrains...", "No matching terrains"
+		data.Title, data.Placeholder, data.Empty = m.Label("editor.dialog.openTerrain", "Open Terrain"), m.Label("editor.dialog.searchTerrains", "Search terrains..."), m.Label("editor.dialog.noTerrains", "No matching terrains")
 		data.WideTiles = true
 		if len(data.Options) == 0 {
-			data.Empty = "No saved terrains in this project"
+			data.Empty = m.Label("editor.dialog.unsavedTerrains", "No saved terrains in this project")
 		}
 		slices.SortFunc(data.Options, func(a, b contentSelectorEntry) int {
 			if a.Name == b.Name {
@@ -128,13 +133,13 @@ func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName stri
 			mesh rendering.PrimitiveMesh
 			name string
 		}{
-			{rendering.PrimitiveMeshTexturableCube, "Cube"},
-			{rendering.PrimitiveMeshSphere, "Sphere"},
-			{rendering.PrimitiveMeshPlane, "Plane"},
-			{rendering.PrimitiveMeshCapsule, "Capsule"},
-			{rendering.PrimitiveMeshCylinder, "Cylinder"},
-			{rendering.PrimitiveMeshCone, "Cone"},
-			{rendering.PrimitiveMeshArrow, "Arrow"},
+			{rendering.PrimitiveMeshTexturableCube, m.Label("editor.dialog.cube", "Cube")},
+			{rendering.PrimitiveMeshSphere, m.Label("editor.sphere", "Sphere")},
+			{rendering.PrimitiveMeshPlane, m.Label("editor.plane", "Plane")},
+			{rendering.PrimitiveMeshCapsule, m.Label("editor.capsule", "Capsule")},
+			{rendering.PrimitiveMeshCylinder, m.Label("editor.cylinder", "Cylinder")},
+			{rendering.PrimitiveMeshCone, m.Label("editor.cone", "Cone")},
+			{rendering.PrimitiveMeshArrow, m.Label("editor.arrow", "Arrow")},
 		}
 		for _, p := range primitives {
 			data.Options = append(data.Options, contentSelectorEntry{
@@ -145,7 +150,7 @@ func selectorOptions(ed editor_workspace.WorkspaceEditorInterface, typeName stri
 		}
 	}
 	data.Options = append(data.Options, contentSelectorEntry{
-		Name: "None",
+		Name: m.Label("editor.none", "None"),
 		Icon: "\ue14c",
 	})
 	return data, previews

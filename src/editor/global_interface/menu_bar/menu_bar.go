@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"kaijuengine.com/automation/session"
@@ -22,6 +23,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/editor/editor_plugin"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/engine/ui"
@@ -94,7 +96,10 @@ func (b *MenuBar) Initialize(host *engine.Host, handler MenuBarHandler) error {
 func (b *MenuBar) RebuildWorkspaceTabs(tabs []WorkspaceTab, activeID string) {
 	defer tracing.NewRegion("MenuBar.RebuildWorkspaceTabs").End()
 	b.tabs = make([]WorkspaceTab, len(tabs))
-	copy(b.tabs, tabs)
+	for i, tab := range tabs {
+		tab.DisplayName = common_workspace.WorkspaceLabel(b.host.Messages, tab.ID, tab.DisplayName)
+		b.tabs[i] = tab
+	}
 	b.activeTabID = activeID
 	if err := b.renderDocument(); err != nil {
 		slog.Error("failed to rebuild menu bar tabs", "error", err)
@@ -135,7 +140,7 @@ func (b *MenuBar) renderDocument() error {
 	}
 	tplData := menuBarTemplateData{
 		ShowGrid:      b.handler.Settings().ShowGrid,
-		WorkspaceTabs: b.tabs,
+		WorkspaceTabs: append([]WorkspaceTab(nil), b.tabs...),
 		ActiveTabID:   b.activeTabID,
 		ToolGroups:    b.toolGroups(),
 	}
@@ -274,7 +279,7 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	if pop.Attribute("id") == "editPopup" {
 		if history, ok := b.handler.(interface{ HistoryLabels() (string, string) }); ok {
 			undo, redo := history.HistoryLabels()
-			for id, label := range map[string]string{"menuUndo": "Undo " + undo, "menuRedo": "Redo " + redo} {
+			for id, label := range map[string]string{"menuUndo": historyCaption(b.host.Messages, false, undo), "menuRedo": historyCaption(b.host.Messages, true, redo)} {
 				entry, _ := b.doc.GetElementById(id)
 				entry.InnerLabel().SetText(label)
 			}
@@ -282,9 +287,9 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	}
 	if pop.Attribute("id") == "filePopup" {
 		entry, _ := b.doc.GetElementById("projectEngine")
-		label := "Project engine..."
+		label := b.host.Messages.Label("editor.projectEngine", "Project engine...")
 		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
-			label = "Project engine (" + cfg.Mode + ")..."
+			label = strings.TrimSuffix(label, "...") + " (" + engineModeLabel(b.host.Messages, cfg.Mode) + ")..."
 		}
 		entry.InnerLabel().SetText(label)
 	}
@@ -292,9 +297,9 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 		display, _ := b.doc.GetElementById("viewportDisplay")
 		display.UI.SetVisibility(b.handler.StageView().OnOpenDisplay != nil)
 		grid, _ := b.doc.GetElementById("toggleGrid")
-		label := "Show Grid"
+		label := b.host.Messages.Label("editor.showGrid", "Show Grid")
 		if b.handler.StageView().IsGridVisible() {
-			label = "Hide Grid"
+			label = b.host.Messages.Label("editor.hideGrid", "Hide Grid")
 		}
 		grid.InnerLabel().SetText(label)
 	}
@@ -390,11 +395,11 @@ func (b *MenuBar) clickCreateHtmlUi(*document.Element) {
 	b.hidePopups()
 	b.handler.BlurInterface()
 	input_prompt.Show(b.uiMan.Host, input_prompt.Config{
-		Title:       "Name your HTML file",
-		Description: "Give a friendly name to your html file",
-		Placeholder: "Name...",
-		ConfirmText: "Create",
-		CancelText:  "Cancel",
+		Title:       b.uiMan.Host.Messages.Label("editor.shared.htmlTitle", "Name your HTML file"),
+		Description: b.uiMan.Host.Messages.Label("editor.shared.htmlPrompt", "Give a friendly name to your html file"),
+		Placeholder: b.uiMan.Host.Messages.Label("editor.namePlaceholder", "Name..."),
+		ConfirmText: b.uiMan.Host.Messages.Label("editor.create", "Create"),
+		CancelText:  b.uiMan.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnCancel:    b.handler.FocusInterface,
 		OnConfirm: func(name string) {
 			b.handler.FocusInterface()
@@ -407,11 +412,11 @@ func (b *MenuBar) clickCreateCssStylesheet(*document.Element) {
 	b.hidePopups()
 	b.handler.BlurInterface()
 	input_prompt.Show(b.uiMan.Host, input_prompt.Config{
-		Title:       "Name your CSS file",
-		Description: "Give a friendly name to your css file",
-		Placeholder: "Name...",
-		ConfirmText: "Create",
-		CancelText:  "Cancel",
+		Title:       b.uiMan.Host.Messages.Label("editor.shared.cssTitle", "Name your CSS file"),
+		Description: b.uiMan.Host.Messages.Label("editor.shared.cssPrompt", "Give a friendly name to your css file"),
+		Placeholder: b.uiMan.Host.Messages.Label("editor.namePlaceholder", "Name..."),
+		ConfirmText: b.uiMan.Host.Messages.Label("editor.create", "Create"),
+		CancelText:  b.uiMan.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnCancel:    b.handler.FocusInterface,
 		OnConfirm: func(name string) {
 			b.handler.FocusInterface()
@@ -462,7 +467,7 @@ func (b *MenuBar) applyRunStageProgress() {
 	if b.runStageLabel == "" {
 		b.doc.SetElementClasses(button)
 		icon.InnerLabel().SetText("\ue037")
-		label.InnerLabel().SetText("Run stage")
+		label.InnerLabel().SetText(b.host.Messages.Label("editor.run", "Run stage"))
 	} else {
 		b.doc.SetElementClasses(button, "busy")
 		icon.InnerLabel().SetText("\ue88b")
@@ -483,7 +488,7 @@ func (b *MenuBar) clickExportProject(*document.Element) {
 	b.hidePopups()
 	b.handler.BlurInterface()
 	file_browser.Show(b.uiMan.Host, file_browser.Config{
-		Title:        "Export project to...",
+		Title:        b.host.Messages.Label("editor.enginePrompt.export", "Export project to..."),
 		StartingPath: b.handler.ProjectFileSystem().FullPath(""),
 		OnlyFolders:  true,
 		OnConfirm: func(paths []string) {
@@ -625,7 +630,7 @@ func (b *MenuBar) clickCreatePluginProject(*document.Element) {
 	}
 	b.handler.BlurInterface()
 	_, err = file_browser.Show(b.uiMan.Host, file_browser.Config{
-		Title:        "Choose an empty folder inside the plugins folder",
+		Title:        b.host.Messages.Label("editor.enginePrompt.plugin", "Choose an empty folder inside the plugins folder"),
 		StartingPath: folder,
 		OnlyFolders:  true,
 		OnConfirm: func(paths []string) {
@@ -656,9 +661,9 @@ func (b *MenuBar) clickToggleGrid(e *document.Element) {
 	b.handler.SetGridVisible(visible)
 	if lbl := e.InnerLabel(); lbl != nil {
 		if visible {
-			lbl.SetText("Hide Grid")
+			lbl.SetText(b.host.Messages.Label("editor.hideGrid", "Hide Grid"))
 		} else {
-			lbl.SetText("Show Grid")
+			lbl.SetText(b.host.Messages.Label("editor.showGrid", "Show Grid"))
 		}
 	}
 	b.hidePopups()

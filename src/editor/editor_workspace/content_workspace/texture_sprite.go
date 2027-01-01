@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -52,25 +53,33 @@ func HasExpandableSprites(cc *db.CachedContent) bool {
 	return len(cc.Config.Texture.Sprites) > 0 || len(cc.Config.Texture.Animations) > 0
 }
 
-func formatTextureSpriteSummary(meta *textures.TextureMeta) string {
+func formatTextureSpriteSummary(messages *localization.Messages, meta *textures.TextureMeta) string {
 	if meta.IsEmpty() {
-		return "No nine-slice or sprites configured"
+		return messages.Label("editor.content.noNineSliceOrSpritesConfigured", "No nine-slice or sprites configured")
 	}
 	var parts []string
 	if meta.NineSlice.HasBorders() {
 		ns := meta.NineSlice
-		parts = append(parts, fmt.Sprintf("9-slice (%d,%d,%d,%d)", ns.Left, ns.Top, ns.Right, ns.Bottom))
+		parts = append(parts, fmt.Sprintf("%s (%d,%d,%d,%d)", messages.Label("editor.content.nineSlice", "Nine-Slice"), ns.Left, ns.Top, ns.Right, ns.Bottom))
 	}
 	if len(meta.Sprites) > 0 {
-		parts = append(parts, fmt.Sprintf("%d sprites", len(meta.Sprites)))
+		count := fmt.Sprintf("%d sprites", len(meta.Sprites))
+		if messages.Locale() != "" {
+			count = messages.Plural("editor.content.sprite.count", len(meta.Sprites), nil)
+		}
+		parts = append(parts, count)
 	} else if meta.IsSprite {
-		parts = append(parts, "Sprite")
+		parts = append(parts, messages.Label("editor.vfx.sprite", "Sprite"))
 	}
 	if len(meta.Animations) > 0 {
-		parts = append(parts, fmt.Sprintf("%d clips", len(meta.Animations)))
+		count := fmt.Sprintf("%d clips", len(meta.Animations))
+		if messages.Locale() != "" {
+			count = messages.Plural("editor.content.sprite.clipCount", len(meta.Animations), nil)
+		}
+		parts = append(parts, count)
 	}
 	if len(parts) == 0 {
-		return "No nine-slice or sprites configured"
+		return messages.Label("editor.content.noNineSliceOrSpritesConfigured", "No nine-slice or sprites configured")
 	}
 	return strings.Join(parts, " • ")
 }
@@ -83,7 +92,7 @@ func (w *ContentWorkspace) showTextureSpriteSettings(cc db.CachedContent) {
 	}
 	isSprite := cc.Config.Texture != nil && cc.Config.Texture.IsSprite
 	w.el("textureIsSprite").UI.ToCheckbox().SetCheckedWithoutEvent(isSprite)
-	w.el("textureSpriteSummary").InnerLabel().SetText(formatTextureSpriteSummary(cc.Config.Texture))
+	w.el("textureSpriteSummary").InnerLabel().SetText(formatTextureSpriteSummary(w.Host.Messages, cc.Config.Texture))
 }
 
 func (w *ContentWorkspace) toggleTextureIsSprite(e *document.Element) {
@@ -264,7 +273,7 @@ func (w *ContentWorkspace) setupSpriteChildEntry(e *document.Element, cc *db.Cac
 	e.SetAttribute("data-has-submeshes", "false")
 	w.Doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].InnerLabel().SetText(sp.Name)
-	e.Children[4].InnerLabel().SetText("Sprite")
+	e.Children[4].InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.sprite", "Sprite"))
 	w.setMeshExpandVisible(e, false)
 	if tex != nil {
 		ApplySpriteUVPreview(entryPreview(e).UIPanel, tex, isTransparent, sp)
@@ -281,8 +290,8 @@ func (w *ContentWorkspace) setupAnimChildEntry(e *document.Element, cc *db.Cache
 	e.SetAttribute("data-expanded", "")
 	e.SetAttribute("data-has-submeshes", "false")
 	w.Doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
-	e.Children[1].InnerLabel().SetText(fmt.Sprintf("%s (%df)", anim.Name, len(anim.Frames)))
-	e.Children[4].InnerLabel().SetText("Clip")
+	e.Children[1].InnerLabel().SetText(anim.Name + " (" + w.Host.Messages.FormatLabel("editor.content.sprite.frameBadge", "{count}f", localization.Args{"count": len(anim.Frames)}) + ")")
+	e.Children[4].InnerLabel().SetText(w.Host.Messages.Label("editor.anim.clip", "Clip"))
 	w.setMeshExpandVisible(e, false)
 	if tex != nil && len(anim.Frames) > 0 {
 		if sp, ok := cc.Config.Texture.SpriteByKey(anim.Frames[0].SpriteKey); ok {

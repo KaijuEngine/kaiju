@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/syntax"
+	"kaijuengine.com/localization"
 )
 
 func (w *UIWorkspace) initMotion() {
@@ -44,7 +45,7 @@ func (w *UIWorkspace) initMotion() {
 func (w *UIWorkspace) motionDuration() (int, bool) {
 	d, err := strconv.Atoi(w.input("dsDuration"))
 	if err != nil || d < 1 || d > 60000 {
-		w.status("Use a duration of 1 to 60000 milliseconds.")
+		w.status(w.Host.Messages.Label("editor.studio.useADurationOf1To", "Use a duration of 1 to 60000 milliseconds."))
 		return 0, false
 	}
 	return d, true
@@ -106,18 +107,18 @@ func (w *UIWorkspace) motionBind(effect string) {
 	var edits []authoring.StudioEdit
 	if effect != "" {
 		if found {
-			w.status("Choose a new timeline name to keep existing keyframes.")
+			w.status(w.Host.Messages.Label("editor.studio.chooseANewTimelineNameTo", "Choose a new timeline name to keep existing keyframes."))
 			return
 		}
 		edits = motionPreset(name, effect)
 	} else if !found {
-		w.status("Set keyframes for this timeline before binding.")
+		w.status(w.Host.Messages.Label("editor.studio.setKeyframesForThisTimelineBefore", "Set keyframes for this timeline before binding."))
 		return
 	}
 	value := fmt.Sprintf("%s %dms %s both", name, ms, w.input("dsEase"))
 	bind := w.styleEdits(w.selected, "animation", value)
 	if len(bind) == 0 {
-		w.status("Select a layer to animate.")
+		w.status(w.Host.Messages.Label("editor.studio.selectALayerToAnimate", "Select a layer to animate."))
 		return
 	}
 	w.edit(append(edits, bind...))
@@ -174,7 +175,7 @@ func (w *UIWorkspace) selectKey(k motionKey) {
 func (w *UIWorkspace) stepKey(delta int) {
 	keys := w.design.keys
 	if len(keys) == 0 {
-		w.status("No editable keys on this timeline.")
+		w.status(w.Host.Messages.Label("editor.studio.noEditableKeysOnThisTimeline", "No editable keys on this timeline."))
 		return
 	}
 	i := slices.IndexFunc(keys, func(k motionKey) bool {
@@ -203,9 +204,9 @@ func (w *UIWorkspace) rebuildMarkers() {
 		}
 		group := d.keys[i:j]
 		button := w.Doc.DuplicateElementToParentWithoutApplyStyles(w.element("dsMarkTemplate"), rail)
-		help := fmt.Sprintf("Seek to %s and load %s = %s for editing.", group[0].selector, group[0].property, group[0].value)
+		help := w.Host.Messages.FormatLabel("editor.studio.reportSeek", "Seek to {time} and load {property} = {value} for editing.", localization.Args{"time": group[0].selector, "property": group[0].property, "value": group[0].value})
 		if len(group) > 1 {
-			help = fmt.Sprintf("Seek to %s. Load the current property if keyed here, otherwise load %s.", group[0].selector, group[0].property)
+			help = w.Host.Messages.FormatLabel("editor.studio.reportSeekMany", "Seek to {time}. Load the current property if keyed here, otherwise load {property}.", localization.Args{"time": group[0].selector, "property": group[0].property})
 		}
 		button.SetAttribute("title", help)
 		w.tooltips.BindRow(button)
@@ -236,7 +237,7 @@ func (w *UIWorkspace) motionKeys() {
 		fmt.Fprintf(&b, "%s    %s  %s\n", k.selector, k.property, k.value)
 	}
 	if b.Len() == 0 {
-		b.WriteString("Set a key or use a preset to start a timeline.")
+		b.WriteString(w.Host.Messages.Label("editor.studio.reportTimelineStart", "Set a key or use a preset to start a timeline."))
 	}
 	w.element("dsKeys").UI.ToTextArea().SetTextWithoutEvent(b.String())
 }

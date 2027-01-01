@@ -120,7 +120,7 @@ func (o *OrientationWidget) draw(l orientationLayout) {
 		side := l.target(l.hover)
 		for _, view := range viewSides {
 			if view.sign == side {
-				c.label(l.center.Subtract(matrix.Vec2{0, orientationRadius + 18}.Scale(s)), view.name+"  "+side, matrix.ColorWhite())
+				c.label(l.center.Subtract(matrix.Vec2{0, orientationRadius + 18}.Scale(s)), c.featureLabel(view.name)+"  "+side, matrix.ColorWhite())
 				break
 			}
 		}

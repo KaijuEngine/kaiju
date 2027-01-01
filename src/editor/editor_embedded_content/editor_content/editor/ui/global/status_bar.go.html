@@ -45,37 +45,37 @@
 	<body>
 		<div id="bar">
 			<div class="msg">
-				<div class="logCount" title="Errors since clear" data-level="error" onclick="openLogWindow">
+				<div class="logCount" title="{{t "editor.errorsTip" "Errors since clear"}}" data-level="error" onclick="openLogWindow">
 					<span class="icon">&#xE000;</span><span id="errorCount">0</span>
 				</div>
-				<div class="logCount" title="Warnings since clear" data-level="warn" onclick="openLogWindow">
+				<div class="logCount" title="{{t "editor.warningsTip" "Warnings since clear"}}" data-level="warn" onclick="openLogWindow">
 					<span class="icon">&#xE002;</span><span id="warnCount">0</span>
 				</div>
-				<div class="logCount" title="Information and debug since clear" data-level="info" onclick="openLogWindow">
+				<div class="logCount" title="{{t "editor.infoTip" "Information and debug since clear"}}" data-level="info" onclick="openLogWindow">
 					<span class="icon">&#xE88E;</span><span id="infoCount">0</span>
 				</div>
-				<span id="log" onclick="openLogWindow">No logs</span>
+				<span id="log" onclick="openLogWindow">{{t "editor.noLogs" "No logs"}}</span>
 			</div>
 		</div>
 		<div id="logPopup" onmiss="closePopup">
 			<div class="edPanelTitle">
-				<span class="logTitle">Editor log</span>
-				<input id="logSearch" type="text" placeholder="Search recent messages" onchange="searchLogs" />
-				<button class="icon" id="closeLog" title="Close" onclick="closePopup">&#xE5CD;</button>
+				<span class="logTitle">{{t "editor.editorLog" "Editor log"}}</span>
+				<input id="logSearch" type="text" placeholder="{{t "editor.logSearch" "Search recent messages"}}" onchange="searchLogs" />
+				<button class="icon" id="closeLog" title="{{t "editor.close" "Close"}}" onclick="closePopup">&#xE5CD;</button>
 			</div>
 			<div class="logTools">
-    <button group="logLevels" id="allLogs" onclick="filterLogs" data-level="">All</button>
-    <button group="logLevels" onclick="filterLogs" data-level="error">Errors</button>
-    <button group="logLevels" onclick="filterLogs" data-level="warn">Warnings</button>
-    <button group="logLevels" onclick="filterLogs" data-level="info">Info</button>
-    <input type="checkbox" id="collapseLogs" onchange="collapseLogs" /><span>Collapse</span>
-    <input type="checkbox" id="autoScrollLogs" onchange="autoScrollLogs" /><span>Auto-scroll</span>
-    <button id="copyLogs" onclick="copyLogs" title="Copy the displayed rows (up to 100 messages)">Copy visible</button>
-    <button id="clearLogs" onclick="clearLogs" title="Clear all editor messages and counters. Log files are kept.">Clear</button>
+    <button group="logLevels" id="allLogs" onclick="filterLogs" data-level="">{{t "editor.all" "All"}}</button>
+    <button group="logLevels" onclick="filterLogs" data-level="error">{{t "editor.errors" "Errors"}}</button>
+    <button group="logLevels" onclick="filterLogs" data-level="warn">{{t "editor.warnings" "Warnings"}}</button>
+    <button group="logLevels" onclick="filterLogs" data-level="info">{{t "editor.info" "Info"}}</button>
+    <input type="checkbox" id="collapseLogs" onchange="collapseLogs" /><span>{{t "editor.collapseLogs" "Collapse"}}</span>
+    <input type="checkbox" id="autoScrollLogs" onchange="autoScrollLogs" /><span>{{t "editor.autoScroll" "Auto-scroll"}}</span>
+    <button id="copyLogs" onclick="copyLogs" title="{{t "editor.copyLogHelp" "Copy the displayed rows (up to 100 messages)"}}">{{t "editor.copyLogs" "Copy visible"}}</button>
+    <button id="clearLogs" onclick="clearLogs" title="{{t "editor.clearLogHelp" "Clear all editor messages and counters. Log files are kept."}}">{{t "editor.clear" "Clear"}}</button>
    </div>
-   <div id="emptyLog">No messages in this view.</div>
+   <div id="emptyLog">{{t "editor.noMessages" "No messages in this view."}}</div>
    <div id="logList">
-				<div id="logEntryTemplate" class="logLine" oncontextmenu="rightClickLogEntry">Logs...</div>
+				<div id="logEntryTemplate" class="logLine" oncontextmenu="rightClickLogEntry">{{t "editor.logs" "Logs"}}</div>
 			</div>
 		</div>
 	</body>

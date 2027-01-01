@@ -11,23 +11,23 @@ import (
 func TestConfiguredBackend(t *testing.T) {
 	if runtime.GOOS == "js" {
 		t.Setenv("KAIJU_RENDERER", BackendD3D12)
-		if configuredBackend() != BackendWebGPU {
+		if ConfiguredBackend() != BackendWebGPU {
 			t.Fatal("web builds must always use WebGPU")
 		}
 		return
 	}
 	t.Setenv("KAIJU_RENDERER", "")
-	if configuredBackend() != BackendVulkan {
+	if ConfiguredBackend() != BackendVulkan {
 		t.Fatal("the default renderer must be Vulkan")
 	}
 	original := defaultBackend
 	t.Cleanup(func() { defaultBackend = original })
-	defaultBackend = BackendD3D12
-	if configuredBackend() != BackendD3D12 {
+	SetDefaultBackend(BackendD3D12)
+	if ConfiguredBackend() != BackendD3D12 {
 		t.Fatal("ignored the renderer embedded in the game")
 	}
 	t.Setenv("KAIJU_RENDERER", BackendVulkan)
-	if configuredBackend() != BackendVulkan {
+	if ConfiguredBackend() != BackendVulkan {
 		t.Fatal("ignored the runtime override")
 	}
 }

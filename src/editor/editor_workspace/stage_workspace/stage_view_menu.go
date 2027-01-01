@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -29,54 +30,78 @@ type viewMenuPage struct {
 	Rows []viewMenuRow
 }
 
-func stageViewPages() []viewMenuPage {
+func viewModeLabel(m *localization.Messages, name string) string {
+	switch name {
+	case "Shaded":
+		return m.Label("editor.shaded", "Shaded")
+	case "Wireframe":
+		return m.Label("editor.stage.wire", "Wireframe")
+	case "Original":
+		return m.Label("editor.stage.original", "Original")
+	case "Clusters":
+		return m.Label("editor.stage.clusters", "Clusters")
+	case "Groups":
+		return m.Label("editor.stage.groups", "Groups")
+	case "Detail":
+		return m.Label("editor.stage.detail", "Detail")
+	case "Error":
+		return m.Label("editor.stage.error", "Error")
+	case "Residency":
+		return m.Label("editor.stage.residency", "Residency")
+	case "Culling":
+		return m.Label("editor.stage.culling", "Culling")
+	}
+	return name
+}
+func stageViewPages(m *localization.Messages) []viewMenuPage {
 	const tint = "" // Standard glyphs inherit the editor palette.
-	stats := viewMenuRow{"Stats", "Geometry statistics", "\uE24B", tint, "", "Show geometry statistics for this viewport, including triangle counts and streaming activity."}
+	stats := viewMenuRow{"Stats", m.Label("editor.stage.stats", "Geometry statistics"), "\uE24B", tint, "", m.Label("editor.stage.statsHelp", "Show geometry statistics for this viewport, including triangle counts and streaming activity.")}
 	main := viewMenuPage{"viewMain", []viewMenuRow{
-		{"Shaded", "Shaded", "\uE40A", tint, "View mode", "Draw surfaces with their materials and lighting. Hover to preview and click to keep this view."},
-		{"Wireframe", "Wireframe", "\uE53B", tint, "", "Show mesh triangle edges in place of filled surfaces. Hover to preview and click to keep this view."},
-		{"Geometry", "Virtualized geometry", "\uE86B", tint, "", "Inspect how virtualized meshes are divided, streamed and selected for drawing."},
-		{"PinPreset", "Pin preview", "\uE3B0", tint, "Game preview", "Pin the main camera at the active Stage or project aspect ratio. Choose again to unpin."},
-		{"GamePresets", "Project previews", "\uE5CC", tint, "", "Choose shared and Stage preview presets or test a fixed size."},
-		{"LiveGame", "Live game and HUD", "\uE5CC", tint, "", "Open controls for previewing the running game and its HUD in Stage."},
-		{"Collision", "Collision", "\uE3E0", tint, "Overlays", "Overlay physics collision shapes to compare them with visible meshes."},
-		{"NavigationTools", "Navigation tools", "\uE55B", tint, "", "Bake navigation, inspect cuts and probe paths across the Stage."},
-		{"Navigation", "Slope preview", "\uE3F7", tint, "", "Highlight upward-facing mesh surfaces within 45 degrees of horizontal. This slope preview does not check reachability."},
+		{"Shaded", m.Label("editor.shaded", "Shaded"), "\uE40A", tint, m.Label("editor.stage.viewMode", "View mode"), m.Label("editor.stage.shadedHelp", "Draw surfaces with their materials and lighting. Hover to preview and click to keep this view.")},
+		{"Wireframe", m.Label("editor.stage.wire", "Wireframe"), "\uE53B", tint, "", m.Label("editor.stage.wireHelp", "Show mesh triangle edges in place of filled surfaces. Hover to preview and click to keep this view.")},
+		{"Geometry", m.Label("editor.stage.geometry", "Virtualized geometry"), "\uE86B", tint, "", m.Label("editor.stage.geometryHelp", "Inspect how virtualized meshes are divided, streamed and selected for drawing.")},
+		{"PinPreset", m.Label("editor.stage.pin", "Pin preview"), "\uE3B0", tint, m.Label("editor.stage.gamePreview", "Game preview"), m.Label("editor.stage.pinHelp", "Pin the main camera at the active Stage or project aspect ratio. Choose again to unpin.")},
+		{"GamePresets", m.Label("editor.stage.presets", "Project previews"), "\uE5CC", tint, "", m.Label("editor.stage.presetsHelp", "Choose shared and Stage preview presets or test a fixed size.")},
+		{"LiveGame", m.Label("editor.stage.live", "Live game and HUD"), "\uE5CC", tint, "", m.Label("editor.stage.liveHelp", "Open controls for previewing the running game and its HUD in Stage.")},
+		{"Collision", m.Label("editor.stage.collision", "Collision"), "\uE3E0", tint, m.Label("editor.stage.overlays", "Overlays"), m.Label("editor.stage.collisionHelp", "Overlay physics collision shapes to compare them with visible meshes.")},
+		{"NavigationTools", m.Label("editor.stage.navigationTools", "Navigation tools"), "\uE55B", tint, "", m.Label("editor.stage.navigationHelp", "Bake navigation, inspect cuts and probe paths across the Stage.")},
+		{"Navigation", m.Label("editor.stage.slope", "Slope preview"), "\uE3F7", tint, "", m.Label("editor.stage.slopeHelp", "Highlight upward-facing mesh surfaces within 45 degrees of horizontal. This slope preview does not check reachability.")},
 		stats,
-		{"Reset", "Reset view", "\uE042", tint, "", "Restore shaded view and the grid, clear diagnostic overlays and comparison, unfreeze geometry and close game previews."},
+		{"Reset", m.Label("editor.stage.resetView", "Reset view"), "\uE042", tint, "", m.Label("editor.stage.resetViewHelp", "Restore shaded view and the grid, clear diagnostic overlays and comparison, unfreeze geometry and close game previews.")},
 	}}
 	geometry := viewMenuPage{"viewGeometry", []viewMenuRow{
-		{"Back", "Virtualized geometry", "\uE5CB", tint, "", "Return to the main view menu without changing the current view."},
+		{"Back", m.Label("editor.stage.geometry", "Virtualized geometry"), "\uE5CB", tint, "", m.Label("editor.stage.backHelp", "Return to the main view menu without changing the current view.")},
 	}}
 	for i, mode := range []struct{ color, help string }{
-		{"#EF9A70", "Give each selected triangle cluster a distinct color to show cluster boundaries."},
-		{"#C39AEA", "Color clusters in the same geometry group alike to show group boundaries."},
-		{"#8CA5FF", "Show hierarchy depth. Shallow levels are red and deeper levels shift toward blue."},
-		{"#F27C6E", "Show projected geometric error relative to the pixel error budget. Larger errors shift from green toward red."},
-		{"#57D79A", "Mark groups that exceed the requested pixel error in red and those within budget in green."},
-		{"#B1D66C", "Show the visibility test for geometry groups. Green groups pass and red groups fail."},
+		{"#EF9A70", m.Label("editor.stage.clustersHelp", "Give each selected triangle cluster a distinct color to show cluster boundaries.")},
+		{"#C39AEA", m.Label("editor.stage.groupsHelp", "Color clusters in the same geometry group alike to show group boundaries.")},
+		{"#8CA5FF", m.Label("editor.stage.detailHelp", "Show hierarchy depth. Shallow levels are red and deeper levels shift toward blue.")},
+		{"#F27C6E", m.Label("editor.stage.errorHelp", "Show projected geometric error relative to the pixel error budget. Larger errors shift from green toward red.")},
+		{"#57D79A", m.Label("editor.stage.residencyHelp", "Mark groups that exceed the requested pixel error in red and those within budget in green.")},
+		{"#B1D66C", m.Label("editor.stage.cullingHelp", "Show the visibility test for geometry groups. Green groups pass and red groups fail.")},
 	} {
 		name := (rendering.GeometryClusters + rendering.GeometryViewMode(i)).String()
-		geometry.Rows = append(geometry.Rows, viewMenuRow{name, name, "\uE3EC", mode.color, "", mode.help})
+		geometry.Rows = append(geometry.Rows, viewMenuRow{name, viewModeLabel(m, name), "\uE3EC", mode.color, "", mode.help})
 	}
 	geometry.Rows = append(geometry.Rows,
-		viewMenuRow{"Original", "Original", "\uE53B", tint, "", "Show original mesh geometry instead of the virtualized level of detail."},
-		viewMenuRow{"Freeze", "Freeze selection", "\uE034", tint, "", "Hold the current virtual geometry selection while moving the camera to inspect it."}, stats)
+		viewMenuRow{"Original", m.Label("editor.stage.original", "Original"), "\uE53B", tint, "", m.Label("editor.stage.originalHelp", "Show original mesh geometry instead of the virtualized level of detail.")},
+		viewMenuRow{"Freeze", m.Label("editor.stage.freezeSelection", "Freeze selection"), "\uE034", tint, "", m.Label("editor.stage.freezeHelp", "Hold the current virtual geometry selection while moving the camera to inspect it.")}, stats)
 	live := viewMenuPage{"viewLive", []viewMenuRow{
-		{"Back", "Live game and HUD", "\uE5CB", tint, "", "Return to the main view menu without changing the current view."},
-		{"stage.runLiveGame", "Run with live preview", "\uE037", tint, "Game", "Launch the game with a live preview of its camera and HUD inside Stage."},
-		{"stage.liveGamePreview", "Attach to running game", "\uE895", tint, "", "Connect the preview to a running game that is sending live frames."},
-		{"stage.gamePreviewGuides", "Safe area", "\uE3B0", tint, "Preview", "Overlay safe area guides on the game preview to check HUD margins."},
-		{"stage.copyGameCamera", "Copy camera to Stage", "\uE14D", tint, "", "Match the Stage view to the camera pose from the running game."},
-		{"stage.stopGamePreview", "Close preview", "\uE5CD", tint, "", "Close the live preview and return to the Stage viewport."},
+		{"Back", m.Label("editor.stage.live", "Live game and HUD"), "\uE5CB", tint, "", m.Label("editor.stage.backHelp", "Return to the main view menu without changing the current view.")},
+		{"stage.runLiveGame", m.Label("editor.stage.runLive", "Run with live preview"), "\uE037", tint, m.Label("editor.stage.game", "Game"), m.Label("editor.stage.runLiveHelp", "Launch the game with a live preview of its camera and HUD inside Stage.")},
+		{"stage.liveGamePreview", m.Label("editor.stage.attachGame", "Attach to running game"), "\uE895", tint, "", m.Label("editor.stage.attachHelp", "Connect the preview to a running game that is sending live frames.")},
+		{"stage.gamePreviewGuides", m.Label("editor.stage.safe", "Safe area"), "\uE3B0", tint, m.Label("editor.stage.preview", "Preview"), m.Label("editor.stage.safeHelp", "Overlay safe area guides on the game preview to check HUD margins.")},
+		{"stage.copyGameCamera", m.Label("editor.stage.copyCamera", "Copy camera to Stage"), "\uE14D", tint, "", m.Label("editor.stage.copyCameraHelp", "Match the Stage view to the camera pose from the running game.")},
+		{"stage.stopGamePreview", m.Label("editor.stage.closePreview", "Close preview"), "\uE5CD", tint, "", m.Label("editor.stage.closePreviewHelp", "Close the live preview and return to the Stage viewport.")},
 	}}
 	presets := viewMenuPage{"viewPresets", []viewMenuRow{
-		{"Back", "Project previews", "\uE5CB", tint, "", "Return to view mode."},
-		{"SharedPreset", "Shared", "\uE3B0", tint, "Next preset", "Cycle shared preview presets. Add named ratios in Project Settings under Display."},
-		{"StagePreset", "Stage only", "\uE3B0", tint, "", "Override this workspace only. Cycle back to Shared to clear."},
-		{"GameWide", "16:9", "\uE3B0", tint, "Fixed test sizes", "Pin the game camera preview at 1280 by 720. Choose again to unpin it."},
-		{"GameClassic", "4:3", "\uE3B0", tint, "", "Pin the game camera preview at 1024 by 768. Choose again to unpin it."},
+		{"Back", m.Label("editor.stage.presets", "Project previews"), "\uE5CB", tint, "", m.Label("editor.stage.returnView", "Return to view mode.")},
+		{"SharedPreset", m.Label("editor.stage.shared", "Shared"), "\uE3B0", tint, m.Label("editor.stage.nextPreset", "Next preset"), m.Label("editor.stage.sharedHelp", "Cycle shared preview presets. Add named ratios in Project Settings under Display.")},
+		{"StagePreset", m.Label("editor.stage.stageOnly", "Stage only"), "\uE3B0", tint, "", m.Label("editor.stage.stageOnlyHelp", "Override this workspace only. Cycle back to Shared to clear.")},
+		{"GameWide", "16:9", "\uE3B0", tint, m.Label("editor.stage.testSizes", "Fixed test sizes"), m.Label("editor.stage.wide", "Pin the game camera preview at 1280 by 720. Choose again to unpin it.")},
+		{"GameClassic", "4:3", "\uE3B0", tint, "", m.Label("editor.stage.classic", "Pin the game camera preview at 1024 by 768. Choose again to unpin it.")},
 	}}
+
 	return []viewMenuPage{main, geometry, live, presets}
 }
 
@@ -134,7 +159,7 @@ func (w *StageWorkspace) showViewPage(id string) {
 	m.rows = w.Doc.GetElementsByGroup(id)
 	m.focus = nil
 	m.page.UI.Show()
-	w.viewElement("modeCamera").InnerLabel().SetText(m.kind.Label())
+	w.viewElement("modeCamera").InnerLabel().SetText(w.viewportLabel(m.kind))
 	w.styleViewMenu()
 }
 
@@ -177,7 +202,8 @@ func (w *StageWorkspace) updateViewToolbar(active func(*document.Element, bool))
 	if view.GeometryFrozen() {
 		glyph = "\uE034"
 	}
-	w.viewElement("modeName").InnerLabel().SetText(name)
+	caption := viewModeLabel(w.Host.Messages, name)
+	w.viewElement("modeName").InnerLabel().SetText(caption)
 	w.viewElement("modeGlyph").InnerLabel().SetText(glyph)
 	trigger := w.viewElement("stageViewMode")
 	on := name != "Shaded" || w.viewMenu.page != nil || o.collision || o.navigation || view.GeometryFrozen()
@@ -199,15 +225,16 @@ func (w *StageWorkspace) updateViewToolbar(active func(*document.Element, bool))
 	}
 }
 
-func previewPinTitle(ratio display.Size) string {
+func previewPinTitle(ratio display.Size, m *localization.Messages) string {
+	title := m.Label("editor.stage.pin", "Pin preview")
 	if !ratio.Valid() {
-		return "Pin preview  16:9"
+		return title + "  16:9"
 	}
 	a, b := ratio.Width, ratio.Height
 	for b != 0 {
 		a, b = b, a%b
 	}
-	return fmt.Sprintf("Pin preview  %d:%d", ratio.Width/a, ratio.Height/a)
+	return fmt.Sprintf("%s  %d:%d", title, ratio.Width/a, ratio.Height/a)
 }
 
 func (w *StageWorkspace) styleViewMenu() {
@@ -238,11 +265,11 @@ func (w *StageWorkspace) styleViewMenu() {
 		switch key {
 		case "SharedPreset", "StagePreset", "PinPreset":
 			p := w.ed.Project()
-			title := previewPinTitle(p.PreviewRatio(&p.Preview.Stage))
+			title := previewPinTitle(p.PreviewRatio(&p.Preview.Stage), w.Host.Messages)
 			if key == "SharedPreset" {
-				title = "Shared · " + cmp.Or(p.Preview.Shared, "Project")
+				title = w.Host.Messages.Label("editor.stage.shared", "Shared") + " · " + cmp.Or(p.Preview.Shared, w.Host.Messages.Label("editor.project", "Project"))
 			} else if key == "StagePreset" {
-				title = "Stage · " + cmp.Or(p.Preview.Stage, "Shared")
+				title = w.Host.Messages.Label("editor.stage", "Stage") + " · " + cmp.Or(p.Preview.Stage, w.Host.Messages.Label("editor.stage.shared", "Shared"))
 			}
 			w.viewElement(row.Attribute("id") + "-text").InnerLabel().SetText(title)
 		case "GamePresets":

@@ -24,7 +24,7 @@ func Options(s ms.State, id string) materialbuild.Options {
 	receiver := s.PBR && s.Blend == "opaque" && s.Doc.Domain == materials.DomainSurface &&
 		s.Doc.Outputs["color"] != "" && s.Doc.Outputs["opacity"] == "" && s.Doc.Outputs["surface"] == ""
 	return materialbuild.Options{
-		ID: id, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned,
+		ID: id, Topology: s.Topology, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned,
 		CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true, ReceiverPlane: receiver,
 	}
 }
@@ -35,44 +35,83 @@ var rendererStages materialbuild.StageCache
 // A packaged editor has no on-disk shader checkout. Each job owns its temporary
 // include directory so cancelling a preview cannot disturb a concurrent save.
 func Build(ctx context.Context, doc materials.Document, opt materialbuild.Options) (rendering.MaterialData, error) {
+	var batch Batch
+	defer batch.Close()
+	return batch.Build(ctx, doc, opt)
+}
+
+// Batch shares a single SDK snapshot across the materials in one import.
+// Use it sequentially and defer Close before the first Build.
+type Batch struct {
+	dir    string
+	digest [sha256.Size]byte
+}
+
+func (b *Batch) Close() {
+	if b.dir != "" {
+		os.RemoveAll(b.dir)
+		b.dir = ""
+	}
+}
+
+func (b *Batch) Build(ctx context.Context, doc materials.Document, opt materialbuild.Options) (rendering.MaterialData, error) {
 	if opt.IncludeDir != "" {
 		return materialbuild.Build(ctx, doc, opt)
 	}
+	if b.dir == "" {
+		if err := b.prepare(ctx); err != nil {
+			return rendering.MaterialData{}, err
+		}
+	}
+	opt.IncludeDir = b.dir
+	opt.StageCache = &rendererStages
+	opt.IncludeDigest = b.digest
+	return materialbuild.Build(ctx, doc, opt)
+}
+
+func (b *Batch) prepare(ctx context.Context) error {
 	const root = "editor/editor_embedded_content/editor_content/renderer/src"
-	var empty rendering.MaterialData
 	fs := project_file_system.EngineFS
 	if fs.EngineFileSystemInterface == nil {
-		return empty, fmt.Errorf("renderer SDK is unavailable")
+		// Direct content imports from a checkout have no editor bootstrap.
+		module, err := project_file_system.EditorModuleRoot()
+		if err != nil {
+			return err
+		}
+		fs.EngineFileSystemInterface = os.DirFS(module).(project_file_system.EngineFileSystemInterface)
 	}
 	entries, err := fs.ReadDir(root)
 	if err != nil {
-		return empty, err
+		return err
 	}
 	dir, err := os.MkdirTemp("", "kaiju-material-")
 	if err != nil {
-		return empty, err
+		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		if b.dir == "" {
+			os.RemoveAll(dir)
+		}
+	}()
 	headers := sha256.New()
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return empty, err
+			return err
 		}
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".glsl" {
 			continue
 		}
 		data, err := fs.ReadFile(root + "/" + entry.Name())
 		if err != nil {
-			return empty, err
+			return err
 		}
 		fmt.Fprintf(headers, "%s\x00%d\x00", entry.Name(), len(data))
 		headers.Write(data)
 		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0600); err != nil {
-			return empty, err
+			return err
 		}
 	}
-	opt.IncludeDir = dir
-	opt.StageCache = &rendererStages
-	copy(opt.IncludeDigest[:], headers.Sum(nil))
-	return materialbuild.Build(ctx, doc, opt)
+	b.dir = dir
+	copy(b.digest[:], headers.Sum(nil))
+	return nil
 }

@@ -25,6 +25,7 @@ import (
 	"kaijuengine.com/rendering/loaders"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/loaders/load_result"
+	"kaijuengine.com/rendering/textures"
 )
 
 func init() { addCategory(Mesh{}) }
@@ -34,6 +35,7 @@ func init() { addCategory(Mesh{}) }
 // are assigned to the meshes. The textures will be imported as dependencies.
 type Mesh struct{}
 type MeshConfig struct {
+	SceneNames []string `json:",omitempty"`
 	// Project-relative Blender export used by reviewed reimports.
 	ReimportSource      string `json:",omitempty"`
 	VirtualizedGeometry string `json:",omitempty"`
@@ -44,14 +46,16 @@ type MeshConfig struct {
 }
 
 type MeshSubmeshConfig struct {
-	Key      string
-	Name     string
-	Material string      `json:",omitempty"`
-	Missing  bool        `json:",omitempty"`
-	NodeName string      `json:",omitempty"`
-	Position matrix.Vec3 `json:",omitempty"`
-	Rotation matrix.Vec3 `json:",omitempty"`
-	Scale    matrix.Vec3 `json:",omitempty"`
+	StudioFactors    bool              `json:",omitempty"`
+	MaterialVariants map[string]string `json:",omitempty"`
+	Key              string
+	Name             string
+	Material         string      `json:",omitempty"`
+	Missing          bool        `json:",omitempty"`
+	NodeName         string      `json:",omitempty"`
+	Position         matrix.Vec3 `json:",omitempty"`
+	Rotation         matrix.Vec3 `json:",omitempty"`
+	Scale            matrix.Vec3 `json:",omitempty"`
 }
 
 // See the documentation for the interface [ContentCategory] to learn more about
@@ -359,13 +363,14 @@ func meshConfigSubmeshes(set kaiju_mesh.KaijuMeshSet, materials map[string]strin
 			}
 		}
 		out = append(out, MeshSubmeshConfig{
-			Key:      mesh.Key,
-			Name:     mesh.Name,
-			Material: mat,
-			NodeName: mesh.Node.Name,
-			Position: mesh.Node.Position,
-			Rotation: mesh.Node.Rotation,
-			Scale:    mesh.Node.Scale,
+			Key:              mesh.Key,
+			Name:             mesh.Name,
+			Material:         mat,
+			MaterialVariants: mesh.MaterialVariants,
+			NodeName:         mesh.Node.Name,
+			Position:         mesh.Node.Position,
+			Rotation:         mesh.Node.Rotation,
+			Scale:            mesh.Node.Scale,
 		})
 		seen[mesh.Key] = true
 	}
@@ -450,6 +455,9 @@ func meshTextureSourceCandidates(texKey, meshSrcPath string, fs *project_file_sy
 }
 
 func meshEmbeddedTextureExtension(data []byte) string {
+	if textures.IsKTX2(data) {
+		return ".ktx2"
+	}
 	if len(data) >= 4 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47 {
 		return ".png"
 	}

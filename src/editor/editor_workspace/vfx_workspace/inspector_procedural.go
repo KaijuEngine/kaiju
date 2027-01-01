@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"kaijuengine.com/engine/effects"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -81,7 +82,7 @@ func (w *Workspace) refreshProcedural(l *vfx.Layer) {
 		lo, hi := nodeLimits(m.Type)
 		buttons[3].UI.SetDisabled(field || n >= hi)
 		buttons[4].UI.SetDisabled(field || n <= lo)
-		label := "Point XYZ"
+		label := w.Host.Messages.Label("editor.vfx.inspector.pointXYZ", "Point XYZ")
 		if field {
 			side := 2
 			for side*side*side < n {
@@ -99,33 +100,33 @@ func (w *Workspace) refreshMotionHelp(kind string) {
 	var strength string
 	switch kind {
 	case "drag":
-		strength = "Sets the exponential velocity decay rate per second. Higher values slow particles faster. Zero leaves velocity unchanged."
+		strength = w.Host.Messages.Label("editor.vfx.inspector.setsTheExponentialVelocityDecayRate", "Sets the exponential velocity decay rate per second. Higher values slow particles faster. Zero leaves velocity unchanged.")
 	case "vortex":
-		strength = "Sets angular speed around the axis in radians per second. Negative values reverse rotation."
-		w.fx("Vortex").SetAttribute("title", "Sets the axis through the layer origin that particles orbit. Reversing this direction reverses the spin.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.setsAngularSpeedAroundTheAxis", "Sets angular speed around the axis in radians per second. Negative values reverse rotation.")
+		w.fx("Vortex").SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsTheAxisThroughTheLayer", "Sets the axis through the layer origin that particles orbit. Reversing this direction reverses the spin."))
 	case "oscillate":
-		strength = "Sets the amplitude of the oscillation in world units, measured from the underlying path to either extreme."
-		w.fx("Vortex").SetAttribute("title", "Sets the direction particles move back and forth along. Strength sets the distance.")
-		w.fx("RateRow").SetAttribute("title", "Sets the number of complete oscillations per second, up to 30.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.setsTheAmplitudeOfTheOscillation", "Sets the amplitude of the oscillation in world units, measured from the underlying path to either extreme.")
+		w.fx("Vortex").SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsTheDirectionParticlesMoveBack", "Sets the direction particles move back and forth along. Strength sets the distance."))
+		w.fx("RateRow").SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsTheNumberOfCompleteOscillations", "Sets the number of complete oscillations per second, up to 30."))
 	case "turbulence", "curl":
-		strength = "Scales the acceleration from the noise field. Higher values bend particle paths more strongly."
-		w.fx("RateRow").SetAttribute("title", "Sets noise cells per world unit. Higher values make the flow vary over shorter distances.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.scalesTheAccelerationFromTheNoise", "Scales the acceleration from the noise field. Higher values bend particle paths more strongly.")
+		w.fx("RateRow").SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsNoiseCellsPerWorldUnit", "Sets noise cells per world unit. Higher values make the flow vary over shorter distances."))
 	case "attract", "repel":
-		strength = "Sets acceleration toward the center for Attract or away from it for Repel, in units per second squared."
-		w.fx("ForceRadius").SetAttribute("title", "Sets the distance where acceleration falls to zero. Zero radius applies full strength at every distance.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.setsAccelerationTowardTheCenterFor", "Sets acceleration toward the center for Attract or away from it for Repel, in units per second squared.")
+		w.fx("ForceRadius").SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsTheDistanceWhereAccelerationFalls", "Sets the distance where acceleration falls to zero. Zero radius applies full strength at every distance."))
 	case "field":
-		strength = "Multiplies the acceleration sampled from the vector field. A value of 1 uses the grid vectors at full strength."
-		w.fx("ForceRadius").SetAttribute("title", "Sets half the width of the cubic vector field. Particles outside the cube receive no acceleration from it.")
-		w.fx("NodeLabel").Parent.Value().SetAttribute("title", "Sets the X, Y and Z acceleration vector at the displayed grid coordinates. Particles between nodes blend nearby vectors.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.multipliesTheAccelerationSampledFromThe", "Multiplies the acceleration sampled from the vector field. A value of 1 uses the grid vectors at full strength.")
+		w.fx("ForceRadius").SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsHalfTheWidthOfThe", "Sets half the width of the cubic vector field. Particles outside the cube receive no acceleration from it."))
+		w.fx("NodeLabel").Parent.Value().SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsTheXYAndZ", "Sets the X, Y and Z acceleration vector at the displayed grid coordinates. Particles between nodes blend nearby vectors."))
 	case "flock":
-		strength = "Limits the steering acceleration used to separate close particles, gather distant neighbors and align their velocities."
-		w.fx("ForceRadius").SetAttribute("title", "Sets how far particles look for neighbors. They separate within the nearest quarter of this radius and gather farther out.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.limitsTheSteeringAccelerationUsedTo", "Limits the steering acceleration used to separate close particles, gather distant neighbors and align their velocities.")
+		w.fx("ForceRadius").SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsHowFarParticlesLookFor", "Sets how far particles look for neighbors. They separate within the nearest quarter of this radius and gather farther out."))
 	case "spline":
-		strength = "Blends velocity toward the path position for the particle's age. Zero keeps its velocity and 1 makes it follow the path exactly before other forces."
-		w.fx("NodeLabel").Parent.Value().SetAttribute("title", "Sets a point on the curved path relative to the layer origin. Particles follow the points in order over their lifetime.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.blendsVelocityTowardThePathPosition", "Blends velocity toward the path position for the particle's age. Zero keeps its velocity and 1 makes it follow the path exactly before other forces.")
+		w.fx("NodeLabel").Parent.Value().SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsAPointOnTheCurved", "Sets a point on the curved path relative to the layer origin. Particles follow the points in order over their lifetime."))
 	case "morph":
-		strength = "Blends velocity toward the speed needed to reach the assigned point by death. Zero keeps the current velocity and 1 fully redirects it."
-		w.fx("NodeLabel").Parent.Value().SetAttribute("title", "Sets a destination relative to the layer origin. Each particle keeps one destination from this set for its lifetime.")
+		strength = w.Host.Messages.Label("editor.vfx.inspector.blendsVelocityTowardTheSpeedNeeded", "Blends velocity toward the speed needed to reach the assigned point by death. Zero keeps the current velocity and 1 fully redirects it.")
+		w.fx("NodeLabel").Parent.Value().SetAttribute("title", w.Host.Messages.Label("editor.vfx.inspector.setsADestinationRelativeToThe", "Sets a destination relative to the layer origin. Each particle keeps one destination from this set for its lifetime."))
 	}
 	w.fx("Strength").Parent.Value().SetAttribute("title", strength)
 }
@@ -133,7 +134,7 @@ func (w *Workspace) refreshMotionHelp(kind string) {
 func (s *inspectorState) resizeField(m *vfx.Motion, value string) error {
 	side, err := strconv.Atoi(value)
 	if err != nil {
-		return fmt.Errorf("enter a grid side from 2 to 16")
+		return localization.Errorf("enter a grid side from 2 to 16")
 	}
 	grid, err := vfx.ResampleField(m.Points, side)
 	if err == nil {
