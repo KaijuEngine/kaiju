@@ -3,12 +3,34 @@
 package rendering
 
 import (
+	"os"
 	"testing"
 
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/internal/texfilter"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
+
+func TestDirectionalShadowSamplers(t *testing.T) {
+	// The cascade shaders gather raw depths and filter the comparisons.
+	// Ring scrolling also needs repeat addressing across the physical seam.
+	for _, name := range materialShadowPasses {
+		data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/passes/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pass, err := NewRenderPassData(string(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := pass.Compile(&GPUDevice{}).AttachmentDescriptions[0].Image
+		info := textureSamplerInfo(img.MipLevels, img.Filter, 16, 0)
+		if info.AnisotropyEnable != vc.False || info.AddressModeU != vc.SamplerAddressModeRepeat ||
+			info.AddressModeV != vc.SamplerAddressModeRepeat {
+			t.Errorf("%s: expected an isotropic repeat sampler, got %+v", name, info)
+		}
+	}
+}
 
 func TestMaterialAnisotropy(t *testing.T) {
 	var view RenderViewFrame
