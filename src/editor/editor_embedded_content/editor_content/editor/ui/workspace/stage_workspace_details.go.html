@@ -15,7 +15,7 @@
 			<div class="identity" title="{{t "editor.renameTip" "Rename the inspected entity in the hierarchy. With multiple entities selected, the same name is applied to all of them."}}"><span class="icon">&#xE9FE;</span>
 				<input id="detailsName" type="text" placeholder="{{t "editor.namePlaceholder" "Name..."}}" onsubmit="submitDetailsName" data-copypaste="entityName" onrightclick="onRightClick" />
 			</div>
-			<div id="detailsMultiSelect" title="A dash means values differ. Transform edits affect selected roots. Copy uses the last selected root.">{{t "editor.multiple" "Multiple objects selected"}}</div>
+			<div id="detailsMultiSelect" title="{{t "editor.stage.mixedHelp" "A dash means values differ. Transform edits affect selected roots. Copy uses the last selected root."}}">{{t "editor.multiple" "Multiple objects selected"}}</div>
 			<div class="dataBindingBlock">
 				<div class="propertyHeading">
 					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.transform" "Transform"}}</span></div>
@@ -52,13 +52,13 @@
 					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.render" "Rendering"}}</span></div>
 				</div>
 				<div class="groupRows">
-					<div id="detailsMeshBlock" class="field propertyRow" title="Choose or drop a mesh to replace the geometry drawn by this entity. Its transform stays in place. Right-click the field to open it in the Content browser.">
+					<div id="detailsMeshBlock" class="field propertyRow" title="{{t "editor.stage.meshHelp" "Choose or drop a mesh to replace the geometry drawn by this entity. Its transform stays in place. Right-click the field to open it in the Content browser."}}">
 						<span class="label">{{t "editor.mesh" "Mesh"}}</span>
-						<div class="asset"><div id="detailsMesh" class="edInput dataContentId" data-type="Mesh" data-contentid="" onclick="clickSelectMesh" onrightclick="openMesh" ondrop="meshIdDrop" ondragenter="meshIdDragEnter" ondragleave="meshIdDragExit">empty &lpar;Mesh&rpar;</div><span class="icon">&#xE9FE;</span><span class="icon arrow">&#xE5CF;</span></div>
+						<div class="asset"><div id="detailsMesh" class="edInput dataContentId" data-type="Mesh" data-contentid="" onclick="clickSelectMesh" onrightclick="openMesh" ondrop="meshIdDrop" ondragenter="meshIdDragEnter" ondragleave="meshIdDragExit">{{t "editor.stage.emptyMesh" "empty (Mesh)"}}</div><span class="icon">&#xE9FE;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
-					<div id="detailsMaterialBlock" class="field propertyRow" title="Choose or drop a material to change how the mesh is shaded, including its textures and available shader inputs. Right-click the field to open it in Material Studio.">
+					<div id="detailsMaterialBlock" class="field propertyRow" title="{{t "editor.stage.materialHelp" "Choose or drop a material to change how the mesh is shaded, including its textures and available shader inputs. Right-click the field to open it in Material Studio."}}">
 						<span class="label">{{t "editor.material" "Material"}}</span>
-						<div class="asset"><div id="detailsMaterial" class="edInput dataContentId" data-type="Material" data-contentid="" onclick="clickSelectMaterial" onrightclick="openMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">empty &lpar;Material&rpar;</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
+						<div class="asset"><div id="detailsMaterial" class="edInput dataContentId" data-type="Material" data-contentid="" onclick="clickSelectMaterial" onrightclick="openMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">{{t "editor.stage.emptyMaterial" "empty (Material)"}}</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
 					<div id="detailsGIBlock" class="field propertyRow">
 						<span class="label">{{t "editor.gi" "Baked GI"}}</span>
@@ -68,15 +68,15 @@
 			</div>
 			<div id="extensionGroup" class="dataBindingBlock">
 				<div class="propertyHeading">
-					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Selection tools</span></div>
+					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.stage.selectionTools" "Selection tools"}}</span></div>
 				</div>
 				<div id="extensionRows" class="groupRows">
-					<button class="extensionTool" data-extension="" onclick="openExtension">Tool</button>
+					<button class="extensionTool" data-extension="" onclick="openExtension">{{t "editor.stage.tool" "Tool"}}</button>
 				</div>
 			</div>
 			<div id="shaderInstanceData" class="dataTable">
 				{{define "propertyInputs"}}
-				<div><input type="text" placeholder="Input..." onchange="{{if .}}changeShaderData{{else}}changeData{{end}}" /></div>
+				<div><input type="text" placeholder="{{t "editor.stage.input" "Input..."}}" onchange="{{if .}}changeShaderData{{else}}changeData{{end}}" /></div>
 				<div><input type="checkbox" onchange="{{if .}}changeShaderData{{else}}changeData{{end}}" /></div>
 				{{range $n := count 3}}
 				<div class="edVector axes">
@@ -97,7 +97,7 @@
 						</div>
 						<div class="groupRows">
 							<div class="entityDataField propertyRow" data-fieldidx="" data-bindidx="">
-								<span>Field name...</span>
+								<span>{{t "editor.stage.field" "Field name..."}}</span>
 								{{template "propertyInputs" true}}
 							</div>
 						</div>
@@ -105,51 +105,51 @@
 				</div>
 			</div>
 			<div id="detailsEntityDataTable" class="dataTable">
-				<img id="motionPreview" src="square.png" title="Motion preview at the configured start time and playback speed." />
-				<div class="edSearch inset" title="Filter components by name or property">
+				<img id="motionPreview" src="square.png" title="{{t "editor.stage.motionHelp" "Motion preview at the configured start time and playback speed."}}" />
+				<div class="edSearch inset" title="{{t "editor.stage.filterComponents" "Filter components by name or property"}}">
 					<input id="componentSearch" type="text" placeholder="{{t "editor.componentSearch" "Find a component or property"}}" onchange="filterComponents" />
 					<span class="icon">&#xE8B6;</span>
 				</div>
 				<div id="boundEntityDataList">
 					<div id="boundEntityDataTemplate" class="dataBindingBlock">
 						<div class="propertyHeading">
-							<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Data name...</span></div>
+							<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.stage.dataName" "Data name..."}}</span></div>
 							<div class="dataControls">
-								<button class="audioButton icon" title="Audition audio" data-bindidx="" onclick="previewAudio">&#xE037;</button>
-								<button class="audioButton icon" title="Stop audio" data-bindidx="" onclick="stopAudio">&#xE047;</button>
-								<button class="motionButton icon" title="Open in Motion FX" data-bindidx="" onclick="openMotion">&#xE89E;</button>
-								<button class="pasteIcon icon" data-bindidx="" title="Replace this component with compatible values from the copied component." onclick="pasteEntityData">&#xE14F;</button>
-								<button class="copyIcon icon" data-bindidx="" title="Copy this component and its current field values." onclick="copyEntityData">&#xE14D;</button>
-								<button class="deleteButton icon" data-bindidx="" title="Detach this component from the entity." onclick="removeEntityData">&#xE872;</button>
+								<button class="audioButton icon" title="{{t "editor.stage.audition" "Audition audio"}}" data-bindidx="" onclick="previewAudio">&#xE037;</button>
+								<button class="audioButton icon" title="{{t "editor.stage.stopAudio" "Stop audio"}}" data-bindidx="" onclick="stopAudio">&#xE047;</button>
+								<button class="motionButton icon" title="{{t "editor.stage.motionFX" "Open in Motion FX"}}" data-bindidx="" onclick="openMotion">&#xE89E;</button>
+								<button class="pasteIcon icon" data-bindidx="" title="{{t "editor.stage.pasteComponent" "Replace this component with compatible values from the copied component."}}" onclick="pasteEntityData">&#xE14F;</button>
+								<button class="copyIcon icon" data-bindidx="" title="{{t "editor.stage.copyComponent" "Copy this component and its current field values."}}" onclick="copyEntityData">&#xE14D;</button>
+								<button class="deleteButton icon" data-bindidx="" title="{{t "editor.stage.detach" "Detach this component from the entity."}}" onclick="removeEntityData">&#xE872;</button>
 							</div>
 						</div>
 						<div class="groupRows">
 							<div class="entityDataField propertyRow" data-fieldidx="" data-bindidx="">
-								<span>Field name...</span>
+								<span>{{t "editor.stage.field" "Field name..."}}</span>
 								{{template "propertyInputs" false}}
 								<!-- ContentId input -->
 								<div>
-									<div class="edInput dataContentId" data-type="" data-contentid="" onclick="clickSelectContentId" onrightclick="openContent" ondrop="contentIdDrop" ondragenter="contentIdDragEnter" ondragleave="contentIdDragExit">empty &lpar;TypeName&rpar;</div>
+									<div class="edInput dataContentId" data-type="" data-contentid="" onclick="clickSelectContentId" onrightclick="openContent" ondrop="contentIdDrop" ondragenter="contentIdDragEnter" ondragleave="contentIdDragExit">{{t "editor.stage.emptyType" "empty (TypeName)"}}</div>
 								</div>
 								<!-- EntityId input -->
 								<div class="entityLink">
-									<div class="edInput dataEntityId" data-entityid="" onclick="clickSelectEntityId" onrightclick="selectLinkedEntity" ondrop="entityIdDrop" ondragenter="entityIdDragEnter" ondragleave="entityIdDragExit">empty &lpar;Entity&rpar;</div>
+									<div class="edInput dataEntityId" data-entityid="" onclick="clickSelectEntityId" onrightclick="selectLinkedEntity" ondrop="entityIdDrop" ondragenter="entityIdDragEnter" ondragleave="entityIdDragExit">{{t "editor.stage.emptyEntity" "empty (Entity)"}}</div>
 									<button class="dataEntityIdClear icon" onclick="clearEntityId">&#xE14C;</button>
 								</div>
 								<div class="nestedTools">
-									<div class="groupTitle" onclick="nestedAction" data-op="toggle"><span class="icon">&#xE5CF;</span><span class="titleText">Items</span></div>
-									<button class="icon" title="Append item" data-op="add" onclick="nestedAction">&#xE145;</button>
-									<button class="icon" title="Move up" data-op="up" onclick="nestedAction">&#xE5D8;</button>
-									<button class="icon" title="Move down" data-op="down" onclick="nestedAction">&#xE5DB;</button>
-									<button class="icon" title="Duplicate item" data-op="duplicate" onclick="nestedAction">&#xE14D;</button>
-									<button class="icon deleteButton" title="Remove item" data-op="remove" onclick="nestedAction">&#xE872;</button>
+									<div class="groupTitle" onclick="nestedAction" data-op="toggle"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.stage.items" "Items"}}</span></div>
+									<button class="icon" title="{{t "editor.stage.append" "Append item"}}" data-op="add" onclick="nestedAction">&#xE145;</button>
+									<button class="icon" title="{{t "editor.stage.up" "Move up"}}" data-op="up" onclick="nestedAction">&#xE5D8;</button>
+									<button class="icon" title="{{t "editor.stage.down" "Move down"}}" data-op="down" onclick="nestedAction">&#xE5DB;</button>
+									<button class="icon" title="{{t "editor.stage.duplicateItem" "Duplicate item"}}" data-op="duplicate" onclick="nestedAction">&#xE14D;</button>
+									<button class="icon deleteButton" title="{{t "editor.stage.removeItem" "Remove item"}}" data-op="remove" onclick="nestedAction">&#xE872;</button>
 								</div>
-								<button class="dataEntityIdClear icon" title="Restore effect default" onclick="resetEffectParameter">&#xE042;</button>
+								<button class="dataEntityIdClear icon" title="{{t "editor.stage.restoreEffect" "Restore effect default"}}" onclick="resetEffectParameter">&#xE042;</button>
 							</div>
 						</div>
 					</div>
 				</div>
-				<div class="dataActions" title="Attach a component to this entity or paste a copied component as a new binding.">
+				<div class="dataActions" title="{{t "editor.stage.attach" "Attach a component to this entity or paste a copied component as a new binding."}}">
 					<button class="addEntityDataButton" onclick="showEntityDataSelector">+   {{t "editor.addComponent" "Add component"}}</button>
 					<button class="pasteIcon icon" onclick="pasteEntityDataAsNew">&#xE14F;</button>
 				</div>
@@ -163,7 +163,7 @@
 				<span>{{t "editor.addComponent" "Add component"}}</span>
 				<button class="icon" onclick="closeEntityDataSelector">&#xE14C;</button>
 			</div>
-			<input id="entityDataSearch" type="text" placeholder="Search by name, language or ID" onchange="searchEntityData" onkeyup="searchEntityData" />
+			<input id="entityDataSearch" type="text" placeholder="{{t "editor.stage.searchComponent" "Search by name, language or ID"}}" onchange="searchEntityData" onkeyup="searchEntityData" />
 			<div id="entityDataList">
 				<div id="entityDataListTemplate" class="entityDataListEntry" onclick="addEntityData">{{t "editor.namePlaceholder" "Name..."}}</div>
 			</div>

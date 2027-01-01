@@ -120,7 +120,7 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 			}
 			w.stop()
 			w.shell.stale = true
-			w.status("Preview out of date. Render to refresh.")
+			w.status(w.Host.Messages.Label("editor.studio.previewOutOfDateRenderTo", "Preview out of date. Render to refresh."))
 		})
 	}
 	w.subscription = ed.Events().OnRequestOpenUI.Add(func(id string) {
@@ -232,7 +232,7 @@ func (w *UIWorkspace) styles() {
 
 func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
 	if len(w.shell.parents) != 0 {
-		w.status("Return to the screen before opening another document.")
+		w.status(w.Host.Messages.Label("editor.studio.returnToTheScreenBeforeOpening", "Return to the screen before opening another document."))
 		return
 	}
 	apply := func() {
@@ -249,8 +249,8 @@ func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: "Discard UI changes?", Description: "The current source has unsaved edits.",
-		ConfirmText: "Discard", CancelText: "Keep editing",
+		Title: w.Host.Messages.Label("editor.studio.discardUiChanges", "Discard UI changes?"), Description: w.Host.Messages.Label("editor.studio.theCurrentSourceHasUnsavedEdits", "The current source has unsaved edits."),
+		ConfirmText: w.Host.Messages.Label("editor.studio.discard", "Discard"), CancelText: w.Host.Messages.Label("editor.studio.keepEditing", "Keep editing"),
 		OnConfirm: func() { w.ed.FocusInterface(); apply() }, OnCancel: w.ed.FocusInterface,
 	})
 	if err != nil {
@@ -427,7 +427,7 @@ func (w *UIWorkspace) save() error {
 	} else if fresh && w.sc.open {
 		w.reloadSuite()
 	}
-	w.status("Saved " + s.Path())
+	w.status(w.Host.Messages.Label("editor.studio.infoSaved", "Saved") + " " + s.Path())
 	return nil
 }
 func (w *UIWorkspace) Undo() { w.travel(false) }
@@ -463,12 +463,12 @@ func (w *UIWorkspace) travel(redo bool) {
 		}
 	}
 	if w.draft == nil {
-		w.status("Render or save your first edit to start history.")
+		w.status(w.Host.Messages.Label("editor.studio.renderOrSaveYourFirstEdit", "Render or save your first edit to start history."))
 		return
 	}
 	s := w.draft
 	if s.Source() != w.source.Text() {
-		w.status("Render your source changes first, or use text undo while editing.")
+		w.status(w.Host.Messages.Label("editor.studio.renderYourSourceChangesFirstOr", "Render your source changes first, or use text undo while editing."))
 		return
 	}
 	var err error
@@ -529,7 +529,7 @@ func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := make(chan frame, 1)
 	w.ready, w.cancel = ch, cancel
-	w.status("Rendering native preview...")
+	w.status(w.Host.Messages.Label("editor.studio.renderingNativePreview", "Rendering native preview..."))
 	view := automation.StudioView{Width: width, Height: height, Seconds: seconds, DPR: dpr, Backdrop: w.shell.backdrop}
 	go func() {
 		result, err := view.Render(ctx, root, compiled.HTML)
@@ -628,7 +628,7 @@ func (w *UIWorkspace) Update(dt float64) {
 			return
 		}
 		if f.audition {
-			w.status("Preview only. Apply to keep or move away to restore.")
+			w.status(w.Host.Messages.Label("editor.studio.previewOnlyApplyToKeepOr", "Preview only. Apply to keep or move away to restore."))
 			return
 		}
 		w.status(fmt.Sprintf("Vulkan    %d x %d    %s", f.width, f.height, w.draft.Revision()[:10]))

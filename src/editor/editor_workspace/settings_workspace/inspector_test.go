@@ -3,17 +3,79 @@ package settings_workspace
 import (
 	"bytes"
 	"html/template"
+	"os"
 	"path"
 	"reflect"
 	"strings"
 	"testing"
 
 	"golang.org/x/net/html"
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/localization"
 )
+
+func TestLocalizedSettingsPreserveBindings(t *testing.T) {
+	const root = "../../editor_embedded_content/editor_content/editor/"
+	m, err := localization.Load(os.DirFS(root+"locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.SetLocale("fr-CA"); err != nil {
+		t.Fatal(err)
+	}
+	p := project.Settings{Name: "Forest"}
+	e := editor_settings.Settings{Language: "fr-CA", ShowGrid: true}
+	before := append(projectGroups(&p), editorGroups(&e)...)
+	after := append(localizedProjectGroups(&p, m), localizedEditorGroups(&e, m)...)
+	if before[0].Title == after[0].Title || before[0].Fields[0].Help == after[0].Fields[0].Help {
+		t.Fatal("expected translated group and field help")
+	}
+	for i, group := range after {
+		if group.ID != before[i].ID {
+			t.Fatalf("group ID changed to %q", group.ID)
+		}
+		for j, field := range group.Fields {
+			orig := before[i].Fields[j]
+			if field.Path != orig.Path || field.Kind() != orig.Kind() || field.Value != orig.Value {
+				t.Fatalf("localization changed the binding for %s", orig.Path)
+			}
+		}
+	}
+	tmpl, err := template.New("always_package.go.html").Funcs(m.TemplateFuncs()).ParseFiles(root + "ui/overlay/always_package.go.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page strings.Builder
+	if err := tmpl.Execute(&page, map[string]any{"Rows": nil, "Warnings": nil}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), `<option value="Folder">`+m.Text("editor.settings.folder")+`</option>`) {
+		t.Error("translated package source label must preserve the filter value")
+	}
+
+	service := editor_action.NewService()
+	def := editor_action.Definition{ID: "test.save", Label: "Save", RequiredWorkspace: "settings", Visible: true}
+	if err := service.Register(def, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		return editor_action.Success("")
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	service.Registry().SetPresentation(def.ID, "Enregistrer", "Enregistre les modifications.")
+	w := SettingsWorkspace{editor: &shortcutTestEditor{service: service}, editorSettings: &e}
+	w.Host = &engine.Host{Messages: m}
+	sections := w.buildShortcutSections()
+	if len(sections) != 2 || sections[1].Name != m.Text("editor.settings") || len(sections[1].Rows) != 1 {
+		t.Fatal(sections)
+	}
+	row := sections[1].Rows[0]
+	if row.Action != string(def.ID) || row.Workspace != def.RequiredWorkspace || row.Label != "Enregistrer" || row.Description != "Enregistre les modifications." {
+		t.Fatal(row)
+	}
+}
 
 func TestSettingsRowTooltips(t *testing.T) {
 	const secret = "private-test-value"

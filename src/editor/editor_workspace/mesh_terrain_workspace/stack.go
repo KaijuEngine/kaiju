@@ -8,6 +8,7 @@ import (
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 func (w *Workspace) showLayers() {
@@ -78,7 +79,7 @@ func (w *Workspace) layerRow(e *document.Element) {
 		return
 	}
 	if w.proposal != nil {
-		w.status("Accept or discard the AI proposal first.")
+		w.status(w.messages().Label("editor.terrain.acceptOrDiscardTheAIProposalFirst", "Accept or discard the AI proposal first."))
 		return
 	}
 	previous := w.session.Active
@@ -89,7 +90,7 @@ func (w *Workspace) layerRow(e *document.Element) {
 			w.operation = -1
 		}
 		w.showLayers()
-		w.status("Selected " + w.session.Layer(index).Name)
+		w.status(terrainText{w.messages()}.Format("editor.terrain.selectedName", "Selected {name}", localization.Args{"name": w.session.Layer(index).Name}))
 	} else {
 		err := w.session.LayerActionAt(index, action)
 		if err == nil && index != previous {
@@ -101,7 +102,7 @@ func (w *Workspace) layerRow(e *document.Element) {
 
 func (w *Workspace) layerAction(action string) {
 	if w.proposal != nil {
-		w.status("Accept or discard the AI proposal first.")
+		w.status(w.messages().Label("editor.terrain.acceptOrDiscardTheAIProposalFirst", "Accept or discard the AI proposal first."))
 		return
 	}
 	s := w.session
@@ -149,7 +150,7 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 	w.show("operationActions", n != 0, "group")
 	if n == 0 {
 		w.loaded = false
-		w.label("opHeading", "No operations")
+		w.label("opHeading", w.messages().Label("editor.terrain.noOperations", "No operations"))
 		w.operation = -1
 		return
 	}
@@ -157,7 +158,7 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 		w.loaded = false
 		w.operation = n - 1
 	}
-	w.label("opHeading", fmt.Sprintf("Operation %d of %d", w.operation+1, n))
+	w.label("opHeading", terrainText{w.messages()}.Format("editor.terrain.operationCurrentOfTotal", "Operation {current} of {total}", localization.Args{"current": w.operation + 1, "total": n}))
 	target := w.el("moveTarget").UI.ToSelect()
 	target.ClearOptions()
 	for i, row := range w.session.LayerStack() {
@@ -169,9 +170,9 @@ func (w *Workspace) showOperations(layer *terrain.Layer) {
 	start := w.operation / pageSize * pageSize
 	for i := start; i < min(n, start+pageSize); i++ {
 		op := layer.Operations[i]
-		label := fmt.Sprintf("%d   %s", i+1, tool(op.Tool).Name)
+		label := fmt.Sprintf("%d   %s", i+1, terrainLabel(w.messages(), tool(op.Tool).Name))
 		if op.Label != "" {
-			label = fmt.Sprintf("%d   %s (%s)", i+1, op.Label, tool(op.Tool).Name)
+			label = fmt.Sprintf("%d   %s (%s)", i+1, op.Label, terrainLabel(w.messages(), tool(op.Tool).Name))
 		} else if op.Channel != "" {
 			label += " · " + op.Channel
 		}
@@ -220,7 +221,7 @@ func (w *Workspace) operationAction(action string) error {
 		w.showOperations(layer)
 		w.el("tools").UI.ToPanel().SetScrollY(0)
 		w.view.refresh()
-		w.status("Edit the tool and choose Update to replace this operation.")
+		w.status(w.messages().Label("editor.terrain.editTheToolAndChooseUpdateTo", "Edit the tool and choose Update to replace this operation."))
 		return nil
 	}
 	if w.operation < 0 || w.operation >= n {
@@ -374,7 +375,7 @@ func (w *Workspace) inspectMesh() {
 	w.show("inspectionSelection", len(m.Positions) > 0, "group")
 	w.showSurfaceSelection()
 	if len(m.Positions) == 0 {
-		w.label("inspectionText", "Empty mesh")
+		w.label("inspectionText", w.messages().Label("editor.terrain.emptyMesh", "Empty mesh"))
 		return
 	}
 	r := terrain.InspectMesh(m)

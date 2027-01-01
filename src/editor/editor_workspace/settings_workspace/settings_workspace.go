@@ -209,19 +209,19 @@ func (w *SettingsWorkspace) saveProjectSettings() error {
 func (w *SettingsWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
 	var items []editor_workspace.PendingChange
 	if w.projectBeforeEdit != nil && !reflect.DeepEqual(w.projectBeforeEdit, projectGroups(w.projectSettings)) {
-		items = append(items, editor_workspace.PendingChange{Name: "Project settings", Save: func(done func(error)) {
+		items = append(items, editor_workspace.PendingChange{Name: w.messages().Label("editor.settings.projectSettings", "Project settings"), Save: func(done func(error)) {
 			done(w.saveProjectSettings())
 		}})
 	}
 	if w.editorBeforeEdit != nil && !reflect.DeepEqual(w.editorBeforeEdit, editorGroups(w.editorSettings)) {
-		items = append(items, editor_workspace.PendingChange{Name: "Editor preferences", Save: func(done func(error)) {
+		items = append(items, editor_workspace.PendingChange{Name: w.messages().Label("editor.settings.prefs", "Editor preferences"), Save: func(done func(error)) {
 			done(w.saveEditorSettings())
 		}})
 	}
 	if w.inputs.dirty {
 		cfg, err := w.inputs.config()
 		if err != nil || !reflect.DeepEqual(cfg, w.inputs.saved) {
-			items = append(items, editor_workspace.PendingChange{Name: "Input actions", Save: func(done func(error)) {
+			items = append(items, editor_workspace.PendingChange{Name: w.messages().Label("editor.inputActions", "Input actions"), Save: func(done func(error)) {
 				done(w.saveInputMap())
 			}})
 		}
@@ -328,7 +328,7 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		if path == "Display.AndroidRenderPercent" {
 			n, err := strconv.Atoi(e.UI.ToInput().Text())
 			if err != nil || n != 0 && (n < 25 || n > 100) {
-				w.setHelp("Invalid Android render scale", "Use 0 for native or a whole percentage from 25 through 100.")
+				w.setHelp(w.messages().Label("editor.settings.badAndroid", "Invalid Android render scale"), w.messages().Label("editor.settings.badAndroidHelp", "Use 0 for native or a whole percentage from 25 through 100."))
 				e.UI.ToInput().SetTextWithoutEvent(strconv.Itoa(w.projectSettings.Display.AndroidRenderPercent))
 				return
 			}
@@ -336,7 +336,7 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		} else if path == "WebChunkSizeMB" {
 			v, err := strconv.ParseUint(e.UI.ToInput().Text(), 10, 32)
 			if err != nil || v == 0 {
-				w.setHelp("Invalid web archive chunk size", "Enter a positive whole number of megabytes.")
+				w.setHelp(w.messages().Label("editor.settings.badWeb", "Invalid web archive chunk size"), w.messages().Label("editor.settings.badWebHelp", "Enter a positive whole number of megabytes."))
 				e.UI.ToInput().SetTextWithoutEvent(strconv.FormatUint(uint64(w.projectSettings.EffectiveWebChunkSizeMB()), 10))
 				return
 			}
@@ -344,7 +344,7 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		} else if path == "PixelsPerUnit" {
 			v, err := strconv.ParseFloat(e.UI.ToInput().Text(), 32)
 			if err != nil || !textures.ValidPPU(float32(v)) {
-				w.setHelp("Invalid pixels per unit", "Enter a positive number.")
+				w.setHelp(w.messages().Label("editor.settings.badUnits", "Invalid pixels per unit"), w.messages().Label("editor.settings.badUnitsHelp", "Enter a positive number."))
 				e.UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(w.projectSettings.PixelsPerUnit), 'f', -1, 32))
 				return
 			}
@@ -354,7 +354,7 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		}
 		if strings.HasPrefix(path, "Display.") || path == "PreviewPresets" {
 			if err := w.projectSettings.ValidateDisplay(); err != nil {
-				w.setHelp("Invalid display settings", err.Error())
+				w.setHelp(w.messages().Label("editor.settings.badDisplay", "Invalid display settings"), err.Error())
 			} else {
 				w.fieldHelp(e)
 			}
@@ -510,7 +510,7 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 		slog.Error("Git URL input element not found")
 		return
 	}
-	gitUrlElement.UI.ToInput().SetPlaceholder("Processing...")
+	gitUrlElement.UI.ToInput().SetPlaceholder(w.messages().Label("editor.settings.processing", "Processing..."))
 
 	gitURL := gitUrlElement.UI.ToInput().Text()
 	if gitURL == "" {
@@ -530,7 +530,7 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 	statusElement, found := w.Doc.GetElementById("pluginDownloadStatus")
 	if found && statusElement.UI != nil {
 		if innerLabel := statusElement.InnerLabel(); innerLabel != nil {
-			innerLabel.SetText("Processing Git URL...")
+			innerLabel.SetText(w.messages().Label("editor.settings.processingGit", "Processing Git URL..."))
 		}
 		statusElement.UI.Show()
 	}
@@ -542,7 +542,7 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 		slog.Error("failed to process Git URL", "url", gitURL, "error", err)
 		if statusElement, found := w.Doc.GetElementById("pluginDownloadStatus"); found && statusElement.UI != nil {
 			if innerLabel := statusElement.InnerLabel(); innerLabel != nil {
-				innerLabel.SetText("Failed to process Git URL: " + err.Error())
+				innerLabel.SetText(w.messages().Label("editor.settings.badGit", "Failed to process Git URL") + ": " + err.Error())
 			}
 		}
 		return
@@ -551,7 +551,7 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 	// Update status before recompilation
 	if statusElement, found := w.Doc.GetElementById("pluginDownloadStatus"); found && statusElement.UI != nil {
 		if innerLabel := statusElement.InnerLabel(); innerLabel != nil {
-			innerLabel.SetText("Git plugin '" + modulePath + "' added. Recompiling editor...")
+			innerLabel.SetText(modulePath + " · " + w.messages().Label("editor.settings.gitAdded", "Git plugin added. Recompiling editor..."))
 		}
 	}
 
@@ -569,7 +569,7 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 			slog.Error("failed to compile the editor", "error", err)
 			if statusElement, found := w.Doc.GetElementById("pluginDownloadStatus"); found && statusElement.UI != nil {
 				if innerLabel := statusElement.InnerLabel(); innerLabel != nil {
-					innerLabel.SetText("Failed to compile editor: " + err.Error())
+					innerLabel.SetText(w.messages().Label("editor.settings.badCompile", "Failed to compile editor") + ": " + err.Error())
 				}
 			}
 		}
@@ -579,7 +579,7 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 		slog.Error("failed to compile the editor", "error", err)
 		if statusElement, found := w.Doc.GetElementById("pluginDownloadStatus"); found && statusElement.UI != nil {
 			if innerLabel := statusElement.InnerLabel(); innerLabel != nil {
-				innerLabel.SetText("Failed to compile editor: " + err.Error())
+				innerLabel.SetText(w.messages().Label("editor.settings.badCompile", "Failed to compile editor") + ": " + err.Error())
 			}
 		}
 		return
@@ -596,20 +596,10 @@ func (w *SettingsWorkspace) uiData() settingsWorkspaceData {
 	if controller, ok := w.editor.(extensionController); ok {
 		w.extensions, problem = controller.LuaExtensions()
 	}
-	groups := editorGroups(w.editorSettings)
-	if host := w.Host; host != nil && host.Messages != nil {
-		for _, g := range groups {
-			for i, f := range g.Fields {
-				if f.Path == "Language" {
-					g.Fields[i].Label = host.Messages.Text("editor.language")
-					g.Fields[i].Help = host.Messages.Text("editor.restart")
-				}
-			}
-		}
-	}
+	groups := localizedEditorGroups(w.editorSettings, w.messages())
 	return settingsWorkspaceData{
 		Editor:         inspectorPage{"editor", groups},
-		Project:        inspectorPage{"project", projectGroups(w.projectSettings)},
+		Project:        inspectorPage{"project", localizedProjectGroups(w.projectSettings, w.messages())},
 		Plugins:        w.plugins,
 		Extensions:     w.extensions,
 		ExtensionError: problem,
@@ -634,7 +624,7 @@ func (w *SettingsWorkspace) buildWorkspaceRows() []workspaceRowData {
 			// it's effectively unmanageable until the workspace is restored.
 			rows = append(rows, workspaceRowData{
 				ID:          cfg.ID,
-				DisplayName: cfg.ID + " (missing)",
+				DisplayName: cfg.ID + " (" + w.messages().Label("editor.settings.missing", "missing") + ")",
 				Enabled:     cfg.Enabled,
 				IsRequired:  false,
 			})
@@ -642,7 +632,7 @@ func (w *SettingsWorkspace) buildWorkspaceRows() []workspaceRowData {
 		}
 		rows = append(rows, workspaceRowData{
 			ID:          cfg.ID,
-			DisplayName: ws.DisplayName(),
+			DisplayName: common_workspace.WorkspaceLabel(w.messages(), cfg.ID, ws.DisplayName()),
 			Enabled:     cfg.Enabled,
 			IsRequired:  ws.IsRequired(),
 		})
@@ -697,7 +687,7 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 func (w *SettingsWorkspace) previewCrash(*document.Element) {
 	if err := crashreport.Preview(w.projectSettings.CrashReporting, w.projectSettings.Name); err != nil {
 		slog.Error("Preview crash report", "error", err)
-		w.setHelp("Crash reporting", err.Error())
+		w.setHelp(w.messages().Label("editor.settings.crashReporting", "Crash reporting"), err.Error())
 	}
 }
 

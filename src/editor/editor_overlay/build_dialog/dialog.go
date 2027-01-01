@@ -34,7 +34,7 @@ type Dialog struct {
 func Show(host *engine.Host, cfg Config) (*Dialog, error) {
 	d := &Dialog{config: cfg}
 	d.manager.Init(host)
-	doc, err := markup.DocumentFromHTMLAsset(&d.manager, "editor/ui/overlay/build.go.html", targets(runtime.GOOS), map[string]func(*document.Element){
+	doc, err := markup.DocumentFromHTMLAsset(&d.manager, "editor/ui/overlay/build.go.html", localizedTargets(runtime.GOOS, host.Messages), map[string]func(*document.Element){
 		"closeBuild":     func(*document.Element) { d.Close() },
 		"choosePlatform": func(*document.Element) { d.reset() },
 		"chooseMode":     d.chooseMode,
@@ -120,12 +120,12 @@ func (d *Dialog) draw() {
 		d.doc.SetElementDisabled(el, busy || r.Platform != "xbox" && request.Validate() != nil)
 		label := el.Attribute("data-label")
 		if d.last.Action == a && !busy && a != BuildTo {
-			label = "Retry"
+			label = d.manager.Host.Messages.Label("editor.dialog.retry", "Retry")
 			if d.last.RetryID != "" {
 				if a == Open {
-					label = "Retry Open"
+					label = d.manager.Host.Messages.Label("editor.dialog.retryOpen", "Retry Open")
 				} else {
-					label = "Retry Run"
+					label = d.manager.Host.Messages.Label("editor.dialog.retryRun", "Retry Run")
 				}
 			}
 		}
@@ -134,20 +134,20 @@ func (d *Dialog) draw() {
 	text := d.status
 	if text == "" {
 		r.Action = Run
-		runErr := r.Validate()
+		runErr := r.validateLocalized(runtime.GOOS, d.manager.Host.Messages)
 		switch {
 		case r.Platform == "xbox":
-			text = "Xbox requires a custom platform integration."
+			text = d.manager.Host.Messages.Label("editor.dialog.xboxHelp", "Xbox requires a custom platform integration.")
 		case runErr != nil:
 			text = runErr.Error()
 		case r.Platform == "android":
-			text = "Build & Run installs the APK on a connected Android device."
+			text = d.manager.Host.Messages.Label("editor.dialog.apkHelp", "Build & Run installs the APK on a connected Android device.")
 		case r.Platform == "ios":
-			text = "Build & Open shows the app in Finder. Build & Run needs a paired device and an Apple team in Settings → Editor → Build tools."
+			text = d.manager.Host.Messages.Label("editor.dialog.iosHelp", "Build & Open shows the app in Finder. Build & Run needs a paired device and an Apple team in Settings > Editor > Build tools.")
 		case r.Platform == "ios-simulator":
-			text = "Build & Run uses a booted iPhone or iPad simulator. Some shaders require a physical device."
+			text = d.manager.Host.Messages.Label("editor.dialog.simHelp", "Build & Run uses a booted iPhone or iPad simulator. Some shaders require a physical device.")
 		default:
-			text = "Build & Open shows the output folder in your file browser."
+			text = d.manager.Host.Messages.Label("editor.dialog.openOutput", "Build & Open shows the output folder in your file browser.")
 		}
 	}
 	status := d.element("status")
@@ -170,11 +170,11 @@ func (d *Dialog) submit(el *document.Element) {
 		d.manager.DisableUpdate()
 		restore := func() { d.prompt = false; d.manager.EnableUpdate() }
 		_, err := confirm_prompt.Show(d.manager.Host, confirm_prompt.Config{
-			Title: "Xbox platform integration", Description: xboxMessage, CancelText: "OK", OnCancel: restore,
+			Title: d.manager.Host.Messages.Label("editor.dialog.xboxTitle", "Xbox platform integration"), Description: d.manager.Host.Messages.Label("editor.dialog.xbox", xboxMessage), CancelText: "OK", OnCancel: restore,
 		})
 		if err != nil {
 			restore()
-			d.status = xboxMessage
+			d.status = d.manager.Host.Messages.Label("editor.dialog.xbox", xboxMessage)
 			d.draw()
 		}
 		return
@@ -204,7 +204,7 @@ func (d *Dialog) chooseOutput(r Request) {
 		d.draw()
 	}
 	_, err := file_browser.Show(d.manager.Host, file_browser.Config{
-		Title: "Choose build output folder", OnlyFolders: true,
+		Title: d.manager.Host.Messages.Label("editor.dialog.chooseOutput", "Choose build output folder"), OnlyFolders: true,
 		StartingPath: d.config.ProjectDir, OnCancel: cancel,
 		OnConfirm: func(paths []string) {
 			r.OutputDir = paths[0]
@@ -235,9 +235,9 @@ func (d *Dialog) confirmOutput(path string, start, cancel func()) error {
 		return err
 	}
 	_, err = confirm_prompt.Show(d.manager.Host, confirm_prompt.Config{
-		Title:       "Build into an existing folder?",
-		Description: "This folder already contains files. Matching build files will be replaced.",
-		Items:       []string{path}, ConfirmText: "Build", CancelText: "Cancel",
+		Title:       d.manager.Host.Messages.Label("editor.dialog.existing", "Build into an existing folder?"),
+		Description: d.manager.Host.Messages.Label("editor.dialog.overwrite", "This folder already contains files. Matching build files will be replaced."),
+		Items:       []string{path}, ConfirmText: d.manager.Host.Messages.Label("editor.dialog.build", "Build"), CancelText: d.manager.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnConfirm: start, OnCancel: cancel,
 	})
 	return err
@@ -250,7 +250,7 @@ func (d *Dialog) start(r Request) {
 		d.status = err.Error()
 	} else {
 		d.jobID = id
-		d.status = "Preparing build..."
+		d.status = d.manager.Host.Messages.Label("editor.dialog.prepareBuild", "Preparing build...")
 	}
 	d.draw()
 }

@@ -1,4 +1,4 @@
-// Command localize audits the editor pilot. Run from the src directory.
+// Command localize audits the editor catalogs. Run from the src directory.
 package main
 
 import (
@@ -40,11 +40,20 @@ var fields = regexp.MustCompile(`\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 var hasTranslation = regexp.MustCompile(`\{\{-?\s*t(?:f|p)?\s`)
 var actions = regexp.MustCompile("(?s){{.*?}}")
 
-// Only whole migrated templates are gated for untranslated literals. Other
-// templates (notably Details and Settings) still have non-pilot sections.
+// Check whole migrated templates for stray visible text. Other templates
+// include untranslated technical units, sample values and code snippets.
 func checkPilot(source, body string) error {
 	switch strings.TrimPrefix(source, content+"editor/ui/") {
-	case "overlay/new_project_overlay.go.html", "overlay/input_prompt.go.html", "overlay/confirm_prompt.go.html", "overlay/file_browser.go.html", "global/menu_bar.go.html", "global/status_bar.go.html", "workspace/stage_workspace_hierarchy.go.html", "workspace/stage_workspace.go.html":
+	case "overlay/new_project_overlay.go.html", "overlay/input_prompt.go.html",
+		"overlay/confirm_prompt.go.html", "overlay/file_browser.go.html",
+		"overlay/action_palette.go.html", "overlay/always_package.go.html",
+		"overlay/audio_monitor.go.html", "overlay/build.go.html",
+		"overlay/content_selector_overlay.go.html", "overlay/create_entity_data.go.html",
+		"overlay/folder_settings.go.html", "overlay/reference_viewer.go.html",
+		"overlay/table_of_contents.go.html", "overlay/texture_preview.go.html",
+		"global/menu_bar.go.html", "global/status_bar.go.html",
+		"workspace/stage_workspace_hierarchy.go.html", "workspace/stage_workspace.go.html",
+		"workspace/stage_workspace_content.go.html", "workspace/stage_navigation.go.html":
 	default:
 		return nil
 	}
@@ -104,6 +113,18 @@ func extract() ([]reference, error) {
 			}
 			var dynamic error
 			ast.Inspect(f, func(n ast.Node) bool {
+				// Motion lessons and Material Studio help store the key and
+				// English fallback as the last two fields of a record.
+				if row, ok := n.(*ast.CompositeLit); ok && len(row.Elts) >= 2 {
+					key, isKey := row.Elts[len(row.Elts)-2].(*ast.BasicLit)
+					fallback, isText := row.Elts[len(row.Elts)-1].(*ast.BasicLit)
+					if isKey && isText && key.Kind == token.STRING && fallback.Kind == token.STRING {
+						k, _ := strconv.Unquote(key.Value)
+						if strings.HasPrefix(k, "editor.motion.") || strings.HasPrefix(k, "editor.material.help.") {
+							refs = append(refs, reference{k, source, set.Position(key.Pos()).Line, "Label", nil, nil})
+						}
+					}
+				}
 				call, ok := n.(*ast.CallExpr)
 				if !ok || len(call.Args) == 0 {
 					return true
@@ -391,10 +412,15 @@ func run(action string) error {
 	if err := checkFonts(chars); err != nil {
 		return err
 	}
+	var unused []string
 	for key := range base.Messages {
 		if !used[key] {
-			fmt.Fprintln(os.Stderr, "unused:", key)
+			unused = append(unused, key)
 		}
+	}
+	slices.Sort(unused)
+	for _, key := range unused {
+		fmt.Fprintln(os.Stderr, "unused:", key)
 	}
 	fmt.Printf("%d languages, %d messages, %d references, %d glyphs\n", len(m.Languages()), len(base.Messages), len(refs), len(chars))
 	return nil

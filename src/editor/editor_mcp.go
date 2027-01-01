@@ -113,10 +113,10 @@ func (ed *Editor) updateMCP() {
 
 func (ed *Editor) MCPStatus() string {
 	if !ed.settings.MCP.Enabled {
-		return "MCP (disabled)"
+		return ed.dialogMessages().Label("editor.misc.mcpDisabled", "MCP (disabled)")
 	}
 	if ed.mcpServer == nil || ed.mcpServer.server == nil {
-		return "MCP (offline, check log)"
+		return ed.dialogMessages().Label("editor.misc.mcpOffline", "MCP (offline, check log)")
 	}
 	return "MCP (" + ed.mcpServer.server.Addr + "/mcp)"
 }

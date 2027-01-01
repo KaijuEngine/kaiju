@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/syntax"
+	"kaijuengine.com/localization"
 )
 
 var brushLabels = []string{"Surface", "Type", "Space", "Time"}
@@ -70,7 +71,7 @@ func (w *UIWorkspace) initStyleLibrary() {
 	w.designClick("SetToken", func() {
 		name := w.input("dsToken")
 		if !strings.HasPrefix(name, "--") {
-			w.status("Token names start with --")
+			w.status(w.Host.Messages.Label("editor.studio.tokenNamesStartWith", "Token names start with --"))
 			return
 		}
 		target, ok := w.themeSelector()
@@ -103,7 +104,7 @@ func (w *UIWorkspace) initStyleLibrary() {
 func (w *UIWorkspace) previewState() {
 	d := &w.design
 	if d.state == "" {
-		w.status("Select a state first.")
+		w.status(w.Host.Messages.Label("editor.studio.selectAStateFirst", "Select a state first."))
 		return
 	}
 	var edits []authoring.StudioEdit
@@ -127,7 +128,7 @@ func (w *UIWorkspace) previewState() {
 		}
 	}
 	if len(edits) == 0 {
-		w.status("No simple local state rules for this selection at this width.")
+		w.status(w.Host.Messages.Label("editor.studio.noSimpleLocalStateRulesFor", "No simple local state rules for this selection at this width."))
 		return
 	}
 	w.audition(edits)
@@ -139,7 +140,7 @@ func (w *UIWorkspace) themeSelector() (string, bool) {
 		return ":root", true
 	}
 	if !plainIdent(name) {
-		w.status("Use a theme name such as midnight.")
+		w.status(w.Host.Messages.Label("editor.studio.useAThemeNameSuchAs", "Use a theme name such as midnight."))
 		return "", false
 	}
 	return `[data-ui-theme="` + name + `"]`, true
@@ -153,12 +154,12 @@ func plainIdent(name string) bool {
 func (w *UIWorkspace) saveStyle() {
 	selector := w.input("dsSelector")
 	if name, ok := strings.CutPrefix(selector, "."); !ok || !plainIdent(name) || !w.brushing() {
-		w.status("Pick up a brush and type a new class such as .card.")
+		w.status(w.Host.Messages.Label("editor.studio.pickUpABrushAndType", "Pick up a brush and type a new class such as .card."))
 		return
 	}
 	for _, rule := range w.design.rules {
 		if rule.Selector == selector {
-			w.status("That class already exists. Use Edit or choose a new name.")
+			w.status(w.Host.Messages.Label("editor.studio.thatClassAlreadyExistsUseEdit", "That class already exists. Use Edit or choose a new name."))
 			return
 		}
 	}
@@ -176,7 +177,7 @@ func (w *UIWorkspace) saveStyle() {
 func (w *UIWorkspace) linkClass(preview bool) {
 	name, ok := strings.CutPrefix(w.input("dsSelector"), ".")
 	if !ok || !plainIdent(name) {
-		w.status("Link accepts a class such as .card")
+		w.status(w.Host.Messages.Label("editor.studio.linkAcceptsAClassSuchAs", "Link accepts a class such as .card"))
 		return
 	}
 	var edits []authoring.StudioEdit
@@ -187,7 +188,7 @@ func (w *UIWorkspace) linkClass(preview bool) {
 		}
 	}
 	if len(edits) == 0 {
-		w.status("Select a layer without this class.")
+		w.status(w.Host.Messages.Label("editor.studio.selectALayerWithoutThisClass", "Select a layer without this class."))
 		return
 	}
 	if preview {
@@ -213,7 +214,7 @@ func (w *UIWorkspace) reportStyle() {
 	}
 	report := w.element("dsReport").UI.ToTextArea()
 	if len(items) == 0 {
-		report.SetTextWithoutEvent("No matching local style rules.")
+		report.SetTextWithoutEvent(w.Host.Messages.Label("editor.studio.noMatchingLocalStyleRules", "No matching local style rules."))
 		w.designSwatch("dsSwatch", "No preview", "", "")
 		return
 	}
@@ -278,9 +279,9 @@ func (w *UIWorkspace) refreshBrush() {
 		w.activeTab("ds"+id, d.brushGroups[i])
 	}
 	w.activeTab("dsPick", w.brushing())
-	hint := "Pick a style to paint other layers"
+	hint := w.Host.Messages.Label("editor.studio.pickAStyleToPaintOther", "Pick a style to paint other layers")
 	if w.brushing() {
-		hint = fmt.Sprintf("%d properties    /    Esc to cancel", len(d.stamp))
+		hint = w.Host.Messages.Format("editor.studio.infoTotalPropertiesEscToCancel", localization.Args{"total": len(d.stamp)})
 	}
 	w.label("dsBrushInfo", hint)
 }
@@ -306,7 +307,7 @@ func (w *UIWorkspace) pickBrush() {
 		}
 	}
 	if !w.brushing() {
-		w.status("No properties in those groups. Select a styled layer or edit a rule.")
+		w.status(w.Host.Messages.Label("editor.studio.noPropertiesInThoseGroupsSelect", "No properties in those groups. Select a styled layer or edit a rule."))
 	}
 	w.refreshBrush()
 }

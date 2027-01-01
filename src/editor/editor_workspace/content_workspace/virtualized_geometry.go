@@ -77,6 +77,6 @@ func (w *ContentWorkspace) changeVirtualizedGeometry(e *document.Element) {
 	w.showVirtualizedGeometry(cc)
 	if err != nil {
 		slog.Error("Updating Virtualized Geometry", "path", cc.Path, "error", err)
-		w.el("meshGeometryStatus").InnerLabel().SetText("Update failed. See the editor log.")
+		w.el("meshGeometryStatus").InnerLabel().SetText(w.Host.Messages.Label("editor.content.updateFailedSeeTheEditorLog", "Update failed. See the editor log."))
 	}
 }

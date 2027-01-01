@@ -86,7 +86,7 @@ func (v *terrainViewport) syncRegion(s *mt.Session) *workspaceRegion {
 		v.w.label("regionStatus", fmt.Sprintf("Region · %d of %d faces · edits keep full reach", len(r.faces), len(s.Mesh.Indices)/3))
 	} else if v.region != nil {
 		v.region.source, v.region.mesh, v.region.faces = nil, mt.Mesh{}, nil
-		v.w.label("regionStatus", "Region paused for this tool")
+		v.w.label("regionStatus", v.w.messages().Label("editor.terrain.regionPausedForThisTool", "Region paused for this tool"))
 	}
 	return r
 }

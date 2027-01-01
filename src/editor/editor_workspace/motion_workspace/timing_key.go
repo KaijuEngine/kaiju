@@ -18,7 +18,7 @@ func (w *Workspace) setAutoKey(on bool) {
 	w.setMode("design")
 	if on {
 		w.pause()
-		w.message("Auto Key on   •   Move, rotate or scale to record the current frame")
+		w.message(w.messages().Label("editor.motion.autoKeyOnMoveRotateOrScale", "Auto Key on   •   Move, rotate or scale to record the current frame"))
 	}
 }
 

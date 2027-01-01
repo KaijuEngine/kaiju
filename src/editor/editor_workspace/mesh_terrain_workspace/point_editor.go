@@ -346,10 +346,10 @@ func (w *Workspace) showPCG() {
 	d := &w.pcg
 	w.show("pcgPanel", d.Open, "group")
 	if !d.Open {
-		w.label("pcgToggle", "PCG points")
+		w.label("pcgToggle", w.messages().Label("editor.terrain.pcgPoints", "PCG points"))
 		return
 	}
-	w.label("pcgToggle", "Hide PCG points")
+	w.label("pcgToggle", w.messages().Label("editor.terrain.hidePCGPoints", "Hide PCG points"))
 	set := func(id string, value any) {
 		w.el("pcg" + id).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(value)))
 	}
@@ -361,7 +361,7 @@ func (w *Workspace) showPCG() {
 	set("Channels", strings.Join(d.Channels, ", "))
 	w.label("pcgCount", fmt.Sprintf("Point %d of %d", d.Index, len(d.Rows)))
 	if d.stale(w.session) {
-		w.label("pcgCount", "Layer changed · query or load again")
+		w.label("pcgCount", w.messages().Label("editor.terrain.layerChangedQueryOrLoadAgain", "Layer changed · query or load again"))
 	}
 	w.show("pcgRow", d.Index > 0, "group")
 	if d.Index == 0 {
@@ -386,7 +386,7 @@ func (w *Workspace) showPCG() {
 	names := slices.Sorted(maps.Keys(row.Weights))
 	list := w.el("pcgNames").UI.ToSelect()
 	list.ClearOptions()
-	list.AddOption("Weights", "")
+	list.AddOption(w.messages().Label("editor.terrain.weights", "Weights"), "")
 	for _, name := range names {
 		list.AddOption(name, name)
 	}

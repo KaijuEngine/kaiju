@@ -144,40 +144,40 @@ func (w *Workspace) placementAction(action string) {
 	}
 	w.plants.selected = map[uint64]bool{p.Candidate: true}
 	w.view.showSelection()
-	w.status("Placement selected. Choose Move or Erase and click the surface.")
+	w.status(w.messages().Label("editor.terrain.placementSelectedChooseMoveOrEraseAnd", "Placement selected. Choose Move or Erase and click the surface."))
 }
 
 func (w *Workspace) chooseFoliage(mode string) {
 	w.plants.mode = mode
 	switch mode {
 	case "single":
-		w.status("Click to pin a plant. Groups use Single mode to place all or cycle.")
+		w.status(w.messages().Label("editor.terrain.clickToPinAPlantGroupsUse", "Click to pin a plant. Groups use Single mode to place all or cycle."))
 	case "paint":
-		w.status("Drag to paint density on this layer. Hold Ctrl to remove density.")
+		w.status(w.messages().Label("editor.terrain.dragToPaintDensityOnThisLayer", "Drag to paint density on this layer. Hold Ctrl to remove density."))
 	case "fill":
-		w.status("Click to fill the species channel and reset exclusions. Ctrl-click to clear the channel.")
+		w.status(w.messages().Label("editor.terrain.clickToFillTheSpeciesChannelAnd", "Click to fill the species channel and reset exclusions. Ctrl-click to clear the channel."))
 	case "select":
-		w.status("Click near a plant to select. Ctrl-click to toggle.")
+		w.status(w.messages().Label("editor.terrain.clickNearAPlantToSelectCtrl", "Click near a plant to select. Ctrl-click to toggle."))
 	case "lasso":
-		w.status("Drag to add plants to the selection. Hold Ctrl to subtract.")
+		w.status(w.messages().Label("editor.terrain.dragToAddPlantsToTheSelection", "Drag to add plants to the selection. Hold Ctrl to subtract."))
 	case "move":
-		w.status("Click a destination for the selected plants.")
+		w.status(w.messages().Label("editor.terrain.clickADestinationForTheSelectedPlants", "Click a destination for the selected plants."))
 	case "erase", "reapply":
-		w.status("Click to edit the selection or drag over an area with no selection.")
+		w.status(w.messages().Label("editor.terrain.clickToEditTheSelectionOrDrag", "Click to edit the selection or drag over an area with no selection."))
 	case "deselect":
 		w.plants.selected = nil
 		w.view.showSelection()
-		w.status("Cleared foliage selection.")
+		w.status(w.messages().Label("editor.terrain.clearedFoliageSelection", "Cleared foliage selection."))
 	default:
 		w.plants.selected = nil
 		w.view.showSelection()
-		w.status("Choose a mesh, then adjust density and the optional weight channel.")
+		w.status(w.messages().Label("editor.terrain.chooseAMeshThenAdjustDensityAnd", "Choose a mesh, then adjust density and the optional weight channel."))
 	}
 }
 
 func (w *Workspace) repairPlants(action string) {
 	if w.preview != nil || w.session.Stroking() || w.session.Doc.Foliage[w.species].Hidden {
-		w.status("Finish the current edit and select a visible species.")
+		w.status(w.messages().Label("editor.terrain.finishTheCurrentEditAndSelectA", "Finish the current edit and select a visible species."))
 		return
 	}
 	if action == "invalid" {

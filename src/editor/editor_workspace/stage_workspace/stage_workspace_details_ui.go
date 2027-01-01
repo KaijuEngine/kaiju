@@ -788,7 +788,7 @@ func (dui *WorkspaceDetailsUI) clickSelectEntityId(e *document.Element) {
 	w := dui.workspace.Value()
 	w.ed.BlurInterface()
 	options := []context_menu.ContextMenuOption{{
-		Label: "None",
+		Label: w.messages().Label("editor.none", "None"),
 		Call: func() {
 			dui.setEntityIdInputValue(e, "")
 			dui.commonChangeData(e, false)
@@ -901,7 +901,7 @@ func (dui *WorkspaceDetailsUI) setMeshInputValue(meshId string) {
 	dui.resetGI(meshId)
 	dui.detailsMesh.SetAttribute("data-contentid", meshId)
 	if meshId == "" {
-		dui.detailsMesh.InnerLabel().SetText("empty (Mesh)")
+		dui.detailsMesh.InnerLabel().SetText(dui.detailsMesh.UI.Host().Messages.Label("editor.stage.emptyMesh", "empty (Mesh)"))
 		return
 	}
 	str := meshId
@@ -953,7 +953,7 @@ func meshDragAccepted(cc content_database.CachedContent, key string) bool {
 func (dui *WorkspaceDetailsUI) setMaterialInputValue(materialId string) {
 	dui.detailsMaterial.SetAttribute("data-contentid", materialId)
 	if materialId == "" {
-		dui.detailsMaterial.InnerLabel().SetText("empty (Material)")
+		dui.detailsMaterial.InnerLabel().SetText(dui.detailsMaterial.UI.Host().Messages.Label("editor.stage.emptyMaterial", "empty (Material)"))
 		return
 	}
 	str := materialId
@@ -1395,7 +1395,7 @@ func (dui *WorkspaceDetailsUI) reload() {
 	}
 	if len(sel) > 1 {
 		dui.detailsName.UI.ToInput().SetTextWithoutEvent("")
-		dui.detailsMultiSelect.InnerLabel().SetText(fmt.Sprintf("%d entities selected", len(sel)))
+		dui.detailsMultiSelect.InnerLabel().SetText(fmt.Sprintf("%d %s", len(sel), dui.detailsMultiSelect.UI.Host().Messages.Label("editor.stage.selectedCount", "entities selected")))
 		dui.detailsMultiSelect.UI.Show()
 		dui.shaderInstanceData.UI.Hide()
 		dui.detailsEntityDataTable.UI.Hide()

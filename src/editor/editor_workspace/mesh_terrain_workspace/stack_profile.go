@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/mesh_terrain/publish"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -104,15 +105,15 @@ func (w *Workspace) profileStack(action string) error {
 		op := stack[r.Layer-1].Layer.Operations[r.Operation-1]
 		name := op.Label
 		if name == "" {
-			name = tool(op.Tool).Name
+			name = terrainLabel(w.messages(), tool(op.Tool).Name)
 		}
 		picker.AddOption(fmt.Sprintf("%d.%d   %s   %.2f ms   %d sections", r.Layer, r.Operation, name, r.Milliseconds, len(r.Sections)), strconv.Itoa(i))
 	}
 	if len(rows) == 0 {
-		w.label("profileCount", "No matching operations")
+		w.label("profileCount", w.messages().Label("editor.terrain.noMatchingOperations", "No matching operations"))
 	} else {
 		picker.PickOptionWithoutEvent(0)
-		w.label("profileCount", fmt.Sprintf("Operations %d to %d of %d", offset+1, offset+len(rows), total))
+		w.label("profileCount", terrainText{w.messages()}.Format("editor.terrain.operationsFirstToLastOfTotal", "Operations {first} to {last} of {total}", localization.Args{"first": offset + 1, "last": offset + len(rows), "total": total}))
 	}
 	return nil
 }

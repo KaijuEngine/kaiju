@@ -152,7 +152,7 @@ func (w *Workspace) refreshProduction() {
 		for _, name := range names {
 			label := name
 			if name == "" {
-				label = "All tracks"
+				label = w.Host.Messages.Label("editor.vfx.allTracks", "All tracks")
 			}
 			sel.AddOption(label, name)
 		}
@@ -165,9 +165,9 @@ func (w *Workspace) refreshProduction() {
 	}
 	w.element("localRecipe").UI.ToInput().SetTextWithoutEvent(recipe)
 	w.element("pasteTrack").UI.SetDisabled(p.copied == nil)
-	label := "Lock"
+	label := w.Host.Messages.Label("editor.vfx.lock", "Lock")
 	if l.Locked {
-		label = "Unlock"
+		label = w.Host.Messages.Label("editor.vfx.unlock", "Unlock")
 	}
 	w.element("layerLock").InnerLabel().SetText(label)
 }

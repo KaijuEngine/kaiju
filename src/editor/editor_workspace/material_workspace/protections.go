@@ -21,18 +21,18 @@ func (w *Workspace) protectionToggle(r controls, label string, target ms.Lock) {
 	var help string
 	switch target.Kind {
 	case "node":
-		help = "Protect this node and any parameter or function it references. Connected input nodes remain editable."
+		help = w.messages().Label("editor.material.help.protectNode", "Protect this node and any parameter or function it references. Connected input nodes remain editable.")
 		if target.ID == ms.GraphOutput {
-			help = "Lock the graph's output connections. You can still edit the nodes that supply those outputs."
+			help = w.messages().Label("editor.material.help.protectOutputs", "Lock the graph's output connections. You can still edit the nodes that supply those outputs.")
 		}
 	case "parameter":
-		help = "Protect the control's value and settings, including response tracks that drive it."
+		help = w.messages().Label("editor.material.help.protectValue", "Protect the control's value and settings, including response tracks that drive it.")
 	case "function":
-		help = "Protect this function's definition and the functions and parameters it references."
+		help = w.messages().Label("editor.material.help.protectFunction", "Protect this function's definition and the functions and parameters it references.")
 	case "group":
-		help = "Protect the frame and all nodes it contains, including their referenced functions and parameters."
+		help = w.messages().Label("editor.material.help.protectFrame", "Protect the frame and all nodes it contains, including their referenced functions and parameters.")
 	case "layer":
-		help = "Protect the layer's settings, mask, lighting curve, controls and effect function from manual and automated edits."
+		help = w.messages().Label("editor.material.help.protectLayer", "Protect the layer's settings, mask, lighting curve, controls and effect function from manual and automated edits.")
 	}
 	r.check(label, help, enabled, func(on bool) { w.setProtection(target, on) })
 	r.root.Children[len(r.root.Children)-1].Children[1].SetAttribute("data-protection", target.Kind)
@@ -47,15 +47,15 @@ func (w *Workspace) setProtection(target ms.Lock, on bool) {
 	}
 	w.changed()
 	if on {
-		w.status("Protected " + target.Kind + " " + target.ID + " · Save to keep this protection")
+		w.status(w.messages().Label("editor.material.controls.protected", "Protected ") + target.Kind + " " + target.ID + " · Save to keep this protection")
 	} else {
-		w.status("Released protection on " + target.Kind + " " + target.ID)
+		w.status(w.messages().Label("editor.material.controls.releasedProtectionOn", "Released protection on ") + target.Kind + " " + target.ID)
 	}
 }
 
 func (w *Workspace) protectionSettings(r controls) {
-	r.heading("Artist protections")
-	r.hint("Protect a selection or control to prevent manual and automated edits. Save to keep protections.")
+	r.heading(r.w.messages().Label("editor.material.controls.artistProtections", "Artist protections"))
+	r.hint(w.messages().Label("editor.material.help.protect", "Protect a selection or control to prevent manual and automated edits. Save to keep protections."))
 	w.protectionToggle(r, "Lock outputs", ms.Lock{Kind: "node", ID: ms.GraphOutput})
 	for _, target := range w.state.Protections {
 		if target.Kind == "node" && target.Scope == "" && target.ID == ms.GraphOutput {
@@ -65,6 +65,6 @@ func (w *Workspace) protectionSettings(r controls) {
 		if target.Scope != "" {
 			name = target.Scope + " / " + name
 		}
-		r.button("Release "+target.Kind+" · "+name, "Remove this protection from the "+target.Kind+". Other protections still apply.", func() { w.setProtection(target, false) })
+		r.button(r.w.messages().Label("editor.material.controls.release", "Release ")+target.Kind+" · "+name, "Remove this protection from the "+target.Kind+". Other protections still apply.", func() { w.setProtection(target, false) })
 	}
 }

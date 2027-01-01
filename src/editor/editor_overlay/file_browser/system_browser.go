@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/filesystem"
 )
 
@@ -22,20 +23,21 @@ func preferSystem(game any) bool {
 	return settings != nil && settings.UseSystemFileBrowser
 }
 
-func (c Config) dialogTitle() string {
+func (c Config) dialogTitle() string { return c.localizedTitle(nil) }
+func (c Config) localizedTitle(m *localization.Messages) string {
 	switch {
 	case c.Title != "":
 		return c.Title
 	case c.OnlyFolders && c.MultiSelect:
-		return "Select folders"
+		return m.Label("editor.dialog.selectFolders", "Select folders")
 	case c.OnlyFolders:
-		return "Select a folder"
+		return m.Label("editor.folderSelect", "Select a folder")
 	case !c.OnlyFiles:
-		return "Select files or folders"
+		return m.Label("editor.dialog.selectAny", "Select files or folders")
 	case c.MultiSelect:
-		return "Select files"
+		return m.Label("editor.dialog.selectFiles", "Select files")
 	default:
-		return "Select a file"
+		return m.Label("editor.fileSelect", "Select a file")
 	}
 }
 
@@ -127,8 +129,8 @@ func (fb *FileBrowser) systemBrowser(*document.Element) {
 	fb.inInputOverlay = true
 	fb.uiMan.DisableUpdate()
 	_, err := context_menu.Show(host, []context_menu.ContextMenuOption{
-		{Label: "Select Files...", Call: func() { fb.openSystem(files) }},
-		{Label: "Select Folder...", Call: func() { fb.openSystem(folders) }},
+		{Label: host.Messages.Label("editor.dialog.systemFiles", "Select Files..."), Call: func() { fb.openSystem(files) }},
+		{Label: host.Messages.Label("editor.dialog.systemFolder", "Select Folder..."), Call: func() { fb.openSystem(folders) }},
 	}, host.Window.Cursor.ScreenPosition(), func() {
 		fb.uiMan.EnableUpdate()
 		fb.inInputOverlay = false
@@ -165,5 +167,5 @@ func (fb *FileBrowser) systemError(err error) {
 	slog.Warn("Failed to open system browser", "error", err)
 	// Keep the current selection actionable, including on narrow screens.
 	fb.element("summaryLabel").InnerLabel().SetText("")
-	fb.element("summaryValue").InnerLabel().SetText("System browser failed")
+	fb.element("summaryValue").InnerLabel().SetText(fb.uiMan.Host.Messages.Label("editor.dialog.systemError", "System browser failed"))
 }

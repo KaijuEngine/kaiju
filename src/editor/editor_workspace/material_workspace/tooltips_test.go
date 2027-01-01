@@ -1,12 +1,39 @@
 package material_workspace
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/localization"
 	m "kaijuengine.com/materials"
 )
+
+func TestStudioCaptionsKeepModelValues(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{active: true, catalog: "Materials"}
+	w.preview.status = "Live"
+	if got := w.optionLabel(w.catalog); got != "Materials" {
+		t.Fatal(got)
+	}
+	w.Host = &engine.Host{Messages: m}
+	for _, lang := range m.Languages() {
+		if err := m.SetLocale(lang.Tag); err != nil {
+			t.Fatal(err)
+		}
+		if w.optionLabel(w.catalog) != m.Text("editor.tab.material") || w.pairLabel("Edit control") != m.Text("editor.matControls.editControl") || w.previewLabel(w.previewStatus()) != m.Text("editor.matControls.live") {
+			t.Errorf("%s: incorrect studio captions", lang.Tag)
+		}
+		if w.catalog != "Materials" || w.previewStatus() != "Live" || w.optionLabel("Café") != "Café" {
+			t.Errorf("%s: changed model value", lang.Tag)
+		}
+	}
+}
 
 func TestLibraryParameterHelp(t *testing.T) {
 	check := func(d m.Document) {
@@ -77,5 +104,34 @@ func TestParameterHelpUsesEffectInputAndAuthorDescription(t *testing.T) {
 	scale.Description = "Controls streak density on the glass."
 	if got := parameterHelp(&d, *scale); got != scale.Description {
 		t.Fatalf("artist description was overridden by %q", got)
+	}
+}
+
+func TestLocalizedParameterHelpKeepsArtistDescription(t *testing.T) {
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := messages.SetLocale("es-MX"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := ms.NewPreset("pbr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ms.AddLayer(&d, "rain"); err != nil {
+		t.Fatal(err)
+	}
+	scale := ms.Parameter(&d, "layer.rain.scale")
+	if scale == nil {
+		t.Fatal("missing rain scale")
+	}
+	scale.Label = "My slider"
+	if got := localizedParameterHelp(messages, &d, *scale); got != messages.Text("editor.material.help.rainScale") || got == parameterHelp(&d, *scale) {
+		t.Fatalf("unexpected rain help %q", got)
+	}
+	scale.Description = "Rain on the windshield."
+	if got := localizedParameterHelp(messages, &d, *scale); got != scale.Description {
+		t.Fatalf("unexpected artist help %q", got)
 	}
 }

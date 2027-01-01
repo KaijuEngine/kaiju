@@ -105,7 +105,7 @@ func (w *Workspace) changePose(pose authoring.StudioPose, play bool) {
 	p := &w.preview
 	changingVariant := (p.motion.palette != nil) != (pose != (authoring.StudioPose{}))
 	if changingVariant && p.pinned != nil {
-		w.status("Release Compare before switching between rigid and animated poses.")
+		w.status(w.messages().Label("editor.material.help.poseCompare", "Release Compare before switching between rigid and animated poses."))
 		w.refresh()
 		return
 	}
@@ -172,11 +172,11 @@ func (w *Workspace) motionPanel(r controls) {
 	p := &w.preview
 	m := &p.motion
 	m.slider = nil
-	r.heading("Shadow study")
-	r.check("Checker ground", "Show a checkered ground plane under the preview mesh to make shadows and scale easier to see.", !p.hideGround, func(v bool) { w.report(p.setStudy(p.shadows, !v)) })
-	r.check("Directional shadows", "Preview shadows from a directional light in local lighting rigs. The saved Cast shadows option is independent.", p.shadows, func(v bool) {
+	r.heading(r.w.messages().Label("editor.material.controls.shadowStudy", "Shadow study"))
+	r.check(r.w.messages().Label("editor.material.controls.checkerGround", "Checker ground"), w.messages().Label("editor.material.help.checker", "Show a checkered ground plane under the preview mesh to make shadows and scale easier to see."), !p.hideGround, func(v bool) { w.report(p.setStudy(p.shadows, !v)) })
+	r.check(r.w.messages().Label("editor.lighting.directional", "Directional shadows"), w.messages().Label("editor.material.help.shadows", "Preview shadows from a directional light in local lighting rigs. The saved Cast shadows option is independent."), p.shadows, func(v bool) {
 		if p.pinned != nil {
-			w.status("Release Compare before changing shadow variants.")
+			w.status(w.messages().Label("editor.material.help.compareShadow", "Release Compare before changing shadow variants."))
 			w.refresh()
 			return
 		}
@@ -184,25 +184,25 @@ func (w *Workspace) motionPanel(r controls) {
 	})
 	if p.shadows {
 		if rigs[p.rig] == "Stage" {
-			r.hint("Stage uses its own lights. Choose a local rig for isolated shadows.")
+			r.hint(w.messages().Label("editor.material.help.stageLights", "Stage uses its own lights. Choose a local rig for isolated shadows."))
 		} else if materials.IsBlended(w.state.Blend) {
-			r.hint("Transparent and additive materials can receive PBR shadows but cannot cast a solid silhouette.")
+			r.hint(w.messages().Label("editor.material.help.receive", "Transparent and additive materials can receive PBR shadows but cannot cast a solid silhouette."))
 		} else {
-			r.hint("Preview only. Enable Cast shadows on the material to publish this behavior.")
+			r.hint(w.messages().Label("editor.material.help.cast", "Preview only. Enable Cast shadows on the material to publish this behavior."))
 		}
 	}
-	r.heading("Character pose")
+	r.heading(r.w.messages().Label("editor.material.controls.characterPose", "Character pose"))
 	if m.rig == nil {
 		if m.warning != "" {
 			r.hint(m.warning)
 		} else {
-			r.hint("Choose a rigged project mesh or select a Stage character.")
+			r.hint(w.messages().Label("editor.material.help.rig", "Choose a rigged project mesh or select a Stage character."))
 		}
 		return
 	}
 	pose := m.pose()
 	if skipped := m.rig.UnsupportedClips(); len(skipped) > 0 {
-		r.hint("Missing cubic tangents · " + strings.Join(skipped, ", "))
+		r.hint(r.w.messages().Label("editor.material.controls.missingCubicTangents", "Missing cubic tangents · ") + strings.Join(skipped, ", "))
 	}
 	options := []string{"Rest pose"}
 	if p.meshID == "selected" {
@@ -217,7 +217,7 @@ func (w *Workspace) motionPanel(r controls) {
 	} else if pose.Clip != "" {
 		current = "Clip · " + pose.Clip
 	}
-	r.choose("Source", "Choose the pose used to preview this rigged mesh, including available animation clips and the selected Stage pose.", options, current, func(name string) {
+	r.choose(r.w.messages().Label("editor.material.controls.source", "Source"), w.messages().Label("editor.material.help.source", "Choose the pose used to preview this rigged mesh, including available animation clips and the selected Stage pose."), options, current, func(name string) {
 		switch name {
 		case "Rest pose":
 			w.changePose(authoring.StudioPose{}, false)
@@ -230,14 +230,14 @@ func (w *Workspace) motionPanel(r controls) {
 		}
 	})
 	if pose.Stage {
-		r.check("Follow Stage pose", "Keep the preview synchronized with the selected character in Stage. Turn off to hold the current pose.", m.playing, func(v bool) { m.playing = v })
+		r.check(r.w.messages().Label("editor.material.controls.followStagePose", "Follow Stage pose"), w.messages().Label("editor.material.help.follow", "Keep the preview synchronized with the selected character in Stage. Turn off to hold the current pose."), m.playing, func(v bool) { m.playing = v })
 		return
 	}
 	if pose.Clip == "" {
 		return
 	}
 	duration := m.duration()
-	r.labeledSlider(fmt.Sprintf("Clip time · %.3f s", duration), "Seek to this time in seconds from the start of the animation clip and pause on the sampled pose.", matrix.Float(pose.Time), 0, matrix.Float(duration), false, func(v matrix.Float, drag bool) {
+	r.labeledSlider(fmt.Sprintf("Clip time · %.3f s", duration), w.messages().Label("editor.material.help.seek", "Seek to this time in seconds from the start of the animation clip and pause on the sampled pose."), matrix.Float(pose.Time), 0, matrix.Float(duration), false, func(v matrix.Float, drag bool) {
 		q := m.pose()
 		q.Time = float64(v)
 		m.playing = false
@@ -261,17 +261,17 @@ func (w *Workspace) motionPanel(r controls) {
 	if m.playing {
 		play = "Pause"
 	}
-	r.pair("Play or pause the animation on the preview mesh. Rewind returns to the first frame and pauses.", play, func() {
+	r.pair(w.messages().Label("editor.material.help.play", "Play or pause the animation on the preview mesh. Rewind returns to the first frame and pauses."), play, func() {
 		q := m.pose()
 		if !m.playing && q.Time >= duration {
 			q.Time = 0
 		}
 		w.changePose(q, !m.playing)
 	}, "Rewind", func() { q := m.pose(); q.Time = 0; w.changePose(q, false) })
-	r.check("Loop", "Repeat the animation from the beginning when the preview reaches the end of the clip.", pose.Loop, func(v bool) { q := m.pose(); q.Loop = v; w.changePose(q, m.playing) })
-	r.check("Root motion", "Include the animated root's movement in the preview pose. Turn off to keep the animation in place.", pose.RootMotion, func(v bool) { q := m.pose(); q.RootMotion = v; w.changePose(q, m.playing) })
-	r.labeledSlider("Playback speed", "Multiplies the clip playback rate. A value of 1 plays at the original speed and 2 plays twice as fast.", matrix.Float(m.speed), .1, 3, false, func(v matrix.Float, _ bool) { m.speed = float64(v) })
-	r.hint("Inspect, Sculpt and Paint hold this pose for exact surface sampling.")
+	r.check(r.w.messages().Label("editor.material.controls.loop", "Loop"), w.messages().Label("editor.material.help.repeat", "Repeat the animation from the beginning when the preview reaches the end of the clip."), pose.Loop, func(v bool) { q := m.pose(); q.Loop = v; w.changePose(q, m.playing) })
+	r.check(r.w.messages().Label("editor.material.controls.rootMotion", "Root motion"), w.messages().Label("editor.material.help.previewRoot", "Include the animated root's movement in the preview pose. Turn off to keep the animation in place."), pose.RootMotion, func(v bool) { q := m.pose(); q.RootMotion = v; w.changePose(q, m.playing) })
+	r.labeledSlider(r.w.messages().Label("editor.matControls.speed", "Playback speed"), w.messages().Label("editor.material.help.speed", "Multiplies the clip playback rate. A value of 1 plays at the original speed and 2 plays twice as fast."), matrix.Float(m.speed), .1, 3, false, func(v matrix.Float, _ bool) { m.speed = float64(v) })
+	r.hint(w.messages().Label("editor.material.help.fixedPose", "Inspect, Sculpt and Paint hold this pose for exact surface sampling."))
 }
 
 func (p *studioPreview) replayMesh() string {

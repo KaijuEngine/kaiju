@@ -26,11 +26,11 @@ func (w *ContentWorkspace) requestCreateTableOfContents() {
 	}
 	w.editor.BlurInterface()
 	input_prompt.Show(w.Host, input_prompt.Config{
-		Title:       "Table of Contents Name",
-		Description: "Give a friendly name to your table of contents",
-		Placeholder: "Table of contents name...",
-		ConfirmText: "Create",
-		CancelText:  "Cancel",
+		Title:       w.Host.Messages.Label("editor.content.tableOfContentsName", "Table of Contents Name"),
+		Description: w.Host.Messages.Label("editor.content.giveAFriendlyNameToYourTableOf", "Give a friendly name to your table of contents"),
+		Placeholder: w.Host.Messages.Label("editor.content.tableOfContentsNamePrompt", "Table of contents name..."),
+		ConfirmText: w.Host.Messages.Label("editor.create", "Create"),
+		CancelText:  w.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnConfirm: func(name string) {
 			w.editor.FocusInterface()
 			if w.checkNoDuplicateNamesForTableOfContents() {
@@ -48,9 +48,9 @@ func (w *ContentWorkspace) checkNoDuplicateNamesForTableOfContents() bool {
 	}
 	w.editor.BlurInterface()
 	confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Duplicate names",
+		Title:       w.Host.Messages.Label("editor.content.duplicateNames", "Duplicate names"),
 		Description: fmt.Sprintf("The action can not be completed because there is content with duplicate names, please fix these before doing this table of contents operation: %s", strings.Join(dupes, ", ")),
-		CancelText:  "Close",
+		CancelText:  w.Host.Messages.Label("editor.close", "Close"),
 		OnCancel:    w.editor.FocusInterface,
 	})
 	return false

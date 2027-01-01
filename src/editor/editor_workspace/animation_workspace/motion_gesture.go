@@ -222,7 +222,7 @@ func (w *Workspace) applyMotionDrag(target Target, tr *matrix.Transform) {
 	if end.p.IsInf(0) || end.p.IsNaN() {
 		start.set(tr)
 		*d = motionDrag{}
-		w.message("Cannot move this point through a singular parent transform")
+		w.message(w.messages().Label("editor.anim.cannotMoveThisPointThroughASingular", "Cannot move this point through a singular parent transform"))
 		return
 	}
 	if d.release && math.Abs(w.time-d.at) < 1e-9 {

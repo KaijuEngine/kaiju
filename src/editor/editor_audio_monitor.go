@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	stageaudio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/audio"
 )
 
@@ -67,7 +68,7 @@ func (ed *Editor) showAudioMonitor() error {
 		"previous":     func(*document.Element) { m.page--; m.draw() },
 		"pause": func(*document.Element) {
 			m.frozen = !m.frozen
-			m.text("pause", map[bool]string{true: "Resume", false: "Freeze"}[m.frozen])
+			m.text("pause", map[bool]string{true: ed.host.Messages.Label("editor.stage.resume", "Resume"), false: ed.host.Messages.Label("editor.stage.freeze", "Freeze")}[m.frozen])
 		},
 		"level": m.level,
 		"reset": func(*document.Element) {
@@ -180,7 +181,7 @@ func (m *gameAudioMonitor) fetch(levels map[string]any) {
 			}
 			m.busy = false
 			if err != nil {
-				m.text("status", "Game audio unavailable. "+err.Error())
+				m.text("status", host.Messages.Label("editor.stage.unavailable", "Game audio unavailable.")+" "+err.Error())
 				m.ready = false
 				m.call = nil
 				return
@@ -263,13 +264,13 @@ func monitorDirect(v audio.DirectVoice) stageaudio.SourceStatus {
 	}
 }
 
-func monitorRow(s stageaudio.SourceStatus, event string) (state, name, level string) {
+func monitorRow(msg *localization.Messages, s stageaudio.SourceStatus, event string) (state, name, level string) {
 	trigger := s.Trigger
 	if trigger == "" {
-		trigger = "autoplay"
+		trigger = msg.Label("editor.stage.autoplay", "autoplay")
 	}
 	name = fmt.Sprintf("%s  /  %s  /  %s", s.Name, trigger, s.Clip)
-	level = fmt.Sprintf("%s   gain %.2f", s.Kind, s.Gain)
+	level = fmt.Sprintf("%s   %s %.2f", s.Kind, msg.Label("editor.stage.gain", "gain"), s.Gain)
 	if s.Voice != 0 {
 		level = fmt.Sprintf("#%d   %.1fs   %.2f", s.Voice, s.StreamTime, s.Gain)
 	}
@@ -277,17 +278,17 @@ func monitorRow(s stageaudio.SourceStatus, event string) (state, name, level str
 	case event != "":
 		state = event
 	case s.Error != "":
-		state = "Failed"
+		state = msg.Label("editor.stage.failed", "Failed")
 	case !s.EntityActive:
-		state = "Inactive"
+		state = msg.Label("editor.stage.inactive", "Inactive")
 	case s.Pending:
-		state = fmt.Sprintf("Pending %.2fs", s.Remaining)
+		state = fmt.Sprintf("%s %.2fs", msg.Label("editor.stage.pending", "Pending"), s.Remaining)
 	case s.Playing && s.Gain == 0:
-		state = "Silent"
+		state = msg.Label("editor.stage.silent", "Silent")
 	case s.Playing:
-		state = "Playing"
+		state = msg.Label("editor.stage.playing", "Playing")
 	default:
-		state = "Idle"
+		state = msg.Label("editor.stage.idle", "Idle")
 	}
 	if s.Error != "" {
 		name = s.Name + "  /  " + s.Error
@@ -297,28 +298,33 @@ func monitorRow(s stageaudio.SourceStatus, event string) (state, name, level str
 
 func (m *gameAudioMonitor) draw() {
 	d := m.data
+	msg := m.ed.host.Messages
 	t := d.Mixer.Trim
+	music, sound := msg.Label("editor.music", "Music"), msg.Label("editor.sound", "Sound")
 	if m.ready {
-		m.text("status", fmt.Sprintf("%s    Music   %d voices at %.0f%%     Sound   %d voices at %.0f%%", d.Backend, d.Mixer.MusicVoices, d.Mixer.Music*100, d.Mixer.SoundVoices, d.Mixer.Sound*100))
+		m.text("status", fmt.Sprintf("%s    %s    %s  %d  ·  %.0f%%     %s  %d  ·  %.0f%%", d.Backend, msg.Label("editor.stage.voices", "Voices"), music, d.Mixer.MusicVoices, d.Mixer.Music*100, sound, d.Mixer.SoundVoices, d.Mixer.Sound*100))
 	}
-	for name, gain := range map[string]float32{"Master": t.Master, "Music": t.Music, "Sound": t.Sound} {
-		label := name
+	for _, bus := range []struct {
+		id, label string
+		gain      float32
+	}{{"Master", msg.Label("editor.stage.master", "Master"), t.Master}, {"Music", music, t.Music}, {"Sound", sound, t.Sound}} {
+		label := bus.label
 		if m.ready && d.Backend != "unavailable" {
-			label = fmt.Sprintf("%s %.0f%%", name, gain*100)
+			label = fmt.Sprintf("%s %.0f%%", label, bus.gain*100)
 		}
-		m.text(name, label)
+		m.text(bus.id, label)
 	}
 	n := len(d.Sources)
-	summary := fmt.Sprintf("%d Stage sources", n-d.directCount)
+	summary := fmt.Sprintf("%s  %d", msg.Label("editor.stage.stageSources", "Stage sources"), n-d.directCount)
 	if d.directCount > 0 {
-		summary += fmt.Sprintf(", %d direct voices", d.directCount)
+		summary += fmt.Sprintf(" · %s  %d", msg.Label("editor.stage.directVoices", "Direct voices"), d.directCount)
 	}
 	if d.Truncated {
-		summary += " (more via game.audio filter)"
+		summary += " " + msg.Label("editor.stage.moreFilter", "(more via game.audio filter)")
 	}
 	if m.events {
 		n = len(d.Events)
-		summary = fmt.Sprintf("%d of %d events, newest first", n, d.Cursor)
+		summary = fmt.Sprintf("%s  %d / %d", msg.Label("editor.stage.newest", "Events, newest first"), n, d.Cursor)
 	}
 	m.text("summary", summary)
 	pages := max(1, (n+audioRows-1)/audioRows)
@@ -335,9 +341,9 @@ func (m *gameAudioMonitor) draw() {
 		var status, name, gain string
 		if m.events {
 			e := d.Events[n-1-j]
-			status, name, gain = monitorRow(e.SourceStatus, fmt.Sprintf("%d  %s", e.Tick, e.Event))
+			status, name, gain = monitorRow(msg, e.SourceStatus, fmt.Sprintf("%d  %s", e.Tick, e.Event))
 		} else {
-			status, name, gain = monitorRow(d.Sources[j], "")
+			status, name, gain = monitorRow(msg, d.Sources[j], "")
 		}
 		for k, v := range []string{status, name, gain} {
 			cell := row.Children[k]

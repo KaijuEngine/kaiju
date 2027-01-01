@@ -291,7 +291,7 @@ func (v *graphView) Paste() {
 		return
 	}
 	if v.clipScope != v.Scope() {
-		v.w.status("Paste into the original scope, or extract a reusable function")
+		v.w.status(v.w.messages().Label("editor.material.controls.pasteIntoTheOriginalScopeOrExtract", "Paste into the original scope, or extract a reusable function"))
 		return
 	}
 	offset := v.world(v.size.Scale(.5)).Subtract(v.boundsOfClipboard())

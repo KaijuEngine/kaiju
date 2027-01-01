@@ -58,9 +58,9 @@ func (r controls) button(name, help string, fn func()) *element {
 }
 func (r controls) pair(help, a string, f func(), b string, g func()) {
 	e := r.row("pair", help)
-	e.Children[0].InnerLabel().SetText(a)
+	e.Children[0].InnerLabel().SetText(r.w.pairLabel(a))
 	click(e.Children[0], f)
-	e.Children[1].InnerLabel().SetText(b)
+	e.Children[1].InnerLabel().SetText(r.w.pairLabel(b))
 	click(e.Children[1], g)
 }
 func submit(e *element, v string, fn func(string)) {
@@ -93,7 +93,7 @@ func (r controls) choose(name, help string, opts []string, v string, fn func(str
 	row.Children[0].InnerLabel().SetText(name)
 	e := row.Children[1]
 	editor_theme.StyleSelect(e.UI.ToSelect())
-	options(e, opts, v)
+	fillOptions(e, opts, v, nil)
 	e.UI.AddEvent(ui.EventTypeChange, func() { fn(e.UI.ToSelect().Value()) })
 }
 

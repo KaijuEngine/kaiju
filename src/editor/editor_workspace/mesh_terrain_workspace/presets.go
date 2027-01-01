@@ -42,7 +42,7 @@ func (w *Workspace) editPreset(action, target, name, description string) error {
 		w.presetName = strings.TrimSpace(name)
 	}
 	w.showDocument()
-	w.status("Updated tool presets. Save the terrain to keep this palette.")
+	w.status(w.messages().Label("editor.terrain.updatedToolPresetsSaveTheTerrainTo", "Updated tool presets. Save the terrain to keep this palette."))
 	return nil
 }
 
@@ -71,12 +71,12 @@ func (w *Workspace) presetControl(action string) {
 	}
 	if action == "load" {
 		if w.preview != nil {
-			w.status("Finish the preview first.")
+			w.status(w.messages().Label("editor.terrain.finishThePreviewFirst", "Finish the preview first."))
 			return
 		}
 		p, ok := w.session.Doc.Preset(w.presetName)
 		if !ok {
-			w.status("Choose a preset.")
+			w.status(w.messages().Label("editor.terrain.chooseAPreset", "Choose a preset."))
 			return
 		}
 		w.op, w.loaded, w.pointIndex = p.Settings, false, 0
@@ -111,7 +111,7 @@ func (w *Workspace) showPresets() {
 	w.show("presetInputRow", len(list) > 0, "propertyRow")
 	pos := 0
 	for i, p := range list {
-		picker.AddOption(p.Name+" ("+tool(p.Settings.Tool).Name+")", p.Name)
+		picker.AddOption(p.Name+" ("+terrainLabel(w.messages(), tool(p.Settings.Tool).Name)+")", p.Name)
 		if strings.EqualFold(p.Name, w.presetName) {
 			pos = i
 		}

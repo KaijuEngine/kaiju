@@ -2,6 +2,7 @@ package animation_workspace
 
 import (
 	"fmt"
+	"kaijuengine.com/localization"
 	"log/slog"
 	"maps"
 	"math"
@@ -97,6 +98,14 @@ func (w *Workspace) el(id string) *document.Element {
 		panic("Animation template missing " + id)
 	}
 	return e
+}
+
+// Headless tools and standalone previews may have no message catalog.
+func (w *Workspace) messages() *localization.Messages {
+	if w.Host == nil {
+		return nil
+	}
+	return w.Host.Messages
 }
 
 func (w *Workspace) message(s string) {
@@ -221,7 +230,7 @@ func (w *Workspace) Undo() {
 		w.playing = false
 		w.inspector.cue = -1
 		w.changed()
-		w.message("Undone")
+		w.message(w.messages().Label("editor.anim.undone", "Undone"))
 	}
 }
 func (w *Workspace) Redo() {
@@ -230,7 +239,7 @@ func (w *Workspace) Redo() {
 		w.playing = false
 		w.inspector.cue = -1
 		w.changed()
-		w.message("Redone")
+		w.message(w.messages().Label("editor.anim.redone", "Redone"))
 	}
 }
 
@@ -276,9 +285,9 @@ func (w *Workspace) jumpTo(e *document.Element) {
 }
 
 func (w *Workspace) refreshTransport() {
-	label := "Play"
+	label := w.messages().Label("editor.anim.play", "Play")
 	if w.playing {
-		label = "Pause"
+		label = w.messages().Label("editor.anim.pause", "Pause")
 	}
 	w.el("playClip").InnerLabel().SetText(label)
 	for id, on := range map[string]bool{

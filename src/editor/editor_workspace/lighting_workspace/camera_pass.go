@@ -145,7 +145,7 @@ func (w *Workspace) AddCameraEffect(id string) (err error) {
 func (w *Workspace) focusCameraPass(stage, platform string, pass lighting.CameraPass) {
 	w.panel("post")
 	if stage != "" && stage != w.ed.StageView().Manager().StageId() {
-		w.status("The original stage is no longer open.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.theOriginalStageIsNoLongerOpen", "The original stage is no longer open."))
 		return
 	}
 	p := w.config.Resolve(stage, platform)
@@ -158,7 +158,7 @@ func (w *Workspace) focusCameraPass(stage, platform string, pass lighting.Camera
 		w.refresh()
 		return
 	}
-	w.status("The original camera pass is no longer in this stack.")
+	w.status(w.Host.Messages.Label("editor.lightstatus.theOriginalCameraPassIsNoLonger", "The original camera pass is no longer in this stack."))
 }
 
 func (w *Workspace) cameraAction(action, index string) {
@@ -168,7 +168,7 @@ func (w *Workspace) cameraAction(action, index string) {
 	i := w.passIndex
 	k, _ := strconv.Atoi(index)
 	if w.invalid && action != "edit" {
-		w.status("Correct invalid settings before changing passes.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.correctInvalidSettingsBeforeChangingPasses", "Correct invalid settings before changing passes."))
 		return
 	}
 	if action != "add" && (i < 0 || i >= n) {
@@ -207,7 +207,7 @@ func (w *Workspace) cameraAction(action, index string) {
 		stage, platform := w.scope()
 		pass := stack[i]
 		if !ok || pass.Asset == "" || !target.OpenCameraEffect(pass.Asset, func() { w.focusCameraPass(stage, platform, pass) }) {
-			w.status("Could not open the saved Camera Effect")
+			w.status(w.Host.Messages.Label("editor.lightstatus.couldNotOpenTheSavedCameraEffect", "Could not open the saved Camera Effect"))
 		}
 		return
 	case "toggle":

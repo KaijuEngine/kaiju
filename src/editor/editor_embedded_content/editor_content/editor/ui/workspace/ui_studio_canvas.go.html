@@ -1,16 +1,16 @@
 <div class="bar" id="canvasTools">
-    <button id="drawPanel" title="Draw a free-positioned panel on the screen (R). Escape cancels.">Draw</button>
-    <button id="drawGradient" title="Drag to set the gradient direction using your inspector colors">Fill</button>
-    <button id="drawRadius" title="Drag to set the corner radius">Round</button>
-    <button id="drawBorder" title="Drag to set the outline thickness">Rim</button>
-    <button id="drawShadow" title="Drag a hard shadow away from the surface">Shadow</button>
-    <button id="drawGap" title="Drag on the selected layout to set spacing">Gap</button>
+    <button id="drawPanel" title="{{t "editor.studio.drawAFreePositionedPanelOn" "Draw a free-positioned panel on the screen (R). Escape cancels."}}">{{t "editor.studio.draw" "Draw"}}</button>
+    <button id="drawGradient" title="{{t "editor.studio.dragToSetTheGradientDirection" "Drag to set the gradient direction using your inspector colors"}}">{{t "editor.studio.fill" "Fill"}}</button>
+    <button id="drawRadius" title="{{t "editor.studio.dragToSetTheCornerRadius" "Drag to set the corner radius"}}">{{t "editor.studio.round" "Round"}}</button>
+    <button id="drawBorder" title="{{t "editor.studio.dragToSetTheOutlineThickness" "Drag to set the outline thickness"}}">{{t "editor.studio.rim" "Rim"}}</button>
+    <button id="drawShadow" title="{{t "editor.studio.dragAHardShadowAwayFrom" "Drag a hard shadow away from the surface"}}">{{t "editor.studio.shadow" "Shadow"}}</button>
+    <button id="drawGap" title="{{t "editor.studio.dragOnTheSelectedLayoutTo" "Drag on the selected layout to set spacing"}}">{{t "editor.studio.gap" "Gap"}}</button>
     <span class="grow"></span>
-    <button id="canvasSnap" title="Align with siblings and viewport edges. Alt temporarily disables snapping.">Snap</button>
-    <button id="canvasFit" title="Fit (F). Zoom with the wheel and pan with the middle button or Space + drag.">Fit</button>
-    <button id="zoomOut" title="Zoom out">−</button>
-    <button id="canvasZoom" title="Actual size (1)">100%</button>
-    <button id="zoomIn" title="Zoom in">+</button>
+    <button id="canvasSnap" title="{{t "editor.studio.alignWithSiblingsAndViewportEdges" "Align with siblings and viewport edges. Alt temporarily disables snapping."}}">{{t "editor.studio.snap" "Snap"}}</button>
+    <button id="canvasFit" title="{{t "editor.studio.fitFZoomWithTheWheel" "Fit (F). Zoom with the wheel and pan with the middle button or Space + drag."}}">{{t "editor.studio.fit" "Fit"}}</button>
+    <button id="zoomOut" title="{{t "editor.studio.zoomOut" "Zoom out"}}">−</button>
+    <button id="canvasZoom" title="{{t "editor.studio.actualSize1" "Actual size (1)"}}">100%</button>
+    <button id="zoomIn" title="{{t "editor.studio.zoomIn" "Zoom in"}}">+</button>
 </div>
 <div id="canvas">
     <div id="frame"></div>
@@ -29,11 +29,11 @@
     <div class="cvBox" id="sliceMatte"></div>
     <div class="cvBox" id="sliceSource"></div>
     {{range $i := count 4}}<div class="cvBox cvGuide" id="sliceLine{{$i}}"></div>{{end}}
-    <div id="canvasReadout">Select an element</div>
+    <div id="canvasReadout">{{t "editor.studio.selectAnElement" "Select an element"}}</div>
     <div id="previewError">
-        <div class="line"><span id="previewErrorTitle">Preview error</span><span class="grow"></span>
-            <button id="dismissError" title="Hide this message and keep the current preview">Dismiss</button>
+        <div class="line"><span id="previewErrorTitle">{{t "editor.studio.previewError" "Preview error"}}</span><span class="grow"></span>
+            <button id="dismissError" title="{{t "editor.studio.hideThisMessageAndKeepThe" "Hide this message and keep the current preview"}}">{{t "editor.studio.dismiss" "Dismiss"}}</button>
         </div>
-        <div id="previewErrorText">Preview details</div>
+        <div id="previewErrorText">{{t "editor.studio.previewDetails" "Preview details"}}</div>
     </div>
 </div>

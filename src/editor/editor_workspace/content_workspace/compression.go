@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering/textures"
@@ -82,7 +83,7 @@ func (w *ContentWorkspace) folderCompression(e *document.Element) {
 		return
 	}
 	w.editor.BlurInterface()
-	opts := []context_menu.ContextMenuOption{{Label: "Configure Texture Compression...", Call: func() { w.showCompression(id, dir) }}}
+	opts := []context_menu.ContextMenuOption{{Label: w.Host.Messages.Label("editor.content.configureTextureCompression", "Configure Texture Compression..."), Call: func() { w.showCompression(id, dir) }}}
 	if _, err := context_menu.Show(w.Host, opts, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface); err != nil {
 		w.editor.FocusInterface()
 		slog.Error("Texture compression menu", "error", err)
@@ -197,8 +198,9 @@ func (w *compressionDialog) apply() error {
 }
 
 type textureLine struct{ ID, Name, Size, State, Path string }
-type compressionField struct{ Key, Label, Value, Source string }
+type compressionField struct{ Key, Label, Description, Source string }
 type compressionPage struct {
+	LossWarning, Suggestion                                                                   string
 	ConfirmClose                                                                              bool
 	Undo                                                                                      bool
 	Targets                                                                                   []string
@@ -230,9 +232,9 @@ func (w *compressionDialog) scan(full bool) {
 	cache := w.owner.cache
 	changes := slices.Clone(w.changes)
 	w.busy = true
-	w.notice = "Reading project textures"
+	w.notice = w.owner.Host.Messages.Label("editor.content.readingProjectTextures", "Reading project textures")
 	if full {
-		w.notice = "Encoding candidates and measuring quality"
+		w.notice = w.owner.Host.Messages.Label("editor.content.encodingCandidatesAndMeasuringQuality", "Encoding candidates and measuring quality")
 	}
 	w.before = nil
 	w.after = nil
@@ -271,12 +273,12 @@ func (w *compressionDialog) scan(full bool) {
 				return
 			}
 			w.busy = false
-			w.notice = "Select Analyze all for a measured ranking"
+			w.notice = w.owner.Host.Messages.Label("editor.content.selectAnalyzeAllForAMeasuredRanking", "Select Analyze all for a measured ranking")
 			if full {
-				w.notice = "Ranked by bytes saved"
+				w.notice = w.owner.Host.Messages.Label("editor.content.rankedByBytesSaved", "Ranked by bytes saved")
 			}
 			if len(rows) == 0 {
-				w.notice = "No project textures found"
+				w.notice = w.owner.Host.Messages.Label("editor.content.noProjectTexturesFound", "No project textures found")
 			}
 			if err != nil {
 				w.notice = err.Error()
@@ -305,12 +307,111 @@ func (w *compressionDialog) scan(full bool) {
 	}()
 }
 
+// Only the captions are localized. Scope paths, policy keys and option values
+// are used by the compression policy and must round-trip without translation.
+func compressionCaption(messages *localization.Messages, value string) string {
+	switch value {
+	case "project":
+		return messages.Label("editor.project", "Project")
+	case "inherit":
+		return messages.Label("editor.content.inherit", "Inherit")
+	case "all":
+		return messages.Label("editor.content.allPlatforms", "All platforms")
+	case "auto":
+		return messages.Label("editor.content.auto", "Auto")
+	case "original":
+		return messages.Label("editor.content.original", "Original")
+	case "candidate":
+		return messages.Label("editor.content.candidate", "Candidate")
+	case "normal":
+		return messages.Label("editor.content.normalMap", "Normal map")
+	case "quality":
+		return messages.Label("editor.content.compression.quality", "Quality")
+	case "priority":
+		return messages.Label("editor.content.compression.priority", "Priority")
+	case "format":
+		return messages.Label("editor.content.compression.format", "Format")
+	case "usage":
+		return messages.Label("editor.content.compression.usage", "Usage")
+	case "resolution":
+		return messages.Label("editor.content.compression.resolution", "Resolution")
+	case "mips":
+		return messages.Label("editor.content.compression.mips", "Mips")
+	case "delivery":
+		return messages.Label("editor.content.compression.delivery", "Delivery")
+	case "default":
+		return messages.Label("editor.content.compression.default", "Default")
+	case "lossless":
+		return messages.Label("editor.content.compression.lossless", "Lossless")
+	case "compact":
+		return messages.Label("editor.content.compression.compact", "Compact")
+	case "color":
+		return messages.Label("editor.content.compression.color", "Color")
+	case "mask":
+		return messages.Label("editor.content.compression.mask", "Mask")
+	case "data":
+		return messages.Label("editor.content.compression.data", "Data")
+	case "ui":
+		return messages.Label("editor.content.compression.ui", "UI")
+	case "mutable":
+		return messages.Label("editor.content.compression.mutable", "Mutable")
+	case "download":
+		return messages.Label("editor.content.compression.download", "Download")
+	case "memory":
+		return messages.Label("editor.content.compression.memory", "Memory")
+	case "performance":
+		return messages.Label("editor.content.compression.performance", "Performance")
+	case "full":
+		return messages.Label("editor.content.compression.full", "Full")
+	case "base":
+		return messages.Label("editor.content.compression.base", "Base only")
+	case "raster":
+		return messages.Label("editor.content.compression.raster", "Raster")
+	case "blocks":
+		return messages.Label("editor.content.compression.blocks", "Blocks")
+	case "universal":
+		return messages.Label("editor.content.compression.universal", "Universal")
+	case "specialized":
+		return messages.Label("editor.content.compression.specialized", "Specialized")
+
+	}
+	return value
+}
+
+func compressionReason(messages *localization.Messages, reason string) string {
+	switch reason {
+	case "Preserve source format or precision":
+		return messages.Label("editor.content.compression.preserve", "Preserve source format or precision")
+	case "Sprite layout or nearest sampling needs original pixels":
+		return messages.Label("editor.content.compression.sprite", "Sprite layout or nearest sampling needs original pixels")
+	case "Missing or conflicting material bindings":
+		return messages.Label("editor.content.compression.bindings", "Missing or conflicting material bindings")
+	case "Preserve exact channels and dimensions":
+		return messages.Label("editor.content.compression.channels", "Preserve exact channels and dimensions")
+	case "Preserve alpha and exact output pixels":
+		return messages.Label("editor.content.compression.alpha", "Preserve alpha and exact output pixels")
+	case "Raster transfers fewer bytes than GPU blocks":
+		return messages.Label("editor.content.compression.smaller", "Raster transfers fewer bytes than GPU blocks")
+	case "BC7 and ASTC pass the quality checks":
+		return messages.Label("editor.content.compression.passed", "BC7 and ASTC pass the quality checks")
+	case "Block error exceeds the quality limit":
+		return messages.Label("editor.content.compression.error", "Block error exceeds the quality limit")
+	case "Smallest acceptable raster":
+		return messages.Label("editor.content.compression.acceptable", "Smallest acceptable raster")
+	case "Update the project SDK to load GPU blocks":
+		return messages.Label("editor.content.compression.sdk", "Update the project SDK to load GPU blocks")
+
+	}
+	return reason
+}
+
 func (w *compressionDialog) draw() {
 	if w.paused || !w.active && !w.live {
 		return
 	}
 	r := w.current
 	page := compressionPage{Targets: c.Targets, Target: w.target, Status: w.notice, Dirty: len(w.changes) > 0, Busy: w.busy, Ready: w.before != nil && w.after != nil, Live: w.live, Title: path.Base(filepath.ToSlash(r.Path)), Path: r.Path, Reason: r.Reason, View: w.view, Split: w.split, Layer: w.layer, Suggest: r.Suggest, Mip: w.mip, Filter: w.filter}
+	messages := w.owner.Host.Messages
 	page.ConfirmClose = w.confirmClose
 	page.Undo = w.owner.compressionUndo != nil && !w.busy
 	page.Rule = fmt.Sprintf("%d pending edits", len(w.changes))
@@ -319,6 +420,23 @@ func (w *compressionDialog) draw() {
 	}
 	page.Metrics = fmt.Sprintf("%s / %s    %dx%d to %dx%d    %d mips    RMS %.2f", r.Usage, r.Encoding, r.Width, r.Height, r.OutputWidth, r.OutputHeight, r.MipLevels, r.Error.RMS)
 	page.Preview = fmt.Sprintf("%.2f to %.2f MB     GPU %.2f to %.2f MB", float64(r.Input)/1e6, float64(r.Output)/1e6, float64(r.OriginalGPU)/1e6, float64(r.GPU)/1e6)
+	page.LossWarning = page.Rule + " will be lost unless you apply your changes."
+	page.Suggestion = fmt.Sprintf("Suggested size limit of %d px", r.Suggest)
+	if messages != nil {
+		page.Rule = messages.Plural("editor.content.compression.pending", len(w.changes), nil)
+		page.LossWarning = messages.Plural("editor.content.compression.lose", len(w.changes), nil)
+		page.Suggestion = messages.Format("editor.content.compression.suggest", localization.Args{"size": r.Suggest})
+		page.Reason = compressionReason(messages, r.Reason)
+		page.Metrics = messages.Format("editor.content.compression.metrics", localization.Args{
+			"usage": compressionCaption(messages, r.Usage), "encoding": r.Encoding,
+			"before": fmt.Sprintf("%dx%d", r.Width, r.Height), "after": fmt.Sprintf("%dx%d", r.OutputWidth, r.OutputHeight),
+			"levels": r.MipLevels, "rms": fmt.Sprintf("%.2f", r.Error.RMS),
+		})
+		page.Preview = messages.Format("editor.content.compression.preview", localization.Args{
+			"input": fmt.Sprintf("%.2f", float64(r.Input)/1e6), "output": fmt.Sprintf("%.2f", float64(r.Output)/1e6),
+			"before": fmt.Sprintf("%.2f", float64(r.OriginalGPU)/1e6), "after": fmt.Sprintf("%.2f", float64(r.GPU)/1e6),
+		})
+	}
 	var in, out, gpu int64
 	review := 0
 	for _, item := range w.rows {
@@ -337,7 +455,7 @@ func (w *compressionDialog) draw() {
 		}
 		label := fmt.Sprintf("%.2f MB", float64(item.Output)/1e6)
 		if item.Review {
-			label = "Review"
+			label = w.owner.Host.Messages.Label("editor.content.review", "Review")
 		}
 		page.Rows = append(page.Rows, textureLine{item.ID, path.Base(filepath.ToSlash(item.Path)), label, state, item.Path})
 	}
@@ -346,12 +464,32 @@ func (w *compressionDialog) draw() {
 	page.Page = w.page + 1
 	page.Rows = page.Rows[w.page*count : min(len(page.Rows), (w.page+1)*count)]
 	page.Summary = fmt.Sprintf("%d textures     %.1f to %.1f MB     GPU est. %.1f MB     %d for review", len(w.rows), float64(in)/1e6, float64(out)/1e6, float64(gpu)/1e6, review)
+	if messages != nil {
+		page.Summary = messages.Format("editor.content.compression.summary", localization.Args{
+			"count": len(w.rows), "input": fmt.Sprintf("%.1f", float64(in)/1e6), "output": fmt.Sprintf("%.1f", float64(out)/1e6),
+			"gpu": fmt.Sprintf("%.1f", float64(gpu)/1e6), "review": review,
+		})
+	}
 	for _, k := range []string{"quality", "priority", "format", "usage", "resolution", "mips", "delivery"} {
 		if k == "delivery" && (w.layer != "web" || w.scope != c.Project) {
 			continue
 		}
-		source := strings.ReplaceAll(r.Sources[k], w.selected, "Texture")
-		page.Fields = append(page.Fields, compressionField{k, strings.ToUpper(k[:1]) + k[1:], r.Values[k], source})
+		scope, target, hasTarget := strings.Cut(r.Sources[k], " / ")
+		source := scope
+		if scope == c.Project || scope == "default" {
+			source = compressionCaption(messages, scope)
+		} else if w.selected != "" && scope == w.selected {
+			source = messages.Label("editor.content.thisTexture", "This texture")
+		}
+		if hasTarget {
+			source += " / " + compressionCaption(messages, target)
+		}
+		value := compressionCaption(messages, r.Values[k])
+		description := value + " from " + source
+		if messages != nil {
+			description = messages.Format("editor.content.compression.source", localization.Args{"value": value, "source": source})
+		}
+		page.Fields = append(page.Fields, compressionField{k, compressionCaption(messages, k), description, source})
 	}
 	doc, err := markup.DocumentFromHTMLAsset(&w.manager, compressionUI, page, w.handlers())
 	if err != nil {
@@ -377,11 +515,10 @@ func (w *compressionDialog) draw() {
 		s := el.UI.ToSelect()
 		for i, v := range options {
 			name := v
-			if key == "scope" && v == w.selected {
-				name = "This texture"
-			}
-			if key == "layer" && v == "all" {
-				name = "All platforms"
+			if key != "scope" || v == c.Project {
+				name = compressionCaption(messages, v)
+			} else if v == w.selected {
+				name = messages.Label("editor.content.thisTexture", "This texture")
 			}
 			s.AddOption(name, v)
 			if v == value {
@@ -441,7 +578,7 @@ func (w *compressionDialog) act(k, v string) {
 			if err := w.owner.Host.TextureCache().PreviewPixels(w.selected, data); err != nil {
 				w.notice = err.Error()
 			} else {
-				w.notice = v
+				w.notice = compressionCaption(w.owner.Host.Messages, v)
 			}
 			w.draw()
 		}
@@ -507,7 +644,7 @@ func (w *compressionDialog) act(k, v string) {
 		return
 	case "cancel":
 		w.stop()
-		w.notice = "Cancelled"
+		w.notice = w.owner.Host.Messages.Label("editor.content.cancelled", "Cancelled")
 	case "discard":
 		w.stop()
 		w.changes = nil
@@ -539,7 +676,7 @@ func (w *compressionDialog) act(k, v string) {
 			w.dismiss()
 			return
 		}
-		w.notice = "Saved for the next build"
+		w.notice = w.owner.Host.Messages.Label("editor.content.savedForTheNextBuild", "Saved for the next build")
 	case "limit":
 		for _, item := range w.rows {
 			if item.Suggest == 0 || v == "one" && item.ID != w.selected {

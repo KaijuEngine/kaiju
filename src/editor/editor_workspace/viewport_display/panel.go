@@ -46,7 +46,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			v := ed.StageView()
 			if !p.el("probeMarkers").UI.ToCheckbox().IsChecked() {
 				v.HideProbeLayout()
-				p.status("Probe overlay hidden.")
+				p.status(p.ed.Host().Messages.Label("editor.stage.probesHidden", "Probe overlay hidden."))
 				return
 			}
 			_, platform := ed.Host().LightingProfiles.Scope(v.Manager().StageId(), runtime.GOOS)
@@ -92,7 +92,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			g := ed.StageView().ViewportDisplay().Grid
 			ed.Settings().ShowGrid, ed.Settings().ViewportGrid = g.Visible, g
 			ed.UpdateSettings()
-			p.status("Grid saved in editor preferences.")
+			p.status(p.ed.Host().Messages.Label("editor.stage.gridSaved", "Grid saved in editor preferences."))
 		},
 		"resetMarkers": func(*document.Element) {
 			d := ed.StageView().ViewportDisplay()
@@ -105,7 +105,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			}
 			ed.Settings().ViewportMarkers = ed.StageView().ViewportDisplay().Markers
 			ed.UpdateSettings()
-			p.status("Markers saved in editor preferences.")
+			p.status(p.ed.Host().Messages.Label("editor.stage.markersSaved", "Markers saved in editor preferences."))
 		},
 	}
 	doc, err := markup.DocumentFromHTMLAsset(man, "editor/ui/workspace/viewport_display.go.html", struct{ Lighting bool }{lighting}, callbacks)
@@ -121,11 +121,11 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			s.AddOption(label, values[i])
 		}
 	}
-	options("contrast", []string{"Automatic", "Light", "Dark", "Custom RGB"}, contrast)
-	options("scale", []string{"Adaptive", "Fixed", "Translate snap"}, scales)
-	options("markerOcclusion", []string{"Ghost", "Visible", "Hidden"}, occlusion)
+	options("contrast", []string{ed.Host().Messages.Label("editor.stage.automatic", "Automatic"), ed.Host().Messages.Label("editor.stage.bright", "Light"), ed.Host().Messages.Label("editor.stage.dark", "Dark"), ed.Host().Messages.Label("editor.stage.customRGB", "Custom RGB")}, contrast)
+	options("scale", []string{ed.Host().Messages.Label("editor.stage.adaptive", "Adaptive"), ed.Host().Messages.Label("editor.stage.fixed", "Fixed"), ed.Host().Messages.Label("editor.stage.snap", "Translate snap")}, scales)
+	options("markerOcclusion", []string{ed.Host().Messages.Label("editor.stage.ghost", "Ghost"), ed.Host().Messages.Label("editor.stage.visible", "Visible"), ed.Host().Messages.Label("editor.stage.hidden", "Hidden")}, occlusion)
 	if !lighting {
-		options("background", []string{"Sky", "Neutral", "Custom RGB", "Hidden"}, backgrounds)
+		options("background", []string{ed.Host().Messages.Label("editor.stage.sky", "Sky"), ed.Host().Messages.Label("editor.stage.neutral", "Neutral"), ed.Host().Messages.Label("editor.stage.customRGB", "Custom RGB"), ed.Host().Messages.Label("editor.stage.hidden", "Hidden")}, backgrounds)
 	}
 	return nil
 }
@@ -284,17 +284,17 @@ func (p *Panel) refresh() {
 	hint := p.el("markerHint").InnerLabel()
 	switch {
 	case !p.shown.Helpers:
-		hint.SetText("Turn on Helpers to see markers.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.enableHelpers", "Turn on Helpers to see markers."))
 	case !m.Enabled:
-		hint.SetText("Turn on Show markers to see icons.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.enableMarkers", "Turn on Show markers to see icons."))
 	case !m.Lights && !m.Cameras && !m.Effects:
-		hint.SetText("Choose at least one type to show.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.selectType", "Choose at least one type to show."))
 	case m.Occlusion == "ghost":
-		hint.SetText("Markers fade to 25% behind geometry.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.faded", "Markers fade to 25% behind geometry."))
 	case m.Occlusion == "visible":
-		hint.SetText("Markers stay visible through geometry.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.throughGeometry", "Markers stay visible through geometry."))
 	default:
-		hint.SetText("Geometry blocks markers behind it.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.occluded", "Geometry blocks markers behind it."))
 	}
 	check("gridVisible", g.Visible)
 	check("axes", g.Axes)
@@ -324,17 +324,17 @@ func (p *Panel) refresh() {
 	}
 	switch {
 	case p.lighting:
-		p.status("Authored environment · Stage overrides paused.")
+		p.status(p.ed.Host().Messages.Label("editor.stage.authored", "Authored environment · Stage overrides paused."))
 	case e.CameraPasses && !e.CameraEffects:
-		p.status("Camera passes require Camera effects.")
+		p.status(p.ed.Host().Messages.Label("editor.stage.passEffects", "Camera passes require Camera effects."))
 	case p.ed.StageView().ReducedPreview():
-		p.status("Faster preview · See Environment")
+		p.status(p.ed.Host().Messages.Label("editor.stage.fast", "Faster preview · See Environment"))
 	case e.FullQuality:
-		p.status("Full quality · Stage only")
+		p.status(p.ed.Host().Messages.Label("editor.stage.qualityStage", "Full quality · Stage only"))
 	case e != rendering.DefaultViewportDisplay().Environment:
-		p.status("Stage override active · Editor only")
+		p.status(p.ed.Host().Messages.Label("editor.stage.override", "Stage override active · Editor only"))
 	default:
-		p.status("Editing · Camera passes off")
+		p.status(p.ed.Host().Messages.Label("editor.stage.editingStage", "Editing · Camera passes off"))
 	}
 }
 
@@ -397,7 +397,7 @@ func (p *Panel) edit() {
 	g.MajorDivisions, err = strconv.Atoi(p.el("majorDivisions").UI.ToInput().Text())
 	if err != nil {
 		p.invalid = true
-		p.status("Enter a whole number of divisions.")
+		p.status(p.ed.Host().Messages.Label("editor.stage.whole", "Enter a whole number of divisions."))
 		return
 	}
 	p.apply(d)

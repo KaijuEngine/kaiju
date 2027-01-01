@@ -45,7 +45,7 @@ func (w *UIWorkspace) togglePlay() {
 		return
 	}
 	if w.busy() || w.shell.audition || w.texture == "" {
-		w.status("Render the design before playing.")
+		w.status(w.Host.Messages.Label("editor.studio.renderTheDesignBeforePlaying", "Render the design before playing."))
 		return
 	}
 	w.UiMan.Group.ClearFocus()
@@ -81,7 +81,7 @@ func (w *UIWorkspace) togglePlay() {
 	w.playing = true
 	w.refreshCanvas()
 	w.modes()
-	w.status("Play    Click the preview or use Tab and Enter. F5 pauses.")
+	w.status(w.Host.Messages.Label("editor.studio.playClickThePreviewOrUse", "Play    Click the preview or use Tab and Enter. F5 pauses."))
 }
 
 // A paused worker keeps native input state. Forward releases that happened
@@ -223,7 +223,7 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 	if edge && !p.pausing {
 		if len(p.queue) >= 128 {
 			w.stopPlayback()
-			w.status("Play stopped. Input queue is full.")
+			w.status(w.Host.Messages.Label("editor.studio.playStoppedInputQueueIsFull", "Play stopped. Input queue is full."))
 			return
 		}
 		p.queue = append(p.queue, input)
@@ -240,7 +240,7 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 	p.elapsed = 0
 	p.record(input)
 	if len(p.recording) == automation.StudioRecordingLimit {
-		w.status("Recording limit reached. Render to start a new recording.")
+		w.status(w.Host.Messages.Label("editor.studio.recordingLimitReachedRenderToStart", "Recording limit reached. Render to start a new recording."))
 	}
 	p.inputs <- input
 	p.waiting = true

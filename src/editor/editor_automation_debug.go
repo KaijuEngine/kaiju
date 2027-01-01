@@ -34,14 +34,17 @@ func IntegrationLocalization(host *engine.Host, root string) (*Editor, func(), e
 	ed.translateActions()
 	ed.logging.Initialize(host, host.LogStream)
 	ed.earlyLoadUI()
-	ed.workspaceOrder = []string{stage_workspace.ID, ui_workspace.ID}
-	ed.rebuildMenuBarTabs()
+	shutdown, err := ed.integrationWorkspaces(new(motion_workspace.Workspace), new(mesh_terrain_workspace.Workspace))
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
 	host.Updater.AddUpdate(func(float64) {
 		if ed.blurred == 0 && ed.currentWorkspace.ID() == stage_workspace.ID {
 			ed.processActionKeyBindings(&host.Window.Keyboard)
 		}
 	})
-	return ed, cleanup, nil
+	return ed, func() { cleanup(); shutdown() }, nil
 }
 
 // IntegrationMeshTerrain opens a fresh document in an isolated editor.
@@ -234,17 +237,34 @@ func IntegrationCloseEditor(host *engine.Host, root string) (*Editor, func(), er
 	}
 	ed.logging.Initialize(host, host.LogStream)
 	ed.earlyLoadUI()
+	shutdown, err := ed.integrationWorkspaces(new(settings_workspace.SettingsWorkspace))
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	host.Window.OnCloseRequest = ed.requestClose
+	return ed, func() {
+		host.Window.OnCloseRequest = nil
+		cleanup()
+		shutdown()
+	}, nil
+}
+
+func (ed *Editor) integrationWorkspaces(others ...editor_workspace.Workspace) (func(), error) {
 	extra := []editor_workspace.Workspace{
 		new(content_workspace.ContentWorkspace),
 		new(animation_workspace.Workspace), new(vfx_workspace.Workspace),
 		new(material_workspace.Workspace), new(lighting_workspace.Workspace),
-		new(scripting_workspace.Workspace), new(settings_workspace.SettingsWorkspace),
+		new(scripting_workspace.Workspace),
 	}
+	extra = append(extra, others...)
 	ed.workspaceOrder = []string{stage_workspace.ID, ui_workspace.ID}
-	for _, w := range extra {
+	for i, w := range extra {
 		if err := w.Initialize(ed); err != nil {
-			cleanup()
-			return nil, nil, err
+			for _, initialized := range extra[:i] {
+				initialized.Shutdown()
+			}
+			return nil, err
 		}
 		ed.activeWorkspaces[w.ID()] = w
 		ed.workspaceOrder = append(ed.workspaceOrder, w.ID())
@@ -254,10 +274,7 @@ func IntegrationCloseEditor(host *engine.Host, root string) (*Editor, func(), er
 		ed.initializedWorkspaces[id] = struct{}{}
 	}
 	ed.rebuildMenuBarTabs()
-	host.Window.OnCloseRequest = ed.requestClose
-	return ed, func() {
-		host.Window.OnCloseRequest = nil
-		cleanup()
+	return func() {
 		for _, w := range extra {
 			w.Shutdown()
 		}

@@ -80,7 +80,7 @@ func (w *ContentWorkspace) contentError(message string) {
 }
 
 func (w *ContentWorkspace) terrainAction(id string) context_menu.ContextMenuOption {
-	return context_menu.ContextMenuOption{Label: "Open Terrain", Call: func() { w.openTerrain(id) }}
+	return context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.openTerrain", "Open Terrain"), Call: func() { w.openTerrain(id) }}
 }
 
 func (w *ContentWorkspace) openTerrain(id string) {
@@ -97,13 +97,13 @@ func OpenTerrain(ed editor_workspace.WorkspaceEditorInterface, assetID string) e
 		return err
 	}
 	if cc.Missing || !cc.IsTerrain() {
-		return errors.New("Relink the missing terrain before opening it.")
+		return errors.New(ed.Host().Messages.Label("editor.content.relinkTheMissingTerrainBeforeOpeningIt", "Relink the missing terrain before opening it."))
 	}
 	const id = "mesh-terrain"
 	view, _ := ed.Workspace(id)
 	opener, ok := view.(interface{ OpenTerrainSource(string) })
 	if !ok {
-		return errors.New("Enable Terrain in Settings → Workspaces to open this asset.")
+		return errors.New(ed.Host().Messages.Label("editor.content.enableTerrainInSettingsWorkspacesToOpenThis", "Enable Terrain in Settings > Workspaces to open this asset."))
 	}
 	if err := ed.SelectWorkspace(id); err != nil {
 		return err

@@ -268,7 +268,7 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 	}); err != nil {
 		return err
 	}
-	w.status("Material preview")
+	w.status(w.messages().Label("editor.panel.materialPreview", "Material preview"))
 	w.changed()
 	if o.Audition != nil {
 		w.startExploration()
@@ -277,7 +277,7 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 		sample := o.Audition.Clone()
 		w.exploration.audition = &sample
 		w.requestPreview()
-		w.status("Temporary response preview · Escape to restore")
+		w.status(w.messages().Label("editor.panel.temporaryResponsePreviewEscapeToRestore", "Temporary response preview · Escape to restore"))
 	}
 	return nil
 }

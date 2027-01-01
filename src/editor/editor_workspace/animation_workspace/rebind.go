@@ -58,9 +58,9 @@ func (w *Workspace) refreshRebind() {
 	source.PickOptionWithoutEvent(w.selected)
 	source.SetDisabled(len(tracks) == 0)
 	if len(tracks) == 0 {
-		source.Caption().SetText("No tracks yet")
+		source.Caption().SetText(w.messages().Label("editor.anim.noTracksYet", "No tracks yet"))
 	} else if w.selected < 0 {
-		source.Caption().SetText("Choose a track")
+		source.Caption().SetText(w.messages().Label("editor.anim.chooseATrack", "Choose a track"))
 	}
 	target := w.el("rebindTarget").UI.ToSelect()
 	if first != state.first || changed {
@@ -83,7 +83,7 @@ func (w *Workspace) refreshRebind() {
 	target.PickOptionWithoutEvent(index)
 	target.SetDisabled(w.selected < 0)
 	if w.selected >= 0 && index < 0 {
-		target.Caption().SetText("Choose a target")
+		target.Caption().SetText(w.messages().Label("editor.anim.chooseATarget", "Choose a target"))
 	}
 	w.refreshRebindFields()
 }
@@ -130,7 +130,7 @@ func (w *Workspace) refreshRebindFields() {
 	}
 	picker.SetDisabled(t == nil)
 	if t != nil && picker.Value() == "" {
-		picker.Caption().SetText("Choose a channel")
+		picker.Caption().SetText(w.messages().Label("editor.anim.chooseAChannel", "Choose a channel"))
 	}
 	w.refreshRebindMode()
 }
@@ -160,7 +160,7 @@ func (w *Workspace) refreshRebindMode() {
 func (w *Workspace) rebindTrack() {
 	dst, ok := w.rebindChannel()
 	if !ok {
-		w.message("Choose a track, target and channel")
+		w.message(w.messages().Label("editor.anim.chooseATrackTargetAndChannel", "Choose a track, target and channel"))
 		return
 	}
 	dst.Mode = w.el("rebindMode").UI.ToSelect().Value()

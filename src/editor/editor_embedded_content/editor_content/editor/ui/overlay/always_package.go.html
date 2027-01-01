@@ -26,13 +26,13 @@
 	<div class="backdrop"></div>
 	<div class="modal">
 		<div class="edPanelTitle">
-			<div class="modalTitle">Always packaged content</div>
-			<button class="icon" onclick="close" title="Close">&#xE5CD;</button>
+			<div class="modalTitle">{{t "editor.settings.packaged" "Always packaged content"}}</div>
+			<button class="icon" onclick="close" title="{{t "editor.close" "Close"}}">&#xE5CD;</button>
 		</div>
 		<div class="toolbar">
-			<input type="text" id="packageSearch" placeholder="Search paths, IDs and rules" onchange="filter" />
+			<input type="text" id="packageSearch" placeholder="{{t "editor.settings.searchPackage" "Search paths, IDs and rules"}}" onchange="filter" />
 			<select id="packageSource" onchange="filter">
-				<option>All sources</option><option>Expression</option><option>Folder</option><option>Asset</option><option>Exposed to Go</option><option>Stock</option>
+				<option value="All sources">{{t "editor.settings.allSources" "All sources"}}</option><option value="Expression">{{t "editor.settings.expression" "Expression"}}</option><option value="Folder">{{t "editor.settings.folder" "Folder"}}</option><option value="Asset">{{t "editor.settings.asset" "Asset"}}</option><option value="Exposed to Go">{{t "editor.settings.exportGo" "Exposed to Go"}}</option><option value="Stock">{{t "editor.settings.stock" "Stock"}}</option>
 			</select>
 		</div>
 		{{if .Warnings}}<div id="packageWarnings">{{range .Warnings}}<div class="warning">{{.}}</div>{{end}}</div>{{end}}
@@ -40,18 +40,18 @@
 			{{range .Rows}}
 			<div class="packageRow" data-id="{{.ID}}" onmouseenter="hint" onmousemove="hint" onmouseleave="hideHint" onrightclick="menu" ondblclick="reveal">
 				<span class="assetPath">{{.Path}}</span>
-				{{if .Expressions}}<span class="badge">Expression</span>{{end}}
-				{{if .Folders}}<span class="badge">Folder</span>{{end}}
-				{{if .Asset}}<span class="badge">Asset</span>{{end}}
-				{{if .Export}}<span class="badge">Exposed to Go</span>{{end}}
-				{{if .Stock}}<span class="badge">Stock</span>{{end}}
+				{{if .Expressions}}<span class="badge">{{t "editor.settings.expression" "Expression"}}</span>{{end}}
+				{{if .Folders}}<span class="badge">{{t "editor.settings.folder" "Folder"}}</span>{{end}}
+				{{if .Asset}}<span class="badge">{{t "editor.settings.asset" "Asset"}}</span>{{end}}
+				{{if .Export}}<span class="badge">{{t "editor.settings.exportGo" "Exposed to Go"}}</span>{{end}}
+				{{if .Stock}}<span class="badge">{{t "editor.settings.stock" "Stock"}}</span>{{end}}
 			</div>
 			{{end}}
-			<div id="emptyPackages">No matching content</div>
+			<div id="emptyPackages">{{t "editor.settings.noContent" "No matching content"}}</div>
 		</div>
 		<div class="modalFooter">
-			<span id="packageCount">Content</span>
-			<button id="closePackages" onclick="close">Close</button>
+			<span id="packageCount">{{t "editor.content" "Content"}}</span>
+			<button id="closePackages" onclick="close">{{t "editor.close" "Close"}}</button>
 		</div>
 	</div>
 </body>

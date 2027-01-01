@@ -23,7 +23,7 @@ func (w *Workspace) evaluatePanel(r controls, candidate ms.State) {
 		}
 	}
 	q.samplePicker(r)
-	r.button("Measure visual and GPU changes", "Render the original and candidate under the same conditions to compare their images and GPU timings.", func() {
+	r.button(r.w.messages().Label("editor.panel.measureVisualAndGPUChanges", "Measure visual and GPU changes"), w.messages().Label("editor.material.help.evaluation.compare", "Render the original and candidate under the same conditions to compare their images and GPU timings."), func() {
 		original := w.state.Clone()
 		frame, err := w.studyFrame(original, 640, 360)
 		if err != nil {
@@ -37,7 +37,7 @@ func (w *Workspace) evaluatePanel(r controls, candidate ms.State) {
 		g.job, g.images, g.evaluation = job, nil, ms.Revision(candidate)
 		q.change = nil
 		root, host := w.ed.ProjectFileSystem().Root.Name(), w.Host
-		w.status("Measuring two isolated 640 × 360 views…")
+		w.status(w.messages().Label("editor.panel.measuringTwoIsolated640360Views", "Measuring two isolated 640 × 360 views…"))
 		w.refresh()
 		go func() {
 			var cards []studyImage

@@ -79,11 +79,13 @@ func (ed *Editor) translateActions() {
 	if m == nil {
 		return
 	}
+	ed.translateStageActions()
+	ed.translateOtherActions()
 	r := ed.actions.Registry()
 	r.SetPresentation(ActionEditorSaveStage, m.Text("editor.saveStage.label"), m.Text("editor.saveStage.description"))
-	r.SetPresentation(ActionEditorSaveAll, m.Text("editor.saveAll.label"), "")
-	r.SetPresentation(ActionEditorUndo, m.Text("editor.undo"), "")
-	r.SetPresentation(ActionEditorRedo, m.Text("editor.redo"), "")
-	r.SetPresentation(ActionEditorOpenPalette, m.Text("editor.palette"), "")
-	r.SetPresentation(ActionEditorOpenStage, m.Text("editor.openStage.label"), "")
+	r.SetPresentation(ActionEditorSaveAll, m.Text("editor.saveAll.label"), m.Text("editor.action.EditorSaveAll.description"))
+	r.SetPresentation(ActionEditorUndo, m.Text("editor.undo"), m.Text("editor.action.EditorUndo.description"))
+	r.SetPresentation(ActionEditorRedo, m.Text("editor.redo"), m.Text("editor.action.EditorRedo.description"))
+	r.SetPresentation(ActionEditorOpenPalette, m.Text("editor.palette"), m.Text("editor.action.EditorOpenPalette.description"))
+	r.SetPresentation(ActionEditorOpenStage, m.Text("editor.openStage.label"), m.Text("editor.action.EditorOpenStage.description"))
 }

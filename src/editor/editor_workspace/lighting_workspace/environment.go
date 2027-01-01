@@ -261,7 +261,7 @@ func (w *Workspace) refreshEnvironment(p lighting.Profile) {
 					if *v != "" {
 						state = "baked"
 					}
-					w.el(f.ID + "State").InnerLabel().SetText(f.Label + " · " + state)
+					w.el(f.ID + "State").InnerLabel().SetText(lightingLabel(w.Host.Messages, f.Label) + " · " + state)
 				} else if f.ID == "rayQuality" {
 					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(rayQualities, *v))
 				} else {
@@ -353,7 +353,7 @@ func (w *Workspace) editEnvironment(id string) {
 
 func (w *Workspace) centerVolume(id string) {
 	if w.invalid {
-		w.status("Fix invalid settings before placing a volume.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.fixInvalidSettingsBeforePlacingAVolume", "Fix invalid settings before placing a volume."))
 		return
 	}
 	p := w.config.Resolve(w.scope())
@@ -387,7 +387,7 @@ func (w *Workspace) centerVolume(id string) {
 
 func (w *Workspace) asset(id string, clear bool) {
 	if w.invalid {
-		w.status("Fix invalid settings before changing assets.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.fixInvalidSettingsBeforeChangingAssets", "Fix invalid settings before changing assets."))
 		return
 	}
 	a := authoring.LightingAsset{Remove: clear}

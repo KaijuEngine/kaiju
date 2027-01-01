@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -97,7 +98,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.session = s
 	w.operation = -1
 	w.op = defaultOperation("rectangle")
-	if err := w.InitializeWithUI(ed.Host(), page, layout(), w.callbacks()); err != nil {
+	if err := w.InitializeWithUI(ed.Host(), page, layout(ed.Host().Messages), w.callbacks()); err != nil {
 		return err
 	}
 	w.view.init(w)
@@ -161,7 +162,7 @@ func (w *Workspace) callbacks() map[string]func(*document.Element) {
 		"undo":           func(*document.Element) { w.Undo() },
 		"redo":           func(*document.Element) { w.Redo() },
 		"frame":          func(*document.Element) { w.view.frame() },
-		"display":        func(*document.Element) { w.label("display", w.view.cycleDisplay()) },
+		"display":        func(*document.Element) { w.label("display", terrainLabel(w.messages(), w.view.cycleDisplay())) },
 		"camera":         func(e *document.Element) { w.view.cameraControl(e.Attribute("data-action")) },
 		"elements":       func(e *document.Element) { w.view.elementControl(e) },
 		"diagnostics":    func(e *document.Element) { w.view.diagnosticControl(e) },
@@ -205,7 +206,7 @@ func (w *Workspace) Open() {
 	sourceErr := w.followTerrainAsset()
 	w.showTool()
 	if len(w.session.Mesh.Indices) == 0 {
-		w.status("Add a rectangle, import a heightmap or open a terrain.")
+		w.status(w.messages().Label("editor.terrain.addARectangleImportAHeightmapOr", "Add a rectangle, import a heightmap or open a terrain."))
 	} else {
 		w.status(w.session.Doc.Name)
 	}
@@ -262,7 +263,7 @@ func (w *Workspace) Undo() {
 	if w.session.Undo() {
 		w.operation = -1
 		w.changed()
-		w.status("Undid terrain edit.")
+		w.status(w.messages().Label("editor.terrain.undidTerrainEdit", "Undid terrain edit."))
 	}
 }
 func (w *Workspace) Redo() {
@@ -273,7 +274,7 @@ func (w *Workspace) Redo() {
 	if w.session.Redo() {
 		w.operation = -1
 		w.changed()
-		w.status("Redid terrain edit.")
+		w.status(w.messages().Label("editor.terrain.redidTerrainEdit", "Redid terrain edit."))
 	}
 }
 
@@ -384,7 +385,7 @@ func (w *Workspace) place(p, n matrix.Vec3) {
 		w.op.Delta = p.Subtract(w.op.Source.Pivot)
 		w.showTool()
 		w.view.showPath()
-		w.status("Cutter placed. Choose Preview to inspect the result.")
+		w.status(w.messages().Label("editor.terrain.cutterPlacedChoosePreviewToInspectThe", "Cutter placed. Choose Preview to inspect the result."))
 		return
 	}
 	w.op.Center = p
@@ -397,7 +398,7 @@ func (w *Workspace) place(p, n matrix.Vec3) {
 	}
 	w.showTool()
 	w.view.showPath()
-	w.status("Center set. Choose Apply to add this operation.")
+	w.status(w.messages().Label("editor.terrain.centerSetChooseApplyToAddThis", "Center set. Choose Apply to add this operation."))
 }
 
 // Trial operations render a separate document. File actions, automation
@@ -414,30 +415,29 @@ func (w *Workspace) trialControls() {
 	if w.op.Tool == "inspect" {
 		w.inspectMesh()
 	}
-	w.label("counts", terrainCount(len(s.Mesh.Positions), "vertex", "vertices")+"    "+
-		terrainCount(len(s.Mesh.Indices)/3, "face", "faces")+"    "+terrainCount(len(s.Placements), "plant", "plants"))
+	w.label("counts", terrainText{w.messages()}.Format("editor.terrain.verticesVerticesFacesFacesPlantsPlants", "Vertices {vertices}    Faces {faces}    Plants {plants}", localization.Args{"vertices": len(s.Mesh.Positions), "faces": len(s.Mesh.Indices) / 3, "plants": len(s.Placements)}))
 	w.show("trialPanel", w.preview != nil, "propertyRow")
 	w.showShapeOutput()
 	w.show("acceptProposal", w.proposal != nil)
 	w.show("applyPanel", w.stackBuild == nil && w.proposal == nil && w.op.Tool != "inspect" && w.op.Tool != "foliage", "propertyRow")
 	w.show("buildStats", w.stackBuild != nil, "group")
 	if w.stackBuild != nil {
-		w.label("trialLabel", "Build To")
-		w.label("cancel", "Full stack")
+		w.label("trialLabel", w.messages().Label("editor.terrain.buildTo", "Build To"))
+		w.label("cancel", w.messages().Label("editor.terrain.fullStack", "Full stack"))
 	} else if w.proposal != nil {
 		w.el("tools").UI.ToPanel().SetScrollY(0)
-		w.label("trialLabel", "AI proposal")
-		w.label("cancel", "Discard")
+		w.label("trialLabel", w.messages().Label("editor.terrain.aiProposal", "AI proposal"))
+		w.label("cancel", w.messages().Label("editor.terrain.discard", "Discard"))
 	} else {
-		w.label("trialLabel", "Preview active")
-		w.label("cancel", "Discard preview")
+		w.label("trialLabel", w.messages().Label("editor.terrain.previewActive", "Preview active"))
+		w.label("cancel", w.messages().Label("editor.terrain.discardPreview", "Discard preview"))
 	}
 	if w.preview != nil && w.previewRetool {
-		w.label("apply", "Replace")
+		w.label("apply", w.messages().Label("editor.terrain.replace", "Replace"))
 	} else if w.preview != nil && w.previewReplace {
-		w.label("apply", "Update")
+		w.label("apply", w.messages().Label("editor.terrain.update", "Update"))
 	} else {
-		w.label("apply", "Apply")
+		w.label("apply", w.messages().Label("editor.terrain.apply", "Apply"))
 	}
 }
 
@@ -455,7 +455,7 @@ func (w *Workspace) cancelTrial() {
 	w.clearTrial()
 	w.trialControls()
 	w.view.refresh()
-	w.status("Preview discarded.")
+	w.status(w.messages().Label("editor.terrain.previewDiscarded", "Preview discarded."))
 }
 
 func (w *Workspace) refreshTrial() {
@@ -490,11 +490,11 @@ func (w *Workspace) evaluateTrial(op terrain.Operation, replace, retool bool) (*
 
 func (w *Workspace) tryToolMode(replace, retool bool) error {
 	if w.proposal != nil {
-		w.status("Accept or discard the AI proposal first.")
+		w.status(w.messages().Label("editor.terrain.acceptOrDiscardTheAIProposalFirst", "Accept or discard the AI proposal first."))
 		return errors.New("pending Mesh Terrain proposal")
 	}
 	if w.session.Stroking() {
-		w.status("Finish the active stroke first.")
+		w.status(w.messages().Label("editor.terrain.finishTheActiveStrokeFirst", "Finish the active stroke first."))
 		return errors.New("active Mesh Terrain stroke")
 	}
 	trial, err := w.evaluateTrial(w.op, replace, retool)
@@ -510,11 +510,11 @@ func (w *Workspace) tryToolMode(replace, retool bool) error {
 		w.view.frame()
 	}
 	if retool {
-		w.status("Previewing a different operation. Choose Replace to keep it.")
+		w.status(w.messages().Label("editor.terrain.previewingADifferentOperationChooseReplaceTo", "Previewing a different operation. Choose Replace to keep it."))
 	} else if replace {
-		w.status("Previewing edited settings. Choose Update to keep them.")
+		w.status(w.messages().Label("editor.terrain.previewingEditedSettingsChooseUpdateToKeep", "Previewing edited settings. Choose Update to keep them."))
 	} else {
-		w.status("Previewing a new operation. Choose Apply to keep it.")
+		w.status(w.messages().Label("editor.terrain.previewingANewOperationChooseApplyTo", "Previewing a new operation. Choose Apply to keep it."))
 	}
 	return nil
 }

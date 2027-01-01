@@ -15,9 +15,9 @@ func (dui *WorkspaceDetailsUI) resetGI(mesh string) {
 	}
 	if block, ok := dui.doc.GetElementById("detailsGIBlock"); ok {
 		block.UI.SetVisibility(mesh != "")
-		block.SetAttribute("title", "Check how this mesh participates in a bake. Add a GI Contribution component to override automatic classification.")
+		block.SetAttribute("title", block.UI.Host().Messages.Label("editor.stage.giBlock", "Check how this mesh participates in a bake. Add a GI Contribution component to override automatic classification."))
 		field, _ := dui.doc.GetElementById("detailsGI")
-		field.SetAttribute("title", "Check participation and sample the material inputs on a static mesh.")
+		field.SetAttribute("title", field.UI.Host().Messages.Label("editor.stage.giField", "Check participation and sample the material inputs on a static mesh."))
 		field.InnerLabel().SetText(field.UI.Host().Messages.Label("editor.contribute", "Check contribution"))
 	}
 }
@@ -35,7 +35,7 @@ func (dui *WorkspaceDetailsUI) inspectGI(field *document.Element) {
 	block, _ := dui.doc.GetElementById("detailsGIBlock")
 	if err != nil {
 		slog.Warn("Could not inspect GI contribution", "error", err)
-		field.InnerLabel().SetText("Check failed")
+		field.InnerLabel().SetText(field.UI.Host().Messages.Label("editor.stage.checkFailed", "Check failed"))
 		block.SetAttribute("title", err.Error())
 		field.SetAttribute("title", err.Error())
 		return

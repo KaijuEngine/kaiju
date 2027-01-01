@@ -23,38 +23,38 @@
  <div class="backdrop"></div>
  <div class="modal" onmiss="closeMonitor">
   <div class="edPanelTitle modalHeader">
-   <div class="modalTitle">Game audio monitor</div>
-   <button class="icon modalClose" title="Close" onclick="closeMonitor">&#xE5CD;</button>
+   <div class="modalTitle">{{t "editor.stage.audioMonitor" "Game audio monitor"}}</div>
+   <button class="icon modalClose" title="{{t "editor.close" "Close"}}" onclick="closeMonitor">&#xE5CD;</button>
   </div>
-  <div class="status" id="status">Connecting to game...</div>
+  <div class="status" id="status">{{t "editor.stage.connecting" "Connecting to game..."}}</div>
   <div class="strip">
    {{range .Buses}}
-   <button onclick="level" data-bus="{{.}}" data-step="-1" title="Reduce {{.}} by 10%">-</button>
+   <button onclick="level" data-bus="{{.}}" data-step="-1" title="{{t "editor.stage.reduceBus" "Reduce volume by 10%"}}">-</button>
    <span class="level" id="{{.}}">{{.}}</span>
-   <button onclick="level" data-bus="{{.}}" data-step="1" title="Raise {{.}} by 10%">+</button>
+   <button onclick="level" data-bus="{{.}}" data-step="1" title="{{t "editor.stage.raiseBus" "Raise volume by 10%"}}">+</button>
    {{end}}
-   <button onclick="reset" title="Remove all diagnostic attenuation">Reset mix</button>
+   <button onclick="reset" title="{{t "editor.stage.unmute" "Remove all diagnostic attenuation"}}">{{t "editor.stage.resetMix" "Reset mix"}}</button>
   </div>
   <div class="strip">
-   <button onclick="sources">Sources</button>
-   <button onclick="events">Recent events</button>
-   <span class="note" id="summary">Stage audio</span>
-   <button onclick="pause" id="pause">Freeze</button>
+   <button onclick="sources">{{t "editor.stage.sources" "Sources"}}</button>
+   <button onclick="events">{{t "editor.stage.events" "Recent events"}}</button>
+   <span class="note" id="summary">{{t "editor.stage.stageAudio" "Stage audio"}}</span>
+   <button onclick="pause" id="pause">{{t "editor.stage.freeze" "Freeze"}}</button>
   </div>
   <div class="pickerList">
    {{range .Rows}}
    <div class="pickerRow" id="row{{.}}">
-    <span class="lead pickerMeta">State</span>
-    <span class="pickerText">Entity</span>
-    <span class="readout">Voice</span>
+    <span class="lead pickerMeta">{{t "editor.stage.state" "State"}}</span>
+    <span class="pickerText">{{t "editor.entity" "Entity"}}</span>
+    <span class="readout">{{t "editor.stage.voice" "Voice"}}</span>
    </div>
    {{end}}
   </div>
   <div class="modalFooter">
-   <span class="note">Mix changes last until reset or game exit. Gain is before spatial attenuation.</span>
-   <button onclick="previous">Previous</button>
+   <span class="note">{{t "editor.stage.mixHelp" "Mix changes last until reset or game exit. Gain is before spatial attenuation."}}</span>
+   <button onclick="previous">{{t "editor.stage.previous" "Previous"}}</button>
    <span id="page">1 / 1</span>
-   <button onclick="next">Next</button>
+   <button onclick="next">{{t "editor.stage.next" "Next"}}</button>
   </div>
  </div>
 </body>

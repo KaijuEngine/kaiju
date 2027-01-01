@@ -44,11 +44,11 @@ func (w *Workspace) timingFuncs() map[string]func(*element) {
 func (w *Workspace) initTiming() {
 	property := w.el("mtProperty").UI.ToSelect()
 	for _, name := range strings.Fields("position opacity x y rotation pivot scale scaleX scaleY width height radius fill stroke strokeWidth blur trimStart trimEnd follow size tracking number") {
-		property.AddOption(name, name)
+		property.AddOption(w.motionLabel(name), name)
 	}
 	property.PickOptionWithoutEvent(0)
 	ease := w.el("mtEase").UI.ToSelect()
-	ease.AddOption("Linear", "linear")
+	ease.AddOption(w.messages().Label("editor.anim.linear", "Linear"), "linear")
 	for _, family := range strings.Fields("Sine Quad Cubic Quart Quint Expo Circ Back Elastic Bounce") {
 		for _, dir := range []string{"out", "in", "inOut"} {
 			ease.AddOption(dir+family, dir+family)
@@ -142,7 +142,7 @@ func (w *Workspace) refreshTiming() {
 	}
 	multi := len(w.selection) > 1
 	spread := multi || track && w.shape(str(f["target"]))["type"] == "text"
-	w.label("mtView", map[bool]string{true: "All tracks", false: "Selection"}[t.showAll])
+	w.label("mtView", map[bool]string{true: w.messages().Label("editor.motion.allTracks", "All tracks"), false: w.messages().Label("editor.motion.selection", "Selection")}[t.showAll])
 	for _, id := range strings.Fields("mtDuration mtUnit mtAt mtValue mtEase mtInsert mtPrev mtNext mtDrop mtCopy") {
 		w.el(id).UI.SetDisabled(!track)
 	}
@@ -184,13 +184,13 @@ func (w *Workspace) refreshTiming() {
 		sel.ClearOptions()
 		for _, v := range links {
 			key, id, _ := strings.Cut(v, "/")
-			label := map[string]string{"Free": "Free", "startAt": "Start · ", "endAt": "End · ", "at": "At · "}[key]
+			label := map[string]string{"Free": w.messages().Label("editor.timeline.free", "Free"), "startAt": w.messages().Label("editor.motion.start", "Start") + " · ", "endAt": w.messages().Label("editor.timeline.end", "End") + " · ", "at": w.messages().Label("editor.timeline.at", "At") + " · "}[key]
 			sel.AddOption(label+id, v)
 		}
 	}
 	sel.PickOptionByLabelWithoutEvent(link)
-	w.label("mtKey", "Key")
-	w.label("mtStartLabel", map[bool]string{true: "Start", false: "Time"}[track])
+	w.label("mtKey", w.messages().Label("editor.anim.key", "Key"))
+	w.label("mtStartLabel", map[bool]string{true: w.messages().Label("editor.motion.start", "Start"), false: w.messages().Label("editor.motion.time", "Time")}[track])
 	for _, id := range []string{"mtName", "mtStart", "mtValue", "mtAt", "mtDuration", "mtSpread"} {
 		w.setInput(id, "")
 	}
@@ -200,11 +200,11 @@ func (w *Workspace) refreshTiming() {
 		w.setInput("mtSpread", mtSeconds(w.selectionSpread()))
 	}
 	if f == nil {
-		w.label("mtLabel", "Select a track or add a moment")
+		w.label("mtLabel", w.messages().Label("editor.motion.selectATrackOrAddAMoment", "Select a track or add a moment"))
 		return
 	}
 	id := str(f["id"])
-	w.label("mtLabel", kind+"   /   "+id)
+	w.label("mtLabel", w.motionLabel(kind)+"   /   "+id)
 	w.setInput("mtName", str(f["name"]))
 	w.setInput("mtStart", mtSeconds(w.timingAt(kind, f)))
 	if !track {
@@ -326,7 +326,7 @@ func (w *Workspace) timingEdit(e *element) {
 		}
 	case "mtLink":
 		if mtBoundStart(f) {
-			w.message("Start is parameter driven")
+			w.message(w.messages().Label("editor.motion.startIsParameterDriven", "Start is parameter driven"))
 			return
 		}
 		op = mtLink(kind, f, e.UI.ToSelect().Value(), w.timingAt(kind, f))
@@ -352,7 +352,7 @@ func (w *Workspace) timingEdit(e *element) {
 				v = pair
 			}
 			if keyBound(old) {
-				w.message("Edit Inputs or Unlink this key first")
+				w.message(w.messages().Label("editor.motion.editInputsOrUnlinkThisKeyFirst", "Edit Inputs or Unlink this key first"))
 				return
 			}
 			op = mtKeyEdit(f, t.key, "value", v)
@@ -448,7 +448,7 @@ func (w *Workspace) timingCommand(e *element) {
 	case "mtCopy":
 		if kind == "track" && f != nil {
 			t.copied = f
-			w.message("Motion copied with its timing, keys and bindings")
+			w.message(w.messages().Label("editor.motion.motionCopiedWithItsTimingKeysAnd", "Motion copied with its timing, keys and bindings"))
 		}
 	default:
 		if kind != "track" || f == nil {

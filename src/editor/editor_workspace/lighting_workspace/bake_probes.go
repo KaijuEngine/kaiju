@@ -66,7 +66,7 @@ func (w *Workspace) editProbes(id string) {
 			w.invalid = false
 			w.probeSection("quality")
 			w.refreshQuality(*g)
-			w.probeMessage("Edit samples or bounces for custom quality.")
+			w.probeMessage(w.Host.Messages.Label("editor.lightstatus.editSamplesOrBouncesForCustomQuality", "Edit samples or bounces for custom quality."))
 			return
 		}
 		if err := g.SetQuality(name); err != nil {
@@ -86,7 +86,7 @@ func (w *Workspace) editProbes(id string) {
 	case "bakeSeed":
 		n, err := strconv.ParseUint(w.el(id).UI.ToInput().Text(), 10, 32)
 		if err != nil {
-			w.status("Enter a seed from 0 to 4294967295.")
+			w.status(w.Host.Messages.Label("editor.lightstatus.enterASeedFrom0To4294967295", "Enter a seed from 0 to 4294967295."))
 			return
 		}
 		g.Seed = uint32(n)
@@ -127,7 +127,7 @@ func (w *Workspace) refreshProbes(s lighting.BakedGI) {
 		w.resetLayout()
 		state.stage, state.platform = stage, platform
 		state.pending = .6
-		w.probeMessage("Inspect coverage before baking.")
+		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.inspectCoverageBeforeBaking", "Inspect coverage before baking."))
 	}
 	state.preview = nil
 	w.el("bakeEnabled").UI.ToCheckbox().SetCheckedWithoutEvent(s.Enabled)
@@ -200,12 +200,12 @@ func (w *Workspace) probeAction(action string) {
 		s.pending = 0
 		if j := jobs.Current(); j != nil && !j.Finished() {
 			j.Cancel()
-			w.probeMessage("Stopping GI job…")
+			w.probeMessage(w.Host.Messages.Label("editor.lightstatus.stoppingGiJob", "Stopping GI job…"))
 		}
 		return
 	}
 	if w.invalid {
-		w.status("Correct invalid values before baking.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.correctInvalidValuesBeforeBaking", "Correct invalid values before baking."))
 		return
 	}
 	switch action {
@@ -226,13 +226,13 @@ func (w *Workspace) probeAction(action string) {
 	stage := d.Stage.Id
 	_, platform := w.scope()
 	if stage == "" {
-		w.probeMessage("Save the Stage before baking.")
+		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.saveTheStageBeforeBaking", "Save the Stage before baking."))
 		return
 	}
 	switch action {
 	case "clear":
 		if j := jobs.Current(); j != nil && !j.Finished() {
-			w.probeMessage("Cancel the current job before clearing.")
+			w.probeMessage(w.Host.Messages.Label("editor.lightstatus.cancelTheCurrentJobBeforeClearing", "Cancel the current job before clearing."))
 			return
 		}
 		s.job, s.preview = nil, nil
@@ -241,7 +241,7 @@ func (w *Workspace) probeAction(action string) {
 		w.selectScope(stage, platform)
 		w.commit(w.config.WithGI(stage, platform, nil).With(stage, platform, p, false))
 		s.pending = 0
-		w.probeMessage("Bake cleared at this scope. Save to apply.")
+		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.bakeClearedAtThisScopeSaveTo", "Bake cleared at this scope. Save to apply."))
 	case "check":
 		if err := d.CheckGI(ctx, w.config, platform); err != nil {
 			w.probeMessage(err.Error())
@@ -251,7 +251,7 @@ func (w *Workspace) probeAction(action string) {
 			w.probeMessage(err.Error())
 			return
 		}
-		w.probeMessage("Production bake matches the Stage.")
+		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.productionBakeMatchesTheStage", "Production bake matches the Stage."))
 	case "preview", "production":
 		j, err := jobs.Start(d, w.config, platform, action == "preview")
 		if err != nil {
@@ -260,7 +260,7 @@ func (w *Workspace) probeAction(action string) {
 		}
 		s.job, s.pending = j, 0
 		s.observed = j.ID
-		w.probeMessage("Preparing Stage…")
+		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.preparingStage", "Preparing Stage…"))
 	}
 }
 
@@ -297,11 +297,11 @@ func (w *Workspace) updateProbes(dt float64) {
 			s.preview = cfg.GIFor(j.Stage, j.Platform)
 			w.previewGI()
 			w.probeSummary(s.preview)
-			w.probeMessage("Temporary preview. Bake production to save.")
+			w.probeMessage(w.Host.Messages.Label("editor.lightstatus.temporaryPreviewBakeProductionToSave", "Temporary preview. Bake production to save."))
 		} else {
 			w.selectScope(j.Stage, j.Platform)
 			w.commit(cfg)
-			w.probeMessage("Production ready. Save to publish.")
+			w.probeMessage(w.Host.Messages.Label("editor.lightstatus.productionReadySaveToPublish", "Production ready. Save to publish."))
 		}
 		return
 	}

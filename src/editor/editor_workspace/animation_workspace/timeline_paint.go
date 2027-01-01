@@ -225,29 +225,29 @@ func (t *timelineState) point(x, y int, s timelineSelection, col uint32, value f
 func (w *Workspace) drawDrag() {
 	t := &w.timeline
 	c, d := &t.canvas, &t.drag
-	col, action := uint32(0xffdf91), "Move"
+	col, action := uint32(0xffdf91), w.messages().Label("editor.anim.move", "Move")
 	if d.duplicate {
-		col, action = 0x5de6f5, "Copy"
+		col, action = 0x5de6f5, w.messages().Label("editor.motion.copy", "Copy")
 	}
 	if d.invalid != nil {
-		col, action = 0xff6372, "Invalid"
+		col, action = 0xff6372, w.messages().Label("editor.timeline.invalid", "Invalid")
 	} else if n, _ := t.sel.counts(w.model.Clip()); n > 1 {
-		action += " " + keyCount(n)
+		action += fmt.Sprintf(" %d %s", n, w.messages().Label("editor.timeline.keys", "Keys"))
 	}
 	for _, pt := range c.moving {
 		c.diamond(pt.X, pt.Y, max(4, c.row/5)+1, col, d.duplicate || d.invalid != nil, d.duplicate && d.invalid == nil)
 	}
 	fps := w.model.Clip().FPS
 	at := d.start + d.offset
-	label := fmt.Sprintf("%s   Frame %.6g   %+.4gf   %.3fs", action, at*fps, d.offset*fps, at)
+	label := fmt.Sprintf("%s   %s %.6g   %+.4gf   %.3fs", action, w.messages().Label("editor.anim.frame", "Frame"), at*fps, d.offset*fps, at)
 	if key, ok := w.timelineKey(); ok && t.view == "tlCurves" {
-		label += fmt.Sprintf("   Value %.5g", key.Value+d.valueDelta)
+		label += fmt.Sprintf("   %s %.5g", w.messages().Label("editor.anim.value", "Value"), key.Value+d.valueDelta)
 	}
 	if !t.free {
 		if w.Host.Window.Keyboard.HasAlt() {
-			label += "   Free"
+			label += "   " + w.messages().Label("editor.timeline.free", "Free")
 		} else {
-			label += "   Alt: free"
+			label += "   Alt: " + w.messages().Label("editor.timeline.free", "Free")
 		}
 	}
 	width := min(c.width, font.MeasureString(c.face, label).Ceil()+16)
@@ -281,7 +281,7 @@ func (w *Workspace) drawTimeline() {
 	}
 	c.box(0, 0, c.width, c.height, 0x1b1d23)
 	c.box(0, 0, c.width, c.row, 0x292c34)
-	c.text(10, c.row/2, c.left-20, fmt.Sprintf("FRAMES    %g fps", clip.FPS), 0xb5becc)
+	c.text(10, c.row/2, c.left-20, fmt.Sprintf("%s    %g %s", strings.ToUpper(w.messages().Label("editor.motion.frames", "Frames")), clip.FPS, strings.ToLower(w.messages().Label("editor.timeline.fps", "FPS"))), 0xb5becc)
 	if t.sel.kind == "range" {
 		offset := 0.0
 		if t.drag.moving() {
@@ -322,9 +322,9 @@ func (w *Workspace) drawTimeline() {
 	// cues. Use their actual times even when an event itself isn't selected.
 	events := w.timelineView().Clip()
 	for _, kind := range []string{"marker", "cue"} {
-		n, original, label, col := len(events.Markers), len(clip.Markers), "Markers", uint32(0xf4b96d)
+		n, original, label, col := len(events.Markers), len(clip.Markers), w.messages().Label("editor.stage.markers", "Markers"), uint32(0xf4b96d)
 		if kind == "cue" {
-			n, original, label, col = len(events.Cues), len(clip.Cues), "Events", 0xbea2ff
+			n, original, label, col = len(events.Cues), len(clip.Cues), w.messages().Label("editor.motion.events", "Events"), 0xbea2ff
 		}
 		if n == 0 {
 			continue
@@ -467,7 +467,7 @@ func (w *Workspace) drawTimeline() {
 		c.box(c.left-c.row/2-4, c.top+t.scroll*(c.height-c.top-h)/(len(c.lanes)-page), 3, h, 0x808797)
 	}
 	if len(clip.Tracks) == 0 {
-		c.text(c.left+10, c.top+c.row, c.right-c.left-10, "Key a transform or a component field to begin", 0xafbac7)
+		c.text(c.left+10, c.top+c.row, c.right-c.left-10, w.messages().Label("editor.anim.keyATransformOrAComponentField", "Key a transform or a component field to begin"), 0xafbac7)
 	} else if t.view == "tlCurves" && c.height > c.top+c.row {
 		w.drawCurve()
 	}
@@ -482,7 +482,7 @@ func (w *Workspace) drawCurve() {
 	c := &t.canvas
 	i := w.selected
 	if i < 0 || i >= len(w.model.Clip().Tracks) {
-		c.text(c.left+8, c.top+c.row, c.right-c.left, "Choose a track to view its curve", 0xb5becc)
+		c.text(c.left+8, c.top+c.row, c.right-c.left, w.messages().Label("editor.anim.chooseATrackToViewItsCurve", "Choose a track to view its curve"), 0xb5becc)
 		return
 	}
 	p := w.model.Plan()

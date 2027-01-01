@@ -16,39 +16,39 @@ type lessonState struct {
 	manual    bool
 }
 
-type lessonStep struct{ focus, text string }
+type lessonStep struct{ focus, key, text string }
 
 var lessonNames = []string{"move", "type", "sync", "reuse", "review"}
 var lessons = map[string][]lessonStep{
 	"move": {
-		{"moKind", "Choose Rect, then + Add. Already have one? Select it."},
-		{"moAuto", "Turn on Auto Key beside Loop to record your next pose."},
-		{"motionSeconds", "Enter 1 in the seconds field and press Enter, or scrub right."},
-		{"canvasPane", "Drag the rectangle right and release. Auto Key keeps the start pose."},
-		{"goStart", "Click |‹ to rewind. Click Play to see the move."},
-		{"mtEase", "Pause. Select the first key and change its easing. Turn Auto Key off when done."},
+		{"moKind", "editor.motion.chooseRectThenAddAddAlreadyHave", "Choose Rect, then + Add. Already have one? Select it."},
+		{"moAuto", "editor.motion.turnOnAutoKeyBesideLoopTo", "Turn on Auto Key beside Loop to record your next pose."},
+		{"motionSeconds", "editor.motion.enter1InTheSecondsFieldAnd", "Enter 1 in the seconds field and press Enter, or scrub right."},
+		{"canvasPane", "editor.motion.dragTheRectangleRightAndReleaseAuto", "Drag the rectangle right and release. Auto Key keeps the start pose."},
+		{"goStart", "editor.motion.clickBacktoToRewindClickPlayTo", "Click |< to rewind. Click Play to see the move."},
+		{"mtEase", "editor.motion.pauseSelectTheFirstKeyAndChange", "Pause. Select the first key and change its easing. Turn Auto Key off when done."},
 	},
 	"type": {
-		{"moKind", "Turn Auto Key off. Select Text, click + Add and edit the text in Details."},
-		{"modeenter", "Choose Enter. Pull the text down from its final position and release."},
-		{"mtUnit", "Select the position track and switch Whole to Letters or Words."},
-		{"mtSpreadHandle", "Drag Spread to stagger the starts. Rewind and play to check the rhythm."},
+		{"moKind", "editor.motion.turnAutoKeyOffSelectTextClick", "Turn Auto Key off. Select Text, click + Add and edit the text in Details."},
+		{"modeenter", "editor.motion.chooseEnterPullTheTextDownFrom", "Choose Enter. Pull the text down from its final position and release."},
+		{"mtUnit", "editor.motion.selectThePositionTrackAndSwitchWhole", "Select the position track and switch Whole to Letters or Words."},
+		{"mtSpreadHandle", "editor.motion.dragSpreadToStaggerTheStartsRewind", "Drag Spread to stagger the starts. Rewind and play to check the rhythm."},
 	},
 	"sync": {
-		{"mtMoment", "Scrub to a beat. Name it in the timing bar and click + Moment."},
-		{"mtLink", "Select a track. Link its start or end to the moment in the timing row."},
-		{"mtChart", "Drag the moment. Linked tracks follow with their offsets intact."},
-		{"mtEvent", "Select the moment, then + Event to signal gameplay on playback."},
+		{"mtMoment", "editor.motion.scrubToABeatNameItIn", "Scrub to a beat. Name it in the timing bar and click + Moment."},
+		{"mtLink", "editor.motion.selectATrackLinkItsStartOr", "Select a track. Link its start or end to the moment in the timing row."},
+		{"mtChart", "editor.motion.dragTheMomentLinkedTracksFollowWith", "Drag the moment. Linked tracks follow with their offsets intact."},
+		{"mtEvent", "editor.motion.selectTheMomentThenAddEventTo", "Select the moment, then + Event to signal gameplay on playback."},
 	},
 	"reuse": {
-		{"properties", "In Details, click $ beside text, color or a number to expose an input."},
-		{"parameters", "Change its default in Inputs. Linked properties update together."},
-		{"moKind", "Close this guide and save. Add an Instance in another composition to reuse it."},
+		{"properties", "editor.motion.inDetailsClickBesideTextColorOr", "In Details, click $ beside text, color or a number to expose an input."},
+		{"parameters", "editor.motion.changeItsDefaultInInputsLinkedProperties", "Change its default in Inputs. Linked properties update together."},
+		{"moKind", "editor.motion.closeThisGuideAndSaveAddAn", "Close this guide and save. Add an Instance in another composition to reuse it."},
 	},
 	"review": {
-		{"objects", "Lock elements to protect in Objects. Ask the AI to attach to this draft."},
-		{"mtChart", "Ask for a proposal. Scrub Before and After to compare the same frame."},
-		{"properties", "Accept or discard the proposal. Inspect the result and save when ready."},
+		{"objects", "editor.motion.lockElementsToProtectInObjectsAsk", "Lock elements to protect in Objects. Ask the AI to attach to this draft."},
+		{"mtChart", "editor.motion.askForAProposalScrubBeforeAnd", "Ask for a proposal. Scrub Before and After to compare the same frame."},
+		{"properties", "editor.motion.acceptOrDiscardTheProposalInspectThe", "Accept or discard the proposal. Inspect the result and save when ready."},
 	},
 }
 
@@ -124,11 +124,12 @@ func (w *Workspace) refreshLesson() {
 		menu.PickOptionWithoutEvent(slices.Index(lessonNames, l.name))
 	}
 	w.label("moCount", fmt.Sprintf("%d/%d", l.step+1, len(steps)))
-	w.label("moGuide", s.text)
-	w.el("moGuide").SetAttribute("title", s.text)
-	next := "Next"
+	tip := w.messages().Label(s.key, s.text)
+	w.label("moGuide", tip)
+	w.el("moGuide").SetAttribute("title", tip)
+	next := w.messages().Label("editor.anim.next", "Next")
 	if l.step+1 == len(steps) {
-		next = "Done"
+		next = w.messages().Label("editor.motion.done", "Done")
 	}
 	w.label("moNextLesson", next)
 	l.cue = s.focus

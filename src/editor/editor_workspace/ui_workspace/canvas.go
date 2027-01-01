@@ -283,7 +283,7 @@ func (w *UIWorkspace) canvasDown(p matrix.Vec2, k *hid.Keyboard) {
 			name = "color"
 		}
 		if len(w.selected) == 0 {
-			w.status("Select a destination layer first.")
+			w.status(w.Host.Messages.Label("editor.studio.selectADestinationLayerFirst", "Select a destination layer first."))
 			return
 		}
 		if w.edit(w.styleEdits(w.selected, name, value)) {

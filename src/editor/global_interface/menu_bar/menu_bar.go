@@ -23,6 +23,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/editor/editor_plugin"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/engine/ui"
@@ -95,7 +96,10 @@ func (b *MenuBar) Initialize(host *engine.Host, handler MenuBarHandler) error {
 func (b *MenuBar) RebuildWorkspaceTabs(tabs []WorkspaceTab, activeID string) {
 	defer tracing.NewRegion("MenuBar.RebuildWorkspaceTabs").End()
 	b.tabs = make([]WorkspaceTab, len(tabs))
-	copy(b.tabs, tabs)
+	for i, tab := range tabs {
+		tab.DisplayName = common_workspace.WorkspaceLabel(b.host.Messages, tab.ID, tab.DisplayName)
+		b.tabs[i] = tab
+	}
 	b.activeTabID = activeID
 	if err := b.renderDocument(); err != nil {
 		slog.Error("failed to rebuild menu bar tabs", "error", err)
@@ -139,14 +143,6 @@ func (b *MenuBar) renderDocument() error {
 		WorkspaceTabs: append([]WorkspaceTab(nil), b.tabs...),
 		ActiveTabID:   b.activeTabID,
 		ToolGroups:    b.toolGroups(),
-	}
-	for i, tab := range tplData.WorkspaceTabs {
-		switch tab.ID {
-		case "stage":
-			tplData.WorkspaceTabs[i].DisplayName = b.host.Messages.Label("editor.stage", "Stage")
-		case "settings":
-			tplData.WorkspaceTabs[i].DisplayName = b.host.Messages.Label("editor.settings", "Settings")
-		}
 	}
 	doc, err := markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/menu_bar.go.html",
 		tplData, map[string]func(*document.Element){

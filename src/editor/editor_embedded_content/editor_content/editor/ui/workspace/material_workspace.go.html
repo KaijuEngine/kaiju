@@ -26,7 +26,11 @@
  #properties { height:calc(100% - 27px); }
  #inspector { left:calc(100% - 288px); width:288px; }
  #center { left:226px; width:calc(100% - 514px); background-color:var(--base); }
- #orbit, #spin, #frame { width:46px; }
+ #orbit, #spin { width:52px; }
+ #frame { width:89px; }
+ #undo, #redo, #save { width:86px; }
+ #apply { width:132px; }
+ #copyAsset { width:106px; }
  #preview { position:absolute; top:var(--bar); left:0; width:100%; height:calc(100% - var(--bar) - var(--bar)); }
  #tabs { position:absolute; bottom:0; left:0; }
  #lower { position:absolute; left:0; width:100%; }
@@ -57,67 +61,67 @@
 </head>
 <body>
  <div id="bar" class="strip">
-  <button id="new" title="Start a new opaque surface graph with a single base color." onclick="action">New</button><button id="open" title="Open a project material with an editable Studio graph." onclick="action">Open</button>
-  <input type="text" id="name" title="Set the material name used for the graph and new assets. Existing graph references keep their IDs." onchange="rename" />
-  <button id="save" title="Build the shaders and save the graph and controls. The first save creates a project asset." class="primary" onclick="action">Save</button><button id="copyAsset" title="Build and save the current graph as a new material asset." class="medium" onclick="action">Save copy</button>
-  <button id="undo" title="Undo the last edit to the working material." onclick="action">Undo</button><button id="redo" title="Reapply the last undone material edit." onclick="action">Redo</button>
-  <button id="apply" class="wide" onclick="action">Apply to Stage</button><div id="source" title="Shows the source path and build state. An asterisk marks unsaved changes.">New material</div>
+  <button id="new" title="{{t "editor.material.newTip" "Start a new opaque surface graph with a single base color."}}" onclick="action">{{t "editor.material.new" "New"}}</button><button id="open" title="{{t "editor.material.openTip" "Open a project material with an editable Studio graph."}}" onclick="action">{{t "editor.material.open" "Open"}}</button>
+  <input type="text" id="name" title="{{t "editor.material.nameTip" "Set the material name used for the graph and new assets. Existing graph references keep their IDs."}}" onchange="rename" />
+  <button id="save" title="{{t "editor.material.saveTip" "Build the shaders and save the graph and controls. The first save creates a project asset."}}" class="primary" onclick="action">{{t "editor.save" "Save"}}</button><button id="copyAsset" title="{{t "editor.material.copyTip" "Build and save the current graph as a new material asset."}}" class="medium" onclick="action">{{t "editor.material.copy" "Save copy"}}</button>
+  <button id="undo" title="{{t "editor.material.undoTip" "Undo the last edit to the working material."}}" onclick="action">{{t "editor.undo" "Undo"}}</button><button id="redo" title="{{t "editor.material.redoTip" "Reapply the last undone material edit."}}" onclick="action">{{t "editor.redo" "Redo"}}</button>
+  <button id="apply" class="wide" onclick="action">{{t "editor.material.apply" "Apply to Stage"}}</button><div id="source" title="{{t "editor.material.sourceTip" "Shows the source path and build state. An asterisk marks unsaved changes."}}">{{t "editor.material.newMaterial" "New material"}}</div>
  </div>
  <div id="library">
-  <div class="edPanelTitle">Material library</div>
-  <div class="row" title="Choose which library entries to browse. Materials open a preset, Effects add layers and the other categories provide graph elements."><select id="catalog" onchange="category"></select></div>
-  <div class="row" title="Filter this category by name, category, description or alias. Clear the text to show all entries again."><div class="edSearch"><input id="search" type="text" placeholder="Search library" onchange="search" /><span class="icon">&#xE8B6;</span></div></div>
+  <div class="edPanelTitle">{{t "editor.material.library" "Material library"}}</div>
+  <div class="row" title="{{t "editor.material.catalogTip" "Choose which library entries to browse. Materials open a preset, Effects add layers and the other categories provide graph elements."}}"><select id="catalog" onchange="category"></select></div>
+  <div class="row" title="{{t "editor.material.searchTip" "Filter this category by name, category, description or alias. Clear the text to show all entries again."}}"><div class="edSearch"><input id="search" type="text" placeholder="{{t "editor.material.search" "Search library"}}" onchange="search" /><span class="icon">&#xE8B6;</span></div></div>
   <div id="palette"></div>
-  <div class="row" title="Move between pages of library results. The count shows the current page, total pages and number of matches."><button id="back" class="mini" onclick="action">&lt;</button><label id="page" class="wide">Page 1</label><button id="next" class="mini" onclick="action">&gt;</button></div>
+  <div class="row" title="{{t "editor.material.pageTip" "Move between pages of library results. The count shows the current page, total pages and number of matches."}}"><button id="back" class="mini" onclick="action">&lt;</button><label id="page" class="wide">{{t "editor.material.page" "Page 1"}}</label><button id="next" class="mini" onclick="action">&gt;</button></div>
  </div>
  <div id="center">
   <div class="strip">
-   <select class="wide" id="mesh" title="Choose the mesh used to preview the material. Selected uses a Stage selection and Project opens the mesh picker." onchange="mesh"></select>
-   <select class="wide" id="rig" title="Choose local Studio, Daylight or Night lighting, or use the current Stage lighting profile. This only changes the preview." onchange="rig"></select>
-   <button id="orbit" title="Rotate the preview camera around the mesh automatically. Click again to stop." onclick="action">Orbit</button><button id="spin" title="Rotate the sun around the preview mesh to inspect changing highlights and shading in the local lighting rigs." onclick="action">Sun</button>
-   <button id="frame" title="Reset the preview camera angle, distance and focus point." onclick="action">Reset</button><button id="compare" class="medium" onclick="action">Compare</button>
+   <select class="wide" id="mesh" title="{{t "editor.material.meshTip" "Choose the mesh used to preview the material. Selected uses a Stage selection and Project opens the mesh picker."}}" onchange="mesh"></select>
+   <select class="wide" id="rig" title="{{t "editor.material.lightTip" "Choose local Studio, Daylight or Night lighting, or use the current Stage lighting profile. This only changes the preview."}}" onchange="rig"></select>
+   <button id="orbit" title="{{t "editor.material.orbitTip" "Rotate the preview camera around the mesh automatically. Click again to stop."}}" onclick="action">{{t "editor.material.orbit" "Orbit"}}</button><button id="spin" title="{{t "editor.material.sunTip" "Rotate the sun around the preview mesh to inspect changing highlights and shading in the local lighting rigs."}}" onclick="action">{{t "editor.material.sun" "Sun"}}</button>
+   <button id="frame" title="{{t "editor.material.resetTip" "Reset the preview camera angle, distance and focus point."}}" onclick="action">{{t "editor.matControls.frame" "Reset"}}</button><button id="compare" class="medium" onclick="action">{{t "editor.material.compare" "Compare"}}</button>
   </div>
   <img id="preview" src="square.png" />
   <div id="tabs" class="strip">
-   <button id="appearance" title="Show the full material preview and leave any isolated node preview." class="medium" onclick="tab">Appearance</button>
-   <button id="layers" title="Show the effect stack. Select a layer to edit its controls, blend and mask." onclick="tab">Layers</button><button id="graph" title="Open the node graph to edit shader operations, functions and connections." onclick="tab">Graph</button>
-   <button id="code" title="Inspect the shader source generated from the current graph." onclick="tab">Code</button><button id="explore" title="Open the inspector tools for pixel sampling, painting, responses, comparisons and profiling. Click again to return to Controls." class="medium" onclick="action">Explore</button><button id="expand" title="Toggle between a full-height editing area and a split view with the preview above it." class="medium" onclick="action">Expand</button>
+   <button id="appearance" title="{{t "editor.material.fullTip" "Show the full material preview and leave any isolated node preview."}}" class="medium" onclick="tab">{{t "editor.material.look" "Appearance"}}</button>
+   <button id="layers" title="{{t "editor.material.layersTip" "Show the effect stack. Select a layer to edit its controls, blend and mask."}}" onclick="tab">{{t "editor.material.layers" "Layers"}}</button><button id="graph" title="{{t "editor.material.graphTip" "Open the node graph to edit shader operations, functions and connections."}}" onclick="tab">{{t "editor.material.graph" "Graph"}}</button>
+   <button id="code" title="{{t "editor.material.codeTip" "Inspect the shader source generated from the current graph."}}" onclick="tab">{{t "editor.material.code" "Code"}}</button><button id="explore" title="{{t "editor.material.exploreTip" "Open the inspector tools for pixel sampling, painting, responses, comparisons and profiling. Click again to return to Controls."}}" class="medium" onclick="action">{{t "editor.material.explore" "Explore"}}</button><button id="expand" title="{{t "editor.material.expandTip" "Toggle between a full-height editing area and a split view with the preview above it."}}" class="medium" onclick="action">{{t "editor.material.expand" "Expand"}}</button>
   </div>
   <div id="lower">
    <div class="strip" id="graphBar">
-    <button id="up" title="Leave the current function and return to its parent graph." class="mini" onclick="action">Up</button><button id="fit" title="Pan and zoom to fit the whole graph in the canvas." onclick="action">Frame</button>
-    <button id="arrange" title="Arrange the graph nodes automatically without changing their connections." onclick="action">Arrange</button><button id="align" title="Stack the selected nodes in a single column aligned with the topmost selection." onclick="action">Align</button>
-    <button id="collapse" title="Extract the selected nodes into a reusable function and replace them with a call." class="medium" onclick="action">Function</button><button id="delete" title="Remove the selected nodes from the current graph." onclick="action">Delete</button>
+    <button id="up" title="{{t "editor.material.parentTip" "Leave the current function and return to its parent graph."}}" class="mini" onclick="action">{{t "editor.lighting.up" "Up"}}</button><button id="fit" title="{{t "editor.material.frameTip" "Pan and zoom to fit the whole graph in the canvas."}}" onclick="action">{{t "editor.material.frame" "Frame"}}</button>
+    <button id="arrange" title="{{t "editor.material.arrangeTip" "Arrange the graph nodes automatically without changing their connections."}}" onclick="action">{{t "editor.material.arrange" "Arrange"}}</button><button id="align" title="{{t "editor.material.alignTip" "Stack the selected nodes in a single column aligned with the topmost selection."}}" onclick="action">{{t "editor.material.align" "Align"}}</button>
+    <button id="collapse" title="{{t "editor.material.functionTip" "Extract the selected nodes into a reusable function and replace them with a call."}}" class="medium" onclick="action">{{t "editor.material.function" "Function"}}</button><button id="delete" title="{{t "editor.material.deleteTip" "Remove the selected nodes from the current graph."}}" onclick="action">{{t "editor.material.delete" "Delete"}}</button>
    </div>
    <div id="canvas"></div>
-   <div class="strip" id="layerBar"><button id="effect" title="Open the Effects library. Click an effect to add it at the top or drag it onto an existing layer to choose its position." class="wide" onclick="action">+ Add effect</button><label class="muted">Upper effects run last. Select a layer to edit its mask.</label></div>
+   <div class="strip" id="layerBar"><button id="effect" title="{{t "editor.material.addTip" "Open the Effects library. Click an effect to add it at the top or drag it onto an existing layer to choose its position."}}" class="wide" onclick="action">{{t "editor.material.add" "+ Add effect"}}</button><label class="muted">{{t "editor.material.order" "Upper effects run last. Select a layer to edit its mask."}}</label></div>
    <div id="layerRows"></div>
-   <div class="strip" id="codeBar"><select id="backend" title="Choose Mesh GLSL for the engine shader or GLSL or WGSL for the generic graph output. Camera effects use Camera GLSL." class="wide" onchange="backend"></select><button id="prevCode" title="Show the previous page of generated shader code." class="mini" onclick="action">&lt;</button><label id="codePage" title="Shows the current page of generated shader code and the total page count." class="wide">Code</label><button id="nextCode" title="Show the next page of generated shader code." class="mini" onclick="action">&gt;</button></div>
+   <div class="strip" id="codeBar"><select id="backend" title="{{t "editor.material.language" "Choose Mesh GLSL for the engine shader or GLSL or WGSL for the generic graph output. Camera effects use Camera GLSL."}}" class="wide" onchange="backend"></select><button id="prevCode" title="{{t "editor.material.prev" "Show the previous page of generated shader code."}}" class="mini" onclick="action">&lt;</button><label id="codePage" title="{{t "editor.material.pages" "Shows the current page of generated shader code and the total page count."}}" class="wide">{{t "editor.material.code" "Code"}}</label><button id="nextCode" title="{{t "editor.material.next" "Show the next page of generated shader code."}}" class="mini" onclick="action">&gt;</button></div>
    <div id="codeRows"></div>
   </div>
   <div id="splitGrip" onmousedown="resize"></div>
  </div>
  <div id="inspector">
-  <div class="row" title="Controls edits exposed defaults. Selection edits the active layer or node. Settings configures rendering, protections and build diagnostics."><button id="controls" class="medium" onclick="inspect">Controls</button><button id="selection" class="medium" onclick="inspect">Selection</button><button id="settings" class="medium" onclick="inspect">Settings</button></div>
+  <div class="row" title="{{t "editor.material.controlsTip" "Controls edits exposed defaults. Selection edits the active layer or node. Settings configures rendering, protections and build diagnostics."}}"><button id="controls" class="medium" onclick="inspect">{{t "editor.material.controls" "Controls"}}</button><button id="selection" class="medium" onclick="inspect">{{t "editor.selection" "Selection"}}</button><button id="settings" class="medium" onclick="inspect">{{t "editor.settings" "Settings"}}</button></div>
   <div id="properties"></div>
  </div>
- <div id="footer"><div id="message">Ready</div><div id="build">Preview</div></div>
+ <div id="footer"><div id="message">{{t "editor.material.ready" "Ready"}}</div><div id="build">{{t "editor.lighting.preview" "Preview"}}</div></div>
  <div id="leftGrip" onmousedown="resize"></div><div id="rightGrip" onmousedown="resize"></div>
  <div class="hide">
   <img id="studyTemplate" src="square.png" style="width:100%;height:134px;" />
-  <button id="entryTemplate" class="entry">Entry</button>
-  <button id="groupTemplate" class="group">Group</button>
-  <div id="headingTemplate" class="propertyHeading">Heading</div>
-  <div id="hintTemplate" class="muted">Hint</div>
-  <div id="lineTemplate" class="line">Line</div>
-  <div id="fieldTemplate" class="propertyRow"><label class="caption">Name</label><input type="text" class="value"/></div>
-  <div id="checkTemplate" class="propertyRow"><label class="checkCaption">Name</label><input type="checkbox"/></div>
-  <div id="selectTemplate" class="propertyRow"><label class="caption">Name</label><select></select></div>
+  <button id="entryTemplate" class="entry">{{t "editor.material.entry" "Entry"}}</button>
+  <button id="groupTemplate" class="group">{{t "editor.material.group" "Group"}}</button>
+  <div id="headingTemplate" class="propertyHeading">{{t "editor.material.heading" "Heading"}}</div>
+  <div id="hintTemplate" class="muted">{{t "editor.material.hint" "Hint"}}</div>
+  <div id="lineTemplate" class="line">{{t "editor.material.line" "Line"}}</div>
+  <div id="fieldTemplate" class="propertyRow"><label class="caption">{{t "editor.name" "Name"}}</label><input type="text" class="value"/></div>
+  <div id="checkTemplate" class="propertyRow"><label class="checkCaption">{{t "editor.name" "Name"}}</label><input type="checkbox"/></div>
+  <div id="selectTemplate" class="propertyRow"><label class="caption">{{t "editor.name" "Name"}}</label><select></select></div>
   <div id="sliderTemplate" class="propertyRow"><input type="range"/><input type="text" class="sliderValue"/></div>
-  <div id="vectorTemplate" class="propertyRow"><label class="caption">Name</label><div class="edVector"><input type="text"/></div></div>
-  <div id="colorTemplate" class="propertyRow"><button class="edSwatch" title="Pick color"></button><div class="edVector"><input type="text"/></div></div>
+  <div id="vectorTemplate" class="propertyRow"><label class="caption">{{t "editor.name" "Name"}}</label><div class="edVector"><input type="text"/></div></div>
+  <div id="colorTemplate" class="propertyRow"><button class="edSwatch" title="{{t "editor.material.pick" "Pick color"}}"></button><div class="edVector"><input type="text"/></div></div>
   <div id="pairTemplate" class="propertyRow pair"><button>A</button><button>B</button></div>
-  <div id="layerTemplate" class="propertyRow"><button class="layerName">Layer</button><button class="chip">On</button><button class="chip">Solo</button><button class="mini">Up</button><button class="mini">Dn</button><button class="mini">X</button></div>
+  <div id="layerTemplate" class="propertyRow"><button class="layerName">{{t "editor.material.layer" "Layer"}}</button><button class="chip">{{t "editor.material.on" "On"}}</button><button class="chip">Solo</button><button class="mini">{{t "editor.lighting.up" "Up"}}</button><button class="mini">{{t "editor.material.dn" "Dn"}}</button><button class="mini">X</button></div>
  </div>
 </body>
 </html>

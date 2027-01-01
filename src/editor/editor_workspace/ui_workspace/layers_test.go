@@ -2,11 +2,13 @@ package ui_workspace
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"kaijuengine.com/engine/ui/kui"
+	"kaijuengine.com/localization"
 )
 
 func TestLayerPages(t *testing.T) {
@@ -135,5 +137,30 @@ func TestLayerDataPaths(t *testing.T) {
 	})
 	if !slices.Equal(paths, []layerBinding{{"items", "list"}, {"item.active", "bool"}, {"item.id", "number"}, {"user", "object"}, {"user.name", "string"}}) {
 		t.Fatal(paths)
+	}
+}
+
+func TestLocalizedLayerHelp(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, locale := range m.Languages() {
+		if err := m.SetLocale(locale.Tag); err != nil {
+			t.Fatal(err)
+		}
+		help := m.Text("editor.studio.infoNameTheListToRenderThis")
+		if !strings.Contains(help, "{item.name}") || strings.Contains(help, "{{") {
+			t.Errorf("%s changed binding syntax: %q", locale.Tag, help)
+		}
+		field := layerBinding{path: "player.stats.health", kind: "number"}
+		if got := field.help(m); !strings.Contains(got, field.path) {
+			t.Errorf("%s lost field path: %q", locale.Tag, got)
+		}
+		for _, preset := range layerPresets {
+			if got := preset.label(m); got == "" || strings.Contains(got, "editor.studio.") {
+				t.Errorf("%s missing preset %s: %q", locale.Tag, preset.key, got)
+			}
+		}
 	}
 }

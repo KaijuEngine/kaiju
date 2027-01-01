@@ -68,7 +68,7 @@ func (w *Workspace) LoadToolForm(info session.ToolInfo) {
 	w.element("toolFields").UI.ToPanel().ResetScroll()
 	w.variations, w.selected = nil, 0
 	w.result.SetTextWithoutEvent("")
-	w.status("Choose Preview or Run")
+	w.status(w.Host.Messages.Label("editor.studio.choosePreviewOrRun", "Choose Preview or Run"))
 	w.controls()
 }
 
@@ -101,10 +101,10 @@ func (w *Workspace) RefreshToolForm() {
 	info, ok := tools.LookupScriptTool(w.form.info.Name)
 	if !ok {
 		w.closeToolForm()
-		w.status("Tool unavailable")
+		w.status(w.Host.Messages.Label("editor.studio.toolUnavailable", "Tool unavailable"))
 	} else if !reflect.DeepEqual(info, w.form.info) {
 		w.LoadToolForm(info)
-		w.status("Tool changed. Review parameters.")
+		w.status(w.Host.Messages.Label("editor.studio.toolChangedReviewParameters", "Tool changed. Review parameters."))
 	}
 }
 
@@ -138,7 +138,7 @@ func (w *Workspace) currentScript() (string, bool) {
 	}
 	script, err := form.invocation()
 	if err != nil {
-		w.status("Check parameters")
+		w.status(w.Host.Messages.Label("editor.studio.checkParameters", "Check parameters"))
 		w.result.SetTextWithoutEvent(err.Error())
 		return "", false
 	}

@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -254,7 +255,9 @@ func (w *ContentWorkspace) filterEntries() {
 		w.showRightPanel()
 	}
 	label := fmt.Sprintf("%d assets", count)
-	if count == 1 {
+	if w.Host.Messages != nil {
+		label = w.Host.Messages.Plural("editor.assets", count, nil)
+	} else if count == 1 {
 		label = "1 asset"
 	}
 	w.el("assetCount").InnerLabel().SetText(label)
@@ -264,11 +267,16 @@ func (w *ContentWorkspace) filterEntries() {
 	w.el("emptyImport").UI.SetVisibility(total == 0)
 	w.el("resetFilters").UI.SetVisibility(total > 0)
 	if total == 0 {
-		w.el("emptyTitle").InnerLabel().SetText("This folder is empty")
-		w.el("emptyHint").InnerLabel().SetText("Add files here or save them in " + w.cache.Destination() + ".")
+		w.el("emptyTitle").InnerLabel().SetText(w.Host.Messages.Label("editor.emptyFolder", "This folder is empty"))
+		folder := w.cache.Destination()
+		hint := "Add files here or save them in " + folder + "."
+		if m := w.Host.Messages; m != nil {
+			hint = m.Format("editor.content.addFilesAt", localization.Args{"folder": folder})
+		}
+		w.el("emptyHint").InnerLabel().SetText(hint)
 	} else if count == 0 {
-		w.el("emptyTitle").InnerLabel().SetText("No matching assets")
-		w.el("emptyHint").InnerLabel().SetText("Try a different search or clear the filters.")
+		w.el("emptyTitle").InnerLabel().SetText(w.Host.Messages.Label("editor.noMatch", "No matching assets"))
+		w.el("emptyHint").InnerLabel().SetText(w.Host.Messages.Label("editor.content.tryADifferentSearchOrClearTheFilters", "Try a different search or clear the filters."))
 	}
 	w.Host.RunOnMainThread(w.Doc.Clean)
 }

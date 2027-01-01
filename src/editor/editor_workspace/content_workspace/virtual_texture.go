@@ -18,22 +18,22 @@ func (w *ContentWorkspace) showVirtualTexture(cc db.CachedContent) {
 	}
 	mode := w.el("virtualTextureMode").UI.ToSelect()
 	mode.ClearOptions()
-	mode.AddOption("Off", "off")
-	mode.AddOption("sRGB color", "srgb")
-	mode.AddOption("Linear data", "linear")
-	mode.AddOption("Normal map", "normal")
+	mode.AddOption(w.Host.Messages.Label("editor.content.off", "Off"), "off")
+	mode.AddOption(w.Host.Messages.Label("editor.content.srgbColor", "sRGB color"), "srgb")
+	mode.AddOption(w.Host.Messages.Label("editor.content.linearData", "Linear data"), "linear")
+	mode.AddOption(w.Host.Messages.Label("editor.content.normalMap", "Normal map"), "normal")
 	if cc.CanSetUDIM() {
-		mode.AddOption("UDIM · sRGB color", "udim-srgb")
-		mode.AddOption("UDIM · Linear data", "udim-linear")
-		mode.AddOption("UDIM · Normal map", "udim-normal")
+		mode.AddOption(w.Host.Messages.Label("editor.content.udimSrgbColor", "UDIM · sRGB color"), "udim-srgb")
+		mode.AddOption(w.Host.Messages.Label("editor.content.udimLinearData", "UDIM · Linear data"), "udim-linear")
+		mode.AddOption(w.Host.Messages.Label("editor.content.udimNormalMap", "UDIM · Normal map"), "udim-normal")
 	}
 	mode.PickOptionByLabelWithoutEvent(cc.VirtualTextureMode())
 	mode.SetDisabled(w.cancelTextureBuild != nil)
-	status := "Use the ordinary texture"
+	status := w.Host.Messages.Label("editor.content.useTheOrdinaryTexture", "Use the ordinary texture")
 	if w.cancelTextureBuild != nil {
-		status = "Updating streaming pages and materials…"
+		status = w.Host.Messages.Label("editor.content.updatingStreamingPagesAndMaterials", "Updating streaming pages and materials…")
 	} else if cc.Config.VirtualTexture != "" {
-		status = "Stream tiles and keep the ordinary texture for fallback"
+		status = w.Host.Messages.Label("editor.content.streamTilesAndKeepTheOrdinaryTextureFor", "Stream tiles and keep the ordinary texture for fallback")
 		if cc.ImportError() != nil {
 			status = cc.ImportError().Error()
 		} else if set, err := cc.UDIMInfo(w.pfs); err != nil {
@@ -58,7 +58,7 @@ func (w *ContentWorkspace) changeVirtualTexture(e *document.Element) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancelTextureBuild = cancel
 	e.UI.ToSelect().SetDisabled(true)
-	w.el("virtualTextureStatus").InnerLabel().SetText("Updating streaming pages and materials…")
+	w.el("virtualTextureStatus").InnerLabel().SetText(w.Host.Messages.Label("editor.content.updatingStreamingPagesAndMaterials", "Updating streaming pages and materials…"))
 	cache, root, host := w.cache, w.pfs, w.Host
 	go func() {
 		materials, err := cache.SetVirtualTexture(ctx, root, id, mode)

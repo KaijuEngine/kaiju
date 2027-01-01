@@ -8,7 +8,15 @@ import (
 
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/build_dialog"
+	"kaijuengine.com/localization"
 )
+
+func (ed *Editor) dialogMessages() *localization.Messages {
+	if ed.host == nil {
+		return nil
+	}
+	return ed.host.Messages
+}
 
 func (ed *Editor) openBuildDialog(editor_action.Context, editor_action.Request) editor_action.Result {
 	if ed.buildDialog != nil {
@@ -74,7 +82,7 @@ func (ed *Editor) retryBuildOutput(r build_dialog.Request) (string, error) {
 	id := r.RetryID
 	r.RetryID = ""
 	if job.ID != id || job.dialog != r || job.State != "failed" || job.outputFolder == "" {
-		return "", errors.New("The build output may have changed. Reopen Build to create a fresh build.")
+		return "", errors.New(ed.dialogMessages().Label("editor.dialog.staleBuild", "The build output may have changed. Reopen Build to create a fresh build."))
 	}
 	job.ID, job.Error = rand.Text(), ""
 	job.State = "launching"
@@ -97,22 +105,22 @@ func (ed *Editor) updateBuildDialog() {
 	}
 	job, ok := ed.buildJobs.lookup(d.JobID())
 	if !ok {
-		d.Finish("Build status is no longer available.", false, false)
+		d.Finish(ed.dialogMessages().Label("editor.dialog.buildStatus", "Build status is no longer available."), false, false)
 		return
 	}
 	switch job.State {
 	case "saving":
 		if job.WillSave {
-			d.Progress("Saving...")
+			d.Progress(ed.dialogMessages().Label("editor.dialog.saving", "Saving..."))
 		} else {
-			d.Progress("Preparing build...")
+			d.Progress(ed.dialogMessages().Label("editor.dialog.prepareBuild", "Preparing build..."))
 		}
 	case "building":
-		d.Progress("Building...")
+		d.Progress(ed.dialogMessages().Label("editor.dialog.building", "Building..."))
 	case "opening":
-		d.Progress("Opening folder...")
+		d.Progress(ed.dialogMessages().Label("editor.dialog.opening", "Opening folder..."))
 	case "launching":
-		d.Progress("Launching...")
+		d.Progress(ed.dialogMessages().Label("editor.dialog.launching", "Launching..."))
 	case "succeeded":
 		d.Finish("", false, false)
 	case "failed":
@@ -122,7 +130,16 @@ func (ed *Editor) updateBuildDialog() {
 			if job.dialog.Action == build_dialog.Open {
 				step = "open the folder"
 			}
-			message = fmt.Sprintf("Built successfully in %s. Could not %s. %s", job.outputFolder, step, job.Error)
+			if m := ed.dialogMessages(); m != nil {
+				args := localization.Args{"folder": job.outputFolder, "error": job.Error}
+				if job.dialog.Action == build_dialog.Open {
+					message = m.Format("editor.dialog.openFailed", args)
+				} else {
+					message = m.Format("editor.dialog.launchFailed", args)
+				}
+			} else {
+				message = fmt.Sprintf("Built successfully in %s. Could not %s. %s", job.outputFolder, step, job.Error)
+			}
 		}
 		d.Finish(message, job.cancelled, job.outputFolder != "")
 	}

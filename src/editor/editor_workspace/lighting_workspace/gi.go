@@ -124,7 +124,7 @@ func setGIEnabled(r lighting.RayTracing, on bool) lighting.RayTracing {
 
 func (w *Workspace) applyGIRecommendation() {
 	if w.invalid {
-		w.status("Correct the invalid value first.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.correctTheInvalidValueFirst", "Correct the invalid value first."))
 		return
 	}
 	p := w.config.Resolve(w.scope())

@@ -81,14 +81,14 @@ func (v *terrainViewport) syncDisplay() {
 	s := w.previewSession()
 	v.syncRVTPicker(s)
 	if p.sampled != nil && (p.sampled != s || p.revision != s.Revision) {
-		w.label("sampleInfo", "Surface changed. Sample again.")
+		w.label("sampleInfo", w.messages().Label("editor.terrain.surfaceChangedSampleAgain", "Surface changed. Sample again."))
 		p.sampled = nil
 	}
 	names := slices.Sorted(maps.Keys(s.Mesh.Weights))
 	channel := w.el("cameraChannel").UI.ToSelect()
 	if p.channels == nil || !slices.Equal(p.channels, names) {
 		channel.ClearOptions()
-		channel.AddOption("Automatic", "")
+		channel.AddOption(w.messages().Label("editor.terrain.automatic", "Automatic"), "")
 		for _, name := range names {
 			channel.AddOption(name, name)
 		}
@@ -140,11 +140,11 @@ func (v *terrainViewport) cameraControl(action string) {
 		w.show("cameraPanel", v.panel.open, "group")
 		w.el("stack").UIPanel.ResetScroll()
 		if v.panel.open {
-			w.label("sampleInfo", "Sample the visible surface.")
+			w.label("sampleInfo", w.messages().Label("editor.terrain.sampleTheVisibleSurface", "Sample the visible surface."))
 			picker := w.el("cameraMode").UI.ToSelect()
 			picker.ClearOptions()
 			for _, name := range displayNames {
-				picker.AddOption(name, name)
+				picker.AddOption(terrainLabel(w.messages(), name), name)
 			}
 			v.applyPendingFrame()
 			v.syncDisplay()

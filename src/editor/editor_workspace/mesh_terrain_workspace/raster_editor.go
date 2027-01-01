@@ -134,6 +134,6 @@ func (w *Workspace) rasterValue(action string) {
 			w.showRaster()
 			return
 		}
-		w.status("Edited the raster draft. Apply or update the operation to keep the change.")
+		w.status(w.messages().Label("editor.terrain.editedTheRasterDraftApplyOrUpdate", "Edited the raster draft. Apply or update the operation to keep the change."))
 	}
 }

@@ -30,7 +30,7 @@ type packageDialog struct {
 func (w *SettingsWorkspace) reviewPackaging() project.AlwaysPackageReview {
 	w.packageDelay = 0
 	review, err := project.ReviewAlwaysPackage(w.editor.ProjectFileSystem(), w.editor.Cache(), w.projectSettings.KeepAssets)
-	label := "Show always packaged content"
+	label := w.messages().Label("editor.settings.showPackage", "Show always packaged content")
 	if err != nil {
 		review.Warnings = append(review.Warnings, err.Error())
 	} else {
@@ -152,11 +152,11 @@ func (d *packageDialog) filter(*document.Element) {
 	}
 	d.tip.Hide()
 	query := strings.ToLower(strings.TrimSpace(d.el("packageSearch").UI.ToInput().Text()))
-	source := d.el("packageSource").UI.ToSelect().Name()
+	source := d.el("packageSource").UI.ToSelect().Value()
 	count := 0
 	for _, e := range d.doc.GetElementsByClass("packageRow") {
 		row := d.row(e)
-		show := matchesSource(row, source) && (query == "" || strings.Contains(strings.ToLower(row.Path+" "+row.ID+" "+editor_workspace.PackageReasons(row)), query))
+		show := matchesSource(row, source) && (query == "" || strings.Contains(strings.ToLower(row.Path+" "+row.ID+" "+editor_workspace.LocalizedPackageReasons(row, d.w.messages())), query))
 		e.UI.SetVisibility(show)
 		if show {
 			count++
@@ -164,7 +164,7 @@ func (d *packageDialog) filter(*document.Element) {
 	}
 	d.el("emptyPackages").UI.SetVisibility(count == 0)
 	d.el("packageRows").UIPanel.ResetScroll()
-	d.el("packageCount").InnerLabel().SetText(fmt.Sprintf("%d of %d assets   ·   Double-click to reveal, right-click for actions", count, len(d.review.Assets)))
+	d.el("packageCount").InnerLabel().SetText(fmt.Sprintf("%d / %d   ·   %s", count, len(d.review.Assets), d.w.messages().Label("editor.settings.packageTip", "Double-click to reveal, right-click for actions")))
 }
 
 func (d *packageDialog) hint(e *document.Element) {
@@ -172,7 +172,7 @@ func (d *packageDialog) hint(e *document.Element) {
 		return
 	}
 	row := d.row(e)
-	d.tip.Show(row.Path+"\n"+editor_workspace.PackageReasons(row), 500)
+	d.tip.Show(row.Path+"\n"+editor_workspace.LocalizedPackageReasons(row, d.w.messages()), 500)
 }
 
 func (d *packageDialog) reveal(row *project.PackageInclusion, folder string) {
@@ -201,25 +201,25 @@ func (d *packageDialog) menu(e *document.Element) {
 	d.tip.Hide()
 	var options []context_menu.ContextMenuOption
 	if !row.Stock {
-		options = append(options, context_menu.ContextMenuOption{Label: "Show in content browser", Call: func() { d.reveal(row, "") }})
+		options = append(options, context_menu.ContextMenuOption{Label: d.w.messages().Label("editor.settings.showInBrowser", "Show in content browser"), Call: func() { d.reveal(row, "") }})
 	}
 	for _, dir := range row.Folders {
-		options = append(options, context_menu.ContextMenuOption{Label: "Edit folder: " + dir, Call: func() { d.reveal(row, dir) }})
+		options = append(options, context_menu.ContextMenuOption{Label: d.w.messages().Label("editor.settings.editFolder", "Edit folder") + ": " + dir, Call: func() { d.reveal(row, dir) }})
 	}
 	if row.Asset {
-		options = append(options, context_menu.ContextMenuOption{Label: "Remove individual rule", Call: func() {
+		options = append(options, context_menu.ContextMenuOption{Label: d.w.messages().Label("editor.settings.removeRule", "Remove individual rule"), Call: func() {
 			ed := d.w.editor
 			if err := ed.Cache().SetAlwaysPackage(ed.ProjectFileSystem(), []string{row.ID}, false); err != nil {
 				slog.Error("removing package rule", "error", err)
-				d.el("packageCount").InnerLabel().SetText("Could not save the change. See the editor log.")
+				d.el("packageCount").InnerLabel().SetText(d.w.messages().Label("editor.settings.saveFail", "Could not save the change. See the editor log."))
 				return
 			}
-			if err := d.render(d.el("packageSearch").UI.ToInput().Text(), d.el("packageSource").UI.ToSelect().Name()); err != nil {
+			if err := d.render(d.el("packageSearch").UI.ToInput().Text(), d.el("packageSource").UI.ToSelect().Value()); err != nil {
 				slog.Error("refreshing package review", "error", err)
 			}
 		}})
 	}
-	options = append(options, context_menu.ContextMenuOption{Label: "Copy path", Call: func() { host.Window.CopyToClipboard(row.Path) }})
+	options = append(options, context_menu.ContextMenuOption{Label: d.w.messages().Label("editor.settings.copyPath", "Copy path"), Call: func() { host.Window.CopyToClipboard(row.Path) }})
 	d.manager.DisableUpdate()
 	if _, err := context_menu.Show(host, options, host.Window.Cursor.ScreenPosition(), d.manager.EnableUpdate); err != nil {
 		slog.Error("package menu", "error", err)

@@ -94,7 +94,7 @@ func (w *UIWorkspace) startSlices() bool {
 	b := c.box(w.canvasPath())
 	source, err := style.ParseValues(b.css("border-image-source")).BorderImage("border-image-source")
 	if b.key == "" || err != nil || source.URL == "" {
-		w.status("Select a layer with a rendered frame texture first.")
+		w.status(w.Host.Messages.Label("editor.studio.selectALayerWithARendered", "Select a layer with a rendered frame texture first."))
 		return false
 	}
 	tex, err := w.Host.TextureCache().Texture(source.URL, textures.TextureFilterLinear)
@@ -115,7 +115,7 @@ func (w *UIWorkspace) startSlices() bool {
 		}
 	}
 	if size[0] <= 0 || size[1] <= 0 {
-		w.status("Frame texture unavailable.")
+		w.status(w.Host.Messages.Label("editor.studio.frameTextureUnavailable", "Frame texture unavailable."))
 		return false
 	}
 	c.slices = newCanvasSlices(b.key, b.css("border-image-slice"), size)

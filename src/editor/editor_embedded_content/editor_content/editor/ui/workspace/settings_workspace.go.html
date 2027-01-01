@@ -15,7 +15,7 @@
 				<div class="control">
 					{{if eq .Kind "checkbox"}}
 					<input id="{{.Path}}" type="checkbox" data-page="{{$.ID}}" data-path="{{.Path}}" {{if .Value}}checked{{end}} onchange="valueChanged" onfocus="fieldHelp" />
-					<label class="state" for="{{.Path}}" id="{{.Path}}State">{{if .Value}}On{{else}}Off{{end}}</label>
+					<label class="state" for="{{.Path}}" id="{{.Path}}State">{{if .Value}}{{t "editor.settings.on" "On"}}{{else}}{{t "editor.settings.off" "Off"}}{{end}}</label>
 					{{else if eq .Kind "uiScale"}}
 					<select id="{{.Path}}" onchange="selectUIScale" onfocus="fieldHelp"></select>
 					<div id="customScale" class="number">
@@ -30,10 +30,10 @@
 					<span class="icon stageIcon">&#xE53B;</span>
 					{{else if eq .Kind "password"}}
 					<div class="secret{{if eq .Path "MCP.APIKey"}} withAction{{end}}">
-						<input id="{{.Path}}" type="password" data-page="{{$.ID}}" data-path="{{.Path}}" value="{{.Value}}" placeholder="No key set" onchange="valueChanged" onfocus="fieldHelp" />
-						<button class="icon reveal" title="Show or hide key" data-target="{{.Path}}" onclick="toggleSecret">&#xE8F4;</button>
+						<input id="{{.Path}}" type="password" data-page="{{$.ID}}" data-path="{{.Path}}" value="{{.Value}}" placeholder="{{t "editor.settings.noKey" "No key set"}}" onchange="valueChanged" onfocus="fieldHelp" />
+						<button class="icon reveal" title="{{t "editor.settings.revealKey" "Show or hide key"}}" data-target="{{.Path}}" onclick="toggleSecret">&#xE8F4;</button>
 					</div>
-					{{if eq .Path "MCP.APIKey"}}<button class="rotate" onclick="rotateMCPKey">Rotate</button>{{end}}
+					{{if eq .Path "MCP.APIKey"}}<button class="rotate" onclick="rotateMCPKey">{{t "editor.settings.rotateKey" "Rotate"}}</button>{{end}}
 					{{else if eq .Kind "number"}}
 					<div class="number">
 						<input id="{{.Path}}" type="number" value="{{.Value}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp" />
@@ -43,11 +43,11 @@
 					<input id="{{.Path}}" type="text" value="{{.Value}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp" />
 					{{end}}
 				</div>
-				{{if eq .Path "KeepAssets"}}<button id="showPackaging" onclick="showPackaging">Show always packaged content</button>{{end}}
+				{{if eq .Path "KeepAssets"}}<button id="showPackaging" onclick="showPackaging">{{t "editor.settings.showPackage" "Show always packaged content"}}</button>{{end}}
 			</div>
 			{{end}}
 			{{if eq .ID "crashReporting"}}
-			<button id="previewCrash" onclick="previewCrash">Preview &amp; test report</button>
+			<button id="previewCrash" onclick="previewCrash">{{t "editor.settings.previewCrash" "Preview & test report"}}</button>
 			{{end}}
 		</div>
 	</div>
@@ -112,7 +112,7 @@
 		#scaleError { color: var(--hot); margin-left: 6px; }
 		.content .number input, .content .secret input { padding-right: 32px; }
 		.unit { position: absolute; pointer-events: none; top: 2px; right: 6px; }
-		.withAction { width: calc(100% - 72px); }
+		.withAction { width: calc(100% - 116px); }
 		#help { width: 100%; background-color: var(--header); border-top: 1px solid var(--line); }
 		#help .inner { padding: 6px 8px; }
 		#helpTitle { font-weight: 600; margin-bottom: 2px; }
@@ -121,7 +121,7 @@
 		.hint { padding: 4px 8px; }
 		.content button { margin-left: 4px; }
 		.content button.reveal { position: absolute; top: 0; right: 2px; height: 100%; }
-		.rotate { width: 68px; }
+		.rotate { width: 112px; }
 		.listRow, .shortcutRow { min-height: 28px; padding: 2px 8px; border-bottom: 1px solid var(--line); }
 		.listName, .action, .toolbarText { flex: 1; min-width: 0; }
 		.actionName { width: 100%; }
@@ -134,10 +134,10 @@
 		.pluginEntry { padding: 6px 8px; }
 		.pluginName { font-weight: 600; font-size: 13px; }
 		.pluginWebsite { color: var(--hot); cursor: pointer; }
-		.content #gitPluginUrl, .content #luaPluginUrl { width: calc(100% - 100px); }
+		.content #gitPluginUrl, .content #luaPluginUrl { width: calc(100% - 172px); }
 		.extensionError { color: var(--hot); width: 100%; padding: 4px 8px; }
 		.extensionError, #inputStatus, #luaInstallStatus, #pluginDownloadStatus { user-select: text; }
-		.addPlugin { width: 96px; }
+		.addPlugin { width: 168px; }
 		#actionForm, #bindingForm { width: 100%; }
 		#inputSettingsBox .propertyRow { padding: 0 8px; }
 		#inputSettingsBox .propertyRow label { width: 32%; }
@@ -176,14 +176,14 @@
 				<span class="icon">&#xE8B6;</span>
 			</div>
 			<div class="nav">
-				<div class="navItem" id="navProject" data-page="project" data-title="{{t "editor.project" "Project"}}" data-help="Changes save when you leave Settings." onclick="showPage">
+				<div class="navItem" id="navProject" data-page="project" data-title="{{t "editor.project" "Project"}}" data-help="{{t "editor.settings.autoSave" "Changes save when you leave Settings."}}" onclick="showPage">
 					<span class="icon">&#xE2C7;</span><span>{{t "editor.project" "Project"}}</span>
 				</div>
 				{{template "links" .Project}}
-				<div class="navItem" id="navInput" data-page="input" data-title="{{t "editor.inputActions" "Input actions"}}" data-scope="This project" onclick="showPage">
+				<div class="navItem" id="navInput" data-page="input" data-title="{{t "editor.inputActions" "Input actions"}}" data-scope="{{t "editor.settings.thisProject" "This project"}}" onclick="showPage">
 					<span class="icon">&#xE021;</span><span>{{t "editor.inputActions" "Input actions"}}</span>
 				</div>
-				<div class="navItem" id="navEditor" data-page="editor" data-title="{{t "editor.editor" "Editor"}}" data-scope="{{t "editor.allProjects" "All projects"}}" data-help="These preferences apply to all projects." onclick="showPage">
+				<div class="navItem" id="navEditor" data-page="editor" data-title="{{t "editor.editor" "Editor"}}" data-scope="{{t "editor.allProjects" "All projects"}}" data-help="{{t "editor.settings.editorHelp" "These preferences apply to all projects."}}" onclick="showPage">
 					<span class="icon">&#xE429;</span><span>{{t "editor.editor" "Editor"}}</span>
 				</div>
 				{{template "links" .Editor}}
@@ -193,7 +193,7 @@
 				<div class="navItem" id="navShortcuts" data-page="keyboard" data-title="{{t "editor.keysTitle" "Keyboard shortcuts"}}" data-scope="{{t "editor.allProjects" "All projects"}}" onclick="showPage">
 					<span class="icon">&#xE312;</span><span>{{t "editor.shortcuts" "Shortcuts"}}</span>
 				</div>
-				<div class="navItem" id="navPlugins" data-page="plugin" data-title="{{t "editor.plugins" "Plugins"}}" data-scope="Project and global" onclick="showPage">
+				<div class="navItem" id="navPlugins" data-page="plugin" data-title="{{t "editor.plugins" "Plugins"}}" data-scope="{{t "editor.settings.scope" "Project and global"}}" onclick="showPage">
 					<span class="icon">&#xE87B;</span><span>{{t "editor.plugins" "Plugins"}}</span>
 				</div>
 			</div>
@@ -203,93 +203,93 @@
 				<div class="inner">
 					<div class="toolbar">
 						<div id="pageTitle">{{t "editor.project" "Project"}}</div>
-						<div id="scope">This project</div>
+						<div id="scope">{{t "editor.settings.thisProject" "This project"}}</div>
 					</div>
-					<div id="noResults" class="hint">No settings found. Try “camera” or “stage”.</div>
+					<div id="noResults" class="hint">{{t "editor.settings.noResults" "No settings found. Try “camera” or “stage”."}}</div>
 					{{template "groups" .Project}}
 					{{template "groups" .Editor}}
 					<div class="page" id="inputSettingsBox">
-						<div class="toolbar listRow" title="Add a game action, reload saved actions to discard edits, or save the whole action map. Rebuild the game to use saved changes." data-search="Input actions keyboard key bindings gamepad controller button axis touchpad trackpad gesture pinch swipe deadzone scale repeat gameplay">
-							<div class="toolbarText">Game controls</div>
-							<button id="newInputAction" onclick="editInputMap">Add action</button>
-							<button id="reloadInputMap" title="Discard edits and reload saved actions" onclick="editInputMap">Reload</button>
-							<button id="saveInputMap" class="primary" onclick="editInputMap">Save actions</button>
+						<div class="toolbar listRow" title="{{t "editor.settings.controlsHelp" "Add a game action, reload saved actions to discard edits, or save the whole action map. Rebuild the game to use saved changes."}}" data-search="{{t "editor.inputActions" "Input actions"}} {{t "editor.settings.controls" "Game controls"}} {{t "editor.settings.key" "Key"}} {{t "editor.settings.button" "Button"}} {{t "editor.settings.axis" "Axis"}} {{t "editor.settings.gesture" "Gesture"}} {{t "editor.settings.deadzone" "Deadzone"}} {{t "editor.settings.delay" "Repeat delay (s)"}} {{t "editor.settings.interval" "Repeat interval (s)"}} {{t "editor.scale" "Scale"}} Input actions keyboard key bindings gamepad controller button axis touchpad trackpad gesture pinch swipe deadzone scale repeat gameplay">
+							<div class="toolbarText">{{t "editor.settings.controls" "Game controls"}}</div>
+							<button id="newInputAction" onclick="editInputMap">{{t "editor.settings.addAction" "Add action"}}</button>
+							<button id="reloadInputMap" title="{{t "editor.settings.reloadHelp" "Discard edits and reload saved actions"}}" onclick="editInputMap">{{t "editor.settings.reload" "Reload"}}</button>
+							<button id="saveInputMap" class="primary" onclick="editInputMap">{{t "editor.settings.saveActions" "Save actions"}}</button>
 						</div>
-						<div id="inputStatus" class="hint">Game controls</div>
-						<div id="emptyInputMap" class="hint">Add an action, give it a name and choose at least one binding.</div>
+						<div id="inputStatus" class="hint">{{t "editor.settings.controls" "Game controls"}}</div>
+						<div id="emptyInputMap" class="hint">{{t "editor.settings.emptyActions" "Add an action, give it a name and choose at least one binding."}}</div>
 						<div id="actionForm">
-							<div class="propertyRow" title="Chooses the game action to edit. Remove deletes the selected action and all its bindings from the draft.">
-								<label for="gameActions">Action</label>
+							<div class="propertyRow" title="{{t "editor.settings.chooseAction" "Chooses the game action to edit. Remove deletes the selected action and all its bindings from the draft."}}">
+								<label for="gameActions">{{t "editor.settings.action" "Action"}}</label>
 								<select id="gameActions" onchange="editInputMap"></select>
-								<button id="removeAction" title="Remove this action and all its bindings" onclick="editInputMap">Remove</button>
+								<button id="removeAction" title="{{t "editor.settings.removeAction" "Remove this action and all its bindings"}}" onclick="editInputMap">{{t "editor.settings.remove" "Remove"}}</button>
 							</div>
-							<div class="propertyRow" title="Sets the unique, case-sensitive name the game reads through host.Input. Update references in Go if you rename the action.">
-								<label for="gameActionName">Name in Go</label>
+							<div class="propertyRow" title="{{t "editor.settings.goHelp" "Sets the unique, case-sensitive name the game reads through host.Input. Update references in Go if you rename the action."}}">
+								<label for="gameActionName">{{t "editor.settings.goName" "Name in Go"}}</label>
 								<input type="text" id="gameActionName" onchange="inputChanged" />
 							</div>
-							<div class="propertyRow" title="Sets the wait in seconds before a held action first repeats. Zero uses the repeat interval.">
-								<label for="repeatDelay">Repeat delay (s)</label>
-								<input type="text" id="repeatDelay" onchange="inputChanged" />
+							<div class="propertyRow" title="{{t "editor.settings.delayHelp" "Sets the wait in seconds before a held action first repeats. Zero uses the repeat interval."}}">
+								<label for="repeatDelay">{{t "editor.settings.delay" "Repeat delay (s)"}}</label>
+								<input type="number" id="repeatDelay" onchange="inputChanged" />
 							</div>
-							<div class="propertyRow" title="Sets the seconds between repeats while the action stays held. Set both repeat times to zero to disable repeats.">
-								<label for="repeatInterval">Repeat interval (s)</label>
-								<input type="text" id="repeatInterval" onchange="inputChanged" />
+							<div class="propertyRow" title="{{t "editor.settings.intervalHelp" "Sets the seconds between repeats while the action stays held. Set both repeat times to zero to disable repeats."}}">
+								<label for="repeatInterval">{{t "editor.settings.interval" "Repeat interval (s)"}}</label>
+								<input type="number" id="repeatInterval" onchange="inputChanged" />
 							</div>
-							<div class="hint">Set both times to zero to disable repeat. A zero delay uses the interval.</div>
-							<div class="toolbar actionRow" title="Adds a keyboard key, gamepad button, analog axis or touchpad gesture to this action. The game adds their values together and limits the result to −1 through 1.">
-								<div class="toolbarText">Bindings</div>
-								<button id="addKey" onclick="editInputMap">+ Key</button>
-								<button id="addButton" onclick="editInputMap">+ Button</button>
-								<button id="addGesture" onclick="editInputMap">+ Gesture</button>
-                                <button id="addAxis" onclick="editInputMap">+ Axis</button>
+							<div class="hint">{{t "editor.settings.repeatHint" "Set both times to zero to disable repeat. A zero delay uses the interval."}}</div>
+							<div class="toolbar actionRow" title="{{t "editor.settings.bindingsHelp" "Adds a keyboard key, gamepad button, analog axis or touchpad gesture to this action. The game adds their values together and limits the result to -1 through 1."}}">
+								<div class="toolbarText">{{t "editor.settings.bindings" "Bindings"}}</div>
+								<button id="addKey" onclick="editInputMap">{{t "editor.settings.addKey" "+ Key"}}</button>
+								<button id="addButton" onclick="editInputMap">{{t "editor.settings.addButton" "+ Button"}}</button>
+								<button id="addGesture" onclick="editInputMap">{{t "editor.settings.addGesture" "+ Gesture"}}</button>
+                                <button id="addAxis" onclick="editInputMap">{{t "editor.settings.addAxis" "+ Axis"}}</button>
 							</div>
 							<div id="bindingForm">
-								<div class="propertyRow" title="Selects one input assigned to this action. Remove deletes only that binding. Keep at least one binding to save the action.">
-									<label for="gameBindings">Binding</label>
+								<div class="propertyRow" title="{{t "editor.settings.bindingHelp" "Selects one input assigned to this action. Remove deletes only that binding. Keep at least one binding to save the action."}}">
+									<label for="gameBindings">{{t "editor.settings.binding" "Binding"}}</label>
 									<select id="gameBindings" onchange="editInputMap"></select>
-									<button id="removeBinding" onclick="editInputMap">Remove</button>
+									<button id="removeBinding" onclick="editInputMap">{{t "editor.settings.remove" "Remove"}}</button>
 								</div>
-								<div class="propertyRow" id="bindingControlRow" title="Chooses the physical control that contributes to this action.">
-									<label id="controlLabel" for="bindingControl">Key</label>
+								<div class="propertyRow" id="bindingControlRow" title="{{t "editor.settings.chooseControl" "Chooses the physical control that contributes to this action."}}">
+									<label id="controlLabel" for="bindingControl">{{t "editor.settings.key" "Key"}}</label>
 									<select id="bindingControl" onchange="inputChanged"></select>
 								</div>
-								<div class="propertyRow" id="momentumRow" title="Include movement reported after fingers lift.">
-                                    <label for="bindingMomentum">Momentum</label>
-                                    <select id="bindingMomentum" onchange="inputChanged"><option value="off">Ignore</option><option value="on">Include</option></select>
+								<div class="propertyRow" id="momentumRow" title="{{t "editor.settings.momentumHelp" "Include movement reported after fingers lift."}}">
+                                    <label for="bindingMomentum">{{t "editor.settings.momentum" "Momentum"}}</label>
+                                    <select id="bindingMomentum" onchange="inputChanged"><option value="off">{{t "editor.settings.ignore" "Ignore"}}</option><option value="on">{{t "editor.settings.include" "Include"}}</option></select>
                                 </div>
-                                <div class="propertyRow" title="Selects which gamepad supplies this binding. Use 0 for the first controller through 7 for the eighth." id="padRow">
-									<label for="gamepadDevice">Gamepad index</label>
+                                <div class="propertyRow" title="{{t "editor.settings.padHelp" "Selects which gamepad supplies this binding. Use 0 for the first controller through 7 for the eighth."}}" id="padRow">
+									<label for="gamepadDevice">{{t "editor.settings.pad" "Gamepad index"}}</label>
 									<input type="text" id="gamepadDevice" onchange="inputChanged" />
 								</div>
-								<div class="propertyRow" title="Ignores axis movement at or below this magnitude, then rescales the remaining range to full travel. Use a value from 0 up to, but below, 1." id="deadzoneRow">
-									<label for="bindingDeadzone">Deadzone</label>
-									<input type="text" id="bindingDeadzone" onchange="inputChanged" />
+								<div class="propertyRow" title="{{t "editor.settings.deadzoneHelp" "Ignores axis movement at or below this magnitude, then rescales the remaining range to full travel. Use a value from 0 up to, but below, 1."}}" id="deadzoneRow">
+									<label for="bindingDeadzone">{{t "editor.settings.deadzone" "Deadzone"}}</label>
+									<input type="number" id="bindingDeadzone" onchange="inputChanged" />
 								</div>
-								<div class="propertyRow" title="Multiplies this binding’s contribution before combining it with the others. A negative value reverses direction. Zero defaults to 1.">
-									<label for="bindingScale">Scale</label>
-									<input type="text" id="bindingScale" onchange="inputChanged" />
+								<div class="propertyRow" title="{{t "editor.settings.scaleHelp" "Multiplies this binding’s contribution before combining it with the others. A negative value reverses direction. Zero defaults to 1."}}">
+									<label for="bindingScale">{{t "editor.scale" "Scale"}}</label>
+									<input type="number" id="bindingScale" onchange="inputChanged" />
 								</div>
-								<div class="hint">Use -1 to reverse direction. A scale of zero defaults to 1. Gamepad indices start at 0.</div>
+								<div class="hint">{{t "editor.settings.scaleHint" "Use -1 to reverse direction. A scale of zero defaults to 1. Gamepad indices start at 0."}}</div>
 							</div>
 						</div>
 					</div>
 					<div class="page" id="workspaceSettingsBox">
-						<div class="hint">Choose which workspace tabs appear and in what order. Changes apply immediately.</div>
+						<div class="hint">{{t "editor.settings.tabs" "Choose which workspace tabs appear and in what order. Changes apply immediately."}}</div>
 						{{range $i, $w := .Workspaces}}
-						<div class="listRow" title="{{if $w.IsRequired}}The {{$w.DisplayName}} workspace must stay enabled.{{else}}Enables or disables the {{$w.DisplayName}} workspace and its tab across projects.{{end}} The arrows move the tab earlier or later immediately." data-search="Workspaces {{$w.DisplayName}} {{$w.ID}}">
+						<div class="listRow" title="{{$w.DisplayName}} · {{if $w.IsRequired}}{{t "editor.settings.must" "This workspace must stay enabled."}}{{else}}{{t "editor.settings.enable" "Enable or disable this workspace and its tab for all projects."}}{{end}} {{t "editor.settings.arrows" "Use the arrows to reorder tabs immediately."}}" data-search="{{t "editor.workspaces" "Workspaces"}} Workspaces {{$w.DisplayName}} {{$w.ID}}">
 							<div class="listName">{{$w.DisplayName}}</div>
 							{{if $w.IsRequired}}
-							<span class="muted">Required</span>
+							<span class="muted">{{t "editor.settings.required" "Required"}}</span>
 							{{else}}
 							<input type="checkbox" data-idx="{{$i}}" {{if $w.Enabled}}checked{{end}} onchange="toggleWorkspaceEnabled" />
 							{{end}}
-							<button class="icon" title="Move up" data-idx="{{$i}}" onclick="moveWorkspaceUp">&#xE5CE;</button>
-							<button class="icon" title="Move down" data-idx="{{$i}}" onclick="moveWorkspaceDown">&#xE5CF;</button>
+							<button class="icon" title="{{t "editor.settings.up" "Move up"}}" data-idx="{{$i}}" onclick="moveWorkspaceUp">&#xE5CE;</button>
+							<button class="icon" title="{{t "editor.settings.down" "Move down"}}" data-idx="{{$i}}" onclick="moveWorkspaceDown">&#xE5CF;</button>
 						</div>
 						{{end}}
 					</div>
 					<div class="page" id="keyboardSettingsBox">
-						<div class="toolbar actionRow" title="Reset restores all default shortcuts. Export writes your bindings to a JSON file. Import replaces your shortcut profile with one from a file.">
+						<div class="toolbar actionRow" title="{{t "editor.settings.profileHelp" "Reset restores all default shortcuts. Export writes your bindings to a JSON file. Import replaces your shortcut profile with one from a file."}}">
 							<div class="toolbarText">{{t "editor.profile" "Shortcut profile"}}</div>
 							<button onclick="resetShortcuts">{{t "editor.resetKeys" "Reset"}}</button>
 							<button onclick="exportShortcuts">{{t "editor.exportKeys" "Export"}}</button>
@@ -300,7 +300,7 @@
 							<div class="subheading">{{$s.Name}}</div>
 							<div class="shortcutList">
 								{{range $r := $s.Rows}}
-								<div class="shortcutRow" title="{{if $r.Description}}{{$r.Description}}{{else}}Assigns a shortcut to {{$r.Label}}.{{end}} {{t "editor.keysHelp" "Click a shortcut to replace it. Use + to add, × to clear or the arrow to restore defaults."}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
+								<div class="shortcutRow" title="{{if $r.Description}}{{$r.Description}}{{else}}{{$r.Label}} ·{{end}} {{t "editor.keysHelp" "Click a shortcut to replace it. Use + to add, × to clear or the arrow to restore defaults."}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{t "editor.keysTitle" "Keyboard shortcuts"}} {{t "editor.shortcuts" "Shortcuts"}} {{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
 									<div class="action">
 										<div class="actionName">{{$r.Label}}</div>
 										<div class="actionId">{{$r.Action}}</div>
@@ -309,9 +309,9 @@
 										{{range $b := $r.Bindings}}
 										<button class="shortcutKeyButton shortcutBindingButton" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="{{$b.Index}}" onclick="captureShortcut">{{$b.Chord}}</button>
 										{{else}}
-										<button class="shortcutKeyButton shortcutBindingButton shortcutUnset" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">No shortcut</button>
+										<button class="shortcutKeyButton shortcutBindingButton shortcutUnset" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">{{t "editor.settings.noShortcut" "No shortcut"}}</button>
 										{{end}}
-										<button class="icon shortcutAddButton" title="Add shortcut" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">&#xE145;</button>
+										<button class="icon shortcutAddButton" title="{{t "editor.settings.addShortcut" "Add shortcut"}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">&#xE145;</button>
 										<button class="icon shortcutClearButton" title="{{t "editor.clearKeys" "Clear shortcuts"}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="clearShortcut">&#xE5CD;</button>
 										<button class="icon" title="{{t "editor.restoreKeys" "Restore default shortcuts for this action"}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="resetShortcut">&#xE166;</button>
 									</div>
@@ -322,43 +322,43 @@
 						{{end}}
 					</div>
 					<div class="page" id="pluginSettingsBox">
-						<div class="toolbar actionRow" title="Opens the editor’s global plugins folder, shared across projects.">
-							<div class="toolbarText">Lua extensions</div>
-							<button onclick="clickOpenPlugins">Global folder</button>
+						<div class="toolbar actionRow" title="{{t "editor.settings.globalHelp" "Opens the editor’s global plugins folder, shared across projects."}}">
+							<div class="toolbarText">{{t "editor.settings.lua" "Lua extensions"}}</div>
+							<button onclick="clickOpenPlugins">{{t "editor.settings.folderGlobal" "Global folder"}}</button>
 						</div>
-						<div class="listRow" title="Installs a Lua extension from a public GitHub URL. Select project only to pin it in extensions.lock and allow a local folder as the source." data-search="Plugins Lua extensions GitHub install repository URL project local lock">
+						<div class="listRow" title="{{t "editor.settings.installHelp" "Installs a Lua extension from a public GitHub URL. Select project only to pin it in extensions.lock and allow a local folder as the source."}}" data-search="{{t "editor.plugins" "Plugins"}} {{t "editor.settings.installHelp" "Installs a Lua extension from a public GitHub URL. Select project only to pin it in extensions.lock and allow a local folder as the source."}} Plugins Lua extensions GitHub install repository URL project local lock">
 							<div class="listName">
 								<div class="toolbar">
 									<input id="luaPluginUrl" type="text" placeholder="https://github.com/author/extension" />
-									<button class="primary addPlugin" onclick="installLua">Install Lua</button>
+									<button class="primary addPlugin" onclick="installLua">{{t "editor.settings.installLua" "Install Lua"}}</button>
 								</div>
 								<div id="extensionScope">
 									<input id="projectLua" type="checkbox" />
-									<label class="state" for="projectLua">Install for this project only</label>
+									<label class="state" for="projectLua">{{t "editor.settings.localLua" "Install for this project only"}}</label>
 								</div>
-								<div id="luaInstallStatus" class="hint">{{if .InstallStatus}}{{.InstallStatus}}{{else}}Use a public GitHub URL. Project installs also accept a local folder and pin the version in extensions.lock.{{end}}</div>
+								<div id="luaInstallStatus" class="hint">{{if .InstallStatus}}{{.InstallStatus}}{{else}}{{t "editor.settings.luaHint" "Use a public GitHub URL. Project installs also accept a local folder and pin the version in extensions.lock."}}{{end}}</div>
 							</div>
 						</div>
 						{{if .ExtensionError}}<div class="extensionError">{{.ExtensionError}}</div>{{end}}
 						{{range $i, $p := .Extensions}}
-						<div class="listRow pluginEntry" title="{{if $p.Project}}Approves or disables this revision of {{$p.Name}} for this project on this computer. Review the files before enabling it.{{else}}Enables or disables {{$p.Name}} for all projects on this computer and reloads Lua extensions.{{end}}" data-search="Plugins Lua extensions {{$p.ID}} {{$p.Name}} {{$p.Author}} {{$p.Description}}">
+						<div class="listRow pluginEntry" title="{{$p.Name}} · {{if $p.Project}}{{t "editor.settings.approve" "Approve or disable this revision locally for this project. Review the files before enabling it."}}{{else}}{{t "editor.settings.allLua" "Enable or disable for all projects on this computer and reload Lua extensions."}}{{end}}" data-search="{{t "editor.plugins" "Plugins"}} Plugins Lua extensions {{$p.ID}} {{$p.Name}} {{$p.Author}} {{$p.Description}}">
 							<div class="listName">
 								<div class="pluginName">{{$p.Name}}</div>
 								{{if $p.Description}}<div>{{$p.Description}}</div>{{end}}
-								<div class="muted">{{if $p.Project}}This project{{else}}All projects{{end}} · {{$p.ID}} · {{$p.Version}}{{if $p.Author}} · {{$p.Author}}{{end}}</div>
-								{{if and $p.Project (not $p.Enabled)}}<div class="hint">Review the files in Extensions/lua_{{$p.ID}} before enabling. Approval applies only to this revision on your machine.</div>{{end}}
+								<div class="muted">{{if $p.Project}}{{t "editor.settings.thisProject" "This project"}}{{else}}{{t "editor.allProjects" "All projects"}}{{end}} · {{$p.ID}} · {{$p.Version}}{{if $p.Author}} · {{$p.Author}}{{end}}</div>
+								{{if and $p.Project (not $p.Enabled)}}<div class="hint">Extensions/lua_{{$p.ID}} · {{t "editor.settings.review" "Review the files before enabling. Approval only applies to this revision on this computer."}}</div>{{end}}
 							</div>
 							<input id="luaExtension{{$i}}" type="checkbox" data-idx="{{$i}}" {{if $p.Enabled}}checked{{end}} onchange="toggleExtension" />
-							<label for="luaExtension{{$i}}" class="state">Enabled</label>
+							<label for="luaExtension{{$i}}" class="state">{{t "editor.settings.enabled" "Enabled"}}</label>
 						</div>
 						{{end}}
-						<div class="toolbar actionRow" title="Rebuilds the editor with the enabled native Go plugins. Recompile after changing their source or enabled state.">
-							<div class="toolbarText">Native Go plugins</div>
-							<button onclick="recompileEditor">Recompile editor</button>
+						<div class="toolbar actionRow" title="{{t "editor.settings.nativeHelp" "Rebuilds the editor with the enabled native Go plugins. Recompile after changing their source or enabled state."}}">
+							<div class="toolbarText">{{t "editor.settings.native" "Native Go plugins"}}</div>
+							<button onclick="recompileEditor">{{t "editor.settings.recompile" "Recompile editor"}}</button>
 						</div>
-						<div class="hint">Native plugins run with full editor access. Recompile after editing a plugin or changing which plugins are enabled.</div>
+						<div class="hint">{{t "editor.settings.nativeHint" "Native plugins run with full editor access. Recompile after editing a plugin or changing which plugins are enabled."}}</div>
 						{{range $i, $p := .Plugins}}
-						<div class="listRow pluginEntry" title="{{if $p.Config.GitModule}}Turning off {{$p.Config.Name}} removes the Git plugin from storage. Add its URL again to restore it.{{else}}Includes {{$p.Config.Name}} in the next editor build when enabled. Recompile the editor to apply the change.{{end}}" data-search="Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
+						<div class="listRow pluginEntry" title="{{$p.Config.Name}} · {{if $p.Config.GitModule}}{{t "editor.settings.disableGit" "Disabling removes this Git plugin from storage. Add its URL again to restore it."}}{{else}}{{t "editor.settings.enableGo" "Include this plugin in the next editor build. Recompile the editor to apply changes."}}{{end}}" data-search="{{t "editor.plugins" "Plugins"}} Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
 							<div class="listName">
 								<div class="pluginName">{{$p.Config.Name}}</div>
 								<div>{{$p.Config.Description}}</div>
@@ -366,17 +366,17 @@
 								{{if $p.Config.Website}}<div class="pluginWebsite" onclick="openPluginWebsite">{{$p.Config.Website}}</div>{{end}}
 							</div>
 							<input id="plugin{{$i}}" type="checkbox" data-idx="{{$i}}" {{if $p.Config.Enabled}}checked{{end}} onchange="togglePlugin" />
-							<label for="plugin{{$i}}" class="state">Enabled</label>
+							<label for="plugin{{$i}}" class="state">{{t "editor.settings.enabled" "Enabled"}}</label>
 						</div>
 						{{end}}
-						<div class="listRow" title="Enter a public Git repository URL to add a native Go plugin. Adding it rebuilds and restarts the editor with the plugin enabled." data-search="Plugins Add from Git repository URL">
+						<div class="listRow" title="{{t "editor.settings.gitHelp" "Enter a public Git repository URL to add a native Go plugin. Adding it rebuilds and restarts the editor with the plugin enabled."}}" data-search="{{t "editor.plugins" "Plugins"}} {{t "editor.settings.gitHelp" "Enter a public Git repository URL to add a native Go plugin. Adding it rebuilds and restarts the editor with the plugin enabled."}} Plugins Add from Git repository URL">
 							<div class="listName">
-								<div class="subheading">Add a native Go plugin from Git</div>
+								<div class="subheading">{{t "editor.settings.addGit" "Add a native Go plugin from Git"}}</div>
 								<div class="toolbar">
-									<input id="gitPluginUrl" type="text" placeholder="Public repository URL" />
-									<button class="primary addPlugin" onclick="addPluginFromGit">Add plugin</button>
+									<input id="gitPluginUrl" type="text" placeholder="{{t "editor.settings.url" "Public repository URL"}}" />
+									<button class="primary addPlugin" onclick="addPluginFromGit">{{t "editor.settings.addPlugin" "Add plugin"}}</button>
 								</div>
-								<div id="pluginDownloadStatus" class="hint">Adding a native plugin rebuilds and restarts the editor.</div>
+								<div id="pluginDownloadStatus" class="hint">{{t "editor.settings.restartGit" "Adding a native plugin rebuilds and restarts the editor."}}</div>
 							</div>
 						</div>
 					</div>
@@ -384,8 +384,8 @@
 			</div>
 			<div id="help">
 				<div class="inner">
-					<div id="helpTitle">Project settings</div>
-					<div id="helpText">Changes save when you leave Settings.</div>
+					<div id="helpTitle">{{t "editor.settings.projectSettings" "Project settings"}}</div>
+					<div id="helpText">{{t "editor.settings.autoSave" "Changes save when you leave Settings."}}</div>
 				</div>
 			</div>
 		</div>

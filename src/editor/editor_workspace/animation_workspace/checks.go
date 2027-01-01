@@ -51,7 +51,7 @@ func (w *Workspace) checkFuncs() map[string]func(*document.Element) {
 		"removeCheck": func(*document.Element) {
 			i := w.checkIndex()
 			if i < 0 {
-				w.message("Select a saved check to delete")
+				w.message(w.messages().Label("editor.anim.selectASavedCheckToDelete", "Select a saved check to delete"))
 				return
 			}
 			if w.edit(animationdoc.Op{Op: "removeCheck", Index: i}) {
@@ -66,7 +66,7 @@ func (w *Workspace) checkFuncs() map[string]func(*document.Element) {
 			}
 			if e.Attribute("id") == "checkPathData" {
 				if len(report.Path) == 0 {
-					w.message("Bind a Stage target to measure a path")
+					w.message(w.messages().Label("editor.anim.bindAStageTargetToMeasureA", "Bind a Stage target to measure a path"))
 					return
 				}
 				var rows strings.Builder
@@ -99,7 +99,7 @@ func (w *Workspace) refreshChecks() {
 	list := w.el("checkList").UI.ToSelect()
 	if u.checks == nil || !slices.Equal(u.checks, checks) {
 		list.ClearOptions()
-		list.AddOption("New check", "")
+		list.AddOption(w.messages().Label("editor.anim.newCheck", "New check"), "")
 		for _, q := range checks {
 			list.AddOption(q.Name, q.Name)
 		}
@@ -111,10 +111,10 @@ func (w *Workspace) refreshChecks() {
 		i := w.checkIndex()
 		list.PickOptionWithoutEvent(i + 1)
 		q := animation.Check{Kind: "loop", Tolerance: .001}
-		caption := "Add check"
+		caption := w.messages().Label("editor.anim.addCheck", "Add check")
 		if i >= 0 {
 			q = checks[i]
-			caption = "Update"
+			caption = w.messages().Label("editor.anim.update", "Update")
 		} else {
 			u.name = ""
 		}
@@ -148,12 +148,12 @@ func (w *Workspace) refreshChecks() {
 			}
 		}
 	}
-	caption := "Expected"
+	caption := w.messages().Label("editor.anim.expected", "Expected")
 	switch k {
 	case "clearance", "min":
-		caption = "At least"
+		caption = w.messages().Label("editor.anim.atLeast", "At least")
 	case "speed", "max":
-		caption = "At most"
+		caption = w.messages().Label("editor.anim.atMost", "At most")
 	}
 	w.el("checkCaption").InnerLabel().SetText(caption)
 }
@@ -202,7 +202,7 @@ func (w *Workspace) saveCheck() {
 	}
 	q := animation.Check{Name: text("Name"), Kind: w.el("checkKind").UI.ToSelect().Value(), Target: text("Target"), Tolerance: number("Tolerance")}
 	if q.Name == "" {
-		w.message("Enter a check name")
+		w.message(w.messages().Label("editor.anim.enterACheckName", "Enter a check name"))
 		return
 	}
 	if q.Kind == "point" || q.Kind == "value" || q.Kind == "cue" {
@@ -218,7 +218,7 @@ func (w *Workspace) saveCheck() {
 			q.After = text("After")
 		}
 		if q.Component == "" || q.Event == "" || q.Kind == "order" && q.After == "" {
-			w.message("Enter a Go type and the event names")
+			w.message(w.messages().Label("editor.anim.enterAGoTypeAndTheEvent", "Enter a Go type and the event names"))
 			return
 		}
 	case "point", "clearance", "speed":
@@ -234,7 +234,7 @@ func (w *Workspace) saveCheck() {
 		q.Component, q.Property, q.Axis = text("Component"), text("Property"), text("Axis")
 		if q.Kind != "loop" && q.Kind != "velocity" {
 			if q.Property == "" {
-				w.message("Choose a track and click Use selection or enter a property")
+				w.message(w.messages().Label("editor.anim.chooseATrackAndClickUseSelection", "Choose a track and click Use selection or enter a property"))
 				return
 			}
 			q.Value = number("Value")
@@ -246,6 +246,6 @@ func (w *Workspace) saveCheck() {
 	}
 	if w.edit(animationdoc.Op{Op: "check", Index: w.checkIndex(), Check: q}) {
 		w.pickCheck(q.Name)
-		w.message("Check updated. Analyze to see the result.")
+		w.message(w.messages().Label("editor.anim.checkUpdatedAnalyzeToSeeTheResult", "Check updated. Analyze to see the result."))
 	}
 }

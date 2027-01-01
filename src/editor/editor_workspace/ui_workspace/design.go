@@ -49,7 +49,7 @@ func (w *UIWorkspace) designDocChanged() {
 func (w *UIWorkspace) designClick(id string, fn func()) {
 	w.element("ds"+id).UI.AddEvent(ui.EventTypeClick, func() {
 		if w.playing {
-			w.status("Pause playback to edit the design.")
+			w.status(w.Host.Messages.Label("editor.studio.pausePlaybackToEditTheDesign", "Pause playback to edit the design."))
 			return
 		}
 		fn()
@@ -89,7 +89,7 @@ func (w *UIWorkspace) initDesign() {
 	width := func() {
 		value, err := strconv.Atoi(w.input("dsWidth"))
 		if err != nil || value <= 0 || value > 4096 {
-			w.status("Use a width between 1 and 4096.")
+			w.status(w.Host.Messages.Label("editor.studio.useAWidthBetween1And", "Use a width between 1 and 4096."))
 			return
 		}
 		w.design.maxWidth = value
@@ -124,7 +124,7 @@ func (w *UIWorkspace) initDesign() {
 			edits := pending
 			pending = nil
 			if w.playing || w.draft != base {
-				w.status("Document changed. Re-enter your design value.")
+				w.status(w.Host.Messages.Label("editor.studio.documentChangedReEnterYourDesign", "Document changed. Re-enter your design value."))
 				return
 			}
 			w.edit(edits)
@@ -164,7 +164,7 @@ func (w *UIWorkspace) initDesign() {
 	w.designClick("Gradient", func() {
 		angle, err := strconv.Atoi(w.input("dsDegrees"))
 		if err != nil {
-			w.status("Enter an angle in degrees.")
+			w.status(w.Host.Messages.Label("editor.studio.enterAnAngleInDegrees", "Enter an angle in degrees."))
 			return
 		}
 		w.setDesign("background-image", w.gradient(angle))
@@ -176,7 +176,7 @@ func (w *UIWorkspace) initDesign() {
 
 func (w *UIWorkspace) designScope() {
 	d := &w.design
-	title := "Local"
+	title := w.Host.Messages.Label("editor.studio.local", "Local")
 	if d.selector != "" {
 		title = d.selector
 	}
@@ -186,9 +186,9 @@ func (w *UIWorkspace) designScope() {
 	for i, id := range []string{"Base", "Hover", "Press", "Focus", "More"} {
 		w.activeTab("ds"+id, d.state == designStates[i] || i == 4 && slices.Index(designStates, d.state) > 4)
 	}
-	more := "More"
+	more := w.Host.Messages.Label("editor.studio.more", "More")
 	if i := slices.Index(designStates, d.state); i >= 4 {
-		more = []string{"Off", "Check", "Keys"}[i-4]
+		more = []string{w.Host.Messages.Label("editor.studio.infoOff", "Off"), w.Host.Messages.Label("editor.studio.infoCheck", "Check"), w.Host.Messages.Label("editor.studio.infoKeys", "Keys")}[i-4]
 	}
 	w.label("dsMore", more)
 }
@@ -215,7 +215,7 @@ func (w *UIWorkspace) setDesign(props ...string) {
 		edits = append(edits, w.styleEdits(w.selected, props[i], props[i+1])...)
 	}
 	if len(edits) == 0 {
-		w.status("Select a layer to style.")
+		w.status(w.Host.Messages.Label("editor.studio.selectALayerToStyle", "Select a layer to style."))
 		return
 	}
 	w.edit(edits)

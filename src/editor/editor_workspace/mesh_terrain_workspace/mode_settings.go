@@ -71,7 +71,7 @@ func (w *Workspace) modeControl(key string) {
 	if key == "grid" {
 		var err error
 		if value, err = strconv.ParseFloat(w.el("modeGrid").UI.ToInput().Text(), 64); err != nil {
-			w.status("Choose a grid step or zero to disable.")
+			w.status(w.messages().Label("editor.terrain.chooseAGridStepOrZeroTo", "Choose a grid step or zero to disable."))
 			w.showModeSettings()
 			return
 		}

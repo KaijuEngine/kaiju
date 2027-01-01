@@ -52,7 +52,7 @@
 	<div class="modal{{if .ShortList}} shortList{{end}}{{if .WideTiles}} withFolders{{end}}">
 		<div class="edPanelTitle modalHeader">
 			<div class="modalTitle">{{.Title}}</div>
-			<button id="close" class="icon modalClose" title="Close" onclick="close">&#xE5CD;</button>
+			<button id="close" class="icon modalClose" title="{{t "editor.close" "Close"}}" onclick="close">&#xE5CD;</button>
 		</div>
 		<div class="edSearch pickerSearch">
 			<input id="search" type="text" placeholder="{{.Placeholder}}" onchange="search" />

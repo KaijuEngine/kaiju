@@ -216,7 +216,7 @@ func (v *terrainViewport) syncClusters() {
 	if v.mode == rvtView {
 		c.rvtAsset = v.rvtTarget
 		if c.rvtAsset == "" {
-			v.w.status("Choose a terrain or foliage RVT target to preview its projected base color.")
+			v.w.status(v.w.messages().Label("editor.terrain.chooseATerrainOrFoliageRVTTarget", "Choose a terrain or foliage RVT target to preview its projected base color."))
 			return
 		}
 	}

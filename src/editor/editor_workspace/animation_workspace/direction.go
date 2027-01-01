@@ -103,7 +103,7 @@ func (w *Workspace) applyRecipe(_ *document.Element) {
 		var err error
 		op.Tracks, err = trackNumbers(w.inputText("recipeTracks"))
 		if err != nil || len(op.Tracks) == 0 {
-			w.message("Enter the track numbers in order, starting at zero")
+			w.message(w.messages().Label("editor.anim.enterTheTrackNumbersInOrderStarting", "Enter the track numbers in order, starting at zero"))
 			return
 		}
 		if sel.to > sel.from {
@@ -111,13 +111,13 @@ func (w *Workspace) applyRecipe(_ *document.Element) {
 		}
 	case "range":
 		if sel.to <= sel.from {
-			w.message("Drag across timeline lanes to select an interval")
+			w.message(w.messages().Label("editor.anim.dragAcrossTimelineLanesToSelectAn", "Drag across timeline lanes to select an interval"))
 			return
 		}
 		op.From, op.To, op.Tracks = sel.from, sel.to, sel.tracks
 	default:
 		if w.selected < 0 {
-			w.message("Select a track first, or choose Whole clip")
+			w.message(w.messages().Label("editor.anim.selectATrackFirstOrChooseWhole", "Select a track first, or choose Whole clip"))
 			return
 		}
 		op.Tracks = []int{w.selected}
@@ -157,7 +157,7 @@ func (w *Workspace) protection(kind string) (animationdoc.Op, bool) {
 func (w *Workspace) warpMarker(_ *document.Element) {
 	sel := w.timeline.sel
 	if sel.kind != "marker" {
-		w.message("Select a timeline marker first")
+		w.message(w.messages().Label("editor.anim.selectATimelineMarkerFirst", "Select a timeline marker first"))
 		return
 	}
 	t, err := animParse(w.inputText("warpTime"))

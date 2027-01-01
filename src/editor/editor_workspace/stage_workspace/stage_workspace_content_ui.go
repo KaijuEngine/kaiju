@@ -456,11 +456,12 @@ func (cui *WorkspaceContentUI) searchFilters(e *document.Element) {
 	types.UI.SetVisibility(hasTypes || !hasTags)
 	tags.UI.SetVisibility(hasTags)
 	cui.element("tagHeading").UI.SetVisibility(hasTypes && hasTags)
-	heading := "Asset type"
+	m := types.UI.Host().Messages
+	heading := m.Label("editor.stage.assetType", "Asset type")
 	if !hasTypes && hasTags {
-		heading = "Tags"
+		heading = m.Label("editor.stage.tags", "Tags")
 	} else if !hasTypes {
-		heading = "No matching filters"
+		heading = m.Label("editor.stage.noFilters", "No matching filters")
 	}
 	cui.element("filterHeading").InnerLabel().SetText(heading)
 }
@@ -681,7 +682,7 @@ func (w *StageWorkspace) openTerrain(id string) {
 func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key string) []context_menu.ContextMenuOption {
 	options := content_workspace.AssetActions(w.ed, id, key)
 	options = append(options, context_menu.ContextMenuOption{
-		Label: "Open in content workspace",
+		Label: w.messages().Label("editor.stage.openContent", "Open in content workspace"),
 		Call: func() {
 			w.ed.SelectWorkspace("content")
 			w.ed.Events().OnFocusContent.Execute(id)
@@ -689,17 +690,17 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 	})
 	if cc, err := w.ed.Cache().Read(id); err == nil {
 		if !cc.Missing && cc.Path != "" {
-			options = append(options, context_menu.ContextMenuOption{Label: "Open file in explorer", Call: func() { content_workspace.RevealSource(w.ed, cc) }})
+			options = append(options, context_menu.ContextMenuOption{Label: w.messages().Label("editor.stage.explorer", "Open file in explorer"), Call: func() { content_workspace.RevealSource(w.ed, cc) }})
 		}
 		if key == "" {
 			if cc.IsTerrain() && !cc.Missing {
 				options = append([]context_menu.ContextMenuOption{{
-					Label: "Open Terrain", Call: func() { w.openTerrain(id) },
+					Label: w.messages().Label("editor.stage.terrain", "Open Terrain"), Call: func() { w.openTerrain(id) },
 				}}, options...)
 			}
 			if cc.IsTexture() && cc.ImportError() == nil {
 				options = append([]context_menu.ContextMenuOption{{
-					Label: "Preview",
+					Label: w.messages().Label("editor.stage.preview", "Preview"),
 					Call: func() {
 						if err := w.PreviewTexture(id); err != nil {
 							slog.Error("failed to preview texture", "id", id, "error", err)
@@ -710,15 +711,15 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 			if supportsModelLayout(cc) {
 				if len(cc.Config.Mesh.SceneNames) > 1 {
 					for i, name := range cc.Config.Mesh.SceneNames {
-						label := fmt.Sprintf("Place glTF scene %d", i)
+						label := fmt.Sprintf("%s %d", w.messages().Label("editor.stage.placeGLTF", "Place glTF scene"), i)
 						if name != "" {
 							label += " - " + name
 						}
 						options = append(options, context_menu.ContextMenuOption{Label: label, Call: func() { w.placeHierarchy(cc, false, &i) }})
 					}
 				}
-				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy", Call: func() { w.placeModel(cc) }})
-				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy with metadata", Call: func() { w.placeMetadataModel(cc) }})
+				options = append(options, context_menu.ContextMenuOption{Label: w.messages().Label("editor.stage.blender", "Place Blender hierarchy"), Call: func() { w.placeModel(cc) }})
+				options = append(options, context_menu.ContextMenuOption{Label: w.messages().Label("editor.stage.blenderMeta", "Place Blender hierarchy with metadata"), Call: func() { w.placeMetadataModel(cc) }})
 			}
 		}
 	}

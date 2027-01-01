@@ -234,6 +234,17 @@ func testLocalization(host *engine.Host) {
 					panic("second save")
 				}
 			}
+		})
+		// Open each built-in workspace in the selected language. Exercise
+		// the normal lifecycle, including lazily constructed documents.
+		frame := 80
+		for _, id := range []string{"ui", "content", "animation", "vfx", "motion", "material", "lighting", "mesh-terrain", "scripting"} {
+			host.RunAfterFrames(frame, func() { must(ed.SelectWorkspace(id)) })
+			host.RunAfterFrames(frame+7, func() { shot(id) })
+			frame += 8
+		}
+		host.RunAfterFrames(frame, func() {
+			must(ed.SelectWorkspace("stage"))
 			ed.StageWorkspace().Close()
 			must(settings.Initialize(ed))
 			settings.Open()
@@ -290,6 +301,6 @@ func testLocalization(host *engine.Host) {
 				os.Exit(0)
 			})
 		}
-		host.RunAfterFrames(85, finish)
+		host.RunAfterFrames(frame+11, finish)
 	}
 }

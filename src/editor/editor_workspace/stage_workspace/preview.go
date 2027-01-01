@@ -30,13 +30,13 @@ func (w *StageWorkspace) previewPrompt() confirm_prompt.Config {
 		w.ed.FocusInterface()
 	}
 	return confirm_prompt.Config{
-		Title: "Stage preview is running slowly",
-		Description: "Stage has been rendering below 30 FPS. Faster preview lowers 3D resolution and skips shadows and some effects. Lighting and Play stay unchanged.\n\n" +
-			"Choose a default for all projects, or select Not now to skip this session.\n\n" +
-			"Change it anytime in Settings > Editor > Display > Stage preview.",
-		CancelText:  "Not now",
-		DiscardText: "Keep standard",
-		ConfirmText: "Use faster preview",
+		Title: w.messages().Label("editor.stage.slow", "Stage preview is running slowly"),
+		Description: w.messages().Label("editor.stage.slowIntro", "Stage has been rendering below 30 FPS. Faster preview lowers 3D resolution and skips shadows and some effects. Lighting and Play stay unchanged.") + "\n\n" +
+			w.messages().Label("editor.stage.slowChoice", "Choose a default for all projects, or select Not now to skip this session.") + "\n\n" +
+			w.messages().Label("editor.stage.slowPath", "Change it anytime in Settings > Editor > Display > Stage preview."),
+		CancelText:  w.messages().Label("editor.stage.later", "Not now"),
+		DiscardText: w.messages().Label("editor.stage.standard", "Keep standard"),
+		ConfirmText: w.messages().Label("editor.stage.faster", "Use faster preview"),
 		OnCancel:    w.ed.FocusInterface,
 		OnDiscard:   func() { choose(editor_settings.StagePreviewStandard) },
 		OnConfirm:   func() { choose(editor_settings.StagePreviewFaster) },

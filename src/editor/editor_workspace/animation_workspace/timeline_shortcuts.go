@@ -92,7 +92,7 @@ func (w *Workspace) nudgeTimeline(frames int) {
 	s, c := w.timeline.sel, w.model.Clip()
 	delta := float64(frames) / c.FPS
 	if s.kind != "" && (s.from+delta < -1e-9 || s.to+delta > c.Duration+1e-9) {
-		w.message("Move would leave the clip")
+		w.message(w.messages().Label("editor.anim.moveWouldLeaveTheClip", "Move would leave the clip"))
 		return
 	}
 	if w.timelineRange("move", max(-s.from, min(c.Duration-s.to, delta)), 1) {
@@ -114,7 +114,7 @@ func (w *Workspace) selectTimelineKeys() {
 		s.to = max(s.to, tr.Keys[len(tr.Keys)-1].Time)
 	}
 	if len(s.tracks) == 0 {
-		w.message("No keys to select in this view")
+		w.message(w.messages().Label("editor.anim.noKeysToSelectInThisView", "No keys to select in this view"))
 		return
 	}
 	w.timeline.sel = s
@@ -149,20 +149,17 @@ func keyCount(n int) string {
 	return fmt.Sprintf("%d keys", n)
 }
 
-func (s timelineSelection) summary(c animation.Clip) string {
+func (w *Workspace) selectionSummary(s timelineSelection, c animation.Clip) string {
 	n, tracks := s.counts(c)
-	label := "1 track"
-	if tracks != 1 {
-		label = fmt.Sprintf("%d tracks", tracks)
-	}
-	return fmt.Sprintf("%s · %s · Frames %.6g – %.6g · %.3g s", keyCount(n), label, s.from*c.FPS, s.to*c.FPS, s.to-s.from)
+	m := w.messages()
+	return fmt.Sprintf("%s %d · %s %d · %s %.6g – %.6g · %.3g s", m.Label("editor.timeline.keys", "Keys"), n, m.Label("editor.anim.tracks", "Tracks"), tracks, m.Label("editor.motion.frames", "Frames"), s.from*c.FPS, s.to*c.FPS, s.to-s.from)
 }
 
 func (w *Workspace) deleteTimelineSelection() {
 	s := w.timeline.sel
 	count, _ := s.counts(w.model.Clip())
 	if count == 0 && s.tracks != nil && s.kind == "range" {
-		w.message("No keys in the selected range")
+		w.message(w.messages().Label("editor.anim.noKeysInTheSelectedRange", "No keys in the selected range"))
 		return
 	}
 	if !w.timelineRange("delete", 0, 1) {
@@ -170,11 +167,11 @@ func (w *Workspace) deleteTimelineSelection() {
 	}
 	switch {
 	case s.kind == "marker":
-		w.message("Deleted marker")
+		w.message(w.messages().Label("editor.anim.deletedMarker", "Deleted marker"))
 	case s.kind == "cue":
-		w.message("Deleted event")
+		w.message(w.messages().Label("editor.anim.deletedEvent", "Deleted event"))
 	case s.tracks == nil:
-		w.message("Deleted selected interval")
+		w.message(w.messages().Label("editor.anim.deletedSelectedInterval", "Deleted selected interval"))
 	default:
 		w.message("Deleted " + keyCount(count))
 	}
@@ -183,7 +180,7 @@ func (w *Workspace) deleteTimelineSelection() {
 func (w *Workspace) copyTimelineKeys(cut bool) {
 	s := w.timeline.sel
 	if s.kind != "key" && s.kind != "range" && s.kind != "pose" {
-		w.message("Select keys or a pose first")
+		w.message(w.messages().Label("editor.anim.selectKeysOrAPoseFirst", "Select keys or a pose first"))
 		return
 	}
 	clip, err := w.model.CollectKeys(animationdoc.Op{Tracks: s.tracks, From: s.from, To: s.to, KeyTimes: s.times}, cut)
@@ -207,7 +204,7 @@ func (w *Workspace) copyTimelineKeys(cut bool) {
 func (w *Workspace) pasteTimelineKeys() {
 	clip := w.clipboard
 	if clip.Count() == 0 {
-		w.message("Copy or cut animation keys first")
+		w.message(w.messages().Label("editor.anim.copyOrCutAnimationKeysFirst", "Copy or cut animation keys first"))
 		return
 	}
 	tracks, err := w.model.PasteKeys(clip, w.time)

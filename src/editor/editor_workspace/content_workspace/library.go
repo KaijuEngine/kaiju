@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
@@ -209,8 +210,12 @@ func (w *ContentWorkspace) showRightPanel() {
 	w.el("addTag").UI.Show()
 	tags := cc.Config.Tags.ToSlice()
 	if multi {
-		w.info.multiSelectNote.InnerLabel().SetText(fmt.Sprintf("%d assets selected", len(w.selectedContent)))
-		w.el("tagTitle").InnerLabel().SetText("Shared tags")
+		note := fmt.Sprintf("%d assets selected", len(w.selectedContent))
+		if m := w.Host.Messages; m != nil {
+			note = m.Format("editor.content.assetsSelected", localization.Args{"count": len(w.selectedContent)})
+		}
+		w.info.multiSelectNote.InnerLabel().SetText(note)
+		w.el("tagTitle").InnerLabel().SetText(w.Host.Messages.Label("editor.content.sharedTags", "Shared tags"))
 		for _, id := range w.selectedIds()[1:] {
 			other, err := w.cache.Read(id)
 			if err != nil {
@@ -221,7 +226,7 @@ func (w *ContentWorkspace) showRightPanel() {
 		}
 		w.audio.audioPlayer.UI.Hide()
 	} else {
-		w.el("tagTitle").InnerLabel().SetText("Tags")
+		w.el("tagTitle").InnerLabel().SetText(w.Host.Messages.Label("editor.content.tags", "Tags"))
 		w.info.nameInput.UI.ToInput().SetTextWithoutEvent(cc.Config.Name)
 		w.el("sourcePath").InnerLabel().SetText(cc.Path)
 		w.el("entryType").InnerLabel().SetText(cc.Config.Type)
@@ -231,7 +236,7 @@ func (w *ContentWorkspace) showRightPanel() {
 			date = st.ModTime().Format("Jan 2, 2006")
 		}
 		if cc.Missing {
-			size = "Missing"
+			size = w.Host.Messages.Label("editor.content.missing", "Missing")
 		}
 		w.el("entrySize").InnerLabel().SetText(size)
 		w.el("entryModified").InnerLabel().SetText(date)
@@ -267,7 +272,7 @@ func (w *ContentWorkspace) showSVGDetails(cc db.CachedContent) {
 	width := length(meta.Width, meta.WidthUnit, meta.HasWidth)
 	height := length(meta.Height, meta.HeightUnit, meta.HasHeight)
 	w.el("svgDimensions").InnerLabel().SetText(width + " × " + height)
-	viewBox := "Unspecified"
+	viewBox := w.Host.Messages.Label("editor.content.unspecified", "Unspecified")
 	if meta.HasViewBox {
 		v := meta.ViewBox
 		viewBox = fmt.Sprintf("%g %g %g %g", v[0], v[1], v[2], v[3])
@@ -303,7 +308,7 @@ func (w *ContentWorkspace) moreActions(*document.Element) {
 		options = w.referenceActions(w.selectedContent[0])
 	}
 	options = append(options, context_menu.ContextMenuOption{
-		Label:       "Delete…",
+		Label:       w.Host.Messages.Label("editor.content.deletePrompt", "Delete…"),
 		Destructive: true,
 		Call:        func() { w.clickDelete(nil) },
 	})

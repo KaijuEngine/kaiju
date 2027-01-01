@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"math"
 	"slices"
+	"strings"
 
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
@@ -156,9 +157,9 @@ func (w *Workspace) drawTiming() {
 	t.hits = t.hits[:0]
 	t.box(0, 0, t.width, t.height, 0x191b21)
 	t.box(0, 0, t.width, 3*r, 0x232630)
-	t.text(10, r/2, t.left-12, fmt.Sprintf("FRAMES    %g fps", w.comp.FPS), 0xaeb6c1)
-	t.text(10, r+r/2, t.left-12, "Moments", 0xffbf85)
-	t.text(10, 2*r+r/2, t.left-12, "Events", 0xcaa7ff)
+	t.text(10, r/2, t.left-12, fmt.Sprintf("%s    %g %s", strings.ToUpper(w.messages().Label("editor.motion.frames", "Frames")), w.comp.FPS, strings.ToLower(w.messages().Label("editor.timeline.fps", "FPS"))), 0xaeb6c1)
+	t.text(10, r+r/2, t.left-12, w.messages().Label("editor.motion.moments", "Moments"), 0xffbf85)
+	t.text(10, 2*r+r/2, t.left-12, w.messages().Label("editor.motion.events", "Events"), 0xcaa7ff)
 	step := max(1.0, t.span*w.comp.FPS*float64(3*r)/float64(t.right-t.left))
 	unit := math.Pow(10, math.Floor(math.Log10(step)))
 	for _, v := range []float64{1, 2, 5, 10} {
@@ -244,7 +245,7 @@ func (w *Workspace) drawTiming() {
 	page := max(1, (t.height-3*r)/r)
 	w.gatherLanes(page)
 	if len(t.lanes) == 0 {
-		t.text(t.left+8, 3*r+r/2, t.right-t.left-8, "Move a shape with Auto Key on, or choose a property and click + Track", 0xa3adbc)
+		t.text(t.left+8, 3*r+r/2, t.right-t.left-8, w.messages().Label("editor.motion.moveAShapeWithAutoKeyOn", "Move a shape with Auto Key on, or choose a property and click + Track"), 0xa3adbc)
 	}
 	for i := t.scroll; i < min(len(t.lanes), t.scroll+page); i++ {
 		w.paintLane(t.lanes[i], 3*r+(i-t.scroll)*r)
@@ -278,7 +279,7 @@ func (w *Workspace) paintLane(tr fields, y int) {
 	}
 	label := str(tr["name"])
 	if label == "" {
-		label = str(tr["property"])
+		label = w.motionLabel(str(tr["property"]))
 	}
 	if t.showAll || len(w.selection) > 1 {
 		label = str(tr["target"]) + " / " + label

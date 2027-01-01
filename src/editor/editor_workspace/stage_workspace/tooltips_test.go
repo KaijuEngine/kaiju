@@ -52,7 +52,7 @@ func TestStagePropertyHelp(t *testing.T) {
 	check(material.TerrainVT{})
 	check(material.RVTVolume{})
 	check(gameplay.StageReference{})
-	for _, page := range stageViewPages() {
+	for _, page := range stageViewPages(nil) {
 		for _, row := range page.Rows {
 			if row.Help == "" {
 				t.Errorf("missing help for view action %s", row.Action)

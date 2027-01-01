@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -53,11 +54,11 @@ func (w *UIWorkspace) canvasPreview(d canvasDrag) canvasGesture {
 		g.rect.at = g.rect.at.Add(delta)
 		g.before, g.insertion = canvasFlow(c.boxes, d.box, b, w.selected, c.box(d.box.parent), 2*c.dpi/c.scale)
 		if g.before != "" {
-			g.label = "Move before " + g.before
+			g.label = w.Host.Messages.Format("editor.studio.infoMoveBeforeLayer", localization.Args{"layer": g.before})
 		} else if g.insertion.size[0] > 0 {
-			g.label = "Move to end"
+			g.label = w.Host.Messages.Label("editor.studio.infoMoveToEnd", "Move to end")
 		} else {
-			g.label = "Drag across siblings to reorder"
+			g.label = w.Host.Messages.Label("editor.studio.infoDragAcrossSiblingsToReorder", "Drag across siblings to reorder")
 		}
 	default:
 		amount := matrix.Round(delta.Length())
@@ -190,7 +191,7 @@ func (w *UIWorkspace) canvasCommit(d canvasDrag) {
 		var edits []authoring.StudioEdit
 		for _, next := range authoring.StudioSelection(w.tree, w.selected) {
 			if next.Parent != n.Parent {
-				w.status("Select siblings to reorder them together.")
+				w.status(w.Host.Messages.Label("editor.studio.selectSiblingsToReorderThemTogether", "Select siblings to reorder them together."))
 				return
 			}
 			edits = append(edits, authoring.StudioEdit{Op: "move", Key: next.Key, Parent: n.Parent, Before: g.before})
@@ -237,13 +238,13 @@ func (w *UIWorkspace) canvasMove(moving canvasBox, delta matrix.Vec2) {
 		if node.Key != b.key {
 			i := slices.IndexFunc(w.canvas.boxes, func(b canvasBox) bool { return b.key == node.Key })
 			if i < 0 {
-				w.status("A selected layer is hidden.")
+				w.status(w.Host.Messages.Label("editor.studio.aSelectedLayerIsHidden", "A selected layer is hidden."))
 				return
 			}
 			b = w.canvas.boxes[i]
 		}
 		if !b.free() {
-			w.status("Move free layers separately from flow layers.")
+			w.status(w.Host.Messages.Label("editor.studio.moveFreeLayersSeparatelyFromFlow", "Move free layers separately from flow layers."))
 			return
 		}
 		for _, style := range canvasInsets(b, w.canvas.box(b.parent).canvasRect, delta, false) {

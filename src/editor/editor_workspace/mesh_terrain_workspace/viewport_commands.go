@@ -11,6 +11,7 @@ import (
 
 	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -52,7 +53,7 @@ func (v *terrainViewport) elementInput(hit terrainHit, ok, left, shift, ctrl boo
 func (v *terrainViewport) chooseEdit(action string, amount matrix.Float) {
 	w := v.w
 	if w.preview != nil || w.stackBuild != nil || w.proposal != nil || v.graph == nil || len(v.elements.IDs) == 0 {
-		w.status("Select elements on the full stack first.")
+		w.status(w.messages().Label("editor.terrain.selectElementsOnTheFullStackFirst", "Select elements on the full stack first."))
 		return
 	}
 	e := v.graph.resolve(v.elements)
@@ -65,7 +66,7 @@ func (v *terrainViewport) chooseEdit(action string, amount matrix.Float) {
 	w.op.Selection = e
 	if action == "transform" {
 		v.elements.Gizmo = "move"
-		w.status("Drag a colored axis or enter a transform. Press Enter to apply a preview.")
+		w.status(w.messages().Label("editor.terrain.dragAColoredAxisOrEnterA", "Drag a colored axis or enter a transform. Press Enter to apply a preview."))
 	}
 	w.showTool()
 	v.showPath()
@@ -77,7 +78,7 @@ func (v *terrainViewport) chooseEdit(action string, amount matrix.Float) {
 func (v *terrainViewport) chooseSectionEdit(tool string) {
 	w := v.w
 	if !mt.IsSectionEdit(tool) || w.preview != nil || w.stackBuild != nil || w.proposal != nil || v.graph == nil || len(v.elements.IDs) == 0 {
-		w.status("Select faces or groups on the full stack first.")
+		w.status(w.messages().Label("editor.terrain.selectFacesOrGroupsOnTheFull", "Select faces or groups on the full stack first."))
 		return
 	}
 	op := mt.DefaultOperation(tool)
@@ -90,7 +91,7 @@ func (v *terrainViewport) chooseSectionEdit(tool string) {
 			op.Mode = "weld"
 		}
 	default:
-		w.status("Use Face selection to split or Group selection to merge and resection.")
+		w.status(w.messages().Label("editor.terrain.useFaceSelectionToSplitOrGroup", "Use Face selection to split or Group selection to merge and resection."))
 		return
 	}
 	if err := op.ValidateSelection(&w.session.Mesh); err != nil {
@@ -129,7 +130,7 @@ func (v *terrainViewport) syncElements() {
 		w.viewSelect("elementDrag", []string{"click", "path"}, v.elements.Drag)
 		w.viewSelect("elementFrame", []string{"object", "geometry"}, v.elements.Frame)
 		w.el("elementLocked").UI.ToCheckbox().SetCheckedWithoutEvent(v.elements.Locked)
-		w.label("elementCount", fmt.Sprintf("%d selected", len(v.elements.IDs)))
+		w.label("elementCount", terrainText{w.messages()}.Format("editor.terrain.countSelected", "{count} selected", localization.Args{"count": len(v.elements.IDs)}))
 		w.el("elementIDs").UI.ToInput().SetTextWithoutEvent(idList(v.elements.IDs))
 	}
 	w.viewSelect("elementGizmo", gizmoModes, v.elements.Gizmo)
@@ -259,7 +260,7 @@ func (v *terrainViewport) elementControl(e *document.Element) {
 	case "choose":
 		amount, err := strconv.ParseFloat(w.el("elementAmount").UI.ToInput().Text(), 32)
 		if err != nil {
-			w.status("Enter a numeric amount.")
+			w.status(w.messages().Label("editor.terrain.enterANumericAmount", "Enter a numeric amount."))
 			return
 		}
 		v.chooseEdit(e.Attribute("data-value"), matrix.Float(amount))

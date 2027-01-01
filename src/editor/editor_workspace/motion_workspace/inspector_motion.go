@@ -161,7 +161,7 @@ func (w *Workspace) writeProperty(key string, val any) {
 			if key == "text" {
 				n, err := strconv.ParseFloat(str(val), 64)
 				if err != nil {
-					w.message("This text is driven by a number track • enter a number or remove the track")
+					w.message(w.messages().Label("editor.motion.thisTextIsDrivenByANumber", "This text is driven by a number track • enter a number or remove the track"))
 					w.refresh()
 					return
 				}

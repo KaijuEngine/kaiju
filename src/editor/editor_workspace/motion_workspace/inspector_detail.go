@@ -353,7 +353,7 @@ func (w *Workspace) detailAction(e *element) {
 		case "glow", "shadow":
 			s, _ := w.subject()
 			if s["glow"] != nil || s["shadow"] != nil {
-				w.message("Reset the existing glow or shadow first")
+				w.message(w.messages().Label("editor.motion.resetTheExistingGlowOrShadowFirst", "Reset the existing glow or shadow first"))
 				return
 			}
 			v = fields{"color": "#62DFD6", "blur": 12}

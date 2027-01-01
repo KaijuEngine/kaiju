@@ -202,14 +202,14 @@ func (w *Workspace) review(action string) error {
 		w.proposal, w.proposalLinks = nil, nil
 		w.after = false
 		w.install(candidate, c)
-		w.message("Proposal applied as one undo step")
+		w.message(w.messages().Label("editor.motion.proposalAppliedAsOneUndoStep", "Proposal applied as one undo step"))
 	case "discard", "before":
 		w.endPreview()
 		w.after = false
 		w.reviewPlayer()
 		if action == "discard" {
 			w.proposal, w.proposalLinks = nil, nil
-			w.message("Proposal discarded")
+			w.message(w.messages().Label("editor.motion.proposalDiscarded", "Proposal discarded"))
 		}
 	case "after":
 		c, err := w.compileReview()
@@ -371,7 +371,7 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 			w.after = true
 			w.reviewPlayer()
 			w.visibility()
-			w.message("AI proposal   •   Compare the same frame, then accept or discard")
+			w.message(w.messages().Label("editor.motion.aiProposalCompareTheSameFrameThen", "AI proposal   •   Compare the same frame, then accept or discard"))
 		} else {
 			if save != nil {
 				src, err = save()

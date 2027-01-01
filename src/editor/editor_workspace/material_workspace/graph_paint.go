@@ -221,32 +221,33 @@ func (v *graphView) draw() {
 	v.box(0, 0, width, 22, graphRGB(editor_theme.Header))
 	v.label(10, 15, 11, width-80, title, graphRGB(editor_theme.Text), true)
 	v.label(width-55, 15, 11, 50, fmt.Sprintf("%.0f%%", 100*v.zoom), graphRGB(editor_theme.Subtle), false)
-	tip := "Wheel zoom    Drag pan    Shift select    Alt + pin disconnect    Alt + wire bend    Home output"
+	messages := v.w.messages()
+	tip := messages.Label("editor.material.help.graph_paint.move", "Wheel zoom    Drag pan    Shift select    Alt + pin disconnect    Alt + wire bend    Home output")
 	if v.drag == "wire" {
-		tip = "Drop on a highlighted pin to connect    Esc cancel"
+		tip = messages.Label("editor.material.help.graph_paint.drop", "Drop on a highlighted pin to connect    Esc cancel")
 	}
 	if n := v.model.Nodes[v.hover.id]; n != nil {
 		h := v.hover
 		switch {
 		case h.pin >= 0 && h.pin < len(v.model.Pins[h.id]):
-			tip = fmt.Sprintf("%s  /  %s    %v    Alt + click to disconnect", h.id, v.model.Pins[h.id][h.pin], v.model.InputTypes(h.id, h.pin))
+			tip = fmt.Sprintf("%s  /  %s    %v    %s", h.id, v.model.Pins[h.id][h.pin], v.model.InputTypes(h.id, h.pin), messages.Label("editor.material.help.graph_paint.disconnect", "Alt + click to disconnect"))
 		case h.pin == -1:
-			tip = fmt.Sprintf("%s    %s output    Drag to connect", h.id, v.model.Types[h.id])
+			tip = fmt.Sprintf("%s    %s %s", h.id, v.model.Types[h.id], messages.Label("editor.material.help.graph_paint.connect", "output    Drag to connect"))
 		case n.Op == "call":
-			tip = n.Ref + "    Double-click to edit the shared function"
+			tip = n.Ref + "    " + messages.Label("editor.material.help.graph_paint.shared", "Double-click to edit the shared function")
 		case n.Op == "const" && (n.Type == m.Float || n.Type == m.Int):
-			tip = h.id + "    Drag the value horizontally to adjust"
+			tip = h.id + "    " + messages.Label("editor.material.help.graph_paint.adjust", "Drag the value horizontally to adjust")
 		case v.zoom < .7:
 			tip = h.id + "    " + n.Op + "    " + string(v.model.Types[h.id])
 		}
 		if owner, ok := v.nodeProtection(h.id); ok {
-			tip = "Protected by " + owner.Kind + " " + owner.ID + "    Release in Settings"
+			tip = messages.Label("editor.material.help.graph_paint.owner", "Protected by") + " " + owner.Kind + " " + owner.ID + "    " + messages.Label("editor.material.help.graph_paint.release", "Release in Settings")
 		}
 	}
 	if v.issue == outputID {
-		tip = "Check output connections    Home to center output    " + tip
+		tip = messages.Label("editor.material.help.graph_paint.output", "Check output connections    Home to center output") + "    " + tip
 	} else if v.issue != "" {
-		tip = "Check " + v.issue + "    " + tip
+		tip = messages.Label("editor.material.help.graph_paint.check", "Check") + " " + v.issue + "    " + tip
 	}
 	v.box(0, height-20, width, 20, graphRGB(editor_theme.Header))
 	v.label(10, height-6, 11, width-20, tip, graphRGB(editor_theme.Subtle), false)

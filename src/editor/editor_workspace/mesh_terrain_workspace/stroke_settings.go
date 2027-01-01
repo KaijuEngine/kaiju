@@ -132,7 +132,7 @@ func (w *Workspace) setHeightReference(hit terrainHit, align, view bool) {
 	w.op.Brush.ShowReference = true
 	w.showTool()
 	w.view.showPath()
-	w.status("Height reference placed.")
+	w.status(w.messages().Label("editor.terrain.heightReferencePlaced", "Height reference placed."))
 }
 
 func (l *previewLines) heightGuide(op terrain.Operation, size matrix.Float) {

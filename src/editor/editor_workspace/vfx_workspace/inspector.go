@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -228,7 +229,7 @@ func (w *Workspace) refreshInspector() {
 	}
 	s.channel = cmp.Or(s.channel, "size")
 	w.fx("Channel").UI.ToSelect().PickOptionByLabelWithoutEvent(s.channel)
-	w.fx("Value").Parent.Value().SetAttribute("title", curveValueHelp(s.channel, l.Appearance.Shape))
+	w.fx("Value").Parent.Value().SetAttribute("title", w.curveValueHelp(s.channel, l.Appearance.Shape))
 	recipe := w.model.Recipe(w.selected)
 	w.fx("Recipe").UI.SetVisibility(recipe != "")
 	w.fx("Recipe").InnerLabel().SetText(recipe)
@@ -249,7 +250,7 @@ func (w *Workspace) refreshInspector() {
 	texture := l.Appearance.Texture
 	shape := l.Appearance.Shape
 	w.fx("MeshRow").UI.SetVisibility(shape == "mesh")
-	w.fx("Mesh").InnerLabel().SetText(cmp.Or(l.Appearance.Mesh, "Built-in gem"))
+	w.fx("Mesh").InnerLabel().SetText(cmp.Or(l.Appearance.Mesh, w.Host.Messages.Label("editor.vfx.builtInGem", "Built-in gem")))
 	w.fx("Beam").UI.SetVisibility(shape == "beam")
 	w.fx("Strip").UI.SetVisibility(shape == "beam" || shape == "ribbon")
 	w.fx("AspectRow").UI.SetVisibility(shape != "beam" && shape != "ribbon" && shape != "light")
@@ -264,7 +265,7 @@ func (w *Workspace) refreshInspector() {
 		picker.PickOptionWithoutEvent(-1)
 		picker.Caption().SetText(texture)
 	}
-	w.fx("Texture").SetAttribute("title", cmp.Or(texture, "Choose a built-in texture"))
+	w.fx("Texture").SetAttribute("title", cmp.Or(texture, w.Host.Messages.Label("editor.vfx.inspector.chooseABuiltInTexture", "Choose a built-in texture")))
 	w.fx("Flipbook").UI.SetVisibility(texture != "" && (!builtin || info.Flipbook != (vfx.Flipbook{})))
 	w.fx("Columns").UI.SetDisabled(builtin)
 	w.fx("Rows").UI.SetDisabled(builtin)
@@ -275,7 +276,7 @@ func (w *Workspace) refreshInspector() {
 		for _, id := range []string{"At", "BurstAt"} {
 			picker := w.fx(id).UI.ToSelect()
 			picker.ClearOptions()
-			picker.AddOption("Start", "")
+			picker.AddOption(w.Host.Messages.Label("editor.vfx.start", "Start"), "")
 			for _, name := range markers[1:] {
 				picker.AddOption("@"+name, name)
 			}
@@ -303,31 +304,31 @@ func (w *Workspace) refreshInspector() {
 	w.drawCurve(l)
 }
 
-func curveValueHelp(channel, shape string) string {
+func (w *Workspace) curveValueHelp(channel, shape string) string {
 	switch channel {
 	case "color":
 		if shape == "distortion" {
-			return "The brightest RGB channel sets the displacement strength before Intensity is applied. Use black for no distortion."
+			return w.Host.Messages.Label("editor.vfx.inspector.theBrightestRGBChannelSetsThe", "The brightest RGB channel sets the displacement strength before Intensity is applied. Use black for no distortion.")
 		}
-		return "Sets the particle color at this key before intensity and tint are applied. Choose a swatch or enter #RRGGBB."
+		return w.Host.Messages.Label("editor.vfx.inspector.setsTheParticleColorAtThis", "Sets the particle color at this key before intensity and tint are applied. Choose a swatch or enter #RRGGBB.")
 	case "opacity":
 		if shape == "distortion" {
-			return "Scales the displacement at this key. Zero removes the distortion and 1 applies the full offset."
+			return w.Host.Messages.Label("editor.vfx.inspector.scalesTheDisplacementAtThisKey", "Scales the displacement at this key. Zero removes the distortion and 1 applies the full offset.")
 		}
 		if shape == "light" {
-			return "Sets the light intensity at this key. Zero turns the light off and 1 gives full intensity."
+			return w.Host.Messages.Label("editor.vfx.inspector.setsTheLightIntensityAtThis", "Sets the light intensity at this key. Zero turns the light off and 1 gives full intensity.")
 		}
-		return "Sets opacity at this key, from 0 for invisible to 1 for full opacity before texture and material effects."
+		return w.Host.Messages.Label("editor.vfx.inspector.setsOpacityAtThisKeyFrom", "Sets opacity at this key, from 0 for invisible to 1 for full opacity before texture and material effects.")
 	}
 	switch shape {
 	case "light":
-		return "Sets the light radius at this key in world units."
+		return w.Host.Messages.Label("editor.vfx.inspector.setsTheLightRadiusAtThis", "Sets the light radius at this key in world units.")
 	case "beam", "ribbon":
-		return "Sets the width of the strip at this key in world units."
+		return w.Host.Messages.Label("editor.vfx.inspector.setsTheWidthOfTheStrip", "Sets the width of the strip at this key in world units.")
 	case "mesh":
-		return "Sets the mesh scale at this key. Aspect further scales the vertical axis."
+		return w.Host.Messages.Label("editor.vfx.inspector.setsTheMeshScaleAtThis", "Sets the mesh scale at this key. Aspect further scales the vertical axis.")
 	default:
-		return "Sets particle width at this key in world units. Aspect multiplies this width to determine height."
+		return w.Host.Messages.Label("editor.vfx.inspector.setsParticleWidthAtThisKey", "Sets particle width at this key in world units. Aspect multiplies this width to determine height.")
 	}
 }
 
@@ -351,18 +352,18 @@ func (w *Workspace) refreshAttachments(l *vfx.Layer) {
 	picker := w.fx("Attach").UI.ToSelect()
 	if !slices.Equal(w.inspector.attachments, options) {
 		picker.ClearOptions()
-		picker.AddOption("Source", "source")
-		picker.AddOption("Target", "target")
-		picker.AddOption("Named anchor", "anchor:")
+		picker.AddOption(w.Host.Messages.Label("editor.vfx.source", "Source"), "source")
+		picker.AddOption(w.Host.Messages.Label("editor.vfx.target", "Target"), "target")
+		picker.AddOption(w.Host.Messages.Label("editor.vfx.namedAnchor", "Named anchor"), "anchor:")
 		for _, option := range options[3:] {
 			kind, name, _ := strings.Cut(option, ":")
 			switch kind {
 			case "layer":
-				picker.AddOption("Layer · "+name, option)
+				picker.AddOption(w.Host.Messages.Label("editor.vfx.layer", "Layer")+" · "+name, option)
 			case "particle":
-				picker.AddOption("Particle · "+name, option)
+				picker.AddOption(w.Host.Messages.Label("editor.vfx.particle", "Particle")+" · "+name, option)
 			case "end":
-				picker.AddOption("Beam end · "+name, option)
+				picker.AddOption(w.Host.Messages.Label("editor.vfx.beamEnd", "Beam end")+" · "+name, option)
 			}
 		}
 		w.inspector.attachments = options
@@ -415,7 +416,11 @@ func (w *Workspace) submitInspector(e *document.Element) {
 		if i, err := strconv.Atoi(text); err == nil && i >= 1 && i <= n {
 			*index = i - 1
 		} else {
-			w.message(fmt.Sprintf("Enter an index from 1 to %d", n))
+			if w.Host.Messages != nil {
+				w.message(w.Host.Messages.Format("editor.vfx.inspector.indexRange", localization.Args{"max": n}))
+			} else {
+				w.message(fmt.Sprintf("Enter an index from 1 to %d", n))
+			}
 		}
 		w.refreshInspector()
 		return
@@ -555,7 +560,7 @@ func setShape(l *vfx.Layer, shape string) {
 }
 
 func inspectorNumber(text string) (matrix.Float, error) {
-	f, err := strconv.ParseFloat(text, matrix.FloatBits)
+	f, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(text), ",", "."), matrix.FloatBits)
 	// Preserve authored precision, but reject overflow in GPU parameters.
 	if err != nil || matrix.IsNaN(f) || matrix.IsInf(float32(f), 0) {
 		return 0, fmt.Errorf("enter a finite number")
@@ -669,7 +674,24 @@ func (w *Workspace) orderMotion(e *document.Element) {
 func (w *Workspace) showPage(name string, i, n int) int {
 	i = max(0, min(i, n-1))
 	label := w.fx(name + "Count")
-	label.InnerLabel().SetText(fmt.Sprintf("%s %d / %d", name, min(n, i+1), n))
+	caption := name
+	switch name {
+	case "Face":
+		caption = w.Host.Messages.Label("editor.vfx.face", "Face")
+	case "Node":
+		caption = w.Host.Messages.Label("editor.vfx.node", "Node")
+	case "Event":
+		caption = w.Host.Messages.Label("editor.vfx.event", "Event")
+	case "Motion":
+		caption = w.Host.Messages.Label("editor.vfx.motion", "Motion")
+	case "Point":
+		caption = w.Host.Messages.Label("editor.vfx.point", "Point")
+	case "Key":
+		caption = w.Host.Messages.Label("editor.vfx.key", "Key")
+	case "Burst":
+		caption = w.Host.Messages.Label("editor.vfx.burst", "Burst")
+	}
+	label.InnerLabel().SetText(fmt.Sprintf("%s %d / %d", caption, min(n, i+1), n))
 	buttons := label.Parent.Value().Children
 	buttons[0].UI.SetDisabled(i == 0)
 	buttons[2].UI.SetDisabled(i+1 >= n)

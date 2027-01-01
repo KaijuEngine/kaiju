@@ -1,35 +1,35 @@
-<div class="edPanelTitle">Cue trace</div>
-<div class="row hint" title="Use elapsed seconds. For repeated cycles enter a time past the clip duration. Reverse swaps the endpoints.">
- <span>From</span><input class="grow" id="traceFrom" type="text" placeholder="0 s"/>
- <span>To</span><input class="grow" id="traceTo" type="text" placeholder="End (s)"/>
- <button id="traceReverse" onclick="reverseTrace">Reverse</button>
+<div class="edPanelTitle">{{t "editor.anim.cueTrace" "Cue trace"}}</div>
+<div class="row hint" title="{{t "editor.anim.useElapsedSecondsForRepeatedCyclesEnter" "Use elapsed seconds. For repeated cycles enter a time past the clip duration. Reverse swaps the endpoints."}}">
+ <span>{{t "editor.anim.from" "From"}}</span><input class="grow" id="traceFrom" type="text" placeholder="0 s"/>
+ <span>{{t "editor.anim.to" "To"}}</span><input class="grow" id="traceTo" type="text" placeholder="{{t "editor.anim.endS" "End (s)"}}"/>
+ <button id="traceReverse" onclick="reverseTrace">{{t "editor.anim.reverse" "Reverse"}}</button>
 </div>
 <div class="row">
- <select class="grow" id="traceMode"><option value="once">Once</option><option value="loop">Loop</option><option value="pingpong">Ping-pong</option></select>
- <input type="checkbox" id="traceStart"/><span class="hint" title="Include time-zero cues on a fresh start. From must be zero.">Include start</span>
- <button class="primary hint" id="traceRun" title="Show cues in playback order without running game code" onclick="traceCues">Trace</button>
+ <select class="grow" id="traceMode"><option value="once">{{t "editor.anim.once" "Once"}}</option><option value="loop">{{t "editor.anim.loop" "Loop"}}</option><option value="pingpong">{{t "editor.anim.pingPong" "Ping-pong"}}</option></select>
+ <input type="checkbox" id="traceStart"/><span class="hint" title="{{t "editor.anim.includeTimeZeroCuesOnAFresh" "Include time-zero cues on a fresh start. From must be zero."}}">{{t "editor.anim.includeStart" "Include start"}}</span>
+ <button class="primary hint" id="traceRun" title="{{t "editor.anim.showCuesInPlaybackOrderWithoutRunning" "Show cues in playback order without running game code"}}" onclick="traceCues">{{t "editor.anim.trace" "Trace"}}</button>
 </div>
 <div id="tracePages" class="row animHidden">
- <button id="tracePrev" onclick="tracePage">Previous</button><span class="grow" id="tracePageLabel">Page 1</span><button id="traceNext" onclick="tracePage">Next</button>
+ <button id="tracePrev" onclick="tracePage">{{t "editor.anim.previous" "Previous"}}</button><span class="grow" id="tracePageLabel">{{t "editor.anim.page1" "Page 1"}}</span><button id="traceNext" onclick="tracePage">{{t "editor.anim.next" "Next"}}</button>
 </div>
-<div class="edPanelTitle">Motion checks</div>
-<div class="row hint" title="Number of evenly spaced samples for path, speed, clearance and comparison. Use 2 to 4097."><span class="caption">Samples</span><input id="checkSamples" class="grow" type="text" placeholder="61"/><button id="checkPathData" onclick="checkAnalyze">Path data</button><button id="checkAnalyze" class="primary" onclick="checkAnalyze">Analyze</button></div>
-<div class="row"><select id="checkList" class="grow" onchange="pickCheck"></select><button id="checkNew" onclick="newCheck">New</button><button id="checkRemove" onclick="removeCheck">Delete</button></div>
-<div class="row"><span class="caption">Name</span><input id="checkName" class="grow" type="text" placeholder="Name this check"/></div>
-<div class="row"><span class="caption">Measure</span><select id="checkKind" class="grow" onchange="checkKind">
- <option value="loop">Loop · value gap</option><option value="velocity">Loop · velocity gap</option>
- <option value="value">Channel value</option><option value="min">Channel minimum</option><option value="max">Channel maximum</option>
- <option value="point">World coordinate</option><option value="speed">Peak point speed</option><option value="clearance">Point clearance</option>
- <option value="cue">Cue time</option><option value="order">Cue order</option>
+<div class="edPanelTitle">{{t "editor.anim.motionChecks" "Motion checks"}}</div>
+<div class="row hint" title="{{t "editor.anim.numberOfEvenlySpacedSamplesForPath" "Number of evenly spaced samples for path, speed, clearance and comparison. Use 2 to 4097."}}"><span class="caption">{{t "editor.anim.samples" "Samples"}}</span><input id="checkSamples" class="grow" type="text" placeholder="61"/><button id="checkPathData" onclick="checkAnalyze">{{t "editor.anim.pathData" "Path data"}}</button><button id="checkAnalyze" class="primary" onclick="checkAnalyze">{{t "editor.anim.analyze" "Analyze"}}</button></div>
+<div class="row"><select id="checkList" class="grow" onchange="pickCheck"></select><button id="checkNew" onclick="newCheck">{{t "editor.anim.new" "New"}}</button><button id="checkRemove" onclick="removeCheck">{{t "editor.anim.delete" "Delete"}}</button></div>
+<div class="row"><span class="caption">{{t "editor.anim.name" "Name"}}</span><input id="checkName" class="grow" type="text" placeholder="{{t "editor.anim.nameThisCheck" "Name this check"}}"/></div>
+<div class="row"><span class="caption">{{t "editor.anim.measure" "Measure"}}</span><select id="checkKind" class="grow" onchange="checkKind">
+ <option value="loop">{{t "editor.anim.loopValueGap" "Loop · value gap"}}</option><option value="velocity">{{t "editor.anim.loopVelocityGap" "Loop · velocity gap"}}</option>
+ <option value="value">{{t "editor.anim.channelValue" "Channel value"}}</option><option value="min">{{t "editor.anim.channelMinimum" "Channel minimum"}}</option><option value="max">{{t "editor.anim.channelMaximum" "Channel maximum"}}</option>
+ <option value="point">{{t "editor.anim.worldCoordinate" "World coordinate"}}</option><option value="speed">{{t "editor.anim.peakPointSpeed" "Peak point speed"}}</option><option value="clearance">{{t "editor.anim.pointClearance" "Point clearance"}}</option>
+ <option value="cue">{{t "editor.anim.cueTime" "Cue time"}}</option><option value="order">{{t "editor.anim.cueOrder" "Cue order"}}</option>
 </select></div>
-<div class="row"><span class="caption">Target</span><input id="checkTarget" type="text" class="grow" placeholder="self"/><button id="checkUse" class="hint" title="Copy the selected target, channel, cue, playhead and tracked point" onclick="useCheck">Use selection</button></div>
-<div id="checkChannelRow" class="row"><span class="caption">Property</span><input id="checkProperty" type="text" class="grow" placeholder="All channels"/></div>
-<div id="checkComponentRow" class="row"><span class="caption">Go type</span><input id="checkComponent" class="grow" type="text" placeholder="Blank for transforms"/></div>
-<div id="checkAxisRow" class="row"><span class="caption">Axis</span><input id="checkAxis" class="grow" type="text" placeholder="x, y, z or component axis"/></div>
-<div id="checkPointRow" class="row"><span class="caption">Local XYZ</span><input id="checkX" type="text" class="grow"/><input id="checkY" type="text" class="grow"/><input id="checkZ" type="text" class="grow"/></div>
-<div id="checkObstacleRow" class="row"><span class="caption">Obstacle</span><input id="checkObstacle" type="text" class="grow" placeholder="Slot or entity · blank for plane"/></div>
-<div id="checkEventRow" class="row"><span class="caption">Event</span><input id="checkEvent" class="grow" type="text" placeholder="Exposed event name"/></div>
-<div id="checkAfterRow" class="row"><span class="caption">After</span><input id="checkAfter" class="grow" type="text" placeholder="Earlier event name"/></div>
-<div id="checkTimeRow" class="row"><span class="caption">Time (s)</span><input id="checkTime" type="text" class="grow"/><span class="muted">or</span><input id="checkMarker" class="grow" type="text" placeholder="Marker"/></div>
-<div id="checkValueRow" class="row"><span id="checkCaption" class="caption">Expected</span><input id="checkValue" class="grow" type="text"/></div>
-<div class="row"><span class="caption">Tolerance</span><input id="checkTolerance" class="grow" type="text"/><button id="checkSave" class="primary" onclick="saveCheck">Add check</button></div>
+<div class="row"><span class="caption">{{t "editor.anim.target" "Target"}}</span><input id="checkTarget" type="text" class="grow" placeholder="self"/><button id="checkUse" class="hint" title="{{t "editor.anim.copyTheSelectedTargetChannelCuePlayhead" "Copy the selected target, channel, cue, playhead and tracked point"}}" onclick="useCheck">{{t "editor.anim.useSelection" "Use selection"}}</button></div>
+<div id="checkChannelRow" class="row"><span class="caption">{{t "editor.anim.property" "Property"}}</span><input id="checkProperty" type="text" class="grow" placeholder="{{t "editor.anim.allChannels" "All channels"}}"/></div>
+<div id="checkComponentRow" class="row"><span class="caption">{{t "editor.anim.goType" "Go type"}}</span><input id="checkComponent" class="grow" type="text" placeholder="{{t "editor.anim.blankForTransforms" "Blank for transforms"}}"/></div>
+<div id="checkAxisRow" class="row"><span class="caption">{{t "editor.anim.axis" "Axis"}}</span><input id="checkAxis" class="grow" type="text" placeholder="{{t "editor.anim.xYZOrComponentAxis" "x, y, z or component axis"}}"/></div>
+<div id="checkPointRow" class="row"><span class="caption">{{t "editor.anim.localXyz" "Local XYZ"}}</span><input id="checkX" type="text" class="grow"/><input id="checkY" type="text" class="grow"/><input id="checkZ" type="text" class="grow"/></div>
+<div id="checkObstacleRow" class="row"><span class="caption">{{t "editor.anim.obstacle" "Obstacle"}}</span><input id="checkObstacle" type="text" class="grow" placeholder="{{t "editor.anim.slotOrEntityBlankForPlane" "Slot or entity · blank for plane"}}"/></div>
+<div id="checkEventRow" class="row"><span class="caption">{{t "editor.anim.event" "Event"}}</span><input id="checkEvent" class="grow" type="text" placeholder="{{t "editor.anim.exposedEventName" "Exposed event name"}}"/></div>
+<div id="checkAfterRow" class="row"><span class="caption">{{t "editor.anim.after" "After"}}</span><input id="checkAfter" class="grow" type="text" placeholder="{{t "editor.anim.earlierEventName" "Earlier event name"}}"/></div>
+<div id="checkTimeRow" class="row"><span class="caption">{{t "editor.anim.timeS" "Time (s)"}}</span><input id="checkTime" type="text" class="grow"/><span class="muted">{{t "editor.anim.or" "or"}}</span><input id="checkMarker" class="grow" type="text" placeholder="{{t "editor.anim.marker" "Marker"}}"/></div>
+<div id="checkValueRow" class="row"><span id="checkCaption" class="caption">{{t "editor.anim.expected" "Expected"}}</span><input id="checkValue" class="grow" type="text"/></div>
+<div class="row"><span class="caption">{{t "editor.anim.tolerance" "Tolerance"}}</span><input id="checkTolerance" class="grow" type="text"/><button id="checkSave" class="primary" onclick="saveCheck">{{t "editor.anim.addCheck" "Add check"}}</button></div>

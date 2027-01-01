@@ -111,16 +111,16 @@ func (w *Workspace) productionAction(e *element) {
 		if w.el("moFile").UI.ToInput().Text() == "" {
 			w.setInput("moFile", "Frame.png")
 		}
-		w.outputLog("Export starts at the time above. Use a fresh name for each render. Video needs FFmpeg and review needs ffprobe.")
+		w.outputLog(w.messages().Label("editor.motion.exportStartsAtTheTimeAboveUse", "Export starts at the time above. Use a fresh name for each render. Video needs FFmpeg and review needs ffprobe."))
 		w.productionResults(productionResult{})
 	case "moStop":
 		if p.cancel != nil {
 			p.cancel()
-			w.outputLog("Cancelling…")
+			w.outputLog(w.messages().Label("editor.motion.cancelling", "Cancelling…"))
 		}
 	case "moReturn":
 		if p.cancel != nil {
-			w.outputLog("Wait for the job or cancel it before returning.")
+			w.outputLog(w.messages().Label("editor.motion.waitForTheJobOrCancelIt", "Wait for the job or cancel it before returning."))
 			return
 		}
 		w.closeProduction()
@@ -205,7 +205,7 @@ func (w *Workspace) startProduction(action string) error {
 	result := make(chan productionResult, 1)
 	w.outputSerial++
 	w.production = productionState{open: true, cancel: cancel, result: result, progress: progress, total: total}
-	w.outputLog("Working…")
+	w.outputLog(w.messages().Label("editor.motion.working", "Working…"))
 	go func() { result <- task(ctx) }()
 	w.refresh()
 	return nil

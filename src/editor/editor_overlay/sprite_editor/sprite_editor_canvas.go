@@ -72,12 +72,12 @@ func (o *SpriteEditorOverlay) toggleCanvasBg(*document.Element) {
 		bg.UIPanel.SetBackground(o.checkerTex)
 		bg.UIPanel.SetColor(matrix.ColorWhite())
 		bg.UI.ShaderData().BorderLen = matrix.Vec2Zero()
-		o.el("bgToggleBtn").InnerLabel().SetText("Checker")
+		o.el("bgToggleBtn").InnerLabel().SetText(o.host.Messages.Label("editor.content.checker", "Checker"))
 	} else if o.darkTex != nil {
 		bg.UIPanel.SetBackground(o.darkTex)
 		bg.UIPanel.SetColor(matrix.ColorWhite())
 		bg.UI.ShaderData().BorderLen = matrix.Vec2Zero()
-		o.el("bgToggleBtn").InnerLabel().SetText("Dark")
+		o.el("bgToggleBtn").InnerLabel().SetText(o.host.Messages.Label("editor.content.dark", "Dark"))
 	}
 }
 
@@ -808,15 +808,15 @@ func (o *SpriteEditorOverlay) finishSliceDrag(commit bool) {
 		ptr := o.activeNineSlicePtr()
 		if drag.current.HasBorders() {
 			*ptr = drag.current.Clone()
-			o.setStatus("Nine-slice borders updated")
+			o.setStatus(o.host.Messages.Label("editor.content.nineSliceBordersUpdated", "Nine-slice borders updated"))
 		} else {
 			*ptr = nil
-			o.setStatus("Nine-slice borders cleared")
+			o.setStatus(o.host.Messages.Label("editor.content.nineSliceBordersCleared", "Nine-slice borders cleared"))
 		}
 	} else {
 		o.layoutCanvas()
 		o.refreshNineSliceUI()
-		o.setStatus("Canceled border adjustment")
+		o.setStatus(o.host.Messages.Label("editor.content.canceledBorderAdjustment", "Canceled border adjustment"))
 	}
 }
 

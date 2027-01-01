@@ -183,7 +183,7 @@ func (w *Workspace) editField(e *document.Element) {
 				w.op.Selection = w.view.graph.resolve(w.view.elements)
 			}
 			if w.op.Selection == nil {
-				w.status("Choose vertices or faces in Mesh Inspector, then enable Isolate selection.")
+				w.status(w.messages().Label("editor.terrain.chooseVerticesOrFacesInMeshInspector", "Choose vertices or faces in Mesh Inspector, then enable Isolate selection."))
 			}
 		}
 		// A numeric value (for instance the split radius) can expose a

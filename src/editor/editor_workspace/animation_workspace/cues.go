@@ -16,13 +16,13 @@ func (w *Workspace) selectCue(index int) {
 	}
 	q := w.model.Clip().Cues[index]
 	if !w.chooseTarget(q.Target) {
-		w.message("Bind this cue's target in the Stage section")
+		w.message(w.messages().Label("editor.anim.bindThisCueSTargetInThe", "Bind this cue's target in the Stage section"))
 		return
 	}
 	t := w.currentTarget()
 	i := slices.IndexFunc(t.Events, func(e Event) bool { return e.Component == q.Component && e.Name == q.Event })
 	if i < 0 {
-		w.message("This component event is missing on the preview target")
+		w.message(w.messages().Label("editor.anim.thisComponentEventIsMissingOnThe", "This component event is missing on the preview target"))
 		w.changed()
 		return
 	}

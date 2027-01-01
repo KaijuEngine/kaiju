@@ -753,10 +753,10 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 	if target.StageData.Description.TemplateId != "" {
 		m.editorUI.BlurInterface()
 		confirm_prompt.Show(m.host, confirm_prompt.Config{
-			Title:       "Overwrite template",
-			Description: "The selected is already a template, would you like to overwrite the template? This will update all usages of this template in all stages. If this stage has other instances of this template, they will all be updated and you won't be able to undo beyond this point. Would you like to continue?",
-			ConfirmText: "Yes",
-			CancelText:  "Cancel",
+			Title:       m.host.Messages.Label("editor.stage.overwrite", "Overwrite template"),
+			Description: m.host.Messages.Label("editor.stage.overwritePrompt", "The selected is already a template, would you like to overwrite the template? This will update all usages of this template in all stages. If this stage has other instances of this template, they will all be updated and you won't be able to undo beyond this point. Would you like to continue?"),
+			ConfirmText: m.host.Messages.Label("editor.yes", "Yes"),
+			CancelText:  m.host.Messages.Label("editor.cancel", "Cancel"),
 			OnConfirm: func() {
 				m.editorUI.FocusInterface()
 				if err := m.overwriteTemplate(target, proj); err != nil {

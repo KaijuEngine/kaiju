@@ -56,11 +56,11 @@ func (w *Workspace) showSurfaceSelection() {
 	if f, ok := m.InspectFace(w.inspectFace); ok {
 		w.label("inspectFaceText", fmt.Sprintf("Corners  %d, %d, %d\nSection  %d", f.Corners[0], f.Corners[1], f.Corners[2], f.Section))
 	} else {
-		w.label("inspectFaceText", "No faces")
+		w.label("inspectFaceText", w.messages().Label("editor.terrain.noFaces", "No faces"))
 	}
 	v, ok := m.InspectVertex(w.inspectVertex)
 	if !ok {
-		w.label("inspectVertexText", "No vertices")
+		w.label("inspectVertexText", w.messages().Label("editor.terrain.noVertices", "No vertices"))
 		return
 	}
 	var b strings.Builder

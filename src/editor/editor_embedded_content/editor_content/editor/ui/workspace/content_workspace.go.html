@@ -9,53 +9,53 @@
 	<img id="terrainDragPreview" src="editor/textures/icons/file.png" />
 	<div class="library">
 		<div class="sidebar">
-			<div class="edPanelTitle"><span class="icon">&#xE2C8;</span><span>Content</span></div>
+			<div class="edPanelTitle"><span class="icon">&#xE2C8;</span><span>{{t "editor.content" "Content"}}</span></div>
 			<div class="edSearch inset">
-				<input id="contentSearch" type="text" placeholder="Search content" onchange="inputFilter" />
+				<input id="contentSearch" type="text" placeholder="{{t "editor.shelf" "Search content"}}" onchange="inputFilter" />
 				<span class="icon">&#xE8B6;</span>
 			</div>
-			<div id="showMissing" class="row" onclick="showMissing" title="Search all Content for missing source files"><span class="icon">&#xE002;</span><span class="rowName">Missing files</span></div>
-			<div id="contentError">Could not open asset.</div>
-			<div class="section"><span>Folders</span><button class="icon bare" onclick="chooseFolder" title="Browse folders">&#xE2C8;</button></div>
+			<div id="showMissing" class="row" onclick="showMissing" title="{{t "editor.content.searchAllContentForMissingSourceFiles" "Search all Content for missing source files"}}"><span class="icon">&#xE002;</span><span class="rowName">{{t "editor.content.missingFiles" "Missing files"}}</span></div>
+			<div id="contentError">{{t "editor.content.couldNotOpenAsset" "Could not open asset."}}</div>
+			<div class="section"><span>{{t "editor.content.folders" "Folders"}}</span><button class="icon bare" onclick="chooseFolder" title="{{t "editor.content.browseFolders" "Browse folders"}}">&#xE2C8;</button></div>
 			<div id="folders">
-				<div id="folderTemplate" class="row" onclick="selectFolder" onrightclick="folderCompression"><span class="icon">&#xE2C7;</span><span class="rowName">Folder</span></div>
+				<div id="folderTemplate" class="row" onclick="selectFolder" onrightclick="folderCompression"><span class="icon">&#xE2C7;</span><span class="rowName">{{t "editor.folder" "Folder"}}</span></div>
 			</div>
-			<div class="section ruled">Asset type</div>
-			<div id="allTypes" class="row" onclick="allTypes"><span class="icon">&#xE5C3;</span><span class="rowName">All types</span><span class="count">0</span></div>
+			<div class="section ruled">{{t "editor.content.assetType" "Asset type"}}</div>
+			<div id="allTypes" class="row" onclick="allTypes"><span class="icon">&#xE5C3;</span><span class="rowName">{{t "editor.content.allTypes" "All types"}}</span><span class="count">0</span></div>
 			{{range $name, $count := .Filters}}
 			<div class="row" group="type" data-type="{{$name}}" onclick="clickFilter"><span class="icon">&#xE24D;</span><span class="rowName">{{$name}}</span><span class="count">0</span></div>
 			{{end}}
-			<div class="section ruled"><span>Tags</span><button class="icon bare" onclick="toggleTagSearch" title="Find tag">&#xE8B6;</button></div>
-			<input id="tagSearch" class="edSearch inset" type="text" placeholder="Find tag" onchange="tagFilter" />
+			<div class="section ruled"><span>{{t "editor.content.tags" "Tags"}}</span><button class="icon bare" onclick="toggleTagSearch" title="{{t "editor.content.findTag" "Find tag"}}">&#xE8B6;</button></div>
+			<input id="tagSearch" class="edSearch inset" type="text" placeholder="{{t "editor.content.findTag" "Find tag"}}" onchange="tagFilter" />
 			<div id="tagFilterList">
-				<div id="tagFilterTemplate" class="row" group="tag" onclick="clickFilter" onrightclick="rightClickTag"><span class="icon">&#xE892;</span><span class="rowName">Tag</span><span class="count">0</span></div>
+				<div id="tagFilterTemplate" class="row" group="tag" onclick="clickFilter" onrightclick="rightClickTag"><span class="icon">&#xE892;</span><span class="rowName">{{t "editor.content.tag" "Tag"}}</span><span class="count">0</span></div>
 			</div>
 		</div>
 		<div class="browser">
 			<div class="toolbar">
 				<div id="crumbs">
-					<div id="crumbTemplate" class="crumb" onclick="selectFolder"><span>Content</span><span class="icon">&#xE5CC;</span></div>
+					<div id="crumbTemplate" class="crumb" onclick="selectFolder"><span>{{t "editor.content" "Content"}}</span><span class="icon">&#xE5CC;</span></div>
 				</div>
-				<button id="compressionBrowser" onclick="openCompression" title="Review project texture download and GPU sizes">Compression...</button>
+				<button id="compressionBrowser" onclick="openCompression" title="{{t "editor.content.reviewProjectTextureDownloadAndGpuSizes" "Review project texture download and GPU sizes"}}">{{t "editor.content.compression" "Compression..."}}</button>
 				<div class="folderTool">
-					<button id="folderSettings" class="icon bare" onclick="folderSettings" onmouseenter="showFolderHint" onmouseleave="hideFolderHint" title="Folder settings">&#xE429;</button>
-					<div id="folderHint">Folder settings</div>
+					<button id="folderSettings" class="icon bare" onclick="folderSettings" onmouseenter="showFolderHint" onmouseleave="hideFolderHint" title="{{t "editor.content.folderSettings" "Folder settings"}}">&#xE429;</button>
+					<div id="folderHint">{{t "editor.content.folderSettings" "Folder settings"}}</div>
 				</div>
-				<div class="button action" onclick="newFolder" title="New folder"><span class="icon">&#xE2CC;</span><span class="actionLabel">New folder</span></div>
-				<button onclick="newRVT" title="Create a runtime virtual texture in this folder">New RVT</button>
-				<div id="addFiles" class="button action primary" onclick="clickImport"><span class="icon">&#xE145;</span><span>Add files</span></div>
+				<div class="button action" onclick="newFolder" title="{{t "editor.newFolder" "New folder"}}"><span class="icon">&#xE2CC;</span><span class="actionLabel">{{t "editor.newFolder" "New folder"}}</span></div>
+				<button onclick="newRVT" title="{{t "editor.content.createARuntimeVirtualTextureInThisFolder" "Create a runtime virtual texture in this folder"}}">{{t "editor.content.newRvt" "New RVT"}}</button>
+				<div id="addFiles" class="button action primary" onclick="clickImport"><span class="icon">&#xE145;</span><span>{{t "editor.content.addFiles" "Add files"}}</span></div>
 			</div>
 			<div class="viewBar" id="viewBar">
-				<div id="assetCount">0 assets</div>
+				<div id="assetCount">{{t "editor.content.0Assets" "0 assets"}}</div>
 				<select id="sortBy" onchange="sortEntries">
-					<option value="name" selected>Name</option>
-					<option value="type">Type</option>
-					<option value="size">Size</option>
-					<option value="modified">Modified</option>
+					<option value="name" selected>{{t "editor.name" "Name"}}</option>
+					<option value="type">{{t "editor.content.type" "Type"}}</option>
+					<option value="size">{{t "editor.content.size" "Size"}}</option>
+					<option value="modified">{{t "editor.modified" "Modified"}}</option>
 				</select>
-				<button id="direction" class="icon bare" onclick="reverseSort" title="Reverse sort order">&#xE5D8;</button>
-				<button id="gridView" class="icon view active" onclick="toggleListView" title="Grid view">&#xE5C3;</button>
-				<button id="listView" class="icon view" onclick="toggleListView" title="List view">&#xE896;</button>
+				<button id="direction" class="icon bare" onclick="reverseSort" title="{{t "editor.content.reverseSortOrder" "Reverse sort order"}}">&#xE5D8;</button>
+				<button id="gridView" class="icon view active" onclick="toggleListView" title="{{t "editor.content.gridView" "Grid view"}}">&#xE5C3;</button>
+				<button id="listView" class="icon view" onclick="toggleListView" title="{{t "editor.content.listView" "List view"}}">&#xE896;</button>
 			</div>
 			<div id="contentList" onclick="clickClearSelection">
 				<div id="entryTemplate" group="entry" class="entry" onclick="clickEntry" onmouseenter="entryMouseEnter" onmouseleave="entryMouseLeave" onmousemove="entryMouseMove" onrightclick="rightClickContent">
@@ -63,99 +63,99 @@
 						<img class="preview" src="editor/textures/icons/file.png" />
 						<span class="fallback icon">&#xE24D;</span>
 					</div>
-					<div class="entryLabel">Asset</div>
+					<div class="entryLabel">{{t "editor.content.asset" "Asset"}}</div>
 					<span class="icon typeIcon">&#xE24D;</span>
 					<span class="meshExpand" onclick="toggleMeshEntry">+</span>
-					<span class="kind">Type</span>
+					<span class="kind">{{t "editor.content.type" "Type"}}</span>
 					<span class="icon check">&#xE5CA;</span>
 					<span class="icon packageFlag">&#xE149;</span>
 				</div>
 			</div>
 			<div id="empty">
 				<img class="terrain" src="editor/textures/project_terrain.png" />
-				<div id="emptyTitle">This folder is empty</div>
-				<div id="emptyHint">Add files to get started.</div>
-				<button id="emptyImport" class="primary" onclick="clickImport">Add files</button>
-				<button id="resetFilters" onclick="resetFilters">Clear filters</button>
+				<div id="emptyTitle">{{t "editor.emptyFolder" "This folder is empty"}}</div>
+				<div id="emptyHint">{{t "editor.content.addFilesToGetStarted" "Add files to get started."}}</div>
+				<button id="emptyImport" class="primary" onclick="clickImport">{{t "editor.content.addFiles" "Add files"}}</button>
+				<button id="resetFilters" onclick="resetFilters">{{t "editor.content.clearFilters" "Clear filters"}}</button>
 			</div>
 		</div>
 		<div id="rightBody">
-			<div class="edPanelTitle detailsTitle"><span>Details</span><button class="icon bare" onclick="clickClearSelection" title="Clear selection">&#xE5CD;</button></div>
+			<div class="edPanelTitle detailsTitle"><span>{{t "editor.details" "Details"}}</span><button class="icon bare" onclick="clickClearSelection" title="{{t "editor.content.clearSelection" "Clear selection"}}">&#xE5CD;</button></div>
 			<div class="properties edFields">
-				<div id="multiSelectNote">Multiple assets selected</div>
+				<div id="multiSelectNote">{{t "editor.content.multipleAssetsSelected" "Multiple assets selected"}}</div>
 				<div id="identity">
 					<div id="hero" class="hero">
 						<img id="detailPreview" class="preview" src="editor/textures/icons/file.png" />
 						<span id="detailIcon" class="fallback icon">&#xE24D;</span>
 					</div>
-					<div class="label">Name</div>
-					<input id="entryName" type="text" placeholder="Name" onsubmit="submitName" />
-					<div class="label">Source</div>
-					<div id="sourcePath">Source</div>
+					<div class="label">{{t "editor.name" "Name"}}</div>
+					<input id="entryName" type="text" placeholder="{{t "editor.name" "Name"}}" onsubmit="submitName" />
+					<div class="label">{{t "editor.content.source" "Source"}}</div>
+					<div id="sourcePath">{{t "editor.content.source" "Source"}}</div>
 					<div class="stats">
-						<div class="propertyRow stat"><span>Type</span><span id="entryType">Type</span></div>
-						<div class="propertyRow stat"><span>Size</span><span id="entrySize">Size</span></div>
-						<div class="propertyRow stat"><span>Modified</span><span id="entryModified">Date</span></div>
+						<div class="propertyRow stat"><span>{{t "editor.content.type" "Type"}}</span><span id="entryType">{{t "editor.content.type" "Type"}}</span></div>
+						<div class="propertyRow stat"><span>{{t "editor.content.size" "Size"}}</span><span id="entrySize">{{t "editor.content.size" "Size"}}</span></div>
+						<div class="propertyRow stat"><span>{{t "editor.modified" "Modified"}}</span><span id="entryModified">{{t "editor.content.date" "Date"}}</span></div>
 					</div>
 					<div id="svgMetadata">
-						<div class="label">SVG dimensions</div>
-						<div id="svgDimensions">Unspecified</div>
+						<div class="label">{{t "editor.content.svgDimensions" "SVG dimensions"}}</div>
+						<div id="svgDimensions">{{t "editor.content.unspecified" "Unspecified"}}</div>
 						<div class="label">ViewBox</div>
-						<div id="svgViewBox">Unspecified</div>
+						<div id="svgViewBox">{{t "editor.content.unspecified" "Unspecified"}}</div>
 					</div>
-					<div id="svgError">Invalid SVG</div>
+					<div id="svgError">{{t "editor.content.invalidSvg" "Invalid SVG"}}</div>
 					<div id="textureFilterSettings" style="width: 100%;">
-						<div class="label">Texture filter</div>
+						<div class="label">{{t "editor.content.textureFilter" "Texture filter"}}</div>
 						<select id="textureFilterMode" onchange="changeTextureFilter">
-							<option value="Inherit" selected>Inherit</option>
-							<option value="Linear">Linear</option>
-							<option value="Nearest">Nearest</option>
+							<option value="Inherit" selected>{{t "editor.content.inherit" "Inherit"}}</option>
+							<option value="Linear">{{t "editor.content.linear" "Linear"}}</option>
+							<option value="Nearest">{{t "editor.content.nearest" "Nearest"}}</option>
 						</select>
-						<div id="textureFilterStatus" class="label">Use the engine default</div>
+						<div id="textureFilterStatus" class="label">{{t "editor.content.useTheEngineDefault" "Use the engine default"}}</div>
 						<div id="virtualTextureSettings" style="width: 100%;">
-							<div class="label">Streaming virtual texture</div>
+							<div class="label">{{t "editor.content.streamingVirtualTexture" "Streaming virtual texture"}}</div>
 							<select id="virtualTextureMode" onchange="changeVirtualTexture"></select>
-							<div id="virtualTextureStatus" class="label">Use the ordinary texture</div>
+							<div id="virtualTextureStatus" class="label">{{t "editor.content.useTheOrdinaryTexture" "Use the ordinary texture"}}</div>
 						</div>
 					</div>
 					<div id="textureSpriteSettings" style="width: 100%;">
 						<div class="propertyRow" style="margin-top: 6px;">
-							<label style="flex: 1;">Sprite Texture</label>
+							<label style="flex: 1;">{{t "editor.content.spriteTexture" "Sprite Texture"}}</label>
 							<input id="textureIsSprite" type="checkbox" onchange="toggleTextureIsSprite" />
 						</div>
-						<div id="textureSpriteSummary" class="label">No nine-slice or sprites configured</div>
-						<button id="textureCompression" style="width: 100%; margin-top: 4px;" data-scope="texture" onclick="openCompression">Edit Texture Compression...</button>
-      <button id="editSpriteBtn" style="width: 100%; margin-top: 4px;" onclick="openSpriteEditor">Edit Sprite &amp; Nine-Slice...</button>
+						<div id="textureSpriteSummary" class="label">{{t "editor.content.noNineSliceOrSpritesConfigured" "No nine-slice or sprites configured"}}</div>
+						<button id="textureCompression" style="width: 100%; margin-top: 4px;" data-scope="texture" onclick="openCompression">{{t "editor.content.editTextureCompression" "Edit Texture Compression..."}}</button>
+      <button id="editSpriteBtn" style="width: 100%; margin-top: 4px;" onclick="openSpriteEditor">{{t "editor.content.editSpriteNineSlice" "Edit Sprite & Nine-Slice..."}}</button>
 					</div>
 					<div id="meshGeometrySettings" style="width: 100%;">
-						<div class="label">Virtualized Geometry</div>
-						<select id="meshGeometryMode" onchange="changeGeometry" title="Applies to the entire source mesh, including all submeshes">
-							<option value="Inherit" selected>Inherit</option>
-							<option value="Enabled">Enabled</option>
-							<option value="Disabled">Disabled</option>
+						<div class="label">{{t "editor.content.virtualizedGeometry" "Virtualized Geometry"}}</div>
+						<select id="meshGeometryMode" onchange="changeGeometry" title="{{t "editor.content.appliesToTheEntireSourceMeshIncludingAll" "Applies to the entire source mesh, including all submeshes"}}">
+							<option value="Inherit" selected>{{t "editor.content.inherit" "Inherit"}}</option>
+							<option value="Enabled">{{t "editor.content.enabled" "Enabled"}}</option>
+							<option value="Disabled">{{t "editor.content.disabled" "Disabled"}}</option>
 						</select>
-						<div id="meshGeometryStatus" class="label">Use folder or project setting</div>
+						<div id="meshGeometryStatus" class="label">{{t "editor.content.useFolderOrProjectSetting" "Use folder or project setting"}}</div>
 					</div>
 				</div>
-				<div id="tagTitle" class="label">Tags</div>
+				<div id="tagTitle" class="label">{{t "editor.content.tags" "Tags"}}</div>
 				<div id="entryTags">
-					<div id="entryTagTemplate" class="entryTag"><span>Tag</span><button class="icon bare" onclick="clickDeleteTag" title="Remove tag">&#xE5CD;</button></div>
+					<div id="entryTagTemplate" class="entryTag"><span>{{t "editor.content.tag" "Tag"}}</span><button class="icon bare" onclick="clickDeleteTag" title="{{t "editor.content.removeTag" "Remove tag"}}">&#xE5CD;</button></div>
 				</div>
-				<div id="addTag" onclick="showTagInput"><span class="icon">&#xE145;</span><span>Add tag</span></div>
-				<input id="newTagInput" type="text" placeholder="Add tag" onchange="updateTagHint" onsubmit="submitNewTag" />
-				<div id="tagError">Couldn’t save tags for one or more assets.</div>
-				<div id="newTagHint"><div id="tagHintTemplate" class="tagHint" onclick="clickTagHint">Tag</div></div>
+				<div id="addTag" onclick="showTagInput"><span class="icon">&#xE145;</span><span>{{t "editor.content.addTag" "Add tag"}}</span></div>
+				<input id="newTagInput" type="text" placeholder="{{t "editor.content.addTag" "Add tag"}}" onchange="updateTagHint" onsubmit="submitNewTag" />
+				<div id="tagError">{{t "editor.content.couldnTSaveTagsForOneOrMore" "Couldn’t save tags for one or more assets."}}</div>
+				<div id="newTagHint"><div id="tagHintTemplate" class="tagHint" onclick="clickTagHint">{{t "editor.content.tag" "Tag"}}</div></div>
 				<div id="audioPlayer">
-					<div class="label">Audio preview</div>
-					<button onclick="clickPlayAudio">Play</button>
+					<div class="label">{{t "editor.content.audioPreview" "Audio preview"}}</div>
+					<button onclick="clickPlayAudio">{{t "editor.content.play" "Play"}}</button>
 					<span>000:00:00 - 000:00:00</span>
 					<input type="slider" onchange="changeAudioPosition" />
 				</div>
 			</div>
 			<div class="actions">
-				<div class="button action" onclick="clickOpenInEditor"><span class="icon">&#xE89E;</span><span>Open in editor</span></div>
-				<button class="icon reload" onclick="clickReimport" title="Reload">&#xE5D5;</button>
-				<button class="icon more" onclick="moreActions" title="More actions">&#xE5D3;</button>
+				<div class="button action" onclick="clickOpenInEditor"><span class="icon">&#xE89E;</span><span>{{t "editor.content.openInEditor" "Open in editor"}}</span></div>
+				<button class="icon reload" onclick="clickReimport" title="{{t "editor.content.reload" "Reload"}}">&#xE5D5;</button>
+				<button class="icon more" onclick="moreActions" title="{{t "editor.content.moreActions" "More actions"}}">&#xE5D3;</button>
 			</div>
 		</div>
 	</div>

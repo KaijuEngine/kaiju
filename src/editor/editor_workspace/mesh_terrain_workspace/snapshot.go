@@ -69,14 +69,14 @@ func (w *Workspace) showSnapshot() {
 		return
 	}
 	if m == nil || len(m.Indices) == 0 {
-		w.label("snapshotToggle", "New triangle snapshot")
+		w.label("snapshotToggle", w.messages().Label("editor.terrain.newTriangleSnapshot", "New triangle snapshot"))
 		return
 	}
 	if s.mesh == nil {
-		w.label("snapshotToggle", "Edit mesh snapshot")
+		w.label("snapshotToggle", w.messages().Label("editor.terrain.editMeshSnapshot", "Edit mesh snapshot"))
 		return
 	}
-	w.label("snapshotToggle", "Hide mesh snapshot")
+	w.label("snapshotToggle", w.messages().Label("editor.terrain.hideMeshSnapshot", "Hide mesh snapshot"))
 	write := func(id string, x any) {
 		w.el("snapshot" + id).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(x)))
 	}
@@ -272,7 +272,7 @@ func (w *Workspace) acceptSnapshotEdit(next mt.Operation, s snapshotSelection) e
 		w.snapshot = before
 		return err
 	}
-	w.status("Source draft edited. Apply or update the operation to keep the change.")
+	w.status(w.messages().Label("editor.terrain.sourceDraftEditedApplyOrUpdateThe", "Source draft edited. Apply or update the operation to keep the change."))
 	return nil
 }
 

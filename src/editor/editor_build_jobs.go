@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/build_dialog"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/filesystem"
 )
 
@@ -89,7 +90,8 @@ func (jobs *buildJobs) playtestRunning() bool {
 	return job.action == ActionEditorRunPlaytest && (job.State == "launching" || job.State == "testing")
 }
 
-func (jobs *buildJobs) runStageProgress() string {
+func (jobs *buildJobs) runStageProgress() string { return jobs.localizedProgress(nil) }
+func (jobs *buildJobs) localizedProgress(m *localization.Messages) string {
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
 	if len(jobs.recent) == 0 {
@@ -102,13 +104,13 @@ func (jobs *buildJobs) runStageProgress() string {
 	switch job.State {
 	case "saving":
 		if job.WillSave {
-			return "Saving..."
+			return m.Label("editor.dialog.saving", "Saving...")
 		}
 		fallthrough
 	case "building":
-		return "Building..."
+		return m.Label("editor.dialog.building", "Building...")
 	case "launching":
-		return "Launching..."
+		return m.Label("editor.dialog.launching", "Launching...")
 	default:
 		return ""
 	}
@@ -293,7 +295,7 @@ func (ed *Editor) startBuild(job buildJob, interactive bool) buildJob {
 	ed.buildJobs.publish(job)
 	if job.dialog.Action != "" || (interactive && job.currentStage && job.playtest == nil) {
 		if job.currentStage {
-			ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
+			ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.localizedProgress(ed.dialogMessages()))
 		}
 		stage := job.Stage
 		if !job.currentStage {

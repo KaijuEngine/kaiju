@@ -1,9 +1,15 @@
 # Localizing Kaiju
 
-The editor pilot covers the project picker and creation form, main menus, hierarchy,
-basic Stage transforms, Save Stage and its naming dialog. The language preference
-and Save Stage shortcut search are translated. Other workspaces, advanced tools,
-plugin text, OS dialogs and technical diagnostics can still appear in English.
+Kaiju ships English, Brazilian Portuguese, French, Italian, German and Spanish
+catalogs for the launcher and editor. The main menus, action palette, shared
+dialogs and built-in workspaces use the same catalog. Coverage includes Stage,
+Content, UI Studio, Animation, VFX, Motion FX, Materials, Lighting, Terrain,
+Scripting and Settings.
+
+Some advanced tool instructions, generated reports, preset metadata, technical
+options and diagnostics are still in English. Plugins and operating system
+dialogs supply their own text. Project names, authored descriptions, code,
+paths and identifiers keep their original spelling.
 
 Choose a language in the launcher to switch immediately. In an open project, choose
 **Settings → Editor → Language**, leave Settings to save and restart the editor.
@@ -169,9 +175,11 @@ go test -count=1 -run '^TestDocumentedSDKExamples$' ./editor/project/project_fil
 Extraction lists literal references with paths, lines, usage and expected
 arguments. Keep keys literal. The check audits translated keys, placeholder
 agreement, plural forms and font metrics. It also checks visible literals in
-the migrated launcher, file browser, input and confirmation dialogs, menu,
-status bar, Stage toolbar and hierarchy. Partly migrated templates still
-receive reference checks. Pseudo writes an expanded English test catalog
+the migrated launcher, shared dialogs, menu, status bar, Stage toolbar,
+hierarchy, content browser and navigation panel. Other templates still
+receive reference checks. A passing audit verifies the referenced messages.
+Check runtime captions, clipping and technical terminology in the editor.
+Pseudo writes an expanded English test catalog
 to standard output. Save it as UTF-8 without a byte order mark and set
 `KAIJU_TEST_PSEUDO` to its path with `KAIJU_TEST_LOCALE=en` for a stress test.
 
@@ -179,7 +187,9 @@ For visual verification build from `src` with
 `go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./`. From the checkout root
 set `KAIJU_TEST_LOCALE` to a manifest tag and run
 `./kaijuengine.com.exe -integrationtest=localization`. The test creates a new
-project using the checkout SDK. Set `KAIJU_TEST_OUTPUT` to an existing screenshot
+project using the checkout SDK, edits a transform with a decimal comma, saves
+the Stage and opens each built-in workspace. It checks the shortcut search and
+reopens the saved Stage under a different locale. Set `KAIJU_TEST_OUTPUT` to an existing screenshot
 directory and `KAIJU_TEST_SMALL=1` for 1100 × 700 at 125%. Set `KAIJU_TEST_KEEP=1`
 to keep the disposable project for disk validation. Repeat with a bundled
 editor by omitting `rawsrc`. Also verify dead keys, AltGr, paste and shortcuts

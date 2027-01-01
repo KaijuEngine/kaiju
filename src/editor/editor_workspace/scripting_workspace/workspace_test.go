@@ -2,6 +2,7 @@ package scripting_workspace
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -90,5 +92,21 @@ func TestRecordSuccessfulSpawn(t *testing.T) {
 	ext, err := editor_plugin.ScaffoldLuaExtension(t.Context(), filepath.Join(t.TempDir(), "spawn"), "local.spawn", "Recorded Spawn", got)
 	if err != nil || !strings.Contains(ext.Source, got) {
 		t.Fatalf("could not turn recorded Lua into an extension: %v", err)
+	}
+}
+
+func TestLocalizedVariationSummaryPreservesScript(t *testing.T) {
+	m, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := variation{Name: "Variation {title}", Script: "-- Added {value}\nreturn 'Source'", Changes: map[string][]string{"added": {"entity.id"}}}
+	en := v.summary(m)
+	if err := m.SetLocale("de"); err != nil {
+		t.Fatal(err)
+	}
+	got := v.summary(m)
+	if got == en || !strings.Contains(got, v.Name) || !strings.Contains(got, "entity.id") || !strings.HasSuffix(got, v.Script) {
+		t.Fatal(got)
 	}
 }

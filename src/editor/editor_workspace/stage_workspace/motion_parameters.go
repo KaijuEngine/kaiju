@@ -136,7 +136,7 @@ func (dui *WorkspaceDetailsUI) motionParameterRows(g *entity_data_binding.Entity
 			row.SetAttribute("data-motion", "obsolete")
 			help = "The Motion asset no longer declares this parameter. Reset to remove its override."
 		}
-		row.Children[len(row.Children)-1].SetAttribute("title", "Restore Motion default")
+		row.Children[len(row.Children)-1].SetAttribute("title", row.UI.Host().Messages.Label("editor.stage.restoreMotion", "Restore Motion default"))
 		dui.bindProperty(row, help)
 	}
 	refresh := func() {

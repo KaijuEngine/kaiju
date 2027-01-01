@@ -72,11 +72,18 @@ func (w *Workspace) report(err error) {
 		w.status(err.Error())
 	}
 }
-func options(e *element, values []string, selected string) {
+func (w *Workspace) options(e *element, values []string, selected string) {
+	fillOptions(e, values, selected, w.optionLabel)
+}
+func fillOptions(e *element, values []string, selected string, caption func(string) string) {
 	s := e.UI.ToSelect()
 	s.ClearOptions()
 	for _, v := range values {
-		s.AddOption(v, v)
+		name := v
+		if caption != nil {
+			name = caption(v)
+		}
+		s.AddOption(name, v)
 	}
 	s.PickOptionWithoutEvent(max(0, slices.Index(values, selected)))
 }
@@ -122,10 +129,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 			}
 		}
 	}
-	options(w.el("catalog"), catalogs, w.catalog)
-	options(w.el("mesh"), []string{"Sphere", "Cube", "Plane", "Capsule", "Selected", "Bottle", "Project"}, "Sphere")
-	options(w.el("rig"), rigs, "Studio")
-	options(w.el("backend"), []string{"Mesh GLSL", "GLSL", "WGSL"}, "Mesh GLSL")
+	w.options(w.el("catalog"), catalogs, w.catalog)
+	w.options(w.el("mesh"), []string{"Sphere", "Cube", "Plane", "Capsule", "Selected", "Bottle", "Project"}, "Sphere")
+	w.options(w.el("rig"), rigs, "Studio")
+	w.options(w.el("backend"), []string{"Mesh GLSL", "GLSL", "WGSL"}, "Mesh GLSL")
 	w.graph.Bind(w)
 	return nil
 }
@@ -187,7 +194,7 @@ func (w *Workspace) Update(dt float64) {
 	w.updateExploration(dt)
 	if status := w.previewStatus(); w.build != status {
 		w.build = status
-		w.el("build").InnerLabel().SetText(w.build)
+		w.el("build").InnerLabel().SetText(w.previewLabel(w.build))
 	}
 	if w.IsBlurred {
 		return
@@ -227,7 +234,7 @@ func (w *Workspace) requestPreview() {
 				return
 			}
 			w.preview.request(node, materialbuild.Options{Blend: "transparent", TwoSided: w.state.TwoSided || w.state.Blend == "masked", Skinned: w.preview.motion.palette != nil, VirtualTextures: virtual})
-			w.status("Solo preview · " + w.soloID + " · Appearance restores the full material")
+			w.status(w.messages().Label("editor.panel.soloPreview", "Solo preview · ") + w.soloID + " · Appearance restores the full material")
 			return
 		}
 		w.soloID = ""
@@ -286,9 +293,9 @@ func (w *Workspace) step(redo bool) {
 		}
 		w.changed()
 		if redo {
-			w.status("Redid edit")
+			w.status(w.messages().Label("editor.panel.redidEdit", "Redid edit"))
 		} else {
-			w.status("Undid edit")
+			w.status(w.messages().Label("editor.panel.undidEdit", "Undid edit"))
 		}
 	}
 }
@@ -341,16 +348,16 @@ func (w *Workspace) showTab(t string) {
 func (w *Workspace) header() {
 	s := w.ed.Cache().SourcePath(w.assetID)
 	if s == "" {
-		s = "New material"
+		s = w.messages().Label("editor.material.newMaterial", "New material")
 		if w.state.Doc.Domain == materials.DomainCamera {
-			s = "New Camera Effect"
+			s = w.messages().Label("editor.matControls.newCamera", "New Camera Effect")
 		}
 	}
 	if w.dirty {
 		s = "* " + s
 	}
 	if w.cancelSave != nil {
-		s = "Building " + s
+		s = w.messages().Label("editor.panel.building", "Building ") + s
 	}
 	w.el("source").InnerLabel().SetText(s)
 	if i := w.el("name").UI.ToInput(); i.Text() != w.state.Doc.Name {
@@ -358,16 +365,16 @@ func (w *Workspace) header() {
 	}
 	w.el("undo").UI.SetDisabled(!w.history.CanUndo())
 	w.el("redo").UI.SetDisabled(!w.history.CanRedo())
-	label := "Apply to Stage"
-	applyHelp := "Assign the saved material to the Stage selection. Review and save the change in Stage."
-	compareHelp := "Pin the current preview alongside your edits. Click again to remove the pinned copy."
+	label := w.messages().Label("editor.material.apply", "Apply to Stage")
+	applyHelp := w.messages().Label("editor.material.help.apply", "Assign the saved material to the Stage selection. Review and save the change in Stage.")
+	compareHelp := w.messages().Label("editor.material.help.pin", "Pin the current preview alongside your edits. Click again to remove the pinned copy.")
 	if w.state.Doc.Domain == materials.DomainCamera {
-		label = "Add to Camera"
-		applyHelp = "Add the saved camera effect to the camera pass list in Lighting."
-		compareHelp = "Toggle between the camera effect and the image before the effect is applied."
+		label = w.messages().Label("editor.matControls.camera", "Add to Camera")
+		applyHelp = w.messages().Label("editor.material.help.cameraPass", "Add the saved camera effect to the camera pass list in Lighting.")
+		compareHelp = w.messages().Label("editor.material.help.toggleCamera", "Toggle between the camera effect and the image before the effect is applied.")
 		if w.returnToCamera != nil {
-			label = "Back to Camera"
-			applyHelp = "Return to the existing camera pass in Lighting after saving the effect."
+			label = w.messages().Label("editor.matControls.back", "Back to Camera")
+			applyHelp = w.messages().Label("editor.material.help.returnCamera", "Return to the existing camera pass in Lighting after saving the effect.")
 		}
 	}
 	w.el("apply").InnerLabel().SetText(label)
@@ -415,14 +422,14 @@ func (w *Workspace) render() {
 			w.class("layers", false)
 			w.class("explore", false)
 		}
-		label := "Compare"
+		label := w.messages().Label("editor.material.compare", "Compare")
 		if camera && w.preview.comparing() {
-			label = "Show effect"
+			label = w.messages().Label("editor.matControls.show", "Show effect")
 		}
 		w.el("compare").InnerLabel().SetText(label)
 		w.activeButton("compare", w.preview.comparing(), "medium")
 		w.class("expand", w.tab != "appearance", "medium")
-		w.el("expand").InnerLabel().SetText(map[bool]string{true: "Split", false: "Expand"}[w.expanded])
+		w.el("expand").InnerLabel().SetText(map[bool]string{true: w.messages().Label("editor.matControls.split", "Split"), false: w.messages().Label("editor.material.expand", "Expand")}[w.expanded])
 		mode := ""
 		if w.expanded {
 			mode = "focus"
@@ -555,7 +562,7 @@ func (w *Workspace) code() {
 	}
 	n := max(1, (len(lines)+49)/50)
 	w.codePage = min(n-1, max(0, w.codePage))
-	w.el("codePage").InnerLabel().SetText("Page " + strconv.Itoa(w.codePage+1) + " / " + strconv.Itoa(n))
+	w.el("codePage").InnerLabel().SetText(w.messages().Label("editor.matControls.page", "Page") + " " + strconv.Itoa(w.codePage+1) + " / " + strconv.Itoa(n))
 	for _, line := range lines[w.codePage*50 : min(len(lines), w.codePage*50+50)] {
 		rows.label("line", line)
 	}

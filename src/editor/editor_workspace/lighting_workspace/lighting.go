@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/viewport_display"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -128,7 +129,22 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"unbake":    func(*document.Element) { w.bake(true) },
 	}
 	forms := w.environmentForms(&lighting.Profile{})
-	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "ProbeFields": probeNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
+	messages := ed.Host().Messages
+	for i := range forms {
+		f := &forms[i]
+		f.Name = lightingLabel(messages, f.Name)
+		f.SlotLabel = lightingLabel(messages, f.SlotLabel)
+		for j := range f.Fields {
+			field := &f.Fields[j]
+			field.Label = lightingLabel(messages, field.Label)
+			if field.Kind == "slot" {
+				field.Help = lightingFieldHelp(messages, "slot."+f.ID, field.Help)
+			} else if field.Help != "" {
+				field.Help = lightingFieldHelp(messages, field.ID, field.Help)
+			}
+		}
+	}
+	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": localizedNumbers(messages, numbers), "Sky": localizedNumbers(messages, skyNumbers), "ProbeFields": localizedNumbers(messages, probeNumbers), "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
 		return err
 	}
 	w.tooltips.Init(&w.UiMan)
@@ -136,7 +152,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options := func(id string, labels, values []string) {
 		s := w.el(id).UI.ToSelect()
 		for i, label := range labels {
-			s.AddOption(label, values[i])
+			s.AddOption(lightingLabel(messages, label), values[i])
 		}
 		s.PickOptionWithoutEvent(0)
 	}
@@ -205,12 +221,12 @@ func (w *Workspace) panel(active string) {
 	w.delay = 0
 	if w.invalid {
 		w.refresh()
-		w.status("Discarded invalid input.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.discardedInvalidInput", "Discarded invalid input."))
 	}
 }
 func (w *Workspace) bake(remove bool) {
 	if w.invalid {
-		w.status("Correct the settings before baking.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.correctTheSettingsBeforeBaking", "Correct the settings before baking."))
 		return
 	}
 	_, platform := w.scope()
@@ -224,9 +240,9 @@ func (w *Workspace) bake(remove bool) {
 	w.el("stage").UI.ToCheckbox().SetCheckedWithoutEvent(true)
 	w.commit(cfg)
 	if remove {
-		w.status("Bake cleared. Save to persist.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.bakeClearedSaveToPersist", "Bake cleared. Save to persist."))
 	} else {
-		w.status("Visibility baked. Save to persist.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.visibilityBakedSaveToPersist", "Visibility baked. Save to persist."))
 	}
 }
 func (w *Workspace) editSky() {
@@ -241,7 +257,7 @@ func (w *Workspace) editSky() {
 		if f.ID == "skyInterval" {
 			n, err := strconv.Atoi(text)
 			if err != nil {
-				w.status("Enter a whole number of frames.")
+				w.status(w.Host.Messages.Label("editor.lightstatus.enterAWholeNumberOfFrames", "Enter a whole number of frames."))
 				return
 			}
 			s.Interval = n
@@ -290,10 +306,14 @@ func (w *Workspace) refreshSky(s lighting.Skylight) {
 	for i, x := range []float32{s.Intensity, s.Strength, s.Distance, s.Indoor, s.Outdoor, s.Transmission, float32(s.Color[0]), float32(s.Color[1]), float32(s.Color[2]), float32(s.Interval), s.ScreenRadius, s.ScreenStrength} {
 		w.refreshNumber(skyNumbers[i].ID, matrix.Float(x))
 	}
-	msg := fmt.Sprintf("%d KiB per frame slot", s.SlotBytes()/1024)
+	size := s.SlotBytes() / 1024
+	msg := fmt.Sprintf("%d KiB per frame slot", size)
+	if w.Host.Messages.Locale() != "" {
+		msg = w.Host.Messages.Format("editor.lightstatus.slotSize", localization.Args{"size": size})
+	}
 	stage, platform := w.scope()
 	if s.Mode == "baked" && !w.config.BakeFor(stage, platform).Matches(s) {
-		msg = "Bake needed for this stage and grid."
+		msg = w.Host.Messages.Label("editor.lightstatus.bakeNeeded", "Bake needed for this stage and grid.")
 	}
 	w.el("skyCost").InnerLabel().SetText(msg)
 }
@@ -314,7 +334,7 @@ func (w *Workspace) Open() {
 		w.config, w.base = w.Host.LightingProfiles, v.SavedLighting
 		w.selectEffective(w.config)
 		w.refresh()
-		w.status("Live preview. Save to apply to the game.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.livePreviewSaveToApplyToThe", "Live preview. Save to apply to the game."))
 	}
 	v.OnLightingChange = func(c lighting.Config, saved bool) {
 		if saved {
@@ -322,7 +342,7 @@ func (w *Workspace) Open() {
 		}
 		w.selectEffective(c)
 		w.commit(c)
-		w.status("Lighting updated by automation")
+		w.status(w.Host.Messages.Label("editor.lightstatus.lightingUpdatedByAutomation", "Lighting updated by automation"))
 	}
 	v.OnGIPreview = func(platform string, preview *lighting.GIBake) {
 		w.selectScope(v.Manager().StageId(), platform)
@@ -330,7 +350,7 @@ func (w *Workspace) Open() {
 		w.probes.preview, w.probes.pending = preview, 0
 		w.previewGI()
 		w.probeSummary(preview)
-		w.probeMessage("Temporary preview. Bake production to save.")
+		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.temporaryPreviewBakeProductionToSave", "Temporary preview. Bake production to save."))
 	}
 }
 
@@ -341,9 +361,9 @@ func (w *Workspace) requestReload() {
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Discard unsaved lighting changes?",
-		Description: "Reloading from disk will discard your lighting preview and clear undo and redo history.",
-		ConfirmText: "Discard and reload", CancelText: "Cancel",
+		Title:       w.Host.Messages.Label("editor.lightstatus.discardUnsavedLightingChanges", "Discard unsaved lighting changes?"),
+		Description: w.Host.Messages.Label("editor.lightstatus.reloadingFromDiskWillDiscardYourLighting", "Reloading from disk will discard your lighting preview and clear undo and redo history."),
+		ConfirmText: w.Host.Messages.Label("editor.lightstatus.discardAndReload", "Discard and reload"), CancelText: w.Host.Messages.Label("editor.lightstatus.cancel", "Cancel"),
 		OnCancel: w.ed.FocusInterface,
 		OnConfirm: func() {
 			w.ed.FocusInterface()
@@ -370,8 +390,8 @@ func (w *Workspace) reload() {
 	w.Host.LightingProfiles = c
 	w.selectEffective(c)
 	w.refresh()
-	w.probeMessage("Inspect coverage before baking.")
-	w.status("Preview live. Save to apply to the game.")
+	w.probeMessage(w.Host.Messages.Label("editor.lightstatus.inspectCoverageBeforeBaking", "Inspect coverage before baking."))
+	w.status(w.Host.Messages.Label("editor.lightstatus.previewLiveSaveToApplyToThe", "Preview live. Save to apply to the game."))
 }
 func (w *Workspace) Blur() {
 	w.tooltips.Hide()
@@ -441,7 +461,7 @@ func (w *Workspace) refresh() {
 	w.el("debug").UI.ToSelect().PickOptionWithoutEvent(slices.Index(debugModes, p.Debug))
 	w.previewGI()
 	if stage == "" && w.el("stage").UI.ToCheckbox().IsChecked() {
-		w.status("Save the stage before adding an override.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.saveTheStageBeforeAddingAnOverride", "Save the stage before adding an override."))
 	}
 }
 func (w *Workspace) editStreaming() {
@@ -475,7 +495,7 @@ func (w *Workspace) edit() {
 		if f.ID == "pages" {
 			n, err := strconv.Atoi(value)
 			if err != nil {
-				w.status("Enter a whole number of pages.")
+				w.status(w.Host.Messages.Label("editor.lightstatus.enterAWholeNumberOfPages", "Enter a whole number of pages."))
 				return
 			}
 			p.Pages = n
@@ -506,7 +526,7 @@ func (w *Workspace) edit() {
 func (w *Workspace) change(p lighting.Profile, remove bool) {
 	s, t := w.scope()
 	if s == "" && w.el("stage").UI.ToCheckbox().IsChecked() {
-		w.status("Save the stage first.")
+		w.status(w.Host.Messages.Label("editor.lightstatus.saveTheStageFirst", "Save the stage first."))
 		return
 	}
 	w.commit(w.config.With(s, t, p, remove))
@@ -519,7 +539,7 @@ func (w *Workspace) commit(c lighting.Config) {
 	w.redo = nil
 	w.config = c
 	w.refresh()
-	w.status("Unsaved preview")
+	w.status(w.Host.Messages.Label("editor.lightstatus.unsavedPreview", "Unsaved preview"))
 }
 func (w *Workspace) restore(from, to *[]lighting.Config) {
 	if len(*from) == 0 {
@@ -530,7 +550,7 @@ func (w *Workspace) restore(from, to *[]lighting.Config) {
 	w.config = (*from)[i]
 	*from = (*from)[:i]
 	w.refresh()
-	w.status("Review and save to apply")
+	w.status(w.Host.Messages.Label("editor.lightstatus.reviewAndSaveToApply", "Review and save to apply"))
 }
 func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 	if !w.invalid && reflect.DeepEqual(w.Host.LightingProfiles, w.ed.StageView().SavedLighting) {
@@ -563,9 +583,9 @@ func (w *Workspace) save() error {
 		w.status(err.Error())
 		return err
 	}
-	w.status("Saved game lighting")
+	w.status(w.Host.Messages.Label("editor.lightstatus.savedGameLighting", "Saved game lighting"))
 	if w.stop != nil && w.probes.preview == nil {
-		w.probeMessage("Lighting saved.")
+		w.probeMessage(w.Host.Messages.Label("editor.lightstatus.lightingSaved", "Lighting saved."))
 	}
 	return nil
 }
@@ -612,7 +632,7 @@ func (w *Workspace) Update(dt float64) {
 			deferred += int(c.Deferred)
 		}
 		if !t.Supported || t.Sequence == 0 || t.Duration == 0 {
-			w.el("timing").InnerLabel().SetText("Waiting for GPU timestamps")
+			w.el("timing").InnerLabel().SetText(w.Host.Messages.Label("editor.lightstatus.waitingForGpuTimestamps", "Waiting for GPU timestamps"))
 			return
 		}
 		if w.el("postTab").HasClass("active") {
@@ -622,14 +642,15 @@ func (w *Workspace) Update(dt float64) {
 					cameraMS += float64(pass.Duration) / 1e6
 				}
 			}
-			label := "No camera passes timed"
+			label := w.Host.Messages.Label("editor.lightstatus.noCamera", "No camera passes timed")
 			if cameraMS > 0 {
-				label = fmt.Sprintf("%.2f ms camera passes", cameraMS)
+				label = w.Host.Messages.Format("editor.lightstatus.cameraTiming", localization.Args{"time": fmt.Sprintf("%.2f", cameraMS)})
 			}
 			w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %s", platform, float64(t.Duration)/1e6, label))
 			return
 		}
-		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %d pages   /   %d cached   /   %d deferred   /   depth %d MiB   /   sky %d KiB   /   %d probes updated", platform, float64(t.Duration)/1e6, t.ShadowPagesUpdated, cached, deferred, w.config.CapacityFor(platform)*32, t.Skylight.BufferBytes/1024, t.Skylight.Updated))
+		detail := w.Host.Messages.Format("editor.lightstatus.timings", localization.Args{"pages": t.ShadowPagesUpdated, "cached": cached, "deferred": deferred, "depth": w.config.CapacityFor(platform) * 32, "sky": t.Skylight.BufferBytes / 1024, "probes": t.Skylight.Updated})
+		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %s", platform, float64(t.Duration)/1e6, detail))
 	}
 }
 

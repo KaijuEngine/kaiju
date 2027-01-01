@@ -52,8 +52,8 @@ func (w *Workspace) resetLayout() {
 	s := &w.probes
 	s.issues, s.issue, s.inspected = nil, 0, false
 	s.classes, s.offset = nil, 0
-	w.el("bakeLayout").InnerLabel().SetText("Inspect the planned layout before tracing.")
-	w.el("bakeEntities").InnerLabel().SetText("Inspect layout to list contributors.")
+	w.el("bakeLayout").InnerLabel().SetText(w.Host.Messages.Label("editor.lightstatus.inspectThePlannedLayoutBeforeTracing", "Inspect the planned layout before tracing."))
+	w.el("bakeEntities").InnerLabel().SetText(w.Host.Messages.Label("editor.lightstatus.inspectLayoutToListContributors", "Inspect layout to list contributors."))
 	w.el("bakeContributorNav").UI.Hide()
 	w.ed.StageView().HideProbeLayout()
 	w.refreshIssues()

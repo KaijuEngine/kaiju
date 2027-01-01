@@ -7,6 +7,7 @@ import (
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/localization"
 )
 
 func (w *Workspace) newSourcePath(name string) string {
@@ -80,7 +81,7 @@ func (w *Workspace) watchTerrainAsset() {
 		}
 		if w.opened {
 			w.showDocument()
-			w.status("Editing " + w.session.Path)
+			w.status(terrainText{w.messages()}.Format("editor.terrain.editingPath", "Editing {path}", localization.Args{"path": w.session.Path}))
 		}
 	})
 	w.stopWatchingAsset = func() { renamed.Remove(token) }

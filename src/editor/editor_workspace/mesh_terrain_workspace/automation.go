@@ -7,6 +7,7 @@ import (
 
 	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
@@ -123,7 +124,7 @@ func (w *Workspace) ShowTerrain(path, name string) error {
 		return err
 	}
 	w.replace(next)
-	w.status("Opened " + next.Doc.Name)
+	w.status(terrainText{w.messages()}.Format("editor.terrain.openedName", "Opened {name}", localization.Args{"name": next.Doc.Name}))
 	return nil
 }
 
@@ -229,9 +230,9 @@ func (w *Workspace) commitTerrain(draft *mt.Session) error {
 		w.view.frame()
 	}
 	if detached {
-		w.status("The selected operation changed. Your settings are still here. Load a row before updating.")
+		w.status(w.messages().Label("editor.terrain.theSelectedOperationChangedYourSettingsAre", "The selected operation changed. Your settings are still here. Load a row before updating."))
 	} else {
-		w.status("Applied terrain edits.")
+		w.status(w.messages().Label("editor.terrain.appliedTerrainEdits", "Applied terrain edits."))
 	}
 	return nil
 }

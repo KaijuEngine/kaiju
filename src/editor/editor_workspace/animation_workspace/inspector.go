@@ -34,14 +34,14 @@ func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
 		"mapSlot":          func(*document.Element) { w.mapTarget(true) },
 		"assignClip": func(*document.Element) {
 			if w.Dirty() || w.asset.ID == "" {
-				w.message("Save the clip before assigning it to Stage")
+				w.message(w.messages().Label("editor.anim.saveTheClipBeforeAssigningItTo", "Save the clip before assigning it to Stage"))
 				return
 			}
 			if err := w.assign(); err != nil {
 				w.fail(err)
 				return
 			}
-			w.message("Assigned. Save Stage to keep this player and its bindings.")
+			w.message(w.messages().Label("editor.anim.assignedSaveStageToKeepThisPlayer", "Assigned. Save Stage to keep this player and its bindings."))
 		},
 		"changeSpace": func(e *document.Element) { w.absolute = e.UI.ToSelect().Value() == "absolute" },
 		"pickField": func(e *document.Element) {
@@ -70,7 +70,7 @@ func (w *Workspace) clipSettings(e *document.Element) {
 	dur, e1 := animParse(w.el("duration").UI.ToInput().Text())
 	fps, e2 := animParse(w.el("fps").UI.ToInput().Text())
 	if name == "" || e1 != nil || e2 != nil || fps <= 0 || dur <= 0 {
-		w.message("Enter a name, positive duration in seconds and positive frame rate")
+		w.message(w.messages().Label("editor.anim.enterANamePositiveDurationInSeconds", "Enter a name, positive duration in seconds and positive frame rate"))
 		w.changed()
 		return
 	}
@@ -100,7 +100,7 @@ func (w *Workspace) chooseTarget(slot string) bool {
 func (w *Workspace) mapTarget(add bool) {
 	id := w.el("entity").UI.ToSelect().Value()
 	if id == "" {
-		w.message("Choose a Stage entity to bind")
+		w.message(w.messages().Label("editor.anim.chooseAStageEntityToBind", "Choose a Stage entity to bind"))
 		return
 	}
 	slot := ""
@@ -110,7 +110,7 @@ func (w *Workspace) mapTarget(add bool) {
 	if add {
 		slot = strings.TrimSpace(w.el("newSlot").UI.ToInput().Text())
 		if animation.NormalizeTarget(slot) == "" {
-			w.message("Enter a target name other than self")
+			w.message(w.messages().Label("editor.anim.enterATargetNameOtherThanSelf", "Enter a target name other than self"))
 			return
 		}
 	}
@@ -122,7 +122,7 @@ func (w *Workspace) mapTarget(add bool) {
 	w.selected = -1
 	w.chooseTarget(slot)
 	w.setInput("newSlot", "")
-	w.message("Preview binding updated. Assign to Stage to apply.")
+	w.message(w.messages().Label("editor.anim.previewBindingUpdatedAssignToStageTo", "Preview binding updated. Assign to Stage to apply."))
 }
 
 func (w *Workspace) selectTrack(index int) {
@@ -161,7 +161,7 @@ func (w *Workspace) refreshInspector() {
 		state.firstEntity = first
 		picker := w.el("entity").UI.ToSelect()
 		picker.ClearOptions()
-		picker.AddOption("Choose a Stage entity", "")
+		picker.AddOption(w.messages().Label("editor.anim.chooseAStageEntity", "Choose a Stage entity"), "")
 		for _, e := range w.entities {
 			picker.AddOption(e.Name+"  ·  "+e.ID[:min(len(e.ID), 8)], e.ID)
 		}
@@ -211,7 +211,7 @@ func (w *Workspace) refreshInspector() {
 			state.field = firstField
 		}
 		if firstField < 0 {
-			fields.AddOption("No animatable Go fields", "")
+			fields.AddOption(w.messages().Label("editor.anim.noAnimatableGoFields", "No animatable Go fields"), "")
 			fields.PickOptionWithoutEvent(0)
 		}
 		for _, id := range []string{"property", "fieldValue", "fieldKey"} {
@@ -226,7 +226,7 @@ func (w *Workspace) refreshInspector() {
 			state.event = 0
 		}
 		if len(t.Events) == 0 {
-			events.AddOption("No Go events exposed", "")
+			events.AddOption(w.messages().Label("editor.anim.noGoEventsExposed", "No Go events exposed"), "")
 		}
 		for _, id := range []string{"event", "addCue", "reverseCue"} {
 			w.el(id).UI.SetDisabled(len(t.Events) == 0)

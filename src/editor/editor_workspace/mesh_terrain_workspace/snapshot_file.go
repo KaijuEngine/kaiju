@@ -17,11 +17,11 @@ import (
 // material and accepted history remain with the live terrain document.
 func (w *Workspace) snapshotFile(kind string, save bool) {
 	if w.proposal != nil {
-		w.status("Accept or discard the AI proposal first.")
+		w.status(w.messages().Label("editor.terrain.acceptOrDiscardTheAIProposalFirst", "Accept or discard the AI proposal first."))
 		return
 	}
 	if save && (kind == "source" && w.op.Source == nil || kind == "raster" && w.op.Raster == nil) {
-		w.status("Load a mesh or raster before exporting.")
+		w.status(w.messages().Label("editor.terrain.loadAMeshOrRasterBeforeExporting", "Load a mesh or raster before exporting."))
 		return
 	}
 	var file string

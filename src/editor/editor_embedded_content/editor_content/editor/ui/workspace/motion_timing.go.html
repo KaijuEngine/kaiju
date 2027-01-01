@@ -1,51 +1,51 @@
 <div class="mtRow">
-    <button id="mtView" onclick="mtCommand" class="hint" title="Toggle selected tracks or all objects. Click an object row to fold its tracks.">Selection</button>
+    <button id="mtView" onclick="mtCommand" class="hint" title="{{t "editor.motion.toggleSelectedTracksOrAllObjectsClick" "Toggle selected tracks or all objects. Click an object row to fold its tracks."}}">{{t "editor.motion.selection" "Selection"}}</button>
     <button id="mtMinus" onclick="mtCommand">-</button>
-    <button id="mtFit" onclick="mtCommand">Fit</button>
+    <button id="mtFit" onclick="mtCommand">{{t "editor.anim.fit" "Fit"}}</button>
     <button id="mtPlus" onclick="mtCommand">+</button>
-    <input id="mtNewName" type="text" placeholder="Name" class="hint" title="Optional new moment or event ID"/>
-    <button id="mtMoment" onclick="mtCommand" class="hint" title="Mark the playhead and link tracks to this moment">+ Moment</button>
-    <button id="mtEvent" onclick="mtCommand" class="hint" title="Create a gameplay event on the selected moment or playhead">+ Event</button>
+    <input id="mtNewName" type="text" placeholder="{{t "editor.anim.name" "Name"}}" class="hint" title="{{t "editor.motion.optionalNewMomentOrEventId" "Optional new moment or event ID"}}"/>
+    <button id="mtMoment" onclick="mtCommand" class="hint" title="{{t "editor.motion.markThePlayheadAndLinkTracksTo" "Mark the playhead and link tracks to this moment"}}">{{t "editor.motion.addMoment" "+ Moment"}}</button>
+    <button id="mtEvent" onclick="mtCommand" class="hint" title="{{t "editor.motion.createAGameplayEventOnTheSelected" "Create a gameplay event on the selected moment or playhead"}}">{{t "editor.motion.addEvent" "+ Event"}}</button>
     <span class="mtGrow"></span>
     <select id="mtProperty"></select>
-    <button id="mtAdd" onclick="mtCommand" class="hint" title="Animate the selected object at the playhead">+ Track</button>
-    <button id="mtCopy" onclick="mtCommand" class="hint" title="Copy this track, including its anchors and bindings">Copy</button>
-    <button id="mtPaste" onclick="mtCommand" class="hint" title="Paste motion onto selected objects">Paste</button>
-    <button id="mtDelete" onclick="mtCommand" class="hint" title="Remove selected track, moment or event">Delete</button>
+    <button id="mtAdd" onclick="mtCommand" class="hint" title="{{t "editor.motion.animateTheSelectedObjectAtThePlayhead" "Animate the selected object at the playhead"}}">{{t "editor.motion.addTrack" "+ Track"}}</button>
+    <button id="mtCopy" onclick="mtCommand" class="hint" title="{{t "editor.motion.copyThisTrackIncludingItsAnchorsAnd" "Copy this track, including its anchors and bindings"}}">{{t "editor.motion.copy" "Copy"}}</button>
+    <button id="mtPaste" onclick="mtCommand" class="hint" title="{{t "editor.motion.pasteMotionOntoSelectedObjects" "Paste motion onto selected objects"}}">{{t "editor.motion.paste" "Paste"}}</button>
+    <button id="mtDelete" onclick="mtCommand" class="hint" title="{{t "editor.motion.removeSelectedTrackMomentOrEvent" "Remove selected track, moment or event"}}">{{t "editor.anim.delete" "Delete"}}</button>
 </div>
 <div id="mtStage">
     <div id="mtChart" onmousedown="mtPress" onmousewheel="mtWheel"></div>
     <div id="mtHead"><div id="mtGrip"></div></div>
 </div>
 <div class="mtRow">
-    <span id="mtLabel" class="mtGrow">Add a moment or select a track</span>
-    <span id="mtStartLabel">Start</span>
-    <input id="mtStart" type="text" onsubmit="mtEdit" class="hint" title="Absolute seconds, preserving the link to a moment"/>
-    <span>Duration</span>
-    <input id="mtDuration" type="text" onsubmit="mtEdit" class="hint" title="Stretch the track, including its keys"/>
-    <select id="mtUnit" onchange="mtEdit" class="hint" title="Animate the whole object or stagger its letters or words">
-        <option value="whole">Whole</option>
-        <option value="glyph">Letters</option>
-        <option value="glyph-reverse">Letters rev</option>
-        <option value="word">Words</option>
-        <option value="word-reverse">Words rev</option>
+    <span id="mtLabel" class="mtGrow">{{t "editor.motion.addAMomentOrSelectATrack" "Add a moment or select a track"}}</span>
+    <span id="mtStartLabel">{{t "editor.motion.start" "Start"}}</span>
+    <input id="mtStart" type="text" onsubmit="mtEdit" class="hint" title="{{t "editor.motion.absoluteSecondsPreservingTheLinkToA" "Absolute seconds, preserving the link to a moment"}}"/>
+    <span>{{t "editor.anim.duration" "Duration"}}</span>
+    <input id="mtDuration" type="text" onsubmit="mtEdit" class="hint" title="{{t "editor.motion.stretchTheTrackIncludingItsKeys" "Stretch the track, including its keys"}}"/>
+    <select id="mtUnit" onchange="mtEdit" class="hint" title="{{t "editor.motion.animateTheWholeObjectOrStaggerIts" "Animate the whole object or stagger its letters or words"}}">
+        <option value="whole">{{t "editor.motion.whole" "Whole"}}</option>
+        <option value="glyph">{{t "editor.motion.letters" "Letters"}}</option>
+        <option value="glyph-reverse">{{t "editor.motion.lettersRev" "Letters rev"}}</option>
+        <option value="word">{{t "editor.motion.words" "Words"}}</option>
+        <option value="word-reverse">{{t "editor.motion.wordsRev" "Words rev"}}</option>
     </select>
-    <button id="mtSpreadHandle" onmousedown="mtPress" class="hint" title="Drag to spread letters, words or selected objects through time">Spread</button>
-    <input id="mtSpread" type="text" onsubmit="mtEdit" class="hint" title="First to last start, in seconds"/>
-    <select id="mtLink" onchange="mtEdit" class="hint" title="Pin the start or end to a moment. Edit Start to adjust the offset."></select>
+    <button id="mtSpreadHandle" onmousedown="mtPress" class="hint" title="{{t "editor.motion.dragToSpreadLettersWordsOrSelected" "Drag to spread letters, words or selected objects through time"}}">{{t "editor.motion.spread" "Spread"}}</button>
+    <input id="mtSpread" type="text" onsubmit="mtEdit" class="hint" title="{{t "editor.motion.firstToLastStartInSeconds" "First to last start, in seconds"}}"/>
+    <select id="mtLink" onchange="mtEdit" class="hint" title="{{t "editor.motion.pinTheStartOrEndToA" "Pin the start or end to a moment. Edit Start to adjust the offset."}}"></select>
 </div>
 <div class="mtRow">
-    <input id="mtName" type="text" onsubmit="mtEdit" class="hint" title="Display name"/>
-    <button id="mtPrev" onclick="mtCommand" class="hint" title="Previous key">Prev</button>
-    <span id="mtKey">Key</span>
-    <button id="mtNext" onclick="mtCommand" class="hint" title="Next key">Next</button>
-    <span>Time</span><input id="mtAt" type="text" onsubmit="mtEdit" class="hint" title="Seconds from the start of this track"/>
-    <span id="mtValueLabel">Value</span><input id="mtValue" type="text" onsubmit="mtEdit" class="hint" title="Number, #hex or $parameter"/>
-    <span id="mtXLabel" class="moOff">X</span><input id="mtX" type="text" onsubmit="mtEdit" class="hint moOff" title="Key X value or $parameter"/>
-    <span id="mtYLabel" class="moOff">Y</span><input id="mtY" type="text" onsubmit="mtEdit" class="hint moOff" title="Key Y value or $parameter"/>
-    <select id="mtEase" onchange="mtEdit" class="hint" title="Outgoing segment easing"></select>
-    <button id="mtInsert" onclick="mtCommand" class="hint" title="Sample at the playhead, even beyond either end. Or double-click a lane.">+ Key</button>
-    <button id="mtDrop" onclick="mtCommand" class="hint" title="Remove this key">- Key</button>
-    <button id="mtUnlink" onclick="mtCommand" class="hint moOff" title="Replace this key's time and value bindings with their current values">Unlink</button>
+    <input id="mtName" type="text" onsubmit="mtEdit" class="hint" title="{{t "editor.motion.displayName" "Display name"}}"/>
+    <button id="mtPrev" onclick="mtCommand" class="hint" title="{{t "editor.motion.previousKey" "Previous key"}}">{{t "editor.motion.prev" "Prev"}}</button>
+    <span id="mtKey">{{t "editor.anim.key" "Key"}}</span>
+    <button id="mtNext" onclick="mtCommand" class="hint" title="{{t "editor.motion.nextKey" "Next key"}}">{{t "editor.anim.next" "Next"}}</button>
+    <span>{{t "editor.motion.time" "Time"}}</span><input id="mtAt" type="text" onsubmit="mtEdit" class="hint" title="{{t "editor.motion.secondsFromTheStartOfThisTrack" "Seconds from the start of this track"}}"/>
+    <span id="mtValueLabel">{{t "editor.anim.value" "Value"}}</span><input id="mtValue" type="text" onsubmit="mtEdit" class="hint" title="{{t "editor.motion.numberHexOrParameter" "Number, #hex or $parameter"}}"/>
+    <span id="mtXLabel" class="moOff">X</span><input id="mtX" type="text" onsubmit="mtEdit" class="hint moOff" title="{{t "editor.motion.keyXValueOrParameter" "Key X value or $parameter"}}"/>
+    <span id="mtYLabel" class="moOff">Y</span><input id="mtY" type="text" onsubmit="mtEdit" class="hint moOff" title="{{t "editor.motion.keyYValueOrParameter" "Key Y value or $parameter"}}"/>
+    <select id="mtEase" onchange="mtEdit" class="hint" title="{{t "editor.motion.outgoingSegmentEasing" "Outgoing segment easing"}}"></select>
+    <button id="mtInsert" onclick="mtCommand" class="hint" title="{{t "editor.motion.sampleAtThePlayheadEvenBeyondEither" "Sample at the playhead, even beyond either end. Or double-click a lane."}}">{{t "editor.motion.addKey" "+ Key"}}</button>
+    <button id="mtDrop" onclick="mtCommand" class="hint" title="{{t "editor.motion.removeThisKey" "Remove this key"}}">{{t "editor.motion.removeKey" "- Key"}}</button>
+    <button id="mtUnlink" onclick="mtCommand" class="hint moOff" title="{{t "editor.motion.replaceThisKeySTimeAndValue" "Replace this key's time and value bindings with their current values"}}">{{t "editor.motion.unlink" "Unlink"}}</button>
     <span class="mtGrow"></span>
 </div>

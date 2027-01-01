@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -206,8 +207,8 @@ func (w *Workspace) ShareVariation(name string, data []byte) error {
 	if err := w.pinVariation(name, data, "Agent"); err != nil {
 		return err
 	}
-	w.element("openGallery").InnerLabel().SetText(fmt.Sprintf("Gallery (%d)", len(w.gallery.variants)))
-	w.message("Variation ready in Gallery · " + name)
+	w.element("openGallery").InnerLabel().SetText(fmt.Sprintf("%s (%d)", w.Host.Messages.Label("editor.vfx.gallery", "Gallery"), len(w.gallery.variants)))
+	w.message(w.Host.Messages.Label("editor.vfx.variationReadyInGallery", "Variation ready in Gallery") + " · " + name)
 	return nil
 }
 
@@ -266,9 +267,9 @@ func (w *Workspace) closeGallery() {
 		w.Doc.SetElementClasses(w.element("vfxView"), "preview", "expanded")
 	}
 	*g = galleryState{variants: g.variants}
-	label := "Gallery"
+	label := w.Host.Messages.Label("editor.vfx.gallery", "Gallery")
 	if len(g.variants) > 0 {
-		label = fmt.Sprintf("Gallery (%d)", len(g.variants))
+		label = fmt.Sprintf("%s (%d)", w.Host.Messages.Label("editor.vfx.gallery", "Gallery"), len(g.variants))
 	}
 	w.element("openGallery").InnerLabel().SetText(label)
 	w.poll = 0
@@ -304,21 +305,25 @@ func (w *Workspace) galleryList(variations bool, index int) {
 	w.element("galleryVariants").UI.SetDisabled(variations)
 	w.highlight(w.element("galleryPresets"), "grow", "active", !variations)
 	w.highlight(w.element("galleryVariants"), "grow", "active", variations)
-	w.element("galleryCount").InnerLabel().SetText(fmt.Sprintf("%d effects · %d/%d pinned", len(g.list), len(g.variants), galleryLimit))
+	if w.Host.Messages != nil {
+		w.element("galleryCount").InnerLabel().SetText(w.Host.Messages.Format("editor.vfx.gallery.count", localization.Args{"effects": len(g.list), "pinned": len(g.variants), "limit": galleryLimit}))
+	} else {
+		w.element("galleryCount").InnerLabel().SetText(fmt.Sprintf("%d effects · %d/%d pinned", len(g.list), len(g.variants), galleryLimit))
+	}
 	w.element("galleryDiscard").UI.SetDisabled(!variations || len(g.list) == 0)
 	w.element("galleryUse").UI.SetDisabled(len(g.list) == 0)
 	w.element("galleryCompare").UI.SetDisabled(len(g.list) == 0 || !variations)
 	w.element("galleryCompare").UI.SetVisibility(variations && len(g.list) > 0)
 	w.element("galleryDiscard").UI.SetVisibility(variations && len(g.list) > 0)
-	use := "Open preset"
+	use := w.Host.Messages.Label("editor.vfx.openPreset", "Open preset")
 	if variations {
-		use = "Apply variation"
+		use = w.Host.Messages.Label("editor.vfx.applyVariation", "Apply variation")
 	}
 	w.element("galleryUse").InnerLabel().SetText(use)
 	cards := w.element("galleryCards")
 	for i, row := range w.rows(cards, len(g.list)) {
 		e := &g.list[i]
-		row.SetAttribute("title", "Preview "+e.name+". "+e.description)
+		row.SetAttribute("title", w.Host.Messages.Label("editor.vfx.preview", "Preview")+" "+e.name+". "+e.description)
 		row.Children[0].UIPanel.SetColor(matrix.ColorBlack())
 		row.Children[1].Children[0].InnerLabel().SetText(e.name)
 		row.Children[1].Children[1].InnerLabel().SetText(fmt.Sprintf("%s   %.2f s", e.category, e.at))
@@ -326,9 +331,9 @@ func (w *Workspace) galleryList(variations bool, index int) {
 	w.Doc.ApplyStyles()
 	cards.UIPanel.ResetScroll()
 	if len(g.list) == 0 {
-		w.element("galleryTitle").InnerLabel().SetText("No pinned variations")
-		w.element("gallerySummary").InnerLabel().SetText("Pin your draft or ask an agent to share a variation.")
-		w.galleryStatus("Pin draft keeps a temporary copy in this workspace. Save an effect to keep it on disk.")
+		w.element("galleryTitle").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.noPinnedVariations", "No pinned variations"))
+		w.element("gallerySummary").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.pinYourDraftOrAskAn", "Pin your draft or ask an agent to share a variation."))
+		w.galleryStatus(w.Host.Messages.Label("editor.vfx.gallery.pinHelp", "Pin draft keeps a temporary copy in this workspace. Save an effect to keep it on disk."))
 		w.galleryNoPreview()
 		return
 	}
@@ -343,7 +348,7 @@ func (w *Workspace) galleryNoPreview() {
 		w.element(id).InnerLabel().SetText("")
 	}
 	w.element("galleryScrub").UI.ToSlider().SetValueWithoutEvent(0)
-	w.element("galleryPlay").InnerLabel().SetText("Play")
+	w.element("galleryPlay").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.play", "Play"))
 	w.element("galleryUse").UI.SetDisabled(true)
 }
 
@@ -375,7 +380,7 @@ func (w *Workspace) galleryPreview(draft bool, seconds float64) {
 	entry := g.list[g.selected]
 	data, title := entry.data, entry.name
 	if draft {
-		data, title = w.model.Data(), "Working draft · "+w.model.Effect().Name
+		data, title = w.model.Data(), w.Host.Messages.Label("editor.vfx.workingDraft", "Working draft")+" · "+w.model.Effect().Name
 	}
 	e, p, err := vfx.DecodePlan(data)
 	var next *effects.Playback
@@ -387,7 +392,7 @@ func (w *Workspace) galleryPreview(draft bool, seconds float64) {
 	if err != nil {
 		w.capture.Close()
 		w.galleryNoPreview()
-		w.element("galleryTitle").InnerLabel().SetText("Preview unavailable")
+		w.element("galleryTitle").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.previewUnavailable", "Preview unavailable"))
 		w.element("gallerySummary").InnerLabel().SetText(entry.description)
 		w.galleryStatus(err.Error())
 		return
@@ -405,27 +410,31 @@ func (w *Workspace) galleryPreview(draft bool, seconds float64) {
 	c.player.seek(seconds)
 	w.galleryView()
 	w.element("galleryTitle").InnerLabel().SetText(title)
-	label := "Show draft"
+	label := w.Host.Messages.Label("editor.vfx.showDraft", "Show draft")
 	if draft {
-		label = "Show variation"
+		label = w.Host.Messages.Label("editor.vfx.showVariation", "Show variation")
 	}
 	w.element("galleryCompare").InnerLabel().SetText(label)
 	unchanged := g.variations && bytes.Equal(entry.data, w.model.Data())
 	w.element("galleryUse").UI.SetDisabled(draft || unchanged)
 	if g.variations {
-		label := "Apply variation"
+		label := w.Host.Messages.Label("editor.vfx.applyVariation", "Apply variation")
 		if unchanged {
-			label = "Current draft"
+			label = w.Host.Messages.Label("editor.vfx.currentDraft", "Current draft")
 		}
 		w.element("galleryUse").InnerLabel().SetText(label)
 	}
-	overdraw := "Overdraw"
+	overdraw := w.Host.Messages.Label("editor.vfx.overdraw", "Overdraw")
 	if g.overdraw {
-		overdraw = "Full color"
+		overdraw = w.Host.Messages.Label("editor.vfx.fullColor", "Full color")
 	}
 	w.element("galleryOverdraw").InnerLabel().SetText(overdraw)
 	w.element("gallerySummary").InnerLabel().SetText(entry.description)
-	w.element("galleryCapacity").InnerLabel().SetText(fmt.Sprintf("%d layers · %d slots", p.Layers(), p.RenderCapacity()))
+	if w.Host.Messages != nil {
+		w.element("galleryCapacity").InnerLabel().SetText(w.Host.Messages.Format("editor.vfx.gallery.capacity", localization.Args{"layers": p.Layers(), "slots": p.RenderCapacity()}))
+	} else {
+		w.element("galleryCapacity").InnerLabel().SetText(fmt.Sprintf("%d layers · %d slots", p.Layers(), p.RenderCapacity()))
+	}
 }
 
 func (w *Workspace) galleryView() {
@@ -441,11 +450,11 @@ func (w *Workspace) galleryView() {
 	g := &w.gallery
 	var center *matrix.Vec3
 	var span *matrix.Float
-	label := "Fit view"
+	label := w.Host.Messages.Label("editor.vfx.fitView", "Fit view")
 	if g.fit && g.span > 0 {
 		target := g.center.Add(w.origin)
 		center, span = &target, &g.span
-		label = "Reset view"
+		label = w.Host.Messages.Label("editor.vfx.resetView", "Reset view")
 	}
 	w.element("galleryFit").InnerLabel().SetText(label)
 	if err := c.SetView(&g.yaw, &pitch, span, center, w.element("galleryStudio").UI.ToSelect().Value(), nil, 1); err != nil {
@@ -482,7 +491,11 @@ func (w *Workspace) galleryUse() {
 	w.closeGallery()
 	w.changed()
 	w.frameEffect()
-	w.message("Applied " + item.name + " · Undo to restore your draft")
+	if w.Host.Messages != nil {
+		w.message(w.Host.Messages.Format("editor.vfx.gallery.applied", localization.Args{"name": item.name}))
+	} else {
+		w.message("Applied " + item.name + " · Undo to restore your draft")
+	}
 }
 
 func (w *Workspace) galleryClearStats() {
@@ -513,7 +526,7 @@ func (w *Workspace) galleryAnalyze() {
 	for i := range g.times {
 		g.times[i] = matrix.Round(end*float64(i)/frames/vfx.Tick) * vfx.Tick
 	}
-	w.galleryStatus("Sampling candidate motion…")
+	w.galleryStatus(w.Host.Messages.Label("editor.vfx.gallery.sampling", "Sampling candidate motion…"))
 	g.analysis.start([]galleryEntry{item}, base, g.times, g.yaw, w.element("galleryStudio").UI.ToSelect().Value(), w.capturePlayback())
 }
 
@@ -559,14 +572,18 @@ func (w *Workspace) galleryReport(r galleryResult) {
 	}
 	w.element("galleryFit").UI.SetDisabled(g.span <= 0)
 	w.element("galleryWorst").UI.SetDisabled(false)
-	w.element("galleryChange").InnerLabel().SetText(fmt.Sprintf("Mean change    %.2f%%", 100*report.MeanChange))
-	w.element("galleryFlicker").InnerLabel().SetText(fmt.Sprintf("Peak flicker    %.2f%%", 100*report.MaxFlicker))
+	w.element("galleryChange").InnerLabel().SetText(fmt.Sprintf("%s    %.2f%%", w.Host.Messages.Label("editor.vfx.meanChange", "Mean change"), 100*report.MeanChange))
+	w.element("galleryFlicker").InnerLabel().SetText(fmt.Sprintf("%s    %.2f%%", w.Host.Messages.Label("editor.vfx.peakFlicker", "Peak flicker"), 100*report.MaxFlicker))
 	if g.variations {
-		w.element("galleryDelta").InnerLabel().SetText(fmt.Sprintf("Image difference    %.2f%%", 100*r.sheet.Comparison.MaxError))
-		w.element("galleryMotion").InnerLabel().SetText(fmt.Sprintf("Motion difference    %.2f%%", 100*r.sheet.Comparison.MaxMotionError))
+		w.element("galleryDelta").InnerLabel().SetText(fmt.Sprintf("%s    %.2f%%", w.Host.Messages.Label("editor.vfx.imageDifference", "Image difference"), 100*r.sheet.Comparison.MaxError))
+		w.element("galleryMotion").InnerLabel().SetText(fmt.Sprintf("%s    %.2f%%", w.Host.Messages.Label("editor.vfx.motionDifference", "Motion difference"), 100*r.sheet.Comparison.MaxMotionError))
 	}
-	w.element("galleryRange").InnerLabel().SetText(fmt.Sprintf("Candidate · %d samples from 0 to %.2f s", len(g.times), g.times[len(g.times)-1]))
-	w.galleryStatus("Click a sample to seek. Diagnostics use authored defaults without project textures or cinematic shading.")
+	if w.Host.Messages != nil {
+		w.element("galleryRange").InnerLabel().SetText(w.Host.Messages.Format("editor.vfx.gallery.sampleRange", localization.Args{"samples": len(g.times), "end": fmt.Sprintf("%.2f", g.times[len(g.times)-1])}))
+	} else {
+		w.element("galleryRange").InnerLabel().SetText(fmt.Sprintf("Candidate · %d samples from 0 to %.2f s", len(g.times), g.times[len(g.times)-1]))
+	}
+	w.galleryStatus(w.Host.Messages.Label("editor.vfx.gallery.seekHelp", "Click a sample to seek. Diagnostics use authored defaults without project textures or cinematic shading."))
 }
 
 func (w *Workspace) updateGallery(dt float64) bool {
@@ -601,14 +618,18 @@ func (w *Workspace) updateGallery(dt float64) bool {
 		p.paused = !p.paused
 	}
 	p.update(dt, w.origin)
-	play := "Play"
+	play := w.Host.Messages.Label("editor.vfx.play", "Play")
 	if !p.paused {
-		play = "Pause"
+		play = w.Host.Messages.Label("editor.vfx.pause", "Pause")
 	}
 	w.element("galleryPlay").InnerLabel().SetText(play)
 	w.element("galleryScrub").UI.ToSlider().SetValueWithoutEvent(float32(p.seconds() / p.duration))
 	w.element("galleryTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s", p.seconds(), p.duration))
 	live, dropped := p.stats(-1)
-	w.element("galleryLive").InnerLabel().SetText(strconv.Itoa(live) + " live · " + strconv.FormatUint(dropped, 10) + " dropped")
+	if w.Host.Messages != nil {
+		w.element("galleryLive").InnerLabel().SetText(w.Host.Messages.Format("editor.vfx.gallery.live", localization.Args{"live": live, "dropped": dropped}))
+	} else {
+		w.element("galleryLive").InnerLabel().SetText(strconv.Itoa(live) + " live · " + strconv.FormatUint(dropped, 10) + " dropped")
+	}
 	return true
 }

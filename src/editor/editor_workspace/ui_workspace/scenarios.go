@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 )
 
 type scenarioState struct {
@@ -66,11 +67,11 @@ func (w *UIWorkspace) initScenarios() {
 	} {
 		w.element(id).UI.AddEvent(ui.EventTypeClick, func() {
 			if w.playing {
-				w.status("Pause playback first (F5).")
+				w.status(w.Host.Messages.Label("editor.studio.pausePlaybackFirstF5", "Pause playback first (F5)."))
 				return
 			}
 			if w.sc.run != nil {
-				w.status("Running scenarios. Click Render to cancel.")
+				w.status(w.Host.Messages.Label("editor.studio.runningScenariosClickRenderToCancel", "Running scenarios. Click Render to cancel."))
 				return
 			}
 			if err := fn(); err != nil {
@@ -110,7 +111,7 @@ func (w *UIWorkspace) resetScenarios() {
 	w.setInput("scSelector", "")
 	w.setInput("scProperty", "")
 	w.setInput("scIndices", "")
-	w.label("scReview", "Review")
+	w.label("scReview", w.Host.Messages.Label("editor.studio.review", "Review"))
 	if w.sc.open {
 		w.reloadSuite()
 	}
@@ -166,18 +167,18 @@ func (w *UIWorkspace) scenarioTarget() {
 	}
 	key, path := w.primary(), w.canvasPath()
 	if key == "" {
-		key = "Select a layer"
+		key = w.Host.Messages.Label("editor.studio.selectALayer", "Select a layer")
 	}
 	if path == "" {
-		path = "Select an element"
+		path = w.Host.Messages.Label("editor.studio.selectAnElement", "Select an element")
 	}
 	w.label("scLayer", key)
 	w.label("scTarget", path)
-	hint := "Play then pause to include input"
+	hint := w.Host.Messages.Label("editor.studio.playThenPauseToIncludeInput", "Play then pause to include input")
 	if n := len(w.play.recording); n > automation.StudioRecordingLimit {
-		hint = "Recording full. Render to restart."
+		hint = w.Host.Messages.Label("editor.studio.recordingFullRenderToRestart", "Recording full. Render to restart.")
 	} else if n > 0 {
-		hint = fmt.Sprintf("Includes %d recorded frames", n)
+		hint = w.Host.Messages.Format("editor.studio.infoIncludesTotalRecordedFrames", localization.Args{"total": n})
 	} else if w.sc.replay != nil {
 		hint = "Replay    " + w.sc.replay.Name
 	}
@@ -242,9 +243,9 @@ func (w *UIWorkspace) persistSuite(s automation.StudioSuite, name string) error 
 	w.refreshSuite()
 	w.updateTitle()
 	if w.sc.pending {
-		w.status("Pinned in memory. Save the screen to retain scenarios.")
+		w.status(w.Host.Messages.Label("editor.studio.pinnedInMemorySaveTheScreen", "Pinned in memory. Save the screen to retain scenarios."))
 	} else {
-		w.status("Saved scenario and review settings.")
+		w.status(w.Host.Messages.Label("editor.studio.savedScenarioAndReviewSettings", "Saved scenario and review settings."))
 	}
 	return nil
 }
@@ -258,16 +259,16 @@ func (w *UIWorkspace) refreshSuite() {
 			selected = i
 		}
 	}
-	w.scenarioOptions("scList", labels, selected, "No scenarios")
+	w.scenarioOptions("scList", labels, selected, w.Host.Messages.Label("editor.studio.noScenarios", "No scenarios"))
 	if len(labels) > 0 {
 		w.selectScenario(labels[selected])
 	} else {
 		w.selectScenario("")
 	}
 	w.refreshReview()
-	hint := "Save the screen to retain pinned scenarios."
+	hint := w.Host.Messages.Label("editor.studio.saveTheScreenToRetainPinned", "Save the screen to retain pinned scenarios.")
 	if w.draft != nil && w.draft.ID() != "" {
-		hint = "Pins, checks and review settings save immediately. Sample data and recorded input are stored in the project."
+		hint = w.Host.Messages.Label("editor.studio.pinsChecksAndReviewSettingsSave", "Pins, checks and review settings save immediately. Sample data and recorded input are stored in the project.")
 	}
 	w.label("scStorage", hint)
 }
@@ -281,9 +282,9 @@ func (w *UIWorkspace) atScenarioIndex() (automation.StudioScenario, bool) {
 func (w *UIWorkspace) selectScenario(name string) {
 	w.sc.name = name
 	s, ok := w.sc.suite.Find(name)
-	details := "Pin a scenario to begin"
+	details := w.Host.Messages.Label("editor.studio.pinAScenarioToBegin", "Pin a scenario to begin")
 	if ok {
-		details = fmt.Sprintf("%d x %d  /  %d checks", s.View.Width, s.View.Height, len(s.Requirements))
+		details = w.Host.Messages.Format("editor.studio.infoWidthXHeightTotalChecks", localization.Args{"width": s.View.Width, "height": s.View.Height, "total": len(s.Requirements)})
 		if w.sc.suite.Baselines[name] != "" {
 			details += "  /  image"
 		}
@@ -293,7 +294,7 @@ func (w *UIWorkspace) selectScenario(name string) {
 	for _, r := range s.Requirements {
 		rules = append(rules, requirementLabel(r))
 	}
-	w.scenarioOptions("scRules", rules, 0, "No requirements")
+	w.scenarioOptions("scRules", rules, 0, w.Host.Messages.Label("editor.studio.noRequirements", "No requirements"))
 }
 func requirementLabel(r automation.StudioRequirement) string {
 	label := strings.TrimSpace(strings.Join([]string{r.Kind, r.Path, r.Other, r.Property, r.Value}, " "))
@@ -343,7 +344,7 @@ func (w *UIWorkspace) pinScenario() error {
 
 func (w *UIWorkspace) confirmReview(title, description, action string, fn func() error) error {
 	w.ed.BlurInterface()
-	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{Title: title, Description: description, ConfirmText: action, CancelText: "Cancel", OnCancel: w.ed.FocusInterface, OnConfirm: func() {
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{Title: title, Description: description, ConfirmText: action, CancelText: w.Host.Messages.Label("editor.studio.cancel", "Cancel"), OnCancel: w.ed.FocusInterface, OnConfirm: func() {
 		w.ed.FocusInterface()
 		if err := fn(); err != nil {
 			w.status(err.Error())
@@ -359,7 +360,7 @@ func (w *UIWorkspace) deleteScenario() error {
 	if err := suite.Remove(name); err != nil {
 		return err
 	}
-	return w.confirmReview("Delete scenario?", name+" and all of its requirements will be removed.", "Delete", func() error { return w.persistSuite(suite, "") })
+	return w.confirmReview(w.Host.Messages.Label("editor.studio.deleteScenario", "Delete scenario?"), w.Host.Messages.Format("editor.studio.scenarioAndAllOfItsRequirements", localization.Args{"scenario": name}), w.Host.Messages.Label("editor.studio.delete", "Delete"), func() error { return w.persistSuite(suite, "") })
 }
 
 // Multi-selection stores authored keys. Prefer the exact occurrence the
@@ -448,7 +449,7 @@ func (w *UIWorkspace) keep(kind string) error {
 		return err
 	}
 	if kind == "remove" {
-		return w.confirmReview("Remove requirement?", w.element("scRules").UI.ToSelect().Name(), "Remove", func() error { return w.persistSuite(suite, s.Name) })
+		return w.confirmReview(w.Host.Messages.Label("editor.studio.removeRequirement", "Remove requirement?"), w.element("scRules").UI.ToSelect().Name(), w.Host.Messages.Label("editor.studio.remove", "Remove"), func() error { return w.persistSuite(suite, s.Name) })
 	}
 	return w.persistSuite(suite, s.Name)
 }

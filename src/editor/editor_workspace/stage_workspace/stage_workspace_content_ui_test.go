@@ -7,6 +7,7 @@ import (
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/windowing"
@@ -29,6 +30,7 @@ type shelfAssetWorkspace struct {
 func (v *shelfAssetWorkspace) DisplayName() string { return v.name }
 func (v *shelfAssetWorkspace) OpenAsset(id string) { v.opened = id }
 
+func (e *contentMenuTestEditor) Host() *engine.Host { return &engine.Host{} }
 func (e *contentMenuTestEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
 	v, ok := e.views[id]
 	return v, ok

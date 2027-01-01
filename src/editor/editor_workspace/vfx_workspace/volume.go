@@ -178,7 +178,7 @@ func (w *Workspace) handleVolumeInput() {
 	if m.Pressed(hid.MouseButtonLeft) {
 		resize := k.HasShift()
 		if resize && !radial(l.Emission.Shape) {
-			w.message("Resize paths and surfaces in Spawn")
+			w.message(w.Host.Messages.Label("editor.vfx.resizePathsAndSurfacesInSpawn", "Resize paths and surfaces in Spawn"))
 			return
 		}
 		for _, b := range l.Bindings {

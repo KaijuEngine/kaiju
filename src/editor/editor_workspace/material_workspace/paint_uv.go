@@ -127,7 +127,7 @@ func (info paintUVCheck) fit(mask ms.PaintMask) (ms.PaintMask, error) {
 func (w *Workspace) commitPaint(mask ms.PaintMask, samples []ms.ProbeResult, brush ms.Stroke, pressure []matrix.Float) {
 	x := &w.exploration
 	if x.busy {
-		w.status("Wait for the previous brush stroke.")
+		w.status(w.messages().Label("editor.material.controls.waitForThePreviousBrushStroke", "Wait for the previous brush stroke."))
 		return
 	}
 	// Inspector handlers can outlive a refresh and change their local stroke
@@ -146,7 +146,7 @@ func (w *Workspace) commitPaint(mask ms.PaintMask, samples []ms.ProbeResult, bru
 		// share it, even when the first one has been cancelled.
 		w.preview.paintUV = nil
 	}
-	w.status("Preparing painted mask…")
+	w.status(w.messages().Label("editor.material.controls.preparingPaintedMask", "Preparing painted mask…"))
 	go func() {
 		var err error
 		if len(samples) > 0 {
@@ -171,7 +171,7 @@ func (w *Workspace) commitPaint(mask ms.PaintMask, samples []ms.ProbeResult, bru
 			}
 			x.busy, x.paintJob = false, nil
 			if !w.active || w.inspector != "explore" || x.tool != "Paint" || x.layer != job.layer || w.preview.shape != shape || ms.Revision(w.state) != revision {
-				w.status("Surface changed. Repeat the gesture.")
+				w.status(w.messages().Label("editor.panel.surfaceChangedRepeatTheGesture", "Surface changed. Repeat the gesture."))
 				return
 			}
 			if len(samples) > 0 {
@@ -188,7 +188,7 @@ func (w *Workspace) commitPaint(mask ms.PaintMask, samples []ms.ProbeResult, bru
 			x.painter = painter
 			if w.edit(func(s *ms.State) error { *s = snapshot; return nil }) {
 				x.paint = setupFor(mask)
-				w.status("Updated mask on " + mask.Layer)
+				w.status(w.messages().Label("editor.material.controls.updatedMaskOn", "Updated mask on ") + mask.Layer)
 			}
 		})
 	}()

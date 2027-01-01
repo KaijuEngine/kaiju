@@ -25,7 +25,7 @@
  .propertyRow label { width:94px; }
  .propertyRow button { flex:1; min-width:0; padding:0 2px; }
  #tryReplace { flex:2; }
- .propertyRow button.clear { flex:none; width:36px; }
+ .propertyRow button.clear { flex:none; width:58px; }
  .group { width:100%; height:auto; }
  .grow { flex:1; min-width:0; }
  .muted { color:var(--subtle); }
@@ -63,328 +63,328 @@
 </head>
 <body>
  <div id="header" class="edPanelTitle">
-  <span class="icon">&#xE564;</span><span id="title">Terrain</span>
-  <button id="new" onclick="new" title="Start an empty terrain document.">New</button>
-  <button id="open" onclick="open" title="Choose an editable terrain source from this project.">Open Terrain</button>
-  <button id="save" onclick="save" title="Save the editable terrain source (Ctrl+S).">Save</button>
-  <button id="saveAs" onclick="saveAs" title="Save an independent copy using the terrain name and folder.">Save as</button>
-  <button id="undo" class="icon" onclick="undo" title="Undo terrain edit (Ctrl+Z)">&#xE166;</button>
-  <button id="redo" class="icon" onclick="redo" title="Redo terrain edit (Ctrl+Y)">&#xE15A;</button>
+  <span class="icon">&#xE564;</span><span id="title">{{t "editor.terrain.terrain" "Terrain"}}</span>
+  <button id="new" onclick="new" title="{{t "editor.terrain.startAnEmptyTerrainDocument" "Start an empty terrain document."}}">{{t "editor.terrain.new" "New"}}</button>
+  <button id="open" onclick="open" title="{{t "editor.terrain.chooseAnEditableTerrainSourceFromThis" "Choose an editable terrain source from this project."}}">{{t "editor.terrain.openTerrain" "Open Terrain"}}</button>
+  <button id="save" onclick="save" title="{{t "editor.terrain.saveTheEditableTerrainSourceCtrlS" "Save the editable terrain source (Ctrl+S)."}}">{{t "editor.terrain.save" "Save"}}</button>
+  <button id="saveAs" onclick="saveAs" title="{{t "editor.terrain.saveAnIndependentCopyUsingTheTerrain" "Save an independent copy using the terrain name and folder."}}">{{t "editor.terrain.saveAs" "Save as"}}</button>
+  <button id="undo" class="icon" onclick="undo" title="{{t "editor.terrain.undoTerrainEditCtrlZ" "Undo terrain edit (Ctrl+Z)"}}">&#xE166;</button>
+  <button id="redo" class="icon" onclick="redo" title="{{t "editor.terrain.redoTerrainEditCtrlY" "Redo terrain edit (Ctrl+Y)"}}">&#xE15A;</button>
   <div class="grow"></div>
-  <button id="camera" onclick="camera" data-action="toggle" title="Toggle exact camera settings and surface sampling.">Camera</button>
-  <button id="display" onclick="display" title="Cycle Shaded, Paint, Mask, Wireframe, Sections, Clusters, Diffuse, Grey, Soft, Normals and configured RVT. Choose the RVT target under Camera.">Shaded</button>
-  <button onclick="frame" title="Frame the whole terrain (F).">Frame</button>
-  <button id="publish" class="primary" onclick="publish" title="Save the terrain, build virtualized sections and update the current Stage. Save the Stage separately.">Publish to Stage</button>
+  <button id="camera" onclick="camera" data-action="toggle" title="{{t "editor.terrain.toggleExactCameraSettingsAndSurfaceSampling" "Toggle exact camera settings and surface sampling."}}">{{t "editor.terrain.camera" "Camera"}}</button>
+  <button id="display" onclick="display" title="{{t "editor.terrain.cycleShadedPaintMaskWireframeSectionsClusters" "Cycle Shaded, Paint, Mask, Wireframe, Sections, Clusters, Diffuse, Grey, Soft, Normals and configured RVT. Choose the RVT target under Camera."}}">{{t "editor.terrain.shaded" "Shaded"}}</button>
+  <button onclick="frame" title="{{t "editor.terrain.frameTheWholeTerrainF" "Frame the whole terrain (F)."}}">{{t "editor.terrain.frame" "Frame"}}</button>
+  <button id="publish" class="primary" onclick="publish" title="{{t "editor.terrain.saveTheTerrainBuildVirtualizedSectionsAnd" "Save the terrain, build virtualized sections and update the current Stage. Save the Stage separately."}}">{{t "editor.terrain.publishToStage" "Publish to Stage"}}</button>
  </div>
  <img id="viewport" src="square.png" />
  <div id="tools">
   <div id="tabs" class="group">
    <div class="propertyRow">
     {{range .Groups}}{{if eq .Name "Sculpt"}}</div><div class="propertyRow">{{end}}
-    <button id="tab{{.Name}}" data-group="{{.Name}}" onclick="group">{{.Name}}</button>{{end}}
+    <button id="tab{{.Name}}" data-group="{{.Name}}" onclick="group">{{.Label}}</button>{{end}}
    </div>
   </div>
   {{range .Groups}}
   <div id="palette{{.Name}}" class="group hidden">
-   {{range .Rows}}<div class="propertyRow">{{range .}}<button id="tool{{.ID}}" data-tool="{{.ID}}" onclick="tool"{{if eq .ID "editAttributes"}} title="Smooth normals across seams on the whole mesh or in one section."{{end}}>{{.Name}}</button>{{end}}</div>{{end}}
-   {{if eq .Name "Edit"}}<div class="propertyRow"><button data-tool="attribute" onclick="tool" title="Open the Attribute Editor to manage painted weight channels.">Weight Channels</button><button id="toolinspect" data-tool="inspect" onclick="tool">Mesh Inspector</button></div>{{end}}
+   {{range .Rows}}<div class="propertyRow">{{range .}}<button id="tool{{.ID}}" data-tool="{{.ID}}" onclick="tool"{{if eq .ID "editAttributes"}} title="{{t "editor.terrain.smoothNormalsAcrossSeamsOnTheWhole" "Smooth normals across seams on the whole mesh or in one section."}}"{{end}}>{{.Name}}</button>{{end}}</div>{{end}}
+   {{if eq .Name "Edit"}}<div class="propertyRow"><button data-tool="attribute" onclick="tool" title="{{t "editor.terrain.openTheAttributeEditorToManagePainted" "Open the Attribute Editor to manage painted weight channels."}}">{{t "editor.terrain.weightChannels" "Weight Channels"}}</button><button id="toolinspect" data-tool="inspect" onclick="tool">{{t "editor.terrain.meshInspector" "Mesh Inspector"}}</button></div>{{end}}
    {{if eq .Name "Foliage"}}
-    <div class="propertyRow"><label>Tool</label><select id="foliageMode" onchange="foliageMode">
-     <option value="scatter" selected>Scatter</option><option value="paint">Paint</option><option value="single">Single</option>
-     <option value="select">Select</option><option value="lasso">Lasso</option><option value="move">Move</option>
-     <option value="reapply">Reapply</option><option value="erase">Erase</option><option value="fill">Fill</option><option value="deselect">Deselect</option>
+    <div class="propertyRow"><label>{{t "editor.terrain.tool" "Tool"}}</label><select id="foliageMode" onchange="foliageMode">
+     <option value="scatter" selected>{{t "editor.terrain.scatter" "Scatter"}}</option><option value="paint">{{t "editor.terrain.paint" "Paint"}}</option><option value="single">{{t "editor.terrain.single" "Single"}}</option>
+     <option value="select">{{t "editor.terrain.select" "Select"}}</option><option value="lasso">{{t "editor.terrain.lasso" "Lasso"}}</option><option value="move">{{t "editor.terrain.move" "Move"}}</option>
+     <option value="reapply">{{t "editor.terrain.reapply" "Reapply"}}</option><option value="erase">{{t "editor.terrain.erase" "Erase"}}</option><option value="fill">{{t "editor.terrain.fill" "Fill"}}</option><option value="deselect">{{t "editor.terrain.deselect" "Deselect"}}</option>
     </select></div>
    {{end}}
   </div>
   {{end}}
-  <div class="propertyHeading" id="toolName">Rectangle</div>
-  <div class="propertyRow"><button id="presetToggle" onclick="preset" data-action="toggle" title="Save the current tool and its embedded inputs in a reusable palette with this terrain.">Tool presets</button><button id="modeToggle" onclick="modeSetting" data-action="toggle" title="Configure palette, snapping and preview behavior for this session.">Workspace</button></div>
+  <div class="propertyHeading" id="toolName">{{t "editor.terrain.rectangle" "Rectangle"}}</div>
+  <div class="propertyRow"><button id="presetToggle" onclick="preset" data-action="toggle" title="{{t "editor.terrain.saveTheCurrentToolAndItsEmbedded" "Save the current tool and its embedded inputs in a reusable palette with this terrain."}}">{{t "editor.terrain.toolPresets" "Tool presets"}}</button><button id="modeToggle" onclick="modeSetting" data-action="toggle" title="{{t "editor.terrain.configurePaletteSnappingAndPreviewBehaviorFor" "Configure palette, snapping and preview behavior for this session."}}">{{t "editor.terrain.workspace" "Workspace"}}</button></div>
   <div id="modePanel" class="group hidden">
-   <div class="propertyRow"><button id="relaunchTool" onclick="relaunchTool" title="Return to the most recently used operation or brush and its target layer without adding an edit.">Relaunch last tool</button></div>
-   <div class="propertyRow" title="Display the tools from all groups above the inspector."><label>All palettes</label><input id="modeallTools" type="checkbox" data-action="allTools" onchange="modeSetting"/></div>
-   <div class="propertyRow" title="Abbreviate tool group names."><label>Short labels</label><input id="modeshortLabels" type="checkbox" data-action="shortLabels" onchange="modeSetting"/></div>
-   <div class="propertyRow" title="Hide experimental Pattern, Duplicate, Arrow, Stairs, Lattice and Patch unless active."><label>Hide extras</label><input id="modehideExperimental" type="checkbox" data-action="hideExperimental" onchange="modeSetting"/></div>
-   <div class="propertyRow" title="Snap clicks for placement to an absolute grid in terrain units. Zero disables snapping."><label>Grid step</label><input id="modeGrid" type="number" data-action="grid" onsubmit="modeSetting"/></div>
-   <div class="propertyRow" title="Accept the active tool preview on Escape. This never accepts a proposed document."><label>Esc accepts</label><input id="modeacceptOnEscape" type="checkbox" data-action="acceptOnEscape" onchange="modeSetting"/></div>
-   <div class="propertyRow" title="Accept the active tool preview when leaving the Terrain tab. Proposals always require explicit acceptance."><label>Exit accepts</label><input id="modeacceptOnExit" type="checkbox" data-action="acceptOnExit" onchange="modeSetting"/></div>
+   <div class="propertyRow"><button id="relaunchTool" onclick="relaunchTool" title="{{t "editor.terrain.returnToTheMostRecentlyUsedOperation" "Return to the most recently used operation or brush and its target layer without adding an edit."}}">{{t "editor.terrain.relaunchLastTool" "Relaunch last tool"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.displayTheToolsFromAllGroupsAbove" "Display the tools from all groups above the inspector."}}"><label>{{t "editor.terrain.allPalettes" "All palettes"}}</label><input id="modeallTools" type="checkbox" data-action="allTools" onchange="modeSetting"/></div>
+   <div class="propertyRow" title="{{t "editor.terrain.abbreviateToolGroupNames" "Abbreviate tool group names."}}"><label>{{t "editor.terrain.shortLabels" "Short labels"}}</label><input id="modeshortLabels" type="checkbox" data-action="shortLabels" onchange="modeSetting"/></div>
+   <div class="propertyRow" title="{{t "editor.terrain.hideExperimentalPatternDuplicateArrowStairsLattice" "Hide experimental Pattern, Duplicate, Arrow, Stairs, Lattice and Patch unless active."}}"><label>{{t "editor.terrain.hideExtras" "Hide extras"}}</label><input id="modehideExperimental" type="checkbox" data-action="hideExperimental" onchange="modeSetting"/></div>
+   <div class="propertyRow" title="{{t "editor.terrain.snapClicksForPlacementToAnAbsolute" "Snap clicks for placement to an absolute grid in terrain units. Zero disables snapping."}}"><label>{{t "editor.terrain.gridStep" "Grid step"}}</label><input id="modeGrid" type="number" data-action="grid" onsubmit="modeSetting"/></div>
+   <div class="propertyRow" title="{{t "editor.terrain.acceptTheActiveToolPreviewOnEscape" "Accept the active tool preview on Escape. This never accepts a proposed document."}}"><label>{{t "editor.terrain.escAccepts" "Esc accepts"}}</label><input id="modeacceptOnEscape" type="checkbox" data-action="acceptOnEscape" onchange="modeSetting"/></div>
+   <div class="propertyRow" title="{{t "editor.terrain.acceptTheActiveToolPreviewWhenLeaving" "Accept the active tool preview when leaving the Terrain tab. Proposals always require explicit acceptance."}}"><label>{{t "editor.terrain.exitAccepts" "Exit accepts"}}</label><input id="modeacceptOnExit" type="checkbox" data-action="acceptOnExit" onchange="modeSetting"/></div>
   </div>
   <div id="presetPanel" class="group hidden">
-   <div id="presetPicker" class="propertyRow"><select id="presets" onchange="preset" data-action="select"></select><button id="presetLoad" onclick="preset" data-action="load">Load</button></div>
-   <div id="presetInputRow" class="propertyRow"><button id="presetInput" onclick="preset" data-action="input" title="Keep this tool's settings and reuse just the preset's brush alpha, height image or source mesh.">Use image or mesh only</button></div>
-   <div class="propertyRow"><label>Name</label><input id="presetName" type="text" placeholder="Preset name"/></div>
-   <div class="propertyRow"><label>Notes</label><input id="presetDescription" type="text" placeholder="Usage"/></div>
-   <div class="propertyRow"><button id="presetAdd" onclick="preset" data-action="add">Add current settings</button></div>
-   <div id="presetManage" class="propertyRow"><button id="presetUpdate" onclick="preset" data-action="update" title="Overwrite the selected preset using the current tool settings, name and notes.">Update</button><button id="presetUp" onclick="preset" data-action="up">Up</button><button id="presetDown" onclick="preset" data-action="down">Down</button><button id="presetDelete" onclick="preset" data-action="delete">Delete</button></div>
+   <div id="presetPicker" class="propertyRow"><select id="presets" onchange="preset" data-action="select"></select><button id="presetLoad" onclick="preset" data-action="load">{{t "editor.terrain.load" "Load"}}</button></div>
+   <div id="presetInputRow" class="propertyRow"><button id="presetInput" onclick="preset" data-action="input" title="{{t "editor.terrain.keepThisToolSSettingsAndReuse" "Keep this tool's settings and reuse just the preset's brush alpha, height image or source mesh."}}">{{t "editor.terrain.useImageOrMeshOnly" "Use image or mesh only"}}</button></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.name" "Name"}}</label><input id="presetName" type="text" placeholder="{{t "editor.terrain.presetName" "Preset name"}}"/></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.notes" "Notes"}}</label><input id="presetDescription" type="text" placeholder="{{t "editor.terrain.usage" "Usage"}}"/></div>
+   <div class="propertyRow"><button id="presetAdd" onclick="preset" data-action="add">{{t "editor.terrain.addCurrentSettings" "Add current settings"}}</button></div>
+   <div id="presetManage" class="propertyRow"><button id="presetUpdate" onclick="preset" data-action="update" title="{{t "editor.terrain.overwriteTheSelectedPresetUsingTheCurrent" "Overwrite the selected preset using the current tool settings, name and notes."}}">{{t "editor.terrain.update" "Update"}}</button><button id="presetUp" onclick="preset" data-action="up">{{t "editor.terrain.up" "Up"}}</button><button id="presetDown" onclick="preset" data-action="down">{{t "editor.terrain.down" "Down"}}</button><button id="presetDelete" onclick="preset" data-action="delete">{{t "editor.terrain.delete" "Delete"}}</button></div>
   </div>
-  <div id="help">Tool settings</div>
-  <div id="applyPanel" class="propertyRow"><button id="preview" onclick="preview" title="Preview an additional operation without changing the document.">Preview</button><button id="apply" class="primary" onclick="apply" title="Accept the preview or append this tool to the active layer.">Apply</button></div>
-  <div id="shapeOutput" class="propertyRow hidden"><button id="shapeDocument" onclick="shapeDocument" title="Start a separate editable terrain from this shape. Save the current document first. Set the new material and publish to Stage separately.">New from shape</button></div>
-  <div id="trialPanel" class="propertyRow hidden"><span id="trialLabel">Preview active</span><button id="acceptProposal" onclick="acceptProposal" class="hidden" title="Keep the proposed terrain changes as one undoable edit.">Accept</button><button id="cancel" onclick="cancel" title="Return to the last accepted terrain.">Discard preview</button></div>
+  <div id="help">{{t "editor.terrain.toolSettings" "Tool settings"}}</div>
+  <div id="applyPanel" class="propertyRow"><button id="preview" onclick="preview" title="{{t "editor.terrain.previewAnAdditionalOperationWithoutChangingThe" "Preview an additional operation without changing the document."}}">{{t "editor.terrain.preview" "Preview"}}</button><button id="apply" class="primary" onclick="apply" title="{{t "editor.terrain.acceptThePreviewOrAppendThisTool" "Accept the preview or append this tool to the active layer."}}">{{t "editor.terrain.apply" "Apply"}}</button></div>
+  <div id="shapeOutput" class="propertyRow hidden"><button id="shapeDocument" onclick="shapeDocument" title="{{t "editor.terrain.startASeparateEditableTerrainFromThis" "Start a separate editable terrain from this shape. Save the current document first. Set the new material and publish to Stage separately."}}">{{t "editor.terrain.newFromShape" "New from shape"}}</button></div>
+  <div id="trialPanel" class="propertyRow hidden"><span id="trialLabel">{{t "editor.terrain.previewActive" "Preview active"}}</span><button id="acceptProposal" onclick="acceptProposal" class="hidden" title="{{t "editor.terrain.keepTheProposedTerrainChangesAsOne" "Keep the proposed terrain changes as one undoable edit."}}">{{t "editor.terrain.accept" "Accept"}}</button><button id="cancel" onclick="cancel" title="{{t "editor.terrain.returnToTheLastAcceptedTerrain" "Return to the last accepted terrain."}}">{{t "editor.terrain.discardPreview" "Discard preview"}}</button></div>
   <div id="sourcePanel" class="group hidden">
-   <div class="propertyRow" title="Capture an indexed mesh from Content. The saved snapshot is independent of later source edits."><label>Source mesh</label><button id="source" data-asset="source" onclick="asset">Pick mesh</button><button class="clear" onclick="asset" data-asset="source" data-clear="1">Clear</button></div>
-   <div class="propertyRow" title="Exchange a source mesh with zero-based triangle indices, vertex attributes, sections and pivot."><label>Mesh JSON</label><button id="loadMeshJSON" data-kind="source" onclick="snapshotFile">Load JSON</button><button id="saveMeshJSON" data-kind="source" data-action="save" onclick="snapshotFile">Save JSON</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.captureAnIndexedMeshFromContentThe" "Capture an indexed mesh from Content. The saved snapshot is independent of later source edits."}}"><label>{{t "editor.terrain.sourceMesh" "Source mesh"}}</label><button id="source" data-asset="source" onclick="asset">{{t "editor.terrain.pickMesh" "Pick mesh"}}</button><button class="clear" onclick="asset" data-asset="source" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.exchangeASourceMeshWithZeroBased" "Exchange a source mesh with zero-based triangle indices, vertex attributes, sections and pivot."}}"><label>{{t "editor.terrain.meshJSON" "Mesh JSON"}}</label><button id="loadMeshJSON" data-kind="source" onclick="snapshotFile">{{t "editor.terrain.loadJSON" "Load JSON"}}</button><button id="saveMeshJSON" data-kind="source" data-action="save" onclick="snapshotFile">{{t "editor.terrain.saveJSON" "Save JSON"}}</button></div>
   </div>
   <div id="snapshotPanel" class="group hidden">
-   <div class="propertyRow"><button id="snapshotToggle" data-action="toggle" onclick="snapshot" title="Edit the embedded copy of a source mesh. Choose Preview, then Apply or Update to commit the changes.">Edit snapshot</button></div>
+   <div class="propertyRow"><button id="snapshotToggle" data-action="toggle" onclick="snapshot" title="{{t "editor.terrain.editTheEmbeddedCopyOfASource" "Edit the embedded copy of a source mesh. Choose Preview, then Apply or Update to commit the changes."}}">{{t "editor.terrain.editSnapshot" "Edit snapshot"}}</button></div>
    <div id="snapshotDetails" class="group hidden">
-    <div class="propertyRow" title="XYZ center of rotation and scale. Separate values with spaces."><label>Pivot XYZ</label><input type="text" id="snapshotPivot" data-action="pivot" onsubmit="snapshot" /></div>
-    <div id="snapshotVertexTitle" class="propertyHeading">Vertex</div>
-    <div class="propertyRow" title="Select a vertex by ID, starting at 1.">
-     <button data-action="prevVertex" onclick="snapshot">Previous</button><input type="number" id="snapshotVertex" data-action="vertex" onsubmit="snapshot" /><button data-action="nextVertex" onclick="snapshot">Next</button>
+    <div class="propertyRow" title="{{t "editor.terrain.xyzCenterOfRotationAndScaleSeparate" "XYZ center of rotation and scale. Separate values with spaces."}}"><label>{{t "editor.terrain.pivotXYZ" "Pivot XYZ"}}</label><input type="text" id="snapshotPivot" data-action="pivot" onsubmit="snapshot" /></div>
+    <div id="snapshotVertexTitle" class="propertyHeading">{{t "editor.terrain.vertex" "Vertex"}}</div>
+    <div class="propertyRow" title="{{t "editor.terrain.selectAVertexByIDStartingAt" "Select a vertex by ID, starting at 1."}}">
+     <button data-action="prevVertex" onclick="snapshot">{{t "editor.terrain.previous" "Previous"}}</button><input type="number" id="snapshotVertex" data-action="vertex" onsubmit="snapshot" /><button data-action="nextVertex" onclick="snapshot">{{t "editor.terrain.next" "Next"}}</button>
     </div>
-    <div class="propertyRow" title="Source XYZ before the tool transform. Enter three numbers separated by spaces."><label>Position XYZ</label><input type="text" id="snapshotPosition" data-action="position" onsubmit="snapshot" /></div>
-    <div class="propertyRow" title="Source normal XYZ. The terrain recomputes shading normals when it evaluates geometry."><label>Normal XYZ</label><input type="text" id="snapshotNormal" data-action="normal" onsubmit="snapshot" placeholder="Derived" /></div>
-    <div class="propertyRow" title="Coincident vertices with matching nonzero groups share shading normals."><label>Normal group</label><input type="number" id="snapshotGroup" data-action="normalGroup" onsubmit="snapshot" /></div>
-    <div class="propertyRow" title="Enter texture coordinates U and V separated by spaces."><label>UV</label><input type="text" id="snapshotUV" data-action="uv" onsubmit="snapshot" /></div>
-    <div class="propertyRow" title="Enter red, green, blue and alpha separated by spaces."><label>Color RGBA</label><input type="text" id="snapshotColor" data-action="color" onsubmit="snapshot" /></div>
-    <div class="propertyRow"><button id="snapshotDuplicate" data-action="duplicateVertex" onclick="snapshot" title="Append a copy with all its attributes. Change its position and reference it from a face.">Copy vertex</button><button id="snapshotRemove" data-action="removeVertex" onclick="snapshot" title="Only vertices unused by faces can be removed.">Remove vertex</button></div>
-    <div class="propertyRow"><button id="snapshotNormals" data-action="recalculateNormals" onclick="snapshot" title="Replace all stored source normals using face winding and normal groups.">Recalculate source normals</button></div>
-    <div class="propertyHeading">Vertex weights</div>
+    <div class="propertyRow" title="{{t "editor.terrain.sourceXYZBeforeTheToolTransformEnter" "Source XYZ before the tool transform. Enter three numbers separated by spaces."}}"><label>{{t "editor.terrain.positionXYZ" "Position XYZ"}}</label><input type="text" id="snapshotPosition" data-action="position" onsubmit="snapshot" /></div>
+    <div class="propertyRow" title="{{t "editor.terrain.sourceNormalXYZTheTerrainRecomputesShading" "Source normal XYZ. The terrain recomputes shading normals when it evaluates geometry."}}"><label>{{t "editor.terrain.normalXYZ" "Normal XYZ"}}</label><input type="text" id="snapshotNormal" data-action="normal" onsubmit="snapshot" placeholder="{{t "editor.terrain.derived" "Derived"}}" /></div>
+    <div class="propertyRow" title="{{t "editor.terrain.coincidentVerticesWithMatchingNonzeroGroupsShare" "Coincident vertices with matching nonzero groups share shading normals."}}"><label>{{t "editor.terrain.normalGroup" "Normal group"}}</label><input type="number" id="snapshotGroup" data-action="normalGroup" onsubmit="snapshot" /></div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterTextureCoordinatesUAndVSeparated" "Enter texture coordinates U and V separated by spaces."}}"><label>UV</label><input type="text" id="snapshotUV" data-action="uv" onsubmit="snapshot" /></div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterRedGreenBlueAndAlphaSeparated" "Enter red, green, blue and alpha separated by spaces."}}"><label>{{t "editor.terrain.colorRGBA" "Color RGBA"}}</label><input type="text" id="snapshotColor" data-action="color" onsubmit="snapshot" /></div>
+    <div class="propertyRow"><button id="snapshotDuplicate" data-action="duplicateVertex" onclick="snapshot" title="{{t "editor.terrain.appendACopyWithAllItsAttributes" "Append a copy with all its attributes. Change its position and reference it from a face."}}">{{t "editor.terrain.copyVertex" "Copy vertex"}}</button><button id="snapshotRemove" data-action="removeVertex" onclick="snapshot" title="{{t "editor.terrain.onlyVerticesUnusedByFacesCanBe" "Only vertices unused by faces can be removed."}}">{{t "editor.terrain.removeVertex" "Remove vertex"}}</button></div>
+    <div class="propertyRow"><button id="snapshotNormals" data-action="recalculateNormals" onclick="snapshot" title="{{t "editor.terrain.replaceAllStoredSourceNormalsUsingFace" "Replace all stored source normals using face winding and normal groups."}}">{{t "editor.terrain.recalculateSourceNormals" "Recalculate source normals"}}</button></div>
+    <div class="propertyHeading">{{t "editor.terrain.vertexWeights" "Vertex weights"}}</div>
     <div id="snapshotChannels" class="group">
-     <div class="propertyRow"><label>Channel</label><select id="snapshotChannel" data-action="channel" onchange="snapshot"></select></div>
-     <div class="propertyRow"><label>Weight</label><input type="number" id="snapshotWeight" data-action="weight" onsubmit="snapshot" /></div>
-     <div class="propertyRow"><button id="snapshotDropChannel" data-action="removeChannel" onclick="snapshot" title="Remove this channel and its weights from the whole source snapshot.">Remove channel</button></div>
+     <div class="propertyRow"><label>{{t "editor.terrain.channel" "Channel"}}</label><select id="snapshotChannel" data-action="channel" onchange="snapshot"></select></div>
+     <div class="propertyRow"><label>{{t "editor.terrain.weight" "Weight"}}</label><input type="number" id="snapshotWeight" data-action="weight" onsubmit="snapshot" /></div>
+     <div class="propertyRow"><button id="snapshotDropChannel" data-action="removeChannel" onclick="snapshot" title="{{t "editor.terrain.removeThisChannelAndItsWeightsFrom" "Remove this channel and its weights from the whole source snapshot."}}">{{t "editor.terrain.removeChannel" "Remove channel"}}</button></div>
     </div>
-    <div class="propertyRow"><input type="text" id="snapshotName" placeholder="Channel name" /><button id="snapshotAddChannel" data-action="addChannel" onclick="snapshot">Add channel</button></div>
-    <div id="snapshotFaceTitle" class="propertyHeading">Face</div>
-    <div class="propertyRow" title="Select a triangle by ID, starting at 1.">
-     <button data-action="prevFace" onclick="snapshot">Previous</button><input type="number" id="snapshotFace" data-action="face" onsubmit="snapshot" /><button data-action="nextFace" onclick="snapshot">Next</button>
+    <div class="propertyRow"><input type="text" id="snapshotName" placeholder="{{t "editor.terrain.channelName" "Channel name"}}" /><button id="snapshotAddChannel" data-action="addChannel" onclick="snapshot">{{t "editor.terrain.addChannel" "Add channel"}}</button></div>
+    <div id="snapshotFaceTitle" class="propertyHeading">{{t "editor.terrain.face" "Face"}}</div>
+    <div class="propertyRow" title="{{t "editor.terrain.selectATriangleByIDStartingAt" "Select a triangle by ID, starting at 1."}}">
+     <button data-action="prevFace" onclick="snapshot">{{t "editor.terrain.previous" "Previous"}}</button><input type="number" id="snapshotFace" data-action="face" onsubmit="snapshot" /><button data-action="nextFace" onclick="snapshot">{{t "editor.terrain.next" "Next"}}</button>
     </div>
-    <div class="propertyRow" title="Three 1-based vertex IDs in winding order, separated by spaces."><label>Vertex IDs</label><input type="text" id="snapshotCorners" data-action="corners" onsubmit="snapshot" /></div>
-    <div class="propertyRow"><label>Section ID</label><input type="number" id="snapshotSection" data-action="section" onsubmit="snapshot" /></div>
-    <div class="propertyRow"><button id="snapshotFlip" data-action="flip" onclick="snapshot">Flip winding</button><button id="snapshotRemoveFace" data-action="removeFace" onclick="snapshot">Remove face</button></div>
-    <div class="propertyRow" title="Enter three 1-based vertex IDs separated by spaces. The new triangle inherits the selected section."><input type="text" id="snapshotNewFace" placeholder="Vertex IDs" /><button id="snapshotAddFace" data-action="addFace" onclick="snapshot">Add face</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.three1BasedVertexIDsInWinding" "Three 1-based vertex IDs in winding order, separated by spaces."}}"><label>{{t "editor.terrain.vertexIDs" "Vertex IDs"}}</label><input type="text" id="snapshotCorners" data-action="corners" onsubmit="snapshot" /></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.sectionID" "Section ID"}}</label><input type="number" id="snapshotSection" data-action="section" onsubmit="snapshot" /></div>
+    <div class="propertyRow"><button id="snapshotFlip" data-action="flip" onclick="snapshot">{{t "editor.terrain.flipWinding" "Flip winding"}}</button><button id="snapshotRemoveFace" data-action="removeFace" onclick="snapshot">{{t "editor.terrain.removeFace" "Remove face"}}</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterThree1BasedVertexIDsSeparated" "Enter three 1-based vertex IDs separated by spaces. The new triangle inherits the selected section."}}"><input type="text" id="snapshotNewFace" placeholder="{{t "editor.terrain.vertexIDs" "Vertex IDs"}}" /><button id="snapshotAddFace" data-action="addFace" onclick="snapshot">{{t "editor.terrain.addFace" "Add face"}}</button></div>
    </div>
   </div>
   {{template "fields" .Tool}}
   <div id="rasterPanel" class="group hidden">
-   <div class="propertyRow"><label>Content</label><button id="pickTexture" onclick="asset" data-asset="texture" title="Capture a project texture, embedded image or built-in white square. Studio KTX textures use the red channel.">Pick texture</button></div>
-   <div class="propertyRow" title="Load PNG, JPEG, BMP, WebP, SVG, KTX or unsigned little-endian R16. Color images retain RGBA. KTX defaults to red for height."><label>Height / alpha</label><button id="raster" onclick="raster">Load image</button><button class="clear" onclick="clearRaster">Clear</button></div>
-   <div class="propertyRow" title="Exchange a raster with width, height and row-major values at full precision."><label>Raster JSON</label><button id="loadRasterJSON" data-kind="raster" onclick="snapshotFile">Load JSON</button><button id="saveRasterJSON" data-kind="raster" data-action="save" onclick="snapshotFile">Save JSON</button></div>
-   <div class="propertyRow" title="For raw R16 images, set pixel dimensions before opening."><label>R16 pixels</label><div class="edVector"><input id="rawWidth" type="number" value="1024" /><input id="rawHeight" type="number" value="1024" /></div></div>
-   <div class="propertyRow"><button id="rasterToggle" onclick="rasterValue" data-action="toggle" title="Inspect or edit individual height and brush samples.">Edit pixels</button></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.content" "Content"}}</label><button id="pickTexture" onclick="asset" data-asset="texture" title="{{t "editor.terrain.captureAProjectTextureEmbeddedImageOr" "Capture a project texture, embedded image or built-in white square. Studio KTX textures use the red channel."}}">{{t "editor.terrain.pickTexture" "Pick texture"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.loadPNGJPEGBMPWebPSVGKTX" "Load PNG, JPEG, BMP, WebP, SVG, KTX or unsigned little-endian R16. Color images retain RGBA. KTX defaults to red for height."}}"><label>{{t "editor.terrain.heightAlpha" "Height / alpha"}}</label><button id="raster" onclick="raster">{{t "editor.terrain.loadImage" "Load image"}}</button><button class="clear" onclick="clearRaster">{{t "editor.terrain.clear" "Clear"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.exchangeARasterWithWidthHeightAnd" "Exchange a raster with width, height and row-major values at full precision."}}"><label>{{t "editor.terrain.rasterJSON" "Raster JSON"}}</label><button id="loadRasterJSON" data-kind="raster" onclick="snapshotFile">{{t "editor.terrain.loadJSON" "Load JSON"}}</button><button id="saveRasterJSON" data-kind="raster" data-action="save" onclick="snapshotFile">{{t "editor.terrain.saveJSON" "Save JSON"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.forRawR16ImagesSetPixelDimensions" "For raw R16 images, set pixel dimensions before opening."}}"><label>{{t "editor.terrain.r16Pixels" "R16 pixels"}}</label><div class="edVector"><input id="rawWidth" type="number" value="1024" /><input id="rawHeight" type="number" value="1024" /></div></div>
+   <div class="propertyRow"><button id="rasterToggle" onclick="rasterValue" data-action="toggle" title="{{t "editor.terrain.inspectOrEditIndividualHeightAndBrush" "Inspect or edit individual height and brush samples."}}">{{t "editor.terrain.editPixels" "Edit pixels"}}</button></div>
    <div id="rasterBlank" class="group hidden">
-    <div class="propertyRow" title="Width and height of the new zero-filled raster."><label>Width, height</label><div class="edVector"><input id="rasterWidth" type="number" value="8" /><input id="rasterHeight" type="number" value="8" /></div></div>
-    <div class="propertyRow"><button id="rasterCreate" onclick="rasterValue" data-action="create">Create blank raster</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.widthAndHeightOfTheNewZero" "Width and height of the new zero-filled raster."}}"><label>{{t "editor.terrain.widthHeight" "Width, height"}}</label><div class="edVector"><input id="rasterWidth" type="number" value="8" /><input id="rasterHeight" type="number" value="8" /></div></div>
+    <div class="propertyRow"><button id="rasterCreate" onclick="rasterValue" data-action="create">{{t "editor.terrain.createBlankRaster" "Create blank raster"}}</button></div>
    </div>
    <div id="rasterEditor" class="group hidden">
-    <div class="propertyRow"><button id="rasterPrev" onclick="rasterValue" data-action="prev">Previous</button><input type="number" id="rasterIndex" data-action="jump" onsubmit="rasterValue" /><button id="rasterNext" onclick="rasterValue" data-action="next">Next</button></div>
-    <div class="propertyRow" title="The top-left pixel is 1, 1. Samples run left to right, then down."><label>Pixel X, Y</label><div class="edVector axes"><input id="rasterX" type="number" onsubmit="rasterValue" data-action="xy" /><input id="rasterY" type="number" onsubmit="rasterValue" data-action="xy" /></div></div>
-    <div class="propertyRow" title="Scalar height. Imported RGB colors are independent."><label>Value</label><input type="number" id="rasterSample" onsubmit="rasterValue" data-action="edit" /></div>
-    <div class="propertyRow" title="Enter red, green, blue and alpha separated by spaces. The first edit adds an independent RGBA plane to a grayscale raster."><label>Pixel RGBA</label><input type="text" id="rasterColor" onsubmit="rasterValue" data-action="color" /></div>
+    <div class="propertyRow"><button id="rasterPrev" onclick="rasterValue" data-action="prev">{{t "editor.terrain.previous" "Previous"}}</button><input type="number" id="rasterIndex" data-action="jump" onsubmit="rasterValue" /><button id="rasterNext" onclick="rasterValue" data-action="next">{{t "editor.terrain.next" "Next"}}</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.theTopLeftPixelIs11" "The top-left pixel is 1, 1. Samples run left to right, then down."}}"><label>{{t "editor.terrain.pixelXY" "Pixel X, Y"}}</label><div class="edVector axes"><input id="rasterX" type="number" onsubmit="rasterValue" data-action="xy" /><input id="rasterY" type="number" onsubmit="rasterValue" data-action="xy" /></div></div>
+    <div class="propertyRow" title="{{t "editor.terrain.scalarHeightImportedRGBColorsAreIndependent" "Scalar height. Imported RGB colors are independent."}}"><label>{{t "editor.terrain.value" "Value"}}</label><input type="number" id="rasterSample" onsubmit="rasterValue" data-action="edit" /></div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterRedGreenBlueAndAlphaSeparated2" "Enter red, green, blue and alpha separated by spaces. The first edit adds an independent RGBA plane to a grayscale raster."}}"><label>{{t "editor.terrain.pixelRGBA" "Pixel RGBA"}}</label><input type="text" id="rasterColor" onsubmit="rasterValue" data-action="color" /></div>
    </div>
   </div>
   <div id="outputsPanel" class="group hidden">
-   <div class="propertyHeading">Weight outputs</div>
-   <div class="propertyRow"><button id="modifierAddOutput" onclick="modifierOutput" data-action="add" title="Write another channel in the same pass. Boolean outputs apply to cap faces.">Add output</button></div>
+   <div class="propertyHeading">{{t "editor.terrain.weightOutputs" "Weight outputs"}}</div>
+   <div class="propertyRow"><button id="modifierAddOutput" onclick="modifierOutput" data-action="add" title="{{t "editor.terrain.writeAnotherChannelInTheSamePass" "Write another channel in the same pass. Boolean outputs apply to cap faces."}}">{{t "editor.terrain.addOutput" "Add output"}}</button></div>
    <div id="modifierOutputEditor" class="group hidden">
-    <div class="propertyRow"><select id="modifierOutputList" onchange="modifierOutput" data-action="select"></select><button id="modifierRemoveOutput" onclick="modifierOutput" data-action="remove">Remove</button></div>
-    <div class="propertyRow" title="Destination paint channel. Each output needs a unique name."><label>Channel</label><input type="text" id="outputChannel" onsubmit="modifierOutput" data-action="Channel" /></div>
-    <div class="propertyRow" title="Use sample, constant or coverage. For textures and meshes use red, green, blue or alpha. Textures also support height. Meshes accept named weights."><label>Source</label><input type="text" id="outputSource" onsubmit="modifierOutput" data-action="Source" /></div>
-    <div class="propertyRow"><label>Constant</label><input type="number" id="outputValue" onsubmit="modifierOutput" data-action="Value" /></div>
-    <div id="outputWater" class="propertyRow" title="Bank width and edge offset for this weight channel. Leave both at zero to inherit the water settings."><label>Width, offset</label><div class="edVector"><input type="number" id="outputWaterBank" onsubmit="modifierOutput" data-action="WaterBank" /><input type="number" id="outputWaterEdge" onsubmit="modifierOutput" data-action="WaterEdge" /></div></div>
-    <div class="propertyRow" title="Apply scale and bias to the sampled value. Zero scale uses 1."><label>Scale, bias</label><div class="edVector"><input type="number" id="outputScale" onsubmit="modifierOutput" data-action="Scale" /><input type="number" id="outputBias" onsubmit="modifierOutput" data-action="Bias" /></div></div>
-    <div class="propertyRow"><label>Invert</label><input type="checkbox" id="outputInvert" onchange="modifierOutput" data-action="Invert" /></div>
-    <div class="propertyRow"><label>Blend</label><select id="outputBlend" onchange="modifierOutput" data-action="Blend"></select></div>
-    <div class="propertyRow" title="From 0 to 1. Leave blank for full opacity."><label>Opacity</label><input type="number" id="outputOpacity" onsubmit="modifierOutput" data-action="Opacity" /></div>
+    <div class="propertyRow"><select id="modifierOutputList" onchange="modifierOutput" data-action="select"></select><button id="modifierRemoveOutput" onclick="modifierOutput" data-action="remove">{{t "editor.terrain.remove" "Remove"}}</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.destinationPaintChannelEachOutputNeedsA" "Destination paint channel. Each output needs a unique name."}}"><label>{{t "editor.terrain.channel" "Channel"}}</label><input type="text" id="outputChannel" onsubmit="modifierOutput" data-action="Channel" /></div>
+    <div class="propertyRow" title="{{t "editor.terrain.useSampleConstantOrCoverageForTextures" "Use sample, constant or coverage. For textures and meshes use red, green, blue or alpha. Textures also support height. Meshes accept named weights."}}"><label>{{t "editor.terrain.source" "Source"}}</label><input type="text" id="outputSource" onsubmit="modifierOutput" data-action="Source" /></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.constant" "Constant"}}</label><input type="number" id="outputValue" onsubmit="modifierOutput" data-action="Value" /></div>
+    <div id="outputWater" class="propertyRow" title="{{t "editor.terrain.bankWidthAndEdgeOffsetForThis" "Bank width and edge offset for this weight channel. Leave both at zero to inherit the water settings."}}"><label>{{t "editor.terrain.widthOffset" "Width, offset"}}</label><div class="edVector"><input type="number" id="outputWaterBank" onsubmit="modifierOutput" data-action="WaterBank" /><input type="number" id="outputWaterEdge" onsubmit="modifierOutput" data-action="WaterEdge" /></div></div>
+    <div class="propertyRow" title="{{t "editor.terrain.applyScaleAndBiasToTheSampled" "Apply scale and bias to the sampled value. Zero scale uses 1."}}"><label>{{t "editor.terrain.scaleBias" "Scale, bias"}}</label><div class="edVector"><input type="number" id="outputScale" onsubmit="modifierOutput" data-action="Scale" /><input type="number" id="outputBias" onsubmit="modifierOutput" data-action="Bias" /></div></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.invert" "Invert"}}</label><input type="checkbox" id="outputInvert" onchange="modifierOutput" data-action="Invert" /></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.blend" "Blend"}}</label><select id="outputBlend" onchange="modifierOutput" data-action="Blend"></select></div>
+    <div class="propertyRow" title="{{t "editor.terrain.from0To1LeaveBlankFor" "From 0 to 1. Leave blank for full opacity."}}"><label>{{t "editor.terrain.opacity" "Opacity"}}</label><input type="number" id="outputOpacity" onsubmit="modifierOutput" data-action="Opacity" /></div>
    </div>
   </div>
   <div id="pointsPanel" class="group hidden">
-   <div class="propertyHeading" id="pointCount">0 points</div>
+   <div class="propertyHeading" id="pointCount">{{t "editor.terrain.0Points" "0 points"}}</div>
    <div id="pointControls" class="group">
-    <div class="propertyRow"><button onclick="point" data-action="prev">Previous</button><input type="number" id="pointIndex" data-action="jump" onsubmit="point" /><button onclick="point" data-action="next">Next</button></div>
-    <div class="propertyRow" title="Edit XYZ coordinates or local lattice offsets."><label id="pointLabel">XYZ</label><div class="edVector axes">
+    <div class="propertyRow"><button onclick="point" data-action="prev">{{t "editor.terrain.previous" "Previous"}}</button><input type="number" id="pointIndex" data-action="jump" onsubmit="point" /><button onclick="point" data-action="next">{{t "editor.terrain.next" "Next"}}</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.editXYZCoordinatesOrLocalLatticeOffsets" "Edit XYZ coordinates or local lattice offsets."}}"><label id="pointLabel">XYZ</label><div class="edVector axes">
      <input type="number" id="point0" data-action="edit" onsubmit="point" /><input type="number" id="point1" data-action="edit" onsubmit="point" /><input type="number" id="point2" data-action="edit" onsubmit="point" />
     </div></div>
-    <div class="propertyRow" id="pointTangent" title="Set the tangent at this knot. Enter all zeros for automatic interpolation."><label>Tangent</label><div class="edVector axes">
+    <div class="propertyRow" id="pointTangent" title="{{t "editor.terrain.setTheTangentAtThisKnotEnter" "Set the tangent at this knot. Enter all zeros for automatic interpolation."}}"><label>{{t "editor.terrain.tangent" "Tangent"}}</label><div class="edVector axes">
      <input type="number" id="tangent0" data-action="tangent" onsubmit="point" /><input type="number" id="tangent1" data-action="tangent" onsubmit="point" /><input type="number" id="tangent2" data-action="tangent" onsubmit="point" />
     </div></div>
-    <div class="propertyRow" id="pointWater" title="Width, depth and signed speed for this river knot. Reset all knots to use the river settings."><button id="waterReset" onclick="point" data-action="waterReset">Reset knots</button><div class="edVector">
-     <input type="number" title="Width" id="waterKnot0" data-action="waterKnot" onsubmit="point" /><input type="number" title="Depth" id="waterKnot1" data-action="waterKnot" onsubmit="point" /><input type="number" title="Speed" id="waterKnot2" data-action="waterKnot" onsubmit="point" />
+    <div class="propertyRow" id="pointWater" title="{{t "editor.terrain.widthDepthAndSignedSpeedForThis" "Width, depth and signed speed for this river knot. Reset all knots to use the river settings."}}"><button id="waterReset" onclick="point" data-action="waterReset">{{t "editor.terrain.resetKnots" "Reset knots"}}</button><div class="edVector">
+     <input type="number" title="{{t "editor.terrain.width" "Width"}}" id="waterKnot0" data-action="waterKnot" onsubmit="point" /><input type="number" title="{{t "editor.terrain.depth" "Depth"}}" id="waterKnot1" data-action="waterKnot" onsubmit="point" /><input type="number" title="{{t "editor.terrain.speed" "Speed"}}" id="waterKnot2" data-action="waterKnot" onsubmit="point" />
     </div></div>
-    <div class="propertyRow" id="pointOrder"><button id="pointEarlier" onclick="point" data-action="earlier">Earlier</button><button onclick="point" data-action="later">Later</button><button id="pointInsert" onclick="point" data-action="insert" title="Insert Center after the selected point.">Insert</button><button id="pointRemove" onclick="point" data-action="remove">Remove</button></div>
+    <div class="propertyRow" id="pointOrder"><button id="pointEarlier" onclick="point" data-action="earlier">{{t "editor.terrain.earlier" "Earlier"}}</button><button onclick="point" data-action="later">{{t "editor.terrain.later" "Later"}}</button><button id="pointInsert" onclick="point" data-action="insert" title="{{t "editor.terrain.insertCenterAfterTheSelectedPoint" "Insert Center after the selected point."}}">{{t "editor.terrain.insert" "Insert"}}</button><button id="pointRemove" onclick="point" data-action="remove">{{t "editor.terrain.remove" "Remove"}}</button></div>
    </div>
-   <div class="propertyRow"><button id="pointAdd" onclick="point" data-action="add" title="Append Center or initialize the eight corners of a lattice.">Add point</button><button id="pointClear" onclick="point" data-action="clear">Clear</button></div>
+   <div class="propertyRow"><button id="pointAdd" onclick="point" data-action="add" title="{{t "editor.terrain.appendCenterOrInitializeTheEightCorners" "Append Center or initialize the eight corners of a lattice."}}">{{t "editor.terrain.addPoint" "Add point"}}</button><button id="pointClear" onclick="point" data-action="clear">{{t "editor.terrain.clear" "Clear"}}</button></div>
   </div>
-  <div class="propertyRow" title="Drag a colored axis to preview an edit. Snap uses units for translation, degrees for rotation or a fraction for scale."><label>Gizmo</label><select id="elementGizmo" onchange="elements" data-action="gizmo"></select><label>Snap</label><input type="number" id="elementSnap" onsubmit="elements" data-action="snap" /></div>
+  <div class="propertyRow" title="{{t "editor.terrain.dragAColoredAxisToPreviewAn" "Drag a colored axis to preview an edit. Snap uses units for translation, degrees for rotation or a fraction for scale."}}"><label>{{t "editor.terrain.gizmo" "Gizmo"}}</label><select id="elementGizmo" onchange="elements" data-action="gizmo"></select><label>{{t "editor.terrain.snap" "Snap"}}</label><input type="number" id="elementSnap" onsubmit="elements" data-action="snap" /></div>
   <div id="elementPanel" class="group hidden">
-   <div class="propertyRow" title="Click to replace. Shift adds and Ctrl toggles selection. U locks. C centers on the cursor."><label>Selection</label><select id="elementMode" onchange="elements" data-action="mode"></select></div>
+   <div class="propertyRow" title="{{t "editor.terrain.clickToReplaceShiftAddsAndCtrl" "Click to replace. Shift adds and Ctrl toggles selection. U locks. C centers on the cursor."}}"><label>{{t "editor.terrain.selection" "Selection"}}</label><select id="elementMode" onchange="elements" data-action="mode"></select></div>
    <div id="elementDetails" class="group hidden">
-    <div class="propertyRow"><label id="elementCount">0 selected</label><input type="checkbox" id="elementLocked" onchange="elements" data-action="locked" /><label>Lock</label></div>
-    <div class="propertyRow"><label>Drag</label><select id="elementDrag" onchange="elements" data-action="drag"></select><select id="elementFrame" onchange="elements" data-action="frame"></select></div>
-    <div class="propertyRow" title="One-based element IDs separated by spaces. Groups use section number plus one."><label>IDs</label><input type="text" id="elementIDs" onsubmit="elements" data-action="ids" /></div>
-    <div class="propertyRow"><button onclick="elements" data-action="all">All</button><button onclick="elements" data-action="clear">Clear</button><button onclick="elements" data-action="invert">Invert</button></div>
-    <div class="propertyRow"><button onclick="elements" data-action="connected">Connected</button><button onclick="elements" data-action="invertConnected">Invert connected</button></div>
-    <div class="propertyRow"><button onclick="elements" data-action="expand">Expand ring</button><button onclick="elements" data-action="contract">Contract ring</button></div>
-    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="transform">Transform</button><button onclick="elements" data-action="choose" data-value="delete">Delete</button></div>
-    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="disconnect">Disconnect</button><button onclick="elements" data-action="choose" data-value="clean">Clean</button></div>
-    <div class="propertyRow" title="Split selected faces, or merge and repartition selected groups. Group IDs are section numbers plus one.">
-     <button onclick="elements" data-action="sectionEdit" data-value="split">Split faces</button>
-     <button onclick="elements" data-action="sectionEdit" data-value="merge">Merge groups</button>
-     <button onclick="elements" data-action="sectionEdit" data-value="resection">Resection</button>
+    <div class="propertyRow"><label id="elementCount">{{t "editor.terrain.0Selected" "0 selected"}}</label><input type="checkbox" id="elementLocked" onchange="elements" data-action="locked" /><label>{{t "editor.terrain.lock" "Lock"}}</label></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.drag" "Drag"}}</label><select id="elementDrag" onchange="elements" data-action="drag"></select><select id="elementFrame" onchange="elements" data-action="frame"></select></div>
+    <div class="propertyRow" title="{{t "editor.terrain.oneBasedElementIDsSeparatedBySpaces" "One-based element IDs separated by spaces. Groups use section number plus one."}}"><label>IDs</label><input type="text" id="elementIDs" onsubmit="elements" data-action="ids" /></div>
+    <div class="propertyRow"><button onclick="elements" data-action="all">{{t "editor.terrain.all" "All"}}</button><button onclick="elements" data-action="clear">{{t "editor.terrain.clear" "Clear"}}</button><button onclick="elements" data-action="invert">{{t "editor.terrain.invert" "Invert"}}</button></div>
+    <div class="propertyRow"><button onclick="elements" data-action="connected">{{t "editor.terrain.connected" "Connected"}}</button><button onclick="elements" data-action="invertConnected">{{t "editor.terrain.invertConnected" "Invert connected"}}</button></div>
+    <div class="propertyRow"><button onclick="elements" data-action="expand">{{t "editor.terrain.expandRing" "Expand ring"}}</button><button onclick="elements" data-action="contract">{{t "editor.terrain.contractRing" "Contract ring"}}</button></div>
+    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="transform">{{t "editor.terrain.transform" "Transform"}}</button><button onclick="elements" data-action="choose" data-value="delete">{{t "editor.terrain.delete" "Delete"}}</button></div>
+    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="disconnect">{{t "editor.terrain.disconnect" "Disconnect"}}</button><button onclick="elements" data-action="choose" data-value="clean">{{t "editor.terrain.clean" "Clean"}}</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.splitSelectedFacesOrMergeAndRepartition" "Split selected faces, or merge and repartition selected groups. Group IDs are section numbers plus one."}}">
+     <button onclick="elements" data-action="sectionEdit" data-value="split">{{t "editor.terrain.splitFaces" "Split faces"}}</button>
+     <button onclick="elements" data-action="sectionEdit" data-value="merge">{{t "editor.terrain.mergeGroups" "Merge groups"}}</button>
+     <button onclick="elements" data-action="sectionEdit" data-value="resection">{{t "editor.terrain.resection" "Resection"}}</button>
     </div>
-    <div class="propertyRow" title="Extrude and Offset use a signed distance. Inset and Outset take a fraction between 0 and 1."><label>Amount</label><input type="number" id="elementAmount" value="0.25" /></div>
-    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="extrude">Extrude</button><button onclick="elements" data-action="choose" data-value="offset">Offset</button></div>
-    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="inset">Inset</button><button onclick="elements" data-action="choose" data-value="outset">Outset</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.extrudeAndOffsetUseASignedDistance" "Extrude and Offset use a signed distance. Inset and Outset take a fraction between 0 and 1."}}"><label>{{t "editor.terrain.amount" "Amount"}}</label><input type="number" id="elementAmount" value="0.25" /></div>
+    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="extrude">{{t "editor.terrain.extrude" "Extrude"}}</button><button onclick="elements" data-action="choose" data-value="offset">{{t "editor.terrain.offset" "Offset"}}</button></div>
+    <div class="propertyRow"><button onclick="elements" data-action="choose" data-value="inset">{{t "editor.terrain.inset" "Inset"}}</button><button onclick="elements" data-action="choose" data-value="outset">{{t "editor.terrain.outset" "Outset"}}</button></div>
    </div>
   </div>
   <div id="elementEdit" class="group hidden">
-   <div class="propertyHeading">Stored selection</div>
-   <div id="elementActionRow" class="propertyRow"><label>Operation</label><select id="elementAction" onchange="elements" data-action="editAction"></select></div>
-   <div id="editVertexRow" class="propertyRow"><label>Vertex IDs</label><input id="editVertices" type="text" onsubmit="elements" data-action="editVertices" /></div>
-   <div id="editFaceRow" class="propertyRow"><label>Face IDs</label><input id="editFaces" type="text" onsubmit="elements" data-action="editFaces" /></div>
-   <div id="editGroupRow" class="propertyRow" title="One-based group IDs. Merge keeps the first group's section ID."><label>Group IDs</label><input id="editGroups" type="text" onsubmit="elements" data-action="editGroups" /></div>
+   <div class="propertyHeading">{{t "editor.terrain.storedSelection" "Stored selection"}}</div>
+   <div id="elementActionRow" class="propertyRow"><label>{{t "editor.terrain.operation" "Operation"}}</label><select id="elementAction" onchange="elements" data-action="editAction"></select></div>
+   <div id="editVertexRow" class="propertyRow"><label>{{t "editor.terrain.vertexIDs" "Vertex IDs"}}</label><input id="editVertices" type="text" onsubmit="elements" data-action="editVertices" /></div>
+   <div id="editFaceRow" class="propertyRow"><label>{{t "editor.terrain.faceIDs" "Face IDs"}}</label><input id="editFaces" type="text" onsubmit="elements" data-action="editFaces" /></div>
+   <div id="editGroupRow" class="propertyRow" title="{{t "editor.terrain.oneBasedGroupIDsMergeKeepsThe" "One-based group IDs. Merge keeps the first group's section ID."}}"><label>{{t "editor.terrain.groupIDs" "Group IDs"}}</label><input id="editGroups" type="text" onsubmit="elements" data-action="editGroups" /></div>
    <div id="elementTransformFields" class="group">
-   <div class="propertyRow"><label>Amount</label><input id="editAmount" type="number" onsubmit="elements" data-action="editAmount" /></div>
-   <div class="propertyRow"><label>Pivot</label><input id="editPivot" type="text" placeholder="Centroid" onsubmit="elements" data-action="editPivot" /></div>
-   <div class="propertyRow"><label>Local frame</label><input id="editGeometry" type="checkbox" onchange="elements" data-action="editGeometry" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.amount" "Amount"}}</label><input id="editAmount" type="number" onsubmit="elements" data-action="editAmount" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.pivot" "Pivot"}}</label><input id="editPivot" type="text" placeholder="{{t "editor.terrain.centroid" "Centroid"}}" onsubmit="elements" data-action="editPivot" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.localFrame" "Local frame"}}</label><input id="editGeometry" type="checkbox" onchange="elements" data-action="editGeometry" /></div>
    </div>
-   <div class="propertyRow"><button onclick="elements" data-action="editClear">Clear IDs</button></div>
+   <div class="propertyRow"><button onclick="elements" data-action="editClear">{{t "editor.terrain.clearIDs" "Clear IDs"}}</button></div>
   </div>
   <div id="inspection" class="group hidden">
-   <div class="propertyHeading">Mesh diagnostics</div>
-   <div class="propertyRow" title="Use the Shaded viewport to see the inspection material."><label>Material</label><select id="diagmaterial" data-action="material" onchange="diagnostics"></select></div>
-   <div class="propertyRow"><label>Override ID</label><input type="text" id="diagoverride" data-action="override" onsubmit="diagnostics" /></div>
-   <div class="propertyRow" title="Preview saved UV sets from the Attribute Editor without restoring them to the terrain."><label>UV set</label><select id="diaguvSet" data-action="uvSet" onchange="diagnostics"></select></div>
-   <div class="propertyRow"><label>UV checks</label><input type="number" id="diagcheckerDensity" data-action="checkerDensity" onsubmit="diagnostics" /></div>
-   <div class="propertyRow"><label>Flat shading</label><input type="checkbox" id="diagflatShading" data-action="flatShading" onchange="diagnostics" /></div>
+   <div class="propertyHeading">{{t "editor.terrain.meshDiagnostics" "Mesh diagnostics"}}</div>
+   <div class="propertyRow" title="{{t "editor.terrain.useTheShadedViewportToSeeThe" "Use the Shaded viewport to see the inspection material."}}"><label>{{t "editor.terrain.material" "Material"}}</label><select id="diagmaterial" data-action="material" onchange="diagnostics"></select></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.overrideID" "Override ID"}}</label><input type="text" id="diagoverride" data-action="override" onsubmit="diagnostics" /></div>
+   <div class="propertyRow" title="{{t "editor.terrain.previewSavedUVSetsFromTheAttribute" "Preview saved UV sets from the Attribute Editor without restoring them to the terrain."}}"><label>{{t "editor.terrain.uvSet" "UV set"}}</label><select id="diaguvSet" data-action="uvSet" onchange="diagnostics"></select></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.uvChecks" "UV checks"}}</label><input type="number" id="diagcheckerDensity" data-action="checkerDensity" onsubmit="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.flatShading" "Flat shading"}}</label><input type="checkbox" id="diagflatShading" data-action="flatShading" onchange="diagnostics" /></div>
    <div id="transparentSettings" class="group hidden">
-    <div class="propertyRow"><label>Opacity</label><input type="number" id="diagopacity" data-action="opacity" onsubmit="diagnostics" /></div>
-    <div class="propertyRow"><label>Tint RGB</label><input type="text" id="diagtint" data-action="tint" onsubmit="diagnostics" /></div>
-    <div class="propertyRow"><label>Two sided</label><input type="checkbox" id="diagtwoSided" data-action="twoSided" onchange="diagnostics" /></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.opacity" "Opacity"}}</label><input type="number" id="diagopacity" data-action="opacity" onsubmit="diagnostics" /></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.tintRGB" "Tint RGB"}}</label><input type="text" id="diagtint" data-action="tint" onsubmit="diagnostics" /></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.twoSided" "Two sided"}}</label><input type="checkbox" id="diagtwoSided" data-action="twoSided" onchange="diagnostics" /></div>
    </div>
-   <div class="propertyRow" title="Labels are one-based. Dense label sets are thinned for readability."><label>IDs</label><select id="diagindices" data-action="indices" onchange="diagnostics"></select></div>
-   <div class="propertyRow"><label>Wireframe</label><input type="checkbox" id="diagwireframe" data-action="wireframe" onchange="diagnostics" /><label>Open edges</label><input type="checkbox" id="diagboundaryEdges" data-action="boundaryEdges" onchange="diagnostics" /></div>
-   <div class="propertyRow"><label>Bowties</label><input type="checkbox" id="diagbowtieVertices" data-action="bowtieVertices" onchange="diagnostics" /><label>Groups</label><input type="checkbox" id="diagpolygonBorders" data-action="polygonBorders" onchange="diagnostics" /></div>
-   <div class="propertyRow"><label>UV seams</label><input type="checkbox" id="diaguvSeams" data-action="uvSeams" onchange="diagnostics" /><label>UV bowties</label><input type="checkbox" id="diaguvBowties" data-action="uvBowties" onchange="diagnostics" /></div>
-   <div class="propertyRow"><label>Missing UV</label><input type="checkbox" id="diagmissingUVs" data-action="missingUVs" onchange="diagnostics" /><label>Normal seam</label><input type="checkbox" id="diagnormalSeams" data-action="normalSeams" onchange="diagnostics" /></div>
-   <div class="propertyRow"><label>Tangent seam</label><input type="checkbox" id="diagtangentSeams" data-action="tangentSeams" onchange="diagnostics" /><label>Normals</label><input type="checkbox" id="diagnormalVectors" data-action="normalVectors" onchange="diagnostics" /></div>
-   <div class="propertyRow"><label>Tangents</label><input type="checkbox" id="diagtangentVectors" data-action="tangentVectors" onchange="diagnostics" /><label>Hidden edges</label><input type="checkbox" id="diagdrawHidden" data-action="drawHidden" onchange="diagnostics" /></div>
-   <div class="propertyRow"><label>Normal size</label><input type="number" id="diagnormalLength" data-action="normalLength" onsubmit="diagnostics" /></div>
-   <div class="propertyRow"><label>Tangent size</label><input type="number" id="diagtangentLength" data-action="tangentLength" onsubmit="diagnostics" /></div>
-   <div class="propertyRow"><button data-action="reset" onclick="diagnostics">Reset diagnostics</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.labelsAreOneBasedDenseLabelSets" "Labels are one-based. Dense label sets are thinned for readability."}}"><label>IDs</label><select id="diagindices" data-action="indices" onchange="diagnostics"></select></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.wireframe" "Wireframe"}}</label><input type="checkbox" id="diagwireframe" data-action="wireframe" onchange="diagnostics" /><label>{{t "editor.terrain.openEdges" "Open edges"}}</label><input type="checkbox" id="diagboundaryEdges" data-action="boundaryEdges" onchange="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.bowties" "Bowties"}}</label><input type="checkbox" id="diagbowtieVertices" data-action="bowtieVertices" onchange="diagnostics" /><label>{{t "editor.terrain.groups" "Groups"}}</label><input type="checkbox" id="diagpolygonBorders" data-action="polygonBorders" onchange="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.uvSeams" "UV seams"}}</label><input type="checkbox" id="diaguvSeams" data-action="uvSeams" onchange="diagnostics" /><label>{{t "editor.terrain.uvBowties" "UV bowties"}}</label><input type="checkbox" id="diaguvBowties" data-action="uvBowties" onchange="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.missingUV" "Missing UV"}}</label><input type="checkbox" id="diagmissingUVs" data-action="missingUVs" onchange="diagnostics" /><label>{{t "editor.terrain.normalSeam" "Normal seam"}}</label><input type="checkbox" id="diagnormalSeams" data-action="normalSeams" onchange="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.tangentSeam" "Tangent seam"}}</label><input type="checkbox" id="diagtangentSeams" data-action="tangentSeams" onchange="diagnostics" /><label>{{t "editor.terrain.normals" "Normals"}}</label><input type="checkbox" id="diagnormalVectors" data-action="normalVectors" onchange="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.tangents" "Tangents"}}</label><input type="checkbox" id="diagtangentVectors" data-action="tangentVectors" onchange="diagnostics" /><label>{{t "editor.terrain.hiddenEdges" "Hidden edges"}}</label><input type="checkbox" id="diagdrawHidden" data-action="drawHidden" onchange="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.normalSize" "Normal size"}}</label><input type="number" id="diagnormalLength" data-action="normalLength" onsubmit="diagnostics" /></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.tangentSize" "Tangent size"}}</label><input type="number" id="diagtangentLength" data-action="tangentLength" onsubmit="diagnostics" /></div>
+   <div class="propertyRow"><button data-action="reset" onclick="diagnostics">{{t "editor.terrain.resetDiagnostics" "Reset diagnostics"}}</button></div>
    <div id="inspectionSelection" class="group hidden">
-    <div class="propertyRow" title="Enter a face number starting at 1. Click the surface to select a face and its nearest vertex."><label>Face ID</label><input type="number" id="inspectFace" onsubmit="inspectSurface" data-action="face" /></div>
-    <div class="surfaceValue" id="inspectFaceText">Face</div>
-    <div class="propertyRow" title="Enter a vertex number starting at 1. Read the evaluated values after all visible layers."><label>Vertex ID</label><input type="number" id="inspectVertex" onsubmit="inspectSurface" data-action="vertex" /></div>
-    <div class="surfaceValue" id="inspectVertexText">Vertex</div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterAFaceNumberStartingAt1" "Enter a face number starting at 1. Click the surface to select a face and its nearest vertex."}}"><label>{{t "editor.terrain.faceID" "Face ID"}}</label><input type="number" id="inspectFace" onsubmit="inspectSurface" data-action="face" /></div>
+    <div class="surfaceValue" id="inspectFaceText">{{t "editor.terrain.face" "Face"}}</div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterAVertexNumberStartingAt1" "Enter a vertex number starting at 1. Read the evaluated values after all visible layers."}}"><label>{{t "editor.terrain.vertexID" "Vertex ID"}}</label><input type="number" id="inspectVertex" onsubmit="inspectSurface" data-action="vertex" /></div>
+    <div class="surfaceValue" id="inspectVertexText">{{t "editor.terrain.vertex" "Vertex"}}</div>
    </div>
-   <div id="inspectionText">Empty mesh</div>
+   <div id="inspectionText">{{t "editor.terrain.emptyMesh" "Empty mesh"}}</div>
   </div>
   <div id="foliagePanel" class="group hidden">
-   <div class="propertyRow"><button onclick="asset" data-asset="addPlant" class="primary">Add species</button></div>
+   <div class="propertyRow"><button onclick="asset" data-asset="addPlant" class="primary">{{t "editor.terrain.addSpecies" "Add species"}}</button></div>
    <div id="speciesPanel" class="group hidden">
     <div class="propertyRow"><select id="species" onchange="species" data-action="select"></select></div>
-    <div class="propertyRow"><button id="speciesCopy" onclick="species" data-action="copy" title="Copy settings and pins, keep the same painted channel and increment the scatter seed.">Duplicate</button><button id="speciesDelete" onclick="species" data-action="delete">Remove</button></div>
-    <div class="propertyRow"><label>Mesh</label><button id="plantMesh" onclick="asset" data-asset="plantMesh">Pick mesh</button></div>
-    <div class="propertyRow"><label>Material</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">Default</button><button id="plantMaterialClear" class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">Clear</button></div>
-    <div class="propertyRow" id="plantRVTRow"><label>RVT target</label><button id="plantRVT" onclick="asset" data-asset="plantRVT">None</button><button id="plantRVTClear" class="clear" onclick="asset" data-asset="plantRVT" data-clear="1">Clear</button></div>
-    <div class="propertyRow" id="plantRVT2Row"><label>RVT target 2</label><button id="plantRVT2" onclick="asset" data-asset="plantRVT2">None</button><button id="plantRVT2Clear" class="clear" onclick="asset" data-asset="plantRVT2" data-clear="1">Clear</button></div>
-    <div class="propertyRow" id="plantRVT3Row"><label>RVT target 3</label><button id="plantRVT3" onclick="asset" data-asset="plantRVT3">None</button><button id="plantRVT3Clear" class="clear" onclick="asset" data-asset="plantRVT3" data-clear="1">Clear</button></div>
-    <div class="propertyRow" id="plantRVT4Row"><label>RVT target 4</label><button id="plantRVT4" onclick="asset" data-asset="plantRVT4">None</button><button id="plantRVT4Clear" class="clear" onclick="asset" data-asset="plantRVT4" data-clear="1">Clear</button></div>
+    <div class="propertyRow"><button id="speciesCopy" onclick="species" data-action="copy" title="{{t "editor.terrain.copySettingsAndPinsKeepTheSame" "Copy settings and pins, keep the same painted channel and increment the scatter seed."}}">{{t "editor.terrain.duplicate" "Duplicate"}}</button><button id="speciesDelete" onclick="species" data-action="delete">{{t "editor.terrain.remove" "Remove"}}</button></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.mesh" "Mesh"}}</label><button id="plantMesh" onclick="asset" data-asset="plantMesh">{{t "editor.terrain.pickMesh" "Pick mesh"}}</button></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.material" "Material"}}</label><button id="plantMaterial" onclick="asset" data-asset="plantMaterial">{{t "editor.terrain.default" "Default"}}</button><button id="plantMaterialClear" class="clear" onclick="asset" data-asset="plantMaterial" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+    <div class="propertyRow" id="plantRVTRow"><label>{{t "editor.terrain.rvtTarget" "RVT target"}}</label><button id="plantRVT" onclick="asset" data-asset="plantRVT">{{t "editor.terrain.none" "None"}}</button><button id="plantRVTClear" class="clear" onclick="asset" data-asset="plantRVT" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+    <div class="propertyRow" id="plantRVT2Row"><label>{{t "editor.terrain.rvtTarget2" "RVT target 2"}}</label><button id="plantRVT2" onclick="asset" data-asset="plantRVT2">{{t "editor.terrain.none" "None"}}</button><button id="plantRVT2Clear" class="clear" onclick="asset" data-asset="plantRVT2" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+    <div class="propertyRow" id="plantRVT3Row"><label>{{t "editor.terrain.rvtTarget3" "RVT target 3"}}</label><button id="plantRVT3" onclick="asset" data-asset="plantRVT3">{{t "editor.terrain.none" "None"}}</button><button id="plantRVT3Clear" class="clear" onclick="asset" data-asset="plantRVT3" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+    <div class="propertyRow" id="plantRVT4Row"><label>{{t "editor.terrain.rvtTarget4" "RVT target 4"}}</label><button id="plantRVT4" onclick="asset" data-asset="plantRVT4">{{t "editor.terrain.none" "None"}}</button><button id="plantRVT4Clear" class="clear" onclick="asset" data-asset="plantRVT4" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
     {{template "fields" .Species}}
-    <div id="placementCount" class="propertyHeading">No placements</div>
+    <div id="placementCount" class="propertyHeading">{{t "editor.terrain.noPlacements" "No placements"}}</div>
     <div id="placementPanel" class="group hidden">
-     <div class="propertyRow" title="Browse placements in this species. Enter a one-based index and press Enter.">
-      <button id="placementPrev" onclick="placement" data-action="prev">Prev</button>
+     <div class="propertyRow" title="{{t "editor.terrain.browsePlacementsInThisSpeciesEnterA" "Browse placements in this species. Enter a one-based index and press Enter."}}">
+      <button id="placementPrev" onclick="placement" data-action="prev">{{t "editor.terrain.prev" "Prev"}}</button>
       <input id="placementIndex" type="number" onsubmit="placement" data-action="jump" />
-      <button id="placementNext" onclick="placement" data-action="next">Next</button>
-      <button id="placementSelect" onclick="placement" data-action="select" title="Select this plant for Move or Erase.">Select</button>
+      <button id="placementNext" onclick="placement" data-action="next">{{t "editor.terrain.next" "Next"}}</button>
+      <button id="placementSelect" onclick="placement" data-action="select" title="{{t "editor.terrain.selectThisPlantForMoveOrErase" "Select this plant for Move or Erase."}}">{{t "editor.terrain.select" "Select"}}</button>
      </div>
-     <div id="placementInfo" class="muted" title="Evaluated terrain-local XYZ transform, including the surface offset.">Placement details</div>
-     <div class="propertyRow" title="Set absolute terrain-local XYZ Euler angles in degrees. Press Enter or click Apply. Auto restores the species value.">
-      <label>Rotation °</label><div class="edVector axes">
+     <div id="placementInfo" class="muted" title="{{t "editor.terrain.evaluatedTerrainLocalXYZTransformIncludingThe" "Evaluated terrain-local XYZ transform, including the surface offset."}}">{{t "editor.terrain.placementDetails" "Placement details"}}</div>
+     <div class="propertyRow" title="{{t "editor.terrain.setAbsoluteTerrainLocalXYZEulerAngles" "Set absolute terrain-local XYZ Euler angles in degrees. Press Enter or click Apply. Auto restores the species value."}}">
+      <label>{{t "editor.terrain.rotationDegrees" "Rotation °"}}</label><div class="edVector axes">
        <input id="plantRotation0" type="number" onsubmit="placement" data-action="transform" />
        <input id="plantRotation1" type="number" onsubmit="placement" data-action="transform" />
        <input id="plantRotation2" type="number" onsubmit="placement" data-action="transform" />
-      </div><button id="plantResetRotation" onclick="placement" data-action="rotation" class="clear">Auto</button>
+      </div><button id="plantResetRotation" onclick="placement" data-action="rotation" class="clear">{{t "editor.terrain.auto" "Auto"}}</button>
      </div>
-     <div class="propertyRow" title="Set positive XYZ scale. Press Enter or click Apply. Auto restores the species value.">
-      <label>Scale</label><div class="edVector axes">
+     <div class="propertyRow" title="{{t "editor.terrain.setPositiveXYZScalePressEnterOr" "Set positive XYZ scale. Press Enter or click Apply. Auto restores the species value."}}">
+      <label>{{t "editor.terrain.scale" "Scale"}}</label><div class="edVector axes">
        <input id="plantScale0" type="number" onsubmit="placement" data-action="transform" />
        <input id="plantScale1" type="number" onsubmit="placement" data-action="transform" />
        <input id="plantScale2" type="number" onsubmit="placement" data-action="transform" />
-      </div><button id="plantResetScale" onclick="placement" data-action="scale" class="clear">Auto</button>
+      </div><button id="plantResetScale" onclick="placement" data-action="scale" class="clear">{{t "editor.terrain.auto" "Auto"}}</button>
      </div>
-     <div class="propertyRow" title="Add a terrain-local XYZ offset after the species surface offset. Press Enter or click Apply. Auto restores the species value.">
-      <label>Offset</label><div class="edVector axes">
+     <div class="propertyRow" title="{{t "editor.terrain.addATerrainLocalXYZOffsetAfter" "Add a terrain-local XYZ offset after the species surface offset. Press Enter or click Apply. Auto restores the species value."}}">
+      <label>{{t "editor.terrain.offset" "Offset"}}</label><div class="edVector axes">
        <input id="plantOffset0" type="number" onsubmit="placement" data-action="transform" />
        <input id="plantOffset1" type="number" onsubmit="placement" data-action="transform" />
        <input id="plantOffset2" type="number" onsubmit="placement" data-action="transform" />
-      </div><button id="plantResetOffset" onclick="placement" data-action="offset" class="clear">Auto</button>
+      </div><button id="plantResetOffset" onclick="placement" data-action="offset" class="clear">{{t "editor.terrain.auto" "Auto"}}</button>
      </div>
      <div class="propertyRow">
-      <button id="plantTransform" onclick="placement" data-action="transform" title="Apply the changed fields to the displayed plant only.">Apply to plant</button>
-      <button id="plantAuto" onclick="placement" data-action="resetTransform" title="Restore rotation, scale and offset without changing the plant's anchor.">Reset transform</button>
+      <button id="plantTransform" onclick="placement" data-action="transform" title="{{t "editor.terrain.applyTheChangedFieldsToTheDisplayed" "Apply the changed fields to the displayed plant only."}}">{{t "editor.terrain.applyToPlant" "Apply to plant"}}</button>
+      <button id="plantAuto" onclick="placement" data-action="resetTransform" title="{{t "editor.terrain.restoreRotationScaleAndOffsetWithoutChanging" "Restore rotation, scale and offset without changing the plant's anchor."}}">{{t "editor.terrain.resetTransform" "Reset transform"}}</button>
      </div>
-     <div class="propertyRow"><button id="placementAll" onclick="placement" data-action="all" title="Select every visible plant of this species for Move, Erase or Reapply.">Select all of species</button></div>
+     <div class="propertyRow"><button id="placementAll" onclick="placement" data-action="all" title="{{t "editor.terrain.selectEveryVisiblePlantOfThisSpecies" "Select every visible plant of this species for Move, Erase or Reapply."}}">{{t "editor.terrain.selectAllOfSpecies" "Select all of species"}}</button></div>
     </div>
-    <div id="pinCount" class="propertyHeading">No pins</div>
+    <div id="pinCount" class="propertyHeading">{{t "editor.terrain.noPins" "No pins"}}</div>
     <div class="propertyRow">
-     <button id="pinInvalid" onclick="pin" data-action="invalid" title="Select detached pins and floating plants of this species.">Select invalid</button>
-     <button id="pinSnap" onclick="pin" data-action="snap" title="Snap selected plants to the nearest mesh surface. Shortcut End.">Snap selected</button>
+     <button id="pinInvalid" onclick="pin" data-action="invalid" title="{{t "editor.terrain.selectDetachedPinsAndFloatingPlantsOf" "Select detached pins and floating plants of this species."}}">{{t "editor.terrain.selectInvalid" "Select invalid"}}</button>
+     <button id="pinSnap" onclick="pin" data-action="snap" title="{{t "editor.terrain.snapSelectedPlantsToTheNearestMesh" "Snap selected plants to the nearest mesh surface. Shortcut End."}}">{{t "editor.terrain.snapSelected" "Snap selected"}}</button>
     </div>
     <div id="pinPanel" class="group hidden">
-     <div class="propertyRow"><button onclick="pin" data-action="prev">Previous</button><input id="pinIndex" type="number" onsubmit="pin" data-action="jump" /><button onclick="pin" data-action="next">Next</button></div>
-     <div class="propertyRow" title="Enter local XYZ and choose Move to snap to the nearest surface."><label>Pin target</label><div class="edVector axes">
+     <div class="propertyRow"><button onclick="pin" data-action="prev">{{t "editor.terrain.previous" "Previous"}}</button><input id="pinIndex" type="number" onsubmit="pin" data-action="jump" /><button onclick="pin" data-action="next">{{t "editor.terrain.next" "Next"}}</button></div>
+     <div class="propertyRow" title="{{t "editor.terrain.enterLocalXYZAndChooseMoveTo" "Enter local XYZ and choose Move to snap to the nearest surface."}}"><label>{{t "editor.terrain.pinTarget" "Pin target"}}</label><div class="edVector axes">
       <input id="pin0" type="number" /><input id="pin1" type="number" /><input id="pin2" type="number" />
      </div></div>
-     <div id="pinInfo" class="hint muted">Pin details</div>
-     <div class="propertyRow"><button id="pinSelect" onclick="pin" data-action="select">Select</button><button id="pinMove" onclick="pin" data-action="move">Move</button><button id="pinReset" onclick="pin" data-action="reset" title="Remove a manual placement or restore a generated plant to its original scatter rules.">Remove pin</button></div>
+     <div id="pinInfo" class="hint muted">{{t "editor.terrain.pinDetails" "Pin details"}}</div>
+     <div class="propertyRow"><button id="pinSelect" onclick="pin" data-action="select">{{t "editor.terrain.select" "Select"}}</button><button id="pinMove" onclick="pin" data-action="move">{{t "editor.terrain.move" "Move"}}</button><button id="pinReset" onclick="pin" data-action="reset" title="{{t "editor.terrain.removeAManualPlacementOrRestoreA" "Remove a manual placement or restore a generated plant to its original scatter rules."}}">{{t "editor.terrain.removePin" "Remove pin"}}</button></div>
     </div>
    </div>
   </div>
  </div>
  <div id="stack">
   <div id="cameraPanel" class="group hidden">
-   <div id="cameraHeading" class="propertyHeading">Preview camera</div>
-   <div class="propertyRow"><label>Display</label><select id="cameraMode" onchange="camera" data-action="mode"></select></div>
-   <div class="propertyRow hidden" id="cameraRVTTargetRow" title="Preview one configured terrain writer output. Publishing still uses all targets."><label>RVT target</label><select id="cameraRVTTarget" onchange="camera" data-action="rvtTarget"></select></div>
-   <div class="propertyRow" title="Inspect a weight channel without changing the current tool."><label>Channel</label><select id="cameraChannel" onchange="camera" data-action="channel"></select></div>
-   <div class="propertyRow" title="Camera XYZ in terrain coordinates. The camera keeps looking at Target."><label>Eye</label><div class="edVector">
+   <div id="cameraHeading" class="propertyHeading">{{t "editor.terrain.previewCamera" "Preview camera"}}</div>
+   <div class="propertyRow"><label>{{t "editor.terrain.display" "Display"}}</label><select id="cameraMode" onchange="camera" data-action="mode"></select></div>
+   <div class="propertyRow hidden" id="cameraRVTTargetRow" title="{{t "editor.terrain.previewOneConfiguredTerrainWriterOutputPublishing" "Preview one configured terrain writer output. Publishing still uses all targets."}}"><label>{{t "editor.terrain.rvtTarget" "RVT target"}}</label><select id="cameraRVTTarget" onchange="camera" data-action="rvtTarget"></select></div>
+   <div class="propertyRow" title="{{t "editor.terrain.inspectAWeightChannelWithoutChangingThe" "Inspect a weight channel without changing the current tool."}}"><label>{{t "editor.terrain.channel" "Channel"}}</label><select id="cameraChannel" onchange="camera" data-action="channel"></select></div>
+   <div class="propertyRow" title="{{t "editor.terrain.cameraXYZInTerrainCoordinatesTheCamera" "Camera XYZ in terrain coordinates. The camera keeps looking at Target."}}"><label>{{t "editor.terrain.eye" "Eye"}}</label><div class="edVector">
     <input id="cameraEye0" type="number" onsubmit="camera" data-action="eye" /><input id="cameraEye1" type="number" onsubmit="camera" data-action="eye" /><input id="cameraEye2" type="number" onsubmit="camera" data-action="eye" />
    </div></div>
-   <div class="propertyRow" title="Move the orbit center in XYZ while preserving orientation and distance."><label>Target</label><div class="edVector">
+   <div class="propertyRow" title="{{t "editor.terrain.moveTheOrbitCenterInXYZWhile" "Move the orbit center in XYZ while preserving orientation and distance."}}"><label>{{t "editor.terrain.target" "Target"}}</label><div class="edVector">
     <input id="cameraTarget0" type="number" onsubmit="camera" data-action="target" /><input id="cameraTarget1" type="number" onsubmit="camera" data-action="target" /><input id="cameraTarget2" type="number" onsubmit="camera" data-action="target" />
    </div></div>
-   <div class="propertyRow" title="Yaw and pitch in degrees. Negative pitch looks down."><label>Yaw / pitch</label><div class="edVector">
+   <div class="propertyRow" title="{{t "editor.terrain.yawAndPitchInDegreesNegativePitch" "Yaw and pitch in degrees. Negative pitch looks down."}}"><label>{{t "editor.terrain.yawPitch" "Yaw / pitch"}}</label><div class="edVector">
     <input id="cameraYaw" type="number" onsubmit="camera" data-action="yaw" /><input id="cameraPitch" type="number" onsubmit="camera" data-action="pitch" />
    </div></div>
-   <div class="propertyRow" title="Camera distance to Target."><label>Zoom</label><input type="number" id="cameraZoom" onsubmit="camera" data-action="zoom" /></div>
-   <div class="propertyRow" title="Relative yaw and pitch in degrees."><label>Orbit</label><div class="edVector">
+   <div class="propertyRow" title="{{t "editor.terrain.cameraDistanceToTarget" "Camera distance to Target."}}"><label>{{t "editor.terrain.zoom" "Zoom"}}</label><input type="number" id="cameraZoom" onsubmit="camera" data-action="zoom" /></div>
+   <div class="propertyRow" title="{{t "editor.terrain.relativeYawAndPitchInDegrees" "Relative yaw and pitch in degrees."}}"><label>{{t "editor.terrain.orbit" "Orbit"}}</label><div class="edVector">
     <input id="cameraOrbit0" type="number" value="0" /><input id="cameraOrbit1" type="number" value="0" />
-   </div><button id="cameraOrbit" class="clear" onclick="camera" data-action="orbit">Turn</button></div>
-   <div class="propertyRow" title="Move right and up along the view axes in terrain units."><label>Pan</label><div class="edVector">
+   </div><button id="cameraOrbit" class="clear" onclick="camera" data-action="orbit">{{t "editor.terrain.turn" "Turn"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.moveRightAndUpAlongTheView" "Move right and up along the view axes in terrain units."}}"><label>{{t "editor.terrain.pan" "Pan"}}</label><div class="edVector">
     <input id="cameraPan0" type="number" value="0" /><input id="cameraPan1" type="number" value="0" />
-   </div><button id="cameraPan" class="clear" onclick="camera" data-action="pan">Pan</button></div>
-   <div id="sampleHeading" class="propertyHeading">Sample surface</div>
-   <div class="propertyRow" title="X and Y in preview pixels from the upper left."><label>Pixel</label><div class="edVector">
+   </div><button id="cameraPan" class="clear" onclick="camera" data-action="pan">{{t "editor.terrain.pan" "Pan"}}</button></div>
+   <div id="sampleHeading" class="propertyHeading">{{t "editor.terrain.sampleSurface" "Sample surface"}}</div>
+   <div class="propertyRow" title="{{t "editor.terrain.xAndYInPreviewPixelsFrom" "X and Y in preview pixels from the upper left."}}"><label>Pixel</label><div class="edVector">
     <input id="samplePixel0" type="number" /><input id="samplePixel1" type="number" />
    </div></div>
-   <div class="propertyRow" title="Ray origin in terrain coordinates (XYZ)."><label>Origin</label><div class="edVector">
+   <div class="propertyRow" title="{{t "editor.terrain.rayOriginInTerrainCoordinatesXYZ" "Ray origin in terrain coordinates (XYZ)."}}"><label>{{t "editor.terrain.origin" "Origin"}}</label><div class="edVector">
     <input id="sampleOrigin0" type="number" /><input id="sampleOrigin1" type="number" /><input id="sampleOrigin2" type="number" />
    </div></div>
-   <div class="propertyRow" title="Ray direction in terrain coordinates (XYZ)."><label>Direction</label><div class="edVector">
+   <div class="propertyRow" title="{{t "editor.terrain.rayDirectionInTerrainCoordinatesXYZ" "Ray direction in terrain coordinates (XYZ)."}}"><label>{{t "editor.terrain.direction" "Direction"}}</label><div class="edVector">
     <input id="sampleDirection0" type="number" /><input id="sampleDirection1" type="number" /><input id="sampleDirection2" type="number" />
    </div></div>
-   <div class="propertyRow" title="Maximum ray distance. Leave blank for the camera far plane."><label>Limit</label><input type="number" id="sampleLimit" /></div>
+   <div class="propertyRow" title="{{t "editor.terrain.maximumRayDistanceLeaveBlankForThe" "Maximum ray distance. Leave blank for the camera far plane."}}"><label>{{t "editor.terrain.limit" "Limit"}}</label><input type="number" id="sampleLimit" /></div>
    <div class="propertyRow">
-    <button id="sampleCenter" onclick="camera" data-action="center">Center</button>
-    <button id="sampleScreen" onclick="camera" data-action="pixel">At pixel</button>
-    <button id="sampleWorld" onclick="camera" data-action="ray">Cast ray</button>
+    <button id="sampleCenter" onclick="camera" data-action="center">{{t "editor.terrain.center" "Center"}}</button>
+    <button id="sampleScreen" onclick="camera" data-action="pixel">{{t "editor.terrain.atPixel" "At pixel"}}</button>
+    <button id="sampleWorld" onclick="camera" data-action="ray">{{t "editor.terrain.castRay" "Cast ray"}}</button>
    </div>
-   <div id="sampleInfo" class="muted">Sample the visible surface.</div>
+   <div id="sampleInfo" class="muted">{{t "editor.terrain.sampleTheVisibleSurface" "Sample the visible surface."}}</div>
   </div>
-  <div class="propertyHeading">Terrain</div>
-  <div class="propertyRow" title="Destination for the first save or Save as. Enter a folder under Content. Save updates an existing asset in place."><label>Save folder</label><input id="saveFolder" type="text" placeholder="Content/Terrains"/></div>
+  <div class="propertyHeading">{{t "editor.terrain.terrain" "Terrain"}}</div>
+  <div class="propertyRow" title="{{t "editor.terrain.destinationForTheFirstSaveOrSave" "Destination for the first save or Save as. Enter a folder under Content. Save updates an existing asset in place."}}"><label>{{t "editor.terrain.saveFolder" "Save folder"}}</label><input id="saveFolder" type="text" placeholder="Content/Terrains"/></div>
   {{template "fields" .Document}}
-  <div class="propertyRow" title="Choose a project surface material from Material Studio."><label>Material</label><button id="material" onclick="asset" data-asset="material">Default</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">Clear</button></div>
-  <div class="propertyRow"><label>Write to RVT</label><button id="terrainRVT" onclick="asset" data-asset="terrainRVT">None</button><button class="clear" onclick="asset" data-asset="terrainRVT" data-clear="1">Clear</button></div>
-  <div class="propertyRow"><button id="profileToggle" data-action="toggle" onclick="profile" title="Capture material, collision, face budget, grid and vertex weights. Load a profile before compiling or publishing.">Build profiles</button></div>
+  <div class="propertyRow" title="{{t "editor.terrain.chooseAProjectSurfaceMaterialFromMaterial" "Choose a project surface material from Material Studio."}}"><label>{{t "editor.terrain.material" "Material"}}</label><button id="material" onclick="asset" data-asset="material">{{t "editor.terrain.default" "Default"}}</button><button class="clear" onclick="asset" data-asset="material" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+  <div class="propertyRow"><label>{{t "editor.terrain.writeToRVT" "Write to RVT"}}</label><button id="terrainRVT" onclick="asset" data-asset="terrainRVT">{{t "editor.terrain.none" "None"}}</button><button class="clear" onclick="asset" data-asset="terrainRVT" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+  <div class="propertyRow"><button id="profileToggle" data-action="toggle" onclick="profile" title="{{t "editor.terrain.captureMaterialCollisionFaceBudgetGridAnd" "Capture material, collision, face budget, grid and vertex weights. Load a profile before compiling or publishing."}}">{{t "editor.terrain.buildProfiles" "Build profiles"}}</button></div>
   <div id="buildProfilePanel" class="group hidden">
-   <div class="propertyRow"><label>RVT output 2</label><button id="terrainRVT2" onclick="asset" data-asset="terrainRVT2">None</button><button class="clear" onclick="asset" data-asset="terrainRVT2" data-clear="1">Clear</button></div>
-   <div class="propertyRow"><label>RVT output 3</label><button id="terrainRVT3" onclick="asset" data-asset="terrainRVT3">None</button><button class="clear" onclick="asset" data-asset="terrainRVT3" data-clear="1">Clear</button></div>
-   <div class="propertyRow"><label>RVT output 4</label><button id="terrainRVT4" onclick="asset" data-asset="terrainRVT4">None</button><button class="clear" onclick="asset" data-asset="terrainRVT4" data-clear="1">Clear</button></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.rvtOutput2" "RVT output 2"}}</label><button id="terrainRVT2" onclick="asset" data-asset="terrainRVT2">{{t "editor.terrain.none" "None"}}</button><button class="clear" onclick="asset" data-asset="terrainRVT2" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.rvtOutput3" "RVT output 3"}}</label><button id="terrainRVT3" onclick="asset" data-asset="terrainRVT3">{{t "editor.terrain.none" "None"}}</button><button class="clear" onclick="asset" data-asset="terrainRVT3" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.rvtOutput4" "RVT output 4"}}</label><button id="terrainRVT4" onclick="asset" data-asset="terrainRVT4">{{t "editor.terrain.none" "None"}}</button><button class="clear" onclick="asset" data-asset="terrainRVT4" data-clear="1">{{t "editor.terrain.clear" "Clear"}}</button></div>
    {{template "fields" .Profile}}
    {{range .HLOD}}
    <div id="{{.ID}}" class="group hidden">
@@ -392,115 +392,115 @@
     {{template "fields" .Fields}}
    </div>
    {{end}}
-   <div id="hlodAddRow" class="propertyRow hidden"><button id="hlodAdd" onclick="profile" data-action="addHLOD" title="Add a farther proxy level with larger cells. Up to four levels are available.">Add HLOD level</button></div>
-   <div id="hlodRemoveRow" class="propertyRow hidden"><button id="hlodRemove" onclick="profile" data-action="removeHLOD" title="Remove the farthest proxy level.">Remove last level</button></div>
-   <div id="profilePicker" class="propertyRow"><select id="profileList" onchange="profile" data-action="select"></select><button id="buildProfileLoad" onclick="profile" data-action="load">Load</button></div>
-   <div class="propertyRow"><input type="text" id="profileName" placeholder="Profile name"/><button id="profileAdd" onclick="profile" data-action="add">Add</button></div>
-   <div class="propertyRow" id="profileActions"><button id="profileUpdate" onclick="profile" data-action="update" title="Replace the selected profile with current build settings.">Update</button><button id="profileDelete" onclick="profile" data-action="delete">Delete</button></div>
+   <div id="hlodAddRow" class="propertyRow hidden"><button id="hlodAdd" onclick="profile" data-action="addHLOD" title="{{t "editor.terrain.addAFartherProxyLevelWithLarger" "Add a farther proxy level with larger cells. Up to four levels are available."}}">{{t "editor.terrain.addHLODLevel" "Add HLOD level"}}</button></div>
+   <div id="hlodRemoveRow" class="propertyRow hidden"><button id="hlodRemove" onclick="profile" data-action="removeHLOD" title="{{t "editor.terrain.removeTheFarthestProxyLevel" "Remove the farthest proxy level."}}">{{t "editor.terrain.removeLastLevel" "Remove last level"}}</button></div>
+   <div id="profilePicker" class="propertyRow"><select id="profileList" onchange="profile" data-action="select"></select><button id="buildProfileLoad" onclick="profile" data-action="load">{{t "editor.terrain.load" "Load"}}</button></div>
+   <div class="propertyRow"><input type="text" id="profileName" placeholder="{{t "editor.terrain.profileName" "Profile name"}}"/><button id="profileAdd" onclick="profile" data-action="add">{{t "editor.terrain.add" "Add"}}</button></div>
+   <div class="propertyRow" id="profileActions"><button id="profileUpdate" onclick="profile" data-action="update" title="{{t "editor.terrain.replaceTheSelectedProfileWithCurrentBuild" "Replace the selected profile with current build settings."}}">{{t "editor.terrain.update" "Update"}}</button><button id="profileDelete" onclick="profile" data-action="delete">{{t "editor.terrain.delete" "Delete"}}</button></div>
    <div id="targetControls" class="group">
-    <div class="propertyRow" title="Map the selected profile to a platform or quality name. Use loads its settings. Unknown targets use the first profile."><input type="text" id="buildTarget" placeholder="Target name"/><button id="mapTarget" onclick="profile" data-action="map">Map</button><button id="unmapTarget" onclick="profile" data-action="unmap">Unmap</button><button id="resolveTarget" onclick="profile" data-action="resolve">Use</button></div>
-    <div id="targetAssignments" class="hint">Target profiles</div>
+    <div class="propertyRow" title="{{t "editor.terrain.mapTheSelectedProfileToAPlatform" "Map the selected profile to a platform or quality name. Use loads its settings. Unknown targets use the first profile."}}"><input type="text" id="buildTarget" placeholder="{{t "editor.terrain.targetName" "Target name"}}"/><button id="mapTarget" onclick="profile" data-action="map">{{t "editor.terrain.map" "Map"}}</button><button id="unmapTarget" onclick="profile" data-action="unmap">{{t "editor.terrain.unmap" "Unmap"}}</button><button id="resolveTarget" onclick="profile" data-action="resolve">{{t "editor.terrain.use" "Use"}}</button></div>
+    <div id="targetAssignments" class="hint">{{t "editor.terrain.targetProfiles" "Target profiles"}}</div>
    </div>
-   <div class="propertyHeading">Shared definition</div>
-   <div class="propertyRow"><input type="text" id="definitionName" placeholder="Definition name"/><button id="saveDefinition" onclick="profile" data-action="saveDefinition" title="Write the active settings, profiles, targets and root priorities to the project. Updates the linked definition on disk.">Save</button><button id="bindDefinition" onclick="profile" data-action="bind" title="Replace settings, profiles and targets from this project definition. Match root layers by name.">Bind</button></div>
-   <div class="propertyRow" id="linkedDefinition"><button id="refreshDefinition" onclick="profile" data-action="refresh" title="Reload the linked definition. Replaces local build settings and profiles.">Refresh</button><button id="unlinkDefinition" onclick="profile" data-action="unlink" title="Keep settings and stop tracking the definition.">Unlink</button></div>
+   <div class="propertyHeading">{{t "editor.terrain.sharedDefinition" "Shared definition"}}</div>
+   <div class="propertyRow"><input type="text" id="definitionName" placeholder="{{t "editor.terrain.definitionName" "Definition name"}}"/><button id="saveDefinition" onclick="profile" data-action="saveDefinition" title="{{t "editor.terrain.writeTheActiveSettingsProfilesTargetsAnd" "Write the active settings, profiles, targets and root priorities to the project. Updates the linked definition on disk."}}">{{t "editor.terrain.save" "Save"}}</button><button id="bindDefinition" onclick="profile" data-action="bind" title="{{t "editor.terrain.replaceSettingsProfilesAndTargetsFromThis" "Replace settings, profiles and targets from this project definition. Match root layers by name."}}">{{t "editor.terrain.bind" "Bind"}}</button></div>
+   <div class="propertyRow" id="linkedDefinition"><button id="refreshDefinition" onclick="profile" data-action="refresh" title="{{t "editor.terrain.reloadTheLinkedDefinitionReplacesLocalBuild" "Reload the linked definition. Replaces local build settings and profiles."}}">{{t "editor.terrain.refresh" "Refresh"}}</button><button id="unlinkDefinition" onclick="profile" data-action="unlink" title="{{t "editor.terrain.keepSettingsAndStopTrackingTheDefinition" "Keep settings and stop tracking the definition."}}">{{t "editor.terrain.unlink" "Unlink"}}</button></div>
   </div>
-  <div class="propertyRow"><button id="compile" onclick="compile" title="Build virtualized meshes from the saved terrain in Content/MeshTerrain. Leave the Stage unchanged.">Compile sections</button></div>
-  <div class="propertyRow" title="Simplify only the Clusters display. Picking, collision, and compiled sections retain full resolution.">
-   <button id="previewSimplify" onclick="clusterOption">Simplify preview</button>
+  <div class="propertyRow"><button id="compile" onclick="compile" title="{{t "editor.terrain.buildVirtualizedMeshesFromTheSavedTerrain" "Build virtualized meshes from the saved terrain in Content/MeshTerrain. Leave the Stage unchanged."}}">{{t "editor.terrain.compileSections" "Compile sections"}}</button></div>
+  <div class="propertyRow" title="{{t "editor.terrain.simplifyOnlyTheClustersDisplayPickingCollision" "Simplify only the Clusters display. Picking, collision, and compiled sections retain full resolution."}}">
+   <button id="previewSimplify" onclick="clusterOption">{{t "editor.terrain.simplifyPreview" "Simplify preview"}}</button>
   </div>
   <div class="group hidden" id="clusterSettings">
-   <div class="propertyRow" title="Target edge length for collapsing interior edges in the Clusters display."><label>Edge length</label><input type="number" id="previewEdgeLength" onsubmit="clusterOption" /></div>
-   <div class="propertyRow" title="Only simplify sections with at least this many vertices."><label>Min vertices</label><input type="number" id="previewMinVertices" onsubmit="clusterOption" /></div>
+   <div class="propertyRow" title="{{t "editor.terrain.targetEdgeLengthForCollapsingInteriorEdges" "Target edge length for collapsing interior edges in the Clusters display."}}"><label>{{t "editor.terrain.edgeLength" "Edge length"}}</label><input type="number" id="previewEdgeLength" onsubmit="clusterOption" /></div>
+   <div class="propertyRow" title="{{t "editor.terrain.onlySimplifySectionsWithAtLeastThis" "Only simplify sections with at least this many vertices."}}"><label>{{t "editor.terrain.minVertices" "Min vertices"}}</label><input type="number" id="previewMinVertices" onsubmit="clusterOption" /></div>
   </div>
-  <div class="hint hidden" id="clusterTimes">Section build time</div>
-  <div class="propertyHeading">Layers</div>
+  <div class="hint hidden" id="clusterTimes">{{t "editor.terrain.sectionBuildTime" "Section build time"}}</div>
+  <div class="propertyHeading">{{t "editor.terrain.layers" "Layers"}}</div>
   <div id="layers">
    <div id="layerTemplate" class="layerLine">
-    <button class="icon" onclick="layerRow" data-action="hide" title="Show or hide this layer and its children.">&#xE8F4;</button>
-    <button class="layerName" onclick="layerRow" data-action="select" title="Select this layer.">Layer</button>
-    <button class="icon" onclick="layerRow" data-action="lock" title="Lock or unlock this layer and its children.">&#xE898;</button>
+    <button class="icon" onclick="layerRow" data-action="hide" title="{{t "editor.terrain.showOrHideThisLayerAndIts" "Show or hide this layer and its children."}}">&#xE8F4;</button>
+    <button class="layerName" onclick="layerRow" data-action="select" title="{{t "editor.terrain.selectThisLayer" "Select this layer."}}">{{t "editor.terrain.layer" "Layer"}}</button>
+    <button class="icon" onclick="layerRow" data-action="lock" title="{{t "editor.terrain.lockOrUnlockThisLayerAndIts" "Lock or unlock this layer and its children."}}">&#xE898;</button>
    </div>
   </div>
-  <div class="propertyRow"><button onclick="layer" data-action="add">Add</button><button onclick="layer" data-action="duplicate">Duplicate</button><button onclick="layer" data-action="delete">Delete</button></div>
-  <div class="propertyRow"><button onclick="layer" data-action="up">Up</button><button onclick="layer" data-action="down">Down</button><button onclick="layer" data-action="nest" title="Make this layer a child of the preceding sibling.">Nest</button><button onclick="layer" data-action="unnest">Unnest</button></div>
-  <div class="propertyRow"><button onclick="layer" data-action="group" title="Wrap this layer in a group.">Group</button><button onclick="layer" data-action="merge" title="Group this layer with the preceding sibling. Both remain editable.">Merge</button><button onclick="layer" data-action="ungroup" title="Promote all children of this group to its parent.">Ungroup</button></div>
+  <div class="propertyRow"><button onclick="layer" data-action="add">{{t "editor.terrain.add" "Add"}}</button><button onclick="layer" data-action="duplicate">{{t "editor.terrain.duplicate" "Duplicate"}}</button><button onclick="layer" data-action="delete">{{t "editor.terrain.delete" "Delete"}}</button></div>
+  <div class="propertyRow"><button onclick="layer" data-action="up">{{t "editor.terrain.up" "Up"}}</button><button onclick="layer" data-action="down">{{t "editor.terrain.down" "Down"}}</button><button onclick="layer" data-action="nest" title="{{t "editor.terrain.makeThisLayerAChildOfThe" "Make this layer a child of the preceding sibling."}}">{{t "editor.terrain.nest" "Nest"}}</button><button onclick="layer" data-action="unnest">{{t "editor.terrain.unnest" "Unnest"}}</button></div>
+  <div class="propertyRow"><button onclick="layer" data-action="group" title="{{t "editor.terrain.wrapThisLayerInAGroup" "Wrap this layer in a group."}}">{{t "editor.terrain.group" "Group"}}</button><button onclick="layer" data-action="merge" title="{{t "editor.terrain.groupThisLayerWithThePrecedingSibling" "Group this layer with the preceding sibling. Both remain editable."}}">{{t "editor.terrain.merge" "Merge"}}</button><button onclick="layer" data-action="ungroup" title="{{t "editor.terrain.promoteAllChildrenOfThisGroupTo" "Promote all children of this group to its parent."}}">{{t "editor.terrain.ungroup" "Ungroup"}}</button></div>
   {{template "fields" .Layer}}
   <div class="propertyRow">
-   <button id="profileStack" onclick="profileStack" data-action="profileStack" title="Measure the time and affected faces of each operation in the full stack.">Profile stack</button>
-   <button id="profileSelection" onclick="profileStack" data-action="profileSelection" title="List operations whose affected triangle bounds intersect the Stage selection.">Stage bounds</button>
+   <button id="profileStack" onclick="profileStack" data-action="profileStack" title="{{t "editor.terrain.measureTheTimeAndAffectedFacesOf" "Measure the time and affected faces of each operation in the full stack."}}">{{t "editor.terrain.profileStack" "Profile stack"}}</button>
+   <button id="profileSelection" onclick="profileStack" data-action="profileSelection" title="{{t "editor.terrain.listOperationsWhoseAffectedTriangleBoundsIntersect" "List operations whose affected triangle bounds intersect the Stage selection."}}">{{t "editor.terrain.stageBounds" "Stage bounds"}}</button>
   </div>
   <div id="profilePanel" class="group hidden">
-   <div id="profileCount" class="hint">Operations</div>
+   <div id="profileCount" class="hint">{{t "editor.terrain.operations" "Operations"}}</div>
    <div class="propertyRow"><select id="profileRows"></select></div>
-   <div class="propertyRow"><button id="profilePrevious" onclick="profileStack" data-action="profilePrevious">Previous</button><button id="profileNext" onclick="profileStack" data-action="profileNext">Next</button><button id="profileLoad" onclick="profileStack" data-action="profileLoad">Load</button><button id="clearProfile" onclick="profileStack" data-action="clearProfile">Close</button></div>
+   <div class="propertyRow"><button id="profilePrevious" onclick="profileStack" data-action="profilePrevious">{{t "editor.terrain.previous" "Previous"}}</button><button id="profileNext" onclick="profileStack" data-action="profileNext">{{t "editor.terrain.next" "Next"}}</button><button id="profileLoad" onclick="profileStack" data-action="profileLoad">{{t "editor.terrain.load" "Load"}}</button><button id="clearProfile" onclick="profileStack" data-action="clearProfile">{{t "editor.terrain.close" "Close"}}</button></div>
   </div>
-  <div class="propertyRow" title="Preview through this layer including children, or stop at a single operation. Timings exclude earlier rows and foliage.">
-   <button id="buildLayer" onclick="buildTo" data-action="buildLayer">Build to layer</button><button id="buildOperation" onclick="buildTo" data-action="buildOperation">Build to operation</button>
+  <div class="propertyRow" title="{{t "editor.terrain.previewThroughThisLayerIncludingChildrenOr" "Preview through this layer including children, or stop at a single operation. Timings exclude earlier rows and foliage."}}">
+   <button id="buildLayer" onclick="buildTo" data-action="buildLayer">{{t "editor.terrain.buildToLayer" "Build to layer"}}</button><button id="buildOperation" onclick="buildTo" data-action="buildOperation">{{t "editor.terrain.buildToOperation" "Build to operation"}}</button>
   </div>
   <div class="group hidden" id="buildStats">
-   <div class="hint" id="buildReport">Build cost</div>
-   <div class="propertyRow"><button id="buildBounds" onclick="buildTo" data-action="buildBounds" title="Draw the bounds of affected indexed triangles.">Bounds</button><button id="buildReturn" onclick="cancel">Full stack</button></div>
+   <div class="hint" id="buildReport">{{t "editor.terrain.buildCost" "Build cost"}}</div>
+   <div class="propertyRow"><button id="buildBounds" onclick="buildTo" data-action="buildBounds" title="{{t "editor.terrain.drawTheBoundsOfAffectedIndexedTriangles" "Draw the bounds of affected indexed triangles."}}">{{t "editor.terrain.bounds" "Bounds"}}</button><button id="buildReturn" onclick="cancel">{{t "editor.terrain.fullStack" "Full stack"}}</button></div>
   </div>
-  <div class="propertyHeading" id="opHeading">Operations</div>
+  <div class="propertyHeading" id="opHeading">{{t "editor.terrain.operations" "Operations"}}</div>
   <div id="operationActions" class="group hidden">
-   <div class="propertyRow" title="Choose an operation to load its parameters into the tool panel."><select id="operations" onchange="operation" data-action="select"></select></div>
-   <div class="propertyRow" id="pageActions"><button onclick="operation" data-action="prev">Previous page</button><button onclick="operation" data-action="next">Next page</button></div>
-   <div class="propertyRow" title="Lower subpriorities replay earlier within this layer. Equal values follow stack order."><input type="number" id="operationPriority"/><button id="setSubpriority" onclick="operation" data-action="priority">Set subpriority</button></div>
-   <div class="propertyRow"><button id="loadOperation" onclick="operation" data-action="load" title="Load current operation settings.">Load</button><button id="tryUpdate" onclick="tryUpdate" title="Preview edits to the loaded operation.">Preview</button><button id="updateOperation" onclick="operation" data-action="update" title="Update the settings of the loaded operation.">Update</button><button onclick="operation" data-action="hide">Toggle</button></div>
-   <div class="propertyRow"><button id="tryReplace" onclick="tryReplace" title="Preview the current tool in place of the selected operation, including all later edits.">Preview replacement</button><button id="replaceOperation" onclick="operation" data-action="replace" title="Replace this row with the current tool and its settings. Keep the row's visibility.">Replace</button></div>
-   <div class="propertyRow"><button onclick="operation" data-action="up">Up</button><button onclick="operation" data-action="down">Down</button><button onclick="operation" data-action="duplicate">Copy</button><button onclick="operation" data-action="delete">Delete</button></div>
-   <div class="propertyRow" title="Choose a destination layer and 1-based position for this operation. Zero appends at the end.">
-    <select id="moveTarget"></select><input type="number" id="moveRank" /><button id="moveOperation" onclick="operation" data-action="move">Move</button>
+   <div class="propertyRow" title="{{t "editor.terrain.chooseAnOperationToLoadItsParameters" "Choose an operation to load its parameters into the tool panel."}}"><select id="operations" onchange="operation" data-action="select"></select></div>
+   <div class="propertyRow" id="pageActions"><button onclick="operation" data-action="prev">{{t "editor.terrain.previousPage" "Previous page"}}</button><button onclick="operation" data-action="next">{{t "editor.terrain.nextPage" "Next page"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.lowerSubprioritiesReplayEarlierWithinThisLayer" "Lower subpriorities replay earlier within this layer. Equal values follow stack order."}}"><input type="number" id="operationPriority"/><button id="setSubpriority" onclick="operation" data-action="priority">{{t "editor.terrain.setSubpriority" "Set subpriority"}}</button></div>
+   <div class="propertyRow"><button id="loadOperation" onclick="operation" data-action="load" title="{{t "editor.terrain.loadCurrentOperationSettings" "Load current operation settings."}}">{{t "editor.terrain.load" "Load"}}</button><button id="tryUpdate" onclick="tryUpdate" title="{{t "editor.terrain.previewEditsToTheLoadedOperation" "Preview edits to the loaded operation."}}">{{t "editor.terrain.preview" "Preview"}}</button><button id="updateOperation" onclick="operation" data-action="update" title="{{t "editor.terrain.updateTheSettingsOfTheLoadedOperation" "Update the settings of the loaded operation."}}">{{t "editor.terrain.update" "Update"}}</button><button onclick="operation" data-action="hide">{{t "editor.terrain.toggle" "Toggle"}}</button></div>
+   <div class="propertyRow"><button id="tryReplace" onclick="tryReplace" title="{{t "editor.terrain.previewTheCurrentToolInPlaceOf" "Preview the current tool in place of the selected operation, including all later edits."}}">{{t "editor.terrain.previewReplacement" "Preview replacement"}}</button><button id="replaceOperation" onclick="operation" data-action="replace" title="{{t "editor.terrain.replaceThisRowWithTheCurrentTool" "Replace this row with the current tool and its settings. Keep the row's visibility."}}">{{t "editor.terrain.replace" "Replace"}}</button></div>
+   <div class="propertyRow"><button onclick="operation" data-action="up">{{t "editor.terrain.up" "Up"}}</button><button onclick="operation" data-action="down">{{t "editor.terrain.down" "Down"}}</button><button onclick="operation" data-action="duplicate">{{t "editor.terrain.copy" "Copy"}}</button><button onclick="operation" data-action="delete">{{t "editor.terrain.delete" "Delete"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.chooseADestinationLayerAnd1Based" "Choose a destination layer and 1-based position for this operation. Zero appends at the end."}}">
+    <select id="moveTarget"></select><input type="number" id="moveRank" /><button id="moveOperation" onclick="operation" data-action="move">{{t "editor.terrain.move" "Move"}}</button>
    </div>
-   <div class="propertyRow"><button id="muteOperation" onclick="buildTo" data-action="muteOperation" title="Temporarily disable this operation in the editor. Inspect timing for full replay and all downstream changes. Choose Full stack to restore.">Preview without operation</button></div>
+   <div class="propertyRow"><button id="muteOperation" onclick="buildTo" data-action="muteOperation" title="{{t "editor.terrain.temporarilyDisableThisOperationInTheEditor" "Temporarily disable this operation in the editor. Inspect timing for full replay and all downstream changes. Choose Full stack to restore."}}">{{t "editor.terrain.previewWithoutOperation" "Preview without operation"}}</button></div>
   </div>
-  <div class="propertyHeading">Preview region</div>
-  <div class="propertyRow" title="Enter a half-size in terrain units to limit drawing and picking to a box around the camera target. Crossing triangles remain whole. Brushes and operations keep their normal reach."><input type="number" id="regionRadius" value="100"/><button id="regionNear" onclick="region" data-action="near">Near target</button><button id="regionStage" onclick="region" data-action="stage" title="Use the selected Stage bounds in terrain coordinates.">Stage area</button></div>
-  <div class="propertyRow" title="Use an authored section ID from the face readout."><input type="number" id="regionSection" value="0"/><button id="regionByID" onclick="region" data-action="section">Section</button><button id="regionClear" onclick="region" data-action="clear">Show all</button></div>
-  <div class="hint hidden" id="regionStatus">Preview region</div>
-  <div class="propertyRow"><button id="pcgToggle" onclick="pcg" data-action="toggle" title="Read terrain vertices, edit positions and weights, or create a named group of patches or mesh projections.">PCG points</button></div>
+  <div class="propertyHeading">{{t "editor.terrain.previewRegion" "Preview region"}}</div>
+  <div class="propertyRow" title="{{t "editor.terrain.enterAHalfSizeInTerrainUnits" "Enter a half-size in terrain units to limit drawing and picking to a box around the camera target. Crossing triangles remain whole. Brushes and operations keep their normal reach."}}"><input type="number" id="regionRadius" value="100"/><button id="regionNear" onclick="region" data-action="near">{{t "editor.terrain.nearTarget" "Near target"}}</button><button id="regionStage" onclick="region" data-action="stage" title="{{t "editor.terrain.useTheSelectedStageBoundsInTerrain" "Use the selected Stage bounds in terrain coordinates."}}">{{t "editor.terrain.stageArea" "Stage area"}}</button></div>
+  <div class="propertyRow" title="{{t "editor.terrain.useAnAuthoredSectionIDFromThe" "Use an authored section ID from the face readout."}}"><input type="number" id="regionSection" value="0"/><button id="regionByID" onclick="region" data-action="section">{{t "editor.terrain.section" "Section"}}</button><button id="regionClear" onclick="region" data-action="clear">{{t "editor.terrain.showAll" "Show all"}}</button></div>
+  <div class="hint hidden" id="regionStatus">{{t "editor.terrain.previewRegion" "Preview region"}}</div>
+  <div class="propertyRow"><button id="pcgToggle" onclick="pcg" data-action="toggle" title="{{t "editor.terrain.readTerrainVerticesEditPositionsAndWeights" "Read terrain vertices, edit positions and weights, or create a named group of patches or mesh projections."}}">{{t "editor.terrain.pcgPoints" "PCG points"}}</button></div>
   <div id="pcgPanel" class="group hidden">
-   <div class="propertyHeading">PCG points</div>
-   <div class="propertyRow"><button id="pcgLoad" onclick="pcg" data-action="load" title="Read the selected operation into this panel. Replaces staged points.">Load group</button><button id="pcgReset" onclick="pcg" data-action="reset">Reset draft</button></div>
-   <div class="propertyRow" title="Writes and spawns replace this named group in the active layer as one undo step."><label>Group</label><input type="text" id="pcgLabel" onsubmit="pcg" data-action="label"/></div>
-   <div class="propertyRow" title="Query input reads the active layer before writers at this subpriority."><label>Subpriority</label><input type="number" id="pcgPriority" onsubmit="pcg" data-action="priority"/></div>
-   <div class="propertyRow" title="Three terrain coordinates separated by spaces. Both corners are inclusive."><label>Min XYZ</label><input type="text" id="pcgMin" onsubmit="pcg" data-action="min"/></div>
-   <div class="propertyRow"><label>Max XYZ</label><input type="text" id="pcgMax" onsubmit="pcg" data-action="max"/></div>
-   <div class="propertyRow"><button id="pcgRegion" onclick="pcg" data-action="region" title="Copy the current box bounds without changing any vertices.">Use preview box</button></div>
-   <div class="propertyRow" title="Comma-separated weight channel names to include. Missing weights read as zero."><label>Channels</label><input type="text" id="pcgChannels" onsubmit="pcg" data-action="channels"/></div>
-   <div class="propertyRow"><button id="pcgQuery" onclick="pcg" data-action="query" title="Stage up to 4096 vertices before the write. Replace staged values with fresh inputs.">Query input</button><button id="pcgQueryLayer" onclick="pcg" data-action="queryLayer" title="Read through the active layer including its children.">Layer</button><button id="pcgQueryFinal" onclick="pcg" data-action="queryFinal" title="Read the completed terrain.">Final</button></div>
-   <div id="pcgCount" class="propertyHeading">No points</div>
-   <div class="propertyRow"><button id="pcgAdd" onclick="pcg" data-action="add" title="Append a spawn point at the current tool center.">Add at center</button><button id="pcgRemove" onclick="pcg" data-action="remove">Remove point</button></div>
+   <div class="propertyHeading">{{t "editor.terrain.pcgPoints" "PCG points"}}</div>
+   <div class="propertyRow"><button id="pcgLoad" onclick="pcg" data-action="load" title="{{t "editor.terrain.readTheSelectedOperationIntoThisPanel" "Read the selected operation into this panel. Replaces staged points."}}">{{t "editor.terrain.loadGroup" "Load group"}}</button><button id="pcgReset" onclick="pcg" data-action="reset">{{t "editor.terrain.resetDraft" "Reset draft"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.writesAndSpawnsReplaceThisNamedGroup" "Writes and spawns replace this named group in the active layer as one undo step."}}"><label>{{t "editor.terrain.group" "Group"}}</label><input type="text" id="pcgLabel" onsubmit="pcg" data-action="label"/></div>
+   <div class="propertyRow" title="{{t "editor.terrain.queryInputReadsTheActiveLayerBefore" "Query input reads the active layer before writers at this subpriority."}}"><label>{{t "editor.terrain.subpriority" "Subpriority"}}</label><input type="number" id="pcgPriority" onsubmit="pcg" data-action="priority"/></div>
+   <div class="propertyRow" title="{{t "editor.terrain.threeTerrainCoordinatesSeparatedBySpacesBoth" "Three terrain coordinates separated by spaces. Both corners are inclusive."}}"><label>{{t "editor.terrain.minXYZ" "Min XYZ"}}</label><input type="text" id="pcgMin" onsubmit="pcg" data-action="min"/></div>
+   <div class="propertyRow"><label>{{t "editor.terrain.maxXYZ" "Max XYZ"}}</label><input type="text" id="pcgMax" onsubmit="pcg" data-action="max"/></div>
+   <div class="propertyRow"><button id="pcgRegion" onclick="pcg" data-action="region" title="{{t "editor.terrain.copyTheCurrentBoxBoundsWithoutChanging" "Copy the current box bounds without changing any vertices."}}">{{t "editor.terrain.usePreviewBox" "Use preview box"}}</button></div>
+   <div class="propertyRow" title="{{t "editor.terrain.commaSeparatedWeightChannelNamesToInclude" "Comma-separated weight channel names to include. Missing weights read as zero."}}"><label>{{t "editor.terrain.channels" "Channels"}}</label><input type="text" id="pcgChannels" onsubmit="pcg" data-action="channels"/></div>
+   <div class="propertyRow"><button id="pcgQuery" onclick="pcg" data-action="query" title="{{t "editor.terrain.stageUpTo4096VerticesBeforeThe" "Stage up to 4096 vertices before the write. Replace staged values with fresh inputs."}}">{{t "editor.terrain.queryInput" "Query input"}}</button><button id="pcgQueryLayer" onclick="pcg" data-action="queryLayer" title="{{t "editor.terrain.readThroughTheActiveLayerIncludingIts" "Read through the active layer including its children."}}">{{t "editor.terrain.layer" "Layer"}}</button><button id="pcgQueryFinal" onclick="pcg" data-action="queryFinal" title="{{t "editor.terrain.readTheCompletedTerrain" "Read the completed terrain."}}">{{t "editor.terrain.final" "Final"}}</button></div>
+   <div id="pcgCount" class="propertyHeading">{{t "editor.terrain.noPoints" "No points"}}</div>
+   <div class="propertyRow"><button id="pcgAdd" onclick="pcg" data-action="add" title="{{t "editor.terrain.appendASpawnPointAtTheCurrent" "Append a spawn point at the current tool center."}}">{{t "editor.terrain.addAtCenter" "Add at center"}}</button><button id="pcgRemove" onclick="pcg" data-action="remove">{{t "editor.terrain.removePoint" "Remove point"}}</button></div>
    <div class="group hidden" id="pcgRow">
-    <div class="propertyRow"><button id="pcgPrevious" onclick="pcg" data-action="previous">Previous</button><input type="number" id="pcgIndex" data-action="index" onsubmit="pcg"/><button id="pcgNext" onclick="pcg" data-action="next">Next</button></div>
-    <div class="hint" id="pcgSource">Source</div>
-    <div class="propertyRow"><label>Position XYZ</label><input type="text" id="pcgPosition" onsubmit="pcg" data-action="position"/></div>
-    <div class="propertyRow" title="Enter XYZ offsets and press Enter to move every staged point once."><label>Offset all</label><input type="text" id="pcgOffset" onsubmit="pcg" data-action="offset"/></div>
-    <div class="propertyRow"><select id="pcgNames" onchange="pcg" data-action="channelList"></select><button id="pcgDropWeight" onclick="pcg" data-action="dropWeight">Drop weight</button></div>
-    <div class="propertyRow"><label>Weight name</label><input type="text" id="pcgChannel" onsubmit="pcg" data-action="channel"/></div>
-    <div class="propertyRow" title="Enter a value between zero and one for the selected channel."><label>Weight</label><input type="number" id="pcgWeight" onsubmit="pcg" data-action="weight"/></div>
-    <div class="propertyRow"><button id="pcgWeightAll" onclick="pcg" data-action="weightAll">Copy weight to all points</button></div>
-    <div class="propertyRow" title="Blend written positions and weights from zero to one."><label>Influence</label><input type="number" id="pcgStrength" onsubmit="pcg" data-action="strength"/></div>
-    <div class="propertyRow"><button id="pcgWrite" onclick="pcg" data-action="writePoints" title="Commit every queried vertex as one named operation. Requires the complete current input.">Write positions and weights</button></div>
-    <div class="propertyHeading">Spawn from Patch, Texture or Mesh</div>
-    <div class="propertyRow" title="Mesh projection only. Enter Euler angles in degrees."><label>Rotation XYZ</label><input type="text" id="pcgRotation" onsubmit="pcg" data-action="rotation"/></div>
-    <div class="propertyRow" title="Mesh projection only. Enter three nonzero scale values."><label>Scale XYZ</label><input type="text" id="pcgScale" onsubmit="pcg" data-action="scale"/></div>
-    <div class="propertyRow"><button id="pcgInherit" onclick="pcg" data-action="inherit" title="Clear this row’s rotation and scale to use the active tool settings.">Inherit transform</button><button id="pcgSpawn" onclick="pcg" data-action="spawnPoints" title="Use the current Patch, Texture or Mesh settings and the staged points. Replaces the named group.">Spawn group</button></div>
+    <div class="propertyRow"><button id="pcgPrevious" onclick="pcg" data-action="previous">{{t "editor.terrain.previous" "Previous"}}</button><input type="number" id="pcgIndex" data-action="index" onsubmit="pcg"/><button id="pcgNext" onclick="pcg" data-action="next">{{t "editor.terrain.next" "Next"}}</button></div>
+    <div class="hint" id="pcgSource">{{t "editor.terrain.source" "Source"}}</div>
+    <div class="propertyRow"><label>{{t "editor.terrain.positionXYZ" "Position XYZ"}}</label><input type="text" id="pcgPosition" onsubmit="pcg" data-action="position"/></div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterXYZOffsetsAndPressEnterTo" "Enter XYZ offsets and press Enter to move every staged point once."}}"><label>{{t "editor.terrain.offsetAll" "Offset all"}}</label><input type="text" id="pcgOffset" onsubmit="pcg" data-action="offset"/></div>
+    <div class="propertyRow"><select id="pcgNames" onchange="pcg" data-action="channelList"></select><button id="pcgDropWeight" onclick="pcg" data-action="dropWeight">{{t "editor.terrain.dropWeight" "Drop weight"}}</button></div>
+    <div class="propertyRow"><label>{{t "editor.terrain.weightName" "Weight name"}}</label><input type="text" id="pcgChannel" onsubmit="pcg" data-action="channel"/></div>
+    <div class="propertyRow" title="{{t "editor.terrain.enterAValueBetweenZeroAndOne" "Enter a value between zero and one for the selected channel."}}"><label>{{t "editor.terrain.weight" "Weight"}}</label><input type="number" id="pcgWeight" onsubmit="pcg" data-action="weight"/></div>
+    <div class="propertyRow"><button id="pcgWeightAll" onclick="pcg" data-action="weightAll">{{t "editor.terrain.copyWeightToAllPoints" "Copy weight to all points"}}</button></div>
+    <div class="propertyRow" title="{{t "editor.terrain.blendWrittenPositionsAndWeightsFromZero" "Blend written positions and weights from zero to one."}}"><label>{{t "editor.terrain.influence" "Influence"}}</label><input type="number" id="pcgStrength" onsubmit="pcg" data-action="strength"/></div>
+    <div class="propertyRow"><button id="pcgWrite" onclick="pcg" data-action="writePoints" title="{{t "editor.terrain.commitEveryQueriedVertexAsOneNamed" "Commit every queried vertex as one named operation. Requires the complete current input."}}">{{t "editor.terrain.writePositionsAndWeights" "Write positions and weights"}}</button></div>
+    <div class="propertyHeading">{{t "editor.terrain.spawnFromPatchTextureOrMesh" "Spawn from Patch, Texture or Mesh"}}</div>
+    <div class="propertyRow" title="{{t "editor.terrain.meshProjectionOnlyEnterEulerAnglesIn" "Mesh projection only. Enter Euler angles in degrees."}}"><label>{{t "editor.terrain.rotationXYZ" "Rotation XYZ"}}</label><input type="text" id="pcgRotation" onsubmit="pcg" data-action="rotation"/></div>
+    <div class="propertyRow" title="{{t "editor.terrain.meshProjectionOnlyEnterThreeNonzeroScale" "Mesh projection only. Enter three nonzero scale values."}}"><label>{{t "editor.terrain.scaleXYZ" "Scale XYZ"}}</label><input type="text" id="pcgScale" onsubmit="pcg" data-action="scale"/></div>
+    <div class="propertyRow"><button id="pcgInherit" onclick="pcg" data-action="inherit" title="{{t "editor.terrain.clearThisRowSRotationAndScale" "Clear this row’s rotation and scale to use the active tool settings."}}">{{t "editor.terrain.inheritTransform" "Inherit transform"}}</button><button id="pcgSpawn" onclick="pcg" data-action="spawnPoints" title="{{t "editor.terrain.useTheCurrentPatchTextureOrMesh" "Use the current Patch, Texture or Mesh settings and the staged points. Replaces the named group."}}">{{t "editor.terrain.spawnGroup" "Spawn group"}}</button></div>
    </div>
-   <div class="propertyRow"><button id="pcgClear" onclick="pcg" data-action="clearGroup" title="Remove all generated operations in this group from the active layer. Undo restores the group.">Delete named group</button></div>
+   <div class="propertyRow"><button id="pcgClear" onclick="pcg" data-action="clearGroup" title="{{t "editor.terrain.removeAllGeneratedOperationsInThisGroup" "Remove all generated operations in this group from the active layer. Undo restores the group."}}">{{t "editor.terrain.deleteNamedGroup" "Delete named group"}}</button></div>
   </div>
-  <div class="propertyHeading">Weight channels</div>
-  <div id="channels" class="hint muted">No painted channels</div>
+  <div class="propertyHeading">{{t "editor.terrain.weightChannels2" "Weight channels"}}</div>
+  <div id="channels" class="hint muted">{{t "editor.terrain.noPaintedChannels" "No painted channels"}}</div>
   <div id="channelPanel" class="group hidden">
    <div class="propertyRow"><select id="channelList" onchange="channel" data-action="select"></select></div>
-   <div class="propertyRow"><button id="channelView" onclick="channel" data-action="view">View</button><button id="channelPaint" onclick="channel" data-action="paint">Paint</button><button id="channelMask" onclick="channel" data-action="mask" title="Use this channel as the active tool mask.">Mask</button></div>
-   <div class="propertyRow"><button id="channelLayer" onclick="channel" data-action="layer" title="Set the active layer mask. The channel must already exist before that layer runs.">Mask layer</button><button id="channelPlant" onclick="channel" data-action="species" title="Use the selected channel to distribute the current foliage species.">Mask species</button></div>
+   <div class="propertyRow"><button id="channelView" onclick="channel" data-action="view">{{t "editor.terrain.view" "View"}}</button><button id="channelPaint" onclick="channel" data-action="paint">{{t "editor.terrain.paint" "Paint"}}</button><button id="channelMask" onclick="channel" data-action="mask" title="{{t "editor.terrain.useThisChannelAsTheActiveTool" "Use this channel as the active tool mask."}}">{{t "editor.terrain.mask" "Mask"}}</button></div>
+   <div class="propertyRow"><button id="channelLayer" onclick="channel" data-action="layer" title="{{t "editor.terrain.setTheActiveLayerMaskTheChannel" "Set the active layer mask. The channel must already exist before that layer runs."}}">{{t "editor.terrain.maskLayer" "Mask layer"}}</button><button id="channelPlant" onclick="channel" data-action="species" title="{{t "editor.terrain.useTheSelectedChannelToDistributeThe" "Use the selected channel to distribute the current foliage species."}}">{{t "editor.terrain.maskSpecies" "Mask species"}}</button></div>
   </div>
  </div>
  <div id="footer">
-  <div class="readout muted"><div class="grow" id="inspect">Terrain preview</div><div id="counts" class="hint">Mesh statistics</div></div>
-  <div class="readout"><div class="hint grow" id="status">Ready</div><div class="wide muted">Alt + drag orbit    Middle pan    Wheel zoom    RMB fly    [ ] radius</div></div>
+  <div class="readout muted"><div class="grow" id="inspect">{{t "editor.terrain.terrainPreview" "Terrain preview"}}</div><div id="counts" class="hint">{{t "editor.terrain.meshStatistics" "Mesh statistics"}}</div></div>
+  <div class="readout"><div class="hint grow" id="status">{{t "editor.terrain.ready" "Ready"}}</div><div class="wide muted">{{t "editor.terrain.altDragOrbitMiddlePanWheelZoom" "Alt + drag orbit    Middle pan    Wheel zoom    RMB fly    [ ] radius"}}</div></div>
  </div>
 </body>
 </html>
@@ -517,7 +517,7 @@
  <input id="{{.ID}}" type="checkbox" data-field="{{.ID}}" data-kind="{{.Kind}}" onchange="field" />
  {{else if eq .ID "opWaterMaterial"}}
  <input id="{{.ID}}" type="{{.Kind}}" data-field="{{.ID}}" data-kind="{{.Kind}}" onsubmit="field" style="width:40%;" />
- <button id="waterPick" class="clear" onclick="asset" data-asset="waterMaterial">Pick</button>
+ <button id="waterPick" class="clear" onclick="asset" data-asset="waterMaterial">{{t "editor.terrain.pick" "Pick"}}</button>
  {{else}}
  <input id="{{.ID}}" type="{{.Kind}}" data-field="{{.ID}}" data-kind="{{.Kind}}" onsubmit="field" />
  {{end}}

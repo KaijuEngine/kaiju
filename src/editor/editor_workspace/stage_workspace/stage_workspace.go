@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/audio"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -76,6 +77,13 @@ type StageWorkspace struct {
 	effectSavedSubID events.Id
 }
 
+func (w *StageWorkspace) messages() *localization.Messages {
+	if w.Host == nil {
+		return nil
+	}
+	return w.Host.Messages
+}
+
 func (w *StageWorkspace) ID() string          { return ID }
 func (w *StageWorkspace) DisplayName() string { return DisplayName }
 func (w *StageWorkspace) IsRequired() bool    { return true }
@@ -87,6 +95,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.stageView = ed.StageView()
 	w.stageView.Initialize(host, ed)
 	w.pageData.SetupUIData(w.ed.Cache(), ed.StageView().Camera().ModeString())
+	w.pageData.ViewPages = stageViewPages(host.Messages)
 	funcs := map[string]func(*document.Element){
 		"stopViewportTool":     func(*document.Element) { w.stageView.StopInteractiveTool() },
 		"toggleViewMenu":       func(*document.Element) { w.DisplayPanel.Close(); w.toggleViewMenu() },
@@ -571,7 +580,7 @@ func (w *StageWorkspace) updateToolbar() {
 		}
 		if tool != "" {
 			label := stop.UI.ToButton().Label()
-			if title := "Stop (Esc)  •  " + tool; label.Text() != title {
+			if title := w.Host.Messages.Label("editor.stage.stopTool", "Stop (Esc)") + "  •  " + tool; label.Text() != title {
 				label.SetText(title)
 			}
 		}
@@ -599,11 +608,11 @@ func (w *StageWorkspace) updateToolbar() {
 	display := w.viewElement("stageDisplay")
 	overridden := d.Environment != rendering.DefaultViewportDisplay().Environment || !d.Helpers
 	setActive(display, w.DisplayPanel.IsOpen() || overridden)
-	title := "Viewport Display"
+	title := w.Host.Messages.Label("editor.display", "Viewport Display")
 	if w.stageView.ReducedPreview() {
-		title += " · Faster preview · Environment for full quality"
+		title += " · " + w.Host.Messages.Label("editor.stage.fasterHelp", "Faster preview · Environment for full quality")
 	} else if overridden {
-		title += " · Override active"
+		title += " · " + w.Host.Messages.Label("editor.stage.overrideActive", "Override active")
 	}
 	if display.Attribute("title") != title {
 		display.SetAttribute("title", title)

@@ -46,7 +46,7 @@ func (w *Workspace) items() []paletteItem {
 				}
 				if w.graph.edit(func(_ *ms.Graph, s *ms.State) error { return ms.ConnectBakeOutput(&s.Doc) }) {
 					w.graph.Select(ms.GraphOutput)
-					w.status("Edit the bake pins on Material output. Connect a float constant to bake_time for a static snapshot.")
+					w.status(w.messages().Label("editor.misc.staticBake", "Edit the bake pins on Material output. Connect a float constant to bake_time for a static snapshot."))
 				}
 			})
 		}
@@ -145,7 +145,7 @@ func (w *Workspace) items() []paletteItem {
 		}
 	case "Parameters":
 		for _, p := range w.state.Doc.Parameters {
-			add(p.ID, "Use parameter", "Add a graph reference to this control. "+parameterHelp(&w.state.Doc, p), func() { node(m.Node{Op: "param", Ref: p.ID}) })
+			add(p.ID, "Use parameter", "Add a graph reference to this control. "+localizedParameterHelp(w.messages(), &w.state.Doc, p), func() { node(m.Node{Op: "param", Ref: p.ID}) })
 		}
 		types := valueTypes
 		if w.state.Doc.Domain != m.DomainCamera {
@@ -205,14 +205,14 @@ func (w *Workspace) addRVT(output bool) {
 		return err
 	}) && !output {
 		w.graph.Select(id)
-		w.status("Connect the sample attributes to the surface. Use RVT Valid to mask uncovered pixels.")
+		w.status(w.messages().Label("editor.misc.rvtValid", "Connect the sample attributes to the surface. Use RVT Valid to mask uncovered pixels."))
 	}
 }
 
 func (w *Workspace) addTerrainSample(names []string, channel string) {
 	if !slices.Equal(names, w.terrainChannelNames()) {
 		w.repalette = true
-		w.status("The terrain channel order has changed. Choose the channel again.")
+		w.status(w.messages().Label("editor.material.controls.theTerrainChannelOrderHasChangedChoose", "The terrain channel order has changed. Choose the channel again."))
 		return
 	}
 	if w.tab != "graph" {
@@ -225,7 +225,7 @@ func (w *Workspace) addTerrainSample(names []string, channel string) {
 		return err
 	}) {
 		w.graph.Select(key)
-		w.status("Connect the selected weight to the material. Use at least one weight from each atlas page.")
+		w.status(w.messages().Label("editor.misc.weight", "Connect the selected weight to the material. Use at least one weight from each atlas page."))
 	}
 }
 
@@ -261,7 +261,7 @@ func (w *Workspace) palette() {
 	w.el("back").UI.SetDisabled(w.page == 0)
 	w.el("next").UI.SetDisabled(w.page+1 == pages)
 	if len(items) == 0 {
-		r.hint("No matches")
+		r.hint(r.w.messages().Label("editor.material.controls.noMatches", "No matches"))
 	}
 	group := ""
 	for _, item := range items[w.page*count : min(len(items), (w.page+1)*count)] {
@@ -298,7 +298,7 @@ func (w *Workspace) importFunctions() {
 			return
 		}
 		if len(source.Doc.Functions) == 0 {
-			w.status("This material has no functions")
+			w.status(w.messages().Label("editor.material.controls.thisMaterialHasNoFunctions", "This material has no functions"))
 			return
 		}
 		w.edit(func(s *ms.State) error {

@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/engine/ui/markup/css/syntax"
+	"kaijuengine.com/localization"
 )
 
 type layerPreset struct{ name, key, markup string }
@@ -40,25 +41,68 @@ var layerPresets = []layerPreset{
 	{"Divider", "divider", `<hr key="$" style="border-top: 1px solid #707a88"/>`},
 }
 
+func (p layerPreset) label(m *localization.Messages) string {
+	switch p.key {
+	case "panel":
+		return m.Label("editor.studio.infoPanel", "Panel")
+	case "row":
+		return m.Label("editor.studio.row", "Row")
+	case "column":
+		return m.Label("editor.studio.column", "Column")
+	case "grid":
+		return m.Label("editor.studio.grid", "Grid")
+	case "heading":
+		return m.Label("editor.studio.infoHeading", "Heading")
+	case "text":
+		return m.Label("editor.studio.text", "Text")
+	case "button":
+		return m.Label("editor.studio.infoButton", "Button")
+	case "input":
+		return m.Label("editor.studio.infoInput", "Input")
+	case "check":
+		return m.Label("editor.studio.infoCheckbox", "Checkbox")
+	case "slider":
+		return m.Label("editor.studio.infoSlider", "Slider")
+	case "progress":
+		return m.Label("editor.studio.infoProgress", "Progress")
+	case "slot":
+		return m.Label("editor.studio.infoSlot", "Slot")
+	case "textarea":
+		return m.Label("editor.studio.infoTextArea", "Text area")
+	case "dialog":
+		return m.Label("editor.studio.dialog", "Dialog")
+	case "select":
+		return m.Label("editor.studio.infoSelect", "Select")
+	case "option":
+		return m.Label("editor.studio.infoOption", "Option")
+	case "link":
+		return m.Label("editor.studio.link", "Link")
+	case "divider":
+		return m.Label("editor.studio.infoDivider", "Divider")
+	}
+	return p.name
+}
+
 func (r layerPanel) insert() {
 	w := r.w
-	r.title("Insert in   /   " + w.insertionParent(w.primary()))
-	r.hint("Click to insert, or drag a control onto the canvas.")
+	r.title(w.Host.Messages.Label("editor.studio.infoInsertIn", "Insert in") + "   /   " + w.insertionParent(w.primary()))
+	r.hint(r.w.Host.Messages.Label("editor.studio.clickToInsertOrDragA", "Click to insert, or drag a control onto the canvas."))
 	for idx := 0; idx < len(layerPresets); idx += 2 {
 		a, b := layerPresets[idx], layerPresets[idx+1]
-		help := "Insert a " + a.name + " or " + b.name + " in the selected container, or drag one to a layer or the canvas."
-		rows := r.pair(help, a.name, func() { w.insertPreset(a, w.primary()) }, b.name, func() { w.insertPreset(b, w.primary()) })
+		first, second := a.label(w.Host.Messages), b.label(w.Host.Messages)
+		help := w.Host.Messages.Format("editor.studio.infoInsertFirstOrSecondInThe", localization.Args{"first": first, "second": second})
+		rows := r.pair(help, first, func() { w.insertPreset(a, w.primary()) }, second, func() { w.insertPreset(b, w.primary()) })
 		r.drag(rows[0], func(dest string) { w.insertPreset(a, dest) })
 		r.drag(rows[1], func(dest string) { w.insertPreset(b, dest) })
 	}
-	r.title("Project")
-	r.button("Images and components", "Browse project components, stylesheets and images in Assets.", func() { w.showLayers("Assets") })
+	r.title(r.w.Host.Messages.Label("editor.studio.project", "Project"))
+	r.button(r.w.Host.Messages.Label("editor.studio.imagesAndComponents", "Images and components"), r.w.Host.Messages.Label("editor.studio.infoBrowseProjectComponentsStylesheetsAndImages", "Browse project components, stylesheets and images in Assets."), func() { w.showLayers("Assets") })
 }
 
 func (w *UIWorkspace) insertPreset(p layerPreset, dest string) {
 	n := w.node(w.insertionParent(dest))
 	if n != nil && ((p.key == "option" && n.Tag != "select" && n.Tag != "optgroup") || (p.key != "option" && (n.Tag == "select" || n.Tag == "optgroup"))) {
-		w.status("Use Option inside a Select. Choose another container for other controls.")
+		w.status(w.Host.Messages.Label("editor.studio.useOptionInsideASelectChoose", "Use Option inside a Select. Choose another container for other controls."))
 		return
 	}
 	key := w.newLayerKey(p.key)
@@ -75,32 +119,32 @@ func (w *UIWorkspace) insertLayer(dest, key, markup string) {
 
 type layerAsset struct{ kind, name, id string }
 
-func (a layerAsset) help() string {
+func (a layerAsset) help(m *localization.Messages) string {
 	switch a.kind {
 	case "Css":
-		return a.name + " - Link this stylesheet to the whole screen."
+		return a.name + " - " + m.Label("editor.studio.infoLinkThisStylesheetToTheWhole", "Link this stylesheet to the whole screen.")
 	case "Kui":
-		return a.name + " - Insert a component instance and bind matching screen fields by name and type."
+		return a.name + " - " + m.Label("editor.studio.infoInsertAComponentInstanceAndBind", "Insert a component instance and bind matching screen fields by name and type.")
 	default:
-		return a.name + " - Replace an image or insert a new one. Hold Shift for a sliced frame or Alt for a preview backdrop."
+		return a.name + " - " + m.Label("editor.studio.infoReplaceAnImageOrInsertA", "Replace an image or insert a new one. Hold Shift for a sliced frame or Alt for a preview backdrop.")
 	}
 }
 
 func (r layerPanel) assets() {
 	w := r.w
-	field := r.field("Search", "Filter project assets by any part of their path. Press Enter to search.", w.layers.filter, nil)
+	field := r.field(r.w.Host.Messages.Label("editor.studio.search", "Search"), r.w.Host.Messages.Label("editor.studio.infoFilterProjectAssetsByAnyPart", "Filter project assets by any part of their path. Press Enter to search."), w.layers.filter, nil)
 	search := func() {
 		w.layers.filter = strings.TrimSpace(field.Text())
 		w.layers.offset = 0
 		w.showLayers("Assets")
 	}
 	field.Base().AddEvent(ui.EventTypeSubmit, search)
-	r.button("Find assets", "Show components, stylesheets and images whose paths contain the search text.", search)
-	r.hint("Click or drag to use a component, image or stylesheet.")
-	r.hint("Shift + drop an image for a frame. Adjust guides with Slices.")
-	r.hint("Alt + click a gameplay image to preview it behind the UI.")
+	r.button(r.w.Host.Messages.Label("editor.studio.findAssets", "Find assets"), r.w.Host.Messages.Label("editor.studio.infoShowComponentsStylesheetsAndImagesWhose", "Show components, stylesheets and images whose paths contain the search text."), search)
+	r.hint(r.w.Host.Messages.Label("editor.studio.clickOrDragToUseA", "Click or drag to use a component, image or stylesheet."))
+	r.hint(r.w.Host.Messages.Label("editor.studio.shiftDropAnImageForA", "Shift + drop an image for a frame. Adjust guides with Slices."))
+	r.hint(r.w.Host.Messages.Label("editor.studio.altClickAGameplayImageTo", "Alt + click a gameplay image to preview it behind the UI."))
 	if w.shell.backdrop != "" {
-		r.button("Clear preview backdrop", "Remove the image behind the preview without changing the screen markup.", func() { w.setBackdrop("") })
+		r.button(r.w.Host.Messages.Label("editor.studio.clearPreviewBackdrop", "Clear preview backdrop"), r.w.Host.Messages.Label("editor.studio.infoRemoveTheImageBehindThePreview", "Remove the image behind the preview without changing the screen markup."), func() { w.setBackdrop("") })
 	}
 	var library []layerAsset
 	for _, cc := range w.ed.Cache().List() {
@@ -119,7 +163,7 @@ func (r layerPanel) assets() {
 		}
 	}
 	if len(library) == 0 {
-		r.hint("No matching project assets.")
+		r.hint(r.w.Host.Messages.Label("editor.studio.noMatchingProjectAssets", "No matching project assets."))
 		return
 	}
 	slices.SortFunc(library, func(a, b layerAsset) int {
@@ -131,8 +175,8 @@ func (r layerPanel) assets() {
 	const page = 40
 	offset := min(w.layers.offset, (len(library)-1)/page*page)
 	if len(library) > page {
-		r.title(fmt.Sprintf("%d – %d of %d", offset+1, min(offset+page, len(library)), len(library)))
-		r.pair("Page through the matching project assets.", "Previous", func() { w.layers.offset = max(0, offset-page); w.showLayers("Assets") }, "Next", func() {
+		r.title(w.Host.Messages.Format("editor.studio.infoFirstLastOfTotal", localization.Args{"first": offset + 1, "last": min(offset+page, len(library)), "total": len(library)}))
+		r.pair(r.w.Host.Messages.Label("editor.studio.infoPageThroughTheMatchingProjectAssets", "Page through the matching project assets."), r.w.Host.Messages.Label("editor.studio.previous", "Previous"), func() { w.layers.offset = max(0, offset-page); w.showLayers("Assets") }, r.w.Host.Messages.Label("editor.studio.next", "Next"), func() {
 			if offset+page < len(library) {
 				w.layers.offset = offset + page
 				w.showLayers("Assets")
@@ -143,9 +187,9 @@ func (r layerPanel) assets() {
 	for _, a := range library[offset:min(offset+page, len(library))] {
 		if group != a.kind {
 			group = a.kind
-			r.title(map[string]string{"Kui": "Components", "Css": "Shared styles", "Texture": "Images"}[a.kind])
+			r.title(map[string]string{"Kui": r.w.Host.Messages.Label("editor.studio.components", "Components"), "Css": r.w.Host.Messages.Label("editor.studio.sharedStyles", "Shared styles"), "Texture": r.w.Host.Messages.Label("editor.studio.images", "Images")}[a.kind])
 		}
-		b := r.button(path.Base(a.name), a.help(), func() { w.useLayerAsset(a, w.primary()) })
+		b := r.button(path.Base(a.name), a.help(w.Host.Messages), func() { w.useLayerAsset(a, w.primary()) })
 		r.drag(b, func(dest string) { w.useLayerAsset(a, dest) })
 	}
 }
@@ -160,7 +204,7 @@ func (w *UIWorkspace) useLayerAsset(a layerAsset, dest string) {
 	switch a.kind {
 	case "Css":
 		if w.tree.Dependencies[a.id] == ".css" {
-			w.status("Stylesheet already linked")
+			w.status(w.Host.Messages.Label("editor.studio.stylesheetAlreadyLinked", "Stylesheet already linked"))
 			return
 		}
 		w.addDeclaration(`<style src="` + html.EscapeString(a.id) + `"></style>`)
@@ -338,12 +382,12 @@ func extractedLayer(source, key string) (string, *kui.Element, error) {
 
 func (w *UIWorkspace) saveComponent(key, name string) {
 	if w.playing {
-		w.status("Pause playback before creating a component.")
+		w.status(w.Host.Messages.Label("editor.studio.pausePlaybackBeforeCreatingAComponent", "Pause playback before creating a component."))
 		return
 	}
 	name = strings.TrimSuffix(strings.TrimSpace(name), ".kui")
 	if name == "" || strings.ContainsAny(name, "/\\") {
-		w.status("Enter a component filename")
+		w.status(w.Host.Messages.Label("editor.studio.enterAComponentFilename", "Enter a component filename"))
 		return
 	}
 	snapshot, err := w.StudioSnapshot()
@@ -354,7 +398,7 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 	s := snapshot.Document
 	file := path.Join(path.Dir(s.Path()), name+".kui")
 	if w.EditingUI(file) || strings.EqualFold(file, s.Path()) {
-		w.status("Use a new component filename")
+		w.status(w.Host.Messages.Label("editor.studio.useANewComponentFilename", "Use a new component filename"))
 		return
 	}
 	src, n, err := extractedLayer(s.Source(), key)
@@ -399,12 +443,12 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 	}
 	w.ed.BlurInterface()
 	_, err = confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title: "Save component as", Description: "Create " + file + " with the current styles and data contract, then replace " + key + " with an instance? Undo keeps the new asset.",
-		ConfirmText: "Save component", CancelText: "Cancel", OnCancel: w.ed.FocusInterface, OnConfirm: func() {
+		Title: w.Host.Messages.Label("editor.studio.saveComponentAsTitle", "Save component as"), Description: w.Host.Messages.Format("editor.studio.createFileWithTheCurrentStyles", localization.Args{"file": file, "key": key}),
+		ConfirmText: w.Host.Messages.Label("editor.studio.saveComponent", "Save component"), CancelText: w.Host.Messages.Label("editor.studio.cancel", "Cancel"), OnCancel: w.ed.FocusInterface, OnConfirm: func() {
 			w.ed.FocusInterface()
 			now, e := w.StudioSnapshot()
 			if e != nil || w.playing || w.EditingUI(file) || now.Document.Revision() != s.Revision() || now.Document.Path() != s.Path() || !reflect.DeepEqual(snapshot.Data, now.Data) {
-				w.status("Document changed. Select the component again.")
+				w.status(w.Host.Messages.Label("editor.studio.documentChangedSelectTheComponentAgain", "Document changed. Select the component again."))
 				return
 			}
 			if e = s.Check(w.project()); e != nil {
@@ -419,11 +463,11 @@ func (w *UIWorkspace) saveComponent(key, name string) {
 			w.ed.Events().OnContentAdded.Execute([]string{id})
 			instance, e := layerInstance(w.tree, component, key, id)
 			if e != nil {
-				w.status("Saved " + file + ". " + e.Error())
+				w.status(w.Host.Messages.Label("editor.studio.infoSaved", "Saved") + " " + file + ". " + e.Error())
 				return
 			}
 			if !w.edit([]authoring.StudioEdit{{Op: "replace", Value: replace(instance)}}, key) {
-				w.status("Saved " + file + ". Original layer retained. Insert the component from Assets.")
+				w.status(w.Host.Messages.Label("editor.studio.infoSaved", "Saved") + " " + file + ". Original layer retained. Insert the component from Assets.")
 			}
 		},
 	})

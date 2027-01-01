@@ -10,6 +10,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/localization"
 )
 
 // ShareStudio is called on the editor thread. Receiving a proposal never
@@ -28,7 +29,7 @@ func (w *UIWorkspace) ShareStudio(p automation.StudioProposal) error {
 	}
 	w.sc.proposals = append(w.sc.proposals, p)
 	w.refreshReview()
-	w.status("Proposal received. Open Review to inspect " + p.Name + ".")
+	w.status(w.Host.Messages.Format("editor.studio.infoProposalReceivedOpenReviewToInspect", localization.Args{"name": p.Name}))
 	return nil
 }
 
@@ -115,9 +116,9 @@ func (w *UIWorkspace) refreshReview() {
 	for _, p := range w.sc.proposals {
 		offers = append(offers, p.Name)
 	}
-	label := "Review"
+	label := w.Host.Messages.Label("editor.studio.review", "Review")
 	if len(offers) > 0 {
-		label = fmt.Sprintf("Review (%d)", len(offers))
+		label = fmt.Sprintf("%s (%d)", w.Host.Messages.Label("editor.studio.review", "Review"), len(offers))
 	}
 	w.label("scReview", label)
 	selected := w.scenarioIndex("scOffers")
@@ -176,5 +177,5 @@ func (w *UIWorkspace) protect(add bool) error {
 		return errors.New("Select a protection to release.")
 	}
 	suite.Protections = slices.Delete(locks, i, i+1)
-	return w.confirmReview("Release protection?", w.element("scLocks").UI.ToSelect().Name(), "Release", func() error { return w.persistSuite(suite, w.sc.name) })
+	return w.confirmReview(w.Host.Messages.Label("editor.studio.releaseProtection", "Release protection?"), w.element("scLocks").UI.ToSelect().Name(), w.Host.Messages.Label("editor.studio.release", "Release"), func() error { return w.persistSuite(suite, w.sc.name) })
 }

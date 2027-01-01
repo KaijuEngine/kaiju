@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -32,7 +33,7 @@ func TestLightingInspectorControls(t *testing.T) {
 	p := lighting.Default().Default
 	w := Workspace{slots: [3]int{3, 1, 1}}
 	forms := w.environmentForms(&p)
-	page, err := template.ParseFiles("../../editor_embedded_content/editor_content/editor/ui/workspace/lighting_workspace.go.html")
+	page, err := template.New("lighting_workspace.go.html").Funcs((*localization.Messages)(nil).TemplateFuncs()).ParseFiles("../../editor_embedded_content/editor_content/editor/ui/workspace/lighting_workspace.go.html")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func (w *Workspace) pick(kind string, fn func(string)) {
 }
 func (w *Workspace) confirm(fn func()) {
 	if w.cancelSave != nil {
-		w.status("Wait for the material build to finish")
+		w.status(w.messages().Label("editor.panel.waitForTheMaterialBuildToFinish", "Wait for the material build to finish"))
 		return
 	}
 	if !w.dirty {
@@ -78,19 +78,19 @@ func (w *Workspace) install(s ms.State, id string, raw []byte) {
 		w.preview.live.bypass = false
 	}
 	if s.Doc.Domain == materials.DomainCamera {
-		options(w.el("backend"), []string{"Camera GLSL"}, "Camera GLSL")
-		options(w.el("catalog"), cameraCatalogs, "Nodes")
+		w.options(w.el("backend"), []string{"Camera GLSL"}, "Camera GLSL")
+		w.options(w.el("catalog"), cameraCatalogs, "Nodes")
 		w.showTab("graph")
 		w.changed()
-		w.status("Camera Effect · Compare toggles the effect. Save to add it in Lighting.")
+		w.status(w.messages().Label("editor.panel.cameraEffectCompareTogglesTheEffectSave", "Camera Effect · Compare toggles the effect. Save to add it in Lighting."))
 		return
 	}
-	options(w.el("backend"), []string{"Mesh GLSL", "GLSL", "WGSL"}, "Mesh GLSL")
-	options(w.el("catalog"), catalogs, "Materials")
+	w.options(w.el("backend"), []string{"Mesh GLSL", "GLSL", "WGSL"}, "Mesh GLSL")
+	w.options(w.el("catalog"), catalogs, "Materials")
 	w.showTab("appearance")
 	w.category("Materials")
 	w.changed()
-	w.status("Drag to orbit. Scroll to zoom. Compare pins the current view.")
+	w.status(w.messages().Label("editor.panel.dragToOrbitScrollToZoomCompare", "Drag to orbit. Scroll to zoom. Compare pins the current view."))
 }
 
 // OpenAsset handles explicit Studio requests from the picker and asset menus.
@@ -158,7 +158,7 @@ func (w *Workspace) openMaterial(id string, back func()) bool {
 		w.install(s, id, raw)
 		if back != nil && s.Doc.Domain == materials.DomainCamera {
 			w.returnToCamera = back
-			w.status("Save changes to update all uses. Back to Camera returns to this pass.")
+			w.status(w.messages().Label("editor.panel.saveChangesToUpdateAllUsesBack", "Save changes to update all uses. Back to Camera returns to this pass."))
 		}
 	})
 	return true
@@ -213,7 +213,7 @@ func (w *Workspace) Save(asCopy bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancelSave = cancel
 	w.header()
-	w.status("Building " + snapshot.Doc.Name)
+	w.status(w.messages().Label("editor.panel.building", "Building ") + snapshot.Doc.Name)
 	host := w.Host
 	doc := &authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
 	go func() {
@@ -277,7 +277,7 @@ func (w *Workspace) publish(snapshot ms.State, id string, create bool, raw []byt
 	if err := w.reloadMaterial(id); err != nil {
 		return err
 	}
-	w.status("Saved " + cc.Path)
+	w.status(w.messages().Label("editor.panel.saved", "Saved ") + cc.Path)
 	return nil
 }
 
@@ -296,11 +296,11 @@ func (w *Workspace) reloadMaterial(id string) error {
 }
 func (w *Workspace) apply() {
 	if w.stale[w.assetID] {
-		w.status("The previous material is still active. Resolve the reload error and save before applying.")
+		w.status(w.messages().Label("editor.panel.thePreviousMaterialIsStillActiveResolve", "The previous material is still active. Resolve the reload error and save before applying."))
 		return
 	}
 	if w.dirty || w.assetID == "" || w.cancelSave != nil {
-		w.status("Save the material before applying")
+		w.status(w.messages().Label("editor.panel.saveTheMaterialBeforeApplying", "Save the material before applying"))
 		return
 	}
 	if w.state.Doc.Domain == materials.DomainCamera {
@@ -308,7 +308,7 @@ func (w *Workspace) apply() {
 		workspace, _ := w.ed.Workspace("lighting")
 		target, ok := workspace.(interface{ AddCameraEffect(string) error })
 		if !ok {
-			w.status("Lighting is unavailable")
+			w.status(w.messages().Label("editor.panel.lightingIsUnavailable", "Lighting is unavailable"))
 			return
 		}
 		if err := w.ed.SelectWorkspace("lighting"); err != nil {
@@ -325,14 +325,14 @@ func (w *Workspace) apply() {
 	stage, _ := w.ed.Workspace("stage")
 	target, ok := stage.(interface{ ApplyStudioMaterial(string) error })
 	if !ok {
-		w.status("Stage is unavailable")
+		w.status(w.messages().Label("editor.panel.stageIsUnavailable", "Stage is unavailable"))
 		return
 	}
 	if err := target.ApplyStudioMaterial(w.assetID); err != nil {
 		w.report(err)
 		return
 	}
-	w.status("Applied to selection. Use Stage to review, undo or save.")
+	w.status(w.messages().Label("editor.panel.appliedToSelectionUseStageToReview", "Applied to selection. Use Stage to review, undo or save."))
 }
 
 func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {

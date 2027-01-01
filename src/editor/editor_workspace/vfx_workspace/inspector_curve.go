@@ -243,10 +243,10 @@ func (w *Workspace) drawCurve(l *vfx.Layer) {
 		}
 		w.fx("Swatch").UIPanel.SetColor(colors[s.key])
 		w.fx("Value").UI.ToInput().SetTextWithoutEvent(l.Appearance.Color[s.key])
-		w.fx("Range").InnerLabel().SetText("Birth to death")
+		w.fx("Range").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.birthToDeath", "Birth to death"))
 	} else {
 		w.fx("Value").UI.ToInput().SetTextWithoutEvent(inspectorText("Value", &keys[s.key]))
-		w.fx("Range").InnerLabel().SetText(fmt.Sprintf("0 to %.3g", s.peak))
+		w.fx("Range").InnerLabel().SetText(fmt.Sprintf("0 – %.3g", s.peak))
 	}
 	bars := w.fx("Graph").Children
 	timing := *s.timing(&l.Appearance)

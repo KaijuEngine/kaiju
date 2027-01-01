@@ -78,7 +78,7 @@ func (w *Workspace) refreshReview() {
 			picker.AddOption(name, name)
 		}
 		if len(names) == 0 {
-			picker.AddOption("No variations", "")
+			picker.AddOption(w.messages().Label("editor.anim.noVariations", "No variations"), "")
 		}
 		picker.PickOptionWithoutEvent(0)
 		r.generation = w.model.Variants.Generation()
@@ -91,7 +91,7 @@ func (w *Workspace) refreshReview() {
 			picker.AddOption(fmt.Sprintf("%d  %s", i, timelineTrackLabel(t)), strconv.Itoa(i))
 		}
 		if len(w.model.Clip().Tracks) == 0 {
-			picker.AddOption("No tracks", "")
+			picker.AddOption(w.messages().Label("editor.anim.noTracks", "No tracks"), "")
 		}
 		picker.PickOptionWithoutEvent(0)
 		if old != "" {
@@ -204,7 +204,7 @@ func (w *Workspace) reviewDetails(title, details string) {
 
 func (w *Workspace) renderSheet(_ *document.Element) {
 	if w.owner == "" {
-		w.message("Bind a Stage owner to render a sheet")
+		w.message(w.messages().Label("editor.anim.bindAStageOwnerToRenderA", "Bind a Stage owner to render a sheet"))
 		return
 	}
 	var candidate *animationdoc.Document
@@ -235,7 +235,7 @@ func (w *Workspace) renderSheet(_ *document.Element) {
 		cols = len(times)
 	}
 	if len(times) > 16 || cols > 8 {
-		w.message("Choose up to 16 frames or 8 pairs")
+		w.message(w.messages().Label("editor.anim.chooseUpTo16FramesOr8", "Choose up to 16 frames or 8 pairs"))
 		return
 	}
 	args := automation.Args{"width": 960, "height": 480, "columns": cols}

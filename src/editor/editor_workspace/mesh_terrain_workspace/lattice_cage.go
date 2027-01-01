@@ -122,6 +122,6 @@ func (v *terrainViewport) selectLatticePoint(ray geometry.Ray) bool {
 	} else {
 		v.showPath()
 	}
-	w.status("Drag a colored axis to move this cage point. Release to preview.")
+	w.status(w.messages().Label("editor.terrain.dragAColoredAxisToMoveThis", "Drag a colored axis to move this cage point. Release to preview."))
 	return true
 }

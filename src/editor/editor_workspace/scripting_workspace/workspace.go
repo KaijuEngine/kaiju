@@ -92,7 +92,7 @@ func (w *Workspace) Open() {
 			},
 			"closeTool": func(*document.Element) {
 				w.closeToolForm()
-				w.status("Draft")
+				w.status(w.Host.Messages.Label("editor.studio.draft", "Draft"))
 			},
 			"copyResult":     func(*document.Element) { w.Host.Window.CopyToClipboard(w.result.Text()) },
 			"previousScript": func(*document.Element) { w.browse(-1) },
@@ -184,7 +184,7 @@ func (w *Workspace) LoadTool(script string) {
 	w.remember(w.code.Text())
 	w.code.SetTextWithoutEvent(script)
 	w.recorded = false
-	w.status("Edit parameters and choose Run")
+	w.status(w.Host.Messages.Label("editor.studio.editParametersAndChooseRun", "Edit parameters and choose Run"))
 	w.controls()
 }
 
@@ -197,7 +197,7 @@ func (w *Workspace) run(preview bool) {
 		return
 	}
 	if strings.TrimSpace(script) == "" {
-		w.status("Enter a Lua script")
+		w.status(w.Host.Messages.Label("editor.studio.enterALuaScript", "Enter a Lua script"))
 		return
 	}
 	w.remember(script)
@@ -209,7 +209,7 @@ func (w *Workspace) run(preview bool) {
 		return
 	}
 	w.execute(script, func(value any) {
-		w.status("Completed")
+		w.status(w.Host.Messages.Label("editor.studio.completed", "Completed"))
 		w.result.SetTextWithoutEvent(formatResult(value))
 		w.search(w.element("search"))
 	})
@@ -220,7 +220,7 @@ func (w *Workspace) execute(script string, done func(any)) {
 		return
 	}
 	w.variations, w.selected = nil, 0
-	w.status("Running")
+	w.status(w.Host.Messages.Label("editor.studio.running", "Running"))
 	w.result.SetTextWithoutEvent("")
 	doc := w.Doc
 	w.cancel = w.runner.RunAutomationScript(script, func(value any, err error) {
@@ -231,7 +231,7 @@ func (w *Workspace) execute(script string, done func(any)) {
 		w.cancel = nil
 		w.controls()
 		if err != nil {
-			w.status("Stopped")
+			w.status(w.Host.Messages.Label("editor.studio.stopped", "Stopped"))
 			w.result.SetTextWithoutEvent(err.Error())
 			return
 		}
@@ -288,11 +288,11 @@ func (w *Workspace) browse(delta int) {
 	if w.cursor == len(w.history) {
 		w.code.SetTextWithoutEvent(w.draft)
 		w.recorded = w.draftRecorded
-		w.status("Draft")
+		w.status(w.Host.Messages.Label("editor.studio.draft", "Draft"))
 	} else {
 		w.code.SetTextWithoutEvent(w.history[w.cursor])
 		w.recorded = false
-		w.status(fmt.Sprintf("History %d / %d", w.cursor+1, len(w.history)))
+		w.status(fmt.Sprintf("%s %d / %d", w.Host.Messages.Label("editor.studio.infoHistory", "History"), w.cursor+1, len(w.history)))
 	}
 	w.controls()
 }
@@ -323,7 +323,7 @@ func wrapHelpArgs(usage string) string {
 
 func (w *Workspace) search(e *document.Element) {
 	if w.runner == nil {
-		w.reference.SetTextWithoutEvent("Automation is unavailable in this session.")
+		w.reference.SetTextWithoutEvent(w.Host.Messages.Label("editor.studio.automationIsUnavailableInThisSession", "Automation is unavailable in this session."))
 		return
 	}
 	query := e.UI.ToInput().Text()

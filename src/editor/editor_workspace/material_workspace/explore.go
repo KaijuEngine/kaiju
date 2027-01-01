@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -56,7 +57,7 @@ func (w *Workspace) startExploration() {
 	}
 	p, x := &w.preview, &w.exploration
 	if p.pinned != nil || w.soloID != "" {
-		w.status("Release Compare and node preview before entering Explore.")
+		w.status(w.messages().Label("editor.panel.releaseCompareAndNodePreviewBeforeEntering", "Release Compare and node preview before entering Explore."))
 		return
 	}
 	w.expanded = false
@@ -74,7 +75,7 @@ func (w *Workspace) startExploration() {
 	}
 	w.inspect("explore")
 	w.loadGallery()
-	w.status("Choose a tool in Explore. Escape restores the previous view.")
+	w.status(w.messages().Label("editor.panel.chooseAToolInExploreEscapeRestores", "Choose a tool in Explore. Escape restores the previous view."))
 }
 func (w *Workspace) previewSource() ms.State {
 	x := &w.exploration
@@ -155,7 +156,7 @@ func (w *Workspace) syncStudyMenus() {
 }
 func (w *Workspace) explorePanel(r controls) {
 	x := &w.exploration
-	r.choose("Explore", "Choose a tool for inspecting pixels, sculpting lighting, painting masks, comparing variants, testing responses or measuring shader cost.", tools, x.tool, func(tool string) {
+	r.choose(r.w.messages().Label("editor.material.explore", "Explore"), w.messages().Label("editor.material.help.explore.tool", "Choose a tool for inspecting pixels, sculpting lighting, painting masks, comparing variants, testing responses or measuring shader cost."), tools, x.tool, func(tool string) {
 		w.quality.cancelJob()
 		w.cancelDiagnostics()
 		x.drag, x.busy, x.paintJob = nil, false, nil
@@ -186,7 +187,7 @@ func (w *Workspace) explorePanel(r controls) {
 	case "Quality":
 		w.qualityPanel(r)
 	}
-	r.check("Dock left", "Move the inspector to the left side of the workspace and the material library to the right.", w.panes.inspectorLeft, func(v bool) { w.panes.inspectorLeft = v; w.panes.width = 0; w.refresh() })
+	r.check(r.w.messages().Label("editor.panel.dockLeft", "Dock left"), w.messages().Label("editor.material.help.explore.swap", "Move the inspector to the left side of the workspace and the material library to the right."), w.panes.inspectorLeft, func(v bool) { w.panes.inspectorLeft = v; w.panes.width = 0; w.refresh() })
 }
 func (w *Workspace) updateExploration(dt float64) {
 	x, p := &w.exploration, &w.preview
@@ -228,11 +229,11 @@ func (w *Workspace) updateExploration(dt float64) {
 	inside := ok && p.panel.PaintContainsPoint(pos) && pt[0] >= 0 && pt[1] >= 0 && pt[0] < 1 && pt[1] < 1
 	if inside && cursor.Pressed() && w.panes.drag == "" {
 		if p.pinned != nil {
-			w.status("Release Compare before editing the surface.")
+			w.status(w.messages().Label("editor.panel.releaseCompareBeforeEditingTheSurface", "Release Compare before editing the surface."))
 			return
 		}
 		if w.previewStatus() != "Live" {
-			w.status("Wait for a live preview.")
+			w.status(w.messages().Label("editor.panel.waitForALivePreview", "Wait for a live preview."))
 			return
 		}
 		x.drag = make([]image.Point, 0, 64)
@@ -255,7 +256,7 @@ func (w *Workspace) updateExploration(dt float64) {
 	points := x.drag
 	x.drag = nil
 	if len(points) == 0 || !inside {
-		w.status("Gesture canceled")
+		w.status(w.messages().Label("editor.panel.gestureCanceled", "Gesture canceled"))
 		return
 	}
 	w.sampleGesture(points)
@@ -293,7 +294,7 @@ func (x *explorationState) addPoint(point image.Point, pressure matrix.Float) {
 func (w *Workspace) sampleGesture(points []image.Point) {
 	x := &w.exploration
 	x.busy = true
-	w.status("Sampling the visible surface…")
+	w.status(w.messages().Label("editor.panel.samplingTheVisibleSurface", "Sampling the visible surface…"))
 	last := points[len(points)-1]
 	if x.tool == "Inspect" {
 		w.RequestProbe(last.X, last.Y, x.origin, func(v ms.ProbeResult, err error) {
@@ -304,7 +305,7 @@ func (w *Workspace) sampleGesture(points []image.Point) {
 			}
 			x.probe = v
 			if !v.Hit {
-				w.status("No visible surface here.")
+				w.status(w.messages().Label("editor.panel.noVisibleSurfaceHere", "No visible surface here."))
 			} else {
 				w.status(fmt.Sprintf("Pixel %d, %d  ·  closest surviving fragment", last.X, last.Y))
 			}
@@ -326,12 +327,12 @@ func (w *Workspace) sampleGesture(points []image.Point) {
 			return
 		}
 		if ms.Revision(w.state) != revision || layer != x.layer || tool != x.tool || shape != w.preview.shape {
-			w.status("Surface changed. Repeat the gesture.")
+			w.status(w.messages().Label("editor.panel.surfaceChangedRepeatTheGesture", "Surface changed. Repeat the gesture."))
 			return
 		}
 		if tool == "Sculpt" {
 			if len(samples) == 0 || !samples[0].Hit {
-				w.status("Drag onto a lit surface.")
+				w.status(w.messages().Label("editor.panel.dragOntoALitSurface", "Drag onto a lit surface."))
 				return
 			}
 			p := samples[0]
@@ -390,44 +391,44 @@ func pressureStrokes(samples []ms.ProbeResult, brush ms.Stroke, atlas *ms.UVAtla
 }
 func (w *Workspace) probePanel(r controls) {
 	x := &w.exploration
-	r.heading("Pixel inspector")
-	r.hint("Click a point on the model. Choose a graph path to sample a specific value.")
-	r.field("Node path", "Enter a graph path such as nodes/tint to inspect that node's value at the next point you click on the mesh.", x.origin, func(v string) { x.origin = v })
+	r.heading(r.w.messages().Label("editor.panel.pixelInspector", "Pixel inspector"))
+	r.hint(w.messages().Label("editor.material.help.explore.inspect", "Click a point on the model. Choose a graph path to sample a specific value."))
+	r.field(r.w.messages().Label("editor.panel.nodePath", "Node path"), w.messages().Label("editor.material.help.explore.nodePath", "Enter a graph path such as nodes/tint to inspect that node's value at the next point you click on the mesh."), x.origin, func(v string) { x.origin = v })
 	if w.selected != "" && w.graph.Scope() == "" {
-		r.button("Use selected node", "Use the selected top-level node as the value to sample the next time you click the model.", func() { x.origin = "nodes/" + w.selected; w.refresh() })
+		r.button(r.w.messages().Label("editor.panel.useSelectedNode", "Use selected node"), w.messages().Label("editor.material.help.explore.sample", "Use the selected top-level node as the value to sample the next time you click the model."), func() { x.origin = "nodes/" + w.selected; w.refresh() })
 	}
 	v := x.probe
 	if !v.Hit {
 		return
 	}
-	r.heading("Visible fragment")
+	r.heading(r.w.messages().Label("editor.panel.visibleFragment", "Visible fragment"))
 	row := func(name, help string, val ...matrix.Float) { r.readout(name+"  "+format(val...), help) }
-	row("UV", "Texture coordinates at the sampled point. U runs across the texture and V runs along its other axis.", v.UV[:]...)
-	row("Position", "Interpolated position of the visible point on the preview mesh.", v.Position[:]...)
-	row("Normal", "Surface direction used at the sampled point for lighting calculations.", v.Normal[:]...)
-	row("Tangent", "Direction along the mesh's U coordinate used to orient tangent-space detail.", v.Tangent[:]...)
-	row("View", "Direction from this point toward the preview camera.", v.View[:]...)
-	row("Light", "Direction toward the light used by the probe at this point.", v.Light[:]...)
-	row("Diffuse / specular / rim", "Lighting coordinates for diffuse shading, the reflected highlight and the view-dependent rim at the selected pixel.", v.Diffuse, v.Highlight, v.Rim)
-	row("Roughness / metal", "Surface roughness controls reflection spread. Metallic controls how much the base color tints the reflection.", v.Roughness, v.Metallic)
-	row("Occlusion / transmission", "Occlusion regulates ambient light. Transmission describes how much light passes through the surface.", v.Occlusion, v.Transmission)
-	row("Linear HDR", "Linear color before the preview maps high dynamic range values to the display.", v.HDR[:]...)
-	row("Composited", "Final display color after combining the surface with the scene and applying the display transform.", v.Display[:]...)
+	row("UV", w.messages().Label("editor.material.help.explore.uv", "Texture coordinates at the sampled point. U runs across the texture and V runs along its other axis."), v.UV[:]...)
+	row("Position", w.messages().Label("editor.material.help.explore.position", "Interpolated position of the visible point on the preview mesh."), v.Position[:]...)
+	row("Normal", w.messages().Label("editor.material.help.explore.normal", "Surface direction used at the sampled point for lighting calculations."), v.Normal[:]...)
+	row("Tangent", w.messages().Label("editor.material.help.explore.tangent", "Direction along the mesh's U coordinate used to orient tangent-space detail."), v.Tangent[:]...)
+	row("View", w.messages().Label("editor.material.help.explore.view", "Direction from this point toward the preview camera."), v.View[:]...)
+	row("Light", w.messages().Label("editor.material.help.explore.light", "Direction toward the light used by the probe at this point."), v.Light[:]...)
+	row("Diffuse / specular / rim", w.messages().Label("editor.material.help.explore.coordinates", "Lighting coordinates for diffuse shading, the reflected highlight and the view-dependent rim at the selected pixel."), v.Diffuse, v.Highlight, v.Rim)
+	row("Roughness / metal", w.messages().Label("editor.material.help.explore.surface", "Surface roughness controls reflection spread. Metallic controls how much the base color tints the reflection."), v.Roughness, v.Metallic)
+	row("Occlusion / transmission", w.messages().Label("editor.material.help.explore.occlusion", "Occlusion regulates ambient light. Transmission describes how much light passes through the surface."), v.Occlusion, v.Transmission)
+	row("Linear HDR", w.messages().Label("editor.material.help.explore.linear", "Linear color before the preview maps high dynamic range values to the display."), v.HDR[:]...)
+	row("Composited", w.messages().Label("editor.material.help.explore.final", "Final display color after combining the surface with the scene and applying the display transform."), v.Display[:]...)
 	if len(v.Value) > 0 {
-		row(v.Type, "Value computed by the requested graph node at this pixel.", v.Value...)
+		row(v.Type, w.messages().Label("editor.material.help.explore.value", "Value computed by the requested graph node at this pixel."), v.Value...)
 	}
 	if len(v.Differences) > 0 {
-		r.heading("Visual change without layer")
+		r.heading(r.w.messages().Label("editor.panel.visualChangeWithoutLayer", "Visual change without layer"))
 	}
 	for _, d := range v.Differences {
-		r.button(d.Layer, "Select the graph operation for "+d.Layer+" to inspect the layer responsible for this pixel change.", func() { w.goToOrigin(d.Path) })
-		row("Display delta", "Change in displayed color at this point when this layer is removed.", d.DisplayDelta[:]...)
+		r.button(d.Layer, w.messages().Format("editor.material.help.explore.operation", localization.Args{"name": d.Layer}), func() { w.goToOrigin(d.Path) })
+		row("Display delta", w.messages().Label("editor.material.help.explore.delta", "Change in displayed color at this point when this layer is removed."), d.DisplayDelta[:]...)
 	}
 	if len(v.Origins) > 0 || len(v.Dependencies) > 0 {
-		r.heading("Trace in graph")
+		r.heading(r.w.messages().Label("editor.panel.traceInGraph", "Trace in graph"))
 	}
 	for _, path := range append(slices.Clone(v.Origins), v.Dependencies...) {
-		r.button(path, "Open the graph at "+path+" to inspect this contributor to the sampled pixel.", func() { w.goToOrigin(path) })
+		r.button(path, w.messages().Format("editor.material.help.explore.origin", localization.Args{"name": path}), func() { w.goToOrigin(path) })
 	}
 }
 func (w *Workspace) goToOrigin(path string) {
@@ -440,7 +441,7 @@ func (w *Workspace) goToOrigin(path string) {
 		}
 		n := ms.FindNode(&w.state.Doc, scope, id)
 		if n == nil {
-			w.status("Unresolved path " + path)
+			w.status(w.messages().Label("editor.panel.unresolvedPath", "Unresolved path ") + path)
 			return
 		}
 		nID = id

@@ -3,6 +3,7 @@ package motion_workspace
 
 import (
 	"fmt"
+	"kaijuengine.com/localization"
 	"maps"
 	"math"
 	"slices"
@@ -105,7 +106,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"motionJump": func(e *element) {
 			v, err := strconv.ParseFloat(e.UI.ToInput().Text(), 64)
 			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-				w.message("Enter a finite time or frame")
+				w.message(w.messages().Label("editor.motion.enterAFiniteTimeOrFrame", "Enter a finite time or frame"))
 				return
 			}
 			if e.Attribute("id") == "motionFrame" {
@@ -145,6 +146,15 @@ func (w *Workspace) el(id string) *element {
 	return e
 }
 func (w *Workspace) label(id, s string) { w.el(id).InnerLabel().SetText(s) }
+
+// Headless tools and standalone previews may have no message catalog.
+func (w *Workspace) messages() *localization.Messages {
+	if w.Host == nil {
+		return nil
+	}
+	return w.Host.Messages
+}
+
 func (w *Workspace) message(s string) {
 	if w.Doc != nil {
 		w.label("motionStatus", s)
@@ -176,7 +186,7 @@ func (w *Workspace) Open() {
 	w.opened = true
 	if w.draft == nil {
 		w.newAsset()
-		w.message("First animation? Click Learn to move a rectangle in six steps.")
+		w.message(w.messages().Label("editor.motion.firstAnimationClickLearnToMoveA", "First animation? Click Learn to move a rectangle in six steps."))
 	}
 	w.refresh()
 	w.redraw = true
@@ -245,11 +255,11 @@ func (w *Workspace) setMode(mode string) {
 	w.refresh()
 	switch mode {
 	case "design":
-		w.message("Drag to place   •   Shift selects more   •   Double-click a group to enter")
+		w.message(w.messages().Label("editor.motion.dragToPlaceShiftSelectsMoreDouble", "Drag to place   •   Shift selects more   •   Double-click a group to enter"))
 	case "enter", "exit":
-		w.message("Pull the selection away from its design pose to animate it")
+		w.message(w.messages().Label("editor.motion.pullTheSelectionAwayFromItsDesign", "Pull the selection away from its design pose to animate it"))
 	case "motion":
-		w.message("Select a track to adjust its motion on the canvas")
+		w.message(w.messages().Label("editor.motion.selectATrackToAdjustItsMotion", "Select a track to adjust its motion on the canvas"))
 	}
 }
 func (w *Workspace) selectShapes(ids ...string) {
@@ -341,7 +351,7 @@ func (w *Workspace) Update(dt float64) {
 		w.readout = .05
 		w.setInput("motionSeconds", fmt.Sprintf("%.3f", w.time))
 		w.setInput("motionFrame", fmt.Sprintf("%.0f", math.Round(w.time*w.comp.FPS)))
-		w.label("motionPlay", map[bool]string{true: "Pause", false: "Play"}[w.playing])
+		w.label("motionPlay", map[bool]string{true: w.messages().Label("editor.anim.pause", "Pause"), false: w.messages().Label("editor.anim.play", "Play")}[w.playing])
 	}
 	if !w.inspector.editSource {
 		w.updateTiming()

@@ -10,7 +10,7 @@ import (
 func TestNavigationPanelOptions(t *testing.T) {
 	var options navdebug.Options
 	fields := reflect.ValueOf(&options).Elem()
-	for _, page := range navigationPages(&options) {
+	for _, page := range navigationPages(&options, nil) {
 		for _, row := range page.Rows {
 			for _, opt := range row {
 				if opt.Name == "" || opt.Help == "" || *opt.value {

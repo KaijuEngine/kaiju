@@ -81,11 +81,11 @@ func (w *UIWorkspace) restoreDocument(s *authoring.StudioDocument, sample string
 }
 func (w *UIWorkspace) enterComponent(id string) {
 	if w.sc.pending {
-		w.status("Save pinned scenarios before opening a component.")
+		w.status(w.Host.Messages.Label("editor.studio.savePinnedScenariosBeforeOpeningA", "Save pinned scenarios before opening a component."))
 		return
 	}
 	if w.busy() || w.playing {
-		w.status("Wait for a design preview to inspect its component.")
+		w.status(w.Host.Messages.Label("editor.studio.waitForADesignPreviewTo", "Wait for a design preview to inspect its component."))
 		return
 	}
 	snap, err := w.StudioSnapshot()
@@ -150,7 +150,7 @@ func (w *UIWorkspace) leaveComponent() {
 		return
 	}
 	if w.unsaved() {
-		w.status("Save or undo component edits before returning.")
+		w.status(w.Host.Messages.Label("editor.studio.saveOrUndoComponentEditsBefore", "Save or undo component edits before returning."))
 		return
 	}
 	p := w.shell.parents[depth-1]

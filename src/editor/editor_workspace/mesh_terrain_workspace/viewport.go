@@ -319,9 +319,9 @@ func (v *terrainViewport) refresh() {
 		d := bounds.Max.Subtract(bounds.Min)
 		v.overview = fmt.Sprintf("Width %.2f    Height %.2f    Depth %.2f", d[0], d[1], d[2])
 	} else if region != nil {
-		v.overview = "No faces remain in this region. Choose Show all to reset."
+		v.overview = w.messages().Label("editor.terrain.noFacesRemainInThisRegionChoose", "No faces remain in this region. Choose Show all to reset.")
 	} else {
-		v.overview = "Click the grid to place the first surface."
+		v.overview = w.messages().Label("editor.terrain.clickTheGridToPlaceTheFirst", "Click the grid to place the first surface.")
 	}
 	if v.drag == nil {
 		v.inspect(v.overview)

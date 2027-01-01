@@ -311,7 +311,7 @@ func (w *Workspace) canvasPress(p matrix.Vec2, k *hid.Keyboard) {
 	ids := slices.Clone(w.selection)
 	for _, id := range ids {
 		if c.owners[id] == "" {
-			w.message("Selection contains locked objects or crosses group scope")
+			w.message(w.messages().Label("editor.motion.selectionContainsLockedObjectsOrCrossesGroup", "Selection contains locked objects or crosses group scope"))
 			return
 		}
 	}
@@ -417,15 +417,15 @@ func (w *Workspace) paintCanvas() {
 		return
 	}
 	w.el("mcStatus").UI.Show()
-	tip := "Wheel zoom  ·  Middle drag pan  ·  Shift add"
+	tip := w.messages().Label("editor.motion.wheelZoomMiddleDragPanShiftAdd", "Wheel zoom  ·  Middle drag pan  ·  Shift add")
 	if w.mode == "enter" || w.mode == "exit" {
-		tip = "Pull a starting or ending pose  ·  Release to play"
+		tip = w.messages().Label("editor.motion.pullAStartingOrEndingPoseRelease", "Pull a starting or ending pose  ·  Release to play")
 	} else if c.autoKey {
-		tip = "Auto Key  ·  Drag to record at this frame"
+		tip = w.messages().Label("editor.motion.autoKeyDragToRecordAtThis", "Auto Key  ·  Drag to record at this frame")
 	} else if w.mode == "motion" {
-		tip = "Drag the selected position track’s nearest key"
+		tip = w.messages().Label("editor.motion.dragTheSelectedPositionTrackSNearest", "Drag the selected position track’s nearest key")
 	} else if handles {
-		tip = "Square scales  ·  Circle rotates  ·  Alt bypasses snap"
+		tip = w.messages().Label("editor.motion.squareScalesCircleRotatesAltBypassesSnap", "Square scales  ·  Circle rotates  ·  Alt bypasses snap")
 	}
 	if ghost {
 		tip = fmt.Sprintf("%.1f × %.1f px   Esc cancels", (b.X()-a.X())/c.scale, (b.Y()-a.Y())/c.scale)

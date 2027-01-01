@@ -10,12 +10,12 @@ import (
 func (w *SettingsWorkspace) setupUIScale() {
 	sel := w.element("UIScalePercent").UI.ToSelect()
 	current := w.editorSettings.UIScalePercent
-	sel.AddOption("Automatic", "0")
+	sel.AddOption(w.messages().Label("editor.settings.automatic", "Automatic"), "0")
 	for percent := editor_settings.MinUIScalePercent; percent <= editor_settings.MaxUIScalePercent; percent += 25 {
 		value := strconv.Itoa(percent)
 		sel.AddOption(value+"%", value)
 	}
-	sel.AddOption("Custom", "custom")
+	sel.AddOption(w.messages().Label("editor.settings.custom", "Custom"), "custom")
 	sel.PickOptionByLabelWithoutEvent(strconv.Itoa(current))
 	custom := sel.Value() == ""
 	if custom {
@@ -67,7 +67,7 @@ func (w *SettingsWorkspace) submitUIScale(e *document.Element) {
 	w.element("scaleError").UI.SetVisibility(invalid)
 	if invalid {
 		input.SetTextWithoutEvent(selectedScaleText(w.editorSettings.UIScalePercent))
-		w.setHelp("Invalid UI scale", "Enter a whole percentage from 100 to 300.")
+		w.setHelp(w.messages().Label("editor.settings.badScale", "Invalid UI scale"), w.messages().Label("editor.settings.badScaleHelp", "Enter a whole percentage from 100 to 300."))
 		return
 	}
 	input.SetTextWithoutEvent(strconv.Itoa(percent))

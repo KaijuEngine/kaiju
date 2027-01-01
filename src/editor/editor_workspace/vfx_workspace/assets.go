@@ -25,9 +25,9 @@ func (w *Workspace) confirmReplace(apply func()) {
 	}
 	w.ed.BlurInterface()
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Discard unsaved effect?",
-		Description: "Opening another source will discard your unsaved VFX edits.",
-		ConfirmText: "Discard", CancelText: "Cancel",
+		Title:       w.Host.Messages.Label("editor.vfx.discardUnsavedEffect", "Discard unsaved effect?"),
+		Description: w.Host.Messages.Label("editor.vfx.openingAnotherSourceWillDiscardYour", "Opening another source will discard your unsaved VFX edits."),
+		ConfirmText: w.Host.Messages.Label("editor.vfx.discard", "Discard"), CancelText: w.Host.Messages.Label("editor.vfx.cancel", "Cancel"),
 		OnConfirm: func() { w.ed.FocusInterface(); apply() },
 		OnCancel:  w.ed.FocusInterface,
 	})
@@ -111,7 +111,7 @@ func (w *Workspace) openSource(id string, data []byte, reset bool) bool {
 		return false
 	}
 	w.installSource(id, model, model.Data(), reset)
-	w.message("Ready")
+	w.message(w.Host.Messages.Label("editor.vfx.ready", "Ready"))
 	return true
 }
 
@@ -155,7 +155,7 @@ func (w *Workspace) checkSource() {
 		return
 	}
 	if w.model.Dirty() {
-		w.message(conflictMessage)
+		w.message(w.Host.Messages.Label("editor.vfx.fileChangedExternallyReloadOrSave", conflictMessage))
 		return
 	}
 	w.openSource(w.assetID, data, false)
@@ -237,7 +237,7 @@ func (w *Workspace) save(asCopy bool) error {
 func (w *Workspace) refreshSource() {
 	path := w.sourcePath()
 	if path == "" {
-		path = "New asset"
+		path = w.Host.Messages.Label("editor.vfx.newAsset", "New asset")
 	}
 	if w.model.Dirty() {
 		path = "* " + path
@@ -290,7 +290,7 @@ func (w *Workspace) finish(err error, index int) bool {
 	}
 	w.selected = index
 	w.changed()
-	w.message("Preview updated")
+	w.message(w.Host.Messages.Label("editor.vfx.previewUpdated", "Preview updated"))
 	return true
 }
 
@@ -310,7 +310,7 @@ func (w *Workspace) Undo() {
 	if w.model != nil && w.model.CanUndo() {
 		if w.model.Undo() {
 			w.changed()
-			w.message("Undone")
+			w.message(w.Host.Messages.Label("editor.vfx.undone", "Undone"))
 		} else if err := w.model.Err(); err != nil {
 			w.fail(err)
 		}
@@ -324,7 +324,7 @@ func (w *Workspace) Redo() {
 	if w.model != nil && w.model.CanRedo() {
 		if w.model.Redo() {
 			w.changed()
-			w.message("Redone")
+			w.message(w.Host.Messages.Label("editor.vfx.redone", "Redone"))
 		} else if err := w.model.Err(); err != nil {
 			w.fail(err)
 		}

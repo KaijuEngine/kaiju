@@ -17,9 +17,9 @@ import (
 func (w *ContentWorkspace) chooseModelExport(cc db.CachedContent) {
 	w.UiMan.DisableUpdate()
 	_, err := input_prompt.Show(w.Host, input_prompt.Config{
-		Title:       "Review Blender reimport",
+		Title:       w.Host.Messages.Label("editor.content.reviewBlenderReimportPrompt", "Review Blender reimport"),
 		Description: "Enter the project-relative GLB or glTF export. Review changes before replacing " + cc.Path + ".",
-		Value:       cmp.Or(cc.Config.Mesh.ReimportSource, cc.Path), ConfirmText: "Review", CancelText: "Cancel",
+		Value:       cmp.Or(cc.Config.Mesh.ReimportSource, cc.Path), ConfirmText: w.Host.Messages.Label("editor.content.review", "Review"), CancelText: w.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnConfirm: func(source string) {
 			w.UiMan.EnableUpdate()
 			w.reviewExport(cc.Id(), db.ModelOptions{Source: strings.TrimSpace(source)})
@@ -34,7 +34,7 @@ func (w *ContentWorkspace) chooseModelExport(cc db.CachedContent) {
 
 func (w *ContentWorkspace) showModelReview(config confirm_prompt.Config) {
 	w.UiMan.DisableUpdate()
-	config.CancelText = cmp.Or(config.CancelText, "Close")
+	config.CancelText = cmp.Or(config.CancelText, w.Host.Messages.Label("editor.close", "Close"))
 	config.OnCancel = w.UiMan.EnableUpdate
 	_, err := confirm_prompt.Show(w.Host, config)
 	if err != nil {
@@ -43,7 +43,7 @@ func (w *ContentWorkspace) showModelReview(config confirm_prompt.Config) {
 	}
 }
 func (w *ContentWorkspace) modelError(err error) {
-	w.showModelReview(confirm_prompt.Config{Title: "Blender reimport", Description: err.Error()})
+	w.showModelReview(confirm_prompt.Config{Title: w.Host.Messages.Label("editor.content.blenderReimport", "Blender reimport"), Description: err.Error()})
 }
 
 func (w *ContentWorkspace) reviewExport(id string, opt db.ModelOptions) {
@@ -68,12 +68,12 @@ func (w *ContentWorkspace) reviewExport(id string, opt db.ModelOptions) {
 	prompt := confirm_prompt.Config{Title: "Reimport " + cc.Config.Name, Description: description}
 	if len(diff.Removed) > 0 {
 		old := diff.Removed[0]
-		prompt.ConfirmText = "Map missing part"
+		prompt.ConfirmText = w.Host.Messages.Label("editor.content.mapMissingPart", "Map missing part")
 		prompt.OnConfirm = func() {
 			_, err := input_prompt.Show(w.Host, input_prompt.Config{
 				Title:       "Keep part " + old,
 				Description: "Choose the incoming key that replaces " + old + ". Available keys — " + strings.Join(diff.Incoming, ", "),
-				ConfirmText: "Review", CancelText: "Cancel", OnCancel: w.UiMan.EnableUpdate,
+				ConfirmText: w.Host.Messages.Label("editor.content.review", "Review"), CancelText: w.Host.Messages.Label("editor.cancel", "Cancel"), OnCancel: w.UiMan.EnableUpdate,
 				OnConfirm: func(key string) {
 					w.UiMan.EnableUpdate()
 					if opt.Remap == nil {
@@ -90,8 +90,8 @@ func (w *ContentWorkspace) reviewExport(id string, opt db.ModelOptions) {
 		}
 	}
 	if len(diff.Removed) == 0 {
-		prompt.CancelText = "Cancel"
-		prompt.ConfirmText = "Reimport"
+		prompt.CancelText = w.Host.Messages.Label("editor.cancel", "Cancel")
+		prompt.ConfirmText = w.Host.Messages.Label("editor.content.reimport", "Reimport")
 		prompt.OnConfirm = func() {
 			w.UiMan.EnableUpdate()
 			current, err := w.cache.Read(id)
@@ -131,7 +131,7 @@ func (w *ContentWorkspace) reviewExport(id string, opt db.ModelOptions) {
 }
 
 func modelReviewText(p *db.ProjectImport, d db.ModelDiff, names []string) string {
-	text := fmt.Sprintf("%s → %s\n%d current Stage instances. Poses, materials and components stay unchanged.", p.Source, p.Path, len(names))
+	text := fmt.Sprintf("%s > %s\n%d current Stage instances. Poses, materials and components stay unchanged.", p.Source, p.Path, len(names))
 	if d.SourceChanged {
 		text += "\nModel bytes changed."
 	}

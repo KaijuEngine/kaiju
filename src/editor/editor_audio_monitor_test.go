@@ -87,11 +87,11 @@ func TestGameAudioMonitor(t *testing.T) {
 	if err != nil || s.Backend != "capture" || s.Mixer.SoundVoices != 1 || s.Mixer.Trim.Master != .4 || len(s.Events) != 1 || s.Events[0].Trigger != "ring" {
 		t.Fatal(s, err)
 	}
-	state, label, gain := monitorRow(s.Events[0].SourceStatus, "started")
+	state, label, gain := monitorRow(nil, s.Events[0].SourceStatus, "started")
 	if state != "started" || !strings.Contains(label, "ring") || !strings.Contains(gain, "0.20") {
 		t.Fatal(state, label, gain)
 	}
-	state, label, _ = monitorRow(stageaudio.SourceStatus{Error: "missing clip"}, "")
+	state, label, _ = monitorRow(nil, stageaudio.SourceStatus{Error: "missing clip"}, "")
 	if state != "Failed" || !strings.Contains(label, "missing clip") {
 		t.Fatal(state, label)
 	}
@@ -110,7 +110,7 @@ func TestMonitorIncludesDirectAudio(t *testing.T) {
 		s.Events[0].Error != "missing" || s.Events[1].Voice != 1 || s.Events[2].Voice != 2 {
 		t.Fatal(s, err)
 	}
-	state, label, _ := monitorRow(s.Sources[0], "")
+	state, label, _ := monitorRow(nil, s.Sources[0], "")
 	if state != "Playing" || !strings.Contains(label, "direct sound") || !strings.Contains(label, "coin") {
 		t.Fatal(state, label)
 	}

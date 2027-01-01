@@ -25,7 +25,7 @@ func (w *ContentWorkspace) useFolder(path string) {
 
 func (w *ContentWorkspace) chooseFolder(*document.Element) {
 	w.editor.BlurInterface()
-	file_browser.Show(w.Host, file_browser.Config{Title: "Choose a Content folder", StartingPath: w.pfs.FullPath(w.cache.Destination()), OnlyFolders: true,
+	file_browser.Show(w.Host, file_browser.Config{Title: w.Host.Messages.Label("editor.content.chooseAContentFolder", "Choose a Content folder"), StartingPath: w.pfs.FullPath(w.cache.Destination()), OnlyFolders: true,
 		OnCancel: w.editor.FocusInterface, OnConfirm: func(paths []string) {
 			w.editor.FocusInterface()
 			if len(paths) > 0 {
@@ -86,7 +86,7 @@ func (w *ContentWorkspace) refreshFolders() {
 
 func (w *ContentWorkspace) prompt(title, description, value string, accept func(string) error) {
 	w.editor.BlurInterface()
-	_, err := input_prompt.Show(w.Host, input_prompt.Config{Title: title, Description: description, Value: value, ConfirmText: "Save", CancelText: "Cancel", OnCancel: w.editor.FocusInterface, OnConfirm: func(value string) {
+	_, err := input_prompt.Show(w.Host, input_prompt.Config{Title: title, Description: description, Value: value, ConfirmText: w.Host.Messages.Label("editor.save", "Save"), CancelText: w.Host.Messages.Label("editor.cancel", "Cancel"), OnCancel: w.editor.FocusInterface, OnConfirm: func(value string) {
 		w.editor.FocusInterface()
 		if err := accept(strings.TrimSpace(value)); err != nil {
 			slog.Error(title, "error", err)
@@ -100,7 +100,7 @@ func (w *ContentWorkspace) prompt(title, description, value string, accept func(
 
 func (w *ContentWorkspace) newFolder(*document.Element) {
 	dir := w.cache.Destination()
-	w.prompt("New folder", dir, "", func(name string) error {
+	w.prompt(w.Host.Messages.Label("editor.newFolder", "New folder"), dir, "", func(name string) error {
 		if !filepath.IsLocal(name) || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
 			return fmt.Errorf("invalid folder name %q", name)
 		}
@@ -114,7 +114,7 @@ func (w *ContentWorkspace) newFolder(*document.Element) {
 }
 
 func (w *ContentWorkspace) exportContent(cc db.CachedContent) {
-	w.prompt("Expose to Go", "Enter an exported Go name, or clear it to remove the export.", cc.Config.Export, func(value string) error {
+	w.prompt(w.Host.Messages.Label("editor.content.exposeToGoPrompt", "Expose to Go"), w.Host.Messages.Label("editor.content.enterAnExportedGoNameOrClearIt", "Enter an exported Go name, or clear it to remove the export."), cc.Config.Export, func(value string) error {
 		err := w.cache.Expose(w.pfs, cc.Id(), value)
 		if err == nil {
 			w.refreshPackaging()
@@ -155,7 +155,7 @@ func (w *ContentWorkspace) relink(cc db.CachedContent) {
 	if len(suggestions) > 0 {
 		value = suggestions[0]
 	}
-	w.prompt("Relink missing content", "Enter a replacement path under Content. The source will keep the missing ID.", value, func(value string) error {
+	w.prompt(w.Host.Messages.Label("editor.content.relinkMissingContent", "Relink missing content"), w.Host.Messages.Label("editor.content.enterAReplacementPathUnderContentTheSource", "Enter a replacement path under Content. The source will keep the missing ID."), value, func(value string) error {
 		target, err := w.cache.Resolve(value)
 		if err != nil {
 			return err

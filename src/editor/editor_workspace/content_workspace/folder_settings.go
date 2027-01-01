@@ -195,7 +195,7 @@ func (d *folderSettingsDialog) save() error {
 	if err := d.writeDefaults(); err != nil {
 		slog.Error("saving folder settings", "path", d.dir, "error", err)
 		d.showTags()
-		d.el("saveError").InnerLabel().SetText("Couldn’t save settings. Check the folder and try again.")
+		d.el("saveError").InnerLabel().SetText(d.manager.Host.Messages.Label("editor.content.couldnTSaveSettingsCheckTheFolderAnd", "Couldn’t save settings. Check the folder and try again."))
 		d.el("saveError").UI.Show()
 		return err
 	}
@@ -207,7 +207,7 @@ func (d *folderSettingsDialog) save() error {
 		w := d.workspace
 		if err := editor_workspace.RebuildFolderGeometry(w.editor, d.dir); err != nil {
 			slog.Error("rebuilding folder geometry", "path", d.dir, "error", err)
-			d.el("saveError").InnerLabel().SetText("Settings saved. Mesh rebuild failed. See the editor log.")
+			d.el("saveError").InnerLabel().SetText(d.manager.Host.Messages.Label("editor.content.settingsSavedMeshRebuildFailedSeeTheEditor", "Settings saved. Mesh rebuild failed. See the editor log."))
 			d.el("saveError").UI.Show()
 			return err
 		}

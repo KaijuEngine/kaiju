@@ -69,15 +69,15 @@ func inspectLiveNavigation(ctx context.Context, call mcp.Handler) (*liveNavigati
 func (w *StageWorkspace) LiveNavigationEnabled() bool { return w.live.navigation.enabled }
 func (w *StageWorkspace) LiveNavigationLabel() string {
 	if w.live.navigation.send == nil {
-		return "Run with live preview first"
+		return w.messages().Label("editor.stage.liveFirst", "Run with live preview first")
 	}
 	if !w.LiveNavigationEnabled() {
-		return "Play overlay off"
+		return w.messages().Label("editor.stage.playOff", "Play overlay off")
 	}
 	if label := w.live.last.navigation; label != "" {
 		return label
 	}
-	return "Waiting for Play..."
+	return w.messages().Label("editor.stage.waitingPlay", "Waiting for Play...")
 }
 
 func (w *StageWorkspace) ToggleLiveNavigation() {

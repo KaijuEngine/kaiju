@@ -33,7 +33,7 @@ func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
 }
 func (w *Workspace) confirmReplace(fn func()) {
 	if w.proposal != nil || w.inspector.editSource {
-		w.message("Finish reviewing the proposal or source first")
+		w.message(w.messages().Label("editor.motion.finishReviewingTheProposalOrSourceFirst", "Finish reviewing the proposal or source first"))
 		return
 	}
 	if !w.Dirty() {
@@ -41,7 +41,7 @@ func (w *Workspace) confirmReplace(fn func()) {
 		return
 	}
 	w.ed.BlurInterface()
-	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{Title: "Discard unsaved Motion edits?", Description: "Opening another composition will discard this draft.", ConfirmText: "Discard", CancelText: "Cancel", OnConfirm: func() { w.ed.FocusInterface(); fn() }, OnCancel: w.ed.FocusInterface})
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{Title: w.messages().Label("editor.motion.discardUnsavedMotionEdits", "Discard unsaved Motion edits?"), Description: w.messages().Label("editor.motion.openingAnotherCompositionWillDiscardThisDraft", "Opening another composition will discard this draft."), ConfirmText: w.messages().Label("editor.anim.discard", "Discard"), CancelText: w.messages().Label("editor.motion.cancel", "Cancel"), OnConfirm: func() { w.ed.FocusInterface(); fn() }, OnCancel: w.ed.FocusInterface})
 	if err != nil {
 		w.ed.FocusInterface()
 		w.message(err.Error())
@@ -71,7 +71,7 @@ func (w *Workspace) OpenAsset(id string) {
 			w.message(err.Error())
 			return
 		}
-		w.message("Opened " + src.Path)
+		w.message(w.messages().Label("editor.anim.opened", "Opened") + " " + src.Path)
 	})
 }
 func (w *Workspace) newAsset() {
@@ -79,7 +79,7 @@ func (w *Workspace) newAsset() {
 		w.message(err.Error())
 		return
 	}
-	w.message("Add text or a shape, choose Enter and pull from its finished position")
+	w.message(w.messages().Label("editor.motion.addTextOrAShapeChooseEnter", "Add text or a shape, choose Enter and pull from its finished position"))
 }
 func (w *Workspace) load(src authoring.MotionSource, data []byte) error {
 	d, err := motiondoc.New(data)
@@ -151,7 +151,7 @@ func (w *Workspace) save(copyAs bool) error {
 		w.ed.Events().OnContentAdded.Execute([]string{w.asset.ID})
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(w.asset.ID)
-	w.message("Saved " + src.Path)
+	w.message(w.messages().Label("editor.anim.saved", "Saved") + " " + src.Path)
 	w.refresh()
 	return nil
 }
@@ -362,7 +362,7 @@ func (w *Workspace) previewEdits(edits ...edit) error {
 }
 func (w *Workspace) apply(edits ...edit) bool {
 	if w.proposal != nil || w.inspector.editSource {
-		w.message("Finish reviewing before editing")
+		w.message(w.messages().Label("editor.motion.finishReviewingBeforeEditing", "Finish reviewing before editing"))
 		return false
 	}
 	w.endPreview()

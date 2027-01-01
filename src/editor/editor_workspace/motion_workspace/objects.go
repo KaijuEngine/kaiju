@@ -72,7 +72,7 @@ func (w *Workspace) addMotion(_ *element) {
 }
 func (w *Workspace) filter(key, id string) {
 	if w.proposal != nil {
-		w.message("Finish reviewing before changing visibility or locks")
+		w.message(w.messages().Label("editor.motion.finishReviewingBeforeChangingVisibilityOrLocks", "Finish reviewing before changing visibility or locks"))
 		return
 	}
 	w.canvas.owners = nil
@@ -163,7 +163,7 @@ func (w *Workspace) refreshObjects() {
 }
 func (w *Workspace) objectAction(action string) {
 	if w.proposal != nil && action != "next" && action != "prev" && action != "root" && action != "out" && action != "into" {
-		w.message("Finish reviewing before editing")
+		w.message(w.messages().Label("editor.motion.finishReviewingBeforeEditing", "Finish reviewing before editing"))
 		return
 	}
 	switch action {
@@ -202,7 +202,7 @@ func (w *Workspace) objectAction(action string) {
 	switch action {
 	case "into":
 		if w.shape(id)["type"] != "group" {
-			w.message("Select a group first")
+			w.message(w.messages().Label("editor.motion.selectAGroupFirst", "Select a group first"))
 			return
 		}
 		w.scope = id
@@ -228,7 +228,7 @@ func (w *Workspace) objectAction(action string) {
 		if action == "group" {
 			for _, sid := range w.selection {
 				if parent != w.parents[sid] {
-					w.message("Group objects with a common parent")
+					w.message(w.messages().Label("editor.motion.groupObjectsWithACommonParent", "Group objects with a common parent"))
 					return
 				}
 			}
@@ -258,7 +258,7 @@ func (w *Workspace) objectAction(action string) {
 			}
 			if current != order {
 				if _, bound := w.shape(id)["order"].(fields); bound {
-					w.message("Change the bound order in Inputs")
+					w.message(w.messages().Label("editor.motion.changeTheBoundOrderInInputs", "Change the bound order in Inputs"))
 					return
 				}
 				edits = append(edits, edit{Op: "shape.update", ID: id, Values: fields{"order": order}})
@@ -351,7 +351,7 @@ func (w *Workspace) showParents(id string) {
 	}
 	sel := w.el("moParent").UI.ToSelect()
 	sel.ClearOptions()
-	sel.AddOption("Root", "")
+	sel.AddOption(w.messages().Label("editor.motion.root", "Root"), "")
 	selected, count := 0, 1
 	walkShapes(w.source["shapes"], "", func(s fields, _ string) {
 		parent := str(s["id"])

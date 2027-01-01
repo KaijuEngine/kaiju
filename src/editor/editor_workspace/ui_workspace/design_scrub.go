@@ -67,7 +67,7 @@ func (w *UIWorkspace) beginScrub(name string) {
 	}
 	value := w.input("ds-" + name)
 	if _, ok := scrubValue(name, value, 0); !ok {
-		w.status("Set a single number with units before dragging.")
+		w.status(w.Host.Messages.Label("editor.studio.setASingleNumberWithUnits", "Set a single number with units before dragging."))
 		return
 	}
 	w.design.scrub = &designScrub{name: name, original: value, value: value, start: float32(w.Host.Window.Mouse.ScreenPosition().X()), doc: w.draft}

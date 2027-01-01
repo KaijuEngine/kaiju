@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	stats "kaijuengine.com/editor/virtual_texture_stats"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -73,12 +74,12 @@ func atlasDetail(format string, bytes int) string {
 
 func (w *Workspace) updateVirtualTextures() {
 	s := stats.Read(w.Host)
-	w.el("vtSummary").InnerLabel().SetText(fmt.Sprintf("%d streaming · %d runtime · %.2f MiB", len(s.Streaming), len(s.Runtime), matrix.Float(s.Bytes)/(1024*1024)))
-	feedback := "No SVT feedback"
+	w.el("vtSummary").InnerLabel().SetText(w.Host.Messages.Format("editor.lightstatus.summary", localization.Args{"streaming": len(s.Streaming), "runtime": len(s.Runtime), "size": fmt.Sprintf("%.2f", matrix.Float(s.Bytes)/(1024*1024))}))
+	feedback := w.Host.Messages.Label("editor.lightstatus.noFeedback", "No SVT feedback")
 	if s.Feedback {
-		feedback = "SVT feedback available"
+		feedback = w.Host.Messages.Label("editor.lightstatus.feedback", "SVT feedback available")
 	}
-	w.el("vtFeedback").InnerLabel().SetText(feedback + " · Preferred " + strings.ToUpper(s.PreferredFormat))
+	w.el("vtFeedback").InnerLabel().SetText(feedback + " · " + w.Host.Messages.Label("editor.lightstatus.preferred", "Preferred") + " " + strings.ToUpper(s.PreferredFormat))
 	var pools []string
 	for _, format := range slices.Sorted(maps.Keys(s.AtlasBytes)) {
 		pools = append(pools, fmt.Sprintf("%s %.2f MiB", strings.ToUpper(format), matrix.Float(s.AtlasBytes[format])/(1024*1024)))
@@ -86,14 +87,14 @@ func (w *Workspace) updateVirtualTextures() {
 	if len(pools) == 0 {
 		pools = append(pools, "0 MiB")
 	}
-	w.el("vtPools").InnerLabel().SetText("Atlas memory · " + strings.Join(pools, " · "))
+	w.el("vtPools").InnerLabel().SetText(w.Host.Messages.Label("editor.lightstatus.atlas", "Atlas memory") + " · " + strings.Join(pools, " · "))
 	selector := w.el("vtCache").UI.ToSelect()
 	names := cacheChoices(s)
 	if !slices.Equal(names, w.vtChoices) || w.vtChoices == nil {
 		previous := selector.Value()
 		selector.ClearOptions()
 		if len(names) == 0 {
-			selector.AddOption("No active caches", "")
+			selector.AddOption(lightingLabel(w.Host.Messages, "No active caches"), "")
 		}
 		for _, name := range names {
 			label := name
@@ -105,5 +106,9 @@ func (w *Workspace) updateVirtualTextures() {
 		selector.PickOptionWithoutEvent(max(0, slices.Index(names, previous)))
 		w.vtChoices = names
 	}
-	w.el("vtDetail").InnerLabel().SetText(cacheDetail(s, selector.Value()))
+	detail := cacheDetail(s, selector.Value())
+	if detail == "No active virtual texture caches" {
+		detail = w.Host.Messages.Label("editor.lightstatus.noCaches", "No active virtual texture caches")
+	}
+	w.el("vtDetail").InnerLabel().SetText(detail)
 }

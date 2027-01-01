@@ -47,7 +47,7 @@ func (w *Workspace) closeGhost(d *canvasDrag) {
 func (w *Workspace) canvasChooseKey(d *canvasDrag) bool {
 	t := mtFind(w.source, "track", w.track)
 	if t == nil || len(d.ids) != 1 || t["target"] != d.ids[0] || t["property"] != "position" && t["property"] != "x" && t["property"] != "y" {
-		w.message("Select the position, X or Y track on one object first")
+		w.message(w.messages().Label("editor.motion.selectThePositionXOrYTrack", "Select the position, X or Y track on one object first"))
 		return false
 	}
 	timing, ok := w.timing.times[w.track]
@@ -275,7 +275,7 @@ func (w *Workspace) canvasMove(p matrix.Vec2, k *hid.Keyboard, m *hid.Mouse) {
 		w.setMode("design")
 		w.seek(d.playAt)
 		w.play()
-		w.message("Pull applied • edit timing below or choose Letters and drag Spread")
+		w.message(w.messages().Label("editor.motion.pullAppliedEditTimingBelowOrChoose", "Pull applied • edit timing below or choose Letters and drag Spread"))
 	} else if c.autoKey {
 		w.track = d.edits[0].ID
 		w.timing.previous, w.timing.key = w.track, d.key

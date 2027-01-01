@@ -41,7 +41,7 @@ func (w *Workspace) showModifierOutputs() {
 func (w *Workspace) modifierOutput(action string) {
 	if w.proposal != nil || w.stackBuild != nil {
 		w.showModifierOutputs()
-		w.status("Finish the current preview first.")
+		w.status(w.messages().Label("editor.terrain.finishTheCurrentPreviewFirst", "Finish the current preview first."))
 		return
 	}
 	next := w.op.CloneSettings()

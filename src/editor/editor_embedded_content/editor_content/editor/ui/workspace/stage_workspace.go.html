@@ -64,7 +64,7 @@
 	<div class="viewMenu" id="{{.ID}}">
 		{{$page := .ID}}
 		{{range .Rows}}
-		{{if .Heading}}<div class="viewHeading">{{.Heading}}{{if eq .Heading "View mode"}}<span id="modeCamera">{{t "editor.perspective" "Perspective"}}</span>{{end}}</div>{{end}}
+		{{if .Heading}}<div class="viewHeading">{{.Heading}}{{if eq .Action "Shaded"}}<span id="modeCamera">{{t "editor.perspective" "Perspective"}}</span>{{end}}</div>{{end}}
 		<div group="{{$page}}" id="{{$page}}-{{.Action}}" class="viewRow" title="{{.Help}}" data-action="{{.Action}}" onclick="viewAction" onmouseenter="previewView" onmouseleave="leaveView">
 			<span class="icon" {{if .Color}}style="color:{{.Color}}"{{end}}>{{.Icon}}</span>
 			<span class="viewText" id="{{$page}}-{{.Action}}-text">{{.Title}}</span>

@@ -46,7 +46,7 @@ func (w *Workspace) sceneFuncs() map[string]func(*document.Element) {
 		"followStage": func(*document.Element) {
 			m := w.ed.StageView().Manager()
 			if !m.HasSelection() {
-				w.message("Select an entity in Stage first")
+				w.message(w.Host.Messages.Label("editor.vfx.selectAnEntityInStageFirst", "Select an entity in Stage first"))
 				return
 			}
 			joint := strings.TrimSpace(w.element("previewJoint").UI.ToInput().Text())
@@ -142,7 +142,7 @@ func (w *Workspace) detachStage() {
 	w.player.sourcePose = nil
 	w.origin = matrix.Vec3{}
 	w.player.rewind()
-	w.message("Preview at world origin")
+	w.message(w.Host.Messages.Label("editor.vfx.previewAtWorldOrigin", "Preview at world origin"))
 }
 
 func (w *Workspace) followStage() {
@@ -168,10 +168,10 @@ func (w *Workspace) followStage() {
 
 func (w *Workspace) setVolume(on bool) {
 	w.scene.volume = on
-	label := "Show volume"
+	label := w.Host.Messages.Label("editor.vfx.showVolume", "Show volume")
 	if on {
-		label = "Hide volume"
-		w.message("Drag to move. Shift + drag to resize.")
+		label = w.Host.Messages.Label("editor.vfx.hideVolume", "Hide volume")
+		w.message(w.Host.Messages.Label("editor.vfx.dragToMoveShiftDragTo", "Drag to move. Shift + drag to resize."))
 	} else {
 		w.clearVolume()
 	}

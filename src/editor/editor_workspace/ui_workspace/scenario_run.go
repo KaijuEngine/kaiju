@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/engine/ui/kui"
+	"kaijuengine.com/localization"
 )
 
 // Only one native worker and one full resolution result are retained. Project
@@ -45,7 +46,7 @@ func (w *UIWorkspace) clearReport() {
 		}
 	}
 	w.sc.result = nil
-	w.label("scDiff", "Diff")
+	w.label("scDiff", w.Host.Messages.Label("editor.studio.diff", "Diff"))
 	view := w.element("scReport").UI.ToTextArea()
 	view.SetTextWithoutEvent("")
 	view.SetScrollY(0)
@@ -116,7 +117,7 @@ func (w *UIWorkspace) runScenarios(mode string) error {
 func (w *UIWorkspace) nextScenario() {
 	run := w.sc.run
 	item := run.queue[0]
-	w.status(fmt.Sprintf("Checking    %s    /    %d remaining", item.Name, len(run.queue)))
+	w.status(w.Host.Messages.Format("editor.studio.infoCheckingNameTotalRemaining", localization.Args{"name": item.Name, "total": len(run.queue)}))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan scenarioResult, 1)
 	run.cancel, run.done = cancel, done
@@ -205,7 +206,7 @@ func (w *UIWorkspace) updateScenarios() {
 			return
 		}
 		if run.all {
-			status = fmt.Sprintf("%d of %d passed    /    %d unverified", run.passed, run.total, run.unverified)
+			status = w.Host.Messages.Format("editor.studio.infoPassedOfTotalPassedUnverifiedUnverified", localization.Args{"passed": run.passed, "total": run.total, "unverified": run.unverified})
 			// A fixture earlier in the queue may depend on different textures.
 			// Reject the batch if any have changed during later checks.
 			for _, snapshot := range run.snapshots {
@@ -332,7 +333,7 @@ func (w *UIWorkspace) locateFinding() {
 			}
 		}
 	}
-	w.status("Replay a scenario with a visible failing element to locate it.")
+	w.status(w.Host.Messages.Label("editor.studio.replayAScenarioWithAVisible", "Replay a scenario with a visible failing element to locate it."))
 }
 func (w *UIWorkspace) showDiff() error {
 	r := w.sc.result
@@ -358,7 +359,7 @@ func (w *UIWorkspace) approveScenario() error {
 	if r.doc.ID() == "" {
 		return errors.New("Save the screen and replay before approving a reference.")
 	}
-	return w.confirmReview("Approve reference image?", r.item.Name+" will use this replay's actual image for future comparisons.", "Approve", func() error {
+	return w.confirmReview(w.Host.Messages.Label("editor.studio.approveReferenceImage", "Approve reference image?"), w.Host.Messages.Format("editor.studio.scenarioWillUseThisReplayS", localization.Args{"scenario": r.item.Name}), w.Host.Messages.Label("editor.studio.approve", "Approve"), func() error {
 		if r != w.sc.result {
 			return errors.New("Replay the current screen first.")
 		}
