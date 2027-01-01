@@ -133,7 +133,11 @@ func (w *Window) createX11(name string, x, y int) error {
 	s.wmProtocols = s.atom("WM_PROTOCOLS")
 	dynlib.Call4(xlib["XSetWMProtocols"], s.d, s.id, uintptr(unsafe.Pointer(&s.wmDelete)), 1)
 	// Key and button transitions, motion, exposure, structure, focus, property changes.
-	dynlib.Call3(xlib["XSelectInput"], s.d, s.id, 15|1<<6|1<<15|1<<17|1<<21|1<<22)
+	// XGrabPointer can warp a pointer from another application. Track
+	// crossings so conditional grabs need no XQueryPointer round trip.
+	w.waitForMouseEntry = true
+	const enterWindowMask, leaveWindowMask = 1 << 4, 1 << 5
+	dynlib.Call3(xlib["XSelectInput"], s.d, s.id, 15|enterWindowMask|leaveWindowMask|1<<6|1<<15|1<<17|1<<21|1<<22)
 	s.initGestures(w)
 	s.initClipboard()
 	s.setWindowHints(name, x, y, explicitPosition, w.game.Config)
@@ -622,6 +626,10 @@ func (s *xWindow) poll(w *Window) {
 			} else {
 				w.processMouseMoveEvent(&MouseMoveWindowEvent{x, y})
 			}
+		case 7, 8: // EnterNotify, LeaveNotify
+			if e[4] == s.id {
+				w.waitForMouseEntry = fields[0] == 8
+			}
 		case 9:
 			// Scroll axes are cumulative. Ignore travel while another application
 			// owned focus and reestablish the device baselines.
@@ -647,6 +655,7 @@ func (s *xWindow) poll(w *Window) {
 			return
 		case 18: // UnmapNotify releases the server grab even without FocusOut.
 			s.confined = false
+			w.waitForMouseEntry = true
 			if w.cursorDrag != nil {
 				w.suspendMouse()
 			}
