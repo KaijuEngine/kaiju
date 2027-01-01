@@ -37,7 +37,7 @@ var loadWayland = sync.OnceValue(func() error {
  wl_proxy_get_version wl_proxy_destroy`,
 		"libxkbcommon.so.0": `xkb_context_new xkb_context_unref xkb_keymap_new_from_string xkb_keymap_unref
  xkb_state_new xkb_state_unref xkb_state_update_mask xkb_state_key_get_layout xkb_keymap_key_get_syms_by_level
- xkb_state_led_name_is_active`,
+ xkb_state_key_get_one_sym xkb_state_mod_name_is_active xkb_state_led_name_is_active`,
 	} {
 		lib, err := dynlib.Open(name)
 		if err != nil {

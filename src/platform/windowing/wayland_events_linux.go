@@ -146,10 +146,27 @@ func (wl *waylandWindow) key(w *Window, code uintptr, down bool) {
 			return
 		}
 		wl.keyDown[code] = key
-		w.processKey(key, windowEventButtonTypeDown)
+		w.Keyboard.NativeKeyDown(key)
 	} else if found {
 		delete(wl.keyDown, code)
 		w.processKey(key, windowEventButtonTypeUp)
+	}
+}
+
+// Only a new key press types text. Focus entry just restores held keys.
+// A printable keysym need not have a corresponding physical key in hid.
+func (wl *waylandWindow) commitKey(w *Window, code uintptr) {
+	if w.scriptedInput || wl.state == 0 || w.Keyboard.HasCtrlOrMeta() {
+		return
+	}
+	// A virtual keyboard can send Ctrl through modifiers alone.
+	const effective = 1 << 3 // XKB_STATE_MODS_EFFECTIVE
+	ctrl := []byte("Control\x00")
+	if int32(dynlib.Call3(waylandAPI["xkb_state_mod_name_is_active"], wl.state, uintptr(unsafe.Pointer(&ctrl[0])), effective)) > 0 {
+		return
+	}
+	if sym := dynlib.Call2(waylandAPI["xkb_state_key_get_one_sym"], wl.state, code+8); sym != 0 {
+		w.Keyboard.CommitKeysym(sym)
 	}
 }
 
@@ -181,7 +198,11 @@ func (wl *waylandWindow) input(w *Window, e wlEvent) {
 			w.becameInactive()
 		case "key":
 			wl.serial(a[0])
-			wl.key(w, a[2], a[3] != 0)
+			down := a[3] != 0
+			wl.key(w, a[2], down)
+			if down {
+				wl.commitKey(w, a[2])
+			}
 		case "modifiers":
 			if wl.state != 0 {
 				dynlib.Call7(waylandAPI["xkb_state_update_mask"], wl.state, a[1], a[2], a[3], 0, 0, a[4])

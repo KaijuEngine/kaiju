@@ -10,6 +10,7 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/unix"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -136,6 +137,87 @@ func TestWaylandWindow(t *testing.T) {
 type testWaylandDrag struct{}
 
 func (testWaylandDrag) DragUpdate() {}
+
+func TestWaylandText(t *testing.T) {
+	if err := loadWayland(); err != nil {
+		if os.Getenv("KAIJU_TEST_WAYLAND") == "1" {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	// wl_keyboard sends the keymap as an fd, then evdev codes (XKB minus 8).
+	const keys = `xkb_keymap {
+		xkb_keycodes {
+			minimum = 8; maximum = 255;
+			<A> = 38; <E> = 26; <D> = 49; <C> = 37; <U> = 30;
+		};
+		xkb_types { type "TWO_LEVEL" { modifiers = Shift; map[Shift] = Level2; }; };
+		xkb_compatibility {};
+		xkb_symbols {
+			key <A> { [ a, A ] };
+			key <E> { [ eacute ] };
+			key <D> { [ dead_tilde ] };
+			key <C> { [ Control_L ] };
+			key <U> { [ EuroSign ] };
+		};
+	};` + "\x00"
+	fd, err := unix.MemfdCreate("test-keymap", unix.MFD_CLOEXEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := unix.Write(fd, []byte(keys)); err != nil || n != len(keys) {
+		unix.Close(fd)
+		t.Fatalf("wrote %d of %d keymap bytes: %v", n, len(keys), err)
+	}
+	w := NewHeadless(400, 300)
+	wl := &waylandWindow{keyboard: 1, keyDown: make(map[uintptr]hid.KeyboardKey)}
+	w.handle = unsafe.Pointer(&linuxWindow{wl: wl})
+	defer wl.freeInput()
+	wl.setKeymap(1, uintptr(fd), uintptr(len(keys)))
+	if wl.state == 0 {
+		t.Fatal("no XKB state")
+	}
+	var text string
+	var native bool
+	w.Keyboard.AddTextKeyCallback(func(key int, state hid.KeyState) {
+		if key == hid.KeyboardKeyA && state == hid.KeyStateDown {
+			native = w.Keyboard.NativeText()
+		}
+	}, func(s string) { text += s })
+	key := func(code, down uintptr) {
+		wl.input(w, wlEvent{target: 1, name: "key", args: [8]uintptr{2: code, 3: down}})
+	}
+	wl.input(w, wlEvent{target: 1, name: "enter", states: []uint32{30}})
+	if !w.Keyboard.KeyHeld(hid.KeyboardKeyA) || text != "" {
+		t.Fatalf("focus entry should restore the key without typing, got %q", text)
+	}
+	key(30, 0)
+	wl.input(w, wlEvent{target: 1, name: "modifiers", args: [8]uintptr{1: 1}})
+	key(30, 1)
+	if !native || !w.Keyboard.KeyDown(hid.KeyboardKeyA) || text != "A" {
+		t.Fatalf("shifted A: native=%v, text=%q", native, text)
+	}
+	wl.input(w, wlEvent{target: 1, name: "modifiers"})
+	key(30, 0)
+	for _, code := range []uintptr{18, 41, 30, 22} {
+		key(code, 1)
+		key(code, 0)
+	}
+	key(29, 1) // Ctrl+A is a shortcut.
+	key(30, 1)
+	key(30, 0)
+	key(29, 0)
+	// Virtual keyboards may send the Control mask without Control_L.
+	wl.input(w, wlEvent{target: 1, name: "modifiers", args: [8]uintptr{1: 4}})
+	key(30, 1)
+	key(30, 0)
+	wl.input(w, wlEvent{target: 1, name: "modifiers"})
+	w.EnableScriptedInput()
+	key(18, 1)
+	if text != "Aéã€" {
+		t.Fatalf("committed text %q", text)
+	}
+}
 
 func TestWaylandInput(t *testing.T) {
 	w := NewHeadless(1440, 900)
