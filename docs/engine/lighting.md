@@ -69,7 +69,7 @@ if err := view.SetTemporalScale(.75); err != nil {
 
 This saves scene shading work and bypasses the full-resolution depth pyramid. Attachments and history stay at output size. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.
 
-When the view settles, the camera pass averages eight reconstructed display samples before applying filters. This costs GPU time and uses the same sample storage as native TAA. Motion restarts the window. If the camera buffers exceed the storage limit, temporal reconstruction continues without the extra averaging.
+When the view settles, the camera pass averages eight reconstructed display samples before applying filters. Motion restarts the window. Pixels with identical RGB8 samples need less memory traffic, and tiles away from selections skip detailed outline checks. The pass still reserves the same sample storage as native TAA. If the camera buffers exceed the storage limit, temporal reconstruction continues without the extra averaging.
 
 ## Global illumination
 

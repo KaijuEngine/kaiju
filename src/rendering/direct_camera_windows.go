@@ -189,7 +189,7 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 			frame.TemporalSlot = state.temporal.dst
 		}
 		offset := uint32(plan.imageCount(c.history) * width * height)
-		outlines := c.window.advance(&plan.steps[0], offset, valid, still, mixed)
+		outlines := c.window.advance(&plan.steps[0], offset, valid, still, mixed, state.temporal.upscaling())
 		u.Post.Lens[3] = matrix.Float(final+1) + matrix.Float(outlines)/16
 		frame.Steps = c.steps[:plan.count+1]
 		for i := range frame.Steps {
