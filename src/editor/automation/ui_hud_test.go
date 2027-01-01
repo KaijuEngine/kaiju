@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"kaijuengine.com/automation/scripting"
 )
 
 func TestUIStudioHUDRequirements(t *testing.T) {
@@ -66,8 +68,10 @@ func TestUIStudioHUDSessionVulkan(t *testing.T) {
 		t.Skip("set KAIJU_TEST_VULKAN=1")
 	}
 	_, o := contentProject(t)
-	h := Session("headless", o, Permissions{}).Handler()
-	run(t, h, hudTrial+`
+	s := Session("headless", o, Permissions{})
+	// The sweep and contrast edit start three separate Vulkan workers.
+	s.ExecuteTimeout = 3 * scripting.DefaultTimeout
+	run(t, s.Handler(), hudTrial+`
  local r=u.check{revision=d.revision,scenario=s,resolutions={{width=240,height=400,dpr=2},{width=640,height=360}}}
  assert(#r.reports==2 and r.unverified==0 and r.views[1].dpr==2 and r.views[2].dpr==1)
  assert(r.reports[1].hudChecked==1 and not r.reports[1].compared)
