@@ -398,7 +398,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	ui.shaderData = &ShaderData{
 		ShaderDataBase: rendering.NewShaderDataBase(),
 	}
-	ui.shaderData.Scissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
+	ui.shaderData.Scissor = noPaintClip
 	ui.entity.SetOwner(ui)
 	ui.entity.AddNamedData(EntityDataName, ui)
 	ui.textureSize = textureSize
@@ -428,7 +428,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 
 func (ui *UI) Entity() *engine.Entity          { return &ui.entity }
 func (ui *UI) Layout() *Layout                 { return &ui.layout }
-func (ui *UI) hasScissor() bool                { return ui.shaderData.Scissor.X() > -matrix.FloatMax }
+func (ui *UI) hasScissor() bool                { return ui.shaderData.Scissor.X() > noPaintClip.X() }
 func (ui *UI) selfScissor() matrix.Vec4        { return ui.shaderData.Scissor }
 func (ui *UI) dirty() DirtyType                { return DirtyType(ui.dirtyType) }
 func (ui *UI) IsType(elmType ElementType) bool { return ui.elmType == elmType }

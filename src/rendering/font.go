@@ -608,9 +608,6 @@ type TextGlyph struct {
 	PxRange  matrix.Vec2
 }
 
-// unclippedScissor lets a glyph draw anywhere, until its owner clips it.
-var unclippedScissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
-
 // NewShaderData returns new shader data that draws the glyph.
 func (g *TextGlyph) NewShaderData() *TextShaderData {
 	sd := &TextShaderData{ShaderDataBase: NewShaderDataBase()}
@@ -625,7 +622,7 @@ func (g *TextGlyph) WriteShaderData(sd *TextShaderData) {
 	sd.UVs = g.UVs
 	sd.FgColor = g.FgColor
 	sd.BgColor = g.BgColor
-	sd.Scissor = unclippedScissor
+	sd.Scissor = UnclippedScissor()
 	sd.PxRange = g.PxRange
 	sd.SetModel(g.Model)
 }
