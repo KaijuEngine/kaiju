@@ -37,9 +37,9 @@ const (
 	invalidRuneProxy   = '_'
 )
 
-// We need overlapping letters to be drawn first when rendering blocks of text,
-// otherwise, when they have a background, they will clip the text that they
-// are overlapping
+// Draw these backgrounds behind neighboring letters. With no background,
+// keep 2D text on its plane. At canvas Z zero any offset away from the
+// camera would put the glyph beyond the far plane.
 var overlappingLetters = []rune{'j', 'J', ' '}
 
 type FontJustify int
@@ -818,7 +818,7 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 				}
 				g.Model = matrix.Mat4Identity()
 				zPos := z
-				if slices.Contains(overlappingLetters, c) {
+				if (is3D || bgColor.A() > 0) && slices.Contains(overlappingLetters, c) {
 					zPos -= 0.0001
 				}
 				if mask != nil {
