@@ -5,198 +5,330 @@ package windowing
 import (
 	"errors"
 	"fmt"
-	"image"
-	"image/draw"
 	"log/slog"
-	"math"
-	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
-	"kaijuengine.com/engine/display"
+	"golang.org/x/sys/unix"
 	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/platform/hid"
 )
 
-// SDL3 owns the Wayland protocol objects and event queue. Kaiju uses its
-// own Vulkan loader and keeps the window alive until after GPU teardown.
-// X11 and offscreen rendering never need to load this library.
-var sdl = map[string]uintptr{}
-var loadWayland = sync.OnceValue(func() error {
-	lib, err := dynlib.Open("libSDL3.so.0")
-	if err != nil {
-		return err
-	}
-	const names = `SDL_InitSubSystem SDL_QuitSubSystem SDL_GetVersion SDL_GetError SDL_SetHintWithPriority
-        SDL_CreateWindow SDL_DestroyWindow SDL_ShowWindow SDL_RaiseWindow
-        SDL_GetWindowProperties SDL_GetPointerProperty SDL_GetWindowID SDL_SetWindowTitle
-        SDL_GetWindowSize SDL_GetWindowSizeInPixels SDL_SetWindowSize SDL_SetWindowMinimumSize
-        SDL_SetWindowMaximumSize SDL_SetWindowAspectRatio SDL_SetWindowFullscreen SDL_SetWindowBordered
-        SDL_GetDisplays SDL_GetDisplayForWindow SDL_GetDesktopDisplayMode SDL_GetDisplayUsableBounds
-        SDL_PollEvent SDL_GetModState SDL_GetMouseFocus SDL_SetWindowMouseGrab SDL_SetWindowRelativeMouseMode
-        SDL_WarpMouseInWindow SDL_CreateSystemCursor SDL_SetCursor SDL_DestroyCursor
-        SDL_HideCursor SDL_ShowCursor SDL_SetClipboardText SDL_GetClipboardText
-        SDL_SetWindowIcon SDL_CreateSurfaceFrom SDL_DestroySurface SDL_malloc SDL_free`
-	for _, name := range strings.Fields(names) {
-		sym, err := lib.Lookup(name)
-		if err != nil {
-			lib.Close()
-			return err
-		}
-		sdl[name] = sym
-	}
-	return nil
-})
-
+// One connection and event queue per window. Vulkan uses its own queue on
+// this same connection. Never dispatch another window from a host update.
 type waylandWindow struct {
-	id, display, surface uintptr
-	number               uint32
-	sx, sy               float32
-	monitors             []xMonitor
-	grabbed              bool
-	dropEnabled          bool
-	paths                []string
-	// UI workers only request cursor changes. The video thread applies them.
+	display, registry, surface              uintptr
+	shell, xdg, top, decoration, activation uintptr
+	viewport, fractional                    uintptr
+	globals                                 map[string]uintptr
+	proxies                                 map[uintptr]bool
+	events                                  []wlEvent
+	err                                     error
+	ready, configured                       bool
+
+	outputs                                               map[uintptr]*wlOutput
+	monitors                                              []xMonitor
+	scale, preferred, sx, sy                              float32
+	savedW, savedH, logicalW, logicalH                    int
+	pendingW, pendingH                                    int
+	pendingFull, pendingMax, maximized, fullscreenApplied bool
+	// A configure can still describe the buffer presented before SetSize.
+	previousW, previousH int
+
+	seat, keyboard, pointer, touch        uintptr
+	relative, lock, confine, pinch, shape uintptr
+	cursorSurface, theme                  uintptr
+	context, keymap, state                uintptr
+	pointerSerial                         uint32
+	mouseX, mouseY                        int32
+	pinchScale                            float32
+	keyDown                               map[uintptr]hid.KeyboardKey
+	contacts                              map[int32][2]float32
+
 	cursorMu                sync.Mutex
 	requestedCursor, cursor string
 	requestedHidden, hidden bool
-	cursors                 map[string]uintptr
-	eventBuffer             sdlEvent
+	wlClipboard
 }
-
-func videoError(op string) error {
-	return fmt.Errorf("%s: %s", op, dynlib.String(nativePointer(dynlib.Call0(sdl["SDL_GetError"]))))
-}
-
-const sdlVideo = 0x20
 
 func (w *Window) createWayland(name string) error {
 	if err := loadWayland(); err != nil {
 		return err
 	}
-	// Leave signals and cancellable last-window close requests with Kaiju.
-	// Never let SDL silently pick its X11 driver for an explicit Wayland run.
-	hint := func(key, value string) {
-		k, v := append([]byte(key), 0), append([]byte(value), 0)
-		dynlib.Call3(sdl["SDL_SetHintWithPriority"], uintptr(unsafe.Pointer(&k[0])), uintptr(unsafe.Pointer(&v[0])), 2)
+	wl := &waylandWindow{
+		globals: make(map[string]uintptr), proxies: make(map[uintptr]bool),
+		outputs:         make(map[uintptr]*wlOutput),
+		keyDown:         make(map[uintptr]hid.KeyboardKey),
+		contacts:        make(map[int32][2]float32),
+		requestedCursor: "arrow", sx: 1, sy: 1, scale: 1,
 	}
-	hint("SDL_VIDEO_DRIVER", "wayland")
-	hint("SDL_NO_SIGNAL_HANDLERS", "1")
-	hint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0")
-	// Direct touch already drives Kaiju's cursor.
-	hint("SDL_TOUCH_MOUSE_EVENTS", "0")
-	if uint8(dynlib.Call1(sdl["SDL_InitSubSystem"], sdlVideo)) == 0 {
-		return videoError("SDL_InitSubSystem")
+	wl.display = dynlib.Call1(waylandAPI["wl_display_connect"], 0)
+	if wl.display == 0 {
+		return errors.New("cannot connect to Wayland display")
 	}
-	const hidden, resizable, highDensity, vulkan = 0x8, 0x20, 0x2000, 0x10000000
-	title := append([]byte(name), 0)
-	id := dynlib.Call4(sdl["SDL_CreateWindow"], uintptr(unsafe.Pointer(&title[0])),
-		uintptr(w.width), uintptr(w.height), hidden|resizable|highDensity|vulkan)
-	if id == 0 {
-		err := videoError("SDL_CreateWindow")
-		dynlib.Call1(sdl["SDL_QuitSubSystem"], sdlVideo)
+	defer func() {
+		if !wl.ready {
+			wl.destroy()
+		}
+	}()
+	wl.registry = wl.listen(wlMarshal(wl.display, 1, wlInterfaces["wl_registry"], 1, 0, []uintptr{0}))
+	// First round trip enumerates globals, second delivers output and seat data.
+	for range 2 {
+		if err := wl.sync(w); err != nil {
+			return err
+		}
+	}
+	if wl.shell == 0 || wl.globals["wl_compositor"] == 0 {
+		return errors.New("Wayland compositor lacks xdg-shell or wl_compositor")
+	}
+	wl.setupSeat()
+	wl.surface = wl.makeProxy(wl.globals["wl_compositor"], 0, "wl_surface")
+	wl.viewport = wl.makeProxy(wl.globals["wp_viewporter"], 1, "wp_viewport", wl.surface)
+	if wl.viewport != 0 {
+		wl.fractional = wl.makeProxy(wl.globals["wp_fractional_scale_manager_v1"], 1, "wp_fractional_scale_v1", wl.surface)
+	}
+	if !w.hidden {
+		wl.xdg = wl.makeProxy(wl.shell, 2, "xdg_surface", wl.surface)
+		wl.top = wl.makeProxy(wl.xdg, 1, "xdg_toplevel")
+		wl.decoration = wl.makeProxy(wl.globals["zxdg_decoration_manager_v1"], 1, "zxdg_toplevel_decoration_v1", wl.top)
+		wlSend(wl.decoration, 1, 2)
+		wl.setTitle(name)
+		wlString(wl.top, 3, "kaiju")
+		wlSend(wl.surface, 6) // bufferless initial commit before the first present
+	}
+	if wl.err != nil {
+		return wl.err
+	}
+	if err := wl.sync(w); err != nil {
 		return err
 	}
-	props := uint32(dynlib.Call1(sdl["SDL_GetWindowProperties"], id))
-	get := func(key string) uintptr {
-		buf := append([]byte(key), 0)
-		return dynlib.Call3(sdl["SDL_GetPointerProperty"], dynlib.Uint32(props), uintptr(unsafe.Pointer(&buf[0])), 0)
+	if !w.hidden && !wl.configured {
+		if err := wl.wait(w, func() bool { return wl.configured }); err != nil {
+			return err
+		}
 	}
-	wl := &waylandWindow{
-		id: id, number: uint32(dynlib.Call1(sdl["SDL_GetWindowID"], id)),
-		display: get("SDL.window.wayland.display"), surface: get("SDL.window.wayland.surface"),
-		sx: 1, sy: 1, requestedCursor: "arrow", cursors: make(map[string]uintptr),
-	}
-	if wl.display == 0 || wl.surface == 0 || wl.number == 0 {
-		wl.destroy()
-		return errors.New("SDL did not supply a Wayland display and surface")
+	if wl.surface == 0 {
+		return errors.New("Wayland surface unavailable")
 	}
 	w.handle = unsafe.Pointer(&linuxWindow{wl: wl})
-	w.x, w.y, w.left, w.top, w.right, w.bottom = 0, 0, 0, 0, w.width, w.height
+	w.surfaceLocal = true
 	w.game.limits = wl.limits
-	if dynlib.Call0(sdl["SDL_GetVersion"]) >= 3_004_000 {
-		w.Touchpad.SetCapabilities(hid.GestureCapabilities{Available: hid.GesturePinch})
-	}
-	if w.hidden {
-		wl.refreshSize(w, true)
-	}
-	slog.Debug("Wayland window created", "driver", "SDL3")
+	wl.initialSize(w)
+	wl.ready = true
 	return nil
 }
 
-func (wl *waylandWindow) show(w *Window) {
-	if uint8(dynlib.Call1(sdl["SDL_ShowWindow"], wl.id)) == 0 {
-		slog.Error("Wayland window presentation failed", "error", videoError("SDL_ShowWindow"))
-		w.fatalFromNativeAPI = true
-		w.Destroy()
-		return
+func (wl *waylandWindow) sync(w *Window) error {
+	cb := wl.listen(wlMarshal(wl.display, 0, wlInterfaces["wl_callback"], 1, 0, []uintptr{0}))
+	if cb == 0 {
+		return errors.New("Wayland sync failed")
 	}
-	width, height := w.width, w.height
-	wl.refreshSize(w, true)
-	_, work := wl.limits()
-	if w.game.configured {
-		size := w.game.Config.Launch(work, w.game.Code, display.Size{Width: width, Height: height})
-		width, height = size.Width, size.Height
-	} else if w.automaticScaling {
-		width = min(work.Width, int(math.Round(float64(width)*float64(w.UIScale()))))
-		height = min(work.Height, int(math.Round(float64(height)*float64(w.UIScale()))))
+	return wl.wait(w, func() bool { return !wl.proxies[cb] })
+}
+
+func (wl *waylandWindow) wait(w *Window, done func() bool) error {
+	until := time.Now().Add(3 * time.Second)
+	for !done() && wl.err == nil {
+		ms := time.Until(until).Milliseconds()
+		if ms <= 0 {
+			return errors.New("Wayland compositor timed out")
+		}
+		wl.pump(w, int(ms))
 	}
-	if w.game.Config.Restricted || w.game.Config.Locked {
-		w.game.constrain = func(width, height int) {
-			wl.constrain(w, width, height)
+	return wl.err
+}
+
+func (wl *waylandWindow) pump(w *Window, timeout int) {
+	d := wl.display
+	if int32(dynlib.Call1(waylandAPI["wl_display_prepare_read"], d)) == 0 {
+		flags := int16(unix.POLLIN)
+		if int32(dynlib.Call1(waylandAPI["wl_display_flush"], d)) < 0 {
+			flags |= unix.POLLOUT
+		}
+		fds := [1]unix.PollFd{{Fd: int32(dynlib.Call1(waylandAPI["wl_display_get_fd"], d)), Events: flags}}
+		_, err := unix.Poll(fds[:], timeout)
+		if fds[0].Revents&(unix.POLLIN|unix.POLLHUP|unix.POLLERR) != 0 {
+			dynlib.Call1(waylandAPI["wl_display_read_events"], d)
+		} else {
+			dynlib.Call1(waylandAPI["wl_display_cancel_read"], d)
+			if err != nil && err != unix.EINTR {
+				wl.err = err
+				return
+			}
 		}
 	}
-	wl.constrain(w, width, height)
-	if width != w.width || height != w.height {
-		wl.requestSize(width, height)
+	if int32(dynlib.Call1(waylandAPI["wl_display_dispatch_pending"], d)) < 0 {
+		wl.err = fmt.Errorf("Wayland dispatch: %w", unix.Errno(dynlib.Call1(waylandAPI["wl_display_get_error"], d)))
+		return
 	}
-	w.logScale("Wayland", image.Pt(w.width, w.height))
+	for len(wl.events) > 0 && !w.isDestroyed {
+		e := wl.events[0]
+		wl.events = wl.events[1:]
+		wl.event(w, e)
+	}
+	if wl.display != 0 {
+		dynlib.Call1(waylandAPI["wl_display_flush"], d)
+	}
+}
+
+func (wl *waylandWindow) poll(w *Window) {
+	wl.flushClipboard()
+	wl.flushCursor(false)
+	wl.pump(w, 0)
+	if wl.err != nil {
+		slog.Error("Wayland connection failed", "error", wl.err)
+		w.fatalFromNativeAPI = true
+		w.isClosed = true
+	}
+}
+
+func (wl *waylandWindow) bind(e wlEvent) {
+	kind := e.text
+	version := uintptr(1)
+	switch kind {
+	case "wl_compositor":
+		version = 4
+	case "wl_seat":
+		version = 5
+	case "wl_output":
+		version = 3
+	case "wl_data_device_manager":
+		version = 3
+	case "wl_shm", "xdg_wm_base", "wp_viewporter", "wp_fractional_scale_manager_v1", "zxdg_decoration_manager_v1",
+		"xdg_activation_v1", "xdg_toplevel_icon_manager_v1", "wp_pointer_warp_v1",
+		"zwp_relative_pointer_manager_v1", "zwp_pointer_constraints_v1", "zwp_pointer_gestures_v1", "wp_cursor_shape_manager_v1":
+	default:
+		return
+	}
+	if kind != "wl_output" && wl.globals[kind] != 0 {
+		return
+	}
+	version = min(version, e.args[2])
+	iface := wlInterfaces[kind]
+	p := wl.listen(wlMarshal(wl.registry, 0, iface, version, 0, []uintptr{e.args[0], (*wlInterface)(nativePointer(iface)).name, version, 0}))
+	if p == 0 {
+		wl.err = fmt.Errorf("Wayland: cannot bind %s", kind)
+		return
+	}
+	if kind == "wl_output" {
+		wl.outputs[p] = &wlOutput{id: e.args[0], scale: 1}
+	} else {
+		wl.globals[kind] = p
+	}
+	if kind == "wl_seat" {
+		wl.seat = p
+	} else if kind == "xdg_wm_base" {
+		wl.shell = p
+	}
+}
+
+func (wl *waylandWindow) event(w *Window, e wlEvent) {
+	a := e.args
+	if output := wl.outputs[e.target]; output != nil {
+		switch e.name {
+		case "mode":
+			if a[0]&1 != 0 {
+				output.width, output.height = int32(a[1]), int32(a[2])
+			}
+		case "geometry":
+			output.rotated = a[7]&1 != 0
+		case "scale":
+			output.scale = float32(a[0])
+		case "done":
+			wl.refreshScale(w)
+		}
+		wl.monitors = nil
+		return
+	}
+	switch e.name {
+	case "global":
+		wl.bind(e)
+	case "global_remove":
+		for p, o := range wl.outputs {
+			if o.id == a[0] {
+				delete(wl.outputs, p)
+				wl.release(p, -1)
+				wl.monitors = nil
+				wl.refreshScale(w)
+			}
+		}
+	case "done":
+		if e.target == wl.activation {
+			token := append([]byte(e.text), 0)
+			wlSend(wl.globals["xdg_activation_v1"], 2, uintptr(unsafe.Pointer(&token[0])), wl.surface)
+			wl.release(wl.activation, 4)
+			wl.activation = 0
+		} else if e.target != wl.globals["xdg_toplevel_icon_manager_v1"] {
+			wl.release(e.target, -1)
+		}
+	case "ping":
+		wlSend(wl.shell, 3, a[0])
+	case "configure":
+		switch e.target {
+		case wl.top:
+			wl.pendingW, wl.pendingH = int(a[0]), int(a[1])
+			wl.pendingMax, wl.pendingFull = false, false
+			for _, s := range e.states {
+				wl.pendingMax = wl.pendingMax || s == 1
+				wl.pendingFull = wl.pendingFull || s == 2
+			}
+		case wl.xdg:
+			wlSend(wl.xdg, 4, a[0])
+			wl.configured = true
+			if wl.ready {
+				wl.applyConfigure(w)
+			}
+		}
+	case "preferred_scale":
+		wl.preferred = float32(a[0]) / 120
+		wl.refreshScale(w)
+	case "close":
+		w.RequestClose()
+	default:
+		if e.target == wl.surface {
+			if o := wl.outputs[a[0]]; o != nil {
+				o.entered = e.name == "enter"
+				wl.monitors = nil
+				wl.refreshScale(w)
+			}
+		} else if e.target == wl.device || e.target == wl.source || wl.offers[e.target] != nil {
+			wl.dataEvent(w, e)
+		} else {
+			wl.input(w, e)
+		}
+	}
+}
+
+func (wl *waylandWindow) setTitle(text string) { wlString(wl.top, 2, text) }
+func (wl *waylandWindow) fullscreen(on bool) {
+	if on {
+		wlSend(wl.top, 11, 0)
+	} else {
+		wlSend(wl.top, 12)
+	}
 }
 
 func (wl *waylandWindow) destroy() {
-	for _, c := range wl.cursors {
-		if c != 0 {
-			dynlib.Call1(sdl["SDL_DestroyCursor"], c)
+	if wl.display == 0 {
+		return
+	}
+	wl.freeInput()
+	wl.release(wl.decoration, 0)
+	wl.release(wl.top, 0)
+	wl.release(wl.xdg, 0)
+	wl.release(wl.viewport, 0)
+	wl.release(wl.fractional, 0)
+	wl.release(wl.surface, 0)
+	for p := range wl.proxies {
+		wl.release(p, -1)
+	}
+	for _, e := range wl.events {
+		if e.name == "keymap" || e.name == "send" {
+			unix.Close(int(e.args[1]))
 		}
 	}
-	dynlib.Call1(sdl["SDL_DestroyWindow"], wl.id)
-	wl.id = 0
-	dynlib.Call1(sdl["SDL_QuitSubSystem"], sdlVideo)
-}
-
-func (wl *waylandWindow) toggleKeys() map[hid.KeyboardKey]bool {
-	mask := dynlib.Call0(sdl["SDL_GetModState"])
-	return map[hid.KeyboardKey]bool{
-		hid.KeyboardKeyCapsLock:   mask&0x2000 != 0,
-		hid.KeyboardKeyNumLock:    mask&0x1000 != 0,
-		hid.KeyboardKeyScrollLock: mask&0x8000 != 0,
-	}
-}
-
-func (wl *waylandWindow) setTitle(text string) {
-	buf := append([]byte(text), 0)
-	dynlib.Call2(sdl["SDL_SetWindowTitle"], wl.id, uintptr(unsafe.Pointer(&buf[0])))
-}
-
-// SDL_CreateSurfaceFrom retains the pixel buffer until the surface is freed.
-func (wl *waylandWindow) setIcon(img image.Image) {
-	if img == nil || img.Bounds().Empty() {
-		return
-	}
-	b := img.Bounds()
-	const rgba32 = 0x16762004 // SDL_PIXELFORMAT_ABGR8888 on little endian
-	stride := b.Dx() * 4
-	size := stride * b.Dy()
-	p := dynlib.Call1(sdl["SDL_malloc"], uintptr(size))
-	if p == 0 {
-		return
-	}
-	defer dynlib.Call1(sdl["SDL_free"], p)
-	pixels := &image.NRGBA{Pix: unsafe.Slice((*byte)(nativePointer(p)), size), Stride: stride, Rect: b}
-	draw.Draw(pixels, b, img, b.Min, draw.Src)
-	surface := dynlib.Call5(sdl["SDL_CreateSurfaceFrom"], uintptr(b.Dx()), uintptr(b.Dy()), rgba32, p, uintptr(stride))
-	if surface != 0 {
-		defer dynlib.Call1(sdl["SDL_DestroySurface"], surface)
-		dynlib.Call2(sdl["SDL_SetWindowIcon"], wl.id, surface)
-	}
+	dynlib.Call1(waylandAPI["wl_display_flush"], wl.display)
+	dynlib.Call1(waylandAPI["wl_display_disconnect"], wl.display)
+	wl.display = 0
 }

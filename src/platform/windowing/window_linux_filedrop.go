@@ -53,34 +53,15 @@ func (d *xDrop) reset() {
 	d.data.Reset()
 }
 
-func (wl *waylandWindow) drop(w *Window, e *sdlEvent) {
-	if !wl.dropEnabled {
-		return
-	}
-	switch e.kind {
-	case sdlDropBegin:
-		wl.paths = wl.paths[:0]
-	case sdlDropFile:
-		// Copy SDL_DropEvent.data before the next event pump.
-		p := *(*unsafe.Pointer)(unsafe.Pointer(&e.data[5]))
-		if path := dynlib.String(p); path != "" {
-			wl.paths = append(wl.paths, path)
-		}
-	case sdlDropComplete:
-		if len(wl.paths) > 0 {
-			x, y := wl.point(e.data[0], e.data[1])
-			w.fileDrop.addFileDropToQueue(FileDropEvent{X: int(x), Y: int(y), Paths: wl.paths})
-		}
-		wl.paths = nil
+func (wl *waylandWindow) drop(w *Window, text string) {
+	if paths := parseTextURIList(text); wl.dropEnabled && len(paths) > 0 {
+		w.fileDrop.addFileDropToQueue(FileDropEvent{X: int(wl.dropX), Y: int(wl.dropY), Paths: paths})
 	}
 }
 
 func (w *Window) setFileDropEnabled(enabled bool) {
 	if wl := w.wayland(); wl != nil {
 		wl.dropEnabled = enabled
-		if !enabled {
-			wl.paths = nil
-		}
 		return
 	}
 	s := w.x11()

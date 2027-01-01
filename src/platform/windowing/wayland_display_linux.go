@@ -4,132 +4,176 @@ package windowing
 
 import (
 	"math"
-	"unsafe"
 
 	"kaijuengine.com/engine/display"
-	"kaijuengine.com/platform/dynlib"
 )
 
-// All Kaiju layout, picking and Vulkan extents are in drawable pixels.
-// Wayland sizes and input coordinates are in surface-local points. Query
-// both axes after a configure, including moves between fractional scales.
-func (wl *waylandWindow) refreshSize(w *Window, initial bool) {
-	var width, height, px, py int32
-	dynlib.Call3(sdl["SDL_GetWindowSize"], wl.id, uintptr(unsafe.Pointer(&width)), uintptr(unsafe.Pointer(&height)))
-	dynlib.Call3(sdl["SDL_GetWindowSizeInPixels"], wl.id, uintptr(unsafe.Pointer(&px)), uintptr(unsafe.Pointer(&py)))
-	if width <= 0 || height <= 0 || px <= 0 || py <= 0 {
-		return
-	}
-	wl.configure(w, width, height, px, py, initial)
+type wlOutput struct {
+	id               uintptr
+	scale            float32
+	width, height    int32
+	entered, rotated bool
 }
 
-func (wl *waylandWindow) configure(w *Window, width, height, px, py int32, initial bool) {
-	wl.sx, wl.sy = float32(px)/float32(width), float32(py)/float32(height)
-	wl.monitors = nil
-	// wp_fractional_scale_v1 uses steps of 1/120. The backing store
-	// rounds to whole pixels. Use its exact ratios to pick, but do not
-	// rebuild the entire UI when resizing a surface by one point.
-	scale := float32(math.Round(float64(wl.sx)*120) / 120)
-	scaleChanged := w.displayScale != scale
-	w.displayScale = scale
-	if initial {
-		w.x, w.y, w.left, w.top = 0, 0, 0, 0
-		w.width, w.height, w.right, w.bottom = int(px), int(py), int(px), int(py)
+func (wl *waylandWindow) outputScale() float32 {
+	if wl.preferred > 0 {
+		return wl.preferred
+	}
+	scale := float32(1)
+	for _, o := range wl.outputs {
+		if o.entered || len(wl.outputs) == 1 {
+			scale = max(scale, o.scale)
+		}
+	}
+	return scale
+}
+
+func (wl *waylandWindow) initialSize(w *Window) {
+	w.x, w.y, w.left, w.top = 0, 0, 0, 0
+	if !w.hidden {
+		wl.scale = wl.outputScale()
+	}
+	w.displayScale = wl.scale
+	if w.game.configured {
+		_, work := wl.limits()
+		w.fitStartup(work)
+	} else if w.automaticScaling && !w.hidden {
+		w.width, w.height = scaled(w.width, w.UIScale()), scaled(w.height, w.UIScale())
+	}
+	wl.resize(w, w.width, w.height, true)
+	if !w.hidden {
+		wl.applyConfigure(w)
+	}
+}
+
+func scaled(n int, f float32) int { return max(1, int(math.Round(float64(n)*float64(f)))) }
+
+func (wl *waylandWindow) refreshScale(w *Window) {
+	if !wl.ready || w.hidden {
 		return
 	}
-	// SetSize can already have updated the client size. The local bounds
-	// still describe the last native configure in that case.
-	if w.width != int(px) || w.height != int(py) ||
-		w.right != int(px) || w.bottom != int(py) || scaleChanged {
-		w.processWindowResizeEvent(&WindowResizeEvent{px, py, 0, 0, px, py})
-		w.resizedFromNativeAPI = true
+	scale := wl.outputScale()
+	if wl.scale == scale {
+		return
 	}
-	if scaleChanged {
+	old := w.UIScale()
+	wl.scale, w.displayScale = scale, scale
+	width, height := w.width, w.height
+	if !wl.fixed(w) && (w.UIScale() != old || wl.maximized || w.isFullScreen) {
+		width, height = scaled(wl.logicalW, scale), scaled(wl.logicalH, scale)
+	}
+	wl.resize(w, width, height, false)
+	if w.UIScale() != old {
 		w.OnDisplayScaleChanged.Execute()
 	}
 }
 
-func (wl *waylandWindow) points(x, y int) (uintptr, uintptr) {
-	width := max(1, int(math.Round(float64(x)/float64(wl.sx))))
-	height := max(1, int(math.Round(float64(y)/float64(wl.sy))))
-	return uintptr(width), uintptr(height)
+func (wl *waylandWindow) fixed(w *Window) bool {
+	return w.game.Config.Restricted && !w.game.preview && !w.isFullScreen && !wl.maximized
 }
 
-func (wl *waylandWindow) requestSize(x, y int) {
-	width, height := wl.points(x, y)
-	dynlib.Call3(sdl["SDL_SetWindowSize"], wl.id, width, height)
+func (wl *waylandWindow) applyConfigure(w *Window) {
+	wasManaged := wl.maximized || wl.fullscreenApplied
+	wl.maximized, w.isFullScreen = wl.pendingMax, wl.pendingFull
+	wl.fullscreenApplied = wl.pendingFull
+	x, y := wl.pendingW, wl.pendingH
+	wl.pendingW, wl.pendingH = 0, 0
+	previous := x == wl.previousW && y == wl.previousH
+	wl.previousW, wl.previousH = 0, 0
+	if previous && !wasManaged && !wl.maximized && !w.isFullScreen {
+		return
+	}
+	if wl.fixed(w) {
+		if wasManaged && wl.savedW > 0 {
+			wl.resize(w, wl.savedW, wl.savedH, false)
+		}
+		return
+	}
+	if wl.maximized || w.isFullScreen {
+		if !wasManaged {
+			wl.savedW, wl.savedH = w.width, w.height
+		}
+	} else if x == 0 || y == 0 {
+		if wasManaged && wl.savedW > 0 {
+			wl.resize(w, wl.savedW, wl.savedH, false)
+		}
+		return
+	}
+	if x > 0 && y > 0 && (x != wl.logicalW || y != wl.logicalH) {
+		width, height := scaled(x, wl.scale), scaled(y, wl.scale)
+		if cfg := w.game.Config; cfg.Locked && cfg.Aspect.Valid() && !w.game.preview && !wl.maximized && !w.isFullScreen {
+			size := display.Fit(display.Size{Width: width, Height: height}, cfg.Aspect)
+			width, height = size.Width, size.Height
+		}
+		wl.resize(w, width, height, false)
+	}
 }
 
-func (wl *waylandWindow) constrain(w *Window, x, y int) {
-	cfg := w.game.Config
-	if w.game.preview {
-		cfg = display.Config{}
+// Keep a requested drawable size exact, even for hidden captures or when
+// converting to integer surface coordinates loses a fraction of a pixel.
+// Only input mapping uses the rounded ratios. Never feed them back into a
+// later resize. xdg-shell does not send a configure for client resizes.
+func (wl *waylandWindow) resize(w *Window, width, height int, initial bool) {
+	width, height = max(1, width), max(1, height)
+	x, y := scaled(width, 1/wl.scale), scaled(height, 1/wl.scale)
+	if wl.viewport != 0 {
+		wlSend(wl.viewport, 2, uintptr(x), uintptr(y))
+	} else if wl.surface != 0 {
+		scale := max(1, int(wl.scale))
+		if wlVersion(wl.surface) < 3 || width%scale != 0 || height%scale != 0 {
+			scale = 1
+		}
+		if wlVersion(wl.surface) >= 3 {
+			wlSend(wl.surface, 8, uintptr(scale))
+		}
+		x, y = width/scale, height/scale
 	}
-	width, height := wl.points(x, y)
-	// Clear the previous maximum before growing a fixed-size window.
-	dynlib.Call3(sdl["SDL_SetWindowMaximumSize"], wl.id, 0, 0)
-	if cfg.Restricted {
-		dynlib.Call3(sdl["SDL_SetWindowMinimumSize"], wl.id, width, height)
-		dynlib.Call3(sdl["SDL_SetWindowMaximumSize"], wl.id, width, height)
-	} else {
-		dynlib.Call3(sdl["SDL_SetWindowMinimumSize"], wl.id, min(width, 320), min(height, 200))
+	wl.logicalW, wl.logicalH = x, y
+	wl.sx, wl.sy = float32(width)/float32(x), float32(height)/float32(y)
+	if wl.top != 0 {
+		wlSend(wl.xdg, 3, 0, 0, uintptr(x), uintptr(y))
+		if wl.fixed(w) {
+			wlSend(wl.top, 7, uintptr(x), uintptr(y))
+			wlSend(wl.top, 8, uintptr(x), uintptr(y))
+		} else {
+			wlSend(wl.top, 7, 0, 0)
+			wlSend(wl.top, 8, uintptr(min(x, 320)), uintptr(min(y, 200)))
+		}
 	}
-	var aspect uintptr
-	if cfg.Locked && cfg.Aspect.Valid() {
-		aspect = uintptr(math.Float32bits(float32(cfg.Aspect.Width) / float32(cfg.Aspect.Height)))
+	if initial {
+		w.width, w.height, w.right, w.bottom = width, height, width, height
+	} else if w.width != width || w.height != height || w.right != width || w.bottom != height {
+		w.processWindowResizeEvent(&WindowResizeEvent{int32(width), int32(height), 0, 0, int32(width), int32(height)})
+		w.resizedFromNativeAPI = true
 	}
-	dynlib.CallFloats(sdl["SDL_SetWindowAspectRatio"], wl.id, aspect, aspect, 0)
 }
 
-// Wayland gives a surface no global origin. Put its own output first for
-// monitor() and use the remaining modes only to report their resolutions.
 func (wl *waylandWindow) screens() []xMonitor {
 	if wl.monitors != nil {
 		return wl.monitors
 	}
-	current := uint32(dynlib.Call1(sdl["SDL_GetDisplayForWindow"], wl.id))
-	var count int32
-	ids := dynlib.Call1(sdl["SDL_GetDisplays"], uintptr(unsafe.Pointer(&count)))
-	if ids != 0 {
-		defer dynlib.Call1(sdl["SDL_free"], ids)
-		for _, id := range unsafe.Slice((*uint32)(nativePointer(ids)), count) {
-			ptr := dynlib.Call1(sdl["SDL_GetDesktopDisplayMode"], dynlib.Uint32(id))
-			if ptr == 0 {
-				continue
-			}
-			// Prefix of SDL_DisplayMode through pixel_density.
-			mode := (*struct {
-				display, format uint32
-				width, height   int32
-				density         float32
-			})(nativePointer(ptr))
-			m := xMonitor{width: int32(math.Round(float64(mode.width) * float64(mode.density))),
-				height: int32(math.Round(float64(mode.height) * float64(mode.density)))}
-			wl.monitors = append(wl.monitors, m)
-			if id == current {
-				last := len(wl.monitors) - 1
-				wl.monitors[0], wl.monitors[last] = wl.monitors[last], wl.monitors[0]
-			}
+	for _, o := range wl.outputs {
+		if o.width <= 0 || o.height <= 0 {
+			continue
+		}
+		m := xMonitor{width: o.width, height: o.height}
+		if o.rotated {
+			m.width, m.height = m.height, m.width
+		}
+		wl.monitors = append(wl.monitors, m)
+		if o.entered {
+			i := len(wl.monitors) - 1
+			wl.monitors[i], wl.monitors[0] = wl.monitors[0], wl.monitors[i]
 		}
 	}
 	if len(wl.monitors) == 0 {
-		var width, height int32
-		dynlib.Call3(sdl["SDL_GetWindowSizeInPixels"], wl.id, uintptr(unsafe.Pointer(&width)), uintptr(unsafe.Pointer(&height)))
-		wl.monitors = []xMonitor{{width: width, height: height}}
+		return []xMonitor{{width: int32(scaled(wl.logicalW, wl.scale)), height: int32(scaled(wl.logicalH, wl.scale))}}
 	}
 	return wl.monitors
 }
 
 func (wl *waylandWindow) limits() (display.Size, display.Size) {
 	m := wl.screens()[0]
-	monitor := display.Size{Width: int(m.width), Height: int(m.height)}
-	id := uint32(dynlib.Call1(sdl["SDL_GetDisplayForWindow"], wl.id))
-	var rect [4]int32
-	if uint8(dynlib.Call2(sdl["SDL_GetDisplayUsableBounds"], dynlib.Uint32(id), uintptr(unsafe.Pointer(&rect[0])))) == 0 {
-		return monitor, monitor
-	}
-	return monitor, display.Size{
-		Width:  int(math.Round(float64(rect[2]) * float64(wl.sx))),
-		Height: int(math.Round(float64(rect[3]) * float64(wl.sy))),
-	}
+	s := display.Size{Width: int(m.width), Height: int(m.height)}
+	return s, s
 }

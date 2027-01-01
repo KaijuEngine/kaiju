@@ -6,7 +6,7 @@ package windowing
 // XDND state lives in window_linux_filedrop.go.
 type xDrop struct{}
 
-func (*waylandWindow) drop(*Window, *sdlEvent) {}
+func (*waylandWindow) drop(*Window, string) {}
 
 func (w *Window) setFileDropEnabled(bool) {}
 

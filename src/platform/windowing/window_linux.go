@@ -224,7 +224,7 @@ func (s *xWindow) destroy() {
 
 func (w *Window) focus() {
 	if wl := w.wayland(); wl != nil {
-		dynlib.Call1(sdl["SDL_RaiseWindow"], wl.id)
+		wl.requestActivation()
 		return
 	}
 	s := w.x11()
@@ -253,7 +253,11 @@ func (w *Window) setPosition(x, y int) {
 }
 func (w *Window) setSize(x, y int) {
 	if wl := w.wayland(); wl != nil {
-		wl.requestSize(x, y)
+		wl.previousW, wl.previousH = wl.logicalW, wl.logicalH
+		if wl.fullscreenApplied {
+			wl.savedW, wl.savedH = x, y
+		}
+		wl.resize(w, x, y, false)
 		return
 	}
 	s := w.x11()
@@ -262,7 +266,10 @@ func (w *Window) setSize(x, y int) {
 }
 func (w *Window) setCursorPosition(x, y int) {
 	if wl := w.wayland(); wl != nil {
-		wl.warp(x, y)
+		if wl.pointerSerial != 0 && wl.lock == 0 {
+			wlSend(wl.globals["wp_pointer_warp_v1"], 1, wl.surface, wl.pointer,
+				uintptr(float32(x)*256/wl.sx), uintptr(float32(y)*256/wl.sy), uintptr(wl.pointerSerial))
+		}
 		return
 	}
 	s := w.x11()
@@ -314,7 +321,7 @@ func (w *Window) lockCursor(x, y int) {
 	if wl := w.wayland(); wl != nil {
 		if !w.cursorLocked {
 			wl.grab(false)
-			w.cursorLocked = uint8(dynlib.Call2(sdl["SDL_SetWindowRelativeMouseMode"], wl.id, 1)) != 0
+			w.cursorLocked = wl.setLock(true)
 		}
 		return
 	}
@@ -334,7 +341,7 @@ func (w *Window) lockCursor(x, y int) {
 }
 func (w *Window) unlockCursor() {
 	if wl := w.wayland(); wl != nil {
-		dynlib.Call2(sdl["SDL_SetWindowRelativeMouseMode"], wl.id, 0)
+		wl.setLock(false)
 		w.cursorLocked = false
 		return
 	}
@@ -371,7 +378,7 @@ func (w *Window) setIcon(img image.Image) {
 }
 func (w *Window) setNativeFullscreen(action uintptr) {
 	if wl := w.wayland(); wl != nil {
-		dynlib.Call2(sdl["SDL_SetWindowFullscreen"], wl.id, action)
+		wl.fullscreen(action != 0)
 		return
 	}
 	s := w.x11()
@@ -383,7 +390,7 @@ func (w *Window) setFullscreen()                { w.setNativeFullscreen(1) }
 func (w *Window) setWindowed(width, height int) { w.setNativeFullscreen(0); w.setSize(width, height) }
 func (w *Window) setNativeBorder(enabled uintptr) {
 	if wl := w.wayland(); wl != nil {
-		dynlib.Call2(sdl["SDL_SetWindowBordered"], wl.id, enabled)
+		wlSend(wl.decoration, 1, 1+enabled)
 		return
 	}
 	s := w.x11()
@@ -530,7 +537,7 @@ func (w *Window) dotsPerMillimeter() float64 {
 func (w *Window) screenSizeMM() (int, int, error) {
 	m := w.monitor()
 	if w.wayland() != nil {
-		// Estimate with the same fallback density as SizeMM. SDL has no
+		// Estimate with the same fallback density as SizeMM. Wayland may omit
 		// physical panel dimensions for Wayland outputs.
 		d := w.dotsPerMillimeter()
 		return int(float64(m.width) / d), int(float64(m.height) / d), nil

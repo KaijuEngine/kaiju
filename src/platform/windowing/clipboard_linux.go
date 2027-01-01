@@ -26,9 +26,8 @@ func (s *xWindow) initClipboard() {
 	s.clipboard = xClipboard{selection: s.atom("CLIPBOARD"), targets: s.atom("TARGETS"), utf8: s.atom("UTF8_STRING"), property: s.atom("KAIJU_CLIPBOARD"), incr: s.atom("INCR"), outgoing: make(map[[2]uintptr]xTransfer)}
 }
 func (w *Window) copyToClipboard(text string) {
-	if w.wayland() != nil {
-		buf := append([]byte(text), 0)
-		dynlib.Call1(sdl["SDL_SetClipboardText"], uintptr(unsafe.Pointer(&buf[0])))
+	if wl := w.wayland(); wl != nil {
+		wl.copyText(text)
 		return
 	}
 	s := w.x11()
@@ -97,13 +96,8 @@ func (s *xWindow) clipEvent(e *xEvent) bool {
 
 // Wait only for clipboard events. Input and resize events stay on the X queue.
 func (w *Window) clipboardContents() string {
-	if w.wayland() != nil {
-		p := dynlib.Call0(sdl["SDL_GetClipboardText"])
-		if p == 0 {
-			return ""
-		}
-		defer dynlib.Call1(sdl["SDL_free"], p)
-		return dynlib.String(nativePointer(p))
+	if wl := w.wayland(); wl != nil {
+		return wl.readText()
 	}
 	s := w.x11()
 	c := &s.clipboard

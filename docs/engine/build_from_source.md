@@ -64,11 +64,14 @@ already scale. Mouse positions and `Window.SetSize` use client pixels.
 Linux and SteamOS need glibc, pthreads and the Vulkan loader. The same
 `CGO_ENABLED=0` build supports both window systems.
 
-- **Wayland** uses the system [SDL 3 library](https://wiki.libsdl.org/SDL3/README-wayland)
-  (`libSDL3.so.0`) with Wayland and Vulkan support. Kaiju creates a Vulkan
-  surface on the native window. The compositor controls window placement
-  and may decline cursor warps. Screen dimensions in millimeters are
-  estimates based on the same fallback density as the window.
+- **Wayland** loads `libwayland-client.so.0` (1.20 or newer) and
+  `libxkbcommon.so.0` directly. The compositor must support xdg-shell.
+  Install `libwayland-cursor.so.0` for themed cursors on desktops without
+  the cursor shape protocol. Vulkan presents to the native Wayland surface.
+  The compositor controls placement and focus. Server decorations, icons,
+  relative motion, confinement and cursor warps depend on its protocols.
+  Screen dimensions in millimeters are estimates. Internal drags stay on
+  their originating surface. File managers can drop local file URIs.
 - **X11 and XWayland** use `libX11.so.6`, `libXcursor.so.1` and
   `libXrandr.so.2` with RandR 1.5. The optional `libXi.so.6` enables
   XInput 2.1 smooth scroll axes and XInput 2.4 pinch, rotation and swipes
@@ -77,7 +80,7 @@ Linux and SteamOS need glibc, pthreads and the Vulkan loader. The same
 By default Kaiju tries Wayland when `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`
 is nonempty or `XDG_SESSION_TYPE=wayland`. If native window creation fails
 and `DISPLAY` is nonempty, it tries X11. Other sessions use X11 directly.
-X11 and offscreen rendering work without SDL.
+X11 and offscreen rendering do not load the Wayland bindings.
 
 To require a specific backend, launch the editor or game with
 `KAIJU_WINDOW_BACKEND=wayland` or `KAIJU_WINDOW_BACKEND=x11`. A forced
@@ -88,16 +91,19 @@ Wayland from the repository root, run
 
 Run the window tests from `src` on isolated displays. They exercise the
 clipboard and pointer. For X11 use
-`KAIJU_TEST_WINDOW=1 xvfb-run -a go test -count=1 ./platform/windowing`.
+`KAIJU_TEST_WINDOW=1 xvfb-run -a -s "-noreset -screen 0 1280x720x24" go test -count=1 -tags=filedrop ./platform/windowing`.
 In a Wayland session use
-`env -u DISPLAY KAIJU_TEST_WAYLAND=1 go test -count=1 -run TestWayland ./platform/windowing`.
+`env -u DISPLAY KAIJU_TEST_WAYLAND=1 go test -count=1 -tags=filedrop -run TestWayland ./platform/windowing`.
+For hidden captures, set the compositor scale to 150% and run
+`env -u DISPLAY CGO_ENABLED=0 KAIJU_TEST_VULKAN=1 KAIJU_WINDOW_BACKEND=wayland go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^TestUIRender' ./editor/automation`.
+Hidden targets keep their requested pixel dimensions.
 
 ### Linux editor display scaling
 
 Choose [UI scale](../editor/settings.md#interface) in Settings → Editor → Interface to set a persistent size or leave it on Automatic.
 
-On Wayland the editor uses the ratio of drawable pixels to window
-coordinates and updates it when the compositor changes the scale.
+On Wayland the editor uses the compositor's preferred fractional scale
+with the viewporter protocol, falling back to integer output scales.
 Input uses the actual width and height ratios so a fractional scale
 can round each dimension independently.
 

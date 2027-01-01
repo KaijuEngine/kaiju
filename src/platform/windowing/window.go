@@ -96,6 +96,7 @@ type Window struct {
 	uiScaleOverride          float32
 	automaticScaling         bool
 	hidden                   bool
+	surfaceLocal             bool // Wayland surfaces have no global origin.
 	lastResize               atomic.Pointer[time.Time]
 }
 
@@ -224,6 +225,9 @@ func FindWindowAtPoint(x, y int) (*Window, bool) {
 	defer tracing.NewRegion("windowing.FindWindowAtPoint").End()
 	for i := range activeWindows {
 		w := activeWindows[i]
+		if w.hidden || w.surfaceLocal {
+			continue
+		}
 		if x >= w.left && x <= w.right && y >= w.top && y <= w.bottom {
 			return w, true
 		}

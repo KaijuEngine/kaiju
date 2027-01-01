@@ -73,8 +73,8 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 }
 
 func (w *Window) showWindow() {
-	if wl := w.wayland(); wl != nil {
-		wl.show(w)
+	if w.wayland() != nil {
+		// xdg-shell maps the surface when Vulkan presents its first buffer.
 		return
 	}
 	w.x11().show()

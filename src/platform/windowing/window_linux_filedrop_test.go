@@ -4,10 +4,8 @@ package windowing
 
 import (
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -79,23 +77,12 @@ func TestWaylandFileDrop(t *testing.T) {
 	w := NewHeadless(800, 600)
 	var got []FileDropEvent
 	w.OnFileDrop().Add(func(e FileDropEvent) { got = append(got, e) })
-	send := func(path string) {
-		// SDL may reuse the UTF-8 storage on the next pump.
-		buf := append([]byte(path), 0)
-		e := sdlEvent{kind: sdlDropFile}
-		*(*unsafe.Pointer)(unsafe.Pointer(&e.data[5])) = unsafe.Pointer(&buf[0])
-		wl.event(w, &e)
-		clear(buf)
-		runtime.KeepAlive(buf)
-	}
-	send("ignored")
+	wl.drop(w, "file:///ignored")
 	wl.dropEnabled = true
-	wl.event(w, &sdlEvent{kind: sdlDropBegin})
-	send("scene one.gltf")
-	send("港.png")
-	wl.event(w, &sdlEvent{kind: sdlDropComplete, data: [27]uint32{math.Float32bits(20), math.Float32bits(40)}})
+	wl.dropX, wl.dropY = wl.point(20*256, 40*256)
+	wl.drop(w, "file:///scene%20one.gltf\r\nfile:///港.png")
 	w.Poll()
-	if len(got) != 1 || got[0].X != 30 || got[0].Y != 60 || !slices.Equal(got[0].Paths, []string{"scene one.gltf", "港.png"}) {
+	if len(got) != 1 || got[0].X != 30 || got[0].Y != 60 || !slices.Equal(got[0].Paths, []string{"/scene one.gltf", "/港.png"}) {
 		t.Fatal(got)
 	}
 }
