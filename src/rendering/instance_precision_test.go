@@ -50,6 +50,25 @@ func TestPackedDrawPrecision(t *testing.T) {
 	check(WithSkinning(d, &SkinnedShaderDataHeader{}))
 }
 
+func TestPackedUIScissors(t *testing.T) {
+	want := [4]float32{-math.MaxFloat32, -math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
+	glyph := (&TextGlyph{}).NewShaderData()
+	var scratch instancePacker
+	words := unsafe.Slice((*float32)(scratch.pointer(glyph, glyph.Size())), glyph.Size()/4)
+	// The model, UVs and two colors precede the scissor in text.vert.
+	if clip := [4]float32(words[28:32]); clip != want {
+		t.Errorf("unclipped glyph has shader bounds %v", clip)
+	}
+
+	paint := newUIPaintConstants(uiRootNode(), &[UIPaintAxes]matrix.Vec4{})
+	var push pushWords
+	words = unsafe.Slice((*float32)(push.data(&uiPushLayout, unsafe.Pointer(&paint))), len(push))
+	// The node clip follows the offset in inc_ui_paint.inl.
+	if clip := [4]float32(words[4:8]); clip != want {
+		t.Errorf("root node has shader bounds %v", clip)
+	}
+}
+
 func TestPackedPalettePrecision(t *testing.T) {
 	var h SkinnedShaderDataHeader
 	poses := []matrix.Mat4{matrix.Mat4Identity(), matrix.Mat4Identity()}

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"runtime"
 	"slices"
 	"testing"
@@ -889,6 +890,29 @@ func TestRetainedPaintScrollsNestedNodes(t *testing.T) {
 	}
 	if s.walks() != walks {
 		t.Errorf("scrolling made %d full walks, want none", s.walks()-walks)
+	}
+}
+
+func TestUnclippedPaintScissor(t *testing.T) {
+	s := newUIPerfScene(t, 0, false)
+	base := s.man.Add()
+	base.ToPanel().Init(nil, ElementTypePanel)
+	want := matrix.Vec4{-math.MaxFloat32, -math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
+	if clip := worldSpace().clip; clip != want {
+		t.Error("paint bounds exceed the shader range")
+	}
+	if base.hasScissor() || base.selfScissor() != want {
+		t.Error("new panel should be unclipped")
+	}
+	s.content.AddChild(base)
+	clip := matrix.Vec4{-10, -20, 30, 40}
+	base.setScissor(clip)
+	if !base.hasScissor() || base.selfScissor() != clip {
+		t.Fatal("explicit clip ignored")
+	}
+	s.content.RemoveChild(base)
+	if base.hasScissor() || base.selfScissor() != want {
+		t.Error("detaching a panel should remove its clip")
 	}
 }
 

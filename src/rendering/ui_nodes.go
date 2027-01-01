@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"math"
 	"sync"
 
 	"kaijuengine.com/matrix"
@@ -50,8 +51,15 @@ type UINode struct {
 	Clip matrix.Vec4
 }
 
+// UnclippedScissor returns the widest finite clip rect for UI and text
+// shaders. In F64 builds matrix.FloatMax becomes infinity on upload and
+// can cause the GPU to discard the entire primitive.
+func UnclippedScissor() matrix.Vec4 {
+	return matrix.Vec4{-math.MaxFloat32, -math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
+}
+
 // uiRootNode is the value of UIRootNode.
-func uiRootNode() UINode { return UINode{Clip: unboundedUI} }
+func uiRootNode() UINode { return UINode{Clip: UnclippedScissor()} }
 
 // unboundedUI is a rect that holds everything, and emptyUIBounds the start
 // of a union of rects.
