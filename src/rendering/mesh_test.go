@@ -424,6 +424,25 @@ func TestMeshArrowNormals(t *testing.T) {
 	}
 }
 
+func TestMeshArrowNormalsAcrossShaftCapsAndTip(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	arrow := NewMeshArrow(&cache, 2, 0.25, 1, 0.5, 8)
+	transform := matrix.Mat4Identity()
+	transform.Rotate(matrix.Vec3{-90, 0, 0})
+	transform.Scale(matrix.Vec3{2, 3, 1})
+	transform.Translate(matrix.Vec3{10, 4, -2})
+	mesh := NewMeshArrowWithTransform(&cache, 2, 0.25, 1, 0.5, 8, transform, "transformed")
+	for i, v := range arrow.pendingVerts {
+		// Apply reciprocal local scale, then the camera gizmo's -90 degree X rotation.
+		n := v.Normal
+		want := matrix.Vec3{n.X() / 2, n.Z(), -n.Y() / 3}.Normal()
+		if got := mesh.pendingVerts[i].Normal; !matrix.Vec3Approx(got, want) {
+			t.Fatalf("arrow vertex %d normal = %v, want %v", i, got, want)
+		}
+	}
+	assertMeshFacesFollowVertexNormals(t, mesh)
+}
+
 func TestMeshCapsuleGeneration(t *testing.T) {
 	cache := NewMeshCache(nil, nil)
 	mesh := NewMeshCapsule(&cache, 1, 2, 4, 2)
