@@ -39,7 +39,9 @@ func TestGIMaterialStudioRoundTrip(t *testing.T) {
 				{Name: "metallic", Value: .32},
 			}
 			other, _, err := o.Current.ResolveGIMaterial(tinted, false)
-			if err != nil || other.DependencyHash == before.DependencyHash || other.Emission != before.Emission || other.Color == before.Color || other.Metallic != .32 {
+			// The instance override passes through a float32 shader property.
+			wantMetallic := matrix.Float(float32(.32))
+			if err != nil || other.DependencyHash == before.DependencyHash || other.Emission != before.Emission || other.Color == before.Color || other.Metallic != wantMetallic {
 				t.Fatalf("instance values %+v, original %+v, err %v", other, before, err)
 			}
 			run(t, h, `local m=kaiju.material
