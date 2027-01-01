@@ -33,7 +33,7 @@ type waylandWindow struct {
 	savedW, savedH, logicalW, logicalH                    int
 	pendingW, pendingH                                    int
 	pendingFull, pendingMax, maximized, fullscreenApplied bool
-	// A configure can still describe the buffer presented before SetSize.
+	// A configure can describe the buffer before a scale change or SetSize.
 	previousW, previousH int
 
 	seat, keyboard, pointer, touch        uintptr
@@ -89,6 +89,13 @@ func (w *Window) createWayland(name string) error {
 		wl.fractional = wl.makeProxy(wl.globals["wp_fractional_scale_manager_v1"], 1, "wp_fractional_scale_v1", wl.surface)
 	}
 	if !w.hidden {
+		// Ask for logical output sizes in the existing configure round trip.
+		// Some compositors only send preferred_scale after the first buffer.
+		if wl.fractional != 0 {
+			for p, o := range wl.outputs {
+				o.xdg = wl.makeProxy(wl.globals["zxdg_output_manager_v1"], 1, "zxdg_output_v1", p)
+			}
+		}
 		wl.xdg = wl.makeProxy(wl.shell, 2, "xdg_surface", wl.surface)
 		wl.top = wl.makeProxy(wl.xdg, 1, "xdg_toplevel")
 		wl.decoration = wl.makeProxy(wl.globals["zxdg_decoration_manager_v1"], 1, "zxdg_toplevel_decoration_v1", wl.top)
@@ -195,7 +202,7 @@ func (wl *waylandWindow) bind(e wlEvent) {
 		version = 3
 	case "wl_data_device_manager":
 		version = 3
-	case "wl_shm", "xdg_wm_base", "wp_viewporter", "wp_fractional_scale_manager_v1", "zxdg_decoration_manager_v1",
+	case "wl_shm", "xdg_wm_base", "wp_viewporter", "wp_fractional_scale_manager_v1", "zxdg_output_manager_v1", "zxdg_decoration_manager_v1",
 		"xdg_activation_v1", "xdg_toplevel_icon_manager_v1", "wp_pointer_warp_v1",
 		"zwp_relative_pointer_manager_v1", "zwp_pointer_constraints_v1", "zwp_pointer_gestures_v1", "wp_cursor_shape_manager_v1":
 	default:
@@ -280,6 +287,15 @@ func (wl *waylandWindow) event(w *Window, e wlEvent) {
 				wl.applyConfigure(w)
 			}
 		}
+	case "logical_size":
+		for _, o := range wl.outputs {
+			if o.xdg == e.target {
+				o.estimateScale(int32(a[0]), int32(a[1]))
+				o.xdg = 0
+				break
+			}
+		}
+		wl.release(e.target, 0)
 	case "preferred_scale":
 		wl.preferred = float32(a[0]) / 120
 		wl.refreshScale(w)

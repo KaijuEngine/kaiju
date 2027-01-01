@@ -115,6 +115,8 @@ func wlExtensions() error {
 	define("wp_viewport", "destroy set_source:ffff set_destination:ii", "")
 	define("wp_fractional_scale_manager_v1", "destroy get_fractional_scale:no", "")
 	define("wp_fractional_scale_v1", "destroy", "preferred_scale:u")
+	define("zxdg_output_manager_v1", "destroy get_xdg_output:no", "")
+	define("zxdg_output_v1", "destroy", "logical_position:ii logical_size:ii done")
 	define("zxdg_decoration_manager_v1", "destroy get_toplevel_decoration:no", "")
 	define("zxdg_toplevel_decoration_v1", "destroy set_mode:u unset_mode", "configure:u")
 	define("zwp_relative_pointer_manager_v1", "destroy get_relative_pointer:no", "")

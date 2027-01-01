@@ -102,10 +102,12 @@ Hidden targets keep their requested pixel dimensions.
 
 Choose [UI scale](../editor/settings.md#interface) in Settings → Editor → Interface to set a persistent size or leave it on Automatic.
 
-On Wayland the editor uses the compositor's preferred fractional scale
-with the viewporter protocol, falling back to integer output scales.
-Input uses the actual width and height ratios so a fractional scale
-can round each dimension independently.
+On Wayland the compositor's preferred fractional scale takes precedence.
+Some desktops report it only after the first frame. With viewporter and
+fractional scaling, Kaiju can estimate the initial scale from xdg-output
+when the monitors agree. Otherwise it uses the integer output scale or
+100% until the compositor identifies the target. Input uses the actual
+width and height ratios so each dimension can round independently.
 
 On X11 and XWayland the editor follows scale changes at startup and while
 running. It uses the XSettings window scale first, then XSettings font DPI, then

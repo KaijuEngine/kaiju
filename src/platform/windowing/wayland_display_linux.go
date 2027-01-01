@@ -9,23 +9,56 @@ import (
 )
 
 type wlOutput struct {
-	id               uintptr
+	id, xdg          uintptr
 	scale            float32
 	width, height    int32
 	entered, rotated bool
+}
+
+// Use the monitor mode as a hint until the surface has a preferred scale.
+// Logical dimensions are rounded. Match the fractional protocol's 1/120 units.
+func (o *wlOutput) estimateScale(x, y int32) {
+	w, h := o.width, o.height
+	if o.rotated {
+		w, h = h, w
+	}
+	if min(x, y, w, h) <= 0 {
+		return
+	}
+	scale := math.Round(120*float64(max(w, h))/float64(max(x, y))) / 120
+	// A desktop may report the unscaled mode as its logical size. Only
+	// refine the integer output scale if both axes support the estimate.
+	if scale <= 0 || math.Abs(scale-float64(o.scale)) >= 1 {
+		return
+	}
+	if math.Abs(float64(w)/scale-float64(x)) <= 1 && math.Abs(float64(h)/scale-float64(y)) <= 1 {
+		o.scale = float32(scale)
+	}
 }
 
 func (wl *waylandWindow) outputScale() float32 {
 	if wl.preferred > 0 {
 		return wl.preferred
 	}
-	scale := float32(1)
+	// Before enter, use an output scale only if all outputs agree.
+	var entered, common float32
 	for _, o := range wl.outputs {
-		if o.entered || len(wl.outputs) == 1 {
-			scale = max(scale, o.scale)
+		if o.entered {
+			entered = max(entered, o.scale)
+		}
+		if common == 0 {
+			common = o.scale
+		} else if common != o.scale {
+			common = 1
 		}
 	}
-	return scale
+	if entered > 0 {
+		return entered
+	}
+	if common > 0 {
+		return common
+	}
+	return 1
 }
 
 func (wl *waylandWindow) initialSize(w *Window) {
@@ -43,6 +76,9 @@ func (wl *waylandWindow) initialSize(w *Window) {
 	wl.resize(w, w.width, w.height, true)
 	if !w.hidden {
 		wl.applyConfigure(w)
+		// Activation can echo the first buffer's logical size after the
+		// compositor has supplied a different fractional scale.
+		wl.previousW, wl.previousH = wl.logicalW, wl.logicalH
 	}
 }
 

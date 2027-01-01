@@ -286,6 +286,87 @@ func TestWaylandSurfaceAndScale(t *testing.T) {
 	}
 }
 
+func TestWaylandOutputScale(t *testing.T) {
+	a := &wlOutput{width: 2560, height: 1440, rotated: true, scale: 2}
+	b := &wlOutput{width: 2880, height: 1920, scale: 2}
+	wl := &waylandWindow{outputs: map[uintptr]*wlOutput{1: a, 2: b}}
+	a.estimateScale(960, 1706)
+	b.estimateScale(1920, 1280)
+	if wl.outputScale() != 1.5 {
+		t.Fatal("rounded, rotated outputs should agree at 150%")
+	}
+	b.estimateScale(2304, 1536)
+	if wl.outputScale() != 1 {
+		t.Fatal("guessed a monitor before enter")
+	}
+	b.entered = true
+	if wl.outputScale() != 1.25 {
+		t.Fatal("ignored the entered output")
+	}
+	wl.preferred = 1.75
+	if wl.outputScale() != 1.75 {
+		t.Fatal("output estimate overrode the surface scale")
+	}
+}
+
+func TestWaylandOutputScaleFallback(t *testing.T) {
+	o := &wlOutput{scale: 2, width: 2880, height: 1920}
+	for _, size := range [][2]int32{{0, 0}, {1920, 1000}, {2880, 1920}} {
+		o.estimateScale(size[0], size[1])
+		if o.scale != 2 {
+			t.Fatalf("inconsistent logical size %v changed the output scale to %g", size, o.scale)
+		}
+	}
+}
+
+func TestWaylandFirstBufferScale(t *testing.T) {
+	o := &wlOutput{xdg: 2, scale: 2, width: 2880, height: 1920}
+	wl := &waylandWindow{outputs: map[uintptr]*wlOutput{1: o}}
+	w := NewHeadless(900, 600)
+	w.handle = unsafe.Pointer(&linuxWindow{wl: wl})
+	wl.event(w, wlEvent{target: 2, name: "logical_size", args: [8]uintptr{1920, 1280}})
+	wl.initialSize(w)
+	wl.ready = true
+	if wl.logicalW != 600 || wl.logicalH != 400 {
+		t.Fatalf("first buffer committed as %dx%d at %g", wl.logicalW, wl.logicalH, wl.scale)
+	}
+
+	// Hyprland marks even a floating window maximized when mapping it.
+	wl.event(w, wlEvent{name: "preferred_scale", args: [8]uintptr{180}})
+	wl.pendingMax, wl.pendingW, wl.pendingH = true, 600, 400
+	wl.applyConfigure(w)
+	if !wl.maximized || w.width != 900 || w.height != 600 {
+		t.Fatalf("activation changed the drawable to %dx%d", w.width, w.height)
+	}
+	wl.pendingW, wl.pendingH = 800, 480
+	wl.applyConfigure(w)
+	if w.width != 1200 || w.height != 720 {
+		t.Fatal("ignored the compositor's maximized size")
+	}
+}
+
+func TestWaylandFractionalStartup(t *testing.T) {
+	wl := &waylandWindow{outputs: map[uintptr]*wlOutput{1: {scale: 2}}, ready: true}
+	w := NewHeadless(900, 600)
+	w.handle = unsafe.Pointer(&linuxWindow{wl: wl})
+	wl.initialSize(w)
+
+	// Without xdg-output, the first buffer used the 200% output scale.
+	// The compositor sends 150% just before activating that buffer.
+	wl.event(w, wlEvent{name: "preferred_scale", args: [8]uintptr{180}})
+	wl.pendingW, wl.pendingH = 450, 300
+	wl.applyConfigure(w)
+	if w.width != 900 || w.height != 600 || wl.logicalW != 600 || wl.logicalH != 400 {
+		t.Fatalf("activation changed the drawable to %dx%d in %dx%d", w.width, w.height, wl.logicalW, wl.logicalH)
+	}
+	// A later resize to the same logical size must still take effect.
+	wl.pendingW, wl.pendingH = 450, 300
+	wl.applyConfigure(w)
+	if w.width != 675 || w.height != 450 {
+		t.Fatalf("later resize left the drawable at %dx%d", w.width, w.height)
+	}
+}
+
 func TestWaylandResizeAcknowledgement(t *testing.T) {
 	wl := &waylandWindow{preferred: 2, ready: true}
 	w := NewHeadless(1280, 720)
