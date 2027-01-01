@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/localization"
 )
 
 type extensionMenuTestHandler struct {
@@ -30,7 +31,7 @@ func TestExtensionMenuGroupsAndReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl := template.Must(template.New("menu").Parse(string(source)))
+	tpl := template.Must(template.New("menu").Funcs((*localization.Messages)(nil).TemplateFuncs()).Parse(string(source)))
 	render := func() string {
 		var html strings.Builder
 		if err := tpl.Execute(&html, menuBarTemplateData{ToolGroups: bar.toolGroups()}); err != nil {

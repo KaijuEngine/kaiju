@@ -457,6 +457,9 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	if g.BoundData != nil && len(g.UnresolvedFields) > 0 {
 		title += " (unresolved fields)"
 	}
+	if tpl == dui.shaderInstanceDataTemplate && title == "Shader data (Go)" {
+		title = header.UI.Host().Messages.Label("editor.shader", title)
+	}
 	header.Children[0].Children[1].InnerLabel().SetText(title)
 	if tpl == dui.boundEntityDataTemplate {
 		cpy.SetAttribute("data-search", strings.ToLower(title+" "+header.Attribute("title")))
@@ -551,6 +554,9 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		}
 		if desc.nested {
 			label = desc.indent() + desc.label
+		}
+		if tpl == dui.shaderInstanceDataTemplate && label == "Vert Colors" {
+			label = nameSpan.UI.Host().Messages.Label("editor.verts", label)
 		}
 		nameSpan.InnerLabel().SetText(label)
 		fields[i].SetAttribute("data-search", strings.ToLower(label+" "+field.Name+" "+desc.path))

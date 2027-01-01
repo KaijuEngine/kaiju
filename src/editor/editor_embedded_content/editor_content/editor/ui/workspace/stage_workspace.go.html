@@ -40,31 +40,31 @@
 </head>
 <body>
 	<div id="stageToolbar">
-		<div class="stageTitle"><span class="icon">&#xE53B;</span><span id="stageName">Untitled</span></div>
-		<button class="icon" group="tools" onclick="setTool" title="Select">&#xE913;</button>
-		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformMove" title="Move · Center moves in view · Q enlarges">&#xE89F;</button>
-		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformRotate" title="Rotate · Center rolls · L + center for trackball">&#xE41A;</button>
-		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformScale" title="Scale · Center scales uniformly">&#xE89E;</button>
-		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformUnified" title="Unified · L + center scales uniformly">&#xE8D4;</button>
-		<button id="transformSpace" onclick="toggleTransformSpace" title="Switch Move, Rotate and Scale between world axes and the last selected object's local axes.">World</button>
-		<button id="viewportToolStop" onclick="stopViewportTool" title="Stop viewport tool (Esc)">Stop tool</button>
+		<div class="stageTitle"><span class="icon">&#xE53B;</span><span id="stageName">{{t "editor.untitled" "Untitled"}}</span></div>
+		<button class="icon" group="tools" onclick="setTool" title="{{t "editor.select" "Select"}}">&#xE913;</button>
+		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformMove" title="{{t "editor.moveTip" "Move · Center moves in view · Q enlarges"}}">&#xE89F;</button>
+		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformRotate" title="{{t "editor.rotTip" "Rotate · Center rolls · L + center for trackball"}}">&#xE41A;</button>
+		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformScale" title="{{t "editor.sizeTip" "Scale · Center scales uniformly"}}">&#xE89E;</button>
+		<button class="icon" group="tools" onclick="setTool" data-binding="stage.transformUnified" title="{{t "editor.unified" "Unified · L + center scales uniformly"}}">&#xE8D4;</button>
+		<button id="transformSpace" onclick="toggleTransformSpace" title="{{t "editor.axisTip" "Switch Move, Rotate and Scale between world axes and the last selected object's local axes."}}">{{t "editor.world" "World"}}</button>
+		<button id="viewportToolStop" onclick="stopViewportTool" title="{{t "editor.stopTip" "Stop viewport tool (Esc)"}}">{{t "editor.stop" "Stop tool"}}</button>
 		<div class="spacer"></div>
-		<div id="stageViewMode" onclick="toggleViewMenu" title="View mode (Shift+V)">
-			<span id="modeGlyph" class="icon">&#xE40A;</span><span id="modeName">Shaded</span><span class="icon">&#xE5CF;</span>
+		<div id="stageViewMode" onclick="toggleViewMenu" title="{{t "editor.viewMode" "View mode (Shift+V)"}}">
+			<span id="modeGlyph" class="icon">&#xE40A;</span><span id="modeName">{{t "editor.shaded" "Shaded"}}</span><span class="icon">&#xE5CF;</span>
 		</div>
-		<button class="icon" id="stageCompare" onclick="toggleCompare" title="Compare with Shaded (Shift+C)">&#xE3B9;</button>
-		<button id="dimensionToggle" onclick="toggleDimension" title="Switch between 2D and 3D">{{.CameraMode}}</button>
-		<button class="icon" id="stageGrid" onclick="toggleGrid" title="Toggle grid">&#xE3EC;</button>
-		<button class="icon" id="stageNavigation" onclick="toggleNavigation" title="Navigation · Bake the Stage, inspect walkable areas and probe a path.">&#xE55B;</button>
-		<button class="icon" id="stageDisplay" onclick="toggleDisplay" title="Adjust the grid, markers and environment in the editor viewport without changing scene lighting.">&#xE5CF;</button>
-		<button class="icon" id="stageSplit" onclick="toggleSplit" title="Switch between single and four views">&#xE5C3;</button>
-		<button class="icon" id="stageExpand" onclick="maximizeViewport" title="Maximize or restore viewport">&#xE5D0;</button>
+		<button class="icon" id="stageCompare" onclick="toggleCompare" title="{{t "editor.comparison" "Compare with Shaded (Shift+C)"}}">&#xE3B9;</button>
+		<button id="dimensionToggle" onclick="toggleDimension" title="{{t "editor.switch3d" "Switch between 2D and 3D"}}">{{.CameraMode}}</button>
+		<button class="icon" id="stageGrid" onclick="toggleGrid" title="{{t "editor.grid" "Toggle grid"}}">&#xE3EC;</button>
+		<button class="icon" id="stageNavigation" onclick="toggleNavigation" title="{{t "editor.navigation" "Navigation · Bake the Stage, inspect walkable areas and probe a path."}}">&#xE55B;</button>
+		<button class="icon" id="stageDisplay" onclick="toggleDisplay" title="{{t "editor.viewTip" "Adjust the grid, markers and environment in the editor viewport without changing scene lighting."}}">&#xE5CF;</button>
+		<button class="icon" id="stageSplit" onclick="toggleSplit" title="{{t "editor.quad" "Switch between single and four views"}}">&#xE5C3;</button>
+		<button class="icon" id="stageExpand" onclick="maximizeViewport" title="{{t "editor.expand" "Maximize or restore viewport"}}">&#xE5D0;</button>
 	</div>
 	{{range .ViewPages}}
 	<div class="viewMenu" id="{{.ID}}">
 		{{$page := .ID}}
 		{{range .Rows}}
-		{{if .Heading}}<div class="viewHeading">{{.Heading}}{{if eq .Heading "View mode"}}<span id="modeCamera">Perspective</span>{{end}}</div>{{end}}
+		{{if .Heading}}<div class="viewHeading">{{.Heading}}{{if eq .Heading "View mode"}}<span id="modeCamera">{{t "editor.perspective" "Perspective"}}</span>{{end}}</div>{{end}}
 		<div group="{{$page}}" id="{{$page}}-{{.Action}}" class="viewRow" title="{{.Help}}" data-action="{{.Action}}" onclick="viewAction" onmouseenter="previewView" onmouseleave="leaveView">
 			<span class="icon" {{if .Color}}style="color:{{.Color}}"{{end}}>{{.Icon}}</span>
 			<span class="viewText" id="{{$page}}-{{.Action}}-text">{{.Title}}</span>
@@ -78,9 +78,9 @@
 	</div>
 	{{end}}
 	<div id="ftdePrompt" onmiss="dismissWelcome">
-		<div class="welcome">Welcome to Kaiju</div>
-		<div>Open Content to add files to your project. Drag an asset from the shelf to place it in the stage.</div>
-		<button class="primary" onclick="openContent">Open Content</button>
+		<div class="welcome">{{t "editor.welcome" "Welcome to Kaiju"}}</div>
+		<div>{{t "editor.welcomeTip" "Open Content to add files to your project. Drag an asset from the shelf to place it in the stage."}}</div>
+		<button class="primary" onclick="openContent">{{t "editor.openContent" "Open Content"}}</button>
 	</div>
 </body>
 </html>

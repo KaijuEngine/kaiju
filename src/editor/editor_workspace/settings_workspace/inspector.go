@@ -39,7 +39,7 @@ func (f inspectorField) Kind() string {
 		return "uiScale"
 	case "EntryPointStage":
 		return "stage"
-	case "Renderer", "EditorRenderer", "CrashReporting.Destination", "TouchpadMode", "StagePreview":
+	case "Language", "Renderer", "EditorRenderer", "CrashReporting.Destination", "TouchpadMode", "StagePreview":
 		return "select"
 	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
@@ -120,6 +120,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"BatteryRefreshRate", "Battery refresh rate", "Caps the editor frame rate on battery power when the override is enabled. Zero removes the cap. The maximum is 320 fps.", e.BatteryRefreshRate, "fps"},
 		}},
 		{"interface", "Interface", []inspectorField{
+			{"Language", "Language", "Applies after restarting the editor.", e.Language, ""},
 			{"UIScalePercent", scaleLabel, scaleHelp, e.UIScalePercent, "%"},
 			{"TouchpadMode", "Touchpad detection", "Automatic uses native gestures. Prefer touchpad to pan on unidentified scrolling, or prefer mouse for wheel zoom.", e.TouchpadMode, ""},
 			{"UIScrollSpeed", "UI scroll speed", "Multiplies mouse wheel movement when scrolling editor panels. Larger values scroll farther per step. Zero uses 1.", e.UIScrollSpeed, ""},
@@ -198,7 +199,17 @@ func setupRendererSelector(sel *ui.Select, value string) {
 }
 
 func (w *SettingsWorkspace) setupProjectSelectors() {
-	sel := w.element("TouchpadMode").UI.ToSelect()
+	sel := w.element("Language").UI.ToSelect()
+	sel.AddOption(w.Host.Messages.Label("editor.system", "System"), "")
+	selected := 0
+	for i, l := range w.Host.Messages.Languages() {
+		sel.AddOption(l.Name, l.Tag)
+		if w.editorSettings.Language == l.Tag {
+			selected = i + 1
+		}
+	}
+	sel.PickOptionWithoutEvent(selected)
+	sel = w.element("TouchpadMode").UI.ToSelect()
 	sel.AddOption("Automatic", "")
 	sel.AddOption("Prefer touchpad", "touchpad")
 	sel.AddOption("Prefer mouse", "mouse")
@@ -337,8 +348,8 @@ func (w *SettingsWorkspace) filterSettings(*document.Element) {
 		anyResults = anyResults || visible
 	}
 	if searching {
-		title = "Search results"
-		scope = "All settings"
+		title = w.Host.Messages.Label("editor.searchResults", "Search results")
+		scope = w.Host.Messages.Label("editor.allSettings", "All settings")
 	}
 	w.element("pageTitle").InnerLabel().SetText(title)
 	w.element("scope").InnerLabel().SetText(scope)

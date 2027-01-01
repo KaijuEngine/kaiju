@@ -251,9 +251,9 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 		if o.updateComparison(w, view, b, scale) {
 			handled = true
 		}
-		caption := kind.Label()
+		caption := w.viewportLabel(kind)
 		if o.compare && o.reference != nil {
-			caption = "Shaded   |   " + viewModeName(view.GeometryView(), view.ViewMode())
+			caption = w.Host.Messages.Label("editor.shaded", "Shaded") + "   |   " + viewModeName(view.GeometryView(), view.ViewMode())
 		} else if v.layoutMode == stageViewportLayoutQuad {
 			caption += "   " + viewModeName(view.GeometryView(), view.ViewMode())
 		}

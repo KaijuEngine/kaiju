@@ -550,9 +550,9 @@ func (w *StageWorkspace) updateToolbar() {
 	}
 	if el, ok := w.Doc.GetElementById("transformSpace"); ok {
 		label := el.UI.ToButton().Label()
-		name := "World"
+		name := w.Host.Messages.Label("editor.world", "World")
 		if w.stageView.LocalAxes() {
-			name = "Local"
+			name = w.Host.Messages.Label("editor.local", "Local")
 		}
 		if label.Text() != name {
 			label.SetText(name)
@@ -617,7 +617,7 @@ func (w *StageWorkspace) updateToolbar() {
 	name, _ := w.Doc.GetElementById("stageName")
 	title = w.stageView.Manager().StageName()
 	if title == "" {
-		title = "Untitled"
+		title = w.Host.Messages.Label("editor.untitled", "Untitled")
 	}
 	if name.InnerLabel().Text() != title {
 		name.InnerLabel().SetText(title)

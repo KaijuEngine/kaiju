@@ -134,7 +134,7 @@ func (w *StageWorkspace) showViewPage(id string) {
 	m.rows = w.Doc.GetElementsByGroup(id)
 	m.focus = nil
 	m.page.UI.Show()
-	w.viewElement("modeCamera").InnerLabel().SetText(m.kind.Label())
+	w.viewElement("modeCamera").InnerLabel().SetText(w.viewportLabel(m.kind))
 	w.styleViewMenu()
 }
 
@@ -177,7 +177,11 @@ func (w *StageWorkspace) updateViewToolbar(active func(*document.Element, bool))
 	if view.GeometryFrozen() {
 		glyph = "\uE034"
 	}
-	w.viewElement("modeName").InnerLabel().SetText(name)
+	caption := name
+	if name == "Shaded" {
+		caption = w.Host.Messages.Label("editor.shaded", name)
+	}
+	w.viewElement("modeName").InnerLabel().SetText(caption)
 	w.viewElement("modeGlyph").InnerLabel().SetText(glyph)
 	trigger := w.viewElement("stageViewMode")
 	on := name != "Shaded" || w.viewMenu.page != nil || o.collision || o.navigation || view.GeometryFrozen()

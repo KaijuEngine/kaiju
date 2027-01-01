@@ -171,7 +171,12 @@ func (w *Window) poll() {
 				w.processMouseMoveEvent(&MouseMoveWindowEvent{e.x, e.y})
 			}
 		case 10, 11, 12:
-			w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{e.button, action})
+			if !e.repeat {
+				w.nativeKeyboardButton(&KeyboardButtonWindowEvent{e.button, action})
+			}
+			if !w.scriptedInput && e.text != "" {
+				w.Keyboard.CommitText(e.text)
+			}
 		case 22, 18, 30, 31:
 			if e.gesture.Fields != 0 {
 				w.nativeGesture(e.gesture, matrix.NewVec2(e.dx, e.dy))

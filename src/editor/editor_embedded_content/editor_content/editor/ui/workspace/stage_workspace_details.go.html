@@ -9,36 +9,36 @@
 </head>
 <body>
 	<div id="detailsArea" class="edFields">
-		<div class="edPanelTitle"><span class="icon">&#xE429;</span><span class="heading">Details</span><button id="pinDetails" class="icon" title="Keep inspecting this entity when the selection changes. Click again to follow the selection." onclick="pinDetails">&#xF10D;</button></div>
-		<div id="detailsEmpty">Select an entity to edit its properties.</div>
+		<div class="edPanelTitle"><span class="icon">&#xE429;</span><span class="heading">{{t "editor.details" "Details"}}</span><button id="pinDetails" class="icon" title="{{t "editor.pin" "Keep inspecting this entity when the selection changes. Click again to follow the selection."}}" onclick="pinDetails">&#xF10D;</button></div>
+		<div id="detailsEmpty">{{t "editor.empty" "Select an entity to edit its properties."}}</div>
 		<div id="detailsBody">
-			<div class="identity" title="Rename the inspected entity in the hierarchy. With multiple entities selected, the same name is applied to all of them."><span class="icon">&#xE9FE;</span>
-				<input id="detailsName" type="text" placeholder="Name..." onsubmit="submitDetailsName" data-copypaste="entityName" onrightclick="onRightClick" />
+			<div class="identity" title="{{t "editor.renameTip" "Rename the inspected entity in the hierarchy. With multiple entities selected, the same name is applied to all of them."}}"><span class="icon">&#xE9FE;</span>
+				<input id="detailsName" type="text" placeholder="{{t "editor.namePlaceholder" "Name..."}}" onsubmit="submitDetailsName" data-copypaste="entityName" onrightclick="onRightClick" />
 			</div>
-			<div id="detailsMultiSelect" title="A dash means values differ. Transform edits affect selected roots. Copy uses the last selected root.">Multiple objects selected</div>
+			<div id="detailsMultiSelect" title="A dash means values differ. Transform edits affect selected roots. Copy uses the last selected root.">{{t "editor.multiple" "Multiple objects selected"}}</div>
 			<div class="dataBindingBlock">
 				<div class="propertyHeading">
-					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Transform</span></div>
+					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.transform" "Transform"}}</span></div>
 				</div>
 				<div class="groupRows">
-					<div class="field propertyRow" title="Set X, Y and Z relative to the parent. Root entities use world coordinates. Editing one axis leaves the other two unchanged.">
-						<span class="label" data-copypaste="entityPosition" onrightclick="onRightClick">Position</span>
+					<div class="field propertyRow" title="{{t "editor.positionTip" "Set X, Y and Z relative to the parent. Root entities use world coordinates. Editing one axis leaves the other two unchanged."}}">
+						<span class="label" data-copypaste="entityPosition" onrightclick="onRightClick">{{t "editor.position" "Position"}}</span>
 						<div class="edVector axes">
 							<input id="detailsPosX" type="text" title="X" onchange="checkTransform" onsubmit="submitTransform" />
 							<input id="detailsPosY" type="text" title="Y" onchange="checkTransform" onsubmit="submitTransform" />
-							<input id="detailsPosZ" type="text" title="Z position relative to the parent. The blue arrow points along +Z in the chosen gizmo space. Cameras look along their local -Z." onchange="checkTransform" onsubmit="submitTransform" />
+							<input id="detailsPosZ" type="text" title="{{t "editor.zTip" "Z position relative to the parent. The blue arrow points along +Z in the chosen gizmo space. Cameras look along their local -Z."}}" onchange="checkTransform" onsubmit="submitTransform" />
 						</div>
 					</div>
-					<div class="field propertyRow" title="Rotate around the local X, Y and Z axes in degrees relative to the parent. Children inherit the rotation.">
-						<span class="label" data-copypaste="entityRotation" onrightclick="onRightClick">Rotation</span>
+					<div class="field propertyRow" title="{{t "editor.rotateTip" "Rotate around the local X, Y and Z axes in degrees relative to the parent. Children inherit the rotation."}}">
+						<span class="label" data-copypaste="entityRotation" onrightclick="onRightClick">{{t "editor.rotation" "Rotation"}}</span>
 						<div class="edVector axes">
 							<input id="detailsRotX" type="text" title="X" onchange="checkTransform" onsubmit="submitTransform" />
 							<input id="detailsRotY" type="text" title="Y" onchange="checkTransform" onsubmit="submitTransform" />
 							<input id="detailsRotZ" type="text" title="Z" onchange="checkTransform" onsubmit="submitTransform" />
 						</div>
 					</div>
-					<div class="field propertyRow" title="Multiply the local size along X, Y and Z. A value of 1 preserves size, 0 flattens the axis and a negative value mirrors it.">
-						<span class="label" data-copypaste="entityScale" onrightclick="onRightClick">Scale</span>
+					<div class="field propertyRow" title="{{t "editor.scaleTip" "Multiply the local size along X, Y and Z. A value of 1 preserves size, 0 flattens the axis and a negative value mirrors it."}}">
+						<span class="label" data-copypaste="entityScale" onrightclick="onRightClick">{{t "editor.scale" "Scale"}}</span>
 						<div class="edVector axes">
 							<input id="detailsScaleX" type="text" title="X" onchange="checkTransform" onsubmit="submitTransform" />
 							<input id="detailsScaleY" type="text" title="Y" onchange="checkTransform" onsubmit="submitTransform" />
@@ -49,20 +49,20 @@
 			</div>
 			<div class="dataBindingBlock" id="renderingGroup">
 				<div class="propertyHeading">
-					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Rendering</span></div>
+					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.render" "Rendering"}}</span></div>
 				</div>
 				<div class="groupRows">
 					<div id="detailsMeshBlock" class="field propertyRow" title="Choose or drop a mesh to replace the geometry drawn by this entity. Its transform stays in place. Right-click the field to open it in the Content browser.">
-						<span class="label">Mesh</span>
+						<span class="label">{{t "editor.mesh" "Mesh"}}</span>
 						<div class="asset"><div id="detailsMesh" class="edInput dataContentId" data-type="Mesh" data-contentid="" onclick="clickSelectMesh" onrightclick="openMesh" ondrop="meshIdDrop" ondragenter="meshIdDragEnter" ondragleave="meshIdDragExit">empty &lpar;Mesh&rpar;</div><span class="icon">&#xE9FE;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
 					<div id="detailsMaterialBlock" class="field propertyRow" title="Choose or drop a material to change how the mesh is shaded, including its textures and available shader inputs. Right-click the field to open it in Material Studio.">
-						<span class="label">Material</span>
+						<span class="label">{{t "editor.material" "Material"}}</span>
 						<div class="asset"><div id="detailsMaterial" class="edInput dataContentId" data-type="Material" data-contentid="" onclick="clickSelectMaterial" onrightclick="openMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">empty &lpar;Material&rpar;</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
 					<div id="detailsGIBlock" class="field propertyRow">
-						<span class="label">Baked GI</span>
-						<div class="asset"><div id="detailsGI" class="edInput" onclick="inspectGI">Check contribution</div></div>
+						<span class="label">{{t "editor.gi" "Baked GI"}}</span>
+						<div class="asset"><div id="detailsGI" class="edInput" onclick="inspectGI">{{t "editor.contribute" "Check contribution"}}</div></div>
 					</div>
 				</div>
 			</div>
@@ -93,7 +93,7 @@
 				<div id="shaderInstanceDataList">
 					<div id="shaderInstanceDataTemplate" class="dataBindingBlock">
 						<div class="propertyHeading">
-							<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Shader data</span></div>
+							<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">{{t "editor.data" "Shader data"}}</span></div>
 						</div>
 						<div class="groupRows">
 							<div class="entityDataField propertyRow" data-fieldidx="" data-bindidx="">
@@ -107,7 +107,7 @@
 			<div id="detailsEntityDataTable" class="dataTable">
 				<img id="motionPreview" src="square.png" title="Motion preview at the configured start time and playback speed." />
 				<div class="edSearch inset" title="Filter components by name or property">
-					<input id="componentSearch" type="text" placeholder="Find a component or property" onchange="filterComponents" />
+					<input id="componentSearch" type="text" placeholder="{{t "editor.componentSearch" "Find a component or property"}}" onchange="filterComponents" />
 					<span class="icon">&#xE8B6;</span>
 				</div>
 				<div id="boundEntityDataList">
@@ -150,7 +150,7 @@
 					</div>
 				</div>
 				<div class="dataActions" title="Attach a component to this entity or paste a copied component as a new binding.">
-					<button class="addEntityDataButton" onclick="showEntityDataSelector">+   Add component</button>
+					<button class="addEntityDataButton" onclick="showEntityDataSelector">+   {{t "editor.addComponent" "Add component"}}</button>
 					<button class="pasteIcon icon" onclick="pasteEntityDataAsNew">&#xE14F;</button>
 				</div>
 			</div>
@@ -160,12 +160,12 @@
 	<div id="entityDataSelectorOverlay" class="backdrop">
 		<div id="entityDataSelectorWindow" class="modalPanel edFields">
 			<div id="entityDataSelectorHeader" class="edPanelTitle">
-				<span>Add component</span>
+				<span>{{t "editor.addComponent" "Add component"}}</span>
 				<button class="icon" onclick="closeEntityDataSelector">&#xE14C;</button>
 			</div>
 			<input id="entityDataSearch" type="text" placeholder="Search by name, language or ID" onchange="searchEntityData" onkeyup="searchEntityData" />
 			<div id="entityDataList">
-				<div id="entityDataListTemplate" class="entityDataListEntry" onclick="addEntityData">Name...</div>
+				<div id="entityDataListTemplate" class="entityDataListEntry" onclick="addEntityData">{{t "editor.namePlaceholder" "Name..."}}</div>
 			</div>
 		</div>
 	</div>

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"kaijuengine.com/localization"
 	"path"
 	"strings"
 	"text/template/parse"
@@ -105,7 +106,7 @@ func validateUICSS(source string, inline bool) (int, error) {
 }
 
 func layoutTemplate(source string) (*template.Template, error) {
-	t, err := template.New("layout").Option("missingkey=error").Parse(source)
+	t, err := template.New("layout").Funcs((*localization.Messages)(nil).TemplateFuncs()).Option("missingkey=error").Parse(source)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +175,7 @@ func validateTemplateNodes(list *parse.ListNode, inRange bool, depth int) error 
 			case *parse.FieldNode, *parse.DotNode, *parse.VariableNode, *parse.StringNode, *parse.NumberNode, *parse.BoolNode:
 			case *parse.IdentifierNode:
 				switch v.Ident {
-				case "eq", "ne", "lt", "le", "gt", "ge", "not", "and", "or", "len":
+				case "t", "tf", "tp", "eq", "ne", "lt", "le", "gt", "ge", "not", "and", "or", "len":
 				default:
 					return fmt.Errorf("template function %s unavailable", v.Ident)
 				}

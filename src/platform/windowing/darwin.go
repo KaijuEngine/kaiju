@@ -25,6 +25,8 @@ type cocoaWindow struct {
 	nextTouch     int64
 }
 type cocoaEvent struct {
+	text         string
+	repeat       bool
 	gesture      hid.GestureEvent
 	touchID      int64
 	touchPhase   hid.TouchAction
@@ -191,8 +193,14 @@ func (s *cocoaWindow) capture(e uintptr) {
 	case 10, 11, 12:
 		event.button = int32(uint16(send(e, "keyCode")))
 		event.down = kind == 10
-		if kind == 10 && byte(send(e, "isARepeat")) != 0 {
-			return
+		if kind == 10 {
+			event.repeat = byte(send(e, "isARepeat")) != 0
+			if send(e, "modifierFlags")&(1<<20|1<<18) == 0 {
+				event.text = dynlib.GoString(send(e, "characters"))
+			}
+			if event.repeat && event.text == "" {
+				return
+			}
 		}
 		if kind == 12 {
 			var bit uintptr

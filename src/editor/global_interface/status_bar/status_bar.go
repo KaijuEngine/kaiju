@@ -52,6 +52,24 @@ func (b *StatusBar) Initialize(host *engine.Host, logging *editor_logging.Loggin
 	b.logging = logging
 	b.outerInterface = outerInterface
 	b.uiMan.Init(host)
+	if err := b.loadDocument(); err != nil {
+		return err
+	}
+	b.bindToSlog()
+	return nil
+}
+
+func (b *StatusBar) RefreshLanguage() {
+	counts, entries := b.logCounts, b.entries
+	if err := b.loadDocument(); err != nil {
+		slog.Error("Refreshing status bar", "error", err)
+		return
+	}
+	b.logCounts, b.entries = counts, entries
+}
+
+func (b *StatusBar) loadDocument() error {
+	old := b.doc
 	var err error
 	b.doc, err = markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/status_bar.go.html",
 		nil, map[string]func(*document.Element){
@@ -73,8 +91,14 @@ func (b *StatusBar) Initialize(host *engine.Host, logging *editor_logging.Loggin
 			"copyLogs":           b.copyLogs,
 			"rightClickLogEntry": b.rightClickLogEntry,
 		})
+	if err != nil {
+		b.doc = old
+		return err
+	}
+	if old != nil {
+		old.Destroy()
+	}
 	b.setupUIReferences()
-	b.bindToSlog()
 	return err
 }
 

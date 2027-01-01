@@ -90,6 +90,9 @@ func (w *SettingsWorkspace) buildShortcutSections() []shortcutSectionData {
 			if name == "" {
 				name = workspace
 			}
+			if workspace == "stage" && w.Host != nil {
+				name = w.Host.Messages.Label("editor.stage", "Stage")
+			}
 			section = &shortcutSectionData{ID: workspace, Name: name}
 			sections[workspace] = section
 		}

@@ -18,7 +18,7 @@ func (dui *WorkspaceDetailsUI) resetGI(mesh string) {
 		block.SetAttribute("title", "Check how this mesh participates in a bake. Add a GI Contribution component to override automatic classification.")
 		field, _ := dui.doc.GetElementById("detailsGI")
 		field.SetAttribute("title", "Check participation and sample the material inputs on a static mesh.")
-		field.InnerLabel().SetText("Check contribution")
+		field.InnerLabel().SetText(field.UI.Host().Messages.Label("editor.contribute", "Check contribution"))
 	}
 }
 

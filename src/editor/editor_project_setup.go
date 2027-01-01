@@ -54,7 +54,7 @@ func (ed *Editor) retryNewProjectOverlay(err error) {
 	}
 	ed.projectSelected = false
 	cfg := ed.projectSelectConfig()
-	cfg.Error = err.Error()
+	cfg.Error = ed.host.Messages.Label("editor.noProject", "Could not open the project.") + " " + err.Error()
 	new_project.Show(ed.host, cfg)
 }
 
@@ -62,6 +62,7 @@ func (ed *Editor) retryNewProjectOverlay(err error) {
 // overlay, wiring the first-time popups checkbox to the persisted settings.
 func (ed *Editor) projectSelectConfig() new_project.Config {
 	return new_project.Config{
+		Language: ed.settings.Language, OnLanguage: ed.changeLauncherLanguage,
 		OnUpdates:      ed.showUpdates,
 		OnCreate:       ed.createProject,
 		OnOpen:         ed.openProject,

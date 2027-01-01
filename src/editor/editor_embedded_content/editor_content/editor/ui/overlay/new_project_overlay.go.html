@@ -6,8 +6,10 @@
 		<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 		<style>
 			body { z-index: 20; background-color: var(--base); }
-			#panel { width: 540px; overflow-y: auto; }
-			#panel.creating { width: 456px; }
+			.languageRow { width:100%; display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:5px 12px; }
+			#launcherLanguage { width:168px; height:24px; }
+			#panel { width: 600px; overflow-y: auto; }
+			#panel.creating { width: 510px; }
 			.hidden, .selecting .createOnly, .creating .selectOnly { display: none; }
 			.hero, .form, .recent, .list, .sectionHeader { position: relative; width: 100%; }
 			.hero { height: 144px; background-color: #271216; }
@@ -48,12 +50,12 @@
 			.recent:hover .icon { color: var(--hot); }
 			.projectName { width: 32%; font-weight: 600; }
 			.projectPath { flex: 1; min-width: 0; text-align: right; }
-			.openFolder { width: 122px; }
-			.newProject { width: 112px; }
+			.openFolder { width: 158px; }
+			.newProject { width: 145px; }
 			.tips { display: flex; align-items: center; gap: 5px; margin-left: auto; }
 			.inputCheck, .actionCheckLabel { cursor: pointer; }
 			.propertyRow input[type="text"].invalid { border-bottom: 1px solid var(--hot); }
-			.pick { width: 92px; }
+			.pick { width: 122px; }
 			.template { flex: 1; cursor: pointer; }
 			.template:hover { border-color: var(--hot); }
 			.templatePath { width: 100%; }
@@ -75,8 +77,8 @@
 			<div class="hero selectOnly{{if not .RecentProjects}} empty{{end}}">
 				<div class="edPanelTitle">
 					<img class="logo" src="editor/textures/icons/menu_bar_logo.png" />
-					<span>{{if .RecentProjects}}Last opened{{else}}Kaiju Engine{{end}}</span>
-					<button class="updates" onclick="editorUpdates">Editor updates</button>
+					<span>{{if .RecentProjects}}{{t "editor.last" "Last opened"}}{{else}}Kaiju Engine{{end}}</span>
+					<button class="updates" onclick="editorUpdates">{{t "editor.updates" "Editor updates"}}</button>
 				</div>
 				<img class="terrain" src="editor/textures/project_terrain.png" />
 				{{if .RecentProjects}}
@@ -84,20 +86,20 @@
 				<div class="title">{{.Label}}</div>
 				<div class="location projectLocation">{{.Path}}</div>
 				<div tabindex="0" class="button action resume primary" data-path="{{.Path}}" onclick="openRecentProject">
-					<span class="caption">Continue</span>
+					<span class="caption">{{t "editor.continue" "Continue"}}</span>
 					<span class="icon">&#xE5C8;</span>
 				</div>
-				<button class="icon removeRecent removeLast" title="Remove from recent projects" data-path="{{.Path}}" onclick="removeRecent">&#xE5CD;</button>
+				<button class="icon removeRecent removeLast" title="{{t "editor.forget" "Remove from recent projects"}}" data-path="{{.Path}}" onclick="removeRecent">&#xE5CD;</button>
 				{{end}}
 				{{else}}
-				<div class="title">Start a project</div>
-				<div class="location">Choose a project folder or start from scratch.</div>
+				<div class="title">{{t "editor.start" "Start a project"}}</div>
+				<div class="location">{{t "editor.intro" "Choose a project folder or start from scratch."}}</div>
 				{{end}}
 			</div>
 			{{if .RecentProjects}}
 			{{if gt (len .RecentProjects) 1}}
 			<div class="list selectOnly">
-				<div class="sectionHeader">Other recent projects</div>
+				<div class="sectionHeader">{{t "editor.recent" "Other recent projects"}}</div>
 				{{range slice .RecentProjects 1}}
 				<div class="recentRow">
 				<div tabindex="0" class="recent" data-path="{{.Path}}" onclick="openRecentProject">
@@ -105,7 +107,7 @@
 					<div class="projectName">{{.Label}}</div>
 					<div class="projectPath">{{.Path}}</div>
 				</div>
-				<button class="icon removeRecent" title="Remove from recent projects" data-path="{{.Path}}" onclick="removeRecent">&#xE5CD;</button>
+				<button class="icon removeRecent" title="{{t "editor.forget" "Remove from recent projects"}}" data-path="{{.Path}}" onclick="removeRecent">&#xE5CD;</button>
 				</div>
 				{{end}}
 			</div>
@@ -113,47 +115,48 @@
 			{{end}}
 			<div class="form createOnly">
 				<div class="edPanelTitle">
-					<button class="icon back" onclick="showProjects" title="Back to projects">&#xE5C4;</button>
-					<div class="modalTitle">New project</div>
+					<button class="icon back" onclick="showProjects" title="{{t "editor.backProjects" "Back to projects"}}">&#xE5C4;</button>
+					<div class="modalTitle">{{t "editor.newProject" "New project"}}</div>
 				</div>
 				<div class="modalFields">
-					<div class="propertyHeading fieldLabel">Project name</div>
+					<div class="propertyHeading fieldLabel">{{t "editor.projectName" "Project name"}}</div>
 					<div class="propertyRow">
-						<input id="nameInput" class="fullWidth" type="text" placeholder="Enter a name" />
+						<input id="nameInput" class="fullWidth" type="text" placeholder="{{t "editor.enterName" "Enter a name"}}" />
 					</div>
-					<div class="propertyHeading fieldLabel">Project folder</div>
+					<div class="propertyHeading fieldLabel">{{t "editor.projectFolder" "Project folder"}}</div>
 					<div class="propertyRow">
-						<input id="folder" class="folderInput" type="text" placeholder="Enter a folder path" />
-						<button class="pick" onclick="browse">Browse...</button>
+						<input id="folder" class="folderInput" type="text" placeholder="{{t "editor.enterPath" "Enter a folder path"}}" />
+						<button class="pick" onclick="browse">{{t "editor.browse" "Browse..."}}</button>
 					</div>
-					<div class="propertyHeading fieldLabel">Template (optional)</div>
+					<div class="propertyHeading fieldLabel">{{t "editor.template" "Template (optional)"}}</div>
 					<div class="propertyRow">
 						<div class="edInput template" onclick="selectTemplate">
-							<span id="templatePath" class="templatePath">No template</span>
+							<span id="templatePath" class="templatePath">{{t "editor.noneTemplate" "No template"}}</span>
 						</div>
-						<button id="chooseTemplateBtn" class="pick" onclick="selectTemplate">Choose ZIP...</button>
-						<button id="clearTemplateBtn" class="pick hidden" onclick="clearTemplate">Clear</button>
+						<button id="chooseTemplateBtn" class="pick" onclick="selectTemplate">{{t "editor.zip" "Choose ZIP..."}}</button>
+						<button id="clearTemplateBtn" class="pick hidden" onclick="clearTemplate">{{t "editor.clear" "Clear"}}</button>
 					</div>
 				</div>
 			</div>
-			<div id="errorBox" class="error{{if not .Error}} hidden{{end}}">{{if .Error}}{{.Error}}{{else}}Placeholder{{end}}</div>
+			<div id="errorBox" class="error{{if not .Error}} hidden{{end}}">{{if .Error}}{{.Error}}{{else}}&#x200B;{{end}}</div>
+			<div class="languageRow"><label for="launcherLanguage">{{t "editor.language" "Language"}}</label><select id="launcherLanguage" onchange="changeLanguage"></select></div>
 			<div class="modalFooter">
 				<div tabindex="0" class="button action openFolder selectOnly" onclick="openProject">
 					<span class="icon">&#xE2C8;</span>
-					<span class="caption">Open folder...</span>
+					<span class="caption">{{t "editor.openFolder" "Open folder..."}}</span>
 				</div>
 				<div tabindex="0" class="button action newProject selectOnly{{if not .RecentProjects}} primary{{end}}" onclick="showCreate">
 					<span class="icon">&#xE145;</span>
-					<span class="caption">New project</span>
+					<span class="caption">{{t "editor.newProject" "New project"}}</span>
 				</div>
 				<div class="tips">
 					<input id="showFirstTimePopups" class="inputCheck" type="checkbox" {{if .ShowFirstTimePopups}}checked="checked"{{end}} onchange="toggleFirstTimePopups" />
-					<label class="actionCheckLabel" for="showFirstTimePopups">Show first-time tips</label>
+					<label class="actionCheckLabel" for="showFirstTimePopups">{{t "editor.tips" "Show first-time tips"}}</label>
 				</div>
-				<button class="primary createBtn createOnly" onclick="createProject">Create project</button>
+				<button class="primary createBtn createOnly" onclick="createProject">{{t "editor.createProject" "Create project"}}</button>
 			</div>
 			<div id="loadingOverlay" class="loadingOverlay hidden">
-				<div class="loadingText">Loading...</div>
+				<div class="loadingText">{{t "editor.loading" "Loading..."}}</div>
 			</div>
 		</div>
 	</body>

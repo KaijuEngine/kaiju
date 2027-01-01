@@ -669,7 +669,11 @@ func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file
 	if _, err = content_database.SaveDocument(m.stageName, m.stageId, data, content_database.Stage{}, fs, cache); err != nil {
 		return err
 	}
-	slog.Info("Stage saved successfully")
+	message := "Stage saved successfully"
+	if m.host != nil {
+		message = m.host.Messages.Label("editor.saved", message)
+	}
+	slog.Info(message)
 	m.MarkContentSaved()
 	return nil
 }

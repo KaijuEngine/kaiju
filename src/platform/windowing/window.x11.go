@@ -24,7 +24,7 @@ var loadX11 = sync.OnceValue(func() error {
 		"libX11.so.6": `XInitThreads XGrabServer XUngrabServer XOpenDisplay XCloseDisplay XDefaultScreen XDefaultRootWindow XDisplayWidth
             XDisplayHeight XDisplayWidthMM XDisplayHeightMM XCreateSimpleWindow XDestroyWindow
             XMapRaised XRaiseWindow XSelectInput XInternAtom XSetWMProtocols XStoreName XPending
-            XQueryExtension XGetEventData XFreeEventData XNextEvent XNextRequest XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
+            XQueryExtension XGetEventData XFreeEventData XNextEvent XNextRequest XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XkbLookupKeySym XTranslateCoordinates
             XMoveWindow XMoveResizeWindow XResizeWindow XWarpPointer XGrabPointer XUngrabPointer XFlush XSendEvent XDefineCursor XFreeCursor
             XCreateBitmapFromData XCreatePixmapCursor XFreePixmap XChangeProperty XGetWindowProperty
             XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus XDeleteProperty`,
@@ -489,7 +489,14 @@ func (w *Window) poll() {
 		switch fields[0] {
 		case 2, 3:
 			key := dynlib.Call4(xlib["XkbKeycodeToKeysym"], s.d, uintptr(code), 0, 0)
-			w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{buttonId: int32(key), action: WindowEventButtonType(fields[0] - 1)})
+			w.nativeKeyboardButton(&KeyboardButtonWindowEvent{buttonId: int32(key), action: WindowEventButtonType(fields[0] - 1)})
+			if fields[0] == 2 && !w.scriptedInput && fields[20]&4 == 0 {
+				var sym uintptr
+				var used uint32
+				if dynlib.Call5(xlib["XkbLookupKeySym"], s.d, uintptr(code), uintptr(fields[20]), uintptr(unsafe.Pointer(&used)), uintptr(unsafe.Pointer(&sym))) != 0 {
+					w.Keyboard.CommitKeysym(sym)
+				}
+			}
 		case 4, 5:
 			if code >= 4 && code <= 7 {
 				// Core wheel buttons synthesized for a smooth XI2 scroll

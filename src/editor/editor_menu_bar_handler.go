@@ -79,10 +79,10 @@ func (ed *Editor) CreateNewStage() {
 	if ed.history.HasPendingChanges() {
 		ed.BlurInterface()
 		confirm_prompt.Show(ed.host, confirm_prompt.Config{
-			Title:       "Discard changes",
-			Description: "You have unsaved changes to your stage, would you like to discard them and create a new stage?",
-			ConfirmText: "Yes",
-			CancelText:  "No",
+			Title:       ed.host.Messages.Label("editor.discard", "Discard changes"),
+			Description: ed.host.Messages.Label("editor.discardAsk", "You have unsaved changes to your stage, would you like to discard them and create a new stage?"),
+			ConfirmText: ed.host.Messages.Label("editor.yes", "Yes"),
+			CancelText:  ed.host.Messages.Label("editor.no", "No"),
 			OnConfirm: func() {
 				ed.FocusInterface()
 				ed.stageView.StopInteractiveTool()
@@ -105,7 +105,11 @@ func (ed *Editor) SaveCurrentStage() {
 func (ed *Editor) SaveCurrentStageWithCallback(cb func(bool)) {
 	ed.saveForAction(func(err error) {
 		if err != nil && err != errSaveCancelled {
-			slog.Error("failed to save the current stage", "error", err)
+			message := "Failed to save the stage."
+			if ed.host != nil {
+				message = ed.host.Messages.Label("editor.saveFailed", message)
+			}
+			slog.Error(message, "error", err)
 		}
 		cb(err == nil)
 	})
@@ -134,11 +138,15 @@ func (ed *Editor) saveStageWithPrompt(done func(error)) {
 	}
 	ed.BlurInterface()
 	_, err := input_prompt.Show(ed.host, input_prompt.Config{
-		Title: "Name stage", Description: "What would you like to name your stage?",
-		Placeholder: "Stage name...", Value: "New Stage",
-		ConfirmText: "Save", CancelText: "Cancel",
+		Title: ed.host.Messages.Label("editor.stageName", "Name stage"), Description: ed.host.Messages.Label("editor.ask", "What would you like to name your stage?"),
+		Placeholder: ed.host.Messages.Label("editor.placeholder", "Stage name..."), Value: ed.host.Messages.Label("editor.newStage.label", "New Stage"),
+		ConfirmText: ed.host.Messages.Label("editor.save", "Save"), CancelText: ed.host.Messages.Label("editor.cancel", "Cancel"),
 		OnConfirm: func(name string) {
 			ed.FocusInterface()
+			if strings.TrimSpace(name) == "" {
+				done(errors.New(ed.host.Messages.Label("editor.emptyStage", "stage name cannot be empty")))
+				return
+			}
 			done(ed.saveStage(strings.TrimSpace(name)))
 		},
 		OnCancel: func() {

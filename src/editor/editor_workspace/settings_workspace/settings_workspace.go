@@ -105,6 +105,8 @@ func (w *SettingsWorkspace) IsRequired() bool    { return true }
 
 func (w *SettingsWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	host := ed.Host()
+	// uiData needs the catalog before InitializeWithUI creates the document.
+	w.Host = host
 	w.editor = ed
 	w.editorSettings = ed.Settings()
 	w.projectSettings = &ed.Project().Settings
@@ -369,6 +371,8 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		}
 		common_workspace.SetObjectValueFromUI(w.editorSettings, e)
 		switch path {
+		case "Language":
+			w.setHelp(w.Host.Messages.Label("editor.language", "Language"), w.Host.Messages.Label("editor.restart", "Applies after restarting the editor."))
 		case "StagePreview":
 			w.editor.StageView().SetPreviewPromptShown(false)
 		case "EditorCamera.ViewDistance":
@@ -592,8 +596,19 @@ func (w *SettingsWorkspace) uiData() settingsWorkspaceData {
 	if controller, ok := w.editor.(extensionController); ok {
 		w.extensions, problem = controller.LuaExtensions()
 	}
+	groups := editorGroups(w.editorSettings)
+	if host := w.Host; host != nil && host.Messages != nil {
+		for _, g := range groups {
+			for i, f := range g.Fields {
+				if f.Path == "Language" {
+					g.Fields[i].Label = host.Messages.Text("editor.language")
+					g.Fields[i].Help = host.Messages.Text("editor.restart")
+				}
+			}
+		}
+	}
 	return settingsWorkspaceData{
-		Editor:         inspectorPage{"editor", editorGroups(w.editorSettings)},
+		Editor:         inspectorPage{"editor", groups},
 		Project:        inspectorPage{"project", projectGroups(w.projectSettings)},
 		Plugins:        w.plugins,
 		Extensions:     w.extensions,

@@ -24,6 +24,26 @@ import (
 	"kaijuengine.com/engine"
 )
 
+// IntegrationLocalization uses the ordinary editor menus, shortcut dispatch
+// and save dialogs without reading or writing user preferences.
+func IntegrationLocalization(host *engine.Host, root string) (*Editor, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	ed.translateActions()
+	ed.logging.Initialize(host, host.LogStream)
+	ed.earlyLoadUI()
+	ed.workspaceOrder = []string{stage_workspace.ID, ui_workspace.ID}
+	ed.rebuildMenuBarTabs()
+	host.Updater.AddUpdate(func(float64) {
+		if ed.blurred == 0 && ed.currentWorkspace.ID() == stage_workspace.ID {
+			ed.processActionKeyBindings(&host.Window.Keyboard)
+		}
+	})
+	return ed, cleanup, nil
+}
+
 // IntegrationMeshTerrain opens a fresh document in an isolated editor.
 func IntegrationMeshTerrain(host *engine.Host, root string) (*Editor, *mesh_terrain_workspace.Workspace, mcp.Handler, func(), error) {
 	ed, cleanup, err := integrationEditor(host, root)

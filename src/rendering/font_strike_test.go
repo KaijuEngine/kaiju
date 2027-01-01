@@ -47,7 +47,7 @@ func TestStockTextStrikes(t *testing.T) {
 				for r := range font.letters {
 					// The loader synthesizes spaces. The shared Regular CSS
 					// archive covers a different set beyond printable ASCII.
-					if r <= ' ' || (face == FontRegular && r > '~') {
+					if r <= ' ' || r == '\u200b' || r == '\u202f' || r == '\u00a0' || (face == FontRegular && r > '~') {
 						continue
 					}
 					if _, ok := strike.glyphs[r]; !ok {

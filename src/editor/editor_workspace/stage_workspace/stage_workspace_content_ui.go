@@ -510,13 +510,16 @@ func (cui *WorkspaceContentUI) runFilter() {
 	if count == 1 {
 		caption = "1 asset"
 	}
+	if w.Host.Messages != nil {
+		caption = w.Host.Messages.Plural("editor.assets", count, nil)
+	}
 	cui.element("assetCount").InnerLabel().SetText(caption)
 	empty := cui.element("shelfEmpty")
 	empty.UI.SetVisibility(count == 0 && !cui.collapsed)
 	if count == 0 {
-		msg := "No matching assets"
+		msg := w.Host.Messages.Label("editor.noMatch", "No matching assets")
 		if len(entries) <= 1 {
-			msg = "Add files in the Content workspace to get started."
+			msg = w.Host.Messages.Label("editor.shelfEmpty", "Add files in the Content workspace to get started.")
 		}
 		empty.InnerLabel().SetText(msg)
 	}

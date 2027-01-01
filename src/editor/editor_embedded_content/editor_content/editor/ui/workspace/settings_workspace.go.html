@@ -170,31 +170,31 @@
 <body>
 	<div class="content">
 		<div class="sidebar">
-			<div class="edPanelTitle"><span class="icon">&#xE429;</span><span>Settings</span></div>
+			<div class="edPanelTitle"><span class="icon">&#xE429;</span><span>{{t "editor.settings" "Settings"}}</span></div>
 			<div class="edSearch inset">
-				<input type="text" id="settingsSearch" placeholder="Search settings" onchange="filterSettings" />
+				<input type="text" id="settingsSearch" placeholder="{{t "editor.settingsSearch" "Search settings"}}" onchange="filterSettings" />
 				<span class="icon">&#xE8B6;</span>
 			</div>
 			<div class="nav">
-				<div class="navItem" id="navProject" data-page="project" data-title="Project" data-help="Changes save when you leave Settings." onclick="showPage">
-					<span class="icon">&#xE2C7;</span><span>Project</span>
+				<div class="navItem" id="navProject" data-page="project" data-title="{{t "editor.project" "Project"}}" data-help="Changes save when you leave Settings." onclick="showPage">
+					<span class="icon">&#xE2C7;</span><span>{{t "editor.project" "Project"}}</span>
 				</div>
 				{{template "links" .Project}}
-				<div class="navItem" id="navInput" data-page="input" data-title="Input actions" data-scope="This project" onclick="showPage">
-					<span class="icon">&#xE021;</span><span>Input actions</span>
+				<div class="navItem" id="navInput" data-page="input" data-title="{{t "editor.inputActions" "Input actions"}}" data-scope="This project" onclick="showPage">
+					<span class="icon">&#xE021;</span><span>{{t "editor.inputActions" "Input actions"}}</span>
 				</div>
-				<div class="navItem" id="navEditor" data-page="editor" data-title="Editor" data-scope="All projects" data-help="These preferences apply to all projects." onclick="showPage">
-					<span class="icon">&#xE429;</span><span>Editor</span>
+				<div class="navItem" id="navEditor" data-page="editor" data-title="{{t "editor.editor" "Editor"}}" data-scope="{{t "editor.allProjects" "All projects"}}" data-help="These preferences apply to all projects." onclick="showPage">
+					<span class="icon">&#xE429;</span><span>{{t "editor.editor" "Editor"}}</span>
 				</div>
 				{{template "links" .Editor}}
-				<div class="navItem" id="navWorkspaces" data-page="workspace" data-title="Workspaces" data-scope="All projects" onclick="showPage">
-					<span class="icon">&#xE871;</span><span>Workspaces</span>
+				<div class="navItem" id="navWorkspaces" data-page="workspace" data-title="{{t "editor.workspaces" "Workspaces"}}" data-scope="{{t "editor.allProjects" "All projects"}}" onclick="showPage">
+					<span class="icon">&#xE871;</span><span>{{t "editor.workspaces" "Workspaces"}}</span>
 				</div>
-				<div class="navItem" id="navShortcuts" data-page="keyboard" data-title="Keyboard shortcuts" data-scope="All projects" onclick="showPage">
-					<span class="icon">&#xE312;</span><span>Shortcuts</span>
+				<div class="navItem" id="navShortcuts" data-page="keyboard" data-title="{{t "editor.keysTitle" "Keyboard shortcuts"}}" data-scope="{{t "editor.allProjects" "All projects"}}" onclick="showPage">
+					<span class="icon">&#xE312;</span><span>{{t "editor.shortcuts" "Shortcuts"}}</span>
 				</div>
-				<div class="navItem" id="navPlugins" data-page="plugin" data-title="Plugins" data-scope="Project and global" onclick="showPage">
-					<span class="icon">&#xE87B;</span><span>Plugins</span>
+				<div class="navItem" id="navPlugins" data-page="plugin" data-title="{{t "editor.plugins" "Plugins"}}" data-scope="Project and global" onclick="showPage">
+					<span class="icon">&#xE87B;</span><span>{{t "editor.plugins" "Plugins"}}</span>
 				</div>
 			</div>
 		</div>
@@ -202,7 +202,7 @@
 			<div id="settingsScroll">
 				<div class="inner">
 					<div class="toolbar">
-						<div id="pageTitle">Project</div>
+						<div id="pageTitle">{{t "editor.project" "Project"}}</div>
 						<div id="scope">This project</div>
 					</div>
 					<div id="noResults" class="hint">No settings found. Try “camera” or “stage”.</div>
@@ -290,17 +290,17 @@
 					</div>
 					<div class="page" id="keyboardSettingsBox">
 						<div class="toolbar actionRow" title="Reset restores all default shortcuts. Export writes your bindings to a JSON file. Import replaces your shortcut profile with one from a file.">
-							<div class="toolbarText">Shortcut profile</div>
-							<button onclick="resetShortcuts">Reset</button>
-							<button onclick="exportShortcuts">Export</button>
-							<button onclick="importShortcuts">Import</button>
+							<div class="toolbarText">{{t "editor.profile" "Shortcut profile"}}</div>
+							<button onclick="resetShortcuts">{{t "editor.resetKeys" "Reset"}}</button>
+							<button onclick="exportShortcuts">{{t "editor.exportKeys" "Export"}}</button>
+							<button onclick="importShortcuts">{{t "editor.importKeys" "Import"}}</button>
 						</div>
 						{{range $s := .Shortcuts}}
 						<div class="shortcutSection">
 							<div class="subheading">{{$s.Name}}</div>
 							<div class="shortcutList">
 								{{range $r := $s.Rows}}
-								<div class="shortcutRow" title="{{if $r.Description}}{{$r.Description}}{{else}}Assigns a shortcut to {{$r.Label}}.{{end}} Click a shortcut to replace it. Use + to add, × to clear or the arrow to restore defaults." data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
+								<div class="shortcutRow" title="{{if $r.Description}}{{$r.Description}}{{else}}Assigns a shortcut to {{$r.Label}}.{{end}} {{t "editor.keysHelp" "Click a shortcut to replace it. Use + to add, × to clear or the arrow to restore defaults."}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
 									<div class="action">
 										<div class="actionName">{{$r.Label}}</div>
 										<div class="actionId">{{$r.Action}}</div>
@@ -312,8 +312,8 @@
 										<button class="shortcutKeyButton shortcutBindingButton shortcutUnset" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">No shortcut</button>
 										{{end}}
 										<button class="icon shortcutAddButton" title="Add shortcut" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">&#xE145;</button>
-										<button class="icon shortcutClearButton" title="Clear shortcuts" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="clearShortcut">&#xE5CD;</button>
-										<button class="icon" title="Restore default shortcuts for this action" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="resetShortcut">&#xE166;</button>
+										<button class="icon shortcutClearButton" title="{{t "editor.clearKeys" "Clear shortcuts"}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="clearShortcut">&#xE5CD;</button>
+										<button class="icon" title="{{t "editor.restoreKeys" "Restore default shortcuts for this action"}}" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="resetShortcut">&#xE166;</button>
 									</div>
 								</div>
 								{{end}}

@@ -3,6 +3,7 @@ package settings_workspace
 import (
 	"bytes"
 	"html/template"
+	"path"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/localization"
 )
 
 func TestSettingsRowTooltips(t *testing.T) {
@@ -28,7 +30,7 @@ func TestSettingsRowTooltips(t *testing.T) {
 			{Config: editor_plugin.PluginConfig{Name: "Git", GitModule: "example.com/plugin"}},
 		},
 	}
-	page, err := template.ParseFiles("../../editor_embedded_content/editor_content/" + uiFile)
+	page, err := template.New(path.Base(uiFile)).Funcs((*localization.Messages)(nil).TemplateFuncs()).ParseFiles("../../editor_embedded_content/editor_content/" + uiFile)
 	if err != nil {
 		t.Fatal(err)
 	}

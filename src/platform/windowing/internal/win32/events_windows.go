@@ -15,6 +15,7 @@ const (
 	MouseScroll
 	MouseButton
 	Key
+	Text
 	Gamepad
 	DPIChanged
 	Touch

@@ -11,10 +11,10 @@
 	<div id="contentArea">
 		<div class="shelfBar edPanelTitle">
 			<div class="shelfTitle" onclick="toggleShelf" title="Toggle content shelf">
-				<span class="icon accent">&#xE2C8;</span><span>Content</span><span id="shelfArrow" class="icon">&#xE5CF;</span>
+				<span class="icon accent">&#xE2C8;</span><span>{{t "editor.content" "Content"}}</span><span id="shelfArrow" class="icon">&#xE5CF;</span>
 			</div>
 			<span class="assetCount" id="assetCount">0 assets</span>
-			<div class="edSearch" title="Search asset names and paths. Add filters such as type:Mesh or missing:true to narrow the results."><input id="shelfSearch" type="text" placeholder="Search content" onchange="inputFilter" /><span class="icon">&#xE8B6;</span></div>
+			<div class="edSearch" title="Search asset names and paths. Add filters such as type:Mesh or missing:true to narrow the results."><input id="shelfSearch" type="text" placeholder="{{t "editor.shelf" "Search content"}}" onchange="inputFilter" /><span class="icon">&#xE8B6;</span></div>
 			<button class="icon" id="clearShelfFilters" title="Clear search and all included and excluded filters" onclick="clearFilters">&#xE5CD;</button>
 			<button class="icon" id="filterToggle" title="Filter by type or tag" onclick="toggleFilters">&#xE152;</button>
 			<div class="views">
@@ -25,13 +25,13 @@
 		<div id="contentPreviewArea">
 			<div id="entryTemplate" group="entry" class="entry" ondblclick="dblClickEntry" ondragstart="entryDragStart" onmouseenter="entryMouseEnter" onmouseleave="entryMouseLeave" onmousemove="entryMouseMove" onrightclick="rightClickContent">
 				<img class="preview" src="editor/textures/icons/file.png" />
-				<div class="entryLabel">Name...</div>
+				<div class="entryLabel">{{t "editor.namePlaceholder" "Name..."}}</div>
 				<span class="icon typeThumb">&#xE24D;</span>
 				<span class="meshExpand" onclick="toggleMeshEntry">+</span>
-				<span class="typeLabel">Mesh</span>
+				<span class="typeLabel">{{t "editor.mesh" "Mesh"}}</span>
 			</div>
 		</div>
-		<div id="shelfEmpty">No matching assets</div>
+		<div id="shelfEmpty">{{t "editor.noMatch" "No matching assets"}}</div>
 		<div id="contentResize" class="stageResize"></div>
 	</div>
 	<div id="filterArea" onmiss="closeFilters">

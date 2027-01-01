@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"kaijuengine.com/automation/session"
@@ -135,9 +136,17 @@ func (b *MenuBar) renderDocument() error {
 	}
 	tplData := menuBarTemplateData{
 		ShowGrid:      b.handler.Settings().ShowGrid,
-		WorkspaceTabs: b.tabs,
+		WorkspaceTabs: append([]WorkspaceTab(nil), b.tabs...),
 		ActiveTabID:   b.activeTabID,
 		ToolGroups:    b.toolGroups(),
+	}
+	for i, tab := range tplData.WorkspaceTabs {
+		switch tab.ID {
+		case "stage":
+			tplData.WorkspaceTabs[i].DisplayName = b.host.Messages.Label("editor.stage", "Stage")
+		case "settings":
+			tplData.WorkspaceTabs[i].DisplayName = b.host.Messages.Label("editor.settings", "Settings")
+		}
 	}
 	doc, err := markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/menu_bar.go.html",
 		tplData, map[string]func(*document.Element){
@@ -274,7 +283,7 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	if pop.Attribute("id") == "editPopup" {
 		if history, ok := b.handler.(interface{ HistoryLabels() (string, string) }); ok {
 			undo, redo := history.HistoryLabels()
-			for id, label := range map[string]string{"menuUndo": "Undo " + undo, "menuRedo": "Redo " + redo} {
+			for id, label := range map[string]string{"menuUndo": b.host.Messages.Label("editor.undo", "Undo") + " " + undo, "menuRedo": b.host.Messages.Label("editor.redo", "Redo") + " " + redo} {
 				entry, _ := b.doc.GetElementById(id)
 				entry.InnerLabel().SetText(label)
 			}
@@ -282,9 +291,9 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	}
 	if pop.Attribute("id") == "filePopup" {
 		entry, _ := b.doc.GetElementById("projectEngine")
-		label := "Project engine..."
+		label := b.host.Messages.Label("editor.projectEngine", "Project engine...")
 		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
-			label = "Project engine (" + cfg.Mode + ")..."
+			label = strings.TrimSuffix(label, "...") + " (" + cfg.Mode + ")..."
 		}
 		entry.InnerLabel().SetText(label)
 	}
@@ -292,9 +301,9 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 		display, _ := b.doc.GetElementById("viewportDisplay")
 		display.UI.SetVisibility(b.handler.StageView().OnOpenDisplay != nil)
 		grid, _ := b.doc.GetElementById("toggleGrid")
-		label := "Show Grid"
+		label := b.host.Messages.Label("editor.showGrid", "Show Grid")
 		if b.handler.StageView().IsGridVisible() {
-			label = "Hide Grid"
+			label = b.host.Messages.Label("editor.hideGrid", "Hide Grid")
 		}
 		grid.InnerLabel().SetText(label)
 	}
@@ -462,7 +471,7 @@ func (b *MenuBar) applyRunStageProgress() {
 	if b.runStageLabel == "" {
 		b.doc.SetElementClasses(button)
 		icon.InnerLabel().SetText("\ue037")
-		label.InnerLabel().SetText("Run stage")
+		label.InnerLabel().SetText(b.host.Messages.Label("editor.run", "Run stage"))
 	} else {
 		b.doc.SetElementClasses(button, "busy")
 		icon.InnerLabel().SetText("\ue88b")
@@ -656,9 +665,9 @@ func (b *MenuBar) clickToggleGrid(e *document.Element) {
 	b.handler.SetGridVisible(visible)
 	if lbl := e.InnerLabel(); lbl != nil {
 		if visible {
-			lbl.SetText("Hide Grid")
+			lbl.SetText(b.host.Messages.Label("editor.hideGrid", "Hide Grid"))
 		} else {
-			lbl.SetText("Show Grid")
+			lbl.SetText(b.host.Messages.Label("editor.showGrid", "Show Grid"))
 		}
 	}
 	b.hidePopups()

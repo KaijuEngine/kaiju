@@ -211,7 +211,13 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 	fb.crumbs.Children[0].UI.Hide()
 	fb.openFolder(data.CurrentPath)
 	updateId := host.Updater.AddUpdate(fb.update)
-	keyCallbackId := host.Window.Keyboard.AddKeyCallback(fb.onKeyboardType)
+	keyCallbackId := host.Window.Keyboard.AddTextKeyCallback(fb.onKeyboardType, func(text string) {
+		if !fb.inInputOverlay && !fb.editingPath && !fb.uiMan.Group.HasRequests() {
+			for _, r := range text {
+				fb.typeRune(r)
+			}
+		}
+	})
 	fb.doc.Elements[0].UI.Entity().OnDestroy.Add(func() {
 		fb.uiMan.Host.Updater.RemoveUpdate(&updateId)
 		fb.uiMan.Host.Window.Keyboard.RemoveKeyCallback(keyCallbackId)
@@ -234,10 +240,16 @@ func (fb *FileBrowser) onKeyboardType(keyId int, keyState hid.KeyState) {
 	if fb.uiMan.Group.HasRequests() {
 		return
 	}
+	if host.Window.Keyboard.NativeText() {
+		return
+	}
 	r := host.Localization.KeyToRune(&host.Window.Keyboard, keyId)
 	if r == 0 {
 		return
 	}
+	fb.typeRune(r)
+}
+func (fb *FileBrowser) typeRune(r rune) {
 	current := -1
 	if len(fb.selected) > 0 {
 		// Child zero is the hidden row template.

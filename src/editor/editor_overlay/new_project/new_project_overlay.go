@@ -34,7 +34,9 @@ type NewProject struct {
 }
 
 type Config struct {
-	OnUpdates func(resume func())
+	Language   string
+	OnLanguage func(string) error
+	OnUpdates  func(resume func())
 	// OnCreate will be called when the "Create" button is clicked, it will
 	// return the name that the developer typed in and the path they selected.
 	OnCreate func(name, path, templatePath string, close func())
@@ -91,6 +93,7 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 					np.config.OnUpdates(np.Resume)
 				}
 			},
+			"changeLanguage":        np.changeLanguage,
 			"showCreate":            np.showCreate,
 			"showProjects":          np.showProjects,
 			"openProject":           np.openProject,
@@ -107,6 +110,18 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 		return np, err
 	}
 	np.panel, _ = np.doc.GetElementById("panel")
+	if el, ok := np.doc.GetElementById("launcherLanguage"); ok {
+		sel := el.UI.ToSelect()
+		sel.AddOption(host.Messages.Label("editor.system", "System"), "")
+		idx := 0
+		for i, l := range host.Messages.Languages() {
+			sel.AddOption(l.Name, l.Tag)
+			if l.Tag == config.Language {
+				idx = i + 1
+			}
+		}
+		sel.PickOptionWithoutEvent(idx)
+	}
 	np.nameInput, _ = np.doc.GetElementById("nameInput")
 	np.folder, _ = np.doc.GetElementById("folder")
 	np.templatePathElm, _ = np.doc.GetElementById("templatePath")
@@ -130,6 +145,47 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 	}
 
 	return np, err
+}
+
+// Rebuild outside the change callback. The old DOM still owns the event.
+func (np *NewProject) changeLanguage(el *document.Element) {
+	tag := el.UI.ToSelect().Value()
+	if np.config.OnLanguage == nil || tag == np.config.Language {
+		return
+	}
+	np.Pause()
+	host := np.uiMan.Host
+	host.RunNextFrame(func() {
+		cfg := np.config
+		if err := cfg.OnLanguage(tag); err != nil {
+			np.Resume()
+			np.showError(err.Error())
+			return
+		}
+		cfg.Language = tag
+		next, err := Show(host, cfg)
+		if err != nil {
+			np.Resume()
+			np.showError(err.Error())
+			return
+		}
+		if np.panel.HasClass("creating") {
+			next.showCreate(nil)
+			next.nameInput.UI.ToInput().SetTextWithoutEvent(np.nameInput.UI.ToInput().Text())
+			next.folder.UI.ToInput().SetTextWithoutEvent(np.folder.UI.ToInput().Text())
+			if !np.errorBox.HasClass("hidden") && (np.nameInput.HasClass("invalid") || np.folder.HasClass("invalid")) {
+				// Only revalidate an incomplete form. Never submit on a language change.
+				if np.nameInput.UI.ToInput().Text() == "" || np.folder.UI.ToInput().Text() == "" {
+					next.createProject(nil)
+				}
+			}
+			if np.templatePath != "" {
+				next.setTemplate(np.templatePath)
+			}
+		}
+		np.Close()
+		np.uiMan.Shutdown()
+	})
 }
 
 func (np *NewProject) Pause()  { np.uiMan.DisableUpdate() }
@@ -163,22 +219,26 @@ func (np *NewProject) selectTemplate(e *document.Element) {
 	defer tracing.NewRegion("NewProject.selectTemplate").End()
 	np.uiMan.DisableUpdate()
 	file_browser.Show(np.uiMan.Host, file_browser.Config{
-		OnlyFiles: true,
+		Title: np.uiMan.Host.Messages.Label("editor.fileSelect", "Select a file"), OnlyFiles: true,
 		ExtFilter: []string{".zip"},
 		OnConfirm: func(paths []string) {
 			np.uiMan.EnableUpdate()
-			np.templatePath = paths[0]
-			np.templatePathElm.InnerLabel().SetText(filepath.Base(np.templatePath))
-			np.doc.SetElementClassesWithoutApply(np.chooseTemplateBtn, "pick", "hidden")
-			np.doc.SetElementClasses(np.clearTemplateBtn, "pick")
+			np.setTemplate(paths[0])
 		}, OnCancel: np.uiMan.EnableUpdate,
 	})
+}
+
+func (np *NewProject) setTemplate(path string) {
+	np.templatePath = path
+	np.templatePathElm.InnerLabel().SetText(filepath.Base(path))
+	np.doc.SetElementClassesWithoutApply(np.chooseTemplateBtn, "pick", "hidden")
+	np.doc.SetElementClasses(np.clearTemplateBtn, "pick")
 }
 
 func (np *NewProject) clearTemplate(e *document.Element) {
 	defer tracing.NewRegion("NewProject.clearTemplate").End()
 	np.templatePath = ""
-	np.templatePathElm.InnerLabel().SetText("No template")
+	np.templatePathElm.InnerLabel().SetText(np.uiMan.Host.Messages.Label("editor.noneTemplate", "No template"))
 	np.doc.SetElementClassesWithoutApply(np.chooseTemplateBtn, "pick")
 	np.doc.SetElementClasses(np.clearTemplateBtn, "pick", "hidden")
 }
@@ -192,7 +252,7 @@ func (np *NewProject) showFolderPick(isOpen bool) {
 	defer tracing.NewRegion("NewProject.showFolderPick").End()
 	np.uiMan.DisableUpdate()
 	file_browser.Show(np.uiMan.Host, file_browser.Config{
-		OnlyFolders: true,
+		Title: np.uiMan.Host.Messages.Label("editor.folderSelect", "Select a folder"), OnlyFolders: true,
 		OnConfirm: func(paths []string) {
 			np.uiMan.EnableUpdate()
 			if isOpen {
@@ -216,17 +276,17 @@ func (np *NewProject) createProject(e *document.Element) {
 	if name == "" && folder == "" {
 		np.doc.SetElementClasses(np.nameInput, "fullWidth", "invalid")
 		np.doc.SetElementClasses(np.folder, "folderInput", "invalid")
-		np.showError("Project name and folder cannot be empty.")
+		np.showError(np.uiMan.Host.Messages.Label("editor.missingBoth", "Project name and folder cannot be empty."))
 		return
 	}
 	if name == "" {
 		np.doc.SetElementClasses(np.nameInput, "fullWidth", "invalid")
-		np.showError("Project name was not set.")
+		np.showError(np.uiMan.Host.Messages.Label("editor.missingName", "Project name was not set."))
 		return
 	}
 	if folder == "" {
 		np.doc.SetElementClasses(np.folder, "folderInput", "invalid")
-		np.showError("Project folder was not set.")
+		np.showError(np.uiMan.Host.Messages.Label("editor.missingFolder", "Project folder was not set."))
 		return
 	}
 	if np.loadingOverlay != nil {

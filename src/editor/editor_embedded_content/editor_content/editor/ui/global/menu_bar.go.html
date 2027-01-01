@@ -24,7 +24,7 @@
 			#runStage { display: none; }
 			.stageMenu #runStage {
 				display: flex; align-items: center; justify-content: center; gap: 5px;
-				width: 112px; height: 23px; margin-left: auto;
+				width: 161px; height: 23px; margin-left: auto;
 				background-color: var(--red); border: none; border-radius: var(--radius); color: white; cursor: pointer;
 				padding: 0 8px;
 			}
@@ -38,7 +38,7 @@
 			}
 			.popup {
 				position: absolute; top: var(--ed-menu-bar-height);
-				width: 270px; max-width: 100vw; max-height: calc(100vh - var(--ed-menu-bar-height)); overflow-y: auto;
+				width: 326px; max-width: 100vw; max-height: calc(100vh - var(--ed-menu-bar-height)); overflow-y: auto;
 				background-color: var(--header); border: 1px solid var(--edge);
 				border-radius: var(--radius); padding: 3px;
 			}
@@ -53,77 +53,77 @@
 	<body id="menu" class="{{if eq .ActiveTabID "stage"}}stageMenu{{end}}">
 		<div class="bar">
 			<img class="logo" src="editor/textures/icons/menu_bar_logo.png" data-target="logoPopup" onclick="clickLogo" onmouseenter="hoverMenuTarget" />
-			<span class="menuEntry" data-target="filePopup" onclick="clickFile" onmouseenter="hoverMenuTarget">File</span>
-			<span class="menuEntry" data-target="editPopup" onclick="clickEdit" onmouseenter="hoverMenuTarget">Edit</span>
-			<span class="menuEntry" data-target="createPopup" onclick="clickCreate" onmouseenter="hoverMenuTarget">Create</span>
-			<span class="menuEntry" data-target="viewPopup" onclick="clickView" onmouseenter="hoverMenuTarget">View</span>
-			{{if .ToolGroups}}<span class="menuEntry" data-target="toolsPopup" onclick="clickTools" onmouseenter="hoverMenuTarget">Tools</span>{{end}}
-			<span class="menuEntry" data-target="helpPopup" onclick="clickHelp" onmouseenter="hoverMenuTarget">Help</span>
+			<span class="menuEntry" data-target="filePopup" onclick="clickFile" onmouseenter="hoverMenuTarget">{{t "editor.file" "File"}}</span>
+			<span class="menuEntry" data-target="editPopup" onclick="clickEdit" onmouseenter="hoverMenuTarget">{{t "editor.edit" "Edit"}}</span>
+			<span class="menuEntry" data-target="createPopup" onclick="clickCreate" onmouseenter="hoverMenuTarget">{{t "editor.create" "Create"}}</span>
+			<span class="menuEntry" data-target="viewPopup" onclick="clickView" onmouseenter="hoverMenuTarget">{{t "editor.view" "View"}}</span>
+			{{if .ToolGroups}}<span class="menuEntry" data-target="toolsPopup" onclick="clickTools" onmouseenter="hoverMenuTarget">{{t "editor.tools" "Tools"}}</span>{{end}}
+			<span class="menuEntry" data-target="helpPopup" onclick="clickHelp" onmouseenter="hoverMenuTarget">{{t "editor.help" "Help"}}</span>
 			{{range .WorkspaceTabs}}<span id="tab_{{.ID}}" data-workspace-id="{{.ID}}" group="tabs" class="workspaceTab{{if eq .ID $.ActiveTabID}} tabSelected{{end}}" onclick="clickWorkspace" onmouseenter="hoverWorkspace">{{.DisplayName}}</span>{{end}}
-			<div id="runStage" onclick="clickRunCurrentStage"><span id="runStageIcon" class="icon">&#xE037;</span><span id="runStageLabel">Run stage</span></div>
+			<div id="runStage" onclick="clickRunCurrentStage"><span id="runStageIcon" class="icon">&#xE037;</span><span id="runStageLabel">{{t "editor.run" "Run stage"}}</span></div>
 		</div>
 		<div id="logoPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickAbout">About Kaiju Engine</div>
-			<div class="popupEntry" onclick="clickJoinMailingList">Mailing List</div>
-			<div class="popupEntry" onclick="clickCreatePluginProject">Create plugin project</div>
-			<div class="popupEntry" onclick="clickCloseEditor">Close Editor</div>
+			<div class="popupEntry" onclick="clickAbout">{{t "editor.about" "About Kaiju Engine"}}</div>
+			<div class="popupEntry" onclick="clickJoinMailingList">{{t "editor.mail" "Mailing List"}}</div>
+			<div class="popupEntry" onclick="clickCreatePluginProject">{{t "editor.plugin" "Create plugin project"}}</div>
+			<div class="popupEntry" onclick="clickCloseEditor">{{t "editor.exit" "Close Editor"}}</div>
 		</div>
 		<div id="filePopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickNewStage">New stage</div>
-			<div class="popupEntry" onclick="clickOpenStage">Open stage <span class="shortcut" group="menuShortcuts" data-binding="editor.openStage">&#x200B;</span></div>
-			<div class="popupEntry" onclick="clickSaveStage">Save stage <span class="shortcut" group="menuShortcuts" data-binding="editor.saveStage">&#x200B;</span></div>
-			<div class="popupEntry" onclick="clickAction" data-action="editor.saveAll">Save all <span class="shortcut" group="menuShortcuts" data-binding="editor.saveAll">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickNewStage">{{t "editor.newStage.label" "New stage"}}</div>
+			<div class="popupEntry" onclick="clickOpenStage">{{t "editor.openStage.label" "Open stage"}} <span class="shortcut" group="menuShortcuts" data-binding="editor.openStage">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickSaveStage">{{t "editor.saveStage.label" "Save stage"}} <span class="shortcut" group="menuShortcuts" data-binding="editor.saveStage">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.saveAll">{{t "editor.saveAll.label" "Save all"}} <span class="shortcut" group="menuShortcuts" data-binding="editor.saveAll">&#x200B;</span></div>
 			<hr />
-			<div class="popupEntry" onclick="clickOpenCodeEditor">Open code editor</div>
-			<div class="popupEntry" id="projectEngine" onclick="clickProjectEngine">Project engine...</div>
+			<div class="popupEntry" onclick="clickOpenCodeEditor">{{t "editor.code" "Open code editor"}}</div>
+			<div class="popupEntry" id="projectEngine" onclick="clickProjectEngine">{{t "editor.projectEngine" "Project engine..."}}</div>
 			<hr />
-			<div class="popupEntry" id="openBuild" onclick="clickAction" data-action="editor.openBuild">Build... <span class="shortcut" group="menuShortcuts" id="buildShortcut" data-binding="editor.openBuild">&#x200B;</span></div>
-			<div class="popupEntry" onclick="clickRunCurrentStage">Run current stage <span class="shortcut" group="menuShortcuts" data-binding="editor.runCurrentStage">&#x200B;</span></div>
-			<div class="popupEntry" onclick="clickRunPlaytest" title="Run a Lua route from the project's Playtest folder">Run playtest</div>
-			<div class="popupEntry" onclick="clickAction" data-action="editor.validateAuthoring" title="Check editable materials, components, assets and Stage references. Click the status bar for details.">Validate authoring</div>
-			<div class="popupEntry" onclick="clickAction" data-action="editor.openPlaytestResults">Open playtest results</div>
+			<div class="popupEntry" id="openBuild" onclick="clickAction" data-action="editor.openBuild">{{t "editor.build" "Build..."}} <span class="shortcut" group="menuShortcuts" id="buildShortcut" data-binding="editor.openBuild">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickRunCurrentStage">{{t "editor.runCurrentStage.label" "Run current stage"}} <span class="shortcut" group="menuShortcuts" data-binding="editor.runCurrentStage">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickRunPlaytest" title="{{t "editor.playtestTip" "Run a Lua route from the project's Playtest folder"}}">{{t "editor.playtest" "Run playtest"}}</div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.validateAuthoring" title="{{t "editor.checkTip" "Check editable materials, components, assets and Stage references. Click the status bar for details."}}">{{t "editor.validate" "Validate authoring"}}</div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.openPlaytestResults">{{t "editor.results" "Open playtest results"}}</div>
 			<hr />
-			<div class="popupEntry" onclick="clickExportProject">Export project template...</div>
+			<div class="popupEntry" onclick="clickExportProject">{{t "editor.export" "Export project template..."}}</div>
 		</div>
 		<div id="editPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickAction" data-action="editor.openActionPalette">Action palette <span class="shortcut" group="menuShortcuts" data-binding="editor.openActionPalette">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.openActionPalette">{{t "editor.palette" "Action palette"}} <span class="shortcut" group="menuShortcuts" data-binding="editor.openActionPalette">&#x200B;</span></div>
 			<hr />
-			<div class="popupEntry" id="menuUndo" onclick="clickAction" data-action="editor.undo">Undo <span class="shortcut" group="menuShortcuts" data-binding="editor.undo">&#x200B;</span></div>
-			<div class="popupEntry" id="menuRedo" onclick="clickAction" data-action="editor.redo">Redo <span class="shortcut" group="menuShortcuts" data-binding="editor.redo">&#x200B;</span></div>
-			<div class="popupEntry" onclick="clickDuplicate">Duplicate <span class="shortcut" group="menuShortcuts" data-binding="stage.duplicateSelection">&#x200B;</span></div>
+			<div class="popupEntry" id="menuUndo" onclick="clickAction" data-action="editor.undo">{{t "editor.undo" "Undo"}} <span class="shortcut" group="menuShortcuts" data-binding="editor.undo">&#x200B;</span></div>
+			<div class="popupEntry" id="menuRedo" onclick="clickAction" data-action="editor.redo">{{t "editor.redo" "Redo"}} <span class="shortcut" group="menuShortcuts" data-binding="editor.redo">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickDuplicate">{{t "editor.duplicate" "Duplicate"}} <span class="shortcut" group="menuShortcuts" data-binding="stage.duplicateSelection">&#x200B;</span></div>
 		</div>
 		<div id="createPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickCreateTemplate">Template selected <span class="shortcut" group="menuShortcuts" data-binding="stage.createTemplate">&#x200B;</span></div>
-			<div class="popupEntry" onclick="clickCreateEntityData">Gameplay component...</div>
-			<div class="popupEntry" onclick="clickCreateHtmlUi">HTML UI</div>
-			<div class="popupEntry" onclick="clickCreateCssStylesheet">CSS Stylesheet</div>
+			<div class="popupEntry" onclick="clickCreateTemplate">{{t "editor.templateSelected" "Template selected"}} <span class="shortcut" group="menuShortcuts" data-binding="stage.createTemplate">&#x200B;</span></div>
+			<div class="popupEntry" onclick="clickCreateEntityData">{{t "editor.component" "Gameplay component..."}}</div>
+			<div class="popupEntry" onclick="clickCreateHtmlUi">{{t "editor.html" "HTML UI"}}</div>
+			<div class="popupEntry" onclick="clickCreateCssStylesheet">{{t "editor.css" "CSS Stylesheet"}}</div>
 			<hr />
-			<div class="popupEntry" onclick="clickDistanceChain">Connect selected as distance chain</div>
-			<div class="popupEntry" onclick="clickRope">Connect selected as rope</div>
-			<div class="popupEntry" onclick="clickHingeChain">Connect selected as hinge chain</div>
+			<div class="popupEntry" onclick="clickDistanceChain">{{t "editor.distance" "Connect selected as distance chain"}}</div>
+			<div class="popupEntry" onclick="clickRope">{{t "editor.rope" "Connect selected as rope"}}</div>
+			<div class="popupEntry" onclick="clickHingeChain">{{t "editor.hinge" "Connect selected as hinge chain"}}</div>
 			<hr />
-			<div class="popupEntry" onclick="clickNewCamera">Camera</div>
-			<div class="popupEntry" onclick="clickNewEntity">Entity</div>
-			<div class="popupEntry" onclick="clickNewLight">Light</div>
-			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnMusic">Music</div>
-			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnSound">Sound</div>
+			<div class="popupEntry" onclick="clickNewCamera">{{t "editor.camera" "Camera"}}</div>
+			<div class="popupEntry" onclick="clickNewEntity">{{t "editor.entity" "Entity"}}</div>
+			<div class="popupEntry" onclick="clickNewLight">{{t "editor.light" "Light"}}</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnMusic">{{t "editor.music" "Music"}}</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnSound">{{t "editor.sound" "Sound"}}</div>
 			<hr />
-			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnReference">Stage Reference</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnReference">{{t "editor.reference" "Stage Reference"}}</div>
 			<hr />
-			<div class="popupEntry" onclick="clickCreateSphere">Sphere</div>
-			<div class="popupEntry" onclick="clickCreateCube">Cube (texturable)</div>
-			<div class="popupEntry" onclick="clickCreateCapsule">Capsule</div>
-			<div class="popupEntry" onclick="clickCreatePlane">Plane</div>
-			<div class="popupEntry" onclick="clickCreateCylinder">Cylinder</div>
-			<div class="popupEntry" onclick="clickCreateCone">Cone</div>
-			<div class="popupEntry" onclick="clickCreateArrow">Arrow</div>
+			<div class="popupEntry" onclick="clickCreateSphere">{{t "editor.sphere" "Sphere"}}</div>
+			<div class="popupEntry" onclick="clickCreateCube">{{t "editor.cube" "Cube (texturable)"}}</div>
+			<div class="popupEntry" onclick="clickCreateCapsule">{{t "editor.capsule" "Capsule"}}</div>
+			<div class="popupEntry" onclick="clickCreatePlane">{{t "editor.plane" "Plane"}}</div>
+			<div class="popupEntry" onclick="clickCreateCylinder">{{t "editor.cylinder" "Cylinder"}}</div>
+			<div class="popupEntry" onclick="clickCreateCone">{{t "editor.cone" "Cone"}}</div>
+			<div class="popupEntry" onclick="clickCreateArrow">{{t "editor.arrow" "Arrow"}}</div>
 		</div>
 		<div id="viewPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickAction" data-action="stage.checkReferences">Check Stage References</div>
-			<div class="popupEntry" id="toggleGrid" onclick="clickToggleGrid">{{if .ShowGrid}}Hide Grid{{else}}Show Grid{{end}}</div>
-			<div class="popupEntry" id="viewportDisplay" onclick="clickViewportDisplay">Viewport Display</div>
-			<div class="popupEntry" onclick="clickAction" data-action="stage.audioMonitor">Game Audio Monitor</div>
-			<div class="popupEntry" onclick="clickScreenshot">Screenshot</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.checkReferences">{{t "editor.checkRefs" "Check Stage References"}}</div>
+			<div class="popupEntry" id="toggleGrid" onclick="clickToggleGrid">{{if .ShowGrid}}{{t "editor.hideGrid" "Hide Grid"}}{{else}}{{t "editor.showGrid" "Show Grid"}}{{end}}</div>
+			<div class="popupEntry" id="viewportDisplay" onclick="clickViewportDisplay">{{t "editor.display" "Viewport Display"}}</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.audioMonitor">{{t "editor.monitor" "Game Audio Monitor"}}</div>
+			<div class="popupEntry" onclick="clickScreenshot">{{t "editor.shot" "Screenshot"}}</div>
 		</div>
 		{{if .ToolGroups}}
 		<div id="toolsPopup" class="popup" onmiss="popupMiss">
@@ -134,11 +134,11 @@
 		</div>
 		{{end}}
 		<div id="helpPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickUpdates">Editor updates</div>
-			<div class="popupEntry" onclick="clickLogs">Logs</div>
-			<div class="popupEntry" onclick="clickIssues">Issues</div>
-			<div class="popupEntry" onclick="clickRepository">Repository</div>
-			<!-- <div class="popupEntry" onclick="clickJoinMailingList">Mailing List</div> -->
+			<div class="popupEntry" onclick="clickUpdates">{{t "editor.updates" "Editor updates"}}</div>
+			<div class="popupEntry" onclick="clickLogs">{{t "editor.logs" "Logs"}}</div>
+			<div class="popupEntry" onclick="clickIssues">{{t "editor.issues" "Issues"}}</div>
+			<div class="popupEntry" onclick="clickRepository">{{t "editor.repository" "Repository"}}</div>
+			<!-- <div class="popupEntry" onclick="clickJoinMailingList">{{t "editor.mail" "Mailing List"}}</div> -->
 			<!-- <div class="popupEntry" onclick="clickMailArchives">Mailing Archives</div> -->
 		</div>
 	</body>

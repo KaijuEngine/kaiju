@@ -972,6 +972,17 @@ func (w *Window) processMouseScrollEvent(evt *MouseScrollWindowEvent) {
 	w.Mouse.SetScroll(float32(s.X())+float32(evt.deltaX), float32(s.Y())+float32(evt.deltaY))
 }
 
+func (w *Window) nativeKeyboardButton(evt *KeyboardButtonWindowEvent) {
+	if evt.action == windowEventButtonTypeDown && !w.scriptedInput {
+		key := hid.ToKeyboardKey(int(evt.buttonId))
+		if !w.Keyboard.IsToggleKey(key) {
+			w.Keyboard.NativeKeyDown(key)
+		}
+		return
+	}
+	w.processKeyboardButtonEvent(evt)
+}
+
 func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {
 	if w.scriptedInput {
 		return
