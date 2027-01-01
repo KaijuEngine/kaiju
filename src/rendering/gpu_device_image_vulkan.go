@@ -160,9 +160,13 @@ func textureSamplerInfo(mipLevels uint32, filter gpu_types.Filter, deviceMax flo
 }
 
 func (g *GPUDevice) createTextureSamplerImpl(mipLevels uint32, filter gpu_types.Filter, limit uint32) (gpu_types.Sampler, error) {
+	info := textureSamplerInfo(mipLevels, filter, g.PhysicalDevice.Properties.Limits.MaxSamplerAnisotropy, limit)
+	return g.createSampler(info)
+}
+
+func (g *GPUDevice) createSampler(samplerInfo vk.SamplerCreateInfo) (gpu_types.Sampler, error) {
 	defer tracing.NewRegion("GPULogicalDevice.createTextureSamplerImpl").End()
 	var sampler gpu_types.Sampler
-	samplerInfo := textureSamplerInfo(mipLevels, filter, g.PhysicalDevice.Properties.Limits.MaxSamplerAnisotropy, limit)
 	var localSampler vk.Sampler
 	res := vk.CreateSampler(vk.Device(g.LogicalDevice.Handle), &samplerInfo, nil, &localSampler)
 	if res != vulkan_const.Success {
