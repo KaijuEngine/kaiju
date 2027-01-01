@@ -213,10 +213,23 @@ func TestX11CursorConfinement(t *testing.T) {
 		return nil
 	})
 
+	// Losing keyboard focus need not move the pointer out of the window.
 	w.ConfineCursor()
+	w.setCursorPosition(87, 65)
+	checkPointer(87, 65)
+	w.Poll()
 	dynlib.Call4(xlib["XSetInputFocus"], s.d, s.root, 2, 0)
 	w.position() // Round trip to deliver FocusOut before polling.
 	w.Poll()
+	if w.IsFocused() || s.confined {
+		t.Fatal("expected focus loss to release confinement")
+	}
+	w.ConfineCursorIfInside()
+	w.position() // Deliver any FocusIn caused by the conditional grab.
+	w.Poll()
+	if w.IsFocused() {
+		t.Fatal("conditional confinement reclaimed keyboard focus")
+	}
 	w.setCursorPosition(400, 300)
 	checkPointer(400, 300)
 }

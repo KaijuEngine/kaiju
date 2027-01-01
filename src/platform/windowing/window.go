@@ -600,11 +600,12 @@ func (w *Window) ConfineCursor() {
 	}
 }
 
-// ConfineCursorIfInside requests confinement only when the last window
-// events place the pointer inside. Call it after Poll while confinement
-// is wanted. Use ReleaseCursor to end an active grab.
+// ConfineCursorIfInside requests confinement only while the window has
+// focus. On X11 it also waits until the latest events place the pointer
+// inside. Call it after Poll while confinement is wanted. Use ReleaseCursor
+// to end an active grab.
 func (w *Window) ConfineCursorIfInside() {
-	if !w.waitForMouseEntry {
+	if w.IsFocused() && !w.waitForMouseEntry {
 		w.ConfineCursor()
 	}
 }
