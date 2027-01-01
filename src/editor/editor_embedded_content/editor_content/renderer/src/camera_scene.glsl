@@ -155,24 +155,44 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv, float coverage) {
 float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
 	vec3 sun = -lightInfos[int(sceneSunRadiance.w)-1].direction;
 	if (reach <= 0.0 || dot(n, sun) <= 0.0) return 0.0;
+	vec3 ray = sun * reach;
 	vec4 start = projection * (view * vec4(p, 1.0));
-	vec4 stepClip = projection * (view * vec4(sun * reach, 0.0));
-	float footprint = 2.0 * start.w / (abs(projection[1][1]) * float(size.y));
-	if (footprint > reach * 0.25) return 0.0;
-	for (int i = 1; i <= 8; i++) {
-		float t = float(i) / 8.0;
+	if (start.w <= 0.0) return 0.0;
+	vec4 stepClip = projection * (view * vec4(ray, 0.0));
+	// Trace on the active G-buffer grid even when the output is upscaled.
+	vec2 raster = vec2(sceneTexel(size-1) + 1);
+	float footprint = 2.0 * start.w / (abs(projection[1][1]) * raster.y);
+	if (footprint >= reach * 0.25) return 0.0;
+
+	// Aim for one tap per pixel on the longer axis. Keep the stride
+	// continuous as the projected length crosses whole pixels.
+	const int maxSteps = 32;
+	float steps = float(maxSteps);
+	vec4 endClip = start + stepClip;
+	if (endClip.w > 0.0) {
+		vec2 span = abs(endClip.xy / endClip.w - start.xy / start.w) * 0.5 * raster;
+		steps = clamp(max(span.x, span.y), 8.0, float(maxSteps));
+	}
+	float thickness = max(footprint, reach * 0.08);
+	float shade = 0.0;
+	for (int i = 1; i < maxSteps; i++) {
+		float t = float(i) / steps;
+		float weight = 1.0 - t*t;
+		if (weight <= shade) break; // Later hits can only contribute less.
 		vec4 clip = start + t * stepClip;
+		if (clip.w <= 0.0) break;
 		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-		if (clip.w <= 0.0 || any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) break;
-		vec4 hit = texelFetch(textures[1], sceneTexel(ivec2(uv * vec2(size))), 0);
+		if (any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) break;
+		vec4 hit = texelFetch(textures[1], ivec2(uv * raster), 0);
 		if (!isOccupied(gBufferFlags(hit))) continue;
 		vec3 delta = hit.xyz - p;
-		vec3 error = delta - sun * (reach * t);
-		float thickness = max(footprint, reach * 0.08);
-		if (dot(delta,n) > max(0.002, footprint*0.45) && dot(error,error) < thickness*thickness)
-			return (1.0 - t*t) * (1.0 - smoothstep(0.1,0.25,footprint/reach));
+		if (dot(delta,n) <= max(0.002, footprint*0.45)) continue;
+		vec3 error = delta - t * ray;
+		// Fade marginal hits without hiding a closer match farther along the ray.
+		float confidence = 1.0 - smoothstep(0.0, thickness*thickness, dot(error,error));
+		shade = max(shade, weight * confidence);
 	}
-	return 0.0;
+	return shade * (1.0 - smoothstep(0.1,0.25,footprint/reach));
 }
 
 // Both the direct composite and the optional full-resolution camera chain
