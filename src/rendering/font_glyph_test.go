@@ -51,6 +51,34 @@ func TestPixelGridUsesStrikesAndAlignsFallback(t *testing.T) {
 	}
 }
 
+func TestTransparentGlyphDepth(t *testing.T) {
+	cache := newGlyphTestCache()
+	for _, tc := range []struct {
+		bg            matrix.Color
+		world, offset bool
+	}{
+		{matrix.ColorTransparent(), false, false},
+		{matrix.Color{1, 1, 1, .5}, false, true},
+		{matrix.ColorWhite(), false, true},
+		{matrix.ColorTransparent(), true, true},
+	} {
+		var depth []matrix.Float
+		cache.EachWrappedGlyph(stubRenderCaches{}, "IJ j", 0, 0, 0, 20, 100,
+			matrix.ColorWhite(), tc.bg, FontJustifyCenter, FontBaselineCenter,
+			matrix.Vec3One(), true, tc.world, glyphTestFace, 0, 0, nil, false,
+			func(g TextGlyph) { depth = append(depth, g.Model.ExtractPosition().Z()) })
+		if len(depth) != 4 || depth[0] != 0 {
+			t.Fatalf("unexpected glyph depths %v", depth)
+		}
+		for _, z := range depth[1:] {
+			if tc.offset && z >= depth[0] || !tc.offset && z != depth[0] {
+				t.Errorf("background %v, world %t: glyph depths %v", tc.bg, tc.world, depth)
+				break
+			}
+		}
+	}
+}
+
 // stubRenderCaches lets a font cache lay out glyphs without a GPU, as long
 // as every glyph it is asked for already has a mesh.
 type stubRenderCaches struct{}
