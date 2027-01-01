@@ -35,21 +35,26 @@ func TestMaterialAnisotropy(t *testing.T) {
 	}
 }
 
-func TestSceneColorSampler(t *testing.T) {
-	img := RenderPassAttachmentImageCompiled{Name: "opaque.color", Filter: gpu_types.FilterLinear, MipLevels: 1}
+func TestCompositeColorSampler(t *testing.T) {
 	want := textureSamplerInfo(1, gpu_types.FilterLinear, 16, 0)
 	want.AnisotropyEnable = vc.False
-	if got := img.samplerInfo(16); got != want {
-		t.Fatalf("scene color must keep bilinear filtering without anisotropy: %+v", got)
+	for _, name := range []string{"opaque.color", "ui_opaque.color", "ui_css.color"} {
+		img := RenderPassAttachmentImageCompiled{Name: name, Filter: gpu_types.FilterLinear, MipLevels: 1}
+		if got := img.samplerInfo(16); got != want {
+			t.Errorf("%s must keep bilinear filtering without anisotropy: %+v", name, got)
+		}
+		img.MipLevels = 4
+		if img.samplerInfo(16) != textureSamplerInfo(4, img.Filter, 16, 0) {
+			t.Errorf("changed mipmapped sampling for %s", name)
+		}
+		img.MipLevels, img.Filter = 1, gpu_types.FilterCubicImg
+		if img.samplerInfo(16) != textureSamplerInfo(1, img.Filter, 16, 0) {
+			t.Errorf("changed cubic sampling for %s", name)
+		}
 	}
-	img.MipLevels = 4
-	if img.samplerInfo(16) != textureSamplerInfo(4, img.Filter, 16, 0) {
-		t.Fatal("scene color policy changed a mipmapped attachment")
-	}
-	img.MipLevels = 1
-	img.Name = "custom.color"
+	img := RenderPassAttachmentImageCompiled{Name: "custom.color", Filter: gpu_types.FilterLinear, MipLevels: 1}
 	if img.samplerInfo(16) != textureSamplerInfo(1, img.Filter, 16, 0) {
-		t.Fatal("scene color policy changed an unrelated attachment")
+		t.Fatal("changed an unrelated attachment")
 	}
 }
 

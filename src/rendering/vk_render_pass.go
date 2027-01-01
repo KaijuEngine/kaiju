@@ -517,9 +517,13 @@ func isDepthFormat(format vulkan_const.Format) bool {
 
 func (img *RenderPassAttachmentImageCompiled) samplerInfo(deviceMax float32) vk.SamplerCreateInfo {
 	info := textureSamplerInfo(img.MipLevels, img.Filter, deviceMax, 0)
-	// The composite reads scene color at pixel centers. Anisotropic taps
-	// can cross an edge even at 1:1. Keep linear filtering for distortion.
-	if img.Name == "opaque.color" && img.MipLevels == 1 && img.Filter == gpu_types.FilterLinear {
+	// The composite reads scene and UI color at pixel centers. Anisotropic
+	// taps can cross an edge even at 1:1. Keep linear filtering for offsets.
+	if img.MipLevels != 1 || img.Filter != gpu_types.FilterLinear {
+		return info
+	}
+	switch img.Name {
+	case "opaque.color", "ui_opaque.color", "ui_css.color":
 		info.AnisotropyEnable = vulkan_const.False
 	}
 	return info
