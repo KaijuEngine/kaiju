@@ -35,6 +35,24 @@ func TestMaterialAnisotropy(t *testing.T) {
 	}
 }
 
+func TestSceneColorSampler(t *testing.T) {
+	img := RenderPassAttachmentImageCompiled{Name: "opaque.color", Filter: gpu_types.FilterLinear, MipLevels: 1}
+	want := textureSamplerInfo(1, gpu_types.FilterLinear, 16, 0)
+	want.AnisotropyEnable = vc.False
+	if got := img.samplerInfo(16); got != want {
+		t.Fatalf("scene color must keep bilinear filtering without anisotropy: %+v", got)
+	}
+	img.MipLevels = 4
+	if img.samplerInfo(16) != textureSamplerInfo(4, img.Filter, 16, 0) {
+		t.Fatal("scene color policy changed a mipmapped attachment")
+	}
+	img.MipLevels = 1
+	img.Name = "custom.color"
+	if img.samplerInfo(16) != textureSamplerInfo(1, img.Filter, 16, 0) {
+		t.Fatal("scene color policy changed an unrelated attachment")
+	}
+}
+
 func TestProfileSampler(t *testing.T) {
 	var g GPUDevice
 	var original, trilinear gpu_types.Sampler
