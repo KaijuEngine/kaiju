@@ -284,7 +284,7 @@ func (wl *waylandWindow) input(w *Window, e wlEvent) {
 				return
 			}
 			g.Phase = hid.GestureUpdate
-			g.Scale = matrix.Float(scale / wl.pinchScale)
+			g.Scale = matrix.Float(scale) / matrix.Float(wl.pinchScale)
 			wl.pinchScale = scale
 			g.Fields |= hid.GesturePan | hid.GestureRotate
 			g.Pan = matrix.NewVec2(fixed(a[1])*wl.sx, fixed(a[2])*wl.sy)
