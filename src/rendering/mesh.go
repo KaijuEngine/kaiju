@@ -1223,6 +1223,26 @@ func NewMeshArrowWithTransform(cache *MeshCache, shaftLength, shaftRadius, tipHe
 	for i := range tipIndices {
 		indices = append(indices, tipIndices[i]+offset)
 	}
+	if !transform.Mat3().IsIdentity() {
+		// The cofactor matrix transforms normals like the inverse transpose
+		// up to scale, and still works for faces surviving a zero scale.
+		x, y, z := transform.Right(), transform.Up(), transform.PositiveZ()
+		nx, ny, nz := y.Cross(z), z.Cross(x), x.Cross(y)
+		if x.Dot(nx) < 0 {
+			// A reflection flips both the winding and the cofactor sign.
+			nx, ny, nz = nx.Negative(), ny.Negative(), nz.Negative()
+			for i := 0; i < len(indices); i += 3 {
+				indices[i+1], indices[i+2] = indices[i+2], indices[i+1]
+			}
+		}
+		for i := range verts {
+			n := verts[i].Normal
+			n = nx.Scale(n.X()).Add(ny.Scale(n.Y())).Add(nz.Scale(n.Z()))
+			if n.LengthSquared() > 0 {
+				verts[i].Normal = n.Normal()
+			}
+		}
+	}
 	return cache.Mesh(key, verts, indices)
 }
 
