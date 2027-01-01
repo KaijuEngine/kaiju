@@ -1,13 +1,12 @@
 package vfx_workspace
 
 import (
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -46,7 +45,7 @@ func (w *Workspace) sceneFuncs() map[string]func(*document.Element) {
 		"followStage": func(*document.Element) {
 			m := w.ed.StageView().Manager()
 			if !m.HasSelection() {
-				w.message("Select an entity in Stage first")
+				w.message(w.Host.Messages.Label("editor.vfx.selectAnEntityInStageFirst", "Select an entity in Stage first"))
 				return
 			}
 			joint := strings.TrimSpace(w.element("previewJoint").UI.ToInput().Text())
@@ -64,7 +63,7 @@ func (w *Workspace) sceneFuncs() map[string]func(*document.Element) {
 
 func stagePose(e *editor_stage_manager.StageEntity, joint int32) (matrix.Mat4, error) {
 	if e == nil || e.IsDeleted() || e.IsDestroyed() {
-		return matrix.Mat4{}, errors.New("stage preview entity is unavailable")
+		return matrix.Mat4{}, localization.Errorf("stage preview entity is unavailable")
 	}
 	if joint < 0 {
 		return e.Transform.WorldMatrix(), nil
@@ -76,7 +75,7 @@ func stagePose(e *editor_stage_manager.StageEntity, joint int32) (matrix.Mat4, e
 			}
 		}
 	}
-	return matrix.Mat4{}, fmt.Errorf("selected entity has no animated joint %d", joint)
+	return matrix.Mat4{}, localization.Errorf("selected entity has no animated joint %d", joint)
 }
 
 // PreviewContext follows a source without changing the environment.
@@ -88,16 +87,16 @@ func (w *Workspace) PreviewContext(id, joint string, volume bool) error {
 // before updating the preview. The stage entity is never reparented or edited.
 func (w *Workspace) PreviewContextWithEnvironment(id, joint string, volume bool, environment string) error {
 	if w.model == nil || w.capture != nil || w.gallery.open || w.IsBlurred || w.scene.wire.drag != nil {
-		return errors.New("return to the working VFX preview first")
+		return localization.Errorf("return to the working VFX preview first")
 	}
 	switch environment {
 	case "", environmentEmpty, environmentFloor, environmentAuto, environmentStage:
 	default:
-		return errors.New("VFX environment must be empty, floor, auto or stage")
+		return localization.Errorf("VFX environment must be empty, floor, auto or stage")
 	}
 	if id == "" {
 		if joint != "" {
-			return errors.New("a joint requires a stage entity")
+			return localization.Errorf("a joint requires a stage entity")
 		}
 		if w.scene.entity != "" || w.player.moving {
 			w.player.moving = false
@@ -109,7 +108,7 @@ func (w *Workspace) PreviewContextWithEnvironment(id, joint string, volume bool,
 		if joint != "" {
 			n, err := strconv.ParseInt(joint, 10, 32)
 			if err != nil || n < 0 {
-				return errors.New("enter a nonnegative joint ID")
+				return localization.Errorf("enter a nonnegative joint ID")
 			}
 			j = n
 		}
@@ -125,7 +124,7 @@ func (w *Workspace) PreviewContextWithEnvironment(id, joint string, volume bool,
 		w.player.moving = false
 		w.player.rewind()
 		w.frameEffect()
-		w.message("Following " + e.Name())
+		w.message(w.Host.Messages.FormatLabel("editor.vfx.status.following", "Following {name}", localization.Args{"name": e.Name()}))
 	}
 	w.element("previewJoint").UI.ToInput().SetTextWithoutEvent(joint)
 	w.setVolume(volume)
@@ -142,7 +141,7 @@ func (w *Workspace) detachStage() {
 	w.player.sourcePose = nil
 	w.origin = matrix.Vec3{}
 	w.player.rewind()
-	w.message("Preview at world origin")
+	w.message(w.Host.Messages.Label("editor.vfx.previewAtWorldOrigin", "Preview at world origin"))
 }
 
 func (w *Workspace) followStage() {
@@ -168,10 +167,10 @@ func (w *Workspace) followStage() {
 
 func (w *Workspace) setVolume(on bool) {
 	w.scene.volume = on
-	label := "Show volume"
+	label := w.Host.Messages.Label("editor.vfx.showVolume", "Show volume")
 	if on {
-		label = "Hide volume"
-		w.message("Drag to move. Shift + drag to resize.")
+		label = w.Host.Messages.Label("editor.vfx.hideVolume", "Hide volume")
+		w.message(w.Host.Messages.Label("editor.vfx.dragToMoveShiftDragTo", "Drag to move. Shift + drag to resize."))
 	} else {
 		w.clearVolume()
 	}

@@ -12,6 +12,7 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering/lighting"
 )
 
@@ -41,7 +42,7 @@ func (v *projectCheck) giBakes(ctx context.Context, loc ValidationIssue, s stage
 		}
 		scope := platform
 		if scope == "" {
-			scope = "Stage default"
+			scope = v.messages.Label("editor.validation.giDefault", "Stage default")
 		}
 		warn := func(msg string) {
 			loc.Code, loc.Message = "gi.bake", scope+": "+msg
@@ -56,7 +57,7 @@ func (v *projectCheck) giBakes(ctx context.Context, loc ValidationIssue, s stage
 			_, err = b.ReadField(d.Files)
 		}
 		if err != nil {
-			warn(err.Error() + ". Run a production bake and save Lighting before release.")
+			warn(v.messages.FormatLabel("editor.validation.giBake", "{error}. Run a production bake and save Lighting before release.", localization.Args{"error": err}))
 			continue
 		}
 		for _, message := range b.Warnings {

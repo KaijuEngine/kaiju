@@ -1,8 +1,7 @@
 package vfx
 
 import (
-	"fmt"
-
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -11,7 +10,7 @@ import (
 // This is an authoring operation, separate from allocation-free playback.
 func ResampleField(points []matrix.Vec3, side int) ([]matrix.Vec3, error) {
 	if side < 2 || side > 16 {
-		return nil, fmt.Errorf("field side must be in [2,16]")
+		return nil, localization.Errorf("field side must be in [2,16]")
 	}
 	ops, err := compileMotion([]Motion{{Type: "field", Radius: 1, Points: points}})
 	if err != nil {

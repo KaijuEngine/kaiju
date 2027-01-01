@@ -62,6 +62,17 @@ func (w *Workspace) layout() {
 	}
 	set := func(id, key, value string) { w.Doc.SetElementStylePropertyWithoutApply(w.el(id), key, value) }
 	px := func(x int) string { return fmt.Sprintf("%dpx", x) }
+	// Reserve room for the material state before letting the name field grow.
+	// Widths are logical pixels, including on a high-DPI display.
+	set("name", "width", px(max(90, min(185, width-790))))
+	// Give the preview actions the space they need before expanding the
+	// two pickers. A narrow center can occur even on a wide screen when
+	// the artist enlarges the library or inspector.
+	center := width - p.left - p.right
+	// Reserve 211px for the four actions, 10px for gaps and 4px of padding.
+	picker := px(max(84, min(112, (center-225)/2)))
+	set("mesh", "width", picker)
+	set("rig", "width", picker)
 	set("library", "width", px(p.left))
 	set("inspector", "width", px(p.right))
 	left, right := p.left, p.right

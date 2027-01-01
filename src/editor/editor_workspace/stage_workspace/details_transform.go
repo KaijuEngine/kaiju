@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -92,7 +93,7 @@ func (d *WorkspaceDetailsUI) refreshTransforms() {
 }
 
 func parseTransform(text string) (matrix.Float, bool) {
-	n, err := strconv.ParseFloat(strings.TrimSpace(text), matrix.FloatBits)
+	n, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(text), ",", "."), matrix.FloatBits)
 	return matrix.Float(n), err == nil && !matrix.IsNaN(n) && !matrix.IsInf(float32(n), 0)
 }
 
@@ -185,34 +186,43 @@ func (d *WorkspaceDetailsUI) attributeOptions(attr string) []context_menu.Contex
 	if len(sel) == 0 {
 		return nil
 	}
+	m := d.workspace.Value().messages()
 	if attr == "entityName" {
-		opts := []context_menu.ContextMenuOption{{Label: "Copy name", Call: func() { d.copiedAttribute = sel[len(sel)-1].Name() }}}
+		opts := []context_menu.ContextMenuOption{{Label: m.Label("editor.stage.copyName", "Copy name"), Call: func() { d.copiedAttribute = sel[len(sel)-1].Name() }}}
 		if name, ok := d.copiedAttribute.(string); ok {
-			opts = append(opts, context_menu.ContextMenuOption{Label: "Paste name", Call: func() {
+			opts = append(opts, context_menu.ContextMenuOption{Label: m.Label("editor.stage.pasteName", "Paste name"), Call: func() {
 				d.detailsName.UI.ToInput().SetTextWithoutEvent(name)
 				d.submitDetailsName(d.detailsName)
 			}})
 		}
 		return opts
 	}
-	for kind, label := range []string{"Position", "Rotation", "Scale"} {
-		if attr != "entity"+label {
+	for kind, item := range []struct{ field, copy, paste, reset string }{
+		{"Position", m.Label("editor.stage.copyPosition", "Copy position"), m.Label("editor.stage.pastePosition", "Paste position"), m.Label("editor.stage.resetPosition", "Reset position")},
+		{"Rotation", m.Label("editor.stage.copyRotation", "Copy rotation"), m.Label("editor.stage.pasteRotation", "Paste rotation"), m.Label("editor.stage.resetRotation", "Reset rotation")},
+		{"Scale", m.Label("editor.stage.copyScale", "Copy scale"), m.Label("editor.stage.pasteScale", "Paste scale"), m.Label("editor.stage.resetScale", "Reset scale")},
+	} {
+		if attr != "entity"+item.field {
 			continue
 		}
 		roots := d.transformSelection()
 		primary := roots[len(roots)-1]
-		copyLabel := "Copy " + strings.ToLower(label)
+		copyLabel := item.copy
 		if len(roots) > 1 {
-			copyLabel += fmt.Sprintf(" from %s", primary.Name())
+			if m.Locale() == "" {
+				copyLabel += fmt.Sprintf(" from %s", primary.Name())
+			} else {
+				copyLabel = m.Format("editor.stage.copyFrom", localization.Args{"action": copyLabel, "name": primary.Name()})
+			}
 		}
 		opts := []context_menu.ContextMenuOption{{Label: copyLabel, Call: func() { d.copiedAttribute = transformValue(primary, kind) }}}
 		if value, ok := d.copiedAttribute.(matrix.Vec3); ok {
-			opts = append(opts, context_menu.ContextMenuOption{Label: "Paste " + strings.ToLower(label), Call: func() {
+			opts = append(opts, context_menu.ContextMenuOption{Label: item.paste, Call: func() {
 				d.editTransform(kind, func(matrix.Vec3) matrix.Vec3 { return value })
 			}})
 		}
-		return append(opts, context_menu.ContextMenuOption{Label: "Reset " + strings.ToLower(label), Call: func() { d.resetTransform(kind) }},
-			context_menu.ContextMenuOption{Label: "Reset all transforms", Call: d.resetAllTransforms})
+		return append(opts, context_menu.ContextMenuOption{Label: item.reset, Call: func() { d.resetTransform(kind) }},
+			context_menu.ContextMenuOption{Label: m.Label("editor.stage.resetAll", "Reset all transforms"), Call: d.resetAllTransforms})
 	}
 	return nil
 }

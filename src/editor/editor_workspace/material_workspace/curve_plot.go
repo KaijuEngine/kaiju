@@ -109,9 +109,9 @@ func (w *Workspace) plot(r controls, t ms.ResponseTrack, rgb bool, cursor matrix
 		return
 	}
 	if card := w.studyImage(r, curvePlot(t, rgb, cursor), 21); card != nil {
-		help := "Click the plot to sample all tracks at this input position. The horizontal axis runs from the minimum to the maximum input."
+		help := w.messages().Label("editor.material.help.curve_plot.plot", "Click the plot to sample all tracks at this input position. The horizontal axis runs from the minimum to the maximum input.")
 		if w.exploration.tool == "Sculpt" {
-			help = "Click the lighting curve to select the closest color stop. The horizontal axis is the chosen lighting coordinate."
+			help = w.messages().Label("editor.material.help.curve_plot.lightingPlot", "Click the lighting curve to select the closest color stop. The horizontal axis is the chosen lighting coordinate.")
 		}
 		r.help(card, help)
 		click(card, func() {

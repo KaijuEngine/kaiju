@@ -45,7 +45,7 @@ func (ed *Editor) pendingChanges() []editor_workspace.PendingChange {
 			if sm.HasUnsavedContent() {
 				name := sm.StageName()
 				if name == "" {
-					name = "Untitled stage"
+					name = ed.dialogMessages().Label("editor.dialog.untitledStage", "Untitled stage")
 				}
 				items = []editor_workspace.PendingChange{{Name: name, Save: ed.saveStageWithPrompt}}
 			}
@@ -95,14 +95,14 @@ func (ed *Editor) checkClose() {
 	}
 	ed.BlurInterface()
 	_, err := confirm_prompt.Show(ed.host, confirm_prompt.Config{
-		Title:       "Unsaved changes",
-		Description: "Closing the editor will discard unsaved changes in the following workspaces.",
+		Title:       ed.dialogMessages().Label("editor.dialog.unsaved", "Unsaved changes"),
+		Description: ed.dialogMessages().Label("editor.dialog.unsavedDescription", "Closing the editor will discard unsaved changes in the following workspaces."),
 		Items:       names,
-		CancelText:  "Cancel",
+		CancelText:  ed.dialogMessages().Label("editor.cancel", "Cancel"),
 		OnCancel:    ed.cancelClose,
-		DiscardText: "Discard and Close",
+		DiscardText: ed.dialogMessages().Label("editor.dialog.discardClose", "Discard and Close"),
 		OnDiscard:   ed.acceptClose,
-		ConfirmText: "Save All and Close",
+		ConfirmText: ed.dialogMessages().Label("editor.dialog.saveClose", "Save All and Close"),
 		OnConfirm: func() {
 			savePending(items, ed.finishCloseSave)
 		},
@@ -150,8 +150,8 @@ func (ed *Editor) finishCloseSave(err error) {
 func (ed *Editor) showSaveError(err error, back func()) {
 	slog.Error("Save All stopped", "error", err)
 	if _, showErr := confirm_prompt.Show(ed.host, confirm_prompt.Config{
-		Title: "Save All stopped", Description: err.Error(),
-		CancelText: "Back to editor", OnCancel: back,
+		Title: ed.dialogMessages().Label("editor.dialog.saveStopped", "Save All stopped"), Description: err.Error(),
+		CancelText: ed.dialogMessages().Label("editor.dialog.backEditor", "Back to editor"), OnCancel: back,
 	}); showErr != nil {
 		back()
 	}

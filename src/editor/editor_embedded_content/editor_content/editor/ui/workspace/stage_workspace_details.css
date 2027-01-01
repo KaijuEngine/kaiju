@@ -15,7 +15,7 @@
 .titleText { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .groupTitle:hover .icon { color: var(--hot); }
 .propertyRow { padding: 0 4px 0 9px; gap: 1px; color: var(--subtle); }
-.label { width: 64px; }
+.label { width: 64px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .asset { flex: 1; min-width: 0; position: relative; height: var(--property-control); }
 .asset .icon { display: flex; align-items: center; position: absolute; height: 100%; left: 5px; top: 0; pointer-events: none; }
 .asset .arrow { left: calc(100% - 20px); }

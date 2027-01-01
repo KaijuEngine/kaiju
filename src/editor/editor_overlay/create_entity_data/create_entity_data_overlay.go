@@ -69,7 +69,7 @@ func (c *CreateEntityDataOverlay) Close() {
 func (c *CreateEntityDataOverlay) browse(e *document.Element) {
 	c.uiMan.DisableUpdate()
 	file_browser.Show(c.uiMan.Host, file_browser.Config{
-		Title:        "Choose a component folder under src",
+		Title:        c.uiMan.Host.Messages.Label("editor.dialog.componentFolder", "Choose a component folder under src"),
 		StartingPath: c.fs.FullPath(project_file_system.ProjectCodeFolder),
 		OnConfirm: func(paths []string) {
 			c.folder.UI.ToInput().SetText(paths[0])
@@ -82,7 +82,7 @@ func (c *CreateEntityDataOverlay) browse(e *document.Element) {
 
 func (c *CreateEntityDataOverlay) confirm(e *document.Element) {
 	defer tracing.NewRegion("CreateEntityDataOverlay.confirm").End()
-	path, err := createComponent(c.fs, "go",
+	path, err := createComponentLocalized(c.uiMan.Host.Messages, c.fs, "go",
 		c.nameInput.UI.ToInput().Text(), c.folder.UI.ToInput().Text())
 	if err != nil {
 		slog.Error("failed to create gameplay component", "error", err)

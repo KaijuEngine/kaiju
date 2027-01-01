@@ -1,9 +1,10 @@
 #stageViewMode {
 	display: flex; align-items: center; justify-content: center; gap: 5px;
-	width: 110px; height: 24px; border-radius: var(--radius); cursor: pointer;
+	width: 138px; height: 24px; border-radius: var(--radius); cursor: pointer;
 	background-color: var(--panel); border: 1px solid var(--edge); color: var(--text);
 	font-size: 12px; white-space: nowrap;
 }
+#modeName, #transformSpace { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #stageViewMode span, .viewRow span { pointer-events: none; }
 #stageViewMode.active { background-color: var(--selected); color: white; border-color: var(--red); }
 #stageViewMode:hover { background-color: var(--hover); border-color: var(--edge); }
@@ -45,9 +46,9 @@
 	#stageToolbar .stageTitle { display: none; }
 }
 @media (max-width: 940px) {
-	#stageToolbar { gap: 1px; padding: 0 2px; }
-	#stageToolbar button.icon { width: 24px; }
-	#stageViewMode { width: 98px; gap: 2px; }
+	body #stageToolbar { gap: 1px; padding: 0 2px; }
+	#stageViewMode { width: 106px; min-width: 98px; gap: 2px; }
+	#stageToolbar button.icon { width: 20px; }
 	#modeGlyph { display: none; }
 }
 @media (max-height: 540px) {

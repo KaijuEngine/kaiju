@@ -77,7 +77,11 @@ func (g *EditorGame) Launch(host *engine.Host) {
 	}
 	host.SetGame(ed)
 	host.Window.Navigation.Mode = func() windowing.ScrollMode { return windowing.ScrollMode(ed.settings.TouchpadMode) }
+	host.NormalizeDecimalInput = true
+	ed.initMessages()
+	host.FontCache().SetFallbackFaces(rendering.FontRegular, rendering.FontMono)
 	ed.initializeActions()
+	ed.translateActions()
 	ed.initializeMCP()
 	if pendingPluginTrial != nil {
 		ed.pluginTrial, pendingPluginTrial = pendingPluginTrial, nil

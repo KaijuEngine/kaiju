@@ -5,10 +5,10 @@ package vfx
 import (
 	"bytes"
 	_ "embed"
-	"fmt"
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -122,7 +122,7 @@ const (
 
 func (a Appearance) renderMode() (matrix.Float, error) {
 	if a.Blend != "" && a.Blend != "weighted" && a.Blend != "additive" {
-		return 0, fmt.Errorf("unknown appearance.blend %q", a.Blend)
+		return 0, localization.Errorf("unknown appearance.blend %q", a.Blend)
 	}
 	var mode int
 	switch a.Shape {
@@ -156,16 +156,16 @@ func (a Appearance) renderMode() (matrix.Float, error) {
 		mode = distortionShape
 	case "light":
 		if a.Texture != "" || a.SoftDistance != 0 {
-			return 0, fmt.Errorf("light layers cannot sample textures or depth")
+			return 0, localization.Errorf("light layers cannot sample textures or depth")
 		}
 		mode = lightShape
 	case "sprite":
 		if a.Texture == "" {
-			return 0, fmt.Errorf("appearance.shape sprite requires a texture")
+			return 0, localization.Errorf("appearance.shape sprite requires a texture")
 		}
 		mode = spriteShape
 	default:
-		return 0, fmt.Errorf("unknown appearance.shape %q", a.Shape)
+		return 0, localization.Errorf("unknown appearance.shape %q", a.Shape)
 	}
 	if a.Texture != "" {
 		mode |= 1 << 4
@@ -177,14 +177,14 @@ func (a Appearance) renderMode() (matrix.Float, error) {
 	}
 	if d := a.SoftDistance; d != 0 {
 		if !(d >= 0.0001 && d <= 1000) {
-			return 0, fmt.Errorf("appearance.softDistance must be zero or in [0.0001,1000]")
+			return 0, localization.Errorf("appearance.softDistance must be zero or in [0.0001,1000]")
 		}
 		// 20 steps per octave, relative quantization error below 1.8%.
 		mode |= int(matrix.Round(matrix.Log2(d)*20+280)) << 5
 	}
 	if f := a.Flipbook; f != (Flipbook{}) {
 		if a.Texture == "" || f.Columns < 1 || f.Columns > 32 || f.Rows < 1 || f.Rows > 32 {
-			return 0, fmt.Errorf("appearance.flipbook requires a texture and 1..32 columns and rows")
+			return 0, localization.Errorf("appearance.flipbook requires a texture and 1..32 columns and rows")
 		}
 		mode |= (f.Columns-1)<<14 | (f.Rows-1)<<19
 	}
@@ -287,43 +287,43 @@ func (p *Plan) UsesSpatialInputs() bool { return p.spatialInputs }
 
 func Compile(e Effect) (*Plan, error) {
 	if e.Version != Version {
-		return nil, fmt.Errorf("vfx: unsupported version %d (expected %d)", e.Version, Version)
+		return nil, localization.Errorf("vfx: unsupported version %d (expected %d)", e.Version, Version)
 	}
 	if strings.TrimSpace(e.Name) == "" {
-		return nil, fmt.Errorf("vfx: name must not be blank")
+		return nil, localization.Errorf("vfx: name must not be blank")
 	}
 	if !validVector(e.Wind) {
-		return nil, fmt.Errorf("vfx: wind must be finite")
+		return nil, localization.Errorf("vfx: wind must be finite")
 	}
 	if len(e.Layers) == 0 || len(e.Layers) > maxLayers {
-		return nil, fmt.Errorf("vfx: expected 1..%d layers", maxLayers)
+		return nil, localization.Errorf("vfx: expected 1..%d layers", maxLayers)
 	}
 	if err := validateMarkers(e.Markers); err != nil {
-		return nil, fmt.Errorf("vfx: %w", err)
+		return nil, localization.Errorf("vfx: %w", err)
 	}
 	p := &Plan{name: e.Name, seed: e.Seed, wind: e.Wind, layers: make([]layerPlan, len(e.Layers))}
 	if err := p.compileParameters(e.Parameters); err != nil {
-		return nil, fmt.Errorf("vfx: %w", err)
+		return nil, localization.Errorf("vfx: %w", err)
 	}
 	names := make(map[string]bool, len(e.Layers))
 	for i, l := range e.Layers {
 		if strings.TrimSpace(l.Name) == "" || names[l.Name] {
-			return nil, fmt.Errorf("vfx: layers[%d].name %q must be nonblank and unique", i, l.Name)
+			return nil, localization.Errorf("vfx: layers[%d].name %q must be nonblank and unique", i, l.Name)
 		}
 		names[l.Name] = true
 		if l.Capacity > MaxParticles-p.capacity {
-			return nil, fmt.Errorf("vfx: layers[%d] %q: capacity exceeds remaining budget of %d (effect limit %d)", i, l.Name, MaxParticles-p.capacity, MaxParticles)
+			return nil, localization.Errorf("vfx: layers[%d] %q: capacity exceeds remaining budget of %d (effect limit %d)", i, l.Name, MaxParticles-p.capacity, MaxParticles)
 		}
 		if err := p.layers[i].compile(l, e.Seed, e.Markers); err != nil {
-			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
+			return nil, localization.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
 		}
 		if err := p.layers[i].compileBindings(l, p); err != nil {
-			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
+			return nil, localization.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
 		}
 		p.capacity += l.Capacity
 		p.renderCapacity += l.Capacity * max(1, p.layers[i].strip.segments)
 		if p.renderCapacity > MaxParticles {
-			return nil, fmt.Errorf("vfx: layers[%d] %q: render capacity including strip segments exceeds %d", i, l.Name, MaxParticles)
+			return nil, localization.Errorf("vfx: layers[%d] %q: render capacity including strip segments exceeds %d", i, l.Name, MaxParticles)
 		}
 	}
 	if err := p.compileEvents(e.Layers); err != nil {
@@ -351,7 +351,7 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	if l.Group != "" {
 		for _, part := range strings.Split(l.Group, "/") {
 			if strings.TrimSpace(part) == "" || part != strings.TrimSpace(part) || part == "." || part == ".." {
-				return fmt.Errorf("group needs nonempty folder names separated by /")
+				return localization.Errorf("group needs nonempty folder names separated by /")
 			}
 		}
 	}
@@ -359,20 +359,20 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 		return err
 	}
 	if l.Capacity < 1 || l.Capacity > MaxParticles {
-		return fmt.Errorf("capacity must be in [1,%d]", MaxParticles)
+		return localization.Errorf("capacity must be in [1,%d]", MaxParticles)
 	}
 	switch l.QualityPriority {
 	case "":
 		l.QualityPriority = "normal"
 	case "background", "normal", "high", "critical":
 	default:
-		return fmt.Errorf("qualityPriority must be background, normal, high or critical")
+		return localization.Errorf("qualityPriority must be background, normal, high or critical")
 	}
 	if err := validateEvents(l); err != nil {
 		return err
 	}
 	if !(l.Lifetime[0] > 0 && l.Lifetime[1] >= l.Lifetime[0] && l.Lifetime[1] <= 3600) {
-		return fmt.Errorf("lifetime must be an ordered pair in (0,3600]")
+		return localization.Errorf("lifetime must be an ordered pair in (0,3600]")
 	}
 	emission, err := compileEmission(l, markers)
 	if err != nil {
@@ -384,28 +384,28 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	}
 	switch {
 	case !validVector(l.Velocity):
-		return fmt.Errorf("velocity must be finite")
+		return localization.Errorf("velocity must be finite")
 	case !validVector(l.Spread) || min(l.Spread[0], l.Spread[1], l.Spread[2]) < 0:
-		return fmt.Errorf("spread must be finite and nonnegative")
+		return localization.Errorf("spread must be finite and nonnegative")
 	case !validVector(l.Offset):
-		return fmt.Errorf("offset must be finite")
+		return localization.Errorf("offset must be finite")
 	case !validVector(l.Acceleration):
-		return fmt.Errorf("acceleration must be finite")
+		return localization.Errorf("acceleration must be finite")
 	case !finite(l.WindResponse):
-		return fmt.Errorf("windResponse must be finite")
+		return localization.Errorf("windResponse must be finite")
 	case !finite(l.Radius) || l.Radius < 0:
-		return fmt.Errorf("radius must be finite and nonnegative")
+		return localization.Errorf("radius must be finite and nonnegative")
 	}
 	a := l.Appearance
 	if a.Mesh != "" {
 		id, key, submesh := strings.Cut(a.Mesh, "#mesh=")
 		if a.Shape != "mesh" || strings.ContainsAny(a.Mesh, "/\\:") || id == "." || id == ".." ||
 			id == "" || strings.TrimSpace(id) != id || submesh && (strings.TrimSpace(key) == "" || strings.Contains(key, "#mesh=")) {
-			return fmt.Errorf("appearance.mesh must be a project mesh ID or primitive on a mesh layer")
+			return localization.Errorf("appearance.mesh must be a project mesh ID or primitive on a mesh layer")
 		}
 	}
 	if a.Shape == "light" && l.Capacity != 1 {
-		return fmt.Errorf("a light layer reserves one point light, set capacity to 1")
+		return localization.Errorf("a light layer reserves one point light, set capacity to 1")
 	}
 	*p = layerPlan{
 		name: l.Name, capacity: l.Capacity, rate: float64(l.Rate), lifetime: l.Lifetime,
@@ -420,23 +420,23 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 		return err
 	}
 	if err := p.compileCinematic(a); err != nil {
-		return fmt.Errorf("appearance.cinematic.%w", err)
+		return localization.Errorf("appearance.cinematic.%w", err)
 	}
 	if err := p.strip.compile(a, l.Capacity); err != nil {
 		return err
 	}
 	if info, ok := BuiltinTexture(a.Texture); ok {
 		if a.Flipbook != info.Flipbook && !(info.Flipbook == (Flipbook{}) && a.Flipbook == (Flipbook{1, 1})) {
-			return fmt.Errorf("appearance.texture %q requires a %dx%d flipbook", a.Texture, max(1, info.Flipbook.Columns), max(1, info.Flipbook.Rows))
+			return localization.Errorf("appearance.texture %q requires a %dx%d flipbook", a.Texture, max(1, info.Flipbook.Columns), max(1, info.Flipbook.Rows))
 		}
 	} else if strings.ContainsAny(a.Texture, "/\\:") || a.Texture == ".." || a.Texture == "." {
-		return fmt.Errorf("appearance.texture must be a project content ID or a known built-in texture, got %q", a.Texture)
+		return localization.Errorf("appearance.texture must be a project content ID or a known built-in texture, got %q", a.Texture)
 	}
 	if !finite(a.Aspect) || a.Aspect < 0 {
-		return fmt.Errorf("appearance.aspect must be finite and nonnegative")
+		return localization.Errorf("appearance.aspect must be finite and nonnegative")
 	}
 	if !finite(a.Emission) || a.Emission < 0 {
-		return fmt.Errorf("appearance.emission must be finite and nonnegative")
+		return localization.Errorf("appearance.emission must be finite and nonnegative")
 	}
 	if p.aspect == 0 {
 		p.aspect = 1
@@ -448,38 +448,38 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 		a.Opacity = []matrix.Float{1}
 	}
 	if len(a.Size) == 0 || len(a.Size) > samples {
-		return fmt.Errorf("appearance.size needs 1..%d keys", samples)
+		return localization.Errorf("appearance.size needs 1..%d keys", samples)
 	}
 	if len(a.Color) == 0 || len(a.Color) > samples {
-		return fmt.Errorf("appearance.color needs 1..%d keys", samples)
+		return localization.Errorf("appearance.color needs 1..%d keys", samples)
 	}
 	if len(a.Opacity) > samples {
-		return fmt.Errorf("appearance.opacity exceeds %d keys", samples)
+		return localization.Errorf("appearance.opacity exceeds %d keys", samples)
 	}
 	if err := p.compileCurves(&a); err != nil {
 		return err
 	}
 	for i, s := range a.Size {
 		if !finite(s) || s < 0 {
-			return fmt.Errorf("appearance.size[%d] must be finite and nonnegative", i)
+			return localization.Errorf("appearance.size[%d] must be finite and nonnegative", i)
 		}
 		if !finite(s * p.aspect) {
-			return fmt.Errorf("appearance.size[%d] times appearance.aspect must be finite", i)
+			return localization.Errorf("appearance.size[%d] times appearance.aspect must be finite", i)
 		}
 	}
 	for i, s := range a.Opacity {
 		if !(s >= 0 && s <= 1) {
-			return fmt.Errorf("appearance.opacity[%d] must be in [0,1]", i)
+			return localization.Errorf("appearance.opacity[%d] must be in [0,1]", i)
 		}
 	}
 	colors := make([]matrix.Color, len(a.Color))
 	for i, key := range a.Color {
 		if len(key) != 7 || key[0] != '#' {
-			return fmt.Errorf("expected #RRGGBB at appearance.color[%d]", i)
+			return localization.Errorf("expected #RRGGBB at appearance.color[%d]", i)
 		}
 		rgb, err := strconv.ParseUint(key[1:], 16, 24)
 		if err != nil {
-			return fmt.Errorf("invalid appearance.color[%d]: %w", i, err)
+			return localization.Errorf("invalid appearance.color[%d]: %w", i, err)
 		}
 		colors[i] = matrix.ColorFromColor8(matrix.Color8{byte(rgb >> 16), byte(rgb >> 8), byte(rgb), 255})
 	}

@@ -19,22 +19,22 @@
 	<div class="backdrop"></div>
 	<div class="modal" onmiss="clickMiss">
 		<div class="edPanelTitle modalHeader">
-			<div class="modalTitle">Table of contents</div>
-			<button class="icon modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
+			<div class="modalTitle">{{t "editor.dialog.contents" "Table of contents"}}</div>
+			<button class="icon modalClose" title="{{t "editor.close" "Close"}}" onclick="clickMiss">&#xE5CD;</button>
 		</div>
 		<div class="propertyHeading columns">
-			<span class="key">Key</span>
-			<span class="pickerText">Asset ID</span>
+			<span class="key">{{t "editor.dialog.key" "Key"}}</span>
+			<span class="pickerText">{{t "editor.dialog.assetId" "Asset ID"}}</span>
 		</div>
 		<div id="entryList" class="pickerList">
 			{{range $k, $v := .Entries}}
 			<div class="pickerRow">
 				<span class="key" title="{{$k}}">{{$k}}</span>
 				<span class="pickerText" title="{{$v.Id}}">{{$v.Id}}</span>
-				<button data-key="{{$k}}" class="icon modalClose removeBtn" title="Remove entry" onclick="clickRemove">&#xE872;</button>
+				<button data-key="{{$k}}" class="icon modalClose removeBtn" title="{{t "editor.dialog.remove" "Remove entry"}}" onclick="clickRemove">&#xE872;</button>
 			</div>
 			{{end}}
-			<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">No entries</div>
+			<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">{{t "editor.dialog.emptyContents" "No entries"}}</div>
 		</div>
 	</div>
 </body>

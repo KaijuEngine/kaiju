@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/localization"
 )
 
 type timingState struct {
@@ -44,14 +45,14 @@ func (w *Workspace) timingFuncs() map[string]func(*element) {
 func (w *Workspace) initTiming() {
 	property := w.el("mtProperty").UI.ToSelect()
 	for _, name := range strings.Fields("position opacity x y rotation pivot scale scaleX scaleY width height radius fill stroke strokeWidth blur trimStart trimEnd follow size tracking number") {
-		property.AddOption(name, name)
+		property.AddOption(w.motionLabel(name), name)
 	}
 	property.PickOptionWithoutEvent(0)
 	ease := w.el("mtEase").UI.ToSelect()
-	ease.AddOption("Linear", "linear")
+	ease.AddOption(w.messages().Label("editor.anim.linear", "Linear"), "linear")
 	for _, family := range strings.Fields("Sine Quad Cubic Quart Quint Expo Circ Back Elastic Bounce") {
 		for _, dir := range []string{"out", "in", "inOut"} {
-			ease.AddOption(dir+family, dir+family)
+			ease.AddOption(w.easingLabel(dir, family), dir+family)
 		}
 	}
 }
@@ -122,7 +123,7 @@ func (w *Workspace) refreshTiming() {
 	}
 	t.dirty = true
 	if err := w.syncTiming(); err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		return
 	}
 	if w.track != "" {
@@ -142,7 +143,7 @@ func (w *Workspace) refreshTiming() {
 	}
 	multi := len(w.selection) > 1
 	spread := multi || track && w.shape(str(f["target"]))["type"] == "text"
-	w.label("mtView", map[bool]string{true: "All tracks", false: "Selection"}[t.showAll])
+	w.label("mtView", map[bool]string{true: w.messages().Label("editor.motion.allTracks", "All tracks"), false: w.messages().Label("editor.motion.selection", "Selection")}[t.showAll])
 	for _, id := range strings.Fields("mtDuration mtUnit mtAt mtValue mtEase mtInsert mtPrev mtNext mtDrop mtCopy") {
 		w.el(id).UI.SetDisabled(!track)
 	}
@@ -184,13 +185,13 @@ func (w *Workspace) refreshTiming() {
 		sel.ClearOptions()
 		for _, v := range links {
 			key, id, _ := strings.Cut(v, "/")
-			label := map[string]string{"Free": "Free", "startAt": "Start · ", "endAt": "End · ", "at": "At · "}[key]
+			label := map[string]string{"Free": w.messages().Label("editor.timeline.free", "Free"), "startAt": w.messages().Label("editor.motion.start", "Start") + " · ", "endAt": w.messages().Label("editor.timeline.end", "End") + " · ", "at": w.messages().Label("editor.timeline.at", "At") + " · "}[key]
 			sel.AddOption(label+id, v)
 		}
 	}
 	sel.PickOptionByLabelWithoutEvent(link)
-	w.label("mtKey", "Key")
-	w.label("mtStartLabel", map[bool]string{true: "Start", false: "Time"}[track])
+	w.label("mtKey", w.messages().Label("editor.anim.key", "Key"))
+	w.label("mtStartLabel", map[bool]string{true: w.messages().Label("editor.motion.start", "Start"), false: w.messages().Label("editor.motion.time", "Time")}[track])
 	for _, id := range []string{"mtName", "mtStart", "mtValue", "mtAt", "mtDuration", "mtSpread"} {
 		w.setInput(id, "")
 	}
@@ -200,11 +201,11 @@ func (w *Workspace) refreshTiming() {
 		w.setInput("mtSpread", mtSeconds(w.selectionSpread()))
 	}
 	if f == nil {
-		w.label("mtLabel", "Select a track or add a moment")
+		w.label("mtLabel", w.messages().Label("editor.motion.selectATrackOrAddAMoment", "Select a track or add a moment"))
 		return
 	}
 	id := str(f["id"])
-	w.label("mtLabel", kind+"   /   "+id)
+	w.label("mtLabel", w.motionLabel(kind)+"   /   "+id)
 	w.setInput("mtName", str(f["name"]))
 	w.setInput("mtStart", mtSeconds(w.timingAt(kind, f)))
 	if !track {
@@ -299,12 +300,12 @@ func (w *Workspace) timingEdit(e *element) {
 	if id == "mtSpread" {
 		n, err := mtNumber(e.UI.ToInput().Text())
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		edits, err := w.spreadEdits(n)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		w.apply(edits...)
@@ -326,7 +327,7 @@ func (w *Workspace) timingEdit(e *element) {
 		}
 	case "mtLink":
 		if mtBoundStart(f) {
-			w.message("Start is parameter driven")
+			w.message(w.messages().Label("editor.motion.startIsParameterDriven", "Start is parameter driven"))
 			return
 		}
 		op = mtLink(kind, f, e.UI.ToSelect().Value(), w.timingAt(kind, f))
@@ -352,7 +353,7 @@ func (w *Workspace) timingEdit(e *element) {
 				v = pair
 			}
 			if keyBound(old) {
-				w.message("Edit Inputs or Unlink this key first")
+				w.message(w.messages().Label("editor.motion.editInputsOrUnlinkThisKeyFirst", "Edit Inputs or Unlink this key first"))
 				return
 			}
 			op = mtKeyEdit(f, t.key, "value", v)
@@ -360,7 +361,7 @@ func (w *Workspace) timingEdit(e *element) {
 	default:
 		n, parseErr := mtNumber(e.UI.ToInput().Text())
 		if parseErr != nil {
-			w.message(parseErr.Error())
+			w.message(w.errorText(parseErr))
 			return
 		}
 		switch id {
@@ -376,7 +377,7 @@ func (w *Workspace) timingEdit(e *element) {
 		}
 	}
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		return
 	}
 	if w.apply(op) && (id == "mtX" || id == "mtY" || id == "mtValue") {
@@ -436,7 +437,7 @@ func (w *Workspace) timingCommand(e *element) {
 				tr = mtNewTrack(shape, prop, w.time)
 			}
 			if err := channelSourceError(shape, str(tr["property"])); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 				return
 			}
 			edits = append(edits, edit{Op: "track.add", ID: w.unique(fmt.Sprintf("track%d_", i+1)), Values: tr})
@@ -448,7 +449,7 @@ func (w *Workspace) timingCommand(e *element) {
 	case "mtCopy":
 		if kind == "track" && f != nil {
 			t.copied = f
-			w.message("Motion copied with its timing, keys and bindings")
+			w.message(w.messages().Label("editor.motion.motionCopiedWithItsTimingKeysAnd", "Motion copied with its timing, keys and bindings"))
 		}
 	default:
 		if kind != "track" || f == nil {
@@ -463,11 +464,11 @@ func (w *Workspace) timingCommand(e *element) {
 			w.seek(span.Start + span.Keys[t.key])
 		case "mtInsert":
 			if err := w.keyTrackAt(w.track, nil); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 		case "mtUnlink":
 			if err := w.unlinkKey(w.track, t.key); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 		case "mtDrop":
 			k := keys[t.key].(fields)
@@ -476,4 +477,38 @@ func (w *Workspace) timingCommand(e *element) {
 			}
 		}
 	}
+}
+
+func (w *Workspace) easingLabel(direction, family string) string {
+	switch family {
+	case "Sine":
+		family = w.messages().Label("editor.animUI.sine", "Sine")
+	case "Quad":
+		family = w.messages().Label("editor.animUI.quad", "Quadratic")
+	case "Cubic":
+		family = w.messages().Label("editor.animUI.cubic", "Cubic")
+	case "Quart":
+		family = w.messages().Label("editor.animUI.quart", "Quartic")
+	case "Quint":
+		family = w.messages().Label("editor.animUI.quint", "Quintic")
+	case "Expo":
+		family = w.messages().Label("editor.animUI.expo", "Exponential")
+	case "Circ":
+		family = w.messages().Label("editor.animUI.circ", "Circular")
+	case "Back":
+		family = w.messages().Label("editor.animUI.back", "Back")
+	case "Elastic":
+		family = w.messages().Label("editor.animUI.elastic", "Elastic")
+	case "Bounce":
+		family = w.messages().Label("editor.animUI.bounce", "Bounce")
+	}
+	switch direction {
+	case "in":
+		return w.messages().FormatLabel("editor.animUI.easeIn", "In · {curve}", localization.Args{"curve": family})
+	case "out":
+		return w.messages().FormatLabel("editor.animUI.easeOut", "Out · {curve}", localization.Args{"curve": family})
+	case "inOut":
+		return w.messages().FormatLabel("editor.animUI.easeInOut", "In/out · {curve}", localization.Args{"curve": family})
+	}
+	return family
 }

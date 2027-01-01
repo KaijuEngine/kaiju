@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -23,7 +24,9 @@ func (w *Workspace) animationPreset(name string) error {
 			return nil
 		}
 		if keyBound(s[k]) {
-			err = fmt.Errorf("%s uses an input • unlink it or animate a parent group", k)
+			err = &displayError{fmt.Errorf("%s uses an input • unlink it or animate a parent group", k), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.FieldUsesAnInputUnlinkItOrAnimateA", "{field} uses an input • unlink it or animate a parent group", localization.Args{"field": w.motionLabel(k)})
+			}}
 			return nil
 		}
 		var value any
@@ -76,7 +79,9 @@ func (w *Workspace) animationPreset(name string) error {
 			to = from.(float64) + 360
 		}
 	default:
-		return fmt.Errorf("unknown animation preset %q", name)
+		return &displayError{fmt.Errorf("unknown animation preset %q", name), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.UnknownAnimationPresetName", "unknown animation preset {name}", localization.Args{"name": fmt.Sprintf("%q", name)})
+		}}
 	}
 	if err != nil {
 		return err
@@ -90,7 +95,9 @@ func (w *Workspace) animationPreset(name string) error {
 	}
 	for _, k := range channels {
 		if owner := w.trackAt(id, k); owner != nil {
-			return fmt.Errorf("%s already animated by %s • edit its keys or animate a parent", k, str(owner["id"]))
+			return &displayError{fmt.Errorf("%s already animated by %s • edit its keys or animate a parent", k, str(owner["id"])), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.FieldAlreadyAnimatedByTrackEditItsKeysOr", "{field} already animated by {track} • edit its keys or animate a parent", localization.Args{"field": w.motionLabel(k), "track": str(owner["id"])})
+			}}
 		}
 	}
 	t["property"], t["from"], t["to"] = property, from, to
@@ -99,7 +106,7 @@ func (w *Workspace) animationPreset(name string) error {
 		return err
 	}
 	w.track = track
-	w.message("Added " + track + "   •   Play to preview or drag its endpoints below")
+	w.message(w.messages().FormatLabel("editor.animUI.added", "Added {track}   •   Play to preview or drag its endpoints below", localization.Args{"track": track}))
 	return nil
 }
 
@@ -149,7 +156,7 @@ func (w *Workspace) keyField(e *element) {
 	}
 	_, id := w.subject()
 	if err := w.keyAt(id, key, nil); err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 
@@ -161,7 +168,7 @@ func (w *Workspace) writeProperty(key string, val any) {
 			if key == "text" {
 				n, err := strconv.ParseFloat(str(val), 64)
 				if err != nil {
-					w.message("This text is driven by a number track • enter a number or remove the track")
+					w.message(w.messages().Label("editor.motion.thisTextIsDrivenByANumber", "This text is driven by a number track • enter a number or remove the track"))
 					w.refresh()
 					return
 				}
@@ -170,18 +177,18 @@ func (w *Workspace) writeProperty(key string, val any) {
 			if owner != nil && (!w.canvas.autoKey && !w.keyedHere(owner) || val == nil) {
 				w.track = str(owner["id"])
 				w.refresh()
-				w.message("Driven by " + w.track + "   •   Click +K to insert a key here or enable Auto Key")
+				w.message(w.messages().FormatLabel("editor.animUI.drivenTip", "Driven by {track}   •   Click +K to insert a key here or enable Auto Key", localization.Args{"track": w.track}))
 				return
 			}
 			if err := w.keyAt(id, key, val); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 				w.refresh()
 			}
 			return
 		}
 	}
 	if w.apply(w.propertyEdit(key, val)) {
-		w.message("Updated " + key)
+		w.message(w.messages().FormatLabel("editor.animUI.updated", "Updated {field}", localization.Args{"field": w.motionLabel(key)}))
 	}
 }
 
@@ -221,12 +228,12 @@ func (w *Workspace) showPose(index int, key string, s fields, id string) {
 	if id != "" && animatedField(s, key) {
 		owner := w.fieldTrack(id, key)
 		icon := "+K"
-		title := "Key " + key + " at the playhead"
+		title := w.messages().FormatLabel("editor.animUI.keyField", "Key {field} at the playhead", localization.Args{"field": w.motionLabel(key)})
 		if owner != nil {
 			if sample, err := w.sampledValue(id, key); err == nil {
 				v = sample
 			}
-			title = "Driven by " + str(owner["id"]) + " • " + title
+			title = w.messages().FormatLabel("editor.animUI.driver", "Driven by {track} • {action}", localization.Args{"track": str(owner["id"]), "action": title})
 			if w.keyedHere(owner) {
 				icon = "K"
 			}

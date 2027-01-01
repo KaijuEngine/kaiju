@@ -2,7 +2,6 @@ package authoring
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"kaijuengine.com/editor/project"
@@ -13,6 +12,7 @@ import (
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
@@ -33,19 +33,19 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 	}
 	index(s.Entities)
 	minimized := s.ToMinimized()
-	for _, issue := range project.CheckStageReferences(minimized).Issues {
+	for _, issue := range project.CheckStageReferencesForDisplay(minimized, v.messages).Issues {
 		at := loc
 		at.Entity, at.Component = issue.ID, "reference"
-		v.issue(at, "stage.reference", "Role %q: %s", issue.Role, issue.Message)
+		v.issue(at, "stage.reference", v.messages.FormatLabel("editor.validation.role", "Role {role}: {error}", localization.Args{"role": fmt.Sprintf("%q", issue.Role), "error": issue.Message}))
 	}
-	for _, issue := range project.StageAnimationIssues(minimized, v.doc.Bindings, v.animations) {
+	for _, issue := range project.StageAnimationIssuesForDisplay(minimized, v.doc.Bindings, v.animations, v.messages) {
 		at := loc
 		at.Entity, at.Component = issue.ID, issue.Component
-		v.issue(at, "animation.binding", "%s", issue.Message)
+		v.issue(at, "animation.binding", issue.Message)
 	}
 	if isStage && r.Stages == 1 && len(s.Entities) > 0 {
 		if err := probeStage(minimized); err != nil {
-			v.issue(loc, "stage.roundTrip", "%v", err)
+			v.issue(loc, "stage.roundTrip", v.detail(err))
 		} else {
 			r.RoundTrips = append(r.RoundTrips, loc.Path)
 		}
@@ -68,16 +68,16 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 			if e.Mesh != "" {
 				if _, _, ok := rendering.BuiltInMeshData(e.Mesh); !ok {
 					if _, err := v.doc.projectMeshCached(e.Mesh, v.meshes); err != nil {
-						v.issue(at, "mesh.invalid", "%v", err)
+						v.issue(at, "mesh.invalid", v.detail(err))
 					}
 				}
 				if e.Material == "" {
-					v.issue(at, "material.assignment", "Assign a material to this mesh.")
+					v.issue(at, "material.assignment", v.messages.Label("editor.validation.assign", "Assign a material to this mesh."))
 				}
 			}
 			v.asset(at, e.Material, "Material")
 			if n, ok := v.streamingSlots[e.Material]; ok && len(e.Textures) > n {
-				v.issue(at, "material.textures", "Material exposes %d texture slots, received %d overrides.", n, len(e.Textures))
+				v.issue(at, "material.textures", v.messages.FormatLabel("editor.validation.textures", "Material exposes {slots} texture slots, received {overrides} overrides.", localization.Args{"slots": n, "overrides": len(e.Textures)}))
 			}
 			for _, id := range e.Textures {
 				v.asset(at, id, "Texture")
@@ -95,7 +95,7 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 	if isStage {
 		for id, at := range terrainVT.participants {
 			if !terrainVT.assets[id] {
-				v.issue(at, "rvtVolume.missing", "Add an enabled RVTVolume referencing %q to this Stage.", id)
+				v.issue(at, "rvtVolume.missing", v.messages.FormatLabel("editor.validation.volume", "Add an enabled RVTVolume referencing {id} to this Stage.", localization.Args{"id": fmt.Sprintf("%q", id)}))
 			}
 		}
 	}
@@ -123,28 +123,28 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 	}
 	schema, typ, err := v.doc.componentLayout(key)
 	if err != nil {
-		v.issue(loc, "component.missing", "%v", err)
+		v.issue(loc, "component.missing", v.detail(err))
 		return
 	}
 	fields, err := schema.Migrate(b.Version, b.Fields)
 	if err != nil {
-		v.issue(loc, "component.version", "%v", err)
+		v.issue(loc, "component.version", v.detail(err))
 		return
 	}
 	instance, err := go_binding.DefaultsFor(schema, typ)
 	if err != nil {
-		v.issue(loc, "component.defaults", "%v", err)
+		v.issue(loc, "component.defaults", v.detail(err))
 		return
 	}
 	for name, value := range fields {
 		loc.Field = name
 		dst := go_binding.FieldValue(instance, name)
 		if !dst.IsValid() {
-			v.issue(loc, "component.field", "Unknown saved field %q.", name)
+			v.issue(loc, "component.field", v.messages.FormatLabel("editor.validation.field", "Unknown saved field {name}.", localization.Args{"name": fmt.Sprintf("%q", name)}))
 			continue
 		}
 		if err := go_binding.AssignField(instance, schema, name, value); err != nil {
-			v.issue(loc, "component.field", "%v", err)
+			v.issue(loc, "component.field", v.detail(err))
 		}
 	}
 	for _, f := range schema.Fields {
@@ -155,7 +155,7 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		if f.Composite() {
 			loc.Field = f.Name
 			if err := go_binding.ValidateBounds(field, f, f.Name); err != nil {
-				v.issue(loc, "component.field", "%v", err)
+				v.issue(loc, "component.field", v.detail(err))
 			}
 		}
 		if !f.Contains(component_schema.Content) && !f.Contains(component_schema.Entity) {
@@ -167,7 +167,7 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			if leaf.Kind == component_schema.Content {
 				v.asset(loc, id, leaf.ContentType)
 			} else if leaf.Kind == component_schema.Entity && id != "" && !ids[id] && key != "reference" {
-				v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
+				v.issue(loc, "entity.reference", v.messages.FormatLabel("editor.validation.entity", "Entity {id} does not exist in this Stage.", localization.Args{"id": fmt.Sprintf("%q", id)}))
 			}
 			return value
 		})
@@ -175,13 +175,13 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 	if config, ok := instance.Interface().(interface{ ValidateGI() error }); ok {
 		if err := config.ValidateGI(); err != nil {
 			loc.Field = ""
-			v.issue(loc, "gi.binding", "%v", err)
+			v.issue(loc, "gi.binding", v.detail(err))
 		}
 	}
 	if config, ok := instance.Interface().(response.SpatialMesh); ok {
 		if err := config.Validate(); err != nil {
 			loc.Field = ""
-			v.issue(loc, "spatialMesh.binding", "%v", err)
+			v.issue(loc, "spatialMesh.binding", v.detail(err))
 		}
 	}
 	if config, ok := instance.Interface().(response.TerrainVT); ok && config.Enabled {
@@ -194,16 +194,16 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		}
 		if err := terrainVT.validate(v.doc, e, config, slots); err != nil {
 			loc.Field = ""
-			v.issue(loc, "terrainVT.binding", "%v", err)
+			v.issue(loc, "terrainVT.binding", v.detail(err))
 		}
 	}
 	if config, ok := instance.Interface().(response.RVTVolume); ok && config.Enabled {
 		id := string(config.Asset)
 		loc.Field = "Asset"
 		if err := config.Validate(); err != nil {
-			v.issue(loc, "rvtVolume.invalid", "%v", err)
+			v.issue(loc, "rvtVolume.invalid", v.detail(err))
 		} else if terrainVT.assets[id] {
-			v.issue(loc, "rvtVolume.duplicate", "Only one enabled RVTVolume can reference %q in a Stage.", id)
+			v.issue(loc, "rvtVolume.duplicate", v.messages.FormatLabel("editor.validation.unique", "Only one enabled RVTVolume can reference {id} in a Stage.", localization.Args{"id": fmt.Sprintf("%q", id)}))
 		} else {
 			terrainVT.assets[id] = true
 		}
@@ -211,16 +211,16 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 	if config, ok := instance.Interface().(motion.MotionEntityData); ok {
 		if err := config.Validate(); err != nil {
 			loc.Field = ""
-			v.issue(loc, "motion.binding", "%v", err)
+			v.issue(loc, "motion.binding", v.detail(err))
 		} else if err := v.doc.checkMotionParameters(string(config.Id), config.Parameters); err != nil {
 			loc.Field = "Parameters"
-			v.issue(loc, "motion.binding", "%v", err)
+			v.issue(loc, "motion.binding", v.detail(err))
 		} else if config.UsesDynamicTextures() {
 			loc.Field = "Slot"
 			if slots[config.Slot] {
-				v.issue(loc, "motion.binding", "Texture slot %d is already bound.", config.Slot)
+				v.issue(loc, "motion.binding", v.messages.FormatLabel("editor.validation.slot", "Texture slot {slot} is already bound.", localization.Args{"slot": config.Slot}))
 			} else if err := v.doc.checkMotionSlot(e, config.Slot); err != nil {
-				v.issue(loc, "motion.binding", "%v", err)
+				v.issue(loc, "motion.binding", v.detail(err))
 			}
 			slots[config.Slot] = true
 		}
@@ -229,13 +229,13 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		loc.Field = "PixelPerfect"
 		switch {
 		case c.Type != camera.CameraTypeOrthographic:
-			v.issue(loc, "camera.pixel_grid", "Pixel-perfect mode requires an orthographic camera.")
+			v.issue(loc, "camera.pixel_grid", v.messages.Label("editor.validation.orthographic", "Pixel-perfect mode requires an orthographic camera."))
 		case c.ReferenceWidth <= 0 || c.ReferenceHeight <= 0:
-			v.issue(loc, "camera.pixel_grid", "Reference dimensions must be positive integers.")
+			v.issue(loc, "camera.pixel_grid", v.messages.Label("editor.validation.positive", "Reference dimensions must be positive integers."))
 		case c.PixelFraming != "fixed" && c.PixelFraming != "expand":
-			v.issue(loc, "camera.pixel_grid", "Choose fixed or expand framing.")
+			v.issue(loc, "camera.pixel_grid", v.messages.Label("editor.validation.framing", "Choose fixed or expand framing."))
 		case c.PixelSnapping != "reference" && c.PixelSnapping != "screen":
-			v.issue(loc, "camera.pixel_grid", "Choose reference or screen snapping.")
+			v.issue(loc, "camera.pixel_grid", v.messages.Label("editor.validation.snap", "Choose reference or screen snapping."))
 		default:
 			pixels.enabled = true
 		}
@@ -249,18 +249,18 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			if texID != "" {
 				if cc, err := v.doc.Cache.Read(texID); err == nil && !cc.Missing {
 					if cc.Filter() == "Linear" {
-						pixels.warn(loc, "sprite.linear", fmt.Sprintf("Linear filtering on %q can soften pixel-perfect sprites.", cc.Path))
+						pixels.warn(loc, "sprite.linear", v.messages.FormatLabel("editor.validation.linear", "Linear filtering on {path} can soften pixel-perfect sprites.", localization.Args{"path": fmt.Sprintf("%q", cc.Path)}))
 					}
 					projectPPU := v.doc.PixelsPerUnit()
 					ratio := projectPPU / cc.Config.Texture.ResolvePPU(projectPPU)
 					if ratio < 1 || !matrix.ApproxTo(ratio, matrix.Round(ratio), .00001) {
-						pixels.warn(loc, "sprite.density", fmt.Sprintf("At automatic size, each texel of %q spans %g reference pixels. Uneven sampling is possible.", cc.Path, ratio))
+						pixels.warn(loc, "sprite.density", v.messages.FormatLabel("editor.validation.density", "At automatic size, each texel of {path} spans {ratio} reference pixels. Uneven sampling is possible.", localization.Args{"path": fmt.Sprintf("%q", cc.Path), "ratio": ratio}))
 					}
 					if spField.IsValid() {
 						if spKey := fmt.Sprint(spField.Interface()); spKey != "" {
 							if _, ok := cc.Config.Texture.SpriteByKey(spKey); !ok {
 								loc.Field = "SpriteKey"
-								v.issue(loc, "sprite.missing", "Sprite %q does not exist on texture %q.", spKey, cc.Path)
+								v.issue(loc, "sprite.missing", v.messages.FormatLabel("editor.validation.sprite", "Sprite {sprite} does not exist on texture {path}.", localization.Args{"sprite": fmt.Sprintf("%q", spKey), "path": fmt.Sprintf("%q", cc.Path)}))
 							}
 						}
 					}
@@ -268,7 +268,7 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 						if clipName := fmt.Sprint(clipField.Interface()); clipName != "" {
 							if _, ok := cc.Config.Texture.AnimationByName(clipName); !ok {
 								loc.Field = "ClipName"
-								v.issue(loc, "sprite.clip_missing", "Sprite animation clip %q does not exist on texture %q.", clipName, cc.Path)
+								v.issue(loc, "sprite.clip_missing", v.messages.FormatLabel("editor.validation.clip", "Sprite animation clip {clip} does not exist on texture {path}.", localization.Args{"clip": fmt.Sprintf("%q", clipName), "path": fmt.Sprintf("%q", cc.Path)}))
 							}
 						}
 					}
@@ -280,7 +280,7 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 
 func (d *Document) checkMotionSlot(e *entity, slot int) error {
 	if e.Mesh == "" || e.Material == "" {
-		return errors.New("texture output requires a mesh with a material on this entity")
+		return localization.Errorf("texture output requires a mesh with a material on this entity")
 	}
 	n := max(1, len(e.Textures))
 	switch {
@@ -302,7 +302,7 @@ func (d *Document) checkMotionSlot(e *entity, slot int) error {
 		}
 	}
 	if slot >= n {
-		return fmt.Errorf("material has %d texture slots, cannot bind slot %d", n, slot)
+		return localization.Errorf("material has %d texture slots, cannot bind slot %d", n, slot)
 	}
 	return nil
 }
@@ -320,7 +320,7 @@ func probeStage(s stages.StageJson) error {
 		return err
 	}
 	if len(reopened.Entities) == 0 || reopened.Entities[0].Name != name {
-		return errors.New("Stage edit lost on reopen")
+		return localization.Errorf("Stage edit lost on reopen")
 	}
 	return nil
 }

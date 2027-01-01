@@ -7,7 +7,6 @@
 package editor
 
 import (
-	"fmt"
 	"strings"
 
 	"kaijuengine.com/editor/editor_action"
@@ -61,10 +60,11 @@ func (ed *Editor) registerRegisteredWorkspaceActions() {
 			displayName = id
 		}
 		params := workspaceActionArgs{Workspace: id}
+		label, description := workspaceActionPresentation(ed.dialogMessages(), id, displayName)
 		ed.mustRegisterAction(editor_action.Definition{
 			ID:            actionID,
-			Label:         fmt.Sprintf("Open %s Workspace", displayName),
-			Description:   fmt.Sprintf("Switches to the %s workspace.", displayName),
+			Label:         label,
+			Description:   description,
 			Category:      "Workspace",
 			Tags:          []string{"workspace", "tab", id, displayName},
 			DefaultParams: editor_action.Params(params),

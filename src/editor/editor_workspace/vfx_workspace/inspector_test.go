@@ -3,6 +3,7 @@ package vfx_workspace
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/authoring/vfxdoc"
@@ -11,6 +12,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -33,6 +35,11 @@ func (ed *inspectorEditor) FocusInterface()                     { ed.blurred = f
 // Drive the production template and native event handlers without Vulkan.
 func headlessWorkspace(t *testing.T) *Workspace {
 	t.Helper()
+	return headlessWorkspaceWithMessages(t, nil)
+}
+
+func headlessWorkspaceWithMessages(t *testing.T, messages *localization.Messages) *Workspace {
+	t.Helper()
 	const path = "editor/ui/workspace/effect_preview.go.html"
 	html, err := os.ReadFile("../../editor_embedded_content/editor_content/" + path)
 	if err != nil {
@@ -44,6 +51,7 @@ func headlessWorkspace(t *testing.T) *Workspace {
 		t.Fatal(err)
 	}
 	host := engine.NewHost("VFX inspector", nil, assets.NewMockDB(map[string][]byte{path: html, base: css}))
+	host.Messages = messages
 	*host.TextureCache() = rendering.NewTextureCache(nil, host.AssetDatabase())
 	if _, err := host.TextureCache().InsertRawTexture("editor/ui/workspace/square.png", []byte{255, 255, 255, 255}, 1, 1, textures.TextureFilterLinear); err != nil {
 		t.Fatal(err)
@@ -73,6 +81,70 @@ func TestLibraryProtectsUnsavedChanges(t *testing.T) {
 	picker.PickOptionByLabel("violet-ascension")
 	if !w.ed.(*inspectorEditor).blurred || !w.model.Dirty() || w.model.Effect().Name != "My edit" || picker.Value() != "" {
 		t.Fatal("choosing a preset must ask before replacing unsaved work and reset the menu")
+	}
+}
+
+func TestLocalizedInspectorPreservesAuthoredValues(t *testing.T) {
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := messages.SetLocale("de-DE"); err != nil {
+		t.Fatal(err)
+	}
+	w := headlessWorkspaceWithMessages(t, messages)
+	w.refreshInspector()
+	if got := w.element("saveEffect").InnerLabel().Text(); got != "Speichern" {
+		t.Fatalf("unexpected localized toolbar label %q", got)
+	}
+	picker := w.fx("QualityPriority").UI.ToSelect()
+	picker.PickOptionByLabel("Kritisch")
+	w.refreshInspector()
+	if picker.Name() != "Kritisch" || picker.Value() != "critical" || w.inspectedLayer().QualityPriority != "critical" {
+		t.Fatalf("priority label %q, value %q, authored %q", picker.Name(), picker.Value(), w.inspectedLayer().QualityPriority)
+	}
+	w.Undo()
+	w.refreshInspector()
+	if picker.Value() != "normal" || w.model.Recipe(0) != "builtin/smoke" {
+		t.Fatal("undo failed to restore the original priority or recipe")
+	}
+	bindPreview(t, &w.player, *w.model.Effect(), true)
+	w.refreshPlayback()
+	stats := w.element("vfxStats").InnerLabel().Text()
+	if !strings.Contains(stats, "aktiv") || !strings.Contains(stats, "verworfen") {
+		t.Fatalf("unexpected localized playback statistics %q", stats)
+	}
+}
+
+func TestLocalizedVFXMetadataAndDiagnostics(t *testing.T) {
+	messages, err := localization.Load(os.DirFS("../../editor_embedded_content/editor_content/editor/locales"), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := messages.SetLocale("de"); err != nil {
+		t.Fatal(err)
+	}
+	w := headlessWorkspaceWithMessages(t, messages)
+	for _, preset := range vfx.Library() {
+		got := w.displayPreset(preset)
+		if got.ID != preset.ID || got.Description == preset.Description || got.Category == preset.Category {
+			t.Fatalf("preset metadata for %q lost its identity or translation: %+v", preset.ID, got)
+		}
+	}
+	picker := w.element("vfxPreset").UI.ToSelect()
+	picker.PickOptionByLabelWithoutEvent("Lagerfeuer im Wind")
+	if picker.Value() != "campfire" {
+		t.Fatalf("localized name resolved to %q", picker.Value())
+	}
+	layer := vfx.Smoke("100% {name}")
+	layer.Lifetime = matrix.Vec2{2, 1}
+	_, err = vfx.Compile(vfx.NewEffect("Validation", layer))
+	if err == nil || !strings.Contains(err.Error(), "lifetime must be") {
+		t.Fatalf("unexpected source error: %v", err)
+	}
+	got := w.diagnostic(err)
+	if !strings.Contains(got, "Lebensdauer") || !strings.Contains(got, layer.Name) || !strings.Contains(got, "Ebene 0") {
+		t.Fatalf("localized validation failed to preserve context: %q", got)
 	}
 }
 
@@ -341,7 +413,12 @@ func TestInspectorCurveKeys(t *testing.T) {
 	if s.key != 0 || len(l.Appearance.Size) != 1 || s.curveMax(&l) == 0 {
 		t.Fatal("single zero-valued key must stay editable")
 	}
-	for _, text := range []string{"NaN", "-Inf", "1.5.1", "", "1e70"} {
+	for _, text := range []string{"1,25", "1.25"} {
+		if n, err := inspectorNumber(text); err != nil || n != 1.25 {
+			t.Fatalf("decimal %q parsed as %v, %v", text, n, err)
+		}
+	}
+	for _, text := range []string{"NaN", "-Inf", "1.5.1", "1,5.1", "1,5,1", "", "1e70"} {
 		if _, err := inspectorNumber(text); err == nil {
 			t.Fatalf("accepted %q", text)
 		}

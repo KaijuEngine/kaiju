@@ -14,30 +14,30 @@
 			<div class="modalTitle">{{.Title}}</div>
 			<div id="texDims" class="dimBadge">{{.Dimensions}}</div>
 			<div class="modeTabs">
-				<button id="tabNineSlice" class="tabBtn active" onclick="selectTabNineSlice">Nine-Slice</button>
-				<button id="tabSprites" class="tabBtn" onclick="selectTabSprites">Sprites</button>
-				<button id="tabAnimations" class="tabBtn" onclick="selectTabAnimations">Animations</button>
+				<button id="tabNineSlice" class="tabBtn active" onclick="selectTabNineSlice">{{t "editor.content.nineSlice" "Nine-Slice"}}</button>
+				<button id="tabSprites" class="tabBtn" onclick="selectTabSprites">{{t "editor.content.sprites" "Sprites"}}</button>
+				<button id="tabAnimations" class="tabBtn" onclick="selectTabAnimations">{{t "editor.content.animations" "Animations"}}</button>
 			</div>
-			<button class="icon" onclick="clickCancel" title="Close">&#xE5CD;</button>
+			<button class="icon" onclick="clickCancel" title="{{t "editor.close" "Close"}}">&#xE5CD;</button>
 		</div>
 
 		<div class="editorBody">
 			<div class="canvasPane">
 				<div class="canvasToolbar">
-					<button class="icon" onclick="zoomOut" title="Zoom out">&#xE900;</button>
+					<button class="icon" onclick="zoomOut" title="{{t "editor.content.zoomOut" "Zoom out"}}">&#xE900;</button>
 					<span id="zoomLabel" class="zoomLabel">100%</span>
-					<button class="icon" onclick="zoomIn" title="Zoom in">&#xE8FF;</button>
-					<button onclick="zoomFit" title="Fit texture to canvas">Fit</button>
-					<button id="bgToggleBtn" onclick="toggleCanvasBg" title="Toggle checkerboard or dark background">Checker</button>
+					<button class="icon" onclick="zoomIn" title="{{t "editor.content.zoomIn" "Zoom in"}}">&#xE8FF;</button>
+					<button onclick="zoomFit" title="{{t "editor.content.fitTextureToCanvas" "Fit texture to canvas"}}">{{t "editor.content.fit" "Fit"}}</button>
+					<button id="bgToggleBtn" onclick="toggleCanvasBg" title="{{t "editor.content.toggleCheckerboardOrDarkBackground" "Toggle checkerboard or dark background"}}">{{t "editor.content.checker" "Checker"}}</button>
 					<span class="toolbarSep"></span>
-					<button class="icon" onclick="clickUndo" title="Undo (Ctrl+Z)">&#xE166;</button>
-					<button class="icon" onclick="clickRedo" title="Redo (Ctrl+Y)">&#xE15A;</button>
+					<button class="icon" onclick="clickUndo" title="{{t "editor.content.undoCtrlZ" "Undo (Ctrl+Z)"}}">&#xE166;</button>
+					<button class="icon" onclick="clickRedo" title="{{t "editor.content.redoCtrlY" "Redo (Ctrl+Y)"}}">&#xE15A;</button>
 					<span class="toolbarSep"></span>
-					<label class="inlineCheck" title="Treat this texture as a 2D/3D Sprite or Sprite Atlas">
+					<label class="inlineCheck" title="{{t "editor.content.treatThisTextureAsA2d3dSprite" "Treat this texture as a 2D/3D Sprite or Sprite Atlas"}}">
 						<input id="isSpriteCheck" type="checkbox" onchange="toggleIsSprite" />
-						<span>Sprite</span>
+						<span>{{t "editor.vfx.sprite" "Sprite"}}</span>
 					</label>
-					<button id="ppuSource" onclick="resetPPU" title="Clear the texture override and use the project pixels per unit">Project PPU</button>
+					<button id="ppuSource" onclick="resetPPU" title="{{t "editor.content.clearTheTextureOverrideAndUseTheProject" "Clear the texture override and use the project pixels per unit"}}">{{t "editor.content.projectPpu" "Project PPU"}}</button>
 					<input id="ppuInput" class="ppuInput" type="number" value="100" onchange="changePPU" onsubmit="changePPU" />
 				</div>
 				<div id="canvasViewport" class="canvasViewport">
@@ -55,130 +55,130 @@
 					<div id="sliceHandleLeft" class="sliceHandle"></div>
 					<div id="sliceHandleRight" class="sliceHandle"></div>
 				</div>
-				<div id="canvasHint" class="canvasHint">Drag the red handles inward to set borders.</div>
+				<div id="canvasHint" class="canvasHint">{{t "editor.content.dragTheRedHandlesInwardToSetBorders" "Drag the red handles inward to set borders."}}</div>
 			</div>
 
 			<div class="inspectorPane">
 				<!-- Nine-Slice Tab -->
 				<div id="panelNineSlice" class="inspectorSection">
-					<div class="propertyHeading">Nine-Slice Setup</div>
+					<div class="propertyHeading">{{t "editor.content.nineSliceSetup" "Nine-Slice Setup"}}</div>
 					<div id="sliceScopeRow" class="propertyRow">
-						<label>Target</label>
+						<label>{{t "editor.content.target" "Target"}}</label>
 						<select id="sliceScope" onchange="changeSliceScope">
-							<option value="texture" selected>Whole Texture</option>
-							<option value="sprite">Selected Sprite</option>
+							<option value="texture" selected>{{t "editor.content.wholeTexture" "Whole Texture"}}</option>
+							<option value="sprite">{{t "editor.content.selectedSprite" "Selected Sprite"}}</option>
 						</select>
 					</div>
 					<div class="propertyRow">
-						<label>Enabled</label>
+						<label>{{t "editor.content.enabled" "Enabled"}}</label>
 						<input id="nsEnabled" type="checkbox" onchange="toggleNineSlice" />
 					</div>
 					<div class="propertyRow">
-						<label>Left / Right</label>
+						<label>{{t "editor.content.leftRight" "Left / Right"}}</label>
 						<div class="edVector">
 							<input id="nsLeft" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
 							<input id="nsRight" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
 						</div>
 					</div>
 					<div class="propertyRow">
-						<label>Top / Bottom</label>
+						<label>{{t "editor.content.topBottom" "Top / Bottom"}}</label>
 						<div class="edVector">
 							<input id="nsTop" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
 							<input id="nsBottom" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
 						</div>
 					</div>
-					<div id="nsScaleRow" class="propertyRow" title="Corner size for UI backgrounds. Enter 0.44 or 44% to draw the full corner at 44% of its source size.">
-						<label>Display Scale</label>
+					<div id="nsScaleRow" class="propertyRow" title="{{t "editor.content.cornerSizeForUiBackgroundsEnter044" "Corner size for UI backgrounds. Enter 0.44 or 44% to draw the full corner at 44% of its source size."}}">
+						<label>{{t "editor.content.displayScale" "Display Scale"}}</label>
 						<input id="nsScale" type="text" value="1" onsubmit="changeDisplayScale" />
 					</div>
-					<div id="nsPreserveRow" class="propertyRow" title="With background-blend-mode: multiply, tint the image and let the scene show through transparent pixels.">
-						<label style="width: 152px;">Preserve Transparency</label>
+					<div id="nsPreserveRow" class="propertyRow" title="{{t "editor.content.withBackgroundBlendModeMultiplyTintTheImage" "With background-blend-mode: multiply, tint the image and let the scene show through transparent pixels."}}">
+						<label style="width: 152px;">{{t "editor.content.preserveTransparency" "Preserve Transparency"}}</label>
 						<input id="nsPreserve" type="checkbox" onchange="changeNineSliceInput" />
 					</div>
 					<div class="propertyRow">
-						<label>Fill Center</label>
+						<label>{{t "editor.content.fillCenter" "Fill Center"}}</label>
 						<input id="nsFill" type="checkbox" checked onchange="changeNineSliceInput" />
 					</div>
 					<div class="propertyRow">
-						<label>Edge Repeat</label>
+						<label>{{t "editor.content.edgeRepeat" "Edge Repeat"}}</label>
 						<select id="nsRepeat" onchange="changeNineSliceInput">
-							<option value="stretch" selected>Stretch</option>
-							<option value="repeat">Repeat</option>
-							<option value="round">Round</option>
-							<option value="space">Space</option>
+							<option value="stretch" selected>{{t "editor.content.stretch" "Stretch"}}</option>
+							<option value="repeat">{{t "editor.content.repeat" "Repeat"}}</option>
+							<option value="round">{{t "editor.content.round" "Round"}}</option>
+							<option value="space">{{t "editor.content.space" "Space"}}</option>
 						</select>
 					</div>
-					<div class="propertyHeading">Live Stretched Preview</div>
+					<div class="propertyHeading">{{t "editor.content.liveStretchedPreview" "Live Stretched Preview"}}</div>
 					<div class="previewPresetRow">
-						<button id="nsPrevWide" class="active" onclick="previewWide">Wide</button>
-						<button id="nsPrevTall" onclick="previewTall">Tall</button>
-						<button id="nsPrevBox" onclick="previewBox">Box</button>
+						<button id="nsPrevWide" class="active" onclick="previewWide">{{t "editor.content.wide" "Wide"}}</button>
+						<button id="nsPrevTall" onclick="previewTall">{{t "editor.content.tall" "Tall"}}</button>
+						<button id="nsPrevBox" onclick="previewBox">{{t "editor.content.box" "Box"}}</button>
 					</div>
 					<div class="previewStage">
 						<div id="nineSlicePreview" class="nineSlicePreview"></div>
 					</div>
-					<div id="nsPreviewNote" class="helpText">Drag a red handle inward to preview nine-slicing.</div>
+					<div id="nsPreviewNote" class="helpText">{{t "editor.content.dragARedHandleInwardToPreviewNine" "Drag a red handle inward to preview nine-slicing."}}</div>
 				</div>
 
 				<!-- Sprites Tab -->
 				<div id="panelSprites" class="inspectorSection">
-					<div class="propertyHeading">Auto-Detect Sprites</div>
+					<div class="propertyHeading">{{t "editor.content.autoDetectSprites" "Auto-Detect Sprites"}}</div>
 					<div class="propertyRow">
-						<label>Detect By</label>
+						<label>{{t "editor.content.detectBy" "Detect By"}}</label>
 						<select id="detectMode" onchange="changeDetectMode">
-							<option value="alpha" selected>Transparency (Alpha)</option>
-							<option value="color">Background Color</option>
+							<option value="alpha" selected>{{t "editor.content.transparencyAlpha" "Transparency (Alpha)"}}</option>
+							<option value="color">{{t "editor.content.backgroundColor" "Background Color"}}</option>
 						</select>
 					</div>
 					<div id="detectAlphaRow" class="propertyRow">
-						<label>Alpha Min</label>
+						<label>{{t "editor.content.alphaMin" "Alpha Min"}}</label>
 						<input id="detectAlphaMin" type="number" value="1" />
 					</div>
 					<div id="detectColorRows" class="subGroup">
 						<div class="propertyRow">
-							<label>BG Color</label>
-							<button id="bgColorSwatch" class="edSwatch" onclick="toggleEyedropper" title="Click to pick background color from texture"></button>
-							<button id="eyedropperBtn" onclick="toggleEyedropper">Pick</button>
+							<label>{{t "editor.content.bgColor" "BG Color"}}</label>
+							<button id="bgColorSwatch" class="edSwatch" onclick="toggleEyedropper" title="{{t "editor.content.clickToPickBackgroundColorFromTexture" "Click to pick background color from texture"}}"></button>
+							<button id="eyedropperBtn" onclick="toggleEyedropper">{{t "editor.content.pick" "Pick"}}</button>
 						</div>
 						<div class="propertyRow">
-							<label>Auto Corner</label>
+							<label>{{t "editor.content.autoCorner" "Auto Corner"}}</label>
 							<input id="detectAutoCorner" type="checkbox" checked />
 						</div>
 						<div class="propertyRow">
-							<label>Tolerance</label>
+							<label>{{t "editor.content.tolerance" "Tolerance"}}</label>
 							<input id="detectTolerance" type="number" value="12" />
 						</div>
 					</div>
 					<div class="propertyRow">
-						<label>Merge / Min</label>
+						<label>{{t "editor.content.mergeMin" "Merge / Min"}}</label>
 						<div class="edVector">
-							<input id="detectMerge" type="number" value="0" title="Merge gap in pixels" />
-							<input id="detectMinSize" type="number" value="2" title="Minimum sprite size in pixels" />
+							<input id="detectMerge" type="number" value="0" title="{{t "editor.content.mergeGapInPixels" "Merge gap in pixels"}}" />
+							<input id="detectMinSize" type="number" value="2" title="{{t "editor.content.minimumSpriteSizeInPixels" "Minimum sprite size in pixels"}}" />
 						</div>
 					</div>
 					<div class="actionRow">
-						<button class="primary fullBtn" onclick="runAutoDetect">Auto-Detect Sprites</button>
+						<button class="primary fullBtn" onclick="runAutoDetect">{{t "editor.content.autoDetectSprites" "Auto-Detect Sprites"}}</button>
 					</div>
 
-					<div class="propertyHeading">Grid Slice</div>
+					<div class="propertyHeading">{{t "editor.content.gridSlice" "Grid Slice"}}</div>
 					<div class="propertyRow">
-						<label>Cols / Rows</label>
+						<label>{{t "editor.content.colsRows" "Cols / Rows"}}</label>
 						<div class="edVector">
 							<input id="gridCols" type="number" value="4" />
 							<input id="gridRows" type="number" value="1" />
 						</div>
 					</div>
 					<div class="propertyRow">
-						<label>Skip Empty</label>
+						<label>{{t "editor.content.skipEmpty" "Skip Empty"}}</label>
 						<input id="gridSkipEmpty" type="checkbox" checked />
-						<button onclick="runGridSlice">Slice Grid</button>
+						<button onclick="runGridSlice">{{t "editor.content.sliceGrid" "Slice Grid"}}</button>
 					</div>
 
 					<div class="propertyHeading">
-						<span id="spriteCountTitle">Sprites (0)</span>
+						<span id="spriteCountTitle">{{t "editor.content.sprites0" "Sprites (0)"}}</span>
 						<div style="display: flex; gap: 4px;">
-							<button id="joinSpritesBtn" class="miniBtn" onclick="joinSelectedSprites" title="Combine 2 or more selected sprites into one bounding box (J)">Join</button>
-							<button class="miniBtn" onclick="createClipFromSelected" title="Turn selected or all sprites into an animation clip">+ Clip</button>
+							<button id="joinSpritesBtn" class="miniBtn" onclick="joinSelectedSprites" title="{{t "editor.content.combine2OrMoreSelectedSpritesIntoOne" "Combine 2 or more selected sprites into one bounding box (J)"}}">{{t "editor.content.join" "Join"}}</button>
+							<button class="miniBtn" onclick="createClipFromSelected" title="{{t "editor.content.turnSelectedOrAllSpritesIntoAnAnimation" "Turn selected or all sprites into an animation clip"}}">{{t "editor.content.sprite.addClip" "+ Clip"}}</button>
 						</div>
 					</div>
 					<div id="spriteList" class="itemList">
@@ -194,9 +194,9 @@
 					</div>
 
 					<div id="selectedSpriteProps" class="subGroup">
-						<div class="propertyHeading">Selected Sprite</div>
+						<div class="propertyHeading">{{t "editor.content.selectedSprite" "Selected Sprite"}}</div>
 						<div class="propertyRow">
-							<label>Name</label>
+							<label>{{t "editor.name" "Name"}}</label>
 							<input id="spName" type="text" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
 						</div>
 						<div class="propertyRow">
@@ -214,16 +214,16 @@
 							</div>
 						</div>
 						<div class="propertyRow">
-							<label>Pivot</label>
+							<label>{{t "editor.content.pivot" "Pivot"}}</label>
 							<div class="edVector">
 								<input id="spPivotX" type="number" value="0.5" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
 								<input id="spPivotY" type="number" value="0.5" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
 							</div>
 						</div>
 						<div class="actionRow">
-							<button onclick="pivotCenter">Center</button>
-							<button onclick="pivotBottom">Bottom</button>
-							<button class="dangerBtn" onclick="deleteSelectedSprite" title="Delete selected sprite(s) (Delete)">Delete</button>
+							<button onclick="pivotCenter">{{t "editor.content.center" "Center"}}</button>
+							<button onclick="pivotBottom">{{t "editor.content.bottom" "Bottom"}}</button>
+							<button class="dangerBtn" onclick="deleteSelectedSprite" title="{{t "editor.content.deleteSelectedSpriteSDelete" "Delete selected sprite(s) (Delete)"}}">{{t "editor.content.delete" "Delete"}}</button>
 						</div>
 					</div>
 				</div>
@@ -231,8 +231,8 @@
 				<!-- Animations Tab -->
 				<div id="panelAnimations" class="inspectorSection">
 					<div class="propertyHeading">
-						<span id="animCountTitle">Animation Clips (0)</span>
-						<button class="miniBtn" onclick="newAnimClip">+ New</button>
+						<span id="animCountTitle">{{t "editor.content.animationClips0" "Animation Clips (0)"}}</span>
+						<button class="miniBtn" onclick="newAnimClip">{{t "editor.content.new" "+ New"}}</button>
 					</div>
 					<div id="animList" class="itemList shortList">
 						<div id="animListRowTemplate" class="listRow" onclick="selectAnimRow">
@@ -241,46 +241,46 @@
 						</div>
 					</div>
 					<div id="selectedAnimProps" class="subGroup">
-						<div class="propertyHeading">Clip Settings</div>
+						<div class="propertyHeading">{{t "editor.content.clipSettings" "Clip Settings"}}</div>
 						<div class="propertyRow">
-							<label>Name</label>
+							<label>{{t "editor.name" "Name"}}</label>
 							<input id="animName" type="text" onchange="editSelectedAnim" onsubmit="editSelectedAnim" />
 						</div>
 						<div class="propertyRow">
-							<label>FPS</label>
+							<label>{{t "editor.timeline.fps" "FPS"}}</label>
 							<input id="animFPS" type="number" value="12" onchange="editSelectedAnim" onsubmit="editSelectedAnim" />
 						</div>
 						<div class="propertyRow">
-							<label>Loop</label>
+							<label>{{t "editor.content.loop" "Loop"}}</label>
 							<select id="animLoop" onchange="editSelectedAnim">
-								<option value="loop" selected>Loop</option>
-								<option value="once">Once</option>
-								<option value="pingpong">Ping-Pong</option>
+								<option value="loop" selected>{{t "editor.content.loop" "Loop"}}</option>
+								<option value="once">{{t "editor.content.once" "Once"}}</option>
+								<option value="pingpong">{{t "editor.content.pingPong" "Ping-Pong"}}</option>
 							</select>
 						</div>
 						<div class="propertyHeading">
-							<span>Preview</span>
+							<span>{{t "editor.content.preview" "Preview"}}</span>
 							<span id="animFrameLabel" class="rowMeta">0 / 0</span>
-							<button id="animPlayBtn" class="miniBtn" onclick="toggleAnimPlay">Pause</button>
+							<button id="animPlayBtn" class="miniBtn" onclick="toggleAnimPlay">{{t "editor.content.pause" "Pause"}}</button>
 						</div>
 						<div class="previewStage smallStage">
 							<div id="animPreview" class="animPreview"></div>
 						</div>
 						<div class="propertyHeading">
-							<span>Frames</span>
-							<button class="miniBtn" onclick="addSelectedToAnim">+ Selected</button>
-							<button class="miniBtn" onclick="addAllToAnim">+ All</button>
+							<span>{{t "editor.content.frames" "Frames"}}</span>
+							<button class="miniBtn" onclick="addSelectedToAnim">{{t "editor.content.selected" "+ Selected"}}</button>
+							<button class="miniBtn" onclick="addAllToAnim">{{t "editor.content.all" "+ All"}}</button>
 						</div>
 						<div id="animFrameList" class="itemList shortList">
 							<div id="animFrameRowTemplate" class="listRow">
 								<span class="rowName">sprite_0</span>
-								<button class="icon miniIcon" onclick="moveFrameUp" title="Move up">&#xE5CE;</button>
-								<button class="icon miniIcon" onclick="moveFrameDown" title="Move down">&#xE5CF;</button>
-								<button class="icon miniIcon" onclick="removeAnimFrame" title="Remove frame">&#xE5CD;</button>
+								<button class="icon miniIcon" onclick="moveFrameUp" title="{{t "editor.content.moveUp" "Move up"}}">&#xE5CE;</button>
+								<button class="icon miniIcon" onclick="moveFrameDown" title="{{t "editor.content.moveDown" "Move down"}}">&#xE5CF;</button>
+								<button class="icon miniIcon" onclick="removeAnimFrame" title="{{t "editor.content.removeFrame" "Remove frame"}}">&#xE5CD;</button>
 							</div>
 						</div>
 						<div class="actionRow">
-							<button class="dangerBtn fullBtn" onclick="deleteSelectedAnim">Delete Clip</button>
+							<button class="dangerBtn fullBtn" onclick="deleteSelectedAnim">{{t "editor.content.deleteClip" "Delete Clip"}}</button>
 						</div>
 					</div>
 				</div>
@@ -288,9 +288,9 @@
 		</div>
 
 		<div class="modalFooter">
-			<span id="statusText" class="statusText">Ready</span>
-			<button onclick="clickCancel">Cancel</button>
-			<button id="saveSprite" class="primary" onclick="clickSave">Save</button>
+			<span id="statusText" class="statusText">{{t "editor.content.ready" "Ready"}}</span>
+			<button onclick="clickCancel">{{t "editor.cancel" "Cancel"}}</button>
+			<button id="saveSprite" class="primary" onclick="clickSave">{{t "editor.save" "Save"}}</button>
 		</div>
 	</div>
 </body>

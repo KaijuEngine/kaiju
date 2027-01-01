@@ -40,6 +40,7 @@ const (
 )
 
 type Settings struct {
+	Language              string // Empty follows the OS.
 	EditorRenderer        string
 	TouchpadMode          string
 	StagePreview          string

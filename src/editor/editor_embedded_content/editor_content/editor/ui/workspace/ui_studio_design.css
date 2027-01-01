@@ -1,10 +1,13 @@
 #dsPanel { height:100%; width:100%; }
 #dsPanel button { overflow:hidden; padding:0 4px; }
 #dsTools { padding:0 8px; width:100%; height:84px; border-bottom:1px solid var(--line); }
-#dsTools button, #dsPanel .dsRow button { flex:1; }
+#dsTools button, #dsPanel .dsRow button { flex:1; font-size:11px; padding:0 2px; }
+#dsTools #dsTabLayout, #dsPanel #dsSpace { flex:1.18; }
+#dsTools #dsTabMotion, #dsPanel #dsTime { flex:1.24; }
+#dsTools #dsHover, #dsTools #dsPress { flex:1.2; }
 #dsScroll { height:calc(100% - 84px); width:100%; overflow-y:auto; overflow-x:hidden; padding:0 6px; }
 #dsScroll .dsHidden { display:none; }
-#dsPanel .dsName { width:66px; }
+#dsPanel .dsName { width:80px; }
 #dsPanel .dsRow input { flex:1; }
 #dsPanel .dsField .dsReset { width:22px; color:var(--subtle); }
 #dsPanel .dsHint { width:100%; height:42px; color:var(--subtle); font-size:12px; }

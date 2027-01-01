@@ -129,7 +129,7 @@ func (w *Workspace) editPath(p matrix.Vec2, inside bool) bool {
 			}
 			cmd := list(w.pathCommands()[i.index])
 			if keyBound(cmd[1+2*j]) || keyBound(cmd[2+2*j]) {
-				w.message("This point uses an input • edit it in Inputs")
+				w.message(w.messages().Label("editor.motion.thisPointUsesAnInputEditIt", "This point uses an input • edit it in Inputs"))
 				return true
 			}
 			i.pathDrag = &pathDrag{geometry: w.canvas.geometry, start: p, last: p, handle: j}
@@ -158,7 +158,7 @@ func (w *Workspace) editPath(p matrix.Vec2, inside bool) bool {
 		d.change = w.detailEdit(a)
 		if err := w.previewEdits(d.change); err != nil {
 			w.cancelPath()
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return true
 		}
 		i.guide = w.pathGuide(a)

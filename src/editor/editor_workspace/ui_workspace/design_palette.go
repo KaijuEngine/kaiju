@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -92,9 +93,9 @@ func (w *UIWorkspace) refreshPalette() {
 		p.offset = 0
 	}
 	if active == "" {
-		active = "Default"
+		active = w.Host.Messages.Label("editor.studio.default", "Default")
 	}
-	w.label("dsThemeStatus", fmt.Sprintf("Active   %s    /    Themes   %d", active, len(p.themes)))
+	w.label("dsThemeStatus", w.Host.Messages.Format("editor.studio.infoActiveThemeThemesTotal", localization.Args{"theme": active, "total": len(p.themes)}))
 	for i := range 3 {
 		label, value := "-", ""
 		if index := p.offset + i; index < len(p.names) {

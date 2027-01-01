@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"kaijuengine.com/localization"
 	"maps"
 	"reflect"
 	"slices"
@@ -216,7 +217,7 @@ func (v *terrainViewport) syncClusters() {
 	if v.mode == rvtView {
 		c.rvtAsset = v.rvtTarget
 		if c.rvtAsset == "" {
-			v.w.status("Choose a terrain or foliage RVT target to preview its projected base color.")
+			v.w.status(v.w.messages().Label("editor.terrain.chooseATerrainOrFoliageRVTTarget", "Choose a terrain or foliage RVT target to preview its projected base color."))
 			return
 		}
 	}
@@ -260,7 +261,7 @@ func (v *terrainViewport) pollClusters() {
 			return
 		}
 		if result.err != nil {
-			v.w.status(result.err.Error())
+			v.w.status(v.w.terrainDiagnostic(result.err))
 			return
 		}
 		c.stats, c.cache = result.stats, result.cache
@@ -268,7 +269,7 @@ func (v *terrainViewport) pollClusters() {
 		if v.mode == rvtView {
 			if err := c.rvt.begin(v, c.rvtAsset); err != nil {
 				v.retireClusters()
-				v.w.status(err.Error())
+				v.w.status(v.w.terrainDiagnostic(err))
 				return
 			}
 		}
@@ -276,7 +277,7 @@ func (v *terrainViewport) pollClusters() {
 			mat, data, err := terrainMaterial(h, cmp.Or(c.cache.profile.Material, assets.MaterialDefinitionPBROpaque))
 			if err != nil {
 				v.retireClusters()
-				v.w.status(err.Error())
+				v.w.status(v.w.terrainDiagnostic(err))
 				return
 			}
 			key := fmt.Sprintf("terrain-clusters-%d", nextPreviewMesh.Add(1))
@@ -288,7 +289,7 @@ func (v *terrainViewport) pollClusters() {
 					if !mat.HasTextureSlot(slot, label) {
 						data.Destroy()
 						v.retireClusters()
-						v.w.status(fmt.Sprintf("Choose a Material Studio graph that samples %s at slot %d.", label, slot))
+						v.w.status(v.w.messages().FormatLabel("editor.terrain.report.material", "Choose a Material Studio graph that samples {name} at slot {slot}.", localization.Args{"name": label, "slot": slot}))
 						return
 					}
 				}
@@ -298,7 +299,7 @@ func (v *terrainViewport) pollClusters() {
 					if err != nil {
 						drawing.clear(h)
 						v.retireClusters()
-						v.w.status(err.Error())
+						v.w.status(v.w.terrainDiagnostic(err))
 						return
 					}
 					drawing.pages = append(drawing.pages, id)
@@ -313,7 +314,7 @@ func (v *terrainViewport) pollClusters() {
 				if err != nil {
 					drawing.clear(h)
 					v.retireClusters()
-					v.w.status(err.Error())
+					v.w.status(v.w.terrainDiagnostic(err))
 					return
 				}
 				drawing.data = data
@@ -333,8 +334,8 @@ func (v *terrainViewport) pollClusters() {
 			return
 		}
 		v.w.show("clusterTimes", true, "hint")
-		v.w.label("clusterTimes", fmt.Sprintf("%d sections · %d reused · %.2f ms · %.2f–%.2f ms each", c.stats.Sections, c.stats.Reused, c.stats.Total, c.stats.Min, c.stats.Max))
-		v.w.el("clusterTimes").SetAttribute("title", fmt.Sprintf("Virtualized geometry build time. Slowest section %d.", c.stats.Slowest))
+		v.w.label("clusterTimes", v.w.messages().FormatLabel("editor.terrain.report.timing", "{n} sections · {reused} reused · {time} ms · {range} ms each", localization.Args{"n": c.stats.Sections, "reused": c.stats.Reused, "time": fmt.Sprintf("%.2f", c.stats.Total), "range": fmt.Sprintf("%.2f–%.2f", c.stats.Min, c.stats.Max)}))
+		v.w.el("clusterTimes").SetAttribute("title", v.w.messages().FormatLabel("editor.terrain.report.virtual", "Virtualized geometry build time. Slowest section {id}.", localization.Args{"id": c.stats.Slowest}))
 		v.view.SetGeometryView(rendering.GeometryClusters)
 	default:
 	}

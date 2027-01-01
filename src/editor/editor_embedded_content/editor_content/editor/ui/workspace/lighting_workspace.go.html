@@ -4,7 +4,9 @@
  <link rel="stylesheet" href="kaiju:theme" />
  <link rel="stylesheet" href="editor/ui/base.css" />
  <style>
- :root { --lighting-width: 336px; --lighting-tools: 206px; }
+ :root { --lighting-width: 336px; --lighting-tools: 206px; --lighting-timing: 24px; }
+ @media (max-width:1190px) { :root { --lighting-timing: 40px; } }
+ @media (max-width:820px) { :root { --lighting-timing: 56px; } }
  #inspector, #controls {
     position:absolute; left:0; width:var(--lighting-width); padding:6px 8px;
     background-color:var(--panel); border-right:1px solid var(--line);
@@ -16,15 +18,17 @@
     overflow-y:auto; padding-top:0;
  }
  #view, #timing { position:absolute; left:var(--lighting-width); width:calc(100% - var(--lighting-width)); }
- #view { top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--field)); }
+ #view { top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--lighting-timing)); }
  #timing {
-    bottom:var(--ed-status-bar-height); height:var(--field); background-color:var(--base);
-    padding:3px 7px; color:var(--subtle); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    bottom:var(--ed-status-bar-height); height:var(--lighting-timing); background-color:var(--base);
+    padding:3px 7px; color:var(--subtle); overflow-y:auto;
  }
  h2 { flex:1; height:22px; font-size:13px; margin:0; }
  #inspector .propertyRow { height:27px; border:none; }
  .propertyRow button { flex:1; min-width:0; }
  #environmentTabs .tab { padding:0 2px; }
+ #environmentTabs #rayTracingTab { flex:none; width:62px; }
+ #cameraAdd, #cameraInspector button[data-action="reset"] { flex:none; width:98px; }
  label { width:144px; }
  .propertyRow .vectorLabel { width:85px; }
  #status { user-select:text; height:32px; width:100%; color:var(--text); overflow-y:auto; }
@@ -32,8 +36,8 @@
  .group { width:100%; height:auto; }
  .hidden { display:none; }
  #skyCost { height:20px; width:100%; color:var(--subtle); }
- .giLine { width:100%; height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
- .giInfo { width:100%; height:36px; color:var(--subtle); padding:2px 0; }
+ .giLine { width:100%; height:auto; min-height:20px; }
+ .giInfo { width:100%; height:auto; color:var(--subtle); padding:2px 0; }
  .giReadout { width:100%; height:auto; background-color:var(--base); padding:5px 7px; }
  #vtCache { width:100%; }
  #vtDetail { width:100%; height:auto; user-select:text; }
@@ -41,7 +45,7 @@
  #giMeter { width:100%; height:5px; margin:3px 0; background-color:var(--edge); }
  #giMeter::-webkit-progress-bar { background-color:var(--edge); }
  #giMeter::-webkit-progress-value { background-color:var(--hot); }
- #giScope { color:var(--subtle); font-weight:400; }
+ #giScope { color:var(--subtle); padding:2px 5px; }
  #giViewHelp { width:100%; color:var(--subtle); }
  #giPanel .propertyRow > label { width:140px; }
  #giNotice { border-left:2px solid var(--hot); padding-left:6px; }
@@ -56,117 +60,117 @@
 </head>
 <body>
  <img id="view" src="square.png" />
- <div id="timing">Waiting for GPU timings</div>
+ <div id="timing">{{t "editor.lighting.timings" "Waiting for GPU timings"}}</div>
  <div id="inspector">
- <div id="lightingTitle" class="edPanelTitle"><h2>Lighting</h2><button id="lightingDisplay" onclick="toggleDisplay" title="Viewport Display">Grid &amp; helpers</button></div>
- <div class="propertyRow" title="Save writes the lighting profiles to the project. Undo and Redo step through edits in this session. Save again to keep the result."><button class="primary" id="save" onclick="save">Save</button><button onclick="undo" id="undo">Undo</button><button onclick="redo" id="redo">Redo</button></div>
- <div id="status">Live preview</div>
- <div class="propertyRow" title="Selects which platform to preview and edit. All platforms changes the shared profile. More specific overrides take priority."><label>Platform</label><select id="platform" onchange="scope"></select></div>
- <div class="propertyRow" title="Limits edits to this saved stage on the selected platform. Clear it to edit the profile shared by stages."><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
- <div class="propertyRow" title="Choose Profile, ambient sky lighting, directional shadows or global illumination (GI) for bounced light.">
- <button id="profileTab" class="tab" onclick="panel" data-panel="profile">Profile</button>
- <button id="skyTab" class="tab active" onclick="panel" data-panel="sky">Sky &amp; AO</button>
- <button id="shadowTab" class="tab" onclick="panel" data-panel="shadow">Shadows</button>
- <button id="giTab" class="tab" onclick="panel" data-panel="gi" title="Global illumination">GI</button>
- <button id="probesTab" class="tab" onclick="panel" data-panel="probes" title="Bake global illumination for this Stage">Bake</button>
+ <div id="lightingTitle" class="edPanelTitle"><h2>{{t "editor.tab.lighting" "Lighting"}}</h2><button id="lightingDisplay" onclick="toggleDisplay" title="{{t "editor.display" "Viewport Display"}}">{{t "editor.lighting.grid" "Grid & helpers"}}</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.save" "Save writes the lighting profiles to the project. Undo and Redo step through edits in this session. Save again to keep the result."}}"><button class="primary" id="save" onclick="save">{{t "editor.save" "Save"}}</button><button onclick="undo" id="undo">{{t "editor.undo" "Undo"}}</button><button onclick="redo" id="redo">{{t "editor.redo" "Redo"}}</button></div>
+ <div id="status">{{t "editor.lighting.live" "Live preview"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.platform" "Selects which platform to preview and edit. All platforms changes the shared profile. More specific overrides take priority."}}"><label>{{t "editor.lighting.platform" "Platform"}}</label><select id="platform" onchange="scope"></select></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.stage" "Limits edits to this saved stage on the selected platform. Clear it to edit the profile shared by stages."}}"><label>{{t "editor.lighting.stageOnly" "Current stage only"}}</label><input type="checkbox" id="stage" onchange="scope" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.sections" "Choose Profile, ambient sky lighting, directional shadows or global illumination (GI) for bounced light."}}">
+ <button id="profileTab" class="tab" onclick="panel" data-panel="profile">{{t "editor.lighting.profile" "Profile"}}</button>
+ <button id="skyTab" class="tab active" onclick="panel" data-panel="sky">{{t "editor.lighting.sky" "Sky & AO"}}</button>
+ <button id="shadowTab" class="tab" onclick="panel" data-panel="shadow">{{t "editor.lighting.shadows" "Shadows"}}</button>
+ <button id="giTab" class="tab" onclick="panel" data-panel="gi" title="{{t "editor.lighting.global" "Global illumination"}}">GI</button>
+ <button id="probesTab" class="tab" onclick="panel" data-panel="probes" title="{{t "editor.lighting.bakeHelp" "Bake global illumination for this Stage"}}">{{t "editor.lighting.bake" "Bake"}}</button>
  </div>
- <div class="propertyRow" title="Choose a group to edit atmosphere and fog, material reflections, camera processing or ray tracing." id="environmentTabs">{{range .Forms}}{{if ne .ID "gi"}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}{{end}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.environment" "Choose a group to edit atmosphere and fog, material reflections, camera processing or ray tracing."}}" id="environmentTabs">{{range .Forms}}{{if ne .ID "gi"}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}{{end}}</div>
  </div>
  <div id="controls">
  <div id="probesPanel" class="group hidden">
- <div class="propertyRow" id="bakeSections" title="Choose runtime settings, tracing quality or coverage review.">
- <button class="tab active" id="bakeMainTab" onclick="bakeSection" data-section="main">Bake</button>
- <button class="tab" id="bakeQualityTab" onclick="bakeSection" data-section="quality">Quality</button>
- <button class="tab" id="bakeReviewTab" onclick="bakeSection" data-section="review">Review</button>
+ <div class="propertyRow" id="bakeSections" title="{{t "editor.lighthelp.bakeTabs" "Choose runtime settings, tracing quality or coverage review."}}">
+ <button class="tab active" id="bakeMainTab" onclick="bakeSection" data-section="main">{{t "editor.lighting.bake" "Bake"}}</button>
+ <button class="tab" id="bakeQualityTab" onclick="bakeSection" data-section="quality">{{t "editor.lighting.quality" "Quality"}}</button>
+ <button class="tab" id="bakeReviewTab" onclick="bakeSection" data-section="review">{{t "editor.lighting.review" "Review"}}</button>
  </div>
- <div class="propertyRow" title="Set tracing quality without changing the probe spacing, platform memory budget or device. Fine-tune individual values in Quality."><label>Quality preset</label><select id="bakeQuality" onchange="bakeEdit"></select></div>
- <div id="bakeHint">64 samples · 2 bounces</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.bakeQuality" "Set tracing quality without changing the probe spacing, platform memory budget or device. Fine-tune individual values in Quality."}}"><label>{{t "editor.lighting.preset" "Quality preset"}}</label><select id="bakeQuality" onchange="bakeEdit"></select></div>
+ <div id="bakeHint">{{t "editor.lighting.initial" "64 samples · 2 bounces"}}</div>
  <div id="bakeMainGroup" class="group">
- <div class="propertyRow" title="Sample a saved probe field on surfaces. Baked lights have no live highlights or moving shadows."><label>Use baked GI</label><input id="bakeEnabled" type="checkbox" onchange="bakeEdit" /></div>
- <div class="propertyRow" title="Show surface lighting, isolate baked diffuse light or inspect probe coverage."><label>Show</label><select id="bakeDebug" onchange="bakeEdit"></select></div>
- <div class="propertyRow" title="Automatic uses vertex lighting on WebGPU, Android and most integrated GPUs. Per vertex interpolates lighting across triangles using mesh normals. Per pixel preserves detail on large faces. Switch without rebaking."><label>Sampling</label><select id="bakeSampling" onchange="bakeEdit"></select></div>
- <div class="propertyRow" title="Refresh a temporary preview after edits while this tab is open. Automatic previews cannot overwrite production data."><label>Auto preview</label><input id="bakeAuto" type="checkbox" onchange="bakeEdit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.baked" "Sample a saved probe field on surfaces. Baked lights have no live highlights or moving shadows."}}"><label>{{t "editor.lighting.baked" "Use baked GI"}}</label><input id="bakeEnabled" type="checkbox" onchange="bakeEdit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.bakeDebug" "Show surface lighting, isolate baked diffuse light or inspect probe coverage."}}"><label>{{t "editor.lighting.show" "Show"}}</label><select id="bakeDebug" onchange="bakeEdit"></select></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.sampling" "Automatic uses vertex lighting on WebGPU, Android and most integrated GPUs. Per vertex interpolates lighting across triangles using mesh normals. Per pixel preserves detail on large faces. Switch without rebaking."}}"><label>{{t "editor.lighting.sampling" "Sampling"}}</label><select id="bakeSampling" onchange="bakeEdit"></select></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.autoPreview" "Refresh a temporary preview after edits while this tab is open. Automatic previews cannot overwrite production data."}}"><label>{{t "editor.lighting.autoPreview" "Auto preview"}}</label><input id="bakeAuto" type="checkbox" onchange="bakeEdit" /></div>
  <div class="giReadout">
- <div id="bakeSummary">No production bake</div>
- <div id="bakeLive">No probes bound in this view</div>
+ <div id="bakeSummary">{{t "editor.lighting.noBake" "No production bake"}}</div>
+ <div id="bakeLive">{{t "editor.lighting.noProbes" "No probes bound in this view"}}</div>
  </div>
- <div class="propertyRow" title="Remove this scope's baked data. Save to persist removal."><button id="bakeClear" onclick="probeAction" data-action="clear">Clear bake</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.clearBake" "Remove this scope's baked data. Save to persist removal."}}"><button id="bakeClear" onclick="probeAction" data-action="clear">{{t "editor.lighting.clearBake" "Clear bake"}}</button></div>
  </div>
  <div id="bakeQualityGroup" class="group hidden">
- <div class="propertyHeading">Tracing and storage</div>
- <div class="propertyRow" title="Automatic selects available acceleration. A forced backend reports an error if unavailable."><label>Device</label><select id="bakeBackend" onchange="bakeEdit"></select></div>
+ <div class="propertyHeading">{{t "editor.lighting.tracing" "Tracing and storage"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.backend" "Automatic selects available acceleration. A forced backend reports an error if unavailable."}}"><label>{{t "editor.lighting.device" "Device"}}</label><select id="bakeBackend" onchange="bakeEdit"></select></div>
  {{range .ProbeFields}}
  <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="bakeEdit" /></div>
  {{end}}
  </div>
  <div id="bakeIssues" class="group hidden">
- <button id="bakeWarning" onclick="probeAction" data-action="focus" title="Frame the affected area and show probe spacing">Locate warning</button>
- <div class="propertyRow" id="bakeIssueNav" title="Browse coverage warnings. Choose Locate to frame the selected area."><button onclick="probeAction" data-action="prevIssue">Previous warning</button><button onclick="probeAction" data-action="nextIssue">Next warning</button></div>
+ <button id="bakeWarning" onclick="probeAction" data-action="focus" title="{{t "editor.lighting.locateTip" "Frame the affected area and show probe spacing"}}">{{t "editor.lighting.locate" "Locate warning"}}</button>
+ <div class="propertyRow" id="bakeIssueNav" title="{{t "editor.lighthelp.issues" "Browse coverage warnings. Choose Locate to frame the selected area."}}"><button onclick="probeAction" data-action="prevIssue">{{t "editor.lighting.previousWarning" "Previous warning"}}</button><button onclick="probeAction" data-action="nextIssue">{{t "editor.lighting.nextWarning" "Next warning"}}</button></div>
  </div>
  <div id="bakeReviewGroup" class="group hidden">
- <div class="propertyRow" title="Calculate coverage, memory and warnings before tracing. Inspect geometry classification reasons below."><button id="bakeInspect" onclick="probeAction" data-action="inspect">Inspect layout</button><button id="bakeCheck" onclick="probeAction" data-action="check">Check bake</button></div>
- <div class="giReadout" id="bakeLayout">Inspect the planned layout before tracing.</div>
- <div class="propertyRow" title="Show the planned positions as crosses in the editor. Cyan is base spacing, gold is denser and violet is coarser."><label>Show probes</label><input id="bakeMarkers" type="checkbox" onchange="probeAction" data-action="markers" /></div>
- <div id="bakeLegend">Cyan · Base    Gold · Dense    Violet · Coarse</div>
- <div class="propertyHeading">Mesh contributors</div>
- <div class="giReadout" id="bakeEntities">Inspect layout to list contributors.</div>
- <div class="propertyRow" id="bakeContributorNav" title="Browse the Stage objects and their resolved GI contribution."><button id="bakePrev" onclick="probeAction" data-action="previous">Previous</button><button id="bakeNext" onclick="probeAction" data-action="next">Next</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.inspect" "Calculate coverage, memory and warnings before tracing. Inspect geometry classification reasons below."}}"><button id="bakeInspect" onclick="probeAction" data-action="inspect">{{t "editor.lighting.inspect" "Inspect layout"}}</button><button id="bakeCheck" onclick="probeAction" data-action="check">{{t "editor.lighting.checkBake" "Check bake"}}</button></div>
+ <div class="giReadout" id="bakeLayout">{{t "editor.lighting.checkLayout" "Inspect the planned layout before tracing."}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.showProbes" "Show the planned positions as crosses in the editor. Cyan is base spacing, gold is denser and violet is coarser."}}"><label>{{t "editor.lighting.showProbes" "Show probes"}}</label><input id="bakeMarkers" type="checkbox" onchange="probeAction" data-action="markers" /></div>
+ <div id="bakeLegend">{{t "editor.lighting.key" "Cyan · Base    Gold · Dense    Violet · Coarse"}}</div>
+ <div class="propertyHeading">{{t "editor.lighting.contributors" "Mesh contributors"}}</div>
+ <div class="giReadout" id="bakeEntities">{{t "editor.lighting.list" "Inspect layout to list contributors."}}</div>
+ <div class="propertyRow" id="bakeContributorNav" title="{{t "editor.lighthelp.objects" "Browse the Stage objects and their resolved GI contribution."}}"><button id="bakePrev" onclick="probeAction" data-action="previous">{{t "editor.lighting.previous" "Previous"}}</button><button id="bakeNext" onclick="probeAction" data-action="next">{{t "editor.lighting.next" "Next"}}</button></div>
  </div>
- <div class="propertyRow" title="Preview, create production data or stop an active job. Only a completed production bake can be saved."><button id="bakeCancel" onclick="probeAction" data-action="cancel">Cancel</button><button id="bakePreview" onclick="probeAction" data-action="preview">Preview</button><button class="primary" id="bakeFinal" onclick="probeAction" data-action="production">Bake production</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.production" "Preview, create production data or stop an active job. Only a completed production bake can be saved."}}"><button id="bakeCancel" onclick="probeAction" data-action="cancel">{{t "editor.cancel" "Cancel"}}</button><button id="bakePreview" onclick="probeAction" data-action="preview">{{t "editor.lighting.preview" "Preview"}}</button><button class="primary" id="bakeFinal" onclick="probeAction" data-action="production">{{t "editor.lighting.production" "Bake production"}}</button></div>
  <progress id="bakeMeter" value="0" max="1"></progress>
- <div id="bakeMessage">Inspect coverage before baking.</div>
+ <div id="bakeMessage">{{t "editor.lighting.coverageHint" "Inspect coverage before baking."}}</div>
  </div>
  <div id="profilePanel" class="group hidden">
- <div class="propertyHeading">Replace profile</div>
- <div class="help">Presets replace this profile, including imported maps, grading, camera passes and local volumes.</div>
- <div class="propertyRow" title="Replaces the selected profile with neutral camera settings and no tone curve, shadows, fog or reflections. To keep other settings, choose None under Camera instead."><button onclick="preset" data-preset="2d" id="preset2d">2D</button></div>
- <div class="propertyRow" title="Replaces the entire selected profile, including imports and local settings. Fast favors speed, Balanced uses the defaults and Ultra extends shadow range and detail."><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
- <div class="propertyRow" title="Reload discards unsaved edits and history. Reset removes the selected override or restores Balanced for the game default."><button onclick="reload" id="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
- <div class="help">Reload discards previews. Reset removes this override or restores the game default.</div>
- <div class="propertyHeading">Streaming virtual textures</div>
- <div class="propertyRow" title="Shared atlas memory target in MiB. Zero selects the platform default. Active textures retain their minimum page pool. Tables and fallback images are separate."><label for="streamingPoolMiB">Atlas target (MiB)</label><input id="streamingPoolMiB" type="number" onchange="streamingEdit" /></div>
- <div class="propertyRow" title="Maximum number of new page reads scheduled per frame across all streaming textures. Zero selects the platform default."><label for="streamingUploadsPerFrame">Pages per frame</label><input id="streamingUploadsPerFrame" type="number" onchange="streamingEdit" /></div>
- <div class="propertyRow" title="Use GPU block compression for streaming texture atlases where supported. Check the actual format under Live device."><label for="streamingCompression">Compress atlases</label><input id="streamingCompression" type="checkbox" onchange="streamingEdit" /></div>
- <div class="propertyRow" title="Zero shares the atlas target above. Enter 1–4096 MiB to budget compressed streaming textures separately."><label for="streamingCompressedPoolMiB">Compressed pool (MiB)</label><input id="streamingCompressedPoolMiB" type="number" onchange="streamingEdit" /></div>
- <div class="propertyHeading">Live virtual textures</div>
- <div class="giLine" id="vtSummary">Waiting for cache data</div>
- <div class="giLine" id="vtFeedback">GPU feedback</div>
- <div class="giReadout" id="vtPools" title="Sampled atlas memory across SVT and RVT caches by physical format. Page tables and coarse fallback images count toward the total above.">Atlas memory</div>
- <div class="propertyRow" title="Inspect one streaming texture (SVT) or runtime volume (RVT). The platform preview does not change the device used here."><select id="vtCache"></select></div>
- <div id="vtDetail" class="giReadout">Cache details</div>
- <div class="help">Bytes count sampled images. GPU total counts pages since load. Runtime page and batch counts cover the last update.</div>
+ <div class="propertyHeading">{{t "editor.lighting.replace" "Replace profile"}}</div>
+ <div class="help">{{t "editor.lightstatus.presets" "Presets replace this profile, including imported maps, grading, camera passes and local volumes."}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.neutral" "Replaces the selected profile with neutral camera settings and no tone curve, shadows, fog or reflections. To keep other settings, choose None under Camera instead."}}"><button onclick="preset" data-preset="2d" id="preset2d">2D</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.preset" "Replaces the entire selected profile, including imports and local settings. Fast favors speed, Balanced uses the defaults and Ultra extends shadow range and detail."}}"><button onclick="preset" data-preset="performance" id="performance">{{t "editor.lighting.fast" "Fast"}}</button><button onclick="preset" data-preset="balanced">{{t "editor.lighting.balanced" "Balanced"}}</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.reload" "Reload discards unsaved edits and history. Reset removes the selected override or restores Balanced for the game default."}}"><button onclick="reload" id="reload">{{t "editor.lighting.reload" "Reload"}}</button><button onclick="reset" id="reset">{{t "editor.resetKeys" "Reset"}}</button></div>
+ <div class="help">{{t "editor.lightstatus.reload" "Reload discards previews. Reset removes this override or restores the game default."}}</div>
+ <div class="propertyHeading">{{t "editor.lighting.streaming" "Streaming virtual textures"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.atlas" "Shared atlas memory target in MiB. Zero selects the platform default. Active textures retain their minimum page pool. Tables and fallback images are separate."}}"><label for="streamingPoolMiB">{{t "editor.lighting.target" "Atlas target (MiB)"}}</label><input id="streamingPoolMiB" type="number" onchange="streamingEdit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.uploads" "Maximum number of new page reads scheduled per frame across all streaming textures. Zero selects the platform default."}}"><label for="streamingUploadsPerFrame">{{t "editor.lighting.pages" "Pages per frame"}}</label><input id="streamingUploadsPerFrame" type="number" onchange="streamingEdit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.compression" "Use GPU block compression for streaming texture atlases where supported. Check the actual format under Live device."}}"><label for="streamingCompression">{{t "editor.lighting.compress" "Compress atlases"}}</label><input id="streamingCompression" type="checkbox" onchange="streamingEdit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.pool" "Zero shares the atlas target above. Enter 1–4096 MiB to budget compressed streaming textures separately."}}"><label for="streamingCompressedPoolMiB">{{t "editor.lighting.pool" "Compressed pool (MiB)"}}</label><input id="streamingCompressedPoolMiB" type="number" onchange="streamingEdit" /></div>
+ <div class="propertyHeading">{{t "editor.lighting.virtual" "Live virtual textures"}}</div>
+ <div class="giLine" id="vtSummary">{{t "editor.lighting.waiting" "Waiting for cache data"}}</div>
+ <div class="giLine" id="vtFeedback">{{t "editor.lighting.feedback" "GPU feedback"}}</div>
+ <div class="giReadout" id="vtPools" title="{{t "editor.lighthelp.caches" "Sampled atlas memory across SVT and RVT caches by physical format. Page tables and coarse fallback images count toward the total above."}}">{{t "editor.lighting.memory" "Atlas memory"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.inspectCache" "Inspect one streaming texture (SVT) or runtime volume (RVT). The platform preview does not change the device used here."}}"><select id="vtCache"></select></div>
+ <div id="vtDetail" class="giReadout">{{t "editor.lighting.details" "Cache details"}}</div>
+ <div class="help">{{t "editor.lightstatus.memoryInfo" "Bytes count sampled images. GPU total counts pages since load. Runtime page and batch counts cover the last update."}}</div>
  </div>
  <div id="skyPanel" class="group">
- <div class="propertyHeading">World skylight</div>
- <div class="propertyRow" title="Dynamic tracks moving objects. Static updates when the grid moves or is invalidated. Baked uses saved visibility. Off skips the world grids."><label>Visibility</label><select id="skyMode" onchange="skyEdit"></select></div>
- <div class="propertyRow" title="Shaded shows the scene. Sky visibility shows open sky in white, Bent normals shows its direction in RGB, and Occlusion shows blocked light in white."><label>Show</label><select id="skyDebug" onchange="skyEdit"></select></div>
- <div class="propertyRow" title="Sets the number of probes per axis in each of two grids. Doubling resolution uses eight times as many probes. Rebuild any bake after changing it."><label>Resolution</label><select id="skyResolution" onchange="skyEdit"></select></div>
- <div id="skyCost">Visibility budget</div>
+ <div class="propertyHeading">{{t "editor.lighting.skylight" "World skylight"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.skyMode" "Dynamic tracks moving objects. Static updates when the grid moves or is invalidated. Baked uses saved visibility. Off skips the world grids."}}"><label>{{t "editor.lighting.visibility" "Visibility"}}</label><select id="skyMode" onchange="skyEdit"></select></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.skyDebug" "Shaded shows the scene. Sky visibility shows open sky in white, Bent normals shows its direction in RGB, and Occlusion shows blocked light in white."}}"><label>{{t "editor.lighting.show" "Show"}}</label><select id="skyDebug" onchange="skyEdit"></select></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.resolution" "Sets the number of probes per axis in each of two grids. Doubling resolution uses eight times as many probes. Rebuild any bake after changing it."}}"><label>{{t "editor.lighting.resolution" "Resolution"}}</label><select id="skyResolution" onchange="skyEdit"></select></div>
+ <div id="skyCost">{{t "editor.lighting.visibilityBudget" "Visibility budget"}}</div>
  {{range .Sky}}
- {{if eq .ID "skyR"}}<div class="propertyHeading">Sky color · linear RGB</div>{{end}}
- {{if eq .ID "skyInterval"}}<div class="propertyHeading">Updates and screen detail</div>{{end}}
+ {{if eq .ID "skyR"}}<div class="propertyHeading">{{t "editor.lighting.skyColor" "Sky color · linear RGB"}}</div>{{end}}
+ {{if eq .ID "skyInterval"}}<div class="propertyHeading">{{t "editor.lighting.updates" "Updates and screen detail"}}</div>{{end}}
  <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="skyEdit" /></div>
  {{end}}
- <div class="propertyHeading">Static visibility</div>
- <div class="help">Bake the current stage around the camera. Rebuild after geometry changes.</div>
- <div class="propertyRow" title="Bake here records sky visibility around the camera for this stage and platform. Clear bake removes that data and switches Baked mode to Dynamic."><button id="bake" onclick="bake">Bake here</button><button id="unbake" onclick="unbake">Clear bake</button></div>
+ <div class="propertyHeading">{{t "editor.lighting.static" "Static visibility"}}</div>
+ <div class="help">{{t "editor.lightstatus.bakeInfo" "Bake the current stage around the camera. Rebuild after geometry changes."}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.bakeSky" "Bake here records sky visibility around the camera for this stage and platform. Clear bake removes that data and switches Baked mode to Dynamic."}}"><button id="bake" onclick="bake">{{t "editor.lighting.bakeHere" "Bake here"}}</button><button id="unbake" onclick="unbake">{{t "editor.lighting.clearBake" "Clear bake"}}</button></div>
  </div>
  <div id="shadowPanel" class="group hidden">
- <div class="propertyHeading">Directional shadows</div>
- <div class="propertyRow" title="Enables shadow maps for the first directional light that casts shadows. Turn it off to skip those maps."><label>Enabled</label><input id="enabled" type="checkbox" onchange="edit" /></div>
- <div class="propertyRow" title="Reuses unchanged parts of each directional shadow map between frames. Moving casters and camera changes can trigger redraws."><label>Cache static depth</label><input id="cache" type="checkbox" onchange="edit" /></div>
- <div class="propertyRow" title="Anchors distant shadows to a grid so turning the camera reuses more of the far map. Requires caching, perspective and at least two maps."><label>Stable far map</label><input id="stable" type="checkbox" onchange="edit" /></div>
- <div class="propertyRow" title="Allocates one 4096 × 4096 shadow map per 32 MiB. More maps split the view into finer distance ranges."><label>Depth budget</label><select id="memory" onchange="edit"></select></div>
- <div class="propertyRow" title="Shaded shows the scene. Cascades colors each shadow range. Contact shows blocked areas in dark tones when contact reach is above zero."><label>Show</label><select id="debug" onchange="edit"></select></div>
+ <div class="propertyHeading">{{t "editor.lighting.directional" "Directional shadows"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.shadows" "Enables shadow maps for the first directional light that casts shadows. Turn it off to skip those maps."}}"><label>{{t "editor.lighting.enabled" "Enabled"}}</label><input id="enabled" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.cache" "Reuses unchanged parts of each directional shadow map between frames. Moving casters and camera changes can trigger redraws."}}"><label>{{t "editor.lighting.cache" "Cache static depth"}}</label><input id="cache" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.stable" "Anchors distant shadows to a grid so turning the camera reuses more of the far map. Requires caching, perspective and at least two maps."}}"><label>{{t "editor.lighting.stable" "Stable far map"}}</label><input id="stable" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.memory" "Allocates one 4096 × 4096 shadow map per 32 MiB. More maps split the view into finer distance ranges."}}"><label>{{t "editor.lighting.depth" "Depth budget"}}</label><select id="memory" onchange="edit"></select></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.debug" "Shaded shows the scene. Cascades colors each shadow range. Contact shows blocked areas in dark tones when contact reach is above zero."}}"><label>{{t "editor.lighting.show" "Show"}}</label><select id="debug" onchange="edit"></select></div>
  {{range .Shadows}}
  {{if eq .ID "azimuth"}}
- <div class="help">Pages limit detail refreshes on a stable far map. Zero allows immediate updates.</div>
- <div class="propertyHeading">Sun direction</div>
- <div class="propertyRow" title="Uses the angles below for the sun without moving the stage light. When Animate sun is on, those angles define noon."><label>Override stage sun</label><input id="sun" type="checkbox" onchange="edit" /></div>
+ <div class="help">{{t "editor.lightstatus.pagesInfo" "Pages limit detail refreshes on a stable far map. Zero allows immediate updates."}}</div>
+ <div class="propertyHeading">{{t "editor.lighting.sun" "Sun direction"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.sun" "Uses the angles below for the sun without moving the stage light. When Animate sun is on, those angles define noon."}}"><label>{{t "editor.lighting.override" "Override stage sun"}}</label><input id="sun" type="checkbox" onchange="edit" /></div>
  {{end}}
  <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="edit" /></div>
  {{end}}
- <div class="help">Uses the first directional light with shadows enabled. Reset removes the selected override.</div>
+ <div class="help">{{t "editor.lightstatus.sunInfo" "Uses the first directional light with shadows enabled. Reset removes the selected override."}}</div>
  </div>
  {{range .Forms}}
  {{$panel := .ID}}
@@ -177,57 +181,58 @@
  {{else if eq .Kind "help"}}
  <div class="help">{{.Label}}</div>
  {{else if eq .Kind "giLink"}}
- <div class="propertyRow" title="Open the GI tab to preview bounced light and adjust its quality, range and cost."><button id="openGI" onclick="panel" data-panel="gi">Global illumination settings</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.gi" "Open the GI tab to preview bounced light and adjust its quality, range and cost."}}"><button id="openGI" onclick="panel" data-panel="gi">{{t "editor.lighting.giSettings" "Global illumination settings"}}</button></div>
  {{else if eq .Kind "giIntro"}}
- <div class="propertyHeading">Global illumination <span id="giScope">· Shared profile</span></div>
- <div class="propertyRow" title="Open the Stage probe baker. The controls below this link configure live ray tracing."><button id="openGIBake" onclick="panel" data-panel="probes">Baked GI probes</button></div>
+ <div class="propertyHeading">{{t "editor.lighting.global" "Global illumination"}}</div>
+ <div id="giScope" class="giLine">{{t "editor.lighting.shared" "· Shared profile"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.bakeGI" "Open the Stage probe baker. The controls below this link configure live ray tracing."}}"><button id="openGIBake" onclick="panel" data-panel="probes">{{t "editor.lighting.bakedProbes" "Baked GI probes"}}</button></div>
  {{else if eq .Kind "giPresets"}}
- <div id="giDescription" class="giInfo">Indirect light</div>
- <div class="propertyRow" title="Apply the suggested GI quality to this profile. Other settings remain unchanged. The suggestion is a starting point, not a performance guarantee.">
- <div id="giSuggestLabel">Suggested quality</div><button id="giSuggest" onclick="giSuggest">Use suggestion</button>
+ <div id="giDescription" class="giInfo">{{t "editor.lighting.indirect" "Indirect light"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.recommendation" "Apply the suggested GI quality to this profile. Other settings remain unchanged. The suggestion is a starting point, not a performance guarantee."}}">
+ <div id="giSuggestLabel">{{t "editor.lighting.suggested" "Suggested quality"}}</div><button id="giSuggest" onclick="giSuggest">{{t "editor.lighting.use" "Use suggestion"}}</button>
  </div>
  {{else if eq .Kind "giDiagnostics"}}
- <div id="giNotice" class="giInfo hidden">Full resolution</div>
- <div class="propertyHeading">Viewport preview</div>
- <div class="propertyRow" title="Compare the shaded result, isolated indirect light, surface coverage or the scene without GI. This view is temporary and is never saved."><label for="giView">Show</label><select id="giView" onchange="giCompare"></select></div>
- <div id="giViewHelp" class="giLine">Preview only</div>
+ <div id="giNotice" class="giInfo hidden">{{t "editor.lighting.full" "Full resolution"}}</div>
+ <div class="propertyHeading">{{t "editor.lighting.viewport" "Viewport preview"}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.compare" "Compare the shaded result, isolated indirect light, surface coverage or the scene without GI. This view is temporary and is never saved."}}"><label for="giView">{{t "editor.lighting.show" "Show"}}</label><select id="giView" onchange="giCompare"></select></div>
+ <div id="giViewHelp" class="giLine">{{t "editor.lighting.previewOnly" "Preview only"}}</div>
  <div class="giReadout">
- <div class="giLine" id="giGrid">Waiting for the viewport</div>
- <div class="giLine" id="giCost">Indirect lighting</div>
- <div class="giLine" id="giFrame">GPU frame</div>
+ <div class="giLine" id="giGrid">{{t "editor.lighting.waitView" "Waiting for the viewport"}}</div>
+ <div class="giLine" id="giCost">{{t "editor.lighting.indirectLighting" "Indirect lighting"}}</div>
+ <div class="giLine" id="giFrame">{{t "editor.lighting.frame" "GPU frame"}}</div>
  <progress id="giMeter" value="0" max="1"></progress>
- <div class="giLine" id="giMemory">Ray memory</div>
+ <div class="giLine" id="giMemory">{{t "editor.lighting.rayMemory" "Ray memory"}}</div>
  </div>
  {{else if eq .Kind "giAdvanced"}}
- <div class="propertyRow" title="Adjust the tracing backend, receiver range, denoising, history and traced reflections. These settings are shared with Rays."><button id="giAdvanced" onclick="giExpand">Show advanced settings</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.advanced" "Adjust the tracing backend, receiver range, denoising, history and traced reflections. These settings are shared with Rays."}}"><button id="giAdvanced" onclick="giExpand">{{t "editor.lighting.advanced" "Show advanced settings"}}</button></div>
  {{else if eq .Kind "giBudget"}}
- <div class="giLine" id="giBudget">Preview budget</div>
+ <div class="giLine" id="giBudget">{{t "editor.lighting.budget" "Preview budget"}}</div>
  {{else if eq .Kind "cameraPasses"}}
- <div class="propertyHeading">Full-screen camera passes</div>
- <div class="help" id="cameraSummary">After grading, before UI. Add a pass to begin.</div>
- <div class="propertyRow" title="Choose a full-screen effect and add it after the last pass. Adding a pass enables camera processing and clears the stack bypass."><select id="cameraCatalog"></select><button id="cameraAdd" onclick="cameraPass" data-action="add">Add</button></div>
+ <div class="propertyHeading">{{t "editor.lighting.passes" "Full-screen camera passes"}}</div>
+ <div class="help" id="cameraSummary">{{t "editor.lighting.start" "After grading, before UI. Add a pass to begin."}}</div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.addPass" "Choose a full-screen effect and add it after the last pass. Adding a pass enables camera processing and clears the stack bypass."}}"><select id="cameraCatalog"></select><button id="cameraAdd" onclick="cameraPass" data-action="add">{{t "editor.lighting.add" "Add"}}</button></div>
  {{range $i, $_ := $.Passes}}
- <div class="propertyRow hidden" title="Select a pass to edit its parameters. Clear its checkbox to skip just this pass without removing it." id="cameraRow{{$i}}">
- <button class="tab" id="cameraPick{{$i}}" data-action="pick" data-index="{{$i}}" onclick="cameraPass">Pass</button>
- <input type="checkbox" id="cameraOn{{$i}}" data-index="{{$i}}" data-action="toggle" onchange="cameraPass" title="Enable pass" />
+ <div class="propertyRow hidden" title="{{t "editor.lighthelp.editPass" "Select a pass to edit its parameters. Clear its checkbox to skip just this pass without removing it."}}" id="cameraRow{{$i}}">
+ <button class="tab" id="cameraPick{{$i}}" data-action="pick" data-index="{{$i}}" onclick="cameraPass">{{t "editor.lighting.pass" "Pass"}}</button>
+ <input type="checkbox" id="cameraOn{{$i}}" data-index="{{$i}}" data-action="toggle" onchange="cameraPass" title="{{t "editor.lighting.enablePass" "Enable pass"}}" />
  </div>
  {{end}}
  <div id="cameraInspector" class="group hidden">
- <div class="propertyRow" title="Up and Down change when the selected effect runs. Reset restores its parameter defaults. Remove deletes it from this stack."><button onclick="cameraPass" data-action="up">Up</button><button onclick="cameraPass" data-action="down">Down</button><button onclick="cameraPass" data-action="reset">Reset</button><button onclick="cameraPass" data-action="remove">Remove</button></div>
- <div class="help" id="cameraHelp">Pass controls</div>
- <div class="propertyRow hidden" title="Opens the selected Camera Effect asset in Material Studio. Saving the graph changes every pass that uses this asset." id="cameraGraphRow"><button onclick="cameraPass" data-action="openGraph">Edit graph in Material Studio</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.arrangePass" "Up and Down change when the selected effect runs. Reset restores its parameter defaults. Remove deletes it from this stack."}}"><button onclick="cameraPass" data-action="up">{{t "editor.lighting.up" "Up"}}</button><button onclick="cameraPass" data-action="down">{{t "editor.lighting.down" "Down"}}</button><button onclick="cameraPass" data-action="reset">{{t "editor.resetKeys" "Reset"}}</button><button onclick="cameraPass" data-action="remove">{{t "editor.lighting.remove" "Remove"}}</button></div>
+ <div class="help" id="cameraHelp">{{t "editor.lighting.controls" "Pass controls"}}</div>
+ <div class="propertyRow hidden" title="{{t "editor.lighthelp.graph" "Opens the selected Camera Effect asset in Material Studio. Saving the graph changes every pass that uses this asset."}}" id="cameraGraphRow"><button onclick="cameraPass" data-action="openGraph">{{t "editor.lighting.edit" "Edit graph in Material Studio"}}</button></div>
  {{range $i, $_ := $.Controls}}
- <div class="propertyRow" id="cameraControl{{$i}}"><label id="cameraLabel{{$i}}" for="cameraValue{{$i}}">Parameter</label><input id="cameraValue{{$i}}" type="number" data-action="edit" data-index="{{$i}}" onchange="cameraPass" /></div>
+ <div class="propertyRow" id="cameraControl{{$i}}"><label id="cameraLabel{{$i}}" for="cameraValue{{$i}}">{{t "editor.lighting.param" "Parameter"}}</label><input id="cameraValue{{$i}}" type="number" data-action="edit" data-index="{{$i}}" onchange="cameraPass" /></div>
  {{end}}
  </div>
  {{else if eq .Kind "slot"}}
  <div class="propertyHeading">{{.Label}}</div>
- <div class="propertyRow" title="{{.Help}}"><button id="{{$panel}}Center" data-panel="{{$panel}}" onclick="center">Place at camera</button><select id="{{$panel}}Slot" data-panel="{{$panel}}" onchange="slot"></select></div>
- <div class="help">Center uses world coordinates. Set radius to zero to disable this slot.</div>
+ <div class="propertyRow" title="{{.Help}}"><button id="{{$panel}}Center" data-panel="{{$panel}}" onclick="center">{{t "editor.lighting.place" "Place at camera"}}</button><select id="{{$panel}}Slot" data-panel="{{$panel}}" onchange="slot"></select></div>
+ <div class="help">{{t "editor.lightstatus.slotInfo" "Center uses world coordinates. Set radius to zero to disable this slot."}}</div>
  {{else if eq .Kind "asset"}}
  <div class="propertyHeading" id="{{.ID}}State">{{.Label}}</div>
  <div class="propertyRow" title="{{.Help}}"><input type="text" id="{{.ID}}Path" placeholder="{{.Hint}}" /></div>
- <div class="propertyRow" title="Import bakes the file into the preview. Clear removes the baked {{.Label}} from this profile. Save to keep the change. The source file stays intact."><button id="{{.ID}}Import" data-asset="{{.ID}}" onclick="asset">Import</button><button id="{{.ID}}Clear" data-asset="{{.ID}}" data-clear="true" onclick="asset">Clear</button></div>
+ <div class="propertyRow" title="{{t "editor.lighthelp.import" "Import bakes the file into the preview. Clear removes the baked asset from this profile. Save to keep the change. The source file stays intact."}}"><button id="{{.ID}}Import" data-asset="{{.ID}}" onclick="asset">{{t "editor.importKeys" "Import"}}</button><button id="{{.ID}}Clear" data-asset="{{.ID}}" data-clear="true" onclick="asset">{{t "editor.clear" "Clear"}}</button></div>
  {{else if eq .Kind "vector"}}
  <div class="propertyRow" title="{{.Help}}"><label class="vectorLabel">{{.Label}}</label>
  <div class="edVector axes">

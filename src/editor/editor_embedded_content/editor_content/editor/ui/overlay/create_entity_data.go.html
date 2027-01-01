@@ -13,25 +13,25 @@
 	<div class="backdrop"></div>
 	<div class="modal">
 		<div class="edPanelTitle modalHeader">
-			<h1 class="modalTitle">Create gameplay component</h1>
-			<button class="icon modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
+			<h1 class="modalTitle">{{t "editor.dialog.createComponent" "Create gameplay component"}}</h1>
+			<button class="icon modalClose" onclick="cancel" title="{{t "editor.close" "Close"}}">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
-			<p class="modalDescription">Name your Go component and choose a folder under src.</p>
-			<div class="propertyHeading">Component name</div>
+			<p class="modalDescription">{{t "editor.dialog.nameHelp" "Name your Go component and choose a folder under src."}}</p>
+			<div class="propertyHeading">{{t "editor.dialog.componentName" "Component name"}}</div>
 			<div class="propertyRow">
-				<input id="nameInput" type="text" placeholder="e.g. Spinner" onsubmit="confirm" />
+				<input id="nameInput" type="text" placeholder="{{t "editor.dialog.componentExample" "e.g. Spinner"}}" onsubmit="confirm" />
 			</div>
-			<div class="propertyHeading">Folder</div>
+			<div class="propertyHeading">{{t "editor.folder" "Folder"}}</div>
 			<div class="propertyRow">
 				<input id="folder" type="text" value="src/gameplay" onsubmit="confirm" />
-				<button class="modalButton" onclick="browse">Browse...</button>
+				<button class="modalButton" onclick="browse">{{t "editor.browse" "Browse..."}}</button>
 			</div>
-			<div id="error">Enter a component name such as PlayerController</div>
+			<div id="error">{{t "editor.dialog.componentRequired" "Enter a component name such as PlayerController"}}</div>
 		</div>
 		<div class="modalFooter">
-			<button class="modalButton cancel" onclick="cancel">Cancel</button>
-			<button class="modalButton primary confirm" onclick="confirm">Create</button>
+			<button class="modalButton cancel" onclick="cancel">{{t "editor.cancel" "Cancel"}}</button>
+			<button class="modalButton primary confirm" onclick="confirm">{{t "editor.create" "Create"}}</button>
 		</div>
 	</div>
 </body>

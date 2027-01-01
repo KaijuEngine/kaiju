@@ -5,12 +5,12 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -229,7 +229,7 @@ func (d *Document) Edit(change func(*vfx.Effect)) error {
 					return err
 				}
 				if base.Appearance.Flipbook != (vfx.Flipbook{}) {
-					return fmt.Errorf("layer %q: cannot clear a flipbook inherited from recipe %q", next.Name, l.Recipe)
+					return localization.Errorf("layer %q: cannot clear a flipbook inherited from recipe %q", next.Name, l.Recipe)
 				}
 			}
 		}
@@ -238,7 +238,7 @@ func (d *Document) Edit(change func(*vfx.Effect)) error {
 		}
 		previous.Name = next.Name
 		if err := patch(l.Overrides, previous, next); err != nil {
-			return fmt.Errorf("layer %q: %w", next.Name, err)
+			return localization.Errorf("layer %q: %w", next.Name, err)
 		}
 		s.Layers[i] = l
 	}
@@ -254,7 +254,7 @@ func (d *Document) RenameParameter(old, name string) error {
 	s := d.source
 	i := slices.IndexFunc(s.Parameters, func(p vfx.Parameter) bool { return p.Name == old })
 	if i < 0 {
-		return fmt.Errorf("unknown parameter %q", old)
+		return localization.Errorf("unknown parameter %q", old)
 	}
 	s.Parameters = slices.Clone(s.Parameters)
 	s.Parameters[i].Name = name
@@ -369,7 +369,7 @@ func (d *Document) AddRecipe(recipe, name string) error {
 func (d *Document) Duplicate(index int, name string) error {
 	s := d.source
 	if index < 0 || index >= len(s.Layers) {
-		return fmt.Errorf("unknown layer index %d", index)
+		return localization.Errorf("unknown layer index %d", index)
 	}
 	duplicate := s.Layers[index]
 	duplicate.Name = name

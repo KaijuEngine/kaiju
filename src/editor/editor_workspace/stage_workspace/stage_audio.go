@@ -25,6 +25,7 @@ func (w *StageWorkspace) recordSoundRadius(d *entity_data_binding.EntityDataEntr
 }
 
 func (w *StageWorkspace) audioMarkerLabel(e *editor_stage_manager.StageEntity, details bool) string {
+	m := w.messages()
 	label := e.Name()
 	for _, entry := range e.DataBindings() {
 		if !isAudioBinding(entry) {
@@ -37,30 +38,30 @@ func (w *StageWorkspace) audioMarkerLabel(e *editor_stage_manager.StageEntity, d
 		if cc, err := w.ed.Cache().Read(fmt.Sprint(entry.FieldValueByName(field))); err == nil {
 			label += " · " + cc.Config.Name
 		} else {
-			label += " · Missing clip"
+			label += " · " + m.Label("editor.stage.ui.missingClip", "Missing clip")
 		}
 		if !details {
 			break
 		}
 		trigger, _ := entry.FieldValueByName("Trigger").(string)
 		if trigger == "" {
-			trigger = "Autoplay"
+			trigger = m.Label("editor.stage.ui.auto", "Autoplay")
 		}
 		label += " · " + trigger
 		if loop, _ := entry.FieldValueByName("Loop").(bool); loop {
-			label += " · Loop"
+			label += " · " + m.Label("editor.stage.ui.loop", "Loop")
 		}
 		if gain, ok := entry.FieldValueByName("Volume").(float32); ok {
-			label += fmt.Sprintf(" · Gain %.2f", gain)
+			label += fmt.Sprintf(" · %s %.2f", m.Label("editor.stage.ui.gain", "Gain"), gain)
 		}
 		if field == "SoundId" {
 			if radius, _ := entry.FieldValueByName("Radius").(float32); radius > 0 {
-				label += fmt.Sprintf(" · Radius %.2f", radius)
+				label += fmt.Sprintf(" · %s %.2f", m.Label("editor.stage.ui.radius", "Radius"), radius)
 			} else {
-				label += " · Global"
+				label += " · " + m.Label("editor.stage.ui.global", "Global")
 			}
 			if delay, _ := entry.FieldValueByName("DelaySeconds").(float32); delay > 0 {
-				label += fmt.Sprintf(" · Delay %.2fs", delay)
+				label += fmt.Sprintf(" · %s %.2fs", m.Label("editor.stage.field.Delay", "Delay"), delay)
 			}
 		}
 	}

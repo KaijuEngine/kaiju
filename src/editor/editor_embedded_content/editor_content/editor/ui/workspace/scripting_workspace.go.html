@@ -47,48 +47,48 @@
 		<div class="scriptColumn">
 			<div class="edPanelTitle scriptToolbar">
 				<span class="scriptTitle" id="scriptHeading">Lua</span>
-				<button id="run" class="primary" onclick="runScript">Run</button>
-				<button id="preview" onclick="previewScript">Preview</button>
-				<button id="cancel" onclick="cancelScript">Cancel</button>
-				<button id="record" onclick="recordScript">Record</button>
-				<button id="saveExtension" onclick="saveExtension" title="Record and stop to save a Lua tool for all projects">Save as Extension</button>
-				<button id="previous" onclick="previousScript">Previous</button>
-				<button id="next" onclick="nextScript">Next</button>
-				<button id="copyScript" onclick="copyScript">Copy</button>
+				<button id="run" class="primary" onclick="runScript">{{t "editor.studio.run" "Run"}}</button>
+				<button id="preview" onclick="previewScript">{{t "editor.studio.preview" "Preview"}}</button>
+				<button id="cancel" onclick="cancelScript">{{t "editor.studio.cancel" "Cancel"}}</button>
+				<button id="record" onclick="recordScript">{{t "editor.studio.record" "Record"}}</button>
+				<button id="saveExtension" onclick="saveExtension" title="{{t "editor.studio.recordAndStopToSaveA" "Record and stop to save a Lua tool for all projects"}}">{{t "editor.studio.saveAsExtension" "Save as Extension"}}</button>
+				<button id="previous" onclick="previousScript">{{t "editor.studio.previous" "Previous"}}</button>
+				<button id="next" onclick="nextScript">{{t "editor.studio.next" "Next"}}</button>
+				<button id="copyScript" onclick="copyScript">{{t "editor.studio.copy" "Copy"}}</button>
 			</div>
-			<textarea id="script" placeholder="Enter Lua here"></textarea>
+			<textarea id="script" placeholder="{{t "editor.studio.enterLuaHere" "Enter Lua here"}}"></textarea>
 			<div id="toolForm">
 				<div class="edPanelTitle scriptToolbar">
-					<span id="toolTitle" class="scriptTitle">Tool</span>
-					<button id="editTool" onclick="editTool">Edit Lua</button>
-					<button id="closeTool" onclick="closeTool">Close</button>
+					<span id="toolTitle" class="scriptTitle">{{t "editor.studio.tool" "Tool"}}</span>
+					<button id="editTool" onclick="editTool">{{t "editor.studio.editLua" "Edit Lua"}}</button>
+					<button id="closeTool" onclick="closeTool">{{t "editor.studio.close" "Close"}}</button>
 				</div>
 				<div id="toolFields">
-					<div id="toolEmpty">This tool has no parameters. Choose Preview or Run.</div>
+					<div id="toolEmpty">{{t "editor.studio.thisToolHasNoParametersChoose" "This tool has no parameters. Choose Preview or Run."}}</div>
 					<div id="toolField" class="propertyRow toolField">
-						<label class="toolLabel">Parameter</label>
+						<label class="toolLabel">{{t "editor.studio.parameter" "Parameter"}}</label>
 						<input type="text" />
 						<input type="checkbox" />
-						<span class="toolHint">Type</span>
+						<span class="toolHint">{{t "editor.studio.type" "Type"}}</span>
 					</div>
 				</div>
 			</div>
 			<div class="edPanelTitle scriptToolbar">
-				<span class="scriptTitle">Output</span>
-				<span id="status">Ready</span>
-				<button id="review" onclick="review">Review</button>
-				<button id="previousVariation" onclick="previousVariation">Prev</button>
-				<button id="nextVariation" onclick="nextVariation">Next</button>
-				<button id="accept" onclick="accept">Accept</button>
-				<button id="discard" onclick="discard">Discard</button>
-				<button onclick="copyResult">Copy</button>
+				<span class="scriptTitle">{{t "editor.studio.output" "Output"}}</span>
+				<span id="status">{{t "editor.studio.ready" "Ready"}}</span>
+				<button id="review" onclick="review">{{t "editor.studio.review" "Review"}}</button>
+				<button id="previousVariation" onclick="previousVariation">{{t "editor.studio.prev" "Prev"}}</button>
+				<button id="nextVariation" onclick="nextVariation">{{t "editor.studio.next" "Next"}}</button>
+				<button id="accept" onclick="accept">{{t "editor.studio.accept" "Accept"}}</button>
+				<button id="discard" onclick="discard">{{t "editor.studio.discard" "Discard"}}</button>
+				<button onclick="copyResult">{{t "editor.studio.copy" "Copy"}}</button>
 			</div>
-			<textarea id="result" placeholder="Print output and return values appear here"></textarea>
+			<textarea id="result" placeholder="{{t "editor.studio.printOutputAndReturnValuesAppear" "Print output and return values appear here"}}"></textarea>
 		</div>
 		<div id="api" class="scriptColumn">
-			<div class="edPanelTitle scriptToolbar"><span class="scriptTitle">API reference</span></div>
+			<div class="edPanelTitle scriptToolbar"><span class="scriptTitle">{{t "editor.studio.apiReference" "API reference"}}</span></div>
 			<div class="edSearch inset">
-				<input id="search" type="text" placeholder="Search functions and examples" onchange="searchHelp" />
+				<input id="search" type="text" placeholder="{{t "editor.studio.searchFunctionsAndExamples" "Search functions and examples"}}" onchange="searchHelp" />
 				<span class="icon">&#xE8B6;</span>
 			</div>
 			<textarea id="reference"></textarea>

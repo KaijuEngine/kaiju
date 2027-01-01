@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/automation"
 	mt "kaijuengine.com/editor/mesh_terrain"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -284,7 +285,7 @@ func (w *Workspace) editPoints(in automation.TerrainPCGInput) error {
 	d.serial = w.pcg.serial + 1
 	w.pcg = d
 	w.showPCG()
-	w.status(fmt.Sprintf("%d PCG points staged. Write or spawn to commit.", len(d.Rows)))
+	w.status(w.messages().FormatLabel("editor.terrain.input.staged", "{count} PCG points staged. Write or spawn to commit.", localization.Args{"count": len(d.Rows)}))
 	return nil
 }
 
@@ -338,7 +339,7 @@ func (w *Workspace) commitPoints(action string) error {
 		}
 	}
 	w.changed()
-	w.status("Updated PCG group " + d.Label + ".")
+	w.status(w.messages().FormatLabel("editor.terrain.report.group", "Updated PCG group {name}.", localization.Args{"name": d.Label}))
 	return nil
 }
 
@@ -346,10 +347,10 @@ func (w *Workspace) showPCG() {
 	d := &w.pcg
 	w.show("pcgPanel", d.Open, "group")
 	if !d.Open {
-		w.label("pcgToggle", "PCG points")
+		w.label("pcgToggle", w.messages().Label("editor.terrain.pcgPoints", "PCG points"))
 		return
 	}
-	w.label("pcgToggle", "Hide PCG points")
+	w.label("pcgToggle", w.messages().Label("editor.terrain.hidePCGPoints", "Hide PCG points"))
 	set := func(id string, value any) {
 		w.el("pcg" + id).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(value)))
 	}
@@ -359,9 +360,9 @@ func (w *Workspace) showPCG() {
 	set("Max", d.Bounds.Max)
 	set("Strength", d.Strength)
 	set("Channels", strings.Join(d.Channels, ", "))
-	w.label("pcgCount", fmt.Sprintf("Point %d of %d", d.Index, len(d.Rows)))
+	w.label("pcgCount", w.messages().FormatLabel("editor.terrain.report.point", "Point {id} of {n}", localization.Args{"id": d.Index, "n": len(d.Rows)}))
 	if d.stale(w.session) {
-		w.label("pcgCount", "Layer changed · query or load again")
+		w.label("pcgCount", w.messages().Label("editor.terrain.layerChangedQueryOrLoadAgain", "Layer changed · query or load again"))
 	}
 	w.show("pcgRow", d.Index > 0, "group")
 	if d.Index == 0 {
@@ -377,16 +378,16 @@ func (w *Workspace) showPCG() {
 	if v, ok := row.Weights[d.Channel]; ok {
 		set("Weight", v)
 	}
-	source := "Spawn point"
+	source := w.messages().Label("editor.terrain.input.spawn", "Spawn point")
 	if row.Vertex > 0 {
-		source = fmt.Sprintf("Vertex %d · source %s · normal %s", row.Vertex, fieldText(reflect.ValueOf(row.Source)), fieldText(reflect.ValueOf(row.Normal)))
+		source = w.messages().FormatLabel("editor.terrain.input.point", "Vertex {id} · source {source} · normal {normal}", localization.Args{"id": row.Vertex, "source": fieldText(reflect.ValueOf(row.Source)), "normal": fieldText(reflect.ValueOf(row.Normal))})
 	}
 	w.label("pcgSource", source)
 	w.el("pcgSource").SetAttribute("title", source)
 	names := slices.Sorted(maps.Keys(row.Weights))
 	list := w.el("pcgNames").UI.ToSelect()
 	list.ClearOptions()
-	list.AddOption("Weights", "")
+	list.AddOption(w.messages().Label("editor.terrain.weights", "Weights"), "")
 	for _, name := range names {
 		list.AddOption(name, name)
 	}

@@ -2,11 +2,11 @@ package vfx
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -78,14 +78,14 @@ const (
 
 func validateMarkers(markers map[string]matrix.Float) error {
 	if len(markers) > maxMarkers {
-		return fmt.Errorf("markers exceeds %d entries", maxMarkers)
+		return localization.Errorf("markers exceeds %d entries", maxMarkers)
 	}
 	for _, name := range slices.Sorted(maps.Keys(markers)) {
 		if strings.TrimSpace(name) == "" {
-			return fmt.Errorf("markers[%q] needs a nonblank name", name)
+			return localization.Errorf("markers[%q] needs a nonblank name", name)
 		}
 		if at := markers[name]; !(at >= 0 && at <= 3600) {
-			return fmt.Errorf("markers[%q] must be in [0,3600]", name)
+			return localization.Errorf("markers[%q] must be in [0,3600]", name)
 		}
 	}
 	return nil
@@ -95,17 +95,17 @@ func validateMarkers(markers map[string]matrix.Float) error {
 // than half a tick can together advance the schedule by a full tick.
 func resolveTime(markers map[string]matrix.Float, at, field string, offset matrix.Float) (matrix.Float, error) {
 	if !(offset >= 0 && offset <= 3600) {
-		return 0, fmt.Errorf("%s must be in [0,3600]", field)
+		return 0, localization.Errorf("%s must be in [0,3600]", field)
 	}
 	if at == "" {
 		return offset, nil
 	}
 	base, ok := markers[at]
 	if !ok {
-		return 0, fmt.Errorf("at references unknown marker %q", at)
+		return 0, localization.Errorf("at references unknown marker %q", at)
 	}
 	if base+offset > 3600 {
-		return 0, fmt.Errorf("%s plus marker %q exceeds 3600 seconds", field, at)
+		return 0, localization.Errorf("%s plus marker %q exceeds 3600 seconds", field, at)
 	}
 	return base + offset, nil
 }
@@ -114,17 +114,17 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 	e := l.Emission
 	var p emissionPlan
 	if !(l.Rate >= 0 && l.Rate <= MaxParticles) || (l.Rate == 0 && l.RatePerUnit == 0 && len(e.Bursts) == 0 && len(l.Events) == 0) {
-		return p, fmt.Errorf("rate must be in [0,%d] and zero requires emission.bursts, ratePerUnit or events", MaxParticles)
+		return p, localization.Errorf("rate must be in [0,%d] and zero requires emission.bursts, ratePerUnit or events", MaxParticles)
 	}
 	delay, err := resolveTime(markers, e.At, "delay", e.Delay)
 	if err != nil {
-		return p, fmt.Errorf("emission.%w", err)
+		return p, localization.Errorf("emission.%w", err)
 	}
 	if !(e.Duration >= 0 && e.Duration <= 3600) {
-		return p, fmt.Errorf("emission.duration must be in [0,3600]")
+		return p, localization.Errorf("emission.duration must be in [0,3600]")
 	}
 	if e.Loop && e.Duration == 0 {
-		return p, fmt.Errorf("emission.loop requires a positive duration")
+		return p, localization.Errorf("emission.loop requires a positive duration")
 	}
 	p.delay = uint64(matrix.Round(delay * tickRate))
 	if e.Duration > 0 {
@@ -132,14 +132,14 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 	}
 	p.loop = e.Loop
 	if len(e.Path) != 0 && e.Shape != "path" {
-		return p, fmt.Errorf("emission.path requires the path shape")
+		return p, localization.Errorf("emission.path requires the path shape")
 	}
 	if len(e.Triangles) != 0 && e.Shape != "surface" {
-		return p, fmt.Errorf("emission.triangles requires the surface shape")
+		return p, localization.Errorf("emission.triangles requires the surface shape")
 	}
 	if e.NormalSpeed != 0 {
 		if !finite(e.NormalSpeed) || (e.Shape != "surface" && e.Shape != "box") {
-			return p, fmt.Errorf("emission.normalSpeed requires a finite speed and the surface or box shape")
+			return p, localization.Errorf("emission.normalSpeed requires a finite speed and the surface or box shape")
 		}
 		p.normalSpeed = e.NormalSpeed
 	}
@@ -154,18 +154,18 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 		p.shape = spawnBall
 	case "box":
 		if !(l.Radius > 0) {
-			return p, fmt.Errorf("box emission requires a positive radius (half extent)")
+			return p, localization.Errorf("box emission requires a positive radius (half extent)")
 		}
 		p.shape = spawnBox
 	case "surface":
 		p.shape = spawnSurface
 		p.surface, err = compileSurface(e.Triangles)
 		if err != nil {
-			return p, fmt.Errorf("emission.triangles: %w", err)
+			return p, localization.Errorf("emission.triangles: %w", err)
 		}
 	case "path":
 		if len(e.Path) < 2 || len(e.Path) > MaxPathPoints {
-			return p, fmt.Errorf("emission.path requires 2..%d points", MaxPathPoints)
+			return p, localization.Errorf("emission.path requires 2..%d points", MaxPathPoints)
 		}
 		p.shape = spawnPath
 		p.path = make([]pathSegment, len(e.Path)-1)
@@ -174,31 +174,31 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 			d := e.Path[i+1].Subtract(e.Path[i])
 			span := d.Length()
 			if !finite(span) || span <= 0 || length+float64(span) == length {
-				return p, fmt.Errorf("emission.path segment %d needs a finite positive length", i)
+				return p, localization.Errorf("emission.path segment %d needs a finite positive length", i)
 			}
 			p.path[i] = pathSegment{e.Path[i], d, length, length + float64(span)}
 			length += float64(span)
 		}
 	default:
-		return p, fmt.Errorf("unknown emission.shape %q", e.Shape)
+		return p, localization.Errorf("unknown emission.shape %q", e.Shape)
 	}
 
 	// Keep the plan sparse, even for multi-minute pauses between bursts.
 	if len(e.Bursts) > maxBursts {
-		return p, fmt.Errorf("emission.bursts exceeds %d entries", maxBursts)
+		return p, localization.Errorf("emission.bursts exceeds %d entries", maxBursts)
 	}
 	p.bursts = make([]burstPlan, len(e.Bursts))
 	for i, b := range e.Bursts {
 		time, err := resolveTime(markers, b.At, "time", b.Time)
 		if err != nil {
-			return p, fmt.Errorf("emission.bursts[%d].%w", i, err)
+			return p, localization.Errorf("emission.bursts[%d].%w", i, err)
 		}
 		if b.Count < 1 || b.Count > MaxParticles {
-			return p, fmt.Errorf("emission.bursts[%d].count must be in [1,%d]", i, MaxParticles)
+			return p, localization.Errorf("emission.bursts[%d].count must be in [1,%d]", i, MaxParticles)
 		}
 		tick := uint64(matrix.Round(time * tickRate))
 		if p.duration != 0 && (time >= e.Duration || tick >= p.duration) {
-			return p, fmt.Errorf("emission.bursts[%d] must fall before emission.duration at %d Hz", i, tickRate)
+			return p, localization.Errorf("emission.bursts[%d] must fall before emission.duration at %d Hz", i, tickRate)
 		}
 		p.bursts[i] = burstPlan{tick, b.Count}
 	}
@@ -209,7 +209,7 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 		if n := len(merged); n > 0 && merged[n-1].tick == b.tick {
 			merged[n-1].count += b.count
 			if merged[n-1].count > MaxParticles {
-				return p, fmt.Errorf("emission.bursts exceed %d particles on tick %d", MaxParticles, b.tick)
+				return p, localization.Errorf("emission.bursts exceed %d particles on tick %d", MaxParticles, b.tick)
 			}
 		} else {
 			merged = append(merged, b)

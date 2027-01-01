@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/engine_entity_data/content_id"
 	materialData "kaijuengine.com/engine_entity_data/engine_entity_data_material"
+	"kaijuengine.com/localization"
 )
 
 // Right-click the meshes to fit. Only offer volumes that can be edited.
@@ -26,7 +27,7 @@ func (w *StageWorkspace) rvtFitOptions(options []context_menu.ContextMenuOption)
 		if entries := sel[0].DataBindingsByKey(materialData.RVTVolumeKey()); len(entries) == 1 {
 			if asset, ok := entries[0].FieldValueByName("Asset").(content_id.RVT); ok && asset != "" {
 				options = append(options, context_menu.ContextMenuOption{
-					Label: "Bake RVT low mips…", Call: func() { w.promptRVTBake(string(asset)) },
+					Label: w.messages().Label("editor.stage.bakeRVT", "Bake RVT low mips") + "…", Call: func() { w.promptRVTBake(string(asset)) },
 				})
 			}
 		}
@@ -56,9 +57,15 @@ func (w *StageWorkspace) rvtFitOptions(options []context_menu.ContextMenuOption)
 				}
 			}})
 		}
-		add("Fit "+e.Name+" RVT to selection", selected, "")
+		selectionLabel, terrainLabel := "Fit "+e.Name+" RVT to selection", "Fit "+e.Name+" RVT to terrain"
+		if msg := w.messages(); msg.Locale() != "" {
+			args := localization.Args{"name": e.Name}
+			selectionLabel = msg.Format("editor.stage.rvtSelection", args)
+			terrainLabel = msg.Format("editor.stage.rvtTerrain", args)
+		}
+		add(selectionLabel, selected, "")
 		if terrain != "" {
-			add("Fit "+e.Name+" RVT to terrain", nil, terrain)
+			add(terrainLabel, nil, terrain)
 		}
 	}
 	return options
@@ -92,14 +99,14 @@ func (w *StageWorkspace) promptRVTBake(id string) {
 		return
 	}
 	limit := min(6, bits.Len(uint(src.Settings.VirtualSide))-1)
-	description := fmt.Sprintf("Saved %d levels (%d bytes). Enter 1–%d low mips to bake from this Stage, or 0 to clear.", src.BakedLevels, src.BakedBytes, limit)
+	description := w.messages().Format("editor.stage.rvtSaved", localization.Args{"levels": src.BakedLevels, "bytes": src.BakedBytes, "limit": limit})
 	if src.BakeIssue != "" {
-		description = fmt.Sprintf("Invalid bake. Enter 1–%d low mips to rebuild or 0 to clear.", limit)
+		description = w.messages().Format("editor.stage.rvtInvalid", localization.Args{"limit": limit})
 	}
 	w.ed.BlurInterface()
 	_, err = input_prompt.Show(w.Host, input_prompt.Config{
-		Title: "Bake RVT low mips", Description: description, Value: strconv.Itoa(min(limit, defaultBakeLevels(src.BakedLevels))),
-		ConfirmText: "Save", CancelText: "Cancel", OnCancel: w.ed.FocusInterface,
+		Title: w.messages().Label("editor.stage.bakeRVT", "Bake RVT low mips"), Description: description, Value: strconv.Itoa(min(limit, defaultBakeLevels(src.BakedLevels))),
+		ConfirmText: w.messages().Label("editor.save", "Save"), CancelText: w.messages().Label("editor.cancel", "Cancel"), OnCancel: w.ed.FocusInterface,
 		OnConfirm: func(value string) {
 			w.ed.FocusInterface()
 			levels, err := strconv.Atoi(strings.TrimSpace(value))

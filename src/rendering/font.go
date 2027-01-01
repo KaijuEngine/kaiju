@@ -20,6 +20,8 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 	"unsafe"
 
 	"kaijuengine.com/engine/assets"
@@ -73,6 +75,7 @@ type fontBinChar struct {
 }
 
 type fontBin struct {
+	fallbacks                         []fontBin
 	atlasKey                          string
 	strikes                           *fontStrikeSet
 	ligatures                         *strings.Replacer
@@ -96,6 +99,7 @@ type cachedLetterMesh struct {
 const BaseFontEMSize = 14.0
 
 type FontCache struct {
+	fallbacks                    []fontBin
 	available                    map[FontFace]bool
 	textMaterial                 *Material
 	textOrthoMaterial            *Material
@@ -183,6 +187,7 @@ func (cache *FontCache) requireFace(face FontFace) fontBin {
 	key := face.string()
 	cache.FaceMutex.RLock()
 	bin, ok := cache.fontFaces[key]
+	bin.fallbacks = cache.fallbacks
 	cache.FaceMutex.RUnlock()
 	if ok {
 		return bin
@@ -191,6 +196,7 @@ func (cache *FontCache) requireFace(face FontFace) fontBin {
 	cache.FaceMutex.Lock()
 	defer cache.FaceMutex.Unlock()
 	if bin, ok = cache.loadFaceLocked(face); ok {
+		bin.fallbacks = cache.fallbacks
 		return bin
 	}
 
@@ -205,6 +211,7 @@ func (cache *FontCache) requireFace(face FontFace) fontBin {
 		}
 		if bin, ok = cache.loadFaceLocked(fallback); ok {
 			cache.fontFaces[key] = bin
+			bin.fallbacks = cache.fallbacks
 			return bin
 		}
 	}
@@ -257,8 +264,69 @@ func (c fontBinChar) AtlasHeight() float32 {
 	return c.atlasBounds[3] - c.atlasBounds[1]
 }
 
+// Compose Latin base/mark pairs for the atlas only. Keep one layout slot
+// per input rune so selection, hit testing and the original text stay intact.
+func displayRunes(text string) string {
+	if !strings.Contains(text, "\xcc") && !strings.Contains(text, "\xcd") {
+		return text
+	}
+	var result []rune
+	for i, r := range text {
+		if r >= 0x300 && r <= 0x36f && i > 0 {
+			base, _ := utf8.DecodeLastRuneInString(text[:i])
+			if unicode.Is(unicode.Latin, base) {
+				pair := norm.NFC.String(string([]rune{base, r}))
+				composed, size := utf8.DecodeRuneInString(pair)
+				if size == len(pair) {
+					if result == nil {
+						result = []rune(text[:i])
+					}
+					result[len(result)-1] = composed
+					r = '\u200b'
+				}
+			}
+		}
+		if result != nil {
+			result = append(result, r)
+		}
+	}
+	if result == nil {
+		return text
+	}
+	return string(result)
+}
+
 func findBinChar(font fontBin, letter rune) fontBinChar {
-	return lookupGlyph(font.letters, letter)
+	ch, _ := resolveGlyph(font, letter)
+	return ch
+}
+
+// SetFallbackFaces selects alternate atlases before laying out text. Existing
+// labels keep their current layout until the next text or style change.
+func (cache *FontCache) SetFallbackFaces(faces ...FontFace) {
+	cache.FaceMutex.Lock()
+	defer cache.FaceMutex.Unlock()
+	var bins []fontBin
+	for _, face := range faces {
+		if b, ok := cache.loadFaceLocked(face); ok {
+			bins = append(bins, b)
+		}
+	}
+	cache.fallbacks = bins
+}
+
+// The drawer must sample the same atlas that supplied the advance.
+func resolveGlyph(font fontBin, r rune) (fontBinChar, *fontBin) {
+	if ch, ok := font.letters[r]; ok {
+		return ch, nil
+	}
+	for i := range font.fallbacks {
+		f := &font.fallbacks[i]
+		if ch, ok := f.letters[r]; ok {
+			return ch, f
+		}
+	}
+	return font.letters[invalidRuneProxy], nil
 }
 
 func lookupGlyph(letters map[rune]fontBinChar, letter rune) fontBinChar {
@@ -285,7 +353,7 @@ func (cache *FontCache) lineLength(font fontBin, text string, maxWidth, scale, l
 		last := end == len(text)
 		if r == '\n' {
 			return end
-		} else if unicode.IsSpace(r) {
+		} else if unicode.IsSpace(r) && r != '\u00a0' && r != '\u202f' {
 			spaceIndex, spaceEnd = i, end
 		}
 		// TODO:  Optimize this to use a linear array
@@ -436,6 +504,17 @@ func (cache *FontCache) initFont(face FontFace, adb assets.Database) bool {
 		cTab.advance = authored.advance * 4
 	}
 	bin.letters[' '] = cSpace
+	bin.letters['\u200b'] = fontBinChar{letter: '\u200b'}
+	for _, r := range []rune{'\u00a0', '\u202f'} {
+		if _, ok := bin.letters[r]; !ok {
+			ch := cSpace
+			ch.letter = r
+			if r == '\u202f' {
+				ch.advance *= 0.6
+			}
+			bin.letters[r] = ch
+		}
+	}
 	bin.letters[tabRune] = cTab
 	cReturn := fontBinChar{letter: '\r', advance: 0.0,
 		planeBounds: [4]float32{0, 0, 0, 0}, atlasBounds: [4]float32{0.999, 0.001, 1.0, 0.0}}
@@ -584,6 +663,7 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
 	is3D bool, face FontFace, lineHeight, letterSpacing float32, center *matrix.Vec2,
 	breakWords bool, glyph func(TextGlyph)) {
+	text = displayRunes(text)
 	defer tracing.NewRegion("FontCache.RenderMeshes").End()
 	if cache.renderCaches == nil {
 		return
@@ -698,11 +778,19 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 				if c == '\n' {
 					continue
 				}
-				ch := findBinChar(fontFace, c)
+				ch, alternate := resolveGlyph(fontFace, c)
+				// Use the replacement glyph's mesh and strike for unsupported runes.
+				if alternate == nil && ch.letter == invalidRuneProxy {
+					c = invalidRuneProxy
+				}
+				glyphFace := fontFace
 				var mask *strikeGlyph
 				g.Material = atlasMaterial
 				snap := float32(0)
-				if strike != nil {
+				if alternate != nil {
+					glyphFace = *alternate
+					g.Material = material.CreateInstance([]*Texture{glyphFace.texture})
+				} else if strike != nil {
 					if phases, ok := strike.glyphs[c]; ok {
 						pen := float32(center.X()) + (cx+xOffset)*es.X()
 						quarters := matrix.Round(4 * pen)
@@ -722,10 +810,10 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 				g.PxRange = msdfAtlasPxRange()
 				var clm *cachedLetterMesh = nil
 				if instanced {
-					clm = cache.cachedMeshLetter(fontFace, c, !is3D)
+					clm = cache.cachedMeshLetter(glyphFace, c, !is3D)
 					if clm == nil {
-						cache.createLetterMesh(fontFace, c, fontFace.letters[c], cache.renderCaches.MeshCache())
-						clm = cache.cachedMeshLetter(fontFace, c, !is3D)
+						cache.createLetterMesh(glyphFace, c, glyphFace.letters[c], cache.renderCaches.MeshCache())
+						clm = cache.cachedMeshLetter(glyphFace, c, !is3D)
 					}
 				}
 				g.Model = matrix.Mat4Identity()
@@ -747,8 +835,8 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 					uvw := ch.atlasBounds[2] - ch.atlasBounds[0]
 					uvh := ch.atlasBounds[3] - ch.atlasBounds[1]
 					g.UVs = matrix.NewVec4(
-						uvx/float32(fontFace.width), uvy/float32(fontFace.height),
-						uvw/float32(fontFace.width), uvh/float32(fontFace.height))
+						uvx/float32(glyphFace.width), uvy/float32(glyphFace.height),
+						uvw/float32(glyphFace.width), uvh/float32(glyphFace.height))
 				} else {
 					// TODO:  Scale and place the mesh based on justify, baseline, etc.
 					g.Model.MultiplyAssign(clm.transformation)
@@ -819,6 +907,7 @@ func (cache *FontCache) MeasureString(face FontFace, text string, scale float32)
 }
 
 func (cache *FontCache) MeasureStringWithLetterSpacing(face FontFace, text string, scale, letterSpacing float32) float32 {
+	text = displayRunes(text)
 	return cache.measureString(cache.requireFace(face), text, scale, letterSpacing)
 }
 
@@ -854,6 +943,7 @@ func (cache *FontCache) MeasureStringWithinWithLetterSpacing(face FontFace, text
 
 // MeasureWrappedString optionally breaks long words that exceed a full line.
 func (cache *FontCache) MeasureWrappedString(face FontFace, text string, scale, maxWidth, lineHeight, letterSpacing float32, breakWords bool) matrix.Vec2 {
+	text = displayRunes(text)
 	fontFace := cache.requireFace(face)
 	maxHeight := fontFace.metrics.LineHeight * scale
 	if lineHeight != 0 {
@@ -874,6 +964,7 @@ func (cache *FontCache) StringRectsWithinNew(face FontFace, text string, scale, 
 }
 
 func (cache *FontCache) StringRectsWithinWithLetterSpacing(face FontFace, text string, scale, maxWidth, lineHeight, letterSpacing float32) []matrix.Vec4 {
+	text = displayRunes(text)
 	defer tracing.NewRegion("FontCache.StringRectsWithinNew").End()
 	fontFace := cache.requireFace(face)
 	rects := make([]matrix.Vec4, 0)
@@ -914,6 +1005,7 @@ func (cache *FontCache) StringRectsWithinWithLetterSpacing(face FontFace, text s
 }
 
 func (cache *FontCache) LineCountWithin(face FontFace, text string, scale, maxWidth float32) int {
+	text = displayRunes(text)
 	defer tracing.NewRegion("FontCache.LineCountWithin").End()
 	fontFace := cache.requireFace(face)
 	lines := 0
@@ -951,6 +1043,7 @@ func (cache *FontCache) PointOffsetWithinWithLetterSpacing(face FontFace, text s
 }
 
 func (cache *FontCache) Destroy() {
+	cache.fallbacks = nil
 	cache.textMaterial = nil
 	cache.textOrthoMaterial = nil
 	cache.textMaterialTransparent = nil

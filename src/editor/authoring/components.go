@@ -31,6 +31,7 @@ import (
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -150,7 +151,7 @@ func (d *Document) componentLayout(name string) (component_schema.Component, ref
 			return c, g.Type, nil
 		}
 	}
-	return c, nil, fmt.Errorf("missing layout for component %q", name)
+	return c, nil, localization.Errorf("missing layout for component %q", name)
 }
 
 // A silhouette survives the deletion of its optional owner as a standalone
@@ -271,7 +272,7 @@ func (d *Document) componentSpecs(query string, limit int) ([]args, error) {
 		}
 		typ := layouts[schema.ID]
 		if typ == nil || typ.Kind() != reflect.Struct {
-			return nil, fmt.Errorf("missing layout for component %q", schema.ID)
+			return nil, localization.Errorf("missing layout for component %q", schema.ID)
 		}
 		fields, err := bindingDefaults(schema, typ)
 		if err != nil {

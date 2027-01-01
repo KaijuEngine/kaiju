@@ -100,35 +100,35 @@
 			<div class="edPanelTitle modalHeader">
 				<div class="modalTitle">{{.Title}}</div>
 				{{if .SystemBrowser}}
-				<div id="systemBrowser" class="button action systemBrowser" tabindex="0" onclick="systemBrowser" onmouseenter="showSystemHint" onmouseleave="hideSystemHint" title="Use System Browser…">
+				<div id="systemBrowser" class="button action systemBrowser" tabindex="0" onclick="systemBrowser" onmouseenter="showSystemHint" onmouseleave="hideSystemHint" title="{{t "editor.systemBrowser" "Use System Browser…"}}">
 					<span class="icon">&#xE89E;</span>
-					<span class="caption">Use System Browser...</span>
+					<span class="caption">{{t "editor.systemBrowser" "Use System Browser…"}}</span>
 				</div>
-				<div id="systemHint" class="systemHint">Use System Browser...</div>
+				<div id="systemHint" class="systemHint">{{t "editor.systemBrowser" "Use System Browser…"}}</div>
 				{{end}}
 			</div>
 			<div class="toolbar">
-				<button id="back" class="nav icon back" onclick="back" title="Back">&#xE5C4;</button>
-				<button id="forward" class="nav icon forward" onclick="forward" title="Forward">&#xE5C8;</button>
-				<button id="up" class="nav icon up" onclick="upFolder" title="Up one folder">&#xE5D8;</button>
-				<div id="address" class="edInput address" onclick="editPath" title="Edit path (Ctrl+L)">
+				<button id="back" class="nav icon back" onclick="back" title="{{t "editor.back" "Back"}}">&#xE5C4;</button>
+				<button id="forward" class="nav icon forward" onclick="forward" title="{{t "editor.forward" "Forward"}}">&#xE5C8;</button>
+				<button id="up" class="nav icon up" onclick="upFolder" title="{{t "editor.up" "Up one folder"}}">&#xE5D8;</button>
+				<div id="address" class="edInput address" onclick="editPath" title="{{t "editor.pathEdit" "Edit path (Ctrl+L)"}}">
 					<div id="crumbs">
 						<div class="crumb" onclick="selectQuickAccess">
-							<div class="crumbName">Folder</div>
+							<div class="crumbName">{{t "editor.folder" "Folder"}}</div>
 							<span class="icon">&#xE5CC;</span>
 						</div>
 					</div>
 				</div>
-				<input id="filePath" type="text" placeholder="Folder path" onsubmit="setPath" onblur="finishEditing" />
-				<button id="refresh" class="nav icon refresh" onclick="reload" title="Refresh">&#xE5D5;</button>
-				<div class="button action newFolder" tabindex="0" onclick="newFolder" title="New folder">
+				<input id="filePath" type="text" placeholder="{{t "editor.folderPath" "Folder path"}}" onsubmit="setPath" onblur="finishEditing" />
+				<button id="refresh" class="nav icon refresh" onclick="reload" title="{{t "editor.refresh" "Refresh"}}">&#xE5D5;</button>
+				<div class="button action newFolder" tabindex="0" onclick="newFolder" title="{{t "editor.newFolder" "New folder"}}">
 					<span class="icon">&#xE2CC;</span>
-					<span class="caption">New folder</span>
+					<span class="caption">{{t "editor.newFolder" "New folder"}}</span>
 				</div>
 			</div>
 			<div class="content">
 				<div class="side">
-					<div class="group">Quick access</div>
+					<div class="group">{{t "editor.quick" "Quick access"}}</div>
 					{{range .QuickAccessFolders}}
 					<div class="place" data-path="{{.Path}}" onclick="selectQuickAccess">
 						<span class="icon">{{.Icon}}</span>
@@ -137,7 +137,7 @@
 					{{end}}
 					{{if .RecentFolders}}
 					<div id="recentFolders">
-						<div class="group">Recent folders<button id="clearRecent" onclick="clearRecent">Clear</button></div>
+						<div class="group">{{t "editor.recentFolders" "Recent folders"}}<button id="clearRecent" onclick="clearRecent">{{t "editor.clear" "Clear"}}</button></div>
 						{{range .RecentFolders}}
 						<div class="place" data-path="{{.Path}}" onclick="selectQuickAccess" onmouseenter="showRecentPath" onmouseleave="hideRecentPath">
 							<span class="icon">&#xE889;</span>
@@ -146,7 +146,7 @@
 						{{end}}
 					</div>
 					{{end}}
-					{{if .Drives}}<div class="group drives">Drives</div>{{end}}
+					{{if .Drives}}<div class="group drives">{{t "editor.drives" "Drives"}}</div>{{end}}
 					{{range .Drives}}
 					<div class="place" data-path="{{.Path}}" onclick="selectQuickAccess">
 						<span class="icon">&#xE1DB;</span>
@@ -156,28 +156,28 @@
 				</div>
 				<div class="files">
 					<div class="sortBar">
-						<div class="sort byName" onclick="sortName">Name<span class="icon" id="nameOrder">&#xE5D8;</span></div>
-						<div class="sort byDate" onclick="sortDate">Modified<span class="icon" id="dateOrder">&#xE5DB;</span></div>
+						<div class="sort byName" onclick="sortName">{{t "editor.name" "Name"}}<span class="icon" id="nameOrder">&#xE5D8;</span></div>
+						<div class="sort byDate" onclick="sortDate">{{t "editor.modified" "Modified"}}<span class="icon" id="dateOrder">&#xE5DB;</span></div>
 					</div>
-					<div id="empty">This folder is empty</div>
+					<div id="empty">{{t "editor.emptyFolder" "This folder is empty"}}</div>
 					<div id="entryList">
 						<div class="entry" onclick="selectEntry" ondblclick="openEntry">
 							<span class="icon">&#xE2C8;</span>
-							<span class="name">Name</span>
-							<span class="date">Modified</span>
+							<span class="name">{{t "editor.name" "Name"}}</span>
+							<span class="date">{{t "editor.modified" "Modified"}}</span>
 							<span class="icon check">&#xE5CA;</span>
 						</div>
 					</div>
-					{{if .RecentFolders}}<div id="recentPath">Folder path</div>{{end}}
+					{{if .RecentFolders}}<div id="recentPath">{{t "editor.folderPath" "Folder path"}}</div>{{end}}
 				</div>
 			</div>
 			<div class="modalFooter">
 				<div class="summary">
-					<span class="summaryLabel" id="summaryLabel">Selection</span>
-					<span class="summaryValue" id="summaryValue">None</span>
+					<span class="summaryLabel" id="summaryLabel">{{t "editor.selection" "Selection"}}</span>
+					<span class="summaryValue" id="summaryValue">{{t "editor.none" "None"}}</span>
 				</div>
-				<button class="modalButton cancel" onclick="cancel">Cancel</button>
-				<button id="confirm" class="modalButton primary" onclick="confirmSelection">Select</button>
+				<button class="modalButton cancel" onclick="cancel">{{t "editor.cancel" "Cancel"}}</button>
+				<button id="confirm" class="modalButton primary" onclick="confirmSelection">{{t "editor.select" "Select"}}</button>
 			</div>
 		</div>
 	</body>

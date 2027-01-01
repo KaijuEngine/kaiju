@@ -1,7 +1,6 @@
 package ui_workspace
 
 import (
-	"fmt"
 	"html"
 	"path"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/kui"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -104,9 +104,9 @@ func (w *UIWorkspace) modes() {
 	w.activeTab("codeMode", w.shell.code)
 	w.activeTab("playMode", w.playing)
 	if w.playing {
-		w.label("playMode", "Pause")
+		w.label("playMode", w.Host.Messages.Label("editor.studio.pause", "Pause"))
 	} else {
-		w.label("playMode", "Play")
+		w.label("playMode", w.Host.Messages.Label("editor.studio.play", "Play"))
 	}
 }
 func (w *UIWorkspace) docks() {
@@ -269,11 +269,11 @@ func (w *UIWorkspace) selectKeys(keys ...string) {
 	if w.draft != nil {
 		w.draft.SetSelection(valid)
 	}
-	msg := "Screen"
+	msg := w.Host.Messages.Label("editor.studio.screen", "Screen")
 	if n := w.node(w.primary()); n != nil {
 		msg = n.Tag + "   /   " + n.Key
 		if len(valid) > 1 {
-			msg = fmt.Sprintf("%d selected   /   %s", len(valid), n.Key)
+			msg = w.Host.Messages.Format("editor.studio.infoTotalSelectedName", localization.Args{"total": len(valid), "name": n.Key})
 		}
 	}
 	w.label("selection", msg)
@@ -329,7 +329,7 @@ func (w *UIWorkspace) audition(edits []authoring.StudioEdit) {
 }
 func (w *UIWorkspace) applyVisual(edits []authoring.StudioEdit, selection []string, audition bool) bool {
 	if w.playing {
-		w.status("Pause playback to edit the design.")
+		w.status(w.Host.Messages.Label("editor.studio.pausePlaybackToEditTheDesign", "Pause playback to edit the design."))
 		return false
 	}
 	if w.shell.code || len(edits) == 0 {
@@ -345,7 +345,7 @@ func (w *UIWorkspace) applyVisual(edits []authoring.StudioEdit, selection []stri
 		c, err = s.Compile(w.project(), snap.Data)
 	}
 	if err != nil {
-		w.previewError(err.Error())
+		w.previewError(studioDiagnostic(w.Host.Messages, err.Error()))
 		return false
 	}
 	if !audition {

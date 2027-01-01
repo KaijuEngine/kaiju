@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	runtime "kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -33,7 +34,7 @@ func (w *Workspace) inspectorFuncs() map[string]func(*element) {
 		"moKeyField": w.keyField,
 		"moAnimate": func(*element) {
 			if err := w.animationPreset(w.el("moPreset").UI.ToSelect().Value()); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 		},
 		"moDetail":       w.openDetail,
@@ -47,7 +48,7 @@ func (w *Workspace) inspectorFuncs() map[string]func(*element) {
 			key := w.inspector.keys[indexOfRow(e)]
 			v, err := fieldValue(key, e.UI.ToSelect().Value())
 			if err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 				return
 			}
 			w.apply(w.propertyEdit(key, v))
@@ -55,11 +56,11 @@ func (w *Workspace) inspectorFuncs() map[string]func(*element) {
 		"moFreeze": func(*element) {
 			edits, err := w.draft.FreezeFrame(context.Background(), w.time)
 			if err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 				return
 			}
 			if w.apply(edits...) {
-				w.message("Frame converted to editable shapes. Undo restores the script.")
+				w.message(w.messages().Label("editor.motion.frameConvertedToEditableShapesUndoRestores", "Frame converted to editable shapes. Undo restores the script."))
 			}
 		},
 		"moColor":      w.color,
@@ -91,12 +92,12 @@ func (w *Workspace) sourceAction(e *element) {
 			err = w.checkLocks(d)
 		}
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		c, err := w.compile(d)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		w.install(d, c)
@@ -209,7 +210,9 @@ func fieldValue(key, s string) (any, error) {
 	}
 	var v any
 	if err := json.Unmarshal([]byte(s), &v); err != nil {
-		return nil, fmt.Errorf("invalid %s value • enter a number, true/false, array, or object", key)
+		return nil, &displayError{fmt.Errorf("invalid %s value • enter a number, true/false, array, or object", key), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.InvalidFieldValueEnterANumberTrueFalseArray", "invalid {field} value • enter a number, true/false, array, or object", localization.Args{"field": w.motionLabel(key)})
+		}}
 	}
 	return v, nil
 }
@@ -229,14 +232,200 @@ func (w *Workspace) display(id string, on bool) {
 	w.Doc.SetElementClassesWithoutApply(e, c...)
 }
 
+// Keep serialized property and option values independent of the displayed label.
+func (w *Workspace) motionLabel(key string) string {
+	switch key {
+	case "glyph":
+		return w.messages().Label("editor.animUI.letter", "Letter")
+	case "offset":
+		return w.messages().Label("editor.animUI.offset", "Offset")
+	case "color":
+		return w.messages().Label("editor.animUI.color", "Color")
+	case "index":
+		return w.messages().Label("editor.animUI.index", "Index")
+	case "shape":
+		return w.messages().Label("editor.animUI.shape", "Shape")
+	case "document":
+		return w.messages().Label("editor.animUI.document", "Document")
+	case "placement":
+		return w.messages().Label("editor.animUI.placement", "Placement")
+	case "type":
+		return w.messages().Label("editor.animUI.type", "Type")
+	case "target":
+		return w.messages().Label("editor.animUI.target", "Target")
+	case "property":
+		return w.messages().Label("editor.animUI.property", "Property")
+	case "keys":
+		return w.messages().Label("editor.animUI.keysField", "Keys")
+	case "ease":
+		return w.messages().Label("editor.animUI.ease", "Easing")
+	case "unit":
+		return w.messages().Label("editor.animUI.unit", "Unit")
+	case "orient":
+		return w.messages().Label("editor.animUI.orientation", "Orientation")
+	case "trim":
+		return w.messages().Label("editor.animUI.trim", "Trim")
+	case "parameters":
+		return w.messages().Label("editor.animUI.inputs", "Inputs")
+	case "spread":
+		return w.messages().Label("editor.animUI.spread", "Spread")
+	case "payload":
+		return w.messages().Label("editor.animUI.payload", "Payload")
+	case "value":
+		return w.messages().Label("editor.animUI.value", "Value")
+	case "end":
+		return w.messages().Label("editor.timeline.end", "End")
+	case "at":
+		return w.messages().Label("editor.timeline.at", "At")
+	case "startAt":
+		return w.messages().Label("editor.motion.start", "Start")
+	case "endAt":
+		return w.messages().Label("editor.timeline.end", "End")
+	case "time":
+		return w.messages().Label("editor.motion.time", "Time")
+
+	case "false":
+		return w.messages().Label("editor.timeline.false", "Off")
+	case "true":
+		return w.messages().Label("editor.timeline.true", "On")
+	case "pingPong":
+		return w.messages().Label("editor.anim.pingPong", "Ping-pong")
+	case "seed":
+		return w.messages().Label("editor.timeline.seed", "Seed")
+	case "background":
+		return w.messages().Label("editor.timeline.background", "Background")
+	case "center":
+		return w.messages().Label("editor.timeline.center", "Center")
+	case "left":
+		return w.messages().Label("editor.timeline.left", "Left")
+	case "right":
+		return w.messages().Label("editor.timeline.right", "Right")
+	case "normal":
+		return w.messages().Label("editor.timeline.normal", "Normal")
+	case "additive":
+		return w.messages().Label("editor.timeline.additive", "Additive")
+	case "multiply":
+		return w.messages().Label("editor.timeline.multiply", "Multiply")
+	case "text":
+		return w.messages().Label("editor.motion.text", "Text")
+	case "size":
+		return w.messages().Label("editor.timeline.size", "Size")
+	case "font":
+		return w.messages().Label("editor.timeline.font", "Font")
+	case "bold":
+		return w.messages().Label("editor.timeline.bold", "Bold")
+	case "align":
+		return w.messages().Label("editor.timeline.align", "Align")
+	case "tracking":
+		return w.messages().Label("editor.timeline.tracking", "Tracking")
+	case "key":
+		return w.messages().Label("editor.timeline.key", "Image key")
+	case "asset":
+		return w.messages().Label("editor.timeline.asset", "Asset")
+	case "overrides":
+		return w.messages().Label("editor.timeline.overrides", "Overrides")
+	case "pivot":
+		return w.messages().Label("editor.timeline.pivot", "Pivot")
+	case "opacity":
+		return w.messages().Label("editor.timeline.opacity", "Opacity")
+	case "radius":
+		return w.messages().Label("editor.timeline.radius", "Radius")
+	case "sweep":
+		return w.messages().Label("editor.timeline.sweep", "Sweep")
+	case "commands":
+		return w.messages().Label("editor.timeline.commands", "Commands")
+	case "fill":
+		return w.messages().Label("editor.timeline.fill", "Fill")
+	case "blend":
+		return w.messages().Label("editor.timeline.blend", "Blend")
+	case "stroke":
+		return w.messages().Label("editor.timeline.stroke", "Stroke")
+	case "strokeWidth":
+		return w.messages().Label("editor.timeline.strokeWidth", "Stroke width")
+	case "glow":
+		return w.messages().Label("editor.timeline.glow", "Glow")
+	case "shadow":
+		return w.messages().Label("editor.timeline.shadow", "Shadow")
+	case "blur":
+		return w.messages().Label("editor.timeline.blur", "Blur")
+	case "trimStart":
+		return w.messages().Label("editor.timeline.trimStart", "Trim start")
+	case "trimEnd":
+		return w.messages().Label("editor.timeline.trimEnd", "Trim end")
+	case "roundCaps":
+		return w.messages().Label("editor.timeline.roundCaps", "Round caps")
+	case "roundJoins":
+		return w.messages().Label("editor.timeline.roundJoins", "Round joins")
+	case "glyphs":
+		return w.messages().Label("editor.timeline.glyphs", "Glyphs")
+	case "clip":
+		return w.messages().Label("editor.anim.clip", "Clip")
+	case "order":
+		return w.messages().Label("editor.timeline.order", "Order")
+	case "scaleX":
+		return w.messages().Label("editor.timeline.scaleX", "Scale X")
+	case "scaleY":
+		return w.messages().Label("editor.timeline.scaleY", "Scale Y")
+	case "follow":
+		return w.messages().Label("editor.timeline.follow", "Follow")
+	case "number":
+		return w.messages().Label("editor.timeline.number", "Number")
+	case "track":
+		return w.messages().Label("editor.anim.track", "Track")
+	case "moment":
+		return w.messages().Label("editor.timeline.moment", "Moment")
+	case "event":
+		return w.messages().Label("editor.anim.event", "Event")
+	case "rect":
+		return w.messages().Label("editor.timeline.rect", "Rectangle")
+	case "circle":
+		return w.messages().Label("editor.motion.circle", "Circle")
+	case "ellipse":
+		return w.messages().Label("editor.motion.ellipse", "Ellipse")
+	case "line":
+		return w.messages().Label("editor.motion.line", "Line")
+	case "arc":
+		return w.messages().Label("editor.motion.arc", "Arc")
+	case "path":
+		return w.messages().Label("editor.anim.path", "Path")
+	case "image":
+		return w.messages().Label("editor.motion.image", "Image")
+	case "group":
+		return w.messages().Label("editor.motion.group", "Group")
+	case "instance":
+		return w.messages().Label("editor.motion.instance", "Instance")
+	case "name":
+		return w.messages().Label("editor.anim.name", "Name")
+	case "duration":
+		return w.messages().Label("editor.anim.duration", "Duration")
+	case "width":
+		return w.messages().Label("editor.motion.width", "Width")
+	case "height":
+		return w.messages().Label("editor.motion.height", "Height")
+	case "loop":
+		return w.messages().Label("editor.anim.loop", "Loop")
+	case "position":
+		return w.messages().Label("editor.anim.position", "Position")
+	case "rotation":
+		return w.messages().Label("editor.anim.rotation", "Rotation")
+	case "scale":
+		return w.messages().Label("editor.anim.scale", "Scale")
+	case "start":
+		return w.messages().Label("editor.motion.start", "Start")
+	case "fps":
+		return w.messages().Label("editor.timeline.fps", "FPS")
+	}
+	return key
+}
+
 var choices = map[string]string{
 	"align": "center left right", "blend": "normal additive multiply",
 	"font": "OpenSans-Regular OpenSans-Bold OpenSans-Italic OpenSans-Light OpenSans-SemiBold OpenSans-ExtraBold JetBrainsMono-Regular MaterialIcons-Regular NotoEmoji-Regular",
 	"loop": "false true", "pingPong": "false true", "bold": "false true", "roundCaps": "false true", "roundJoins": "false true",
 }
 var placeholders = map[string]string{
-	"x": "0", "y": "0", "order": "0", "opacity": "1", "scale": "[1,1]", "pivot": "[0,0]", "rotation": "0", "tracking": "0", "name": "Display name", "duration": "Last track end", "fps": "60",
-	"trim": "[0,1]", "uv": "[0,0,1,1]", "clip": "[x,y,w,h]", "background": "Transparent", "stroke": "#hex", "fill": "#hex", "radius": "0",
+	"x": "0", "y": "0", "order": "0", "opacity": "1", "scale": "[1,1]", "pivot": "[0,0]", "rotation": "0", "tracking": "0", "fps": "60",
+	"trim": "[0,1]", "uv": "[0,0,1,1]", "clip": "[x,y,w,h]", "stroke": "#hex", "fill": "#hex", "radius": "0",
 }
 
 func (w *Workspace) showOptions(n int, key string, value any) {
@@ -249,14 +438,23 @@ func (w *Workspace) showOptions(n int, key string, value any) {
 	w.display("choice"+k, opts != "")
 	w.display("propValue"+k, opts == "")
 	if opts == "" {
-		w.el("propValue" + k).UI.ToInput().SetPlaceholder(placeholders[key])
+		placeholder := placeholders[key]
+		switch key {
+		case "name":
+			placeholder = w.messages().Label("editor.motion.displayName", "Display name")
+		case "duration":
+			placeholder = w.messages().Label("editor.timeline.last", "Last track end")
+		case "background":
+			placeholder = w.messages().Label("editor.timeline.transparent", "Transparent")
+		}
+		w.el("propValue" + k).UI.ToInput().SetPlaceholder(placeholder)
 		return
 	}
 	sel := w.el("choice" + k).UI.ToSelect()
 	if w.inspector.choices[n] != key {
 		sel.ClearOptions()
 		for _, s := range options {
-			sel.AddOption(s, s)
+			sel.AddOption(w.motionLabel(s), s)
 		}
 		w.inspector.choices[n] = key
 	}
@@ -265,17 +463,17 @@ func (w *Workspace) showOptions(n int, key string, value any) {
 
 func (w *Workspace) refreshInspector() {
 	i := &w.inspector
-	name := "Saved"
+	name := w.messages().Label("editor.anim.saved", "Saved")
 	if w.asset.ID == "" {
-		name = "Untitled"
+		name = w.messages().Label("editor.anim.untitled", "Untitled")
 	}
 	if w.Dirty() {
-		name = "Unsaved changes"
+		name = w.messages().Label("editor.motion.unsavedChanges", "Unsaved changes")
 	}
 	w.label("motionDirty", name)
 	x, y := w.comp.Canvas.Size()
-	w.label("moSummary", fmt.Sprintf("%.0f × %.0f    /    %g fps    /    %.2f s", x, y, w.comp.FPS, w.duration()))
-	scope := "Root"
+	w.label("moSummary", fmt.Sprintf("%.0f × %.0f    /    %g %s    /    %.2f s", x, y, w.comp.FPS, strings.ToLower(w.motionLabel("fps")), w.duration()))
+	scope := w.messages().Label("editor.motion.root", "Root")
 	if w.scope != "" {
 		scope += " / " + w.scope
 	}
@@ -292,9 +490,9 @@ func (w *Workspace) refreshInspector() {
 		w.refreshObjects()
 	case "properties":
 		s, id := w.subject()
-		name := "Composition"
+		name := w.messages().Label("editor.motion.composition", "Composition")
 		if id != "" {
-			name = str(s["type"]) + "   /   " + id
+			name = w.motionLabel(str(s["type"])) + "   /   " + id
 		}
 		if len(w.selection) > 1 {
 			name = fmt.Sprintf("%s   +%d", id, len(w.selection)-1)
@@ -322,7 +520,7 @@ func (w *Workspace) refreshInspector() {
 				continue
 			}
 			key := i.keys[n]
-			w.label("propKey"+k, key)
+			w.label("propKey"+k, w.motionLabel(key))
 			w.showPose(n, key, s, id)
 			w.showOptions(n, key, s[key])
 			w.display("propPair"+k, pairDefault(key) != nil)
@@ -333,7 +531,7 @@ func (w *Workspace) refreshInspector() {
 			gradient := t == "color" && paintKind(s[key]) != "solid"
 			w.display("expose"+k, !gradient && (t == "text" || t == "number" || t == "color"))
 			w.display("color"+k, t == "color" && !gradient)
-			label := detailLabel(key, s[key])
+			label := w.detailLabel(key, s[key])
 			w.display("paint"+k, t == "color" && !gradient)
 			w.display("detail"+k, label != "")
 			if label != "" {
@@ -344,9 +542,9 @@ func (w *Workspace) refreshInspector() {
 			param := str(obj["param"])
 			w.active("expose"+k, param != "")
 			if param != "" {
-				w.el("expose"+k).SetAttribute("title", "Linked to $"+param+" = "+fieldText(w.comp.Parameters[param])+" • Unlink")
+				w.el("expose"+k).SetAttribute("title", w.messages().Label("editor.timeline.linked", "Linked to")+" $"+param+" = "+fieldText(w.comp.Parameters[param])+" • "+w.messages().Label("editor.motion.unlink", "Unlink"))
 			} else {
-				w.el("expose"+k).SetAttribute("title", "Expose as input")
+				w.el("expose"+k).SetAttribute("title", w.messages().Label("editor.timeline.expose", "Expose as input"))
 			}
 		}
 	case "parameters":
@@ -454,7 +652,7 @@ func (w *Workspace) field(e *element) {
 		val, err = fieldValue(key, raw)
 	}
 	if err != nil {
-		w.message(err.Error())
+		w.message(w.errorText(err))
 		return
 	}
 	w.writeProperty(key, val)
@@ -472,7 +670,7 @@ func (w *Workspace) color(e *element) {
 	if binding, bound := s[key].(fields); bound {
 		param = str(binding["param"])
 		if param == "" {
-			w.message("Edit the gradient stops in the paint field")
+			w.message(w.messages().Label("editor.motion.editTheGradientStopsInThePaint", "Edit the gradient stops in the paint field"))
 			return
 		}
 		ink = str(w.comp.Parameters[param])
@@ -497,7 +695,7 @@ func (w *Workspace) pickInk(ink string, apply func(string)) {
 	}})
 	if err != nil {
 		w.ed.FocusInterface()
-		w.message(err.Error())
+		w.message(w.errorText(err))
 	}
 }
 func (w *Workspace) expose(e *element) {
@@ -511,7 +709,7 @@ func (w *Workspace) expose(e *element) {
 		}
 	}
 	if value == nil {
-		w.message("Enter a value before exposing it")
+		w.message(w.messages().Label("editor.motion.enterAValueBeforeExposingIt", "Enter a value before exposing it"))
 		return
 	}
 	name := key
@@ -519,17 +717,17 @@ func (w *Workspace) expose(e *element) {
 		name = id + "_" + key
 	}
 	if _, ok := w.comp.Parameters[name]; ok {
-		w.message("Use $" + name + " to link the existing input")
+		w.message(w.messages().FormatLabel("editor.animUI.existing", "Use ${name} to link the existing input", localization.Args{"name": name}))
 		return
 	}
 	if w.apply(edit{Op: "parameter.set", ID: name, Values: fields{"type": fieldType(key), "default": value}}, w.propertyEdit(key, fields{"param": name})) {
-		w.message("Exposed $" + name + "   •   Edit its default in Inputs")
+		w.message(w.messages().FormatLabel("editor.animUI.exposed", "Exposed ${name}   •   Edit its default in Inputs", localization.Args{"name": name}))
 	}
 }
 func (w *Workspace) newInput(_ *element) {
 	name := strings.TrimSpace(w.el("paramName").UI.ToInput().Text())
 	if _, exists := w.comp.Parameters[name]; name == "" || exists {
-		w.message("Choose a unique input name")
+		w.message(w.messages().Label("editor.motion.chooseAUniqueInputName", "Choose a unique input name"))
 		return
 	}
 	t := w.el("paramType").UI.ToSelect().Value()
@@ -538,7 +736,7 @@ func (w *Workspace) newInput(_ *element) {
 	}
 	if w.apply(edit{Op: "parameter.set", ID: name, Values: fields{"type": t, "default": fields{"number": 0, "text": "Text", "color": "#FFFFFF"}[t]}}) {
 		w.setInput("paramName", "")
-		w.message("Link a field by entering $" + name)
+		w.message(w.messages().FormatLabel("editor.animUI.link", "Link a field by entering ${name}", localization.Args{"name": name}))
 	}
 }
 func (w *Workspace) parameter(e *element) {
@@ -564,7 +762,7 @@ func (w *Workspace) parameter(e *element) {
 		} else {
 			v, err := strconv.ParseFloat(val.(string), 64)
 			if err != nil {
-				w.message("Enter a number or clear the range")
+				w.message(w.messages().Label("editor.motion.enterANumberOrClearTheRange", "Enter a number or clear the range"))
 				return
 			}
 			spec[action] = v
@@ -576,7 +774,7 @@ func (w *Workspace) parameter(e *element) {
 	if c.Type == "number" {
 		v, err := strconv.ParseFloat(val.(string), 64)
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 			return
 		}
 		val = v

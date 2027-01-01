@@ -18,7 +18,7 @@
  #timeline { left:0; bottom:calc(var(--row) + var(--ed-status-bar-height)); height:var(--tracks); width:calc(100% - var(--inspector)); }
  #animationStatus { left:0; bottom:var(--ed-status-bar-height); height:var(--row); width:calc(100% - var(--inspector)); padding:2px 8px; user-select:text; }
  #sourceName, #animationStatus { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--subtle); }
- #playClip { width:58px; }
+ #playClip { width:78px; }
  #seconds { width:82px; }
  #frame { width:60px; }
  #animTabs { right:0; top:var(--ed-menu-bar-height); width:var(--inspector); background-color:var(--header); padding:0 8px; height:var(--bar); }
@@ -29,7 +29,7 @@
  #reviewImage { width:100%; height:80%; object-fit:contain; }
  #inspector { right:0; top:calc(var(--ed-menu-bar-height) + var(--bar)); height:calc(100% - var(--bar) - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); width:var(--inspector); overflow-y:auto; border-left:1px solid var(--line); padding:0 0 12px 0; }
  #inspector .row { padding:0 8px; }
- #inspector .row .caption { width:67px; color:var(--subtle); }
+ #inspector .row .caption { width:88px; color:var(--subtle); }
  #inspector .edPanelTitle { margin-top:4px; }
  #inspector .axis { width:19px; padding:0; font-weight:600; }
  .x { color:#FF6575; }
@@ -40,129 +40,135 @@
  #inspector .poseRow input { padding:0 3px; }
  #eventArgs { width:100%; }
  #argTemplate { display:none; }
- @media (max-width:1024px) { .strip button { padding:0 4px; } .compact { display:none; } }
+ @media (max-width:1024px) {
+  .strip button { padding:0 4px; }
+  #clipTools { gap:3px; }
+  #clipTools button { padding:0 3px; }
+  .compact { display:none; }
+ }
+ #clipTools button.icon { padding:0; }
  <kaiju-include src="animation_timeline.css"/>
 </style>
 </head>
 <body>
 <div id="clipTools" class="row surface strip">
- <button onclick="newClip">New</button>
- <button onclick="openClip">Open</button>
- <button id="saveClip" class="primary" onclick="saveClip">Save</button>
- <button id="copyClip" class="hint" onclick="copyClip" title="Choose a new file path in the Clip panel first">Save as</button>
- <button id="undoClip" onclick="undoClip">Undo</button>
- <button id="redoClip" onclick="redoClip">Redo</button>
- <span id="sourceName" class="grow hint" title="Animation source">Untitled</span>
- <button id="position" class="hint" onclick="setGizmo" data-property="position" title="Move the preview target">Move</button>
- <button id="rotation" class="hint" onclick="setGizmo" data-property="rotation" title="Rotate the preview target">Rotate</button>
- <button id="scale" class="hint" onclick="setGizmo" data-property="scale" title="Scale the preview target">Scale</button>
- <button id="isolate" class="hint" onclick="toggleStage" title="Show just the animated targets">Isolate</button>
+ <button onclick="newClip">{{t "editor.anim.new" "New"}}</button>
+ <button onclick="openClip">{{t "editor.anim.open" "Open"}}</button>
+ <button id="saveClip" class="primary" onclick="saveClip">{{t "editor.anim.save" "Save"}}</button>
+ <button id="copyClip" class="hint" onclick="copyClip" title="{{t "editor.anim.chooseANewFilePathInThe" "Choose a new file path in the Clip panel first"}}">{{t "editor.anim.saveAs" "Save as"}}</button>
+ <button id="undoClip" class="icon hint" onclick="undoClip" title="{{t "editor.anim.undo" "Undo"}}">&#xE166;</button>
+ <button id="redoClip" class="icon hint" onclick="redoClip" title="{{t "editor.anim.redo" "Redo"}}">&#xE15A;</button>
+ <span id="sourceName" class="grow hint" title="{{t "editor.anim.animationSource" "Animation source"}}">{{t "editor.anim.untitled" "Untitled"}}</span>
+ <button id="position" class="icon hint" onclick="setGizmo" data-property="position" title="{{t "editor.anim.moveThePreviewTarget" "Move the preview target"}}">&#xE89F;</button>
+ <button id="rotation" class="icon hint" onclick="setGizmo" data-property="rotation" title="{{t "editor.anim.rotateThePreviewTarget" "Rotate the preview target"}}">&#xE41A;</button>
+ <button id="scale" class="icon hint" onclick="setGizmo" data-property="scale" title="{{t "editor.anim.scaleThePreviewTarget" "Scale the preview target"}}">&#xE89E;</button>
+ <button id="isolate" class="hint" onclick="toggleStage" title="{{t "editor.anim.showJustTheAnimatedTargets" "Show just the animated targets"}}">{{t "editor.anim.isolate" "Isolate"}}</button>
 </div>
 <img id="view" src="square.png" />
 <div id="transport" class="row surface strip">
- <button class="icon hint" onclick="restartClip" title="Go to start">&#xE045;</button>
- <button class="icon hint" onclick="stepBack" title="Previous frame (Left)">&#xE5CB;</button>
- <button id="playClip" class="primary hint" onclick="playClip" title="Play or pause (Shift+Space)">Play</button>
- <button class="icon hint" onclick="stepAhead" title="Next frame (Right)">&#xE5CC;</button>
- <button class="icon hint" onclick="endClip" title="Go to end">&#xE044;</button>
- <button id="loopClip" class="hint" onclick="toggleLoop" title="Loop the preview">Loop</button>
+ <button class="icon hint" onclick="restartClip" title="{{t "editor.anim.goToStart" "Go to start"}}">&#xE045;</button>
+ <button class="icon hint" onclick="stepBack" title="{{t "editor.anim.previousFrameLeft" "Previous frame (Left)"}}">&#xE5CB;</button>
+ <button id="playClip" class="primary hint" onclick="playClip" title="{{t "editor.anim.playOrPauseShiftSpace" "Play or pause (Shift+Space)"}}">{{t "editor.anim.play" "Play"}}</button>
+ <button class="icon hint" onclick="stepAhead" title="{{t "editor.anim.nextFrameRight" "Next frame (Right)"}}">&#xE5CC;</button>
+ <button class="icon hint" onclick="endClip" title="{{t "editor.anim.goToEnd" "Go to end"}}">&#xE044;</button>
+ <button id="loopClip" class="hint" onclick="toggleLoop" title="{{t "editor.anim.loopThePreview" "Loop the preview"}}">{{t "editor.anim.loop" "Loop"}}</button>
  <span class="grow"></span>
- <span class="muted">Frame</span><input id="frame" type="text" onsubmit="jumpTo" />
+ <span class="muted">{{t "editor.anim.frame" "Frame"}}</span><input id="frame" type="text" onsubmit="jumpTo" />
  <input id="seconds" type="text" onsubmit="jumpTo" /><span class="muted">s</span>
  <span class="grow"></span>
- <button id="autoKey" class="hint" onclick="toggleAuto" title="Record keys on inspector edits or completed gizmo drags">Auto key</button>
+ <button id="autoKey" class="hint" onclick="toggleAuto" title="{{t "editor.anim.recordKeysOnInspectorEditsOrCompleted" "Record keys on inspector edits or completed gizmo drags"}}">{{t "editor.anim.autoKey" "Auto key"}}</button>
 </div>
 <div id="timeline" class="surface"><kaiju-include src="animation_timeline.go.html"/></div>
-<div id="animationStatus" class="surface hint" title="Animation status">Ready</div>
+<div id="animationStatus" class="surface hint" title="{{t "editor.anim.animationStatus" "Animation status"}}">{{t "editor.anim.ready" "Ready"}}</div>
 <div id="animTabs" class="row surface">
- <button class="grow active" id="poseTab" onclick="animTab">Pose</button>
- <button class="grow" id="motionTab" onclick="animTab">Motion</button>
- <button class="grow" id="reviewTab" onclick="animTab">Review</button>
+ <button class="grow active" id="poseTab" onclick="animTab">{{t "editor.anim.pose" "Pose"}}</button>
+ <button class="grow" id="motionTab" onclick="animTab">{{t "editor.anim.motion" "Motion"}}</button>
+ <button class="grow" id="reviewTab" onclick="animTab">{{t "editor.anim.review" "Review"}}</button>
 </div>
 <div id="inspector" class="surface">
 <div class="animPage" id="posePage">
- <div class="edPanelTitle">Clip</div>
- <div class="row"><span class="caption">Name</span><input id="clipName" type="text" class="grow" onsubmit="clipSettings" /></div>
- <div class="row"><span class="caption">Duration</span><input id="duration" type="text" class="grow" onsubmit="clipSettings" /><span class="muted">s</span><span class="muted">FPS</span><input id="fps" type="text" class="grow" onsubmit="clipSettings" /></div>
- <div class="row hint" title="Used for new clips or Save as. Save always updates the current asset."><span class="caption">Save as</span><input id="savePath" type="text" class="grow" placeholder="Content/Animation.kanim" /></div>
- <div class="edPanelTitle"><span class="grow">Stage bindings</span><button id="assignClip" class="hint" title="Assign this saved clip and target bindings to the player in Stage" onclick="assignClip">Assign to Stage</button></div>
- <div class="row hint" title="Name on this player. Assigning an existing alias replaces that binding."><span class="caption">Clip alias</span><input id="clipAlias" class="grow" type="text" placeholder="Use clip name" /></div>
- <div class="row"><span class="caption">Target</span><select id="target" class="grow" onchange="pickTarget"></select></div>
- <div class="row"><select id="entity" class="grow"></select><button id="mapTarget" class="hint" title="Preview the current target on this entity. The self target is the player." onclick="mapTarget">Bind</button></div>
- <div class="row"><input id="newSlot" class="grow" type="text" placeholder="New target name" /><button id="mapSlot" class="hint" title="Add a named target mapped to the entity above" onclick="mapSlot">+ Target</button></div>
- <div class="edPanelTitle">Local pose</div>
- <div class="row hint" title="Relative channels store offsets or scale ratios from the reference pose. Existing channels keep their mode."><span class="muted">New channels</span><select id="space" class="grow" onchange="changeSpace"><option value="relative" selected>Relative</option><option value="absolute">Absolute</option></select></div>
+ <div class="edPanelTitle">{{t "editor.anim.clip" "Clip"}}</div>
+ <div class="row"><span class="caption">{{t "editor.anim.name" "Name"}}</span><input id="clipName" type="text" class="grow" onsubmit="clipSettings" /></div>
+ <div class="row"><span class="caption">{{t "editor.anim.duration" "Duration"}}</span><input id="duration" type="text" class="grow" onsubmit="clipSettings" /><span class="muted">s</span><span class="muted">{{t "editor.timeline.fps" "FPS"}}</span><input id="fps" type="text" class="grow" onsubmit="clipSettings" /></div>
+ <div class="row hint" title="{{t "editor.anim.usedForNewClipsOrSaveAs" "Used for new clips or Save as. Save always updates the current asset."}}"><span class="caption">{{t "editor.anim.clipPath" "File path"}}</span><input id="savePath" type="text" class="grow" placeholder="Content/Animation.kanim" /></div>
+ <div class="edPanelTitle"><span class="grow">{{t "editor.anim.stageBindings" "Stage bindings"}}</span><button id="assignClip" class="hint" title="{{t "editor.anim.assignThisSavedClipAndTargetBindings" "Assign this saved clip and target bindings to the player in Stage"}}" onclick="assignClip">{{t "editor.anim.assignToStage" "Assign to Stage"}}</button></div>
+ <div class="row hint" title="{{t "editor.anim.nameOnThisPlayerAssigningAnExisting" "Name on this player. Assigning an existing alias replaces that binding."}}"><span class="caption">{{t "editor.anim.clipAlias" "Clip alias"}}</span><input id="clipAlias" class="grow" type="text" placeholder="{{t "editor.anim.useClipName" "Use clip name"}}" /></div>
+ <div class="row"><span class="caption">{{t "editor.anim.target" "Target"}}</span><select id="target" class="grow" onchange="pickTarget"></select></div>
+ <div class="row"><select id="entity" class="grow"></select><button id="mapTarget" class="hint" title="{{t "editor.anim.previewTheCurrentTargetOnThisEntity" "Preview the target on this entity. Self means the player."}}" onclick="mapTarget">{{t "editor.anim.bind" "Bind"}}</button></div>
+ <div class="row"><input id="newSlot" class="grow" type="text" placeholder="{{t "editor.anim.newTargetName" "New target name"}}" /><button id="mapSlot" class="hint" title="{{t "editor.anim.addANamedTargetMappedToThe" "Add a named target mapped to the entity above"}}" onclick="mapSlot">{{t "editor.anim.addTarget" "+ Target"}}</button></div>
+ <div class="edPanelTitle">{{t "editor.anim.localPose" "Local pose"}}</div>
+ <div class="row hint" title="{{t "editor.anim.relativeChannelsStoreOffsetsOrScaleRatios" "Relative channels store offsets or scale ratios from the reference pose. Existing channels keep their mode."}}"><span class="muted">{{t "editor.anim.newChannels" "New channels"}}</span><select id="space" class="grow" onchange="changeSpace"><option value="relative" selected>{{t "editor.anim.relative" "Relative"}}</option><option value="absolute">{{t "editor.anim.absolute" "Absolute"}}</option></select></div>
  <div class="row poseRow">
-  <button class="pose hint" title="Key all three position axes" data-property="position" onclick="axisKey">Position</button>
-  <button class="axis x hint" title="Key position X" data-property="position" data-axis="x" onclick="axisKey">X</button>
+  <button class="pose hint" title="{{t "editor.anim.keyAllThreePositionAxes" "Key all three position axes"}}" data-property="position" onclick="axisKey">{{t "editor.anim.position" "Position"}}</button>
+  <button class="axis x hint" title="{{t "editor.anim.keyPositionX" "Key position X"}}" data-property="position" data-axis="x" onclick="axisKey">X</button>
   <input id="positionx" type="text" class="grow" data-property="position" data-axis="x" onsubmit="axisSubmit" />
-  <button class="axis y hint" title="Key position Y" data-property="position" data-axis="y" onclick="axisKey">Y</button>
+  <button class="axis y hint" title="{{t "editor.anim.keyPositionY" "Key position Y"}}" data-property="position" data-axis="y" onclick="axisKey">Y</button>
   <input id="positiony" type="text" class="grow" data-property="position" data-axis="y" onsubmit="axisSubmit" />
-  <button class="axis z hint" title="Key position Z" data-property="position" data-axis="z" onclick="axisKey">Z</button>
+  <button class="axis z hint" title="{{t "editor.anim.keyPositionZ" "Key position Z"}}" data-property="position" data-axis="z" onclick="axisKey">Z</button>
   <input id="positionz" type="text" class="grow" data-property="position" data-axis="z" onsubmit="axisSubmit" />
  </div>
  <div class="row poseRow">
-  <button class="pose hint" title="Key all three rotation axes" data-property="rotation" onclick="axisKey">Rotation</button>
-  <button class="axis x hint" title="Key rotation X" data-property="rotation" data-axis="x" onclick="axisKey">X</button>
+  <button class="pose hint" title="{{t "editor.anim.keyAllThreeRotationAxes" "Key all three rotation axes"}}" data-property="rotation" onclick="axisKey">{{t "editor.anim.rotation" "Rotation"}}</button>
+  <button class="axis x hint" title="{{t "editor.anim.keyRotationX" "Key rotation X"}}" data-property="rotation" data-axis="x" onclick="axisKey">X</button>
   <input id="rotationx" type="text" class="grow" data-property="rotation" data-axis="x" onsubmit="axisSubmit" />
-  <button class="axis y hint" title="Key rotation Y" data-property="rotation" data-axis="y" onclick="axisKey">Y</button>
+  <button class="axis y hint" title="{{t "editor.anim.keyRotationY" "Key rotation Y"}}" data-property="rotation" data-axis="y" onclick="axisKey">Y</button>
   <input id="rotationy" type="text" class="grow" data-property="rotation" data-axis="y" onsubmit="axisSubmit" />
-  <button class="axis z hint" title="Key rotation Z" data-property="rotation" data-axis="z" onclick="axisKey">Z</button>
+  <button class="axis z hint" title="{{t "editor.anim.keyRotationZ" "Key rotation Z"}}" data-property="rotation" data-axis="z" onclick="axisKey">Z</button>
   <input id="rotationz" type="text" class="grow" data-property="rotation" data-axis="z" onsubmit="axisSubmit" />
  </div>
  <div class="row poseRow">
-  <button class="pose hint" title="Key all three scale axes" data-property="scale" onclick="axisKey">Scale</button>
-  <button class="axis x hint" title="Key scale X" data-property="scale" data-axis="x" onclick="axisKey">X</button>
+  <button class="pose hint" title="{{t "editor.anim.keyAllThreeScaleAxes" "Key all three scale axes"}}" data-property="scale" onclick="axisKey">{{t "editor.anim.scale" "Scale"}}</button>
+  <button class="axis x hint" title="{{t "editor.anim.keyScaleX" "Key scale X"}}" data-property="scale" data-axis="x" onclick="axisKey">X</button>
   <input id="scalex" type="text" class="grow" data-property="scale" data-axis="x" onsubmit="axisSubmit" />
-  <button class="axis y hint" title="Key scale Y" data-property="scale" data-axis="y" onclick="axisKey">Y</button>
+  <button class="axis y hint" title="{{t "editor.anim.keyScaleY" "Key scale Y"}}" data-property="scale" data-axis="y" onclick="axisKey">Y</button>
   <input id="scaley" type="text" class="grow" data-property="scale" data-axis="y" onsubmit="axisSubmit" />
-  <button class="axis z hint" title="Key scale Z" data-property="scale" data-axis="z" onclick="axisKey">Z</button>
+  <button class="axis z hint" title="{{t "editor.anim.keyScaleZ" "Key scale Z"}}" data-property="scale" data-axis="z" onclick="axisKey">Z</button>
   <input id="scalez" type="text" class="grow" data-property="scale" data-axis="z" onsubmit="axisSubmit" />
  </div>
- <div class="edPanelTitle">Go properties</div>
+ <div class="edPanelTitle">{{t "editor.anim.goProperties" "Go properties"}}</div>
  <div class="row"><select id="property" class="grow" onchange="pickField"></select></div>
- <div class="row hint" title="Key a component property. For booleans enter 1 for true or 0 for false."><span class="caption">Value</span><input id="fieldValue" type="text" class="grow" onsubmit="axisSubmit" /><button id="fieldKey" onclick="axisKey">Key</button></div>
- <div class="edPanelTitle">Rebind track</div>
- <div class="row"><span class="caption">From</span><select id="rebindSource" class="grow" onchange="pickRebindSource"></select></div>
- <div class="row"><span class="caption">To target</span><select id="rebindTarget" class="grow" onchange="pickRebindTarget"></select></div>
- <div class="row"><span class="caption">Channel</span><select id="rebindField" class="grow" onchange="pickRebindField"></select></div>
- <div class="row hint" title="Keep numeric keys and tangents. Changing the channel or reference mode reinterprets those values. Crossing cues follow the track."><span class="caption">Mode</span><select id="rebindMode" class="grow"><option value="relative" selected>Relative</option><option value="absolute">Absolute</option></select><button id="rebindTrack" onclick="rebindTrack">Rebind</button></div>
- <div class="edPanelTitle">Go cues</div>
+ <div class="row hint" title="{{t "editor.anim.keyAComponentPropertyForBooleansEnter" "Key a component property. For booleans enter 1 for true or 0 for false."}}"><span class="caption">{{t "editor.anim.value" "Value"}}</span><input id="fieldValue" type="text" class="grow" onsubmit="axisSubmit" /><button id="fieldKey" onclick="axisKey">{{t "editor.anim.key" "Key"}}</button></div>
+ <div class="edPanelTitle">{{t "editor.anim.rebindTrack" "Rebind track"}}</div>
+ <div class="row"><span class="caption">{{t "editor.anim.from" "From"}}</span><select id="rebindSource" class="grow" onchange="pickRebindSource"></select></div>
+ <div class="row"><span class="caption">{{t "editor.anim.toTarget" "To target"}}</span><select id="rebindTarget" class="grow" onchange="pickRebindTarget"></select></div>
+ <div class="row"><span class="caption">{{t "editor.anim.channel" "Channel"}}</span><select id="rebindField" class="grow" onchange="pickRebindField"></select></div>
+ <div class="row hint" title="{{t "editor.anim.keepNumericKeysAndTangentsChangingThe" "Keep numeric keys and tangents. Changing the channel or reference mode reinterprets those values. Crossing cues follow the track."}}"><span class="caption">{{t "editor.anim.mode" "Mode"}}</span><select id="rebindMode" class="grow"><option value="relative" selected>{{t "editor.anim.relative" "Relative"}}</option><option value="absolute">{{t "editor.anim.absolute" "Absolute"}}</option></select><button id="rebindTrack" onclick="rebindTrack">{{t "editor.anim.rebind" "Rebind"}}</button></div>
+ <div class="edPanelTitle">{{t "editor.anim.goCues" "Go cues"}}</div>
  <div class="row"><select id="event" class="grow" onchange="pickEvent"></select></div>
- <div id="eventArgs"><div id="argTemplate" class="row"><span class="caption">Arg</span><input type="text" class="grow" /></div></div>
- <div class="row"><span class="caption">Timing</span><select id="cueAnchor" class="grow"><option value="fixed" selected>Playhead</option><option value="marker">Marker</option><option value="rising">Crosses upward</option><option value="falling">Crosses downward</option><option value="either">Crosses either way</option></select></div>
- <div class="row hint" title="Marker name or the value to cross on the chosen track. Offset is in seconds."><input class="grow" id="cueThreshold" type="text" placeholder="Marker or value"/><input class="grow" id="cueOffset" type="text" placeholder="Offset (s)"/></div>
- <div class="row"><span class="caption">Crossing</span><select class="grow" id="cueTrack"></select></div>
- <div class="row"><input id="reverseCue" type="checkbox" /><span class="muted grow">Also in reverse</span><button id="updateCue" class="hint" title="Replace the selected cue, keeping its time" onclick="updateCue">Update</button><button id="addCue" onclick="addCue">+ Cue</button></div>
+ <div id="eventArgs"><div id="argTemplate" class="row"><span class="caption">{{t "editor.anim.arg" "Arg"}}</span><input type="text" class="grow" /></div></div>
+ <div class="row"><span class="caption">{{t "editor.anim.timing" "Timing"}}</span><select id="cueAnchor" class="grow"><option value="fixed" selected>{{t "editor.anim.playhead" "Playhead"}}</option><option value="marker">{{t "editor.anim.marker" "Marker"}}</option><option value="rising">{{t "editor.anim.crossesUpward" "Crosses upward"}}</option><option value="falling">{{t "editor.anim.crossesDownward" "Crosses downward"}}</option><option value="either">{{t "editor.anim.crossesEitherWay" "Crosses either way"}}</option></select></div>
+ <div class="row hint" title="{{t "editor.anim.markerNameOrTheValueToCross" "Marker name or the value to cross on the chosen track. Offset is in seconds."}}"><input class="grow" id="cueThreshold" type="text" placeholder="{{t "editor.anim.markerOrValue" "Marker or value"}}"/><input class="grow" id="cueOffset" type="text" placeholder="{{t "editor.anim.offsetS" "Offset (s)"}}"/></div>
+ <div class="row"><span class="caption">{{t "editor.anim.crossing" "Crossing"}}</span><select class="grow" id="cueTrack"></select></div>
+ <div class="row"><input id="reverseCue" type="checkbox" /><span class="muted grow">{{t "editor.anim.alsoInReverse" "Also in reverse"}}</span><button id="updateCue" class="hint" title="{{t "editor.anim.replaceTheSelectedCueKeepingItsTime" "Replace the selected cue, keeping its time"}}" onclick="updateCue">{{t "editor.anim.update" "Update"}}</button><button id="addCue" onclick="addCue">{{t "editor.anim.addCue" "+ Cue"}}</button></div>
 </div>
 <div class="animPage animHidden" id="motionPage">
- <div class="edPanelTitle">Viewport</div>
- <div class="row"><button id="motionPath" class="hint" title="Show the focused target's world path" onclick="motionPath">Path</button><button id="motionGhost" class="hint" title="Show adjacent key poses" onclick="motionGhost">Onion</button><span class="grow muted" id="motionSpeed">0 u/s</span></div>
- <div class="row hint" title="Track a local XYZ offset from the active target. Press Enter to apply."><span class="caption">Point</span><input id="pointX" type="text" class="grow" placeholder="X" onsubmit="motionPoint"/><input id="pointY" type="text" class="grow" placeholder="Y" onsubmit="motionPoint"/><input id="pointZ" type="text" class="grow" placeholder="Z" onsubmit="motionPoint"/></div>
- <div class="edPanelTitle">Motion recipes</div>
- <div class="row"><select id="recipe" class="grow"><option value="overshoot">Overshoot</option><option value="anticipation">Anticipation</option><option value="bounce">Bounce</option><option value="settle">Settle</option><option value="stagger">Stagger</option><option value="mirror">Mirror</option><option value="reverse">Reverse</option><option value="smooth">Smooth</option><option value="loop">Loop</option><option value="normalize">Normalize</option></select><button id="applyRecipe" class="primary" onclick="applyRecipe">Apply</button></div>
- <div class="row"><span class="caption">Scope</span><select id="recipeScope" class="grow"><option value="track">Selected track</option><option value="range">Timeline selection</option><option value="all">Whole clip</option><option value="custom">Custom tracks</option></select></div>
- <div class="row"><span class="caption">Tracks</span><input id="recipeTracks" class="grow" type="text" placeholder="Custom order, e.g. 0,2,1"/></div>
- <div class="row hint" title="Optional fraction for follow-through or seconds per track for stagger"><span class="caption">Amount</span><input class="grow" type="text" id="recipeAmount" placeholder="0.15 or stagger 0.05 s"/></div>
- <div class="edPanelTitle">Protect selection</div>
- <div class="row"><button class="grow" id="protectTrack" data-kind="track" onclick="protectItem">Track</button><button class="grow" id="protectKey" data-kind="key" onclick="protectItem">Key</button><button class="grow" id="protectMarker" data-kind="marker" onclick="protectItem">Marker</button></div>
- <div class="edPanelTitle">Stretch around marker</div>
- <div class="row"><input type="text" class="grow" id="warpTime" placeholder="New time (s)"/><button class="hint" title="Stretch timing up to the nearest protected anchors" id="warpMarker" onclick="warpMarker">Retime</button></div>
+ <div class="edPanelTitle">{{t "editor.anim.viewport" "Viewport"}}</div>
+ <div class="row"><button id="motionPath" class="hint" title="{{t "editor.anim.showTheFocusedTargetSWorldPath" "Show the focused target's world path"}}" onclick="motionPath">{{t "editor.anim.path" "Path"}}</button><button id="motionGhost" class="hint" title="{{t "editor.anim.showAdjacentKeyPoses" "Show adjacent key poses"}}" onclick="motionGhost">{{t "editor.anim.onion" "Onion"}}</button><span class="grow muted" id="motionSpeed">0 u/s</span></div>
+ <div class="row hint" title="{{t "editor.anim.trackALocalXyzOffsetFromThe" "Track a local XYZ offset from the active target. Press Enter to apply."}}"><span class="caption">{{t "editor.anim.point" "Point"}}</span><input id="pointX" type="text" class="grow" placeholder="X" onsubmit="motionPoint"/><input id="pointY" type="text" class="grow" placeholder="Y" onsubmit="motionPoint"/><input id="pointZ" type="text" class="grow" placeholder="Z" onsubmit="motionPoint"/></div>
+ <div class="edPanelTitle">{{t "editor.anim.motionRecipes" "Motion recipes"}}</div>
+ <div class="row"><select id="recipe" class="grow"><option value="overshoot">{{t "editor.anim.overshoot" "Overshoot"}}</option><option value="anticipation">{{t "editor.anim.anticipation" "Anticipation"}}</option><option value="bounce">{{t "editor.anim.bounce" "Bounce"}}</option><option value="settle">{{t "editor.anim.settle" "Settle"}}</option><option value="stagger">{{t "editor.anim.stagger" "Stagger"}}</option><option value="mirror">{{t "editor.anim.mirror" "Mirror"}}</option><option value="reverse">{{t "editor.anim.reverse" "Reverse"}}</option><option value="smooth">{{t "editor.anim.smooth" "Smooth"}}</option><option value="loop">{{t "editor.anim.loop" "Loop"}}</option><option value="normalize">{{t "editor.anim.normalize" "Normalize"}}</option></select><button id="applyRecipe" class="primary" onclick="applyRecipe">{{t "editor.anim.apply" "Apply"}}</button></div>
+ <div class="row"><span class="caption">{{t "editor.anim.scope" "Scope"}}</span><select id="recipeScope" class="grow"><option value="track">{{t "editor.anim.selectedTrack" "Selected track"}}</option><option value="range">{{t "editor.anim.timelineSelection" "Timeline selection"}}</option><option value="all">{{t "editor.anim.wholeClip" "Whole clip"}}</option><option value="custom">{{t "editor.anim.customTracks" "Custom tracks"}}</option></select></div>
+ <div class="row"><span class="caption">{{t "editor.anim.tracks" "Tracks"}}</span><input id="recipeTracks" class="grow" type="text" placeholder="{{t "editor.anim.customOrderEG021" "Custom order, e.g. 0,2,1"}}"/></div>
+ <div class="row hint" title="{{t "editor.anim.optionalFractionForFollowThroughOrSeconds" "Optional fraction for follow-through or seconds per track for stagger"}}"><span class="caption">{{t "editor.anim.amount" "Amount"}}</span><input class="grow" type="text" id="recipeAmount" placeholder="{{t "editor.anim.015OrStagger005S" "0.15 or stagger 0.05 s"}}"/></div>
+ <div class="edPanelTitle">{{t "editor.anim.protectSelection" "Protect selection"}}</div>
+ <div class="row"><button class="grow" id="protectTrack" data-kind="track" onclick="protectItem">{{t "editor.anim.track" "Track"}}</button><button class="grow" id="protectKey" data-kind="key" onclick="protectItem">{{t "editor.anim.key" "Key"}}</button><button class="grow" id="protectMarker" data-kind="marker" onclick="protectItem">{{t "editor.anim.marker" "Marker"}}</button></div>
+ <div class="edPanelTitle">{{t "editor.anim.stretchAroundMarker" "Stretch around marker"}}</div>
+ <div class="row"><input type="text" class="grow" id="warpTime" placeholder="{{t "editor.anim.newTimeS" "New time (s)"}}"/><button class="hint" title="{{t "editor.anim.stretchTimingUpToTheNearestProtected" "Stretch timing up to the nearest protected anchors"}}" id="warpMarker" onclick="warpMarker">{{t "editor.anim.retime" "Retime"}}</button></div>
 </div>
 <div class="animPage animHidden" id="reviewPage">
- <div class="edPanelTitle">Session variations</div>
- <div class="row"><input class="grow" id="variationName" type="text" placeholder="Name this version"/><button id="keepVariant" onclick="keepVariant">Keep</button></div>
- <div class="row"><select class="grow" id="variationPicker"></select><button id="dropVariant" onclick="dropVariant">Discard</button></div>
- <div class="row"><button class="grow" id="compareVariant" onclick="compareVariant">Compare</button><button class="grow" id="renderSheet" onclick="renderSheet">Contact sheet</button></div>
- <div class="row"><input type="text" id="sheetTimes" class="grow" placeholder="Seconds, e.g. 0,0.4,0.8,1"/><input id="pairSheet" type="checkbox"/><span>Pair</span></div>
- <div class="row"><input class="grow" id="acceptTracks" type="text" placeholder="All or tracks 0,2"/><button class="primary" id="acceptVariant" onclick="acceptVariant">Accept</button></div>
+ <div class="edPanelTitle">{{t "editor.anim.sessionVariations" "Session variations"}}</div>
+ <div class="row"><input class="grow" id="variationName" type="text" placeholder="{{t "editor.anim.nameThisVersion" "Name this version"}}"/><button id="keepVariant" onclick="keepVariant">{{t "editor.anim.keep" "Keep"}}</button></div>
+ <div class="row"><select class="grow" id="variationPicker"></select><button id="dropVariant" onclick="dropVariant">{{t "editor.anim.discard" "Discard"}}</button></div>
+ <div class="row"><button class="grow" id="compareVariant" onclick="compareVariant">{{t "editor.anim.compare" "Compare"}}</button><button class="grow" id="renderSheet" onclick="renderSheet">{{t "editor.anim.contactSheet" "Contact sheet"}}</button></div>
+ <div class="row"><input type="text" id="sheetTimes" class="grow" placeholder="{{t "editor.anim.secondsEG0040" "Seconds, e.g. 0,0.4,0.8,1"}}"/><input id="pairSheet" type="checkbox"/><span>{{t "editor.anim.pair" "Pair"}}</span></div>
+ <div class="row"><input class="grow" id="acceptTracks" type="text" placeholder="{{t "editor.anim.allOrTracks02" "All or tracks 0,2"}}"/><button class="primary" id="acceptVariant" onclick="acceptVariant">{{t "editor.anim.accept" "Accept"}}</button></div>
  <kaiju-include src="animation_checks.go.html"/>
 </div>
 </div>
 <div id="reviewWindow" class="reviewWindow animHidden">
- <div class="row"><span id="reviewTitle" class="grow">Animation review</span><button onclick="closeReview">Close</button></div>
+ <div class="row"><span id="reviewTitle" class="grow">{{t "editor.anim.animationReview" "Animation review"}}</span><button onclick="closeReview">{{t "editor.anim.close" "Close"}}</button></div>
  <img id="reviewImage" src="square.png" class="animHidden"/>
- <div id="reviewBody">Results</div>
+ <div id="reviewBody">{{t "editor.anim.results" "Results"}}</div>
 </div>
 </body>
 </html>

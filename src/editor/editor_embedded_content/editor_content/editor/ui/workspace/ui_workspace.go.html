@@ -21,6 +21,11 @@
         .studioTop { height:var(--bar); }
         #title { overflow:hidden; white-space:nowrap; flex:1; }
         #path { width:186px; }
+        @media (max-width:1100px) {
+            .studioTop { gap:2px; }
+            .studioTop button { padding:0 3px; }
+            #path { width:146px; }
+        }
         .studioBottom { border-top:1px solid var(--line); }
         .studioBottom button { height:var(--control); }
         #status { flex:1; height:var(--row); overflow-y:auto; color:var(--subtle); }
@@ -34,9 +39,16 @@
         .divider:hover { background-color:var(--hot); }
         #centerDock { flex:1; height:100%; background-color:var(--base); overflow:hidden; }
         .viewTools { height:var(--bar); background-color:var(--panel); }
-        .viewTools input { width:50px; }
+        .toolGroup { width:50%; height:var(--studio-row); }
+        .viewTools input { width:50px; flex-shrink:0; }
         #dpr { width:38px; }
         #surface { width:100%; height:calc(100% - var(--bar)); position:relative; }
+        #centerDock.compact .viewTools, #centerDock.compact #canvasTools {
+            flex-direction:column; gap:0; height:56px;
+        }
+        #centerDock.compact .toolGroup { width:100%; gap:3px; }
+        #centerDock.compact #surface, #centerDock.compact #canvas { height:calc(100% - 56px); }
+        #centerDock.compact .toolGroup button { padding:0 3px; }
         #codeDock { width:100%; height:100%; display:flex; padding:6px; gap:6px; }
         #codeMain { width:63%; height:100%; }
         #codeSide { flex:1; height:100%; }
@@ -57,43 +69,47 @@
 <body>
     <div id="studio">
         <div class="bar studioTop">
-            <button id="leftToggle" title="Show or hide layers">Layers</button>
-            <button id="back" title="Return to the containing screen">Back</button>
-            <input type="text" id="path" value="Content/UI/Screen.kui" title="Set the project path for a new starter or blank .kui document." />
-            <button id="create" onclick="create" title="Create a starter card at this path">New</button>
-            <button id="blank" title="Create an empty screen at this path">Blank</button>
-            <button id="open" onclick="open" title="Browse the project for a UI document to open.">Open</button>
-            <button id="save" class="primary" onclick="save" title="Save document (Ctrl+S)">Save</button>
-            <span id="title" title="Shows the open document and its parent screens. An asterisk marks unsaved edits.">New UI document</span>
-            <button id="undo" onclick="undo" title="Undo (Ctrl+Z)">Undo</button>
-            <button id="redo" onclick="redo" title="Redo (Ctrl+Y)">Redo</button>
-            <button id="designMode" class="active" title="Return to the canvas to select and edit layers.">Design</button>
-            <button id="playMode" title="Start interactive playback or pause it with F5. Pin a scenario after pausing to keep the recorded input.">Play</button>
-            <button id="codeMode" title="Edit source and sample data">Source</button>
-            <button id="rightToggle" title="Show or hide inspector">Inspector</button>
+            <button id="leftToggle" title="{{t "editor.studio.showOrHideLayers" "Show or hide layers"}}">{{t "editor.studio.layers" "Layers"}}</button>
+            <button id="back" title="{{t "editor.studio.returnToTheContainingScreen" "Return to the containing screen"}}">{{t "editor.studio.back" "Back"}}</button>
+            <input type="text" id="path" value="Content/UI/Screen.kui" title="{{t "editor.studio.setTheProjectPathForA" "Set the project path for a new starter or blank .kui document."}}" />
+            <button id="create" onclick="create" title="{{t "editor.studio.createAStarterCardAtThis" "Create a starter card at this path"}}">{{t "editor.studio.new" "New"}}</button>
+            <button id="blank" title="{{t "editor.studio.createAnEmptyScreenAtThis" "Create an empty screen at this path"}}">{{t "editor.studio.blank" "Blank"}}</button>
+            <button id="open" onclick="open" title="{{t "editor.studio.browseTheProjectForAUi" "Browse the project for a UI document to open."}}">{{t "editor.studio.open" "Open"}}</button>
+            <button id="save" class="primary" onclick="save" title="{{t "editor.studio.saveDocumentCtrlS" "Save document (Ctrl+S)"}}">{{t "editor.studio.save" "Save"}}</button>
+            <span id="title" title="{{t "editor.studio.showsTheOpenDocumentAndIts" "Shows the open document and its parent screens. An asterisk marks unsaved edits."}}">{{t "editor.studio.newUiDocument" "New UI document"}}</span>
+            <button id="undo" onclick="undo" title="{{t "editor.studio.undoCtrlZ" "Undo (Ctrl+Z)"}}">{{t "editor.studio.undo" "Undo"}}</button>
+            <button id="redo" onclick="redo" title="{{t "editor.studio.redoCtrlY" "Redo (Ctrl+Y)"}}">{{t "editor.studio.redo" "Redo"}}</button>
+            <button id="designMode" class="active" title="{{t "editor.studio.returnToTheCanvasToSelect" "Return to the canvas to select and edit layers."}}">{{t "editor.studio.design" "Design"}}</button>
+            <button id="playMode" title="{{t "editor.studio.startInteractivePlaybackOrPauseIt" "Start interactive playback or pause it with F5. Pin a scenario after pausing to keep the recorded input."}}">{{t "editor.studio.play" "Play"}}</button>
+            <button id="codeMode" title="{{t "editor.studio.editSourceAndSampleData" "Edit source and sample data"}}">{{t "editor.studio.source" "Source"}}</button>
+            <button id="rightToggle" title="{{t "editor.studio.showOrHideInspector" "Show or hide inspector"}}">{{t "editor.studio.inspector" "Inspector"}}</button>
         </div>
         <div id="studioBody">
             <div id="leftDock"><kaiju-include src="ui_studio_layers.go.html"/></div>
             <div id="leftSplit" class="divider"></div>
             <div id="centerDock">
                 <div class="bar viewTools">
-                    <button id="sharedSize" title="Cycle the shared project preview. Click to return from a local size.">Shared</button>
-                    <button id="preset" title="Cycle local presets. Enter a custom width and height to override the shared preview.">Size</button>
-                    <input type="text" id="width" value="1280" title="Set the preview width in logical pixels. Press Enter to render at this width and recheck responsive rules." />
-                    <button id="swap" title="Swap width and height">x</button>
-                    <input type="text" id="height" value="720" title="Set the preview height in logical pixels. Press Enter to refresh the layout." />
-                    <span title="Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render." class="muted">DPR</span><input title="Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render." type="text" id="dpr" value="1" />
-                    <span title="Set the preview clock in seconds. Press Enter to render animations at that time." class="muted">Time</span><input title="Set the preview clock in seconds. Press Enter to render animations at that time." type="text" id="seconds" value="0" />
-                    <button id="render" onclick="render" title="Apply source and sample data, refresh preview">Render</button>
-                    <span class="grow"></span>
-                    <button id="zen" title="Toggle panels (F4)">Focus</button>
+                    <div class="bar toolGroup">
+                        <button id="sharedSize" title="{{t "editor.studio.cycleTheSharedProjectPreviewClick" "Cycle the shared project preview. Click to return from a local size."}}">{{t "editor.studio.shared" "Shared"}}</button>
+                        <button id="preset" title="{{t "editor.studio.cycleLocalPresetsEnterACustom" "Cycle local presets. Enter a custom width and height to override the shared preview."}}">{{t "editor.studio.size" "Size"}}</button>
+                        <input type="text" id="width" value="1280" title="{{t "editor.studio.setThePreviewWidthInLogical" "Set the preview width in logical pixels. Press Enter to render at this width and recheck responsive rules."}}" />
+                        <button id="swap" title="{{t "editor.studio.swapWidthAndHeight" "Swap width and height"}}">x</button>
+                        <input type="text" id="height" value="720" title="{{t "editor.studio.setThePreviewHeightInLogical" "Set the preview height in logical pixels. Press Enter to refresh the layout."}}" />
+                    </div>
+                    <div class="bar toolGroup">
+                        <span title="{{t "editor.studio.setTheDevicePixelRatioAt" "Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render."}}" class="muted">DPR</span><input title="{{t "editor.studio.setTheDevicePixelRatioAt" "Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render."}}" type="text" id="dpr" value="1" />
+                        <span title="{{t "editor.studio.setThePreviewClockInSeconds" "Set the preview clock in seconds. Press Enter to render animations at that time."}}" class="muted">{{t "editor.studio.time" "Time"}}</span><input title="{{t "editor.studio.setThePreviewClockInSeconds" "Set the preview clock in seconds. Press Enter to render animations at that time."}}" type="text" id="seconds" value="0" />
+                        <button id="render" onclick="render" title="{{t "editor.studio.applySourceAndSampleDataRefresh" "Apply source and sample data, refresh preview"}}">{{t "editor.studio.render" "Render"}}</button>
+                        <span class="grow"></span>
+                        <button id="zen" title="{{t "editor.studio.togglePanelsF4" "Toggle panels (F4)"}}">{{t "editor.studio.focus" "Focus"}}</button>
+                    </div>
                 </div>
                 <div id="surface">
                     <kaiju-include src="ui_studio_canvas.go.html"/>
-                    <div class="line" id="quickEdit" title="Edit the selected layer's text. Apply commits the change and Cancel leaves the original text intact.">
-                        <span id="quickName">Text</span><input type="text" id="quickText"/>
-                        <button id="acceptText" class="primary">Apply</button>
-                        <button id="cancelText">Cancel</button>
+                    <div class="line" id="quickEdit" title="{{t "editor.studio.editTheSelectedLayerSText" "Edit the selected layer's text. Apply commits the change and Cancel leaves the original text intact."}}">
+                        <span id="quickName">{{t "editor.studio.text" "Text"}}</span><input type="text" id="quickText"/>
+                        <button id="acceptText" class="primary">{{t "editor.studio.apply" "Apply"}}</button>
+                        <button id="cancelText">{{t "editor.studio.cancel" "Cancel"}}</button>
                     </div>
                 </div>
             </div>
@@ -104,21 +120,21 @@
             </div>
             <div id="codeDock">
                 <div id="codeMain">
-                    <div class="line" title="Edit the .kui markup, styles and declarations. Apply and preview renders the source with the current sample data.">Document<span class="grow"></span><button id="applyCode" class="primary">Apply and preview</button></div>
+                    <div class="line" title="{{t "editor.studio.editTheKuiMarkupStylesAnd" "Edit the .kui markup, styles and declarations. Apply and preview renders the source with the current sample data."}}">{{t "editor.studio.document" "Document"}}<span class="grow"></span><button id="applyCode" class="primary">{{t "editor.studio.applyAndPreview" "Apply and preview"}}</button></div>
                     <textarea id="source"></textarea>
                 </div>
                 <div id="codeSide">
-                    <div class="line" title="Studio fills required fields on open. Edit these examples for the preview. Omit a field to use its declared default.">Sample data (JSON)</div>
+                    <div class="line" title="{{t "editor.studio.studioFillsRequiredFieldsOnOpen" "Studio fills required fields on open. Edit these examples for the preview. Omit a field to use its declared default."}}">{{t "editor.studio.sampleDataJson" "Sample data (JSON)"}}</div>
                     <textarea id="sample"></textarea>
-                    <div class="line" title="Search native CSS property names to see implementation status, example values and known limits.">Native CSS<input type="text" id="search" placeholder="Property" onsubmit="styles" /><button id="styles" onclick="styles">Find</button></div>
-                    <textarea id="catalog" placeholder="Search CSS properties, examples and limits"></textarea>
+                    <div class="line" title="{{t "editor.studio.searchNativeCssPropertyNamesTo" "Search native CSS property names to see implementation status, example values and known limits."}}">{{t "editor.studio.nativeCss" "Native CSS"}}<input type="text" id="search" placeholder="{{t "editor.studio.property" "Property"}}" onsubmit="styles" /><button id="styles" onclick="styles">{{t "editor.studio.find" "Find"}}</button></div>
+                    <textarea id="catalog" placeholder="{{t "editor.studio.searchCssPropertiesExamplesAndLimits" "Search CSS properties, examples and limits"}}"></textarea>
                 </div>
             </div>
         </div>
         <div class="bar studioBottom">
-            <button id="scToggle" title="Pin this view, replay recorded input and compare approved images">Scenarios</button>
-            <button id="scReview" title="Review agent proposals and protect parts of the design">Review</button>
-            <span id="selection">Screen</span><div id="status">Preparing UI Studio</div>
+            <button id="scToggle" title="{{t "editor.studio.pinThisViewReplayRecordedInput" "Pin this view, replay recorded input and compare approved images"}}">{{t "editor.studio.scenarios" "Scenarios"}}</button>
+            <button id="scReview" title="{{t "editor.studio.reviewAgentProposalsAndProtectParts" "Review agent proposals and protect parts of the design"}}">{{t "editor.studio.review" "Review"}}</button>
+            <span id="selection">{{t "editor.studio.screen" "Screen"}}</span><div id="status">{{t "editor.studio.preparingUiStudio" "Preparing UI Studio"}}</div>
         </div>
     </div>
 </body>

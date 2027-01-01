@@ -2,11 +2,12 @@ package vfx
 
 import (
 	"embed"
-	"fmt"
 	"image"
 	"image/png"
 	"slices"
 	"strings"
+
+	"kaijuengine.com/localization"
 )
 
 //go:generate go run textures/generate.go
@@ -51,7 +52,7 @@ func BuiltinTexture(id string) (TextureInfo, bool) {
 // while binding a texture or preparing a diagnostic capture, never per tick.
 func DecodeTextureMask(id string) (*image.Gray, error) {
 	if _, ok := BuiltinTexture(id); !ok {
-		return nil, fmt.Errorf("vfx: unknown built-in texture %q", id)
+		return nil, localization.Errorf("vfx: unknown built-in texture %q", id)
 	}
 	file, err := textureFiles.Open("textures/" + strings.TrimPrefix(id, "builtin/vfx/") + ".png")
 	if err != nil {
@@ -64,7 +65,7 @@ func DecodeTextureMask(id string) (*image.Gray, error) {
 	}
 	mask, ok := img.(*image.Gray)
 	if !ok {
-		return nil, fmt.Errorf("vfx: expected an 8-bit mask for %q", id)
+		return nil, localization.Errorf("vfx: expected an 8-bit mask for %q", id)
 	}
 	return mask, nil
 }

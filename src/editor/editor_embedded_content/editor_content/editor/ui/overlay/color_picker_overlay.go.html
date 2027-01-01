@@ -34,8 +34,8 @@
 		<div class="backdrop"></div>
 		<div class="modal">
 			<div class="edPanelTitle modalHeader">
-				<div class="modalTitle">Choose color</div>
-				<button class="icon modalClose" title="Close" onclick="clickCancel">&#xE5CD;</button>
+				<div class="modalTitle">{{t "editor.dialog.pickColor" "Choose color"}}</div>
+				<button class="icon modalClose" title="{{t "editor.close" "Close"}}" onclick="clickCancel">&#xE5CD;</button>
 			</div>
 			<div class="pickerBody">
 				<div class="spectrum">
@@ -48,15 +48,15 @@
 				</div>
 				<div class="channels">
 					<div class="propertyRow">
-						<label for="r">Red</label>
+						<label for="r">{{t "editor.dialog.red" "Red"}}</label>
 						<input id="r" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
 					</div>
 					<div class="propertyRow">
-						<label for="g">Green</label>
+						<label for="g">{{t "editor.dialog.green" "Green"}}</label>
 						<input id="g" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
 					</div>
 					<div class="propertyRow">
-						<label for="b">Blue</label>
+						<label for="b">{{t "editor.dialog.blue" "Blue"}}</label>
 						<input id="b" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
 					</div>
 					<div class="propertyRow">
@@ -67,8 +67,8 @@
 				</div>
 			</div>
 			<div class="modalFooter">
-				<button class="modalButton" onclick="clickCancel">Cancel</button>
-				<button class="modalButton primary" id="accept" onclick="clickAccept">Accept</button>
+				<button class="modalButton" onclick="clickCancel">{{t "editor.cancel" "Cancel"}}</button>
+				<button class="modalButton primary" id="accept" onclick="clickAccept">{{t "editor.dialog.accept" "Accept"}}</button>
 			</div>
 		</div>
 	</body>

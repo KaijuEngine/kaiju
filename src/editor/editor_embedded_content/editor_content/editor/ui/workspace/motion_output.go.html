@@ -1,31 +1,31 @@
 <div id="moOutputPanel" class="moOff">
  <div class="moRow moBand">
-  <span class="moGrow">Output   /   Full composition including hidden objects</span>
-  <button id="moStop" onclick="motionOutput">Cancel job</button>
-  <button id="moReturn" class="primary" onclick="motionOutput">Back to canvas</button>
+  <span class="moGrow">{{t "editor.motion.outputFullCompositionIncludingHiddenObjects" "Output   /   Full composition including hidden objects"}}</span>
+  <button id="moStop" onclick="motionOutput">{{t "editor.motion.cancelJob" "Cancel job"}}</button>
+  <button id="moReturn" class="primary" onclick="motionOutput">{{t "editor.motion.backToCanvas" "Back to canvas"}}</button>
  </div>
  <div class="moRow">
-  <span>Width</span><input id="moW" type="text"/><span>Height</span><input id="moH" type="text"/>
-  <span>Sample seconds</span><input id="moTimes" type="text" class="hint" title="Check up to 16 times, separated by commas"/>
-  <button id="moCheck" onclick="motionOutput">Validate + profile</button>
+  <span>{{t "editor.motion.width" "Width"}}</span><input id="moW" type="text"/><span>{{t "editor.motion.height" "Height"}}</span><input id="moH" type="text"/>
+  <span>{{t "editor.motion.sampleSeconds" "Sample seconds"}}</span><input id="moTimes" type="text" class="hint" title="{{t "editor.motion.checkUpTo16TimesSeparatedBy" "Check up to 16 times, separated by commas"}}"/>
+  <button id="moCheck" onclick="motionOutput">{{t "editor.motion.validateAddProfile" "Validate + profile"}}</button>
  </div>
- <div class="moRow moBand"><span>Render to Motion/   ·   .png for a still, .mp4 or .webm for video, no extension for a PNG sequence</span></div>
+ <div class="moRow moBand"><span>{{t "editor.motion.renderToMotionPngForAStill" "Render to Motion/   ·   .png for a still, .mp4 or .webm for video, no extension for a PNG sequence"}}</span></div>
  <div class="moRow">
   <input id="moFile" type="text" placeholder="Name.png"/>
-  <span>Start (s)</span><input id="moFrom" type="text"/>
-  <span>FPS</span><input id="moRate" type="text"/>
-  <span>Frames</span><input id="moLength" type="text"/>
-  <button id="moRender" class="primary" onclick="motionOutput">Export</button>
+  <span>{{t "editor.motion.startS" "Start (s)"}}</span><input id="moFrom" type="text"/>
+  <span>{{t "editor.timeline.fps" "FPS"}}</span><input id="moRate" type="text"/>
+  <span>{{t "editor.motion.frames" "Frames"}}</span><input id="moLength" type="text"/>
+  <button id="moRender" class="primary" onclick="motionOutput">{{t "editor.motion.export" "Export"}}</button>
  </div>
  <div class="moRow">
-  <span>Review video by name above at</span><input type="text" id="moAt"/><span>seconds from file start</span>
-  <button id="moDecode" onclick="motionOutput">Decode frame</button>
+  <span>{{t "editor.motion.reviewVideoByNameAboveAt" "Review video by name above at"}}</span><input type="text" id="moAt"/><span>{{t "editor.motion.secondsFromFileStart" "seconds from file start"}}</span>
+  <button id="moDecode" onclick="motionOutput">{{t "editor.motion.decodeFrame" "Decode frame"}}</button>
  </div>
- <div id="moLog" class="hint" title="Output status">Ready</div>
+ <div id="moLog" class="hint" title="{{t "editor.motion.outputStatus" "Output status"}}">{{t "editor.anim.ready" "Ready"}}</div>
  <div id="moDecoded" class="moOff"></div>
  <div id="moSamples">
  {{range $i := count 16}}
-  <div class="moRow moOff" id="moSampleRow{{$i}}"><span class="moGrow hint" title="Frame" id="moSample{{$i}}">Frame</span></div>
+  <div class="moRow moOff" id="moSampleRow{{$i}}"><span class="moGrow hint" title="{{t "editor.anim.frame" "Frame"}}" id="moSample{{$i}}">{{t "editor.anim.frame" "Frame"}}</span></div>
  {{end}}
  </div>
 </div>

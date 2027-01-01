@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering"
 )
 
@@ -74,49 +75,49 @@ func (dui *WorkspaceDetailsUI) bindProperty(row *document.Element, help string) 
 
 // Project components supply their own semantics through the Go or Lua schema.
 // For an undocumented field, describe the actual binding and its constraints.
-func componentHelp(g *entity_data_binding.EntityDataEntry, field component_schema.Field) string {
-	help := strings.TrimSpace(field.Tip)
+func componentHelp(m *localization.Messages, g *entity_data_binding.EntityDataEntry, field component_schema.Field) string {
+	help := engineFieldTip(m, g.Gen, field.Name, strings.TrimSpace(field.Tip))
 	if help == "" && jointComponents[g.Gen.RegisterKey] {
-		help = jointFieldHelp[field.Name]
+		help = jointFieldHelp(m, field.Name)
 	}
 	if help == "" {
 		target := g.Name + "." + field.Name
 		switch field.Kind {
 		case component_schema.Entity:
-			help = "Choose or drag a Stage entity to link it to " + target + ". Click × to clear the link."
+			help = m.FormatLabel("editor.stage.ui.linkHelp", "Choose or drag a Stage entity to link it to {target}. Click × to clear the link.", localization.Args{"target": target})
 		case component_schema.Content:
-			help = "Choose or drop a " + field.ContentType + " asset to store its ID in " + target + " on this entity."
+			help = m.FormatLabel("editor.stage.ui.assetHelp", "Choose or drop a {type} asset to store its ID in {target} on this entity.", localization.Args{"type": field.ContentType, "target": target})
 		case component_schema.Bool:
-			help = "Set " + target + " to true when checked or false when unchecked on this entity."
+			help = m.FormatLabel("editor.stage.ui.boolHelp", "Set {target} to true when checked or false when unchecked on this entity.", localization.Args{"target": target})
 		default:
-			help = fmt.Sprintf("Set the %s value passed to %s on this entity.", field.Kind, target)
+			help = m.FormatLabel("editor.stage.ui.fieldHelp", "Set the {type} value passed to {target} on this entity.", localization.Args{"type": field.Kind, "target": target})
 		}
 	}
 	if field.Kind == component_schema.Entity {
-		help += " Right-click the field to select the linked entity."
+		help += " " + m.Label("editor.stage.ui.linkRight", "Right-click the field to select the linked entity.")
 	} else if field.Kind == component_schema.Content {
 		switch field.ContentType {
 		case (content_database.Material{}).TypeName():
-			help += " Right-click the field to open it in Material Studio."
+			help += " " + m.Label("editor.stage.ui.materialRight", "Right-click the field to open it in Material Studio.")
 		case (content_database.Mesh{}).TypeName():
-			help += " Right-click the field to open it in the Content browser."
+			help += " " + m.Label("editor.stage.ui.meshRight", "Right-click the field to open it in the Content browser.")
 		}
 	}
 	if len(field.Min) > 0 && len(field.Max) > 0 {
-		help = strings.TrimSuffix(help, ".") + fmt.Sprintf(". Range %s to %s.", field.Min, field.Max)
+		help = strings.TrimSuffix(help, ".") + ". " + m.FormatLabel("editor.stage.ui.limits", "Range {min} to {max}.", localization.Args{"min": string(field.Min), "max": string(field.Max)})
 	}
 	return help
 }
 
-func shaderPropertyHelp(p rendering.ShaderProperty) string {
+func shaderPropertyHelp(m *localization.Messages, p rendering.ShaderProperty) string {
 	kind := p.Type
 	switch {
 	case p.Boolean:
-		kind = "switch (0 off, 1 on)"
+		kind = m.Label("editor.stage.ui.switchKind", "switch (0 off, 1 on)")
 	case p.Color && len(p.Default) == 4:
-		kind = "RGBA color"
+		kind = m.Label("editor.stage.ui.rgba", "RGBA color")
 	case p.Color:
-		kind = "RGB color"
+		kind = m.Label("editor.stage.ui.rgb", "RGB color")
 	}
-	return fmt.Sprintf("Override the %s input %q on this entity only. The material default is %v.", kind, p.Label, p.Default)
+	return m.FormatLabel("editor.stage.ui.shaderHelp", "Override the {type} input {name} on this entity only. The material default is {value}.", localization.Args{"type": kind, "name": fmt.Sprintf("%q", p.Label), "value": p.Default})
 }

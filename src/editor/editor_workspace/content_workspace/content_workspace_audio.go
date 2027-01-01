@@ -120,7 +120,7 @@ func (v *ContentAudioView) playAudio(clip *audio.AudioClip) {
 	v.playing = clip
 	v.lastPlayed = clip
 	v.duration = clip.Length()
-	audioPlayButton(v.audioPlayer).Label().SetText("Stop")
+	audioPlayButton(v.audioPlayer).Label().SetText(v.audioPlayer.UI.Host().Messages.Label("editor.content.stop", "Stop"))
 }
 
 func (v *ContentAudioView) setAudioPosition(position float32) {
@@ -149,7 +149,7 @@ func (v *ContentAudioView) stopAudio() {
 	a.StopSource(v.playing)
 	v.playing = nil
 	v.handle = 0
-	audioPlayButton(v.audioPlayer).Label().SetText("Play")
+	audioPlayButton(v.audioPlayer).Label().SetText(v.audioPlayer.UI.Host().Messages.Label("editor.content.play", "Play"))
 }
 
 func (v *ContentAudioView) update(deltaTime float64) {

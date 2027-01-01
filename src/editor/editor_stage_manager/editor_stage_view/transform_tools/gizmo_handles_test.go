@@ -24,14 +24,14 @@ func handleTestFrame(mode ToolState) gizmoFrame {
 
 func TestMoveAxisLabel(t *testing.T) {
 	f := handleTestFrame(ToolStateMove)
-	if got := moveAxisLabel(&f, matrix.Vx); got != "World +X" {
+	if got := moveAxisLabel(nil, &f, matrix.Vx); got != "World +X" {
 		t.Fatal(got)
 	}
-	if got := moveAxisLabel(&f, matrix.Vz); got != "World +Z toward you" {
+	if got := moveAxisLabel(nil, &f, matrix.Vz); got != "World +Z toward you" {
 		t.Fatal(got)
 	}
 	f.axes[matrix.Vx] = matrix.Vec2Left()
-	if got := moveAxisLabel(&f, matrix.Vz); got != "World +Z away from you" {
+	if got := moveAxisLabel(nil, &f, matrix.Vz); got != "World +Z away from you" {
 		t.Fatal(got)
 	}
 }

@@ -26,14 +26,14 @@
 	<div class="backdrop"></div>
 	<div class="modal{{if and .Entries (le (len .Entries) 4)}} shortList{{end}}" onmiss="clickMiss">
 		<div class="edPanelTitle modalHeader">
-			<div class="modalTitle">Action palette</div>
-			<button class="icon modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
+			<div class="modalTitle">{{t "editor.palette" "Action palette"}}</div>
+			<button class="icon modalClose" title="{{t "editor.close" "Close"}}" onclick="clickMiss">&#xE5CD;</button>
 		</div>
 		<div class="edSearch pickerSearch">
-			<input id="search" type="text" placeholder="Search actions..." onchange="search" />
+			<input id="search" type="text" placeholder="{{t "editor.dialog.searchActions" "Search actions..."}}" onchange="search" />
 			<span class="icon">&#xE8B6;</span>
 		</div>
-		<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">No matching actions</div>
+		<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">{{t "editor.dialog.noActions" "No matching actions"}}</div>
 		<div id="list" class="pickerList">
 			{{range .Entries}}
 			<div class="pickerRow actionEntry{{if .Unavailable}} unavailable{{end}}" data-idx="{{.Index}}" data-search="{{.Search}}" title="{{.Description}}" onclick="clickAction">
@@ -44,9 +44,9 @@
 			{{end}}
 		</div>
 		<div class="shortcuts">
-			<span>Up / Down to select</span>
-			<span>Enter to run</span>
-			<span>Esc to close</span>
+			<span>{{t "editor.dialog.selectAction" "Up / Down to select"}}</span>
+			<span>{{t "editor.dialog.runAction" "Enter to run"}}</span>
+			<span>{{t "editor.dialog.closePalette" "Esc to close"}}</span>
 		</div>
 	</div>
 </body>

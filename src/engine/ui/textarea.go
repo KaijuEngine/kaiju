@@ -214,7 +214,12 @@ func (textarea *TextArea) Init(placeholderText string) {
 	base.AddEvent(EventTypeDoubleClick, textarea.onDoubleClick)
 	base.AddStateMissEvent(textarea.onMiss)
 	base.AddEvent(EventTypeRebuild, textarea.onRebuild)
-	id := host.Window.Keyboard.AddKeyCallback(textarea.keyPressed)
+	id := host.Window.Keyboard.AddTextKeyCallback(textarea.keyPressed, func(text string) {
+		if textarea.man.Value() != nil && !textarea.entity.IsDestroyed() && textarea.entity.IsActive() && !textarea.IsDisabled() && textarea.Data().isActive {
+			textarea.InsertText(text)
+			textarea.man.Value().Group.triggerRequestStartState()
+		}
+	})
 	base.AddEvent(EventTypeDestroy, func() {
 		base.hideKeyboard()
 		host.Window.Keyboard.RemoveKeyCallback(id)
@@ -1686,7 +1691,10 @@ func (textarea *TextArea) keyPressed(keyId int, keyState hid.KeyState) {
 		}
 		c := host.Localization.KeyToRune(kb, keyId)
 		if c != 0 {
-			if !kb.HasCtrlOrMeta() {
+			if kb.NativeText() && (!kb.HasCtrlOrMeta() || kb.HasAlt()) {
+				// Text arrives in a separate commit. Still notify key listeners
+				// and consume this keystroke before global shortcuts run.
+			} else if !kb.HasCtrlOrMeta() {
 				if kb.IsToggleKeyOn(hid.KeyboardKeyCapsLock) {
 					textarea.InsertText(string(unicode.ToUpper(c)))
 				} else {

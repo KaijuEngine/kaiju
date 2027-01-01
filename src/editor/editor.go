@@ -624,7 +624,7 @@ func (ed *Editor) update(deltaTime float64) {
 		ed.tabRefresh = 0.35
 		ed.refreshUnsavedTabs()
 	}
-	ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
+	ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.localizedProgress(ed.dialogMessages()))
 	if ed.buildDialog != nil {
 		ed.updateBuildDialog()
 	}

@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -174,10 +175,10 @@ func (w *ContentWorkspace) PrepareForClose() func() {
 
 func (w *ContentWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
 	if d := w.rvt; d != nil && d.dirty() {
-		return []editor_workspace.PendingChange{{Name: "Runtime virtual texture " + d.src.Path, Save: func(done func(error)) { done(d.save()) }}}
+		return []editor_workspace.PendingChange{{Name: w.Host.Messages.FormatLabel("editor.content.rvtUnsaved", "Runtime virtual texture {path}", localization.Args{"path": d.src.Path}), Save: func(done func(error)) { done(d.save()) }}}
 	}
 	if d := w.compression; d != nil && len(d.changes) > 0 {
-		return []editor_workspace.PendingChange{{Name: "Texture compression", Save: func(done func(error)) { done(d.apply()) }}}
+		return []editor_workspace.PendingChange{{Name: w.Host.Messages.Label("editor.content.textureCompression", "Texture Compression"), Save: func(done func(error)) { done(d.apply()) }}}
 	}
 
 	d := w.settings
@@ -185,7 +186,7 @@ func (w *ContentWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
 		maps.Equal(d.draft.Tags, d.saved.Tags) && strings.TrimSpace(d.el("tagInput").UI.ToInput().Text()) == "" {
 		return nil
 	}
-	return []editor_workspace.PendingChange{{Name: "Folder settings: " + d.dir, Save: func(done func(error)) {
+	return []editor_workspace.PendingChange{{Name: w.Host.Messages.FormatLabel("editor.content.folderUnsaved", "Folder settings: {path}", localization.Args{"path": d.dir}), Save: func(done func(error)) {
 		done(d.save())
 	}}}
 }
@@ -195,7 +196,7 @@ func (d *folderSettingsDialog) save() error {
 	if err := d.writeDefaults(); err != nil {
 		slog.Error("saving folder settings", "path", d.dir, "error", err)
 		d.showTags()
-		d.el("saveError").InnerLabel().SetText("Couldn’t save settings. Check the folder and try again.")
+		d.el("saveError").InnerLabel().SetText(d.manager.Host.Messages.Label("editor.content.couldnTSaveSettingsCheckTheFolderAnd", "Couldn’t save settings. Check the folder and try again."))
 		d.el("saveError").UI.Show()
 		return err
 	}
@@ -207,7 +208,7 @@ func (d *folderSettingsDialog) save() error {
 		w := d.workspace
 		if err := editor_workspace.RebuildFolderGeometry(w.editor, d.dir); err != nil {
 			slog.Error("rebuilding folder geometry", "path", d.dir, "error", err)
-			d.el("saveError").InnerLabel().SetText("Settings saved. Mesh rebuild failed. See the editor log.")
+			d.el("saveError").InnerLabel().SetText(d.manager.Host.Messages.Label("editor.content.settingsSavedMeshRebuildFailedSeeTheEditor", "Settings saved. Mesh rebuild failed. See the editor log."))
 			d.el("saveError").UI.Show()
 			return err
 		}

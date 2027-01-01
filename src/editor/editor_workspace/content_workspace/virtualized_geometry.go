@@ -1,26 +1,26 @@
 package content_workspace
 
 import (
-	"fmt"
 	"log/slog"
 
 	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
-func meshGeometryStatus(mode string, settings vg.Settings) string {
+func meshGeometryStatus(messages *localization.Messages, mode string, settings vg.Settings) string {
 	switch mode {
 	case "Enabled":
-		return "All supported sections, regardless of size"
+		return messages.Label("editor.content.geometry.sections", "All supported sections, regardless of size")
 	case "Disabled":
-		return "Use original geometry"
+		return messages.Label("editor.content.geometry.original", "Use original geometry")
 	}
 	if !settings.Enabled {
-		return "Project default is off"
+		return messages.Label("editor.content.geometry.off", "Project default is off")
 	}
-	return fmt.Sprintf("Automatic from %d triangles", settings.MinimumTriangles)
+	return messages.FormatLabel("editor.content.geometry.automatic", "Automatic from {count} triangles", localization.Args{"count": settings.MinimumTriangles})
 }
 
 func (w *ContentWorkspace) showVirtualizedGeometry(cc db.CachedContent) {
@@ -34,9 +34,9 @@ func (w *ContentWorkspace) showVirtualizedGeometry(cc db.CachedContent) {
 		mode = cfg.VirtualizedGeometry
 	}
 	w.el("meshGeometryMode").UI.ToSelect().PickOptionByLabelWithoutEvent(mode)
-	status := meshGeometryStatus(mode, w.editor.Project().Settings.VirtualizedGeometry)
+	status := meshGeometryStatus(w.Host.Messages, mode, w.editor.Project().Settings.VirtualizedGeometry)
 	if mode == "Inherit" && cc.Defaults.VirtualizedGeometry != "" {
-		status = cc.Defaults.VirtualizedGeometry + " by folder settings"
+		status = inheritedSetting(w.Host.Messages, cc.Defaults.VirtualizedGeometry)
 	}
 	w.el("meshGeometryStatus").InnerLabel().SetText(status)
 }
@@ -77,6 +77,6 @@ func (w *ContentWorkspace) changeVirtualizedGeometry(e *document.Element) {
 	w.showVirtualizedGeometry(cc)
 	if err != nil {
 		slog.Error("Updating Virtualized Geometry", "path", cc.Path, "error", err)
-		w.el("meshGeometryStatus").InnerLabel().SetText("Update failed. See the editor log.")
+		w.el("meshGeometryStatus").InnerLabel().SetText(w.Host.Messages.Label("editor.content.updateFailedSeeTheEditorLog", "Update failed. See the editor log."))
 	}
 }

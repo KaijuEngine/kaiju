@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 // Selection is a time interval on a channel, a group of channels or the
@@ -97,7 +98,7 @@ func (w *Workspace) timelineFuncs() map[string]func(*document.Element) {
 				var err error
 				factor, err = w.timelineNumber("tlFactor")
 				if err != nil || factor <= 0 {
-					w.message("Enter a positive stretch factor")
+					w.message(w.messages().Label("editor.anim.enterAPositiveStretchFactor", "Enter a positive stretch factor"))
 					return
 				}
 			}
@@ -179,7 +180,7 @@ func (w *Workspace) timelineCommit(e *document.Element) {
 	t := &w.timeline
 	at, err := w.timelineNumber("tlTime")
 	if err != nil {
-		w.message("Enter a time in seconds")
+		w.message(w.messages().Label("editor.anim.enterATimeInSeconds", "Enter a time in seconds"))
 		return
 	}
 	if k, ok := w.timelineKey(); ok {
@@ -187,7 +188,7 @@ func (w *Workspace) timelineCommit(e *document.Element) {
 		in, err2 := w.timelineNumber("tlIn")
 		out, err3 := w.timelineNumber("tlOut")
 		if err1 != nil || err2 != nil || err3 != nil {
-			w.message("Enter a numeric value and slopes")
+			w.message(w.messages().Label("editor.anim.enterANumericValueAndSlopes", "Enter a numeric value and slopes"))
 			return
 		}
 		k.Time, k.Value = at, v
@@ -220,7 +221,7 @@ func (w *Workspace) timelineRange(op string, offset, factor float64) bool {
 	s := w.timeline.sel
 	if op == "removeTrack" {
 		if w.selected < 0 || w.selected >= len(w.model.Clip().Tracks) {
-			w.message("Choose a track to remove")
+			w.message(w.messages().Label("editor.anim.chooseATrackToRemove", "Choose a track to remove"))
 			return false
 		}
 		if w.edit(animationdoc.Op{Op: op, Track: w.selected}) {
@@ -230,11 +231,11 @@ func (w *Workspace) timelineRange(op string, offset, factor float64) bool {
 		return false
 	}
 	if s.kind == "" {
-		w.message("Click a key or drag across a lane to select a range")
+		w.message(w.messages().Label("editor.anim.clickAKeyOrDragAcrossA", "Click a key or drag across a lane to select a range"))
 		return false
 	}
 	if op == "stretch" && (s.kind == "cue" || s.kind == "marker") {
-		w.message("Select an interval to stretch")
+		w.message(w.messages().Label("editor.anim.selectAnIntervalToStretch", "Select an interval to stretch"))
 		return false
 	}
 	change, next := w.timelineRangeOp(op, offset, factor)
@@ -332,13 +333,16 @@ func (w *Workspace) refreshTimeline() {
 	t.canvas.dirty = true
 	s := &t.sel
 	key, isKey := w.timelineKey()
-	name := "Drag to select a range  ·  Shift-click to extend  ·  " + timelineModifier() + "-drag to copy"
+	name := w.messages().FormatLabel("editor.animUI.drag", "Drag to select a range  ·  Shift-click to extend  ·  {modifier}-drag to copy", localization.Args{"modifier": timelineModifier()})
+	if msg := w.messages(); msg.Locale() != "" {
+		name = msg.Format("editor.timeline.rangeHint", localization.Args{"modifier": timelineModifier()})
+	}
 	switch s.kind {
 	case "marker":
 		if s.index < len(c.Markers) {
 			m := c.Markers[s.index]
 			s.from, s.to = m.Time, m.Time
-			name = "Marker"
+			name = w.messages().Label("editor.anim.marker", "Marker")
 			w.el("tlValue").UI.ToInput().SetTextWithoutEvent(m.Name)
 		} else {
 			*s = timelineSelection{}
@@ -356,13 +360,13 @@ func (w *Workspace) refreshTimeline() {
 			*s = timelineSelection{}
 			break
 		}
-		name = timelineTrackLabel(c.Tracks[s.index])
+		name = w.timelineTrackLabel(c.Tracks[s.index])
 		for id, v := range map[string]float64{"tlValue": key.Value, "tlIn": key.In, "tlOut": key.Out} {
 			w.setInput(id, animNumber(v))
 		}
 		w.el("tlEase").UI.ToSelect().PickOptionByLabelWithoutEvent(key.Interpolation)
 	case "range", "pose":
-		name = s.summary(c)
+		name = w.selectionSummary(*s, c)
 	}
 	w.el("tlSelection").InnerLabel().SetText(name)
 	w.setInput("tlTime", animNumber(s.from))
@@ -372,9 +376,9 @@ func (w *Workspace) refreshTimeline() {
 	for _, id := range []string{"tlValueLabel", "tlValue"} {
 		w.el(id).UI.SetVisibility(isKey || s.kind == "marker")
 	}
-	label := "Value"
+	label := w.messages().Label("editor.anim.value", "Value")
 	if s.kind == "marker" {
-		label = "Name"
+		label = w.messages().Label("editor.anim.name", "Name")
 	}
 	w.el("tlValueLabel").InnerLabel().SetText(label)
 	for _, id := range []string{"tlEase", "tlIn", "tlInLabel", "tlOut", "tlOutLabel", "tlLink", "tlFlat"} {

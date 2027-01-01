@@ -21,7 +21,7 @@ func TestReviewTraceControls(t *testing.T) {
 	if err != nil || trace.From != 2 || trace.To != 0 || trace.Start || len(trace.Events) != 1 {
 		t.Fatal(trace, err)
 	}
-	body := traceDetails(trace, 0)
+	body := new(Workspace).traceDetails(trace, 0)
 	for _, s := range []string{"reverse", "#0", "self", "motor", "arrive"} {
 		if !strings.Contains(body, s) {
 			t.Fatalf("missing %q in %q", s, body)
@@ -31,7 +31,7 @@ func TestReviewTraceControls(t *testing.T) {
 	if err != nil || len(trace.Events) != 4 || trace.Events[3].Elapsed != 3.5 || trace.Events[3].Time != .5 {
 		t.Fatal(trace, err)
 	}
-	body = traceDetails(trace, 0)
+	body = new(Workspace).traceDetails(trace, 0)
 	for _, s := range []string{"ping-pong", "including start", "Lid", "play", "3.5", "0.5", "Events 1–4 of 4"} {
 		if !strings.Contains(body, s) {
 			t.Fatalf("missing %q in %q", s, body)
@@ -62,12 +62,12 @@ func TestReviewTracePages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, last := traceDetails(trace, 0), traceDetails(trace, 1)
+	first, last := new(Workspace).traceDetails(trace, 0), new(Workspace).traceDetails(trace, 1)
 	if strings.Count(first, "tick") != 32 || strings.Contains(first, "32.5") || !strings.Contains(last, "32.5") || strings.Count(last, "tick") != 1 {
 		t.Fatal(first, last)
 	}
 	trace, err = readCueTrace(m, "", "0", "once", false, false)
-	if err != nil || !strings.Contains(traceDetails(trace, 0), "No cues") {
+	if err != nil || !strings.Contains(new(Workspace).traceDetails(trace, 0), "No cues") {
 		t.Fatal(trace, err)
 	}
 }

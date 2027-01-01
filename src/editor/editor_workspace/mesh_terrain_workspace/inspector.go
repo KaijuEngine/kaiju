@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	terrain "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -22,7 +23,7 @@ func (w *Workspace) navigate(prefix, action string, index *int, n int) bool {
 	case "jump":
 		value, err := strconv.Atoi(w.el(prefix + "Index").UI.ToInput().Text())
 		if err != nil || value < 1 || value > n {
-			w.status(fmt.Sprintf("Enter a number from 1 to %d.", n))
+			w.status(w.messages().FormatLabel("editor.terrain.report.range", "Enter a number from 1 to {n}.", localization.Args{"n": n}))
 		} else {
 			*index = value - 1
 		}
@@ -62,15 +63,15 @@ func (w *Workspace) showPoints() {
 	w.pointIndex = max(0, min(w.pointIndex, n-1))
 	i := w.pointIndex
 	if lattice {
-		w.label("pointAdd", "Edit cage")
-		w.label("pointCount", fmt.Sprintf("%d cage offsets", n))
+		w.label("pointAdd", w.messages().Label("editor.terrain.editCage", "Edit cage"))
+		w.label("pointCount", w.messages().FormatLabel("editor.terrain.report.offsets", "{n} cage offsets", localization.Args{"n": n}))
 		if dims, err := terrain.LatticeResolution(w.op); err == nil {
 			w.label("pointLabel", fmt.Sprintf("X%d Y%d Z%d", i%dims[0]+1, i/dims[0]%dims[1]+1, i/(dims[0]*dims[1])+1))
 		}
 	} else {
-		w.label("pointAdd", "Add point")
-		w.label("pointCount", fmt.Sprintf("%d points", n))
-		w.label("pointLabel", "Position")
+		w.label("pointAdd", w.messages().Label("editor.terrain.addPoint", "Add point"))
+		w.label("pointCount", w.messages().FormatLabel("editor.terrain.report.points", "{n} points", localization.Args{"n": n}))
+		w.label("pointLabel", w.messages().Label("editor.terrain.position", "Position"))
 	}
 	if n != 0 {
 		w.writeCoordinates("point", i, w.op.Points[i])
@@ -112,7 +113,7 @@ func (w *Workspace) point(action string) {
 			// Materialize the implicit bend without changing the surface.
 			c, err := newLatticeCage(*op)
 			if err != nil {
-				w.status(err.Error())
+				w.status(w.inputDiagnostic(err))
 				return
 			}
 			c.materialize(op)
@@ -131,7 +132,7 @@ func (w *Workspace) point(action string) {
 	case "waterKnot":
 		p, err := w.readCoordinates("waterKnot")
 		if err != nil || p.X() <= 0 || p.Y() < 0 {
-			w.status("Enter positive width, nonnegative depth and signed speed.")
+			w.status(w.messages().Label("editor.terrain.enterPositiveWidthNonnegativeDepthAndSigned", "Enter positive width, nonnegative depth and signed speed."))
 			w.showPoints()
 			return
 		}
@@ -145,7 +146,7 @@ func (w *Workspace) point(action string) {
 	case "tangent":
 		p, err := w.readCoordinates("tangent")
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.inputDiagnostic(err))
 			w.showPoints()
 			return
 		}
@@ -156,7 +157,7 @@ func (w *Workspace) point(action string) {
 	case "edit":
 		p, err := w.readCoordinates("point")
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.inputDiagnostic(err))
 			w.showPoints()
 			return
 		}
@@ -210,7 +211,7 @@ func (w *Workspace) point(action string) {
 func (w *Workspace) showPins(f *terrain.Foliage) {
 	n := len(f.Pins)
 	w.show("pinPanel", n != 0, "group")
-	w.label("pinCount", fmt.Sprintf("%d pins and exclusions", n))
+	w.label("pinCount", w.messages().FormatLabel("editor.terrain.report.pins", "{n} pins and exclusions", localization.Args{"n": n}))
 	if n == 0 {
 		w.pinIndex = 0
 		return
@@ -221,14 +222,14 @@ func (w *Workspace) showPins(f *terrain.Foliage) {
 	if !attached && pin.HasAnchor {
 		p = pin.LastAnchor
 	}
-	status := "Detached"
+	status := terrainFeedback(w.messages(), "Detached")
 	if attached {
-		status = fmt.Sprintf("Face %d", pin.Face+1)
+		status = w.messages().FormatLabel("editor.terrain.input.face", "Face {id}", localization.Args{"id": pin.Face + 1})
 	}
 	if pin.Hidden {
-		status = "Excluded"
+		status = terrainFeedback(w.messages(), "Excluded")
 	} else if pin.Suppressed {
-		status = "Filtered"
+		status = terrainFeedback(w.messages(), "Filtered")
 	}
 	w.writeCoordinates("pin", w.pinIndex, p)
 	w.label("pinInfo", fmt.Sprintf("%s · ID %d", status, pin.Candidate))
@@ -236,7 +237,7 @@ func (w *Workspace) showPins(f *terrain.Foliage) {
 	for i := range corners {
 		corners[i]++
 	}
-	w.el("pinInfo").SetAttribute("title", fmt.Sprintf("Face %d, vertices %v, weights %v", pin.Face+1, corners, pin.Weights))
+	w.el("pinInfo").SetAttribute("title", w.messages().FormatLabel("editor.terrain.input.pin", "Face {id}, vertices {vertices}, weights {weights}", localization.Args{"id": pin.Face + 1, "vertices": fmt.Sprint(corners), "weights": fmt.Sprint(pin.Weights)}))
 }
 
 func (w *Workspace) pinAction(action string) {
@@ -263,22 +264,22 @@ func (w *Workspace) pinAction(action string) {
 		return
 	}
 	if f.Hidden || pin.Hidden {
-		w.status("Show the species or remove its exclusion first.")
+		w.status(w.messages().Label("editor.terrain.showTheSpeciesOrRemoveItsExclusion", "Show the species or remove its exclusion first."))
 		return
 	}
 	if action == "select" {
 		if pin.Suppressed {
-			w.status("Reapply the filters or move the pin to restore it.")
+			w.status(w.messages().Label("editor.terrain.reapplyTheFiltersOrMoveThePin", "Reapply the filters or move the pin to restore it."))
 			return
 		}
 		if _, attached := pin.Anchor(&w.session.Mesh); !attached {
-			w.status("Enter a target and click Move to reattach the pin.")
+			w.status(w.messages().Label("editor.terrain.enterATargetAndClickMoveTo", "Enter a target and click Move to reattach the pin."))
 			return
 		}
 		w.plants.selected = map[uint64]bool{pin.Candidate: true}
 		w.showPlacements(true)
 		w.view.showSelection()
-		w.status("Pin selected. Choose Move to place it on the surface.")
+		w.status(w.messages().Label("editor.terrain.pinSelectedChooseMoveToPlaceIt", "Pin selected. Choose Move to place it on the surface."))
 		return
 	}
 	p, err := w.readCoordinates("pin")
@@ -295,7 +296,7 @@ func (w *Workspace) showChannels() {
 	names := slices.Sorted(maps.Keys(w.session.Mesh.Weights))
 	w.show("channelPanel", len(names) > 0, "group")
 	if len(names) == 0 {
-		w.label("channels", "No painted channels")
+		w.label("channels", w.messages().Label("editor.terrain.noPaintedChannels", "No painted channels"))
 		return
 	}
 	for _, name := range names {
@@ -320,19 +321,19 @@ func (w *Workspace) channelAction(action string) {
 				count++
 			}
 		}
-		info := fmt.Sprintf("%.3g to %.3g · %d vertices", lo, hi, count)
+		info := w.messages().FormatLabel("editor.terrain.input.vertices", "{min} to {max} · {count} vertices", localization.Args{"min": fmt.Sprintf("%.3g", lo), "max": fmt.Sprintf("%.3g", hi), "count": count})
 		w.label("channels", info)
-		w.el("channels").SetAttribute("title", name+" · "+info+" with positive weight")
+		w.el("channels").SetAttribute("title", w.messages().FormatLabel("editor.terrain.input.positive", "{name} · {info} with positive weight", localization.Args{"name": name, "info": info}))
 	case "view":
 		w.view.mode, w.view.channel = mask, name
-		w.label("display", displayNames[mask])
+		w.label("display", terrainLabel(w.messages(), displayNames[mask]))
 		w.view.refresh()
 	case "paint", "mask":
 		if action == "paint" {
 			w.selectTool("paint")
 			w.op.Channel = name
 		} else if w.el("rowopMask").HasClass("hidden") {
-			w.status("Choose a tool that supports a mask first.")
+			w.status(w.messages().Label("editor.terrain.chooseAToolThatSupportsAMask", "Choose a tool that supports a mask first."))
 			return
 		} else {
 			w.op.Mask = name

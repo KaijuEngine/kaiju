@@ -35,27 +35,27 @@
 <body>
  <div id="navPanel">
   <div class="row">
-   <label class="title">Navigation</label>
-   <input type="checkbox" id="navXRay" onchange="edit"/><label>X-ray</label>
-   <button class="icon" id="navMinimize" onclick="minimize" title="Collapse or expand the controls while keeping the overlay visible.">&#xE5CE;</button>
-   <button class="icon" id="navClose" onclick="close" title="Close navigation and hide the overlay.">&#xE5CD;</button>
+   <label class="title">{{t "editor.stage.navigation" "Navigation"}}</label>
+   <input type="checkbox" id="navXRay" onchange="edit"/><label>{{t "editor.stage.xray" "X-ray"}}</label>
+   <button class="icon" id="navMinimize" onclick="minimize" title="{{t "editor.stage.collapseNav" "Collapse or expand the controls while keeping the overlay visible."}}">&#xE5CE;</button>
+   <button class="icon" id="navClose" onclick="close" title="{{t "editor.stage.closeNav" "Close navigation and hide the overlay."}}">&#xE5CD;</button>
   </div>
-  <div id="navPath" class="hint">Probe a path on the mesh</div>
+  <div id="navPath" class="hint">{{t "editor.stage.probeMesh" "Probe a path on the mesh"}}</div>
   <div id="navBody" class="section">
-   <div class="propertyRow"><label>Profile</label><select id="navProfile" onchange="edit"></select></div>
+   <div class="propertyRow"><label>{{t "editor.stage.profile" "Profile"}}</label><select id="navProfile" onchange="edit"></select></div>
    <div class="row">
-    <button id="navBake" onclick="bake" title="Bake a preview from the current Stage and reuse unchanged tiles.">Bake</button>
-    <button id="navRebuild" onclick="rebuild" title="Discard cached tiles and bake a fresh preview.">Rebuild</button>
-    <button id="navClear" onclick="clear" title="Clear the preview. The saved Stage and navigation cache are unchanged.">Clear</button>
+    <button id="navBake" onclick="bake" title="{{t "editor.stage.bakeHelp" "Bake a preview from the current Stage and reuse unchanged tiles."}}">{{t "editor.stage.bake" "Bake"}}</button>
+    <button id="navRebuild" onclick="rebuild" title="{{t "editor.stage.rebuildHelp" "Discard cached tiles and bake a fresh preview."}}">{{t "editor.stage.rebuild" "Rebuild"}}</button>
+    <button id="navClear" onclick="clear" title="{{t "editor.stage.clearHelp" "Clear the preview. The saved Stage and navigation cache are unchanged."}}">{{t "editor.clear" "Clear"}}</button>
    </div>
    <div class="row">
-    <button class="primary" id="navProbe" onclick="probe" title="Click a start and destination in Stage. Press Esc to cancel.">Probe path</button>
-    <button id="navClearProbe" onclick="clearProbe" title="Remove the path and both endpoints.">Clear path</button>
+    <button class="primary" id="navProbe" onclick="probe" title="{{t "editor.stage.probeHelp" "Click a start and destination in Stage. Press Esc to cancel."}}">{{t "editor.stage.probe" "Probe path"}}</button>
+    <button id="navClearProbe" onclick="clearProbe" title="{{t "editor.stage.clearProbeHelp" "Remove the path and both endpoints."}}">{{t "editor.stage.clearProbe" "Clear path"}}</button>
    </div>
-   <div class="hint" id="navState">Waiting for preview</div>
+   <div class="hint" id="navState">{{t "editor.stage.waiting" "Waiting for preview"}}</div>
    <div class="row">
     {{range $i, $tab := .}}
-    <button id="navTab{{$i}}" data-page="{{$i}}" onclick="tab" title="{{$tab.Help}}">{{$tab.Name}}</button>
+    <button id="navTab{{$i}}" data-page="{{$i}}" onclick="tab" title="{{$tab.Help}}">{{$tab.Title}}</button>
     {{end}}
    </div>
    {{range $i, $tab := .}}
@@ -71,13 +71,13 @@
     {{end}}
    </div>
    {{end}}
-   <div class="propertyRow" id="navRange" title="Limit mesh display and picking to one floor in metres. Set both bounds to zero to show all floors.">
-    <label>Min Y</label><input id="navMinY" type="number" onchange="range"/>
-    <label>Max Y</label><input id="navMaxY" type="number" onchange="range"/>
+   <div class="propertyRow" id="navRange" title="{{t "editor.stage.floorHelp" "Limit mesh display and picking to one floor in metres. Set both bounds to zero to show all floors."}}">
+    <label>{{t "editor.stage.minY" "Min Y"}}</label><input id="navMinY" type="number" onchange="range"/>
+    <label>{{t "editor.stage.maxY" "Max Y"}}</label><input id="navMaxY" type="number" onchange="range"/>
    </div>
    <div class="row">
-    <button id="navPlay" onclick="play" title="Send display options and the current probe to an attached live game preview.">Play overlay</button>
-    <label class="hint" id="navPlayStatus">Play overlay off</label>
+    <button id="navPlay" onclick="play" title="{{t "editor.stage.playHelp" "Send display options and the current probe to an attached live game preview."}}">{{t "editor.stage.play" "Play overlay"}}</button>
+    <label class="hint" id="navPlayStatus">{{t "editor.stage.playOff" "Play overlay off"}}</label>
    </div>
   </div>
  </div>

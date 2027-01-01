@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
 	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -51,7 +52,7 @@ func (dui *WorkspaceDetailsUI) effectParameterRows(g *entity_data_binding.Entity
 		label := row.Children[0]
 		label.InnerLabel().SetText(p.Name)
 		label.UI.Show()
-		dui.bindProperty(row, effectParameterHelp(p, targets[p.Name]))
+		dui.bindProperty(row, effectParameterHelp(row.UI.Host().Messages, p, targets[p.Name]))
 		switch p.Type {
 		case "float":
 			dui.showParameterInputs(row.Children[1])
@@ -96,21 +97,21 @@ func effectParameterTargets(plan *vfx.Plan) map[string][]string {
 	return targets
 }
 
-func effectParameterHelp(p vfx.Parameter, targets []string) string {
+func effectParameterHelp(m *localization.Messages, p vfx.Parameter, targets []string) string {
 	if len(targets) == 0 {
-		return "No effect layer uses " + p.Name + ". An override is stored on this entity but has no visible effect."
+		return m.FormatLabel("editor.stage.ui.noLayer", "No effect layer uses {name}. An override is stored on this entity but has no visible effect.", localization.Args{"name": p.Name})
 	}
 	what := strings.Join(targets, ", ")
 	var help string
 	switch p.Type {
 	case "float":
-		help = "Multiply " + what + " by a value from " + parameterText(p.Min) + " to " + parameterText(p.Max) + "."
+		help = m.FormatLabel("editor.stage.ui.multiply", "Multiply {target} by a value from {min} to {max}.", localization.Args{"target": what, "min": parameterText(p.Min), "max": parameterText(p.Max)})
 	case "vector":
-		help = "Replace " + what + " with this X, Y and Z vector."
+		help = m.FormatLabel("editor.stage.ui.replaceVector", "Replace {target} with this X, Y and Z vector.", localization.Args{"target": what})
 	case "color":
-		help = "Multiply " + what + " by this linear RGBA tint. White preserves the original colors."
+		help = m.FormatLabel("editor.stage.ui.tint", "Multiply {target} by this linear RGBA tint. White preserves the original colors.", localization.Args{"target": what})
 	}
-	return help + " Reset removes this entity's override and restores the effect default."
+	return help + " " + m.Label("editor.stage.ui.resetEffect", "Reset removes this entity's override and restores the effect default.")
 }
 
 // Commit on Enter or blur. Intermediate text such as "-" and "1." must

@@ -3,6 +3,7 @@ package project
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"kaijuengine.com/engine"
@@ -11,6 +12,7 @@ import (
 	audio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
+	"kaijuengine.com/localization"
 )
 
 type StageReferenceIssue struct {
@@ -43,6 +45,12 @@ var referenceComponents = map[string]string{
 // CheckStageReferences works on the authoring snapshot before packaging strips
 // component names. IDs may refer to siblings or to later roots.
 func CheckStageReferences(s stages.StageJson) StageReferenceReport {
+	return CheckStageReferencesForDisplay(s, nil)
+}
+
+// CheckStageReferencesForDisplay uses the same reference index and target
+// checks as packaging. Translated text never participates in role resolution.
+func CheckStageReferencesForDisplay(s stages.StageJson, m *localization.Messages) StageReferenceReport {
 	report := StageReferenceReport{Valid: true, Roles: map[string][]engine.EntityId{}, Issues: []StageReferenceIssue{}}
 	type assignment struct {
 		id  string
@@ -78,7 +86,7 @@ func CheckStageReferences(s stages.StageJson) StageReferenceReport {
 					ref.Target = id
 				}
 				if count > 1 {
-					report.Issues = append(report.Issues, StageReferenceIssue{e.Id, ref.Role, "use one Stage Reference per entity"})
+					report.Issues = append(report.Issues, StageReferenceIssue{e.Id, ref.Role, m.Label("editor.stagecheck.oneReference", "use one Stage Reference per entity")})
 				}
 				refs = append(refs, assignment{e.Id, ref})
 			}
@@ -90,15 +98,27 @@ func CheckStageReferences(s stages.StageJson) StageReferenceReport {
 	for _, a := range refs {
 		ref := a.ref
 		err := index.Add(ref)
+		if err != nil && m != nil {
+			switch err.Error() {
+			case "set a role without leading or trailing whitespace ('-' is reserved)":
+				err = errors.New(m.Label("editor.stagecheck.role", "set a role without leading or trailing whitespace ('-' is reserved)"))
+			case "choose a target":
+				err = errors.New(m.Label("editor.stagecheck.choose", "choose a target"))
+			case "duplicate role, use a unique name or enable Many on all members":
+				err = errors.New(m.Label("editor.stagecheck.duplicate", "duplicate role, use a unique name or enable Many on all members"))
+			case fmt.Sprintf("repeated target %q", ref.Target):
+				err = errors.New(m.FormatLabel("editor.stagecheck.repeated", "repeated target {target}", localization.Args{"target": fmt.Sprintf("%q", ref.Target)}))
+			}
+		}
 		if err == nil {
 			target, exists := byID[ref.Target]
 			switch {
 			case !exists:
-				err = fmt.Errorf("target %q is missing", ref.Target)
+				err = errors.New(m.FormatLabel("editor.stagecheck.targetMissing", "target {target} is missing", localization.Args{"target": fmt.Sprintf("%q", ref.Target)}))
 			case target == nil:
-				err = fmt.Errorf("target ID %q is ambiguous", ref.Target)
+				err = errors.New(m.FormatLabel("editor.stagecheck.targetAmbiguous", "target ID {target} is ambiguous", localization.Args{"target": fmt.Sprintf("%q", ref.Target)}))
 			default:
-				err = checkTarget(target, ref)
+				err = checkTarget(target, ref, m)
 			}
 		}
 		if err != nil {
@@ -111,15 +131,15 @@ func CheckStageReferences(s stages.StageJson) StageReferenceReport {
 	return report
 }
 
-func checkTarget(target *stages.EntityDescriptionJson, r gameplay.StageReference) error {
+func checkTarget(target *stages.EntityDescriptionJson, r gameplay.StageReference, m *localization.Messages) error {
 	key := r.Component
 	if alias := referenceComponents[key]; alias != "" {
 		key = alias
 	}
-	return checkTargetKey(target, r, key)
+	return checkTargetKey(target, r, key, m)
 }
 
-func checkTargetKey(target *stages.EntityDescriptionJson, r gameplay.StageReference, key string) error {
+func checkTargetKey(target *stages.EntityDescriptionJson, r gameplay.StageReference, key string, m *localization.Messages) error {
 	count := 0
 	triggered := false
 	for _, b := range target.DataBinding {
@@ -137,10 +157,10 @@ func checkTargetKey(target *stages.EntityDescriptionJson, r gameplay.StageRefere
 		}
 	}
 	if key != "" && count != 1 {
-		return fmt.Errorf("target %q (%s) needs one %q component, found %d", target.Name, target.Id, r.Component, count)
+		return errors.New(m.FormatLabel("editor.stagecheck.component", "target {name} ({id}) needs one {component} component, found {count}", localization.Args{"name": fmt.Sprintf("%q", target.Name), "id": target.Id, "component": fmt.Sprintf("%q", r.Component), "count": count}))
 	}
 	if r.Trigger != "" && !triggered {
-		return fmt.Errorf("target %q (%s) needs an audio clip with trigger %q", target.Name, target.Id, r.Trigger)
+		return errors.New(m.FormatLabel("editor.stagecheck.trigger", "target {name} ({id}) needs an audio clip with trigger {trigger}", localization.Args{"name": fmt.Sprintf("%q", target.Name), "id": target.Id, "trigger": fmt.Sprintf("%q", r.Trigger)}))
 	}
 	return nil
 }

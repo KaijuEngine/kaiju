@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/engine/motion"
 	"kaijuengine.com/engine/motion/motionexport"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -32,14 +33,17 @@ type productionState struct {
 }
 
 type productionResult struct {
-	status  string
-	samples []fields
-	image   *image.RGBA
-	err     error
+	describe func(*localization.Messages) string
+	status   string
+	samples  []fields
+	image    *image.RGBA
+	err      error
 }
 
-func (w *Workspace) outputLog(text string) {
-	w.production.status = text
+// Keep the automation snapshot in English. Only the displayed log
+// uses the editor locale, even when a worker produced the result.
+func (w *Workspace) outputLog(status, text string) {
+	w.production.status = status
 	w.label("moLog", text)
 	w.el("moLog").SetAttribute("title", text)
 }
@@ -111,16 +115,16 @@ func (w *Workspace) productionAction(e *element) {
 		if w.el("moFile").UI.ToInput().Text() == "" {
 			w.setInput("moFile", "Frame.png")
 		}
-		w.outputLog("Export starts at the time above. Use a fresh name for each render. Video needs FFmpeg and review needs ffprobe.")
+		w.outputLog("Export starts at the time above. Use a fresh name for each render. Video needs FFmpeg and review needs ffprobe.", w.messages().Label("editor.motion.exportStartsAtTheTimeAboveUse", "Export starts at the time above. Use a fresh name for each render. Video needs FFmpeg and review needs ffprobe."))
 		w.productionResults(productionResult{})
 	case "moStop":
 		if p.cancel != nil {
 			p.cancel()
-			w.outputLog("Cancelling…")
+			w.outputLog("Cancelling…", w.messages().Label("editor.motion.cancelling", "Cancelling…"))
 		}
 	case "moReturn":
 		if p.cancel != nil {
-			w.outputLog("Wait for the job or cancel it before returning.")
+			w.outputLog("Wait for the job or cancel it before returning.", w.messages().Label("editor.motion.waitForTheJobOrCancelIt", "Wait for the job or cancel it before returning."))
 			return
 		}
 		w.closeProduction()
@@ -130,7 +134,7 @@ func (w *Workspace) productionAction(e *element) {
 		}
 		w.productionResults(productionResult{})
 		if err := w.startProduction(action); err != nil {
-			w.outputLog(err.Error())
+			w.outputLog(err.Error(), w.errorText(err))
 		}
 	}
 }
@@ -192,11 +196,15 @@ func (w *Workspace) startProduction(action string) error {
 				if err != nil {
 					return productionResult{err: err}
 				}
-				status := "All samples passed"
-				if report["valid"] != true {
-					status = "Sample failed"
+				passed := report["valid"] == true
+				describe := func(m *localization.Messages) string {
+					status := m.Label("editor.animUI.samplesPassed", "All samples passed")
+					if !passed {
+						status = m.Label("editor.animUI.sampleFailed", "Sample failed")
+					}
+					return fmt.Sprintf("%s   ·   %d × %d   ·   %s", status, opt.Width, opt.Height, m.Label("editor.animUI.sampleInfo", "CPU raster time and estimated batches"))
 				}
-				return productionResult{status: fmt.Sprintf("%s   ·   %d × %d   ·   CPU raster time and estimated batches", status, opt.Width, opt.Height), samples: report["frames"].([]fields)}
+				return productionResult{describe: describe, status: describe(nil), samples: report["frames"].([]fields)}
 			}
 			return renderMotion(ctx, doc, c.Canvas, name, opt, progress)
 		}
@@ -205,7 +213,7 @@ func (w *Workspace) startProduction(action string) error {
 	result := make(chan productionResult, 1)
 	w.outputSerial++
 	w.production = productionState{open: true, cancel: cancel, result: result, progress: progress, total: total}
-	w.outputLog("Working…")
+	w.outputLog("Working…", w.messages().Label("editor.motion.working", "Working…"))
 	go func() { result <- task(ctx) }()
 	w.refresh()
 	return nil
@@ -218,7 +226,10 @@ func renderMotion(ctx context.Context, doc *authoring.Document, c *motion.Canvas
 		info, err = motionexport.WriteWithProgress(ctx, c, root, name, opt, func(n int) { progress.Store(int32(n)) }, ctx.Err)
 		return nil, err
 	})
-	return productionResult{status: fmt.Sprintf("Wrote Motion/%s   ·   %d × %d   ·   %d frame(s)", name, info.Width, info.Height, info.Frames), err: err}
+	describe := func(m *localization.Messages) string {
+		return m.FormatLabel("editor.animUI.wrote", "Wrote Motion/{file}   ·   {width} × {height}   ·   {frames} frame(s)", localization.Args{"file": name, "width": info.Width, "height": info.Height, "frames": info.Frames})
+	}
+	return productionResult{describe: describe, status: describe(nil), err: err}
 }
 
 func decodeMotion(ctx context.Context, doc *authoring.Document, name string, t float64) productionResult {
@@ -232,7 +243,12 @@ func decodeMotion(ctx context.Context, doc *authoring.Document, name string, t f
 		return productionResult{err: err}
 	}
 	f := frames[0]
-	return productionResult{image: f.Image, status: fmt.Sprintf("%s   ·   %s   ·   %d × %d   ·   %d fps   ·   frame %d of %d", name, v.Codec, v.Width, v.Height, v.FPS, f.Index+1, v.Frames)}
+	prefix := fmt.Sprintf("%s   ·   %s   ·   %d × %d   ·   ", name, v.Codec, v.Width, v.Height)
+	fps, index, total := v.FPS, f.Index+1, v.Frames
+	describe := func(m *localization.Messages) string {
+		return prefix + m.FormatLabel("editor.animUI.frameInfo", "{fps} fps   ·   frame {index} of {total}", localization.Args{"fps": fps, "index": index, "total": total})
+	}
+	return productionResult{image: f.Image, describe: describe, status: describe(nil)}
 }
 
 func (w *Workspace) pollProduction() {
@@ -249,7 +265,7 @@ func (w *Workspace) pollProduction() {
 	default:
 		if n := int(p.progress.Load()); n != p.shown {
 			p.shown = n
-			w.outputLog(fmt.Sprintf("Rendering   %d / %d", n, p.total))
+			w.outputLog(fmt.Sprintf("Rendering   %d / %d", n, p.total), w.messages().FormatLabel("editor.animUI.render", "Rendering   {count} / {total}", localization.Args{"count": n, "total": p.total}))
 		}
 	}
 }
@@ -263,20 +279,20 @@ func (w *Workspace) productionResults(r productionResult) {
 		w.display("moSampleRow"+k, i < len(r.samples))
 		if i < len(r.samples) {
 			f := r.samples[i]
-			text := fmt.Sprintf("%.4f s    ·    %.2f ms    ·    Triangles  %d    ·    Batches  %d", f["time"], f["cpuMs"], f["triangles"], f["batches"])
+			text := fmt.Sprintf("%.4f s    ·    %.2f ms    ·    %s", f["time"], f["cpuMs"], w.messages().FormatLabel("editor.animUI.geometry", "Triangles  {triangles}    ·    Batches  {batches}", localization.Args{"triangles": f["triangles"], "batches": f["batches"]}))
 			if f["error"] != nil {
-				text = fmt.Sprintf("%.4f s    ·    %v", f["time"], f["error"])
+				text = fmt.Sprintf("%.4f s    ·    %v", f["time"], w.diagnostic(fmt.Sprint(f["error"])))
 			}
 			w.label("moSample"+k, text)
 			w.el("moSample"+k).SetAttribute("title", text)
 		}
 	}
 	if r.err != nil {
-		w.outputLog(r.err.Error())
+		w.outputLog(r.err.Error(), w.errorText(r.err))
 		return
 	}
-	if r.status != "" {
-		w.outputLog(r.status)
+	if r.describe != nil {
+		w.outputLog(r.status, r.describe(w.messages()))
 	}
 	if r.image == nil {
 		return
@@ -288,7 +304,7 @@ func (w *Workspace) productionResults(r productionResult) {
 		var err error
 		tex, err = cache.InsertRawTexture(key, r.image.Pix, 512, 288, textures.TextureFilterLinear)
 		if err != nil {
-			w.outputLog(err.Error())
+			w.outputLog(err.Error(), w.errorText(err))
 			return
 		}
 	} else {

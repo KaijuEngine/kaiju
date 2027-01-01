@@ -4,11 +4,11 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -32,7 +32,7 @@ var sourceOptions = json.JoinOptions(json.RejectUnknownMembers(true),
 	json.WithUnmarshalers(json.JoinUnmarshalers(
 		json.UnmarshalFromFunc(func(d *jsontext.Decoder, _ any) error {
 			if d.PeekKind() == 'n' {
-				return errors.New("null is not a VFX value")
+				return localization.Errorf("null is not a VFX value")
 			}
 			return errors.ErrUnsupported
 		}),
@@ -44,7 +44,7 @@ var sourceOptions = json.JoinOptions(json.RejectUnknownMembers(true),
 				return err
 			}
 			if layout.Columns < 1 || layout.Rows < 1 {
-				return errors.New("flipbook needs positive columns and rows")
+				return localization.Errorf("flipbook needs positive columns and rows")
 			}
 			*f = layout
 			return nil
@@ -68,7 +68,7 @@ func decodeParameterFields(d *jsontext.Decoder, p *Parameter) error {
 	}
 	if v.Type != "float" && (v.Default != nil || v.Min != nil || v.Max != nil) ||
 		v.Type != "color" && v.Color != nil || v.Type != "vector" && v.Vector != nil {
-		return fmt.Errorf("parameter %q has fields incompatible with type %q", v.Name, v.Type)
+		return localization.Errorf("parameter %q has fields incompatible with type %q", v.Name, v.Type)
 	}
 	*p = Parameter{Name: v.Name, Type: v.Type}
 	if v.Default != nil {
@@ -116,18 +116,18 @@ func DecodePlan(data []byte) (Effect, *Plan, error) {
 func compileSource(data []byte) (*source, *Plan, error) {
 	var s source
 	if err := json.Unmarshal(data, &s, sourceOptions); err != nil {
-		return nil, nil, fmt.Errorf("vfx: %w", err)
+		return nil, nil, localization.Errorf("vfx: %w", err)
 	}
 	if len(s.Recipes) > maxLayers || len(s.Layers) > maxLayers {
-		return nil, nil, fmt.Errorf("vfx: at most %d recipes and %d layers", maxLayers, maxLayers)
+		return nil, nil, localization.Errorf("vfx: at most %d recipes and %d layers", maxLayers, maxLayers)
 	}
 	var params Plan
 	if len(s.Recipes) != 0 {
 		if err := params.compileParameters(s.Parameters); err != nil {
-			return nil, nil, fmt.Errorf("vfx: %w", err)
+			return nil, nil, localization.Errorf("vfx: %w", err)
 		}
 		if err := validateMarkers(s.Markers); err != nil {
-			return nil, nil, fmt.Errorf("vfx: %w", err)
+			return nil, nil, localization.Errorf("vfx: %w", err)
 		}
 	}
 	// Even unused templates must be valid before they can be shared. Validate
@@ -135,24 +135,24 @@ func compileSource(data []byte) (*source, *Plan, error) {
 	for _, id := range slices.Sorted(maps.Keys(s.Recipes)) {
 		r := s.Recipes[id]
 		if strings.TrimSpace(id) == "" || strings.HasPrefix(id, "builtin/") {
-			return nil, nil, fmt.Errorf("vfx: invalid or reserved recipe name %q", id)
+			return nil, nil, localization.Errorf("vfx: invalid or reserved recipe name %q", id)
 		}
 		if r.Name != nil {
-			return nil, nil, fmt.Errorf("vfx: recipes[%q]: name belongs on the layer", id)
+			return nil, nil, localization.Errorf("vfx: recipes[%q]: name belongs on the layer", id)
 		}
 		var check layerPlan
 		if err := check.compile(r.Layer, s.Seed, s.Markers); err != nil {
-			return nil, nil, fmt.Errorf("vfx: recipes[%q]: %w", id, err)
+			return nil, nil, localization.Errorf("vfx: recipes[%q]: %w", id, err)
 		}
 		if err := check.compileBindings(r.Layer, &params); err != nil {
-			return nil, nil, fmt.Errorf("vfx: recipes[%q]: %w", id, err)
+			return nil, nil, localization.Errorf("vfx: recipes[%q]: %w", id, err)
 		}
 	}
 	s.Effect.Layers = make([]Layer, len(s.Layers))
 	for i, raw := range s.Layers {
 		l, err := s.layer(raw)
 		if err != nil {
-			return nil, nil, fmt.Errorf("vfx: layers[%d]: %w", i, err)
+			return nil, nil, localization.Errorf("vfx: layers[%d]: %w", i, err)
 		}
 		s.Effect.Layers[i] = l
 	}
@@ -181,7 +181,7 @@ func (s *source) layer(raw jsontext.Value) (Layer, error) {
 		} else if builtin, ok := builtinRecipe(id); ok {
 			instance.Layer = builtin
 		} else {
-			return Layer{}, fmt.Errorf("unknown recipe %q", id)
+			return Layer{}, localization.Errorf("unknown recipe %q", id)
 		}
 	}
 	// Decode onto a private copy. Objects merge by field, arrays replace,

@@ -34,6 +34,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
@@ -406,7 +407,7 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-mesh-key", "")
 		cpys[i].SetAttribute("data-type", strings.ToLower(cc.Config.Type))
 		cpys[i].SetAttribute("data-expanded", "false")
-		setEntryName(cpys[i], *cc)
+		w.setEntryName(cpys[i], *cc)
 		w.packageIndicator(cpys[i])
 		if !cc.Missing {
 			w.loadEntryImage(cpys[i], cc)
@@ -437,12 +438,12 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	}
 }
 
-func setEntryName(entry *document.Element, cc content_database.CachedContent) {
+func (w *ContentWorkspace) setEntryName(entry *document.Element, cc content_database.CachedContent) {
 	name := cc.Config.Name
 	if cc.Missing {
-		name = "Missing · " + name
+		name = w.Host.Messages.Label("editor.content.missing", "Missing") + " · " + name
 	} else if (cc.Config.Type == "SVG" || cc.Config.Type == "Motion" || cc.Config.Type == "Terrain") && cc.ImportError() != nil {
-		name = "Invalid · " + name
+		name = w.Host.Messages.Label("editor.content.invalid", "Invalid") + " · " + name
 	}
 	entry.Children[1].InnerLabel().SetText(name)
 }
@@ -548,7 +549,7 @@ func (w *ContentWorkspace) setupSubmeshEntry(e *document.Element, cc *content_da
 	e.Children[1].InnerLabel().SetText(contentWorkspaceMeshName(submesh.Name, submesh.Key))
 	w.setMeshExpandVisible(e, false)
 	w.setEntryType(e, "Mesh")
-	e.Children[4].InnerLabel().SetText("Submesh")
+	e.Children[4].InnerLabel().SetText(w.Host.Messages.Label("editor.content.submesh", "Submesh"))
 }
 
 func (w *ContentWorkspace) setMeshExpandVisible(e *document.Element, visible bool) {
@@ -749,11 +750,11 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 		}
 		if err != nil {
 			slog.Warn("renaming Content", "id", id, "error", err)
-			w.contentError(err.Error())
+			w.contentError(contentDiagnostic(w.Host.Messages, err, w.Host.Messages.Label("editor.content.diagnostic.rename", "Could not rename the asset. Check the name and editor log.")))
 			continue
 		}
 		if entry, ok := w.Doc.GetElementById(id); ok {
-			setEntryName(entry, cc)
+			w.setEntryName(entry, cc)
 		}
 		w.editor.Events().OnContentRenamed.Execute(id)
 	}
@@ -769,7 +770,7 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 		res, err := content_database.Reimport(id, w.pfs, w.cache)
 		if entry, ok := w.Doc.GetElementById(id); ok && entry.Attribute("data-type") == "svg" {
 			if cc, readErr := w.cache.Read(id); readErr == nil {
-				setEntryName(entry, cc)
+				w.setEntryName(entry, cc)
 				if len(w.selectedContent) == 1 {
 					w.showRightPanel()
 				}
@@ -828,7 +829,7 @@ func (w *ContentWorkspace) requestDelete(ids []string, tag string) {
 	host := w.Host
 	slog.Info("Checking content references before deletion", "files", len(targets))
 	go func() {
-		items, err := deletionWarnings(targets, p.FindReferences)
+		items, err := deletionWarnings(host.Messages, targets, p.FindReferences)
 		host.RunOnMainThread(func() {
 			if err != nil {
 				w.editor.FocusInterface()
@@ -841,10 +842,13 @@ func (w *ContentWorkspace) requestDelete(ids []string, tag string) {
 }
 
 func (w *ContentWorkspace) reviewDeletion(targets []content_database.CachedContent, tag string, items []string) {
-	title := "Delete content"
+	title := w.Host.Messages.Label("editor.content.deleteContent", "Delete content")
 	var shared []string
 	if tag != "" {
 		title = fmt.Sprintf("Delete content tagged %q", tag)
+		if m := w.Host.Messages; m != nil {
+			title = m.Format("editor.content.deleteTagged", localization.Args{"tag": tag})
+		}
 		for _, cc := range targets {
 			if len(cc.Config.Tags) > 1 {
 				other := klib.SlicesRemoveElement(cc.Config.Tags.ToSlice(), tag)
@@ -855,18 +859,23 @@ func (w *ContentWorkspace) reviewDeletion(targets []content_database.CachedConte
 	desc := fmt.Sprintf("Permanently delete %d source files and their Content identities? This cannot be undone.", len(targets))
 	if len(targets) == 1 {
 		desc = fmt.Sprintf("Permanently delete %s and its Content identity? This cannot be undone.", targets[0].Path)
+		if m := w.Host.Messages; m != nil {
+			desc = m.Format("editor.content.deleteOne", localization.Args{"file": targets[0].Path})
+		}
+	} else if m := w.Host.Messages; m != nil {
+		desc = m.Format("editor.content.deleteMany", localization.Args{"count": len(targets)})
 	}
 	remove := func() { w.deleteSources(targets, tag) }
 	w.confirmDeletion(title, desc, items, func() {
 		if len(shared) > 0 {
-			w.confirmDeletion("Content with additional tags", "These files also have other tags. Delete all files in this batch?", shared, remove)
+			w.confirmDeletion(w.Host.Messages.Label("editor.content.contentWithAdditionalTags", "Content with additional tags"), w.Host.Messages.Label("editor.content.theseFilesAlsoHaveOtherTagsDeleteAll", "These files also have other tags. Delete all files in this batch?"), shared, remove)
 			return
 		}
 		remove()
 	})
 }
 
-func deletionWarnings(targets []content_database.CachedContent, find func(string) ([]project.ContentReference, error)) ([]string, error) {
+func deletionWarnings(m *localization.Messages, targets []content_database.CachedContent, find func(string) ([]project.ContentReference, error)) ([]string, error) {
 	var items, preview []string
 	for _, cc := range targets {
 		refs, err := find(cc.Id())
@@ -874,7 +883,11 @@ func deletionWarnings(targets []content_database.CachedContent, find func(string
 			return nil, fmt.Errorf("%s: %w", cc.Path, err)
 		}
 		if len(refs) > 0 {
-			items = append(items, fmt.Sprintf("%s · referenced by %d sources", cc.Path, len(refs)))
+			warning := fmt.Sprintf("%s · referenced by %d sources", cc.Path, len(refs))
+			if m != nil {
+				warning = m.Plural("editor.content.sourceReferences", len(refs), localization.Args{"file": cc.Path})
+			}
+			items = append(items, warning)
 		} else if len(targets) > 1 && len(preview) < 3 {
 			preview = append(preview, cc.Path)
 		}
@@ -882,7 +895,11 @@ func deletionWarnings(targets []content_database.CachedContent, find func(string
 	// Keep every reference warning above the unreferenced file preview.
 	items = append(items, preview...)
 	if more := len(targets) - len(items); len(targets) > 1 && more > 0 {
-		items = append(items, fmt.Sprintf("… and %d more", more))
+		tail := fmt.Sprintf("… and %d more", more)
+		if m != nil {
+			tail = m.Format("editor.content.moreFiles", localization.Args{"count": more})
+		}
+		items = append(items, tail)
 	}
 	return items, nil
 }
@@ -890,7 +907,7 @@ func deletionWarnings(targets []content_database.CachedContent, find func(string
 func (w *ContentWorkspace) confirmDeletion(title, description string, items []string, confirm func()) {
 	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
 		Title: title, Description: description, Items: items,
-		ConfirmText: "Delete", CancelText: "Cancel",
+		ConfirmText: w.Host.Messages.Label("editor.content.delete", "Delete"), CancelText: w.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnConfirm: confirm, OnCancel: w.editor.FocusInterface,
 	})
 	if err != nil {
@@ -966,10 +983,10 @@ func SourcePathActions(ed editor_workspace.WorkspaceEditorInterface, cc content_
 		return nil
 	}
 	return []context_menu.ContextMenuOption{
-		{Label: "Copy relative path", Call: func() {
+		{Label: ed.Host().Messages.Label("editor.content.copyRelativePath", "Copy relative path"), Call: func() {
 			ed.Host().Window.CopyToClipboard(filepath.ToSlash(cc.Path))
 		}},
-		{Label: "Copy absolute path", Call: func() {
+		{Label: ed.Host().Messages.Label("editor.content.copyAbsolutePath", "Copy absolute path"), Call: func() {
 			path, err := filepath.Abs(ed.ProjectFileSystem().FullPath(cc.Path))
 			if err != nil {
 				slog.Error("Cannot resolve source path", "error", err)
@@ -994,6 +1011,9 @@ func workspaceAction(ed editor_workspace.WorkspaceEditorInterface, cc content_da
 			return action, false
 		}
 		action.Label = "Open in " + view.DisplayName() + " Workspace"
+		if m := ed.Host().Messages; m != nil {
+			action.Label = m.Format("editor.content.openWorkspace", localization.Args{"workspace": common_workspace.WorkspaceLabel(m, workspace, view.DisplayName())})
+		}
 		action.Call = func() {
 			if err := ed.SelectWorkspace(workspace); err != nil {
 				slog.Warn("Asset workspace unavailable", "workspace", workspace, "error", err)
@@ -1002,15 +1022,15 @@ func workspaceAction(ed editor_workspace.WorkspaceEditorInterface, cc content_da
 			opener.OpenAsset(id)
 		}
 	case content_database.Effect{}.TypeName():
-		action.Label = "Open in VFX Workspace"
+		action.Label = ed.Host().Messages.Label("editor.content.openInVfxWorkspace", "Open in VFX Workspace")
 		action.Call = func() { ed.Events().OnRequestOpenEffect.Execute(id) }
 		return action, !ed.Events().OnRequestOpenEffect.IsEmpty()
 	case content_database.Stage{}.TypeName():
-		action.Label = "Open in Stage Workspace"
+		action.Label = ed.Host().Messages.Label("editor.content.openInStageWorkspace", "Open in Stage Workspace")
 		action.Call = func() { ed.Events().OnRequestOpenStage.Execute(id) }
 		return action, !ed.Events().OnRequestOpenStage.IsEmpty()
 	case content_database.Kui{}.TypeName():
-		action.Label = "Open in UI Studio"
+		action.Label = ed.Host().Messages.Label("editor.content.openInUiStudio", "Open in UI Studio")
 		action.Call = func() { ed.Events().OnRequestOpenUI.Execute(id) }
 		return action, !ed.Events().OnRequestOpenUI.IsEmpty()
 	default:
@@ -1027,8 +1047,8 @@ func AssetActions(ed editor_workspace.WorkspaceEditorInterface, id, key string) 
 		ref = kaiju_mesh.MeshRefString(id, key)
 	}
 	options := []context_menu.ContextMenuOption{
-		{Label: "Copy ID to clipboard", Call: func() { ed.Host().Window.CopyToClipboard(ref) }},
-		{Label: "Find references", Call: func() { ed.ShowReferences(ref) }},
+		{Label: ed.Host().Messages.Label("editor.content.copyIdToClipboard", "Copy ID to clipboard"), Call: func() { ed.Host().Window.CopyToClipboard(ref) }},
+		{Label: ed.Host().Messages.Label("editor.content.findReferences", "Find references"), Call: func() { ed.ShowReferences(ref) }},
 	}
 	if cc, err := ed.Cache().Read(id); err == nil {
 		if key == "" && !cc.Missing && !cc.Virtual {
@@ -1053,24 +1073,24 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 	cc, err := w.cache.Read(id)
 	if err == nil && cc.IsTerrain() {
 		if cc.Missing {
-			options = append(options, context_menu.ContextMenuOption{Label: "Relink missing file...", Call: func() { w.relink(cc) }})
+			options = append(options, context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.relinkMissingFile", "Relink missing file..."), Call: func() { w.relink(cc) }})
 		} else {
 			options = append([]context_menu.ContextMenuOption{
 				w.terrainAction(id),
-				{Label: "Move to Folder...", Call: func() { w.chooseTerrainFolder(cc) }},
+				{Label: w.Host.Messages.Label("editor.content.moveToFolder", "Move to Folder..."), Call: func() { w.chooseTerrainFolder(cc) }},
 			}, options...)
-			options = append(options, context_menu.ContextMenuOption{Label: "Open file in explorer", Call: func() { w.openInExplorer(cc) }})
+			options = append(options, context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.openFileInExplorer", "Open file in explorer"), Call: func() { w.openInExplorer(cc) }})
 		}
 		w.showContentMenu(options)
 		return
 	}
 	options = append(options, []context_menu.ContextMenuOption{
 		{
-			Label: "Create table of contents",
+			Label: w.Host.Messages.Label("editor.content.createTableOfContents", "Create table of contents"),
 			Call:  w.requestCreateTableOfContents,
 		},
 		{
-			Label: "Change GUID",
+			Label: w.Host.Messages.Label("editor.content.changeGuid", "Change GUID"),
 			Call:  func() { w.requestChangeGuid(id) },
 		},
 	}...)
@@ -1080,18 +1100,18 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		}
 		options = append(options, w.packageActions(e)...)
 		if cc.IsTexture() && !cc.Missing {
-			options = append(options, context_menu.ContextMenuOption{Label: "Edit Texture Compression...", Call: func() { w.showCompression(cc.Id(), cc.Id()) }})
+			options = append(options, context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.editTextureCompression", "Edit Texture Compression..."), Call: func() { w.showCompression(cc.Id(), cc.Id()) }})
 		}
 		if !cc.Virtual {
-			options = append(options, context_menu.ContextMenuOption{Label: "Expose to Go...", Call: func() { w.exportContent(cc) }})
+			options = append(options, context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.exposeToGo", "Expose to Go..."), Call: func() { w.exportContent(cc) }})
 			if !cc.Missing && cc.Config.Mesh != nil && (strings.EqualFold(filepath.Ext(cc.Path), ".glb") || strings.EqualFold(filepath.Ext(cc.Path), ".gltf")) {
-				options = append(options, context_menu.ContextMenuOption{Label: "Review Blender reimport...", Call: func() { w.chooseModelExport(cc) }})
+				options = append(options, context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.reviewBlenderReimport", "Review Blender reimport..."), Call: func() { w.chooseModelExport(cc) }})
 			}
 			if cc.CanSetTextureFilter() {
-				options = append(options, context_menu.ContextMenuOption{Label: "Edit Sprite & Nine-Slice...", Call: func() { w.openSpriteEditorFor(cc, "") }})
+				options = append(options, context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.editSpriteNineSlice", "Edit Sprite & Nine-Slice..."), Call: func() { w.openSpriteEditorFor(cc, "") }})
 			}
 			if cc.Missing {
-				options = append(options, context_menu.ContextMenuOption{Label: "Relink missing file...", Call: func() { w.relink(cc) }})
+				options = append(options, context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.relinkMissingFile", "Relink missing file..."), Call: func() { w.relink(cc) }})
 			}
 		}
 		isEditableText := cc.Config.Type == (content_database.Html{}).TypeName() ||
@@ -1100,27 +1120,27 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			cc.Config.Type == (content_database.Css{}).TypeName()
 		if cc.Config.Type == (content_database.TableOfContents{}).TypeName() {
 			options = append(options, context_menu.ContextMenuOption{
-				Label: "Add to table of contents",
+				Label: w.Host.Messages.Label("editor.content.addToTableOfContents", "Add to table of contents"),
 				Call: func() {
 					if w.checkNoDuplicateNamesForTableOfContents() {
 						w.addSelectedToTableOfContents(id)
 					}
 				},
 			}, context_menu.ContextMenuOption{
-				Label: "View",
+				Label: w.Host.Messages.Label("editor.content.view", "View"),
 				Call:  func() { w.showTableOfContents(id) },
 			})
 		}
 		if isEditableText {
 			options = append(options, context_menu.ContextMenuOption{
-				Label: "Open in editor",
+				Label: w.Host.Messages.Label("editor.content.openInEditor", "Open in editor"),
 				Call: func() {
 					w.openInEditor(cc)
 				},
 			})
 		}
 		options = append(options, context_menu.ContextMenuOption{
-			Label: "Open file in explorer",
+			Label: w.Host.Messages.Label("editor.content.openFileInExplorer", "Open file in explorer"),
 			Call: func() {
 				w.openInExplorer(cc)
 			},
@@ -1138,7 +1158,7 @@ func (w *ContentWorkspace) showContentMenu(options []context_menu.ContextMenuOpt
 }
 
 func (w *ContentWorkspace) rvtAction(id string) context_menu.ContextMenuOption {
-	return context_menu.ContextMenuOption{Label: "Edit RVT", Call: func() { w.editRVT(id, "") }}
+	return context_menu.ContextMenuOption{Label: w.Host.Messages.Label("editor.content.editRvt", "Edit RVT"), Call: func() { w.editRVT(id, "") }}
 }
 
 func (w *ContentWorkspace) clickClearSelection(e *document.Element) {
@@ -1445,15 +1465,20 @@ func (w *ContentWorkspace) requestChangeGuid(id string) {
 	description := fmt.Sprintf("Change the ID for %s", cc.Config.Name)
 	if ext != "" {
 		description += fmt.Sprintf(" (extension %s will be preserved)", ext)
+		if m := w.Host.Messages; m != nil {
+			description = m.Format("editor.content.changeIdKeepExtension", localization.Args{"name": cc.Config.Name, "ext": ext})
+		}
+	} else if m := w.Host.Messages; m != nil {
+		description = m.Format("editor.content.changeId", localization.Args{"name": cc.Config.Name})
 	}
 	w.editor.BlurInterface()
 	_, err = input_prompt.Show(w.Host, input_prompt.Config{
-		Title:       "Change GUID",
+		Title:       w.Host.Messages.Label("editor.content.changeGuid", "Change GUID"),
 		Description: description,
-		Placeholder: "New ID",
+		Placeholder: w.Host.Messages.Label("editor.content.newId", "New ID"),
 		Value:       strings.TrimSuffix(id, ext),
-		ConfirmText: "Change",
-		CancelText:  "Cancel",
+		ConfirmText: w.Host.Messages.Label("editor.content.change", "Change"),
+		CancelText:  w.Host.Messages.Label("editor.cancel", "Cancel"),
 		OnCancel:    w.editor.FocusInterface,
 		OnConfirm: func(s string) {
 			change, err := w.editor.Project().ChangeContentGuidChecked(id, s, func(c project.ContentGuidChange) error {
@@ -1462,9 +1487,9 @@ func (w *ContentWorkspace) requestChangeGuid(id string) {
 			if err != nil {
 				slog.Error("could not change content ID", "id", id, "error", err)
 				if _, showErr := confirm_prompt.Show(w.Host, confirm_prompt.Config{
-					Title:       "Could not change GUID",
-					Description: err.Error(),
-					CancelText:  "Close",
+					Title:       w.Host.Messages.Label("editor.content.couldNotChangeGuid", "Could not change GUID"),
+					Description: contentDiagnostic(w.Host.Messages, err, w.Host.Messages.Label("editor.content.diagnostic.idFailure", "Check the target ID, file permissions and editor log.")),
+					CancelText:  w.Host.Messages.Label("editor.close", "Close"),
 					OnCancel:    w.editor.FocusInterface,
 				}); showErr == nil {
 					return
@@ -1483,7 +1508,7 @@ func (w *ContentWorkspace) requestChangeGuid(id string) {
 
 func (w *ContentWorkspace) CheckContentGuidChange(c project.ContentGuidChange) error {
 	if _, exists := w.Doc.GetElementById(c.To); exists {
-		return fmt.Errorf("the ID %q is already in use in the Content workspace", c.To)
+		return content_database.DuplicateIdError{Id: c.To}
 	}
 	return nil
 }
@@ -1508,9 +1533,13 @@ func (w *ContentWorkspace) rightClickTag(e *document.Element) {
 		return
 	}
 	w.editor.BlurInterface()
+	label := fmt.Sprintf("Delete all content with tag '%s'", tag)
+	if m := w.Host.Messages; m != nil {
+		label = m.Format("editor.content.deleteTaggedAll", localization.Args{"tag": tag})
+	}
 	options := []context_menu.ContextMenuOption{
 		{
-			Label:       fmt.Sprintf("Delete all content with tag '%s'", tag),
+			Label:       label,
 			Destructive: true,
 			Call:        func() { w.deleteAllContentWithTag(tag) },
 		},

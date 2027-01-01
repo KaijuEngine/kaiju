@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/rendering"
 )
 
@@ -135,7 +136,7 @@ func (ed *Editor) startUpdate() bool {
 	}
 	if err != nil {
 		ed.cancelClose()
-		_, _ = confirm_prompt.Show(ed.host, confirm_prompt.Config{Title: "Update stopped", Description: err.Error(), CancelText: "Close"})
+		_, _ = confirm_prompt.Show(ed.host, confirm_prompt.Config{Title: ed.host.Messages.Label("editor.dialog.updateStop", "Update stopped"), Description: err.Error(), CancelText: ed.host.Messages.Label("editor.close", "Close")})
 		return false
 	}
 	ed.pendingUpdate = nil
@@ -163,22 +164,22 @@ func (ed *Editor) showUpdates(resume func()) {
 	}
 	ed.updateOpen = true
 	d := &updateDialog{ed: ed, resume: resume}
-	cfg := confirm_prompt.Config{Title: "Editor updates", CancelText: "Close", OnCancel: d.finish,
-		Description: "Installed nightly  " + updater.Tag, ConfirmText: "Check for updates", OnConfirm: d.check}
+	cfg := confirm_prompt.Config{Title: ed.host.Messages.Label("editor.updates", "Editor updates"), CancelText: ed.host.Messages.Label("editor.close", "Close"), OnCancel: d.finish,
+		Description: ed.host.Messages.Label("editor.dialog.installedNightly", "Installed nightly") + "  " + updater.Tag, ConfirmText: ed.host.Messages.Label("editor.dialog.updateCheck", "Check for updates"), OnConfirm: d.check}
 	err := installUnavailable
 	if updater.Enabled() && err == nil {
 		d.install, err = updater.Current()
 	}
 	if !updater.Enabled() || err != nil {
-		cfg.Description = "Automatic updates require a signed nightly in a writable folder. You can download a portable copy from GitHub."
+		cfg.Description = ed.host.Messages.Label("editor.dialog.autoUpdate", "Automatic updates require a signed nightly in a writable folder. You can download a portable copy from GitHub.")
 		if err != nil {
 			cfg.Items = []string{err.Error()}
 		}
-		cfg.ConfirmText = "View releases"
+		cfg.ConfirmText = ed.host.Messages.Label("editor.dialog.releases", "View releases")
 		cfg.OnConfirm = func() { d.finish(); klib.OpenWebsite(updater.Repository) }
 	} else if b, e := d.install.Previous(); e == nil {
-		cfg.Items = []string{"Previous version  " + b.Tag}
-		cfg.DiscardText = "Roll back"
+		cfg.Items = []string{ed.host.Messages.Label("editor.dialog.previous", "Previous version") + "  " + b.Tag}
+		cfg.DiscardText = ed.host.Messages.Label("editor.dialog.rollback", "Roll back")
 		cfg.OnDiscard = func() { d.prepare(nil) }
 	}
 	d.show(cfg)
@@ -193,7 +194,7 @@ func (d *updateDialog) finish() {
 
 func (d *updateDialog) show(c confirm_prompt.Config) *confirm_prompt.ConfirmPrompt {
 	if c.CancelText == "" {
-		c.CancelText = "Close"
+		c.CancelText = d.ed.host.Messages.Label("editor.close", "Close")
 	}
 	if c.OnCancel == nil {
 		c.OnCancel = d.finish
@@ -211,14 +212,14 @@ func (d *updateDialog) failed(err error) {
 	slog.Error("editor update stopped", "error", err)
 	detail := err.Error()
 	if len(detail) > 2400 {
-		detail = detail[:2400] + "… See the editor log."
+		detail = detail[:2400] + d.ed.host.Messages.Label("editor.dialog.log", "… See the editor log.")
 	}
-	d.show(confirm_prompt.Config{Title: "Update stopped", Description: detail, ConfirmText: "View releases", OnConfirm: func() { d.finish(); klib.OpenWebsite(updater.Repository) }})
+	d.show(confirm_prompt.Config{Title: d.ed.host.Messages.Label("editor.dialog.updateStop", "Update stopped"), Description: detail, ConfirmText: d.ed.host.Messages.Label("editor.dialog.releases", "View releases"), OnConfirm: func() { d.finish(); klib.OpenWebsite(updater.Repository) }})
 }
 
 func (d *updateDialog) check() {
 	ctx, cancel := context.WithCancel(context.Background())
-	p := d.show(confirm_prompt.Config{Title: "Editor updates", Description: "Checking for compatible nightly builds…", CancelText: "Cancel", OnCancel: func() { cancel(); d.finish() }})
+	p := d.show(confirm_prompt.Config{Title: d.ed.host.Messages.Label("editor.updates", "Editor updates"), Description: d.ed.host.Messages.Label("editor.dialog.checking", "Checking for compatible nightly builds…"), CancelText: d.ed.host.Messages.Label("editor.cancel", "Cancel"), OnCancel: func() { cancel(); d.finish() }})
 	if p == nil {
 		return
 	}
@@ -235,23 +236,23 @@ func (d *updateDialog) check() {
 				return
 			}
 			if r == nil {
-				d.show(confirm_prompt.Config{Title: "Editor is up to date", Description: updater.Tag})
+				d.show(confirm_prompt.Config{Title: d.ed.host.Messages.Label("editor.dialog.latest", "Editor is up to date"), Description: updater.Tag})
 				return
 			}
-			d.show(confirm_prompt.Config{Title: "Nightly update available", Description: "Installed  " + updater.Tag + "\nAvailable  " + r.Tag,
-				Items:       []string{fmt.Sprintf("Download %.1f MiB and rebuild enabled native plugins at their installed versions.", float64(r.Asset.Size)/(1<<20))},
-				ConfirmText: "Download", OnConfirm: func() { d.prepare(r) }})
+			d.show(confirm_prompt.Config{Title: d.ed.host.Messages.Label("editor.dialog.newNightly", "Nightly update available"), Description: d.ed.host.Messages.Label("editor.dialog.installed", "Installed") + "  " + updater.Tag + "\n" + d.ed.host.Messages.Label("editor.dialog.available", "Available") + "  " + r.Tag,
+				Items:       []string{d.ed.host.Messages.Format("editor.dialog.downloadDescription", localization.Args{"size": fmt.Sprintf("%.1f", float64(r.Asset.Size)/(1<<20))})},
+				ConfirmText: d.ed.host.Messages.Label("editor.dialog.download", "Download"), OnConfirm: func() { d.prepare(r) }})
 		})
 	}()
 }
 
 func (d *updateDialog) prepare(release *updater.Release) {
 	ctx, cancel := context.WithCancel(context.Background())
-	msg := "Checking the previous editor…"
+	msg := d.ed.host.Messages.Label("editor.dialog.checkingEditor", "Checking the previous editor…")
 	if release != nil {
-		msg = "Downloading and verifying " + release.Tag + "…"
+		msg = d.ed.host.Messages.Format("editor.dialog.verifyUpdate", localization.Args{"version": release.Tag})
 	}
-	p := d.show(confirm_prompt.Config{Title: "Editor updates", Description: msg, CancelText: "Cancel", OnCancel: func() { cancel(); d.finish() }})
+	p := d.show(confirm_prompt.Config{Title: d.ed.host.Messages.Label("editor.updates", "Editor updates"), Description: msg, CancelText: d.ed.host.Messages.Label("editor.cancel", "Cancel"), OnCancel: func() { cancel(); d.finish() }})
 	if p == nil {
 		return
 	}
@@ -260,7 +261,7 @@ func (d *updateDialog) prepare(release *updater.Release) {
 			d.ed.host.RunOnMainThread(func() {
 				if ctx.Err() == nil {
 					p.Close()
-					p = d.show(confirm_prompt.Config{Title: "Editor updates", Description: "Rebuilding enabled native plugins…", CancelText: "Cancel", OnCancel: func() { cancel(); d.finish() }})
+					p = d.show(confirm_prompt.Config{Title: d.ed.host.Messages.Label("editor.updates", "Editor updates"), Description: d.ed.host.Messages.Label("editor.dialog.rebuilding", "Rebuilding enabled native plugins…"), CancelText: d.ed.host.Messages.Label("editor.cancel", "Cancel"), OnCancel: func() { cancel(); d.finish() }})
 				}
 			})
 		})
@@ -277,13 +278,13 @@ func (d *updateDialog) prepare(release *updater.Release) {
 				d.failed(err)
 				return
 			}
-			title, action := "Ready to update", "Restart and update"
+			title, action := d.ed.host.Messages.Label("editor.dialog.readyUpdate", "Ready to update"), d.ed.host.Messages.Label("editor.dialog.restartUpdate", "Restart and update")
 			if release == nil {
-				title, action = "Restore previous editor", "Restore and restart"
+				title, action = d.ed.host.Messages.Label("editor.dialog.restoreEditor", "Restore previous editor"), d.ed.host.Messages.Label("editor.dialog.restoreRestart", "Restore and restart")
 			}
-			d.show(confirm_prompt.Config{Title: title, Description: updater.Tag + " → " + u.request.New.Tag,
-				Items:       []string{"Rollback restores the editor and compiled plugins. Project files and SDK changes are separate."},
-				ConfirmText: action, CancelText: "Cancel",
+			d.show(confirm_prompt.Config{Title: title, Description: updater.Tag + " > " + u.request.New.Tag,
+				Items:       []string{d.ed.host.Messages.Label("editor.dialog.rollbackDescription", "Rollback restores the editor and compiled plugins. Project files and SDK changes are separate.")},
+				ConfirmText: action, CancelText: d.ed.host.Messages.Label("editor.cancel", "Cancel"),
 				OnCancel: func() { os.Remove(u.install.Candidate(u.request.ID)); d.finish() },
 				OnConfirm: func() {
 					d.finish()

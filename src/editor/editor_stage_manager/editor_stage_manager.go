@@ -31,6 +31,7 @@ import (
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -669,7 +670,11 @@ func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file
 	if _, err = content_database.SaveDocument(m.stageName, m.stageId, data, content_database.Stage{}, fs, cache); err != nil {
 		return err
 	}
-	slog.Info("Stage saved successfully")
+	message := "Stage saved successfully"
+	if m.host != nil {
+		message = m.host.Messages.Label("editor.saved", message)
+	}
+	slog.Info(message)
 	m.MarkContentSaved()
 	return nil
 }
@@ -734,13 +739,21 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 	switch len(sel) {
 	case 0:
 		const err = "can't create a template with nothing selected"
-		slog.Error(err)
+		var msg *localization.Messages
+		if m.host != nil {
+			msg = m.host.Messages
+		}
+		slog.Error(msg.Label("editor.stage.ui.emptySelection", "Select an entity to create a template."))
 		return errors.New(err)
 	case 1:
 		// This is expected
 	default:
 		const err = "can't create a template with multiple entities selected"
-		slog.Error(err)
+		var msg *localization.Messages
+		if m.host != nil {
+			msg = m.host.Messages
+		}
+		slog.Error(msg.Label("editor.stage.ui.manySelected", "Select only one entity to create a template."))
 		return errors.New(err)
 	}
 	cache := proj.CacheDatabase()
@@ -749,10 +762,10 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 	if target.StageData.Description.TemplateId != "" {
 		m.editorUI.BlurInterface()
 		confirm_prompt.Show(m.host, confirm_prompt.Config{
-			Title:       "Overwrite template",
-			Description: "The selected is already a template, would you like to overwrite the template? This will update all usages of this template in all stages. If this stage has other instances of this template, they will all be updated and you won't be able to undo beyond this point. Would you like to continue?",
-			ConfirmText: "Yes",
-			CancelText:  "Cancel",
+			Title:       m.host.Messages.Label("editor.stage.overwrite", "Overwrite template"),
+			Description: m.host.Messages.Label("editor.stage.overwritePrompt", "The selected is already a template, would you like to overwrite the template? This will update all usages of this template in all stages. If this stage has other instances of this template, they will all be updated and you won't be able to undo beyond this point. Would you like to continue?"),
+			ConfirmText: m.host.Messages.Label("editor.yes", "Yes"),
+			CancelText:  m.host.Messages.Label("editor.cancel", "Cancel"),
 			OnConfirm: func() {
 				m.editorUI.FocusInterface()
 				if err := m.overwriteTemplate(target, proj); err != nil {

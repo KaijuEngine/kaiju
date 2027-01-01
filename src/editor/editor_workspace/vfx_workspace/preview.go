@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -98,14 +99,14 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"frameEffect": func(_ *document.Element) { w.frameEffect() },
 		"studio": func(_ *document.Element) {
 			w.studio = (w.studio + 1) % 3
-			w.element("studio").InnerLabel().SetText([]string{"Night", "Studio", "Day"}[w.studio])
+			w.element("studio").InnerLabel().SetText([]string{w.Host.Messages.Label("editor.vfx.night", "Night"), w.Host.Messages.Label("editor.vfx.studio", "Studio"), w.Host.Messages.Label("editor.vfx.day", "Day")}[w.studio])
 		},
 		"exposure": func(e *document.Element) {
 			n, err := inspectorNumber(e.UI.ToInput().Text())
 			if err == nil && n >= .01 && n <= 16 {
 				w.exposure = n
 			} else {
-				w.message("Exposure must be between 0.01 and 16")
+				w.message(w.Host.Messages.Label("editor.vfx.exposureMustBeBetween001", "Exposure must be between 0.01 and 16"))
 			}
 			e.UI.ToInput().SetTextWithoutEvent(fmt.Sprint(w.exposure))
 		},
@@ -144,10 +145,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.initGallery()
 	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
 	for _, preset := range vfx.Library() {
-		w.element("vfxPreset").UI.ToSelect().AddOption(preset.Name, preset.ID)
+		w.element("vfxPreset").UI.ToSelect().AddOption(w.displayPreset(preset).Name, preset.ID)
 	}
 	for _, tex := range vfx.BuiltinTextures() {
-		w.fx("Texture").UI.ToSelect().AddOption(tex.Name, tex.ID)
+		w.fx("Texture").UI.ToSelect().AddOption(w.textureLabel(tex), tex.ID)
 	}
 	w.subscription = ed.Events().OnRequestOpenEffect.Add(func(id string) {
 		if err := ed.SelectWorkspace(ID); err != nil {
@@ -176,7 +177,7 @@ func (w *Workspace) message(s string) {
 
 func (w *Workspace) fail(err error) {
 	slog.Warn("VFX editor", "error", err)
-	w.message(err.Error())
+	w.message(w.diagnostic(err))
 }
 
 func (w *Workspace) Open() {
@@ -355,14 +356,14 @@ func (w *Workspace) refreshPlayback() {
 		lighting = p.preview.LayerLightingPercent(w.selected)
 		switch p.preview.LayerExecution(w.selected) {
 		case "analytical":
-			execution = "GPU analytical    "
+			execution = w.Host.Messages.Label("editor.vfx.gpuAnalytical", "GPU analytical") + "    "
 		case "compute":
-			execution = "GPU compute    "
+			execution = w.Host.Messages.Label("editor.vfx.gpuCompute", "GPU compute") + "    "
 		case "cpu":
 			execution = "CPU    "
 		}
 		if p.preview.GPUEventSchedule(w.selected) {
-			execution = "GPU events    "
+			execution = w.Host.Messages.Label("editor.vfx.gpuEvents", "GPU events") + "    "
 		}
 	}
 	next := playbackReadout{execution, quality, lighting, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
@@ -370,39 +371,39 @@ func (w *Workspace) refreshPlayback() {
 		return
 	}
 	w.lastReadout = next
-	name := "Pause"
+	name := w.Host.Messages.Label("editor.vfx.pause", "Pause")
 	if p.paused {
-		name = "Play"
+		name = w.Host.Messages.Label("editor.vfx.play", "Play")
 	}
 	w.element("playback").InnerLabel().SetText(name)
-	loop := "Once"
+	loop := w.Host.Messages.Label("editor.vfx.once", "Once")
 	if next.loop {
-		loop = "Loop"
+		loop = w.Host.Messages.Label("editor.vfx.loop", "Loop")
 	}
 	w.element("loop").InnerLabel().SetText(loop)
 	w.element("speed").InnerLabel().SetText(fmt.Sprintf("%gx", next.speed))
-	wind := "Reverse wind"
+	wind := w.Host.Messages.Label("editor.vfx.reverseWind", "Reverse wind")
 	if next.reversed {
-		wind = "Reset wind"
+		wind = w.Host.Messages.Label("editor.vfx.resetWind", "Reset wind")
 	}
 	w.element("wind").InnerLabel().SetText(wind)
-	source := "Move source"
+	source := w.Host.Messages.Label("editor.vfx.moveSource", "Move source")
 	if next.moving {
-		source = "Reset source"
+		source = w.Host.Messages.Label("editor.vfx.resetSource", "Reset source")
 	}
 	w.element("moveSource").InnerLabel().SetText(source)
 	state := ""
 	if p.seeking() {
-		state = "  Seeking"
+		state = "  " + w.Host.Messages.Label("editor.vfx.seeking", "Seeking")
 	}
 	w.element("vfxTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s%s", p.seconds(), p.duration, state))
 	if quality < 100 {
 		execution += fmt.Sprintf("%d%%    ", quality)
 	}
 	if lighting > 0 && lighting < 100 {
-		execution += fmt.Sprintf("Lit %d%%    ", lighting)
+		execution += fmt.Sprintf("%s %d%%    ", w.Host.Messages.Label("editor.vfx.lit", "Lit"), lighting)
 	}
-	w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%s%d / %d live    %d dropped", execution, live, next.capacity, dropped))
+	w.element("vfxStats").InnerLabel().SetText(execution + w.Host.Messages.FormatLabel("editor.vfx.playback.stats", "{live} / {capacity} live    {dropped} dropped", localization.Args{"live": live, "capacity": next.capacity, "dropped": dropped}))
 }
 
 // Compare at the same fixed tick without touching the working document or its
@@ -433,8 +434,8 @@ func (w *Workspace) compare() {
 	}
 	w.player.paused = true
 	w.player.setVisible(false)
-	w.element("compare").InnerLabel().SetText("Show edits")
-	w.message("Original at playhead. Play or edit to return to your changes.")
+	w.element("compare").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.showEdits", "Show edits"))
+	w.message(w.Host.Messages.Label("editor.vfx.originalAtPlayheadPlayOrEdit", "Original at playhead. Play or edit to return to your changes."))
 }
 
 func (w *Workspace) endComparison() {
@@ -443,6 +444,6 @@ func (w *Workspace) endComparison() {
 	}
 	w.original.close()
 	w.player.setVisible(true)
-	w.element("compare").InnerLabel().SetText("Show original")
-	w.message("Showing edits")
+	w.element("compare").InnerLabel().SetText(w.Host.Messages.Label("editor.vfx.showOriginal", "Show original"))
+	w.message(w.Host.Messages.Label("editor.vfx.showingEdits", "Showing edits"))
 }

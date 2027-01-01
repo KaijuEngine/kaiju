@@ -28,6 +28,7 @@ import (
 	"kaijuengine.com/engine/ui/markup/css/syntax"
 	"kaijuengine.com/engine/ui/markup/elements"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/lua"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -327,7 +328,11 @@ func (h *Document) GetElementsByTagName(tag string) []*Element {
 }
 
 func TransformHTML(htmlStr string, withData any) (string, error) {
-	tpl, err := template.New("html").Funcs(funcMap).Parse(htmlStr)
+	return TransformHTMLWithMessages(htmlStr, withData, nil)
+}
+
+func TransformHTMLWithMessages(htmlStr string, withData any, messages *localization.Messages) (string, error) {
+	tpl, err := template.New("html").Funcs(funcMap).Funcs(messages.TemplateFuncs()).Parse(htmlStr)
 	if err != nil {
 		return "", err
 	}
@@ -641,7 +646,11 @@ func DocumentFromHTMLStringWithMode(uiMan *ui.Manager, htmlStr, basePath string,
 		funcMap:       funcMap,
 		basePath:      basePath,
 	}
-	transformed, err := TransformHTML(htmlStr, withData)
+	var messages *localization.Messages
+	if uiMan != nil && uiMan.Host != nil {
+		messages = uiMan.Host.Messages
+	}
+	transformed, err := TransformHTMLWithMessages(htmlStr, withData, messages)
 	if err != nil {
 		slog.Error("failed to parse the html file", "error", err)
 		return parsed

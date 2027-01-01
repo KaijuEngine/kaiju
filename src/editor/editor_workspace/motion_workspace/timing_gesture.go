@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -128,7 +129,7 @@ func (w *Workspace) timingPress(e *element) {
 			t.lastLane = ""
 			w.seek(w.timingSnap(t.seconds(x)))
 			if err := w.keyTrackAt(d.id, nil); err != nil {
-				w.message(err.Error())
+				w.message(w.errorText(err))
 			}
 			return
 		}
@@ -308,10 +309,10 @@ func (w *Workspace) moveTiming(x int, release bool) {
 		if d.err != nil {
 			w.endPreview()
 			t.times = d.times
-			w.message(d.err.Error())
+			w.message(w.errorText(d.err))
 		} else if d.mode != "spread" {
 			w.seek(at)
-			w.message(fmt.Sprintf("%.3f s    •    %.0f frames    •    Alt to bypass snapping", at, at*w.comp.FPS))
+			w.message(fmt.Sprintf("%.3f s    •    %s", at, w.messages().FormatLabel("editor.animUI.snap", "{count} frames    •    Alt to bypass snapping", localization.Args{"count": fmt.Sprintf("%.0f", at*w.comp.FPS)})))
 		}
 		t.dirty = true
 	}

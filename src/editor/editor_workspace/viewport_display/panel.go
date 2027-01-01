@@ -4,10 +4,11 @@ package viewport_display
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	"kaijuengine.com/editor/editor_theme"
@@ -15,6 +16,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
@@ -46,7 +48,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			v := ed.StageView()
 			if !p.el("probeMarkers").UI.ToCheckbox().IsChecked() {
 				v.HideProbeLayout()
-				p.status("Probe overlay hidden.")
+				p.status(p.ed.Host().Messages.Label("editor.stage.probesHidden", "Probe overlay hidden."))
 				return
 			}
 			_, platform := ed.Host().LightingProfiles.Scope(v.Manager().StageId(), runtime.GOOS)
@@ -63,7 +65,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 				return
 			}
 			state := v.ProbeDisplay()
-			p.status(fmt.Sprintf("Showing %d of %d probes", state.Shown, state.Total))
+			p.status(p.ed.Host().Messages.FormatLabel("editor.stage.ui.probes", "Showing {shown} of {total} probes", localization.Args{"shown": state.Shown, "total": state.Total}))
 		},
 		"close":     func(*document.Element) { p.Close() },
 		"edit":      func(*document.Element) { p.edit() },
@@ -92,7 +94,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			g := ed.StageView().ViewportDisplay().Grid
 			ed.Settings().ShowGrid, ed.Settings().ViewportGrid = g.Visible, g
 			ed.UpdateSettings()
-			p.status("Grid saved in editor preferences.")
+			p.status(p.ed.Host().Messages.Label("editor.stage.gridSaved", "Grid saved in editor preferences."))
 		},
 		"resetMarkers": func(*document.Element) {
 			d := ed.StageView().ViewportDisplay()
@@ -105,7 +107,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			}
 			ed.Settings().ViewportMarkers = ed.StageView().ViewportDisplay().Markers
 			ed.UpdateSettings()
-			p.status("Markers saved in editor preferences.")
+			p.status(p.ed.Host().Messages.Label("editor.stage.markersSaved", "Markers saved in editor preferences."))
 		},
 	}
 	doc, err := markup.DocumentFromHTMLAsset(man, "editor/ui/workspace/viewport_display.go.html", struct{ Lighting bool }{lighting}, callbacks)
@@ -121,11 +123,11 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			s.AddOption(label, values[i])
 		}
 	}
-	options("contrast", []string{"Automatic", "Light", "Dark", "Custom RGB"}, contrast)
-	options("scale", []string{"Adaptive", "Fixed", "Translate snap"}, scales)
-	options("markerOcclusion", []string{"Ghost", "Visible", "Hidden"}, occlusion)
+	options("contrast", []string{ed.Host().Messages.Label("editor.stage.automatic", "Automatic"), ed.Host().Messages.Label("editor.stage.bright", "Light"), ed.Host().Messages.Label("editor.stage.dark", "Dark"), ed.Host().Messages.Label("editor.stage.customRGB", "Custom RGB")}, contrast)
+	options("scale", []string{ed.Host().Messages.Label("editor.stage.adaptive", "Adaptive"), ed.Host().Messages.Label("editor.stage.fixed", "Fixed"), ed.Host().Messages.Label("editor.stage.snap", "Translate snap")}, scales)
+	options("markerOcclusion", []string{ed.Host().Messages.Label("editor.stage.ghost", "Ghost"), ed.Host().Messages.Label("editor.stage.visible", "Visible"), ed.Host().Messages.Label("editor.stage.hidden", "Hidden")}, occlusion)
 	if !lighting {
-		options("background", []string{"Sky", "Neutral", "Custom RGB", "Hidden"}, backgrounds)
+		options("background", []string{ed.Host().Messages.Label("editor.stage.sky", "Sky"), ed.Host().Messages.Label("editor.stage.neutral", "Neutral"), ed.Host().Messages.Label("editor.stage.customRGB", "Custom RGB"), ed.Host().Messages.Label("editor.stage.hidden", "Hidden")}, backgrounds)
 	}
 	return nil
 }
@@ -252,7 +254,7 @@ func (p *Panel) pickColor(el *document.Element) {
 func (p *Panel) apply(d rendering.ViewportDisplay) {
 	if err := p.ed.StageView().SetViewportDisplay(d); err != nil {
 		p.invalid = true
-		p.status(err.Error())
+		p.status(displayDiagnostic(p.ed.Host().Messages, err.Error()))
 		return
 	}
 	p.refresh()
@@ -284,17 +286,17 @@ func (p *Panel) refresh() {
 	hint := p.el("markerHint").InnerLabel()
 	switch {
 	case !p.shown.Helpers:
-		hint.SetText("Turn on Helpers to see markers.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.enableHelpers", "Turn on Helpers to see markers."))
 	case !m.Enabled:
-		hint.SetText("Turn on Show markers to see icons.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.enableMarkers", "Turn on Show markers to see icons."))
 	case !m.Lights && !m.Cameras && !m.Effects:
-		hint.SetText("Choose at least one type to show.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.selectType", "Choose at least one type to show."))
 	case m.Occlusion == "ghost":
-		hint.SetText("Markers fade to 25% behind geometry.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.faded", "Markers fade to 25% behind geometry."))
 	case m.Occlusion == "visible":
-		hint.SetText("Markers stay visible through geometry.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.throughGeometry", "Markers stay visible through geometry."))
 	default:
-		hint.SetText("Geometry blocks markers behind it.")
+		hint.SetText(p.ed.Host().Messages.Label("editor.stage.occluded", "Geometry blocks markers behind it."))
 	}
 	check("gridVisible", g.Visible)
 	check("axes", g.Axes)
@@ -324,17 +326,17 @@ func (p *Panel) refresh() {
 	}
 	switch {
 	case p.lighting:
-		p.status("Authored environment · Stage overrides paused.")
+		p.status(p.ed.Host().Messages.Label("editor.stage.authored", "Authored environment · Stage overrides paused."))
 	case e.CameraPasses && !e.CameraEffects:
-		p.status("Camera passes require Camera effects.")
+		p.status(p.ed.Host().Messages.Label("editor.stage.passEffects", "Camera passes require Camera effects."))
 	case p.ed.StageView().ReducedPreview():
-		p.status("Faster preview · See Environment")
+		p.status(p.ed.Host().Messages.Label("editor.stage.fast", "Faster preview · See Environment"))
 	case e.FullQuality:
-		p.status("Full quality · Stage only")
+		p.status(p.ed.Host().Messages.Label("editor.stage.qualityStage", "Full quality · Stage only"))
 	case e != rendering.DefaultViewportDisplay().Environment:
-		p.status("Stage override active · Editor only")
+		p.status(p.ed.Host().Messages.Label("editor.stage.override", "Stage override active · Editor only"))
 	default:
-		p.status("Editing · Camera passes off")
+		p.status(p.ed.Host().Messages.Label("editor.stage.editingStage", "Editing · Camera passes off"))
 	}
 }
 
@@ -346,9 +348,10 @@ func (p *Panel) edit() {
 		if err != nil {
 			return 0
 		}
-		x, parseErr := strconv.ParseFloat(p.el(id).UI.ToInput().Text(), 32)
+		x, parseErr := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(p.el(id).UI.ToInput().Text()), ",", "."), 32)
 		if parseErr != nil {
-			err = fmt.Errorf("Enter a number for %s.", id)
+			m := p.ed.Host().Messages
+			err = errors.New(m.FormatLabel("editor.stage.ui.number", "Enter a number for {field}.", localization.Args{"field": numberCaption(m, id)}))
 		}
 		return float32(x)
 	}
@@ -378,7 +381,7 @@ func (p *Panel) edit() {
 		}
 		if percent := number("brightness"); percent != e.Brightness*100 {
 			if percent < 0 || percent > 200 {
-				err = fmt.Errorf("Sky brightness must be 0–200%%.")
+				err = errors.New(p.ed.Host().Messages.Label("editor.stage.ui.brightness", "Sky brightness must be 0–200%."))
 			}
 			e.Brightness = percent / 100
 		}
@@ -397,8 +400,46 @@ func (p *Panel) edit() {
 	g.MajorDivisions, err = strconv.Atoi(p.el("majorDivisions").UI.ToInput().Text())
 	if err != nil {
 		p.invalid = true
-		p.status("Enter a whole number of divisions.")
+		p.status(p.ed.Host().Messages.Label("editor.stage.whole", "Enter a whole number of divisions."))
 		return
 	}
 	p.apply(d)
+}
+
+func numberCaption(m *localization.Messages, id string) string {
+	switch id {
+	case "markerSize":
+		return m.Label("editor.stage.markerSize", "Size (12–96 px)")
+	case "opacity":
+		return m.Label("editor.stage.opacity", "Opacity (0–1)")
+	case "axisOpacity":
+		return m.Label("editor.stage.ui.axisOpacity", "Axis opacity")
+	case "spacing":
+		return m.Label("editor.stage.ui.gridStep", "Grid spacing")
+	case "thickness":
+		return m.Label("editor.stage.ui.thickness", "Grid thickness")
+	case "brightness":
+		return m.Label("editor.stage.skyBrightness", "Sky brightness (%)")
+	}
+	return m.Label("editor.stage.color", "Color RGB")
+}
+
+func displayDiagnostic(m *localization.Messages, reason string) string {
+	switch reason {
+	case "marker size must be in [12,96]":
+		return m.Label("editor.stage.ui.sizeRange", "Set marker size to 12–96 pixels.")
+	case "grid and axis opacity must be in [0,1]":
+		return m.Label("editor.stage.ui.opacityRange", "Set grid and axis opacity between 0 and 1.")
+	case "grid spacing must be finite and positive":
+		return m.Label("editor.stage.ui.spacingRange", "Enter a positive finite grid spacing.")
+	case "major divisions must be in [2,100]":
+		return m.Label("editor.stage.ui.divisions", "Enter 2–100 major divisions.")
+	case "grid thickness must be in [0.5,3]":
+		return m.Label("editor.stage.ui.thicknessRange", "Set grid thickness between 0.5 and 3.")
+	case "sky brightness must be in [0,2]":
+		return m.Label("editor.stage.ui.brightness", "Sky brightness must be 0–200%.")
+	case "grid and background colors require RGB values in [0,1]":
+		return m.Label("editor.stage.ui.rgbRange", "Use RGB values from 0 to 1 for grid and background colors.")
+	}
+	return reason
 }

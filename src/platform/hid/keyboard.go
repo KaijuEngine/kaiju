@@ -134,8 +134,9 @@ const (
 )
 
 type keyCallback struct {
-	id KeyCallbackId
-	fn func(keyId int, keyState KeyState)
+	id   KeyCallbackId
+	fn   func(keyId int, keyState KeyState)
+	text func(string)
 }
 
 // KeyPress records a down edge and the modifier state at the time of the press.
@@ -158,6 +159,9 @@ type Keyboard struct {
 	lastClicked    [KeyboardKeyMaximum]time.Time
 	nextCallbackId KeyCallbackId
 	keyCallbacks   []keyCallback
+	nativeText     bool
+	pendingAccent  rune
+	surrogate      uint16
 }
 
 func NewKeyboard() Keyboard {
@@ -175,10 +179,16 @@ func NewKeyboard() Keyboard {
 }
 
 func (k *Keyboard) AddKeyCallback(cb func(keyId int, keyState KeyState)) KeyCallbackId {
+	return k.AddTextKeyCallback(cb, nil)
+}
+
+// AddTextKeyCallback delivers committed text independently of physical key
+// events. Removing its key callback removes both handlers.
+func (k *Keyboard) AddTextKeyCallback(cb func(int, KeyState), text func(string)) KeyCallbackId {
 	id := k.nextCallbackId
 	k.keyCallbacks = append(k.keyCallbacks, keyCallback{
 		id: id,
-		fn: cb,
+		fn: cb, text: text,
 	})
 	k.nextCallbackId++
 	return id
@@ -346,6 +356,8 @@ func (k *Keyboard) SetToggleKeyState(key KeyboardKey, state KeyState) {
 }
 
 func (k *Keyboard) Reset() {
+	k.surrogate = 0
+	k.pendingAccent = 0
 	k.presses = k.presses[:0]
 	for i := 0; i < KeyboardKeyMaximum; i++ {
 		switch k.keyStates[i] {

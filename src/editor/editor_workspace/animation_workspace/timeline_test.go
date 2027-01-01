@@ -31,7 +31,7 @@ func newTimelineTest(t *testing.T) *Workspace {
 
 func TestTimelineGroupRetiming(t *testing.T) {
 	w := newTimelineTest(t)
-	lanes := timelineLanes(w.model.Clip(), true)
+	lanes := new(Workspace).timelineLanes(w.model.Clip(), true)
 	if len(lanes) != 3 || !slices.Equal(lanes[1].tracks, []int{0, 2}) || !slices.Equal(lanes[0].tracks, []int{0, 1, 2}) {
 		t.Fatalf("pose lanes: %+v", lanes)
 	}
@@ -55,11 +55,11 @@ func TestTimelineGroupRetiming(t *testing.T) {
 func TestTimelineTracksFoldByBinding(t *testing.T) {
 	w := newTimelineTest(t)
 	clip := w.model.Clip()
-	expanded := timelineTrackLanes(clip, nil)
+	expanded := new(Workspace).timelineTrackLanes(clip, nil)
 	if len(expanded) != 4 || !expanded[0].header() || !expanded[1].child || expanded[2].name != "Z" || expanded[3].child || expanded[3].header() {
 		t.Fatalf("expanded %+v", expanded)
 	}
-	collapsed := timelineTrackLanes(clip, map[timelineGroup]bool{expanded[0].group: true})
+	collapsed := new(Workspace).timelineTrackLanes(clip, map[timelineGroup]bool{expanded[0].group: true})
 	if len(collapsed) != 2 || !slices.Equal(collapsed[0].tracks, []int{0, 2}) || collapsed[1].tracks[0] != 1 {
 		t.Fatalf("collapsed %+v", collapsed)
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	mt "kaijuengine.com/editor/mesh_terrain"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -69,21 +70,21 @@ func (w *Workspace) showSnapshot() {
 		return
 	}
 	if m == nil || len(m.Indices) == 0 {
-		w.label("snapshotToggle", "New triangle snapshot")
+		w.label("snapshotToggle", w.messages().Label("editor.terrain.newTriangleSnapshot", "New triangle snapshot"))
 		return
 	}
 	if s.mesh == nil {
-		w.label("snapshotToggle", "Edit mesh snapshot")
+		w.label("snapshotToggle", w.messages().Label("editor.terrain.editMeshSnapshot", "Edit mesh snapshot"))
 		return
 	}
-	w.label("snapshotToggle", "Hide mesh snapshot")
+	w.label("snapshotToggle", w.messages().Label("editor.terrain.hideMeshSnapshot", "Hide mesh snapshot"))
 	write := func(id string, x any) {
 		w.el("snapshot" + id).UI.ToInput().SetTextWithoutEvent(fieldText(reflect.ValueOf(x)))
 	}
 	vertex, _ := m.InspectVertex(s.vertex)
 	face, _ := m.InspectFace(s.face)
-	w.label("snapshotVertexTitle", fmt.Sprintf("Vertex %d of %d", s.vertex, len(m.Positions)))
-	w.label("snapshotFaceTitle", fmt.Sprintf("Face %d of %d", s.face, len(m.Indices)/3))
+	w.label("snapshotVertexTitle", w.messages().FormatLabel("editor.terrain.report.vertex", "Vertex {id} of {n}", localization.Args{"id": s.vertex, "n": len(m.Positions)}))
+	w.label("snapshotFaceTitle", w.messages().FormatLabel("editor.terrain.report.face", "Face {id} of {n}", localization.Args{"id": s.face, "n": len(m.Indices) / 3}))
 	write("Vertex", s.vertex)
 	write("Face", s.face)
 	write("Pivot", m.Pivot)
@@ -121,7 +122,7 @@ func (w *Workspace) showSnapshot() {
 func (w *Workspace) snapshotControl(action string) {
 	if err := w.editSnapshot(action); err != nil {
 		w.showSnapshot()
-		w.status(err.Error())
+		w.status(w.inputDiagnostic(err))
 	}
 }
 
@@ -272,7 +273,7 @@ func (w *Workspace) acceptSnapshotEdit(next mt.Operation, s snapshotSelection) e
 		w.snapshot = before
 		return err
 	}
-	w.status("Source draft edited. Apply or update the operation to keep the change.")
+	w.status(w.messages().Label("editor.terrain.sourceDraftEditedApplyOrUpdateThe", "Source draft edited. Apply or update the operation to keep the change."))
 	return nil
 }
 

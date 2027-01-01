@@ -2,6 +2,7 @@ package mesh_terrain_workspace
 
 import (
 	"errors"
+	"kaijuengine.com/localization"
 	"strings"
 
 	"kaijuengine.com/editor/automation"
@@ -42,7 +43,7 @@ func (w *Workspace) editPreset(action, target, name, description string) error {
 		w.presetName = strings.TrimSpace(name)
 	}
 	w.showDocument()
-	w.status("Updated tool presets. Save the terrain to keep this palette.")
+	w.status(w.messages().Label("editor.terrain.updatedToolPresetsSaveTheTerrainTo", "Updated tool presets. Save the terrain to keep this palette."))
 	return nil
 }
 
@@ -63,27 +64,27 @@ func (w *Workspace) presetControl(action string) {
 			err = w.installToolInput(op)
 		}
 		if err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 			return
 		}
-		w.status("Reused the input from " + w.presetName + ".")
+		w.status(w.messages().FormatLabel("editor.terrain.report.reused", "Reused the input from {name}.", localization.Args{"name": w.presetName}))
 		return
 	}
 	if action == "load" {
 		if w.preview != nil {
-			w.status("Finish the preview first.")
+			w.status(w.messages().Label("editor.terrain.finishThePreviewFirst", "Finish the preview first."))
 			return
 		}
 		p, ok := w.session.Doc.Preset(w.presetName)
 		if !ok {
-			w.status("Choose a preset.")
+			w.status(w.messages().Label("editor.terrain.chooseAPreset", "Choose a preset."))
 			return
 		}
 		w.op, w.loaded, w.pointIndex = p.Settings, false, 0
 		w.view.channel = ""
 		w.showTool()
 		w.view.refresh()
-		w.status("Loaded " + p.Name + ". Adjust the controls before applying.")
+		w.status(w.messages().FormatLabel("editor.terrain.report.loaded", "Loaded {name}. Adjust the controls before applying.", localization.Args{"name": p.Name}))
 		return
 	}
 	name := w.el("presetName").UI.ToInput().Text()
@@ -93,7 +94,7 @@ func (w *Workspace) presetControl(action string) {
 		target = ""
 	}
 	if err := w.editPreset(action, target, name, description); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 	}
 }
 
@@ -111,7 +112,7 @@ func (w *Workspace) showPresets() {
 	w.show("presetInputRow", len(list) > 0, "propertyRow")
 	pos := 0
 	for i, p := range list {
-		picker.AddOption(p.Name+" ("+tool(p.Settings.Tool).Name+")", p.Name)
+		picker.AddOption(p.Name+" ("+terrainLabel(w.messages(), tool(p.Settings.Tool).Name)+")", p.Name)
 		if strings.EqualFold(p.Name, w.presetName) {
 			pos = i
 		}

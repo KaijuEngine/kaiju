@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/engine/systems/animation"
+	"kaijuengine.com/localization"
 )
 
 func (w *Workspace) selectCue(index int) {
@@ -16,13 +17,13 @@ func (w *Workspace) selectCue(index int) {
 	}
 	q := w.model.Clip().Cues[index]
 	if !w.chooseTarget(q.Target) {
-		w.message("Bind this cue's target in the Stage section")
+		w.message(w.messages().Label("editor.anim.bindThisCueSTargetInThe", "Bind this cue's target in the Stage section"))
 		return
 	}
 	t := w.currentTarget()
 	i := slices.IndexFunc(t.Events, func(e Event) bool { return e.Component == q.Component && e.Name == q.Event })
 	if i < 0 {
-		w.message("This component event is missing on the preview target")
+		w.message(w.messages().Label("editor.anim.thisComponentEventIsMissingOnThe", "This component event is missing on the preview target"))
 		w.changed()
 		return
 	}
@@ -131,6 +132,6 @@ func (w *Workspace) recordCue(index int) {
 		q = w.model.Clip().Cues[index]
 		w.inspector.cue = index
 		w.timeline.sel = timelineSelection{kind: "cue", index: index, from: q.Time, to: q.Time}
-		w.message(fmt.Sprintf("%s at %.4g s. Cues run only in Play.", q.Event, q.Time))
+		w.message(w.messages().FormatLabel("editor.animUI.cueOnlyPlay", "{event} at {time} s. Cues run only in Play.", localization.Args{"event": q.Event, "time": fmt.Sprintf("%.4g", q.Time)}))
 	}
 }

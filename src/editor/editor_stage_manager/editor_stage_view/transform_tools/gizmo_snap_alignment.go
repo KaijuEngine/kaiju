@@ -157,7 +157,7 @@ func (s *gizmoSnap) draw(c *gizmoCanvas, f *gizmoFrame) {
 		if s.aligning {
 			label += "XYZ"[axis:axis+1] + " "
 		}
-		label += guide.label
+		label += c.featureLabel(guide.label)
 	}
 	if label == "" {
 		return
@@ -175,7 +175,7 @@ func (s *gizmoSnap) draw(c *gizmoCanvas, f *gizmoFrame) {
 				}
 			}
 		}
-		label = "Near  " + label
+		label = c.messages().Label("editor.stage.ui.near", "Near") + "  " + label
 	}
 	c.label(f.cursor.Add(matrix.Vec2{0, 52}), label, tint)
 }

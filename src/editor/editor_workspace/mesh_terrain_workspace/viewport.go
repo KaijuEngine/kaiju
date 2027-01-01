@@ -4,6 +4,7 @@ package mesh_terrain_workspace
 
 import (
 	"fmt"
+	"kaijuengine.com/localization"
 	"log/slog"
 	"slices"
 
@@ -308,7 +309,7 @@ func (v *terrainViewport) refresh() {
 		pickMesh = region.mesh
 	}
 	if err := v.picker.sync(&pickMesh); err != nil {
-		w.status(err.Error())
+		w.status(w.terrainDiagnostic(err))
 		return
 	}
 	if region != nil {
@@ -317,11 +318,11 @@ func (v *terrainViewport) refresh() {
 	v.lastCursor = brushCursor{}
 	if bounds, ok := v.picker.tree.Bounds(); ok {
 		d := bounds.Max.Subtract(bounds.Min)
-		v.overview = fmt.Sprintf("Width %.2f    Height %.2f    Depth %.2f", d[0], d[1], d[2])
+		v.overview = w.messages().FormatLabel("editor.terrain.report.size", "Width {x}    Height {y}    Depth {z}", localization.Args{"x": fmt.Sprintf("%.2f", d[0]), "y": fmt.Sprintf("%.2f", d[1]), "z": fmt.Sprintf("%.2f", d[2])})
 	} else if region != nil {
-		v.overview = "No faces remain in this region. Choose Show all to reset."
+		v.overview = w.messages().Label("editor.terrain.noFacesRemainInThisRegionChoose", "No faces remain in this region. Choose Show all to reset.")
 	} else {
-		v.overview = "Click the grid to place the first surface."
+		v.overview = w.messages().Label("editor.terrain.clickTheGridToPlaceTheFirst", "Click the grid to place the first surface.")
 	}
 	if v.drag == nil {
 		v.inspect(v.overview)
@@ -336,7 +337,7 @@ func (v *terrainViewport) refresh() {
 		display.Environment.Color = matrix.Vec3{.14, .165, .195}
 		display.Grid.Visible = len(s.Mesh.Indices) == 0
 		if err := v.view.SetViewportDisplay(display, rendering.GridXZ, 0); err != nil {
-			w.status(err.Error())
+			w.status(w.terrainDiagnostic(err))
 		}
 	}
 	if w.op.Tool == "inspect" {
@@ -355,10 +356,10 @@ func (v *terrainViewport) refresh() {
 func (v *terrainViewport) inspect(text string) {
 	if v.mode == clusters && v.view != nil {
 		if v.cook.pending != nil {
-			text = "Building virtualized geometry..."
+			text = terrainFeedback(v.w.messages(), "Building virtualized geometry...")
 		} else if len(v.cook.drawings) > 0 {
 			stats := v.view.GeometryStats()
-			text = fmt.Sprintf("%d clusters    %d triangles    %d / %d pages resident", stats.Clusters, stats.Triangles, stats.ResidentPages, stats.TotalPages)
+			text = v.w.messages().FormatLabel("editor.terrain.report.clusters", "{n} clusters    {tri} triangles    {pages} / {total} pages resident", localization.Args{"n": stats.Clusters, "tri": stats.Triangles, "pages": stats.ResidentPages, "total": stats.TotalPages})
 		}
 	}
 	if text != v.readout {

@@ -227,7 +227,7 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		w.spawnMesh(cc, hit)
 	case content_database.Terrain:
 		if _, err := editor_workspace.DropMeshTerrain(w.ed, cc, hit); err != nil {
-			slog.Error("Could not place terrain: "+err.Error(), "id", cc.Id())
+			slog.Error(w.messages().Label("editor.stage.ui.terrain", "Could not place terrain"), "id", cc.Id(), "error", err)
 		}
 	case content_database.Template:
 		w.spawnTemplate(cc, hit)
@@ -365,10 +365,10 @@ func (w *StageWorkspace) requestOpenStage(id, entity string) {
 	if w.ed.History().HasPendingChanges() {
 		w.ed.BlurInterface()
 		confirm_prompt.Show(w.Host, confirm_prompt.Config{
-			Title:       "Discard changes",
-			Description: "You have unsaved changes to your stage, would you like to discard them and load the selected stage?",
-			ConfirmText: "Yes",
-			CancelText:  "No",
+			Title:       w.messages().Label("editor.discard", "Discard changes"),
+			Description: w.messages().Label("editor.stage.discardPrompt", "You have unsaved changes to your stage, would you like to discard them and load the selected stage?"),
+			ConfirmText: w.messages().Label("editor.yes", "Yes"),
+			CancelText:  w.messages().Label("editor.no", "No"),
 			OnConfirm: func() {
 				w.ed.FocusInterface()
 				w.loadStage(id, entity)

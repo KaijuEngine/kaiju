@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 // The destination controls are independent of the current pose target.
@@ -51,16 +52,16 @@ func (w *Workspace) refreshRebind() {
 		for i, t := range tracks {
 			t.Keys = nil
 			state.channels[i] = t
-			source.AddOption(fmt.Sprintf("%d  %s", i, timelineTrackLabel(t)), strconv.Itoa(i))
+			source.AddOption(fmt.Sprintf("%d  %s", i, w.timelineTrackLabel(t)), strconv.Itoa(i))
 		}
 	}
 	state.source = w.selected
 	source.PickOptionWithoutEvent(w.selected)
 	source.SetDisabled(len(tracks) == 0)
 	if len(tracks) == 0 {
-		source.Caption().SetText("No tracks yet")
+		source.Caption().SetText(w.messages().Label("editor.anim.noTracksYet", "No tracks yet"))
 	} else if w.selected < 0 {
-		source.Caption().SetText("Choose a track")
+		source.Caption().SetText(w.messages().Label("editor.anim.chooseATrack", "Choose a track"))
 	}
 	target := w.el("rebindTarget").UI.ToSelect()
 	if first != state.first || changed {
@@ -69,7 +70,7 @@ func (w *Workspace) refreshRebind() {
 		for _, t := range w.targets {
 			name := t.Slot
 			if name == "" {
-				name = "self"
+				name = w.messages().Label("editor.animUI.self", "Self")
 			}
 			target.AddOption(name, t.Slot)
 		}
@@ -83,7 +84,7 @@ func (w *Workspace) refreshRebind() {
 	target.PickOptionWithoutEvent(index)
 	target.SetDisabled(w.selected < 0)
 	if w.selected >= 0 && index < 0 {
-		target.Caption().SetText("Choose a target")
+		target.Caption().SetText(w.messages().Label("editor.anim.chooseATarget", "Choose a target"))
 	}
 	w.refreshRebindFields()
 }
@@ -121,7 +122,7 @@ func (w *Workspace) refreshRebindFields() {
 		for _, f := range t.Fields {
 			ch := f.Channel
 			ch.Target = ""
-			picker.AddOption(timelineTrackLabel(ch), rebindFieldName(ch))
+			picker.AddOption(w.timelineTrackLabel(ch), rebindFieldName(ch))
 		}
 		picker.PickOptionByLabelWithoutEvent(rebindFieldName(w.model.Clip().Tracks[w.selected]))
 		if old != "" && t.Slot != w.model.Clip().Tracks[w.selected].Target {
@@ -130,7 +131,7 @@ func (w *Workspace) refreshRebindFields() {
 	}
 	picker.SetDisabled(t == nil)
 	if t != nil && picker.Value() == "" {
-		picker.Caption().SetText("Choose a channel")
+		picker.Caption().SetText(w.messages().Label("editor.anim.chooseAChannel", "Choose a channel"))
 	}
 	w.refreshRebindMode()
 }
@@ -160,7 +161,7 @@ func (w *Workspace) refreshRebindMode() {
 func (w *Workspace) rebindTrack() {
 	dst, ok := w.rebindChannel()
 	if !ok {
-		w.message("Choose a track, target and channel")
+		w.message(w.messages().Label("editor.anim.chooseATrackTargetAndChannel", "Choose a track, target and channel"))
 		return
 	}
 	dst.Mode = w.el("rebindMode").UI.ToSelect().Value()
@@ -171,7 +172,7 @@ func (w *Workspace) rebindTrack() {
 	}
 	if w.edit(ops...) {
 		w.selectTrack(w.selected)
-		w.message("Rebound to " + timelineTrackLabel(dst) + " with the original key values")
+		w.message(w.messages().FormatLabel("editor.animUI.rebound", "Rebound to {channel} with the original key values", localization.Args{"channel": w.timelineTrackLabel(dst)}))
 	}
 }
 
@@ -193,7 +194,9 @@ func (w *Workspace) rebindOps(i int, dst animation.Track, schema func(string) (c
 		for j, other := range c.Tracks {
 			if j != i && other.Target != dst.Target && w.links[other.Target] == id &&
 				other.Component == dst.Component && other.Property == dst.Property && other.Axis == dst.Axis {
-				return nil, fmt.Errorf("track %d already controls this channel through another target", j)
+				return nil, &displayError{fmt.Errorf("track %d already controls this channel through another target", j), func(w *Workspace) string {
+					return w.messages().FormatLabel("editor.animUI.error.TrackTrackAlreadyControlsThisChannelThroughAnotherTarget", "track {track} already controls this channel through another target", localization.Args{"track": j})
+				}}
 			}
 		}
 	}

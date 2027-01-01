@@ -21,7 +21,7 @@ func TestComponentChoicesKeepBindingKeysSeparate(t *testing.T) {
 		{RegisterKey: "camera-alias", Name: "CameraEntityData", PkgPath: "kaijuengine.com/engine_entity_data/camera"},
 		luaScript("spin-right", "src/right.component.lua"),
 	}
-	choices := componentChoices(all)
+	choices := componentChoices(nil, all)
 	if len(choices) != 4 || choices[0] != (componentChoice{"camera-alias", "CameraEntityData"}) ||
 		choices[1] != (componentChoice{"spin-go", "Spinner (Go)"}) {
 		t.Fatalf("unexpected choices: %+v", choices)
@@ -34,7 +34,7 @@ func TestComponentChoicesKeepBindingKeysSeparate(t *testing.T) {
 		}
 	}
 	all[0].Metadata = `{"name":"Rotor","luaFields":[],"version":1}`
-	if got := componentChoices(all[:1])[0]; got != (componentChoice{"spin-left", "Rotor (Lua)"}) {
+	if got := componentChoices(nil, all[:1])[0]; got != (componentChoice{"spin-left", "Rotor (Lua)"}) {
 		t.Fatalf("renamed script should retain its binding key: %+v", got)
 	}
 }

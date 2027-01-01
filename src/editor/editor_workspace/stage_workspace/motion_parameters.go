@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
 	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -126,7 +127,7 @@ func (dui *WorkspaceDetailsUI) motionParameterRows(g *entity_data_binding.Entity
 		label := row.Children[0]
 		label.UI.Show()
 		label.InnerLabel().SetText(p.Name)
-		help := fmt.Sprintf("Override %s on this entity. Reset to inherit %v from the Motion asset.", p.Type, p.Default)
+		help := row.UI.Host().Messages.FormatLabel("editor.stage.ui.motionHelp", "Override {type} on this entity. Reset to inherit {value} from the Motion asset.", localization.Args{"type": p.Type, "value": p.Default})
 		switch p.Type {
 		case "color":
 			row.Children[6].UI.Show()
@@ -134,9 +135,9 @@ func (dui *WorkspaceDetailsUI) motionParameterRows(g *entity_data_binding.Entity
 			dui.showParameterInputs(row.Children[1])
 		default:
 			row.SetAttribute("data-motion", "obsolete")
-			help = "The Motion asset no longer declares this parameter. Reset to remove its override."
+			help = row.UI.Host().Messages.Label("editor.stage.ui.motionRemoved", "The Motion asset no longer declares this parameter. Reset to remove its override.")
 		}
-		row.Children[len(row.Children)-1].SetAttribute("title", "Restore Motion default")
+		row.Children[len(row.Children)-1].SetAttribute("title", row.UI.Host().Messages.Label("editor.stage.restoreMotion", "Restore Motion default"))
 		dui.bindProperty(row, help)
 	}
 	refresh := func() {

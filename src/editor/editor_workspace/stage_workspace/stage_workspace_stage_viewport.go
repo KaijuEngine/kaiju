@@ -20,6 +20,20 @@ type viewportCaption struct {
 	back  *ui.Panel
 }
 
+func (w *StageWorkspace) viewportLabel(kind editor_stage_view.StageViewportKind) string {
+	switch kind {
+	case editor_stage_view.StageViewportPerspective:
+		return w.Host.Messages.Label("editor.perspective", kind.Label())
+	case editor_stage_view.StageViewportTop:
+		return w.Host.Messages.Label("editor.topView", kind.Label())
+	case editor_stage_view.StageViewportSide:
+		return w.Host.Messages.Label("editor.sideView", kind.Label())
+	case editor_stage_view.StageViewportFront:
+		return w.Host.Messages.Label("editor.frontView", kind.Label())
+	}
+	return kind.Label()
+}
+
 func newViewportCaption(m *ui.Manager, text string) viewportCaption {
 	// Glyph edges blend against the same opaque surface across bright skies,
 	// dark scenes and the grid. Leave viewport input with the camera.
@@ -98,7 +112,8 @@ func (v *stageWorkspaceStageViewport) init(w *StageWorkspace) {
 		viewport.Base().ToPanel().AllowClickThrough()
 		v.viewports[kind] = viewport
 
-		v.captions[kind] = newViewportCaption(uiMan, kind.Label())
+		caption := w.viewportLabel(kind)
+		v.captions[kind] = newViewportCaption(uiMan, caption)
 		v.geometry[kind] = newGeometryOverlay(w, kind)
 	}
 	v.bind(w.stageView)

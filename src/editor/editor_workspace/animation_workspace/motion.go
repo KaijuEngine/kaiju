@@ -52,7 +52,7 @@ func (w *Workspace) motionFuncs() map[string]func(*document.Element) {
 			m.path = !m.path
 			w.changed()
 			if m.path {
-				w.message("Drag a path dot to key its pose. Shift-click to pick a point under the gizmo.")
+				w.message(w.messages().Label("editor.anim.dragAPathDotToKeyIts", "Drag a path dot to key its pose. Shift-click to pick a point under the gizmo."))
 			}
 		},
 		"motionGhost": func(*document.Element) { m.ghosts = !m.ghosts; w.changed() },
@@ -61,7 +61,7 @@ func (w *Workspace) motionFuncs() map[string]func(*document.Element) {
 			for i, id := range []string{"pointX", "pointY", "pointZ"} {
 				v, err := animParse(w.el(id).UI.ToInput().Text())
 				if err != nil || math.Abs(v) > math.MaxFloat32 {
-					w.message("Enter a finite local point")
+					w.message(w.messages().Label("editor.anim.enterAFiniteLocalPoint", "Enter a finite local point"))
 					w.changed()
 					return
 				}

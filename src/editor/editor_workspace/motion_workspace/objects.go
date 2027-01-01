@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -57,7 +58,7 @@ func (w *Workspace) addMotion(_ *element) {
 			w.setMode("design")
 			if kind == "group" {
 				w.scope = id
-				w.message("Adding inside " + id)
+				w.message(w.messages().FormatLabel("editor.animUI.inside", "Adding inside {object}", localization.Args{"object": id}))
 			}
 		}
 	}
@@ -72,7 +73,7 @@ func (w *Workspace) addMotion(_ *element) {
 }
 func (w *Workspace) filter(key, id string) {
 	if w.proposal != nil {
-		w.message("Finish reviewing before changing visibility or locks")
+		w.message(w.messages().Label("editor.motion.finishReviewingBeforeChangingVisibilityOrLocks", "Finish reviewing before changing visibility or locks"))
 		return
 	}
 	w.canvas.owners = nil
@@ -163,7 +164,7 @@ func (w *Workspace) refreshObjects() {
 }
 func (w *Workspace) objectAction(action string) {
 	if w.proposal != nil && action != "next" && action != "prev" && action != "root" && action != "out" && action != "into" {
-		w.message("Finish reviewing before editing")
+		w.message(w.messages().Label("editor.motion.finishReviewingBeforeEditing", "Finish reviewing before editing"))
 		return
 	}
 	switch action {
@@ -202,7 +203,7 @@ func (w *Workspace) objectAction(action string) {
 	switch action {
 	case "into":
 		if w.shape(id)["type"] != "group" {
-			w.message("Select a group first")
+			w.message(w.messages().Label("editor.motion.selectAGroupFirst", "Select a group first"))
 			return
 		}
 		w.scope = id
@@ -216,7 +217,7 @@ func (w *Workspace) objectAction(action string) {
 			err = w.reparent(id, w.el("moParent").UI.ToSelect().Value())
 		}
 		if err != nil {
-			w.message(err.Error())
+			w.message(w.errorText(err))
 		}
 		return
 	case "group", "back", "front":
@@ -228,7 +229,7 @@ func (w *Workspace) objectAction(action string) {
 		if action == "group" {
 			for _, sid := range w.selection {
 				if parent != w.parents[sid] {
-					w.message("Group objects with a common parent")
+					w.message(w.messages().Label("editor.motion.groupObjectsWithACommonParent", "Group objects with a common parent"))
 					return
 				}
 			}
@@ -258,7 +259,7 @@ func (w *Workspace) objectAction(action string) {
 			}
 			if current != order {
 				if _, bound := w.shape(id)["order"].(fields); bound {
-					w.message("Change the bound order in Inputs")
+					w.message(w.messages().Label("editor.motion.changeTheBoundOrderInInputs", "Change the bound order in Inputs"))
 					return
 				}
 				edits = append(edits, edit{Op: "shape.update", ID: id, Values: fields{"order": order}})
@@ -351,7 +352,7 @@ func (w *Workspace) showParents(id string) {
 	}
 	sel := w.el("moParent").UI.ToSelect()
 	sel.ClearOptions()
-	sel.AddOption("Root", "")
+	sel.AddOption(w.messages().Label("editor.motion.root", "Root"), "")
 	selected, count := 0, 1
 	walkShapes(w.source["shapes"], "", func(s fields, _ string) {
 		parent := str(s["id"])
@@ -408,7 +409,9 @@ func (w *Workspace) ungroup() error {
 	}
 	for k, neutral := range map[string]string{"rotation": "0", "scale": "[1,1]", "opacity": "1", "clip": "", "order": "0"} {
 		if s[k] != nil && fieldText(s[k]) != neutral {
-			return fmt.Errorf("reset group %s before ungrouping or move children individually", k)
+			return &displayError{fmt.Errorf("reset group %s before ungrouping or move children individually", k), func(w *Workspace) string {
+				return w.messages().FormatLabel("editor.animUI.motionError.ResetGroupFieldBeforeUngroupingOrMoveChildrenIndividually", "reset group {field} before ungrouping or move children individually", localization.Args{"field": w.motionLabel(k)})
+			}}
 		}
 	}
 	x, err := canvasShiftNumber(s["x"], 0)

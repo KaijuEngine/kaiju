@@ -6,6 +6,7 @@ import (
 	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -178,12 +179,12 @@ func (w *Workspace) handleVolumeInput() {
 	if m.Pressed(hid.MouseButtonLeft) {
 		resize := k.HasShift()
 		if resize && !radial(l.Emission.Shape) {
-			w.message("Resize paths and surfaces in Spawn")
+			w.message(w.Host.Messages.Label("editor.vfx.resizePathsAndSurfacesInSpawn", "Resize paths and surfaces in Spawn"))
 			return
 		}
 		for _, b := range l.Bindings {
 			if !resize && b.Target == "offset" {
-				w.message("Offset is driven by " + b.Parameter)
+				w.message(w.Host.Messages.FormatLabel("editor.vfx.status.offset", "Offset is driven by {parameter}", localization.Args{"parameter": b.Parameter}))
 				return
 			}
 		}

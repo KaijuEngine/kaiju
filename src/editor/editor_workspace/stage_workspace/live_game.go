@@ -60,7 +60,7 @@ func (w *StageWorkspace) LiveGameStatus() map[string]any {
 	if state == "" {
 		state = "off"
 	}
-	return map[string]any{"state": state, "jobId": p.job, "width": p.last.width, "height": p.last.height, "frame": p.last.Frame, "guides": p.guides, "camera": p.last.Camera, "error": p.message, "navigation": w.LiveNavigationEnabled(), "navigationStatus": w.LiveNavigationLabel(), "navigationStats": p.last.liveStats}
+	return map[string]any{"state": state, "jobId": p.job, "width": p.last.width, "height": p.last.height, "frame": p.last.Frame, "guides": p.guides, "camera": p.last.Camera, "error": p.message, "navigation": w.LiveNavigationEnabled(), "navigationStatus": w.liveNavigationLabel(nil), "navigationStats": p.last.liveStats}
 }
 func (w *StageWorkspace) ToggleLiveGuides() { w.live.guides = !w.live.guides }
 func (w *StageWorkspace) WaitForLiveGame(id string, ready func() (mcp.Handler, error)) {
@@ -309,7 +309,7 @@ func (w *StageWorkspace) presentLiveGame(f gameFrame) error {
 		p.caption.SetBGColor(matrix.Color{.06, .07, .09, 1})
 		p.caption.SetColor(matrix.Color{.5, 1, .9, 1})
 	}
-	p.caption.SetText(fmt.Sprintf("LIVE GAME    %d × %d", f.width, f.height))
+	p.caption.SetText(fmt.Sprintf("%s    %d × %d", w.messages().Label("editor.stage.ui.liveGame", "LIVE GAME"), f.width, f.height))
 	v := float32(height) / liveEdge
 	p.image.Base().ShaderData().UVs = matrix.Vec4{0, matrix.Float(1 - v), matrix.Float(float32(width) / liveEdge), matrix.Float(v)}
 	return nil

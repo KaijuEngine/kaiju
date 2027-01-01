@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 )
 
@@ -18,7 +19,7 @@ func (w *Workspace) setAutoKey(on bool) {
 	w.setMode("design")
 	if on {
 		w.pause()
-		w.message("Auto Key on   •   Move, rotate or scale to record the current frame")
+		w.message(w.messages().Label("editor.motion.autoKeyOnMoveRotateOrScale", "Auto Key on   •   Move, rotate or scale to record the current frame"))
 	}
 }
 
@@ -39,7 +40,9 @@ func (w *Workspace) sampledValue(id, property string) (any, error) {
 	}
 	obj, _ := c.pose[id].(fields)
 	if obj == nil {
-		return nil, fmt.Errorf("no sampled pose for %s", id)
+		return nil, &displayError{fmt.Errorf("no sampled pose for %s", id), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.NoSampledPoseForObject", "no sampled pose for {object}", localization.Args{"object": id})
+		}}
 	}
 	// Snapshots use engine floats. The editing layer uses JSON numbers.
 	val := obj[property]
@@ -67,7 +70,9 @@ func (w *Workspace) sampledValue(id, property string) (any, error) {
 	case fields:
 		return nil, errors.New("key a solid color or animate a parent instead")
 	case nil:
-		return nil, fmt.Errorf("%s has no %s", id, property)
+		return nil, &displayError{fmt.Errorf("%s has no %s", id, property), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.ObjectHasNoField", "{object} has no {field}", localization.Args{"object": id, "field": w.motionLabel(property)})
+		}}
 	}
 	return val, nil
 }
@@ -169,7 +174,9 @@ func (w *Workspace) keyAt(id, property string, value any) error {
 func (w *Workspace) recordKeys(id, property string, value any, ordinal int) ([]edit, int, error) {
 	s := w.shape(id)
 	if s == nil {
-		return nil, 0, fmt.Errorf("unknown object %q", id)
+		return nil, 0, &displayError{fmt.Errorf("unknown object %q", id), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.UnknownObjectObject", "unknown object {object}", localization.Args{"object": fmt.Sprintf("%q", id)})
+		}}
 	}
 	if f := w.trackAt(id, "follow"); f != nil && (property == "position" || property == "x" || property == "y" || property == "rotation" && f["orient"] == true) {
 		return nil, 0, errors.New("edit the follow path or animate a parent instead")
@@ -187,7 +194,9 @@ func (w *Workspace) recordKeys(id, property string, value any, ordinal int) ([]e
 				v = []any{nil, nil}
 			}
 			if len(v) != 2 {
-				return nil, 0, fmt.Errorf("%s requires a pair", pair)
+				return nil, 0, &displayError{fmt.Errorf("%s requires a pair", pair), func(w *Workspace) string {
+					return w.messages().FormatLabel("editor.animUI.motionError.FieldRequiresAPair", "{field} requires a pair", localization.Args{"field": w.motionLabel(pair)})
+				}}
 			}
 			left, idx, err := w.recordChannel(id, x, v[0], ordinal)
 			if err != nil {
@@ -281,7 +290,9 @@ func channelSourceError(s fields, property string) error {
 		}
 	}
 	if keyBound(v) {
-		return fmt.Errorf("%s uses an input • unlink it or animate a parent group", property)
+		return &displayError{fmt.Errorf("%s uses an input • unlink it or animate a parent group", property), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.motionError.FieldUsesAnInputUnlinkItOrAnimateA", "{field} uses an input • unlink it or animate a parent group", localization.Args{"field": w.motionLabel(property)})
+		}}
 	}
 	return nil
 }

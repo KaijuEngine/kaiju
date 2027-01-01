@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/localization"
 )
 
 const ID = "animation"
@@ -99,6 +100,14 @@ func (w *Workspace) el(id string) *document.Element {
 	return e
 }
 
+// Headless tools and standalone previews may have no message catalog.
+func (w *Workspace) messages() *localization.Messages {
+	if w.Host == nil {
+		return nil
+	}
+	return w.Host.Messages
+}
+
 func (w *Workspace) message(s string) {
 	e := w.el("animationStatus")
 	e.InnerLabel().SetText(s)
@@ -106,7 +115,7 @@ func (w *Workspace) message(s string) {
 }
 func (w *Workspace) fail(err error) {
 	slog.Warn("Animation workspace", "error", err)
-	w.message(err.Error())
+	w.message(w.errorText(err))
 }
 
 func (w *Workspace) Open() {
@@ -221,7 +230,7 @@ func (w *Workspace) Undo() {
 		w.playing = false
 		w.inspector.cue = -1
 		w.changed()
-		w.message("Undone")
+		w.message(w.messages().Label("editor.anim.undone", "Undone"))
 	}
 }
 func (w *Workspace) Redo() {
@@ -230,7 +239,7 @@ func (w *Workspace) Redo() {
 		w.playing = false
 		w.inspector.cue = -1
 		w.changed()
-		w.message("Redone")
+		w.message(w.messages().Label("editor.anim.redone", "Redone"))
 	}
 }
 
@@ -276,9 +285,9 @@ func (w *Workspace) jumpTo(e *document.Element) {
 }
 
 func (w *Workspace) refreshTransport() {
-	label := "Play"
+	label := w.messages().Label("editor.anim.play", "Play")
 	if w.playing {
-		label = "Pause"
+		label = w.messages().Label("editor.anim.pause", "Pause")
 	}
 	w.el("playClip").InnerLabel().SetText(label)
 	for id, on := range map[string]bool{
@@ -288,6 +297,9 @@ func (w *Workspace) refreshTransport() {
 		e := w.el(id)
 		if e.HasClass("active") != on {
 			classes := []string{"hint"}
+			if e.HasClass("icon") {
+				classes = append(classes, "icon")
+			}
 			if on {
 				classes = append(classes, "active")
 			}
@@ -307,7 +319,9 @@ func animNumber(n float64) string { return strconv.FormatFloat(n, 'g', -1, 64) }
 func animParse(s string) (float64, error) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0, fmt.Errorf("expected a finite number, got %q", s)
+		return 0, &displayError{fmt.Errorf("expected a finite number, got %q", s), func(w *Workspace) string {
+			return w.messages().FormatLabel("editor.animUI.error.ExpectedAFiniteNumberGotValue", "expected a finite number, got {value}", localization.Args{"value": fmt.Sprintf("%q", s)})
+		}}
 	}
 	return v, nil
 }

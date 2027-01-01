@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/editor/mesh_terrain/publish"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/localization"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
@@ -88,7 +89,7 @@ func terrainMaterial(h *engine.Host, id string) (*rendering.Material, rendering.
 		}
 	}
 	if data == nil || data.SkinningHeader() != nil {
-		return nil, nil, fmt.Errorf("terrain needs a static material, got %q", id)
+		return nil, nil, localization.Errorf("terrain needs a static material, got %q", id)
 	}
 	return mat, data, nil
 }
@@ -175,7 +176,7 @@ func (v *terrainViewport) showSurface(preview *mesh_terrain.Mesh) {
 		if s.Doc.OutputChannels != "" {
 			compiled, err := s.Doc.BuildProfile().PrepareColors(*preview)
 			if err != nil {
-				v.w.status(err.Error())
+				v.w.status(v.w.terrainDiagnostic(err))
 			} else {
 				preview = &compiled
 			}
@@ -201,7 +202,7 @@ func (v *terrainViewport) showSurface(preview *mesh_terrain.Mesh) {
 	if err := v.surface.upload(v.w.Host, verts, indices, material); err != nil {
 		// Keep invalid asset references visible to the artist while preserving
 		// access to the shape and the tools needed to repair the document.
-		v.w.status(err.Error())
+		v.w.status(v.w.terrainDiagnostic(err))
 		if err := v.surface.upload(v.w.Host, verts, indices, assets.MaterialDefinitionBasic); err != nil {
 			v.surface.clear(v.w.Host)
 		}
@@ -222,7 +223,7 @@ func (v *terrainViewport) showWater(bodies []mesh_terrain.WaterSurface) {
 		b := &bodies[i]
 		if err := v.waters[i].upload(h, publish.Vertices(&b.Mesh), b.Mesh.Indices, cmp.Or(b.Material, assets.MaterialDefinitionPBROpaque)); err != nil {
 			v.waters[i].clear(h)
-			v.w.status(err.Error())
+			v.w.status(v.w.terrainDiagnostic(err))
 		}
 	}
 }
@@ -334,17 +335,17 @@ func (v *terrainViewport) showPlants() {
 		species := s.Doc.Foliage[i]
 		mesh, err := doc.PreviewMesh(h.MeshCache(), species.Mesh)
 		if err != nil {
-			v.w.status(err.Error())
+			v.w.status(v.w.terrainDiagnostic(err))
 			continue
 		}
 		id, err := doc.TerrainMaterial(species.Material)
 		if err != nil {
-			v.w.status(err.Error())
+			v.w.status(v.w.terrainDiagnostic(err))
 			continue
 		}
 		mat, data, err := terrainMaterial(h, id)
 		if err != nil {
-			v.w.status(err.Error())
+			v.w.status(v.w.terrainDiagnostic(err))
 			continue
 		}
 		draw := rendering.Drawing{Mesh: mesh, Material: mat, ShaderData: data, Layer: rendering.RenderLayerTerrainPreview, SkipShadows: true}

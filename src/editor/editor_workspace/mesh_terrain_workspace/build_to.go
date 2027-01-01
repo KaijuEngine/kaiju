@@ -3,6 +3,7 @@ package mesh_terrain_workspace
 import (
 	"errors"
 	"fmt"
+	"kaijuengine.com/localization"
 )
 
 // A Build To view shares the trial display and its save/publish guards, but
@@ -44,19 +45,19 @@ func (w *Workspace) buildTo(action string) error {
 	w.preview, w.stackBuild = preview, &measure
 	w.trialControls()
 	w.highlight("buildBounds", w.buildBounds)
-	target := fmt.Sprintf("Layer %d", measure.Layer)
+	target := w.messages().FormatLabel("editor.terrain.report.layer", "Layer {id}", localization.Args{"id": measure.Layer})
 	if measure.Operation != 0 {
-		target += fmt.Sprintf(", operation %d", measure.Operation)
+		target += w.messages().FormatLabel("editor.terrain.report.operation", ", operation {id}", localization.Args{"id": measure.Operation})
 	}
 	if measure.Muted {
-		target = fmt.Sprintf("Muted operation %d", measure.Operation)
+		target = w.messages().FormatLabel("editor.terrain.report.muted", "Muted operation {id}", localization.Args{"id": measure.Operation})
 	}
-	w.label("buildReport", fmt.Sprintf("%s    %.2f ms    %d sections", target, measure.Milliseconds, len(measure.Sections)))
-	w.el("buildReport").SetAttribute("title", fmt.Sprintf("%d affected faces. Sections %v. Bounds %v to %v.", measure.ChangedFaces, measure.Sections, measure.Min, measure.Max))
+	w.label("buildReport", w.messages().FormatLabel("editor.terrain.report.build", "{target}    {time} ms    {count} sections", localization.Args{"target": target, "time": fmt.Sprintf("%.2f", measure.Milliseconds), "count": len(measure.Sections)}))
+	w.el("buildReport").SetAttribute("title", w.messages().FormatLabel("editor.terrain.report.details", "{count} affected faces. Sections {sections}. Bounds {min} to {max}.", localization.Args{"count": measure.ChangedFaces, "sections": measure.Sections, "min": measure.Min, "max": measure.Max}))
 	w.view.refresh()
-	status := fmt.Sprintf("%s affected %d faces. Choose Full stack to return.", target, measure.ChangedFaces)
+	status := w.messages().FormatLabel("editor.terrain.report.affected", "{target} affected {count} faces. Choose Full stack to return.", localization.Args{"target": target, "count": measure.ChangedFaces})
 	if measure.ScatterWarning != "" {
-		status += " Foliage unavailable. " + measure.ScatterWarning
+		status += w.messages().FormatLabel("editor.terrain.report.foliage", " Foliage unavailable. {reason}", localization.Args{"reason": measure.ScatterWarning})
 	}
 	w.status(status)
 	return nil

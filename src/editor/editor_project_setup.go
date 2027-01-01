@@ -54,7 +54,7 @@ func (ed *Editor) retryNewProjectOverlay(err error) {
 	}
 	ed.projectSelected = false
 	cfg := ed.projectSelectConfig()
-	cfg.Error = err.Error()
+	cfg.Error = ed.host.Messages.Label("editor.noProject", "Could not open the project.") + " " + err.Error()
 	new_project.Show(ed.host, cfg)
 }
 
@@ -62,6 +62,7 @@ func (ed *Editor) retryNewProjectOverlay(err error) {
 // overlay, wiring the first-time popups checkbox to the persisted settings.
 func (ed *Editor) projectSelectConfig() new_project.Config {
 	return new_project.Config{
+		Language: ed.settings.Language, OnLanguage: ed.changeLauncherLanguage,
 		OnUpdates:      ed.showUpdates,
 		OnCreate:       ed.createProject,
 		OnOpen:         ed.openProject,
@@ -160,19 +161,19 @@ func (ed *Editor) openProject(path string, closeFunc func()) {
 			kb := &ed.host.Window.Keyboard
 			forceRefresh := ed.pluginTrial == nil && (kb.HasShift() || kb.HasCtrlOrMeta())
 			if projectVersion != EditorVersion || !hasEngineSource || forceRefresh {
-				title := "Upgrade project"
-				description := "Refresh stock content and update managed projects to this editor's SDK? Existing embedded and custom engine sources will be preserved. Back up your project before continuing."
-				cancelMsg := "Project upgrade refused, unable to open project"
+				title := ed.dialogMessages().Label("editor.dialog.upgrade", "Upgrade project")
+				description := ed.dialogMessages().Label("editor.dialog.upgradeDescription", "Refresh stock content and update managed projects to this editor's SDK? Existing embedded and custom engine sources will be preserved. Back up your project before continuing.")
+				cancelMsg := ed.dialogMessages().Label("editor.dialog.refused", "Project upgrade refused, unable to open project")
 				if !hasEngineSource {
-					title = "Restore embedded engine"
-					description = "The project's kaiju folder is missing. Restore the embedded engine and refresh stock content?"
-					cancelMsg = "Engine source import refused, unable to open project"
+					title = ed.dialogMessages().Label("editor.dialog.restoreEngine", "Restore embedded engine")
+					description = ed.dialogMessages().Label("editor.dialog.restoreDescription", "The project's kaiju folder is missing. Restore the embedded engine and refresh stock content?")
+					cancelMsg = ed.dialogMessages().Label("editor.dialog.restoreRefused", "Engine source import refused, unable to open project")
 				}
 				confirm_prompt.Show(ed.host, confirm_prompt.Config{
 					Title:       title,
 					Description: description,
-					ConfirmText: "Yes",
-					CancelText:  "Cancel",
+					ConfirmText: ed.dialogMessages().Label("editor.yes", "Yes"),
+					CancelText:  ed.dialogMessages().Label("editor.cancel", "Cancel"),
 					OnConfirm: func() {
 						go func() {
 							err := ed.project.TryUpgrade()
