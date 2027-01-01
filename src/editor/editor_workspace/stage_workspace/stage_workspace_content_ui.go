@@ -704,12 +704,6 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 					},
 				}}, options...)
 			}
-			if cc.Config.Type == (content_database.Kui{}).TypeName() {
-				options = append(options, context_menu.ContextMenuOption{
-					Label: "Open in UI Studio",
-					Call:  func() { w.ed.Events().OnRequestOpenUI.Execute(id) },
-				})
-			}
 			if supportsModelLayout(cc) {
 				if len(cc.Config.Mesh.SceneNames) > 1 {
 					for i, name := range cc.Config.Mesh.SceneNames {

@@ -17,8 +17,23 @@ type contentMenuTestEditor struct {
 	events editor_events.EditorEvents
 	cache  *content_database.Cache
 	blurs  int
+	views  map[string]*shelfAssetWorkspace
+	active string
 }
 
+type shelfAssetWorkspace struct {
+	editor_workspace.Workspace
+	name, opened string
+}
+
+func (v *shelfAssetWorkspace) DisplayName() string { return v.name }
+func (v *shelfAssetWorkspace) OpenAsset(id string) { v.opened = id }
+
+func (e *contentMenuTestEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
+	v, ok := e.views[id]
+	return v, ok
+}
+func (e *contentMenuTestEditor) SelectWorkspace(id string) error     { e.active = id; return nil }
 func (e *contentMenuTestEditor) Events() *editor_events.EditorEvents { return &e.events }
 func (e *contentMenuTestEditor) Cache() *content_database.Cache      { return e.cache }
 func (e *contentMenuTestEditor) BlurInterface()                      { e.blurs++ }
@@ -27,7 +42,6 @@ func (e *contentMenuTestEditor) FocusInterface()                     { e.blurs--
 type terrainShelfEditor struct {
 	*contentMenuTestEditor
 	terrain terrainShelfWorkspace
-	active  string
 }
 
 type terrainShelfWorkspace struct {
@@ -48,7 +62,6 @@ func (e *terrainShelfEditor) Workspace(id string) (editor_workspace.Workspace, b
 	return &e.terrain, id == "mesh-terrain"
 }
 
-func (e *terrainShelfEditor) SelectWorkspace(id string) error  { e.active = id; return nil }
 func (w *terrainShelfWorkspace) OpenTerrainSource(path string) { w.path = path }
 
 func TestStageTerrainOpensSourceWithoutSpawning(t *testing.T) {
@@ -107,6 +120,51 @@ func TestStageTerrainDragPreview(t *testing.T) {
 		if shelf.dragPreview.UI.IsActive() || len(w.stageView.Manager().List()) != 0 {
 			t.Fatal("release outside Stage should only dismiss the preview")
 		}
+	}
+}
+
+func TestStageContentWorkspaceActions(t *testing.T) {
+	cache := content_database.New()
+	ed := &contentMenuTestEditor{cache: &cache, views: map[string]*shelfAssetWorkspace{
+		"material":  {name: "Materials"},
+		"animation": {name: "Animation"},
+		"motion":    {name: "Motion FX"},
+	}}
+	w := &StageWorkspace{ed: ed}
+	var opened string
+	ed.events.OnRequestOpenEffect.Add(func(id string) { ed.active, opened = "vfx", id })
+	ed.events.OnRequestOpenStage.Add(func(id string) { ed.active, opened = "stage", id })
+	for _, tc := range []struct{ kind, workspace, label string }{
+		{"Material", "material", "Open in Materials Workspace"},
+		{"Animation", "animation", "Open in Animation Workspace"},
+		{"Motion", "motion", "Open in Motion FX Workspace"},
+		{"Effect", "vfx", "Open in VFX Workspace"},
+		{"Stage", "stage", "Open in Stage Workspace"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			id := tc.kind + "-id"
+			cc := content_database.CachedContent{Config: content_database.ContentConfig{ID: id, Type: tc.kind}}
+			cache.IndexCachedContent(cc)
+			ed.active, opened = "", ""
+			menu := w.contentUI.contentContextOptions(w, id, "")
+			if menu[0].Label != tc.label {
+				t.Fatalf("first action = %q, want %q", menu[0].Label, tc.label)
+			}
+			menu[0].Call()
+			if v := ed.views[tc.workspace]; v != nil {
+				opened = v.opened
+			}
+			if ed.active != tc.workspace || opened != id {
+				t.Fatalf("opened %q in %q", opened, ed.active)
+			}
+			cc.Missing = true
+			cache.IndexCachedContent(cc)
+			for _, option := range w.contentUI.contentContextOptions(w, id, "") {
+				if option.Label == tc.label {
+					t.Fatal("offered workspace for missing asset")
+				}
+			}
+		})
 	}
 }
 

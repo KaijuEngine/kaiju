@@ -980,6 +980,45 @@ func SourcePathActions(ed editor_workspace.WorkspaceEditorInterface, cc content_
 	}
 }
 
+// workspaceAction routes explicit open requests to the asset's own editor.
+// Stage, UI Studio and VFX switch workspaces in their event handlers.
+func workspaceAction(ed editor_workspace.WorkspaceEditorInterface, cc content_database.CachedContent) (context_menu.ContextMenuOption, bool) {
+	id := cc.Id()
+	var action context_menu.ContextMenuOption
+	switch cc.Config.Type {
+	case content_database.Material{}.TypeName(), content_database.Animation{}.TypeName(), content_database.Motion{}.TypeName():
+		workspace := strings.ToLower(cc.Config.Type)
+		view, enabled := ed.Workspace(workspace)
+		opener, ok := view.(interface{ OpenAsset(string) })
+		if !enabled || !ok {
+			return action, false
+		}
+		action.Label = "Open in " + view.DisplayName() + " Workspace"
+		action.Call = func() {
+			if err := ed.SelectWorkspace(workspace); err != nil {
+				slog.Warn("Asset workspace unavailable", "workspace", workspace, "error", err)
+				return
+			}
+			opener.OpenAsset(id)
+		}
+	case content_database.Effect{}.TypeName():
+		action.Label = "Open in VFX Workspace"
+		action.Call = func() { ed.Events().OnRequestOpenEffect.Execute(id) }
+		return action, !ed.Events().OnRequestOpenEffect.IsEmpty()
+	case content_database.Stage{}.TypeName():
+		action.Label = "Open in Stage Workspace"
+		action.Call = func() { ed.Events().OnRequestOpenStage.Execute(id) }
+		return action, !ed.Events().OnRequestOpenStage.IsEmpty()
+	case content_database.Kui{}.TypeName():
+		action.Label = "Open in UI Studio"
+		action.Call = func() { ed.Events().OnRequestOpenUI.Execute(id) }
+		return action, !ed.Events().OnRequestOpenUI.IsEmpty()
+	default:
+		return action, false
+	}
+	return action, true
+}
+
 // AssetActions keeps the Content and Stage browsers in sync. A submesh
 // has its own reference but shares its source file with the parent asset.
 func AssetActions(ed editor_workspace.WorkspaceEditorInterface, id, key string) []context_menu.ContextMenuOption {
@@ -992,6 +1031,11 @@ func AssetActions(ed editor_workspace.WorkspaceEditorInterface, id, key string) 
 		{Label: "Find references", Call: func() { ed.ShowReferences(ref) }},
 	}
 	if cc, err := ed.Cache().Read(id); err == nil {
+		if key == "" && !cc.Missing && !cc.Virtual {
+			if action, ok := workspaceAction(ed, cc); ok {
+				options = append([]context_menu.ContextMenuOption{action}, options...)
+			}
+		}
 		options = append(options, SourcePathActions(ed, cc)...)
 	}
 	return options
@@ -1052,7 +1096,6 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		}
 		isEditableText := cc.Config.Type == (content_database.Html{}).TypeName() ||
 			cc.Config.Type == (content_database.SVG{}).TypeName() ||
-			cc.Config.Type == (content_database.Motion{}).TypeName() ||
 			cc.Config.Type == (content_database.Kui{}).TypeName() ||
 			cc.Config.Type == (content_database.Css{}).TypeName()
 		if cc.Config.Type == (content_database.TableOfContents{}).TypeName() {
@@ -1066,11 +1109,6 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			}, context_menu.ContextMenuOption{
 				Label: "View",
 				Call:  func() { w.showTableOfContents(id) },
-			})
-		} else if cc.Config.Type == (content_database.Kui{}).TypeName() {
-			options = append(options, context_menu.ContextMenuOption{
-				Label: "Open in UI Studio",
-				Call:  func() { w.editor.Events().OnRequestOpenUI.Execute(id) },
 			})
 		}
 		if isEditableText {
@@ -1339,16 +1377,12 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		ed = w.editor.Settings().ImageEditor
 	case content_database.SVG{}.TypeName():
 		ed = w.editor.Settings().EffectiveSVGEditor()
-	case content_database.Motion{}.TypeName(), content_database.Animation{}.TypeName():
-		workspace := strings.ToLower(cc.Config.Type)
-		if err := w.editor.SelectWorkspace(workspace); err != nil {
-			slog.Warn("Asset workspace unavailable", "workspace", workspace, "error", err)
-			return
-		}
-		if view, ok := w.editor.Workspace(workspace); ok {
-			if animator, ok := view.(interface{ OpenAsset(string) }); ok {
-				animator.OpenAsset(cc.Id())
-			}
+	case content_database.Motion{}.TypeName(), content_database.Animation{}.TypeName(),
+		content_database.Effect{}.TypeName(), content_database.Stage{}.TypeName():
+		if action, ok := workspaceAction(w.editor, cc); ok {
+			action.Call()
+		} else {
+			slog.Warn("Asset workspace unavailable", "type", cc.Config.Type)
 		}
 		return
 	case content_database.RVT{}.TypeName():
@@ -1356,12 +1390,6 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		return
 	case content_database.Terrain{}.TypeName():
 		w.openTerrain(cc.Id())
-		return
-	case content_database.Effect{}.TypeName():
-		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())
-		return
-	case content_database.Stage{}.TypeName():
-		w.editor.Events().OnRequestOpenStage.Execute(cc.Id())
 		return
 	case content_database.TableOfContents{}.TypeName():
 		w.showTableOfContents(cc.Id())

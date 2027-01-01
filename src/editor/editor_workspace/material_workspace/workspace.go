@@ -460,7 +460,7 @@ func (w *Workspace) action(id string) {
 			w.startExploration()
 		}
 	case "open":
-		w.pick("Material", w.openPickedMaterial)
+		w.pick("Material", w.OpenAsset)
 	case "new":
 		w.confirm(func() {
 			d := materials.New("New Material", materials.DomainSurface)

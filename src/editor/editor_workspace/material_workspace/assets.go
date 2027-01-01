@@ -93,8 +93,9 @@ func (w *Workspace) install(s ms.State, id string, raw []byte) {
 	w.status("Drag to orbit. Scroll to zoom. Compare pins the current view.")
 }
 
+// OpenAsset handles explicit Studio requests from the picker and asset menus.
 // Check the selection before asking the artist to discard unsaved edits.
-func (w *Workspace) openPickedMaterial(id string) {
+func (w *Workspace) OpenAsset(id string) {
 	raw, err := w.read(id)
 	var s ms.State
 	if err == nil {
