@@ -103,11 +103,17 @@ bool rejectsHistory(uint bits, float depth, float z, bool rigid) {
 	return reactiveHistory(bits) || (!rigid && (bits & 1u) != 0u) || abs(depth-z) > 0.02 + 0.01*z;
 }
 
+float sceneLuma(vec3 c) {
+	return max(0.0, dot(c, vec3(.2126, .7152, .0722)));
+}
+
+const float toneScale = 3.1;
+
 // A reciprocal luma weight approximates the display shoulder without
 // baking the tone curve into HDR history. Use a gentler shoulder for
 // the longer history so isolated highlights retain their contribution.
 float toneWeight(vec3 c) {
-	return 1.0 / (1.0 + 3.1 * exposure * max(0.0, dot(c, vec3(.2126, .7152, .0722))));
+	return 1.0 / (1.0 + toneScale * exposure * sceneLuma(c));
 }
 
 // Normalizing the weights undoes the compression without subtracting
@@ -116,6 +122,16 @@ vec3 blendRadiance(vec3 current, vec3 prior, float reuse) {
 	float a = (1.0 - reuse) * toneWeight(current);
 	float b = reuse * toneWeight(prior);
 	return (a * current + b * prior) / (a + b);
+}
+
+// Subtract a fraction of each central tap's second difference.
+// This preserves constants and ramps and vanishes at integer motion.
+vec4 reprojectionKernel(float t, float strength) {
+	float u = 1.0 - t;
+	float v = t*u;
+	float sharpen = strength * v * (1.0 + 2.0*v);
+	return vec4(-sharpen*u, u + sharpen*(2.0*u-t),
+		t + sharpen*(2.0*t-u), -sharpen*t);
 }
 
 // Interior history is on the unjittered pixel grid. Both camera projection
@@ -154,18 +170,13 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
 	ivec2 base = ivec2(floor(q));
 	vec2 f = q - vec2(base);
-	// Correct interpolation blur along the axis with the largest
-	// fractional displacement. Subtract a fraction of each central
-	// tap's second difference. This preserves constants and ramps.
+	// Correct blur along the axis with the larger fractional displacement.
 	// The other axis stays linear, for eight history taps in total.
 	vec2 variance = f * (1.0-f);
 	bool vertical = variance.y > variance.x;
 	float t = vertical ? f.y : f.x;
 	float u = 1.0 - t;
-	float v = t*u;
-	float sharpen = v * (1.0 + 2.0*v);
-	vec4 kernel = vec4(-sharpen*u, u + sharpen*(2.0*u-t),
-		t + sharpen*(2.0*t-u), -sharpen*t);
+	vec4 kernel = reprojectionKernel(t, 1.0);
 	float other = vertical ? f.x : f.y;
 	vec4 sum = vec4(0), linear = vec4(0);
 	float coverage = 0.0;

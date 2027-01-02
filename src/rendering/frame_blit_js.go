@@ -100,7 +100,11 @@ func (b *webGPU) blit(encoder, src, dst js.Value, format string, u *GlobalShader
 			w, h := int(u.ScreenSize[0]), int(u.ScreenSize[1])
 			t := b.resize(&b.bloom, (w+3)/4, (h+3)/4, "rgba16float", 8)
 			bloomView = t.view
-			b.filter(encoder, t.view, t.format, "bloom", webBloom, append(entries, webEntry(2, b.upload(webBytes(words[16:20])).resource(b))))
+			bright := b.resize(&b.bloomSource, t.width+4, t.height+4, t.format, t.bpp)
+			b.filter(encoder, bright.view, bright.format, "bloomSource", webBloomSource, []any{
+				webEntry(0, src), webEntry(2, b.upload(webBytes(words[16:20])).resource(b)),
+			})
+			b.filter(encoder, t.view, t.format, "bloom", webBloom, []any{webEntry(0, bright.view)})
 		}
 		r := b.upload(webBytes(words[:]))
 		if b.frameOps.Truthy() {
