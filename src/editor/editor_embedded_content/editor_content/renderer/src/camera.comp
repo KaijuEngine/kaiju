@@ -92,32 +92,26 @@ vec3 applyFilter(ivec2 p) {
 	return readPixel(p);
 }
 
-// Each stationary editor pixel keeps one byte per channel per jitter phase.
-// Shift in the current display sample, including its own fog and sky, before
-// artistic filters. After warmup every phase contributes exactly once.
-vec3 integratePixel(uint i, vec3 color, out bool changed) {
-	uint base = 2u*src + i*6u;
-	uvec3 newest = uvec3(0), oldest = uvec3(0);
-	if (params.x > 1.) {
-		newest = uvec3(words[base], words[base+1u], words[base+2u]);
-		oldest = uvec3(words[base+3u], words[base+4u], words[base+5u]);
+#include "camera_samples.glsl"
+
+// Check the tile and the complete outline footprint once per workgroup.
+// Map each tap to the reduced raster just as selectionCoverage does.
+shared uint tileSelected;
+void checkSelectionTile() {
+	if (gl_LocalInvocationIndex == 0u) tileSelected = 0u;
+	barrier();
+	ivec2 tile = ivec2(gl_WorkGroupSize.xy);
+	ivec2 origin = ivec2(gl_WorkGroupID.xy)*tile - outlineReach;
+	ivec2 extent = tile + 2*outlineReach;
+	uint flags = 0u;
+	for (int y = int(gl_LocalInvocationID.y); y < extent.y; y += tile.y) {
+		for (int x = int(gl_LocalInvocationID.x); x < extent.x; x += tile.x) {
+			ivec2 tap = clamp(origin+ivec2(x,y), ivec2(0), ivec2(screenSize)-1);
+			flags |= gBufferFlags(texelFetch(textures[1], sceneTexel(tap), 0));
+		}
 	}
-	uvec3 sampleRGB = uvec3(round(color*255.));
-	// Compare identical jitter phases, never adjacent frames. A static
-	// subpixel ridge can alternate between black and white every frame.
-	changed = any(greaterThan(abs(ivec3(sampleRGB) - ivec3(oldest >> 24u)), ivec3(1)));
-	oldest = (oldest << 8u) | (newest >> 24u);
-	newest = (newest << 8u) | sampleRGB;
-	for (uint k = 0u; k < 3u; k++) {
-		words[base+k] = newest[k];
-		words[base+3u+k] = oldest[k];
-	}
-	// Preserve the original precision in flat interiors.
-	if (all(equal(newest,oldest)) && all(equal(newest,sampleRGB*0x01010101u))) return color;
-	const uint mask = 0x00ff00ffu;
-	uvec3 pairs = (newest & mask) + ((newest >> 8u) & mask)
-	            + (oldest & mask) + ((oldest >> 8u) & mask);
-	return vec3((pairs & 65535u) + (pairs >> 16u)) / (255.*params.x);
+	if ((flags & outlineFlag) != 0u) atomicOr(tileSelected, 1u);
+	barrier();
 }
 
 // The temporal buffer is unfiltered storage. Reproduce the scene
@@ -145,8 +139,8 @@ vec3 displayPixel(ivec2 p, uint i) {
 		vec3 c = clamp(resolveCamera(scene,pos,ivec2(pixel),ivec2(screenSize)-1,uv),0.,1.);
 		if (pass != 0 || params.x == 0.) return c;
 		bool changed;
-		c = integratePixel(i, c, changed);
 		uint pixels = uint(screenSize.x)*uint(screenSize.y);
+		c = integratePixel(2u*src, pixels, i, c, params.x, params.w > 0., changed);
 		uint index = 2u*src + 6u*pixels + i;
 		if (params.y > 0.) {
 			// Object motion uses live outlines. Reuse their word to keep
@@ -161,7 +155,10 @@ vec3 displayPixel(ivec2 p, uint i) {
 			}
 		} else {
 			uint history = params.x > 1. ? words[index] : 0u;
-			float coverage = selectionCoverage(p, ivec2(screenSize)-1, texelFetch(textures[1], sceneTexel(p), 0));
+			float coverage = 0.;
+			if (params.w == 0. || tileSelected != 0u) {
+				coverage = selectionCoverage(p, ivec2(screenSize)-1, texelFetch(textures[1], sceneTexel(p), 0));
+			}
 			words[index] = (history << 4u) | uint(round(coverage * 15.));
 		}
 		return c;
@@ -170,6 +167,8 @@ vec3 displayPixel(ivec2 p, uint i) {
 }
 
 void main() {
+	// All lanes must reach the barriers, including partially covered tiles.
+	if (kernel == 0u && params.w > 0.) checkSelectionTile();
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(p,ivec2(screenSize)))) return;
 	uint i = indexOf(p);

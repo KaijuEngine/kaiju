@@ -304,7 +304,9 @@ func (t *gpuTemporal) submitted() {
 }
 
 func (t *gpuTemporal) stationary() bool {
-	if !t.active || t.push.valid != 2 || t.motion.texture != nil || t.upscaling() {
+	// Upscaling binds revealage before the camera pass. The glass
+	// signature below determines whether that layer moved.
+	if !t.active || t.push.valid&^16 != 2 || t.motion.texture != nil {
 		return false
 	}
 	if t.reveal == nil && !t.backendReveal {

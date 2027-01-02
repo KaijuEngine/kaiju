@@ -39,7 +39,7 @@ func TestObjectMotionSampleWindow(t *testing.T) {
 	const offset = 1280 * 720
 	check := func(valid, still, mixed bool, samples, mask, full, outlines int) {
 		t.Helper()
-		got := window.advance(&step, offset, valid, still, mixed)
+		got := window.advance(&step, offset, valid, still, mixed, false)
 		want := matrix.Vec4{matrix.Float(samples), matrix.Float(mask), matrix.Float(full)}
 		if got != outlines || step.params != want || (samples > 0 && step.src != offset) {
 			t.Fatalf("resolve %+v, outlines %d, want params %v and %d outlines", step, got, want, outlines)
@@ -57,6 +57,24 @@ func TestObjectMotionSampleWindow(t *testing.T) {
 	check(true, false, true, 1, 1, 0, 0)
 	check(true, false, true, 2, 2, 0, 0)
 	check(false, false, true, 1, 1, 0, 0)
+}
+
+func TestUpscaledWindowLayout(t *testing.T) {
+	var window cameraWindow
+	var step cameraPush
+	check := func(upscaled bool, samples int, layout matrix.Float) {
+		t.Helper()
+		got := window.advance(&step, 400, true, true, false, upscaled)
+		if got != samples || step.params != (matrix.Vec4{matrix.Float(samples), 0, 0, layout}) {
+			t.Fatalf("upscaled=%v got %d outlines and params %v", upscaled, got, step.params)
+		}
+	}
+	check(false, 1, 0)
+	for i := 1; i <= 9; i++ {
+		check(true, min(i, 8), 1)
+	}
+	check(false, 1, 0)
+	check(false, 2, 0)
 }
 
 func TestCameraHistoryRouting(t *testing.T) {
@@ -210,10 +228,16 @@ func TestStationaryAccumulationForRuntimeViews(t *testing.T) {
 	if run("pane", nil, nil) {
 		t.Fatal("non-default targetless view enabled stationary accumulation")
 	}
-	if run(DefaultRenderViewName, nil, func(_ *GPUDevice, s *globalUniformBufferSet, _ *RenderViewOptions) {
+	if !run(DefaultRenderViewName, nil, func(_ *GPUDevice, s *globalUniformBufferSet, _ *RenderViewOptions) {
 		s.temporal.push.raster = 320 | 180<<16
 	}) {
-		t.Fatal("upscaling view enabled stationary accumulation")
+		t.Fatal("temporal upscaling lost stationary accumulation")
+	}
+	if run(DefaultRenderViewName, nil, func(_ *GPUDevice, s *globalUniformBufferSet, _ *RenderViewOptions) {
+		s.temporal.push.raster = 320 | 180<<16
+		s.temporal.key.spatial = true
+	}) {
+		t.Fatal("spatial upscaling enabled stationary accumulation")
 	}
 	if run(DefaultRenderViewName, nil, func(g *GPUDevice, _ *globalUniformBufferSet, _ *RenderViewOptions) {
 		g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange = 1

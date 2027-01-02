@@ -52,6 +52,7 @@ func testTemporalSelectionOutline(host *engine.Host) {
 	shader_data_registry.StandardShaderDataOutlineGroupSet(data, 1)
 	addBasicDrawing(host, rendering.NewMeshTexturableCube(host.MeshCache()), data, engine.NewEntity(host.WorkGroup()))
 	var first *image.RGBA
+	upscaled := false
 	var check func(int)
 	check = func(n int) {
 		img, err := captureScreenshotImage(host)
@@ -77,7 +78,15 @@ func testTemporalSelectionOutline(host *engine.Host) {
 			}
 		}
 		if n == 8 {
-			fmt.Println("Stationary cube selection stable across eight jitter phases")
+			fmt.Printf("Stationary cube selection stable across eight jitter phases (upscaled=%t)\n", upscaled)
+			if !upscaled {
+				upscaled = true
+				if err := view.SetTemporalScale(2.0 / 3); err != nil {
+					panic(err)
+				}
+				host.RunAfterFrames(32, func() { check(0) })
+				return
+			}
 			os.Exit(0)
 		}
 		host.RunAfterFrames(1, func() { check(n + 1) })

@@ -115,7 +115,8 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 	plan.accumulate = u.SceneSky[3] > 0 && u.SkyTint[3] <= 0 && u.SceneIndirect[3] >= 0 && plan.canAccumulate(state.temporal, 1<<30)
 	still := plan.accumulate && state.temporal.stationary() && b.MotionFlags()&4 == 0
 	mixed := plan.accumulate && state.temporal.mixedMotion() && b.MotionFlags()&4 == 0
-	if err := b.resolveHistory(state.temporal, still || mixed); err != nil {
+	raw := still && !state.temporal.upscaling()
+	if err := b.resolveHistory(state.temporal, raw || mixed); err != nil {
 		return errors.Join(err, b.EndWorld(b.globals))
 	}
 	if u.SkyTint[3] > 0 {
@@ -188,7 +189,7 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 			frame.TemporalSlot = state.temporal.dst
 		}
 		offset := uint32(plan.imageCount(c.history) * width * height)
-		outlines := c.window.advance(&plan.steps[0], offset, valid, still, mixed)
+		outlines := c.window.advance(&plan.steps[0], offset, valid, still, mixed, state.temporal.upscaling())
 		u.Post.Lens[3] = matrix.Float(final+1) + matrix.Float(outlines)/16
 		frame.Steps = c.steps[:plan.count+1]
 		for i := range frame.Steps {
