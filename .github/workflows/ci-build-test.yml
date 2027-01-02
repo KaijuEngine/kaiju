@@ -413,6 +413,25 @@ jobs:
           path: kaiju
           retention-days: 7
 
+  webgpu-linux:
+    name: WebGPU on Linux (SwiftShader)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-go
+        with:
+          workload: WebGPU
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install Playwright and headless Chromium
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Test the WebGPU renderer with SwiftShader
+        run: python tools/web_renderer_test.py --software
+
   test-linux:
     name: ${{ matrix.suite }} on Linux
     strategy:
