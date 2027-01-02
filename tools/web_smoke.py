@@ -3,6 +3,7 @@ import argparse
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import sys
 import threading
 
 from playwright.sync_api import sync_playwright
@@ -29,7 +30,12 @@ def main():
     handler = functools.partial(SimpleHTTPRequestHandler, directory=str(args.folder))
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        flags = ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] if args.software else []
+        flags = []
+        if args.software:
+            flags = ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"]
+            if sys.platform == "linux":
+                # ANGLE and Vulkan need to share WebGPU canvas images.
+                flags.extend(["--enable-features=Vulkan", "--use-vulkan=swiftshader"])
         browser = pw.chromium.launch(headless=True, channel=args.channel, args=flags)
         page = browser.new_page(viewport={"width": 960, "height": 540})
         errors = set()
