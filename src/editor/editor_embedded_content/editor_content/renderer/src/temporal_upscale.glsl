@@ -27,21 +27,36 @@ vec4 highlightHistory(ivec2 size, ivec2 base, vec2 f, float depth, bool rigid, v
 	float other = vertical ? f.x : f.y;
 	vec3 sum = vec3(0);
 	float peak = 0.0;
+	// Fade to the bilinear fallback as rejected taps gain influence.
+	// Track absolute weight for confidence and signed weight for color
+	// because the two outer taps have negative lobes.
+	const float limit = 0.0625;
+	float rejected = 0.0, missing = 0.0;
 	for (int y = 0; y < 2; ++y) {
 		float row = y == 0 ? 1.0-other : other;
 		for (int x = -1; x <= 2; ++x) {
+			float weight = row * kernel[x+1];
+			if (weight == 0.0) continue;
 			ivec2 tap = clamp(base + (vertical ? ivec2(y,x) : ivec2(x,y)), ivec2(0), size-1);
 			int i = tap.y * size.x + tap.x;
 			uint bits = history[2*size.x*size.y+i];
 			float z = uintBitsToFloat(bits & ~3u);
-			if (z <= 0.0 || rejectsHistory(bits, z, depth, rigid)) return vec4(0);
 			vec4 c = historyColor(i);
-			if (c.a < 1.0) return vec4(0);
-			sum += row * kernel[x+1] * compressHighlight(c.rgb);
-			peak = max(peak, exposure * sceneLuma(c.rgb));
+			if (z <= 0.0 || rejectsHistory(bits, z, depth, rigid) || c.a < 1.0) {
+				rejected += abs(weight);
+				if (rejected >= limit) return vec4(0);
+				missing += weight;
+				continue;
+			}
+			sum += weight * compressHighlight(c.rgb);
+			// Even the small outer lobes locate nearby highlights. Fade
+			// the peak only as a tap enters or leaves the footprint.
+			float influence = smoothstep(0.0, 1.0/256.0, abs(weight));
+			peak = max(peak, influence * min(1.5, exposure * sceneLuma(c.rgb)));
 		}
 	}
-	return vec4(sum, smoothstep(0.0, 1.5, peak));
+	float confidence = 1.0 - smoothstep(0.0, limit, rejected);
+	return vec4(sum / (1.0 - missing), confidence * smoothstep(0.0, 1.5, peak));
 }
 
 // Reconstruct directly into the output grid. History is always at display
