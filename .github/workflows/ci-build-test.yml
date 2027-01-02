@@ -486,15 +486,17 @@ jobs:
           go test -count=1 -run '^Test(PoseFollowers|AnimationPhase)' ./engine
           go run ./tools/vfxcheck -library
 
-      - name: Test VFX workspace, automation, GPU coverage and published examples
+      - name: Test embedded shaders, VFX workspace, automation and published examples
         if: matrix.suite == 'Vulkan'
         working-directory: src
         env:
           KAIJU_TEST_VULKAN: '1'
         run: |
-          go test -count=1 -tags=debug,editor,filedrop,rawsrc ./editor/authoring/vfxdoc ./editor/editor_workspace/vfx_workspace
+          glslc --version
+          go test -count=1 -tags=debug,editor,filedrop,rawsrc \
+            ./editor/authoring/vfxdoc ./editor/editor_workspace/vfx_workspace ./editor/editor_embedded_content
           go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^Test(VFX|Helix|Effect|PublishedPresets|Ascension)' \
-            ./editor/authoring ./editor/automation ./editor ./integration_testing ./editor/editor_embedded_content
+            ./editor/authoring ./editor/automation ./editor ./integration_testing
 
   # Publish the embedded editor as soon as it builds. The X11 and GPU
   # jobs can then run independently against the same executable.
