@@ -150,9 +150,20 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv, float coverage) {
 	return cameraDisplay(linear,uv);
 }
 
+// Use the nearer occupied neighbor on each axis to avoid spanning a
+// silhouette. Clamping at the raster edge can return the receiver itself.
+vec3 contactTangent(vec3 p, ivec2 center, ivec2 axis, ivec2 last) {
+	vec4 a = texelFetch(textures[1], max(center - axis, ivec2(0)), 0);
+	vec4 b = texelFetch(textures[1], min(center + axis, last), 0);
+	vec3 da = isOccupied(gBufferFlags(a)) ? p - a.xyz : vec3(0);
+	vec3 db = isOccupied(gBufferFlags(b)) ? b.xyz - p : vec3(0);
+	float la = dot(da, da), lb = dot(db, db);
+	return la > 0.0 && (lb == 0.0 || la < lb) ? da : db;
+}
+
 // March from the visible surface toward the shadow-casting sun. Require
 // agreement in world space to avoid dark halos from unrelated silhouettes.
-float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
+float contactShadow(vec3 p, vec3 n, float reach, ivec2 pixel, ivec2 size) {
 	vec3 sun = -lightInfos[int(sceneSunRadiance.w)-1].direction;
 	if (reach <= 0.0 || dot(n, sun) <= 0.0) return 0.0;
 	vec3 ray = sun * reach;
@@ -174,6 +185,9 @@ float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
 		steps = clamp(max(span.x, span.y), 8.0, float(maxSteps));
 	}
 	float thickness = max(footprint, reach * 0.08);
+	float bias = max(0.002, footprint * 0.45);
+	vec3 receiver = n;
+	bool checkedPlane = false;
 	float shade = 0.0;
 	for (int i = 1; i < maxSteps; i++) {
 		float t = float(i) / steps;
@@ -186,11 +200,23 @@ float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
 		vec4 hit = texelFetch(textures[1], ivec2(uv * raster), 0);
 		if (!isOccupied(gBufferFlags(hit))) continue;
 		vec3 delta = hit.xyz - p;
-		if (dot(delta,n) <= max(0.002, footprint*0.45)) continue;
+		if (dot(delta, n) <= bias) continue;
 		vec3 error = delta - t * ray;
 		// Fade marginal hits without hiding a closer match farther along the ray.
 		float confidence = 1.0 - smoothstep(0.0, thickness*thickness, dot(error,error));
-		shade = max(shade, weight * confidence);
+		float candidate = weight * confidence;
+		if (candidate <= shade) continue;
+		// A tilted shading normal can put nearby coplanar taps above the
+		// bias. Reconstruct the receiver plane once, only for possible hits.
+		if (!checkedPlane) {
+			ivec2 center = sceneTexel(pixel), last = ivec2(raster) - 1;
+			vec3 dx = contactTangent(p, center, ivec2(1, 0), last);
+			vec3 dy = contactTangent(p, center, ivec2(0, 1), last);
+			vec3 face = cross(dx, dy);
+			if (dot(face, face) > 1e-30) receiver = normalize(face);
+			checkedPlane = true;
+		}
+		if (abs(dot(delta, receiver)) > bias) shade = candidate;
 	}
 	return shade * (1.0 - smoothstep(0.1,0.25,footprint/reach));
 }
@@ -235,7 +261,7 @@ vec3 resolveCamera(vec4 scene, vec4 pos, ivec2 pixel, ivec2 last, vec2 uv) {
 	}
 	if (sceneIndirect.w > 0.0 && sceneSunRadiance.w > 0.0 && isOccupied(gBufferFlags(pos))) {
 		vec4 n = texelFetch(textures[2], sceneTexel(pixel), 0);
-		float shade = contactShadow(pos.xyz, n.xyz, sceneIndirect.w, last+1);
+		float shade = contactShadow(pos.xyz, n.xyz, sceneIndirect.w, pixel, last+1);
 		float directShare = indirectEnabled() ? 1.0-indirectResponse(n.w).x : 1.0;
 		scene.rgb *= 1.0 - 0.65 * shade * directShare;
 	}
