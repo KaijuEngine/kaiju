@@ -1,0 +1,63 @@
+{
+  "id": "matrix_magnitude_precision",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "matrix",
+    "vectors",
+    "integers"
+  ],
+  "repo_root": ".",
+  "base_commit": "bb1a481967e89cf3929fa7263aba98400a259eec",
+  "solution_commit": "9752c12dd0c9b979a2bc41b59514f8468acc6b6c",
+  "context_files": [
+    "src/matrix/float32.go",
+    "src/matrix/float64.go",
+    "src/matrix/matrix_config.go",
+    "src/matrix/vec3.go"
+  ],
+  "doc_files": [],
+  "prompt": "Vec3 longest-axis selection and length must be based on magnitude even if every component is negative. Preserve integer precision through vector absolute values for large representable integers beyond float64 exact range and retain normal floating-point behavior. Support both precision build variants. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/float32.go, src/matrix/float64.go, src/matrix/matrix_config.go, src/matrix/vec3.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/float32.go",
+    "src/matrix/float64.go",
+    "src/matrix/matrix_config.go",
+    "src/matrix/vec3.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/vec3_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestVec3LongestAxisMagnitude|TestIntegerVectorAbs)$",
+    "pass_to_pass": "^Test(Vec3|Integer)",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

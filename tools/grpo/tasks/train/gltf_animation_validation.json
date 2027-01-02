@@ -1,0 +1,61 @@
+{
+  "id": "gltf_animation_validation",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "loaders",
+    "parsing",
+    "animation"
+  ],
+  "repo_root": ".",
+  "base_commit": "28f98224bbdfb1e174f04ed5c6629513680dc305",
+  "solution_commit": "03cdae03450e182269137952e2b29eaeec4b4dac",
+  "context_files": [
+    "src/rendering/loaders/gltf.go",
+    "src/rendering/loaders/gltf/json.go",
+    "src/rendering/loaders/load_result/load_result.go"
+  ],
+  "doc_files": [],
+  "prompt": "Validate glTF animation sampler inputs and outputs before building animation frames. Reject nonfinite values including cubic derivatives, repeated or decreasing times and invalid sample counts. Cubic samples include incoming and outgoing tangents. Preserve valid scale tracks and interpret absent interpolation as linear. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/rendering/loaders/gltf.go, src/rendering/loaders/gltf/json.go, src/rendering/loaders/load_result/load_result.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/rendering/loaders/gltf.go",
+    "src/rendering/loaders/gltf/json.go",
+    "src/rendering/loaders/load_result/load_result.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/loaders/gltf_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/loaders",
+    "fail_to_pass": "^(TestGLTFAnimationAccessorValidation)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

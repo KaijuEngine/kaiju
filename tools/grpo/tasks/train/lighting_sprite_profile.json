@@ -1,0 +1,63 @@
+{
+  "id": "lighting_sprite_profile",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "lighting",
+    "presets",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "94ad0e7c918931f49d54096acbe61002f7de41c0",
+  "solution_commit": "dcbbcb695e41d81ebfbbc0af4fb18e39d0d4230b",
+  "context_files": [
+    "src/rendering/lighting/atmosphere.go",
+    "src/rendering/lighting/post.go",
+    "src/rendering/lighting/profile.go",
+    "src/rendering/lighting/skylight.go"
+  ],
+  "doc_files": [],
+  "prompt": "Implement the 2d lighting profile for unlit sprites. Disable shadows, sky lighting and atmospheric fog and select a passthrough tone map. Accept none as a valid toneMap while continuing to reject unsupported names. Keep existing profiles unchanged. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/lighting/atmosphere.go, src/rendering/lighting/post.go, src/rendering/lighting/profile.go, src/rendering/lighting/skylight.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/lighting/atmosphere.go",
+    "src/rendering/lighting/post.go",
+    "src/rendering/lighting/profile.go",
+    "src/rendering/lighting/skylight.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/lighting/profile_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/lighting",
+    "fail_to_pass": "^(TestSpriteProfile)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

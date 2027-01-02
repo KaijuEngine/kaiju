@@ -1,0 +1,58 @@
+{
+  "id": "document_stale_reflows",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "document",
+    "scheduling",
+    "lifecycle"
+  ],
+  "repo_root": ".",
+  "base_commit": "f1f158e1582a6b19ade021288fe4e631e693cfb1",
+  "solution_commit": "8113a80e6be95ce79f4200220663cf349f4f288c",
+  "context_files": [
+    "src/engine/ui/markup/document/html_parser.go",
+    "src/engine/ui/markup/document/html_element.go"
+  ],
+  "doc_files": [],
+  "prompt": "A delayed style reflow can be queued under one host and then applied after the document moves to another host or closes. Discard obsolete work, including work already scheduled on the old main thread. Fresh reflows on the current host must still run. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/markup/document/html_parser.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/markup/document/html_parser.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/markup/document/html_restyle_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui/markup/document",
+    "fail_to_pass": "^(TestQueuedReflowAfterHostChange)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

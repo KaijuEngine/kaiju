@@ -1,0 +1,57 @@
+{
+  "id": "klib_numeric_string_sort",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "klib",
+    "sorting",
+    "parsing"
+  ],
+  "repo_root": ".",
+  "base_commit": "8e753cfc76577a4f69970699af1762d005953b9d",
+  "solution_commit": "0046099fe4d5cd3181a0d3553ea79b40e7811971",
+  "context_files": [
+    "src/klib/strings.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add StringValueCompare(a, b string) int for sorting enum labels. Compare two decimal integers numerically, then support floating-point values when both operands are numeric. Fall back to ordinary lexical comparison for other pairs. Return negative, zero or positive consistently for ordering and equivalent numeric spellings. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/klib/strings.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/klib/strings.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/klib/strings_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./klib",
+    "fail_to_pass": "^(TestStringValueCompare)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "id": "ui_tab_destroyed_field",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "focus",
+    "lifecycle"
+  ],
+  "repo_root": ".",
+  "base_commit": "ac1ebeec85455b5c7bae709d8f8528d0d0a21f46",
+  "solution_commit": "d71948aa1fcdec4f98b43750398f6b24fb483078",
+  "context_files": [
+    "src/engine/ui/input.go",
+    "src/engine/ui/textarea.go"
+  ],
+  "doc_files": [],
+  "prompt": "Tab and reverse-Tab enqueue a focus move which can run after an Input or TextArea has been destroyed or recycled. Cancel obsolete navigation, stop safely at invalid targets and preserve valid next-frame traversal for live fields. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/input.go, src/engine/ui/textarea.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/input.go",
+    "src/engine/ui/textarea.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/input_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestTabWithDestroyedField)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

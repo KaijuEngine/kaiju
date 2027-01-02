@@ -1,0 +1,58 @@
+{
+  "id": "ui_ellipsis_copy",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "ui",
+    "unicode",
+    "selection"
+  ],
+  "repo_root": ".",
+  "base_commit": "0851364a50c83dba2506d614e187ef49f1156a6b",
+  "solution_commit": "9c106bdb9bf8be1910f61735d576a567f6d74ced",
+  "context_files": [
+    "src/engine/ui/label_selection.go",
+    "src/engine/ui/label.go"
+  ],
+  "doc_files": [],
+  "prompt": "When a truncated label is fully selected, copying should return the original complete text. Partial selections must still copy only the selected visible runes. Preserve selection highlighting and multibyte characters. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/label_selection.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/label_selection.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/label_selection_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestLabelSelectionEllipsis)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

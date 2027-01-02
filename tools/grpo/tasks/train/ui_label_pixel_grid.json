@@ -1,0 +1,59 @@
+{
+  "id": "ui_label_pixel_grid",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "text",
+    "transforms"
+  ],
+  "repo_root": ".",
+  "base_commit": "9ac14475a4352d41ba7cbf5acfbcf4e5fb35ba93",
+  "solution_commit": "a3b43e25553a3615552c35cf49282c5ee6f77993",
+  "context_files": [
+    "src/engine/ui/label.go",
+    "src/engine/ui/paint_state.go"
+  ],
+  "doc_files": [],
+  "prompt": "Label snapping is based on a stale origin when a paint-only transform moves text. Compute the grid in actual painted pixel space, including translation and window centering. Disable snapping for incompatible rotation or scaling and tolerate a missing window. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/label.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/label.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/label_move_test.go",
+    "src/engine/ui/paint_retained_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestLabelGridFollowsPaintTransform)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

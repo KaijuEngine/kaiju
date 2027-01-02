@@ -1,0 +1,62 @@
+{
+  "id": "motion_image_alpha",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "motion",
+    "images",
+    "caching"
+  ],
+  "repo_root": ".",
+  "base_commit": "cbf263fc8197b30b64c7f3445703942ae61dea53",
+  "solution_commit": "e506c12c3c865805496c64d5de1bbfc087fb8dfe",
+  "context_files": [
+    "src/engine/motion/image.go",
+    "src/engine/motion/text.go",
+    "src/rendering/texture.go",
+    "src/engine/motion/canvas.go"
+  ],
+  "doc_files": [],
+  "prompt": "A partially transparent image is tinted too brightly in a Motion preview. Respect alpha during color multiplication while keeping glyph atlas data in its raw form. A font atlas and an ordinary image may share an asset key. Loading them in either order must yield identical results without corrupting cached data. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/motion/image.go, src/engine/motion/text.go, src/rendering/texture.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/motion/image.go",
+    "src/engine/motion/text.go",
+    "src/rendering/texture.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/motion/image_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/motion",
+    "fail_to_pass": "^(TestImageAndGlyphShareAsset)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

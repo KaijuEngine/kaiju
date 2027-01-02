@@ -1,0 +1,61 @@
+{
+  "id": "ui_removed_scroll_space",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "lifecycle",
+    "indexing"
+  ],
+  "repo_root": ".",
+  "base_commit": "27739f9d3a1e8de1d8ce964aee803dd8df44893b",
+  "solution_commit": "15b9e621b8a6c92b074ab1afb2f157dc8b02f5e4",
+  "context_files": [
+    "src/engine/ui/hit_index.go",
+    "src/engine/ui/ui.go",
+    "src/engine/ui/ui_manager.go"
+  ],
+  "doc_files": [],
+  "prompt": "A removed scroll panel leaves stale hit-test entries that can resolve to a reused pooled object. Retire its hit space and related overflow entries on removal. Keep hit testing for other panels intact and do not wait for a full index rebuild. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/hit_index.go, src/engine/ui/ui.go, src/engine/ui/ui_manager.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/hit_index.go",
+    "src/engine/ui/ui.go",
+    "src/engine/ui/ui_manager.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/paint_retained_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestRemovedScrollNodeLeavesNoHitSpace)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

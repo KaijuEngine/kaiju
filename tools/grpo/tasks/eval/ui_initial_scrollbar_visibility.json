@@ -1,0 +1,58 @@
+{
+  "id": "ui_initial_scrollbar_visibility",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "easy",
+  "tags": [
+    "ui",
+    "scrolling",
+    "lifecycle"
+  ],
+  "repo_root": ".",
+  "base_commit": "dcb6573a6219ccfbdd2872fe0719db3009a84e56",
+  "solution_commit": "3ce725711d6c88e16dbb7df7eee2cf19f67ef0fd",
+  "context_files": [
+    "src/engine/ui/panel.go",
+    "src/engine/ui/ui.go"
+  ],
+  "doc_files": [],
+  "prompt": "A scrollable panel exposes its scrollbar before the first sizing update. Initial layout alone must leave both handles hidden. Let the ordinary hover and sizing path reveal them when ready without losing scrolling. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/panel.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/panel.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_pointer_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestLayoutDoesNotRevealScrollBars)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

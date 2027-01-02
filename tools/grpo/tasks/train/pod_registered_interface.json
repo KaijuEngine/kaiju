@@ -1,0 +1,60 @@
+{
+  "id": "pod_registered_interface",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "pod",
+    "serialization",
+    "reflection"
+  ],
+  "repo_root": ".",
+  "base_commit": "1345d5629058a696a197c7dfa661c8f98b1f94f4",
+  "solution_commit": "1f0756640fdfe29480eb7e2018fdf4bed7a9cc3f",
+  "context_files": [
+    "src/engine/encoding/pod/pod.go",
+    "src/engine/encoding/pod/pod_decoder.go",
+    "src/engine/encoding/pod/pod_encoder.go"
+  ],
+  "doc_files": [],
+  "prompt": "POD decoding into an interface loses the concrete type. Recover the registered type from encoded metadata, populate it and assign the result to the interface. Return a useful error for missing registration and continue supporting concrete destinations for values encoded through any. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/encoding/pod/pod.go, src/engine/encoding/pod/pod_decoder.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/encoding/pod/pod.go",
+    "src/engine/encoding/pod/pod_decoder.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/encoding/pod/pod_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/encoding/pod",
+    "fail_to_pass": "^(TestInterfaceDecoding|TestEncodeAnyDecodeConcrete)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

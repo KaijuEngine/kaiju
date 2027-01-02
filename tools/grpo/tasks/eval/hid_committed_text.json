@@ -1,0 +1,59 @@
+{
+  "id": "hid_committed_text",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "hid",
+    "unicode",
+    "keyboard"
+  ],
+  "repo_root": ".",
+  "base_commit": "528145978b00ec86396adb6a4c279ffae9f356c4",
+  "solution_commit": "cc6f74bbede382285a09a46f52a9294074d44e3a",
+  "context_files": [
+    "src/platform/hid/keyboard.go",
+    "src/platform/hid/input_names.go"
+  ],
+  "doc_files": [],
+  "prompt": "Extend Keyboard with AddTextKeyCallback(func(int, KeyState), func(string)) KeyCallbackId, NativeKeyDown(KeyboardKey), NativeText() bool, CommitText(string), CommitUTF16(uint16) and CommitKeysym(uintptr). Report native origin only during native key dispatch. Support UTF-16 surrogate pairs, dead-key composition including X11 tilde, and normalized Unicode text. Filter control and function key characters. Removing the key callback must stop text delivery too. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/platform/hid/keyboard.go, src/platform/hid/text.go. Create src/platform/hid/text.go in package hid.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/platform/hid/keyboard.go",
+    "src/platform/hid/text.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/platform/hid/text_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./platform/hid",
+    "fail_to_pass": "^(TestCommittedText)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

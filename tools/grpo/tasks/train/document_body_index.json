@@ -1,0 +1,57 @@
+{
+  "id": "document_body_index",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "document",
+    "markup",
+    "lookup"
+  ],
+  "repo_root": ".",
+  "base_commit": "2c70fb810c62a9f2a8a0eed2c4f1f79273e64a87",
+  "solution_commit": "920f0be5c659eb0c300bd94d786d7d5df6b9589a",
+  "context_files": [
+    "src/engine/ui/markup/document/html_parser.go"
+  ],
+  "doc_files": [],
+  "prompt": "The parsed body is absent from normal document lookup tables. Index the actual body element by ID and its other applicable lookup keys just like its descendants. Preserve parent relationships and avoid creating duplicate body nodes. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/markup/document/html_parser.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/markup/document/html_parser.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/markup/document/html_parser_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui/markup/document",
+    "fail_to_pass": "^(TestBodyIndexedLikeOtherElements)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

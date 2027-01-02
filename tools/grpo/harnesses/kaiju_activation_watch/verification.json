@@ -1,0 +1,41 @@
+{
+  "id": "kaiju_activation_watch",
+  "base": "766d9d570a11e790dfe848743cb4c650005107ca",
+  "go_version": "go1.27.0",
+  "environment": {
+    "GOPROXY": "off",
+    "GOWORK": "off",
+    "GOTOOLCHAIN": "local",
+    "CGO_ENABLED": "0"
+  },
+  "starter_sha256": "721ebc371c48012c903ed026b3180c5aca50ccfe67153897d582d8489035e4a4",
+  "reference_sha256": "625f20b26072652282d1a9676b03ecd92e0fcc8bdde38111261185913f675b9d",
+  "failure": "test_fail",
+  "runs": [
+    {
+      "stage": "base",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestRegression$ .",
+      "exit_code": 1
+    },
+    {
+      "stage": "build",
+      "command": "go build .",
+      "exit_code": 0
+    },
+    {
+      "stage": "vet",
+      "command": "go vet .",
+      "exit_code": 0
+    },
+    {
+      "stage": "fix",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestRegression$ .",
+      "exit_code": 0
+    },
+    {
+      "stage": "suite",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestContract$ .",
+      "exit_code": 0
+    }
+  ]
+}

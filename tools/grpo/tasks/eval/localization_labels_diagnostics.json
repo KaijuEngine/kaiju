@@ -1,0 +1,59 @@
+{
+  "id": "localization_labels_diagnostics",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "localization",
+    "formatting",
+    "errors"
+  ],
+  "repo_root": ".",
+  "base_commit": "b3b2794c0cfedd8f1bbcc785fec9c6188135524c",
+  "solution_commit": "19d5ecfe93a75a43f107dcfba1bbf52bf73dd5b1",
+  "context_files": [
+    "src/localization/catalog.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*Messages).FormatLabel(key, english string, args Args) string. Use the active translation when available, otherwise format the English template even on nil or uninitialized receivers. Respect escaped braces and treat substitutions literally. Add Errorf(format string, args ...any) error with an exported *Diagnostic carrying Format string and an independent Args []any. Preserve fmt.Errorf text, single-cause unwrapping and errors.Is for multiple causes. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/localization/catalog.go, src/localization/diagnostic.go. Create src/localization/diagnostic.go in package localization.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/localization/catalog.go",
+    "src/localization/diagnostic.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/localization/catalog_test.go",
+    "src/localization/diagnostic_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./localization",
+    "fail_to_pass": "^(TestFormatLabel|TestDiagnosticPreservesCauseAndArguments)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

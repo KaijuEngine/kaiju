@@ -1,0 +1,58 @@
+{
+  "id": "workgroup_paired_phases",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "concurrent",
+    "concurrency",
+    "scheduling"
+  ],
+  "repo_root": ".",
+  "base_commit": "955469febb77cd02121c3ffb9d431786503aac0e",
+  "solution_commit": "6f18ecc462c8c36b0f7932f4d5ba70939af64c7a",
+  "context_files": [
+    "src/platform/concurrent/named_work.go",
+    "src/platform/concurrent/threads.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*WorkGroup).AddTaskPair(name string, task Task, nextName string, next Task). Enqueue both tasks together under concurrent submission while preserving per-phase insertion order. Executing the first phase must not execute or clear the second. Each task is consumed exactly once. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/platform/concurrent/named_work.go. The implementation must pass go test -race under repeated runs.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/platform/concurrent/named_work.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/platform/concurrent/range_job_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./platform/concurrent",
+    "fail_to_pass": "^(TestWorkGroupTaskPairKeepsPhasesSeparate)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": true,
+    "timeout_s": 90,
+    "count": 3
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

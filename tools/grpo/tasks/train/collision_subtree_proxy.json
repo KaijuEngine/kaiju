@@ -1,0 +1,58 @@
+{
+  "id": "collision_subtree_proxy",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "collision",
+    "hierarchy",
+    "spatial"
+  ],
+  "repo_root": ".",
+  "base_commit": "6e24e019b6727eed07121e15e02fdfc7cfe6d439",
+  "solution_commit": "cef80b36239c16ab7dc4b2b4787303d046ccba64",
+  "context_files": [
+    "src/engine/collision/bvh.go",
+    "src/engine/collision/aabb.go"
+  ],
+  "doc_files": [],
+  "prompt": "Make AddSubBVH(world **BVH, sub *BVH, transform *matrix.Transform) return the inserted *BVH proxy leaf. Keep the local subtree independent and its world bounds current after movement and RefitUpwards. Add RemoveBVHNode(root **BVH, node *BVH) that detaches a proxy and repairs ancestor bounds and root links, including removing the only leaf. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/collision/bvh.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/collision/bvh.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/collision/bvh_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/collision",
+    "fail_to_pass": "^(TestAddSubBVHInsertsProxyLeaf|TestProxyLeafRefitUpdatesWorldBounds|TestRemoveBVHNodeRemovesProxyLeaf)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "id": "kaiju_action_rebind",
+  "base": "766d9d570a11e790dfe848743cb4c650005107ca",
+  "go_version": "go1.27.0",
+  "environment": {
+    "GOPROXY": "off",
+    "GOWORK": "off",
+    "GOTOOLCHAIN": "local",
+    "CGO_ENABLED": "0"
+  },
+  "starter_sha256": "35e9265378b6c8ed2e13f0cf4a599626bc790d0d8526e4e7d9ea007ad8eb5307",
+  "reference_sha256": "ac4271809c81f1294227da05f4989e3b046c9c97ca96be9bc8b692344ce2a0ed",
+  "failure": "test_fail",
+  "runs": [
+    {
+      "stage": "base",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestRegression$ .",
+      "exit_code": 1
+    },
+    {
+      "stage": "build",
+      "command": "go build .",
+      "exit_code": 0
+    },
+    {
+      "stage": "vet",
+      "command": "go vet .",
+      "exit_code": 0
+    },
+    {
+      "stage": "fix",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestRegression$ .",
+      "exit_code": 0
+    },
+    {
+      "stage": "suite",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestContract$ .",
+      "exit_code": 0
+    }
+  ]
+}

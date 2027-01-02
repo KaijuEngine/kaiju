@@ -1,0 +1,60 @@
+{
+  "id": "terrain_body_bounds",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "graviton",
+    "physics",
+    "hierarchy"
+  ],
+  "repo_root": ".",
+  "base_commit": "03e5c6415a2f8a22bd074137f123761832eadc51",
+  "solution_commit": "a16635fdeeb3ab4d9de89fff296743dbe3a95b99",
+  "context_files": [
+    "src/engine/graviton/rigid_body.go",
+    "src/engine/graviton/shape.go",
+    "src/engine/graviton/terrain_collision.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add ShapeTypeTerrain and NewTerrainShape(bounds AABB) Shape preserving local center and half-extents. Add (*RigidBody).SetStaticTerrain(*TerrainCollision) and Collision.Terrain. Replace any mesh collision, make the body static and include its transformed terrain bounds in the broad phase. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/graviton/rigid_body.go, src/engine/graviton/shape.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/graviton/rigid_body.go",
+    "src/engine/graviton/shape.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/graviton/terrain_collision_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/graviton",
+    "fail_to_pass": "^(TestNewTerrainShapeSetup|TestStaticTerrainBodyGeneratesBroadPhaseAABB)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

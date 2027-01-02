@@ -1,0 +1,60 @@
+{
+  "id": "quaternion_half_turns",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "matrix",
+    "rotation",
+    "interpolation"
+  ],
+  "repo_root": ".",
+  "base_commit": "9752c12dd0c9b979a2bc41b59514f8468acc6b6c",
+  "solution_commit": "6802ba4e089292268f41ad09e80ef9e0a37f8b64",
+  "context_files": [
+    "src/matrix/float.go",
+    "src/matrix/quaternion.go",
+    "src/matrix/vec3.go"
+  ],
+  "doc_files": [],
+  "prompt": "Fix quaternion composition and opposite rotations. MultiplyAssign must match Multiply on the original operands. Lerp must stay finite and represent the same orientation when endpoint signs differ. QuatAngleBetween must rotate oblique vectors onto exact and nearly opposite directions even when lengths differ. Preserve the established angular units. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/float.go, src/matrix/quaternion.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/float.go",
+    "src/matrix/quaternion.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/quaternion_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestQuaternionMultiplyAssignRotation|TestQuaternionLerpOppositeSigns|TestQuatAngleBetweenObliqueOpposites)$",
+    "pass_to_pass": "^TestQuat",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

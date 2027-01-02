@@ -1,0 +1,57 @@
+{
+  "id": "mcp_studio_capture_states",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "mcp",
+    "json",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "d95cc9b41bdf4e0ce8b333847c5058021d134891",
+  "solution_commit": "20a4dc75a57ebdb85ae02b84017baffcee0e1b36",
+  "context_files": [
+    "src/automation/mcp/protocol.go"
+  ],
+  "doc_files": [],
+  "prompt": "Update MCP capture validation to support Studio response captures with a material path and an optional states array of named entries with inputs. Reject explicit null and object-valued states while preserving ordinary capture requests. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/automation/mcp/protocol.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/automation/mcp/protocol.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/automation/mcp/protocol_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./automation/mcp",
+    "fail_to_pass": "^(TestStudioResponseCaptureOptions)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "id": "go_append_decimal",
+  "base": "766d9d570a11e790dfe848743cb4c650005107ca",
+  "go_version": "go1.27.0",
+  "environment": {
+    "GOPROXY": "off",
+    "GOWORK": "off",
+    "GOTOOLCHAIN": "local",
+    "CGO_ENABLED": "0"
+  },
+  "starter_sha256": "b6648f3e81601f697feb1a58b755526ab0e11310dece25b0bff375815d12f41c",
+  "reference_sha256": "e3542e8ec378478354e10f0e66d6264ca9ead0f777070c5e19e1fb690b2f9d2b",
+  "failure": "test_fail",
+  "runs": [
+    {
+      "stage": "base",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestRegression$ .",
+      "exit_code": 1
+    },
+    {
+      "stage": "build",
+      "command": "go build .",
+      "exit_code": 0
+    },
+    {
+      "stage": "vet",
+      "command": "go vet .",
+      "exit_code": 0
+    },
+    {
+      "stage": "fix",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestRegression$ .",
+      "exit_code": 0
+    },
+    {
+      "stage": "suite",
+      "command": "go test -v -count=1 -timeout=90s -run ^TestContract$ .",
+      "exit_code": 0
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "texture_slice_scale",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "easy",
+  "tags": [
+    "textures",
+    "metadata",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "c3bc5943df47f31551eb59d58b820f0ae6cfb169",
+  "solution_commit": "1527e7779c4eae11b6ea66238b45f32fa9b38599",
+  "context_files": [
+    "src/rendering/textures/sprite_meta.go",
+    "src/rendering/textures/sprite_detect.go"
+  ],
+  "doc_files": [],
+  "prompt": "Give NineSlice an optional float32 DisplayScale stored as displayScale. EffectiveDisplayScale() float32 returns a one-to-one factor for absent or zero values. Accept positive fractional scales and reject negative and nonfinite scales during validation. Keep source slice dimensions independent of display scale. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/textures/sprite_meta.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/textures/sprite_meta.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/textures/sprite_detect_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/textures",
+    "fail_to_pass": "^(TestNineSliceDisplayScale)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

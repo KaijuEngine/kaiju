@@ -1,0 +1,58 @@
+{
+  "id": "visibility_ordered_build",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "scene_visibility",
+    "indexing",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "39d80553ddc20f5ffa3cfdbfc51926bf31693dbe",
+  "solution_commit": "2117b33e0696997df80f46092d20e4e6d2519e3a",
+  "context_files": [
+    "src/rendering/scene_visibility/index.go",
+    "src/rendering/scene_visibility/view.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add BuildSpatiallyOrdered(count int, at func(int) Placement) (*Index, error) for an already spatially ordered single prototype. Read entries exactly once in ascending order and preserve their original IDs. Produce contiguous nonempty leaves bounded by leafSize and correct frustum ranges, including zero count and partial final leaves. Reject disabled entries, mixed prototypes, nonfinite coordinates and negative extents. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/scene_visibility/index.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/scene_visibility/index.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/scene_visibility/view_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/scene_visibility",
+    "fail_to_pass": "^(TestBuildSpatiallyOrdered)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

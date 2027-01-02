@@ -1,0 +1,63 @@
+{
+  "id": "kaiju_patrol_records",
+  "kind": "kaiju_authoring",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "component",
+    "schema",
+    "references"
+  ],
+  "repo_root": ".",
+  "base_commit": "766d9d570a11e790dfe848743cb4c650005107ca",
+  "solution_commit": null,
+  "context_files": [
+    "tools/grpo/harnesses/kaiju_patrol_records/task.go",
+    "src/engine/entity.go",
+    "src/engine/component_pool.go"
+  ],
+  "doc_files": [
+    "docs/engine/gameplay_components.md"
+  ],
+  "prompt": "Make Patrol a discoverable component with ID patrol-route. Expose just Stops as stops, a slice of Stop records. Use the authored keys target and wait for Target (engine.EntityId) and Wait (matrix.Float, default 2). Keep progress private. Total returns the sum of positive waits for assigned targets, honoring zero and ignoring empty IDs. Return the complete replacement for tools/grpo/harnesses/kaiju_patrol_records/task.go. Keep the starter package and required public signatures. Use the pinned Kaiju APIs and standard library only. Use kaijuengine.com/matrix for vector and scalar math.",
+  "response_format": "full_file",
+  "expected_files": [
+    "tools/grpo/harnesses/kaiju_patrol_records/task.go"
+  ],
+  "harness_dir": "tools/grpo/harnesses/kaiju_patrol_records",
+  "test_overlay_files": [
+    "tools/grpo/harnesses/kaiju_patrol_records/regression_test.go",
+    "tools/grpo/harnesses/kaiju_patrol_records/contract_test.go"
+  ],
+  "verify": {
+    "workdir": "tools/grpo/harnesses/kaiju_patrol_records",
+    "pkg": ".",
+    "fail_to_pass": "^TestRegression$",
+    "pass_to_pass": "^TestContract$",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl",
+      "math"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

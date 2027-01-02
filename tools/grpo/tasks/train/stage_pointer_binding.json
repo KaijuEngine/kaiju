@@ -1,0 +1,59 @@
+{
+  "id": "stage_pointer_binding",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "stages",
+    "lifecycle",
+    "serialization"
+  ],
+  "repo_root": ".",
+  "base_commit": "0738eb8b8f49af7830f1614a7d921f3078c6f7fe",
+  "solution_commit": "957bdc0c6ceea8787e07dde4e2c791eebc6b82d2",
+  "context_files": [
+    "src/engine/stages/stage.go",
+    "src/engine/entity_data_binding.go"
+  ],
+  "doc_files": [],
+  "prompt": "A component with a pointer-receiver Init method can fail POD registration or disappear when a Stage loads archived struct values. Make pointer registration and archived loading agree. Each entity must initialize its own addressable component with the authored fields and no shared mutable instance. Preserve value-receiver behavior and public registration APIs. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/stages/stage.go, src/engine/entity_data_binding.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/stages/stage.go",
+    "src/engine/entity_data_binding.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/stages/stage_binding_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/stages",
+    "fail_to_pass": "^(TestPointerReceiverStageBinding)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

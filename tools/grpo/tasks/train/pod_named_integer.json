@@ -1,0 +1,57 @@
+{
+  "id": "pod_named_integer",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "pod",
+    "reflection",
+    "serialization"
+  ],
+  "repo_root": ".",
+  "base_commit": "3097eb1d5e193e7c0d1a0e5ebb21497d592bd2ca",
+  "solution_commit": "9bd737d9f6025715f990014ec2ff4a7d7b3bc9c7",
+  "context_files": [
+    "src/engine/encoding/pod/pod_encoder.go"
+  ],
+  "doc_files": [],
+  "prompt": "Encoding a named integer can panic when its runtime type is asserted to the built-in type. Support named int and uint values in POD encoding while retaining the existing fixed-width wire representation and ordinary integer behavior. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/encoding/pod/pod_encoder.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/encoding/pod/pod_encoder.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/encoding/pod/pod_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/encoding/pod",
+    "fail_to_pass": "^(TestNamedIntType)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

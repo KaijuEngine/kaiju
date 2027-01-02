@@ -1,0 +1,59 @@
+{
+  "id": "terrain_narrow_phase",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "graviton",
+    "physics",
+    "collision"
+  ],
+  "repo_root": ".",
+  "base_commit": "8bd306188c443dda99bf86ba81b7ceb9fe470224",
+  "solution_commit": "f6b884d5969a522d6e392a17a56df62574c9f901",
+  "context_files": [
+    "src/engine/graviton/narrow_phase.go",
+    "src/engine/graviton/terrain_collision.go",
+    "src/engine/graviton/rigid_body.go"
+  ],
+  "doc_files": [],
+  "prompt": "Static terrain currently fails to generate contacts for dynamic spheres, capsules and oriented boxes. Support height-field floor contacts in narrow phase with correct penetration, point and normal. Respect the terrain transform and sample updated heights instead of using stale shape bounds as the surface. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/graviton/narrow_phase.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/graviton/narrow_phase.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/graviton/narrow_phase_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/graviton",
+    "fail_to_pass": "^(TestNarrowPhaseSphereStaticTerrainFloorContact|TestNarrowPhaseCapsuleStaticTerrainFloorContact|TestNarrowPhaseOOBBStaticTerrainFloorContact|TestNarrowPhaseSphereStaticTerrainTransformedContact|TestNarrowPhaseSphereStaticTerrainUsesCurrentHeights)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "id": "navigation_midlink_replan",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "agents",
+    "pathfinding",
+    "state"
+  ],
+  "repo_root": ".",
+  "base_commit": "d07fc1a770dd2cde9bef642acf5046bd8dd57631",
+  "solution_commit": "a82d653ed9d5a733ca7fbd17e19f3f1d9f63978a",
+  "context_files": [
+    "src/engine/systems/navigation/agents/motor.go",
+    "src/engine/systems/navigation/agents/world.go"
+  ],
+  "doc_files": [],
+  "prompt": "A route can become unreachable when replanning halfway across a traversal link because the current position has no supporting polygon. Keep the agent on a valid route through a tile rebuild, resume at the current crossing progress and return to normal position tracking on landing. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/systems/navigation/agents/motor.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/systems/navigation/agents/motor.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/systems/navigation/agents/links_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/systems/navigation/agents",
+    "fail_to_pass": "^(TestAgentReplansWhileCrossingLink)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

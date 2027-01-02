@@ -1,0 +1,58 @@
+{
+  "id": "kui_enum_values",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "kui",
+    "parsing",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "670dd214ee40de06ca4666888deee60beab5a8ba",
+  "solution_commit": "a7c45ce5f7c6096e3901e954c7de60471dd0d9a1",
+  "context_files": [
+    "src/engine/ui/kui/document.go",
+    "src/engine/ui/kui/compile.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add ParseEnumValues(raw string) ([]string, error) for KUI enum declarations. A comma separates trimmed options that may contain spaces. Preserve legacy whitespace-separated lists without commas. Reject empty or duplicate choices. Parsing, default validation and compilation must agree on exact case-sensitive option membership. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/kui/document.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/kui/document.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/kui/compile_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui/kui",
+    "fail_to_pass": "^(TestEnumOptions)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

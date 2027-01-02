@@ -1,0 +1,63 @@
+{
+  "id": "kaiju_camera_bars",
+  "kind": "kaiju_authoring",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "display",
+    "coordinates",
+    "viewport"
+  ],
+  "repo_root": ".",
+  "base_commit": "5f214c54c55dbe9d5dfb967b58465a15e4dcdfba",
+  "solution_commit": null,
+  "context_files": [
+    "tools/grpo/harnesses/kaiju_camera_bars/task.go",
+    "src/engine/display/display.go",
+    "src/matrix/vec2.go"
+  ],
+  "doc_files": [
+    "docs/engine/game_display.md"
+  ],
+  "prompt": "Map a client pixel into normalized coordinates inside the active display.Config area, with top-left origin and Y increasing down. Exclude letterbox and pillarbox bars as well as the bottom and right edges. Invalid clients and out-of-bounds points return the zero vector and false. Return the complete replacement for tools/grpo/harnesses/kaiju_camera_bars/task.go. Keep the starter package and required public signatures. Use the pinned Kaiju APIs and standard library only. Use kaijuengine.com/matrix for vector and scalar math.",
+  "response_format": "full_file",
+  "expected_files": [
+    "tools/grpo/harnesses/kaiju_camera_bars/task.go"
+  ],
+  "harness_dir": "tools/grpo/harnesses/kaiju_camera_bars",
+  "test_overlay_files": [
+    "tools/grpo/harnesses/kaiju_camera_bars/regression_test.go",
+    "tools/grpo/harnesses/kaiju_camera_bars/contract_test.go"
+  ],
+  "verify": {
+    "workdir": "tools/grpo/harnesses/kaiju_camera_bars",
+    "pkg": ".",
+    "fail_to_pass": "^TestRegression$",
+    "pass_to_pass": "^TestContract$",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl",
+      "math"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

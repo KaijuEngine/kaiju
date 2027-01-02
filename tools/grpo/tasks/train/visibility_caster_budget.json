@@ -1,0 +1,58 @@
+{
+  "id": "visibility_caster_budget",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "scene_visibility",
+    "spatial",
+    "traversal"
+  ],
+  "repo_root": ".",
+  "base_commit": "2db11449f072fa8fa5335679f38826a7a16e66e2",
+  "solution_commit": "71348bfa9eb674993a9155195164d58999ce55c5",
+  "context_files": [
+    "src/rendering/scene_visibility/view.go",
+    "src/rendering/scene_visibility/index.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*Index).VisitCasterBounds(f geometry.Frustum, budget *int, visit func(geometry.AABB) bool) bool. Cover every intersecting placement conservatively. Skip disjoint nodes, emit fully contained subtrees as one box and emit partially intersecting leaves. Traverse in index order with one unit charged per node examined. Return false immediately on insufficient budget or visitor refusal and true for a completed traversal. Avoid steady-state allocations. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/scene_visibility/view.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/scene_visibility/view.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/scene_visibility/view_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/scene_visibility",
+    "fail_to_pass": "^(TestVisitCasterBounds|TestVisitCasterBoundsCoverage)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

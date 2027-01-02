@@ -1,0 +1,58 @@
+{
+  "id": "ui_drag_thumb_position",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "scrolling",
+    "layout"
+  ],
+  "repo_root": ".",
+  "base_commit": "9a52e6e8c4b2fc3d6750a5927a0134d5e7713130",
+  "solution_commit": "157c5b9ba97cda664bf2afa33394dc734ff4c241",
+  "context_files": [
+    "src/engine/ui/panel.go",
+    "src/engine/ui/scroll_nodes.go"
+  ],
+  "doc_files": [],
+  "prompt": "During a thumb drag the painted handle can move ahead of the content actually laid out. Keep the horizontal and vertical handle positions proportional to the visible content displacement within the available track. Avoid jumps when a drag is clamped or layout has not yet caught up. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/panel.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/panel.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_pointer_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestScrollBarDragTracksContent)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

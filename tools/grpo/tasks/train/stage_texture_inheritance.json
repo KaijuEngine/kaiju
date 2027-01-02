@@ -1,0 +1,58 @@
+{
+  "id": "stage_texture_inheritance",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "stages",
+    "materials",
+    "slices"
+  ],
+  "repo_root": ".",
+  "base_commit": "057a0ced7f0b53f2ef7bcdcca2924a64cb6a6ff4",
+  "solution_commit": "a0c4aa555d51d172a98858ad203d8f78903f9e73",
+  "context_files": [
+    "src/engine/stages/stage.go",
+    "src/rendering/material.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add ResolveTextures(mat *rendering.Material, overrides []*rendering.Texture) []*rendering.Texture and use it during Stage material setup. Treat supplied overrides as a prefix and inherit all remaining maps. Leave the original material unchanged, preserve a complete override list and handle no overrides. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/stages/stage.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/stages/stage.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/stages/shader_data_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/stages",
+    "fail_to_pass": "^(TestResolveTexturesInheritsTrailingMaps)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

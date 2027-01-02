@@ -1,0 +1,60 @@
+{
+  "id": "geometry_near_clip",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "geometry",
+    "frustum",
+    "projection"
+  ],
+  "repo_root": ".",
+  "base_commit": "868fe3070b6d7c4c8c666bf83ac5d3759b13b948",
+  "solution_commit": "2f9f5282d50b925007ee0871b3cb0853398b7327",
+  "context_files": [
+    "src/engine/geometry/frustum.go",
+    "src/matrix/mat4.go",
+    "src/engine/geometry/aabb.go"
+  ],
+  "doc_files": [],
+  "prompt": "AABB frustum checks use an inconsistent near depth. Match the engine zero-to-one clip range for both perspective and orthographic projections. Cull a box wholly between the eye and the near plane, retain a crossing box and preserve the configured far boundary. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/geometry/frustum.go, src/matrix/mat4.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/geometry/frustum.go",
+    "src/matrix/mat4.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/geometry/aabb_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/geometry",
+    "fail_to_pass": "^(TestAABBIntersectsFrustumNearPlane)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

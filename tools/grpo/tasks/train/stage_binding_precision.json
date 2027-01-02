@@ -1,0 +1,59 @@
+{
+  "id": "stage_binding_precision",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "stages",
+    "json",
+    "serialization"
+  ],
+  "repo_root": ".",
+  "base_commit": "69e85a48a9b73ddf91b7427f357bc2848b038ff6",
+  "solution_commit": "c879b19dc6eb95f2f57afcb16f14d0b215f0aa78",
+  "context_files": [
+    "src/engine/stages/stage.go",
+    "src/engine/entity_data_binding.go"
+  ],
+  "doc_files": [],
+  "prompt": "A missing component leaves untyped JSON binding fields that may survive many Stage saves. Preserve large integer and high precision decimal tokens through unmarshal and marshal even inside nested arrays and records. Maintain the usual numeric representation for ordinary exactly round-trippable fields and retain the serialized binding keys. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/stages/stage.go, src/engine/entity_data_binding.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/stages/stage.go",
+    "src/engine/entity_data_binding.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/stages/stage_binding_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/stages",
+    "fail_to_pass": "^(TestMissingBindingPreservesLargeNumbers)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

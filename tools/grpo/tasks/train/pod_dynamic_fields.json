@@ -1,0 +1,60 @@
+{
+  "id": "pod_dynamic_fields",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "pod",
+    "serialization",
+    "reflection"
+  ],
+  "repo_root": ".",
+  "base_commit": "d1932a69feb1774bae6d3a5bdea3b6b966a467e2",
+  "solution_commit": "f06c9cfbc4f4763101b7975ee50e7d5071ea94d2",
+  "context_files": [
+    "src/engine/encoding/pod/pod_decoder.go",
+    "src/engine/encoding/pod/pod_encoder.go",
+    "src/engine/encoding/pod/pod.go"
+  ],
+  "doc_files": [],
+  "prompt": "Round-trip exported interface fields explicitly tagged pod:\"dynamic\" with their concrete types intact, including fixed arrays. Exclude nil interfaces and unrelated runtime-only fields. Keep encoded field counts consistent, reject unsupported dynamic types or incompatible lengths cleanly and preserve existing concrete field encoding. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/encoding/pod/pod_decoder.go, src/engine/encoding/pod/pod_encoder.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/encoding/pod/pod_decoder.go",
+    "src/engine/encoding/pod/pod_encoder.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/encoding/pod/pod_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/encoding/pod",
+    "fail_to_pass": "^(TestDynamicFieldPreservesConcreteType)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

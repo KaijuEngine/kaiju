@@ -1,0 +1,57 @@
+{
+  "id": "lighting_automatic_migration",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "lighting",
+    "configuration",
+    "migration"
+  ],
+  "repo_root": ".",
+  "base_commit": "87039467a92a15dbc7d1be3a4907f70b2335b0ae",
+  "solution_commit": "1f922666ec5848e18d7bb2ac19072d24a1f17ef0",
+  "context_files": [
+    "src/rendering/lighting/profile.go"
+  ],
+  "doc_files": [],
+  "prompt": "Make automatic clustered lighting the default for new and decoded profiles. Upgrade legacy absent or false clustered flags for every default, stage, platform and combined override while retaining unrelated tuning. Keep JSON type validation strict and serialize the enabled state. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/lighting/profile.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/lighting/profile.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/lighting/profile_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/lighting",
+    "fail_to_pass": "^(TestAutomaticLightingMigration)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

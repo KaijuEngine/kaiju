@@ -1,0 +1,58 @@
+{
+  "id": "transform_mirrored_bounds",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "matrix",
+    "bounds",
+    "reflection"
+  ],
+  "repo_root": ".",
+  "base_commit": "bb1a481967e89cf3929fa7263aba98400a259eec",
+  "solution_commit": "9752c12dd0c9b979a2bc41b59514f8468acc6b6c",
+  "context_files": [
+    "src/matrix/transform.go",
+    "src/matrix/mat4.go"
+  ],
+  "doc_files": [],
+  "prompt": "Mirroring an entity makes points inside its box fail containment. Use the full extent in each reflected dimension for transform bounds checks while preserving the center and edge convention. Positive-scale cases must keep their behavior. Handle both 2D and 3D checks. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/transform.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/transform.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/transform_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestTransformMirroredBounds)$",
+    "pass_to_pass": "^TestTransform",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

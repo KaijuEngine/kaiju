@@ -1,0 +1,59 @@
+{
+  "id": "camera_graph_preview",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "lighting",
+    "configuration",
+    "serialization"
+  ],
+  "repo_root": ".",
+  "base_commit": "fe92d0e50c5e04046971425f356d00b5c54c9a1b",
+  "solution_commit": "1c8e7c632a7e34841ce7a4479264047c097d8c03",
+  "context_files": [
+    "src/rendering/lighting/camera_pass.go",
+    "src/rendering/lighting/post.go",
+    "src/rendering/lighting/profile.go"
+  ],
+  "doc_files": [],
+  "prompt": "Support CameraGraph (cameraEffect) in camera passes with a mix control from zero to one. A pass may carry Asset string for a saved UUID or Preview *CameraProgram for a draft, never both. Reject either on other effects. Define CameraProgram with Version int, Code []byte, SHA256 string and History bool. Its PreviewProfile(Profile) Profile isolates one enabled draft on a copy and leaves nil previews unchanged. Persist asset IDs but fail serialization for live drafts. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/lighting/camera_pass.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/lighting/camera_pass.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/lighting/camera_pass_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/lighting",
+    "fail_to_pass": "^(TestCameraPreviewIsolation)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

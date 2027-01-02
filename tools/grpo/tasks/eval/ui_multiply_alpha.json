@@ -1,0 +1,57 @@
+{
+  "id": "ui_multiply_alpha",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "easy",
+  "tags": [
+    "ui",
+    "compositing"
+  ],
+  "repo_root": ".",
+  "base_commit": "a0b320f9b1aafc91fb0c13dfc31553ad10246c41",
+  "solution_commit": "0b113f8fd8439817dc12f627e60d6f3e6ccdfaa4",
+  "context_files": [
+    "src/engine/ui/paint_background_image.go",
+    "src/engine/ui/paint_state.go"
+  ],
+  "doc_files": [],
+  "prompt": "A multiply-tinted nine-slice image loses its image data when an opaque background is present. Keep the source transparency, tint, slice dimensions and UVs intact. Preserve ordinary background compositing and independent border rendering. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/paint_background_image.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/paint_background_image.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/paint_background_image_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestBackgroundMultiplyAndIndependentBorder)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

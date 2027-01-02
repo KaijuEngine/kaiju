@@ -1,0 +1,58 @@
+{
+  "id": "physics_local_inertia",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "graviton",
+    "physics",
+    "math"
+  ],
+  "repo_root": ".",
+  "base_commit": "148581ab329742a4149a95ba8a9b666db1240b1a",
+  "solution_commit": "0d0ae704afd424cfaea6319af8bb4d6f1e14331c",
+  "context_files": [
+    "src/engine/graviton/shape.go",
+    "src/engine/graviton/rigid_body.go"
+  ],
+  "doc_files": [],
+  "prompt": "Implement CalculateLocalInertia(shape Shape, mass matrix.Float) matrix.Vec3. Return the diagonal local moments for solid spheres and boxes using half-extents, approximate meshes by their box and handle capsules, cones and cylinders with their principal axis. Static or nonpositive masses and unsupported shapes yield zero. Keep valid dimensions finite and positive. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/graviton/inertia.go. Create src/engine/graviton/inertia.go in package graviton.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/graviton/inertia.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/graviton/inertia_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/graviton",
+    "fail_to_pass": "^(TestCalculateLocalInertiaReturnsZeroForStaticMass|TestCalculateLocalInertiaDynamicShapesAreNonZero|TestCalculateLocalInertiaSphereFormula|TestCalculateLocalInertiaBoxFormula|TestCalculateLocalInertiaCylinderFormula)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

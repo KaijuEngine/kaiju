@@ -1,0 +1,58 @@
+{
+  "id": "ui_window_listener_owner",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "events",
+    "lifecycle"
+  ],
+  "repo_root": ".",
+  "base_commit": "ef73f518fde9b28cc40e2d6563a210d54d9224ec",
+  "solution_commit": "f74dc87ca03c266e0e4ed9c22513d0cc2c8f08b7",
+  "context_files": [
+    "src/engine/ui/ui_manager.go",
+    "src/engine/ui/group.go"
+  ],
+  "doc_files": [],
+  "prompt": "A UI manager may outlive a change to its host window. Ignore resize and display-scale events from a superseded window and remove the manager listeners from the original registration window during cleanup. Preserve unrelated listeners on the replacement, including ones with colliding event IDs. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/ui_manager.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/ui_manager.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_manager_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestManagerShutdownAfterWindowReplacement)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "ui_flex_auto_margins",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "ui",
+    "layout",
+    "flexbox"
+  ],
+  "repo_root": ".",
+  "base_commit": "2c70fb810c62a9f2a8a0eed2c4f1f79273e64a87",
+  "solution_commit": "920f0be5c659eb0c300bd94d786d7d5df6b9589a",
+  "context_files": [
+    "src/engine/ui/panel.go"
+  ],
+  "doc_files": [],
+  "prompt": "Implement automatic margins in nonlegacy CSS flex layout for row and column directions. Distribute positive free main-axis space across automatic margins before justification. Resolve cross-axis auto margins per item, centering when both sides are auto. Keep explicit margins and legacy layout intact. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/panel.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/panel.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/flex_css_sizing_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestCSSFlexAutoMargins)$",
+    "pass_to_pass": "^TestCSSFlex",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

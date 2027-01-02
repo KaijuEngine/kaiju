@@ -1,0 +1,58 @@
+{
+  "id": "matrix_screen_roundtrip",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "matrix",
+    "projection",
+    "inverse"
+  ],
+  "repo_root": ".",
+  "base_commit": "e6b06e8670cb90cd3377a9c2b3599389ff1f2496",
+  "solution_commit": "19103cd2e818fefcccf7bbb6451e37b6bf5be34c",
+  "context_files": [
+    "src/matrix/mat4.go",
+    "src/matrix/mat4.vk.go"
+  ],
+  "doc_files": [],
+  "prompt": "Correct Mat4 inverse and screen conversion behavior for translated views and asymmetric projections. Inverted must agree with the general inverse. Project, the single-matrix projection path and unprojection must use the same viewport origin and Y direction, including nonzero viewport offsets, perspective division and orthographic bounds. Preserve depth and the engine graphics-coordinate convention. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/mat4.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/mat4.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/mat4_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestMat4InvertedTranslation|TestMat4Project|TestMat4OrthographicAsymmetric)$",
+    "pass_to_pass": "^TestMat4",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

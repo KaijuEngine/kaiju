@@ -1,0 +1,59 @@
+{
+  "id": "visibility_distant_segment",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "visibility",
+    "precision",
+    "intersection"
+  ],
+  "repo_root": ".",
+  "base_commit": "176523e53987550b374368664e129e79a3c1698b",
+  "solution_commit": "5ad2695c9cd692cf79125ae9e5fcd57b0108ba01",
+  "context_files": [
+    "src/engine/visibility/query2d.go",
+    "src/engine/visibility/scene2d.go"
+  ],
+  "doc_files": [],
+  "prompt": "Short distant segments can produce a badly wrong hit distance for nearly parallel view rays. Stabilize 2D segment clipping in scalar and packet paths. Preserve finite range limits, both endpoint orders, misses, parallel cases and the nearest occluder. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/visibility/query2d.go, src/engine/visibility/scene2d.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/visibility/query2d.go",
+    "src/engine/visibility/scene2d.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/visibility/query2d_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/visibility",
+    "fail_to_pass": "^(TestPlanar2DShortDistantEdge)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

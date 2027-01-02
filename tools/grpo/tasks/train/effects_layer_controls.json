@@ -1,0 +1,58 @@
+{
+  "id": "effects_layer_controls",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "effects",
+    "pooling",
+    "lifecycle"
+  ],
+  "repo_root": ".",
+  "base_commit": "ee5f3597ecaaee18106965f496ef6c76711db739",
+  "solution_commit": "19156539b6bc992ee1230db27a0ecee8b763f18b",
+  "context_files": [
+    "src/engine/effects/effect.go",
+    "src/vfx/player.go"
+  ],
+  "doc_files": [],
+  "prompt": "Expose (*Playback).SetLayerVisible(layer int, visible bool) and LayerStats(layer int) (live int, dropped uint64). Hiding a layer suppresses drawing without stopping simulation. Restart resets counts. A newly acquired slot must not inherit hidden state. Ignore stale handles and out-of-range indices and return zero statistics for them. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/effects/effect.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/effects/effect.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/effects/effect_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/effects",
+    "fail_to_pass": "^(TestPlaybackLayerControls)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

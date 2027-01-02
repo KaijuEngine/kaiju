@@ -1,0 +1,58 @@
+{
+  "id": "tinybvh_instance_scratch",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "tinybvh",
+    "allocation",
+    "traversal"
+  ],
+  "repo_root": ".",
+  "base_commit": "2086768f1a3af226e82558c93261f9918e307406",
+  "solution_commit": "49c3bfc8a54977c31a6f2786a01cebfbefd2060e",
+  "context_files": [
+    "src/tinybvh/intersect.go",
+    "src/tinybvh/bvh.go"
+  ],
+  "doc_files": [],
+  "prompt": "Repeated instanced ray queries allocate on each hit even with traversal storage available. Make steady-state traversal allocation-free for the supported layouts. Preserve the caller ray, closest-hit selection, instance identity and early-out behavior across nested geometry. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/tinybvh/intersect.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/tinybvh/intersect.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/tinybvh/bvh_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./tinybvh",
+    "fail_to_pass": "^(TestInstancing)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

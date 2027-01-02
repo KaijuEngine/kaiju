@@ -1,0 +1,60 @@
+{
+  "id": "matrix_signed_rotation_basis",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "matrix",
+    "transform",
+    "orientation"
+  ],
+  "repo_root": ".",
+  "base_commit": "6802ba4e089292268f41ad09e80ef9e0a37f8b64",
+  "solution_commit": "e6b06e8670cb90cd3377a9c2b3599389ff1f2496",
+  "context_files": [
+    "src/matrix/mat4.go",
+    "src/matrix/quaternion.go",
+    "src/matrix/vec3.go"
+  ],
+  "doc_files": [],
+  "prompt": "Axis-specific rotations and signed axis-angle rotations disagree with the engine Euler convention. Align their direction for positive and negative angles. Scaling an already rotated basis must scale the whole corresponding axis. Extracted rotation and signed scale must recompose the original reflected basis, including when the largest scale axis changes. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/matrix/mat4.go, src/matrix/quaternion.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/matrix/mat4.go",
+    "src/matrix/quaternion.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/mat4_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestMat4AxisRotations|TestMat4ScaleRotatedBasis|TestMat4MirroredRotationRoundTrip)$",
+    "pass_to_pass": "^TestMat4",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "id": "vfx_binding_ownership",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "vfx",
+    "slices",
+    "ownership"
+  ],
+  "repo_root": ".",
+  "base_commit": "70b8dc4455ec2053bbecbbc54e0fbba9d0325067",
+  "solution_commit": "244a2e254e591a0cb32e41358f79289a989f7202",
+  "context_files": [
+    "src/vfx/parameters.go",
+    "src/vfx/effect.go"
+  ],
+  "doc_files": [],
+  "prompt": "Expose (*Plan).LayerBindings(i int) []Binding in authored order for inspector use. Callers must be able to edit the returned slice without mutating the compiled plan. For a valid layer with no bindings return nil. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/vfx/parameters.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/vfx/parameters.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/vfx/parameters_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./vfx",
+    "fail_to_pass": "^(TestLayerBindings)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

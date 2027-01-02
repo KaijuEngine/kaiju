@@ -1,0 +1,60 @@
+{
+  "id": "ui_nested_drop_hover",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "events",
+    "drag"
+  ],
+  "repo_root": ".",
+  "base_commit": "af143c744c158bef2af8f72dfba690280adc17f2",
+  "solution_commit": "1e1db726641fa3b92243bbedf31afe698e2a19e9",
+  "context_files": [
+    "src/engine/ui/group.go",
+    "src/engine/ui/ui.go",
+    "src/engine/ui/ui_manager.go"
+  ],
+  "doc_files": [],
+  "prompt": "A parent drop target loses its highlight when a drag moves back from a nested target. Restore its drop-enter event while still hovered, avoid stale transfers to inactive or exited parents, and keep ordinary CSS hover semantics separate. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/group.go, src/engine/ui/ui.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/group.go",
+    "src/engine/ui/ui.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_pointer_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestParentTakesDropHoverBack)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

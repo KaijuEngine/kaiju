@@ -1,0 +1,63 @@
+{
+  "id": "ui_absolute_scrolling",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "ui",
+    "layout",
+    "scrolling"
+  ],
+  "repo_root": ".",
+  "base_commit": "cbf263fc8197b30b64c7f3445703942ae61dea53",
+  "solution_commit": "59580a94712ed9d6cd0405160d63de9f27c8c642",
+  "context_files": [
+    "src/engine/ui/layout.go",
+    "src/engine/ui/panel.go",
+    "src/engine/ui/scroll_nodes.go",
+    "src/engine/ui/ui.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*Panel).SetScrollAbsoluteChildren(enabled bool). Native lists normally ignore absolutely positioned children. When opted in, include visible absolute children in the scroll range and move them with the list without relaying out each row on scroll. Handle mixed flow rows, ScrollToChild, movement, hiding and disabling the option. Clamp stale offsets without expanding the viewport. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/ui/layout.go, src/engine/ui/panel.go, src/engine/ui/scroll_nodes.go, src/engine/ui/ui.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/ui/layout.go",
+    "src/engine/ui/panel.go",
+    "src/engine/ui/scroll_nodes.go",
+    "src/engine/ui/ui.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/layout_queue_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestAbsoluteScrollChildren|TestAbsoluteScrollMixedRows)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

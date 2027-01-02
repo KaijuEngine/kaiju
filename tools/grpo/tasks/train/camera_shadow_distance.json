@@ -1,0 +1,58 @@
+{
+  "id": "camera_shadow_distance",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "cameras",
+    "projections",
+    "caching"
+  ],
+  "repo_root": ".",
+  "base_commit": "8b4e3dfe68006ccd34c524b437d287328c651a0e",
+  "solution_commit": "f2bda8a3ac3f629cf870ed5419fc40f8c2925279",
+  "context_files": [
+    "src/engine/cameras/standard_camera.go",
+    "src/engine/cameras/snapshot_camera.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*StandardCamera).SetShadowDistance(distance float32). Limit shadow cascade distances and projections independently of the primary projection and far plane, including a single cascade. Mark the camera dirty and refresh captured projections. A zero distance restores the full range. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/cameras/standard_camera.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/cameras/standard_camera.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/cameras/snapshot_storage_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/cameras",
+    "fail_to_pass": "^(TestShadowDistanceLimitsOnlyShadowProjections)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

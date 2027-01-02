@@ -1,0 +1,63 @@
+{
+  "id": "kaiju_path_budget",
+  "kind": "kaiju_authoring",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "matrix",
+    "movement",
+    "waypoints"
+  ],
+  "repo_root": ".",
+  "base_commit": "5f214c54c55dbe9d5dfb967b58465a15e4dcdfba",
+  "solution_commit": null,
+  "context_files": [
+    "tools/grpo/harnesses/kaiju_path_budget/task.go",
+    "src/matrix/vec3.go",
+    "src/matrix/transform.go"
+  ],
+  "doc_files": [
+    "docs/engine/gameplay_components.md"
+  ],
+  "prompt": "Advance across a world-space waypoint slice by a nonnegative distance budget. Return position and the number of fully reached waypoints, including consecutive coincident points even at zero budget. Clamp negative distance to zero and never overshoot the end. Keep the path intact. Return the complete replacement for tools/grpo/harnesses/kaiju_path_budget/task.go. Keep the starter package and required public signatures. Use the pinned Kaiju APIs and standard library only. Use kaijuengine.com/matrix for vector and scalar math.",
+  "response_format": "full_file",
+  "expected_files": [
+    "tools/grpo/harnesses/kaiju_path_budget/task.go"
+  ],
+  "harness_dir": "tools/grpo/harnesses/kaiju_path_budget",
+  "test_overlay_files": [
+    "tools/grpo/harnesses/kaiju_path_budget/regression_test.go",
+    "tools/grpo/harnesses/kaiju_path_budget/contract_test.go"
+  ],
+  "verify": {
+    "workdir": "tools/grpo/harnesses/kaiju_path_budget",
+    "pkg": ".",
+    "fail_to_pass": "^TestRegression$",
+    "pass_to_pass": "^TestContract$",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl",
+      "math"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

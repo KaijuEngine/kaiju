@@ -1,0 +1,59 @@
+{
+  "id": "document_collapsed_text",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "document",
+    "strings",
+    "allocation"
+  ],
+  "repo_root": ".",
+  "base_commit": "d5226018b1188471ad32995cf4a863e5aa277528",
+  "solution_commit": "4946c175be27c265dcc607f8ddf634d331936953",
+  "context_files": [
+    "src/engine/ui/markup/document/html_computed_metrics.go",
+    "src/engine/ui/markup/document/html_element.go"
+  ],
+  "doc_files": [],
+  "prompt": "Repeatedly formatting already collapsed HTML text allocates on each pass. Make the unchanged valid UTF-8 path allocation-free. Preserve normal folding of HTML whitespace, nonbreaking characters and invalid UTF-8 handling. Repeated element measurements must reflect changes to the underlying text. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/markup/document/html_computed_metrics.go, src/engine/ui/markup/document/html_element.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/markup/document/html_computed_metrics.go",
+    "src/engine/ui/markup/document/html_element.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/markup/document/html_whitespace_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui/markup/document",
+    "fail_to_pass": "^(TestCollapseHTMLWhitespace)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

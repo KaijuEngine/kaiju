@@ -1,0 +1,58 @@
+{
+  "id": "matrix_mirrored_parent_scale",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "matrix",
+    "math",
+    "transform"
+  ],
+  "repo_root": ".",
+  "base_commit": "19103cd2e818fefcccf7bbb6451e37b6bf5be34c",
+  "solution_commit": "41269b93f79251dff48f1b4647c1ca129e5a2412",
+  "context_files": [
+    "src/matrix/transform.go",
+    "src/matrix/mat4.go"
+  ],
+  "doc_files": [],
+  "prompt": "Parenting under a mirrored transform can flip the requested world scale. Preserve world scale when attaching or detaching a child under reflected and nonuniform parent scales, including a rotated child. Keep SetWorldScale consistent with hierarchy composition and avoid invalid values on collapsed axes. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/transform.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/transform.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/transform_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestTransformParentMirroredScale)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

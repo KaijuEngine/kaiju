@@ -1,0 +1,61 @@
+{
+  "id": "physics_segment_raycast",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "graviton",
+    "physics",
+    "geometry"
+  ],
+  "repo_root": ".",
+  "base_commit": "e763c068b55a14ff0e6338087ba1f93bfe8306d6",
+  "solution_commit": "3d493d98aab896d9297317f0820f57bca05f6a1d",
+  "context_files": [
+    "src/engine/graviton/system.go",
+    "src/engine/graviton/shape.go",
+    "src/engine/graviton/ray.go",
+    "src/engine/graviton/rigid_body.go",
+    "src/engine/graviton/narrow_phase.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*System).Raycast(from, to matrix.Vec3) (Hit, bool) for a finite segment against active primitive bodies. Hit must expose Body *RigidBody, Point and Normal matrix.Vec3 and Distance matrix.Float. Choose the nearest actual shape contact in world space independent of insertion order. Reject degenerate rays and misses, preserving the outward surface normal. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/graviton/query.go. Create src/engine/graviton/query.go in package graviton.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/graviton/query.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/graviton/system_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/graviton",
+    "fail_to_pass": "^(TestSystemRaycastReturnsClosestHit|TestSystemRaycastNoHit)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

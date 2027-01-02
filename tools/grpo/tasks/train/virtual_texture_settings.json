@@ -1,0 +1,57 @@
+{
+  "id": "virtual_texture_settings",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "virtual_texture",
+    "configuration",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "8982651e33c4636de9f8100776790e3390343141",
+  "solution_commit": "53fcf0b1bc875be85dc02fab9fce682397600dad",
+  "context_files": [
+    "src/rendering/virtual_texture/asset.go"
+  ],
+  "doc_files": [],
+  "prompt": "Extend Asset with WriterMode string, Adaptive and Compression booleans using lower camel case JSON. Support WriterAuto, WriterCPU and WriterGPU with lowercase values and EffectiveWriterMode() string defaulting empty to auto. Validate writer names and require even borders for compressed assets. Add AlignBorder() to round odd positive gutters up during authoring only. Permit power-of-two VirtualSide values from 8 through 512, requiring adaptive mode above 256. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/virtual_texture/asset.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/virtual_texture/asset.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/virtual_texture/asset_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/virtual_texture",
+    "fail_to_pass": "^(TestRVTWriterSettings)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

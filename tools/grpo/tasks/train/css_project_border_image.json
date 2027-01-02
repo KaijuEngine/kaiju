@@ -1,0 +1,59 @@
+{
+  "id": "css_project_border_image",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "properties",
+    "assets",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "c82ec7c1e7b3cdba795c1a4770a27346953c3351",
+  "solution_commit": "9439daf128eb6766f9820901cdf24e32b7eb0339",
+  "context_files": [
+    "src/engine/ui/markup/css/properties/css_paint_border_image.go",
+    "src/engine/ui/paint/css_image.go"
+  ],
+  "doc_files": [],
+  "prompt": "Allow CSS border-image-source to resolve a project texture ID through the host asset database as well as an existing inline data URL. Preserve decoded image size and straight-alpha color. Reject missing or corrupt data, traversal paths and remote URLs without fetching external resources. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/markup/css/properties/css_paint_border_image.go, src/engine/ui/paint/css_image.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/markup/css/properties/css_paint_border_image.go",
+    "src/engine/ui/paint/css_image.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/markup/css/properties/css_paint_border_image_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui/markup/css/properties",
+    "fail_to_pass": "^(TestProjectBorderFrame)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

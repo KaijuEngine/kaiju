@@ -1,0 +1,63 @@
+{
+  "id": "kaiju_ground_slide",
+  "kind": "kaiju_authoring",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "matrix",
+    "vectors",
+    "collision"
+  ],
+  "repo_root": ".",
+  "base_commit": "766d9d570a11e790dfe848743cb4c650005107ca",
+  "solution_commit": null,
+  "context_files": [
+    "tools/grpo/harnesses/kaiju_ground_slide/task.go",
+    "src/matrix/vec3.go",
+    "src/engine/entity.go"
+  ],
+  "doc_files": [
+    "docs/engine/gameplay_components.md"
+  ],
+  "prompt": "Project a desired velocity onto the tangent plane of a surface. Accept non-unit normals with either orientation. A zero normal leaves the velocity unchanged. Preserve tangential magnitude and use matrix vector operations. Return the complete replacement for tools/grpo/harnesses/kaiju_ground_slide/task.go. Keep the starter package and required public signatures. Use the pinned Kaiju APIs and standard library only. Use kaijuengine.com/matrix for vector and scalar math.",
+  "response_format": "full_file",
+  "expected_files": [
+    "tools/grpo/harnesses/kaiju_ground_slide/task.go"
+  ],
+  "harness_dir": "tools/grpo/harnesses/kaiju_ground_slide",
+  "test_overlay_files": [
+    "tools/grpo/harnesses/kaiju_ground_slide/regression_test.go",
+    "tools/grpo/harnesses/kaiju_ground_slide/contract_test.go"
+  ],
+  "verify": {
+    "workdir": "tools/grpo/harnesses/kaiju_ground_slide",
+    "pkg": ".",
+    "fail_to_pass": "^TestRegression$",
+    "pass_to_pass": "^TestContract$",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl",
+      "math"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

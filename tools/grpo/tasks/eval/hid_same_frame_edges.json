@@ -1,0 +1,62 @@
+{
+  "id": "hid_same_frame_edges",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "hid",
+    "input",
+    "polling"
+  ],
+  "repo_root": ".",
+  "base_commit": "cbf263fc8197b30b64c7f3445703942ae61dea53",
+  "solution_commit": "5a8338a5f9601b06c6cd8eed17f3b77e89d23f69",
+  "context_files": [
+    "src/platform/hid/actions.go",
+    "src/platform/hid/keyboard.go",
+    "src/platform/hid/mouse.go"
+  ],
+  "doc_files": [],
+  "prompt": "A press and release between two polls can lose one edge. Preserve both keyboard and mouse tap edges for one frame without reporting the input as held. Honor callback order, action-map sampling, repeated transitions and reset on focus loss. Advance must clear pending edges without generating another tap. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/platform/hid/actions.go, src/platform/hid/keyboard.go, src/platform/hid/mouse.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/platform/hid/actions.go",
+    "src/platform/hid/keyboard.go",
+    "src/platform/hid/mouse.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/platform/hid/input_test.go",
+    "src/platform/hid/mouse_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./platform/hid",
+    "fail_to_pass": "^(TestKeyTapPolling|TestResetCancelsPendingTaps|TestMouseTapPolling)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

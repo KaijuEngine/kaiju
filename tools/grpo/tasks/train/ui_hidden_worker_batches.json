@@ -1,0 +1,57 @@
+{
+  "id": "ui_hidden_worker_batches",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "ui",
+    "scheduling",
+    "performance"
+  ],
+  "repo_root": ".",
+  "base_commit": "ec57932801f94220e0df4004e9f7314aeb1a1b55",
+  "solution_commit": "74d90db63b156a2d81a18af156575d57076cbb96",
+  "context_files": [
+    "src/engine/ui/ui_manager.go"
+  ],
+  "doc_files": [],
+  "prompt": "An entirely inactive UI manager still dispatches input workers. Skip that work while every element is hidden, resume normal updates when an element becomes active and keep ordinary event processing intact. Clear stale hover state even when no worker is needed. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/ui_manager.go. The implementation must pass go test -race under repeated runs.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/ui_manager.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_manager_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestHiddenManagerSkipsInputWorkers)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": true,
+    "timeout_s": 90,
+    "count": 3
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

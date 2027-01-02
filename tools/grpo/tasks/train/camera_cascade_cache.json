@@ -1,0 +1,61 @@
+{
+  "id": "camera_cascade_cache",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "cameras",
+    "projections",
+    "caching"
+  ],
+  "repo_root": ".",
+  "base_commit": "eed623e02e3f89be6eb3cf9a8fc2000f11044a24",
+  "solution_commit": "8b4e3dfe68006ccd34c524b437d287328c651a0e",
+  "context_files": [
+    "src/engine/cameras/snapshot_camera.go",
+    "src/engine/cameras/standard_camera.go",
+    "src/engine/cameras/turntable_camera.go"
+  ],
+  "doc_files": [],
+  "prompt": "Single-frustum and cascaded snapshots can reuse stale shadow projections when settings change. Keep the single-frustum projection consistent with the main camera. Invalidate cascade storage correctly and ensure updating a turntable copy does not rewrite its source camera’s cache. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/cameras/snapshot_camera.go, src/engine/cameras/standard_camera.go, src/engine/cameras/turntable_camera.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/cameras/snapshot_camera.go",
+    "src/engine/cameras/standard_camera.go",
+    "src/engine/cameras/turntable_camera.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/cameras/snapshot_storage_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/cameras",
+    "fail_to_pass": "^(TestSingleFrustumCaptureReusesProjection|TestCascadeCaptureUsesUpdatedIndependentProjectionCache)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

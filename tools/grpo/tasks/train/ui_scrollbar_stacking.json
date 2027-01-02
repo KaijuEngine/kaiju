@@ -1,0 +1,57 @@
+{
+  "id": "ui_scrollbar_stacking",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "paint",
+    "ordering"
+  ],
+  "repo_root": ".",
+  "base_commit": "6926605e6950d56c20ac67bc59d8b01682f0291f",
+  "solution_commit": "554de14c2fe8ed729b228d3aa01a59003aef9a85",
+  "context_files": [
+    "src/engine/ui/paint_stacking.go"
+  ],
+  "doc_files": [],
+  "prompt": "Scrollbars can be covered by descendants with their own stacking phases. Paint both of a panel’s handles above its ordinary and positioned descendants in fresh and retained painting. Preserve sibling order and the stacking context of the panel itself. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/paint_stacking.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/paint_stacking.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/paint_stacking_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestScrollBarPaintsAboveDescendants|TestRetainedPaintScrollBarAboveRelativeRows)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

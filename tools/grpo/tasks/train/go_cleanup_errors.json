@@ -1,0 +1,58 @@
+{
+  "id": "go_cleanup_errors",
+  "kind": "general_go",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "errors",
+    "lifecycle",
+    "io"
+  ],
+  "repo_root": ".",
+  "base_commit": "766d9d570a11e790dfe848743cb4c650005107ca",
+  "solution_commit": null,
+  "context_files": [
+    "tools/grpo/harnesses/go_cleanup_errors/task.go"
+  ],
+  "doc_files": [],
+  "prompt": "CloseAll owns the supplied closers. Close non-nil entries in reverse order exactly once per entry, continuing after failures. Preserve every failure for errors.Is and return nil on success. Return the complete replacement for tools/grpo/harnesses/go_cleanup_errors/task.go. Keep the starter package and required public signatures. Use only the Go 1.27 standard library. Do not edit tests or module files.",
+  "response_format": "full_file",
+  "expected_files": [
+    "tools/grpo/harnesses/go_cleanup_errors/task.go"
+  ],
+  "harness_dir": "tools/grpo/harnesses/go_cleanup_errors",
+  "test_overlay_files": [
+    "tools/grpo/harnesses/go_cleanup_errors/regression_test.go",
+    "tools/grpo/harnesses/go_cleanup_errors/contract_test.go"
+  ],
+  "verify": {
+    "workdir": "tools/grpo/harnesses/go_cleanup_errors",
+    "pkg": ".",
+    "fail_to_pass": "^TestRegression$",
+    "pass_to_pass": "^TestContract$",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

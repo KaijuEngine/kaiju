@@ -1,0 +1,57 @@
+{
+  "id": "physics_shape_builders",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "graviton",
+    "physics",
+    "constructors"
+  ],
+  "repo_root": ".",
+  "base_commit": "eae04a88b3239ff9ad9161a554448be3b9bca81d",
+  "solution_commit": "148581ab329742a4149a95ba8a9b666db1240b1a",
+  "context_files": [
+    "src/engine/graviton/shape.go"
+  ],
+  "doc_files": [],
+  "prompt": "Expose NewBoxShape(extent matrix.Vec3), NewSphereShape(radius matrix.Float) and NewCapsuleShape(radius, height matrix.Float), each returning a Shape centered at the origin. Boxes must retain oriented-box behavior with identity orientation, capsules point up and dimensions must be preserved. Keep the existing lower-level shape setters usable. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/graviton/shape.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/graviton/shape.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/graviton/shape_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/graviton",
+    "fail_to_pass": "^(TestNewBoxShapeCreatesOOBB|TestNewSphereShapeSetup|TestNewCapsuleShapeSetup)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

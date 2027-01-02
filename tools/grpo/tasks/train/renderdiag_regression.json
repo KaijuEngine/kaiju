@@ -1,0 +1,59 @@
+{
+  "id": "renderdiag_regression",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "renderdiag",
+    "automation",
+    "metrics"
+  ],
+  "repo_root": ".",
+  "base_commit": "d95cc9b41bdf4e0ce8b333847c5058021d134891",
+  "solution_commit": "20a4dc75a57ebdb85ae02b84017baffcee0e1b36",
+  "context_files": [
+    "src/automation/renderdiag/report.go",
+    "src/automation/renderdiag/settings.go",
+    "src/automation/renderdiag/live.go"
+  ],
+  "doc_files": [],
+  "prompt": "Implement Regression(args Args, profile func(string, Args) (any, error)) (Args, error). Validate nonnegative baseline metrics, optional matching noise, maxIncreasePercent and budgets. Call render.profile with only profiling options and budget constraints. Compare measured metrics against baseline plus the larger of absolute noise or percentage allowance, capped by any stricter budget. Include budget-only checks, frames, metrics, checks with actual, limit and delta, sorted violations and passed. Reject missing evidence or unknown keys. With requirePass enabled report each exceeding metric and limit in the error. Default to 30 frames. Forward the resulting limits as budgets and format failures in metric order as name, measured value, the word exceeds and the limit. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/automation/renderdiag/regression.go. Create src/automation/renderdiag/regression.go in package renderdiag.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/automation/renderdiag/regression.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/automation/renderdiag/regression_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./automation/renderdiag",
+    "fail_to_pass": "^(TestRegressionUsesMeasuredFramesAndStricterCap|TestRegressionRejectsMissingEvidence)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

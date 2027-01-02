@@ -1,0 +1,58 @@
+{
+  "id": "ui_input_line_boundaries",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "keyboard",
+    "selection"
+  ],
+  "repo_root": ".",
+  "base_commit": "cbf263fc8197b30b64c7f3445703942ae61dea53",
+  "solution_commit": "bc274dfb94523ad3ec0c658166157bf4ad37f5cc",
+  "context_files": [
+    "src/engine/ui/input.go",
+    "src/engine/ui/label.go"
+  ],
+  "doc_files": [],
+  "prompt": "Implement Home and End navigation in a single-line Input using rune boundaries. Plain movement clears selection. Shift extends or contracts from the original anchor even when reversing direction across it. Keep the caret and highlight synchronized with existing arrow-key behavior. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/input.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/input.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/input_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestInputLineBoundaries)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

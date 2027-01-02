@@ -1,0 +1,58 @@
+{
+  "id": "camera_frustum_depth",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "cameras",
+    "precision",
+    "culling"
+  ],
+  "repo_root": ".",
+  "base_commit": "2f9f5282d50b925007ee0871b3cb0853398b7327",
+  "solution_commit": "b4213d7e1fe49d2bfa14977d3de095bd091ec7c7",
+  "context_files": [
+    "src/engine/cameras/standard_camera.go",
+    "src/engine/cameras/snapshot_camera.go"
+  ],
+  "doc_files": [],
+  "prompt": "Perspective culling drops distant objects before the configured far plane when the near distance is tiny. Keep the depth planes accurate for translated and rotated views and very large far-to-near ratios. Include boxes straddling either plane and exclude boxes wholly outside. Turntable snapshots must retain the captured depth range independently of later camera edits. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/cameras/standard_camera.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/cameras/standard_camera.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/cameras/frustum_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/cameras",
+    "fail_to_pass": "^(TestPerspectiveFrustumDepthRange|TestTurntableSnapshotFarPlane)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

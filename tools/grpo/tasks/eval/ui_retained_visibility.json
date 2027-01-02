@@ -1,0 +1,66 @@
+{
+  "id": "ui_retained_visibility",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "ui",
+    "lifecycle",
+    "caching"
+  ],
+  "repo_root": ".",
+  "base_commit": "dcb6573a6219ccfbdd2872fe0719db3009a84e56",
+  "solution_commit": "e0779b1032f84c93a20bc803ac3ef81bdf7d5690",
+  "context_files": [
+    "src/engine/ui/label.go",
+    "src/engine/ui/paint_native.go",
+    "src/engine/ui/paint_retained.go",
+    "src/engine/ui/panel.go",
+    "src/engine/ui/ui.go",
+    "src/engine/ui/ui_manager.go"
+  ],
+  "doc_files": [],
+  "prompt": "Retained panel and glyph drawings can remain visible after deactivation or disappear after reactivation until another layout. Make visibility changes effective before capture, including detached preview subtrees. Keep the correct manager ownership and preserve ordinary active descendants on re-entry. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/label.go, src/engine/ui/paint_native.go, src/engine/ui/paint_retained.go, src/engine/ui/panel.go, src/engine/ui/ui.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/label.go",
+    "src/engine/ui/paint_native.go",
+    "src/engine/ui/paint_retained.go",
+    "src/engine/ui/panel.go",
+    "src/engine/ui/ui.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/paint_retained_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestRetainedPaintVisibilityBeforeCapture|TestRetainedPaintDetachedPreview)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

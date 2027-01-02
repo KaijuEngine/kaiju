@@ -1,0 +1,57 @@
+{
+  "id": "matrix_inverse_nonsymmetric",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "matrix",
+    "math",
+    "inverse"
+  ],
+  "repo_root": ".",
+  "base_commit": "e6b06e8670cb90cd3377a9c2b3599389ff1f2496",
+  "solution_commit": "19103cd2e818fefcccf7bbb6451e37b6bf5be34c",
+  "context_files": [
+    "src/matrix/mat3.go"
+  ],
+  "doc_files": [],
+  "prompt": "The Mat3 inverse works on diagonal examples but gives incorrect orientation for general nonsymmetric matrices. Make left and right composition with the inverse recover identity within normal floating-point tolerance. Keep singular handling and the existing storage convention. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/mat3.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/mat3.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/mat3_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestInverseRoundTrip)$",
+    "pass_to_pass": "^Test.*(Mat3|InverseRoundTrip)",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "id": "ui_unfocused_carets",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "focus",
+    "visibility"
+  ],
+  "repo_root": ".",
+  "base_commit": "20a4dc75a57ebdb85ae02b84017baffcee0e1b36",
+  "solution_commit": "71a924acc3c27d583e66a55b6da51a2901c5e24c",
+  "context_files": [
+    "src/engine/ui/input.go",
+    "src/engine/ui/textarea.go"
+  ],
+  "doc_files": [],
+  "prompt": "Showing a previously hidden form can reveal cursors and stale selection highlights in unfocused fields. Keep the Input and TextArea caret visible only for an active editing session. Clear empty highlights without interfering with the currently focused field. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/input.go, src/engine/ui/textarea.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/input.go",
+    "src/engine/ui/textarea.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_pointer_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestShowingFormKeepsUnfocusedCaretsHidden)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

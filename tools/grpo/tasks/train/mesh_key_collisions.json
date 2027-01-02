@@ -1,0 +1,57 @@
+{
+  "id": "mesh_key_collisions",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "kaiju_mesh",
+    "naming",
+    "uniqueness"
+  ],
+  "repo_root": ".",
+  "base_commit": "228fb7d962b98f62312a9370cda41675b2c2bea3",
+  "solution_commit": "9858eeb1ed3f014ca72315e612b85e5ce0734242",
+  "context_files": [
+    "src/rendering/loaders/kaiju_mesh/kaiju_mesh.go"
+  ],
+  "doc_files": [],
+  "prompt": "Stable mesh keys can collide when sanitized names already contain a numeric suffix generated for an earlier duplicate. Ensure every emitted key is reserved. Choose deterministic unused suffixes even when punctuation, case normalization and real suffixed names collide. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/loaders/kaiju_mesh/kaiju_mesh.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/loaders/kaiju_mesh/kaiju_mesh.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/loaders/kaiju_mesh/kaiju_mesh_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/loaders/kaiju_mesh",
+    "fail_to_pass": "^(TestStableMeshKeyReservesSuffixes)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

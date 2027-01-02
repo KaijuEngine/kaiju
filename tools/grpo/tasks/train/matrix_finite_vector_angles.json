@@ -1,0 +1,64 @@
+{
+  "id": "matrix_finite_vector_angles",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "matrix",
+    "vectors",
+    "precision"
+  ],
+  "repo_root": ".",
+  "base_commit": "9752c12dd0c9b979a2bc41b59514f8468acc6b6c",
+  "solution_commit": "6802ba4e089292268f41ad09e80ef9e0a37f8b64",
+  "context_files": [
+    "src/matrix/float.go",
+    "src/matrix/vec2.go",
+    "src/matrix/vec3.go",
+    "src/matrix/vec4.go",
+    "src/matrix/matrix_config.go"
+  ],
+  "doc_files": [],
+  "prompt": "Angles of opposite non-axis-aligned vectors can be NaN or measurably short of a half-turn. Make the Vec2, Vec3 and Vec4 angle operations robust for nonzero inputs at the limits of floating-point precision, retaining radians and correct ordinary angles across dimensions. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/float.go, src/matrix/vec2.go, src/matrix/vec3.go, src/matrix/vec4.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/float.go",
+    "src/matrix/vec2.go",
+    "src/matrix/vec3.go",
+    "src/matrix/vec4.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/vec3_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestVectorAnglesAtHalfTurn)$",
+    "pass_to_pass": "^TestVec",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

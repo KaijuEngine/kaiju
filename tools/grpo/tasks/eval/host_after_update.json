@@ -1,0 +1,58 @@
+{
+  "id": "host_after_update",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "engine",
+    "callbacks",
+    "lifecycle"
+  ],
+  "repo_root": ".",
+  "base_commit": "1a02ac3e4254241bb9fdb442e2f9031a64e59b76",
+  "solution_commit": "2e101f79f2f31d6443a80a06a84fcc48aeb00a6e",
+  "context_files": [
+    "src/engine/host.go",
+    "src/engine/updater.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*Host).RunAfterUpdate(call func()). Run queued callbacks once, in order, after frame-end listeners on the next update even when simulation is paused. A callback registered while that batch runs belongs to a subsequent update. Do not tie these callbacks to simulation time. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/host.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/host.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/render_frame_storage_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine",
+    "fail_to_pass": "^(TestRunAfterUpdate)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

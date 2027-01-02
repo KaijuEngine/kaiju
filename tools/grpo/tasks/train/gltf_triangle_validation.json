@@ -1,0 +1,59 @@
+{
+  "id": "gltf_triangle_validation",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "loaders",
+    "mesh",
+    "validation"
+  ],
+  "repo_root": ".",
+  "base_commit": "2b0c7aa3e24692463e42acf296da8bd2b37bf011",
+  "solution_commit": "d4935d38a0f59ffdb44a9c405ac8bbcae89286a8",
+  "context_files": [
+    "src/rendering/loaders/gltf.go",
+    "src/rendering/loaders/gltf/json.go"
+  ],
+  "doc_files": [],
+  "prompt": "Preserve the existing flat normals for shared vertices. Validate primitive mode, triangle counts and vertex references before expansion. Handle nonindexed triangles too and reject malformed or unsupported input without panicking. Degenerate triangles must have a finite zero normal. Error messages should identify the unsupported glTF primitive mode or the multiple-of-three requirement. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/rendering/loaders/gltf.go, src/rendering/loaders/gltf/json.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/rendering/loaders/gltf.go",
+    "src/rendering/loaders/gltf/json.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/loaders/gltf_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/loaders",
+    "fail_to_pass": "^(TestGLTFNonIndexedFlatNormals|TestGLTFInvalidTriangleLists)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "id": "ui_scrollbar_paint_layout",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "ui",
+    "layout",
+    "invalidation"
+  ],
+  "repo_root": ".",
+  "base_commit": "78e394b1d2734e716d8df5c02c903d8f83005a6a",
+  "solution_commit": "9a52e6e8c4b2fc3d6750a5927a0134d5e7713130",
+  "context_files": [
+    "src/engine/ui/layout_html.go",
+    "src/engine/ui/panel.go",
+    "src/engine/ui/scroll_nodes.go",
+    "src/engine/ui/ui.go"
+  ],
+  "doc_files": [],
+  "prompt": "A newly hovered list can paint a zero-size handle, and resizing can leave the scrollbar a frame behind. Size and place the visible handle by the next paint, including after a direct Clean. Keep settled list rows out of repeated layout and rendering work. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/layout_html.go, src/engine/ui/panel.go, src/engine/ui/scroll_nodes.go, src/engine/ui/ui.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/layout_html.go",
+    "src/engine/ui/panel.go",
+    "src/engine/ui/scroll_nodes.go",
+    "src/engine/ui/ui.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_pointer_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^TestScrollBarPaintKeepsListLayout$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

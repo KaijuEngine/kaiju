@@ -1,0 +1,57 @@
+{
+  "id": "ui_positioned_fit_content",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "layout",
+    "sizing"
+  ],
+  "repo_root": ".",
+  "base_commit": "b824184faaefbb2bd27ac924789cc54f8726ee2f",
+  "solution_commit": "8c9a543bab6e3096fc65689a6072f9829268cf6d",
+  "context_files": [
+    "src/engine/ui/panel.go"
+  ],
+  "doc_files": [],
+  "prompt": "Absolutely or fixed positioned CSS fit-content panels are incorrectly capped to a narrow anchor. Allow their content width to exceed the parent where out-of-flow positioning permits it. Keep ordinary in-flow and legacy sizing restrictions. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/panel.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/panel.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/nes_layout_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestCSSPositionedFitContentCanExceedAnchor)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

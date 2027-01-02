@@ -1,0 +1,61 @@
+{
+  "id": "matrix_vertical_look_scale",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "matrix",
+    "transform",
+    "hierarchy"
+  ],
+  "repo_root": ".",
+  "base_commit": "6802ba4e089292268f41ad09e80ef9e0a37f8b64",
+  "solution_commit": "e6b06e8670cb90cd3377a9c2b3599389ff1f2496",
+  "context_files": [
+    "src/matrix/mat4.go",
+    "src/matrix/quaternion.go",
+    "src/matrix/transform.go"
+  ],
+  "doc_files": [],
+  "prompt": "Looking straight up or down can produce nonfinite transform axes. Support vertical and oblique targets with a consistent forward direction. Also honor a requested world scale on a rotated child of a nonuniformly scaled parent, preserving the rotation and avoiding divisions by collapsed scale. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/matrix/mat4.go, src/matrix/quaternion.go, src/matrix/transform.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/matrix/mat4.go",
+    "src/matrix/quaternion.go",
+    "src/matrix/transform.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/transform_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestTransformLookAtDirections|TestTransformSetWorldScaleRotatedChild)$",
+    "pass_to_pass": "^TestTransform",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

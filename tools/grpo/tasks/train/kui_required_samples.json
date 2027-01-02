@@ -1,0 +1,59 @@
+{
+  "id": "kui_required_samples",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "kui",
+    "markup",
+    "binding"
+  ],
+  "repo_root": ".",
+  "base_commit": "724b91f056fb147aa3da3cb6a1065603dc934e7c",
+  "solution_commit": "cf9d8f9f1773ec94e3492f668fb9b6551a0bce5f",
+  "context_files": [
+    "src/engine/ui/kui/document.go",
+    "src/engine/ui/kui/compile.go",
+    "src/engine/ui/kui/binding.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*Document).SampleData(texture func() string) map[string]any for KUI preview. Supply only required props. Use property names for text, zero for numbers, true for conditions, the first enum choice and a real supplied texture ID when available. Preserve explicit defaults including false and empty strings. Infer nested fields from bindings, repeat keys, conditions and attributes, including a representative row per nested repeat. The result must compile without making runtime compilation silently fill missing inputs. For nested fields use the leaf name for text, true for boolean attributes and the string 1 as the sample repeat key. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/ui/kui/sample.go. Create src/engine/ui/kui/sample.go in package kui.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/ui/kui/sample.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/kui/sample_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui/kui",
+    "fail_to_pass": "^(TestSampleDataRequiredOnly|TestSampleDataNestedBindings)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

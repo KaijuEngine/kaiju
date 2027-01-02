@@ -1,0 +1,59 @@
+{
+  "id": "ui_pressed_drag_source",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "interaction",
+    "events"
+  ],
+  "repo_root": ".",
+  "base_commit": "8a18b4527393e2c44ed619dca7ee47b564de0bb5",
+  "solution_commit": "a1aa543ba4da84112e7511b8ce47389becb46a1c",
+  "context_files": [
+    "src/engine/ui/group.go",
+    "src/engine/ui/ui_manager.go"
+  ],
+  "doc_files": [],
+  "prompt": "Drag start can go to a row the cursor entered after pressing another row. Bind the drag to the eligible frontmost element at press time. Honor click-through and opaque blockers and clear the source after release. Hover movement alone must not steal the drag. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/group.go, src/engine/ui/ui_manager.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/group.go",
+    "src/engine/ui/ui_manager.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/ui_pointer_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestDragStartsFromPressedElement)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

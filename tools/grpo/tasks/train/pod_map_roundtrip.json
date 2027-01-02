@@ -1,0 +1,61 @@
+{
+  "id": "pod_map_roundtrip",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "pod",
+    "serialization",
+    "maps"
+  ],
+  "repo_root": ".",
+  "base_commit": "02480af2b91c8c83016650a3b0c55ed9c1dcc2f9",
+  "solution_commit": "90dc3b4c17119bb3d7a22cadedeee8a55de38d9d",
+  "context_files": [
+    "src/engine/encoding/pod/pod.go",
+    "src/engine/encoding/pod/pod_decoder.go",
+    "src/engine/encoding/pod/pod_encoder.go"
+  ],
+  "doc_files": [],
+  "prompt": "Teach the POD codec to round-trip typed maps, including maps with struct values and empty maps. Preserve key/value pairing, nested field types and existing slice and scalar encoding. Propagate read and write errors. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/encoding/pod/pod.go, src/engine/encoding/pod/pod_decoder.go, src/engine/encoding/pod/pod_encoder.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/encoding/pod/pod.go",
+    "src/engine/encoding/pod/pod_decoder.go",
+    "src/engine/encoding/pod/pod_encoder.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/encoding/pod/pod_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/encoding/pod",
+    "fail_to_pass": "^(TestMapTypes|TestMapOfStructs|TestEmptyMap)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

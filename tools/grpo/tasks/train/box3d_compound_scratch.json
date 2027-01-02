@@ -1,0 +1,61 @@
+{
+  "id": "box3d_compound_scratch",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "box3d",
+    "allocation",
+    "raycast"
+  ],
+  "repo_root": ".",
+  "base_commit": "270df9d5dc017408d33ca7a8a1861fc33f7d82a0",
+  "solution_commit": "5fcd7d721f80318461ac537a13b406fa42acc061",
+  "context_files": [
+    "src/box3d/compound.go",
+    "src/box3d/physics_world.go",
+    "src/box3d/shape.go"
+  ],
+  "doc_files": [],
+  "prompt": "Repeated RayCastScratch.CastRayClosest queries against baked compound shapes allocate even after warmup. Make hit and miss queries allocation-free with reusable scratch. Preserve filter behavior, nearest hit fraction, shape and child material identity and clear previous results on a miss. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/box3d/compound.go, src/box3d/physics_world.go, src/box3d/shape.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/box3d/compound.go",
+    "src/box3d/physics_world.go",
+    "src/box3d/shape.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/box3d/ray_scratch_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./box3d",
+    "fail_to_pass": "^(TestRayCastScratchCompound)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

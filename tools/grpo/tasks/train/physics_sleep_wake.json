@@ -1,0 +1,61 @@
+{
+  "id": "physics_sleep_wake",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "graviton",
+    "lifecycle",
+    "physics"
+  ],
+  "repo_root": ".",
+  "base_commit": "1f89997fa6ab22f898df8096f98bbe199009b09d",
+  "solution_commit": "78bf3f209d79f5d24d00d902abde6346ee9b12b1",
+  "context_files": [
+    "src/engine/graviton/rigid_body.go",
+    "src/engine/graviton/system.go",
+    "src/engine/graviton/collision_solver.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*RigidBody).Sleep() and Wake() and integrate sleeping with simulation. Resting dynamic bodies should sleep only after the configured quiet duration. Never auto-sleep static or kinematic bodies. Wake on transform changes, impulse or contact with an awake moving body. An impulse must still affect velocity in the wake-up step. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/engine/graviton/rigid_body.go, src/engine/graviton/system.go.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/engine/graviton/rigid_body.go",
+    "src/engine/graviton/system.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/graviton/rigid_body_test.go",
+    "src/engine/graviton/system_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/graviton",
+    "fail_to_pass": "^(TestRigidBodyApplyImpulseWakesSleepingBody|TestSystemDynamicBodySleepsAtRest|TestSystemDoesNotAutoSleepStaticOrKinematicBodies|TestSystemTransformChangeWakesSleepingBody|TestSystemContactWithAwakeBodyWakesSleepingBody)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

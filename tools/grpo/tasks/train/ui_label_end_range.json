@@ -1,0 +1,57 @@
+{
+  "id": "ui_label_end_range",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "ui",
+    "text",
+    "bounds"
+  ],
+  "repo_root": ".",
+  "base_commit": "2c70fb810c62a9f2a8a0eed2c4f1f79273e64a87",
+  "solution_commit": "920f0be5c659eb0c300bd94d786d7d5df6b9589a",
+  "context_files": [
+    "src/engine/ui/label.go"
+  ],
+  "doc_files": [],
+  "prompt": "A label color section reaching the end of a text run can be skipped instead of coloring the final glyphs. Apply the intersection of the section and the available range, including a final partial section, while preserving the unaffected colors. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/label.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/label.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/label_color_range_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestLabelColorRangeAtEnd)$",
+    "pass_to_pass": "^TestLabel",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

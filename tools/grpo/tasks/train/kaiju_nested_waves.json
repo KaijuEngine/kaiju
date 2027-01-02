@@ -1,0 +1,63 @@
+{
+  "id": "kaiju_nested_waves",
+  "kind": "kaiju_authoring",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "component",
+    "schema",
+    "nested"
+  ],
+  "repo_root": ".",
+  "base_commit": "766d9d570a11e790dfe848743cb4c650005107ca",
+  "solution_commit": null,
+  "context_files": [
+    "tools/grpo/harnesses/kaiju_nested_waves/task.go",
+    "src/engine/entity.go",
+    "src/engine/component_pool.go"
+  ],
+  "doc_files": [
+    "docs/engine/gameplay_components.md"
+  ],
+  "prompt": "Make Encounter a marked component with ID wave-plan. Expose only Waves (waves), a slice of Wave records. Author Wave.Copies as copies with default 1 and Wave.Groups as groups. Group has Anchor (anchor, engine.EntityId) and Units (units, int). Count sums positive units assigned to the requested nonempty anchor, weighted by each positive copy count. Honor explicit zero and keep nested slices editable. Return the complete replacement for tools/grpo/harnesses/kaiju_nested_waves/task.go. Keep the starter package and required public signatures. Use the pinned Kaiju APIs and standard library only. Use kaijuengine.com/matrix for vector and scalar math.",
+  "response_format": "full_file",
+  "expected_files": [
+    "tools/grpo/harnesses/kaiju_nested_waves/task.go"
+  ],
+  "harness_dir": "tools/grpo/harnesses/kaiju_nested_waves",
+  "test_overlay_files": [
+    "tools/grpo/harnesses/kaiju_nested_waves/regression_test.go",
+    "tools/grpo/harnesses/kaiju_nested_waves/contract_test.go"
+  ],
+  "verify": {
+    "workdir": "tools/grpo/harnesses/kaiju_nested_waves",
+    "pkg": ".",
+    "fail_to_pass": "^TestRegression$",
+    "pass_to_pass": "^TestContract$",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl",
+      "math"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

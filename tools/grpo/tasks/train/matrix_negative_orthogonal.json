@@ -1,0 +1,59 @@
+{
+  "id": "matrix_negative_orthogonal",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "matrix",
+    "vectors",
+    "rotation"
+  ],
+  "repo_root": ".",
+  "base_commit": "1ac86f8396350257a1d5c7c780c8dc6bbd53fba8",
+  "solution_commit": "bb1a481967e89cf3929fa7263aba98400a259eec",
+  "context_files": [
+    "src/matrix/vec3.go",
+    "src/matrix/quaternion.go"
+  ],
+  "doc_files": [],
+  "prompt": "Vec3.Orthogonal can degenerate for negative axis directions, producing invalid opposite-vector rotations. Give every nonzero vector a nonzero perpendicular result, including vectors along the negative coordinate axes and mixed-sign inputs. Preserve the existing orientation for ordinary positive inputs. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/matrix/vec3.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/matrix/vec3.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/matrix/quaternion_test.go",
+    "src/matrix/vec3_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./matrix",
+    "fail_to_pass": "^(TestQuatAngleBetweenOpposite)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

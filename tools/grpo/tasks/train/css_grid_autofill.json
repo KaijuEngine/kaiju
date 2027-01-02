@@ -1,0 +1,58 @@
+{
+  "id": "css_grid_autofill",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "style",
+    "parsing",
+    "layout"
+  ],
+  "repo_root": ".",
+  "base_commit": "8ebf9d4d9e8ef8adf7071baa867b185489ece465",
+  "solution_commit": "6730ea6b84eb222908ac4d55e47b31c36dee5983",
+  "context_files": [
+    "src/engine/ui/markup/css/style/properties.go",
+    "src/engine/ui/markup/css/style/value.go"
+  ],
+  "doc_files": [],
+  "prompt": "Extend GridTracks parsing for a standalone repeat(auto-fill, minmax(<length>, 1fr)) track definition. Expose the parsed minimum as AutoFillMin with CSS serialization and leave explicit tracks empty. Reject malformed minmax calls, unsupported repeated values and additional trailing tracks. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/markup/css/style/properties.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/markup/css/style/properties.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/markup/css/style/variables_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui/markup/css/style",
+    "fail_to_pass": "^(TestGridTracksAutoFill)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

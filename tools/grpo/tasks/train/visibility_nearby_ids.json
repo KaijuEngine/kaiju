@@ -1,0 +1,59 @@
+{
+  "id": "visibility_nearby_ids",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "medium",
+  "tags": [
+    "scene_visibility",
+    "spatial",
+    "indexing"
+  ],
+  "repo_root": ".",
+  "base_commit": "a7c45ce5f7c6096e3901e954c7de60471dd0d9a1",
+  "solution_commit": "34a9d2979ee2bacca441013cce1f7a3ab8609e2f",
+  "context_files": [
+    "src/rendering/scene_visibility/index.go",
+    "src/rendering/scene_visibility/view.go",
+    "src/rendering/scene_visibility/detail_leaf.go"
+  ],
+  "doc_files": [],
+  "prompt": "Add (*Index).VisitNearby(d DetailBand, reach matrix.Float, visit func(uint32)). Visit original placement IDs whose bounds overlap the eye-centered cube of half-width reach, including touching edges and geometry outside the frustum. Apply the established detail-band boundaries identically for spatially ordered and ordinary indices. Avoid duplicates. Preserve existing public APIs and leave tests unchanged. Return full_file content for src/rendering/scene_visibility/nearby.go. Create src/rendering/scene_visibility/nearby.go in package scene_visibility.",
+  "response_format": "full_file",
+  "expected_files": [
+    "src/rendering/scene_visibility/nearby.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/scene_visibility/nearby_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/scene_visibility",
+    "fail_to_pass": "^(TestNearbyOriginalIDs|TestNearbyExclusiveBand)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "missing_api",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

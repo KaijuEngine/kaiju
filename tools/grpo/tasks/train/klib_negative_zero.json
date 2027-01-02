@@ -1,0 +1,57 @@
+{
+  "id": "klib_negative_zero",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "klib",
+    "formatting",
+    "precision"
+  ],
+  "repo_root": ".",
+  "base_commit": "f9995d02f079b41f54941b57ff08de58f49544aa",
+  "solution_commit": "37e48b7e01437cc629428e0d9f429206d83c2705",
+  "context_files": [
+    "src/klib/strings.go"
+  ],
+  "doc_files": [],
+  "prompt": "FormatFloatToNDecimals must display zero without a negative sign, including signed zero and small negative numbers that round to zero. Preserve significant negative digits and the existing trimming of fractional zeros and decimal points. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/klib/strings.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/klib/strings.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/klib/strings_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./klib",
+    "fail_to_pass": "^(TestFormatFloatToNDecimalsDoesNotDisplayNegativeZero)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

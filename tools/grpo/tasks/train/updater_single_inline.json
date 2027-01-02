@@ -1,0 +1,58 @@
+{
+  "id": "updater_single_inline",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "easy",
+  "tags": [
+    "engine",
+    "scheduling",
+    "concurrency"
+  ],
+  "repo_root": ".",
+  "base_commit": "34c16088fda5338ec78c0a59bb7d518dab4550c9",
+  "solution_commit": "ec57932801f94220e0df4004e9f7314aeb1a1b55",
+  "context_files": [
+    "src/engine/updater.go",
+    "src/engine/host.go"
+  ],
+  "doc_files": [],
+  "prompt": "A concurrent Updater dispatches even a lone callback to its worker pool. Run a single active callback once inline with the original delta and preserve pending additions, removals, empty updates and parallel scheduling for multiple callbacks. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/updater.go. The implementation must pass go test -race under repeated runs.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/updater.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/updater_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine",
+    "fail_to_pass": "^(TestUpdaterSingleCallbackStaysInline)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": true,
+    "timeout_s": 90,
+    "count": 3
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}

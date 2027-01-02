@@ -1,0 +1,59 @@
+{
+  "id": "gltf_optional_attributes",
+  "kind": "git_commit",
+  "split": "train",
+  "difficulty": "hard",
+  "tags": [
+    "loaders",
+    "mesh",
+    "parsing"
+  ],
+  "repo_root": ".",
+  "base_commit": "c0207dccd68b74e659a64ce4b7a301874afecc5e",
+  "solution_commit": "2b0c7aa3e24692463e42acf296da8bd2b37bf011",
+  "context_files": [
+    "src/rendering/loaders/gltf.go",
+    "src/rendering/loaders/gltf/json.go"
+  ],
+  "doc_files": [],
+  "prompt": "Valid glTF triangle primitives can omit indices, normals or both. Load unindexed vertices in source order and generate face normals when absent. Distinguish an omitted accessor from index zero. Preserve supplied attributes and indexed geometry when present. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/rendering/loaders/gltf.go, src/rendering/loaders/gltf/json.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/rendering/loaders/gltf.go",
+    "src/rendering/loaders/gltf/json.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/rendering/loaders/gltf_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./rendering/loaders",
+    "fail_to_pass": "^(TestGLTFMissingNormalsGetFlatNormals|TestGLTFMissingIndicesDrawInOrder|TestGLTFMissingNormalsAndIndices)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": true,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

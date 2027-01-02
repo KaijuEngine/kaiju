@@ -1,0 +1,58 @@
+{
+  "id": "go_parallel_index",
+  "kind": "general_go",
+  "split": "eval",
+  "difficulty": "hard",
+  "tags": [
+    "race",
+    "concurrency",
+    "generics"
+  ],
+  "repo_root": ".",
+  "base_commit": "5f214c54c55dbe9d5dfb967b58465a15e4dcdfba",
+  "solution_commit": null,
+  "context_files": [
+    "tools/grpo/harnesses/go_parallel_index/task.go"
+  ],
+  "doc_files": [],
+  "prompt": "Implement Map for a finite slice using at most n concurrent calls to fn, normalizing nonpositive n to one. Use available parallelism, preserve input order, call fn exactly once per element and join all work before returning. Do not start one goroutine per input for a small limit. Return the complete replacement for tools/grpo/harnesses/go_parallel_index/task.go. Keep the starter package and required public signatures. Use only the Go 1.27 standard library. Do not edit tests or module files. The implementation must pass go test -race under repeated runs.",
+  "response_format": "full_file",
+  "expected_files": [
+    "tools/grpo/harnesses/go_parallel_index/task.go"
+  ],
+  "harness_dir": "tools/grpo/harnesses/go_parallel_index",
+  "test_overlay_files": [
+    "tools/grpo/harnesses/go_parallel_index/regression_test.go",
+    "tools/grpo/harnesses/go_parallel_index/contract_test.go"
+  ],
+  "verify": {
+    "workdir": "tools/grpo/harnesses/go_parallel_index",
+    "pkg": ".",
+    "fail_to_pass": "^TestRegression$",
+    "pass_to_pass": "^TestContract$",
+    "build": true,
+    "vet": true,
+    "race": true,
+    "timeout_s": 90,
+    "count": 3
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": true,
+    "go_version": "go1.27.0"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "id": "ui_scroll_local_insets",
+  "kind": "git_commit",
+  "split": "eval",
+  "difficulty": "medium",
+  "tags": [
+    "ui",
+    "layout",
+    "scrolling"
+  ],
+  "repo_root": ".",
+  "base_commit": "59580a94712ed9d6cd0405160d63de9f27c8c642",
+  "solution_commit": "fe4a3be1b820ac60e3c6d480c5827ee9f86f3a61",
+  "context_files": [
+    "src/engine/ui/panel.go",
+    "src/engine/ui/layout.go"
+  ],
+  "doc_files": [],
+  "prompt": "Bounds for opted-in absolute scroll children ignore local inner offsets. Include both local and regular offsets in the correct directions for horizontal and vertical extents. ScrollToChild must expose the actual edge and ordinary rows must retain their normal layout. Preserve existing public APIs and leave tests unchanged. Return json_edits using exact repository-relative paths matching context_files. Limit edits to src/engine/ui/panel.go.",
+  "response_format": "json_edits",
+  "expected_files": [
+    "src/engine/ui/panel.go"
+  ],
+  "harness_dir": null,
+  "test_overlay_files": [
+    "src/engine/ui/layout_queue_test.go"
+  ],
+  "verify": {
+    "workdir": "src",
+    "pkg": "./engine/ui",
+    "fail_to_pass": "^(TestAbsoluteScrollChildren|TestAbsoluteScrollMixedRows)$",
+    "pass_to_pass": ".",
+    "build": true,
+    "vet": false,
+    "race": false,
+    "timeout_s": 90,
+    "count": 1
+  },
+  "idiom_checks": {
+    "forbid_imports": [
+      "gonum",
+      "mathgl"
+    ],
+    "forbid_patterns": [
+      "t\\.Skip",
+      "os\\.Exit\\("
+    ],
+    "forbid_test_edits": true
+  },
+  "verified": {
+    "base_fails_as_expected": true,
+    "base_failure_kind": "test_fail",
+    "solution_passes": true,
+    "pass_to_pass_ok": true,
+    "vet_ok": false,
+    "go_version": "go1.27.0"
+  }
+}
