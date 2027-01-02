@@ -65,7 +65,7 @@ if err := view.SetTemporalScale(.75); err != nil {
 }
 ```
 
-`RenderViewOptions.TemporalScale` accepts 0.5 through 1. Zero uses the native default. Changing scale resets history. Pausing TAA temporarily restores native rendering. Each output pixel combines a jittered neighborhood with motion-compensated, depth-tested history. The ray passes also trace and denoise at the reduced size. Camera effects, composition and UI retain the output grid.
+`RenderViewOptions.TemporalScale` accepts 0.5 through 1. Zero uses the native default. Changing scale resets history. Pausing TAA temporarily restores native rendering. Each output pixel combines a jittered neighborhood with motion-compensated, depth-tested history. On bright opaque edges the filter limits how far light spreads as the camera moves. A light thinner than one raster pixel can still disappear between samples. The ray passes also trace and denoise at the reduced size. Camera effects, composition and UI retain the output grid.
 
 This saves scene shading work and bypasses the full-resolution depth pyramid. Attachments and history stay at output size. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.
 
@@ -186,7 +186,7 @@ For an indoor area, select one of the eight local probes, place it, then import 
 
 ## Camera
 
-Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES (default), Neutral, Reinhard and None. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
+Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES (default), Neutral, Reinhard and None. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. The threshold applies to individual HDR pixels before downsampling, so even a thin highlight can produce a glow. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
 
 ### Color-accurate 2D sprites
 
