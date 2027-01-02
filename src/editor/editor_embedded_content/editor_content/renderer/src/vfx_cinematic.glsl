@@ -19,6 +19,9 @@ flat layout(location = 5) FRAG_INOUT vec4 vfxAxes;   // right in view, height, a
 layout(location = 6) FRAG_INOUT vec3 fragPos;
 layout(location = 7) FRAG_INOUT vec3 vfxNormal;
 #ifdef VFX_MOTION
+// Motion reuses the color draw's descriptor set. Both stages must declare
+// its light grid even though neither evaluates lighting here.
+#include "local_light_data.glsl"
 flat layout(location = 8) FRAG_INOUT vec2 vfxMotion;
 #else
 // RGB is the low-frequency fill. W is the detailed light budget (zero
