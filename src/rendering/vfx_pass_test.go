@@ -3,6 +3,7 @@ package rendering
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 
 	"kaijuengine.com/rendering/gpu_types"
@@ -133,6 +134,7 @@ func TestVFXPassAttachments(t *testing.T) {
 }
 
 func TestVFXDrawInputBinding(t *testing.T) {
+	var shared []DescriptorSetLayoutStructureType
 	for _, name := range []string{"vfx_transparent", "vfx_additive", "vfx_distortion", "vfx_reduced_transparent", "basic_transparent",
 		"vfx_cinematic_transparent", "vfx_cinematic_additive", "vfx_cinematic_distortion", "vfx_motion"} {
 		src, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/shaders/" + name + ".shader")
@@ -162,7 +164,16 @@ func TestVFXDrawInputBinding(t *testing.T) {
 		if data.Vertex != "vfx.vert.spv" {
 			samplers = 4
 		}
-		for _, binding := range data.ToDescriptorSetLayoutStructure().Types {
+		layout := data.ToDescriptorSetLayoutStructure().Types
+		// Motion binds the color draw's descriptor set directly.
+		switch name {
+		case "vfx_cinematic_transparent", "vfx_cinematic_additive", "vfx_motion":
+			if shared != nil && !slices.Equal(layout, shared) {
+				t.Fatalf("%s descriptors %+v, want %+v", name, layout, shared)
+			}
+			shared = layout
+		}
+		for _, binding := range layout {
 			if binding.Binding == 1 && binding.Type == vc.DescriptorTypeCombinedImageSampler {
 				samplers -= int(binding.Count)
 			}
