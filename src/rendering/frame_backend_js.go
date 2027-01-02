@@ -29,7 +29,7 @@ type webGPU struct {
 	screen, depth, world, uiDepth, area *webTexture
 	opaqueColor                         *webTexture
 	filters                             [2]*webTexture
-	bloom                               *webTexture
+	bloom, bloomSource                  *webTexture
 	sceneSampler                        js.Value
 	spares                              []webAttachment
 	shadows                             [MaxCascades]*webTexture
@@ -268,6 +268,7 @@ func (b *webGPU) Close() {
 	b.world.Close()
 	b.opaqueColor.Close()
 	b.bloom.Close()
+	b.bloomSource.Close()
 	for _, t := range b.filters {
 		t.Close()
 	}

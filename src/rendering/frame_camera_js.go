@@ -2,24 +2,42 @@
 
 package rendering
 
-// Match the quarter-resolution tent filter and soft knee of post.comp.
-const webBloom = `
+// Gather the same contributions post.comp distributes to adjacent centers.
+// The two extra centers on each side use clamped HDR texels so the blur
+// sees the viewport edge even for a partial last block.
+const webBloomSource = `
 @group(0) @binding(2) var<uniform> lens:vec4f;
 @fragment fn fs(in:Vertex)->@location(0) vec4f {
-    let size=vec2f(textureDimensions(src));
+    let last=vec2i(textureDimensions(src))-vec2i(1);
+    let start=4*vec2i(in.pos.xy)-vec2i(10);
+    let knee=max(.001,lens.y*.5);
     var sum=vec3f(0.);
-    for(var y=-2;y<=2;y++){
-        for(var x=-2;x<=2;x++){
-            let uv=(4.*in.pos.xy+vec2f(f32(x),f32(y))*3.5)/size;
-            let c=max(textureSampleLevel(src,samp,uv,0.).rgb,vec3f(0.));
+    for(var y=0;y<8;y++){
+        for(var x=0;x<8;x++){
+            let p=clamp(start+vec2i(x,y),vec2i(0),last);
+            let c=max(textureLoad(src,p,0).rgb,vec3f(0.));
             let a=max(dot(c,vec3f(.2126,.7152,.0722)),.0001);
-            let knee=max(.001,lens.y*.5);
             let t=clamp(a-lens.y+knee,0.,2.*knee);
             let gain=max(a-lens.y,t*t/(4.*knee))/a;
-            sum+=min(c*gain,vec3f(64.))*f32((3-abs(x))*(3-abs(y)));
+            let w=vec2f(1.)-abs(vec2f(f32(x),f32(y))-vec2f(3.5))*.25;
+            sum+=min(c*gain,vec3f(64.))*w.x*w.y;
         }
     }
-    return vec4f(sum/81.,1.);
+    return vec4f(sum/16.,1.);
+}
+`
+
+const webBloom = `
+@fragment fn fs(in:Vertex)->@location(0) vec4f {
+    let w=array<f32,5>(1.,4.,6.,4.,1.);
+    var sum=vec3f(0.);
+    for(var y=0;y<5;y++){
+        for(var x=0;x<5;x++){
+            let p=vec2i(in.pos.xy)+vec2i(x,y);
+            sum+=textureLoad(src,p,0).rgb*w[x]*w[y];
+        }
+    }
+    return vec4f(sum/256.,1.);
 }
 `
 

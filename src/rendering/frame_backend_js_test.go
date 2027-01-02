@@ -227,11 +227,51 @@ func TestWebGPUFrame(t *testing.T) {
 		t.Fatalf("compute %x: %v", buf, err)
 	}
 	b.reversedZ = false
+	t.Run("bloom", func(t *testing.T) { testWebBloom(t, b) })
 	t.Run("sun_receiver", func(t *testing.T) { testWebSunReceiver(t, b) })
 	testWebGPUMotion(t, b, &device, tex)
 	testWebGPULocalLights(t, b, &device)
 	testWebGPUGeometry(t, b)
 	js.Global().Set("webGPUFrameRan", true)
+}
+
+// A single 1.75 HDR pixel on black must survive threshold 1 at every
+// quarter-grid offset. Check the raw glow before exposure and tone mapping.
+func testWebBloom(t *testing.T, b *webGPU) {
+	src := b.texture(32, 32, 1, "rgba16float", 8)
+	defer src.Close()
+	g := &GlobalShaderData{ScreenSize: matrix.Vec2{32, 32}}
+	g.Post.Lens = matrix.Vec4{.2, 1}
+	for phase := range 4 {
+		x, y := 14+phase, 17-phase
+		pixels := make([]byte, 32*32*8)
+		for channel := range 3 {
+			binary.LittleEndian.PutUint16(pixels[(32*y+x)*8+channel*2:], matrix.PackHalf(1.75))
+		}
+		b.queue.Call("writeTexture", webDict{"texture": src.handle}, webArray(pixels), webDict{"bytesPerRow": 32 * 8}, []any{32, 32})
+		if err := b.Begin(32, 32, [4]float32{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		b.blit(b.encoder, src.view, b.screen.view, b.format, g)
+		if err := b.End(); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := b.readPixels(b.bloom, 0, 0, 8, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sum, mx, my float32
+		for i := range 64 {
+			v := matrix.UnpackHalf(binary.LittleEndian.Uint16(raw[i*8:]))
+			sum += v
+			mx += v * float32(4*(i%8)+2)
+			my += v * float32(4*(i/8)+2)
+		}
+		// The soft knee contributes .75, normalized over 16 source pixels.
+		if !(matrix.Abs(sum-.75/16) < .0001 && matrix.Abs(mx/sum-float32(x)-.5) < .01 && matrix.Abs(my/sum-float32(y)-.5) < .01) {
+			t.Errorf("pixel (%d,%d): bloom sum %g, center (%g,%g)", x, y, sum, mx/sum, my/sum)
+		}
+	}
 }
 
 func testWebGPUMotion(t *testing.T, b *webGPU, device *GPUDevice, tex *Texture) {
