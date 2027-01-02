@@ -9,9 +9,6 @@
 package bitmap
 
 //go:noescape
-func Check(b Bitmap, index int) bool
-
-//go:noescape
 func CountASM(b Bitmap) int
 
 //go:noescape

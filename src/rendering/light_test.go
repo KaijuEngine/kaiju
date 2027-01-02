@@ -411,7 +411,7 @@ func TestNativeSkinnedShadowFollowsSurfaceAcrossCascades(t *testing.T) {
 	if !shared.IsDestroyed() {
 		t.Fatal("orphaned skinned shadow pass")
 	}
-	runtime.KeepAlive(variants)
+	runtime.KeepAlive(&variants)
 }
 
 func TestShadowCascadeWithoutMaskedMaterialUsesOpaqueLayout(t *testing.T) {

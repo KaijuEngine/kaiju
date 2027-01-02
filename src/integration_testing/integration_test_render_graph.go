@@ -11,6 +11,7 @@ import (
 	"image"
 	"log/slog"
 	"os"
+	"runtime"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -90,7 +91,6 @@ func IntegrationTestRenderGraphTargetUI(host *engine.Host) {
 		layout.SetZ(5)
 	})
 	host.RunAfterFrames(10, func() {
-		_ = uiMan
 		img, err := captureScreenshotImage(host)
 		if err != nil {
 			failRenderGraphIntegration(renderGraphTargetUIScreenshotOutput, "capture target UI render", err)
@@ -107,6 +107,7 @@ func IntegrationTestRenderGraphTargetUI(host *engine.Host) {
 			failRenderGraphIntegration(renderGraphTargetUIScreenshotOutput,
 				fmt.Sprintf("target UI preview did not sample visible target content in %v", rect), nil)
 		}
+		runtime.KeepAlive(&uiMan)
 		os.Exit(0)
 	})
 }

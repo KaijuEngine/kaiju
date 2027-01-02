@@ -8,10 +8,69 @@ package matrix
 
 import (
 	"math/rand/v2"
+	"sync"
 	"testing"
 
 	"kaijuengine.com/platform/concurrent"
 )
+
+func TestTransformCopyPreservesHierarchy(t *testing.T) {
+	var parent, source, otherParent, dst, child Transform
+	var wg concurrent.WorkGroup
+	wg.Init()
+	parent.Initialize(nil)
+	source.Initialize(nil)
+	source.SetParent(&parent)
+	parent.SetScale(Vec3{2, 2, 2})
+	source.SetLocalPosition(Vec3{1, 2, 3})
+	source.SetRotation(Vec3{0, 0, 30})
+	source.SetScale(Vec3{3, 4, 5})
+
+	otherParent.Initialize(nil)
+	otherParent.SetPosition(Vec3{10, 0, 0})
+	dst.Initialize(&wg)
+	dst.SetParent(&otherParent)
+	child.Initialize(nil)
+	child.SetParent(&dst)
+	child.ResetDirty()
+	dst.Copy(&source)
+	if dst.Parent() != &otherParent || dst.workGroup != &wg || child.Parent() != &dst || !child.IsDirty() {
+		t.Fatal("copy must preserve the destination hierarchy and invalidate descendants")
+	}
+	if dst.Position() != source.LocalPosition() || dst.Rotation() != source.Rotation() || dst.Scale() != source.Scale() {
+		t.Fatal("parented copy must use the source's local values")
+	}
+	source.SetLocalPosition(Vec3Zero())
+	if got := dst.WorldPosition(); got != (Vec3{11, 2, 3}) {
+		t.Fatalf("copy moved with its source: %v", got)
+	}
+}
+
+func TestTransformCopyConcurrentWorldReaders(t *testing.T) {
+	var parent, source Transform
+	parent.Initialize(nil)
+	source.Initialize(nil)
+	source.SetParent(&parent)
+	parent.SetPosition(Vec3{10, 0, 0})
+	source.SetLocalPosition(Vec3{1, 2, 3})
+	source.SetRotation(Vec3{0, 0, 30})
+	source.SetScale(Vec3{3, 4, 5})
+
+	// Reading the dirty source refreshes its cached matrices. Each reader
+	// owns a separate destination and must synchronize on the same source.
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			var root Transform
+			root.Initialize(nil)
+			root.Copy(&source)
+			if !Mat4ApproxTo(root.WorldMatrix(), source.WorldMatrix(), 0.001) {
+				t.Error("root copy did not preserve the source world pose")
+			}
+		})
+	}
+	readers.Wait()
+}
 
 func TestTransformLookAtDirections(t *testing.T) {
 	var tr Transform

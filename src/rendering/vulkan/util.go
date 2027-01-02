@@ -92,9 +92,9 @@ func (cv *ClearValue) SetDepthStencil(depth float32, stencil uint32) {
 	stencils[1] = stencil
 }
 
-// SurfaceFromPointer casts a pointer to a Vulkan surface into a Surface.
-func SurfaceFromPointer(surface uintptr) Surface {
-	return *(*Surface)(unsafe.Pointer(surface))
+// SurfaceFromPointer reads a Vulkan surface handle from its native storage.
+func SurfaceFromPointer(surface unsafe.Pointer) Surface {
+	return *(*Surface)(surface)
 }
 
 func namesArray(names []string) **Char {

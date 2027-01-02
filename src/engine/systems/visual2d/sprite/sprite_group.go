@@ -8,9 +8,7 @@ package sprite
 
 import (
 	"slices"
-	"weak"
 
-	"kaijuengine.com/debug"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/klib"
 )
@@ -18,19 +16,20 @@ import (
 type SpriteGroupId = int
 type IndexedSprite struct {
 	id      SpriteGroupId
-	sprite  Sprite
+	sprite  *Sprite
 	updates bool
 }
 
 type SpriteGroup struct {
-	host     weak.Pointer[engine.Host]
 	nextId   int
-	index    []IndexedSprite
+	index    []*IndexedSprite
 	updateId engine.UpdateId
 }
 
 func (g *SpriteGroup) Init(host *engine.Host) {
-	g.host = weak.Make(host)
+	for _, entry := range g.index {
+		entry.sprite.unregisterUpdate()
+	}
 	// TODO:  Need to remove the update somewhere
 	g.updateId = host.Updater.AddUpdate(g.update)
 }
@@ -42,21 +41,20 @@ func (g *SpriteGroup) Reserve(count int) {
 func (g *SpriteGroup) Find(id SpriteGroupId) *Sprite {
 	for i := range g.index {
 		if g.index[i].id == id {
-			return &g.index[i].sprite
+			return g.index[i].sprite
 		}
 	}
 	return nil
 }
 
-func (g *SpriteGroup) Add(sprite Sprite) SpriteGroupId {
+// Add retains the original sprite so its entity, drawings and callbacks
+// continue to reference the same transform. The group takes over animation.
+func (g *SpriteGroup) Add(sprite *Sprite) SpriteGroupId {
 	g.nextId++
 	if g.updateId > 0 {
-		host := g.host.Value()
-		debug.EnsureNotNil(host)
-		host.Updater.RemoveUpdate(&sprite.updateId)
+		sprite.unregisterUpdate()
 	}
-	sprite.updateId = 0
-	entry := IndexedSprite{
+	entry := &IndexedSprite{
 		id:      g.nextId,
 		sprite:  sprite,
 		updates: sprite.isSpriteSheet() || sprite.isFlipBook() || sprite.isUVAnimated(),
@@ -66,8 +64,8 @@ func (g *SpriteGroup) Add(sprite Sprite) SpriteGroupId {
 }
 
 func (g *SpriteGroup) AddBlank() *IndexedSprite {
-	g.Add(Sprite{})
-	return &g.index[len(g.index)-1]
+	g.Add(&Sprite{})
+	return g.index[len(g.index)-1]
 }
 
 func (g *SpriteGroup) Remove(id SpriteGroupId) {

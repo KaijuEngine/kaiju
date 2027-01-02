@@ -132,7 +132,7 @@ func TestDrawingIsValid(t *testing.T) {
 func TestNewDrawings(t *testing.T) {
 	drawings := NewDrawings()
 	if drawings.HasDrawings() || len(drawings.backDraws) != 0 || len(drawings.renderPassGroups) != 0 {
-		t.Fatalf("new drawings should be empty: %+v", drawings)
+		t.Fatalf("new drawings should be empty: %+v", &drawings)
 	}
 }
 

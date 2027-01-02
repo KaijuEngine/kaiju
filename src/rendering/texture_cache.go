@@ -62,22 +62,27 @@ type TextureCache struct {
 
 func NewTextureCache(device *GPUDevice, assetDatabase assets.Database) TextureCache {
 	defer tracing.NewRegion("rendering.NewTextureCache").End()
-	tc := TextureCache{
-		device:          device,
-		assetDatabase:   assetDatabase,
-		pendingTextures: make([]pendingTextureUpload, 0),
-		pendingFree:     make([]TextureId, 0),
-		mutex:           sync.Mutex{},
-	}
 	// Database capabilities are fixed. The filter itself can change on
 	// reimport, so still query it for every key.
-	tc.filterSource, _ = assetDatabase.(textureFilterSource)
-	for i := range tc.textures {
-		tc.textures[i] = make(map[string]*Texture)
-		tc.loading[i] = make(map[string]*textureLoadCall)
-		tc.variants[i] = make(map[string][]string)
+	filterSource, _ := assetDatabase.(textureFilterSource)
+	return TextureCache{
+		device:          device,
+		assetDatabase:   assetDatabase,
+		filterSource:    filterSource,
+		textures:        newTextureFilterMaps[*Texture](),
+		loading:         newTextureFilterMaps[*textureLoadCall](),
+		variants:        newTextureFilterMaps[[]string](),
+		pendingTextures: make([]pendingTextureUpload, 0),
+		pendingFree:     make([]TextureId, 0),
 	}
-	return tc
+}
+
+func newTextureFilterMaps[T any]() [textures.TextureFilterMax]map[string]T {
+	var maps [textures.TextureFilterMax]map[string]T
+	for i := range maps {
+		maps[i] = make(map[string]T)
+	}
+	return maps
 }
 
 func (t *TextureCache) SetUploadBudget(budget TextureUploadBudget) {

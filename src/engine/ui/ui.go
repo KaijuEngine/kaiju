@@ -1865,7 +1865,7 @@ func (ui *UI) Clone(parent *engine.Entity) *UI {
 	}
 	// Copy scales the transform outside of layout, resizing the copy and the
 	// children its Init created.
-	cpy.entity.Transform.Copy(ui.entity.Transform)
+	cpy.entity.Transform.Copy(&ui.entity.Transform)
 	cpy.SyncPixelSizes()
 	cpy.SetDirty(DirtyTypeGenerated)
 	return cpy

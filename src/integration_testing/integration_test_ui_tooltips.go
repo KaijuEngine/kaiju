@@ -24,7 +24,7 @@ func testUIStudioTooltips(host *engine.Host) {
 			panic(err)
 		}
 	}
-	must(ed.projectFS.Mkdir("Content", 0755))
+	must(ed.ProjectFileSystem().Mkdir("Content", 0755))
 	w := new(studio.UIWorkspace)
 	must(w.Initialize(ed))
 	w.Open()

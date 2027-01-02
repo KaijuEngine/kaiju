@@ -17,15 +17,14 @@ import (
 // fixed pixel size. It wires the same postLayoutUpdate used at runtime so the
 // fit-content height computation runs.
 func buildPanel(elmType ElementType, fit ContentFit, w, h float32) *UI {
-	entity := engine.NewEntity(nil)
 	u := &UI{
-		entity:  *entity,
 		elmType: elmType,
 		elmData: &panelData{
 			minSize: matrix.NewVec2(-1, -1),
 			maxSize: matrix.NewVec2(-1, -1),
 		},
 	}
+	u.entity.Init(nil)
 	u.entity.AddNamedData(EntityDataName, u)
 	u.layout.initialize(u)
 	u.postLayoutUpdate = u.ToPanel().panelPostLayoutUpdate

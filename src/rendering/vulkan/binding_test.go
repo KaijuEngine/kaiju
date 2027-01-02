@@ -11,6 +11,13 @@ import (
 	vk "kaijuengine.com/rendering/vulkan_const"
 )
 
+func TestSurfaceFromPointer(t *testing.T) {
+	handle := uint64(0x12345678abcdef01)
+	if got := SurfaceFromPointer(unsafe.Pointer(&handle)); got != Surface(handle) {
+		t.Fatalf("surface = %#x, want %#x", got, handle)
+	}
+}
+
 func TestMissingLibrary(t *testing.T) {
 	if _, err := dynlib.Open("kaiju-missing-vulkan-driver.unknown"); err == nil {
 		t.Fatal("missing library unexpectedly loaded")

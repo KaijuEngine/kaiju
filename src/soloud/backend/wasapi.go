@@ -56,14 +56,13 @@ const (
 	audclntEventCallback = 0x00040000 // AUDCLNT_STREAMFLAGS_EVENTCALLBACK
 )
 
-// wasapiData mirrors struct WASAPIData. COM interface pointers are raw
-// uintptrs (Windows-owned objects; not Go pointers).
+// wasapiData mirrors struct WASAPIData. Windows owns the COM interfaces.
 type wasapiData struct {
-	deviceEnumerator uintptr // IMMDeviceEnumerator*
-	device           uintptr // IMMDevice*
-	audioClient      uintptr // IAudioClient*
-	renderClient     uintptr // IAudioRenderClient*
-	bufferEndEvent   uintptr // HANDLE
+	deviceEnumerator *comInterface // IMMDeviceEnumerator*
+	device           *comInterface // IMMDevice*
+	audioClient      *comInterface // IAudioClient*
+	renderClient     *comInterface // IAudioRenderClient*
+	bufferEndEvent   uintptr       // HANDLE
 	stopping         atomic.Bool
 	done             chan struct{}
 	soloud           *soloud.Soloud
@@ -72,80 +71,80 @@ type wasapiData struct {
 	buffer           *int16
 	duration         int64 // REFERENCE_TIME
 	sampleRate       uint32
-	// resetRequired mirrors volatile bool resetRequired; atomic.Bool gives
-	// the same cross-thread visibility (and keeps the race detector quiet).
-	resetRequired      atomic.Bool
-	notificationClient *mmNotificationClient
 }
 
 // immNotificationClientMethods is the IMMNotificationClient vtable size:
 // 3 IUnknown slots + 5 notification methods.
 const immNotificationClientMethods = 8
 
-// mmNotificationClient mirrors class MMNotificationClient : public
-// IMMNotificationClient. The struct's first field is the vtable pointer —
-// the COM object layout Windows expects. mRef is atomic (InterlockedIncrement).
+// Windows retains the IMMNotificationClient pointer between registration and
+// unregistration. The object and its vtable share one native allocation and
+// refer only to native memory, callback entry points and the event handle.
 type mmNotificationClient struct {
-	lpVtbl *[immNotificationClientMethods]uintptr
-	data   *wasapiData
-	ref    atomic.Int32
+	comInterface
+	methods        [immNotificationClientMethods]uintptr
+	bufferEndEvent uintptr
+	ref            atomic.Int32
+	resetRequired  atomic.Bool
 }
 
-// mmncVtbl holds the syscall.NewCallback trampolines, built once. The array
-// is package-level so the function pointers outlive any callback invocation.
-var (
-	mmncOnce sync.Once
-	mmncVtbl [immNotificationClientMethods]uintptr
-)
+// Create the callback trampolines once and copy their addresses into each client.
+var mmncVTable = sync.OnceValue(func() [immNotificationClientMethods]uintptr {
+	return [immNotificationClientMethods]uintptr{
+		syscall.NewCallback(mmncQueryInterface),
+		syscall.NewCallback(mmncAddRef),
+		syscall.NewCallback(mmncRelease),
+		syscall.NewCallback(mmncOnDeviceStateChanged),
+		syscall.NewCallback(mmncOnDeviceAdded),
+		syscall.NewCallback(mmncOnDeviceRemoved),
+		syscall.NewCallback(mmncOnDefaultDeviceChanged),
+		syscall.NewCallback(mmncOnPropertyValueChanged),
+	}
+})
 
-func mmncVTable() *[immNotificationClientMethods]uintptr {
-	mmncOnce.Do(func() {
-		mmncVtbl = [immNotificationClientMethods]uintptr{
-			syscall.NewCallback(mmncQueryInterface),
-			syscall.NewCallback(mmncAddRef),
-			syscall.NewCallback(mmncRelease),
-			syscall.NewCallback(mmncOnDeviceStateChanged),
-			syscall.NewCallback(mmncOnDeviceAdded),
-			syscall.NewCallback(mmncOnDeviceRemoved),
-			syscall.NewCallback(mmncOnDefaultDeviceChanged),
-			syscall.NewCallback(mmncOnPropertyValueChanged),
-		}
-	})
-	return &mmncVtbl
-}
+var procNtAllocateVirtualMemory = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtAllocateVirtualMemory")
 
-// newMMNotificationClient mirrors MMNotificationClient::MMNotificationClient
-// (mRef starts at 1).
-func newMMNotificationClient(aData *wasapiData) *mmNotificationClient {
-	c := &mmNotificationClient{lpVtbl: mmncVTable(), data: aData}
+func newMMNotificationClient(event uintptr) *mmNotificationClient {
+	// NtAllocateVirtualMemory returns the native address via a pointer
+	// out-parameter, just like the COM methods used by the backend.
+	var c *mmNotificationClient
+	size := unsafe.Sizeof(*c)
+	status, _, _ := procNtAllocateVirtualMemory.Call(uintptr(windows.CurrentProcess()),
+		uintptr(unsafe.Pointer(&c)), 0, uintptr(unsafe.Pointer(&size)),
+		windows.MEM_COMMIT|windows.MEM_RESERVE, windows.PAGE_READWRITE)
+	if int32(status) < 0 || c == nil {
+		return nil
+	}
+	c.methods = mmncVTable()
+	c.vtbl = &c.methods[0]
+	c.bufferEndEvent = event
 	c.ref.Store(1)
 	return c
 }
 
 // mmncQueryInterface mirrors MMNotificationClient::QueryInterface.
-func mmncQueryInterface(this uintptr, riid uintptr, ppvInterface uintptr) uintptr {
-	c := (*mmNotificationClient)(unsafe.Pointer(this))
-	riidGUID := (*windows.GUID)(unsafe.Pointer(riid))
-	if *riidGUID == iidIUnknown || *riidGUID == iidIMMNotificationClient {
+func mmncQueryInterface(c *mmNotificationClient, riid *windows.GUID, ppvInterface **mmNotificationClient) uintptr {
+	if *riid == iidIUnknown || *riid == iidIMMNotificationClient {
 		c.ref.Add(1)
-		*(*uintptr)(unsafe.Pointer(ppvInterface)) = this
+		*ppvInterface = c
 		return sOK
 	}
-	*(*uintptr)(unsafe.Pointer(ppvInterface)) = 0
+	*ppvInterface = nil
 	return eNoInterface
 }
 
 // mmncAddRef mirrors MMNotificationClient::AddRef (InterlockedIncrement).
-func mmncAddRef(this uintptr) uintptr {
-	c := (*mmNotificationClient)(unsafe.Pointer(this))
+func mmncAddRef(c *mmNotificationClient) uintptr {
 	return uintptr(c.ref.Add(1))
 }
 
-// mmncRelease mirrors MMNotificationClient::Release (InterlockedDecrement;
-// the C++ `delete this` becomes dropping the last Go reference).
-func mmncRelease(this uintptr) uintptr {
-	c := (*mmNotificationClient)(unsafe.Pointer(this))
-	return uintptr(c.ref.Add(-1))
+// mmncRelease mirrors MMNotificationClient::Release.
+func mmncRelease(c *mmNotificationClient) uintptr {
+	n := c.ref.Add(-1)
+	if n == 0 {
+		windows.VirtualFree(uintptr(unsafe.Pointer(c)), 0, windows.MEM_RELEASE)
+	}
+	return uintptr(n)
 }
 
 // mmncOnDeviceStateChanged mirrors ...::OnDeviceStateChanged (S_OK, unused).
@@ -170,11 +169,10 @@ func mmncOnPropertyValueChanged(this uintptr, pwstrDeviceId uintptr, key uintptr
 
 // mmncOnDefaultDeviceChanged mirrors ...::OnDefaultDeviceChanged: the default
 // rendering device just changed -> notify the thread to recreate the graph.
-func mmncOnDefaultDeviceChanged(this uintptr, flow uintptr, role uintptr, pwstrDefaultDeviceId uintptr) uintptr {
-	c := (*mmNotificationClient)(unsafe.Pointer(this))
+func mmncOnDefaultDeviceChanged(c *mmNotificationClient, flow uintptr, role uintptr, pwstrDefaultDeviceId uintptr) uintptr {
 	if flow == eRender {
-		c.data.resetRequired.Store(true)
-		setEvent(c.data.bufferEndEvent)
+		c.resetRequired.Store(true)
+		setEvent(c.bufferEndEvent)
 	}
 	return sOK
 }
@@ -195,7 +193,7 @@ func (d *wasapiData) openEndpoint() bool {
 }
 
 func (d *wasapiData) releaseEndpoint() {
-	if d.audioClient != 0 {
+	if d.audioClient != nil {
 		comCall(d.audioClient, vtblAudioClientStop)
 	}
 	safeRelease(&d.renderClient)
@@ -206,19 +204,19 @@ func (d *wasapiData) releaseEndpoint() {
 func (d *wasapiData) fillBuffer() bool {
 	// The audio thread exclusively owns these out parameters. COM writes
 	// them synchronously, and the returned samples belong to WASAPI.
-	if failed(dynlib.Call2(comMethod(d.audioClient, vtblAudioClientGetCurrentPadding), d.audioClient, uintptr(unsafe.Pointer(&d.padding)))) || d.padding > d.bufferFrames {
+	if failed(dynlib.Call2(comMethod(d.audioClient, vtblAudioClientGetCurrentPadding), uintptr(unsafe.Pointer(d.audioClient)), uintptr(unsafe.Pointer(&d.padding)))) || d.padding > d.bufferFrames {
 		return false
 	}
 	frames := d.bufferFrames - d.padding
 	if frames == 0 {
 		return true
 	}
-	if failed(dynlib.Call3(comMethod(d.renderClient, vtblRenderGetBuffer), d.renderClient, uintptr(frames), uintptr(unsafe.Pointer(&d.buffer)))) {
+	if failed(dynlib.Call3(comMethod(d.renderClient, vtblRenderGetBuffer), uintptr(unsafe.Pointer(d.renderClient)), uintptr(frames), uintptr(unsafe.Pointer(&d.buffer)))) {
 		return false
 	}
 	d.soloud.MixSigned16(unsafe.Slice(d.buffer, int(frames)*2), uint(frames))
 	d.buffer = nil
-	return !failed(dynlib.Call3(comMethod(d.renderClient, vtblRenderReleaseBuffer), d.renderClient, uintptr(frames), 0))
+	return !failed(dynlib.Call3(comMethod(d.renderClient, vtblRenderReleaseBuffer), uintptr(unsafe.Pointer(d.renderClient)), uintptr(frames), 0))
 }
 
 func (d *wasapiData) run(flags uint, ready chan<- bool) {
@@ -236,11 +234,15 @@ func (d *wasapiData) run(flags uint, ready chan<- bool) {
 		ready <- false
 		return
 	}
+	client := newMMNotificationClient(d.bufferEndEvent)
+	if client != nil {
+		// IMMDeviceEnumerator does not AddRef or Release notification clients.
+		// Keep our reference until after unregistration and enumerator teardown.
+		defer mmncRelease(client)
+	}
 	defer safeRelease(&d.deviceEnumerator)
-	d.notificationClient = newMMNotificationClient(d)
-	client := uintptr(unsafe.Pointer(d.notificationClient))
-	if !failed(comCall(d.deviceEnumerator, vtblEnumRegisterEndpointNotificationCallback, client)) {
-		defer comCall(d.deviceEnumerator, vtblEnumUnregisterEndpointNotificationCallback, client)
+	if client != nil && !failed(comCall(d.deviceEnumerator, vtblEnumRegisterEndpointNotificationCallback, uintptr(unsafe.Pointer(client)))) {
+		defer comCall(d.deviceEnumerator, vtblEnumUnregisterEndpointNotificationCallback, uintptr(unsafe.Pointer(client)))
 	}
 	defer d.releaseEndpoint()
 	if !d.openEndpoint() {
@@ -258,7 +260,8 @@ func (d *wasapiData) run(flags uint, ready chan<- bool) {
 		if d.stopping.Load() {
 			return
 		}
-		if !d.resetRequired.Swap(false) && d.audioClient != 0 && d.fillBuffer() {
+		reset := client != nil && client.resetRequired.Swap(false)
+		if !reset && d.audioClient != nil && d.fillBuffer() {
 			continue
 		}
 		d.releaseEndpoint()

@@ -11,6 +11,7 @@ import (
 	"image"
 	"log/slog"
 	"os"
+	"runtime"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -54,7 +55,6 @@ func IntegrationTestRenderViewModes(host *engine.Host) {
 		setRenderViewModePreviewTexture(host, wireTarget, wirePreview, "wireframe")
 	})
 	host.RunAfterFrames(14, func() {
-		_ = uiMan
 		img, err := captureScreenshotImage(host)
 		if err != nil {
 			renderViewModesIntegrationFail("capture screenshot", err)
@@ -66,6 +66,7 @@ func IntegrationTestRenderViewModes(host *engine.Host) {
 		if err = writeScreenshotImage(img, renderViewModesScreenshotOutput); err != nil {
 			renderViewModesIntegrationFail("write screenshot", err)
 		}
+		runtime.KeepAlive(&uiMan)
 		os.Exit(0)
 	})
 }

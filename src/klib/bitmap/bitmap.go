@@ -43,6 +43,9 @@ func (b Bitmap) IsSet(index int) bool {
 	return b[index/bitsInByte]&(0x01<<(index%bitsInByte)) != 0
 }
 
+// Check returns the value of the bit at the specified index.
+func Check(b Bitmap, index int) bool { return b.IsSet(index) }
+
 // Set sets the bit at the specified index to true.
 func (b Bitmap) Set(index int) {
 	b[index/bitsInByte] |= 0x01 << (index % bitsInByte)

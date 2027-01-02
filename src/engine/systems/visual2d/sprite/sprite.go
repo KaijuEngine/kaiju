@@ -44,6 +44,7 @@ type Sprite struct {
 	drawings        []rendering.Drawing
 	clipIdx         int
 	updateId        engine.UpdateId
+	updateOwner     weak.Pointer[engine.Updater]
 	baseScale       matrix.Vec3
 	paused          bool
 	autoScaleZ      bool
@@ -120,7 +121,7 @@ func (s *Sprite) InitFromTexture(x, y, width, height matrix.Float, host *engine.
 func (s *Sprite) InitUVAnimation(x, y, width, height matrix.Float, host *engine.Host, texture *rendering.Texture, color matrix.Color, inUVAnimation []AnimatedUV) {
 	s.InitFromTexture(x, y, width, height, host, texture, color)
 	s.uvAnimation = inUVAnimation
-	s.updateId = host.Updater.AddUpdate(s.update)
+	s.registerUpdate(&host.Updater)
 	s.frameCount = len(s.uvAnimation)
 }
 
@@ -138,7 +139,7 @@ func (s *Sprite) InitFlipBook(x, y, width, height matrix.Float, host *engine.Hos
 	}
 	s.fps = inFPS
 	s.frameCount = len(textures)
-	s.updateId = host.UILateUpdater.AddUpdate(s.update)
+	s.registerUpdate(&host.UILateUpdater)
 }
 
 func (s *Sprite) InitSheet(x, y, width, height matrix.Float, host *engine.Host, textureKey, sheetDataKey string, inFPS float32, initialClip string) error {
@@ -160,8 +161,23 @@ func (s *Sprite) InitSheet(x, y, width, height matrix.Float, host *engine.Host, 
 	if !s.SetSheetClip(initialClip) {
 		slog.Error("initial clip was not found", "clip", initialClip)
 	}
-	s.updateId = host.Updater.AddUpdate(s.update)
+	s.registerUpdate(&host.Updater)
 	return nil
+}
+
+// Update IDs are local to their updater. Flipbooks use a different phase
+// from sheet and UV animations, even on the same host.
+func (s *Sprite) registerUpdate(u *engine.Updater) {
+	s.updateOwner = weak.Make(u)
+	s.updateId = u.AddUpdate(s.update)
+}
+
+func (s *Sprite) unregisterUpdate() {
+	if u := s.updateOwner.Value(); u != nil {
+		u.RemoveUpdate(&s.updateId)
+	}
+	s.updateOwner = weak.Pointer[engine.Updater]{}
+	s.updateId = 0
 }
 
 func (s *Sprite) Position() matrix.Vec2 { return s.Entity.Transform.Position().AsVec2() }

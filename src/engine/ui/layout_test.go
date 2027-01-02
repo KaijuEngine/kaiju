@@ -38,15 +38,14 @@ func TestViewportHiddenScrollbarPreservesScrollRange(t *testing.T) {
 }
 
 func testLayoutUI(width, height float32) *UI {
-	entity := engine.NewEntity(nil)
 	target := &UI{
-		entity:  *entity,
 		elmType: ElementTypePanel,
 		elmData: &panelData{
 			minSize: matrix.NewVec2(-1, -1),
 			maxSize: matrix.NewVec2(-1, -1),
 		},
 	}
+	target.entity.Init(nil)
 	target.entity.AddNamedData(EntityDataName, target)
 	target.layout.initialize(target)
 	target.layout.Scale(width, height)

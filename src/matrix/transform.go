@@ -451,7 +451,9 @@ func (t *Transform) InverseWorldMatrix() Mat4 {
 	return t.invWorldMatrix
 }
 
-func (t *Transform) Copy(other Transform) {
+// Copy takes the source's world pose for a root or its local pose for a
+// parented receiver. The receiver keeps its hierarchy and work group.
+func (t *Transform) Copy(other *Transform) {
 	var p, r, s Vec3
 	if t.parent == nil {
 		p, r, s = other.WorldTransform()

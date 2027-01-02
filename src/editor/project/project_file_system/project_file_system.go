@@ -63,17 +63,15 @@ type FileSystem struct {
 // does not exist, an attempt will be made to create the folder.
 func New(rootPath string) (FileSystem, error) {
 	defer tracing.NewRegion("project_file_system.New").End()
-	fs := FileSystem{}
-	var err error
 	if s, err := os.Stat(rootPath); err != nil {
 		if err = os.MkdirAll(rootPath, os.ModePerm); err != nil {
-			return fs, PathError{Path: rootPath, Msg: "failed to create the path", Err: err}
+			return FileSystem{}, PathError{Path: rootPath, Msg: "failed to create the path", Err: err}
 		}
 	} else if !s.IsDir() {
-		return fs, PathError{Path: rootPath, Err: errors.New("the supplied path is not a folder")}
+		return FileSystem{}, PathError{Path: rootPath, Err: errors.New("the supplied path is not a folder")}
 	}
-	fs.Root, err = os.OpenRoot(rootPath)
-	return fs, err
+	root, err := os.OpenRoot(rootPath)
+	return FileSystem{Root: root}, err
 }
 
 // IsValid will return true if this project file system has been setup already.

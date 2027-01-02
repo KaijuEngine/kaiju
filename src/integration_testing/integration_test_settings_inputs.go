@@ -442,7 +442,7 @@ func testSettingsInputs(host *engine.Host) {
 		}
 		w.Close()
 		var saved project.Settings
-		data, err := os.ReadFile(ed.projectFS.FullPath(project_file_system.ProjectConfigFile))
+		data, err := os.ReadFile(ed.ProjectFileSystem().FullPath(project_file_system.ProjectConfigFile))
 		if err != nil {
 			panic(err)
 		}

@@ -508,14 +508,12 @@ func NewRenderViewManager(defaultOptions ...RenderViewOptions) RenderViewManager
 			options.Name = DefaultRenderViewName
 		}
 	}
-	manager := RenderViewManager{
-		views:          make(map[string]*RenderView),
+	view := newRenderView(options, 0)
+	return RenderViewManager{
+		views:          map[string]*RenderView{view.Name(): view},
 		pendingDestroy: make(map[*RenderView]struct{}),
+		nextOrder:      1,
 	}
-	view := newRenderView(options, manager.nextOrder)
-	manager.nextOrder++
-	manager.views[view.Name()] = view
-	return manager
 }
 
 func (m *RenderViewManager) Create(options RenderViewOptions) (*RenderView, error) {

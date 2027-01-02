@@ -65,7 +65,6 @@ type workspaceTestEditor struct {
 	history        memento.History
 	project        project.Project
 	projectDir     string
-	projectFS      project_file_system.FileSystem
 	cache          *content_database.Cache
 	contentPreview content_previews.ContentPreviewer
 	stageView      editor_stage_view.StageView
@@ -85,17 +84,9 @@ func newWorkspaceTestEditor(host *engine.Host) (*workspaceTestEditor, error) {
 	if err != nil {
 		return nil, err
 	}
-	fs, err := project_file_system.New(projectDir)
-	if err != nil {
-		return nil, err
-	}
-	if err = fs.Mkdir(project_file_system.DatabaseFolder, os.ModePerm); err != nil && !os.IsExist(err) {
-		return nil, err
-	}
 	ed := &workspaceTestEditor{
 		host:       host,
 		projectDir: projectDir,
-		projectFS:  fs,
 
 		settings: editor_settings.Settings{
 			RefreshRate:           60,
@@ -113,7 +104,15 @@ func newWorkspaceTestEditor(host *engine.Host) (*workspaceTestEditor, error) {
 		},
 	}
 	// Publish and PackageDebug must use the same files and index as the editor.
-	*ed.project.FileSystem() = fs
+	fs := ed.ProjectFileSystem()
+	if *fs, err = project_file_system.New(projectDir); err != nil {
+		ed.cleanup()
+		return nil, err
+	}
+	if err = fs.Mkdir(project_file_system.DatabaseFolder, os.ModePerm); err != nil && !os.IsExist(err) {
+		ed.cleanup()
+		return nil, err
+	}
 	ed.cache = ed.project.CacheDatabase()
 	*ed.cache = content_database.New()
 	ed.history.Initialize(512)
@@ -123,8 +122,8 @@ func newWorkspaceTestEditor(host *engine.Host) (*workspaceTestEditor, error) {
 }
 
 func (e *workspaceTestEditor) cleanup() {
-	if e.projectFS.Root != nil {
-		_ = e.projectFS.Close()
+	if fs := e.ProjectFileSystem(); fs.Root != nil {
+		_ = fs.Close()
 	}
 	if e.projectDir != "" {
 		_ = os.RemoveAll(e.projectDir)
@@ -150,7 +149,7 @@ func (e *workspaceTestEditor) History() *memento.History { return &e.history }
 func (e *workspaceTestEditor) Project() *project.Project { return &e.project }
 
 func (e *workspaceTestEditor) ProjectFileSystem() *project_file_system.FileSystem {
-	return &e.projectFS
+	return e.project.FileSystem()
 }
 
 func (e *workspaceTestEditor) StageView() *editor_stage_view.StageView {

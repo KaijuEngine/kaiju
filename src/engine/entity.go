@@ -372,7 +372,7 @@ func (e *Entity) Duplicate(workGroup *concurrent.WorkGroup) *Entity {
 
 func (e *Entity) Copy(other *Entity) {
 	e.SetName(other.Name())
-	e.Transform.Copy(other.Transform)
+	e.Transform.Copy(&other.Transform)
 }
 
 func (e *Entity) HasChildRecursive(child *Entity) bool {

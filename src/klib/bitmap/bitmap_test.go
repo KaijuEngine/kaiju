@@ -47,7 +47,20 @@ func TestCheck(t *testing.T) {
 			t.Fatalf("[Go] Index %d was expected to be %v but was %v for seed %d:%d", i, v, legacyCheck(bits, i), seed1, seed2)
 		}
 		if Check(bits, i) != v {
-			t.Fatalf("[Asm] Index %d was expected to be %v but was %v for seed %d:%d", i, v, Check(bits, i), seed1, seed2)
+			t.Fatalf("[Check] Index %d was expected to be %v but was %v for seed %d:%d", i, v, Check(bits, i), seed1, seed2)
+		}
+	}
+}
+
+func TestCheckFullIndex(t *testing.T) {
+	b := New(520)
+	set := []int{0, 255, 257, 519}
+	for _, bit := range set {
+		b.Set(bit)
+	}
+	for i := range 520 {
+		if got, want := Check(b, i), slices.Contains(set, i); got != want {
+			t.Errorf("Check at bit %d = %t, want %t", i, got, want)
 		}
 	}
 }
@@ -87,7 +100,7 @@ func BenchmarkCheckGo(b *testing.B) {
 	}
 }
 
-func BenchmarkCheckAmd64(b *testing.B) {
+func BenchmarkCheck(b *testing.B) {
 	const last = 22
 	sets := []int{0, 2, 4, 6, 7, 10, 13, 15, 17, 18, 19, 20, last}
 	bits := New(last + 1)

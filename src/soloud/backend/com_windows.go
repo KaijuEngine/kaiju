@@ -76,6 +76,12 @@ func failed(hr uintptr) bool {
 	return hr&failedHR != 0
 }
 
+// Every COM interface starts with a pointer to the first vtable slot.
+// Keep the native pointer returned through COM out-parameters intact.
+type comInterface struct {
+	vtbl *uintptr
+}
+
 // comCall invokes vtable slot aIndex (0-based, IUnknown first) on the COM
 // interface at aItf, prepending the interface pointer as the C++ `this`
 // argument. Slot addresses are resolved per call from the object's vtable —
@@ -84,21 +90,20 @@ func failed(hr uintptr) bool {
 // variadic forwarding and any stack growth before the Windows call.
 //
 //go:uintptrescapes
-func comCall(aItf uintptr, aIndex int, aArgs ...uintptr) uintptr {
+func comCall(aItf *comInterface, aIndex int, aArgs ...uintptr) uintptr {
 	fn := comMethod(aItf, aIndex)
-	r1, _, _ := syscall.SyscallN(fn, append([]uintptr{aItf}, aArgs...)...)
+	r1, _, _ := syscall.SyscallN(fn, append([]uintptr{uintptr(unsafe.Pointer(aItf))}, aArgs...)...)
 	return r1
 }
 
-func comMethod(itf uintptr, index int) uintptr {
-	vtbl := *(*uintptr)(unsafe.Pointer(itf))
-	return *(*uintptr)(unsafe.Pointer(vtbl + uintptr(index)*unsafe.Sizeof(uintptr(0))))
+func comMethod(itf *comInterface, index int) uintptr {
+	return *(*uintptr)(unsafe.Add(unsafe.Pointer(itf.vtbl), uintptr(index)*unsafe.Sizeof(uintptr(0))))
 }
 
 // coCreateInstance mirrors CoCreateInstance(rclsid, NULL, CLSCTX_ALL, riid,
 // &ppv). Returns the interface pointer and the HRESULT.
-func coCreateInstance(aClsid *windows.GUID, aIid *windows.GUID) (uintptr, uintptr) {
-	var out uintptr
+func coCreateInstance(aClsid *windows.GUID, aIid *windows.GUID) (*comInterface, uintptr) {
+	var out *comInterface
 	hr, _, _ := procCoCreateInstance.Call(
 		uintptr(unsafe.Pointer(aClsid)),
 		0, // pUnkOuter
@@ -132,9 +137,9 @@ func closeHandle(aHandle uintptr) {
 }
 
 // safeRelease mirrors the C++ SAFE_RELEASE macro: Release() and nil out.
-func safeRelease(aItf *uintptr) {
-	if *aItf != 0 {
+func safeRelease(aItf **comInterface) {
+	if *aItf != nil {
 		comCall(*aItf, 2) // IUnknown::Release is vtable slot 2 (QI=0, AddRef=1)
-		*aItf = 0
+		*aItf = nil
 	}
 }

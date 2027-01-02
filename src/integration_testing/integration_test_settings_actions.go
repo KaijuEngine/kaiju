@@ -61,7 +61,7 @@ func testSettingsActions(host *engine.Host) {
 		set("gamepadDevice", "1")
 		set("bindingDeadzone", "1")
 		click("saveInputMap")
-		if ed.projectFS.Exists(pfs.InputActionsPath) {
+		if ed.ProjectFileSystem().Exists(pfs.InputActionsPath) {
 			panic("saved invalid deadzone")
 		}
 		set("bindingDeadzone", "0.2")
@@ -72,7 +72,7 @@ func testSettingsActions(host *engine.Host) {
 		click("saveInputMap")
 	})
 	host.RunAfterFrames(12, func() {
-		cfg, rev, err := pfs.ReadInputActions(&ed.projectFS)
+		cfg, rev, err := pfs.ReadInputActions(ed.ProjectFileSystem())
 		if err != nil || len(cfg) != 1 || cfg[0].Name != "Move" || cfg[0].RepeatDelay != .35 || cfg[0].RepeatInterval != .08 || len(cfg[0].Bindings) != 4 {
 			panic(fmt.Sprintf("saved input configuration %+v, %v", cfg, err))
 		}
@@ -102,7 +102,7 @@ func testSettingsActions(host *engine.Host) {
 		set("bindingScale", "2")
 		click("saveInputMap")
 		click("reloadInputMap")
-		cfg, rev, err = pfs.ReadInputActions(&ed.projectFS)
+		cfg, rev, err = pfs.ReadInputActions(ed.ProjectFileSystem())
 		if err != nil || cfg[0].Bindings[3].Scale != 2 {
 			panic("failed to restore gesture")
 		}
@@ -111,7 +111,7 @@ func testSettingsActions(host *engine.Host) {
 			panic("failed to restore saved bindings")
 		}
 		cfg[0].Name = "ChangedExternally"
-		if _, err := pfs.SaveInputActions(&ed.projectFS, cfg, rev); err != nil {
+		if _, err := pfs.SaveInputActions(ed.ProjectFileSystem(), cfg, rev); err != nil {
 			panic(err)
 		}
 		click("saveInputMap")
