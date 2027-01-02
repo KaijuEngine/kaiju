@@ -1464,14 +1464,14 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 			g.rays.record(g, cmd.buffer, view.Key(), mi.Textures)
 		}
 		if len(mi.Textures) >= 2 {
-			// A stationary pane resolves each raw sample at its own depth.
-			// Keep the HDR history current for when the camera moves again.
-			still := state.camera.accumulate && temporal.stationary()
-			if temporal != nil && !still {
+			// Native stationary views resolve raw samples before updating HDR
+			// history. Reduced rasters must be reconstructed before display.
+			raw := state.camera.accumulate && !temporal.upscaling() && temporal.stationary()
+			if temporal != nil && !raw {
 				temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1], state.camera.accumulate && temporal.mixedMotion())
 			}
 			g.recordPost(cmd.buffer, view.Key(), mi.Textures)
-			if still {
+			if raw {
 				p := state.post
 				resolved := p != nil && p.recorded && p.camera != nil && p.camera.recorded
 				temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1], resolved)

@@ -44,7 +44,7 @@ const cameraSampleBytes = 24 + 4
 // Retain the sample window while paused. stationary() still rejects those
 // frames, so the display resolve uses only the current color and outline.
 func (plan *cameraPlan) canAccumulate(t *gpuTemporal, limit uint32) bool {
-	return t != nil && !t.upscaling() && (t.active || t.paused) && uint64(t.width)*uint64(t.height)*uint64(8*plan.imageCount(plan.graphs)+cameraSampleBytes) <= uint64(limit)
+	return t != nil && !t.key.spatial && (t.active || t.paused) && uint64(t.width)*uint64(t.height)*uint64(8*plan.imageCount(plan.graphs)+cameraSampleBytes) <= uint64(limit)
 }
 
 func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, background matrix.Vec4) {
@@ -79,22 +79,29 @@ func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, backgr
 }
 
 type cameraWindow struct {
-	samples int
-	mixed   bool
+	samples  int
+	mixed    bool
+	upscaled bool
 }
 
 // Keep the eight raw phases on entry to object motion. The outline word
 // holds a change mask during motion, so use live outlines and restart
 // coverage accumulation when the view settles.
-func (w *cameraWindow) advance(resolve *cameraPush, offset uint32, valid, still, mixed bool) int {
+func (w *cameraWindow) advance(resolve *cameraPush, offset uint32, valid, still, mixed, upscaled bool) int {
 	resolve.params = matrix.Vec4{}
-	if !valid || !still && !mixed || w.mixed && !mixed {
+	// Native motion compares the eighth prior sample. Upscaling keeps
+	// only seven, in a different layout. Never reuse one as the other.
+	if !valid || !still && !mixed || w.mixed && !mixed || w.upscaled != upscaled {
 		*w = cameraWindow{}
 	}
 	if !still && !mixed {
 		return 0
 	}
 	resolve.src = offset
+	w.upscaled = upscaled
+	if upscaled {
+		resolve.params[3] = 1
+	}
 	if mixed {
 		resolve.params[1] = 1
 		if w.mixed {
@@ -188,6 +195,12 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	width, height := inputs[0].Width, inputs[0].Height
 	// Keep the sample window separate from the filter and graph images.
 	temporal := g.prepareCameraPrograms(p, &state.camera)
+	still := state.camera.accumulate && state.temporal.stationary()
+	// Moving upscaled views can keep the inline display resolve. Leaving
+	// recorded false invalidates the window without freeing its storage.
+	if state.temporal.upscaling() && !still && state.camera.count == 0 {
+		return
+	}
 	images := state.camera.imageCount(temporal)
 	imageBytes := uint64(width) * uint64(height) * 8
 	limit := uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
@@ -207,9 +220,8 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	// has already been consumed by exposure and bloom for this frame.
 	valid := c.valid && p.last.revision == state.request.revision && c.active == state.camera.active && c.width == width && c.height == height && delta >= 0
 	final := state.camera.route(uint32(width*height), temporal, valid, p.dst, delta)
-	still := state.camera.accumulate && state.temporal.stationary()
 	mixed := state.camera.accumulate && state.temporal.mixedMotion() && state.temporal.recorded
-	outlines := c.window.advance(&state.camera.steps[0], uint32(images*width*height), valid, still, mixed)
+	outlines := c.window.advance(&state.camera.steps[0], uint32(images*width*height), valid, still, mixed, state.temporal.upscaling())
 	resolved := post // Unused binding outside object motion.
 	if mixed {
 		_, resolved = state.temporal.historyBuffers()
