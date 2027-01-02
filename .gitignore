@@ -22,6 +22,7 @@
 go.work
 .gomodcache/
 .gotmp/
+.worktrees/
 
 bin/
 logs/
