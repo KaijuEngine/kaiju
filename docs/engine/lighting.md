@@ -32,7 +32,7 @@ Presets replace the complete selected profile, including debug mode and the sun 
 
 Stage and Lighting automatically use temporal anti-aliasing (TAA) in shaded perspective HDR panes and the Stage camera preview. Keep the camera still for at least eight frames after a change to capture a full sample cycle. Orthographic panes, wireframes, geometry diagnostics and picking stay unjittered. Gizmos and markers use the original camera projection.
 
-The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras, moving or deforming meshes and views without the stationary resolve use the current frame's outline.
+The stationary resolve uses another 28 bytes per output pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras, moving or deforming meshes and views without the stationary resolve use the current frame's outline.
 
 When the camera stays still and only meshes move, native-resolution views can keep averaging unchanged pixels, including fixed parts of a skinned mesh. The camera compares each display sample with the same jitter phase eight frames earlier. Moving or changed pixels use reprojected color until the sample window is stable again. During object motion the outline storage tracks these changes, so this needs no additional history allocation.
 
@@ -67,7 +67,9 @@ if err := view.SetTemporalScale(.75); err != nil {
 
 `RenderViewOptions.TemporalScale` accepts 0.5 through 1. Zero uses the native default. Changing scale resets history. Pausing TAA temporarily restores native rendering. Each output pixel combines a jittered neighborhood with motion-compensated, depth-tested history. The ray passes also trace and denoise at the reduced size. Camera effects, composition and UI retain the output grid.
 
-This saves scene shading work while retaining full-size attachments and history allocations. The full-resolution depth pyramid and extra stationary editor sample window are bypassed during upscaling. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.
+This saves scene shading work and bypasses the full-resolution depth pyramid. Attachments and history stay at output size. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.
+
+When the view settles, the camera pass averages eight reconstructed display samples before applying filters. Motion restarts the window. Pixels with identical RGB8 samples need less memory traffic, and tiles away from selections skip detailed outline checks. The pass still reserves the same sample storage as native TAA. If the camera buffers exceed the storage limit, temporal reconstruction continues without the extra averaging.
 
 ## Global illumination
 

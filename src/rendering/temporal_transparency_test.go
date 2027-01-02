@@ -74,12 +74,16 @@ func TestStationaryGlassUsesDisplaySamples(t *testing.T) {
 	view := newRenderViewFrame(newRenderView(RenderViewOptions{TemporalAA: true}, 0))
 	group.CaptureDataForView(LightsForRender{}, view)
 	state := group.viewStateForView(view.Key())
-	var m transparentMotion
+	// Upscaling records the reveal binding before the display resolve.
+	taa := gpuTemporal{active: true, hadReveal: true, reveal: &Texture{}}
+	taa.push.raster = 320 | 180<<16
+	taa.push.valid = 2 | 16
+	m := &taa.glass
 	check := func(still bool) {
 		t.Helper()
 		m.reset()
 		m.capture(&group, state)
-		if m.still() != still {
+		if m.still() != still || taa.stationary() != still {
 			t.Fatalf("expected stationary glass %t, got %+v", still, m)
 		}
 		m.previous = m.current

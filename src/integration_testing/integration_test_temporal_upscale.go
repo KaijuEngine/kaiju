@@ -20,6 +20,9 @@ func testTemporalUpscale(host *engine.Host) {
 	cam := host.PrimaryCamera()
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 4}, matrix.Vec3Zero())
 	view, _ := host.RenderViews.Default()
+	// Use the same unjittered display resolve for both native controls.
+	view.SetTemporalAA(true)
+	view.SetTemporalAAPaused(true)
 	view.SetSkyEnvironment(rendering.SkyEnvironment{
 		Zenith: matrix.Vec3One(), Horizon: matrix.Vec3One(), Ground: matrix.Vec3One(), Exposure: .25,
 	})
@@ -42,7 +45,7 @@ func testTemporalUpscale(host *engine.Host) {
 		w, h := img.Rect.Dx(), img.Rect.Dy()
 		hi := int(img.RGBAAt(2, 2).G)
 		lo := int(img.RGBAAt(w/2, h/2).G)
-		area, partial, delta := 0, 0, 0
+		area, partial, delta, peak := 0, 0, 0, 0
 		for i := 1; i < len(img.Pix); i += 4 {
 			v := int(img.Pix[i])
 			if v < hi/2 {
@@ -52,10 +55,12 @@ func testTemporalUpscale(host *engine.Host) {
 				partial++
 			}
 			if last != nil {
-				delta += matrix.Abs(v - int(last.Pix[i]))
+				d := matrix.Abs(v - int(last.Pix[i]))
+				delta += d
+				peak = max(peak, d)
 			}
 		}
-		fmt.Printf("Upscale frame=%d area=%d partial=%d delta=%d center=%d sky=%d\n", frame, area, partial, delta, lo, hi)
+		fmt.Printf("Upscale frame=%d area=%d partial=%d delta=%d peak=%d center=%d sky=%d\n", frame, area, partial, delta, peak, lo, hi)
 		if frame == 0 {
 			if hi-lo < 100 || area < h || partial > h/10 {
 				panic("invalid native control")
@@ -65,14 +70,18 @@ func testTemporalUpscale(host *engine.Host) {
 		if matrix.Abs(area-nativeArea) > nativeArea/20 {
 			panic("upscaling changed projected size")
 		}
-		if frame >= 1 && frame <= 4 && (partial < h/2 || partial > h*9) {
+		if (frame >= 1 && frame <= 4 || frame >= 7) && (partial < h/2 || partial > h*9) {
 			panic("missing reconstruction or excessive blur")
+		}
+		// Check every jitter transition, including the cycle boundary.
+		if frame >= 8 && peak > 2 {
+			panic("stationary upscaled edge shimmered")
 		}
 		last = img
 		delay := 1
 		switch frame {
 		case 0:
-			view.SetTemporalAA(true)
+			view.SetTemporalAAPaused(false)
 			if err := view.SetTemporalScale(.5); err != nil {
 				panic(err)
 			}
@@ -80,7 +89,7 @@ func testTemporalUpscale(host *engine.Host) {
 			firstDelta = delta
 			delay = 15
 		case 4:
-			if delta >= firstDelta || delta == 0 {
+			if delta >= firstDelta {
 				panic("history failed to stabilize reduced input")
 			}
 			d.Transform.SetPosition(matrix.Vec3{1.1, 0, 0})
@@ -93,6 +102,12 @@ func testTemporalUpscale(host *engine.Host) {
 			if partial > h/10 {
 				panic("pause failed to return to native raster")
 			}
+			view.SetTemporalAAPaused(false)
+			if err := view.SetTemporalScale(2.0 / 3); err != nil {
+				panic(err)
+			}
+			delay = 32
+		case 15:
 			os.Exit(0)
 		}
 		host.RunAfterFrames(delay, func() { sample(frame + 1) })
